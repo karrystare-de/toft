@@ -3,6 +3,7 @@
 import { shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
+import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { pageIn, withQuery } from '../../levels'
@@ -12,9 +13,11 @@ import { useKept } from '../../visits'
 import type { RunRow } from '../runs/shapes'
 
 const props = defineProps<{ level: string; id: string; name: string }>()
-const found = shallowRef<{ runs: RunRow[]; more: boolean } | null>(null)
+/** `deleted`: that older runs were deleted, and when, once no more of them follow. */
+interface Touched { runs: RunRow[]; more: boolean; deleted: string | null }
+const found = shallowRef<Touched | null>(null)
 useKept('touched', found)
-usePoll<{ runs: RunRow[]; more: boolean }>({
+usePoll<Touched>({
   ask: (signal) => get(inLevel(props.level, 'artifacts', props.id, 'runs'), {}, signal),
   got: (answer) => { found.value = answer },
   every: () => 5000,
@@ -44,8 +47,9 @@ usePoll<{ runs: RunRow[]; more: boolean }>({
         </tbody>
       </table>
     </div>
-    <span v-else-if="found" class="muted">No run of this level has touched it.</span>
-    <span v-else class="muted">Asking for its runs…</span>
+    <span v-else-if="!found" class="muted">Asking for its runs…</span>
+    <span v-else-if="!found.deleted" class="muted">No run of this level has touched it.</span>
+    <span v-if="found?.deleted" class="muted small"><SaidWords :text="found.deleted" /></span>
     <span v-if="found?.more" class="muted small">The last {{ found.runs.length }}; the others are in Runs and jobs.</span>
   </section>
 </template>

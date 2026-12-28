@@ -23,7 +23,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Protocol, Self, get_args
 
 from toft.contracts import ExecutionResult
-from toft.core.ages import stamp
+from toft.core.ages import parse_moment, stamp
 from toft.core.catalog import Catalog, CatalogPaths
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
@@ -65,9 +65,20 @@ def _touched(name: str, when: str, *, before: str = "") -> str:
         END"""
 
 
+# what `touched` holds of a history's runs
+_TOUCHES = f"""SELECT each.value, {at_of("runs")}, runs.id FROM runs, json_each(
+            CASE WHEN json_valid(artifacts_json) THEN artifacts_json ELSE '[]' END) each
+        WHERE safety_tier != 'S0' AND artifacts_json != '[]' AND each.type = 'text'"""
 _NO_LONGER = f"""
         DELETE FROM touched WHERE run_id = old.id AND at = {at_of("old")}
             AND artifact IN (SELECT value FROM json_each(old.artifacts_json));"""
+
+_TOUCHED_BY = {
+    "runs_touched_new": _touched("runs_touched_new", "INSERT"),
+    "runs_touched_ended": _touched(
+        "runs_touched_ended", "UPDATE OF artifacts_json, finished_at", before=_NO_LONGER
+    ),
+}
 
 
 MIGRATIONS = (
@@ -161,12 +172,10 @@ MIGRATIONS = (
         PRIMARY KEY (artifact, at, run_id)
     ) STRICT, WITHOUT ROWID;
     INSERT OR IGNORE INTO touched
-        SELECT each.value, {at_of("runs")}, runs.id FROM runs, json_each(
-            CASE WHEN json_valid(artifacts_json) THEN artifacts_json ELSE '[]' END) each
-        WHERE safety_tier != 'S0' AND artifacts_json != '[]' AND each.type = 'text'
+        {_TOUCHES}
         ORDER BY 1, 2, 3;
-    {_touched("runs_touched_new", "INSERT")};
-    {_touched("runs_touched_ended", "UPDATE OF artifacts_json, finished_at", before=_NO_LONGER)}
+    {_TOUCHED_BY["runs_touched_new"]};
+    {_TOUCHED_BY["runs_touched_ended"]}
     """,
 )
 
@@ -277,6 +286,20 @@ class LogRow:
     kept_at: str
 
 
+@dataclass(frozen=True, kw_only=True)
+class LiveRun:
+    """A run that has no end, by what tells whether it goes on."""
+
+    id: str
+    operation: str
+    session_id: str | None
+    status: str
+    pid: int | None
+    process_started: str | None
+    started_at: str
+    finished_at: str | None
+
+
 class RunCatalog(Catalog):
     NAME = "runs"
     MIGRATIONS = MIGRATIONS
@@ -303,6 +326,70 @@ class RunCatalog(Catalog):
                     "status = ? AND finished_at IS NULL AND pid = ? AND process_started IN (?, '')"
                 )
                 self.take_rows(today, "runs", mine, (RUNNING, os.getpid(), own_start()))
+
+    def count(self) -> int:
+        return self._number("SELECT count(*) AS n FROM runs")
+
+    def _number(self, sql: str, *params: str) -> int:
+        (row,) = self.query(sql, params)
+        return int(next(iter(row.values())) or 0)
+
+    def pragma(self, name: str) -> int:
+        return self._number(f"PRAGMA {name}")
+
+    def size(self) -> int:
+        """How many bytes the file has, what is free in it too."""
+        return self.pragma("page_count") * self.pragma("page_size")
+
+    def log_bytes(self) -> int:
+        """How many bytes the logs take, by what the runs say of theirs: to add up the texts would
+        read them all."""
+        return self._number(
+            "SELECT sum(r.log_written - l.cut) FROM logs l JOIN runs r ON r.id = l.run_id"
+        )
+
+    def ended_before(self, moment: str) -> int:
+        return self._number("SELECT count(*) FROM runs WHERE finished_at < ?", moment)
+
+    def live(self) -> list[LiveRun]:
+        """The runs that have no end, the oldest first: they go on, or their process is gone."""
+        return self.query(
+            "SELECT id, operation, session_id, status, pid, process_started, started_at, "
+            "finished_at FROM runs WHERE status = ? AND finished_at IS NULL ORDER BY id",
+            (RUNNING,),
+            row=LiveRun,
+        )
+
+    def logs_of_none(self) -> int:
+        """How many logs there are whose run is gone. A run takes its log with it, but for a
+        program that deletes in the file by itself."""
+        return self._number(
+            "SELECT count(*) FROM logs WHERE NOT EXISTS (SELECT 1 FROM runs WHERE id = run_id)"
+        )
+
+    def drop_logs_of_none(self) -> None:
+        self.execute("DELETE FROM logs WHERE NOT EXISTS (SELECT 1 FROM runs WHERE id = run_id)")
+        self.empty_log()
+
+    def touched_problem(self) -> str | None:
+        """What is out of step in `touched`, the index of which run changed what; None when it is
+        what the runs say."""
+        there = self.query("SELECT name FROM sqlite_master WHERE type = 'trigger'")
+        if not _TOUCHED_BY.keys() <= {row["name"] for row in there}:
+            return "nothing keeps it any more"
+        lost = self._number(f"SELECT count(*) FROM ({_TOUCHES} EXCEPT SELECT * FROM touched)")
+        if lost:
+            return f"it lacks {lost} of them"
+        more = self._number(f"SELECT count(*) FROM (SELECT * FROM touched EXCEPT {_TOUCHES})")
+        return f"it has {more} that the runs don't" if more else None
+
+    def touched_anew(self) -> None:
+        with self.transaction():
+            self.execute("DELETE FROM touched")
+            self.execute(f"INSERT OR IGNORE INTO touched {_TOUCHES} ORDER BY 1, 2, 3")
+            for name, trigger in _TOUCHED_BY.items():
+                self.execute(f"DROP TRIGGER IF EXISTS {name}")
+                self.execute(trigger)
 
     def preset(self, artifact: str) -> PresetRow | None:
         return self.one("SELECT * FROM presets WHERE id = ?", (artifact,), row=PresetRow)
@@ -636,6 +723,18 @@ def interrupted_result(run_id: str, operation: str, session: str) -> ExecutionRe
     return failed_result(operation, error, run_id=run_id)
 
 
+def left_result(run_id: str, operation: str) -> ExecutionResult:
+    """The result contract of a run that nobody was left to end."""
+    error = HandlerError(
+        ErrorCategory.EXTERNAL,
+        "INTERRUPTED",
+        "the run never finished: its process was gone, and no session was left to say so",
+        "It stopped part way: look at what it wrote first, if it writes, then run it again "
+        "(toft runs show shows its params).",
+    )
+    return failed_result(operation, error, run_id=run_id)
+
+
 def never_began_result(run_id: str, operation: str) -> ExecutionResult:
     """The result contract of the run of a job whose main died before it had sent the job to
     its worker: INTERRUPTED too, but nothing of it ran."""
@@ -667,6 +766,23 @@ def end_session(
         left = [run for run in _not_ended(cat, "session_id", session) if run.id not in keep]
         for run in left:
             _interrupt(cat, interrupted_result(run.id, run.operation, session), moment)
+    return left
+
+
+def end_left(cat: RunCatalog, ids: Sequence[str]) -> list[LeftRun]:
+    """End the runs of `ids` that still have no end, whose process and session are gone: those
+    runs. Each ends when the last run that it made did, or else as it began: when it was cut
+    short nobody knows, and at this moment it would show as new."""
+    with cat.transaction():
+        left = [run for run in _not_ended(cat) if run.id in set(ids)]
+        for run in reversed(left):  # a child before its parent
+            row = cat.one(
+                "SELECT max(r.started_at, coalesce((SELECT max(finished_at) FROM runs "
+                "WHERE parent_run_id = r.id), '')) AS at FROM runs r WHERE r.id = ?",
+                (run.id,),
+            )
+            assert row is not None
+            _interrupt(cat, left_result(run.id, run.operation), parse_moment(row["at"], "at"))
     return left
 
 

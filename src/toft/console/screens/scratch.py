@@ -32,9 +32,9 @@ from toft.console.screens.queries import BODY, offered, once_and_size, text_of, 
 from toft.console.screens.search import look_at_lakes
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.redact import CONNECTION_STRING, REDACTED
+from toft.dispatch.needed_runs import last_texts
 
 ON_A_PROFILE, ON_THE_LAKES = "db.fetch_many", "dataset.fetch_many"
-TEXTS = 6  # of those that ran last
 
 
 def _databases() -> frozenset[str]:
@@ -178,16 +178,13 @@ def ask_again(asked: Action) -> Report:
 
 
 def ran(asked: Asked) -> Report:
-    """The texts that ran in the level last, each once, where and how its newest run went. One that
-    ran last as a saved query's has a name, and is not among them; nor is one that another operation
-    ran. History leaves passwords out of a text: that one is not `whole`, and can't be run again as
+    """The texts that ran in the level last (`last_texts`), each once, where and how its newest run
+    went. History leaves passwords out of a text: that one is not `whole`, and can't be run again as
     it was."""
     found = asked.read(
         "runs.latest", operations=[ON_A_PROFILE, ON_THE_LAKES], key="sql", param="sql"
     )
-    own = [run for run in found["by_param"] if not (run["parent_operation"] or run["handed_by"])]
-    newest = sorted(own, key=lambda run: run["run_id"], reverse=True)[:TEXTS]
-    return {"texts": [_text(asked, run) for run in newest]}
+    return {"texts": [_text(asked, run) for run in last_texts(found)]}
 
 
 def _text(asked: Asked, run: Mapping[str, Any]) -> Report:

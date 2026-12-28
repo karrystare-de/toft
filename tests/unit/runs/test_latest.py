@@ -93,6 +93,9 @@ def test_a_long_history_is_read_from_its_end_and_no_further_than_it_says(s, home
     report = ok(s.read("runs.latest", operations=["probe.ok", "probe.partial"], key="text"))
     assert {row["value"] for row in report["latest"]} == {"now", *(f"q{i}" for i in range(10))}
     assert report["since"]
+    whole = ok(s.read("runs.latest", operations=["probe.ok"], key="text", whole=True))
+    assert {row["value"] for row in whole["latest"]} >= {"long ago", "now"}  # who must miss none
+    assert whole["since"] is None
 
 
 def test_a_long_history_is_read_quickly(s, home):

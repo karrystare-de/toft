@@ -62,10 +62,10 @@ UPKEEP: dict[str, dict[str, Any]] = {
     "docs.save": {"new": 0},  # the text it was given is the one it has
     "docs.daily": {"made": 0},  # today's log was there
     "docs.daily_carry": {"carried": 0},
-    "docs.daily_tick": {"already": 1},
+    "docs.daily_tick": {"already": True},
     "docs.library_add": {"added": 0},  # the library has the same file
     "docs.library_put": {"added": 0},
-    "work.*": {"only_name": 1},
+    "work.*": {"only_name": True},
 }
 # But an idea's stage is work on it, as `docs.set_fields` sets it. That one, and a new document, set
 # it through this operation too, and tell it themselves.

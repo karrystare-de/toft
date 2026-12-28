@@ -436,7 +436,8 @@ class WaitingJobs(Handler):
     """List the jobs that have ended with their session gone and that no session has collected.
 
     The next session of their environment does; in an archived tenant they wait until it is
-    brought back, so archiving says how many there are."""
+    brought back, so archiving says how many there are. `untold`: the runs of every job that
+    nobody was told the end of, those that go on too: a session ends them."""
 
     name = "sessions.waiting_jobs"
     module = "sessions"
@@ -445,7 +446,9 @@ class WaitingJobs(Handler):
     hidden = True
 
     def on_handle(self, request: Request) -> Outcome:
-        return Outcome(report={"jobs": _Jobs.read(self.context.tenant).waiting})
+        jobs = _Jobs.read(self.context.tenant)
+        untold = [job["run_id"] for held in jobs.held.values() for job in held]
+        return Outcome(report={"jobs": jobs.waiting, "untold": untold})
 
 
 class Finish(Handler):

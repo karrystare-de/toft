@@ -271,6 +271,23 @@ def test_a_folder_grant_counts_names_differing_in_case_once_where_case_is_ignore
         grants.use(Call("dl", WRITE, write("out/report.CSV")))
 
 
+def test_only_a_file_in_the_calls_temp_is_looked_at_for_its_size(make_ticket, tmp_path):
+    """A job may name any place, such as one on another computer: it is refused, not asked."""
+    temp, outside = tmp_path / "temp", tmp_path / "outside.csv"
+    temp.mkdir()
+    for file in (temp / "a.csv", outside):
+        file.write_bytes(b"12345")
+    grants = Grants.from_ticket(make_ticket("dl.get", temp=temp, deferred=(folder_grant(),)))
+
+    def size(staged: str | None) -> int:
+        return grants.staged_size(Call("dl", WRITE, write("out/a.csv", staged=staged)))
+
+    assert size(str(temp / "a.csv")) == 5
+    over = f"{temp}{os.sep}..{os.sep}outside.csv"
+    for other in (str(outside), over, str(temp / "gone.csv"), "a.csv", None):
+        assert size(other) == 0
+
+
 def test_a_folder_grant_takes_only_a_file_staged_in_the_calls_temp(make_ticket, tmp_path):
     temp = tmp_path / "temp"
     temp.mkdir()

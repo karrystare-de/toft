@@ -227,7 +227,7 @@ def test_the_session_s_own_operations_are_hidden(create):
         # the jobs' grant records: steps of the runtimes, storage and runs modules' work
         "sessions.job_started": True,
         "sessions.job_finishing": True,
-        "sessions.job_effect_applied": True,
+        "sessions.job_effects_applied": True,
         "sessions.job_ended": True,
         "sessions.job_told": True,
         "sessions.jobs_to_collect": True,

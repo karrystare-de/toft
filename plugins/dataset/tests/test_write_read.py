@@ -72,6 +72,7 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
         "dataset.columns",
         "dataset.contracts",
         "dataset.newest",
+        "dataset.needs_runs",
         "dataset.download",
         "dataset.whereabouts",
         "dataset.tally",

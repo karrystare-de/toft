@@ -10,6 +10,7 @@ from toft_dataset import contracts, doctor, downloading, facts, handlers, manage
 from toft_dataset.catalog import DatasetCatalog
 from toft_dataset.configs import DatasetConfig
 from toft_dataset.facade import DatasetFacade
+from toft_dataset.runs_needed import NeedsRunsOfTables
 from toft_dataset.tally import TALLIED, TallyTables
 
 # owns_scope=False: lakes are storage scopes of kind `lake`, which storage gives the dataset
@@ -25,6 +26,7 @@ MODULE = ModuleSpec(
         *quality.HANDLERS,
         *contracts.HANDLERS,
         TallyTables,
+        NeedsRunsOfTables,
         *doctor.HANDLERS,
     ),
     artifact_types=(LAKE_TABLE,),

@@ -9,6 +9,7 @@ from toft_query.configs import QueriesConfig
 from toft_query.doctor import Doctor
 from toft_query.handlers import HANDLERS
 from toft_query.params import QUERY
+from toft_query.runs_needed import NeedsRunsOfQueries
 from toft_query.saved import ARTIFACT_TYPE
 from toft_query.tally import TALLIED, TallyQueries
 from toft_query.typed import HANDLERS as OF_WHAT_IS_TYPED
@@ -16,7 +17,7 @@ from toft_query.typed import HANDLERS as OF_WHAT_IS_TYPED
 MODULE = ModuleSpec(
     "query",
     QueriesConfig,
-    (*HANDLERS, *OF_WHAT_IS_TYPED, TallyQueries, Doctor),
+    (*HANDLERS, *OF_WHAT_IS_TYPED, TallyQueries, NeedsRunsOfQueries, Doctor),
     owns_scope=True,  # each revision's SQL file: only this module writes them
     artifact_types=(ARTIFACT_TYPE,),
     catalog=QueryCatalog,

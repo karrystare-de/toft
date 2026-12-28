@@ -124,7 +124,7 @@ def test_it_is_there_for_its_time_and_then_taken_off(machine: Machine):
     held = machine.clipboard().hold(lambda: TEXT, 2.0)
     assert machine.text() == TEXT
     assert held.state() is CopyState.ON
-    assert 0 < held.left_s() <= 2.0
+    assert 0 < held.left_s() <= 2.0 + 1e-6  # (t + 2.0) - t, in floats
     assert ended(held) is CopyState.CLEARED
     assert (machine.text(), held.left_s()) == ("", 0)
 

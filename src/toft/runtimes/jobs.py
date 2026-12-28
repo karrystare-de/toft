@@ -29,7 +29,7 @@ main are both gone, in this order:
 3. it holds the result against the grant record (TICKET_MISMATCH for another ticket; an
    effect the record does not grant, or whose grant is used, is never applied), applies it
    through the normal gates, and finishes the job's run with the worker's log as its run log.
-   What each effect gave is kept as it is applied (`sessions.job_effect_applied`);
+   What each effect gave is kept as it is applied (`sessions.job_effects_applied`);
 4. all of its end told, it says so, once, and discards the temp scope, as a live call does.
 
 Until then every sweep keeps the job's temp scope. So a session that dies on the way, or is
@@ -55,7 +55,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from toft.contracts import ExecutionResult, Issue, Ticket
+from toft.contracts import ExecutionResult, Issue, Status, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import Handler, HandlerContext, Outcome, Request, refuse_unless_session
 from toft.dispatch.apply import Progress
@@ -78,7 +78,7 @@ JOB_RUNNING = "runs.job_running"
 JOB_UNBEGUN = "runs.job_unbegun"
 JOB_CANCELLED = "runs.job_cancelled"
 JOB_FINISHING = "sessions.job_finishing"
-EFFECT_APPLIED = "sessions.job_effect_applied"
+EFFECTS_APPLIED = "sessions.job_effects_applied"
 TAKE_OVER = "storage.temp_take_over"
 MAX_TRIES = 5  # how often one effect of a job, or telling its end, may fail before it is given up
 
@@ -146,13 +146,21 @@ def let_go(context: HandlerContext, ticket_id: str) -> None:
     context.dispatch(JOB_TOLD, check=False, ticket_id=ticket_id, whole=False)
 
 
-def keep_effect(context: HandlerContext, ticket_id: str) -> Callable[[int, ExecutionResult], None]:
-    """What keeps what each effect of the job gave, once it is applied (`Progress.keep`)."""
+def keep_effects(
+    context: HandlerContext, ticket_id: str
+) -> Callable[[Mapping[int, ExecutionResult]], None]:
+    """What keeps what the effects of the job gave, once they are applied (`Progress.keep`)."""
+    left: dict[int, ExecutionResult] = {}  # what could not be kept yet: it goes with the next
 
-    def keep(place: int, result: ExecutionResult) -> None:
-        text = json.dumps(result.to_dict(), default=str)
+    def keep(results: Mapping[int, ExecutionResult]) -> None:
+        left.update(results)
+        texts = tuple(json.dumps(result.to_dict(), default=str) for result in left.values())
         # not kept, it only matters if this session dies too: never why the job fails
-        context.dispatch(EFFECT_APPLIED, check=False, ticket_id=ticket_id, place=place, result=text)
+        said = context.dispatch(
+            EFFECTS_APPLIED, check=False, ticket_id=ticket_id, place=min(left), results=texts
+        )
+        if said.status is Status.SUCCESS:
+            left.clear()
 
     return keep
 
@@ -290,8 +298,8 @@ def _progress(context: HandlerContext, job: JobReport, begun: Mapping[str, Any])
         place: ExecutionResult.from_dict(json.loads(text), "an effect applied before")
         for place, text in begun["applied"]
     }
-    keep = keep_effect(context, job.ticket_id)
-    return Progress(applied, keep, give_up=begun["tries"] > MAX_TRIES)
+    keep, tries = keep_effects(context, job.ticket_id), begun["tries"]
+    return Progress(applied, keep, give_up=tries > MAX_TRIES, one_by_one=tries > 1)
 
 
 def _took_over(context: HandlerContext, job: JobReport) -> bool | None:

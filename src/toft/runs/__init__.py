@@ -10,6 +10,7 @@ from toft.dispatch import ModuleSpec, NameSource, Shortcut
 from toft.runs.catalog import RunCatalog, RunHistory, RunsConfig
 from toft.runs.facade import RunsFacade
 from toft.runs.handlers import HANDLERS
+from toft.runs.listing import IN_RUNS
 from toft.runs.presets import ARTIFACT_TYPE
 from toft.runs.reading import no_runs
 from toft.runs.tally import TALLIED, TallyRuns
@@ -41,6 +42,7 @@ MODULE = ModuleSpec(
         "run": NameSource("runs.recent", key="runs", field="run_id"),
         # a tenant's own: it runs none of personal's, but reads them by their whole name
         ARTIFACT_TYPE: NameSource("runs.presets", key="presets"),
+        **IN_RUNS,
     },
     shortcuts={"@last-run": Shortcut({"run"}, last_run)},
     facade=RunsFacade,  # s.runs.rerun(RUN_ID, name="x")

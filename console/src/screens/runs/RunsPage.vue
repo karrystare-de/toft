@@ -76,9 +76,11 @@ async function rerunLastFailed(): Promise<void> {
 
 const counts = shallowRef<Count[]>([])
 useKept('counts', counts)
+/** That runs of the time asked for were deleted: a list that ends may have had more. */
+const deleted = ref<string | null>(null)
 usePoll<Counts>({
   ask: (signal) => get(inLevel(props.level, 'runs', 'counts'), askedOf(filters.value), signal),
-  got: (answer) => { counts.value = answer.counts },
+  got: (answer) => { [counts.value, deleted.value] = [answer.counts, answer.deleted ?? null] },
   every: () => 5000,
   key: () => filters.value,
 })
@@ -169,10 +171,11 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
           <KeyButton act="showMore" :unavailable="olderLoading ? 'They are on their way' : null" @press="loadOlder">Older runs</KeyButton>
           <span class="muted small" data-rest>{{ rows.length }}{{ total === null ? '' : ` of ${total}` }} shown</span>
         </div>
+        <p v-if="deleted && !more && !loading && !failure" class="muted"><SaidWords :text="deleted" /></p>
         <p class="muted small">
           A run is one call through the Dispatcher; a job is a run in a runtime. Params are kept
           sanitized: secret fields and bind values are never recorded. Logs are kept 30 days; the run
-          record stays.
+          record stays until you clean up the history (<code>toft runs gc</code>).
         </p>
       </div>
     </div>

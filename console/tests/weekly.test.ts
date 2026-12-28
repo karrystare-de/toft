@@ -134,6 +134,21 @@ describe('what a week holds', () => {
     expect(said(page, 'What was written')).toContain('No document was made or changed in this week.')
     expect(said(page, 'What failed')).toContain('Nothing failed in this week.')
   })
+  it('says that runs of it were deleted, and never that nothing failed then', async () => {
+    const deleted = 'The runs from before 2026-12-23 14:03:00 were deleted on 2026-12-28 15:20:00 (toft runs gc).'
+    week = copy(WEEKS.empty)
+    week.failed.failed.deleted = deleted
+    let page = await show()
+    expect(tiles(page).at(-1)).toEqual(['Failed', '–', 'not all known'])
+    expect(said(page, 'What failed')).toContain(deleted)
+    expect(said(page, 'What failed')).not.toContain('Nothing failed')
+    close()
+    week = copy(WEEKS.whole)
+    week.failed.failed.deleted = deleted
+    page = await show()
+    expect(rows(page, 'failed').length).toBeGreaterThan(0)
+    expect(said(page, 'What failed')).toContain(deleted)
+  })
   it('goes to a list from its number, or to its card when it has no rows', async () => {
     week.written = copy(WEEKS.empty.written)
     const page = await show()

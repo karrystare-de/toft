@@ -197,3 +197,37 @@ def test_tags_are_changed_with_the_links_and_not_when_they_are_others_by_now(s):
     assert linked(s, a) == []
     ok(relink(s, tags={a: {"was": ["dwh"], "now": []}}))
     assert tags() == []
+
+
+# -- the runs that links lead to ------------------------------------------------------------------
+
+
+def test_toft_s_own_link_to_a_run_does_not_hold_it_and_each_other_one_does(s):
+    """What a run wrote is linked to it by the module, each time it runs: that link goes with the
+    run. One of the same type that the owner made, and one that a module made for them, stay."""
+    table = reg(s, "a")
+    by_toft, by_owner, taken_over, for_owner = (
+        str(s.dispatch("artifacts.find").run_id) for _ in range(4)
+    )
+    made = {"source": table, "type": "produced_by"}
+    for run in (by_toft, taken_over):
+        ok(as_(s, "maker", "artifacts.link", **made, target=f"run:{run}"))
+    for run in (by_owner, taken_over):
+        ok(s.dispatch("artifacts.link", **made, target=f"run:{run}"))
+    belongs = {"source": table, "type": "part_of", "target": f"run:{for_owner}"}
+    ok(as_(s, "maker", "artifacts.link", **belongs))
+    needed = ok(s.read("artifacts.needs_runs"))["runs"]
+    assert needed == sorted([by_owner, taken_over, for_owner])
+    every = [by_toft, by_owner, taken_over, for_owner]
+    dropped = ok(as_(s, "maker", "artifacts.forget_runs", runs=every))
+    assert dropped == {"dropped": 1}
+    left = {target for (target,) in rows("SELECT target FROM links")}
+    assert left == {f"run:{run}" for run in needed}
+    assert ok(s.dispatch("artifacts.doctor"))["findings"] == []
+
+
+def test_runs_are_forgotten_by_toft_alone_and_make_no_catalog(home):
+    with Session("beta") as s:
+        err(s.dispatch("artifacts.forget_runs", runs=[]), "CHILD_ONLY")
+        assert ok(as_(s, "maker", "artifacts.forget_runs", runs=["A"])) == {"dropped": 0}
+    assert not (home / "tenants/beta/catalogs/artifacts.sqlite").exists()

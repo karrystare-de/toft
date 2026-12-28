@@ -132,6 +132,12 @@ def history(level: str) -> int:
         return len(s.dispatch("runs.list", all=True, limit=1000).report["runs"])
 
 
+def test_the_page_is_told_that_runs_that_touched_it_were_deleted(start):
+    up = start({"runs.list": {"runs": [], "deleted": "The runs from before then."}})
+    said = up.browser.get(f"{ACME}artifacts/{A}/runs").json()
+    assert said["deleted"] == "The runs from before then." and not said["runs"]
+
+
 def test_searching_and_looking_around_adds_no_run(real, made):
     before = history("acme")
     for target in ("search?text=pl&part=true", "views", "artifacts?level=all", "artifacts/counts",

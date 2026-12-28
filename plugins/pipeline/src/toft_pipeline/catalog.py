@@ -327,6 +327,15 @@ class PipelineCatalog(Catalog):
             row=RunRow.read,
         )
 
+    def runs_needed(self) -> list[str]:
+        """Each pipeline's last run, and those whose end the index was not told: only run history
+        knows it."""
+        rows = self.query(
+            "SELECT run_id FROM runs WHERE finished_at IS NULL OR rowid IN "
+            "(SELECT max(rowid) FROM runs GROUP BY pipeline_id)"
+        )
+        return [row["run_id"] for row in rows]
+
     def every_last_good_run(self) -> dict[str, RunRow]:
         """Each pipeline's last run that ended well, by the pipeline's id: of those that did, the
         one that came last, whatever this computer's clock said then. A run that a clock dated

@@ -13,6 +13,7 @@ from toft.dispatch import ModuleSpec, NameSource
 from toft_pipeline import steps as _steps  # noqa: F401 (registers the ops)
 from toft_pipeline.catalog import PipelineCatalog
 from toft_pipeline.configs import PipelineConfig
+from toft_pipeline.doctor import Doctor
 from toft_pipeline.facade import PipelineFacade
 from toft_pipeline.handlers import HANDLERS
 from toft_pipeline.params import PIPELINE, REVISION, VARIABLE
@@ -22,7 +23,7 @@ from toft_pipeline.tally import TALLIED, TallyPipelines
 MODULE = ModuleSpec(
     "pipeline",
     PipelineConfig,
-    (*HANDLERS, TallyPipelines),
+    (*HANDLERS, Doctor, TallyPipelines),
     artifact_types=(ARTIFACT_TYPE,),
     catalog=PipelineCatalog,
     tally=TALLIED,

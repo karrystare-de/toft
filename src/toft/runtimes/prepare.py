@@ -12,7 +12,7 @@ from toft.contracts import Issue
 from toft.dispatch import Plan, ahead
 from toft.runtimes.catalog import RuntimeCatalog
 from toft.runtimes.ensure import ensure_runtime, foresee
-from toft.runtimes.explain import would
+from toft.runtimes.explain import Explain, would
 from toft.runtimes.names import MODULE_NAME
 
 
@@ -20,6 +20,13 @@ class Conflicts(ahead.Conflicts):
     """Refuse a job whose features can't be installed together, before it runs."""
 
     name = "runtimes.conflicts"
+    module = MODULE_NAME
+
+
+class Refusals(ahead.Refusals, Explain):
+    """Tell what would refuse a call if it were made now, its runtime too."""
+
+    name = "runtimes.refusals"
     module = MODULE_NAME
 
 
@@ -66,4 +73,4 @@ class Ensure(ahead.Ensure):
                 return next((row.name for row in catalog.all() if row.made_for == made_for), None)
 
 
-HANDLERS = (Conflicts, Ensure)
+HANDLERS = (Conflicts, Refusals, Ensure)

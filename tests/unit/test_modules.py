@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import re
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -37,6 +38,23 @@ def test_importing_toft_modules_imports_no_plugin(monkeypatch):
     assert fresh is not modules
     assert _plugins_imported() == []
     assert "MODULES" not in vars(fresh)  # built when it is first read
+
+
+def test_one_managing_module_is_there_without_the_others():
+    code = (
+        "import sys, toft.modules as m; print(m.managing('vault').name, m.managing('nothing'),"
+        "*(one for one in ('toft.storage', 'toft.runs') if one in sys.modules))"
+    )
+    ran = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=True
+    )
+    assert ran.stdout.split() == ["vault", "None"]
+
+
+def test_the_managing_modules_are_read_once():
+    assert modules.MANAGING is modules.MANAGING
+    assert [modules.managing(m.name) for m in modules.MANAGING] == list(modules.MANAGING)
+    assert [m.name for m in modules.MANAGING] == list(modules.OWN)
 
 
 def test_the_first_party_plugins_are_imported_when_modules_is_first_read(unread, monkeypatch):

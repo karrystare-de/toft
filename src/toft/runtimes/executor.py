@@ -101,7 +101,7 @@ import logging
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -297,7 +297,7 @@ class RuntimeExecutor:
         if not self._take_end(call, ticket.ticket_id, temp, "done"):
             raise _cancelled(ticket, call)
         # a later session applies nothing of a job that ends with main
-        keep = None if granted.ends_with_main else jobs.keep_effect(self.context, ticket.ticket_id)
+        keep = None if granted.ends_with_main else jobs.keep_effects(self.context, ticket.ticket_id)
         outcome = _applied(self.context, ticket, result, worker, keep)
         return self._temps.value_of(outcome, temp, result.value_file)
 
@@ -621,7 +621,7 @@ def _applied(
     ticket: Ticket,
     result: RuntimeResult,
     worker: Worker,
-    keep: Callable[[int, ExecutionResult], None] | None = None,
+    keep: Callable[[Mapping[int, ExecutionResult]], None] | None = None,
 ) -> Outcome:
     """The worker's result applied here, with what went wrong around it on the channel; `keep`
     keeps what each effect gave, as main may be killed before the job's end was told."""

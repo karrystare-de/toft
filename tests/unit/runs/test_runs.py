@@ -8,9 +8,11 @@ import json
 import logging
 import os
 import os.path
+import sqlite3
 import subprocess
 import sys
 import warnings
+from contextlib import closing
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -521,6 +523,29 @@ def test_run_ids_and_at_last_run_complete_in_the_shell(s, capsys):
         assert main(["_complete", "--tenant", "acme", "runs", op, ""]) == 0
         words = capsys.readouterr().out.split()
         assert top.run_id in words and "@last-run" in words and "@last" not in words
+
+
+def test_the_filters_complete_with_what_history_has(s, home, capsys):
+    def offered(*words: str) -> list[str]:
+        assert main(["_complete", "--tenant", "acme", "runs", *words]) == 0
+        return capsys.readouterr().out.split()
+
+    assert offered("list", "--module", "") == []  # nothing ran yet
+    ok(s.dispatch("probe.parent"))
+    with closing(sqlite3.connect(home / "tenants/acme/catalogs/runs.sqlite")) as con, con:
+        con.execute(  # a child's, whose runtime was removed since
+            "UPDATE runs SET runtime = 'gone', environment = 'prod' WHERE parent_run_id IS NOT NULL"
+        )
+    for op in ("list", "counts"):
+        assert offered(op, "--module", "") == ["probe"]
+        assert offered(op, "--runtime", "") == ["gone", "main"]
+        assert offered(op, "--in-environment", "") == ["-", "prod"]
+        assert {"probe.parent", "runs.list"} <= set(offered(op, ""))
+        assert offered(op, "probe.paren") == ["probe.parent"]
+    listed = ok(s.dispatch("runs.list", runtime="gone", all=True))["runs"]
+    assert {run["operation"] for run in listed} == {"probe.nest", "probe.ok"}
+    for filters in ({"runtime": "nosuch"}, {"module": "nosuch"}, {"in_environment": "nosuch"}):
+        assert ok(s.dispatch("runs.list", **filters))["runs"] == []  # refuses nothing
 
 
 # -- the CLI ----------------------------------------------------------------------------------
