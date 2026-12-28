@@ -64,6 +64,7 @@ class TagManyParams(ManyParams):
         metadata={
             "help": "Tags: several words, or comma-separated text (a,b); a nested one whole "
             "(oracle/performance), in any case: it is saved as the level spells it already.",
+            "complete": "tag",
             "unrecorded": True,
         }
     )

@@ -96,7 +96,7 @@ class NameFinder:
             {
                 f"{r[source.field]}{source.suffix}"
                 for r in records
-                if source.field in r and all(r.get(k) == v for k, v in wanted)
+                if r.get(source.field) is not None and all(r.get(k) == v for k, v in wanted)
             }
         )
 

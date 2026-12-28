@@ -163,7 +163,12 @@ class MoveParams(Params):
     scope: str = field(metadata=SCOPE_FIELD)
     under: str = field(
         default="",
-        metadata={"help": "The group to move it into (default: the top level).", "ask": False},
+        metadata={
+            "help": "The group to move it into (default: the top level).",
+            "ask": False,
+            "complete": "scope",
+            "makes": True,
+        },
     )
     dry_run: bool = field(default=False, metadata={"help": "Only say what would change."})
 

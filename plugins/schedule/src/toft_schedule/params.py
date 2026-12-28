@@ -89,7 +89,9 @@ class CreateParams(Params):
     )
     repeat: str | None = _given(REPEAT_HELP)
     clock: str | None = _given(f"{CLOCK_HELP} Default: here.")
-    about: list[str] | None = _words(f"{ABOUT_HELP} Comma-separated, or repeated.")
+    about: list[str] | None = _words(
+        f"{ABOUT_HELP} Comma-separated, or repeated.", complete="artifact"
+    )
     description: str | None = _words(DESCRIPTION_HELP, piped=True)
 
 
@@ -120,7 +122,7 @@ class UpdateParams(EntryParams):
     repeat: str | None = _given(f"{REPEAT_HELP} none makes it repeat no more.")
     clock: str | None = _given(CLOCK_HELP)
     about: list[str] | None = _words(
-        f"{ABOUT_HELP} These in the place of those it has; none: none."
+        f"{ABOUT_HELP} These in the place of those it has; none: none.", complete="artifact"
     )
     description: str | None = _words(f"{DESCRIPTION_HELP} '' clears it.", piped=True)
     seen: str | None = _given(

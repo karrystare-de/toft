@@ -108,7 +108,9 @@ def test_an_item_is_a_read_only_mapping_whose_keys_are_attributes():
     )
     assert item["items"] == 3  # a mapping method's name is reached by key
     assert "name" in dir(item)
-    with pytest.raises(AttributeError, match="fields: name, items"):
+    with pytest.raises(
+        AttributeError, match=r"no field 'nmae'\. Did you mean `name`\? Fields: items, name\."
+    ):
         item.nmae  # noqa: B018
     with pytest.raises(TypeError):
         item["name"] = "beta"  # type: ignore[index]

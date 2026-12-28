@@ -23,7 +23,7 @@ from typing import Any, Protocol, get_args
 from toft.contracts import Issue
 from toft.core.classification import Classification, strictest
 from toft.core.config import Config
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import name_problem
 from toft.core.paths import LONG_PATHS_HINT, Seen, path_too_long
 from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
@@ -343,7 +343,7 @@ def _one(params: SourceParams, found: Place) -> tuple[Input, Classification]:
 def _pattern(params: SourceParams, found: Place) -> Found:
     folder, wanted = found.path, relative(params)
     if not folder.is_dir():
-        raise not_found(params, wanted, [])
+        raise not_found(params, wanted, [], no_folder(folder))
     entries, links = _matching(folder, str(params.name))
     if not entries:
         raise not_found(params, wanted, file_names(folder))
@@ -511,7 +511,22 @@ def _missing(params: SourceParams, path: ScopedPath, label: str) -> HandlerError
         return _invalid(
             f"{params.scope}:{label} is not a regular file", "Name a regular file.", "NOT_A_FILE"
         )
-    return not_found(params, label, file_names(path.parent))
+    return not_found(params, label, file_names(path.parent), no_folder(path.parent))
+
+
+def no_folder(folder: ScopedPath) -> str:
+    """Which folder on the way to `folder` is not there, with a close name beside it; "" when
+    each is there."""
+    if folder.exists():
+        return ""
+    while not folder.parent.exists():
+        folder = folder.parent
+    try:
+        beside = [e.name for e in folder.parent.iterdir() if e.note is None and e.is_dir()]
+    except (OSError, HandlerError):  # the search that is named next says why
+        beside = []
+    near = did_you_mean(folder.name, beside)
+    return f"It has no folder `{folder.name}`. " + (f"{near} " if near else "")
 
 
 def file_names(folder: ScopedPath) -> list[str]:
@@ -527,17 +542,20 @@ def file_names(folder: ScopedPath) -> list[str]:
         return []
 
 
-def not_found(params: SourceParams, wanted: str, names: list[str]) -> HandlerError:
+def not_found(
+    params: SourceParams, wanted: str, names: list[str], folder: str = ""
+) -> HandlerError:
     """FILE_NOT_FOUND for `wanted` (the file or pattern, with its folder) in the scope, with
-    up to three close names from its folder's files, what `[` does in a name, and the search
-    that lists the folder."""
+    what `no_folder` says of its folder, up to three close names from the folder's files, what
+    `[` does in a name, and the search that lists the folder."""
     near = close_names(str(params.name), names)
     listing = f"toft storage search --scope {params.scope} --name '*'"
     return HandlerError(
         ErrorCategory.NOT_FOUND,
         "FILE_NOT_FOUND",
         f"no file {wanted} in {params.scope}",
-        (f"Did you mean {', '.join(f'`{n}`' for n in near)}? " if near else "")
+        folder
+        + (f"Did you mean {', '.join(f'`{n}`' for n in near)}? " if near else "")
         + bracket_note(str(params.name))
         + f"To list the files: {listing}",
     )

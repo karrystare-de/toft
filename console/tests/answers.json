@@ -19866,7 +19866,7 @@
           "secret": false,
           "confirm": false,
           "asked": false,
-          "names": false,
+          "names": true,
           "names_need": [],
           "names_typed": false,
           "stood_in_by": []

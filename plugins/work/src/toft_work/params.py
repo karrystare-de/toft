@@ -92,7 +92,7 @@ class CreateParams(Params):
         "The initiative it belongs to (toft work initiatives): its name or its id."
     )
     description: str | None = _words(DESCRIPTION_HELP, piped=True)
-    tags: list[str] | None = _words("Its tags (comma-separated, or repeated).")
+    tags: list[str] | None = _words("Its tags (comma-separated, or repeated).", complete="tag")
 
 
 Said = Literal["day", "priority", "tag"]  # what a line's end can say of a task
@@ -127,7 +127,9 @@ class AddParams(Params):
         "The initiative it belongs to (toft work initiatives): its name or its id."
     )
     description: str | None = _words("What else there is to say of it.")
-    tags: list[str] | None = _words("Tags beside those in the line (comma-separated, or repeated).")
+    tags: list[str] | None = _words(
+        "Tags beside those in the line (comma-separated, or repeated).", complete="tag"
+    )
     unsorted: bool = field(
         default=False,
         metadata={"help": "It waits in the inbox to be sorted.", "internal": True},

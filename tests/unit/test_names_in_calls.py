@@ -25,6 +25,7 @@ NO_THING = {
     "document_kind": "a level's setting, which a document's own module refuses",
     "document_template": "every level has the templates",
     "dropped_table": "a place in the trash, by a number of its own",
+    "environment": "a word of a profile's, and a profile of another level has its own",
     "feature": "toft's own",
     "file": "a file, in the scope that is named beside it",
     "link_type": "every level has them",
@@ -38,9 +39,11 @@ NO_THING = {
     "run": "a run is in the history of its level alone",
     "scope_path": "a file, in the scope that is named beside it",
     "session": "a session is of its level alone",
+    "tag": "a word, which a level needn't have to take it",
     "task": "a project's, in the scope that is named beside it",
     "tenant": "a level itself",
     "trashed": "an entry of the trash of its level alone, by an id of its own",
+    "view": "a level's own way to look at its list, which no preset names",
     "waiting": "a capture that waits in the Inbox of its level alone",
 }
 REVISED = frozenset({"query", "pipeline", "document"})

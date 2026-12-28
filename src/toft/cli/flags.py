@@ -41,7 +41,10 @@ TENANT = GlobalFlag(
     in_tenant=True,
 )
 ENVIRONMENT = GlobalFlag(
-    "environment", "environment, e.g. dev or prod (default: TOFT_ENVIRONMENT)", in_tenant=True
+    "environment",
+    "environment, e.g. dev or prod (default: TOFT_ENVIRONMENT)",
+    complete="environment",
+    in_tenant=True,
 )
 JSON = GlobalFlag("json", "print the result contract as JSON", takes_value=False)
 GLOBALS = (TENANT, ENVIRONMENT, JSON)

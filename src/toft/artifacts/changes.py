@@ -34,6 +34,7 @@ from toft.dispatch import Request
 TAGS = {
     "help": "Tags: several words, or comma-separated text (a,b); nest one with / "
     "(oracle/performance). Kept in any case, each once.",
+    "complete": "tag",
     "positional": True,
     "unrecorded": True,
 }
@@ -134,7 +135,10 @@ class LinkParams(Params):
     )
     source_type: str | None = field(
         default=None,
-        metadata={"help": "The type of the source, when two types have an artifact of its name."},
+        metadata={
+            "help": "The type of the source, when two types have an artifact of its name.",
+            "complete": "artifact_type",
+        },
     )
     revision: str = field(
         default="", metadata={"help": "Which revision of the target is meant.", "internal": True}

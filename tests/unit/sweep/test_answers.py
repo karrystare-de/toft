@@ -13,20 +13,18 @@ from toft.api import facade_result, table_html
 from toft.cli.render import exit_code, json_text, render
 from toft.contracts import ExecutionResult
 from toft.dispatch import Returns
-from toft.session import operations
 
-from .calls import PASSPHRASE, VALUES
+from .calls import PASSPHRASE, VALUES, shown
 from .level import PLANTED, Place
 
-# one that a person runs, and that main knows the params of
-OPERATIONS = [o for o in operations() if not (o.hidden or o.child_only or o.late)]
+OPERATIONS = shown()
 COLOUR = re.compile(r"\x1b\[")
 FINDS = 5  # the exit code of a doctor that found something
 
 
 def in_a_cell(at: Place, result: ExecutionResult) -> tuple[str, str]:
     """What a notebook shows of the call, and what a plain Python prompt does."""
-    if at.info.returns is Returns.REPORT:
+    if at.info.returns in (Returns.REPORT, Returns.PREVIEW):
         shown = facade_result(result, at.info, None)  # type: ignore[arg-type]
         return shown._repr_html_(), repr(shown)
     with at.session() as s:  # a fetch: its rows are no part of what was printed

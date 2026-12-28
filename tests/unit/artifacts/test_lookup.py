@@ -27,6 +27,8 @@ def test_get_takes_an_id_a_unique_first_part_or_a_type_and_name(s):
     e = err(s.dispatch("artifacts.get", id="Sales Reprot"), "ARTIFACT_NOT_FOUND")
     assert "Did you mean `Sales Report`?" in e.hint
     err(s.dispatch("artifacts.get", type="report", name="notes 1"), "ARTIFACT_NOT_FOUND")
+    e = err(s.dispatch("artifacts.get", type="note", name="notse 1"), "ARTIFACT_NOT_FOUND")
+    assert "Did you mean `notes 1`?" in e.hint
     e = err(s.dispatch("artifacts.get"), "INVALID_PARAMS")
     assert "--name" in e.hint
 

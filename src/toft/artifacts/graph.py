@@ -32,6 +32,7 @@ from toft.artifacts.reads import (
 )
 from toft.contracts import Issue
 from toft.core.errors import did_you_mean
+from toft.core.ids import is_id
 from toft.core.personal import PREFIX
 from toft.core.search import check_limit
 from toft.dispatch import Level, Request
@@ -541,8 +542,9 @@ def counts(
 
 
 class GraphFilters(Read):
-    """What `--kinds` and `--link-types` take, for completion: what each artifact the call reads is
-    called, and the types there are of a link."""
+    """What `--kinds`, `--link-types` and `--tags` take, for completion: what each artifact the call
+    reads is called, the types there are of a link, and each tag that somebody gave an artifact,
+    with those it is nested in: none of toft's own (`lake-<id>`, `trash-<id>`)."""
 
     name = "artifacts.graph_filters"
     params_cls = NoParams
@@ -551,9 +553,18 @@ class GraphFilters(Read):
 
     def run(self, levels: Levels, p: NoParams, r: Request) -> Report:
         kinds = {kind for at in levels.readable() for kind in at.catalog.kinds()}
+        used = {
+            part
+            for at in levels.readable()
+            for tags, _ in at.catalog.tagged(Filter(status=None))
+            for tag in tags
+            if not is_id(tag.rpartition("-")[2])
+            for part in above(tag)
+        }
         return {
             "kinds": [{"kind": one} for one in sorted(kinds)],
             "link_types": [{"type": one} for one in LINK_TYPES],
+            "tags": [{"tag": one} for one in sorted(used)],
         }
 
 

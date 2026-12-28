@@ -100,7 +100,7 @@ class AddParams(Params):
         default=None,
         metadata={"help": _SECRET_HELP, "secret": True, "ask": True, "mends": _SECRET_CODES},
     )
-    tag: str | None = field(default=None, metadata={"help": _TAG_HELP})
+    tag: str | None = field(default=None, metadata={"help": _TAG_HELP, "complete": "environment"})
     connector: Mapping[str, Any] = field(
         default_factory=dict,
         metadata={
@@ -150,7 +150,11 @@ class EditParams(Params):
         },
     )
     tag: str | None = field(
-        default=None, metadata={"help": "A new environment; '' makes it none (every session)."}
+        default=None,
+        metadata={
+            "help": "A new environment; '' makes it none (every session).",
+            "complete": "environment",
+        },
     )
     classification: Classification | None = field(default=None, metadata={"help": _CLASS_HELP})
 
@@ -158,7 +162,8 @@ class EditParams(Params):
 @dataclass(frozen=True, kw_only=True)
 class ListParams(Params):
     tag: str | None = field(
-        default=None, metadata={"help": "Only the profiles of this environment."}
+        default=None,
+        metadata={"help": "Only the profiles of this environment.", "complete": "environment"},
     )
 
 

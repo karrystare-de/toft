@@ -60,6 +60,7 @@ def _tags() -> Any:
         default=None,
         metadata={
             "help": "Tags, comma-separated or one a flag; nest one with / (oracle/scn).",
+            "complete": "tag",
             "unrecorded": True,
         },
     )
@@ -186,6 +187,7 @@ class ListParams(Params):
         default=None,
         metadata={
             "help": "Only those with each of these tags, or one nested under it.",
+            "complete": "tag",
             "unrecorded": True,
         },
     )
@@ -283,6 +285,7 @@ class SearchParams(Params):
         default=None,
         metadata={
             "help": "Only those with each of these tags, or one nested under it.",
+            "complete": "tag",
             "unrecorded": True,
         },
     )

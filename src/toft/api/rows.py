@@ -10,7 +10,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, overload
 
 from toft.core.arrow import lengths_said
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, with_names
 
 if TYPE_CHECKING:
     import pyarrow
@@ -227,7 +227,7 @@ class Item(_Table, Mapping[str, Any]):
         try:
             return data[name]
         except KeyError:
-            raise AttributeError(f"no field {name!r}; fields: {', '.join(data)}") from None
+            raise AttributeError(with_names(f"no field {name!r}.", name, data, "Fields")) from None
 
     def __dir__(self) -> list[str]:
         return [*super().__dir__(), *self._data]

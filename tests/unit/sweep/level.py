@@ -101,15 +101,16 @@ class Level:
     def __init__(self, folder: Path, ids: dict[str, Any], secrets: MemorySecrets) -> None:
         self.folder, self.ids, self.secrets = folder, ids, dict(secrets.entries)
         self._kept = folder.with_name(folder.name + "-kept")
-        shutil.copytree(folder, self._kept)
+        shutil.copytree(folder, self._kept, symlinks=True)
         self._made = self._files()
 
     def _files(self) -> dict[Path, tuple[int, int]]:
         found = {}
-        for at, _, names in os.walk(self.folder):
-            for name in names:
+        for at, folders, names in os.walk(self.folder):
+            links = [name for name in folders if Path(at, name).is_symlink()]
+            for name in (*names, *links):
                 file = Path(at, name)
-                seen = file.stat()
+                seen = file.lstat()  # a link is itself: on Linux a project's temp has one to uv
                 found[file] = (seen.st_size, seen.st_mtime_ns)
         return found
 
@@ -120,12 +121,15 @@ class Level:
     def as_it_was(self) -> None:
         now = self._files()
         for file in now.keys() - {f for f, mark in self._made.items() if now.get(f) == mark}:
-            file.chmod(stat.S_IWRITE)  # Git's objects and a template's README are read-only
+            if not file.is_symlink():
+                file.chmod(stat.S_IWRITE)  # Git's objects and a template's README are read-only
             file.unlink()
         for file, mark in self._made.items():
             if now.get(file) != mark:
                 file.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(self._kept / file.relative_to(self.folder), file)
+                shutil.copy2(
+                    self._kept / file.relative_to(self.folder), file, follow_symlinks=False
+                )
         for at, folders, _ in os.walk(self.folder, topdown=False):
             for name in folders:
                 if not (self._kept / Path(at, name).relative_to(self.folder)).exists():
@@ -151,11 +155,13 @@ def stand_ins(monkeypatch: pytest.MonkeyPatch, folder: Path) -> Iterator[None]:
     monkeypatch.setattr("toft_mail.engines.open_transport", lambda: post)
     monkeypatch.setattr("toft_transfer.engines.open_ssh", lambda timeout_s: sftp)
     uv = folder / ("uv.exe" if sys.platform == "win32" else "uv")
-    uv.touch()
+    if not uv.exists():  # a touch would change a file of the level
+        uv.touch()
     monkeypatch.setattr(projects, "find_uv", lambda: str(uv))
     uv_run = FakeUv()
     uv_run.writes["pip list"] = b"[]"
     monkeypatch.setattr(projects, "spawn", uv_run)
+    monkeypatch.setattr(jupyter, "find_code", lambda: "code")
     monkeypatch.setattr(jupyter, "launch", lambda argv, *, cwd, env=None: 0)
 
     def edits(command: list[str], file: str, folder: str | Path, meanwhile: Any) -> int:
@@ -227,6 +233,8 @@ def _more(s: Session, folder: Path, there: dict[str, str]) -> dict[str, Any]:
         do("vault.add", name=profile, platform=platform, settings=settings, secret=PLANTED)
     do("vault.add", name="old_profile", platform="sqlite", settings={"path": "old.db"})
     do("vault.archive", name="old_profile")
+    do("vault.add", name="far", platform="sqlite", settings={"path": "far.db"}, tag="prod")
+    do("artifacts.views", action="save", name="mine", filter={"type": "document"})
     ids["table"] = do("db.names", profile="app").report["tables"][0]["number"]
     raw = Path(do("storage.path", scope="raw").report["path"])
     (raw / "orders.csv").write_text("id,note\n1,a\n2,b\n", "utf-8")
@@ -327,7 +335,8 @@ class Place:
         self.call("runtimes.create", name="dev", features=["echo"]).raise_for_error()
 
     def session(self) -> Session:
-        if self.operation.startswith("runtimes."):  # `inline_session` has a stand-in for them
+        # `inline_session` has a stand-in for the runtimes, which has no list of the kits
+        if self.operation.startswith(("runtimes.", "toolkit.")):
             vault = VaultConfig(secret_store=self.secrets, clipboard=MemoryClipboard())
             return Session("acme", configs={"vault": vault})
         return a_session("acme", self.secrets)

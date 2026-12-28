@@ -172,6 +172,9 @@ def test_pack_a_name_that_matches_nothing_is_not_found(s, work):
     assert "in/*.parquet" in e.message
     e = refused(s, pack(s, "nowhere", "a.csv"), "FILE_NOT_FOUND", work)
     assert "no folder nowhere in raw" in e.message
+    assert e.hint.startswith("It has no folder `nowhere`. To list ")
+    e = refused(s, pack(s, "inn/2026/12", "a.csv"), "FILE_NOT_FOUND", work)
+    assert e.hint.startswith("It has no folder `inn`. Did you mean `in`? ")
     (folder(s) / "in" / "empty").mkdir()
     e = refused(s, pack(s, "in", "empty"), "FILE_NOT_FOUND", work)
     assert "nothing to pack" in e.message

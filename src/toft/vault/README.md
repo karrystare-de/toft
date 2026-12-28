@@ -75,7 +75,7 @@ run and asks the keyring nothing:
 - `check_settings`: whether settings that are typed may be kept, by the rule below.
 
 Every profile is an artifact of type `profile`, so a name argument takes `@last` (the profile
-added or changed last) and Tab completes the names. Names are compared without case, as
+added or changed last) and Tab completes the names, and the environments there are. Names are compared without case, as
 artifacts compare theirs: with `erp` active, `vault add Erp` is `PROFILE_EXISTS` naming
 `erp`, `vault show ERP` shows `erp`, and an import's `ERP` is a conflict.
 

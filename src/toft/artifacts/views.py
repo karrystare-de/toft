@@ -56,7 +56,11 @@ class ViewsParams(Params):
     )
     name: str | None = field(
         default=None,
-        metadata={"help": "The view's name (save, delete, pin, unpin).", "positional": True},
+        metadata={
+            "help": "The view's name (save, delete, pin, unpin).",
+            "positional": True,
+            "complete": "view",
+        },
     )
     id: str | None = field(
         default=None,

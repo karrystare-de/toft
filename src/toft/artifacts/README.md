@@ -33,7 +33,7 @@ s.artifacts.link(source="work/q4", type="derived_from", target=q3.id)  # linked 
 s.close()
 ```
 
-Every command takes `--json`, and the shell completes artifact names (Tab after
+Every command takes `--json`, and the shell completes artifact names, tags and saved views (Tab after
 `toft artifacts get`), artifact types (after `--type`), stages, levels and link types.
 
 ## What an artifact holds

@@ -151,6 +151,13 @@ def test_recent_refuses_a_field_type_no_module_lists(s):
     err(s.dispatch("artifacts.recent", of="nothing"), "INVALID_PARAMS")
 
 
+def test_recent_and_get_refuse_a_type_that_no_module_has_with_the_one_meant(s):
+    for params in ({"type": "note,reprot"}, {"type": "reprot", "name": "x"}):
+        operation = "artifacts.get" if "name" in params else "artifacts.recent"
+        e = err(s.dispatch(operation, **params), "INVALID_PARAMS")
+        assert "'reprot'" in e.message and "Did you mean `report`?" in e.hint
+
+
 def test_at_last_in_a_project_field_names_the_last_project(s):
     ok(s.dispatch("storage.create", scope="first", kind="project"))
     ok(s.dispatch("storage.create", scope="second", kind="project"))

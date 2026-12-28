@@ -9,6 +9,9 @@ from typing import Any
 
 import pyarrow as pa
 
+from toft.dispatch import OperationInfo
+from toft.session import operations
+
 from ..test_reads_only import CASES
 
 PASSPHRASE = "Zq8planted-passphrase"  # of each backup and export: in no answer, run or log
@@ -276,6 +279,12 @@ VALUES: dict[str, Any] = {
     "files.write": pa.table({"id": [1, 2]}),
     "storage.write_file": b"text",
 }
+
+
+def shown() -> list[OperationInfo]:
+    """Each operation that a person runs and that main knows the params of. A kit's own tests run
+    it (`plugins/toolkit/tests/test_every_kit.py`), as its params are in its script."""
+    return [o for o in operations() if not (o.hidden or o.child_only or o.late)]
 
 
 def call_of(operation: str) -> dict[str, Any]:
