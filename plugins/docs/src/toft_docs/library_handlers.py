@@ -29,9 +29,9 @@ from toft_docs.library_catalog import LibraryRow
 from toft_docs.library_params import (
     LIBRARY_FILE,
     LibraryListParams,
-    LibraryParams,
     LibraryRenameParams,
     LibrarySourceParams,
+    ReadLibraryParams,
 )
 from toft_docs.library_titles import LibraryTitles
 from toft_docs.listing import levels_read
@@ -156,9 +156,9 @@ class LibraryShow(LibraryRead):
     """Show what the library keeps of a file: its type and size, its source, and where it is."""
 
     name = "docs.library_show"
-    params_cls = LibraryParams
+    params_cls = ReadLibraryParams
 
-    def on_handle(self, request: Request[LibraryParams]) -> Outcome:
+    def on_handle(self, request: Request[ReadLibraryParams]) -> Outcome:
         found = self.library.named(request.params.file)
         return Outcome(report=details(self.library, found))
 

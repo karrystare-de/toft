@@ -67,6 +67,13 @@ class PackagesParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class RemoveParams(PackagesParams):
+    packages: tuple[str, ...] = field(
+        metadata=_PACKAGES | {"help": "The packages to take out, by name, e.g. polars."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class UpgradeParams(PackagesParams):
     packages: tuple[str, ...] = field(
         default=(),
@@ -260,10 +267,10 @@ class Remove(PackageHandler):
     """Remove packages from the project (uv remove), then sync its venv."""
 
     name = "storage.remove"
-    params_cls = PackagesParams
+    params_cls = RemoveParams
     history_keys = ("exit_code",)
 
-    def before(self, p: PackagesParams, row: ScopeRow, folder: ProjectFolder) -> None:
+    def before(self, p: RemoveParams, row: ScopeRow, folder: ProjectFolder) -> None:
         _need_packages(p, row.name, "remove")
 
     def asks(self, p: PackagesParams, first: None) -> putback.Asked:

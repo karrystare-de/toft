@@ -17,9 +17,9 @@ Plugin `toft-db` (import `toft_db`), module `db`.
 | `db.connector_schema` | main | S0 | List a platform's connector fields and settings; test the ones given (vault.add, vault.edit). |
 | `db.doctor` | main | S0 | List the names that are kept of profiles that are gone; --repair forgets them. |
 | `db.download` | runtime | S1 | Write the rows of a query, or the DDL of objects, as files into a scope. |
-| `db.fetch_all` | runtime | S0 | Fetch every row as one table, up to `max_rows`. |
-| `db.fetch_many` | runtime | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
-| `db.fetch_one` | runtime | S0 | Fetch the first row as a one-row table, then close the source. |
+| `db.fetch_all` | runtime | S0 | Fetch all rows as one table, up to `max_rows`, or write them to a lake table. |
+| `db.fetch_many` | runtime | S0 | Fetch the rows in batches of `size`: a cursor gives the next one until it is closed. |
+| `db.fetch_one` | runtime | S0 | Fetch the first row alone, as a table of one row. |
 | `db.forget_names` | main | S1 | Forget the names that are kept of a profile's tables and columns. |
 | `db.keep_columns` | main | S1 | Keep the columns a job read of one table, unless it came too late. |
 | `db.keep_names` | main | S1 | Put the names a job read in the place of the profile's old ones, unless it came too late. |

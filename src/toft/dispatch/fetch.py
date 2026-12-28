@@ -755,15 +755,16 @@ def _fetch_config(config: ModuleConfig, module: str) -> FetchConfig:
     return config
 
 
-def _allow_classification_field() -> tuple[str, Any, Any]:
-    text = (
-        "Let the target `to=` writes take data up to this level, for this call. Not without `to`."
-    )
+def _allow_classification_field(help: str) -> tuple[str, Any, Any]:
     return (
         "allow_classification",
         Classification | None,
-        field(default=None, metadata={"help": text}),
+        field(default=None, metadata={"help": help}),
     )
+
+
+# fetch_one and fetch_many write nothing: they take the param to say so, and refuse any value
+_NOT_HERE = "Only for fetch_all with `to`. Leave it out: rows are returned at any level."
 
 
 def _no_target_level(params: Any, module: str) -> None:
@@ -782,11 +783,11 @@ def _no_target_level(params: Any, module: str) -> None:
 
 class FetchOne(_Verb):
     op = "fetch_one"
-    help_line = "Fetch the first row as a one-row table, then close the source."
+    help_line = "Fetch the first row alone, as a table of one row."
 
     @classmethod
     def own_fields(cls) -> list[tuple[str, Any, Any]]:
-        return [_allow_classification_field()]
+        return [_allow_classification_field(_NOT_HERE)]
 
     def first_rows(self, params: Params) -> int | None:
         return 1
@@ -804,7 +805,7 @@ class FetchMany(_Verb):
     op = "fetch_many"
     returns = Returns.CURSOR
     help_line = (
-        "Open a cursor and fetch its first `size` rows; use it from one thread for the rest."
+        "Fetch the rows in batches of `size`: a cursor gives the next one until it is closed."
     )
 
     @classmethod
@@ -812,7 +813,7 @@ class FetchMany(_Verb):
         size = field(
             default=None, metadata={"help": "Rows per batch (default: the module's fetch_size)."}
         )
-        return [("size", int | None, size), _allow_classification_field()]
+        return [("size", int | None, size), _allow_classification_field(_NOT_HERE)]
 
     @classmethod
     def validate_params(cls, params: Any) -> None:
@@ -842,7 +843,7 @@ class FetchMany(_Verb):
 
 class FetchAll(_Verb):
     op = "fetch_all"
-    help_line = "Fetch every row as one table, up to `max_rows`."
+    help_line = "Fetch all rows as one table, up to `max_rows`, or write them to a lake table."
     changes_with = (f"--{WRITE_TO}",)
 
     @classmethod
@@ -862,7 +863,10 @@ class FetchAll(_Verb):
             ),
             ("mode", WriteMode, meta("append", "How `to` is written (merge: by `keys`).")),
             ("keys", tuple[str, ...], meta((), "The key columns of a merge into `to`.")),
-            _allow_classification_field(),
+            _allow_classification_field(
+                "Let the lake table of `to` take data up to this level, for this call. Not "
+                "without `to`."
+            ),
             (TO_PARQUET, str | None, field(default=None, metadata={"internal": True})),
         ]
 

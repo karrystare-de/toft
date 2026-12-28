@@ -1202,7 +1202,7 @@ pipeline's last run. In `toft console`, Pipelines draws the steps of each run an
   killed is `interrupted`, and so is one that still ran when a backup was made and that backup
   was restored since. What a run in main wrote right before it was killed is listed, and linked
   to it, when the next session opens.
-- **One stopped or killed before that** is in run history alone (`toft runs list --operation
+- **One stopped or killed before that** is in run history alone (`toft runs list
   pipeline.run`): toft did not know yet which pipeline it was, and it did nothing. What finishes
   the session of a killed one warns of it (`RUN_NOT_INDEXED`).
 - **A dry run is not there.** Run history has it, with `dry_run` true. Nor is a call with a

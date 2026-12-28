@@ -24,9 +24,9 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.download` | main | S1 | Write every row of a lake table, or of one SELECT over the lakes, to a file in a scope. |
 | `dataset.drop` | main | S1 | Drop a lake table: move its folder, every version, to the trash and archive its artifact. |
 | `dataset.facts` | main | S0 | Tell of lake tables what a list of them shows, a part at a time. |
-| `dataset.fetch_all` | main | S0 | Fetch every row as one table, up to `max_rows`. |
-| `dataset.fetch_many` | main | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
-| `dataset.fetch_one` | main | S0 | Fetch the first row as a one-row table, then close the source. |
+| `dataset.fetch_all` | main | S0 | Fetch all rows as one table, up to `max_rows`, or write them to a lake table. |
+| `dataset.fetch_many` | main | S0 | Fetch the rows in batches of `size`: a cursor gives the next one until it is closed. |
+| `dataset.fetch_one` | main | S0 | Fetch the first row alone, as a table of one row. |
 | `dataset.history` | main | S0 | List a lake table's versions, newest first: when, what, rows, run, and if still readable. |
 | `dataset.inspect_tables` | runtime | S0 | Open each table of a lake with deltalake, for dataset.doctor --deep. |
 | `dataset.needs_runs` | main | S0 | Tell the last write and check of each table, and the last texts that ran over the lakes. |
@@ -38,7 +38,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.rule_query` | main | S0 | Write the SELECT that finds the rows that break a rule of a lake table's contract. |
 | `dataset.show` | main | S0 | Show a lake table: version, rows, files, columns, level, artifact, note and contract. |
 | `dataset.stats` | runtime | S0 | Summarize a lake table: each column's type, minimum, maximum, distinct and null counts. |
-| `dataset.tables` | main | S0 | List the lakes' tables: each folder that holds a Delta log, its level and artifact. |
+| `dataset.tables` | main | S0 | List the tables of the lakes, each with its classification and its artifact. |
 | `dataset.tally` | main | S0 | Count the lakes' tables and, when asked, how large they were on each day (modules only). |
 | `dataset.whereabouts` | main | S0 | Where the table of an artifact is: there, in the trash, or gone from it. |
 | `dataset.write` | main | S1 | Write rows to a lake table: append, overwrite or merge by key; the first write makes it. |

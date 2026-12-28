@@ -36,8 +36,7 @@ CLOCK_HELP = (
 DESCRIPTION_HELP = "What there is to say about it, in Markdown: an address to join it at, say."
 ABOUT_HELP = "What it is about: a document, a task or anything else, by its name or its id."
 ENTRY_FIELD: dict[str, Any] = {
-    "help": "An entry: its id, @last, or its title in any case when one entry has it. From a "
-    "tenant, personal:TITLE is one of personal's, to read.",
+    "help": "An entry: its id, @last, or its title in any case when one entry has it.",
     "positional": True,
     "complete": ENTRY,
     "unrecorded": True,
@@ -67,6 +66,10 @@ class EntryParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class ShowParams(EntryParams):
+    entry: str = field(
+        metadata=ENTRY_FIELD
+        | {"help": f"{ENTRY_FIELD['help']} From a tenant, personal:TITLE is one of personal's."}
+    )
     on: str | None = _on(
         "Of one that repeats, what that day has: 24 Dec, or the day and the time it has in its "
         "series, 2026-12-24T14:30."

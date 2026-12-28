@@ -432,7 +432,7 @@ def written(p: Writing, text: str, most: int) -> Text:
 
 
 class Draft(DocsChange):
-    """Autosave a document's text as its one draft; docs save keeps it as a version.
+    """Keep a document's text as its one draft, so that no crash loses it.
 
     It is made to be called every few seconds: it takes the id alone, adds nothing to run
     history, and changes one row. A text that comes after a later one of its writer's is not

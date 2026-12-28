@@ -37,7 +37,6 @@ class BoxParams(Params):
     name: str = ""
     to: str = ""
     text: str | None = None
-    theirs: str | None = None
     quiet: bool = False
 
 
@@ -51,7 +50,7 @@ class Box(Handler):
         p = request.params
         notes = NamedArtifacts(
             self.context, "note", "NOTE_NOT_FOUND", "toft box list",
-            quiet=p.quiet, personal_listing=p.theirs,
+            quiet=p.quiet,
         )  # fmt: skip
         if p.act == "register":
             made = self.context.dispatch(
@@ -279,18 +278,6 @@ def test_a_name_that_is_none_is_refused_with_the_closest(s, personal):
     assert hint == "List them: toft box list"  # personal reads no tenant
 
 
-def test_a_listing_of_personal_s_own_is_named_for_one_of_personal_s_alone(s, personal):
-    """For a plugin whose listing gives the call's own level only."""
-
-    def hint(session, name: str) -> str:
-        res = session.dispatch("box.do", act="found", name=name, theirs="toft box list --theirs")
-        return refusal(res)[1]
-
-    assert hint(s, "personal:orders") == "List them: toft box list --theirs"
-    assert hint(s, "orders") == "List them: toft box list"
-    assert hint(personal, "personal:orders") == "List them: toft box list"  # its own level
-
-
 def test_one_archived_or_superseded_says_what_became_of_it(s):
     old, new = do(s, "register", "old")["id"], do(s, "register", "new")["id"]
     ok(s.dispatch("artifacts.set_status", id=old, status="archived"))
@@ -376,17 +363,10 @@ def save(s, kind: str, name: str) -> str:
 
 
 @pytest.mark.parametrize(
-    ("kind", "lists", "lists_personal"),
-    [
-        (
-            "pipeline",
-            "toft artifacts find --type pipeline",
-            "toft artifacts find --type pipeline --name personal:",
-        ),
-        ("query", "toft query list", "toft query list"),
-    ],
+    ("kind", "lists"),
+    [("pipeline", "toft pipeline list"), ("query", "toft query list")],
 )
-def test_pipelines_and_queries_are_refused_alike(s, personal, kind, lists, lists_personal):
+def test_pipelines_and_queries_are_refused_alike(s, personal, kind, lists):
     """But for their noun, their code and the command that lists them."""
 
     def said(session, name: str) -> tuple[str, str]:
@@ -409,7 +389,7 @@ def test_pipelines_and_queries_are_refused_alike(s, personal, kind, lists, lists
     )  # fmt: skip
     assert said(s, "personal:ratez") == (
         f"there is no {kind} `personal:ratez` in personal",
-        f"Did you mean `personal:rates`? List them: {lists_personal}",
+        f"Did you mean `personal:rates`? List them: {lists}",
     )
     ok(s.dispatch("artifacts.set_status", id=old, status="archived"))
     assert said(s, "orders") == (f"the {kind} `orders` is archived", f"{active} {old} active")

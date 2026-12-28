@@ -35,8 +35,10 @@ class Finding:
 
 
 class Doctor(ProfileHandler):
-    """Test that the profiles are healthy: the secret store, each secret's entry, each
-    platform's plugin, the connector values and each profile's artifact. It changes nothing."""
+    """List what is wrong with the profiles and the secret store, each with its fix.
+
+    It looks at the store, each secret's entry, each platform's plugin, the connector values and
+    each profile's artifact, and changes nothing."""
 
     name = "vault.doctor"
     params_cls = NoParams

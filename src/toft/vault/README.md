@@ -44,7 +44,7 @@ Python keyword). Every command takes `--json`.
 | `copy PROFILE` | S1 | Put its secret on the clipboard for 30 seconds, and show it nowhere (see "Copy without showing"). |
 | `export --path FILE` | S1 | Write the active profiles, with their secrets, to a new file encrypted with a passphrase. |
 | `import --path FILE` | S1 | Read an export back, in this tenant or another. |
-| `doctor` | S0 | Test that the profiles are healthy; `toft doctor` runs it with every module's doctor. |
+| `doctor` | S0 | List what is wrong with the profiles and the secret store; `toft doctor` runs it with every module's doctor. |
 
 `resolve`, `secret`, `secret_env` and `restore_secrets` are hidden and child-only (`CHILD_ONLY` at the top
 level, and through the session's own `session_call` too: only a module's handler asks them),
@@ -159,7 +159,7 @@ keyring's tool.
 - Any error the keyring raises (a locked keyring, or Credential Manager's own errors) is
   `KEYRING_UNAVAILABLE`, naming the error's type only, and `vault doctor` reports it as one
   finding.
-- Tests never touch the real keychain: the root `conftest.py` points keyring at its fail
+- Tests never touch the real OS keyring: the root `conftest.py` points keyring at its fail
   backend, and `toft.testing.inline_session` gives the vault a `MemorySecrets`
   (`VaultConfig.secret_store`).
 

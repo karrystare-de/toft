@@ -100,10 +100,10 @@ CHANGED = "PRESET_CHANGED"
 LIST = "toft runs presets"
 # opens personal's catalog where it can be written, which brings it up to date
 UPGRADE = f"toft --tenant {PERSONAL} runs presets"
-NAME_HELP = (
-    "The preset's name: lower-case letters, digits, `_`, `.` and `-` (`daily-load`), or @last. "
-    "From a tenant, personal:NAME is one of personal's, to read."
+OWN_NAME_HELP = (
+    "The preset's name: lower-case letters, digits, `_`, `.` and `-` (`daily-load`), or @last."
 )
+NAME_HELP = f"{OWN_NAME_HELP} From a tenant, personal:NAME is one of personal's, to read."
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -116,7 +116,7 @@ class PresetSaveParams(NameParams):
     # its report keeps it, once nothing the call hides is in it
     name: str = field(
         metadata={
-            "help": NAME_HELP,
+            "help": OWN_NAME_HELP,
             "positional": True,
             "complete": ARTIFACT_TYPE,
             "unrecorded": True,
@@ -164,6 +164,9 @@ class PresetSaveParams(NameParams):
 
 @dataclass(frozen=True, kw_only=True)
 class PresetRunParams(AgainParams, NameParams):
+    name: str = field(
+        metadata={"help": OWN_NAME_HELP, "positional": True, "complete": ARTIFACT_TYPE}
+    )
     params: Mapping[str, Any] = call_params("name")
     saved_at: str | None = field(
         default=None,

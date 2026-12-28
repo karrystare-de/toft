@@ -16,9 +16,9 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
 |---|---|---|---|
 | `httpapi.connector_schema` | main | S0 | List a platform's connector fields and settings; test the ones given (vault.add, vault.edit). |
 | `httpapi.download` | runtime | S1 | Write the file an API answers with into a scope. |
-| `httpapi.fetch_all` | runtime | S0 | Fetch every row as one table, up to `max_rows`. |
-| `httpapi.fetch_many` | runtime | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
-| `httpapi.fetch_one` | runtime | S0 | Fetch the first row as a one-row table, then close the source. |
+| `httpapi.fetch_all` | runtime | S0 | Fetch all rows as one table, up to `max_rows`, or write them to a lake table. |
+| `httpapi.fetch_many` | runtime | S0 | Fetch the rows in batches of `size`: a cursor gives the next one until it is closed. |
+| `httpapi.fetch_one` | runtime | S0 | Fetch the first row alone, as a table of one row. |
 | `httpapi.probe` | runtime | S0 | Test a profile: send one GET to its base_url and say what the API answers. |
 
 ## Features

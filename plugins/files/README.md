@@ -14,13 +14,13 @@ Plugin `toft-files` (import `toft_files`), module `files`.
 
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
-| `files.fetch_all` | runtime | S0 | Fetch every row as one table, up to `max_rows`. |
-| `files.fetch_many` | runtime | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
-| `files.fetch_one` | runtime | S0 | Fetch the first row as a one-row table, then close the source. |
+| `files.fetch_all` | runtime | S0 | Fetch all rows as one table, up to `max_rows`, or write them to a lake table. |
+| `files.fetch_many` | runtime | S0 | Fetch the rows in batches of `size`: a cursor gives the next one until it is closed. |
+| `files.fetch_one` | runtime | S0 | Fetch the first row alone, as a table of one row. |
 | `files.pack` | main | S1 | Pack files and folders of a scope into a zip in a scope; skips links, refuses lakes. |
 | `files.show` | main | S0 | Look at a file in a scope: its kind, size and level, and a preview of what it holds. |
 | `files.unpack` | main | S1 | Unpack a zip or tar archive into a scope; refuses links, unsafe paths, bombs and lakes. |
-| `files.write` | main | S1 | Write the call's value, an Arrow table or stream, to a file in a scope. |
+| `files.write` | main | S1 | Write rows from Python, an Arrow table or stream, to a file in a scope. |
 
 ## Features
 

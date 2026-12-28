@@ -21,8 +21,7 @@ START_HELP = "The day it starts: 24 Dec, 2026-12-24, fri, tomorrow or next week.
 END_HELP = "The day it is to end, no sooner than it starts."
 GOAL_HELP = "What is to be so once it is done, in a sentence or two."
 INITIATIVE_FIELD: dict[str, Any] = {
-    "help": "An initiative: its id, its name in any case, or @last. From a tenant, "
-    "personal:NAME is one of personal's, to read.",
+    "help": "An initiative: its id, its name in any case, or @last.",
     "positional": True,
     "complete": INITIATIVE,
     "unrecorded": True,
@@ -66,6 +65,14 @@ class InitiativeParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class ShowParams(InitiativeParams):
+    initiative: str = field(
+        metadata=INITIATIVE_FIELD
+        | {"help": f"{INITIATIVE_FIELD['help']} From a tenant, personal:NAME is one of personal's."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class CreateParams(Params):
     name: str = field(
         metadata={
@@ -85,7 +92,8 @@ class CreateParams(Params):
 class UpdateParams(InitiativeParams):
     name: str | None = field(default=None, metadata={"help": "Its new name.", "unrecorded": True})
     goal: str | None = field(
-        default=None, metadata={"help": f"Its new goal. {GOAL_HELP}", "unrecorded": True}
+        default=None,
+        metadata={"help": "Its new goal: what is to be so once it is done.", "unrecorded": True},
     )
     start: str | None = field(default=None, metadata={"help": f"{START_HELP} none takes it away."})
     end: str | None = field(default=None, metadata={"help": f"{END_HELP} none takes it away."})

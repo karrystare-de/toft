@@ -126,7 +126,7 @@ class ListParams(Params):
         default=None,
         metadata={"help": "Only scopes of this kind (temp scopes are listed only by it)."},
     )
-    status: Status | None = field(default=None, metadata={"help": "Only scopes with it."})
+    status: Status | None = field(default=None, metadata={"help": "Only scopes with this status."})
     under: str | None = field(
         default=None,
         metadata={"help": "Only scopes in this group, e.g. work.", "complete": "scope"},
@@ -209,7 +209,7 @@ class GcParams(Params):
         default=None,
         metadata={
             "help": "Empty what went to the trash at least this long ago, e.g. 7d, 12h, 30m "
-            "or 0s (default: StorageConfig.trash_days, 7d)."
+            "or 0s (default: 7d)."
         },
     )
     only: tuple[str, ...] | None = field(
@@ -1032,7 +1032,7 @@ class TempHeld(_Temp):
 
 
 class Doctor(StorageHandler):
-    """Test storage: temp scopes that stayed, and lakes whose lake.toml is out of step."""
+    """List temp scopes that stayed, and lakes and projects that are out of step, with the fix."""
 
     name = "storage.doctor"
     safety_tier = "S0"

@@ -36,7 +36,6 @@ from toft.contracts import Issue, json_value
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import (
     PERSONAL,
-    PREFIX,
     LevelName,
     level_catalog,
     level_name,
@@ -74,8 +73,7 @@ from toft_pipeline.touches import touched
 from toft_pipeline.validation import source_binds
 
 SHOWN_REVISIONS = 20  # of a pipeline, unless `show` is asked for more
-LIST = "toft artifacts find --type pipeline"  # the level's own
-LIST_PERSONAL = f"{LIST} --name {PREFIX}"
+LIST = "toft pipeline list"
 # opens personal's catalog where it can be written, which brings it up to date
 UPGRADE = f"toft --tenant {PERSONAL} pipeline list"
 _RESTORE = "restore the level from a backup (toft backup restore NAME)"
@@ -239,9 +237,7 @@ class SavedPipelines:
     def __init__(self, context: HandlerContext) -> None:
         self.context = context
         self.tenant = cast(TenantContext, context.tenant)  # every pipeline operation needs one
-        self.named = NamedArtifacts(
-            context, ARTIFACT_TYPE, "PIPELINE_NOT_FOUND", LIST, personal_listing=LIST_PERSONAL
-        )
+        self.named = NamedArtifacts(context, ARTIFACT_TYPE, "PIPELINE_NOT_FOUND", LIST)
 
     # -- changes -----------------------------------------------------------------------------
 

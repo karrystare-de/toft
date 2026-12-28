@@ -49,7 +49,7 @@ class ArtifactBack(NamedTuple):
 
 
 class Tables(DatasetHandler):
-    """List the lakes' tables: each folder that holds a Delta log, its level and artifact.
+    """List the tables of the lakes, each with its classification and its artifact.
 
     `registered` is false for a table folder with no active lake_table artifact (made by
     hand, or its artifact was archived); its next write registers it. A lake whose folder is
