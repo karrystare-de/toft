@@ -9765,6 +9765,168 @@
       "offer": null,
       "warnings": []
     },
+    "month": {
+      "today": "2026-12-14",
+      "day": "2026-12-17",
+      "id": null,
+      "title": null,
+      "status": null,
+      "restore_by": null,
+      "previous": "2026-12-14",
+      "next": null,
+      "read_only": false,
+      "days": [
+        {
+          "day": "2026-11-30",
+          "id": null
+        },
+        {
+          "day": "2026-12-01",
+          "id": null
+        },
+        {
+          "day": "2026-12-02",
+          "id": null
+        },
+        {
+          "day": "2026-12-03",
+          "id": null
+        },
+        {
+          "day": "2026-12-04",
+          "id": null
+        },
+        {
+          "day": "2026-12-05",
+          "id": null
+        },
+        {
+          "day": "2026-12-06",
+          "id": null
+        },
+        {
+          "day": "2026-12-07",
+          "id": null
+        },
+        {
+          "day": "2026-12-08",
+          "id": null
+        },
+        {
+          "day": "2026-12-09",
+          "id": null
+        },
+        {
+          "day": "2026-12-10",
+          "id": null
+        },
+        {
+          "day": "2026-12-11",
+          "id": "01K00000000000000000000161"
+        },
+        {
+          "day": "2026-12-12",
+          "id": null
+        },
+        {
+          "day": "2026-12-13",
+          "id": null
+        },
+        {
+          "day": "2026-12-14",
+          "id": "01K00000000000000000000163"
+        },
+        {
+          "day": "2026-12-15",
+          "id": null
+        },
+        {
+          "day": "2026-12-16",
+          "id": null
+        },
+        {
+          "day": "2026-12-17",
+          "id": null
+        },
+        {
+          "day": "2026-12-18",
+          "id": null
+        },
+        {
+          "day": "2026-12-19",
+          "id": null
+        },
+        {
+          "day": "2026-12-20",
+          "id": null
+        },
+        {
+          "day": "2026-12-21",
+          "id": null
+        },
+        {
+          "day": "2026-12-22",
+          "id": null
+        },
+        {
+          "day": "2026-12-23",
+          "id": null
+        },
+        {
+          "day": "2026-12-24",
+          "id": null
+        },
+        {
+          "day": "2026-12-25",
+          "id": null
+        },
+        {
+          "day": "2026-12-26",
+          "id": null
+        },
+        {
+          "day": "2026-12-27",
+          "id": null
+        },
+        {
+          "day": "2026-12-28",
+          "id": null
+        },
+        {
+          "day": "2026-12-29",
+          "id": null
+        },
+        {
+          "day": "2026-12-30",
+          "id": null
+        },
+        {
+          "day": "2026-12-31",
+          "id": null
+        },
+        {
+          "day": "2027-01-01",
+          "id": null
+        },
+        {
+          "day": "2027-01-02",
+          "id": null
+        },
+        {
+          "day": "2027-01-03",
+          "id": null
+        }
+      ],
+      "offer": null,
+      "warnings": []
+    },
+    "misread": {
+      "error": {
+        "code": "INVALID_PARAMS",
+        "message": "`day` is no day",
+        "hint": "Write it as today, yesterday, fri (the last one), 11 Dec or 2026-12-11."
+      }
+    },
     "left": {
       "id": "01K00000000000000000000163",
       "day": "2026-12-14",

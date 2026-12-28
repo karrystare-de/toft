@@ -37,7 +37,8 @@ export function near(day: string, today: string): string {
 export const shortDay = (day: string, today: string): string => `${WEEKDAYS[weekday(day)]} ${monthDay(day, today)}`
 /** `Thu 24`, among others of its month. */
 export const stripDay = (day: string): string => `${WEEKDAYS[weekday(day)]} ${Number(day.slice(8))}`
-const longMonth = (day: string): string => MONTHS_LONG[Number(day.slice(5, 7)) - 1] ?? ''
+/** `December`, of a day in it. */
+export const longMonth = (day: string): string => MONTHS_LONG[Number(day.slice(5, 7)) - 1] ?? ''
 /** `Thursday 24 December 2026`. */
 export const longDay = (day: string): string =>
   `${LONG[weekday(day)]} ${Number(day.slice(8))} ${longMonth(day)} ${day.slice(0, 4)}`

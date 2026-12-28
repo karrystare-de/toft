@@ -191,6 +191,8 @@ interface Real {
     answered: Day & Warned
     merged: Drafted & Warned
     earlier: Day & Warned
+    month: Day & Warned
+    misread: { error: Issue }
     left: Carried & Warned
     undone: { removed: number; stay: number } & Warned
     refused: { error: Issue }

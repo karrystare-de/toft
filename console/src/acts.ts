@@ -75,7 +75,7 @@ export const ALONE = {
   questionsAsTasks: 'Alt+O', bringOwn: 'Alt+P', besideIt: 'Alt+B',
   findNext: 'F3', findBack: 'Shift+F3', // of the words that a text was found by, while they are lit: as in the browser
   // the daily log
-  today: 'Alt+O', carry: 'Alt+C', leaveThem: 'Alt+L', lookAgain: 'Alt+L', // one takes the other back
+  today: 'Alt+O', goToDay: 'Alt+G', carry: 'Alt+C', leaveThem: 'Alt+L', lookAgain: 'Alt+L', // one takes the other back
   // the graph
   intoGraph: 'Alt+G', steps: 'Alt+S', unlinked: 'Alt+W', neighbours: 'Alt+N',
   zoomOut: 'Alt+O', zoomIn: 'Alt+P', fit: 'Alt+F',

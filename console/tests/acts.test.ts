@@ -148,7 +148,7 @@ const HEARS: Record<string, string> = {
   'editor/near.ts': 'a text', 'editor/cells.ts': 'a text', 'editor/menu.ts': 'a text', 'editor/offers.ts': 'a text', 'editor/linknames.ts': 'a text', 'editor/peek.ts': 'a text', 'editor/lit.ts': 'a text',
   'editor/held.ts': 'a text: it only leaves out what repeats',
   'components/DataGrid.vue': 'a part (`usePartKeys`): tests/inside.test.ts presses every key in it', 'components/PopList.vue': 'a part', 'graph/GraphPicture.vue': 'a part', 'screens/pipelines/StepDiagram.vue': 'a part', 'screens/tasks/TaskBoard.vue': 'a part',
-  'screens/schedule/WeekGrid.vue': 'a part', 'screens/schedule/MonthGrid.vue': 'a part', 'screens/schedule/SetAside.vue': 'a part', 'screens/runs/RunLog.vue': 'a part',
+  'screens/schedule/WeekGrid.vue': 'a part', 'screens/schedule/MonthGrid.vue': 'a part', 'screens/daily/LogMonth.vue': 'a part', 'screens/schedule/SetAside.vue': 'a part', 'screens/runs/RunLog.vue': 'a part',
 }
 it('a key is heard by `keys.ts`, by a part of a page that says its keys, and by a field its Enter, Esc and arrows', () => {
   const found = hearing()

@@ -663,7 +663,21 @@ a.day:hover { border-color: var(--line-hover); }
 .day.none { border-color: transparent; color: var(--muted); }
 .day[aria-current] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
 .day.none.shown { border: 1px dashed var(--line-hover); }
-.days-note { margin-left: auto; }
+.days-note { margin: 0 6px 0 auto; }
+.day-goto { position: relative; }
+.day-goto > .field { width: 168px; height: 26px; }
+.log-month { position: absolute; z-index: 26; right: 0; display: flex; flex-direction: column; gap: 6px; width: 258px; max-width: calc(100vw - 24px); margin-top: 6px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper); box-shadow: 0 8px 24px var(--shade); }
+.log-month > .row > b { flex: 1; }
+.log-month table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.log-month :is(th, td) { padding: 0; border: 0; background: none; text-align: center; }
+.log-month th { padding-bottom: 4px; color: var(--muted); font-size: 11px; font-weight: 600; }
+.log-day { position: relative; display: block; width: 30px; height: 30px; margin: 1px auto; border: 1px solid transparent; border-radius: 15px; color: var(--muted); font-size: 12px; line-height: 24px; text-decoration: none; }
+.log-day.is-log { color: var(--ink); font-weight: 700; }
+.log-day.is-log::after { content: ''; position: absolute; bottom: 3px; left: calc(50% - 2px); width: 4px; height: 4px; border-radius: 2px; background: currentcolor; }
+a.log-day:hover { border-color: var(--line-hover); }
+.log-day.is-today { border-color: var(--line-hover); }
+.log-day[aria-current] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+.is-other > .log-day:not([aria-current]) { font-style: italic; }
 .carry { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--warn-line); border-radius: 8px; background: var(--warn-paper); }
 .carry > b { color: var(--warn-ink); }
 .carry label { display: flex; align-items: flex-start; gap: 8px; padding-left: 12px; overflow-wrap: anywhere; cursor: pointer; }

@@ -763,7 +763,10 @@ address for good, stop the console and delete `console.json`.
   or drop a file in a text, and it is added to the library and named there; the notice's **Undo** takes
   out both.
 - **Daily log** (screen 11) opens at today's, with the days before it: `Alt`+`P` and `Alt`+`F` step
-  to the days that have a log, `Alt`+`O` comes back to today. Looking makes nothing: **Start today's
+  to the days that have a log, `Alt`+`O` comes back to today. `Alt`+`G` goes to a field that takes any
+  other day (`fri`, `11 Dec`), and opens a small month under it, in which the days that have a log are bold
+  with a dot: `↓` goes into it, the arrows, `PgUp` and `PgDn` walk it, and `Enter` opens a day.
+  Looking makes nothing: **Start today's
   log** (`Alt`+`N`) makes it from its template, and its **Undo** moves it to the trash, as long as nothing
   was typed in it. The unticked
   lines of your last log stand above it, each to be ticked or not; of two that say the same it gives

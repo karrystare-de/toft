@@ -11,6 +11,7 @@ import subprocess
 import sys
 from contextlib import closing
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -19,7 +20,7 @@ from toft.core.tenant import TenantContext, toft_home
 from toft.testing import inline_session, tenant_command
 from toft_docs import daily as module
 from toft_docs.catalog import MIGRATIONS, DocsCatalog, names_in
-from toft_docs.daily import log_day
+from toft_docs.daily import log_day, strip
 
 from .conftest import (
     FRIDAY,
@@ -38,6 +39,7 @@ from .conftest import (
 )  # fmt: skip
 
 TITLE = "Daily log 2026-12-14"
+MONTHS = Path(__file__).parents[3] / "console" / "tests" / "logmonths.json"
 
 
 def logs_on(s, on, *which: date) -> dict[date, str]:
@@ -474,3 +476,13 @@ def test_a_home_an_older_toft_made_gets_its_daily_logs(s, on, version, archived)
         if not archived:
             assert daily(after)["made"] and days(after)["title"] == TITLE
     assert rows("PRAGMA user_version") == [(len(MIGRATIONS),)]
+
+
+@pytest.mark.parametrize("case", json.loads(MONTHS.read_text(encoding="utf-8")))
+def test_what_the_page_asks_for_a_month_gives_all_its_days_that_were(case):
+    """The page asks for the month by a day and a count (`screens/daily/month.ts`)."""
+    today, first, last = (date.fromisoformat(case[key]) for key in ("today", "first", "last"))
+    begins, ends = strip(date.fromisoformat(case["asks"]["day"]), today, case["asks"]["count"])
+    assert begins == first
+    assert ends >= min(last, today)
+    assert case["asks"]["count"] <= 63

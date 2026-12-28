@@ -20,6 +20,7 @@ import type { Told } from '../../undos'
 import { unmake, useDocumentChanges } from '../documents/changes'
 import { madeNow } from '../documents/fresh'
 import TrashNote from '../documents/TrashNote.vue'
+import DayField from './DayField.vue'
 import DayLog from './DayLog.vue'
 import type { Day, Started } from './shapes'
 
@@ -100,6 +101,7 @@ followLost(() => `${said.value?.id} ${said.value?.status}`, () => previous.value
           <span v-else class="day none" :class="{ shown: one.day === said.day }" title="No log this day">{{ stripDay(one.day) }}<span class="hidden">, no log</span></span>
         </template>
         <span class="muted small days-note">Grey days have no log</span>
+        <DayField :level="level" :day="said" :address-of="addressOf" @go="open" />
       </nav>
       <template v-if="said.id && said.status === 'trashed'">
         <TrashNote :title="said.title ?? ''" :until="said.restore_by" :unavailable="fixed" @restore="restore" />

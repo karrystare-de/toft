@@ -195,6 +195,7 @@ export const FURTHER: State[] = [
   { name: 'what a reset would do', address: '/l/acme/projects/scn-extract', answers: () => project('storage.project_reset', REAL.projects.reset), go: (page) => click(page, 'Reset…') },
   { name: 'the second question of a reset', address: '/l/acme/projects/scn-extract', answers: () => project('storage.project_reset', REAL.projects.reset, true), go: async (page) => { await click(page, 'Reset…'); await later(1000); await page.press('Enter'); await later(1000) } },
   { name: 'a day whose lines were carried over', address: '/l/acme/daily', answers: { ...SAMPLES.daily?.answers, [`${AT}/daily`]: REAL.daily.answered, [`${AT}/daily/today`]: REAL.daily.answered, [`${AT}/documents/${REAL.daily.answered.id}`]: REAL.daily.log }, go: () => undefined },
+  { name: 'the small month of the daily log', address: '/l/acme/daily', answers: { ...SAMPLES.daily?.answers, [`${AT}/daily/days`]: REAL.daily.month }, go: async (page) => { await page.press('Alt+G'); await page.press('ArrowDown') } },
   { name: 'a day whose log is still on its way', address: '/l/acme/daily', answers: { ...SAMPLES.daily?.answers, [`${AT}/daily`]: REAL.daily.answered, [`${AT}/daily/today`]: REAL.daily.answered, [`${AT}/documents/${REAL.daily.answered.id}`]: () => new Promise(() => undefined) }, go: () => undefined },
   { name: 'a stage that a design is not ready for', address: `/l/acme/design/${DESIGN}`, answers: aDesign({ stage: 'captured' }), go: (page) => click(page, 'building') },
   { name: 'a design without a baseline', address: `/l/acme/design/${DESIGN}`, answers: aDesign({ baseline: null, baseline_name: null, since: null }), go: () => undefined },
@@ -419,7 +420,7 @@ export const PARTS: [name: string, state: string, box: string][] = [
   ['On a row', 'runs', '[data-row] a'], ['On a row', 'a task of what comes next', ''], ['In the rows', 'the rows of a query', '[role=grid]'], ['In the rows', 'a word that is looked for in the rows', ''],
   ['In the log', 'runs/:runId', '[role=log]'], ['In the log', 'words that are looked for in a log', ''], ['In the tags', 'a tag typed for documents that are ticked', '.tag-field input'],
   ['In the graph', 'graph', '.graph'], ['On the board', 'tasks', '.board a'], ['On the board', 'a card that is picked up with the keys', ''],
-  ['In the week', 'schedule', '.timetable a'], ['In the week', 'an entry that is picked up with the keys', ''], ['In the month', '/l/acme/schedule?when=2026-12', '.month a'], ['In the question', 'an hour for a task', '.set-aside button'],
+  ['In the week', 'schedule', '.timetable a'], ['In the week', 'an entry that is picked up with the keys', ''], ['In the month', '/l/acme/schedule?when=2026-12', '.month a'], ['In the days', 'the small month of the daily log', ''], ['In the question', 'an hour for a task', '.set-aside button'],
   ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'], ['In the text', 'templates/:name', '.editor'], ['In the text', 'a file in quick capture', '.capture-text'],
   ['In the list', 'what supersedes an artifact', '[role=combobox]'], ['In the list', 'Ctrl+K', ''], ['In the list', 'the archived tenants under More', ''], ['In the list', 'the colours of a tenant', ''],
 ]

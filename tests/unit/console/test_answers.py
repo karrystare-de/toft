@@ -2015,6 +2015,8 @@ def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
             "answered": answered,
             "merged": merged,
             "earlier": get("daily/2026-12-11"),
+            "month": get("daily/days?day=2026-12-17&count=35"),
+            "misread": get("daily/days?day=fry&count=1"),
             "left": post("daily/carry", leave=True),
             "undone": post(f"changes/{carried['undo']}/undo"),
             "refused": post("daily/carry", lines=lines, of="x"),

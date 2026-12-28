@@ -10519,6 +10519,20 @@ does that *(calls, ticket 55)*:
   the lines too. For that the catalog keeps where the lines went, not their words, for a day; a
   backup leaves those rows out.
 
+**To another day** *(calls, ticket 138)*. Beside the strip of eight days stands a field with a key, Alt+G.
+
+- **It takes a day as the command line does** (`fri`, `11 Dec`, `2026-12-11`): the server reads it, and says in its own
+  words what is wrong with one. It goes there also when that day has no log, and the page says so.
+- **A small month opens under it,** over the page, so nothing on the page moves. *(A: always beside the log. B, taken:
+  that place is the outline's and that of what is due.)* The strip stays: the last days are one press away.
+- **A day that has a log is bold with a dot under it,** and is a link; today has a ring, and the day that shows is filled.
+  One without a log is walked over and opens nothing, as a log is made on its own day alone; one in the trash is
+  among them, and is reached by typing its day.
+- **It is a date grid:** ↓ goes from the field into it, the arrows walk days and weeks, Home and End a week, PgUp and PgDn
+  the months, Tab stops at it once, and Esc closes it. Weeks begin on Monday, as in the schedule. No month after
+  today's is shown, as none has a log.
+- It asks `docs.daily_days` with a day and a count, and no operation of its own.
+
 ### The graph
 
 - **Knowledge graph:** every artifact of the level (and personal's, read-only, inside a
