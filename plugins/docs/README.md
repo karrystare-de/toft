@@ -154,11 +154,14 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 - **The kind of many.** `docs set-kind-many`, with a kind and the documents, gives up to 200 of them that
   kind, in one change that one `docs undo` takes back within the hour. `--dry-run` says of
   each what would change. A design, a daily log and a review keep their kind, as their dates and parts
-  hang on it, and many can't become a design at once: do that one by one, with `set-kind`. Named by
-  hand, all go through or none. With `--seen` (each id and its `updated` from `toft --json docs list`),
-  one that was changed or went to the trash meanwhile is left as it is and named (`DOCUMENTS_LEFT`),
-  and the rest goes through. The undo leaves what you did since: a stage that you set, and text that
-  you wrote in place of the new kind's template. Tag and archive many with `toft artifacts tag_many` and
+  hang on it, and many can't become a design at once: do that one by one, with `set-kind`. One of those
+  three among the documents is left as it is and told (`DOCUMENTS_LEFT`), and the rest goes through. All
+  else that is wrong, such as a title that no document has, refuses the whole call, and none is changed.
+  With `--seen` (each id and its `updated` from `toft --json docs list`), one that was changed since, its
+  text too, or that is gone or in the trash, is left and told as well. The undo gives each its kind, its
+  text and its place in the list as they were. It leaves what you did since: a stage that you set, and
+  text that you wrote in place of the new kind's template. One that was deleted for good since is passed
+  over, and the report says how many (`gone`). Tag and archive many with `toft artifacts tag_many` and
   `archive_many`, which take documents like all else. In the console, tick them in the Knowledge home.
 - **Your own templates.** What a new document of a kind starts from can be changed, in each level for
   itself:

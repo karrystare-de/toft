@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 import pytest
 
 import toft_docs.kinds_many
+import toft_docs.titled
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.session import Session
+from toft_docs import clock
 from toft_docs.kinds import KINDS
 from toft_docs.kinds_many import AT_ONCE
 
@@ -27,7 +30,31 @@ def state(s: Session, *ids: str) -> list[tuple[Any, ...]]:
 
 
 def seen(s: Session) -> dict[str, str]:
-    return {one["id"]: one["updated"] for one in ok(s.dispatch("docs.list"))["documents"]}
+    listed = ok(s.dispatch("docs.list", status="all"))["documents"]
+    return {one["id"]: one["updated"] for one in listed}
+
+
+def template(s: Session, kind: str, text: str) -> None:
+    ok(s.dispatch("docs.template_save", template=kind, text=text))
+
+
+def gone(s: Session, monkeypatch, *ids: str) -> None:
+    """They go to the trash, which is emptied long after."""
+    for id_ in ids:
+        ok(s.dispatch("docs.delete", doc=id_))
+    later = clock.now() + timedelta(days=40)
+    with monkeypatch.context() as then:
+        then.setattr(clock, "now", lambda: later)
+        assert ok(s.dispatch("docs.gc"))["deleted"] == len(ids)
+
+
+def stops(monkeypatch, what: str) -> None:
+    """The process is ended as it comes to that step: no `except` of toft's sees it."""
+
+    def ended(*_: Any, **__: Any) -> None:
+        raise SystemExit(what)
+
+    monkeypatch.setattr(toft_docs.kinds_many, what, ended)
 
 
 @pytest.fixture
@@ -159,6 +186,125 @@ def test_undo_leaves_what_was_written_since_and_a_stage_that_was_set_since(s, th
     ]  # fmt: skip
 
 
+def test_undo_gives_back_the_text_that_it_had_and_not_the_template_as_it_is_now(s):
+    template(s, "note", "## One\n")
+    ids = [new(s, title, text=None) for title in ("A", "B", "C")]
+    edit = ok(s.dispatch("docs.save", doc=ids[2], text="mine"))["edit"]
+    typed = {"base": edit, "writer": "a page", "number": 1, "text": "## One\n"}
+    ok(s.dispatch("docs.draft", id=ids[2], **typed))  # as it began, and no version yet
+    before, times = state(s, *ids), seen(s)
+    made = ok(s.dispatch(SET, docs=ids, kind="idea"))
+    assert [one[1] for one in state(s, *ids)] == [KINDS["idea"].template] * 3
+    template(s, "note", "## Two\n")
+    ok(s.dispatch("docs.save", doc=ids[1], text="written since"))
+    ok(s.dispatch(UNDO, run_id=made["undo"]))
+    now = state(s, *ids)
+    assert [now[0], now[2]] == [before[0], before[2]]
+    assert now[1] == ("note", "written since", None, "active")
+    assert {id_: seen(s)[id_] == times[id_] for id_ in ids} == {
+        ids[0]: True, ids[1]: False, ids[2]: True,
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize("ends_at", ["set_kinds", "timed"])
+def test_a_call_that_was_ended_halfway_is_done_by_the_same_call_and_can_be_undone(
+    s, three, monkeypatch, ends_at
+):
+    before = state(s, *three)
+    with monkeypatch.context() as ended:
+        stops(ended, ends_at)
+        with pytest.raises(SystemExit):
+            s.dispatch(SET, docs=three[:2], kind="idea")
+    (kept,) = ok(s.dispatch("docs.undoable"))["changes"]
+    ok(s.dispatch(SET, docs=three[:2], kind="idea"))
+    assert [one[:2] for one in state(s, *three[:2])] == [
+        ("idea", TEXT), ("idea", KINDS["idea"].template),
+    ]  # fmt: skip
+    ok(s.dispatch(UNDO, run_id=kept["run_id"]))
+    assert state(s, *three) == before
+
+
+def test_undo_of_a_call_that_was_ended_halfway_takes_back_what_it_did(s, three, monkeypatch):
+    before = state(s, *three)
+    with monkeypatch.context() as ended:
+        stops(ended, "set_kinds")
+        with pytest.raises(SystemExit):
+            s.dispatch(SET, docs=three[:2], kind="idea")
+    assert state(s, *three) != before
+    (kept,) = ok(s.dispatch("docs.undoable"))["changes"]
+    ok(s.dispatch(UNDO, run_id=kept["run_id"]))
+    assert state(s, *three) == before
+
+
+def test_one_whose_kind_is_changed_in_that_moment_refuses_all_and_leaves_no_undo(
+    s, three, monkeypatch
+):
+    """Two calls at once: the other one is through as this one comes to the kinds."""
+    before, set_kinds = state(s, *three), toft_docs.kinds_many.set_kinds
+
+    def later(*args: Any, **more: Any) -> Any:
+        ok(s.dispatch("docs.set_kind", doc=three[0], kind="concept"))
+        return set_kinds(*args, **more)
+
+    monkeypatch.setattr(toft_docs.kinds_many, "set_kinds", later)
+    refused(s.dispatch(SET, docs=three, kind="idea"), "KIND_CHANGED")
+    assert state(s, *three[1:]) == before[1:] and state(s, three[0])[0][0] == "concept"
+    assert ok(s.dispatch("docs.undoable"))["changes"] == []
+
+
+def test_the_texts_are_of_the_kind_that_was_given_when_two_calls_meet(s, three, monkeypatch):
+    """The other one comes once this one made the texts, and leaves them: they are no note's."""
+    set_kinds, others = toft_docs.kinds_many.set_kinds, list[str]()
+
+    def later(*args: Any, **more: Any) -> Any:
+        if not others:
+            others.append("")
+            others.append(ok(s.dispatch(SET, docs=three, kind="decision"))["undo"])
+        return set_kinds(*args, **more)
+
+    monkeypatch.setattr(toft_docs.kinds_many, "set_kinds", later)
+    refused(s.dispatch(SET, docs=three, kind="idea"), "KIND_CHANGED")
+    assert [one[:2] for one in state(s, *three[:2])] == [
+        ("decision", TEXT), ("decision", KINDS["decision"].template),
+    ]  # fmt: skip
+    ok(s.dispatch(UNDO, run_id=others[1]))
+    assert [one[0] for one in state(s, *three[:2])] == ["note"] * 2
+
+
+def test_those_that_are_gone_are_told_with_no_search_over_every_title(s, monkeypatch):
+    ids = [new(s, title) for title in "ABCD"]
+    held = seen(s)
+    gone(s, monkeypatch, *ids[1:3])
+    ok(s.dispatch("docs.delete", doc=ids[3]))
+
+    def looks(*_: Any) -> None:
+        raise AssertionError("it looked for a title like an id")
+
+    monkeypatch.setattr(toft_docs.titled, "closest", looks)
+    report = s.dispatch(SET, docs=ids, kind="idea", seen=held).report
+    assert [(one["title"], one["why"]) for one in report["documents"]] == [
+        ("A", None), (None, "gone"), (None, "gone"), ("D", "in the trash"),
+    ]  # fmt: skip
+
+
+def test_undo_passes_over_one_that_is_gone_for_good_and_says_so(s, three, monkeypatch):
+    made = ok(s.dispatch(SET, docs=three[:2], kind="idea"))
+    ok(s.dispatch("docs.delete", doc=three[0]))
+    e = refused(s.dispatch(UNDO, run_id=made["undo"]), "CHANGED_SINCE")
+    assert e.message.endswith("Of the first: it is in the trash")
+    ok(s.dispatch("docs.restore", doc=three[0]))
+    gone(s, monkeypatch, three[0])
+    undone = ok(s.dispatch(UNDO, run_id=made["undo"]))
+    assert (undone["documents"], undone["gone"]) == (1, 1)
+    assert state(s, three[1])[0][0] == "note"
+
+
+def test_undo_of_those_that_are_all_gone_says_so(s, three, monkeypatch):
+    made = ok(s.dispatch(SET, docs=three[:1], kind="idea"))
+    gone(s, monkeypatch, three[0])
+    refused(s.dispatch(UNDO, run_id=made["undo"]), "CHANGED_SINCE")
+
+
 def test_an_archived_one_gets_the_kind_and_stays_archived(s):
     id_, other = new(s, "A"), new(s, "B")
     ok(s.dispatch("docs.archive", doc=id_))
@@ -169,15 +315,25 @@ def test_an_archived_one_gets_the_kind_and_stays_archived(s):
     assert [one[0] for one in state(s, id_, other)] == ["note", "note"]
 
 
-def test_a_text_that_can_not_be_made_anew_is_told_and_the_kinds_are_set(s, three, monkeypatch):
-    def fails(*_: Any) -> None:
-        raise HandlerError(ErrorCategory.INTERNAL, "DISK_FULL", "no room", "Make some.")
+def test_a_text_that_can_not_be_made_anew_refuses_all_and_the_same_call_can_do_it_later(
+    s, three, monkeypatch
+):
+    other, make = new(s, "Untouched too", text=None), toft_docs.kinds_many.make_anew
+    ids = [*three, other]
+    before = state(s, *ids)
 
-    monkeypatch.setattr(toft_docs.kinds_many, "begin_as", fails)
-    result = s.dispatch(SET, docs=three[:2], kind="idea")
-    assert result.report["changed"] == 2 and result.report["undo"] == result.run_id
-    assert [one.code for one in result.warnings] == ["DISK_FULL"] * 2
-    assert [one[0] for one in state(s, *three[:2])] == ["idea"] * 2
+    def fails(documents: Any, id_: str, *more: Any) -> Any:
+        if id_ == other:
+            raise HandlerError(ErrorCategory.INTERNAL, "DISK_FULL", "no room", "Make some.")
+        return make(documents, id_, *more)
+
+    with monkeypatch.context() as full:
+        full.setattr(toft_docs.kinds_many, "make_anew", fails)
+        refused(s.dispatch(SET, docs=ids, kind="idea"), "DISK_FULL")
+    assert state(s, *ids) == before
+    assert ok(s.dispatch("docs.undoable"))["changes"] == []
+    ok(s.dispatch(SET, docs=ids, kind="idea"))
+    assert [one[1] for one in state(s, *ids)][1::2] == [KINDS["idea"].template] * 2
 
 
 def test_it_is_one_run_and_no_title_is_in_it(s, three):

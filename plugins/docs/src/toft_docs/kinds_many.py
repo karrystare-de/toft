@@ -5,15 +5,17 @@ change or none; **picked from a list**, one that changed since it was `seen`, or
 is and told, and the rest goes through. A design is left too, as its review checklist and its
 baseline are its kind's, and so is a log or a week's review, which toft made for its day.
 
-The kinds are the artifacts', and set in one transaction there (`artifacts.set_kinds`). The texts
-that are still a template come after it, each by itself, and one that can't be made anew is a
-warning. What each was is written down before the first: so a call that was ended halfway can be
-undone as well."""
+The texts that are still a template are made anew first, each by itself, as `docs.set_kind` does it,
+and then the kinds are set, in one transaction (`artifacts.set_kinds`). So a call that was ended
+halfway is finished by the same call once more; and when one of them is refused, the texts that were
+made are put back. What each was is written down before the first, and for its text which version of
+it that is: an undo gives that text back, whatever the template says by then."""
 
 from __future__ import annotations
 
+import hashlib
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -25,18 +27,19 @@ from toft.core.undo_store import changed_since
 from toft.dispatch import Outcome, Request
 from toft_docs.base import DocsChange
 from toft_docs.documents import Document, Documents
-from toft_docs.handlers import begin_as
-from toft_docs.kinds import DESIGN, STAGE, Kind, kind_named, kind_of
+from toft_docs.handlers import Beginning, begin_as, beginning, make_anew
+from toft_docs.kinds import DESIGN, STAGE, Kind, kind_named
 from toft_docs.own_templates import remember, templates_in
 from toft_docs.params import DOC, KIND, invalid
 from toft_docs.templates_catalog import KeptChange
+from toft_docs.writing import Text, cut
 
 type Report = dict[str, Any]
 
 AT_ONCE = 200  # documents that one call changes: as many as artifacts takes
 NAMED = 5  # of those that keep an undo from being made, so many are named
-CHANGED = "changed meanwhile"
-_LEFT = {"DOCUMENT_NOT_FOUND": "gone", "DOCUMENT_TRASHED": "in the trash"}
+CHANGED, TRASHED = "changed meanwhile", "in the trash"
+OF_KIND = ("kind", "stage")  # what an artifact keeps of a document's kind
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -106,17 +109,25 @@ class SetKindMany(DocsChange):
         warnings = told(left)
         if p.dry_run or not turned:
             return Outcome(report=report, warnings=warnings)
-        was = {one.id: held(one) for one in turned}
-        now = {one.id: held(one) | given(one, kind) for one in turned}
+        templates = templates_in(documents)
+        new = {one.id: beginning(documents, one, kind, templates) for one in turned}
+        was = {one.id: held(one) | version_of(new[one.id]) for one in turned}
+        now = {one.id: held(one) | given(one, kind) | text_of(new[one.id]) for one in turned}
         with documents.to_write() as catalog:
             remember(catalog, request, turned[0].id, was, now)
+        made: list[str] = []
         try:
-            set_kinds(documents, was, now)
+            for id_, begun in new.items():
+                if begun is not None and make_anew(documents, id_, begun) is not None:
+                    made.append(id_)
+            times = set_kinds(documents, was, now)
         except HandlerError:
+            give_texts_back(documents, was, now, made)
+            begin_as_now(documents, [one for one in turned if one.id in made])
             with documents.to_write() as catalog:
                 catalog.drop_kept_change(request.run_id)
             raise
-        warnings += begin_each(documents, turned, kind)
+        timed(documents, request.run_id, now, times)
         if request.caller is None:
             report["undo"] = request.run_id
         return Outcome(report=report, warnings=warnings, artifacts=tuple(was))
@@ -148,14 +159,15 @@ def named(documents: Documents, p: KindManyParams, operation: str) -> list[Docum
     known = by_ids(documents, [one for one in p.docs if is_id(one)])
     found: dict[str, Document | Left] = {}
     for at, given_ in enumerate(p.docs, 1):
+        there = known.get(given_)
+        if given_ in p.seen and is_id(given_) and (there is None or there.trashed):
+            found.setdefault(given_, Left(given_, "gone" if there is None else TRASHED, there))
+            continue  # and no title is looked for that says what an id does
         try:
-            one = known.get(given_) or documents.to_change(given_, operation)
+            is_here = there is not None and not there.trashed
+            one = there if there and is_here else documents.to_change(given_, operation)
             one.whole  # noqa: B018 - one made halfway has no text to look at
         except HandlerError as exc:
-            if given_ in p.seen and exc.code in _LEFT:
-                there = documents.by_id(given_) if exc.code == "DOCUMENT_TRASHED" else None
-                found.setdefault(given_, Left(given_, _LEFT[exc.code], there))
-                continue
             if len(p.docs) > 1:
                 exc.message = f"document {at} of {len(p.docs)}: {exc.message}"
             raise
@@ -178,8 +190,8 @@ def why_left(one: Document, p: KindManyParams) -> str | None:
 
 
 def by_ids(documents: Documents, ids: Sequence[str]) -> dict[str, Document]:
-    """Those of the level that these ids name and that are not in the trash: 200 of them take one
-    read of each catalog, and not one each."""
+    """Those of the level that these ids name, also in the trash: 200 of them take one read of each
+    catalog, and not one each."""
     if not ids:
         return {}
     found = documents.context.dispatch(
@@ -194,15 +206,14 @@ def by_ids(documents: Documents, ids: Sequence[str]) -> dict[str, Document]:
     with catalog:
         rows = catalog.documents(list(about))
     every = {id_: Document(one, False, rows.get(id_)) for id_, one in about.items()}
-    return {id_: one for id_, one in every.items() if one.row is not None and not one.trashed}
+    return {id_: one for id_, one in every.items() if one.row is not None}
 
 
 # -- what is set ----------------------------------------------------------------------------------
 
 
-def held(one: Document) -> dict[str, str | None]:
-    """What an artifact keeps of a document's kind."""
-    return {"kind": one.about["kind"], "stage": one.about["stage"]}
+def held(one: Document) -> dict[str, Any]:
+    return {name: one.about[name] for name in OF_KIND}
 
 
 def given(one: Document, kind: Kind) -> dict[str, str | None]:
@@ -213,21 +224,74 @@ def given(one: Document, kind: Kind) -> dict[str, str | None]:
     return {"kind": kind.name} | ({"stage": stage.default} if stage and begins else {})
 
 
-def set_kinds(documents: Documents, was: Mapping[str, Any], now: Mapping[str, Any]) -> None:
-    kinds = {id_: {"was": was[id_], "now": now[id_]} for id_ in now}
-    documents.context.dispatch("artifacts.set_kinds", kinds=kinds)
+def version_of(begun: Beginning | None) -> dict[str, Any]:
+    """Which version of a text that is made anew has it as it was."""
+    return {} if begun is None else {"version": begun.was}
 
 
-def begin_each(documents: Documents, those: Sequence[Document], kind: Kind) -> tuple[Issue, ...]:
-    """Make the texts that are still a template the new kind's; what went wrong, as warnings."""
-    templates, warnings = templates_in(documents), list[Issue]()
-    for one in those:
-        try:
-            begin_as(documents, one, kind, templates)
-        except HandlerError as exc:
-            why = f"a text stays the old template: {exc.message}"
-            warnings.append(Issue(exc.code, why, exc.hint, exc.category))
-    return tuple(warnings)
+def begin_as_now(documents: Documents, those: Sequence[Document]) -> None:
+    """Another call gave some of them a kind while this one had made their texts, and so left these
+    alone: they begin as that kind does."""
+    now = by_ids(documents, [one.id for one in those])
+    for was in those:
+        if (one := now.get(was.id)) and one.kind != was.kind and not one.trashed:
+            begin_as(documents, was, one.kind)
+
+
+def digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def text_of(begun: Beginning | None) -> dict[str, Any]:
+    """What tells the text that it is made: as long as it is the one there, nobody wrote since."""
+    return {} if begun is None else {"text": digest(begun.text)}
+
+
+def set_kinds(
+    documents: Documents,
+    was: Mapping[str, Any],
+    now: Mapping[str, Any],
+    takes_back: Mapping[str, Sequence[str]] | None = None,
+) -> dict[str, list[str]]:
+    """Set each one's kind and stage, all or none; when each was changed last before that, and by
+    that. `takes_back`: those times of the change that this one takes back."""
+
+    def of_kind(what: Mapping[str, Any]) -> dict[str, Any]:
+        return {name: what[name] for name in OF_KIND}
+
+    kinds = {id_: {"was": of_kind(was[id_]), "now": of_kind(now[id_])} for id_ in now}
+    done = documents.context.dispatch(
+        "artifacts.set_kinds", kinds=kinds, takes_back=dict(takes_back or {})
+    )
+    return dict(done.report["times"])
+
+
+def timed(
+    documents: Documents, run_id: str, now: Mapping[str, Any], times: Mapping[str, Any]
+) -> None:
+    """Keep when each was changed, for its undo: it is last changed then when it was before."""
+    with documents.to_write() as catalog:
+        catalog.became(run_id, {id_: one | {"at": times[id_]} for id_, one in now.items()})
+
+
+def give_texts_back(
+    documents: Documents, was: Mapping[str, Any], became: Mapping[str, Any], ids: Iterable[str]
+) -> None:
+    """Each text that was made anew as it was before, from its version; one that somebody wrote in
+    since stays, and so does one that was not made."""
+    with documents.to_write() as catalog:
+        for id_ in ids:
+            made, current = became[id_].get("text"), catalog.current(id_)
+            if made is None or current is None or digest(current.text) != made:
+                continue
+            text = catalog.text(id_, was[id_]["version"])
+            if text is None:
+                continue
+            try:
+                cut(catalog, id_, Text(text=text, base=current.row.edit), None)
+            except HandlerError as exc:
+                if exc.code != "DRAFT_STALE":
+                    raise
 
 
 # -- what is said ---------------------------------------------------------------------------------
@@ -264,11 +328,14 @@ def told(left: Sequence[Left]) -> tuple[Issue, ...]:
 
 
 def take_back_kinds(documents: Documents, done: KeptChange) -> Report:
-    """Give each the kind it had, all or none; one that has it again already is passed over. A stage
-    that was set since stays, and so does a text that was written since."""
+    """Give each the kind and the text it had, all or none; one that has them again already is
+    passed over, and so is one that is gone for good. A stage that was set since stays, and so does
+    a text that was written since."""
     was, became = done.was, done.became
     known = by_ids(documents, list(was))
-    wrong = {id_: why for id_ in was if (why := why_not(known.get(id_), was[id_], became[id_]))}
+    if not known:
+        raise changed_since("it is gone" if len(was) == 1 else "they are all gone")
+    wrong = {id_: why for id_, one in known.items() if (why := why_not(one, was, became))}
     if wrong:
         raise not_as_left(wrong, len(was))
     back = [one for one in known.values() if one.about["kind"] != was[one.id]["kind"]]
@@ -277,19 +344,19 @@ def take_back_kinds(documents: Documents, done: KeptChange) -> Report:
         for one in back
     }
     if now:
-        set_kinds(documents, {one.id: held(one) for one in back}, now)
-    for name in dict.fromkeys(was[one.id]["kind"] for one in back):
-        those = [one for one in back if was[one.id]["kind"] == name]
-        begin_each(documents, those, kind_of(name))
+        times = {id_: became[id_]["at"] for id_ in now if "at" in became[id_]}
+        set_kinds(documents, {one.id: held(one) for one in back}, now, times)
+    give_texts_back(documents, was, became, known)
     with documents.to_write() as catalog:
         catalog.drop_kept_change(done.run_id)
-    return {"undone": done.operation, "id": done.artifact_id, "documents": len(was)}
+    return {"undone": done.operation, "id": next(iter(known)), "documents": len(known),
+            "gone": len(was) - len(known)}  # fmt: skip
 
 
-def why_not(one: Document | None, was: Mapping[str, Any], became: Mapping[str, Any]) -> str | None:
-    if one is None:
-        return "it is in the trash, or gone"
-    if one.about["kind"] not in (was["kind"], became["kind"]):
+def why_not(one: Document, was: Mapping[str, Any], became: Mapping[str, Any]) -> str | None:
+    if one.trashed:
+        return f"it is {TRASHED}"
+    if one.about["kind"] not in (was[one.id]["kind"], became[one.id]["kind"]):
         return "its kind was changed again"
     return None
 
@@ -308,7 +375,7 @@ def not_as_left(wrong: Mapping[str, str], many: int) -> HandlerError:
     exc = changed_since(first)
     exc.message = f"{len(ids)} of the {many} {are}, so none was changed. Of the first: {first}"
     more = f" and {len(ids) - NAMED} more" if len(ids) > NAMED else ""
-    exc.hint = f"{exc.hint} The ones to look at: {', '.join(ids[:NAMED])}{more}."
+    exc.hint = f"{exc.hint.rstrip('.')}. The ones to look at: {', '.join(ids[:NAMED])}{more}."
     return exc
 
 

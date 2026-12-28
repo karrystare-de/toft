@@ -684,11 +684,14 @@ class SetKind(DocsChange):
 @dataclass(frozen=True)
 class Beginning:
     """What an untouched document gets as its text: the template of its new kind, filled in as on
-    the day it was made. `edit`: the edit of the text that was looked at. `version`: the version of
+    the day it was made. `edit`: the edit of the text that was looked at, and `was` the version of
+    the document that has it, or will have. `typed`: it is a draft still. `version`: the version of
     the level's own template that a design is made of by that."""
 
     text: str
     edit: int
+    was: int
+    typed: bool
     version: int | None
 
 
@@ -698,18 +701,25 @@ def begin_as(
     """Make a text that is still the template of the document's kind the one of the new `kind`; None
     when it stays as it is. `templates`: those in use, when the caller read them."""
     after = beginning(documents, found, kind, templates or templates_in(documents))
-    if after is None:
-        return None
+    return None if after is None else make_anew(documents, found.id, after)
+
+
+def make_anew(documents: Documents, id_: str, after: Beginning) -> Cut | None:
+    """Give a document the text it starts from. The one it had is a version before that, also when
+    it was typed there again: Undo goes back to it. None when the text was not made: someone wrote
+    in it just now, and it stays, or gave it this very text."""
     with documents.to_write() as catalog:
         try:
-            done = cut(catalog, found.id, Text(text=after.text, base=after.edit), None)
+            if after.typed:
+                cut(catalog, id_, None, None)
+            done = cut(catalog, id_, Text(text=after.text, base=after.edit), None)
         except HandlerError as exc:
             if exc.code != "DRAFT_STALE":
                 raise
-            return None  # someone wrote in it just now: it stays
+            return None
         if after.version is not None:  # its page compares with that
-            catalog.begin_design(found.id, SYSTEM.name, lines_of(SYSTEM), after.version)
-    return done
+            catalog.begin_design(id_, SYSTEM.name, lines_of(SYSTEM), after.version)
+    return done if done.new else None
 
 
 def beginning(
@@ -738,7 +748,9 @@ def beginning(
         began.add(EARLIER)
     if held.text not in began:
         return None
-    return Beginning(to.begins(title, day=day), held.row.edit, version)
+    typed = held.row.draft_at is not None
+    text, was = to.begins(title, day=day), held.row.latest + typed
+    return Beginning(text, held.row.edit, was, typed, version)
 
 
 class SetFields(DocsChange):

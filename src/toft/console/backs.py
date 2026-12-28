@@ -370,12 +370,17 @@ def _fields_of(thing: Thing) -> dict[str, str]:
 
 
 def _kind_back(did: Did) -> list[Call] | None:
-    """The kind it had, then what its fields were that went with that. Those of the level's own
+    """The text it had, when that was made anew with the kind, as its template may say something
+    else by now; the kind, then what its fields were that went with that. Those of the level's own
     template are kept by the kind, and are there again with it."""
     was = did.before()
     if was.more["kind"] != was.facts["kind"]:
         return None
-    calls: list[Call] = [("docs.set_kind", {"doc": was.at, "kind": was.facts["kind"]})]
+    calls: list[Call] = []
+    if did.report.get("new"):  # what it had is a version, also when it was typed
+        before = did.report["version"] - 1
+        calls.append(("docs.save", {"doc": was.at, "from_version": before}))
+    calls.append(("docs.set_kind", {"doc": was.at, "kind": was.facts["kind"]}))
     held = {name: v for name, v in _fields_of(was).items() if name not in was.more["own"]}
     if lost := {name: v for name, v in held.items() if f"field {name}" in did.changed}:
         calls.append(("docs.set_fields", {"doc": was.at, "fields": lost}))

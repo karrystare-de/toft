@@ -1836,10 +1836,14 @@ after it.
     artifacts of any type, each with `dry_run`. Two rules, as for tasks: those named by hand change all or
     none; those picked from a list come with how they were seen (`seen`, each id with its `updated_at`),
     and one that changed since is left and told while the rest goes through. The undo is all or
-    nothing: one that a later change went over refuses it, and is named. A document's kind is its
-    module's (`docs.set_kind_many`, which writes the kinds through the hidden `artifacts.set_kinds`);
-    a design, a daily log and a review keep theirs, and many don't become a design at once *(call: each
-    starts a review checklist of its own, so one by one)*.
+    nothing: one that a later change went over refuses it, and is named. One that was removed for good
+    since is passed over and counted (`gone`), as nothing can bring that one back. A document's kind is
+    its module's (`docs.set_kind_many`, which writes the kinds through the hidden `artifacts.set_kinds`);
+    a design, a daily log and a review keep theirs and are told, also when they were named by hand, and
+    many don't become a design at once *(call: each starts a review checklist of its own, so one by one)*.
+    The texts that are still a template are made anew before the kinds are set, so a call that was
+    ended halfway is finished by the same call; the undo gives back the text that each had, from its
+    version, whatever the template says by then.
   - **Undo *(call, ticket 47)*.** Each of those changes keeps what it replaced, in the catalog
     and under its run's id, the last 100 of a level and for an hour: what was replaced may be
     a secret typed by mistake, so the catalog overwrites what it drops. The first change to the

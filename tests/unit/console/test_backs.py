@@ -624,6 +624,18 @@ def test_a_kind_is_taken_back_with_a_field_that_its_template_lost(page, hand, ow
     assert fields(hand) == was
 
 
+def test_a_kind_is_taken_back_with_the_text_it_had_and_not_its_template_as_it_is_now(page, hand):
+    """An untouched document's text was made anew with its kind."""
+    save = {"template": "note"}
+    do(hand, "docs.template_save", **save, text="## One\n")
+    id_ = do(hand, "docs.new", title=WHO)["id"]
+    run = change(page, "docs.set_kind", doc=id_, kind="idea")
+    do(hand, "docs.template_save", **save, text="## Two\n")
+    assert undo(page, run) is None
+    now = hand.read("docs.show", doc=id_).report
+    assert (now["kind"], now["text"], now["version"]) == ("note", "## One\n", 3)
+
+
 def test_a_field_that_was_cleared_comes_back_though_its_template_lost_it(page, hand, own_field):
     was = fields(hand)
     run = change(page, "docs.set_fields", doc=own_field, fields={"outcome": ""})
