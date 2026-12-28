@@ -5,6 +5,7 @@ reaches. It is made once for a test worker, and is put back after each call."""
 from __future__ import annotations
 
 import contextlib
+import functools
 import importlib
 import importlib.util
 import os
@@ -22,11 +23,12 @@ from typing import Any
 import pytest
 
 from toft.cli import spell
+from toft.cli.main import build_parser as _build_parser
 from toft.contracts import ExecutionResult
 from toft.core import jupyter
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Dispatcher, NullRunStore
+from toft.dispatch import Dispatcher, NullRunStore, OperationInfo
 from toft.session import Session, TenantCommands, operations, reset_process
 from toft.sessions import MODULE as SESSIONS
 from toft.storage import MODULE as STORAGE
@@ -93,48 +95,59 @@ class Typed:
     value: Any  # the rows of a fetch
 
 
+type Mark = tuple[int, int]  # a file's size and when it was changed
+
+
 class Level:
     """The level in `folder`, `ids` of what is in it for the calls to name, and `secrets`, its
     vault's. What a call changed is put back from `kept` (`as_it_was`): that takes a tenth of
-    the time of a copy for each call."""
+    the time of a copy for each call. An empty level has no `ids`."""
 
     def __init__(self, folder: Path, ids: dict[str, Any], secrets: MemorySecrets) -> None:
         self.folder, self.ids, self.secrets = folder, ids, dict(secrets.entries)
         self._kept = folder.with_name(folder.name + "-kept")
         shutil.copytree(folder, self._kept, symlinks=True)
-        self._made = self._files()
+        self._made, self._folders = self._holds()
+        self.has_runtime = False
 
-    def _files(self) -> dict[Path, tuple[int, int]]:
-        found = {}
-        for at, folders, names in os.walk(self.folder):
-            links = [name for name in folders if Path(at, name).is_symlink()]
-            for name in (*names, *links):
-                file = Path(at, name)
-                seen = file.lstat()  # a link is itself: on Linux a project's temp has one to uv
-                found[file] = (seen.st_size, seen.st_mtime_ns)
-        return found
+    def _holds(self) -> tuple[dict[str, Mark], set[str]]:
+        """Each file and each folder. A folder's own list of its files says when each was changed,
+        which takes a tenth of the time of asking for each. A link is itself, whatever it is to: on
+        Linux a project's temp folder has one to uv."""
+        files, folders, left = {}, set(), [str(self.folder)]
+        while left:
+            with os.scandir(left.pop()) as entries:
+                for entry in entries:
+                    if entry.is_dir(follow_symlinks=False):
+                        folders.add(entry.path)
+                        left.append(entry.path)
+                    else:
+                        files[entry.path] = _mark(entry.stat(follow_symlinks=False))
+        return files, folders
 
     def changed(self) -> list[Path]:
         """The files that are new or not as they were."""
-        return [f for f, mark in self._files().items() if self._made.get(f) != mark]
+        return [Path(f) for f, mark in self._holds()[0].items() if self._made.get(f) != mark]
 
     def as_it_was(self) -> None:
-        now = self._files()
-        for file in now.keys() - {f for f, mark in self._made.items() if now.get(f) == mark}:
-            if not file.is_symlink():
-                file.chmod(stat.S_IWRITE)  # Git's objects and a template's README are read-only
-            file.unlink()
-        for file, mark in self._made.items():
-            if now.get(file) != mark:
-                file.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(
-                    self._kept / file.relative_to(self.folder), file, follow_symlinks=False
-                )
-        for at, folders, _ in os.walk(self.folder, topdown=False):
-            for name in folders:
-                if not (self._kept / Path(at, name).relative_to(self.folder)).exists():
-                    Path(at, name).rmdir()
-        self._made = self._files()
+        files, folders = self._holds()
+        for name in files.keys() - {f for f, mark in self._made.items() if files.get(f) == mark}:
+            if not os.path.islink(name):
+                os.chmod(name, stat.S_IWRITE)  # Git's objects and a template's README: read-only
+            os.unlink(name)
+        for name in sorted(folders - self._folders, key=len, reverse=True):
+            os.rmdir(name)
+        for name in sorted(self._folders - folders):
+            os.mkdir(name)
+        for name in [f for f, mark in self._made.items() if files.get(f) != mark]:
+            kept = self._kept / Path(name).relative_to(self.folder)
+            shutil.copy2(kept, name, follow_symlinks=False)
+            self._made[name] = _mark(os.lstat(name))
+        self.has_runtime = False
+
+
+def _mark(seen: os.stat_result) -> Mark:
+    return seen.st_size, seen.st_mtime_ns
 
 
 @contextlib.contextmanager
@@ -173,8 +186,7 @@ def stand_ins(monkeypatch: pytest.MonkeyPatch, folder: Path) -> Iterator[None]:
     yield
 
 
-@contextlib.contextmanager
-def filled_level(folder: Path) -> Iterator[Level]:
+def filled_level(folder: Path) -> Level:
     """Tenant acme as `test_reads_only` fills it, with what the operations that change something
     are run on besides. A test of it works in `folder`, on a copy of `Level.home`."""
     folder.mkdir()
@@ -196,7 +208,20 @@ def filled_level(folder: Path) -> Iterator[Level]:
                 commands.dispatch("tenant.archive", name="put_away").raise_for_error()
             ids["gone_session"] = _gone_session()
         reset_process()
-        yield Level(folder, ids, secrets)
+    return Level(folder, ids, secrets)  # nothing is replaced any more: other tests run beside it
+
+
+def empty_level(folder: Path) -> Level:
+    """Tenant acme with nothing in it, for what is said before anything is looked up."""
+    folder.mkdir()
+    secrets = MemorySecrets()
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setenv("TOFT_HOME", str(folder / "toft_home"))
+        patched.setenv("TOFT_BACKUP_DIR", str(folder / "toft_backups"))
+        with stand_ins(patched, folder), a_session("acme", secrets):
+            pass
+        reset_process()
+    return Level(folder, {}, secrets)
 
 
 def a_session(level: str, secrets: MemorySecrets) -> Session:
@@ -299,6 +324,17 @@ def _gone_session() -> str:
         return str(d.session_id)
 
 
+_PARSERS: dict[int, Any] = {}
+
+
+def _parser(ops: list[OperationInfo]) -> Any:
+    """`toft.cli.main.build_parser`, once for all commands of this process: it reads nothing but
+    the operations, and takes longer than most calls."""
+    if len(ops) not in _PARSERS:
+        _PARSERS[len(ops)] = _build_parser(ops)
+    return _PARSERS[len(ops)]
+
+
 class Place:
     """The level for one call and what comes after it, with the call's own params; `closed` puts
     the level back."""
@@ -318,6 +354,8 @@ class Place:
         self.secrets.entries.update(level.secrets)
         self.ids = dict(level.ids)
         self.info = next(o for o in operations() if o.name == operation)
+        if not self.ids:
+            return
         if operation.startswith("runtimes."):
             self._has_runtime()
         if "{job}" in str(call_of(operation)):
@@ -325,10 +363,16 @@ class Place:
                 self.ids["job"] = job_starter(self.folder, watch)(s).run_id
         for first, given in BEFORE.get(operation, ()):
             self.ids["before"] = self.call(first, **fill(given, self.ids)).raise_for_error().run_id
-        self.params = fill(call_of(operation), self.ids)
+
+    @functools.cached_property
+    def params(self) -> dict[str, Any]:
+        return fill(call_of(self.operation), self.ids)
 
     def _has_runtime(self) -> None:
         """A runtime `dev` with the plugin echo, by a uv and from a checkout that are made up."""
+        if self.level.has_runtime:  # and what it is patched with, until the level is put back
+            return
+        self.level.has_runtime = True
         fake_checkout(self.folder, self.patch)
         self.patch.setattr(projects, "find_uv", lambda: sys.executable)  # never run
         self.patch.setattr(projects, "spawn", RuntimesUv(sys.executable))
@@ -380,6 +424,7 @@ class Place:
         with self.patch.context() as patched:
             patched.setattr(main, "runner_for", runner)
             patched.setattr(main, "render", render)
+            patched.setattr(main, "build_parser", _parser)
             code, out, err = run_cli(words, capsys, patched, tty=tty)
         return Typed(code, out, err, *printed[-1])
 

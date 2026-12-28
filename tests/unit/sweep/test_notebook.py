@@ -26,10 +26,10 @@ def text_of(method: object) -> str:
 
 
 @pytest.mark.parametrize("module", sorted({o.module for o in OURS}))
-def test_a_method_says_what_it_takes_and_a_wrong_name_what_is_meant(module, place):
+def test_a_method_says_what_it_takes_and_a_wrong_name_what_is_meant(module, empty_place):
     ours = [o for o in OURS if o.module == module]
     wrong: list[str] = []
-    with place(ours[0].name).session() as s:
+    with empty_place(ours[0].name).session() as s:
         for o in ours:
             group, name = getattr(s, o.name.partition(".")[0]), method_name(o.name)
             method = getattr(group, name)

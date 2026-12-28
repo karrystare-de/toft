@@ -295,6 +295,11 @@ def call_of(operation: str) -> dict[str, Any]:
     return case
 
 
+def needs_more(operation: str) -> bool:
+    """Whether its call needs others before it, or a job that runs: a level of its own."""
+    return operation in BEFORE or "{job}" in str(call_of(operation))
+
+
 def fill(value: Any, ids: dict[str, Any]) -> Any:
     """`value` with what `ids` has for each `{id}` in it; one that is all of a text is as it is."""
     match value:

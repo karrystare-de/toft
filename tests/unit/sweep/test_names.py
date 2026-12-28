@@ -18,8 +18,9 @@ from toft.dispatch import OperationInfo
 from toft.modules import MODULES
 from toft.session import TenantCommands, operations
 
-from .calls import CALLS, VALUES, call_of, fill, shown
+from .calls import CALLS, VALUES, call_of, fill, needs_more, shown
 from .level import Place
+from .test_params import may_change
 
 # the params whose names nothing has here, so that Tab offers none, and where that is tested
 NOTHING_TO_OFFER = {
@@ -95,6 +96,7 @@ NO_SHORTCUT = {
     "session": "toft.init takes `@last` as a token of its own",
     "waiting": "the Inbox gives each its id",
 }
+CHANGES = may_change()
 NAMES = [
     (o, f)
     for o in shown()
@@ -121,16 +123,30 @@ def _fields(info: OperationInfo) -> list[FieldInfo]:
 
 @pytest.mark.parametrize("module", sorted({o.module for o, _ in NAMES}))
 def test_a_name_is_offered_and_one_that_is_not_there_is_told(module, place):
+    """One session goes from operation to operation until a call changes something: most are
+    refused, and the level need not be put back."""
     wrong: list[str] = []
-    for info, named in groupby(NAMES, key=lambda one: one[0]):
-        if info.module != module:
-            continue
-        at = place(info.name)
+    left = [
+        (info, [f for _, f in named])
+        for info, named in groupby(NAMES, key=lambda one: one[0])
+        if info.module == module
+    ]
+    while left:
+        at = place(left[0][0].name)
+        taken: list[str] = []  # the operations that took a name
         with at.session() as s, TenantCommands() as commands:
             finder = NameFinder(MODULES, operations(), in_tenant=LazyRunner(given=s))
-            runs = s if info.needs_tenant else commands
-            for _, f in named:
-                wrong += [f"{info.name}.{f.name}: {why}" for why in faults(at, f, runs, finder)]
+            while left and not CHANGES & {*taken}:
+                info, fields = left[0]
+                if info.name != at.operation:
+                    if needs_more(info.name) or needs_more(at.operation):
+                        break
+                    at = place(info.name)
+                del left[0]
+                runs = s if info.needs_tenant else commands
+                for f in fields:
+                    found = faults(at, f, runs, finder, taken)
+                    wrong += [f"{info.name}.{f.name}: {why}" for why in found]
         at.closed()
     assert not wrong, "\n".join(wrong)
 
@@ -146,7 +162,9 @@ def test_tab_offers_the_tags_somebody_gave_and_none_of_toft_s_own(place):
         assert finder.names("environment") == ["prod"]  # and no "None", of those that have none
 
 
-def faults(at: Place, f: FieldInfo, runs: Any, finder: NameFinder) -> Iterator[str]:
+def faults(
+    at: Place, f: FieldInfo, runs: Any, finder: NameFinder, taken: list[str]
+) -> Iterator[str]:
     key = f"{at.operation}.{f.name}"
     given = {**at.params, **fill(GOES_WITH.get(key, {}), at.ids)}
     given = {name: value for name, value in given.items() if value is not None}
@@ -167,6 +185,7 @@ def faults(at: Place, f: FieldInfo, runs: Any, finder: NameFinder) -> Iterator[s
 
     for name in _absent(f, given.get(f.name), offered):
         result = told(name)
+        taken += [at.operation] * result.ok
         if result.ok and not result.warnings and why not in ACCEPTS:
             yield f"{name!r} is taken, and why is {why!r}"
         for issue in (*result.errors, *result.warnings):

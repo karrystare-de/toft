@@ -23,11 +23,11 @@ RUNS_ANOTHER = {"storage.trash": "storage.trash_list"}
 
 @pytest.mark.parametrize("module", sorted({o.module for o in NEEDS}))
 def test_what_is_missing_is_asked_for_in_a_terminal_and_refused_elsewhere(
-    module, level, place, monkeypatch, capsys
+    module, empty_place, monkeypatch, capsys
 ):
     wrong: list[str] = []
     ours = [o for o in NEEDS if o.module == module]
-    at = place(ours[0].name)
+    at = empty_place(ours[0].name)
     for o in ours:
         name = [module, o.name.partition(".")[2].replace("_", "-")]
         if other := RUNS_ANOTHER.get(o.name):

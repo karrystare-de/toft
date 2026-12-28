@@ -2,24 +2,43 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable, Iterator
 
 import pytest
 
-from .level import Level, Place, filled_level, stand_ins
+from .level import Level, Place, empty_level, filled_level, stand_ins
 
 type PlaceFor = Callable[[str], Place]
 
 
 @pytest.fixture(scope="package")
-def level(tmp_path_factory) -> Iterator[Level]:
-    with filled_level(tmp_path_factory.mktemp("sweep") / "level") as made:
-        yield made
+def level(tmp_path_factory) -> Level:
+    return filled_level(tmp_path_factory.mktemp("sweep") / "level")
+
+
+@pytest.fixture(scope="package")
+def nothing(tmp_path_factory) -> Level:
+    return empty_level(tmp_path_factory.mktemp("sweep") / "level")
 
 
 @pytest.fixture
 def place(level, monkeypatch, process_watch) -> Iterator[PlaceFor]:
     """`place(operation)`: the level, with the operation's own call to make in it."""
+    with places(level, monkeypatch, process_watch) as of:
+        yield of
+
+
+@pytest.fixture
+def empty_place(nothing, monkeypatch, process_watch) -> Iterator[PlaceFor]:
+    """`place` in a level with nothing in it, which has no call to make: for what is said of the
+    params alone. It is made in a tenth of the time."""
+    with places(nothing, monkeypatch, process_watch) as of:
+        yield of
+
+
+@contextlib.contextmanager
+def places(level: Level, monkeypatch, process_watch) -> Iterator[PlaceFor]:
     made: list[Place] = []
 
     def of(operation: str) -> Place:

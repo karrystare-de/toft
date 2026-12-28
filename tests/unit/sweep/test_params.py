@@ -123,15 +123,15 @@ NOT_COMPLETED = {
 
 
 @pytest.mark.parametrize("module", sorted({o.module for o in CALLED}))
-def test_a_wrong_param_is_named_with_what_to_do(module, level, place):
+def test_a_wrong_param_is_named_with_what_to_do(module, empty_place):
     ours = [o for o in CALLED if o.module == module]
     wrong: list[str] = []
-    at = place(next(o.name for o in shown() if o.module == module))
+    at = empty_place(next(o.name for o in shown() if o.module == module))
     with at.session() as s, TenantCommands() as commands:
         for o in ours:
             runs = s if o.needs_tenant else commands
             wrong += [f"{o.name}: {why}" for why in faults(o, runs.dispatch)]
-    kept = [f for f in level.changed() if PLANTED.encode() in f.read_bytes()]
+    kept = [f for f in at.level.changed() if PLANTED.encode() in f.read_bytes()]
     assert not wrong, "\n".join(wrong)
     assert not kept
 
@@ -188,11 +188,11 @@ def test_an_operation_called_bare_is_here_with_what_it_does():
 
 
 @pytest.mark.parametrize("operation", [o for o, why in BARE.items() if why is REFUSED])
-def test_what_needs_one_of_several_says_which(operation, level, place):
-    at = place(operation)
+def test_what_needs_one_of_several_says_which(operation, empty_place):
+    at = empty_place(operation)
     refused = at.call(operation)
     assert refused.errors and refused.errors[0].hint
-    made = [f for f in level.changed() if not f.name.endswith((".sqlite", "-wal", "-shm"))]
+    made = [f for f in at.level.changed() if not f.name.endswith((".sqlite", "-wal", "-shm"))]
     assert not made
 
 
