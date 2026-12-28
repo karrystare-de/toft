@@ -8,10 +8,12 @@ import { get, inLevel } from '../../api'
 import { useAsked } from '../../behind'
 import ChoiceRow, { type Choice } from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
+import FiltersPlace from '../../components/FiltersPlace.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import MarkedText from '../../components/MarkedText.vue'
+import PageFilters from '../../components/PageFilters.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StagePill from '../../components/StagePill.vue'
 import TimedWords from '../../components/TimedWords.vue'
@@ -198,16 +200,19 @@ const said = computed(() => {
       <input ref="textBox" v-model="text" type="search" aria-label="Search everything" maxlength="500" autocomplete="one-time-code" form="nowhere" spellcheck="false" placeholder="Search names, descriptions, tags, the text of documents, SQL, tasks and columns; start with > for operations only">
       <KeyHint act="filter" />
     </label>
-    <div class="muted small" role="status">{{ said }}</div>
+    <div class="row">
+      <div class="muted small grow" role="status">{{ said }}</div>
+      <FiltersPlace />
+    </div>
     <div class="with-aside">
-      <aside v-if="!only && looked" aria-label="Filters">
+      <PageFilters v-if="!only && looked" :on="narrowing">
         <ChoiceRow v-for="facet in facets" :key="facet.name" v-model="facet.model.value" :name="facet.name" :act="facet.act" :choices="facet.choices" />
         <TagChips :tags="tags" />
         <ChoiceRow v-model="since" name="Changed" act="when" :choices="CHANGED" />
         <div><KeyButton alike look="chip" small :on="!!filters.unsorted" @press="toggleUnsorted">Unsorted</KeyButton></div>
         <div v-if="filtered"><KeyButton act="clearFilters" small @press="clear">Clear filters</KeyButton></div>
         <p v-if="isCut" class="muted small">Counted in the best {{ total }}: a + may leave more.</p>
-      </aside>
+      </PageFilters>
       <div class="stack grow">
         <p v-if="only" class="muted">Operations only, because the search starts with “&gt;”.</p>
         <template v-else-if="looked">

@@ -642,7 +642,7 @@ describe('the menu', () => {
     expect(page.all('nav')).toEqual([])
     await later(1000)
     expect(page.of('/personal/screens/everywhere', 'POST').map(({ body }) => body)).toEqual([{ changed: { folded: 'yes' } }])
-    await page.click(page.button('Open the menu'))
+    await page.click(page.button('Menu'))
     expect(page.all('nav')).toHaveLength(1)
     page.the('nav a', 'Vault').focus()
     await page.click(page.button('Fold the menu'))

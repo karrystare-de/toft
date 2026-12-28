@@ -691,7 +691,7 @@ describe('screen 13', () => {
     const page = await show()
     await page.press('Alt+P')
     await page.press('Alt+O')
-    await page.press('Alt+F')
+    await page.press('Alt+B')
     expect(drawing().calls).toEqual(['zoom 1.25', 'zoom 0.8', 'fit'])
     drawing().opening.zoomed(0.791)
     await settled()

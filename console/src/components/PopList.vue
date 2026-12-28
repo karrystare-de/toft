@@ -4,6 +4,7 @@
 // it went elsewhere by itself. It stays inside the page's edge, and goes above its button where there
 // is no room below. In a table it is cut off by nothing, as neither it nor its place is positioned.
 import { nextTick, onMounted, ref, useTemplateRef } from 'vue'
+import { wentOver } from '../focus'
 import { useKey, useOwnKeys, usePartKeys } from '../keys'
 
 /** `across`: how many stand side by side. */
@@ -26,8 +27,8 @@ function walk(event: KeyboardEvent): void {
   all[all.findIndex((one) => one === document.activeElement) + by]?.focus()
 }
 function left({ relatedTarget: to }: FocusEvent): void {
-  // its own button closes it itself; a dialog, such as the sheet of keys, gives the focus back to it
-  if (to instanceof Element ? box.value?.parentElement?.contains(to) || to.closest('dialog') : !document.hasFocus()) return
+  // its own button closes it itself; the sheet of keys, or the menu, gives the focus back to it
+  if (to instanceof Element ? box.value?.parentElement?.contains(to) || wentOver(to) : !document.hasFocus()) return
   emit('close', false)
 }
 

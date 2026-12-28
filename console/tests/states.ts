@@ -16,6 +16,7 @@ import { artifactOf, DAYS, FINISHED, formOf, initiativeOf, madeOf, REAL, type We
 import { Calls } from './calling'
 import { REVIEW, SCHEDULED } from './scheduling'
 import { type Answers, type Asked, carrying, close, hand, later, level, refused, settled, type ShownPage, START, undoneBy } from './page'
+import { giveRoom, widen } from './width'
 
 const { schedule: SCHEDULES } = REAL
 const [WEEK, SERIES] = ['/l/acme/schedule?when=2026-12-21', `/l/acme/schedule/${REVIEW}?on=2026-12-24T14:30`]
@@ -385,6 +386,8 @@ export const FURTHER: State[] = [
   { name: 'a question of the queue', address: '/l/acme/review-queue', answers: QUEUE_OF_ONE, go: async (page) => { await page.press(' ') } },
   { name: 'a list that opens as it was left', address: '/l/acme/runs', answers: { [`${AT}/screens/runs`]: { kept: { status: 'failed' }, names: {}, gone: [] } }, go: () => undefined },
   { name: 'the sheet of keys', address: '/l/acme/runs', answers: {}, go: (page) => page.press('F1') },
+  { name: 'the filters of a page with little room', address: '/l/acme/runs?status=failed', answers: () => { giveRoom(700); return {} }, go: (page) => page.press('Alt+F') },
+  { name: 'the menu in a narrow window', address: '/l/acme/runs', answers: {}, go: async (page) => { widen(700); await settled(); await page.press('Ctrl+\\') } },
   { name: 'a page beside another', address: '/l/acme/runs', answers: {}, go: async () => { beside.value = { level: 'acme', place: pageIn('acme', 'sessions') }; await settled() } },
 ]
 
@@ -397,6 +400,7 @@ export const PARTS: [name: string, state: string, box: string][] = [
   ['In the week', 'schedule', '.timetable a'], ['In the week', 'an entry that is picked up with the keys', ''], ['In the month', '/l/acme/schedule?when=2026-12', '.month a'], ['In the question', 'an hour for a task', '.set-aside button'],
   ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'], ['In the text', 'templates/:name', '.editor'], ['In the text', 'a file in quick capture', '.capture-text'],
   ['In the list', 'what supersedes an artifact', '[role=combobox]'], ['In the list', 'Ctrl+K', ''], ['In the list', 'the archived tenants under More', ''], ['In the list', 'the colours of a tenant', ''],
+  ['In the menu', 'the menu in a narrow window', ''],
 ]
 /** The focus goes into `box`: what has it then. */
 export function into(page: ShownPage, box: string): Element | null {
