@@ -2077,7 +2077,9 @@ after it.
 `toft runs gc` deletes old runs for good. Nothing deletes one by itself: only their logs go after
 `keep_log_days`, as before. It takes the runs of its own level that ended longer ago than
 `--older-than` (90 days unless said otherwise). `--dry-run` says what would go, or plainly that nothing
-would, and what stays and why. The console asks before it deletes. A terminal does not yet.
+would, and what stays and why. The console asks before it deletes, and so does
+a terminal ("A command that deletes for good asks first"). Nobody is asked when only old logs would go,
+as those go by themselves too.
 
 **Who keeps the id of a run, and what each needs of it.** `tests/unit/test_runs_kept.py` holds this
 list against the columns of every catalog, by their names, and against a level that has something of
@@ -11617,7 +11619,7 @@ operation's `asks_first`), then `Delete for good? [y/N]`. Only `y` or `yes` is a
 line and the end of the input are `NOT_CONFIRMED` (exit 4), and nothing ran but the dry run. When the dry
 run finds nothing to delete, nobody is asked.
 - *Which.* The operation says it (`deletes_for_good`), so the command line has no list: `storage.gc`,
-  `docs.gc`, `runtimes.gc`, `runtimes.remove` (its files go to the trash, but which plugins and packages
+  `docs.gc`, `runs.gc`, `runtimes.gc`, `runtimes.remove` (its files go to the trash, but which plugins and packages
   it had goes with its record), `backup.prune`, `backup.delete`, `lookups.remove`, `vault.archive`,
   `artifacts.views` for `delete`, and `backup.take_secret` when it is given a profile, whose secret it
   replaces. Without one it replaces none, and a question about nothing teaches a person to answer `y`
@@ -11646,6 +11648,9 @@ error of another kind looks as ever, and a handler that somebody set, earlier or
 A filter by a tag that nothing has (`--tag`) finds nothing and doesn't warn *(ticket 99)*: history keeps
 no tag, so toft can't tell a mistyped one from one whose last holder is gone. For artifacts Tab offers
 those there are.
+A filter of `runs list` and `runs counts` by an operation, a module, an environment or a runtime does warn
+when it finds nothing and no run has the name (`FILTER_FINDS_NOTHING`, with the closest one): history keeps
+these, and an empty list reads as if nothing ever ran.
 
 ## Doctor
 

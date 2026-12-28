@@ -234,6 +234,45 @@ def test_each_filter_leaves_the_runs_it_names(mixed, reader, filters, left):
     assert ids(reader, **filters) == [mixed[name] for name in left]
 
 
+@pytest.mark.parametrize("operation", ["runs.list", "runs.counts"])
+@pytest.mark.parametrize(
+    ("filters", "said", "near"),
+    [
+        ({"operation": "etl.laod"}, "an operation that begins with 'etl.laod'", "etl.load"),
+        ({"operation": "etl.lo", "exact": True}, "the operation 'etl.lo'", "etl.load"),
+        ({"module": "vualt"}, "the module 'vualt'", "vault"),
+        ({"in_environment": "prd"}, "the environment 'prd'", "prod"),
+        ({"runtime": "sprak"}, "the runtime 'sprak'", "spark"),
+        ({"module": "zqxzq"}, "the module 'zqxzq'", None),
+    ],
+)
+def test_a_filter_with_a_name_that_no_run_has_says_so(
+    mixed, reader, operation, filters, said, near
+):
+    """An empty list alone reads as if it never ran."""
+    result = reader.dispatch(operation, **filters)
+    ok(result)
+    (warned,) = result.warnings
+    assert warned.code == "FILTER_FINDS_NOTHING" and warned.message == f"no run here is of {said}"
+    assert ("Did you mean" in warned.hint) == (near is not None) and "toft runs" in warned.hint
+    assert near is None or f"Did you mean `{near}`?" in warned.hint
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"operation": "runs.gc"},  # there is one, and it never ran
+        {"module": "runs"},
+        {"runtime": "main", "module": "vault", "failed": True},  # the names are right
+        {"operation": "etl", "in_environment": "-"},
+        {"find": "nothing has it"},
+    ],
+)
+def test_an_empty_list_of_right_names_is_no_mistake(mixed, reader, filters):
+    result = reader.dispatch("runs.list", **filters)
+    assert ok(result)["runs"] == [] and result.warnings == ()
+
+
 def test_exact_leaves_out_the_operations_whose_names_only_begin_so(home, reader):
     one = record(home, "db.fetch")
     many = record(home, "db.fetch_many")

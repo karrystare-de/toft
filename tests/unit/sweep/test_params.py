@@ -51,6 +51,7 @@ BARE = {
     "notebook.start": "it starts JupyterLab, which notebook.stop ends",
     "notebook.stop": "JupyterLab ends itself, and keeps what is saved",
     "pipeline.run": REFUSED,
+    "runs.gc": "it takes away only runs of 90 days ago that nothing needs, and asks first",
     "runtimes.download": "it fetches packages for later",
     "runtimes.gc": OLD,
     "runtimes.list": "it lists them",
@@ -115,10 +116,6 @@ NOT_COMPLETED = {
     "vault.add.name": NAMES_IT, "vault.archive.id": WHOLE_ID,
     "work.initiative_create.name": NAMES_IT, "work.initiative_update.name": NAMES_IT,
     "work.initiatives.name": SEARCHED, "work.search.ids": WHOLE_ID,
-    # the module `runs` is being changed by another ticket: the names of an operation and of a
-    # runtime are there to offer
-    "runs.counts.operation": "not yet", "runs.counts.runtime": "not yet",
-    "runs.list.operation": "not yet", "runs.list.runtime": "not yet",
 }  # fmt: skip
 
 

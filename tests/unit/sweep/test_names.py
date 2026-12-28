@@ -83,6 +83,7 @@ NO_SHORTCUT = {
     **dict.fromkeys(("artifact_kind", "artifact_type", "document_kind", "environment"), WORD),
     **dict.fromkeys(("feature", "kit", "link_type", "operation", "platform", "plugin"), WORD),
     **dict.fromkeys(("db_object", "tag", "task", "view"), WORD),
+    **dict.fromkeys(("module_in_runs", "in_environment_in_runs", "runtime_in_runs"), WORD),
     **dict.fromkeys(("dir_entry", "file", "scope_path"), IN_A_FOLDER),
     **dict.fromkeys(("dropped_table", "restorable", "trashed"), GONE_FROM_HERE),
     **dict.fromkeys(("context_personal", "design_personal", "personal_thing"), OTHER_LEVEL),

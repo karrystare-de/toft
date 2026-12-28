@@ -246,7 +246,7 @@ is nothing to delete, nobody is asked. All of it is on stderr, so `--json` on st
 `--confirm` leaves the question out, and `--dry-run` asks nothing. Who isn't at a terminal is not asked: a pipe,
 CI, Task Scheduler, a notebook.
 
-These ask: `storage gc`, `docs gc`, `runtimes gc`, `runtimes remove`, `backup prune`, `backup delete`,
+These ask: `storage gc`, `docs gc`, `runs gc`, `runtimes gc`, `runtimes remove`, `backup prune`, `backup delete`,
 `backup take-secret` with a profile (whose secret it replaces), `lookups remove`, `vault archive` and
 `artifacts views delete`. The operation says it
 (`deletes_for_good`, [dispatch](../dispatch/README.md)), and `deleting.py` asks. What goes to the trash

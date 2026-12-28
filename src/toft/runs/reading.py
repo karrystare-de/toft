@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id, made_at
@@ -193,10 +194,15 @@ class Read(Handler):
         if cat is None:  # nothing recorded yet: nothing to read, and nothing is made
             return Outcome(report=self.run(None, request.params))
         with cat:
-            return Outcome(report=self.run(cat, request.params))
+            report = self.run(cat, request.params)
+            return Outcome(report=report, warnings=self.warnings(cat, request.params, report))
 
     def run(self, cat: RunCatalog | None, p: Any) -> Report:
         raise NotImplementedError
+
+    def warnings(self, cat: RunCatalog, p: Any, report: Report) -> tuple[Issue, ...]:
+        """What is to be said beside `report`, the answer to `p`."""
+        return ()
 
     def found(self, runs: list[Report]) -> Report:
         """`runs` as the report; from personal read from a tenant session, none is NO_RUNS

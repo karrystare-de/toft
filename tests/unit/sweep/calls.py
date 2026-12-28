@@ -155,6 +155,8 @@ CALLS: dict[str, dict[str, Any]] = {
     "runs.preset_save": {"name": "more", "operation": "storage.show", "params": {"scope": "raw"}},
     "runs.rerun": {"run_id": "{listed}"},
     "runs.cancel": {"run_id": "{job}"},
+    "runs.doctor": {},
+    "runs.gc": {},
     "schedule.create": {"title": "Review", "day": "2027-01-11", "at": "9:00"},
     "schedule.doctor": {},
     "schedule.import": {"file": "{folder}/days.ics"},

@@ -60,6 +60,15 @@ def _old_runtime(at: Place) -> None:
         db.execute("UPDATE runtimes SET expires_at = ? WHERE name = 'old'", (old,))
 
 
+def _old_runs(at: Place) -> None:
+    for _ in range(2):  # the last one of an operation stays
+        at.call("storage.list").raise_for_error()
+    with closing(sqlite3.connect(toft_home() / "tenants/acme/catalogs/runs.sqlite")) as db, db:
+        old = "2020-01-01T00:00:00.000+00:00"
+        db.execute("UPDATE runs SET started_at = ?, finished_at = ?", (old, old))
+    at.call("runs.doctor", repair=True).raise_for_error()  # what changed what, by those days
+
+
 def _another_secret(at: Place) -> None:
     at.call("vault.edit", name="crm", secret=f"{PLANTED}-since").raise_for_error()
 
@@ -69,6 +78,7 @@ LEFT: dict[str, Callable[[Place], None]] = {
     "backup.prune": _two_backups,
     "backup.take_secret": _another_secret,
     "docs.gc": _old_documents,
+    "runs.gc": _old_runs,
     "runtimes.gc": _old_runtime,
 }
 
@@ -120,6 +130,13 @@ def runs_of(operation: str, before: int = 0) -> list[bool]:
     return [params.get("dry_run") is True for params in kept[before:]]
 
 
+def old_runs() -> set[str]:
+    """The runs of long ago (`_old_runs`): the history's file changes with each call, so `changed`
+    says nothing of it."""
+    with closing(sqlite3.connect(toft_home() / "tenants/acme/catalogs/runs.sqlite")) as db:
+        return {id_ for (id_,) in db.execute("SELECT id FROM runs WHERE started_at < '2021'")}
+
+
 def changed(before: dict[str, Any]) -> set[str]:
     """What a command changed, but for the note of the level that its owner last worked in."""
     after = contents()
@@ -131,14 +148,14 @@ def changed(before: dict[str, Any]) -> set[str]:
 def test_only_a_yes_deletes(info, place, person):
     at, words = ready(place, info)
     before, kept, dry = contents(), dict(at.secrets.entries), info in DRY
-    had = len(runs_of(info.name))
+    had, old = len(runs_of(info.name)), old_runs()
     for says in NOT_YES:
         typed = person.types(at, *words, says=says)
         assert (typed.code, person.asked) == (4, 1), typed.err
         assert typed.result.errors[0].code == "NOT_CONFIRMED" and typed.out == ""
         assert typed.err.count(QUESTION) == 1
         assert "--confirm" in typed.result.errors[0].hint
-    assert not changed(before) and at.secrets.entries == kept
+    assert not changed(before) and at.secrets.entries == kept and old_runs() == old
     assert runs_of(info.name, had) == [True] * len(NOT_YES) * dry  # nothing but the dry runs
     sentence = info.asks_first or dict(_field(info).asks_first)["delete"]
     shown, _, _ = typed.err.partition(QUESTION)
@@ -147,7 +164,7 @@ def test_only_a_yes_deletes(info, place, person):
     assert PLANTED not in typed.err and PASSPHRASE not in typed.err
     typed = person.types(at, *words, says=" YES \n")
     assert (typed.code, person.asked) == (0, 1), typed.err
-    assert changed(before) or at.secrets.entries != kept
+    assert changed(before) or at.secrets.entries != kept or old_runs() < old
     assert runs_of(info.name, had)[-1] is False
 
 

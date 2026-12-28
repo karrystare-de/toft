@@ -26,6 +26,7 @@ from toft.console.screens.fixes import fixes_in
 from toft.core.ids import new_id
 from toft.dispatch import Handler, is_doctor
 from toft.modules import MODULES
+from toft.runs import doctor as runs_doctor
 from toft.session import operations
 
 from .level import ROOT, Place
@@ -149,11 +150,36 @@ def without_ruff(at: Place) -> None:
     file.write_text(re.sub(r"(?ms)^\[tool\.ruff.*?(?=^\[(?!tool\.ruff)|\Z)", "", text), "utf-8")
 
 
+def pipeline_of_a_query(at: Place) -> Made:
+    """A pipeline that reads a saved query, which is put away since."""
+    at.call("query.save", name="put_by", sql="SELECT 1 AS id", engine="sqlite").raise_for_error()
+    source = {"op": "source", "args": {"profile": "app", "saved_query": "put_by"}}
+    kept = {"op": "write", "inputs": ["s1"], "args": {"table": "sales.put_by"}}
+    document = {"schema_version": 1, "name": "of_a_query", "steps": [source, kept]}
+    at.call("pipeline.save", document=document).raise_for_error()
+    id_ = at.call("query.show", name="put_by").raise_for_error().report["id"]
+    at.call("artifacts.set_status", id=id_, status="archived").raise_for_error()
+    return {"put_by": id_}
+
+
+def large_history(at: Place) -> None:
+    """Runs of long ago, as many as a doctor here calls large: 3 MB, not 256."""
+    at.patch.setattr(runs_doctor, "LARGE", 2 * 1024 * 1024)
+    kept = json.dumps({"schema_version": 1, "report": {"text": "x" * 1000}})
+    row(at, "runs", "WITH RECURSIVE n(i) AS "
+        "(SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000) "
+        "INSERT INTO runs (id, operation, module, safety_tier, tenant, level, status, started_at, "
+        "finished_at, params_json, result_json) SELECT printf('01A%023d', i), 'storage.list', "
+        "'storage', 'S0', 'acme', 'tenant', 'success', ?, ?, '{}', ? FROM n",
+        LONG_AGO, LONG_AGO, kept)  # fmt: skip
+
+
 ARTIFACTS = "toft artifacts doctor --repair"
 DOCS = "toft docs doctor --repair"
 WORK = "toft work doctor --repair"
 SCHEDULE = "toft schedule doctor --repair"
 QUERY = "toft query doctor --repair"
+RUNS = "toft runs doctor --repair"
 
 
 def a_table_artifact(name: str, status: str, tag: str) -> Callable[[Place], None]:
@@ -169,7 +195,20 @@ def a_table_artifact(name: str, status: str, tag: str) -> Callable[[Place], None
     return plant
 
 
+def without_pipelines(at: Place) -> None:
+    """Else each that reads the lake is a finding too, as it can't run."""
+    for one in at.call("pipeline.list").raise_for_error().report["pipelines"]:
+        away = at.call("artifacts.set_status", id=one["id"], status="archived")
+        away.raise_for_error()
+
+
+def folder_gone(at: Place) -> None:
+    without_pipelines(at)
+    shutil.rmtree(files(at) / "sales")
+
+
 def trashed_lake(at: Place) -> Made:
+    without_pipelines(at)
     away = at.call("storage.trash", scope="sales").raise_for_error()
     return {"lake_trash": str(away.report["trash_id"])}
 
@@ -264,7 +303,7 @@ PLANTS: dict[str, tuple[Plant, ...]] = {
         Plant("LAKE_IN_TRASH", trashed_lake, ("toft storage restore {lake_trash}",), note=True),
     ),
     "dataset: its folder": (
-        Plant("LAKE_FOLDER_MISSING", lambda at: shutil.rmtree(files(at) / "sales"),
+        Plant("LAKE_FOLDER_MISSING", folder_gone,
               ("toft storage trash sales",)),
     ),
     "docs: the library": (
@@ -398,7 +437,25 @@ PLANTS: dict[str, tuple[Plant, ...]] = {
                                "last_error_code = 'ENV_BUILD_FAILED' WHERE name = 'dev'"),
               ("toft runtimes reset dev",)),
     ),
+    "pipeline": (
+        Plant("PIPELINE_CANT_RUN", pipeline_of_a_query,
+              ("toft artifacts set_status {put_by} active",)),
+    ),
+    "runs": (
+        Plant("RUNS_INTERRUPTED",
+              rows("runs", "UPDATE runs SET status = 'running', finished_at = NULL, pid = 4000000, "
+                           "result_json = NULL, session_id = :new WHERE id = :run"), (RUNS,)),
+        Plant("RUNS_LOG_ORPHANED",
+              rows("runs", "INSERT INTO logs VALUES (:new, 'a line', 6, 0, :old)"), (RUNS,)),
+        Plant("RUNS_INDEX_STALE",
+              rows("runs", "INSERT INTO touched VALUES (:new, :old, :failed)"), (RUNS,)),
+        Plant("CATALOG_OUTDATED", outdated("runs"), ("toft --tenant personal runs presets",)),
+    ),
+    "runs: a large one": (
+        Plant("RUNS_HISTORY_LARGE", large_history, ("toft runs gc",)),
+    ),
     "schedule": (
+        Plant("CATALOG_OUTDATED", outdated("schedule"), ("toft --tenant personal schedule list",)),
         Plant("ENTRY_UNFINISHED", rows("artifacts", artifact_like("meeting", "half an entry")),
               ("toft artifacts set-status {new} archived",)),
         Plant("ENTRY_UNREGISTERED",
@@ -458,6 +515,11 @@ def well(place, monkeypatch) -> Place:
     monkeypatch.setattr("toft.cli.prompts._hidden", lambda label: "a new secret")
     back = {"file": at.ids["missing_file"], "path": str(at.folder / "missing.txt")}
     at.call("docs.library_put_back", **back).raise_for_error()
+    # its pipeline `daily` stands for one that fails: it reads a lake that is not there
+    step = {"op": "lake", "args": {"table": "sales.orders"}}
+    kept = {"op": "write", "inputs": ["s1"], "args": {"table": "sales.daily"}}
+    document = {"schema_version": 1, "name": "daily", "steps": [step, kept]}
+    at.call("pipeline.save", document=document).raise_for_error()
     return at
 
 
@@ -531,6 +593,8 @@ NOT_TYPED = {
                                 "plugins/docs/tests/test_mentions.py"),
         "START_UNFINISHED": ("a start that was stopped, its repair with it",
                              "plugins/docs/tests/test_start_stopped.py"),
+        "START_LEFT": ("what its repair says of a start that it ended: no finding of its own",
+                       "plugins/docs/tests/test_start_stopped.py"),
         "TEMPLATE_UNFINISHED": ("a save that was stopped, its repair with it",
                                 "plugins/docs/tests/test_own_templates.py"),
     },
@@ -542,12 +606,18 @@ NOT_TYPED = {
         "NOT_A_CHECKOUT": (NOTE, "tests/unit/notebook/test_doctor.py"),
         "VSCODE_NOT_INSTALLED": (NOTE, "tests/unit/notebook/test_doctor.py"),
     },
+    "pipeline": {
+        "FILE_NOT_FOUND": (NO_FINDING, None),
+        "PIPELINE_FIELDS_IGNORED": (BY_HAND, "plugins/pipeline/tests/test_doctor.py"),
+    },
     "query": {"DRAFT_LEFT": (NOTE, "plugins/query/tests/test_doctor.py")},
+    "runs": {"RUN_GOES_ON": (NOTE, "tests/unit/runs/test_doctor.py")},
     "runtimes": {
         "RUNTIME_UNPINNED": ("a package from the network", "tests/unit/runtimes/test_doctor.py"),
         "STORE_LARGE": ("2 GiB of packages", "tests/unit/runtimes/test_doctor.py"),
         "UNEXPECTED_ERROR": (NO_FINDING, None),
     },
+    "schedule": {"ZONE_UNKNOWN": (BY_HAND, "plugins/schedule/tests/test_doctor.py")},
     "sessions": dict.fromkeys(("SESSION_FINISHED", "SESSION_IDLE", "SESSION_WOULD_FINISH"),
                               (NOTE, "tests/unit/sessions/test_finish.py")),
     "storage": {
@@ -589,13 +659,14 @@ def said(node: ast.AST, names: Mapping[str, Any]) -> Iterator[str]:
 
 
 def codes_of(doctor: type[Handler]) -> set[str]:
-    """What `doctor` can find: the codes in its class, in its module's files that are named after a
-    doctor or its problems, and in each `Finding` and `DoctorNote` that is made elsewhere there."""
+    """What `doctor` can find: the codes in its help, which has those that it passes on too, in its
+    class, in its module's files that are named after a doctor or its problems, and in each
+    `Finding` and `DoctorNote` that is made elsewhere there."""
     its = Path(inspect.getfile(doctor))
     package = its.parent
     while package.parent.name not in ("src", "toft"):
         package = package.parent
-    found: set[str] = set()
+    found = {code[0] for code in re.finditer(rf"\b{CODE.pattern}\b", doctor.__doc__ or "")}
     for file in package.rglob("*.py"):
         inside = file.relative_to(package)
         if "types" in inside.parts:

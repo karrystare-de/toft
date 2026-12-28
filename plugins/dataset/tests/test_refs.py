@@ -141,3 +141,12 @@ def test_a_lake_table_is_named_once_in_core():
 
     assert MODULE.artifact_types == (LAKE_TABLE,) and LAKE_TABLE in MODULE.names
     assert LAKE_TABLE in LAST
+
+
+@pytest.mark.parametrize("rows", [[], [{"alias": "sales"}]], ids=["no lake", "another"])
+def test_a_lake_that_is_not_there_may_be_in_the_trash(rows):
+    """A look at the lakes shows none of the trash: "make one" alone would send a person wrong."""
+    with pytest.raises(HandlerError) as refused:
+        find_lake(rows, "staff")
+    assert refused.value.code == "LAKE_NOT_FOUND" and "yet" not in refused.value.hint
+    assert "One in the trash comes back: toft storage trash-list" in refused.value.hint
