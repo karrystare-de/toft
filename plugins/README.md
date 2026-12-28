@@ -179,7 +179,9 @@ class NeedsRunsOfBoxes(NeedsRuns):
 
 What can't be read is an error, never left out: gc then deletes nothing. A plugin that uses the id for
 its undo alone needs none, as gc takes no run of the last hour. `tests/unit/test_runs_kept.py` lists
-every column that holds a run's id; a new one fails there until it has a line.
+every column of toft's own plugins that holds a run's id; a new one fails there until it has a line. It
+is seen by its name (`run_id`, `line_run`), or by what `filled_level` has in it: fill one that has
+another name. A plugin of your own is in no test of toft's: without `needs_runs` its runs go.
 
 **Using a profile.** `plan()` calls `planner.profile(params.profile)`: main resolves the
 profile, puts its secret in the ticket and adds the engine feature. The job asks the same two

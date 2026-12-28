@@ -6,6 +6,7 @@ import pytest
 
 from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.tenant import toft_home
 from toft.runs import failing
 from toft.runs.failing import Failures
 
@@ -300,3 +301,12 @@ def test_a_clean_up_of_the_history_leaves_the_failures_that_show(s, clock, monke
     assert failures(s, wide=True) == before
     left = {id_ for (id_,) in rows("runs", "SELECT id FROM runs")}
     assert {missed, well} <= left and seen not in left
+
+
+def test_a_clean_up_leaves_them_where_nobody_opened_today_yet(s, clock, monkeypatch):
+    missed = ran(s, clock, hours=5)
+    ran(s, clock, hours=4), ran(s, clock, "success", hours=3)  # the last ones of the operation
+    assert not (toft_home() / "tenants/t/catalogs/day.sqlite").exists()
+    before = failures(s, wide=True)
+    assert missed in ids(s) and clean_up(s, clock, monkeypatch, "2h") >= 0
+    assert failures(s, wide=True) == before

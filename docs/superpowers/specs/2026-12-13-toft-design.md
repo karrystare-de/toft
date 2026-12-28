@@ -2080,8 +2080,11 @@ would, and what stays and why. The console asks before it deletes. A terminal do
 
 **Who keeps the id of a run, and what each needs of it.** `tests/unit/test_runs_kept.py` holds this
 list against the columns of every catalog, by their names, and against a level that has something of
-everything, by the ids that lie in it. So a new module can't be forgotten: its column fails there until
-somebody says what it needs.
+everything, by the ids that lie in it, inside a JSON too. So a new column of toft's own fails there until
+somebody says what it needs of the run, but for one: a column whose name does not say that it is a run
+(`made_by`), and that this level has nothing in. Whoever adds such a column fills it there. And a plugin
+that is not toft's own is seen by no test: gc asks its `needs_runs`, and when it has none, nobody says
+that its runs go. `plugins/README.md` tells its author.
 
 | who keeps it | what for | what it needs of the run |
 |---|---|---|
@@ -2187,9 +2190,19 @@ gone. Every reader of run history is one of these:
 | Today's failures, a project's last results | true as before: `day.needs_runs` and `storage.needs_runs` keep them |
 | what still runs, what ended in the last hour, undo | true as before: gc takes none of them |
 
-`toft runs gc` itself, over that history in a level that has nothing else, three times: `--dry-run` 1.8 s
-(at worst 1.8), the clean-up of 75,345 runs 13.5 s (14.4), of which some 10 s go into asking the modules
-again before each of its 151 parts. Another program's write waited 270 ms at most.
+`toft runs gc` itself, over 100,000 runs of a year in a level that has nothing else: the middle of three,
+with the worst in brackets. What takes longer is to find the last runs that changed each artifact.
+
+| half of the runs changed | one of 500 artifacts | three of 3,000 artifacts |
+|---|---|---|
+| `--dry-run` | 1.8 s (2.0) | 2.8 s (3.0) |
+| the clean-up | 11.6 s (13.5) for 75,396 runs | 16.1 s (17.1) for 55,779 runs |
+| another program's write waits at most | 390 ms | 780 ms |
+| `runs.doctor` | 0.3 s (0.3) | 0.6 s (0.6) |
+
+When every run changed three, `--dry-run` takes 5 s and `runs.doctor` 1 s. Some 10 s of the clean-up go
+into asking the modules again before each part. A made-up year of one person's work (28,300 runs) took
+1.0 s for `--dry-run`, and 5.4 s for the 13,851 runs that went.
 
 ## Runtimes
 
@@ -11592,8 +11605,8 @@ time, and the others go on without it.
   secrets are not all back, what a cut-short backup left, a level that no whole backup of the last seven
   days would bring back (`BACKUP_OLD`), and backups on the disk that the level itself is on
   (`BACKUP_SAME_DISK`) (see "Backup").
-- **`runs.doctor`** *(ticket 99)*: what is out of step in a level's run history. It takes 0.4 s over
-  100,000 runs.
+- **`runs.doctor`** *(ticket 99)*: what is out of step in a level's run history. It takes 0.3 to 1 s
+  over 100,000 runs, by how many artifacts they changed.
   - `RUNS_INTERRUPTED`: runs whose process is gone and that nobody will end: a command that was killed
     has no session that is finished later. `--repair` ends them as `sessions.finish` would, and what keeps
     how its runs end is told. A run ends when the last one that it made did, or else as it began, not

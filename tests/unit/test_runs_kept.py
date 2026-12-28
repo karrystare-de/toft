@@ -1,6 +1,10 @@
 """Who keeps the id of a run, and what each needs of it (the design, "Cleaning up run history"): the
 list that `runs.gc` goes by. A column that is not in it, or one of a new module's, fails here until
-somebody says what it needs; and what the pages show is the same before and after a clean-up."""
+somebody says what it needs; and what the pages show is the same before and after a clean-up.
+
+What this does not see: a column whose name does not say that it is a run (`made_by`), while the
+level of `filled_level` has nothing in it: give it something there. And a plugin that is not toft's
+own."""
 
 from __future__ import annotations
 
@@ -30,6 +34,7 @@ from toft.runs.touching import TouchingParams, newest
 from toft.session import Session
 from toft.storage.catalog import OutdatedThen, StorageCatalog, TaskResult
 from toft.testing import make_tenants
+from toft_pipeline.catalog import PipelineCatalog
 from toft_query.runs_needed import FETCHES as OF_QUERIES
 from toft_schedule import clock
 from toft_work.moved import ASKED_FOR, UPKEEP
@@ -241,7 +246,7 @@ def ran_long_ago(ids: dict[str, str]) -> tuple[set[str], set[str]]:
         looks = [s.dispatch("storage.show", scope="raw").run_id for _ in range(5)]
         lead = {"initiative": ids["initiative"], "things": [f"run:{looks[1]}"]}
         s.dispatch("work.initiative_link", **lead).raise_for_error()
-        ran = [s.dispatch("pipeline.run", name="daily").run_id for _ in range(2)]
+        ran = [s.dispatch("pipeline.run", name="daily").run_id for _ in range(3)]
         read = {"op": "lake", "args": {"table": "raw.c"}}
         other = {"schema_version": 1, "name": "other", "steps": [read]}
         s.dispatch("pipeline.save", document=other).raise_for_error()
@@ -253,10 +258,16 @@ def ran_long_ago(ids: dict[str, str]) -> tuple[set[str], set[str]]:
             s.dispatch("artifacts.link", **link, target=f"run:{run}").raise_for_error()
         s.dispatch("pipeline.run", name="other")
         acme = s.context
-    needed |= {looks[1], looks[2], ran[1], wrote[0], wrote[2], wrote[3], wrote[5]}
-    before |= {looks[0], looks[3], ran[0], wrote[1], wrote[4]}
+    with PipelineCatalog.for_tenant(acme) as cat:  # it was not told how this one ended
+        cat.execute("UPDATE runs SET finished_at = NULL WHERE run_id = ?", (ran[0],))
+    needed |= {looks[1], looks[2], ran[0], ran[2], wrote[0], wrote[2], wrote[3], wrote[5]}
+    before |= {looks[0], looks[3], ran[1], wrote[1], wrote[4]}
     checked = {"version": 0, "broken": []}
     with RunCatalog.for_tenant(acme) as cat, cat.transaction():
+        # the table had other versions, and other contracts, before it was made again
+        for version, runs in ((3, before), (7, needed)):
+            check = {"table": "sales.orders", "checked_as": f"other@{version}", "version": version}
+            runs.add(had(cat, "dataset.check", check))
         for operation, report in (
             ("query.fetch_all", {"id": ids["query"]}),
             ("vault.test", {"name": "app"}),
@@ -302,7 +313,7 @@ def reports(ids: dict[str, str]) -> dict[str, Any]:
         for operations, key in LAST_RUNS:
             asked = {"operations": operations, "key": key, "tell": ["table"]}
             said = d.read("runs.latest", **asked).report["latest"]
-            found[operations[0]] = [one for one in said if one["value"] != "other"]
+            found[operations[0]] = [one for one in said if one["value"][:5] != "other"]
         read = SimpleNamespace(read=lambda name, **asked: d.read(name, **asked).report)
         found["scratch/ran"] = ran(cast(Any, read))["texts"]
     return found

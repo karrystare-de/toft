@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from toft.contracts import ExecutionResult, Status
+from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
 from toft.core.interrupts import committed
@@ -26,6 +26,8 @@ from toft.dispatch import (
 )
 from toft.dispatch.dispatcher import cancelled_run
 from toft.dispatch.downloads import DownloadInto
+from toft.dispatch.files import staging_file
+from toft.storage.writing_many import WriteStaged
 from toft.testing import InlineExecutor, inline_session, ok, on_each_move
 
 from .test_downloads import in_scope, runs_of
@@ -82,9 +84,36 @@ class Get(Handler):
         return Outcome(report={"read": len(p.names)})
 
 
+class Would(Get):
+    """Stage `names`, and ask what a write of each would do."""
+
+    name = "many.would"
+
+    @classmethod
+    def plan(cls, params: GetParams, planner: Planner) -> None:
+        for _ in params.names:
+            planner.defer(
+                "storage.write_file", path_under="", path="", scope=params.to_scope, dry_run=True
+            )
+
+    def on_handle(self, request: Request) -> Outcome:
+        p = request.params
+        for n, name in enumerate(p.names):
+            staged = staging_file(request, f"part-{n}")
+            staged.write_bytes(name.encode())
+            self.context.dispatch(
+                "storage.write_file",
+                scope=p.to_scope,
+                path=name,
+                staged=str(staged.os_path_itself()),
+                dry_run=True,
+            )
+        return Outcome()
+
+
 @pytest.fixture
 def s() -> Iterator[Any]:
-    with inline_session("t", modules=(ModuleSpec("many", ModuleConfig, (Get,)),)) as opened:
+    with inline_session("t", modules=(ModuleSpec("many", ModuleConfig, (Get, Would)),)) as opened:
         ok(opened.dispatch("storage.create", scope="pub", classification="internal"))
         yield opened
 
@@ -157,22 +186,54 @@ def test_files_for_two_scopes_go_each_to_its_own(s):
     assert [many for _, many in writes(s, res.run_id)] == [1] * 4  # they take turns
 
 
+FORGED = {
+    "NOT_GRANTED": lambda one: replace(
+        one, call=replace(one.call, params={**one.call.params, "path": "elsewhere/c"})
+    ),
+    "VALUE_NOT_DEFERRABLE": lambda one: replace(one, value_file="value-1.arrow"),
+}
+
+
 @pytest.mark.parametrize("part", [1, 100])
-def test_main_writes_no_file_that_the_plan_did_not_grant(s, monkeypatch, part):
-    """Whatever the job sends back: here the third file's path leads out of the folder."""
+@pytest.mark.parametrize("code", FORGED)
+def test_main_writes_no_file_that_the_plan_did_not_grant(s, monkeypatch, code, part):
+    """Whatever the job sends back: here the third file's path leads out of the folder, or it says
+    that it has a value beside its staged file."""
     monkeypatch.setattr(apply, "PART", part)
     send = InlineExecutor.send
 
     def forged(self: InlineExecutor, ticket: Any, value: Any) -> Any:
         result, value = send(self, ticket, value)
         *before, last = result.effects
-        call = replace(last.call, params={**last.call.params, "path": "elsewhere/c"})
-        return replace(result, effects=(*before, replace(last, call=call))), value
+        return replace(result, effects=(*before, FORGED[code](last))), value
 
     monkeypatch.setattr(InlineExecutor, "send", forged)
     res = get(s, "a", "b", "c", to_dir="in")
-    assert [e.code for e in res.errors] == ["NOT_GRANTED"]
+    assert [e.code for e in res.errors] == [code]
     assert set(in_scope()) == {"in/a", "in/b"}
+
+
+@pytest.mark.parametrize("part", [1, 100])
+def test_files_that_a_job_would_only_write_are_not_written(s, monkeypatch, part):
+    """No call of toft's plans that, and its report has no place for it: but no file comes of it."""
+    monkeypatch.setattr(apply, "PART", part)
+    res = s.dispatch("many.would", names=("a", "b"), to_scope="pub")
+    asked = [r["params"]["dry_run"] for r in runs_of(s, res.run_id) if r["module"] == "storage"]
+    assert asked == [True, True] and in_scope() == {}
+
+
+def test_a_warning_of_a_part_is_said_once(s, monkeypatch):
+    """The part is one run: what it warns of is not said again for each of its files."""
+    write = WriteStaged.on_handle
+
+    def warns(self: WriteStaged, request: Request) -> Outcome:
+        return replace(write(self, request), warnings=(Issue("SLOW_DISK", "it is slow", "Wait."),))
+
+    monkeypatch.setattr(WriteStaged, "on_handle", warns)
+    res = get(s, *NAMES)
+    assert [w.code for w in res.warnings] == ["SLOW_DISK"] and set(in_scope()) == set(NAMES)
+    lost = get(s, *NAMES, to_dir="in", lost="3.csv")
+    assert [w.code for w in lost.warnings] == ["SLOW_DISK", "EFFECTS_SKIPPED"]
 
 
 @pytest.mark.parametrize("part", [1, 2, 3, 100])
@@ -208,13 +269,17 @@ def test_a_part_whose_first_file_may_not_be_written_writes_none(s):
     assert writes(s, res.run_id) == []
 
 
-@pytest.mark.parametrize(("part", "there"), [(3, 6), (100, 7), (1, 4)])
+@pytest.mark.parametrize(
+    ("part", "there", "skipped"), [(3, 6, 0), (100, 7, 0), (1, 4, 0), (3, 6, 2)]
+)
 def test_ctrl_c_waits_for_the_end_of_a_part_and_says_how_many_files_are_there(
-    s, monkeypatch, capsys, part, there
+    s, monkeypatch, capsys, part, there, skipped
 ):
     """The press comes as the fifth file is moved. History then says of each file whether it is
-    there, as when they are written one by one."""
+    there, as when they are written one by one. One that was there before is not counted."""
     monkeypatch.setattr(apply, "PART", part)
+    for name in NAMES[:skipped]:
+        ok(s.dispatch("storage.write_file", name.encode(), scope="pub", path=name))
 
     def press(_: str, name: str) -> None:
         if name == "4.csv":
@@ -223,12 +288,12 @@ def test_ctrl_c_waits_for_the_end_of_a_part_and_says_how_many_files_are_there(
     with monkeypatch.context() as moves:
         on_each_move(moves, press)
         with pytest.raises(KeyboardInterrupt) as stop:
-            get(s, *NAMES)
+            get(s, *NAMES, if_exists="skip")
     assert set(in_scope()) == set(NAMES[:there])
-    assert committed(stop.value) == {"files": there}
+    assert committed(stop.value) == {"files": there - skipped}
     run_id = cancelled_run(stop.value)
-    said = f"{there} files were written before Ctrl-C was answered. Which: toft runs show {run_id}"
-    assert said in capsys.readouterr().err
+    said = f"{there - skipped} files were written before Ctrl-C was answered."
+    assert f"{said} Which: toft runs show {run_id}" in capsys.readouterr().err
     kept = list(runs_of(s, run_id))
     assert kept[0]["status"] == "cancelled"
     if part > 1:

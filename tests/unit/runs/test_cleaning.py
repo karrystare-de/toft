@@ -4,6 +4,7 @@ can't say. What the pages show before and after it is `tests/unit/test_runs_kept
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 from collections.abc import Callable, Iterable, Iterator
@@ -139,11 +140,12 @@ def test_a_tree_goes_whole_or_stays_whole(s, home):
     aged(home)
     trees = rows(home, "SELECT * FROM runs WHERE module = 'probe'")
     assert len(trees) == 9
-    # one child of the first ended long after the rest
-    child = next(r["id"] for r in trees if r["parent_run_id"] == first)
-    aged(home, -100, f"id = '{child}'")
-    assert gc(s)["removed"] == 0
-    aged(home, 100, f"id = '{child}'")
+    # one child of the first began with the rest, and ended long after them
+    child = next(r for r in trees if r["parent_run_id"] == first)
+    with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat:
+        for ended, goes in ((stamp(datetime.now(UTC)), 0), (child["finished_at"], 4)):
+            cat.execute("UPDATE runs SET finished_at = ? WHERE id = ?", (ended, child["id"]))
+            assert gc(s, dry_run=True)["would_remove"] == goes
     assert gc(s)["removed"] == 4
     left = rows(home, "SELECT id, parent_run_id FROM runs WHERE module = 'probe'")
     assert {r["id"] for r in left if r["parent_run_id"] is None} == {second, newest}
@@ -274,11 +276,27 @@ def test_what_is_needed_since_the_look_stays(keeps, s, home, monkeypatch):
     assert ids(home, "probe.ok") == [runs[1], runs[3]]
 
 
+def linked_by_toft(home: Path, runs: Iterable[str]) -> None:
+    """A link to each run, which a module made by itself."""
+    with ArtifactCatalog(home / "tenants/acme/catalogs/artifacts.sqlite") as cat:
+        for run in runs:
+            at = stamp(datetime.now(UTC))
+            cat.add_link(LinkRow(new_id(), new_id(), "produced_by", f"run:{run}", at, "maker"))
+
+
+def links(home: Path) -> list[str]:
+    """The runs that a link leads to."""
+    with ArtifactCatalog(home / "tenants/acme/catalogs/artifacts.sqlite") as cat:
+        rows = cat.query("SELECT target FROM links ORDER BY target")
+        return [row["target"].removeprefix("run:") for row in rows]
+
+
 def test_one_that_fails_part_way_leaves_whole_trees_and_says_how_many_went(
     keeps, s, home, monkeypatch
 ):
     monkeypatch.setattr(cleaning, "PART", 3)  # less than a tree has
     trees = [ran(s, "probe.parent") for _ in range(4)]
+    linked_by_toft(home, trees)
     aged(home)
 
     def busy(times: int) -> None:
@@ -290,7 +308,7 @@ def test_one_that_fails_part_way_leaves_whole_trees_and_says_how_many_went(
     assert done.status is Status.PARTIAL and done.report["removed"] == 4
     (why,) = done.errors
     assert why.code == "CATALOG_BUSY" and "after 4 runs" in why.message
-    assert ids(home, "probe.parent") == trees[1:]
+    assert ids(home, "probe.parent") == trees[1:] == links(home)  # toft's own goes with its run
     assert len(rows(home, "SELECT id FROM runs WHERE module = 'probe'")) == 12
     keeps.asked = staticmethod(lambda _: None)
     assert gc(s)["removed"] == 8
@@ -300,16 +318,10 @@ def test_toft_s_own_link_goes_before_its_run_so_a_kill_leaves_no_link_to_nothing
     s, home, monkeypatch
 ):
     runs = [ran(s), ran(s)]
-    link = LinkRow(new_id(), new_id(), "produced_by", f"run:{runs[0]}", "2026-09-01", "maker")
-    with ArtifactCatalog(home / "tenants/acme/catalogs/artifacts.sqlite") as cat:
-        cat.add_link(link)
-
-    def links() -> list[str]:
-        with ArtifactCatalog(home / "tenants/acme/catalogs/artifacts.sqlite") as cat:
-            return [row["target"] for row in cat.query("SELECT target FROM links")]
+    linked_by_toft(home, runs[:1])
 
     def killed(cat: RunCatalog, ids: Iterable[str]) -> int:
-        assert links() == [] and list(ids) == runs[:1]
+        assert links(home) == [] and list(ids) == runs[:1]
         raise KeyboardInterrupt
 
     aged(home)
@@ -327,6 +339,7 @@ def test_toft_s_own_link_goes_before_its_run_so_a_kill_leaves_no_link_to_nothing
 @dataclass(frozen=True, kw_only=True)
 class ChangeParams(OkParams):
     run_id: str = field(default="", metadata={"help": "The run it takes back."})
+    counts: str = field(default="changed", metadata={"help": "What `times` is the number of."})
 
 
 class Change(Handler):
@@ -336,11 +349,11 @@ class Change(Handler):
     module = "maker"
     safety_tier = "S1"
     params_cls = ChangeParams
-    history_keys = ("changed",)
+    history_keys = ("changed", "links")
 
     def on_handle(self, request: Request) -> Outcome:
         p = request.params
-        return Outcome(report={"changed": p.times}, artifacts=tuple(p.text.split()))
+        return Outcome(report={p.counts: p.times}, artifacts=tuple(p.text.split()))
 
 
 @pytest.fixture
@@ -371,6 +384,29 @@ def test_the_last_run_that_changed_each_artifact_stays(maker, s, home):
     assert len(kept) == 4 and kept[:2] == [second, third]
     there = {r["run_id"] for r in rows(home, "SELECT run_id FROM touched")}
     assert there == set(kept)  # nothing is left of those that went
+
+
+def test_a_run_stands_for_none_that_counted_another_thing(maker, s, home):
+    """No link and no change are not alike: who leaves the second out asks for the first."""
+    no_link = ran(s, "maker.write", text="A", times=0, counts="links")
+    no_change = ran(s, "maker.write", text="A", times=0)
+    ran(s, "maker.write", text="Z")
+    assert last_to_change(s, "A") == [no_link]
+    aged(home)
+    gc(s)
+    assert last_to_change(s, "A") == [no_link] and no_change in ids(home)
+
+
+def test_an_undo_that_failed_took_nothing_back(maker, s, home):
+    was, last = (ran(s, "maker.write", text="A") for _ in range(2))
+    failed = [ran(s, "maker.undo", text="", run_id=one) for one in (last, new_id())]
+    ran(s, "maker.write", text="Z")
+    with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat:
+        for undo in failed:
+            cat.execute("UPDATE runs SET status = 'failed' WHERE id = ?", (undo,))
+    aged(home)
+    gc(s)
+    assert last_to_change(s, "A") == [last] and not {was, failed[0]} & set(ids(home))
 
 
 def test_a_run_that_was_undone_stands_for_none_before_it(maker, s, home):
@@ -420,6 +456,55 @@ def test_the_file_gets_smaller(s, home):
     assert b"xxxxxxxx" not in path.read_bytes()
 
 
+@pytest.mark.parametrize("name", ["", "FREE", "MIB"], ids=["worth it", "a small part", "little"])
+def test_what_was_deleted_leaves_the_file_and_its_log(s, home, monkeypatch, name):
+    """Another program has the file open, and SQLite keeps the log as long as one has. The file is
+    written anew only when that is worth it, and the deleted text is gone either way."""
+    if name:
+        monkeypatch.setattr(cleaning, name, 2.0 if name == "FREE" else 1 << 40)
+    ran(s)
+    filled(home, 1500)
+    ran(s)
+    aged(home)
+    path = home / "tenants/acme/catalogs/runs.sqlite"
+    was, log = path.stat().st_size, path.with_name(path.name + "-wal")
+    with closing(sqlite3.connect(path)) as other:
+        other.execute("SELECT count(*) FROM runs").fetchone()
+        done = s.dispatch("runs.gc")
+        assert done.ok and done.report["removed"] == 1501 and done.warnings == ()
+        assert (path.stat().st_size < was / 10) == (not name)
+        assert b"xxxxxxxx" not in path.read_bytes() + log.read_bytes()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="elsewhere SQLite's temp files have no name to see")
+def test_no_copy_of_the_history_is_in_the_computer_s_temp_folder(s, home, monkeypatch, tmp_path):
+    ran(s)
+    filled(home, 1500)
+    last = ids(home)[-1]
+    filled(home, 2500)  # they stay: more than SQLite holds in memory by itself
+    aged(home, where=f"id <= '{last}'")
+    temp, was, seen = tmp_path / "temp", cleaning._smaller, set()
+    temp.mkdir()
+    path = home / "tenants/acme/catalogs/runs.sqlite"
+    was_size = path.stat().st_size
+
+    def watched(cat: RunCatalog):
+        look = cat._connection().set_progress_handler
+        look(lambda: seen.update(temp.iterdir()), 1000)
+        try:
+            return was(cat)
+        finally:
+            look(None, 0)
+
+    with monkeypatch.context() as patch:
+        for name in ("TMP", "TEMP"):
+            patch.setenv(name, str(temp))
+        patch.setattr(cleaning, "_smaller", watched)
+        done = s.dispatch("runs.gc")
+    assert done.ok and done.report["removed"] == 1501 and done.warnings == ()
+    assert path.stat().st_size < was_size * 0.7 and seen == set()
+
+
 def test_while_another_program_writes_the_file_keeps_its_size_and_a_warning_says_so(
     s, home, monkeypatch
 ):
@@ -453,6 +538,7 @@ def test_while_another_program_reads_the_file_keeps_its_size_and_a_warning_says_
     monkeypatch.setattr("toft.core.catalog.BUSY_TIMEOUT_MS", 50)
     path = home / "tenants/acme/catalogs/runs.sqlite"
     was, execute = path.stat().st_size, RunCatalog.execute
+    anew: list[str] = []
     with closing(sqlite3.connect(path, isolation_level=None)) as other:
 
         def reads() -> None:
@@ -460,8 +546,10 @@ def test_while_another_program_reads_the_file_keeps_its_size_and_a_warning_says_
             other.execute("SELECT count(*) FROM runs").fetchone()
 
         def and_reads(cat: RunCatalog, sql: str, *args: Any, **given: Any) -> Any:
-            if sql == "VACUUM" and not other.in_transaction:
-                reads()
+            if sql == "VACUUM":
+                anew.append(sql)
+                if not other.in_transaction:
+                    reads()
             return execute(cat, sql, *args, **given)
 
         if comes == "before":
@@ -472,6 +560,7 @@ def test_while_another_program_reads_the_file_keeps_its_size_and_a_warning_says_
         assert done.ok and done.report["removed"] == 1500 and path.stat().st_size >= was
         assert [w.code for w in done.warnings] == ["HISTORY_KEEPS_SIZE"] and done.warnings[0].hint
         assert done.report["size"] == done.report["size_was"]
+        assert len(anew) == (comes != "before")  # else it would only be in the log, for nothing
     ran(s)
     assert s.dispatch("runs.gc").ok
     assert path.stat().st_size < was / 10
@@ -544,9 +633,23 @@ def test_a_list_that_ends_says_that_older_runs_were_deleted(s, home):
     # a page that has older ones after it, a time that lies behind what went, and what never goes
     assert deleted(s, "runs.list", limit=1) is None
     assert deleted(s, "runs.list", since="1d") is None
-    assert deleted(s, "runs.list", status="running") is None
+    for read in ("runs.list", "runs.counts"):
+        assert deleted(s, read, status="running") is None
     assert deleted(s, "runs.counts") == said and deleted(s, "runs.counts", since="1d") is None
     assert new in ids(home)
+
+
+def test_of_two_clean_ups_the_one_that_reached_further_is_told(s, home):
+    ran(s), ran(s)
+    aged(home, 40)
+    reached = gc(s, older_than="30d")
+    ran(s), ran(s)
+    aged(home, where="operation = 'probe.ok'")
+    later = gc(s)
+    assert (reached["removed"], later["removed"]) == (1, 2)
+    with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat:
+        found = deleted_from(cat)
+    assert found is not None and found.before == reached["before"] > later["before"]
 
 
 def test_failures_of_a_time_whose_runs_were_deleted_say_so(s, home):
@@ -566,12 +669,14 @@ def test_failures_of_a_time_whose_runs_were_deleted_say_so(s, home):
 def test_after_a_clean_up_that_was_stopped_runs_may_be_gone(s, home, status):
     """It has no report. What it was to delete, its params say."""
     ran(s)
+    stops = "UPDATE runs SET status = ?, result_json = NULL WHERE operation = 'runs.gc'"
     with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat:
+        gc(s, dry_run=True)
+        cat.execute(stops, (status,))
+        assert deleted_from(cat) is None  # it would only have said what goes
         gone = ok(s.dispatch("runs.gc", older_than="30d"))
         assert gone["removed"] == 0 and deleted_from(cat) is None
-        cat.execute(
-            "UPDATE runs SET status = ?, result_json = NULL WHERE operation = 'runs.gc'", (status,)
-        )
+        cat.execute(stops, (status,))
         found = deleted_from(cat)
         assert found is not None
         assert timedelta(0) <= parse_moment(gone["before"], "x") - parse_moment(

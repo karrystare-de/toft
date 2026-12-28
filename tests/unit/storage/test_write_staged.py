@@ -88,6 +88,7 @@ def test_if_exists_rules_each_file(d, work, rule, action, holds):
     assert held(work) == {**ABC, "in/b.csv": holds}
     assert done["files"][1]["size"] == len(holds)  # of a skipped one, what is there
     assert done["skipped_count"] == (rule == "skip")
+    assert done["bytes"] == (4 if rule == "skip" else 6)  # of what was written
 
 
 def alone_after(d, path: str, **more: Any) -> tuple[str, str, str]:
@@ -330,6 +331,7 @@ def test_the_note_is_for_the_place_it_was_moved_to(d, work, monkeypatch):
             put(d, list(ABC), sources)
     given = {"scope": "work", "path": "elsewhere.csv", "staged": str(sources[0])}
     err(as_(d, "notes", "storage.write_file", **given), "FILE_NOT_FOUND")
+    err(put(d, ["elsewhere.csv"], sources[:1]), "FILE_NOT_FOUND")
 
 
 def test_run_history_keeps_where_each_went_and_from_where():

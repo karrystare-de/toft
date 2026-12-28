@@ -342,8 +342,7 @@ def _last_runs(cat: RunCatalog, undone: Collection[str]) -> set[str]:
     changed = cat.query(
         # each run's result is read once, however many artifacts it changed
         f"WITH told AS MATERIALIZED (SELECT r.id, {_ALIKE} AS alike FROM runs r"
-        " WHERE r.id IN (SELECT run_id FROM touched)"
-        f" AND {_REAL} AND r.id NOT IN (SELECT value FROM json_each(?)))"
+        f" WHERE {_REAL} AND r.id NOT IN (SELECT value FROM json_each(?)))"
         " SELECT t.run_id AS id, max(t.at || t.run_id) FROM touched t"
         " JOIN told ON told.id = t.run_id GROUP BY t.artifact, told.alike",
         (json.dumps(list(undone)),),
