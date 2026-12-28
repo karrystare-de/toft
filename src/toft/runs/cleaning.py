@@ -168,6 +168,8 @@ class Gc(Handler):
             try:
                 needed = self.needed(cat)  # as close to its delete as can be
                 ids = [run.id for tree in part if not _is_needed(tree, needed) for run in tree]
+                # first: a run without its link goes the next time, and a link without its run stays
+                self.context.dispatch("artifacts.forget_runs", runs=ids)
                 with cat.transaction():
                     removed += _delete(cat, ids)
             except HandlerError as exc:
@@ -298,7 +300,7 @@ _ALIKE = (
     "r.operation || iif(r.parent_run_id IS NULL, '', ' by another') || ifnull("
     "(SELECT group_concat(' ' || key || '=' || atom, '') FROM json_each("
     "CASE WHEN json_valid(r.result_json) THEN r.result_json ELSE '{}' END, '$.report') "
-    f"WHERE atom IN (0, 1) OR key = '{_HOW}'), '')"
+    f"WHERE atom = 0 OR type = 'true' OR key = '{_HOW}'), '')"
 )
 
 

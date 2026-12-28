@@ -272,6 +272,9 @@ A run goes with its child runs and their logs, or not at all. However old they a
 - a run that you linked to something, one that a project's page shows as its last result, and a
   failure on Today that you have not seen.
 
+A pipeline links each table it writes to its run. Such a link of toft's own goes with the run; one that
+you make holds the run.
+
 A module that can't say which runs it needs ends it before anything is deleted. So does the catalog
 of a plugin that is not installed (`RUNS_NEEDED_UNKNOWN`). It deletes a part at a time, so other calls
 go on meanwhile, and one that is killed half way leaves no half run: start it again. Then the file is

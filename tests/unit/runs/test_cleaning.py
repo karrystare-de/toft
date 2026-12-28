@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from toft import modules
+from toft.artifacts.catalog import ArtifactCatalog, LinkRow
 from toft.contracts import ErrorCategory, Status
 from toft.core.catalog import Catalog
 from toft.core.config import ModuleConfig
@@ -266,6 +267,31 @@ def test_one_that_fails_part_way_leaves_whole_trees_and_says_how_many_went(
     assert len(rows(home, "SELECT id FROM runs WHERE module = 'probe'")) == 12
     keeps.asked = staticmethod(lambda _: None)
     assert gc(s)["removed"] == 8
+
+
+def test_toft_s_own_link_goes_before_its_run_so_a_kill_leaves_no_link_to_nothing(
+    s, home, monkeypatch
+):
+    runs = [ran(s), ran(s)]
+    link = LinkRow(new_id(), new_id(), "produced_by", f"run:{runs[0]}", "2026-09-01", "maker")
+    with ArtifactCatalog(home / "tenants/acme/catalogs/artifacts.sqlite") as cat:
+        cat.add_link(link)
+
+    def links() -> list[str]:
+        with ArtifactCatalog(home / "tenants/acme/catalogs/artifacts.sqlite") as cat:
+            return [row["target"] for row in cat.query("SELECT target FROM links")]
+
+    def killed(cat: RunCatalog, ids: Iterable[str]) -> int:
+        assert links() == [] and list(ids) == runs[:1]
+        raise KeyboardInterrupt
+
+    aged(home)
+    with monkeypatch.context() as patch:
+        patch.setattr(cleaning, "_delete", killed)
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("runs.gc")
+    assert set(runs) <= set(ids(home))
+    assert gc(s)["removed"] == 1 and runs[0] not in ids(home)
 
 
 # -- what changed an artifact ---------------------------------------------------------------------

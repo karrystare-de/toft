@@ -206,6 +206,28 @@ def had(
     return str(row["id"])
 
 
+COPY = "sales.copy"
+
+
+def copied(s: Session) -> str:
+    """A run of a pipeline that writes a lake table."""
+    steps = [
+        {"id": "read", "op": "lake", "args": {"table": "sales.orders"}},
+        {"id": "out", "op": "write", "args": {"table": COPY}, "inputs": ["read"]},
+    ]
+    document = {"schema_version": 1, "name": "copies", "steps": steps}
+    s.dispatch("pipeline.save", document=document).raise_for_error()
+    return str(s.dispatch("pipeline.run", name="copies").raise_for_error().run_id)
+
+
+def runs_linked() -> set[str]:
+    """The runs that the level's links lead to."""
+    acme = TenantContext.at(toft_home(), "acme")
+    with ArtifactCatalog.for_tenant(acme) as cat:
+        return {row["target"][4:] for row in cat.query("SELECT target FROM links")
+                if row["target"].startswith("run:")}  # fmt: skip
+
+
 def ran_long_ago(ids: dict[str, str]) -> tuple[set[str], set[str]]:
     """Runs of a hundred days ago of each thing whose page shows its last one, and of another thing
     after them, so none of these is the last of its operation: those that are needed, and the ones
@@ -219,10 +241,16 @@ def ran_long_ago(ids: dict[str, str]) -> tuple[set[str], set[str]]:
         read = {"op": "lake", "args": {"table": "raw.c"}}
         other = {"schema_version": 1, "name": "other", "steps": [read]}
         s.dispatch("pipeline.save", document=other).raise_for_error()
+        wrote = [copied(s) for _ in range(6)]  # the first one made the table
+        # toft linked the table to each of them. The owner takes one of these links for their own,
+        # and makes one of another kind
+        for run, type_ in ((wrote[2], "produced_by"), (wrote[3], "related_to")):
+            link = {"source": COPY, "source_type": "lake_table", "type": type_}
+            s.dispatch("artifacts.link", **link, target=f"run:{run}").raise_for_error()
         s.dispatch("pipeline.run", name="other")
         acme = s.context
-    needed |= {looks[1], looks[2], ran[1]}
-    before |= {looks[0], looks[3], ran[0]}
+    needed |= {looks[1], looks[2], ran[1], wrote[0], wrote[2], wrote[3], wrote[5]}
+    before |= {looks[0], looks[3], ran[0], wrote[1], wrote[4]}
     checked = {"version": 0, "broken": []}
     with RunCatalog.for_tenant(acme) as cat, cat.transaction():
         for operation, report in (
@@ -285,7 +313,8 @@ def test_the_pages_show_after_it_what_they_showed_before(tmp_path, monkeypatch):
         now = reports(ids)
         left = runs_of("acme")
     assert {name for name in was if was[name] != now[name]} == set()
-    assert needed <= left and not before & left
+    assert (needed - left, before & left) == (set(), set())
+    assert runs_linked() <= left  # toft's own link to a run goes with it
     assert done.report["removed"] >= len(before)
     whys = {row["why"] for row in done.report["stays"]}
     asked = ("artifacts", "dataset", "pipeline", "query", "storage", "vault")
@@ -330,10 +359,10 @@ def rules() -> Iterator[tuple[str, Told, Told]]:
             yield pattern, Told("work.update"), Told(operation)
             continue
         out = {key: said(value) for key, value in report.items()}
-        as_bool = {key: bool(value) if value in (0, 1) else value for key, value in out.items()}
+        not_so = {key: False if value == 0 else value for key, value in out.items()}  # is 0 too
         for key, value in report.items():
             rest = {k: v for k, v in out.items() if k != key}
-            for left_out in (out, as_bool):
+            for left_out in (out, not_so):
                 yield f"{pattern} without {key}", Told(operation, rest), Told(operation, left_out)
                 for other in other_than(value):
                     counts = Told(operation, {**rest, key: other})

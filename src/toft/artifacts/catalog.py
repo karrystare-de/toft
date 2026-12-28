@@ -54,6 +54,9 @@ STATUSES: tuple[str, ...] = get_args(ArtifactStatus)
 STAGES: tuple[str, ...] = get_args(Stage)
 LINK_TYPES: tuple[str, ...] = get_args(LinkType)
 OWNER = "owner"  # a link's `written_by` when the owner wrote it, not a module
+# toft's own link to a run, from what the run wrote (a pipeline makes one each time): it goes with
+# the run. One that a person linked stays, also where a module wrote that link (an initiative's)
+_BY_TOFT = f"(type = 'produced_by' AND written_by != '{OWNER}')"
 MAIN = "main"  # `made_in` for what was made in main, not in a project
 CHANGES_KEPT = 100  # the owner's last changes a level keeps, to undo
 UNDO_FOR = timedelta(hours=1)  # and for how long: what one replaced may be a secret by mistake
@@ -992,12 +995,23 @@ class ArtifactCatalog(IndexedCatalog):
         return found[0] if found else None
 
     def runs_named(self) -> list[str]:
-        """The runs that a link leads to, or that save what was typed (a draft), by their ids."""
+        """The runs that a link leads to, but for toft's own, or that save what was typed (a
+        draft), by their ids."""
         rows = self.query(
-            "SELECT substr(target, 5) AS run_id FROM links WHERE target >= 'run:' "
-            "AND target < 'run;' UNION SELECT run_id FROM drafts WHERE run_id IS NOT NULL"
+            "SELECT substr(target, 5) AS run_id FROM links "
+            f"WHERE target >= 'run:' AND target < 'run;' AND NOT {_BY_TOFT} "
+            "UNION SELECT run_id FROM drafts WHERE run_id IS NOT NULL"
         )
         return [row["run_id"] for row in rows]
+
+    def forget_runs(self, ids: Collection[str]) -> int:
+        """Drop toft's own links to these runs; how many there were."""
+        dropped = self.execute(
+            f"DELETE FROM links WHERE {_BY_TOFT} "
+            "AND target IN (SELECT 'run:' || value FROM json_each(?)) RETURNING id",
+            (json.dumps(list(ids)),),
+        )
+        return len(dropped)
 
     def links_starting(self, prefix: str) -> list[LinkRow]:
         """The links whose id starts with `prefix` (upper case)."""
