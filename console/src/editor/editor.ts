@@ -22,6 +22,7 @@ import { exact, opening, showing, textOf } from './exact'
 import { bold, italic } from './emphasis'
 import { type Asks, files, type Put, type Takes } from './files'
 import { links } from './links'
+import type { Outlined } from './heads'
 import { linkNames, type Naming } from './linknames'
 import { arrive, held } from './held'
 import { goOn } from './lists'
@@ -30,6 +31,7 @@ import { look, marked } from './look'
 import { slash } from './menu'
 import type { Known as Names, ProfileTable } from './names'
 import { ask, knows, offers, wanting } from './offers'
+import { outline } from './outline'
 import { peeking, type Peeks, unpeek } from './peek'
 import { picked, words } from './picked'
 import { preview } from './preview'
@@ -71,6 +73,8 @@ export interface Editor {
   place: () => Place
   /** Go to the section called `heading`; false when there is none. */
   goTo: (heading: string) => boolean
+  /** Go to the heading that `outlined` said as the one at `nth`. */
+  goToHead: (nth: number) => void
   /** Put `to` where `was` stands, at `spot`, as its reader would: what takes that back, or null when the
    * text says something else there. */
   swap: (spot: Spot, was: string, to: string) => Put | null
@@ -143,6 +147,8 @@ export interface Opening {
   pageFinds?: boolean
   /** Hears which of the places are lit that hold the words it was found by (`lit.ts`). */
   lit?: Hears
+  /** Hears the headings of the text, and which of them its reader is under (`outline.ts`). */
+  outlined?: (now: Outlined) => void
   /** Hears which `![[links]]` are in sight (`embeds.ts`), to have them drawn. */
   sees?: (links: string[]) => void
   /** Takes the files that are pasted or dropped into it (`files.ts`). */
@@ -226,12 +232,13 @@ const tabDoes = (language: string, isFixed: boolean): string => {
   return isFixed ? 'Tab leaves the text' : 'Ctrl+Space offers names. Tab takes the marked one, else it leaves the text'
 }
 
-export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, wants, readOnly, place, start, moved, typed, untaken: missed, follow, naming, peeks, lit: hearsLit, pageFinds, sees, takes, asks, copies, tasks, back, moves }: Opening): Editor {
+export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, wants, readOnly, place, start, moved, typed, untaken: missed, follow, naming, peeks, lit: hearsLit, pageFinds, outlined, sees, takes, asks, copies, tasks, back, moves }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
   const fixedBy = (on: boolean) => [EditorState.readOnly.of(on), EditorState.changeFilter.of(() => !on), EditorView.contentAttributes.of({ 'aria-readonly': String(on) })]
   let own = true // whether a change is the reader's
+  const heads = outlined ? outline(outlined) : null
   const { doc, own: ends } = opening(text)
   const within = (at: number) => Math.min(at, doc.length)
   const cursor = place ? within(place.cursor) : start ? startOf(doc, start) : 0
@@ -254,7 +261,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
           if (chosenNow(startState) !== now) chooses?.(now)
           else if (!now && selectionSet && !docChanged) chooses?.(undefined)
         }),
-        fixed.of(fixedBy(readOnly)), untaken(missed),
+        fixed.of(fixedBy(readOnly)), untaken(missed), heads?.extension ?? [],
       ],
     }),
     scrollTo: place ? EditorView.scrollIntoView(within(place.top), { y: 'start', yMargin: 0 }) : cursor ? EditorView.scrollIntoView(cursor, { y: 'center' }) : undefined,
@@ -295,6 +302,12 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       goAnd(view, at, true)
       view.focus()
       return true
+    },
+    goToHead(nth) {
+      const at = heads?.placeOf(nth) ?? null
+      if (at === null) return
+      goAnd(view, at, true)
+      view.focus()
     },
     swap: (at, was, to) => swap(view, startOf(view.state.doc, { kept: at }), was, to),
     goToSpot(at) {

@@ -596,6 +596,12 @@ aside.activity { width: 240px; }
 aside.document-panel { width: 320px; padding: 12px; gap: 10px; border-left: 1px solid var(--line); background: var(--ground); border-radius: 0 8px 8px 0; }
 .document-panel .segments { align-self: flex-start; }
 .document-panel .links { flex-basis: 100%; }
+/* the outline is never higher than the text beside it, so what is typed in the one moves the other nowhere */
+.outline-list { display: flex; flex-direction: column; gap: 1px; max-height: calc(max(420px, 100vh - 330px) - 170px); overflow: auto; }
+.outline-list .palette-pick { flex: none; padding: 4px 8px 4px calc(8px + 14px * var(--depth, 0)); border-left: 3px solid transparent; font-size: 12.5px; }
+.outline-list .palette-pick[aria-current] { border-left-color: var(--accent); color: var(--accent-strong); font-weight: 600; }
+.outline-list .palette-label { -webkit-line-clamp: 2; }
+.day-log .outline-list { max-height: 270px; }
 .backlinks { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .backlinks li { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); overflow-wrap: anywhere; }
 .backlinks .grow { flex: 1 1 140px; }

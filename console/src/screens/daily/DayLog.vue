@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The log of a day: a document, written and kept as on its own page, and beside it what the day
 // has. Above it, today, the lines of the last log that can be carried over.
-import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { inLevel, post } from '../../api'
 import { useOneAtATime } from '../../changes'
@@ -9,6 +9,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { shortDay } from '../../days'
+import type { Outlined } from '../../editor/heads'
 import { focusIfLost, followLost } from '../../focus'
 import { useKey } from '../../keys'
 import { labelOf } from '../../levels'
@@ -22,6 +23,7 @@ import EditorBox from '../documents/EditorBox.vue'
 import { useFollow } from '../documents/follow'
 import { wasMadeNow } from '../documents/fresh'
 import { useDocument } from '../documents/open'
+import OutlineBox from '../documents/OutlineBox.vue'
 import SaveLine from '../documents/SaveLine.vue'
 import SaveVersion from '../documents/SaveVersion.vue'
 import UnkeptBox from '../documents/UnkeptBox.vue'
@@ -58,6 +60,7 @@ const from = computed(() => (offer.value ? shortDay(offer.value.day, props.day.t
 const { alone, making } = useOneAtATime()
 const stopped = computed(() => making.value ?? (keeper.value?.state.apart ? 'Say first which of the two texts goes on' : null))
 const editorBox = useTemplateRef('editorBox')
+const outlined = shallowRef<Outlined | null>(null)
 const showButton = useTemplateRef('showButton')
 const carryBox = useTemplateRef('carryBox')
 // the box, or the button to show it, goes as the lines are answered, taken back or changed, here
@@ -141,13 +144,17 @@ async function leave(): Promise<void> {
             <SaveVersion :keeper="keeper" :fixed="fixed" @saved="now" />
           </span>
         </div>
-        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :document="document" :kept="document?.place" :log="isToday" :back="acts.undoTask" @follow="follow" @task="acts.makeTask" />
+        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :document="document" :kept="document?.place" :log="isToday" :back="acts.undoTask" @follow="follow" @task="acts.makeTask" @outlined="outlined = $event" />
       </article>
       <aside :aria-label="isToday ? 'Today' : 'This day'">
         <template v-if="isToday">
           <DueToday :level="level" :today="day.today" />
           <RunningJobs :level="level" />
         </template>
+        <section class="card">
+          <h2>Outline</h2>
+          <OutlineBox :outlined="outlined" @go="editorBox?.goToHead($event)" />
+        </section>
         <LinkedFrom :id="id" :level="level" :latest="keeper.state.latest" />
       </aside>
     </div>

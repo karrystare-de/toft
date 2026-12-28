@@ -10259,6 +10259,25 @@ Inbox, for files that are added.
 - **One tag has one spelling:** `Oracle` typed where `oracle` is there becomes that one, in sight, before it is saved.
 - To take tags off many, only those that one of them has are offered.
 
+**An outline stands beside a long text** *(calls, ticket 138)*, of a document, a design and a day's log: its headings by
+their words, each as far in as the headings it stands under, whatever its level is.
+
+- **It is one of the side panels,** the first, with the filter's key, Alt+Q. A document that has three headings and sixty
+  lines or 3,000 letters as it opens shows it then; any other has it a key away. What is typed brings no panel. *(A: a
+  column of its own, always. B, taken: the text keeps its width.)* A design opens at its checklist all the same, and the
+  sections of its template stay on its other side: those say what is still to write, and this goes to any heading.
+  A day's log has it under what is due.
+- **It follows the reader:** the heading they are under is marked, by the cursor while that is in sight, or else by the
+  first line that is. Only the list's own box scrolls for that. It is never higher than the text beside it, so nothing
+  moves as headings are typed.
+- **It is one stop for the keyboard.** Alt+Q goes to its field; some words of a heading and Enter go there, or the
+  arrows walk from the heading the reader is under. It never takes the focus by itself, and after Enter or a press the
+  cursor is in the text.
+- **Its headings are those that a `[[name#section]]` finds** (`toft_docs.headings`): one in a block of code is none, one
+  that is underlined is one, and of two with the same words each goes to its own. One is read 0.3 s after the last
+  letter. Past 500, words find the others. In a narrow window or beside another page it stands under the text, as every
+  side panel does. It is on no paper.
+
 **What a document can do** *(calls, ticket 139)*. Nothing of this happens because a document was opened,
 read or saved: each needs a press on that very thing.
 

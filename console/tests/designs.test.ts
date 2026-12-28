@@ -855,7 +855,7 @@ it('looks at the baseline again when another version is kept, and no more once i
   text = { ...text, kind: 'note', fields: {} }
   await later(5100)
   expect(page.all('.design-base, .design-sections, .checklist-line')).toEqual([])
-  expect(page.button('Backlinks').getAttribute('aria-current')).toBe('true')
+  expect(page.button('Outline').getAttribute('aria-current')).toBe('true') // it is long, as a design is
   await later(25_000)
   expect(page.of(`/designs/${ID}`).length).toBe(asked)
 })

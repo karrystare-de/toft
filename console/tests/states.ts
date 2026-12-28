@@ -200,6 +200,7 @@ export const FURTHER: State[] = [
   { name: 'a stage that a design is not ready for', address: `/l/acme/design/${DESIGN}`, answers: aDesign({ stage: 'captured' }), go: (page) => click(page, 'building') },
   { name: 'a design without a baseline', address: `/l/acme/design/${DESIGN}`, answers: aDesign({ baseline: null, baseline_name: null, since: null }), go: () => undefined },
   { name: 'a project that starts from a design', address: `/l/acme/design/${STARTS}`, answers: starting, go: (page) => page.press('Alt+Y') },
+  { name: 'the outline of a document', address: DOC_AT, answers: oneDocument(), go: async (page) => { await vi.dynamicImportSettled(); await later(100); await page.press('Alt+Q') } },
   { name: 'documents that have it in their text', address: '/l/acme/knowledge', typed: { title: 'seven' }, answers: { ...SAMPLES.knowledge?.answers, [`${AT}/documents/texts`]: { ...DOCS.texts, more: true }, [`${AT}/documents`]: { documents: [], more: false } }, go: () => undefined },
   { name: 'a text at the words that a search found it by', address: '/l/acme/search', typed: { text: 'years' }, answers: foundByText, go: async (page) => { await page.click(page.all('.result-name')[0] as HTMLElement); await vi.dynamicImportSettled(); await later(500) } },
   { name: 'a document that is still on its way', address: DOC_AT, answers: oneDocument({ [DOC]: () => new Promise(() => undefined) }), go: () => undefined },
@@ -422,7 +423,7 @@ export const PARTS: [name: string, state: string, box: string][] = [
   ['In the graph', 'graph', '.graph'], ['On the board', 'tasks', '.board a'], ['On the board', 'a card that is picked up with the keys', ''],
   ['In the week', 'schedule', '.timetable a'], ['In the week', 'an entry that is picked up with the keys', ''], ['In the month', '/l/acme/schedule?when=2026-12', '.month a'], ['In the days', 'the small month of the daily log', ''], ['In the question', 'an hour for a task', '.set-aside button'],
   ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'], ['In the text', 'templates/:name', '.editor'], ['In the text', 'a file in quick capture', '.capture-text'],
-  ['In the list', 'what supersedes an artifact', '[role=combobox]'], ['In the list', 'Ctrl+K', ''], ['In the list', 'the archived tenants under More', ''], ['In the list', 'the colours of a tenant', ''],
+  ['In the outline', 'the outline of a document', '[aria-label="To a heading"]'], ['In the list', 'what supersedes an artifact', '[role=combobox]'], ['In the list', 'Ctrl+K', ''], ['In the list', 'the archived tenants under More', ''], ['In the list', 'the colours of a tenant', ''],
 ]
 /** The focus goes into `box`: what has it then. */
 export function into(page: ShownPage, box: string): Element | null {

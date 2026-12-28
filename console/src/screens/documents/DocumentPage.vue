@@ -15,6 +15,7 @@ import LevelDot from '../../components/LevelDot.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TimeOf from '../../components/TimeOf.vue'
+import { isLong, type Outlined } from '../../editor/heads'
 import { followLost } from '../../focus'
 import NeighboursGraph from '../../graph/NeighboursGraph.vue'
 import { useKey } from '../../keys'
@@ -48,6 +49,7 @@ import KindRow from './KindRow.vue'
 import LinksPanel from './LinksPanel.vue'
 import MoreMenu from './MoreMenu.vue'
 import { useDocument } from './open'
+import OutlineBox from './OutlineBox.vue'
 import SaveLine from './SaveLine.vue'
 import SaveVersion from './SaveVersion.vue'
 import SectionsBox from './SectionsBox.vue'
@@ -114,17 +116,24 @@ const follow = useFollow({
   level: () => props.level, id: () => props.id,
   goTo: (heading) => { if (heading) editorBox.value?.goTo(heading); else tell('It is a link to this document itself.') },
 })
-type Panel = 'checklist' | 'backlinks' | 'unlinked' | 'versions' | 'links' | 'graph'
+const outlineBox = useTemplateRef('outlineBox')
+const outlined = shallowRef<Outlined | null>(null)
+/** Whether it was long as it opened: what is typed in it brings no other panel. */
+const long = ref<boolean | null>(null)
+watch(keeper, (now) => { if (now) long.value ??= isLong(now.text()) }, { immediate: true })
+
+type Panel = 'checklist' | 'outline' | 'backlinks' | 'unlinked' | 'versions' | 'links' | 'graph'
 const picked = shallowRef<Panel | null>(null)
 useKept('panel', picked)
-/** A design opens at its checklist, which nothing else has. */
-const panel = computed<Panel>(() => (picked.value && (isDesign.value || picked.value !== 'checklist') ? picked.value : isDesign.value ? 'checklist' : 'backlinks'))
+/** A design opens at its checklist, which nothing else has, and a long text at its outline. */
+const panel = computed<Panel>(() => (picked.value && (isDesign.value || picked.value !== 'checklist') ? picked.value : isDesign.value ? 'checklist' : long.value ? 'outline' : 'backlinks'))
 const unlinked = useUnlinked({ level: props.level, id: props.id, title: () => document.value?.title, isOpen: () => panel.value === 'unlinked', then: nowLinked })
 const { count: unlinkedCount, failure: notLooked } = unlinked
 const broken = useBroken({ level: props.level, id: props.id, keeper, document, box: editorBox, isOpen: () => panel.value === 'links', then: nowLinked })
 const { count: brokenCount } = broken
 const panels = computed<{ name: Panel; label: string; act: Act; count?: number | string }[]>(() => [
   ...(isDesign.value ? [{ name: 'checklist' as const, label: 'Checklist', act: 'checklist' as const, count: about.value ? `${about.value.ticked}/${about.value.lines}` : undefined }] : []),
+  { name: 'outline', label: 'Outline', act: 'filter', count: outlined.value?.heads.length },
   { name: 'backlinks', label: 'Backlinks', act: 'backlinks', count: artifact.value ? backlinksOf(artifact.value.links).length : undefined },
   { name: 'unlinked', label: 'Unlinked', act: 'unlinkedPanel', count: unlinkedCount.value },
   { name: 'versions', label: 'Versions', act: 'versions', count: document.value?.versions },
@@ -132,8 +141,8 @@ const panels = computed<{ name: Panel; label: string; act: Act; count?: number |
   { name: 'graph', label: 'Graph', act: 'graphPanel' },
 ])
 /** Alt+B goes to the backlinks, and from them to the unlinked ones; the links that show have their key for
- * one that is broken. */
-const isKeyless = (name: Panel) => (name === 'unlinked' ? panel.value !== 'backlinks' : name === panel.value && (name === 'links' || name === 'backlinks'))
+ * one that is broken, and the outline for its field. */
+const isKeyless = (name: Panel) => (name === 'unlinked' ? panel.value !== 'backlinks' : name === panel.value && ['links', 'backlinks', 'outline'].includes(name))
 /** Restore, or the choice between two texts, is on the key that compares then. */
 const comparesElsewhere = computed(() => trashed.value || !!keeper.value?.state.apart)
 const segment = () => page.value?.querySelector<HTMLElement>('.document-panel .segment[aria-current]')
@@ -143,6 +152,13 @@ async function showPanel(name: Panel): Promise<void> {
   picked.value = name
   await nextTick()
   segment()?.focus()
+}
+/** The outline is there to go somewhere by: its field has the focus with it. */
+async function pick(name: Panel): Promise<void> {
+  picked.value = name
+  if (name !== 'outline') return
+  await nextTick()
+  outlineBox.value?.focus()
 }
 const size = computed(() => {
   void keeper.value?.state.keptAt // it is counted again when it is kept
@@ -206,13 +222,14 @@ const size = computed(() => {
       <UnkeptBox v-else-if="keeper.state.phase === 'failing'" :keeper="keeper" :title="title" :kind="document?.kind ?? 'note'" :besides="design.asNew()" @dropped="letGo" />
       <div v-if="!gone || keeper.state.phase !== 'kept'" class="document" :class="{ 'is-design': isDesign }">
         <DesignSections v-if="isDesign && document && !gone" :level="level" :acts="design" :keeper="keeper" @go="editorBox?.goTo($event)" />
-        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :heading="heading" :document="document" :kept="document?.place" :back="acts.undoTask" @follow="follow" @task="acts.makeTask" />
-        <aside v-if="document && !gone" class="document-panel" :aria-label="isDesign ? 'Checklist, backlinks, unlinked mentions, versions, links and graph' : 'Backlinks, unlinked mentions, versions, links and graph'">
+        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :heading="heading" :document="document" :kept="document?.place" :back="acts.undoTask" @follow="follow" @task="acts.makeTask" @outlined="outlined = $event" />
+        <aside v-if="document && !gone" class="document-panel" :aria-label="`${isDesign ? 'Checklist, outline' : 'Outline'}, backlinks, unlinked mentions, versions, links and graph`">
           <div class="segments">
-            <KeyButton v-for="one in panels" :key="one.name" v-bind="isKeyless(one.name) ? { alike: true as const } : { act: one.act }" look="segment" :current="panel === one.name" @press="picked = one.name">{{ one.label }} <span v-if="one.count !== undefined" class="count">{{ one.count }}</span></KeyButton>
+            <KeyButton v-for="one in panels" :key="one.name" v-bind="isKeyless(one.name) ? { alike: true as const } : { act: one.act }" look="segment" :current="panel === one.name" @press="pick(one.name)">{{ one.label }} <span v-if="one.count !== undefined" class="count">{{ one.count }}</span></KeyButton>
           </div>
-          <ErrorBox v-if="panel === 'unlinked' ? notLooked : panel !== 'versions' && panel !== 'checklist' && notLinked" :issue="(panel === 'unlinked' ? notLooked : notLinked)!" />
+          <ErrorBox v-if="panel === 'unlinked' ? notLooked : !['versions', 'checklist', 'outline'].includes(panel) && notLinked" :issue="(panel === 'unlinked' ? notLooked : notLinked)!" />
           <ChecklistPanel v-if="panel === 'checklist'" :acts="design" :fixed="fixed" />
+          <OutlineBox v-else-if="panel === 'outline'" ref="outlineBox" :outlined="outlined" @go="editorBox?.goToHead($event)" />
           <BacklinksPanel v-else-if="panel === 'backlinks' && (artifact || !notLinked)" :id="document.id" :level="level" :links="artifact?.links ?? null" />
           <UnlinkedPanel v-else-if="panel === 'unlinked' && (unlinked.found.value || !notLooked)" :level="level" :unlinked="unlinked" />
           <VersionsPanel v-else-if="panel === 'versions'" :id="document.id" :level="level" :latest="Math.max(document.latest, keeper.state.latest)" :fixed="fixed" :bring-back="acts.restoreVersion" :baseline="isDesign ? design : undefined" :keyless="comparesElsewhere" />

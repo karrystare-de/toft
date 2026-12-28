@@ -10,6 +10,7 @@ import { copyText } from '../../copy'
 import type { Editor, Place } from '../../editor/editor'
 import type { Known } from '../../editor/embeds'
 import type { Put, Spot } from '../../editor/files'
+import type { Outlined } from '../../editor/heads'
 import type { Lit } from '../../editor/lit'
 import { openWhenLoaded } from '../../editor/load'
 import type { Spot as Cursor } from '../../editor/starts'
@@ -51,7 +52,7 @@ const props = defineProps<{
   /** Ctrl+Z in the text, before the text has it: `Opening.back`. */
   back?: () => boolean
 }>()
-const emit = defineEmits<{ follow: [target: string | null]; task: [todo: Todo] }>()
+const emit = defineEmits<{ follow: [target: string | null]; task: [todo: Todo]; /** The headings, and which of them its reader is under. */ outlined: [now: Outlined] }>()
 const box = useTemplateRef('box')
 const failure = shallowRef<Failure | null>(null)
 const leftOut = ref<string | null>(null)
@@ -162,7 +163,7 @@ onMounted(async () => {
       untaken: props.keeper.missed, follow: (target) => emit('follow', target), naming: namingFor(props.keeper.level, props.keeper.id),
       peeks: { look: lookingFor(props.keeper.level, props.keeper.id), none: noLook, shows: (is) => { peeks.value = is } },
       lit(now) { lit.value = now; if (!now) putOut() }, pageFinds: true,
-      sees: (links) => { sight.value = links },
+      sees: (links) => { sight.value = links }, outlined: (now) => { emit('outlined', now) },
       takes: (brought, spot, how) => { given.value = [...given.value, { ...brought, spot, how }] },
       asks(spot) { askedFor = spot; picker.value?.click() },
       copies, tasks, back: () => props.back?.() ?? false,
@@ -247,7 +248,8 @@ usePartKeys({
 /** Put `to` where `was` stands, at `spot`; null when it doesn't any more. */
 const swap = (spot: Cursor, was: string, to: string): Put | null => editor?.swap(spot, was, to) ?? null
 const goToSpot = (spot: Cursor): void => editor?.goToSpot(spot)
-defineExpose({ focus, goTo, goToSpot, swap, todo: () => editor?.todo() ?? null, print })
+const goToHead = (nth: number): void => editor?.goToHead(nth)
+defineExpose({ focus, goTo, goToHead, goToSpot, swap, todo: () => editor?.todo() ?? null, print })
 </script>
 
 <template>

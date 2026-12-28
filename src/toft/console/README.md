@@ -709,6 +709,10 @@ address for good, stop the console and delete `console.json`.
   - **What a link leads to** shows when the pointer rests on it, or with `Ctrl`+`Shift`+`Enter` for the
     link the cursor is in: the first lines of a document or of its section, the SQL of a query, the columns of
     a table, how a task stands. `Esc` closes it, and a click in it opens the link.
+  - **Outline** (`Alt`+`Q`) lists the headings of the text beside it, and marks the one you are under as you
+    read and write. A long document opens with it. Type some words of a heading and press `Enter`, or walk
+    the list with `↓` and `↑`; a click goes there too. A design has it beside its checklist, and a day's log
+    under what is due.
   - **Backlinks** (`Alt`+`B`) lists what links here, each once, with the sentence around each link, and those
     put away last. In a tenant, what links to one of personal's is the tenant's own and personal's, and in
     personal only personal's. A sentence is the one of the version that was last kept.
@@ -1268,7 +1272,7 @@ address for good, stop the console and delete `console.json`.
     has that one's alone. **Keys of this page** in Ctrl+K is the same sheet.
   - The ones to know: `F2` renames, `Del` moves to the trash, archives or deletes, `Alt`+`R` runs,
     `Ctrl`+`Enter` does what the form is for, `Ctrl`+`S` keeps a version or a revision, `Alt`+`Q` goes to
-    the filter, `Alt`+`X` clears the filters, `Alt`+`M` shows more, `Alt`+`N` makes a new one, `Alt`+`E`
+    the filter (beside a text, to its outline), `Alt`+`X` clears the filters, `Alt`+`M` shows more, `Alt`+`N` makes a new one, `Alt`+`E`
     edits and `Alt`+`U` is **More**. `Alt`+`1`…`9` picks a level by its number, `Alt`+`0` Global, and
     `Alt`+`←` and `Alt`+`→` go back and forward.
   - `G`, then a letter, goes to a screen: `G` `Q` is Queries, `G` `D` `L` the design library. The menu shows
