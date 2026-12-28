@@ -3918,7 +3918,7 @@
         },
         {
           "name": "lookups.remove",
-          "help": "Remove a lookup; its report is what it held.",
+          "help": "Remove a lookup; its report is what it held, a dry run's what there is of it.",
           "tier": "S1",
           "does": "loses",
           "changes_with": [],
