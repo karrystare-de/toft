@@ -19,6 +19,7 @@ from toft_docs.entries import HANDLERS as ENTRIES
 from toft_docs.first_lines import HANDLERS as FIRST_LINES
 from toft_docs.handlers import HANDLERS
 from toft_docs.kinds import KINDS, STAGE
+from toft_docs.kinds_many import HANDLERS as KINDS_MANY
 from toft_docs.level_templates import TEMPLATE_TYPE
 from toft_docs.library_adding import HANDLERS as LIBRARY_ADDING
 from toft_docs.library_handlers import HANDLERS as LIBRARY
@@ -50,6 +51,7 @@ MODULE = ModuleSpec(
     DocsConfig,
     (
         *HANDLERS,
+        *KINDS_MANY,
         *OWN_TEMPLATES,
         *MISSING,
         *LINE_TASKS,

@@ -13,6 +13,7 @@ import { useKey, usePartKeys } from '../../keys'
 import { isTextAwaited, toText } from '../../letters'
 import { changed } from '../../notices'
 import { visible } from '../../text'
+import { useTextFind } from '../../textfind'
 import { type Change, changedBy, FILL_INS, type FillIn, headingAt, moved, putIn, type Section, sectionsOf, without, withOneMore } from './rules'
 import type { Working } from './working'
 
@@ -27,11 +28,13 @@ const open = ref(false)
 const missed = ref(false)
 let editor: Editor | null = null
 
+const { find, findIfAsked } = useTextFind(() => box.value, () => editor)
+useKey(() => 'find', find, { does: () => 'Find in the text', enabled: () => !failure.value }) // the browser's, when the text never comes
 onMounted(async () => {
   try {
     editor = await openWhenLoaded(() => box.value && {
       box: box.value, text: text.value, name: `Text of the ${props.name} template`, readOnly: !!fixed.value,
-      typed() { if (editor) text.value = editor.text() }, untaken(is) { missed.value = is }, moves: moveHere,
+      typed() { if (editor) text.value = editor.text() }, untaken(is) { missed.value = is }, moves: moveHere, pageFinds: true,
     })
   } catch (error) {
     failure.value = failureOf(error)
@@ -40,7 +43,7 @@ onMounted(async () => {
   if (editor.text() !== text.value) editor.show(text.value) // it came while the editor was loaded
   open.value = true
   await nextTick() // what is not shown yet takes no focus
-  if (isTextAwaited('intoText')) editor?.focus()
+  if (!findIfAsked() && isTextAwaited('intoText')) editor?.focus()
 })
 onBeforeUnmount(() => {
   editor?.close()
@@ -99,7 +102,6 @@ useKey(() => 'intoText', focus, { does: () => (box.value === document.activeElem
 usePartKeys({
   name: 'In the text', at: () => (open.value ? box.value : null), later: 'Alt+E goes into the text. F1 there shows its keys.',
   lines: () => [
-    ['Find in it', 'Ctrl+F'],
     ...(fixed.value ? [] : [
       ['Move the line, or on a ## heading its section', 'Alt+ArrowUp | Alt+ArrowDown'], ['Copy the line', 'Shift+Alt+ArrowUp | Shift+Alt+ArrowDown'], ['Take the line out', 'Ctrl+Shift+K'],
       ['Line in, line out', 'Ctrl+] | Ctrl+['], ['Pick the next same word', 'Ctrl+D'], ['Undo what was typed', 'Ctrl+Z'], ['Type it again', 'Ctrl+Y'],

@@ -33,9 +33,9 @@ def commands() -> list[str]:
 
 def test_the_commands_a_person_runs():
     assert commands() == [
-        "counts", "describe", "doctor", "find", "get", "graph", "link", "recent", "related",
-        "search", "set_stage", "set_status", "sort", "tag", "types", "undo", "unlink", "untag",
-        "views",
+        "archive_many", "counts", "describe", "doctor", "find", "get", "graph", "link", "recent",
+        "related", "search", "set_stage", "set_status", "sort", "tag", "tag_many", "types",
+        "undo", "unlink", "untag", "untag_many", "views",
     ]  # fmt: skip
 
 
@@ -44,6 +44,7 @@ def test_every_artifacts_command_takes_json(made, capsys):
     with Session("acme") as s:
         tagged = s.dispatch("artifacts.tag", id=a, tags=["draft"]).run_id
     words = {
+        "archive_many": [made["b"], "--dry-run"],
         "counts": ["--level", "all"],
         "describe": [a, "Q3 numbers"],
         "doctor": [],
@@ -58,10 +59,12 @@ def test_every_artifacts_command_takes_json(made, capsys):
         "set_status": [made["b"], "archived"],
         "sort": [a],
         "tag": [a, "q3", "finance"],
+        "tag_many": [a, made["b"], "--tags", "q3"],
         "types": [],
         "undo": [tagged],
         "unlink": [link],
         "untag": [a, "q3"],
+        "untag_many": [a, made["b"], "--tags", "q3"],
         "views": ["pin", "--id", a],
     }
     assert sorted(words) == commands()

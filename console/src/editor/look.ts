@@ -150,7 +150,13 @@ export const look = EditorView.theme({
   '.cm-search label': { display: 'inline-flex', alignItems: 'center', gap: '4px', margin: '0 !important', fontSize: 'inherit !important' },
   '.cm-search button[name=close]': { width: '24px', height: '24px', top: '8px !important', right: '6px !important', fontSize: '16px' },
   ':is(button, input):focus-visible': { outline: '2px solid var(--accent)', outlineOffset: '1px' },
+  // what was found, by a search or by its own find, in whatever it stands: a link, code with a ground of its own
   '.cm-selectionMatch': { backgroundColor: 'var(--same)' },
-  '.cm-searchMatch': { backgroundColor: 'var(--found)' },
-  '.cm-searchMatch-selected': { backgroundColor: 'var(--found-now)' },
+  '.cm-lit, .cm-lit *, .cm-searchMatch, .cm-searchMatch *': { backgroundColor: 'var(--found)' },
+  '.cm-lit-now, .cm-lit-now *, .cm-searchMatch-selected, .cm-searchMatch-selected *': { backgroundColor: 'var(--found-now)', color: 'var(--ink)' },
+  '.cm-lit-now': { outline: '1px solid var(--accent)' },
+  '@media (forced-colors: active)': { // the reader's own colours, and no ground of ours: a line tells what is lit
+    '.cm-lit, .cm-searchMatch': { textDecoration: 'underline' },
+    '.cm-lit-now, .cm-searchMatch-selected': { outline: '3px solid Highlight' },
+  },
 })

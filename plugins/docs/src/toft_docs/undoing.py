@@ -1,12 +1,12 @@
 """`docs.undo`: take back one of the owner's last changes that a page offers to undo: the lines
 carried over into a daily log (`toft_docs.carrying`), an entry of one (`toft_docs.entries`) or a
 tick in one (`toft_docs.day_lines`), a title in plain words that was made a link
-(`toft_docs.unlinked`), a change of a design's baseline or review checklist
-(`toft_docs.designs`), a template that was saved or put back to the built-in one
-(`toft_docs.own_templates`), a question that was ticked or a word that something is still right
-(`toft_docs.reviewing`), a line that became a task (`toft_docs.line_tasks`), or a project started
-from a design (`toft_docs.starts`). Each can be taken back once, for an hour, and only while what it
-changed is still as it left it. A document's text needs none: every version of it is kept.
+(`toft_docs.unlinked`), a change of a design's baseline or review checklist (`toft_docs.designs`), a
+template that was saved or put back to the built-in one (`toft_docs.own_templates`), a question that
+was ticked or a word that something is still right (`toft_docs.reviewing`), a line that became a
+task (`toft_docs.line_tasks`), the kind of many documents (`toft_docs.kinds_many`), or a project
+started from a design (`toft_docs.starts`). Each can be taken back once, for an hour, and only while
+what it changed is still as it left it. A document's text needs none: every version of it is kept.
 `docs.undoable` says which there are, for the page of a run and for Ctrl+Z in the console."""
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from toft_docs.day_lines import DailyTick
 from toft_docs.designs import take_back_change
 from toft_docs.entries import DailyLine
 from toft_docs.handlers import Rename, refuse_taken
+from toft_docs.kinds_many import SetKindMany, take_back_kinds
 from toft_docs.library import LibraryRead
 from toft_docs.line_tasks import MakeTask, take_back_task
 from toft_docs.meanwhile import added_by
@@ -38,6 +39,9 @@ from toft_docs.starts import can_be_undone, undo
 from toft_docs.titles import taken
 from toft_docs.trash import RESTORE_AS, Restore, in_trash
 from toft_docs.unlinked import LinkMention
+
+# what takes back a change that is kept as what was and what became (`KeptChange`): else a template
+TAKES_BACK = {StillRight.name: take_back_word, SetKindMany.name: take_back_kinds}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -53,13 +57,14 @@ class UndoParams(Params):
 
 
 class Undo(DocsChange):
-    """Undo one of your last changes to a design, a daily log or a template, or a project's start.
+    """Undo one of your last changes to a design, a log or a template, or to many documents.
 
-    A design's tick, line or baseline; a log's line or tick, or those carried over; a template that
-    was saved, or put back to the built-in one; an open question that was ticked, or that something
-    is still right; a line that became a task: the task goes, and the link to it; a document's
-    title that was made a link, whose words are plain again; or a project started from a design,
-    which goes to the trash: its tasks go, and the design has its stage back.
+    The kind of many documents, set in one change; a design's tick, line or baseline; a log's line
+    or tick, or those carried over; a template that was saved, or put back to the built-in one; an
+    open question that was ticked, or that something is still right; a line that became a task: the
+    task goes, and the link to it; a document's title that was made a link, whose words are plain
+    again; or a project started from a design, which goes to the trash: its tasks go, and the design
+    has its stage back.
 
     Once, for an hour, and only while what it changed is still as it left it. A start that stopped
     halfway can be taken back at any time."""
@@ -82,9 +87,10 @@ class Undo(DocsChange):
             kept = catalog.kept_change(run_id, after)
             tick = next((one for one in catalog.ticks_to_undo(after) if one.run_id == run_id), None)
         if kept is not None:
-            back = take_back_word if kept.operation == StillRight.name else take_back_template
+            back = TAKES_BACK.get(kept.operation, take_back_template)
             report = {"run_id": run_id} | back(documents, kept)
-            return Outcome(report=report, artifacts=(kept.artifact_id,))
+            its = tuple(kept.was) if kept.operation == SetKindMany.name else (kept.artifact_id,)
+            return Outcome(report=report, artifacts=its)
         if tick is not None:
             report = {"run_id": run_id} | take_back_tick(documents, tick, request.run_id)
             warnings = documents.tell(tick.document_id)
@@ -265,7 +271,8 @@ def no_change() -> HandlerError:
         "CHANGE_NOT_FOUND",
         "no change to take back by that run here",
         "What docs daily-line, daily-tick, daily-carry, start-project, template-save, "
-        "template-reset, still-right, tick-question, make-task and the design operations did, and "
+        "template-reset, still-right, tick-question, make-task, set-kind-many and the design "
+        "operations did, and "
         "a title that was linked on a page, can be undone once, for an hour. An earlier text of a "
         "document comes back with toft docs save DOC --from-version N.",
     )

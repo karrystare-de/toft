@@ -390,7 +390,8 @@ class ViewRow:
 class Journal:
     """What a change replaced: per artifact, each column it set with its value before and after
     (as the row stores them), and when the artifact was last changed before it and by it (`at`);
-    and the links it added and dropped."""
+    and the links it added and dropped. Of several, one that was removed for good since has no
+    column any more."""
 
     rows: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
     at: dict[str, list[str]] = field(default_factory=dict)
@@ -837,12 +838,37 @@ class ArtifactCatalog(IndexedCatalog):
     def delete(self, artifact_id: str) -> None:
         """Remove the artifact, the links it makes, the names it had, its pin and recent rows, its
         drafts, and what its last changes replaced."""
-        self.execute("DELETE FROM changes WHERE instr(what, ?)", (json.dumps(artifact_id),))
+        self._forget_replaced(artifact_id)
         self.execute("DELETE FROM links WHERE source_id = ?", (artifact_id,))
         self.execute("DELETE FROM former_names WHERE artifact_id = ?", (artifact_id,))
         self.execute("DELETE FROM views WHERE artifact = ?", (artifact_id,))
         self.execute("DELETE FROM drafts WHERE of = ?", (artifact_id,))
         self.execute("DELETE FROM artifacts WHERE id = ?", (artifact_id,))
+
+    def _forget_replaced(self, artifact_id: str) -> None:
+        """Erase what the last changes replaced of it. One that changed several keeps the rest,
+        which can still be undone; any other is gone with it."""
+        named = "SELECT * FROM changes WHERE instr(what, ?)"
+        for kept in self.query(named, (json.dumps(artifact_id),), row=ChangeRow):
+            what = kept.journal
+            rows = {id_: {} if id_ == artifact_id else row for id_, row in what.rows.items()}
+            left = [id_ for id_, columns in rows.items() if columns]
+            if artifact_id not in what.rows or not left:
+                self.drop_change(kept.run_id)
+                continue
+            at = {id_: times for id_, times in what.at.items() if id_ != artifact_id}
+            added, dropped = (
+                [link for link in links if artifact_id not in (link["source_id"], link["target"])]
+                for links in (what.added, what.dropped)
+            )
+            self.execute(
+                "UPDATE changes SET artifact = ?, what = ? WHERE run_id = ?",
+                (
+                    left[0] if kept.artifact == artifact_id else kept.artifact,
+                    json.dumps(asdict(Journal(rows, at, added, dropped))),
+                    kept.run_id,
+                ),
+            )
 
     def had_name(self, artifact_id: str, name_key: str) -> None:
         """Note that the artifact had this name until now."""

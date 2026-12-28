@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The log of a day: a document, written and kept as on its own page, and beside it what the day
 // has. Above it, today, the lines of the last log that can be carried over.
-import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { inLevel, post } from '../../api'
 import { useOneAtATime } from '../../changes'
@@ -9,7 +9,10 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { shortDay } from '../../days'
+import type { Outlined } from '../../editor/heads'
 import { focusIfLost, followLost } from '../../focus'
+import { focusing } from '../../focusmode'
+import { useKey } from '../../keys'
 import { labelOf } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
 import { visible } from '../../text'
@@ -18,9 +21,11 @@ import { openIn } from '../artifacts/address'
 import { useActs } from '../documents/acts'
 import ApartBox from '../documents/ApartBox.vue'
 import EditorBox from '../documents/EditorBox.vue'
+import FocusButton from '../documents/FocusButton.vue'
 import { useFollow } from '../documents/follow'
 import { wasMadeNow } from '../documents/fresh'
 import { useDocument } from '../documents/open'
+import OutlineBox from '../documents/OutlineBox.vue'
 import SaveLine from '../documents/SaveLine.vue'
 import SaveVersion from '../documents/SaveVersion.vue'
 import UnkeptBox from '../documents/UnkeptBox.vue'
@@ -36,12 +41,13 @@ const props = defineProps<{ level: string; id: string; day: Day; look: () => Pro
 const first = wasMadeNow(props.id)
 let rewrites = 0 // the changes made here, now, that give it another text
 let own: number | undefined // the edit of the last one
-const { document, keeper, elsewhere, failure, now, title, gone, fixed, letGo } =
+const { document, keeper, elsewhere, failure, now, title, gone, fixed, letGo, isOnItsWay, findSoon } =
   useDocument({
     level: props.level, id: props.id,
     isMine: (edit) => rewrites > 0 || acts.isRewriting() || (edit !== undefined && edit === own),
     hasCarried: (edit) => (own !== undefined && edit < own) || acts.hasPut(edit),
   })
+useKey(() => (isOnItsWay.value ? 'find' : undefined), findSoon, { does: () => 'Find in the text' })
 const acts = useActs({ level: () => props.level, document, keeper, now })
 const follow = useFollow({
   level: () => props.level, id: () => props.id,
@@ -56,6 +62,7 @@ const from = computed(() => (offer.value ? shortDay(offer.value.day, props.day.t
 const { alone, making } = useOneAtATime()
 const stopped = computed(() => making.value ?? (keeper.value?.state.apart ? 'Say first which of the two texts goes on' : null))
 const editorBox = useTemplateRef('editorBox')
+const outlined = shallowRef<Outlined | null>(null)
 const showButton = useTemplateRef('showButton')
 const carryBox = useTemplateRef('carryBox')
 // the box, or the button to show it, goes as the lines are answered, taken back or changed, here
@@ -119,36 +126,43 @@ async function leave(): Promise<void> {
 
 <template>
   <ErrorBox v-if="failure && !failing && keeper?.state.phase !== 'failing'" :issue="failure" />
-  <CarryBox v-if="offer && (!offer.answered || again)" ref="carryBox" :offer="offer" :from="from" :stopped="stopped" @carry="carry" @leave="leave" />
-  <p v-else-if="offer" class="row small muted">
-    <span>{{ many(offer.lines.length + offer.more, 'unticked line') }} of the log of {{ from }} {{ offer.lines.length + offer.more === 1 ? 'was' : 'were' }} left there.</span>
-    <KeyButton ref="showButton" act="lookAgain" small @press="again = true">Look again</KeyButton>
-  </p>
+  <template v-if="!focusing">
+    <CarryBox v-if="offer && (!offer.answered || again)" ref="carryBox" :offer="offer" :from="from" :stopped="stopped" @carry="carry" @leave="leave" />
+    <p v-else-if="offer" class="row small muted">
+      <span>{{ many(offer.lines.length + offer.more, 'unticked line') }} of the log of {{ from }} {{ offer.lines.length + offer.more === 1 ? 'was' : 'were' }} left there.</span>
+      <KeyButton ref="showButton" act="lookAgain" small @press="again = true">Look again</KeyButton>
+    </p>
+  </template>
   <template v-if="keeper">
     <ApartBox v-if="keeper.state.apart" :keeper="keeper" :apart="keeper.state.apart" :to-text="() => editorBox?.focus()" />
     <UnkeptBox v-else-if="keeper.state.phase === 'failing'" :keeper="keeper" :title="title" kind="daily log" @dropped="letGo" />
     <div v-if="!gone || keeper.state.phase !== 'kept'" class="day-log">
       <article>
         <div v-if="document" class="row day-head">
-          <span>Kind <b>{{ visible(document.kind) }}</b></span>
+          <span v-if="!focusing">Kind <b>{{ visible(document.kind) }}</b></span>
           <span>Level <b>{{ visible(labelOf(level)) }}</b></span>
           <StatusPill v-if="document.status !== 'active'" :status="document.status" />
-          <SaveLine :keeper="keeper" :document="document" :read-only="!!fixed" :elsewhere="elsewhere" />
+          <SaveLine :keeper="keeper" :document="document" :read-only="!!fixed" :why="fixed" :elsewhere="elsewhere" />
           <span class="row document-acts">
-            <RouterLink :to="openIn(level, { id, type: 'document', kind: 'daily' })">Open as a document</RouterLink>
+            <RouterLink v-if="!focusing" :to="openIn(level, { id, type: 'document', kind: 'daily' })">Open as a document</RouterLink>
             <SaveVersion :keeper="keeper" :fixed="fixed" @saved="now" />
+            <FocusButton :text="() => editorBox" />
           </span>
         </div>
-        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :document="document" :kept="document?.place" :log="isToday" :back="acts.undoTask" @follow="follow" @task="acts.makeTask" />
+        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :document="document" :kept="document?.place" :log="isToday" :back="acts.undoTask" @follow="follow" @task="acts.makeTask" @outlined="outlined = $event" />
       </article>
-      <aside :aria-label="isToday ? 'Today' : 'This day'">
+      <aside v-if="!focusing" :aria-label="isToday ? 'Today' : 'This day'">
         <template v-if="isToday">
           <DueToday :level="level" :today="day.today" />
           <RunningJobs :level="level" />
         </template>
+        <section class="card">
+          <h2>Outline</h2>
+          <OutlineBox :outlined="outlined" @go="editorBox?.goToHead($event)" />
+        </section>
         <LinkedFrom :id="id" :level="level" :latest="keeper.state.latest" />
       </aside>
     </div>
   </template>
-  <p v-else-if="!failure" class="muted">Asking for the log…</p>
+  <p v-else-if="!failure" class="muted">Asking for the log… <FocusButton v-if="focusing" :text="() => null" /></p>
 </template>

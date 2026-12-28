@@ -69,7 +69,7 @@ describe('Query it', () => {
   it('opens the Scratch page with a first statement on the lakes, which never runs by itself', async () => {
     const seen = addressesSeen()
     const page = await show(server(null, { run: { profile: 'erp', size: 50, kinds: {} } }))
-    await page.press('Alt+P')
+    await page.press('Alt+N')
     expect(await textIn(page)).toBe(FIRST)
     expect(window.location.pathname).toBe('/l/acme/scratch')
     expect(runsOn(page)).toBe('@lakes')
@@ -91,7 +91,7 @@ describe('Query it', () => {
     field.dispatchEvent(new Event('input', { bubbles: true }))
     await later(600)
     const line = page.all('[role=option]').find((one) => one.textContent?.includes('Query it in SQL')) as HTMLElement
-    expect(line.textContent).toContain('Alt+P')
+    expect(line.textContent).toContain('Alt+N')
     await page.click(line)
     expect(await textIn(page)).toBe(FIRST)
     expect(runs(page)).toEqual([])

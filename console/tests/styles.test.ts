@@ -107,6 +107,26 @@ it('only what stands in a box that scrolls by itself forgets the header: all els
   }
   expect(boxes.filter(({ box, when }) => /^aside/.test(box) && !when)).toEqual([]) // beside a wide list only its filters do
 })
+it('the bar for what is ticked stays at the foot of the window, and no row and nothing in one stops under it', () => {
+  const of = (selector: string) => RULES.filter((rule) => rule.selector.startsWith(selector)).map(({ body }) => body).join()
+  expect(of('.many-bar')).toMatch(/position: sticky; bottom: 0;/)
+  expect(of(':where([data-row], main input[type=search])')).toContain('0 max(90px, var(--foot, 0px) + 12px);')
+  expect(of(':where(main, .beside-page) :where(a[href], button, input')).toContain('scroll-margin-bottom: var(--foot, 0px);')
+  expect(of('[data-foot] :is(a[href], button, input, select)')).toContain('scroll-margin: 0;')
+  expect(RULES.filter(({ selector, body }) => selector.includes('many-bar') && /scroll-margin/.test(body))).toEqual([]) // it is measured (`foot.ts`)
+})
+it('what the arrows marked in a list to pick from is seen in the reader’s own colours too', () => {
+  expect(RULES.find(({ when, selector }) => when.includes('forced-colors') && selector === '.palette-pick[aria-selected=true]')?.body).toContain('outline: 2px solid Highlight')
+})
+it('the day that shows, today, a day with a log and the heading that its reader is at are told apart in those too', () => {
+  const [forced] = [RULES.filter(({ when }) => when.includes('forced-colors'))]
+  const bodyOf = (selector: string) => forced.find((rule) => rule.selector === selector)?.body
+  expect(bodyOf(':is(.button.chip:is([aria-pressed=true], [aria-current=true]), .day[aria-current], .log-day[aria-current])')).toMatch(/background: Highlight;.* color: HighlightText; forced-color-adjust: none;/)
+  // a border that is not seen is painted there: only today has its ring
+  expect(bodyOf('.log-day:not(.is-today, [aria-current])')).toContain('border-color: Canvas;')
+  expect(bodyOf('.log-day.is-log:not([aria-current])::after')).toContain('background: CanvasText;')
+  expect(bodyOf('.outline-list .palette-pick:not([aria-current])')).toContain('border-left-color: Canvas;')
+})
 it('what Tab goes to stops clear of the header, the filter and the head of its table, by no number of a page’s own', () => {
   const [tab] = RULES.filter(({ selector }) => selector.startsWith(':where(main, .beside-page) :where(a[href], button, input'))
   expect(tab?.body).toContain('scroll-margin-top: calc(var(--over) + var(--filters, 0px) + var(--thead, 0px) + 10px);')
@@ -120,6 +140,10 @@ it('no head of a table is seen through, as it stays over the rows', () => {
 it('the filters beside a list stay as it scrolls, and scroll by themselves where the window is lower', () => {
   const [its] = RULES.filter(({ selector, body }) => selector === 'aside[aria-label=Filters]' && body.includes('position'))
   expect([its?.when, its?.body]).toEqual(['@container (min-width: 761px)', expect.stringMatching(/position: sticky; top: calc\(var\(--over\) \+ 12px\); max-height: calc\(var\(--room\) - 24px\); overflow-y: auto;/)])
+})
+it('focus mode takes the menu, the header, the tabs and the line of help away, and no more by the styles', () => {
+  const gone = RULES.filter(({ selector, body }) => selector.includes('.is-focused') && body.includes('display: none'))
+  expect(gone.map(({ selector }) => selector)).toEqual([':root.is-focused :is(#app > nav, .beside > :is(header, .open-tabs), .editor-foot)'])
 })
 it('of two pages in a narrow window the one under the other is not seen', () => {
   expect(RULES.find(({ selector }) => selector === '.panes > .beside-page[inert]')).toEqual({ when: '@media (max-width: 999.98px)', selector: '.panes > .beside-page[inert]', body: ' visibility: hidden; ' })

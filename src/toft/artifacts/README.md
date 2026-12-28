@@ -395,9 +395,36 @@ warning QUESTIONS_OPEN: 2 open questions: “Who owns the vault entry?”, “Wh
 What is named is your own text, so run history keeps the warning without it. The console asks
 first, with `Move anyway`; it reads the same from `artifacts.unfinished ID`, which moves nothing.
 
+## Many at once
+
+`tag_many`, `untag_many` and `archive_many` change up to 200 artifacts of any type in one call. It is
+one change: all of it or none is written, and one `undo` takes all of it back.
+
+```sh
+toft --tenant acme artifacts tag_many work/q3 work/q4 --tags finance,oracle/performance --dry-run
+toft --tenant acme artifacts tag_many work/q3 work/q4 --tags finance       # undo: 01K...
+toft --tenant acme artifacts untag_many work/q3 work/q4 --tags finance
+toft --tenant acme artifacts archive_many work/q3 work/q4
+```
+
+- `--dry-run` says of each what would change, and changes nothing.
+- One that is so already (it has the tag, or is archived) is `unchanged`, which is no error.
+- **Named by hand**, all of them go through or none: the error says which one can't, by its place.
+- **Picked from a list**, you say how you saw them: `--seen '{"01K...": "2026-12-28T..."}'`, each id with
+  its `updated_at` from `toft --json artifacts find`. One that changed since, or is gone, is left as it is.
+  The report says so (`left`, and `why` for each) with the warning `ARTIFACTS_LEFT`, and the rest goes
+  through. The console does this with the rows you tick.
+- **One tag has one spelling.** `tag_many --tags Oracle` puts on `oracle` where the level has that, and
+  `Oracle/new` becomes `oracle/new`; the report's `tags` says what was put on. Of two spellings that are
+  there from before, the one you typed stays, else the one that more things have. `artifacts tag` keeps
+  what you type, as a script may count on it; `--as-known` has it do the same, as the console does.
+- A tag is taken off by its whole name: `untag_many --tags oracle` leaves `oracle/performance`.
+- The kind of many documents is their module's to change: `toft docs set-kind-many`.
+
 ## Undo
 
-`tag`, `untag`, `describe`, `set_stage`, `set_status`, `sort`, `link` and `unlink` give back
+`tag`, `untag`, `describe`, `set_stage`, `set_status`, `sort`, `link`, `unlink` and the three for many
+give back
 `undo`, the run's id, when they changed something. `undo RUN_ID` takes that change back:
 
 ```sh
@@ -407,8 +434,11 @@ toft --tenant acme artifacts undo 01K...
 
 It takes back that change and no other. Tags added since stay, and a dropped link comes back as
 it was, with its id. A description, stage or status that was changed again since is
-`CHANGED_SINCE`, and nothing happens: undoing it would take the later change back too. Several
-changes of one artifact are undone one after the other, the last one first. The
+`CHANGED_SINCE`, and nothing happens: undoing it would take the later change back too. A change to
+many goes back as a whole or not at all: one of them that was changed again since stops it, and the
+error names those. One that somebody put back by hand already is passed over, and so is one that
+was removed for good since: the report says how many are back (`artifacts`) and how many are `gone`.
+Several changes of one artifact are undone one after the other, the last one first. The
 catalog keeps what the last 100 changes of a level replaced, each until it is undone, for an hour;
 the first change to the level's artifacts after its hour erases it. Run history never holds it.
 What a module changed for a call of its own (a trashed scope's artifact is archived) is taken back
@@ -481,7 +511,8 @@ promote and a copy into another level leave it. An archived tenant keeps nothing
 list shows), pinned artifacts, and the 20 artifacts opened last. A view whose filter `find`
 would refuse is refused, so a saved one always runs; saving a name again replaces it. Its columns
 may be those of a wide list too (`level`, `links`, `broken`), which the console shows. `pin NAME`
-pins a view (it goes before the others), `pin --id ID` an artifact.
+pins a view (it goes before the others), `pin --id ID` an artifact. A pin goes with its artifact; one
+of Personal's that is gone reads `(gone)` in a tenant, and `unpin --id` takes it out by its id.
 
 ```sh
 toft --tenant acme artifacts views save weekly --filter type=scope --filter tags=finance \
@@ -547,6 +578,7 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 | `ARTIFACT_GONE` | The same for one whose thing is gone for good, or whose module archived it as it is not there. |
 | `LINK_NOT_FOUND`, `LINK_ID_AMBIGUOUS` | `unlink` of no link, or of a first part several share. |
 | `CHANGE_NOT_FOUND`, `CHANGED_SINCE` | `undo` of a run whose change is not kept (it changed nothing, was undone, older than an hour or than the last 100), or of one a later change went over. |
+| `ARTIFACTS_LEFT` | A warning: of the many that `tag_many`, `untag_many` or `archive_many` was given with `seen`, some changed meanwhile or are gone. They are as they were. |
 | `DESCRIPTION_CHANGED` | `describe` with `was`, and it says something else by now. |
 | `DRAFT_STALE` | `draft` of a text that was not made from the one there is. |
 | `VIEW_NOT_FOUND` | `views delete` or `unpin` of what is not there. |

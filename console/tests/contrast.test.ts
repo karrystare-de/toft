@@ -132,6 +132,19 @@ describe('the names of the colours', () => {
     const pairs = grounds.flatMap((ground) => (OWN[ground] ?? ['--ink', '--ink-2', '--muted', '--accent']).map((one) => [one, ground] as const))
     expect(poor(look, pairs, 4.5)).toEqual([])
   })
+  it('light a word that was found in an editor in whatever it stands, a link or code with a ground of its own, and the one at the cursor otherwise', () => {
+    const at = (selector: string) => rules.findIndex(({ of }) => of.split(', ').includes(selector))
+    for (const [found, now] of [['.cm-lit', '.cm-lit-now'], ['.cm-searchMatch', '.cm-searchMatch-selected']] as const) {
+      for (const its of [found, `${found} *`]) expect(rules[at(its)]?.gives.background, its).toBe('--found')
+      for (const its of [now, `${now} *`]) expect(rules[at(its)]?.gives, its).toMatchObject({ background: '--found-now', color: '--ink' })
+      expect([at('.cm-code-word') < at(`${found} *`), at(`${found} *`) < at(`${now} *`)]).toEqual([true, true]) // the later one is seen
+    }
+  })
+  it.each(LOOKS)('let a word that was found be read in the %s look, in each colour that an editor gives a word', (look) => {
+    const words = rules.slice(inSheet.length).flatMap(({ gives: { color, background } }) => (color && !background && !onDark.test(color) ? [color] : []))
+    expect(new Set(words).size).toBeGreaterThan(7)
+    expect(poor(look, words.map((one) => [one, '--found'] as const), 4.5)).toEqual([])
+  })
   it.each(LOOKS)('can be read in the %s look where a rule lets the ground through (`opacity`)', (look) => {
     /** What fades for a moment, or can't be used while it does, and what is seen of it then. */
     const APART: Record<string, string> = {

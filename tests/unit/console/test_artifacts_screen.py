@@ -57,7 +57,8 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
     ("target", "body", "operation", "params"),
     [
         (f"artifacts/{A}/visit", {}, "artifacts.visit", {"id": A}),
-        (f"artifacts/{A}/tag", {"tags": ["x"]}, "artifacts.tag", {"id": A, "tags": ["x"]}),
+        (f"artifacts/{A}/tag", {"tags": ["x"]}, "artifacts.tag",
+         {"id": A, "tags": ["x"], "as_known": True}),
         (f"artifacts/{A}/untag", {"tags": ["x"]}, "artifacts.untag", {"id": A, "tags": ["x"]}),
         (f"artifacts/{A}/describe", {"text": ""}, "artifacts.describe", {"id": A, "text": ""}),
         (f"artifacts/{A}/describe", {"text": "b", "was": "a"}, "artifacts.describe",
@@ -76,6 +77,14 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
         ("views/delete", {"name": "v"}, "artifacts.views", {"action": "delete", "name": "v"}),
         ("views/pin", {"id": A}, "artifacts.views", {"action": "pin", "id": A}),
         ("views/unpin", {"name": "v"}, "artifacts.views", {"action": "unpin", "name": "v"}),
+        ("many/tag", {"ids": [A], "tags": ["x"], "seen": {A: "1"}}, "artifacts.tag_many",
+         {"ids": [A], "tags": ["x"], "seen": {A: "1"}}),
+        ("many/untag", {"ids": [A], "tags": ["x"], "dry_run": True}, "artifacts.untag_many",
+         {"ids": [A], "tags": ["x"], "dry_run": True}),
+        ("many/archive", {"ids": [A], "seen": {A: "1"}}, "artifacts.archive_many",
+         {"ids": [A], "seen": {A: "1"}}),
+        ("many/kind", {"docs": [A], "kind": "note", "seen": {A: "1"}}, "docs.set_kind_many",
+         {"docs": [A], "kind": "note", "seen": {A: "1"}}),
     ],
 )  # fmt: skip
 def test_what_changes_something_is_a_dispatch(start, target, body, operation, params):
@@ -217,6 +226,33 @@ def test_each_change_is_a_run_and_its_undo_takes_back_just_that(real, made):
     kept = ("tags", "description", "stage", "status")
     assert {k: now()[k] for k in kept} == {k: before[k] for k in kept}
     assert ok(real.post(f"{ACME}changes/{undo[0]}/undo"))["undone_before"] is True
+
+
+def test_many_are_changed_as_the_list_showed_them_and_one_undo_takes_all_back(real):
+    with Session("acme") as s:
+        for at in range(200):
+            s.dispatch("storage.create", scope=f"s{at:03}", kind="folder").raise_for_error()
+
+    def rows() -> list[dict[str, Any]]:
+        listed = ok(real.get(f"{ACME}artifacts?type=scope&status=all&sort=name&limit=200"))
+        return listed["artifacts"]
+
+    before, runs = rows(), history("acme")
+    seen = {row["id"]: row["updated_at"] for row in before}
+    ok(real.post(f"{ACME}artifacts/{before[7]['id']}/tag", {"tags": ["later"]}))
+    now, asked = rows(), {"ids": list(seen), "seen": seen}
+    dry = ok(real.post(f"{ACME}many/tag", {**asked, "tags": ["late/loads"], "dry_run": True}))
+    assert (dry["changed"], dry["left"], rows()) == (199, 1, now)
+    said = ok(real.post(f"{ACME}many/tag", {**asked, "tags": ["late/loads"]}))
+    assert (said["changed"], said["left"], len(said["runs_made"])) == (199, 1, 1)
+    assert [row["tags"] for row in rows()].count("late/loads") == 199
+    gone = ok(real.post(f"{ACME}many/archive", {"ids": list(seen)[:50]}))
+    assert [row["status"] for row in rows()].count("archived") == 50
+    for run in (gone["undo"], said["undo"]):
+        ok(real.post(f"{ACME}changes/{run}/undo"))
+    told = ("id", "tags", "status", "stage")
+    assert [[row[k] for k in told] for row in rows()] == [[row[k] for k in told] for row in now]
+    assert history("acme") == runs + 6  # one each, the two undos among them, and the first tag
 
 
 def test_one_level_undoes_no_change_of_another(real, made):

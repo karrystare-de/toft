@@ -1,12 +1,13 @@
 // A text in the editor, and back: letter for letter, whatever was done to it meanwhile.
-import { history, redo, undo } from '@codemirror/commands'
+import { redo, undo } from '@codemirror/commands'
 import { EditorState, Transaction, type TransactionSpec } from '@codemirror/state'
-import { expect, it } from 'vitest'
-import { exact, opening, showing, textOf } from '../src/editor/exact'
+import type { ViewUpdate } from '@codemirror/view'
+import { describe, expect, it } from 'vitest'
+import { echoing, exact, opening, showing, textOf, typedIn } from '../src/editor/exact'
 
 const opened = (text: string) => {
   const { doc, own } = opening(text)
-  return EditorState.create({ doc, extensions: [exact(own), history()] })
+  return EditorState.create({ doc, extensions: exact(own) })
 }
 /** An editor without its view: what a command does to its state. */
 class Typed {
@@ -150,4 +151,76 @@ it('any changes, taken back, leave the very text there was', () => {
     for (const text of seen.slice(0, -1).reverse()) expect(typed.undo().text, `seed ${seed}`).toBe(text)
     for (const text of seen.slice(1)) expect(typed.redo().text, `seed ${seed}`).toBe(text)
   }
+})
+
+/** Two editors that hold one text: what is done in one is done in the other too, as a keeper has it. */
+class Two {
+  readonly sides: [Typed, Typed]
+  constructor(text: string) { this.sides = [new Typed(text), new Typed(text)] }
+  private made = (at: 0 | 1) => (tr: Transaction) => {
+    this.sides[at].state = tr.state
+    this.sides[1 - at as 0 | 1].do(echoing(typedIn({ changes: tr.changes, state: tr.state } as ViewUpdate)))
+  }
+  do(at: 0 | 1, spec: TransactionSpec) { this.made(at)(this.sides[at].state.update(spec)); return this }
+  undo(at: 0 | 1) { return undo({ state: this.sides[at].state, dispatch: this.made(at) }) }
+  redo(at: 0 | 1) { return redo({ state: this.sides[at].state, dispatch: this.made(at) }) }
+  get texts() { return this.sides.map(({ text }) => text) }
+}
+describe('a line end that was deleted comes back as it was, and where it was', () => {
+  const ODD = 'one\r\ntwo\r\nthree\n'
+  it('after somebody typed on the other side, whose letters are on this one too', () => {
+    const two = new Two(ODD).do(0, { changes: { from: 8, to: 14 }, userEvent: 'delete' })
+    two.do(1, { changes: { from: 8, insert: 'HELLO' }, userEvent: 'input.type' }).do(0, { changes: { from: 0, insert: 'there ' }, annotations: step })
+    expect(two.texts).toEqual(['there one\r\ntwo\r\nHELLO', 'there one\r\ntwo\r\nHELLO'])
+    two.undo(0)
+    two.undo(0)
+    expect(two.texts).toEqual(['one\r\ntwo\r\nHELLOthree\n', 'one\r\ntwo\r\nHELLOthree\n'])
+    two.redo(0)
+    expect(two.texts).toEqual(['one\r\ntwo\r\nHELLO', 'one\r\ntwo\r\nHELLO'])
+  })
+  it('after a line that was carried over came from elsewhere, or the text above it grew', () => {
+    const carried = new Typed(ODD).do({ changes: { from: 8, to: 14 }, annotations: step })
+    carried.do(showing(carried.state, 'one\r\n- [ ] carried\r\ntwo\r\n'))
+    expect(carried.text).toBe('one\r\n- [ ] carried\r\ntwo\r\n')
+    expect(carried.undo().text).toBe('one\r\n- [ ] carried\r\ntwo\r\nthree\n')
+  })
+  it('of letters that were deleted one by one, in as many steps as it takes', () => {
+    const typed = new Typed('a\nbc\r\nd\r\n')
+    for (let at = 5; at > 1; at -= 1) typed.do({ changes: { from: at - 1, to: at }, userEvent: 'delete.backward' })
+    typed.do({ changes: { from: 1, insert: 'xy' }, userEvent: 'input.type' })
+    typed.do({ changes: { from: 0, insert: 'NEW\n' }, annotations: Transaction.addToHistory.of(false) })
+    expect(typed.text).toBe('NEW\r\naxyd\r\n')
+    for (let i = 0; i < 9; i += 1) typed.undo()
+    expect(typed.text).toBe('NEW\r\na\nbc\r\nd\r\n')
+  })
+  it('and is only an end like the others where letters that are composed went into the same step', () => {
+    // an input method's letters always join the step before them, whatever that was
+    const two = new Two('a\r\nb\nc\r\nd\r\n').do(0, { changes: { from: 2, to: 4 }, userEvent: 'delete' })
+    two.do(0, { changes: { from: 2, insert: 'đơ' }, userEvent: 'input.type.compose' }).do(1, { changes: { from: 0, insert: '•' }, annotations: step })
+    expect(two.texts).toEqual(['•a\r\nđơc\r\nd\r\n', '•a\r\nđơc\r\nd\r\n'])
+    two.undo(0)
+    expect(two.texts.map((one) => one.replaceAll('\r\n', '\n'))).toEqual(['•a\nb\nc\nd\n', '•a\nb\nc\nd\n'])
+  })
+  it('whatever both of them did, in any order', () => {
+    const pieces = ['a', '\n', '\r\n', '\r', 'word ', '\n\n', '🙂 ']
+    for (let seed = 1; seed <= 400; seed += 1) {
+      const next = numbers(seed)
+      const first = Array.from({ length: next(14) }, () => pieces[next(pieces.length)]).join('')
+      const two = new Two(first)
+      for (let i = 0; i < 12; i += 1) {
+        const { length } = two.sides[0].state.doc
+        const [a, b] = [next(length + 1), next(length + 1)].sort((one, other) => one - other) as [number, number]
+        const what = next(6)
+        const how = { userEvent: ['delete.backward', 'input.type', 'input.paste'][next(3)] }
+        // the other side types one letter only, which is nowhere else: so the text that was there can be told from it
+        if (what < 2) two.do(1, { changes: { from: a, insert: '•' }, ...how })
+        else if (what === 2) two.undo(0)
+        else if (what === 3) two.redo(0)
+        else two.do(0, { changes: { from: a, to: Math.min(b, a + 5), insert: next(3) ? '' : 'x' }, ...how })
+        expect(two.texts[1], `seed ${seed}, step ${i}`).toBe(two.texts[0])
+      }
+      while (two.undo(0)) expect(two.texts[1], `seed ${seed}, taken back`).toBe(two.texts[0])
+      expect(two.texts[0]?.replaceAll('•', ''), `seed ${seed}`).toBe(first)
+    }
+  })
 })

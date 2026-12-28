@@ -20,6 +20,7 @@ from toft.artifacts.catalog import (
     Stage,
     now,
 )
+from toft.artifacts.known_tags import spelled
 from toft.artifacts.levels import RUN, Found, Levels
 from toft.artifacts.stages import Open, is_ahead, refuse_no_stage, still_open
 from toft.artifacts.whereabouts import refuse_away
@@ -47,6 +48,17 @@ class IdParams(Params):
 class TagParams(Params):
     id: str = field(metadata=ID)
     tags: list[str] = field(metadata=TAGS)
+
+
+@dataclass(frozen=True, kw_only=True)
+class MoreTagsParams(TagParams):
+    as_known: bool = field(
+        default=False,
+        metadata={
+            "help": "Save a tag that the level has in another case as it is spelled there, as the "
+            "console and artifacts tag_many do (Oracle as oracle)."
+        },
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -151,13 +163,19 @@ class Tag(Change):
     """Add tags to an artifact."""
 
     name = "artifacts.tag"
-    params_cls = TagParams
+    params_cls = MoreTagsParams
 
-    def run(self, levels: Levels, p: TagParams, r: Request) -> Report:
+    def looked_up(self, levels: Levels, r: Request) -> MoreTagsParams:
+        p: MoreTagsParams = r.params
+        given = checked_tags(p.tags)
+        return replace(p, tags=spelled(self.catalog(levels), given) if p.as_known else given)
+
+    def run(self, levels: Levels, p: MoreTagsParams, r: Request) -> Report:
         row = self.changeable(levels, p.id).row
         tags = list(row.tags)
-        have = {t.casefold() for t in tags}
-        tags += [t for t in checked_tags(p.tags) if t.casefold() not in have]
+        have = fields.name_keys(tags) if p.as_known else {t.casefold() for t in tags}
+        key = fields.name_key if p.as_known else str.casefold
+        tags += [t for t in p.tags if key(t) not in have]
         change(self.catalog(levels), row, tags=tags)
         return {"id": row.id, "tags": tags}
 

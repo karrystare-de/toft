@@ -12,6 +12,7 @@ import { type Answers, close, later, open, settled } from './page'
 afterEach(close)
 const LEVEL = '/api/levels/acme'
 const ID = '01K00000000000000000000777'
+const OTHER = '01K00000000000000000000778'
 const at = () => location.pathname
 /** The types that the server registers, as `artifacts.types` says them; `echo` is of a plugin for tests. */
 const TYPES = REAL.words.types.map(({ type }) => type).filter((type) => type !== 'echo')
@@ -153,10 +154,11 @@ describe('Ctrl+K', () => {
   })
   it('opens what was used last, and what is pinned, where it is now', async () => {
     const kept = (type: string, more = {}) => ({ ...one(type, more), at: '2026-12-22T14:00:00.000+00:00' })
-    const views = { views: [], pins: [kept('query')], recent: [kept('preset', { status: 'archived' })] }
-    for (const [down, address] of [[0, '/l/acme/queries/orders'], [1, `/l/acme/artifacts/${ID}`]] as const) {
+    const views = { views: [], pins: [kept('query')], recent: [kept('query'), kept('preset', { id: OTHER, status: 'archived' })] }
+    for (const [down, address] of [[0, '/l/acme/queries/orders'], [1, `/l/acme/artifacts/${OTHER}`]] as const) {
       const page = await palette({}, { [`${LEVEL}/views`]: views })
       await page.fill('Search and commands', '')
+      // the query stands above as it is pinned, and not a second time
       expect(page.all('.palette [role=option]').slice(0, 2).map((one) => one.textContent?.includes('archived'))).toEqual([false, true])
       for (let i = 0; i < down; i += 1) await page.press('ArrowDown')
       await page.press('Enter')

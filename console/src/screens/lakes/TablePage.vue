@@ -19,6 +19,7 @@ import { when, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import MakeTask from '../inbox/MakeTask.vue'
+import PinButton from '../artifacts/PinButton.vue'
 import { useVisit } from '../artifacts/visit'
 import { carry } from '../queries/carried'
 import ColumnsTab from './ColumnsTab.vue'
@@ -62,7 +63,7 @@ const table = computed(() => (gone.value ? null : page.value))
 useTitle(() => props.name)
 /** The artifact that it is, as this level says it. */
 const artifactId = computed(() => page.value?.artifact_id && (theirs.value ? `personal:${bare(page.value.artifact_id)}` : page.value.artifact_id))
-useVisit(props.level, () => artifactId.value)
+const visit = useVisit(props.level, () => artifactId.value)
 
 const { last, now: askLast } = useLast(props.level, () => (judged.value?.trust === 'writing' ? 3000 : 15_000))
 const judged = computed(() => table.value && trustOf(table.value, last.value, Date.now(), theirs.value))
@@ -166,6 +167,7 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
         </div>
         <KeyButton act="queryIt" :aria-label="theirs ? undefined : 'Query it in SQL'" :unavailable="noSql" @press="queryIt">Query it</KeyButton>
         <KeyButton act="copyCall" @press="copyName">{{ theirs ? 'Copy the call that reads it' : 'Copy name' }}</KeyButton>
+        <PinButton v-if="artifactId" :level="level" :of="{ id: artifactId, name }" :visit="visit" />
         <MakeTask v-if="artifactId" :level="level" :about="{ id: artifactId, what: 'table', name }" />
       </div>
       <TrustCard :level="level" :table="table" :judged="judged" :keyed="tab !== 'rows'">

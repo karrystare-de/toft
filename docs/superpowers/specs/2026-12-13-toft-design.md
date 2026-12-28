@@ -1828,9 +1828,22 @@ after it.
     filter, or an artifact's neighbours to a depth; several kinds and types of link at once, only
     what is linked, and how many each of its filters would leave *(ticket 54)*), `tag`, `untag`, `describe`, `set_status`
     (archive, supersede), `set_stage`, `sort` (clears `unsorted`), `link`, `unlink`, `undo`,
+    `tag_many`, `untag_many` and `archive_many` (up to 200 in one change *(ticket 138)*),
     `views` and `doctor`; and for modules, hidden, `linked` (the links of up to a whole list of
     artifacts and runs) and `relink` (links made and dropped, and artifacts sorted, in one change)
     *(ticket 64)*.
+  - **Many at once *(ticket 138)*.** One call, one transaction, one run and one undo for up to 200
+    artifacts of any type, each with `dry_run`. Two rules, as for tasks: those named by hand change all or
+    none; those picked from a list come with how they were seen (`seen`, each id with its `updated_at`),
+    and one that changed since is left and told while the rest goes through. The undo is all or
+    nothing: one that a later change went over refuses it, and is named. One that was removed for good
+    since is passed over and counted (`gone`), as nothing can bring that one back. A document's kind is
+    its module's (`docs.set_kind_many`, which writes the kinds through the hidden `artifacts.set_kinds`);
+    a design, a daily log and a review keep theirs and are told, also when they were named by hand, and
+    many don't become a design at once *(call: each starts a review checklist of its own, so one by one)*.
+    The texts that are still a template are made anew before the kinds are set, so a call that was
+    ended halfway is finished by the same call; the undo gives back the text that each had, from its
+    version, whatever the template says by then.
   - **Undo *(call, ticket 47)*.** Each of those changes keeps what it replaced, in the catalog
     and under its run's id, the last 100 of a level and for an hour: what was replaced may be
     a secret typed by mistake, so the catalog overwrites what it drops. The first change to the
@@ -3531,7 +3544,7 @@ to select which package to install")*.
 | backup | none | none | create, list, restore, take_secret, prune, delete, doctor | none | none |
 | lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, runs, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
-| docs | `docs` (none) | none | new, add, list, search, show, edit, draft, save, name_version, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; the library's add, list, show, rename, set_source, delete, restore and put_back *(ticket 53)*; later context | DocsCatalog; `library` | document, library_file |
+| docs | `docs` (none) | none | new, add, list, search, show, edit, draft, save, name_version, versions, diff, kinds, set_kind, set_kind_many *(ticket 138)*, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; the library's add, list, show, rename, set_source, delete, restore and put_back *(ticket 53)*; later context | DocsCatalog; `library` | document, library_file |
 | work | `work` (none) | none | list, search, show, counts, create, update, set_status, undo, doctor; initiatives, initiative_show, _create, _update, _set_status, _link, _unlink, _counts | WorkCatalog | task, initiative |
 | schedule | `schedule` (none) | none | list, show, create, update, remove, put_back, notes, import, free, unplanned, undo, doctor; names, read, set_aside, undoable and import_sent (hidden) | ScheduleCatalog | schedule_entry |
 
@@ -8741,7 +8754,7 @@ place where every button registers its key. The keys it replaces are gone the sa
 | Walk a list | Down from the filter, then Up and Down |
 | Open a row; in a tab; beside | Enter; Ctrl+Enter; Alt+Enter |
 | Tick a row | Space (on the board it picks a card up) |
-| Find inside this page | Ctrl+F: the browser's own, but in rows and in a log, which find in all that they have |
+| Find inside this page | Ctrl+F: into the text of a document, a design, a day's log or a template, wherever the focus is; in rows and in a run's log it finds in all that they have; elsewhere it is the browser's own |
 | Do it: run, save a form | Ctrl+Enter |
 | Run or run again, from a page | Alt+R |
 | Keep a version | Ctrl+S, and the cursor stays in the text |
@@ -8931,8 +8944,10 @@ marked line says, and who types a name gets what they got before.
   under the others. Before anything is typed only the arrows mark one, and
   an Enter from before they were seen does none. What ends or replaces something, and Run, gets the focus and
   is not pressed. Ctrl+Enter and Alt+Enter do nothing there, as another tab is another page.
-- **A document that was found** opens as from anywhere else: where its cursor last was, not at the words that
-  were found in it. The Enter that picked it writes nothing in its text, however long it is held.
+- **A document that was found** by a line of its text opens at that line *(ticket 138)*; "Opening at what was
+  found" below says how. One whose name has every word that was typed was looked for by that name: it shows no line
+  of its text, and opens where its cursor last was. The Enter that picked it writes nothing in its text, however
+  long it is held.
 - **New note** is always there and never marked by itself, and no arrow reaches it while anything is still looked
   for: a mark on it would stay there as the hits come above. It opens quick capture over the page, with what was
   typed as if it was typed there: a draft on the server like every other, in no address and in nothing the browser
@@ -8958,6 +8973,7 @@ An idea is on E and not on I, as Edge keeps Alt+I for itself in a text *(call, t
 | The yes that Enter must not give: archive a profile, the second yes, save over what is there | Alt+Y |
 | New; use Personal's here | Alt+N |
 | Edit the text of this page or the thing itself; into a document's text; in and out of JupyterLab | Alt+E |
+| Focus mode, and out of it, also inside the text *(ticket 138)* | F8 |
 | More actions (the menu of a page) | Alt+U |
 | Copy the link; copy as a command or a call; copy a text | Alt+C; Alt+G; Alt+Y |
 | Add a link; a tag; put it in an initiative; pin it | Alt+L; Alt+G; Alt+N; Alt+P |
@@ -9813,7 +9829,7 @@ kept with it, never a value.
   reads 64 MB of the log at most; of the versions before that it says nothing, and the button stands
   there: a read that finds a file missing refuses, and says which version. A file that the newest version
   has too is not looked at: when that is missing, the table is damaged, and every read says so.
-- **"Query it"** (Alt+P) stands beside the table's name *(ticket 124)*, and Ctrl+K has it on that page as
+- **"Query it"** (Alt+N; Alt+P is the Pin's since ticket 138) stands beside the table's name *(ticket 124)*, and Ctrl+K has it on that page as
   "Query it in SQL". The statement names the table
   without quotes where DuckDB takes it so (`sales.orders`), and with them for a word of SQL, a dash or a
   number at the start (`"order".orders`).
@@ -10157,6 +10173,207 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   turned into a real task, linked both ways (never automatically); print (and so save as PDF)
   and copy a link to any document. "Your own templates" below says what was settled.
 
+**Opening at what was found** *(calls, ticket 138)*. The Search page, Ctrl+K and the Knowledge home show a line of a
+text; the document opens at that very line, and never says it is there when it is somewhere else.
+
+- **One rule for a match.** A word is lit where the search index finds it: in any case, with or without its marks,
+  `đ` as `d`, from its start. The page works that out itself, by one table of cases that the server is held to as
+  well (`console/tests/found.json`). It goes to the first place whose own line is, letter for letter, the line that
+  the hit showed. *(A: the place where most of the words stand together, which may be another one than the reader
+  saw. B, taken.)* When only what is near that line was changed, it is still there: the page takes the place whose
+  own line, up to its line ends, fits what was shown the furthest. At least ten letters or digits of it, beside
+  the words that were found, have to be the same: a line that is only `orders` fits any hit for that word. So a line
+  that says less is found while what is near it is as it was, and is called gone after that.
+- **The line that a hit shows** is of the place where the most different words stand within 120 letters; of several
+  such places the one where they stand the closest, and of those the first. So `the partition of the orders table`
+  shows the line that says that, and not a `the` in the paragraph before. This holds for every search that shows a
+  line (`toft.core.search.snippet_of`): of texts, queries, tasks, lookups and descriptions. It looks at the first
+  5,000 matches of a text, and the page counts as many.
+- **A word may stand in the title and another in the text.** `kafka retention` finds the note "Kafka topics" whose text
+  says "Retention is seven days". Such a one stands behind all whose text has every word, and shows the line of its
+  text (`docs.search`, and so the Search page, Ctrl+K and the Knowledge home).
+- **When that line is gone.** A search finds the last version, and what opens may be a draft that was typed on since.
+  Then the text stands at its start, and a line over it says so, and in how many places the words stand now. It
+  never goes to another place that has the word and passes for the line.
+- **Lit until Esc.** All places of the words are lit, and a bar over the text says by what it was found, which place
+  of how many the cursor is at, and leads on with F3 and back with Shift+F3, around the end. They are the page's
+  keys only while something is lit. A letter that is typed puts nothing out: a place whose own letters are
+  changed goes out by itself, and what is typed since is not lit. A step that is taken back or done again, and a text
+  that came from another window, are looked through anew, as what stood there may be back. Esc closes a menu or a preview first, then
+  puts the places out, and only then is it the text's own again.
+- **The words are the reader's.** They go in no address, no title and nothing that the browser keeps: the step in
+  the history has a number, and the page's memory has the words of it. So Back finds the text as it was left, with
+  what was lit then. A tab that a middle click opens, and a page that was loaded anew, know nothing of it, and
+  open the document as from anywhere else. Ctrl+Enter and Alt+Enter open it at the line, as Enter does. Once they
+  are put out, the page has them no more, wherever it goes from there: beside, to the other side, or in its tab.
+- **It takes nothing from somebody who went on.** The text takes the cursor as every other one does as its page opens:
+  not when its reader is in another field by then, or beside. The line and the lit words come all the same.
+- **Two finds, and the page says which is which.** What a search lights is found as the search finds it. Ctrl+F is
+  the text's own find, as it replaces too: it finds what is typed there with its marks, also in the middle of a word,
+  in any case until "match case" is ticked. As it opens it puts the other out.
+- **The Knowledge home finds in texts too.** Under the documents whose title has what is typed stand those whose
+  text has it, each with its line, the best match first. All filters hold for both, and none stands in both: the
+  server leaves out, by the title filter's own rule, what the first list has or would have further down
+  (`docs.search --beyond-titles`). It is one list for the arrows. Who presses Down waits for the titles, and for the
+  texts only when no title has it. One letter is not looked for in texts, and nothing in the trash is: the page
+  says that, and that a text is found by how a word begins, where a title is by any part of it. A damaged index is said
+  there, and the titles stand. *(A: one list by how well each matches, as in Ctrl+K. B, taken: this page is sorted by
+  date or by title, and a text's rank fits neither.)* 5,000 documents of 4.5 kB answer in 0.1 s, and of 20 kB in 0.15 to
+  0.29 s.
+- **Ctrl+F goes into the text** from anywhere on the page, from a side panel too: on a document, a design, the daily
+  log and a template. Of two texts side by side it is the one of the side with the focus; while neither has it, the
+  one that had it last. A project's README, a SQL box, rows and a run's log keep their own find for while they
+  have the focus, and on a list Ctrl+F stays the browser's.
+
+**Pins** *(calls, ticket 138)*. One button, **Pin**, with one key, Alt+P, stands in the head of every document,
+design, file, query, lake table, pipeline, task, project, preset and initiative, and on the artifact page of all
+else. Pressed again, as **Unpin**, it takes that back.
+
+- **A pin is the level's that shows the thing.** Personal's note that is pinned in a tenant stands first in that
+  tenant, and nothing of Personal changes. An archived tenant takes none.
+- **It is a change like any other:** a run (`artifacts.views`), a notice, and Undo. *(A: a press that says nothing,
+  as the button itself turns. B, taken: Alt+P was another key's on four of these pages, so a hand that is used to
+  that one has to be told what it did.)*
+- **The page asks nothing more for it.** The visit that every page tells of anyway answers whether the thing is pinned.
+- **A thing in the trash keeps its pin,** and has it when it comes back; one that is gone for good has none. The lists of
+  pins say "in the trash" of it, not that it is archived, which it is too.
+- **The daily log and the weekly review have none:** a day is found by its date, and Alt+P goes to the day before there.
+  The document that a log is has one on its own page, as any document.
+- **It says the same everywhere at once:** on both sides of the window, and in the list of the Knowledge home beside it.
+  When the level did not say whether the thing is pinned, the button says that it is not known, and does nothing.
+- **What had Alt+P on such a page moved:** "Query it" is on Alt+N, a preview's "Go into it" and "Real size" on Alt+E.
+  The unlinked mentions share Alt+B with the backlinks: it goes to the backlinks, and from them to the unlinked ones.
+  *(A: a key of its own. A document's page has none left. B, taken: the two are a pair, and one key walks both.)*
+
+**The Knowledge home's own places** *(calls, ticket 138)*.
+
+- **Beside its list stand what is pinned and what was opened last,** in place of "Recently changed", which said the
+  first rows of the list again. They are things of any type, as in Ctrl+K: twelve that are pinned, then the eight
+  opened last that are not. What is gone for good is left out. *(A: documents alone. B, taken: what is used daily is
+  a query and two tables beside a note, and this page is where the day's reading begins.)* A level that has pinned
+  nothing says there how that is done.
+- **A saved view of the Knowledge home is one of Artifacts,** of documents alone. There is one set of views by one
+  component: what is saved here has a name, a count and a pin there too, and one of there shows here when this list
+  can show all that it says. One that says more (a date, a word of the description, two kinds) shows on Artifacts
+  alone. *(A: a set of views for each list, which needs another catalog version, and Ctrl+K two sorts of view.)*
+  From Ctrl+K a view opens where it was saved.
+- **One list and one view find the same documents,** in the same order. The page makes the one of the other, and a
+  table of cases holds the server to it (`console/tests/documentviews.json`). So Personal's documents stand by their
+  own titles in a list by title, and no longer all of them under "p".
+- **Its number is of what its list shows.** So one view may say 4 here and 8 on Artifacts, whose list has what is in the
+  trash among the archived.
+- **The trash is no view, and neither is the whole list.** A name that a view of other things has already is refused
+  here, as nobody could see what would be replaced.
+
+**One change to all that is ticked** *(calls, ticket 138)*. The Knowledge home and Artifacts have a tick in each row,
+with one for all that are listed: Space ticks the row with the focus. What is ticked gets tags, loses tags, or is
+archived; documents get another kind. Each is one operation, one run and one Undo, for up to 200.
+
+- **It is done to what its reader sees ticked, and to nothing else.** What is ticked and not in the list any more is not
+  changed, and the bar says how many those are. It stands as long as anything is ticked: when none of that shows, it
+  says so, and has nothing to press but Select none. Other filters untick all; another order, and a look at one of them
+  and back, untick none. A change is of what was ticked at the press, also when toft looks or asks something first.
+- **Each goes to the server as it was seen.** One that got another name, kind or tag meanwhile, went to the trash or is
+  gone is left as it is and named in the notice, and the others change. It stays ticked as it is now, and what was typed
+  stays too: the same press does it. A document whose text alone was changed is still the one that was ticked, once the
+  list has the change (it is read every ten seconds): one that was changed elsewhere since then is left, and named.
+- **The bar stands behind the list and stays at the foot of the window.** *(A: a card over the table, as in Tasks. B,
+  taken: no row moves from under the pointer as the first is ticked, and the last row can be ticked with the bar in
+  sight.)* A notice stands at the top while it is there, as it would lie over its buttons, and goes there when the bar
+  comes after it. A row that is ticked at the foot of the window scrolls clear of the bar.
+- **Del archives them,** while the focus is in a ticked row, on the box that ticks all, or on nothing. In a row that is
+  not ticked it does nothing, and a view that is open has no Del then: nor for a second press, when the first took all
+  that the view found, until its reader goes somewhere else. It asks nothing, as it has an Undo, but for a query that a
+  pipeline runs. *(A: Archive as one more choice, with the button that does it. B, taken.)*
+- **Ctrl+Enter makes the change while the focus is in the bar.** In a row it opens that one in a tab, as in every list.
+- **What can't be ticked says why:** Personal's in a tenant, and all of an archived level. The trash has no ticks, as each
+  thing there is brought back by itself. Queries, Library and Pipelines have none either: what is to be changed at once
+  is ticked in Artifacts, with the type as a filter. *(A: the ticks on each of them. B, taken: they show other rows
+  between those of the level, and the same change is one filter away.)*
+
+**A tag is offered while it is typed** *(calls, ticket 138)*, wherever one is: on a page, for what is ticked, in the
+Inbox, for files that are added.
+
+- **By how it begins, by what is behind a `/`, or by a word of it,** in any case and without marks: `perf` offers
+  `oracle/performance`. Those that begin so stand first, then those that most things have. One that the thing has, or
+  that is in the field already, is not offered; neither is one that nothing has any more.
+- **None is marked by itself.** The arrows go to one and Enter takes it, so Enter alone makes the new tag that was typed
+  though another one begins so. *(A: the first is marked. B, taken: `ora` would become `oracle` unseen.)*
+- **One tag has one spelling:** `Oracle` typed where `oracle` is there becomes that one, in sight, before it is saved.
+  The server does it too, part by part (`Oracle/new` becomes `oracle/new`), and the notice says what was saved: the
+  field knows the hundred tags that most things have, and none while they are asked for. That is so for the tags of a
+  thing that is there. What makes a thing with tags (a document, a file, a capture that is sorted) saves them as they
+  come, and so does `artifacts tag` in a terminal unless it is told `--as-known`.
+- To take tags off many, only those that one of them has are offered.
+
+**An outline stands beside a long text** *(calls, ticket 138)*, of a document, a design and a day's log: its headings by
+their words, each as far in as the headings it stands under, whatever its level is.
+
+- **It is one of the side panels,** the first, with the filter's key, Alt+Q. A document that has three headings and sixty
+  lines or 3,000 letters as it opens shows it then; any other has it a key away. What is typed brings no panel. *(A: a
+  column of its own, always. B, taken: the text keeps its width.)* A design opens at its checklist all the same, and the
+  sections of its template stay on its other side: those say what is still to write, and this goes to any heading.
+  A day's log has it under what is due.
+- **It follows the reader:** the heading they are under is marked, by the cursor while that is in sight, or else by the
+  first line that is. Only the list's own box scrolls for that. It is never higher than the text beside it, so nothing
+  moves as headings are typed.
+- **It is one stop for the keyboard.** Alt+Q goes to its field; some words of a heading and Enter go there, or the
+  arrows walk from the heading the reader is under. It never takes the focus by itself, and after Enter or a press the
+  cursor is in the text, behind the words of the heading, as it is after a link to a section. *(A: before its `##`, as
+  that link had it. B, taken: what is typed at once would make it no heading any more.)*
+- **It goes there within the text.** A heading near the end has no more text under it to come to the top: it stands
+  further down then, and the page around the text doesn't move, but for as much as the line needs to show.
+- **Its headings are those that a `[[name#section]]` finds** (`toft_docs.headings`): one in a block of code is none, one
+  that is underlined is one, and of two with the same words each goes to its own. One is read 0.3 s after the last
+  letter. Past 500, words find the others. In a narrow window or beside another page it stands under the text, as every
+  side panel does. It is on no paper.
+
+**Focus mode is a text alone on the window** *(calls, ticket 138)*, for who writes or reads a document, a design or a
+day's log. F8 turns it on and off, also inside the text.
+
+- **What goes:** the menu, the header, the tabs, the way back to the list, the properties, a design's stages, baseline
+  and sections, every side panel, a log's other days and what is due, the offer to carry lines over, and the line of
+  help under the text.
+- **What stays says what its reader must know:** the title with the sign of its level, whether the text is saved, "Save
+  version", a failure, the question about two texts, that the document is in the trash, a notice with its Undo, and
+  the words that a search lit. Something that needs an answer is never behind it. Why a text can't be typed in, an
+  archived tenant's say, stands beside "Version 3", as what else says so is hidden; and the word on a paragraph that is
+  too long to be shown formatted stays under the text.
+- **Its way out is in sight:** "Leave focus mode", or F8. Esc in the text, or in a field, is that one's own as
+  everywhere; outside them Esc leaves too. *(A: a second Esc in the text leaves. B, taken: an Esc too many, as after a
+  find, would take the text's look away from who types.)* Ctrl+\ asks for the menu, so it leaves as well, and the
+  menu is open then. In a narrow window the menu opens over the page instead: there it comes over the text and goes
+  again, and focus mode stays.
+- **It is of the window,** so of both texts of two pages side by side, or of the one that shows in a narrow window. It stays from one text to the next, as by
+  Ctrl+K or a link, and ends with a page that has no text. The other keys work as ever.
+- **It is kept nowhere:** a reload shows the whole page. *(A: kept as the look of a list is. B, taken: a page without
+  its menu is a surprise to who did not ask for it today.)*
+- **The line of the cursor stays where it was** on the text's box as the box gets another size, on both sides, whichever
+  key turns it; with the cursor out of sight, the first line that shows does. The text has all the height that is left, so the page itself doesn't scroll.
+  The lines are as wide as a page of a book lets them be, however wide the window is.
+
+**Two texts beside each other** *(calls, ticket 138)* are two pages side by side, as any two are: Alt+J, or Alt+Enter on
+a row or in Ctrl+K. Each has its own keys, saved line, versions and find, and those of the side with the focus work. A link in
+a text opens on its own side. Swapping sides takes what was typed along.
+
+- **One document on both sides is one text.** Alt+J opens the page beside itself, so this is where most begin: to read
+  one part and write another. What is typed on one side is on the other with that letter, it is saved once, and Ctrl+S
+  on either makes the one version. Each side keeps its own cursor, the lines it shows and what Ctrl+Z takes back there.
+  *(A: each side has a text of its own, as two windows have. It asked "which text goes on?" of who typed on both within
+  a few seconds. B, taken: nobody writes against themselves.)* A day's log and that log opened as a document are one text too.
+- **The second side knows what the first one does,** before the server answers it: it opens where the cursor is there,
+  that line in sight with some under it, and what can't be typed in on one side can't on the other.
+- **A letter is kept before the other side hears of it.** Should that one's editor break, it is given the whole text; if
+  that fails too, the saved line says so until it has the text or is closed. What is typed in that side meanwhile is not
+  taken: its older text would come in the place of what the other one has. It gets the text again with each letter.
+- **Alt+V goes back into the text** that its reader left on that side, as it goes back to the row of a list.
+- **Two tabs of the browser are still two writers:** both texts are kept as versions there, and the page asks.
+- **What concerns both is said once:** that the text was changed elsewhere, or that a name in it is another one now. The
+  question of which text goes on stands on both, and either answers it.
+- **In a narrow window one of the two shows,** and Alt+V changes them, as with any two pages. The other keeps its text, its
+  cursor and what is typed; both show again once the window is wide.
+- Two documents are compared by eye. "Compare" is of two versions of one.
+
 **What a document can do** *(calls, ticket 139)*. Nothing of this happens because a document was opened,
 read or saved: each needs a press on that very thing.
 
@@ -10416,6 +10633,20 @@ does that *(calls, ticket 55)*:
 - **Whoever writes in today's log meanwhile goes on,** as with a rename: what they send next gets
   the lines too. For that the catalog keeps where the lines went, not their words, for a day; a
   backup leaves those rows out.
+
+**To another day** *(calls, ticket 138)*. Beside the strip of eight days stands a field with a key, Alt+G.
+
+- **It takes a day as the command line does** (`fri`, `11 Dec`, `2026-12-11`): the server reads it, and says in its own
+  words what is wrong with one. It goes there also when that day has no log, and the page says so.
+- **A small month opens under it,** over the page, so nothing on the page moves. *(A: always beside the log. B, taken:
+  that place is the outline's and that of what is due.)* The strip stays: the last days are one press away.
+- **A day that has a log is bold with a dot under it,** and is a link; today has a ring, and the day that shows is filled.
+  One without a log is walked over and opens nothing, as a log is made on its own day alone; one in the trash is
+  among them, and is reached by typing its day.
+- **It is a date grid:** ↓ goes from the field into it, the arrows walk days and weeks, Home and End a week, PgUp and PgDn
+  the months, Tab stops at it once, and Esc closes it. Weeks begin on Monday, as in the schedule. No month after
+  today's is shown, as none has a log.
+- It asks `docs.daily_days` with a day and a count, and no operation of its own.
 
 ### The graph
 

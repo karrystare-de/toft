@@ -18,20 +18,23 @@ import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
-import { labelOf, pageIn, withQuery } from '../../levels'
+import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { usePageRoom } from '../../pageroom'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
 import { choicesOf, countIn, DATES, FACETS, questionOf, scopeOf, tagsOf } from './filters'
-import { askCounts, BROKEN } from './ready'
+import { askCounts, BROKEN, useReady } from './ready'
+import { useSaved } from './saved'
+import ManyBar from './ManyBar.vue'
 import SavedViews from './SavedViews.vue'
 import type { ArtifactCount, Found, Line } from './shapes'
 import TagChips from './TagChips.vue'
 import { useTags } from './tags'
 import TagsCell from './TagsCell.vue'
-import { COLUMNS, columnsOf, FILTERS, PICKED, TYPED } from './views'
+import { type Row, useTicks } from './ticks'
+import { COLUMNS, columnsOf, FILTERS, filtersOf, PICKED, shows, TYPED, viewOf } from './views'
 import { useWords } from './words'
 
 const props = defineProps<{ level: string }>()
@@ -49,7 +52,7 @@ const text = typing('text')
 const textBox = useTemplateRef('textBox')
 useFilterKey(() => textBox.value)
 
-const { rows, more, failure, loading, loadingMore, full, loadMore } = useSortedList({
+const { rows, more, failure, now, loading, loadingMore, full, loadMore } = useSortedList({
   question: () => questionOf(filters.value), // not for other columns
   ask: async (of, limit, signal) => {
     const found = await get<Found>(inLevel(props.level, 'artifacts'), { ...of, limit }, signal)
@@ -80,6 +83,7 @@ usePoll({ // without a filter it is the same question
   every: () => 30_000,
   key: () => filtered.value,
 })
+const [saved, ready] = [useSaved(props.level), useReady(props.level, whole)]
 const total = computed(() => (counts.value.length ? countIn(counts.value, 'total') : null))
 const words = useWords(props.level)
 const scope = computed(() => scopeOf('artifact', whole.value, name.value, inTenant.value))
@@ -114,6 +118,13 @@ function toggleColumn(column: string): void {
   if (now.length) void pick({ columns: now.join(',') }, 'replace')
 }
 const HEADS: [string, string][] = [['name', 'Name']]
+
+/** Why one can't be ticked. */
+const fixed = (line: Line): string | null =>
+  (line.level === 'personal' && inTenant.value ? `Personal’s is read-only in ${name.value}` : notActive(props.level))
+const asRow = ({ id, type, name: called, kind, status, stage, tags: all, updated_at: at }: Line): Row => ({ id, type, name: called, kind, status, stage, tags: tagsOf(all), at })
+const tickable = computed(() => rows.value.filter((line) => !fixed(line)).map(asRow))
+const ticks = useTicks(() => tickable.value, () => JSON.stringify({ ...questionOf(filters.value), sort: null }))
 const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, string] => [column, COLUMNS[column] ?? column])])
 </script>
 
@@ -126,7 +137,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
       </div>
       <RouterLink class="button" :to="withQuery(pageIn(level, 'storage', 'doctor'), { of: 'artifacts' })">Broken links in Doctor</RouterLink>
     </div>
-    <SavedViews :level="level" :filters="filters" :whole="whole" @pick="pick" />
+    <SavedViews :level="level" :saved="saved" :ready="ready" :shows="(view) => shows(filters, view, level)" :view-now="() => viewOf(filters)" @pick="(view) => pick(filtersOf(view, level))" />
     <div class="with-aside">
       <PageFilters :on="[...FACETS.map(({ filter }) => filters[filter]), filters.tags, filters.since, filters.unsorted, filters.broken]">
         <ChoiceRow
@@ -160,6 +171,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
           <table class="artifacts">
             <thead>
               <tr>
+                <th scope="col" class="tick"><input type="checkbox" :data-del="ticks.chosen.value.length ? 'row' : undefined" :checked="ticks.isAll.value" :disabled="!tickable.length" aria-label="Select every artifact shown" @change="ticks.toggleAll()"></th>
                 <th v-for="[column, label] in heads" :key="column" scope="col" :class="`col-${column}`" :aria-sort="sorted(column)">
                   <template v-if="UNSORTED.has(column)">{{ label }}</template>
                   <KeyButton v-else alike look="head" @press="sortBy(column)">
@@ -169,7 +181,8 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
               </tr>
             </thead>
             <tbody>
-              <tr v-for="line in rows" :key="line.id" :data-row="line.id">
+              <tr v-for="line in rows" :key="line.id" :data-row="line.id" :data-del="ticks.has(line.id) ? 'row' : undefined">
+                <td class="tick"><input type="checkbox" :checked="ticks.has(line.id)" :disabled="!!fixed(line)" :title="fixed(line) ?? undefined" :aria-label="`Select ${visible(line.name)}`" @change="ticks.toggle(asRow(line))"></td>
                 <td>
                   <div class="named">
                     <LevelDot :personal="line.level === 'personal'" said />
@@ -204,6 +217,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
           <KeyButton v-if="!full" act="showMore" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More artifacts</KeyButton>
           <span v-else class="muted">The list stops at {{ MOST }}: a filter finds the others.</span>
         </div>
+        <ManyBar :level="level" :ticks="ticks" noun="artifact" :then="now" />
         <p class="muted small">
           Archived and superseded artifacts show when their status is picked. Personal artifacts are
           read-only inside a tenant.

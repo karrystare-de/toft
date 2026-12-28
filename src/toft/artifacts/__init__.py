@@ -13,6 +13,7 @@ from toft.artifacts.drafts import HANDLERS as _DRAFTS
 from toft.artifacts.graph import HANDLERS as _GRAPH
 from toft.artifacts.linkable import Linkable
 from toft.artifacts.linked import HANDLERS as _LINKED
+from toft.artifacts.many import HANDLERS as _MANY
 from toft.artifacts.mentions import HANDLERS as _MENTIONS
 from toft.artifacts.near_names import NearNames
 from toft.artifacts.owners import HANDLERS as _OWNERS
@@ -30,7 +31,7 @@ from toft.dispatch import ModuleSpec, NameSource, Shortcut
 from toft.dispatch.fetch import LAKE_TABLE
 
 HANDLERS = (
-    *_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, *_STAGES, *_LINKED, *_MENTIONS, *_UNDO,
+    *_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, *_MANY, *_STAGES, *_LINKED, *_MENTIONS, *_UNDO,
     *_VIEWS, *_DRAFTS, *_SCREENS, *_WHEREABOUTS, Away, Linkable, NearNames, Doctor,
 )  # fmt: skip
 

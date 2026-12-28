@@ -20,6 +20,7 @@ let field: Element | null = null // where the cursor is, or was when nobody left
 let sent: Element | null = null // the one whose text was sent with Enter or saved, and which may close for that
 let until = 0 // when what is typed is no part of the last word any more
 let letterAt = -Infinity // when the last letter came that no field had
+let keyAt = -Infinity // when the last key came that types nothing: an arrow, Home, one of the page's own
 
 /** The reader is on the way to a text, by the key of `by` or as if by it: what is typed is for that, and
  * nothing hears it until the cursor is there. What this gives says that it does not come. `alone`: its
@@ -43,6 +44,9 @@ export function meant(): void {
 /** How long ago the last letter came that no field had, in ms: a text that comes by itself waits until the
  * word is over, or the rest of it would be in there. */
 export const sinceLetter = (): number => performance.now() - letterAt
+/** When the reader last pressed a key that types nothing, by `performance.now()`: who goes on with the page by one
+ * is not led back to where it opened. */
+export const lastKey = (): number => keyAt
 /** Whether a letter that no field has is typed all the same. */
 export const isTyped = (): boolean => !!field || performance.now() < until
 
@@ -69,8 +73,10 @@ export function typing(event: KeyboardEvent, saves: boolean): void {
   if (isIn && sends(event, at)) [awaited, field, sent] = [null, null, at]
   else if (isIn && isOfText(event)) [awaited, field, sent] = [null, at, null]
   else if (isOfText(event)) return
-  else if (!isIn || leaves(event)) return meant()
-  else if (saves) sent = at // a text in the page stays, one in a form may close
+  else if (!isIn || leaves(event)) {
+    keyAt = performance.now()
+    return meant()
+  } else if (saves) sent = at // a text in the page stays, one in a form may close
   until = isIn && isOfText(event) ? performance.now() + NEXT : 0
 }
 /** Nothing had it: a letter of no use, or one that is typed. A space, Enter or Del alone begins no word. */

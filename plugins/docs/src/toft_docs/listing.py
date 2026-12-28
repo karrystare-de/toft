@@ -55,10 +55,11 @@ def listed(documents: Documents, p: ListParams) -> Listing:
                 raise
             message = f"personal's documents are left out: {exc.message}"
             found.warnings.append(Issue(exc.code, message, exc.hint, exc.category))
+    # the order that `artifacts.find` has them in: personal's stand by their own titles and ids too
     if p.sort == "title":
-        found.lines.sort(key=lambda one: (one["title"].casefold(), one["id"]))
+        found.lines.sort(key=lambda one: (own_part(one["title"]).casefold(), own_part(one["id"])))
     else:
-        found.lines.sort(key=lambda one: (one["updated"], one["id"]), reverse=True)
+        found.lines.sort(key=lambda one: (one["updated"], own_part(one["id"])), reverse=True)
     del found.lines[p.limit :]
     return found
 

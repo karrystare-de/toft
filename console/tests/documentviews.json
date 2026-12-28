@@ -1,0 +1,16 @@
+{
+  "why": "What the Knowledge home shows, and the view that it is saved as. Its page makes the one of the other (knowledgeviews.test.ts), and the server finds the same documents by both (test_documents_screen.py).",
+  "same": [
+    { "list": {}, "view": { "filter": { "type": "document", "level": "all" }, "sort": null } },
+    { "list": { "kind": "idea" }, "view": { "filter": { "type": "document", "level": "all", "kind": "idea" }, "sort": null } },
+    { "list": { "stage": "captured" }, "view": { "filter": { "type": "document", "level": "all", "stage": "captured" }, "sort": null } },
+    { "list": { "tags": "oracle" }, "view": { "filter": { "type": "document", "level": "all", "tags": "oracle" }, "sort": null } },
+    { "list": { "tags": "oracle,q3" }, "view": { "filter": { "type": "document", "level": "all", "tags": "oracle,q3" }, "sort": null } },
+    { "list": { "level": "tenant", "sort": "title" }, "view": { "filter": { "type": "document", "level": "tenant" }, "sort": "name" } },
+    { "list": { "level": "personal" }, "view": { "filter": { "type": "document", "level": "personal" }, "sort": null } },
+    { "list": { "status": "archived" }, "view": { "filter": { "type": "document", "level": "all", "status": "archived" }, "sort": null } },
+    { "list": { "status": "all", "sort": "title" }, "view": { "filter": { "type": "document", "level": "all", "status": "all" }, "sort": "name" } },
+    { "list": { "title": "load notes" }, "view": { "filter": { "type": "document", "level": "all", "name": "load notes" }, "sort": null } },
+    { "list": { "title": "ca phe" }, "view": { "filter": { "type": "document", "level": "all", "name": "ca phe" }, "sort": null } }
+  ]
+}

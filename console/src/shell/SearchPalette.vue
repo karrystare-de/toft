@@ -28,9 +28,10 @@ import { usePicker } from '../picker'
 import { usePoll } from '../poll'
 import { visible } from '../text'
 import { isToldBy, openIn, opensInPersonal } from '../screens/artifacts/address'
+import { openedOf, pinnedOf, stateOf } from '../screens/artifacts/saved'
 import type { Hits, Saved } from '../screens/artifacts/shapes'
 import { tellVisit } from '../screens/artifacts/visit'
-import { placeOfView } from '../screens/artifacts/views'
+import { placeOf } from '../screens/documents/views'
 import { besidesOf, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, nameOf, placeOfHit, tablesAsOf, toldOf, useClosest, useDeeper, useStanding } from '../screens/search/deeper'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from '../screens/search/operations'
 
@@ -164,9 +165,9 @@ const counts = useAcross(
 /** What a person may type who looks for the sheet of keys. */
 const KEYS_LIKE = 'keys of this page, keyboard, shortcuts, help, f1'
 const plain = (text: string): Piece[] => [{ text, hit: false }]
-const artifactPick = (group: string, one: { id: string; name: string; type: string; status: string; kind: string | null }): Pick => ({
+const artifactPick = (group: string, one: { id: string; name: string; type: string; status: string; kind: string | null; gone?: boolean }): Pick => ({
   key: `${group} ${one.id}`, label: marked(one.name, inNames.value),
-  hint: [one.kind ?? one.type, one.status === 'active' ? '' : one.status, opensInPersonal(props.level, one) ? 'opens in Personal' : ''].filter(Boolean).join(' · '),
+  hint: [one.kind ?? one.type, stateOf(one), opensInPersonal(props.level, one) ? 'opens in Personal' : ''].filter(Boolean).join(' · '),
   to: openIn(props.level, one), used: isToldBy(props.level, one) ? one.id : undefined,
 })
 const operationPick = ({ name, help, in: runsIn }: Operation): Pick => ({
@@ -225,18 +226,18 @@ const there = computed<Group[]>(() => {
   const doIt = { name: 'Do it', picks: begins.value, besides: begins.value.find(({ why }) => why)?.why ?? undefined } // one reason for all: the level's
   const isBefore = screens.value.first.length > 0 || begins.value.some(({ isNamed }) => isNamed) || begins.value.some(({ isCalled }) => isCalled) && !some.value.some(({ name }) => holds(name, [words.value.join(' ')]))
   if (level !== null && !looked.value && !onlyOperations(typed.value)) {
-    const { views, pins, recent } = saved.value
+    const { views } = saved.value
     all.push({
       name: 'Pinned',
       picks: [
         ...views.filter((view) => view.pinned).map((view) => ({
           key: `view ${view.name}`, label: plain(view.name), hint: 'saved view',
-          to: placeOfView(view, level),
+          to: placeOf(view, level),
         })),
-        ...pins.map((one) => artifactPick('pin', one)),
+        ...pinnedOf(saved.value).map((one) => artifactPick('pin', one)),
       ],
     })
-    all.push({ name: 'Recent', picks: recent.slice(0, MOST).map((one) => artifactPick('recent', one)) })
+    all.push({ name: 'Recent', picks: openedOf(saved.value, MOST).map((one) => artifactPick('recent', one)) })
   }
   if (wanted.value) {
     all.push({
@@ -244,7 +245,9 @@ const there = computed<Group[]>(() => {
       picks: found.value.hits.map((hit) => {
         const pick = artifactPick('artifact', hit)
         const under = piecesOf(hit.snippet)
-        return { ...pick, under: isOnlyName(hit.name, under) ? undefined : under }
+        if (!hit.in_text) return { ...pick, under: isOnlyName(hit.name, under) ? undefined : under }
+        // who types its name gets it where it was left, as before; else it opens at the line that shows
+        return holds(hit.name, inNames.value) ? pick : { ...pick, under, to: placeOfHit(level ?? '', hit, found.value.of) }
       }),
     })
   }

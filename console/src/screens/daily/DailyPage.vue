@@ -11,6 +11,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { longDay, monthsOf, shortDay, stripDay } from '../../days'
 import { followLost } from '../../focus'
+import { focusing, useText } from '../../focusmode'
 import { toText } from '../../letters'
 import { notActive, pageIn } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
@@ -18,8 +19,10 @@ import { usePoll } from '../../poll'
 import { useTitle } from '../../title'
 import type { Told } from '../../undos'
 import { unmake, useDocumentChanges } from '../documents/changes'
+import FocusButton from '../documents/FocusButton.vue'
 import { madeNow } from '../documents/fresh'
 import TrashNote from '../documents/TrashNote.vue'
+import DayField from './DayField.vue'
 import DayLog from './DayLog.vue'
 import type { Day, Started } from './shapes'
 
@@ -38,6 +41,7 @@ const { failure, now } = usePoll<Day>({
   every: () => 10_000,
   own: 'failure',
 })
+useText(() => (said.value ? !!said.value.id && said.value.status !== 'trashed' : !failure.value))
 const isToday = computed(() => said.value?.day === said.value?.today)
 const name = computed(() => (said.value ? shortDay(said.value.day, said.value.today) : ''))
 useTitle(() => said.value && `Daily log, ${name.value}`)
@@ -79,27 +83,30 @@ followLost(() => `${said.value?.id} ${said.value?.status}`, () => previous.value
 </script>
 
 <template>
-  <section class="page">
-    <div class="crumbs"><RouterLink :to="pageIn(level, 'knowledge')">Knowledge base</RouterLink><span>›</span><span>daily log</span></div>
+  <section class="page of-text">
+    <div v-if="!focusing" class="crumbs"><RouterLink :to="pageIn(level, 'knowledge')">Knowledge base</RouterLink><span>›</span><span>daily log</span></div>
     <ErrorBox v-if="failure" :issue="failure" />
     <div class="row">
       <h1 class="grow">{{ said ? longDay(said.day) : 'Daily log' }}</h1>
-      <template v-if="said">
+      <template v-if="said && !focusing">
         <KeyButton ref="previous" act="previous" :unavailable="said.previous ? null : 'No earlier day has a log'" @press="open(said.previous!)"><ShapeIcon shape="back" />Previous</KeyButton>
         <KeyButton act="today" :look="isToday ? undefined : 'main'" :unavailable="isToday ? 'This is today' : null" @press="openToday">Today</KeyButton>
         <KeyButton act="next" :unavailable="said.next ? null : noNext" @press="open(said.next!)">Next<ShapeIcon shape="forward" /></KeyButton>
       </template>
-      <KeyButton v-else-if="failure" act="today" look="main" @press="openToday">Today</KeyButton>
+      <KeyButton v-else-if="!said && failure" act="today" look="main" @press="openToday">Today</KeyButton>
     </div>
     <template v-if="said">
       <p v-if="!isToday && !day" class="warnings">A new day began while this page was open: today is {{ longDay(said.today) }}. This is still the log of {{ longDay(said.day) }}.</p>
-      <nav class="days" aria-label="Days">
+      <nav v-if="!focusing" class="days" aria-label="Days">
         <span class="muted small">{{ monthsOf(said.days.map((one) => one.day)) }}</span>
         <template v-for="one in said.days" :key="one.day">
           <RouterLink v-if="one.id" class="day" :to="addressOf(one.day)" :aria-current="one.day === said.day ? 'date' : undefined">{{ stripDay(one.day) }}<span v-if="one.day === said.today" class="hidden">, today</span></RouterLink>
           <span v-else class="day none" :class="{ shown: one.day === said.day }" title="No log this day">{{ stripDay(one.day) }}<span class="hidden">, no log</span></span>
         </template>
-        <span class="muted small days-note">Grey days have no log</span>
+        <span class="days-end">
+          <span class="muted small">Grey days have no log</span>
+          <DayField :level="level" :day="said" :address-of="addressOf" @go="open" />
+        </span>
       </nav>
       <template v-if="said.id && said.status === 'trashed'">
         <TrashNote :title="said.title ?? ''" :until="said.restore_by" :unavailable="fixed" @restore="restore" />
@@ -117,6 +124,6 @@ followLost(() => `${said.value?.id} ${said.value?.status}`, () => previous.value
         <span>{{ said.day > said.today ? 'Its log opens on the day itself, from the template.' : 'A log is made on its own day. Previous and Next step over the days without one.' }}</span>
       </EmptyState>
     </template>
-    <p v-else-if="!failure" class="muted">Asking for the daily log…</p>
+    <p v-else-if="!failure" class="muted">Asking for the daily log… <FocusButton v-if="focusing" :text="() => null" /></p>
   </section>
 </template>

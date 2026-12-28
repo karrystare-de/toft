@@ -14,6 +14,7 @@ export const TABLE = {
   ...Object.fromEntries(LEVELS.map((act, at) => [act, `Alt+${at + 1}`])) as Record<OfLevel, string>,
   keys: 'F1', keysToo: '?', // the sheet. `?` is by what is typed, wherever the key is
   filter: 'Alt+Q',
+  find: 'Ctrl+F', // in the text of the page; on a page without one it is the browser's own
   open: 'Enter', openInTab: 'Ctrl+Enter', openBeside: 'Alt+Enter', // a row
   doIt: 'Ctrl+Enter', // run it, save the form
   run: 'Alt+R', // run it or run it again, from a page
@@ -44,6 +45,7 @@ export const SHARED = {
   cancel: 'Escape',
   add: 'Alt+N', useHere: 'Alt+N', // a new one, and a copy of Personal's here
   edit: 'Alt+E', intoText: 'Alt+E', intoLab: 'Alt+E',
+  focusMode: 'F8', // a text alone on the window, and back; also inside the text
   menu: 'Alt+U',
   copyLink: 'Alt+C', copyCall: 'Alt+G', copyText: 'Alt+Y',
   addLink: 'Alt+L', tag: 'Alt+G', initiative: 'Alt+N', pin: 'Alt+P',
@@ -68,12 +70,14 @@ export const SHARED = {
 /** What one screen has alone. */
 export const ALONE = {
   // documents and designs
-  versions: 'Alt+S', backlinks: 'Alt+B', links: 'Alt+L', graphPanel: 'Alt+O', unlinkedPanel: 'Alt+P', checklist: 'Alt+F',
+  versions: 'Alt+S', backlinks: 'Alt+B', links: 'Alt+L', graphPanel: 'Alt+O', checklist: 'Alt+F',
+  unlinkedPanel: 'Alt+B', // from the backlinks, whose key it is until they show: the two are a pair
   markVersion: 'Alt+W', project: 'Alt+Y', template: 'Alt+K', title: 'Alt+N',
   addSection: 'Alt+S', addField: 'Alt+F', // to a template
   questionsAsTasks: 'Alt+O', bringOwn: 'Alt+P', besideIt: 'Alt+B',
+  findNext: 'F3', findBack: 'Shift+F3', // of the words that a text was found by, while they are lit: as in the browser
   // the daily log
-  today: 'Alt+O', carry: 'Alt+C', leaveThem: 'Alt+L', lookAgain: 'Alt+L', // one takes the other back
+  today: 'Alt+O', goToDay: 'Alt+G', carry: 'Alt+C', leaveThem: 'Alt+L', lookAgain: 'Alt+L', // one takes the other back
   // the graph
   intoGraph: 'Alt+G', steps: 'Alt+S', unlinked: 'Alt+W', neighbours: 'Alt+N',
   zoomOut: 'Alt+O', zoomIn: 'Alt+P', fit: 'Alt+B',
@@ -93,7 +97,7 @@ export const ALONE = {
   // the schedule: of the entry that has the focus, else of the next one
   join: 'Alt+C', intoNotes: 'Alt+E', importFile: 'Alt+S',
   // files
-  saveCopy: 'Alt+S', source: 'Alt+O', intoPreview: 'Alt+P', wide: 'Alt+W', giveFile: 'Alt+F',
+  saveCopy: 'Alt+S', source: 'Alt+O', intoPreview: 'Alt+E', wide: 'Alt+W', giveFile: 'Alt+F',
   pickFiles: 'Alt+F', path: 'Alt+P',
   // lakes, queries, pipelines
   copyNames: 'Alt+B', saveRows: 'Alt+S', // of the rows that a page shows
@@ -101,7 +105,7 @@ export const ALONE = {
   fromQuery: 'Alt+S', fromFile: 'Alt+F', // what a new pipeline reads
   runOn: 'Alt+P', openForm: 'Alt+G', askAgain: 'Alt+W', // the Scratch page's
   loadNames: 'Alt+K', // of a profile's tables, for a SQL box; not Alt+L, which discards a query's edit
-  queryIt: 'Alt+P', // and the way to it from a lake's table
+  queryIt: 'Alt+N', // a new statement there, from a lake's table
   // projects and runtimes
   lint: 'Alt+L', reset: 'Alt+W', approve: 'Alt+K',
   install: 'Alt+P', downloadAhead: 'Alt+L',

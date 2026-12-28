@@ -39,12 +39,12 @@ const nameOf = (one: Element) => (one.matches('button') ? saysOf(one) : one.getA
 /** What each page's Del may be pressed from, besides the page itself: the title and the buttons of the
  * one thing that it takes. Nothing else on the page, and no other link, ever stands here. */
 const HEADS: Record<string, string[]> = {
-  'screens/artifacts/ArtifactPage.vue': ['Add link', 'Archive', 'Copy link', 'Supersede…'],
+  'screens/artifacts/ArtifactPage.vue': ['Add link', 'Archive', 'Copy link', 'Pin', 'Supersede…'],
   'screens/artifacts/SavedViews.vue': ['Delete it', 'Unpin x', 'x pinned'], // of the view that is open, and no other
-  'screens/documents/MoreMenu.vue': ['Add missing sections…', 'Archive', 'Copy link', 'Make a task of the line', 'Make a task…', 'More', 'Move to trash', 'Print or save as PDF', 'Rename…', 'Save version', 'Start a project from this design'],
-  'screens/initiatives/InitiativePage.vue': ['Archive', 'Copy link', 'Edit…'],
+  'screens/documents/MoreMenu.vue': ['Add missing sections…', 'Archive', 'Copy link', 'Focus mode', 'Make a task of the line', 'Make a task…', 'More', 'Move to trash', 'Pin', 'Print or save as PDF', 'Rename…', 'Save version', 'Start a project from this design'],
+  'screens/initiatives/InitiativePage.vue': ['Archive', 'Copy link', 'Edit…', 'Pin'],
   'screens/lakes/ContractTab.vue': ['Check now', 'Clear it', 'Set other rules…'],
-  'screens/library/FileMenu.vue': ['Archive', 'Copy ![[…]]', 'Copy the link to this page', 'Download', 'Make a task…', 'More', 'Move to the trash', 'Rename', 'its title'],
+  'screens/library/FileMenu.vue': ['Archive', 'Copy ![[…]]', 'Copy the link to this page', 'Download', 'Make a task…', 'More', 'Move to the trash', 'Pin', 'Rename', 'its title'],
   'screens/runtimes/RuntimePage.vue': ['Doctor', 'Install…', 'Remove…', 'Reset…', 'Test a plugin…', 'Uninstall…'],
   'screens/storage/ScopePage.vue': ['Copy in…', 'Mark…', 'New folder…', 'Trash scope…'],
   'screens/tenants/TenantPage.vue': ['Archive'],
@@ -114,11 +114,12 @@ function sent(keys: string): KeyboardEventInit {
 const HOT = /^(Shift\+)?(Ctrl|Alt)\+|^F\d+$/
 /** What a part takes that is an act's key or the browser's: each is the same thing there. */
 const SAME: Record<string, string> = {
+  'In the rows Ctrl+F': 'it finds, in all of the rows', 'In the log Ctrl+F': 'it finds, in all of the log', 'In the SQL Ctrl+F': 'it finds, in the SQL',
   'In the rows Ctrl+C': 'it copies, the whole values', 'In the rows Ctrl+A': 'all of it, the rows', 'In the SQL Ctrl+Z': 'Undo, of what was typed', 'In the text Ctrl+Z': 'Undo, of what was typed',
   'In the text Ctrl+Enter': 'it opens a link, as on a row', 'In the SQL Ctrl+D': 'the browser’s bookmark is no use in a text', 'In the text Ctrl+D': 'as in the SQL',
   'On the board Ctrl+Enter': 'it opens a row in a tab', 'On the board Alt+Enter': 'it opens a row beside', 'On a row Ctrl+Enter': 'the same', 'On a row Alt+Enter': 'the same',
   'On the board Tab': 'a card that is picked up stays with who holds it',
-  'In the week Ctrl+Enter': 'it opens an entry in a tab', 'In the week Alt+Enter': 'it opens an entry beside', 'In the month Ctrl+Enter': 'the same', 'In the month Alt+Enter': 'the same',
+  'In the week Ctrl+Enter': 'it opens an entry in a tab', 'In the week Alt+Enter': 'it opens an entry beside', 'In the month Ctrl+Enter': 'the same', 'In the month Alt+Enter': 'the same', 'In the days Ctrl+Enter': 'the same', 'In the days Alt+Enter': 'the same',
   'In the week Tab': 'an entry that is picked up stays with who holds it',
 }
 /** What a text does with these is what the browser does, there: all of it, and the next one found. */
@@ -149,7 +150,7 @@ it('a document’s page says what linking and a line’s task are done with, and
   into(await there(STATES.find((one) => 'path' in one && one.path === 'documents/:id') as State), '.editor')
   const lines = keysNow().flatMap((one) => one.lines).flatMap(({ keys, does }) => keys.split(' | ').map((key) => [key, does] as const))
   expect(lines).toEqual(expect.arrayContaining([
-    ['Alt+P', 'Unlinked'], ['Ctrl+Shift+Enter', 'Show what it leads to, and close that'],
+    ['Alt+B', 'Unlinked'], ['Alt+P', 'Pin'], ['Ctrl+Shift+Enter', 'Show what it leads to, and close that'],
     ['Alt+U', 'More'], ['Ctrl+Shift+.', 'Make a task of a checklist’s line; Ctrl+Z right after it takes that back'],
   ]))
   const twice = lines.map(([key]) => key).filter((key, at, all) => HOT.test(key) && all.indexOf(key) !== at)
@@ -174,6 +175,6 @@ it.each(PARTS.filter(([, , box]) => /^\.(sql|editor)$/.test(box)))('%s CodeMirro
   const itsOn = (mac: boolean) => [...new Set(all.flatMap((one) => keysOfOne(one, mac)))].filter((keys) => HOT.test(keys) && !lines.includes(keys))
   expect(all.length).toBeGreaterThan(20)
   expect(itsOn(false).filter((keys) => [...KEYS, ...BROWSERS].includes(keys)).sort()).toEqual(OWN)
-  // a word back or on, as in every text on a Mac
-  expect(itsOn(true).filter((keys) => KEYS.includes(keys)).sort()).toEqual(['Alt+ArrowLeft', 'Alt+ArrowRight'])
+  // a word back or on, as in every text on a Mac, and the next one found
+  expect(itsOn(true).filter((keys) => KEYS.includes(keys)).sort()).toEqual(['Alt+ArrowLeft', 'Alt+ArrowRight', 'F3'])
 })

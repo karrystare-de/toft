@@ -4,6 +4,7 @@ import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from 'vue'
 import { hide } from '../src/notices'
+import { newRouter } from '../src/router'
 import EditorBox from '../src/screens/documents/EditorBox.vue'
 import { type Keeper, keepers } from '../src/screens/documents/keeper'
 import type { Document } from '../src/screens/documents/shapes'
@@ -689,12 +690,13 @@ it('asks for a document no more once its page is left, also when something is un
 it('opens no editor on a page that was left before it came', async () => {
   const box = document.createElement('div')
   const keeper = { text: () => TEXT, attach: vi.fn(), leave: vi.fn() } as unknown as Keeper
-  const app = createApp(EditorBox, { keeper, title: 'T', readOnly: false, first: false })
+  const app = createApp(EditorBox, { keeper, title: 'T', readOnly: false, first: false }).use(newRouter())
   app.mount(box)
   app.unmount()
   await import('../src/editor/editor')
   await new Promise((ok) => { setTimeout(ok, 50) })
-  expect([vi.mocked(keeper.attach).mock.calls.length, vi.mocked(keeper.leave).mock.calls.length]).toEqual([0, 1])
+  // nor does it leave for another side that shows the text: the page itself does (`open.ts`)
+  expect([vi.mocked(keeper.attach).mock.calls.length, vi.mocked(keeper.leave).mock.calls.length]).toEqual([0, 0])
 })
 
 /** What has the focus, as a person knows it. */

@@ -108,10 +108,14 @@ describe('a change', () => {
   })
   it('offers the tags there are as they are, and shows what one hides', async () => {
     const bad = 'x\u202Ey'
-    const page = await show({ [`${LEVEL}/artifacts/counts`]: { counts: [{ filter: 'tag', value: bad, n: 2 }] } })
+    const page = await show({ [`${LEVEL}/artifacts/counts`]: { counts: [{ filter: 'tag', value: bad, artifacts: 2 }] }, ...changes(`artifacts/${ID}/tag`) })
     await page.press('Alt+G')
-    const [option] = page.all('datalist option')
-    expect([option?.getAttribute('value'), option?.getAttribute('label')]).toEqual([bad, 'x⟨202E⟩y'])
+    await page.fill('A tag; it may be nested: orders/daily', 'x')
+    expect(page.all('[role=option]').map((one) => one.textContent)).toEqual(['#x⟨202E⟩y'])
+    await page.press('ArrowDown')
+    await page.press('Enter')
+    await page.press('Enter')
+    expect(did(page)).toEqual([[`artifacts/${ID}/tag`, { tags: [bad] }]])
   })
   it('that was so already is no change, and has no Undo', async () => {
     const page = await show(changes(`artifacts/${ID}/tag`, { runs_made: undefined }))

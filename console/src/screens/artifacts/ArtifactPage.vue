@@ -33,6 +33,7 @@ import { hasPage, openIn } from './address'
 import { describing } from './describing'
 import DescriptionCard from './DescriptionCard.vue'
 import LinksCard from './LinksCard.vue'
+import PinButton from './PinButton.vue'
 import type { ArtifactPage } from './shapes'
 import StageField from './StageField.vue'
 import SupersedeForm from './SupersedeForm.vue'
@@ -57,7 +58,7 @@ useTitle(() => artifact.value?.name)
 
 const words = useWords(props.level)
 
-useVisit(props.level, () => artifact.value?.id)
+const visit = useVisit(props.level, () => artifact.value?.id)
 
 const personal = computed(() => props.level !== 'personal' && !!artifact.value?.id.startsWith('personal:'))
 const bare = computed(() => artifact.value?.id.replace(/^personal:/, '') ?? '')
@@ -139,6 +140,7 @@ const facts = computed(() => {
         <KeyButton v-if="!adding" ref="addButton" act="addLink" look="main" :unavailable="fixed" @press="adding = true">Add link</KeyButton>
         <KeyButton v-if="!superseding" ref="supersedeButton" act="supersede" :unavailable="fixed ?? (active ? null : `It is ${artifact.status}`)" @press="superseding = true">Supersede…</KeyButton>
         <KeyButton :act="active ? 'remove' : 'restore'" :unavailable="fixed ?? (active ? null : lost) ?? making ?? looking" @press="toggleArchive">{{ active ? 'Archive' : artifact.status === 'archived' ? 'Unarchive' : 'Make active' }}</KeyButton>
+        <PinButton :level="level" :of="artifact" :visit="visit" />
         <KeyButton act="copyLink" @press="copyLink">Copy link</KeyButton>
       </div>
       <UnsortedLine v-if="artifact.unsorted && !personal" :level="level" :of="artifact" :fixed="fixed" :change="change" />

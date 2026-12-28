@@ -216,9 +216,9 @@ it.each(LONGER)('back in %s has the row again that showed once more were asked f
   page.threw()
 }, 20_000) // 205 rows
 
-/** The filters that no row stands under: of a picture, of what opens nothing, and of a sample that holds
- * nothing (its lists are above). */
-const NO_ROWS = ['graph', 'lakes/:name', 'promote']
+/** The filters that no row stands under: of a picture, of what opens nothing, of a sample that holds nothing
+ * (its lists are above), and of the headings of a log's text. */
+const NO_ROWS = ['graph', 'lakes/:name', 'promote', 'daily']
 /** The tables of a page beside its list, or without one: nobody walks through sizes. */
 const NO_LIST = ['storage/usage', 'global']
 /** Where the things that a page lists have their pages, as in `runs` and `runs/:runId`: what the page's

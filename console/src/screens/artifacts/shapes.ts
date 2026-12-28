@@ -39,10 +39,21 @@ export interface Hit {
   tags: string
   updated_at: string
   read_only: boolean
+  /** Whether `snippet` is a line of its text, a document's: it opens there. */
+  in_text?: boolean
 }
 export interface Hits { artifacts: Hit[]; more: boolean }
 
-export interface Kept { id: string; type: string; name: string; status: string; kind: string | null; at: string }
+export interface Kept {
+  id: string
+  type: string
+  name: string
+  status: string
+  kind: string | null
+  at: string
+  /** Whether it is in the trash, or was removed. */
+  gone?: boolean
+}
 export interface View {
   name: string
   filter: Record<string, unknown>

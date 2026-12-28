@@ -223,6 +223,11 @@ class TemplatesTable(Catalog):
              json.dumps(one.became), one.made_at),
         )  # fmt: skip
 
+    def became(self, run_id: str, now: Any) -> None:
+        """Say anew what a kept change became, as its end is there."""
+        self.execute("UPDATE kept_changes SET became = ? WHERE run_id = ?",
+                     (json.dumps(now), run_id))  # fmt: skip
+
     def drop_kept_change(self, run_id: str) -> None:
         self.execute("DELETE FROM kept_changes WHERE run_id = ?", (run_id,))
 

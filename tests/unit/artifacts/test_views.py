@@ -6,7 +6,7 @@ from toft.artifacts.catalog import ArtifactCatalog
 from toft.core.tenant import TenantContext, toft_home
 from toft.session import Session
 
-from .conftest import err, ok, reg
+from .conftest import as_, err, ok, reg
 
 
 def views(s, **kw) -> dict:
@@ -85,6 +85,12 @@ def test_a_pin_of_personals_says_so_when_what_it_names_is_gone(home):
         (pin,) = ok(s.read("artifacts.saved"))["pins"]
         assert pin["id"] == f"personal:{theirs}"
         assert (pin["type"], pin["status"], pin["kind"]) == ("-", "missing", None)
+        gone = {"action": "unpin", "id": f"personal:{theirs}", "name": "(gone)"}
+        # or it would stay for good
+        assert views(s, action="unpin", id=f"personal:{theirs}") == gone
+        assert ok(s.read("artifacts.saved"))["pins"] == []
+        err(s.dispatch("artifacts.views", action="unpin", id=f"personal:{theirs}"),
+            "ARTIFACT_NOT_FOUND")  # fmt: skip
 
 
 def test_recent_artifacts_keep_the_newest_twenty(s):
@@ -150,15 +156,38 @@ def test_the_console_reads_the_same_and_how_many_each_view_shows(s):
     assert s.read("artifacts.views").errors[0].code == "NOT_A_READ"  # it may change something
 
 
+def test_a_view_says_how_many_it_shows_with_what_is_in_the_trash_or_without(s):
+    """The Knowledge home lists the trash by itself, and Artifacts among what is archived."""
+    _, thrown, old, here = (
+        reg(s, name, type_="document", who="writer") for name in ("plan", "thrown", "old", "here")
+    )
+    ok(s.dispatch("artifacts.set_status", id=old, status="archived"))
+    ok(as_(s, "writer", "artifacts.set_status", id=thrown, status="archived", because="gone"))
+    views(s, action="save", name="all of them", filter={"type": "document", "status": "all"})
+    counted = [
+        ok(s.read("artifacts.saved", counted=True, **more))["views"][0]["artifacts"]
+        for more in ({}, {"trash": True}, {"trash": False})
+    ]
+    assert counted == [4, 4, 3]
+    for one in (thrown, here):
+        views(s, action="pin", id=one)
+    assert {one["name"]: one["gone"] for one in views(s)["pins"]} == {"thrown": True, "here": False}
+
+
 def test_a_visit_is_recorded_as_no_run_and_refused_where_a_change_is(home):
     with Session("personal") as me:
         mine = reg(me, "mine")
     with Session("acme") as s:
         aid = reg(s, "a")
         before = ok(s.read("runs.list", all=True))["runs"]
-        assert ok(s.dispatch("artifacts.visit", id=aid)) == {"id": aid, "name": "a"}
+        said = {"id": aid, "name": "a"}
+        assert ok(s.dispatch("artifacts.visit", id=aid)) == {**said, "pinned": False}
+        views(s, action="pin", id=aid)
+        assert ok(s.dispatch("artifacts.visit", id=aid)) == {**said, "pinned": True}
+        views(s, action="unpin", id=aid)
         ok(s.dispatch("artifacts.visit", id=f"personal:{mine}"))
-        assert ok(s.read("runs.list", all=True))["runs"] == before
+        after = ok(s.read("runs.list", all=True))["runs"]
+        assert [r for r in after if r["operation"] != "artifacts.views"] == before
         recent = [(r["id"], r["name"]) for r in ok(s.read("artifacts.saved"))["recent"]]
         assert recent == [(f"personal:{mine}", "personal:mine"), (aid, "a")]
         err(s.personal.dispatch("artifacts.visit", id=mine), "PERSONAL_READ_ONLY")

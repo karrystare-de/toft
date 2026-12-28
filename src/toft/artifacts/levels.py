@@ -21,6 +21,7 @@ from toft.artifacts.catalog import MAIN, ArtifactCatalog, ArtifactRow
 from toft.artifacts.fields import Naming, invalid, name_key, shown
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.ids import is_id
 from toft.core.personal import (
     NOT_READ,
     PERSONAL,
@@ -255,7 +256,8 @@ def resolve(
         return rows[0]
     if rows:
         raise ambiguous(rows, level + key, level=level)
-    near = did_you_mean(key, cat.names() if cat is not None else [])
+    # what is gone for good is asked for by its id, by the hundred: no name is near to one
+    near = "" if is_id(key.upper()) or cat is None else did_you_mean(key, cat.names())
     where = "personal" if level else "here"
     raise Naming(
         ErrorCategory.NOT_FOUND,

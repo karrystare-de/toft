@@ -3,11 +3,12 @@
 // types.
 import type { Counts } from '../src/counts'
 import type { GraphAnswer } from '../src/graph/shapes'
+import type { Answer as ManyAnswer } from '../src/screens/artifacts/many'
 import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
 import type { Carried, Day, Started as LogStarted } from '../src/screens/daily/shapes'
 import type { Offered } from '../src/screens/designs/initiatives'
 import type { Counts as DesignCounts, Design, Library as Designs, ProjectMade, Templates } from '../src/screens/designs/shapes'
-import type { Aside, Backlinks, BrokenLinks, Diff, Document, Drafted, Found as Documents, Linkable, MadeTask, Mentioned, MissingSections, Named, Preview, Renamed, Saved as Kept, Unlinked, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
+import type { Aside, Backlinks, BrokenLinks, Diff, Document, Drafted, Found as Documents, FoundInTexts, Linkable, MadeTask, Mentioned, MissingSections, Named, Preview, Renamed, Saved as Kept, Unlinked, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
 import type { Counts as InitiativeCounts, Found as Initiatives, In, Linked, StatusSet as InitiativeSet, Whole as Initiative } from '../src/screens/initiatives/initiatives'
 import type { Captured, Found as Waiting, Sorted } from '../src/screens/inbox/shapes'
 import type { Found as Queue, SaidRight, Ticked as QuestionTicked } from '../src/screens/review/shapes'
@@ -72,6 +73,7 @@ interface Real {
   elsewhere: Record<From, Told<Deep> & Warned> & { closest: Pick<Hits, 'artifacts'> & Warned }
   graph: { level: GraphAnswer & Warned; near: GraphAnswer & Warned }
   views: Saved & Warned
+  at_once: Record<'tag' | 'untag' | 'archive', ManyAnswer & Warned>
   operations: Operation[]
   forms: Record<keyof typeof answers.forms, Told<Omit<Form, 'fields'>> & { fields: object[] }>
   begun: Record<keyof typeof answers.begun, Begun & Warned>
@@ -139,6 +141,8 @@ interface Real {
     deleted: { restore_by: string }
     words: DocumentWords & Warned
     list: Documents & Warned
+    texts: FoundInTexts & Warned
+    kind_many: ManyAnswer & Warned
     trash: Documents & Warned
     document: Document & Warned
     same: Document & Warned
@@ -187,6 +191,8 @@ interface Real {
     answered: Day & Warned
     merged: Drafted & Warned
     earlier: Day & Warned
+    month: Day & Warned
+    misread: { error: Issue }
     left: Carried & Warned
     undone: { removed: number; stay: number } & Warned
     refused: { error: Issue }

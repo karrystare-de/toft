@@ -25,7 +25,7 @@ const follow = async (page: Page, link: HTMLElement) => {
 
 it('is at the start of a page that a link opened, and back on that link after Back', async () => {
   const page = await open('/l/acme/artifacts', ANSWERS)
-  const link = () => page.the('.artifacts tbody td:first-child a', 'sales')
+  const link = () => page.the('.artifacts tbody [data-row] a', 'sales')
   await follow(page, link())
   expect(page.the('main h1', '').textContent).toBe('sales')
   expect(document.activeElement?.id).toBe('main')

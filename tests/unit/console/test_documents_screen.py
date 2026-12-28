@@ -12,7 +12,9 @@ import threading
 import zlib
 from contextlib import suppress
 from copy import deepcopy
+from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 import pytest
 
@@ -37,6 +39,7 @@ WRITES = {"text": "a\r\nb", "base": 3, "writer": "w", "number": 4}
 def test_what_may_read_many_texts_holds_up_nothing_else_of_the_level():
     apart = {one.path for one in documents.ROUTES if one.apart}
     assert apart >= {f"documents/{{id}}/{it}" for it in ("preview", "unlinked", "broken_links")}
+    assert "documents/texts" in apart
 
 
 @pytest.mark.parametrize(
@@ -48,6 +51,18 @@ def test_what_may_read_many_texts_holds_up_nothing_else_of_the_level():
             "&limit=100",
             [("docs.list", {"kind": "idea", "tags": "a,b", "stage": "designed", "status": "all",
                             "level": "tenant", "sort": "title", "title": "q", "limit": 101})],
+        ),
+        (
+            "documents/texts?text=q",
+            [("docs.search", {"text": "q", "status": "active", "part": True,
+                              "beyond_titles": True, "limit": 51})],
+        ),
+        (
+            "documents/texts?text=q&kind=idea&tags=a,b&stage=designed&status=all&level=tenant"
+            "&limit=20",
+            [("docs.search", {"text": "q", "kind": "idea", "tags": "a,b", "stage": "designed",
+                              "status": "all", "level": "tenant", "part": True,
+                              "beyond_titles": True, "limit": 21})],
         ),
         ("documents/words", [("docs.kinds", {}), ("docs.settings", {})]),
         (f"documents/{D}", [("docs.show", {"doc": D})]),
@@ -66,6 +81,7 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
             "docs.list": {"documents": []},
             "docs.versions": {"versions": []},
             "docs.kinds": {"kinds": []},
+            "docs.search": {"documents": []},
             "docs.show": {},
         }
     )
@@ -639,3 +655,44 @@ def test_a_text_that_shows_a_preset_says_its_call_and_its_last_run_and_starts_no
     assert (old["status"], old["preset"]) == ("archived", None)
     assert gone is None
     assert len(history("acme")) == before
+
+
+# -- a saved view of the Knowledge home ------------------------------------------------------------
+
+VIEWS = json.loads(
+    (Path(__file__).parents[3] / "console" / "tests" / "documentviews.json").read_text("utf-8")
+)["same"]
+
+
+@pytest.fixture
+def shelf(real) -> None:
+    """Documents of every kind of filter, in acme and in Personal, and other things so called."""
+    acme = ("load", "Notes of the load", "CA PHE", "Zebra", "Old load notes")
+    for level, titles in (("personal", ("Load notes", "Cà phê", "zebra")), ("acme", acme)):
+        for at, title in enumerate(titles):
+            tags = [["oracle"], ["oracle/slow", "q3"], ["x"], ["oracles"], ["q3", "ORACLE/fast"]][
+                at
+            ]
+            made = new(real, title, level, kind=("idea", "note")[at % 2], tags=tags)
+            if title in ("Old load notes", "zebra"):
+                ok(real.post(f"/api/levels/{level}/documents/{made['id']}/archive"))
+        with Session(level) as s:
+            s.dispatch("storage.create", scope="load-notes", kind="folder").raise_for_error()
+            s.dispatch("artifacts.tag", id="load-notes", tags=["oracle", "q3"]).raise_for_error()
+
+
+def test_a_view_that_the_knowledge_home_saves_shows_what_its_list_showed(real, shelf):
+    """On Artifacts, in the count beside its name and in Ctrl+K: in the same order."""
+    seen: list[int] = []
+    for case in VIEWS:
+        there = ok(real.get(f"{ACME}documents?{urlencode({**case['list'], 'limit': 100})}"))
+        shown = [row["id"] for row in there["documents"]]
+        view = {**case["view"]["filter"], "sort": case["view"]["sort"], "limit": 100}
+        asked = urlencode({key: value for key, value in view.items() if value})
+        found = ok(real.get(f"{ACME}artifacts?{asked}"))
+        assert [row["id"] for row in found["artifacts"]] == shown, case
+        ok(real.post(f"{ACME}views/save", {"name": "it", **case["view"]}))
+        (kept,) = ok(real.get(f"{ACME}views?counted=true"))["views"]
+        assert (kept["artifacts"], kept["valid"]) == (len(shown), True), case
+        seen.append(len(shown))
+    assert min(seen) > 0 and len(set(seen)) > 3  # each finds some, and not all the same

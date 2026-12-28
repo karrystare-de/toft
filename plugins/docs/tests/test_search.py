@@ -47,6 +47,37 @@ def test_a_search_gives_ranked_documents_with_the_words_marked(s):
     assert found(s, "orders", limit=1) == ["Reload"]
 
 
+def test_a_word_may_stand_in_the_title_when_another_is_in_the_text(s, personal):
+    new(s, "Kafka topics", "Named by domain.\n\nRetention is seven days.", tags=["bus"])
+    new(s, "Both here", "The retention of a Kafka topic.")
+    new(s, "Kafka retention", "Kafka only.")
+    new(s, "Kafka", "Nothing of it.")
+    new(personal, "My Kafka", "A retention of my own.")
+    said = {one["title"]: one["snippet"] for one in
+            hits(s.dispatch("docs.search", text="retention kafka"))}  # fmt: skip
+    assert next(iter(said)) == "Both here"  # that has all of them in its text
+    assert set(said) == {"Both here", "Kafka topics", "Kafka retention", "personal:My Kafka"}
+    assert said["Kafka topics"] == "Named by domain. **Retention** is seven days."
+    # by any part of the title, as the list of documents has it, and by a start in the text
+    assert set(found(s, "afka reten", part=True)) == {"Kafka topics", "personal:My Kafka"}
+    # one that the list has by its title stands there alone
+    beyond = found(s, "retention kafka", beyond_titles=True)
+    assert set(beyond) == {"Both here", "Kafka topics", "personal:My Kafka"}
+    assert found(s, "retention kafka", tags=["bus"]) == ["Kafka topics"]
+    assert found(s, "retention kafka", level="personal") == ["personal:My Kafka"]
+    assert found(s, "retention kafka", limit=1) == ["Both here"]
+    # none of them in the text, or one nowhere
+    assert found(s, "kafka topics zebra") == found(s, "topics zebra") == []
+    ok(s.dispatch("docs.delete", doc="Kafka topics"))
+    assert "Kafka topics" not in found(s, "retention kafka")
+
+
+def test_of_those_the_one_with_the_most_words_in_its_text_comes_first(s):
+    new(s, "Topics", "Kafka has a retention of seven days.")
+    new(s, "Kafka retention", "Each topic has its own.")  # changed last, and has one of them
+    assert found(s, "kafka retention topic", part=True) == ["Topics", "Kafka retention"]
+
+
 def test_any_case_and_any_accent_finds_a_word_and_syntax_is_only_text(s):
     new(s, "Vi", "Đơn hàng của khách\n\nError ORA-01031 in a_b")
     for text in ("hang", "HÀNG", "ora-01031", "a_b", 'hang" OR "zebra', "NEAR(hang)"):
@@ -214,6 +245,44 @@ def test_each_filter_leaves_what_it_says(s, personal):
     refused(s.dispatch("docs.search", text="orders", limit=0), "INVALID_PARAMS")
     e = refused(s.dispatch("docs.search", text=" \t"), "INVALID_PARAMS")
     assert "toft docs search" in str(e.hint)
+
+
+def test_only_those_of_a_status_are_found_when_one_is_asked_for(s):
+    new(s, "In use", "orders")
+    away, old, better = (new(s, title, "orders") for title in ("Put away", "Old", "New"))
+    ok(s.dispatch("artifacts.set_status", id=away, status="archived"))
+    ok(s.dispatch("artifacts.set_status", id=old, status="superseded", superseded_by=better))
+    assert set(found(s, "orders")) == {"In use", "Put away", "Old", "New"}
+    assert set(found(s, "orders", status="active")) == {"In use", "New"}
+    assert found(s, "orders", status="archived") == ["Put away"]
+    assert found(s, "orders", status="superseded") == ["Old"]
+    refused(s.dispatch("docs.search", text="orders", status="trashed"), "INVALID_PARAMS")
+
+
+TITLES = ("Orders", "Reorder point", "Đơn hàng", "Don hang cu", "Weekly", "orders-2026", "Q3")
+
+
+@pytest.mark.parametrize(
+    "typed",
+    ["orders", "order", "ORD", "don hang", "hang đơn", "rder", "orders 2026", "-", "personal:ord"],
+)
+def test_the_two_lists_of_the_knowledge_home_hold_no_document_twice(s, personal, typed):
+    text = "Orders, reorder, 2026: đơn hàng. personal"
+    for title in TITLES:
+        new(s, title, text)
+        new(personal, title, text)
+    titled = [one["title"] for one in ok(s.dispatch("docs.list", title=typed))["documents"]]
+    both = found(s, typed, part=True)
+    beyond = found(s, typed, part=True, beyond_titles=True)
+    assert len(both) == len(set(both))
+    assert beyond == [title for title in both if title not in titled]
+
+
+def test_what_is_beyond_the_titles_is_found_behind_many_that_are_called_so(s):
+    for i in range(60):
+        new(s, f"Orders {i}", "orders " * 5)
+    new(s, "Behind", "orders and a lot of other words " * 40)
+    assert found(s, "orders", beyond_titles=True, limit=2) == ["Behind"]
 
 
 def test_what_a_filter_leaves_is_found_behind_many_better_matches(s):

@@ -16,6 +16,7 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
+import PinButton from '../artifacts/PinButton.vue'
 import { useVisit } from '../artifacts/visit'
 import { number } from '../lakes/words'
 import type { Run as InHistory } from '../runs/shapes'
@@ -147,7 +148,7 @@ const gone = computed(() => (failure.value?.code === 'PIPELINE_NOT_FOUND' ? fail
 const drawn = computed(() => !!page.value && String(page.value.rev) === (wanted.value || String(page.value.latest)))
 const settled = computed(() => !!listed.value || !!noRuns.value) // so that the first drawing is not of another revision
 useTitle(() => page.value?.name)
-useVisit(props.level, () => page.value?.id)
+const visit = useVisit(props.level, () => page.value?.id)
 
 const failedIn = computed(() => answer.value?.failed ?? run.value?.steps?.find(({ error }) => error)?.id ?? failedInHistory.value)
 const errors = computed(() => answer.value?.errors ?? (run.value?.error ? [run.value.error] : inHistory.value?.result?.errors ?? []))
@@ -240,6 +241,7 @@ const openRun = () => run.value && router.push(pageIn(runsIn.value, 'runs', run.
           <p class="small"><RouterLink :to="pageIn(level, 'artifacts', page.id)">Its artifact page</RouterLink> <span class="muted">has its tags and links{{ personal ? '' : ', and archives it' }}.</span></p>
           <MadeFrom :id="page.id" :level="level" />
         </div>
+        <PinButton :level="level" :of="page" :visit="visit" />
         <KeyButton act="dryRun" :unavailable="cannot" @press="openForm('dry')">Dry run{{ filters.rev ? ` rev ${target}` : '' }}</KeyButton>
         <KeyButton act="run" look="main" :unavailable="cannot" @press="openForm('run')">Run{{ filters.rev ? ` rev ${target}` : '' }}</KeyButton>
       </div>

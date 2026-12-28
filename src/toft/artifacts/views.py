@@ -16,7 +16,7 @@ from __future__ import annotations
 import dataclasses
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from toft.artifacts import fields
@@ -32,6 +32,7 @@ from toft.dispatch import Request
 
 RECENT_KEPT = 20  # the recently opened artifacts a level keeps
 VIEWS_COUNTED = 50  # `saved` counts what at most this many views show
+GONE = "(gone)"  # the name of what a pin or a visit names no more
 LISTED = (*SHOWN, "level", "links", "broken")  # the columns a list may show, those of `wide` too
 # find's params a view's filter takes; its columns and sort are the view's own
 FILTER_KEYS = (*(f.name for f in dataclasses.fields(FindFilters)), "limit")
@@ -81,6 +82,13 @@ class SavedParams(Params):
     counted: bool = field(
         default=False, metadata={"help": "How many artifacts each view shows too."}
     )
+    trash: bool = field(
+        default=True,
+        metadata={
+            "help": "Count what is in the trash among them, as artifacts find lists it. False: "
+            "without it, as the console's list of documents is."
+        },
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -122,6 +130,10 @@ class Views(ArtifactsHandler):
                 f"Pass it with --id: toft artifacts views {p.action} --id ID"
                 + ("" if p.action == "visit" else "; for a saved view, pass its NAME instead"),
             )
+        left = cat.view("pin", p.id) if p.action == "unpin" else None
+        if left is not None and levels.find(p.id) is None:  # personal's, which went without it
+            cat.drop_view(left.id)
+            return {"action": "unpin", "id": p.id, "name": GONE}
         found = levels.resolve(p.id)
         ref = found.ref
         if p.action == "pin":
@@ -187,17 +199,21 @@ class Saved(Finding, Read):
         for view in report["views"]:
             view["valid"] = is_valid(view)
         for view in report["views"][:VIEWS_COUNTED] if p.counted else ():
-            view["artifacts"] = self.counted(levels, view["filter"])
+            view["artifacts"] = self.counted(levels, view["filter"], p.trash)
         return report
 
-    def counted(self, levels: Levels, given: dict[str, Any]) -> int | None:
+    def counted(self, levels: Levels, given: dict[str, Any], trash: bool) -> int | None:
         """How many artifacts a view shows; None for one an older toft saved with a filter this
         one does not take: the view says so itself when it is opened."""
         try:
             places = self.looked_in(levels, parse(FindParams, given, from_cli=True))
         except HandlerError:
             return None
-        return sum(at.catalog.count(narrowed) for at, narrowed in places if at.catalog is not None)
+        return sum(
+            at.catalog.count(replace(narrowed, trash=trash))
+            for at, narrowed in places
+            if at.catalog is not None
+        )
 
 
 class Visit(ArtifactsHandler):
@@ -214,9 +230,10 @@ class Visit(ArtifactsHandler):
         return True
 
     def run(self, levels: Levels, p: VisitParams, r: Request) -> Report:
-        found = levels.resolve(p.id)
-        visit(self.catalog(levels), found)
-        return {"id": found.ref, "name": found.name}
+        found, cat = levels.resolve(p.id), self.catalog(levels)
+        visit(cat, found)
+        pinned = cat.view("pin", found.ref) is not None  # which its page says
+        return {"id": found.ref, "name": found.name, "pinned": pinned}
 
 
 def visit(cat: ArtifactCatalog, found: Found) -> None:
@@ -237,9 +254,11 @@ def listed(levels: Levels) -> Report:
     def artifact(row: ViewRow) -> Report:
         assert row.artifact is not None
         found = levels.find(row.artifact)
-        gone = {"type": "-", "name": "(gone)", "status": "missing", "kind": None}
+        gone = {"type": "-", "name": GONE, "status": "missing", "kind": None}
         shown = gone if found is None else found.shown()
-        return {**shown, "id": row.artifact, "at": row.updated_at}
+        # it is archived too, which says nothing of the way back
+        away = found is not None and found.row.archived_because == "gone"
+        return {**shown, "id": row.artifact, "at": row.updated_at, "gone": away}
 
     return {
         "views": [

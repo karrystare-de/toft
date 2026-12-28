@@ -113,18 +113,22 @@ export const MOST = 1000
 
 /** The rows of a list that the reader sorts: all that are shown are asked for again, as the order
  * may change anywhere. `more` doubles them, up to `MOST`. */
-export function useSortedList<Row, Question>({ question, ask, every, own }: {
+export function useSortedList<Row, Question>({ question, ask, every, own, name = 'sorted', isWaitedFor = () => true }: {
   /** What the list is to show: its filters and its sort. */
   question: () => Question
   ask: (question: Question, limit: number, signal: AbortSignal) => Promise<Page<Row>>
   every: () => number
   /** Why it got no answer is shown by who asks, where the rows would be. */
   own?: 'failure'
+  /** Its own on a page that has two of them. */
+  name?: string
+  /** Whether who walks the rows of the page waits for these: not while others stand above them. */
+  isWaitedFor?: () => boolean
 }) {
   const said = () => JSON.stringify(question())
   const limit = ref(PAGE)
   const shown = shallowRef<{ of: string; limit: number; page: Page<Row> } | null>(null)
-  useKept('sorted', shown)
+  useKept(name, shown)
   watch(said, (now) => { limit.value = shown.value?.of === now ? shown.value.limit : PAGE }, { immediate: true })
   const { failure, now } = usePoll({
     own,
@@ -140,8 +144,8 @@ export function useSortedList<Row, Question>({ question, ask, every, own }: {
   const loadingMore = computed(() => !loading.value && shown.value?.limit !== limit.value)
   const loadMore = () => { limit.value = Math.min(2 * limit.value, MOST) }
   useAsked({
-    behind: () => loading.value,
-    failure: () => failure.value,
+    behind: () => loading.value && isWaitedFor(),
+    failure: () => (isWaitedFor() ? failure.value : null),
     question: said,
     further: () => {
       if (loading.value || failure.value || !shown.value?.page.more || limit.value >= MOST) return false

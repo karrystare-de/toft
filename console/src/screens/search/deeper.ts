@@ -4,8 +4,10 @@
 // so these come as fast as if nothing else was looked for, and one that is slow or broken holds nobody up.
 import { computed, onBeforeUnmount, ref, type ShallowRef, shallowRef, watch } from 'vue'
 import { type Failure, failureOf, get, inLevel, type Issue, type Query, warningsOf } from '../../api'
+import type { Place } from '../../looking'
 import { bare, marked, type Piece, piecesOf } from '../../marks'
 import { untilNextLook, usePoll } from '../../poll'
+import { atWords } from '../../sought'
 import { midnight, timed } from '../../time'
 import { isToldBy, openIn, openNamed } from '../artifacts/address'
 import type { Hit } from '../artifacts/shapes'
@@ -172,9 +174,13 @@ export function useClosest(level: () => string | null, asked: () => string) {
 
 // -- in words --------------------------------------------------------------------------------------
 
-/** Where it opens. A table without an artifact has its name alone. */
-export const placeOfHit = (level: string, { id, ...hit }: DeepHit): string =>
-  (id === null ? openNamed(level, 'lake_table', hit.name) : openIn(level, { ...hit, id }))
+/** Where it opens: a document that was found by its text at the line that shows, with the words `typed` lit. A
+ * table without an artifact has its name alone. */
+export function placeOfHit(level: string, { id, ...hit }: DeepHit, typed = ''): Place {
+  if (id === null) return openNamed(level, 'lake_table', hit.name)
+  const address = openIn(level, { ...hit, id })
+  return hit.in_text && typed ? atWords(address, { id, text: typed, snippet: hit.snippet }) : address
+}
 export const toldOf = (level: string, { id, ...hit }: DeepHit): string | undefined => (id !== null && isToldBy(level, { ...hit, id }) ? id : undefined)
 
 /** Whether the line that was found says no more than the name of its artifact, as its level has it. */

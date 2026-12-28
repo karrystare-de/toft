@@ -28,15 +28,18 @@ FETCHES = "its answer is rows"
 ASKS_FOR_IT = "it asks itself what the call it makes asks first"
 ENDS_GONE = "it ends only what a process that is gone left open"
 NEEDS_NO_QUESTION = {
+    "artifacts.archive_many": UNDONE,
     "artifacts.describe": UNDONE,
     "artifacts.link": UNDONE,
     "artifacts.set_stage": UNDONE,
     "artifacts.set_status": UNDONE,
     "artifacts.sort": UNDONE,
     "artifacts.tag": UNDONE,
+    "artifacts.tag_many": UNDONE,
     "artifacts.undo": PUT_BACK,
     "artifacts.unlink": UNDONE,
     "artifacts.untag": UNDONE,
+    "artifacts.untag_many": UNDONE,
     "backup.create": MAKES,
     "dataset.download": MAKES,
     "dataset.restore": MAKES,
@@ -79,6 +82,7 @@ NEEDS_NO_QUESTION = {
     "docs.save": "every version is kept",
     "docs.set_fields": PUT_BACK,
     "docs.set_kind": PUT_BACK,
+    "docs.set_kind_many": "docs.undo takes it back",
     "docs.start_project": "it makes new things, and docs.undo takes them back for an hour",
     "docs.still_right": "it changes nothing of the thing, and docs.undo takes it back",
     "docs.template_reset": "docs.undo takes it back for an hour, and every version is kept",

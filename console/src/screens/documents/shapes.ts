@@ -21,6 +21,20 @@ export interface Line {
 /** Its title without its level, which stands beside it. */
 export const titleOf = ({ title }: { title: string }): string => title.replace(/^personal:/, '')
 export interface Found { documents: Line[]; more: boolean }
+/** One whose text has what was typed, and its title not all of it. */
+export interface InText {
+  id: string
+  title: string
+  kind: string
+  /** The line of its last version that has it, what was found between `**`s. */
+  snippet: string
+  tags: string[]
+  stage: string | null
+  status: string
+  updated: string
+  level: string
+}
+export interface FoundInTexts { documents: InText[]; more: boolean }
 
 /** One document, and its text. */
 export interface Document {

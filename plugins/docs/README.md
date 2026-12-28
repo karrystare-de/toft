@@ -68,6 +68,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.search` | main | S0 | Search the text of the documents for words, the best match first, with snippets. |
 | `docs.set_fields` | main | S1 | Set the fields a document's kind has: a decision's status, an idea's or design's stage. |
 | `docs.set_kind` | main | S1 | Make a document another kind; its text stays, unless it is still the old template. |
+| `docs.set_kind_many` | main | S1 | Make many documents another kind, in one change that one undo takes back. |
 | `docs.settings` | main | S0 | What a page that edits a document goes by: when to ask for a version, how much it holds. |
 | `docs.show` | main | S0 | Show a document: its text (the draft, when it has one), its kind, fields and tags. |
 | `docs.start_project` | main | S1 | Start a project from a design: the project, its link to the design, and its first tasks. |
@@ -80,7 +81,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.templates` | main | S0 | List what a new document can start from: each kind's template, and the five of a design. |
 | `docs.tick_question` | main | S1 | Tick an open question of a document: it is answered. The text gets a new version. |
 | `docs.unarchive` | main | S1 | Show an archived document in lists again. |
-| `docs.undo` | main | S1 | Undo one of your last changes to a design, a daily log or a template, or a project's start. |
+| `docs.undo` | main | S1 | Undo one of your last changes to a design, a log or a template, or to many documents. |
 | `docs.undo_refused` | main | S0 | Which documents and library files can't be put back as they were, and why (modules only). |
 | `docs.undoable` | main | S0 | The changes that `docs.undo` can still take back, the newest first (screens only). |
 | `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
@@ -113,13 +114,15 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   cat kafka.md | toft docs save "Kafka naming" --text -
   toft docs show "Kafka naming"                 # --from-version 1 for an older text
   toft docs list --kind decision --title kafka  # --tags, --stage, --status archived|trashed
-  toft docs search "reload hours"               # each word is in the text; --kind, --since 7d
+  toft docs search "reload hours"               # in the text, or some in the title; --kind
   toft docs rename "Kafka naming" "Topic names" --dry-run   # which texts would say the new title
   toft docs versions "Kafka naming"
   toft docs name-version "Kafka naming" 2 "as sent"
   toft docs diff "Kafka naming"                 # its last change; `... 1 3` for any two
   toft docs save "Kafka naming" --from-version 1   # that text again, as a new version
   toft docs set-fields "Kafka naming" --fields status=accepted
+  toft docs new "Reload hours"
+  toft docs set-kind-many runbook "Kafka naming" "Reload hours" --dry-run   # many at once, in one change
   toft docs delete "Kafka naming"               # 30 days: toft docs restore "Kafka naming"
   ```
 
@@ -148,6 +151,18 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   own, so `artifacts.set_stage` changes it too). A field's value stays while the document is another
   kind, and is there again when it comes back. An archived document can be given another kind and
   stays archived; its new kind's first stage is set when `unarchive` shows it again.
+- **The kind of many.** `docs set-kind-many`, with a kind and the documents, gives up to 200 of them that
+  kind, in one change that one `docs undo` takes back within the hour. `--dry-run` says of
+  each what would change. A design, a daily log and a review keep their kind, as their dates and parts
+  hang on it, and many can't become a design at once: do that one by one, with `set-kind`. One of those
+  three among the documents is left as it is and told (`DOCUMENTS_LEFT`), and the rest goes through. All
+  else that is wrong, such as a title that no document has, refuses the whole call, and none is changed.
+  With `--seen` (each id and its `updated` from `toft --json docs list`), one that was changed since, its
+  text too, or that is gone or in the trash, is left and told as well. The undo gives each its kind, its
+  text and its place in the list as they were. It leaves what you did since: a stage that you set, and
+  text that you wrote in place of the new kind's template. One that was deleted for good since is passed
+  over, and the report says how many (`gone`). Tag and archive many with `toft artifacts tag_many` and
+  `archive_many`, which take documents like all else. In the console, tick them in the Knowledge home.
 - **Your own templates.** What a new document of a kind starts from can be changed, in each level for
   itself:
 
@@ -303,16 +318,20 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   as the last one (`latest`) in the same change. The same text and name again adds nothing.
 - **Searching.** `docs.search` finds the documents whose text has every word you type, in any order
   and case and with or without its marks (`doi soat` finds `Đối soát`), each with the words around it.
-  What has the marks as you typed them comes first, then the best match. The filters
+  What has the marks as you typed them comes first, then the best match. Behind all of them come
+  the ones that have some of the words in their text and the others in their title: `kafka retention`
+  finds the note "Kafka topics" that says how long the retention is. The filters
   are those of `artifacts search` (`--kind`, `--tags`, `--stage`, `--level`, `--since`, `--before`,
   `--date`), and combine. `--part` takes each word as the start of one, as the console does while you
   type. It searches the last version of a text: a draft is found once it is a version, a document in
-  the trash not until it is restored, and an archived one is, with its status. From a tenant it
+  the trash not until it is restored, and an archived one is, with its status (`--status active` leaves it
+  out). `--beyond-titles` leaves out those whose title has all of the words, which `docs list --title` finds:
+  the console's Knowledge home shows both, the one under the other. From a tenant it
   searches personal's too. The index of a level from before toft found words without their marks is
   made again once, when the level is first opened: 100,000 documents take about a minute, and a
   terminal is told how far it is. An older toft can't open the level's documents afterwards. A damaged
-  page in the index from before stops none of it: that index stays in the file, unread. A word of
-  the title alone is for `docs list --title`, or `artifacts search`; the console's `Ctrl`+`K` shows
+  page in the index from before stops none of it: that index stays in the file, unread. Words of
+  the title alone are for `docs list --title`, or `artifacts search`; the console's `Ctrl`+`K` shows
   what both searches find in one list.
 - **`[[Name]]` in a text is a link** of type `mentions` to the artifact of that name, in any case. A
   version that is kept adds the links its text has names for, and drops those `docs` wrote for a

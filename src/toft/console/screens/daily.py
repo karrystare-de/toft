@@ -15,6 +15,12 @@ def day(asked: Asked) -> Report:
     return asked.read("docs.daily_days", **asked.path)
 
 
+def days(asked: Asked) -> Report:
+    """The `count` days around `day`, or those that end with today, each with its log: what the
+    small month shows. `day` may be as it is typed, and the answer says which one it is."""
+    return asked.read("docs.daily_days", **asked.given)
+
+
 def due(asked: Asked) -> Report:
     """The tasks left to do that are late or due today."""
     return asked.read("work.list", due="..today")
@@ -31,6 +37,7 @@ def carry(asked: Action) -> Report:
 
 ROUTES = (
     Route("GET", "daily", day, opens=False),
+    Route("GET", "daily/days", days, takes=("day", "count")),
     Route("GET", "daily/due", due),
     Route("GET", "daily/{day}", day),
     Route("POST", "daily/start", start),

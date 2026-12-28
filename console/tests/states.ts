@@ -55,6 +55,13 @@ export function leave(): void {
 }
 const click = (page: ShownPage, name: string) => page.click(page.button(name))
 
+/** Documents to tick, two of the level's own, and what the server says of a change to them all. */
+const TICKED: Answers = {
+  ...SAMPLES.knowledge?.answers, [`${AT}/artifacts/counts`]: { counts: [{ filter: 'tag', value: 'q3', artifacts: 2 }] },
+  [`POST ${AT}/many/kind`]: ({ body }: Asked) => ({ ...REAL.documents.kind_many, ...((body as { dry_run?: boolean }).dry_run ? {} : undoneBy()) }),
+  ...Object.fromEntries((['tag', 'untag', 'archive'] as const).map((what) => [`POST ${AT}/many/${what}`, () => ({ ...REAL.at_once[what], ...undoneBy() })])),
+}
+
 // -- one of each
 const CAPTURE: Answers = {
   [`POST ${AT}/inbox/line`]: { title: 'Call Anna fri', read: [], left: [{ what: 'day', words: 'fri', value: '2026-12-25' }], read_on: '2026-12-22' },
@@ -85,8 +92,14 @@ function apart(): Answers {
   return oneDocument({
     [DOC]: () => now, [`${DOC}/diff`]: DOCS.diff, [`POST ${DOC}/aside`]: { mine: 7, theirs: 8, edit: 9, ...undoneBy() },
     [`POST ${DOC}/draft`]: () => { now = { ...now, text: 'theirs', edit: 9 }; return Response.json(DOCS.stale, { status: 409 }) },
+    [`POST ${DOC}/save`]: ({ body }: Asked) => { now = { ...now, text: (body as { text: string }).text, edit: 10 }; return { ...DOCS.saved, edit: 10 } },
   })
 }
+/** A search that finds the document by its text. */
+const foundByText = oneDocument({
+  [`${AT}/search`]: { artifacts: [{ ...REAL.search.artifacts[0], id: DOCS.document.id, type: 'document', name: 'Keep', level: 'tenant', in_text: true, snippet: '# Keep For seven **years**.' }], more: false },
+  [`${AT}/commands`]: { operations: [] },
+})
 /** A document that takes what is typed, and keeps a version of it. */
 function takes(): Answers {
   let now: object = DOCS.document
@@ -184,9 +197,17 @@ export const FURTHER: State[] = [
   { name: 'what a reset would do', address: '/l/acme/projects/scn-extract', answers: () => project('storage.project_reset', REAL.projects.reset), go: (page) => click(page, 'Reset…') },
   { name: 'the second question of a reset', address: '/l/acme/projects/scn-extract', answers: () => project('storage.project_reset', REAL.projects.reset, true), go: async (page) => { await click(page, 'Reset…'); await later(1000); await page.press('Enter'); await later(1000) } },
   { name: 'a day whose lines were carried over', address: '/l/acme/daily', answers: { ...SAMPLES.daily?.answers, [`${AT}/daily`]: REAL.daily.answered, [`${AT}/daily/today`]: REAL.daily.answered, [`${AT}/documents/${REAL.daily.answered.id}`]: REAL.daily.log }, go: () => undefined },
+  { name: 'the small month of the daily log', address: '/l/acme/daily', answers: { ...SAMPLES.daily?.answers, [`${AT}/daily/days`]: REAL.daily.month }, go: async (page) => { await page.press('Alt+G'); await page.press('ArrowDown') } },
+  { name: 'a day whose log is still on its way', address: '/l/acme/daily', answers: { ...SAMPLES.daily?.answers, [`${AT}/daily`]: REAL.daily.answered, [`${AT}/daily/today`]: REAL.daily.answered, [`${AT}/documents/${REAL.daily.answered.id}`]: () => new Promise(() => undefined) }, go: () => undefined },
   { name: 'a stage that a design is not ready for', address: `/l/acme/design/${DESIGN}`, answers: aDesign({ stage: 'captured' }), go: (page) => click(page, 'building') },
   { name: 'a design without a baseline', address: `/l/acme/design/${DESIGN}`, answers: aDesign({ baseline: null, baseline_name: null, since: null }), go: () => undefined },
   { name: 'a project that starts from a design', address: `/l/acme/design/${STARTS}`, answers: starting, go: (page) => page.press('Alt+Y') },
+  { name: 'the outline of a document', address: DOC_AT, answers: oneDocument(), go: async (page) => { await vi.dynamicImportSettled(); await later(100); await page.press('Alt+Q') } },
+  { name: 'the focus mode of a document', address: DOC_AT, answers: oneDocument(), go: async (page) => { await vi.dynamicImportSettled(); await page.press('F8'); expect(page.button('Leave focus mode')).toBeTruthy() } },
+  { name: 'the focus mode of a log', address: '/l/acme/daily', answers: { ...SAMPLES.daily?.answers, [`${AT}/daily`]: REAL.daily.answered, [`${AT}/daily/today`]: REAL.daily.answered, [`${AT}/documents/${REAL.daily.answered.id}`]: REAL.daily.log }, go: async (page) => { await vi.dynamicImportSettled(); await page.press('F8'); expect(page.button('Leave focus mode')).toBeTruthy() } },
+  { name: 'documents that have it in their text', address: '/l/acme/knowledge', typed: { title: 'seven' }, answers: { ...SAMPLES.knowledge?.answers, [`${AT}/documents/texts`]: { ...DOCS.texts, more: true }, [`${AT}/documents`]: { documents: [], more: false } }, go: () => undefined },
+  { name: 'a text at the words that a search found it by', address: '/l/acme/search', typed: { text: 'years' }, answers: foundByText, go: async (page) => { await page.click(page.all('.result-name')[0] as HTMLElement); await vi.dynamicImportSettled(); await later(500) } },
+  { name: 'a document that is still on its way', address: DOC_AT, answers: oneDocument({ [DOC]: () => new Promise(() => undefined) }), go: () => undefined },
   { name: 'a version that Ctrl+S kept', address: DOC_AT, answers: takes, go: async (page) => { await write(page, ' mine'); await page.press('Ctrl+S', page.all('.editor')[0]) } },
   { name: 'two texts of a document', address: DOC_AT, answers: apart, go: async (page) => { await write(page, ' mine'); await later(2500) } },
   { name: 'a text that a document does not take', address: DOC_AT, answers: oneDocument({ [`POST ${DOC}/draft`]: () => refused(409, 'DOCUMENT_TRASHED', 'that document is in the trash', 'Restore it first.') }), go: async (page) => { await write(page, ' mine'); await later(2500) } },
@@ -381,6 +402,15 @@ export const FURTHER: State[] = [
   { name: 'a template saved without a section that toft reads', address: '/l/acme/templates/decision', answers: () => ({ ...aTemplate, [`POST ${AT}/templates/decision/save`]: () => ({ ...REAL.templates.warned, version: REAL.templates.page.version, ...undoneBy() }) }), go: async (page) => { await write(page, ' '); await page.press('Ctrl+S'); await later(600); page.button('Close what the save said') } },
   { name: 'a template with a fill-in that there is not', address: '/l/acme/templates/decision', answers: () => ({ ...aTemplate }), go: async (page) => { await write(page, '{{titel}}'); await page.press('Ctrl+S') } },
   { name: 'captures that are ticked', address: '/l/acme/inbox', answers: FILES_IT, go: (page) => page.click(page.the('label.check', 'Select all')) },
+  { name: 'documents that are ticked', address: '/l/acme/knowledge', answers: TICKED, go: (page) => page.click(page.the('input[type=checkbox]', 'Select every document shown')) },
+  { name: 'a tag typed for documents that are ticked', address: '/l/acme/knowledge', answers: TICKED, go: async (page) => { await page.click(page.the('input[type=checkbox]', 'Select every document shown')); await page.press('Alt+G'); await page.fill('Tags to add, with commas between', 'q'); await page.press('ArrowDown') } },
+  { name: 'what a change to all that is ticked would do', address: '/l/acme/knowledge', answers: TICKED, go: async (page) => {
+    await page.click(page.the('input[type=checkbox]', 'Select every document shown'))
+    await page.click(page.the('.many-bar .segments button', 'Kind'))
+    await page.fill('The kind for all of them', 'note')
+    await click(page, 'See what would change')
+  } },
+  { name: 'artifacts that are ticked, of an open view', address: '/l/acme/artifacts', typed: { text: 'x' }, answers: { ...TICKED, ...SAMPLES.artifacts?.answers }, go: (page) => page.click(page.the('input[type=checkbox]', 'Select every artifact shown')) },
   { name: 'a capture that has a kind to pick', address: '/l/acme/inbox', answers: FILES_IT, go: () => undefined },
   { name: 'a sort of the queue that has none left', address: '/l/acme/review-queue?why=stale', answers: QUEUE_OF_ONE, go: () => undefined },
   { name: 'a question of the queue', address: '/l/acme/review-queue', answers: QUEUE_OF_ONE, go: async (page) => { await page.press(' ') } },
@@ -395,11 +425,11 @@ export const FURTHER: State[] = [
  * the focus goes in it; none where it has the focus already. */
 export const PARTS: [name: string, state: string, box: string][] = [
   ['On a row', 'runs', '[data-row] a'], ['On a row', 'a task of what comes next', ''], ['In the rows', 'the rows of a query', '[role=grid]'], ['In the rows', 'a word that is looked for in the rows', ''],
-  ['In the log', 'runs/:runId', '[role=log]'], ['In the log', 'words that are looked for in a log', ''],
+  ['In the log', 'runs/:runId', '[role=log]'], ['In the log', 'words that are looked for in a log', ''], ['In the tags', 'a tag typed for documents that are ticked', '.tag-field input'],
   ['In the graph', 'graph', '.graph'], ['On the board', 'tasks', '.board a'], ['On the board', 'a card that is picked up with the keys', ''],
-  ['In the week', 'schedule', '.timetable a'], ['In the week', 'an entry that is picked up with the keys', ''], ['In the month', '/l/acme/schedule?when=2026-12', '.month a'], ['In the question', 'an hour for a task', '.set-aside button'],
+  ['In the week', 'schedule', '.timetable a'], ['In the week', 'an entry that is picked up with the keys', ''], ['In the month', '/l/acme/schedule?when=2026-12', '.month a'], ['In the days', 'the small month of the daily log', ''], ['In the question', 'an hour for a task', '.set-aside button'],
   ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'], ['In the text', 'templates/:name', '.editor'], ['In the text', 'a file in quick capture', '.capture-text'],
-  ['In the list', 'what supersedes an artifact', '[role=combobox]'], ['In the list', 'Ctrl+K', ''], ['In the list', 'the archived tenants under More', ''], ['In the list', 'the colours of a tenant', ''],
+  ['In the outline', 'the outline of a document', '[aria-label="To a heading"]'], ['In the list', 'what supersedes an artifact', '[role=combobox]'], ['In the list', 'Ctrl+K', ''], ['In the list', 'the archived tenants under More', ''], ['In the list', 'the colours of a tenant', ''],
   ['In the menu', 'the menu in a narrow window', ''],
 ]
 /** The focus goes into `box`: what has it then. */

@@ -5,7 +5,7 @@ hidden, as a person makes an artifact through its module's own commands."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -341,15 +341,27 @@ class Update(ArtifactsHandler):
         return report
 
 
+TAKES_BACK = {
+    "help": "Per artifact the `times` of the change of it that is taken back now: when nothing "
+    "changed it since, it is last changed when it was before that."
+}
+
+
+def changed_at(
+    cat: ArtifactCatalog, was: ArtifactRow, takes_back: Mapping[str, Sequence[str]]
+) -> list[str]:
+    """When an artifact that was just changed was last changed before that, and when now: when it
+    was at first, once what changed it is taken back."""
+    before, after = takes_back.get(was.id, (None, None))
+    if before is not None and was.updated_at in (before, after):
+        cat.changed_at(was.id, before)
+    now = cat.artifact(was.id) or was
+    return [was.updated_at, now.updated_at]
+
+
 @dataclass(frozen=True, kw_only=True)
 class TouchParams(IdsParams):
-    takes_back: dict[str, list[str]] = field(
-        default_factory=dict,
-        metadata={
-            "help": "Per artifact the `times` of the change of it that is taken back now: when "
-            "nothing changed it since, it is last changed when it was before that."
-        },
-    )
+    takes_back: dict[str, list[str]] = field(default_factory=dict, metadata=TAKES_BACK)
 
 
 class Touch(ArtifactsHandler):
@@ -371,12 +383,48 @@ class Touch(ArtifactsHandler):
             for row in found:
                 was = cat.artifact(row.id) or row
                 change(cat, was, kind=was.kind)  # which notes when it changed
-                before, after = p.takes_back.get(row.id, (None, None))
-                if before is not None and was.updated_at in (before, after):
-                    cat.changed_at(row.id, before)
-                now = cat.artifact(row.id) or was
-                times[row.id] = [was.updated_at, now.updated_at]
+                times[row.id] = changed_at(cat, was, p.takes_back)
         return {"touched": len(found), "times": times}
+
+
+@dataclass(frozen=True, kw_only=True)
+class KindsParams(Params):
+    kinds: dict[str, dict[str, Any]] = field(
+        metadata={
+            "help": "Per artifact its `kind` and its `stage`: what it `was` and what it is `now`.",
+            "unrecorded": True,
+        }
+    )
+    takes_back: dict[str, list[str]] = field(default_factory=dict, metadata=TAKES_BACK)
+
+
+class SetKinds(ArtifactsHandler):
+    """Set the kind and the stage of several artifacts, all or none (their module only). Refused
+    when one is another kind by now, or at another stage, than it was. Its `times` say when each
+    was last changed before, and when now."""
+
+    name = "artifacts.set_kinds"
+    params_cls = KindsParams
+    hidden = True
+    history_keys = ("set",)
+    touches = False
+
+    def run(self, levels: Levels, p: KindsParams, r: Request) -> Report:
+        cat, times = self.catalog(levels), dict[str, list[str]]()
+        with cat.transaction():
+            for id_, its in p.kinds.items():
+                row = self.changeable(levels, id_).row
+                owned(row, r.caller)
+                if {"kind": row.kind, "stage": row.stage} != its["was"]:
+                    raise HandlerError(
+                        ErrorCategory.CONFLICT,
+                        "KIND_CHANGED",
+                        "one of them has another kind or stage by now, so none was changed",
+                        f"See it: toft artifacts get {row.id}. Then do it again.",
+                    )
+                change(cat, row, kind=fields.kind(its["now"]["kind"]), stage=its["now"]["stage"])
+                times[row.id] = changed_at(cat, row, p.takes_back)
+        return {"set": len(p.kinds), "times": times}
 
 
 class Rename(ArtifactsHandler):
@@ -514,6 +562,7 @@ HANDLERS = (
     Ensure,
     Update,
     Touch,
+    SetKinds,
     Rename,
     Marks,
     Remove,

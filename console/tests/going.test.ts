@@ -242,10 +242,11 @@ describe('a letter that is typed stays where it is typed', () => {
       expect([location.href, going.value], name).toEqual([was, null])
     }
     // and nowhere while Esc closes something: a question, a box, an open menu, a form in the page; but not
-    // a preview, which the pointer may have opened by the way, the menu, whose letters these are, and the
-    // filters, which are as they are in their column
+    // a preview, which the pointer may have opened by the way, nor what is lit in a text, which is read there, nor
+    // focus mode, which goes on from page to page, nor the menu, whose letters these are, nor the filters, which
+    // are as they are in their column
     away()
-    const esc = keysNow().flatMap(({ lines }) => lines).some((line) => line.keys.split(' | ').includes('Escape') && !/^Close the (preview|menu|filters)$/.test(line.does))
+    const esc = keysNow().flatMap(({ lines }) => lines).some((line) => line.keys.split(' | ').includes('Escape') && !/^(Close the (preview|menu|filters)|Put them out|Leave focus mode)$/.test(line.does))
     await key('g')
     expect(going.value === null, state.name).toBe(esc)
   })

@@ -10,6 +10,7 @@ import { labelOf, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useTitle } from '../../title'
+import PinButton from '../artifacts/PinButton.vue'
 import { useVisit } from '../artifacts/visit'
 import type { Made } from '../search/form'
 import RunForm from '../search/RunForm.vue'
@@ -23,7 +24,7 @@ const isPersonals = computed(() => props.level !== 'personal' && props.name.star
 useTitle(() => props.name)
 
 const preset = shallowRef<Preset | null>(null)
-useVisit(props.level, () => preset.value?.id)
+const visit = useVisit(props.level, () => preset.value?.id)
 const { failure } = usePoll<Preset>({
   ask: (signal) => get(inLevel(props.level, 'presets', props.name), {}, signal),
   got: (answer) => { preset.value = answer },
@@ -47,6 +48,7 @@ const { failure: cannotRun } = usePoll<Made | null>({
     </div>
     <div class="row">
       <h1 class="mono grow">{{ visible(name) }}</h1>
+      <PinButton v-if="preset" :level="level" :of="preset" :visit="visit" />
       <UseHere v-if="isPersonals && preset" :level="level" :of="{ ...preset, type: 'preset', kind: null, status: 'active' }" />
     </div>
     <ErrorBox v-if="failure" :issue="failure" />

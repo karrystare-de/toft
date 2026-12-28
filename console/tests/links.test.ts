@@ -139,9 +139,10 @@ describe('a panel beside the text', () => {
     [`${LEVEL}/documents/${ID}/versions`]: { ...DOCS.versions, more: true },
     [`POST ${LEVEL}/documents/${ID}/draft`]: refused(404, 'DOCUMENT_TRASHED', 'it is in the trash', 'Restore it.'),
   }
-  it.each([['Alt+B', 'Alt+S'], ['Alt+S', 'Alt+L'], ['Alt+L', 'Alt+S'], ['Alt+L', 'Alt+B']])('that goes with the focus in it (%s, then %s) gives it to the button of the next one', async (first, next) => {
+  // Backlinks shows first, and its key goes on to Unlinked: so another panel comes before it
+  it.each([['Alt+S Alt+B', 'Alt+S'], ['Alt+S', 'Alt+L'], ['Alt+L', 'Alt+S'], ['Alt+L', 'Alt+B']])('that goes with the focus in it (%s, then %s) gives it to the button of the next one', async (first, next) => {
     const page = await show(LONG)
-    await page.press(first)
+    for (const keys of first.split(' ')) await page.press(keys)
     page.all('.document-panel :is(button, input):not(.segment)')[0]?.focus()
     const had = document.activeElement
     expect(had?.closest('.document-panel')).toBeTruthy()

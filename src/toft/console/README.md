@@ -101,6 +101,9 @@ address for good, stop the console and delete `console.json`.
   Before you type it has the level's pinned views and artifacts and those opened last, by whatever
   way (a runtime and a scope: from here). The arrows move, `Enter` opens, `Ctrl`+`Enter` opens in a
   tab, `Alt`+`Enter` beside the page, `Esc` closes.
+  **Pin** (`Alt`+`P`) on the page of a document, a query, a lake table, a pipeline, a task, a project, a file, a
+  preset or an initiative puts it there, for the level you are in; **Unpin** takes it out again, and so does
+  Undo. One of Personal's can be pinned in a tenant. One that is in the trash says so in the list.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
   - *It looks deeper than names*, a moment after you stop typing (from two letters on): into the SQL of
     saved queries, into tasks (title and description, those left to do first) and into the columns of lake tables,
@@ -201,6 +204,15 @@ address for good, stop the console and delete `console.json`.
   are there from the start: all, building, lake tables, changed this week, and broken links. A view is
   `toft artifacts views`, so the command line has it as well. A date is an age (7 days), so that a
   saved view means the same tomorrow. A list stops at 1,000.
+  **Tick** several (`Space` in a row, or the box over the list for all that show) and change them at once in the
+  bar at the foot: **Add tags** (`Alt`+`G`), **Remove tags**, **Kind** for documents, or **Archive** (`Del`).
+  **See what would change** changes nothing. `Ctrl`+`Enter` in the bar makes the change, up to 200 at once, with one
+  **Undo** for all. What another window changed or removed since you ticked it stays as it is, and the notice names it;
+  what is ticked and no longer in the list is not changed, and the bar says how many those are. **Select none** is
+  `Alt`+`C`, and other filters untick all.
+- **Tags** are offered while you type one, wherever that is: `perf` offers `oracle/performance`. The arrows go
+  through them and `Enter` takes the one that is marked; with none marked, `Enter` makes the tag that you typed. A
+  tag that is there already in other letters keeps its own: `Oracle` becomes `oracle`.
 - **An artifact's page** has what it is, its links both ways, and the runs that touched it. Tag it,
   describe it, move its stage, archive or supersede it, link or unlink it: each is a run, and
   **Undo** takes back that one change, or says that it was changed again since. `Ctrl`+`Z` and the run's
@@ -376,8 +388,9 @@ address for good, stop the console and delete `console.json`.
     what it would add, what is here already and what it leaves out, and why. Nothing here is changed by it, and
     toft keeps no tie to the calendar.
 - **Tabs, and two pages side by side.** `Alt`+`A` opens the page in a new tab, `Alt`+`J` beside
-  itself, and `Alt`+`V` goes to the other side. Each side has its own back, and the keys work on
-  the side you are in. The tabs of a level show in that level only. They are in the page's memory:
+  itself, and `Alt`+`V` goes to the other side, into the text if that is where you left it. Each side has its own back,
+  and the keys work on the side you are in. A document that is open on both sides is one text: the second side opens at
+  the line you are at, what you type on one side is on the other at once, and it is saved once. The tabs of a level show in that level only. They are in the page's memory:
   a reload leaves the page you are on. Two pages need a window of 1,000 px: in a narrower one, `Alt`+`J`
   and `Alt`+`Enter` open a tab and say so. When you make a window with two pages narrower, the one you are in
   shows, `Alt`+`V` shows the other, and nothing you typed in either is lost.
@@ -571,11 +584,21 @@ address for good, stop the console and delete `console.json`.
   [tenants](../tenants/README.md#use-here-take-a-copy-of-what-personal-has).
 - **Knowledge home** (screen 9) lists the level's documents, and personal's beside them, read-only
   in a tenant. Filter by kind, stage, level, status, tag or part of the title, and sort by either
-  heading; **New document** (`Alt`+`N`) makes one from its kind's template and opens it, for an
-  initiative of the level if you pick one. **In the
-  trash** shows until when each can be restored. The console deletes for good what is over its 30
-  days (`toft docs gc`) each time it starts, in personal and every tenant that is not archived. A
-  level where that fails stops nothing: the terminal says so, and so does its trash.
+  heading. Two letters or more are looked for in the texts too: under the documents whose title has them stand
+  those whose text has them, each with its line, and none stands in both. `↓` walks through both, and `Enter`
+  opens a text at that line. A text is found by how a word begins, a title by any part of it; one that has some of
+  the words in its title and the others in its text is the last of those. A draft is found once
+  it is a version, and what is in the trash by its title alone.
+  - **Save current view** (`Alt`+`E`) keeps the filters and the order by a name, over the list from then on; the
+    one that shows can be pinned for Ctrl+K, or deleted. It is a view of Artifacts too, of documents alone.
+  - Tick several documents to tag, archive or give them a kind at once, as in Artifacts. A design keeps its kind,
+    and so do a log and a week's review.
+  - Beside the list stand what is **Pinned** in this level, whatever it is, and what was **Opened last**.
+  - **New document** (`Alt`+`N`) makes one from its kind's template and opens it, for an initiative of the level
+    if you pick one.
+  - **In the trash** shows until when each can be restored. The console deletes for good what is over its 30
+    days (`toft docs gc`) each time it starts, in personal and every tenant that is not archived. A level where
+    that fails stops nothing: the terminal says so, and so does its trash.
 - **Templates** (screen 14, `G` then `M`) lists what a new document of each kind starts with, and whether that
   is toft's built-in one or the level's own. Open one to change its text, its sections and its fields.
   What you type is kept as a draft and is no template before **Save** (`Ctrl`+`S`). A document that is
@@ -635,6 +658,14 @@ address for good, stop the console and delete `console.json`.
   letter as you typed it. Two versions that are compared show as plain Markdown. So do, in
   the text, a `[word]` with no address, a heading that has a line of `===` under it, HTML and front
   matter. A picture of another computer is not loaded, and its line says so.
+- **Finding in a document.** One that a search found by a line of its text opens at that line: from
+  **Search and commands**, from `Ctrl`+`K` and from the Knowledge home. Every place of the words is lit, in any case
+  and with or without their marks, and the bar over the text says how many there are. **Next match** (`F3`) and
+  **Previous match** (`Shift`+`F3`) go around them, from anywhere on the page; `Esc` puts them out, and typing does
+  not. A search finds the last version: when the line was changed since, the text stands at its start and the bar
+  says so. The words are in no address, so another tab or a reload opens the document as always. `Ctrl`+`F` is the
+  text's own find, from wherever the focus is. It finds what you type there with its marks, also in the middle of a
+  word, in any case until you tick "match case"; and it replaces.
 - **What toft puts in a text** is only what one of these keys asks for, and one `Ctrl`+`Z` takes it out:
   - `Enter` in a line of a list, a checklist or a quote starts the next one with the same signs: the next
     number, an open box. On an empty line of it, it ends the list, one level at a time. The numbers below
@@ -705,10 +736,19 @@ address for good, stop the console and delete `console.json`.
   - **What a link leads to** shows when the pointer rests on it, or with `Ctrl`+`Shift`+`Enter` for the
     link the cursor is in: the first lines of a document or of its section, the SQL of a query, the columns of
     a table, how a task stands. `Esc` closes it, and a click in it opens the link.
+  - **Outline** (`Alt`+`Q`) lists the headings of the text beside it, and marks the one you are under as you
+    read and write. A long document opens with it. Type some words of a heading and press `Enter`, or walk
+    the list with `↓` and `↑`; a click goes there too. The cursor is then at the end of the heading. A design has it beside its checklist, and a day's log
+    under what is due.
+  - **Focus mode** (`F8`, also inside the text) leaves the text alone on the window, of a document, a design or a
+    day's log: the menu, the tabs, the properties and the side panels go. The title, whether it is saved or why it
+    can't be changed, **Save version**, notices and errors stay. **Leave focus mode** (`F8`) brings the rest back, as `Esc` does
+    outside the text. It stays as you go to another text, and a reload ends it. `Ctrl`+`\` brings the menu back and
+    ends it; in a narrow window the menu opens over the text and goes again, and focus mode stays.
   - **Backlinks** (`Alt`+`B`) lists what links here, each once, with the sentence around each link, and those
     put away last. In a tenant, what links to one of personal's is the tenant's own and personal's, and in
     personal only personal's. A sentence is the one of the version that was last kept.
-  - **Unlinked** (`Alt`+`P`) lists where other texts say this title in plain words. **Link it** makes a link of
+  - **Unlinked** (`Alt`+`B`, once the backlinks show) lists where other texts say this title in plain words. **Link it** makes a link of
     that place alone, and its **Undo** has the words back. When that text was changed since the list was made,
     nothing is linked, and the list shows it as it is now. **Undo** leaves the link where it can't tell which one it
     made, as when you wrote the same link beside it, and says so.
@@ -759,17 +799,18 @@ address for good, stop the console and delete `console.json`.
   or drop a file in a text, and it is added to the library and named there; the notice's **Undo** takes
   out both.
 - **Daily log** (screen 11) opens at today's, with the days before it: `Alt`+`P` and `Alt`+`F` step
-  to the days that have a log, `Alt`+`O` comes back to today. Looking makes nothing: **Start today's
-  log** (`Alt`+`N`) makes it from its template, and its **Undo** moves it to the trash, as long as nothing
-  was typed in it. The unticked
-  lines of your last log stand above it, each to be ticked or not; of two that say the same it gives
-  the numbers. `Alt`+`C` carries those that are ticked over into today's plan, with an **Undo**,
-  which says which lines stay and why (later than its notice: `toft docs undo RUN_ID`, for an hour);
-  `Alt`+`L` leaves them all, and again (**Look again**) shows them once more. The text is written and kept
-  as on its document's page, which a link opens. Beside today's are the tasks that are late or due
-  and what runs now; beside every log, what it links to. When a new day begins while the page is
-  open, it stays at its day and says so. Global has no log: it says which levels have started
-  today's.
+  to the days that have a log, `Alt`+`O` comes back to today. `Alt`+`G` goes to a field that takes any
+  other day (`fri`, `11 Dec`), and opens a small month under it, in which the days that have a log are bold
+  with a dot: `↓` goes into it, the arrows, `PgUp` and `PgDn` walk it, and `Enter` opens a day.
+  Looking makes nothing: **Start today's log** (`Alt`+`N`) makes it from its template, and its **Undo**
+  moves it to the trash, as long as nothing was typed in it. The unticked lines of your last log stand
+  above it, each to be ticked or not; of two that say the same it gives the numbers. `Alt`+`C` carries
+  those that are ticked over into today's plan, with an **Undo**, which says which lines stay and why
+  (later than its notice: `toft docs undo RUN_ID`, for an hour); `Alt`+`L` leaves them all, and again
+  (**Look again**) shows them once more. The text is written and kept as on its document's page, which a
+  link opens. Beside today's are the tasks that are late or due and what runs now; beside every log,
+  what it links to. When a new day begins while the page is open, it stays at its day and says so.
+  Global has no log: it says which levels have started today's.
 - **Diagrams.** A code block marked `mermaid` in a document is drawn under its text as you type:
   `flowchart LR`, `sequenceDiagram`, `erDiagram` and `stateDiagram-v2`. Another kind stays text, and
   a line under it says so. What is wrong with one is said under it, with its line, and the last
@@ -1063,7 +1104,7 @@ address for good, stop the console and delete `console.json`.
   version and how many rows broke each rule, and never a value.
 - **A table's rows** come 50 at a time, when you press **Read the first 50 rows** (`Ctrl`+`Enter`): that
   is a run, as every fetch is. They come from a cursor, as a query's do.
-- **A table in SQL.** **Query it** (`Alt`+`P`) opens the Scratch page with `select * from sales.orders`
+- **A table in SQL.** **Query it** (`Alt`+`N`) opens the Scratch page with `select * from sales.orders`
   at the end of what you have there. It does not run: change it first, or press `Ctrl`+`Enter`. In
   **History**, **Read these rows** beside an older version does the same with that version, and shows
   its rows, as that is what you asked for: the statement above them says which version they are of. A
@@ -1261,7 +1302,7 @@ address for good, stop the console and delete `console.json`.
     has that one's alone. **Keys of this page** in Ctrl+K is the same sheet.
   - The ones to know: `F2` renames, `Del` moves to the trash, archives or deletes, `Alt`+`R` runs,
     `Ctrl`+`Enter` does what the form is for, `Ctrl`+`S` keeps a version or a revision, `Alt`+`Q` goes to
-    the filter, `Alt`+`X` clears the filters, `Alt`+`M` shows more, `Alt`+`N` makes a new one, `Alt`+`E`
+    the filter (beside a text, to its outline), `Alt`+`X` clears the filters, `Alt`+`M` shows more, `Alt`+`N` makes a new one, `Alt`+`E`
     edits and `Alt`+`U` is **More**. `Alt`+`1`…`9` picks a level by its number, `Alt`+`0` Global, and
     `Alt`+`←` and `Alt`+`→` go back and forward.
   - `G`, then a letter, goes to a screen: `G` `Q` is Queries, `G` `D` `L` the design library. The menu shows
@@ -1678,6 +1719,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET /api/calls`, `POST /api/calls/seen` | none: the calls that the pages started, in every level, that run or that ended and no page has shown (`ids`: those that one has shown now). Of an error it says the code alone: the page may be of another level |
 | `GET …/graph` | `artifacts.graph` with its counts: at most 500 artifacts and the newest 4,000 links between them (`more_links` says that they have more); with `id`, its neighbours to a `depth` |
 | `GET …/screens/SCREEN`, `POST` the same | `artifacts.screen`: what the screen was `kept` with, but for what is `gone` since, which it says (`artifacts.find`, `artifacts.named`, `docs.kinds` or `docs.design_list` tell), and the `names` of ids. `artifacts.keep_screen` for what `changed`. The menu's groups are the screen `menu`, and what every level shares is Personal's `everywhere`. No run |
+| `POST …/many/WHAT` | One change to all that a list ticks, each as the page saw it: `tag`, `untag` and `archive` are `artifacts.tag_many`, `artifacts.untag_many` and `artifacts.archive_many`, `kind` is `docs.set_kind_many`. With `dry_run`, what it would do |
 | `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` |
 | `GET …/runs/RUN_ID/rerun`, `POST` the same | `runs.kept` for the form; `runs.rerun`, once it is valid and, where it asks, confirmed |
 | `GET …/runs/RUN_ID` (its `asks_for`), `…/command` | `runs.kept`: the call as a command |
@@ -1711,6 +1753,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/schedule/create`, `…/schedule/ID/WHAT` | `schedule.create`; `update` and `remove` (`on` or `every`, and `seen`), `put-back`, `notes`: the operation of `schedule` |
 | `POST …/schedule/import`, `…/schedule/sent` | `schedule.import`, of a path that was typed; `schedule.import_sent`, of the file the request brings, which toft doesn't keep; each with its dry run |
 | `GET …/documents`, `…/documents/words` | `docs.list`; `docs.kinds` and `docs.settings` |
+| `GET …/documents/texts` | `docs.search` with `beyond_titles`: those that the list of the same filters does not have by their title. Asked beside the level's session |
 | `GET …/documents/ID` | `docs.show`; with `unless_edit=N`, no text while it is still that one |
 | `GET …/documents/ID/versions`, `…/diff` | `docs.versions`, `docs.diff` |
 | `POST …/documents/new`, `…/documents/ID/WHAT` | `docs.new`; `draft`, `save`, `name_version`, `rename`, `kind`, `fields`, `delete`, `restore`, `archive`, `unarchive`: the operation of `docs` |

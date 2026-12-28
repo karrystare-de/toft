@@ -79,6 +79,7 @@ from toft_docs.titled import Named, Titled
 from toft_docs.titles import first_stage, rename, set_stage, taken
 from toft_docs.writing import (
     VERSION,
+    Cut,
     Text,
     aside,
     checked_name,
@@ -660,17 +661,8 @@ class SetKind(DocsChange):
         kind = kind_named(p.kind)
         found = documents.to_change(p.doc, self.name)
         found.whole  # noqa: B018 - one made halfway has no text to look at
-        was, done = found.kind, None
-        if kind != was and (after := beginning(documents, found, kind)) is not None:
-            with documents.to_write() as catalog:
-                new = Text(text=after.text, base=after.edit)
-                try:
-                    done = cut(catalog, found.id, new, None)
-                except HandlerError as exc:
-                    if exc.code != "DRAFT_STALE":  # else someone wrote in it just now: it stays
-                        raise
-                if done is not None and after.version is not None:  # its page compares with that
-                    catalog.begin_design(found.id, SYSTEM.name, lines_of(SYSTEM), after.version)
+        was = found.kind
+        done = begin_as(documents, found, kind) if kind != was else None
         self.context.dispatch("artifacts.update", id=found.id, kind=kind.name)
         now = documents.by_id(found.id)
         assert now is not None  # it was just changed
@@ -692,20 +684,51 @@ class SetKind(DocsChange):
 @dataclass(frozen=True)
 class Beginning:
     """What an untouched document gets as its text: the template of its new kind, filled in as on
-    the day it was made. `edit`: the edit of the text that was looked at. `version`: the version of
+    the day it was made. `edit`: the edit of the text that was looked at, and `was` the version of
+    the document that has it, or will have. `typed`: it is a draft still. `version`: the version of
     the level's own template that a design is made of by that."""
 
     text: str
     edit: int
+    was: int
+    typed: bool
     version: int | None
 
 
-def beginning(documents: Documents, found: Document, kind: Kind) -> Beginning | None:
+def begin_as(
+    documents: Documents, found: Document, kind: Kind, templates: Mapping[str, InUse] | None = None
+) -> Cut | None:
+    """Make a text that is still the template of the document's kind the one of the new `kind`; None
+    when it stays as it is. `templates`: those in use, when the caller read them."""
+    after = beginning(documents, found, kind, templates or templates_in(documents))
+    return None if after is None else make_anew(documents, found.id, after)
+
+
+def make_anew(documents: Documents, id_: str, after: Beginning) -> Cut | None:
+    """Give a document the text it starts from. The one it had is a version before that, also when
+    it was typed there again: Undo goes back to it. None when the text was not made: someone wrote
+    in it just now, and it stays, or gave it this very text."""
+    with documents.to_write() as catalog:
+        try:
+            if after.typed:
+                cut(catalog, id_, None, None)
+            done = cut(catalog, id_, Text(text=after.text, base=after.edit), None)
+        except HandlerError as exc:
+            if exc.code != "DRAFT_STALE":
+                raise
+            return None
+        if after.version is not None:  # its page compares with that
+            catalog.begin_design(id_, SYSTEM.name, lines_of(SYSTEM), after.version)
+    return done if done.new else None
+
+
+def beginning(
+    documents: Documents, found: Document, kind: Kind, templates: Mapping[str, InUse]
+) -> Beginning | None:
     """What a document whose text is still the template's starts from as another kind; None when
     the text may be the owner's. It is the template's when it is the built-in one, or any version
     of the level's own filled in with what the document has now: one that was renamed since, or
     that was made for an initiative, keeps its text."""
-    templates = templates_in(documents)
     with documents.to_write() as catalog:
         held, first = catalog.current(found.id), catalog.version(found.id, 1)
         design = catalog.designs([found.id]).get(found.id)
@@ -725,7 +748,9 @@ def beginning(documents: Documents, found: Document, kind: Kind) -> Beginning | 
         began.add(EARLIER)
     if held.text not in began:
         return None
-    return Beginning(to.begins(title, day=day), held.row.edit, version)
+    typed = held.row.draft_at is not None
+    text, was = to.begins(title, day=day), held.row.latest + typed
+    return Beginning(text, held.row.edit, was, typed, version)
 
 
 class SetFields(DocsChange):

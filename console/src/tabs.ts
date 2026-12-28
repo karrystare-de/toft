@@ -4,7 +4,7 @@
 // closes when its level is left.
 import { computed, ref, shallowRef } from 'vue'
 import type { RouteLocationNormalized, Router } from 'vue-router'
-import { type Place, placeOf } from './looking'
+import { type Place, placeOf, stepOf } from './looking'
 import { present, type Visit } from './visits'
 
 export interface Tab {
@@ -22,6 +22,7 @@ const open = ref('') // the id of the tab the page is in
 const left = new Map<string, Left>()
 const last = new Map<Tab['level'], string>() // the tab each level was last seen in, by its id
 let returning: Left | undefined // to a tab, and not by the browser's history
+let pages: Router | undefined // that of the tabs, not of the page beside
 
 export const current = computed(() => tabs.value.find((tab) => tab.id === open.value) ?? null)
 /** The tabs of the level the page is in, in the order they were opened. */
@@ -42,6 +43,7 @@ function tabFor(level: Tab['level']): string {
 /** Know which tab the page is in: each step of the browser's history is in one, so back and
  * forward go to it, also to one that was closed. To be called before `followVisits`. */
 export function followTabs(router: Router): void {
+  pages = router
   router.beforeEach(() => {
     if (open.value) left.set(open.value, { visit: present.value, top: window.scrollY })
   })
@@ -58,6 +60,15 @@ export function followTabs(router: Router): void {
     tabs.value = had ? tabs.value.map((tab) => (tab.id === id ? now : tab)) : [...tabs.value, now]
     open.value = id
   })
+}
+
+/** What the page that `router` is at was found by is put out: wherever it goes from there, to its other side, a
+ * tab or back to this one, it is a page as any other. */
+export function forgetFound(router: Router): void {
+  const { history, history: { state } } = router.options
+  if (!stepOf(router).found) return
+  history.replace(history.location, Object.assign(state, { found: undefined }))
+  if (router === pages) tabs.value = tabs.value.map((tab) => (tab.id === open.value ? { ...tab, place: placeOf(router.currentRoute.value, router) } : tab))
 }
 
 /** What the page holds when a tab is gone back to. */

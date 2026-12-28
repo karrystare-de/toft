@@ -1,7 +1,8 @@
 // Screen 29: the list of a level's artifacts, its filters, its saved views, and Global's counts.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { REAL } from './answers'
-import { addressesSeen, type Answers, type Asked, close, focused, later, open, refused, settled, undoneBy } from './page'
+import { keeping, view } from './keptviews'
+import { addressesSeen, type Answers, type Asked, close, focused, later, open, refused, settled } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -21,7 +22,7 @@ describe('the list', () => {
     expect(asked(page)).toEqual({ level: 'all', limit: '50' })
     expect(names(page)).toEqual(REAL.artifacts.artifacts.map((one) => one.name))
     const heads = page.all('th').map((e) => e.textContent?.replace(/[↑↓]|Enter/g, '').trim())
-    expect(heads).toEqual(['Name', 'Type', 'Kind', 'Stage', 'Status', 'Classification', 'Tags', 'Links', 'Updated'])
+    expect(heads).toEqual(['', 'Name', 'Type', 'Kind', 'Stage', 'Status', 'Classification', 'Tags', 'Links', 'Updated'])
     const sales = page.the('tbody tr', 'broken link')
     expect(sales.textContent).toContain('sales')
     expect(sales.textContent).toContain('building')
@@ -156,38 +157,6 @@ describe('with nothing to show', () => {
 })
 
 describe('saved views', () => {
-  /** A server that keeps views. */
-  function keeping(...first: object[]) {
-    const kept = new Map(first.map((view) => [(view as { name: string }).name, view]))
-    const [views] = REAL.views.views
-    const took = (body: unknown) => body as { name: string }
-    /** Do it; an undo gives back what was there, unless it was changed since. */
-    const doing = (name: string, to: object | null) => {
-      const was = kept.get(name)
-      if (to) kept.set(name, to)
-      else kept.delete(name)
-      return undoneBy(() => {
-        if (kept.get(name) !== (to ?? undefined)) return refused(409, 'CHANGED_SINCE', `the view ${name} was changed since`, 'Change it.', { over: true })
-        if (was) kept.set(name, was)
-        else kept.delete(name)
-        return {}
-      }, { operation: 'artifacts.views' })
-    }
-    return {
-      kept,
-      answers: {
-        [`${LEVEL}/views`]: () => ({ views: [...kept.values()], pins: [], recent: [] }),
-        [`POST ${LEVEL}/views/save`]: ({ body }: Asked) => {
-          const pinned = (kept.get(took(body).name) as { pinned?: boolean } | undefined)?.pinned ?? false
-          return doing(took(body).name, { ...views, ...took(body), pinned })
-        },
-        [`POST ${LEVEL}/views/delete`]: ({ body }: Asked) => doing(took(body).name, null),
-        [`POST ${LEVEL}/views/pin`]: ({ body }: Asked) => doing(took(body).name, { ...kept.get(took(body).name), pinned: true }),
-        [`POST ${LEVEL}/views/unpin`]: ({ body }: Asked) => doing(took(body).name, { ...kept.get(took(body).name), pinned: false }),
-      } as Answers,
-    }
-  }
-  const view = (name: string, more = {}) => ({ name, filter: {}, columns: [], sort: null, pinned: false, artifacts: 1, ...more })
   const chips = (page: Page) => page.all('[aria-label="Views"] .chip-name').map((e) => e.textContent)
   const chip = (page: Page, name: string) => page.the('[aria-label="Views"] button:has(.chip-name)', name)
   async function save(page: Page, name: string): Promise<void> {
@@ -197,7 +166,7 @@ describe('saved views', () => {
   }
 
   it('keep the filter, the columns and the sort, and give them back', async () => {
-    const { kept, answers } = keeping()
+    const { kept, answers } = keeping([])
     const page = await list('?type=scope&tags=orders,q3&sort=-name&columns=kind,tags', answers)
     await save(page, 'mine')
     expect(kept.get('mine')).toMatchObject({ filter: { type: 'scope', tags: 'orders,q3', level: 'all' }, columns: ['name', 'kind', 'tags'], sort: '-name' })
@@ -215,7 +184,7 @@ describe('saved views', () => {
   })
   it('one that shows everything does, whatever the list was left with', async () => {
     const all = view('everything', { filter: { level: 'all' }, pinned: true })
-    const page = await list('?type=scope', { ...keeping(all).answers, [`${LEVEL}/screens/artifacts`]: { kept: { type: 'scope' }, names: {}, gone: [] } })
+    const page = await list('?type=scope', { ...keeping([all]).answers, [`${LEVEL}/screens/artifacts`]: { kept: { type: 'scope' }, names: {}, gone: [] } })
     for (const openIt of [
       () => page.click(chip(page, 'everything')),
       async () => { await page.press('Ctrl+K'); await settled(); await page.click(page.the('[role=option]', 'everything')) },
@@ -227,7 +196,7 @@ describe('saved views', () => {
   })
   it('one with words of its own opens with them, and puts them in no address', async () => {
     const words = view('found', { filter: { text: 'zebra', name: 'cross*', type: 'scope', level: 'all' }, pinned: true })
-    const page = await list('?type=scope', keeping(words).answers) // the view's own address
+    const page = await list('?type=scope', keeping([words]).answers) // the view's own address
     const seen = addressesSeen()
     for (const openIt of [
       () => page.click(chip(page, 'found')),
@@ -244,7 +213,7 @@ describe('saved views', () => {
     vi.restoreAllMocks()
   })
   it('one that is open is pinned and deleted by its keys, each with an Undo', async () => {
-    const { kept, answers } = keeping(view('q3', { filter: { text: 'q3', level: 'all' } }))
+    const { kept, answers } = keeping([view('q3', { filter: { text: 'q3', level: 'all' } })])
     const page = await list('', answers, 'q3')
     await page.press('Alt+P')
     expect(kept.get('q3')).toMatchObject({ pinned: true })
@@ -258,14 +227,14 @@ describe('saved views', () => {
     expect(chips(page)).toEqual(['q3'])
   })
   it('deleting one leaves the focus beside where it was', async () => {
-    const page = await list('', keeping(view('q3', { filter: { text: 'q3', level: 'all' } })).answers, 'q3')
+    const page = await list('', keeping([view('q3', { filter: { text: 'q3', level: 'all' } })]).answers, 'q3')
     page.button('Delete it').focus()
     await page.click(page.button('Delete it'))
     expect(chips(page)).toEqual([])
     expect(focused()).toContain('Save current view')
   })
   it.each([['Alt+P', 'pin'], ['Delete', 'delete']])('changes once for two quick presses, and keeps its Undo (%s)', async (keys, what) => {
-    const { answers } = keeping(view('q3', { filter: { text: 'q3', level: 'all' } }))
+    const { answers } = keeping([view('q3', { filter: { text: 'q3', level: 'all' } })])
     const page = await list('', answers, 'q3')
     void page.press(keys)
     await page.press(keys)
@@ -276,7 +245,7 @@ describe('saved views', () => {
     expect(page.the('.notice', '').textContent).toContain('Undo')
   })
   it('Undo of one saved again gives the one before', async () => {
-    const { kept, answers } = keeping(view('mine', { filter: { type: 'lake' }, pinned: true }))
+    const { kept, answers } = keeping([view('mine', { filter: { type: 'lake' }, pinned: true })])
     const page = await list('?type=scope', answers)
     await save(page, 'mine')
     expect(kept.get('mine')).toMatchObject({ filter: { type: 'scope', level: 'all' } })
@@ -284,7 +253,7 @@ describe('saved views', () => {
     expect(kept.get('mine')).toMatchObject({ filter: { type: 'lake' }, pinned: true })
   })
   it('Undo changes nothing when the view was changed since, and says so', async () => {
-    const { kept, answers } = keeping()
+    const { kept, answers } = keeping([])
     const page = await list('?type=scope', answers)
     await save(page, 'mine')
     kept.set('mine', view('mine', { filter: { type: 'lake' } })) // in a notebook, meanwhile
@@ -293,7 +262,7 @@ describe('saved views', () => {
     expect(page.text).toContain('The view mine was changed since')
   })
   it('one this toft can’t run says ?, and the others show', async () => {
-    const { answers } = keeping(view('old', { artifacts: null }), view('new'))
+    const { answers } = keeping([view('old', { artifacts: null }), view('new')])
     const page = await list('', answers)
     expect(chip(page, 'old').textContent).toContain('?')
     expect(chips(page)).toHaveLength(2)

@@ -35,27 +35,35 @@ export function useUses(level: string, of: Used) {
 
 /** A question before `does` is done to a query that a pipeline runs, or may. */
 export interface AskedFirst { of: string; does: string; said: string; go: () => unknown }
-/** A pipeline finds a query by its name while that is active: before one is archived or superseded, its reader
- * hears which run it (`UsedFirst.vue`). Anything else is done at once. */
+/** What is about to be archived, of any type. */
+interface Going { type: string | null; name: string | null }
+const [NAMED, FAILS] = [5, 'Whether a pipeline uses it is not known'] // of many queries, so many are said by their names
+/** What is said of the pipelines that run these queries; '' when none does. */
+async function saidOf(level: string, queries: readonly string[]): Promise<string> {
+  const each = await Promise.all(queries.map(async (query) => {
+    const said = await askUses(level, { query }).then(({ said }) => said.join(' '), (error) => `${FAILS}: ${failureOf(error).message}.`)
+    return said && queries.length > 1 ? `“${query}”: ${said}` : said
+  }))
+  const used = each.filter(Boolean)
+  const more = used.length - NAMED
+  return [...used.slice(0, NAMED), ...(more > 0 ? [`${more} more of these queries are used too.`] : [])].join(' ')
+}
+/** A pipeline finds a query by its name while that is active: before one is archived or superseded, or some
+ * are, its reader hears which run it (`UsedFirst.vue`). Anything else is done at once. */
 export function useUnlessUsed(level: () => string) {
   const asking = shallowRef<AskedFirst | null>(null)
   const looking = ref<string | null>(null)
   let here = true
   onBeforeUnmount(() => { here = false })
-  async function unlessUsed(of: { type: string | null; name: string | null } | null | undefined, does: string, go: () => unknown): Promise<void> {
-    if (!of?.name || of.type !== 'query') return void await go()
+  async function unlessUsed(of: Going | readonly Going[] | null | undefined, does: string, go: () => unknown): Promise<void> {
+    const queries = [of ?? []].flat().flatMap(({ type, name }) => (type === 'query' && name ? [name] : []))
+    const [one, ...others] = queries
+    if (!one) return void await go()
     if (looking.value) return
     looking.value = 'Looking for the pipelines that use it'
-    let said: string
-    try {
-      said = (await askUses(level(), { query: of.name })).said.join(' ')
-    } catch (error) {
-      said = `Whether a pipeline uses it is not known: ${failureOf(error).message}.`
-    } finally {
-      looking.value = null
-    }
+    const said = await saidOf(level(), queries).finally(() => { looking.value = null })
     if (!here) return
-    if (said) asking.value = { of: of.name, said, does, go }
+    if (said) asking.value = { of: others.length ? `${queries.length} queries` : one, said, does, go }
     else await go()
   }
   return { asking, looking, unlessUsed }

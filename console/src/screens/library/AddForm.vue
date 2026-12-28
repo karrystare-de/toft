@@ -16,7 +16,9 @@ import { attempt } from '../../notices'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
 import { copyCommand } from '../runs/again'
-import { isBack, outOf, type Row, tagsIn, useAdding } from './adding'
+import { tagsIn } from '../artifacts/tagged'
+import TagField from '../artifacts/TagField.vue'
+import { isBack, outOf, type Row, useAdding } from './adding'
 import { addCommand, whole } from './command'
 import { addFiles } from './copying'
 import GivePlace from './GivePlace.vue'
@@ -185,7 +187,7 @@ const moved = computed(() => going.value.some((row) => row.move))
           <label class="stack of-file grow"><span class="muted">Source · {{ forAll }}</span>
             <input v-model="source" class="line" type="text" maxlength="1000" autocomplete="one-time-code" form="nowhere" aria-label="Source" placeholder="An address, or who sent it"></label>
           <label class="stack of-file grow"><span class="muted">Tags, with commas between · {{ forAll }}</span>
-            <input v-model="tags" class="line" type="text" maxlength="1000" data-between=", " autocomplete="one-time-code" form="nowhere" aria-label="Tags" placeholder="lake, meetings"></label>
+            <TagField v-model="tags" several :level="level" label="Tags" :maxlength="1000" placeholder="lake, meetings" /></label>
         </div>
         <div v-if="command" class="command">
           <span class="grow"><TypedCommand :command="command" /></span>

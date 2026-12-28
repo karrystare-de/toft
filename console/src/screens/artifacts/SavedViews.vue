@@ -1,33 +1,41 @@
 <script setup lang="ts">
-// The views of the level over its list, the ready-made ones and those saved: apply one, save what
-// the list shows now, pin one for Ctrl+K, or delete it.
-import { computed, nextTick, ref, shallowRef, toRef, useTemplateRef } from 'vue'
-import { get, inLevel, post } from '../../api'
+// The views of the level over a list that shows them, the ready-made ones and those saved: apply one, save
+// what the list shows now, pin one for Ctrl+K, or delete it. Artifacts has them all, and the Knowledge home
+// those of documents.
+import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { inLevel, post } from '../../api'
 import { useOneAtATime } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
-import { attempt, changed } from '../../notices'
-import { usePoll } from '../../poll'
+import { useActOf } from '../../keys'
+import { notActive } from '../../levels'
+import { attempt, changed, tell } from '../../notices'
 import { visible } from '../../text'
 import { takenBack, type Told } from '../../undos'
-import { useKept } from '../../visits'
 import NameForm from './NameForm.vue'
-import { useReady } from './ready'
-import type { ArtifactCount, Saved, View } from './shapes'
-import { type Filters, filtersOf, shows, viewOf } from './views'
+import type { SavedOfLevel } from './saved'
+import type { View } from './shapes'
 
-const props = defineProps<{ level: string; filters: Filters; whole: ArtifactCount[] }>()
-/** Every filter of the list, as a view that is pressed has it: its reader picks them all at once. */
-const emit = defineEmits<{ pick: [filters: Filters] }>()
-const ready = useReady(props.level, toRef(props, 'whole'))
-const saved = shallowRef<Saved>({ views: [], pins: [], recent: [] })
-useKept('views', saved)
-const ask = (signal?: AbortSignal) => get<Saved>(inLevel(props.level, 'views'), { counted: true }, signal)
-const { now } = usePoll<Saved>({ ask, got: (answer) => { saved.value = answer }, every: () => 30_000 })
+const props = defineProps<{
+  level: string; saved: SavedOfLevel
+  /** Whether the list shows this view now, all of it and nothing else. */
+  shows: (view: View) => boolean
+  /** What the list shows now, as a view keeps it. */
+  viewNow: () => Pick<View, 'filter' | 'columns' | 'sort'>
+  /** Those that are no one's work, each with how many it shows (null until it is known). */
+  ready?: readonly { view: View; artifacts: number | null }[]
+  /** Which views this list can show; all, when it is left out. */
+  takes?: (view: View) => boolean
+  /** Why what it shows now can't be saved. */
+  whyNot?: string | null
+}>()
+/** Its reader picks all that the view says at once. */
+const emit = defineEmits<{ pick: [view: View] }>()
+const { views: all, ask, now } = props.saved
+const takes = (view: View) => props.takes?.(view) ?? true
 
-const views = computed(() => [...saved.value.views].sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.name.localeCompare(b.name)))
-const open = computed(() => views.value.find((view) => shows(props.filters, view, props.level)))
-const apply = (view: View) => emit('pick', filtersOf(view, props.level))
+const views = computed(() => all.value.filter(takes))
+const open = computed(() => views.value.find((view) => props.shows(view)))
 
 /** Do a change of a view, and say it: true when it was done. */
 async function change(what: string, body: object, said: string): Promise<boolean> {
@@ -38,6 +46,8 @@ async function change(what: string, body: object, said: string): Promise<boolean
 }
 
 const { alone, making } = useOneAtATime()
+/** Del is the open view's, unless rows are ticked: then it is theirs, wherever the focus is. */
+const deletes = useActOf(() => 'remove')
 const naming = ref(false)
 const saveButton = useTemplateRef('saveButton')
 async function done(): Promise<void> {
@@ -46,9 +56,11 @@ async function done(): Promise<void> {
   saveButton.value?.focus()
 }
 async function saveNow(name: string): Promise<void> {
-  const before = (await ask().catch(() => saved.value)).views.find((view) => view.name === name)
-  const { filter, columns, sort } = viewOf(props.filters)
-  if (!await change('save', { name, filter, columns, sort }, `Saved the view ${name}${before ? ' again' : ''}`)) return
+  const its = name.normalize('NFC').trim() // as the level writes it
+  const before = (await ask().then(({ views: there }) => there).catch(() => all.value)).find((view) => view.name === its)
+  // its reader can't see here what would be lost
+  if (before && !takes(before)) return tell(`Nothing was saved: Artifacts has a view ${its} already, of other things. Take another name.`)
+  if (!await change('save', { name, ...props.viewNow() }, `Saved the view ${name}${before ? ' again' : ''}`)) return
   await done()
   await now()
 }
@@ -70,15 +82,15 @@ const deleted = (view: View) => alone(() => remove(view))
 <template>
   <div class="row tight" role="group" aria-label="Views">
     <span class="muted small">Views</span>
-    <KeyButton v-for="{ view, artifacts } in ready" :key="view.name" class="ready" alike look="chip" :current="shows(filters, view, level)" @press="apply(view)">
+    <KeyButton v-for="{ view, artifacts } in ready" :key="view.name" class="ready" alike look="chip" :current="shows(view)" @press="emit('pick', view)">
       {{ view.name }} <span v-if="artifacts !== null" class="count">{{ artifacts }}</span>
     </KeyButton>
-    <KeyButton v-for="view in views" :key="view.name" alike look="chip" :current="view === open" :data-del="view === open || undefined" @press="apply(view)">
+    <KeyButton v-for="view in views" :key="view.name" alike look="chip" :current="view === open" :data-del="deletes && view === open || undefined" @press="emit('pick', view)">
       <span class="chip-name">{{ visible(view.name) }}</span> <span v-if="view.pinned" class="hidden">pinned</span> <span class="count">{{ view.artifacts ?? '?' }}</span>
     </KeyButton>
     <NameForm v-if="naming" label="The view’s name" does="Save view" @save="(name) => alone(() => saveNow(name))" @cancel="done" />
-    <KeyButton v-else ref="saveButton" act="saveView" look="chip" @press="naming = true"><ShapeIcon shape="plus" />Save current view</KeyButton>
-    <span v-if="open && !naming" class="row tight" data-del>
+    <KeyButton v-else ref="saveButton" act="saveView" look="chip" :unavailable="notActive(level) ?? whyNot" @press="naming = true"><ShapeIcon shape="plus" />Save current view</KeyButton>
+    <span v-if="open && !naming" class="row tight" :data-del="!!deletes || undefined">
       <KeyButton act="pin" look="chip" :unavailable="making" @press="pinned(open)">{{ open.pinned ? 'Unpin' : 'Pin' }} {{ visible(open.name) }}</KeyButton>
       <KeyButton act="remove" look="chip" :unavailable="making" @press="deleted(open)">Delete it</KeyButton>
     </span>

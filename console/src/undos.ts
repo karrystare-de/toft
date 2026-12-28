@@ -28,6 +28,8 @@ export interface Change extends Undo {
   text: string | null
   /** What it was of, when the console names it. */
   about: string | null
+  /** How many more it was of than that one. */
+  others?: number
   at: number
   /** Whether this page made it. */
   own: boolean
@@ -97,7 +99,7 @@ export function hearCalls(calls: readonly ({ id: string } & Told)[]): void {
 }
 
 /** What the console says of a change in a level. */
-export interface Listed { run_id: string; operation: string; about: string | null; at: string; undoable: boolean }
+export interface Listed { run_id: string; operation: string; about: string | null; others?: number; at: string; undoable: boolean }
 /** All that a press goes back through, the newest first. It fails when the level can't say what was
  * changed in it: something newer may be there. */
 export async function changesFrom(here: string | null): Promise<Change[]> {
@@ -108,8 +110,8 @@ export async function changesFrom(here: string | null): Promise<Change[]> {
     for (const one of changes) listed.set(one.run_id, one)
     for (const one of known) if (one.level === here && one.runs.length && before.has(one) && !one.asked) learn(one, listed)
     const found = changes.filter(({ run_id }) => !known.some((one) => has(one, run_id)))
-    known = [...known, ...found.map(({ about, ...run }): Change => (
-      { ...unsaid, level: here, runs: [{ ...run, level: here }], undoable: run.undoable, back: alone, about, at: Date.parse(run.at), own: false }))]
+    known = [...known, ...found.map(({ about, others, ...run }): Change => (
+      { ...unsaid, level: here, runs: [{ ...run, level: here }], undoable: run.undoable, back: alone, about, others, at: Date.parse(run.at), own: false }))]
   }
   known = known.filter(({ at, asked }) => asked || Date.now() - at < HOUR)
   return known.filter((one) => one.own || one.asked || idsOf(one).some((run) => listed.has(run))).sort((a, b) => (b.asked ?? b.at) - (a.asked ?? a.at))
@@ -132,6 +134,7 @@ function learn(one: Change, listed: ReadonlyMap<string, Listed>): void {
   one.runs = one.runs.filter(({ run_id }) => listed.has(run_id))
   one.undoable = now.every(({ undoable }) => undoable)
   one.about = now[0]?.about ?? null
+  one.others = now[0]?.others
   one.at = Math.max(...now.map(({ at }) => Date.parse(at)))
 }
 /** Which one the next press takes back, and what is newer, can't be taken back, and was not said yet.
@@ -180,7 +183,8 @@ export function sayOf(change: Change, here: string | null): string {
   const away = isAway(change, here)
   if (change.text && !away) return change.text
   const what = [...new Set(change.runs.map(({ operation }) => operation))].join(', ') || 'What was typed and left out'
-  return `${what}${change.about && !away ? ` of ${change.about}` : ''}, ${timed(change.at)}.`
+  const of = change.about && !away ? ` of ${change.about}${change.others ? ` and ${change.others.toLocaleString('en')} more` : ''}` : ''
+  return `${what}${of}, ${timed(change.at)}.`
 }
 export const inItsLevel = (change: Change, here: string | null): string =>
   (isAway(change, here) ? ` in ${labelOf(change.level ?? '')}` : '')

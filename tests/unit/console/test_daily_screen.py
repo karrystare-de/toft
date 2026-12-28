@@ -19,6 +19,7 @@ OF = "01JF3ZK8Q2N4V6W8Y0A2C4E6G8:3"
         ("daily", "docs.daily_days", {}),
         ("daily/today", "docs.daily_days", {"day": "today"}),
         ("daily/2026-12-11", "docs.daily_days", {"day": "2026-12-11"}),
+        ("daily/days?day=11%20Dec&count=35", "docs.daily_days", {"day": "11 Dec", "count": "35"}),
         ("daily/due", "work.list", {"due": "..today"}),
     ],
 )

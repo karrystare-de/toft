@@ -28,6 +28,7 @@ import LinksCard from '../artifacts/LinksCard.vue'
 import NameForm from '../artifacts/NameForm.vue'
 import TagsRow from '../artifacts/TagsRow.vue'
 import TouchedBy from '../artifacts/TouchedBy.vue'
+import PinButton from '../artifacts/PinButton.vue'
 import { useVisit } from '../artifacts/visit'
 import { useWords } from '../artifacts/words'
 import UnsortedLine from '../inbox/UnsortedLine.vue'
@@ -57,7 +58,7 @@ const gone = computed(() => (GONE.includes(failure.value?.code ?? '') ? failure.
 const task = computed(() => (gone.value ? null : found.value))
 const title = computed(() => (task.value ? titleOf(task.value) : ''))
 useTitle(() => title.value || undefined)
-useVisit(props.level, () => task.value?.id)
+const visit = useVisit(props.level, () => task.value?.id)
 const words = useWords(props.level)
 
 const personal = computed(() => !!task.value && isPersonals(task.value))
@@ -158,6 +159,7 @@ const facts = computed(() => {
         <KeyButton act="finish" look="main" :unavailable="fixed ?? making" @press="finish">{{ over ? 'Open it again' : 'Mark done' }}</KeyButton>
         <KeyButton v-if="!renaming" ref="renameButton" act="rename" :unavailable="fixed" @press="renaming = true">Rename</KeyButton>
         <KeyButton v-if="!adding" ref="addButton" act="addLink" :unavailable="fixed" @press="adding = true">Add link</KeyButton>
+        <PinButton :level="level" :of="{ id: task.id, name: title }" :visit="visit" />
         <KeyButton act="copyLink" @press="copyLink">Copy link</KeyButton>
       </div>
       <UnsortedLine v-if="task.unsorted" :level="level" :of="{ id: task.id, name: title }" :fixed="fixed" :change="change" />

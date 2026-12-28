@@ -645,7 +645,7 @@ describe('a file at a path', () => {
   const take = async (more: Answers = {}) => {
     const page = await show(adding({ [`POST ${AT}/look`]: said.looked, [`POST ${AT}/add`]: { started: 'S' }, ...more }))
     await page.press('Alt+N')
-    await page.press('Alt+P')
+    await page.press('Alt+E')
     await page.fill('or a path on this computer', `"${PATH}"`)
     await page.press('Enter')
     return page
@@ -762,7 +762,7 @@ describe('the page of a file', () => {
     expect(frame?.hasAttribute('sandbox')).toBe(false) // it would switch the viewer off
     expect(frame?.getAttribute('referrerpolicy')).toBe('no-referrer') // where its links lead hears of no address here
     expect(page.text).toContain('A link in a PDF leaves the console, and the browser asks first.')
-    await page.press('Alt+P')
+    await page.press('Alt+E')
     expect(document.activeElement).toBe(frame)
     expect(page.text).toContain('The keys are the viewer’s now')
   })
@@ -770,12 +770,12 @@ describe('the page of a file', () => {
   it('asks before the page is left while the focus is in the PDF, and only then', async () => {
     const page = await view(PDF, { [LIST]: said.list })
     expect(asksToStay()).toBe(false)
-    await page.press('Alt+P')
+    await page.press('Alt+E')
     expect(asksToStay()).toBe(true)
     page.button('Rename').focus()
     await settled()
     expect(asksToStay()).toBe(false)
-    await page.press('Alt+P')
+    await page.press('Alt+E')
     await page.click(page.all('.crumbs a')[0] as HTMLElement)
     expect(page.all('iframe')).toEqual([])
     expect(asksToStay()).toBe(false)
@@ -807,7 +807,7 @@ describe('the page of a file', () => {
     image?.dispatchEvent(new Event('load'))
     await settled()
     expect(page.text).toContain('PNG image · 48 B · 1,600 × 900 pixels')
-    await page.press('Alt+P')
+    await page.press('Alt+E')
     expect(page.all('.picture.real')).toHaveLength(1)
     expect(page.button('Fit it in')).toBeTruthy()
   })

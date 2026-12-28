@@ -9,10 +9,10 @@ import { midnight } from '../../time'
 import { useReading } from '../tasks/reading'
 import type { LineRead, Read } from '../tasks/tasks'
 import type { Capture } from './shapes'
+import { tagsIn } from '../artifacts/tagged'
 import { canBeOther, type Pick } from './sorting'
 
 const DAY = /^\d{4}-\d\d-\d\d$/
-export const tagsIn = (text: string): string[] => text.split(',').map((tag) => tag.trim().replace(/^#/, '')).filter(Boolean)
 
 /** `one`: the one that is sorted, none for several; `pick`: what is picked for it. */
 export function useWords(level: () => string, one: ComputedRef<Capture | undefined>, pick: () => Pick) {

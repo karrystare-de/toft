@@ -3,6 +3,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { GraphAnswer } from '../src/graph/shapes'
 import { screensLike } from '../src/goto'
+import { keepers } from '../src/screens/documents/keeper'
 import { matching as operationsLike } from '../src/screens/search/operations'
 import { matching as toolsLike, type Tool } from '../src/screens/tools/tools'
 import { REAL, TASKS, VAULT } from './answers'
@@ -99,11 +100,22 @@ it('columns of a wide table, and names of the graph', async () => {
   await lit.type('Light up by name', 'hang doi')
   lit.the('main [role=status]', 'is in 1 name here')
 })
+it('the headings of a text', async () => {
+  const { offered, log } = REAL.daily
+  const page = await open('/l/acme/daily', { [`${AT}/daily/today`]: offered, [`${AT}/daily/due`]: REAL.due, [`${AT}/documents/${offered.id}`]: { ...log, text: `## Plan\n\n## ${SAID}\n` } })
+  const heads = () => page.all('.outline-list [role=option]').map((one) => one.textContent)
+  await vi.waitFor(async () => { await settled(); expect(heads()).toEqual(['Plan', SAID]) }, { timeout: 5000 })
+  for (const [typed, found] of [['hang DOI', [SAID]], ['đồi hàng', [SAID]], ['doi xe', []]] as const) {
+    await page.fill('To a heading', typed)
+    expect(heads()).toEqual(found)
+  }
+  for (const keeper of [...keepers]) keeper.drop()
+})
 const SOURCES = import.meta.glob<string>('../src/**/*.{ts,vue}', { query: '?raw', import: 'default', eager: true })
 // what the server finds: `tests/unit/test_finding.py` has its operations, and `test_trash_screen.py` the trash
 const ASKED = ['Filter artifacts', 'Filter designs', 'Filter documents', 'Find what you wrote', 'Search queries', 'Filter runs', 'Filter this folder', 'Filter by name or kind',
   'Search everything', 'Search every level', 'Search and commands']
-const HERE = ['Filter columns', 'Light up by name', 'Find an operation or a kit'] // by the tests above
+const HERE = ['To a heading', 'Filter columns', 'Light up by name', 'Find an operation or a kit'] // by the tests above
 it('every field that looks for words is one of these', () => {
   const fields = Object.values(SOURCES).flatMap((text) => [...text.matchAll(/<input[^>]*type="search"[^>]*>/g)].map(([tag]) => /aria-label="([^"]+)"/.exec(tag)?.[1] ?? tag))
   expect(new Set(fields)).toEqual(new Set([...LISTS.map(([,,, field]) => field).filter(Boolean), ...HERE, ...ASKED]))

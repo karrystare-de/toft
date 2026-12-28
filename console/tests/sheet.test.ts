@@ -146,7 +146,7 @@ describe('it says', () => {
   })
   it.each(PARTS)('%s the keys that it takes itself, before any other (%s)', async (name, state, box) => {
     const page = await shown(state)
-    const at = into(page, box)
+    let at = into(page, box)
     if (at?.matches('.cm-content')) await page.press('Ctrl+End', at) // no line goes above the first
     expect(at, 'the focus').not.toBe(document.body)
     const group = keysNow().find((one) => one.name === name)
@@ -156,6 +156,10 @@ describe('it says', () => {
     const all = (group?.lines ?? []).flatMap(({ keys }) => keys.split(' | ')).filter((one) => !['Tab', 'Shift+Tab', '>', '/'].includes(one) && !(one === 'Enter' && at?.matches('a, button')))
     const last = (one: string) => (/^Ctrl\+Enter$/.test(one) ? 2 : /^(Escape|Enter)$/.test(one) ? 1 : 0)
     for (const one of all.sort((a, b) => last(a) - last(b))) {
+      if (at && !at.isConnected) { // what the last one opened elsewhere closed it here
+        leave()
+        at = into(await shown(state), box)
+      }
       const parts = one.split(/(?<=.)\+/)
       const key = parts.pop() ?? ''
       const event = new KeyboardEvent('keydown', {
