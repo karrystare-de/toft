@@ -2070,8 +2070,8 @@ after it.
 
 `toft runs gc` deletes old runs for good. Nothing deletes one by itself: only their logs go after
 `keep_log_days`, as before. It takes the runs of its own level that ended longer ago than
-`--older-than` (90 days unless said otherwise), says with `--dry-run` what would go and what stays and
-why, and asks first.
+`--older-than` (90 days unless said otherwise). `--dry-run` says what would go, or plainly that nothing
+would, and what stays and why. The console asks before it deletes. A terminal does not yet.
 
 **Who keeps the id of a run, and what each needs of it.** `tests/unit/test_runs_kept.py` holds this
 list against the columns of every catalog, by their names, and against a level that has something of

@@ -88,6 +88,27 @@ def test_what_stays_is_said_with_the_reason(s, home):
     assert told["older_than"] == "90d" and told["before"] < rows(home)[-1]["started_at"]
 
 
+def test_when_nothing_goes_the_dry_run_and_the_real_one_say_so_plainly(s, home):
+    for params in ({"dry_run": True}, {}):
+        assert gc(s, **params)["hint"] == "Nothing to delete: no run is older than 90d."
+    ran(s, say="its log is old, and the run is the last one")
+    with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat:
+        cat.execute("DELETE FROM runs WHERE operation = 'runs.gc'")
+    aged(home)
+    told = gc(s, dry_run=True)
+    assert (told["would_remove"], told["logs"], told["goes"]) == (0, 1, [])
+    assert told["hint"] == "Nothing to delete but 1 old log: the 1 run older than 90d stays."
+    assert gc(s)["hint"] == told["hint"]
+    ran(s), ran(s, "probe.partial")
+    aged(home)
+    many = gc(s, dry_run=True)
+    assert many["would_remove"] > 0 and "hint" not in many
+    assert "hint" not in gc(s) and gc(s)["removed"] == 1  # then the clean-up before that one
+    (stays,) = gc(s, dry_run=True)["stays"]
+    stay = stays["runs"]
+    assert gc(s)["hint"] == f"Nothing to delete: the {stay} runs older than 90d all stay."
+
+
 def test_the_last_run_that_went_well_stays_beside_the_last_one(s, home):
     ran(s), (well := ran(s))
     with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat:

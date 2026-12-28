@@ -263,6 +263,8 @@ uv run toft --tenant acme runs gc                    # what ended more than 90 d
 uv run toft --tenant acme runs gc --older-than 30d   # at least 1h: an undo uses the last hour
 ```
 
+The console asks before it deletes. A terminal does not yet, so look with `--dry-run` first.
+
 A run goes with its child runs and their logs, or not at all. However old they are, these stay:
 
 - a run that has no end: it still runs, or it was cut short;
@@ -322,7 +324,7 @@ made smaller, when that is worth it.
 | `runs.preset_run NAME` | its operation's | Runs a preset; the operation's own flags after NAME take the place of what it saved. `--saved-at` refuses one that was saved again since. |
 | `runs.presets` | S0 | The presets by name: the tenant's, then personal's, each with its operation, what it is about, the params it asks for each time (`asks_for`; none for one that can't run now), each param whose saved value the operation takes no longer (`wrong`) and its last run at this level (`last_run`, `last_run_at`, `last_status`; none for personal's, seen from a tenant). |
 | `runs.preset_show NAME` | S0 | One preset: its params, and those it asks for each time, with why. |
-| `runs.gc` | S1 | Deletes old runs for good (see "Cleaning up"). `--older-than` (`90d`); `--dry-run` says how many would go (`goes`, by operation), and what stays and why (`stays`). It prunes logs older than `keep_log_days` too. |
+| `runs.gc` | S1 | Deletes old runs for good (see "Cleaning up"). `--older-than` (`90d`); `--dry-run` says how many would go (`goes`, by operation), and what stays and why (`stays`); `hint` says when nothing would. The console asks first, a terminal does not yet. It prunes logs older than `keep_log_days` too. |
 | `runs.doctor` | S0 | Lists what is out of step in the history (see "The doctor"); `--repair` mends it. |
 | `runs.latest(operations, key, param=None, dry_runs=True, tell=[])` | S0, hidden | For each value that the runs of these operations kept under `key`, the newest of those runs (one that runs now, or the one that ended last; one that was interrupted counts from when it began), the operation it is a child of, the run that handed it its work (`handed_by`), the codes of its errors, and what it kept under the keys `tell` names: when each saved query last ran, or how each table's last write went, in one read. With `param`, also the newest run of each value of that param among those that kept nothing under `key` (cancelled as they began, failed, or made by an older toft), apart in `by_param`. `dry_runs=False` leaves out those called with `dry_run`. It looks at the newest 3,000 runs of each operation, so it takes under 0.1 s over 200,000; `since` says from when on that was, and is null when it was all of them. |
 | `runs.makers(runs)` | S0, hidden | What made each of these runs (whole ids): the operation of the run it is a part of and what that was about, such as a pipeline's name, or else what opened its session, and the notebook. One read for all: a lake table's versions name a run each. A run that history lost is left out. |

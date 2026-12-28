@@ -102,6 +102,18 @@ class _Chosen:
             "stays": [{"why": why, "runs": runs} for why, runs in self.stays.items()],
         }
 
+    def nothing(self, older_than: str, logs: int) -> str:
+        """What is said when no run goes, before it and after it."""
+        but = f" but {logs:,} old log{'' if logs == 1 else 's'}" if logs else ""
+        old = len(self.runs) + sum(self.stays.values())
+        if not old:
+            why = f"no run is older than {older_than}"
+        else:
+            all_ = "run" if old == 1 else "runs"
+            stay = "stays" if old == 1 else "all stay"
+            why = f"the {old:,} {all_} older than {older_than} {stay}"
+        return f"Nothing to delete{but}: {why}."
+
 
 class Gc(Handler):
     """Delete old runs for good, with their logs (toft runs gc --dry-run says which).
@@ -150,13 +162,16 @@ class Gc(Handler):
             chosen = _chosen(cat, before, needed)
             report |= {"size_was": human_size(cat.size()), **chosen.report()}
             if p.dry_run:
-                logs = _old_logs(cat, logs_before)
-                return Outcome(report={"would_remove": len(chosen.runs), "logs": logs, **report})
+                logs, would = _old_logs(cat, logs_before), len(chosen.runs)
+                nothing = {} if would else {"hint": chosen.nothing(p.older_than, logs)}
+                return Outcome(report={"would_remove": would, "logs": logs, **report, **nothing})
             removed, failed = self.remove(cat, chosen.goes, needed)
             logs = _prune(cat, logs_before)
             cat.empty_log()
             said = None if failed else _smaller(cat)
             report |= {"logs": logs, "size": human_size(cat.size())}
+            if not removed and not failed:
+                report["hint"] = chosen.nothing(p.older_than, logs)
         return Outcome(
             Status.PARTIAL if failed else Status.SUCCESS,
             {"removed": removed, **report},
