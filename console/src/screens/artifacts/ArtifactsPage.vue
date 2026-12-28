@@ -22,13 +22,14 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
 import { choicesOf, countIn, DATES, FACETS, questionOf, scopeOf, tagsOf } from './filters'
-import { askCounts, BROKEN } from './ready'
+import { askCounts, BROKEN, useReady } from './ready'
+import { useSaved } from './saved'
 import SavedViews from './SavedViews.vue'
 import type { ArtifactCount, Found, Line } from './shapes'
 import TagChips from './TagChips.vue'
 import { useTags } from './tags'
 import TagsCell from './TagsCell.vue'
-import { COLUMNS, columnsOf, FILTERS, PICKED, TYPED } from './views'
+import { COLUMNS, columnsOf, FILTERS, filtersOf, PICKED, shows, TYPED, viewOf } from './views'
 import { useWords } from './words'
 
 const props = defineProps<{ level: string }>()
@@ -76,6 +77,7 @@ usePoll({ // without a filter it is the same question
   every: () => 30_000,
   key: () => filtered.value,
 })
+const [saved, ready] = [useSaved(props.level), useReady(props.level, whole)]
 const total = computed(() => (counts.value.length ? countIn(counts.value, 'total') : null))
 const words = useWords(props.level)
 const scope = computed(() => scopeOf('artifact', whole.value, name.value, inTenant.value))
@@ -122,7 +124,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
       </div>
       <RouterLink class="button" :to="withQuery(pageIn(level, 'storage', 'doctor'), { of: 'artifacts' })">Broken links in Doctor</RouterLink>
     </div>
-    <SavedViews :level="level" :filters="filters" :whole="whole" @pick="pick" />
+    <SavedViews :level="level" :saved="saved" :ready="ready" :shows="(view) => shows(filters, view, level)" :view-now="() => viewOf(filters)" @pick="(view) => pick(filtersOf(view, level))" />
     <div class="with-aside">
       <aside aria-label="Filters">
         <ChoiceRow

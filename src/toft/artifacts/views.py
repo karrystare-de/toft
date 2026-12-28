@@ -32,6 +32,7 @@ from toft.dispatch import Request
 
 RECENT_KEPT = 20  # the recently opened artifacts a level keeps
 VIEWS_COUNTED = 50  # `saved` counts what at most this many views show
+GONE = "(gone)"  # the name of what a pin or a visit names no more
 LISTED = (*SHOWN, "level", "links", "broken")  # the columns a list may show, those of `wide` too
 # find's params a view's filter takes; its columns and sort are the view's own
 FILTER_KEYS = (*(f.name for f in dataclasses.fields(FindFilters)), "limit")
@@ -122,6 +123,10 @@ class Views(ArtifactsHandler):
                 f"Pass it with --id: toft artifacts views {p.action} --id ID"
                 + ("" if p.action == "visit" else "; for a saved view, pass its NAME instead"),
             )
+        left = cat.view("pin", p.id) if p.action == "unpin" else None
+        if left is not None and levels.find(p.id) is None:  # personal's, which went without it
+            cat.drop_view(left.id)
+            return {"action": "unpin", "id": p.id, "name": GONE}
         found = levels.resolve(p.id)
         ref = found.ref
         if p.action == "pin":
@@ -238,7 +243,7 @@ def listed(levels: Levels) -> Report:
     def artifact(row: ViewRow) -> Report:
         assert row.artifact is not None
         found = levels.find(row.artifact)
-        gone = {"type": "-", "name": "(gone)", "status": "missing", "kind": None}
+        gone = {"type": "-", "name": GONE, "status": "missing", "kind": None}
         shown = gone if found is None else found.shown()
         return {**shown, "id": row.artifact, "at": row.updated_at}
 

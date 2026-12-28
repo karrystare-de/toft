@@ -25,6 +25,8 @@ import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import { countIn, scopeOf } from '../artifacts/filters'
 import { askCounts } from '../artifacts/ready'
+import { useSaved } from '../artifacts/saved'
+import SavedViews from '../artifacts/SavedViews.vue'
 import type { ArtifactCount } from '../artifacts/shapes'
 import TagChips from '../artifacts/TagChips.vue'
 import { useTags } from '../artifacts/tags'
@@ -33,6 +35,8 @@ import { useDocumentChanges } from './changes'
 import KnowledgeTexts from './KnowledgeTexts.vue'
 import NewDocument from './NewDocument.vue'
 import { type Found, type Line, titleOf } from './shapes'
+import UsedCard from './UsedCard.vue'
+import { FILTERS, filtersOf, PICKED, shows, viewOf, whyNoView } from './views'
 import { useDocumentWords } from './words'
 
 const props = defineProps<{ level: string }>()
@@ -40,8 +44,6 @@ const name = computed(() => visible(labelOf(props.level)))
 const inTenant = computed(() => props.level !== 'personal')
 const words = useDocumentWords(props.level)
 
-const PICKED = ['kind', 'stage', 'level', 'status', 'tags'] as const
-const FILTERS = ['title', ...PICKED] as const
 const { filters, pick, clear, one, typing } = useFilters([...PICKED, 'sort'] as const, ['title'])
 const filtered = computed(() => FILTERS.some((filter) => filters.value[filter]))
 const narrowed = computed(() => FILTERS.some((filter) => filter !== 'level' && filters.value[filter]))
@@ -68,8 +70,6 @@ const counts = shallowRef<ArtifactCount[]>([])
 useKept('counts', counts)
 const whole = shallowRef<ArtifactCount[]>([])
 useKept('whole', whole)
-const recent = shallowRef<Line[]>([])
-useKept('recent', recent)
 const DOCUMENTS = { type: 'document', level: 'all' }
 /** What the counts can answer: those of the trash, and of a title, are not theirs. */
 const counted = computed(() => !filters.value.status && !filters.value.title)
@@ -81,13 +81,12 @@ usePoll({
   key: () => JSON.stringify([counted.value, narrow.value]),
 })
 const { now: count } = usePoll({
-  ask: async (signal) => ({
-    whole: await askCounts(props.level, DOCUMENTS, signal),
-    recent: (await get<Found>(inLevel(props.level, 'documents'), { limit: 5 }, signal)).documents,
-  }),
-  got: (answer) => { ({ whole: whole.value, recent: recent.value } = answer) },
+  ask: (signal) => askCounts(props.level, DOCUMENTS, signal),
+  got: (answer) => { whole.value = answer },
   every: () => 30_000,
 })
+const saved = useSaved(props.level)
+const { saved: used } = saved
 const byTheirTitle = () => (loading.value ? null : rows.value.map(({ id }) => id))
 const total = computed(() => (counts.value.length ? countIn(counts.value, 'total') : null))
 const scope = computed(() => scopeOf('document', whole.value, name.value, inTenant.value))
@@ -130,6 +129,10 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
       <KeyButton act="add" look="main" :unavailable="notActive(level)" @press="making = true"><ShapeIcon shape="plus" />New document</KeyButton>
     </div>
     <NewDocument v-if="making" :level="level" :kinds="words.kinds" :kind="filters.kind" @cancel="making = false" />
+    <SavedViews
+      :level="level" :saved="saved" :takes="(view) => !!filtersOf(view, level)" :shows="(view) => shows(filters, view, level)"
+      :view-now="() => viewOf(filters)" :why-not="whyNoView(filters)" @pick="(view) => pick(filtersOf(view, level) ?? {})"
+    />
     <div class="with-aside">
       <aside aria-label="Filters">
         <ChoiceRow v-model="kind" name="Kind" act="kind" :choices="kinds" />
@@ -205,17 +208,7 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
         <p v-if="isTrash" class="muted small">A document goes for good 30 days after it was deleted, the next time the console starts or <TypedCommand :command="`--tenant ${level} docs gc`" /> runs.</p>
         <p v-else-if="inTenant" class="muted small">Personal documents are read-only inside a tenant.</p>
       </div>
-      <aside v-if="recent.length" class="activity" aria-label="Recently changed">
-        <section class="card">
-          <h2>Recently changed</h2>
-          <ul class="recent">
-            <li v-for="line in recent" :key="line.id">
-              <RouterLink :to="openIn(level, { ...line, type: 'document' })">{{ visible(titleOf(line)) }}</RouterLink>
-              <span class="muted small">{{ visible(line.kind) }} Â· <TimeOf :at="line.updated" />{{ line.draft ? ' Â· a draft' : '' }}</span>
-            </li>
-          </ul>
-        </section>
-      </aside>
+      <UsedCard :level="level" :saved="used" />
     </div>
   </section>
 </template>

@@ -40,6 +40,14 @@ def test_the_last_changed_is_first(s):
     assert titles(s.dispatch("docs.list", limit=2)) == ["a", "D"]
 
 
+def test_by_title_personals_stand_by_their_own(s, personal):
+    for level, title in ((s, "Alpha"), (personal, "Beta"), (s, "Zeta"), (personal, "gamma")):
+        new(level, title)
+    assert titles(s.dispatch("docs.list", sort="title")) == [
+        "Alpha", "personal:Beta", "personal:gamma", "Zeta",
+    ]  # fmt: skip
+
+
 def test_each_filter_narrows_the_list(s):
     new(s, "Orders load", kind="runbook", tags=["oracle/scn"])
     new(s, "Orders idea", kind="idea")

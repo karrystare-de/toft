@@ -10182,6 +10182,24 @@ else. Pressed again, as **Unpin**, it takes that back.
   The unlinked mentions share Alt+B with the backlinks: it goes to the backlinks, and from them to the unlinked ones.
   *(A: a key of its own. A document's page has none left. B, taken: the two are a pair, and one key walks both.)*
 
+**The Knowledge home's own places** *(calls, ticket 138)*.
+
+- **Beside its list stand what is pinned and what was opened last,** in place of "Recently changed", which said the
+  first rows of the list again. They are things of any type, as in Ctrl+K: twelve that are pinned, then the eight
+  opened last that are not. What is gone for good is left out. *(A: documents alone. B, taken: what is used daily is
+  a query and two tables beside a note, and this page is where the day's reading begins.)* A level that has pinned
+  nothing says there how that is done.
+- **A saved view of the Knowledge home is one of Artifacts,** of documents alone. There is one set of views by one
+  component: what is saved here has a name, a count and a pin there too, and one of there shows here when this list
+  can show all that it says. One that says more (a date, a word of the description, two kinds) shows on Artifacts
+  alone. *(A: a set of views for each list, which needs another catalog version, and Ctrl+K two sorts of view.)*
+  From Ctrl+K a view opens where it was saved.
+- **One list and one view find the same documents,** in the same order. The page makes the one of the other, and a
+  table of cases holds the server to it (`console/tests/documentviews.json`). So Personal's documents stand by their
+  own titles in a list by title, and no longer all of them under "p".
+- **The trash is no view, and neither is the whole list.** A name that a view of other things has already is refused
+  here, as nobody could see what would be replaced.
+
 **What a document can do** *(calls, ticket 139)*. Nothing of this happens because a document was opened,
 read or saved: each needs a press on that very thing.
 

@@ -85,6 +85,12 @@ def test_a_pin_of_personals_says_so_when_what_it_names_is_gone(home):
         (pin,) = ok(s.read("artifacts.saved"))["pins"]
         assert pin["id"] == f"personal:{theirs}"
         assert (pin["type"], pin["status"], pin["kind"]) == ("-", "missing", None)
+        gone = {"action": "unpin", "id": f"personal:{theirs}", "name": "(gone)"}
+        # or it would stay for good
+        assert views(s, action="unpin", id=f"personal:{theirs}") == gone
+        assert ok(s.read("artifacts.saved"))["pins"] == []
+        err(s.dispatch("artifacts.views", action="unpin", id=f"personal:{theirs}"),
+            "ARTIFACT_NOT_FOUND")  # fmt: skip
 
 
 def test_recent_artifacts_keep_the_newest_twenty(s):

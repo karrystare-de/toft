@@ -552,10 +552,14 @@ address for good, stop the console and delete `console.json`.
   heading. Two letters or more are looked for in the texts too: under the documents whose title has them stand
   those whose text has them, each with its line, and none stands in both. `↓` walks through both, and `Enter`
   opens a text at that line. A draft is found once it is a version, and what is in the trash by its title alone.
-  **New document** (`Alt`+`N`) makes one from its kind's template and opens it, for an initiative of the level if
-  you pick one. **In the trash** shows until when each can be restored. The console deletes for good what is over its 30
-  days (`toft docs gc`) each time it starts, in personal and every tenant that is not archived. A
-  level where that fails stops nothing: the terminal says so, and so does its trash.
+  - **Save current view** (`Alt`+`E`) keeps the filters and the order by a name, over the list from then on; the
+    one that shows can be pinned for Ctrl+K, or deleted. It is a view of Artifacts too, of documents alone.
+  - Beside the list stand what is **Pinned** in this level, whatever it is, and what was **Opened last**.
+  - **New document** (`Alt`+`N`) makes one from its kind's template and opens it, for an initiative of the level
+    if you pick one.
+  - **In the trash** shows until when each can be restored. The console deletes for good what is over its 30
+    days (`toft docs gc`) each time it starts, in personal and every tenant that is not archived. A level where
+    that fails stops nothing: the terminal says so, and so does its trash.
 - **Templates** (screen 14, `G` then `M`) lists what a new document of each kind starts with, and whether that
   is toft's built-in one or the level's own. Open one to change its text, its sections and its fields.
   What you type is kept as a draft and is no template before **Save** (`Ctrl`+`S`). A document that is

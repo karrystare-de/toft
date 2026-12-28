@@ -481,7 +481,8 @@ promote and a copy into another level leave it. An archived tenant keeps nothing
 list shows), pinned artifacts, and the 20 artifacts opened last. A view whose filter `find`
 would refuse is refused, so a saved one always runs; saving a name again replaces it. Its columns
 may be those of a wide list too (`level`, `links`, `broken`), which the console shows. `pin NAME`
-pins a view (it goes before the others), `pin --id ID` an artifact.
+pins a view (it goes before the others), `pin --id ID` an artifact. A pin goes with its artifact; one
+of Personal's that is gone reads `(gone)` in a tenant, and `unpin --id` takes it out by its id.
 
 ```sh
 toft --tenant acme artifacts views save weekly --filter type=scope --filter tags=finance \
