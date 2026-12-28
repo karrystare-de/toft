@@ -643,13 +643,20 @@ def test_no_name_is_in_run_history_a_log_or_a_temp_scope(s, shop, postgres, capl
             assert MARK.encode() not in file.read_bytes(), file
 
 
-def test_what_is_kept_holds_no_default_no_setting_and_no_user(s, shop, postgres):
-    ok(s.dispatch("db.load_names", profile=shop))
-    ok(s.dispatch("db.load_columns", profile=shop, table=number_of(s, shop, "orders")))
+def test_what_is_kept_holds_no_default_no_setting_and_no_user(s, postgres):
+    # each setting has letters that no digest has: where the profile points is kept as one, and
+    # one in seventy held a host named db2 by chance
+    settings = {"host": "host-of-shop", "database": "shop-data", "user": "shop-user"}
+    postgres.user = settings["user"]
+    add_profile(s, "warehouse", "postgres", secret=postgres.password, settings=settings)
+    ok(s.dispatch("db.load_names", profile="warehouse"))
+    number = number_of(s, "warehouse", "orders")
+    ok(s.dispatch("db.load_columns", profile="warehouse", table=number))
     s.close()
     held = b"".join(p.read_bytes() for p in catalog_file().parent.glob("db.sqlite*"))
-    for word in (b"nextval", b"db2", postgres.password.encode(), b"add_order", b"order_seq"):
-        assert word not in held, word
+    assert b"orders" in held
+    for word in ("nextval", "add_order", "order_seq", postgres.password, *settings.values()):
+        assert word.encode() not in held, word
 
 
 def test_an_archived_tenant_reads_its_names_and_loads_none(local, s):
