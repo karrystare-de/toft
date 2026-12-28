@@ -72,7 +72,14 @@ from typing import Any, Protocol
 
 import toft
 from toft import modules
-from toft.api import CursorSteps, Facade, command_groups, facade_result, raise_or_warn
+from toft.api import (
+    CursorSteps,
+    Facade,
+    command_groups,
+    facade_result,
+    raise_or_warn,
+    show_tables,
+)
 from toft.contracts import ExecutionResult, Issue
 from toft.core.catalog import brief_waits
 from toft.core.config import ModuleConfig
@@ -182,13 +189,16 @@ def _shown(value: Any) -> str:
     return str(value)
 
 
+def _shell() -> Any:
+    """IPython's shell when this process is one of its own, else None."""
+    get_ipython = getattr(sys.modules.get("IPython"), "get_ipython", None)
+    return get_ipython() if get_ipython is not None else None
+
+
 def notebook_path() -> str | None:
     """The notebook this kernel runs, when the kernel can tell: VS Code names it in the
     kernel's namespace, JupyterLab in a variable the kernel sets. None for a script."""
-    ipython = sys.modules.get("IPython")
-    get_ipython = getattr(ipython, "get_ipython", None)
-    shell = get_ipython() if get_ipython is not None else None
-    found = (getattr(shell, "user_ns", None) or {}).get(VS_CODE_NOTEBOOK)
+    found = (getattr(_shell(), "user_ns", None) or {}).get(VS_CODE_NOTEBOOK)
     if isinstance(found, str) and found:
         return found
     return os.environ.get(JUPYTERLAB_NOTEBOOK) or None
@@ -1694,6 +1704,7 @@ def init(
         if previous is not None:
             previous.close()
     session._works_here()
+    show_tables(_shell())
     return session
 
 

@@ -113,6 +113,23 @@ def html_table(header: Sequence[str], body: Sequence[Sequence[Any]], more: int =
     return "\n".join(out)
 
 
+def table_html(table: pyarrow.Table) -> str:
+    """The first HTML_ROWS rows of an Arrow table, as a notebook shows them."""
+    shown = table.slice(0, HTML_ROWS)
+    body = list(zip(*(column.to_pylist() for column in shown.columns), strict=True))
+    return html_table(table.column_names, body, table.num_rows - shown.num_rows)
+
+
+def show_tables(shell: Any) -> None:
+    """Have the notebook of `shell`, an IPython one, show an Arrow table as `table_html` does. A
+    fetch returns one, which is its schema and its columns as text otherwise. What the notebook's
+    owner chose for tables before stays."""
+    formatters = getattr(getattr(shell, "display_formatter", None), "formatters", None) or {}
+    shows = formatters.get("text/html")
+    if shows is not None and shows.for_type_by_name("pyarrow.lib", "Table") is None:
+        shows.for_type_by_name("pyarrow.lib", "Table", table_html)
+
+
 def pandas() -> Any:
     """The pandas module; NOT_INSTALLED when it is not installed (toft never needs it)."""
     try:
@@ -274,12 +291,7 @@ class Previewed(Item):
 
     def _repr_html_(self) -> str:
         report = super()._repr_html_()
-        if self._preview is None:
-            return report
-        names = self._preview.column_names
-        rows = self._preview.slice(0, HTML_ROWS).to_pylist()
-        body = [[r.get(c) for c in names] for r in rows]
-        return f"{report}\n{html_table(names, body, self._preview.num_rows - len(rows))}"
+        return report if self._preview is None else f"{report}\n{table_html(self._preview)}"
 
 
 class Rows(_Table, Sequence[dict[str, Any]]):
