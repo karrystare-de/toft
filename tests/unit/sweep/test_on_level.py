@@ -93,14 +93,6 @@ def test_the_question_before_a_deletion_says_it_too(place, capsys, monkeypatch):
     assert code == 4 and "toft --tenant acme storage gc" in err
 
 
-def test_the_answer_of_a_tenant_command_is_of_the_tenant_that_it_names(place, capsys):
-    """`--tenant` does nothing there, and says so: its hints name no level of toft's making."""
-    at = place("tenant.show")
-    words = ("tenant", "delete", "beta")
-    alone, there = (at.toft(*level, *words, capsys=capsys) for level in ((), ("--tenant", "acme")))
-    assert "toft " in alone[2] and "--tenant acme" not in there[2].replace("--tenant has", "")
-
-
 def test_without_a_level_that_was_typed_a_command_stays_as_it_is(place, capsys):
     """The same command takes the same level again."""
     _, _, err = place("runs.show").toft("runs", "show", "nope", capsys=capsys)

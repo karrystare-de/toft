@@ -557,16 +557,35 @@ def test_a_dry_run_says_which_would_be_taken_and_which_replaced(filled, name, se
     secrets.entries.pop(entry(filled, secrets, "crm"))
     ok(filled.dispatch("vault.edit", name="erp", secret=NEWER))
     before, profiles = dict(secrets.entries), ok(filled.dispatch("vault.list"))
-    said = ok(take(filled, name, dry_run=True))
+    looked = take(filled, name, dry_run=True)
+    said = ok(looked)
     assert (said["restored"], said["replaced"], said["kept_secrets"]) == (["crm"], [], ["erp"])
     for profile, replaced in (("erp", ["erp"]), ("crm", [])):  # crm's is not there now
         one = ok(take(filled, name, profile=profile, dry_run=True))
         assert (one["dry_run"], one["profile"], one["replaced"]) == (True, profile, replaced)
     failed(take(filled, name, profile="epr", dry_run=True), "SECRET_NOT_IN_BACKUP")
     assert secrets.entries == before and ok(filled.dispatch("vault.list")) == profiles
-    assert ok(take(filled, name)) == {**said, "dry_run": False}
+    done = take(filled, name)
+    assert ok(done) == {**said, "dry_run": False}
+    assert looked.warnings == done.warnings  # it says of none that it has no secret, as it gets one
     assert ok(take(filled, name, profile="erp"))["replaced"] == ["erp"]
     assert ok(take(filled, name, profile="erp"))["replaced"] == []  # it has the very one now
+
+
+@pytest.mark.parametrize("one", [{}, {"profile": "crm"}])
+def test_a_dry_run_notes_no_secret_of_a_profile_that_had_none(filled, name, secrets, one):
+    def noted() -> int:
+        with closing(sqlite3.connect(level() / "catalogs/vault.sqlite")) as con, con:
+            return con.execute("SELECT has_secret FROM profiles WHERE name = 'crm'").fetchone()[0]
+
+    ok(without(filled, name))
+    secrets.entries.pop(entry(filled, secrets, "crm"))
+    with closing(sqlite3.connect(level() / "catalogs/vault.sqlite")) as con, con:
+        con.execute("UPDATE profiles SET has_secret = 0 WHERE name = 'crm'")
+    ok(take(filled, name, dry_run=True, **one))
+    assert noted() == 0
+    ok(take(filled, name, **one))
+    assert noted() == 1
 
 
 def test_a_secret_whose_profile_is_gone_is_told_for_what_it_is(filled, name, secrets):
