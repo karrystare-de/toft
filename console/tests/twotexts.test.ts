@@ -158,6 +158,22 @@ describe('one document on both sides', () => {
     await later(3000)
     expect(has[ONE]?.text).toBe('one\r\ntwo\r\n HELLOthree\n')
   })
+  it('keeps what one side has as somebody types in the other one, whose editor could not take it', async () => {
+    const page = await both(ONE)
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const broken = vi.spyOn(editor(page, 1), 'dispatch').mockImplementation(() => { throw new RangeError('no such place') })
+    type(page, 0, 'Left.')
+    broken.mockRestore()
+    await settled()
+    expect([texts(page), page.text.match(/The editor did not take what you typed last/g)?.length]).toEqual([['# One\n\nFirst line.\nLeft.', '# One\n\nFirst line.\n'], 2])
+    type(page, 1, '!') // it has the text again with that
+    await settled()
+    expect([texts(page), page.text.includes('did not take')]).toEqual([Array(2).fill('# One\n\nFirst line.\nLeft.'), false])
+    type(page, 1, ' Right.')
+    type(page, 0, ' Both.')
+    await later(3000)
+    expect([texts(page), has[ONE]?.text]).toEqual([Array(2).fill('# One\n\nFirst line.\nLeft. Right. Both.'), '# One\n\nFirst line.\nLeft. Right. Both.'])
+  })
   it('is saved by either, once, and both say so', async () => {
     const page = await both(ONE)
     type(page, 0, 'More.')

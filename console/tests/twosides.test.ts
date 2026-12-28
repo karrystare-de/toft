@@ -78,6 +78,74 @@ describe('a letter that breaks another side', () => {
     keeper.leave(second)
     expect([keeper.state.untaken, keeper.fails()]).toEqual([false, false])
   })
+  it('stays, as somebody types in the side that could not take it, which has an older text', async () => {
+    const [first, second] = sides
+    second.breaks = 'all'
+    first.types(' two')
+    second.types('!')
+    expect([all(), keeper.text(), keeper.state.untaken]).toEqual([['one two', 'one!', 'one two'], 'one two', true])
+    await later(3000)
+    expect([server.text, keeper.state.untaken]).toEqual(['one two', true])
+    second.breaks = 'nothing'
+    second.types('?') // it has the text again, and takes what comes after that
+    expect([all(), keeper.state.untaken]).toEqual([['one two', 'one two', 'one two'], false])
+    second.types(' three')
+    await later(3000)
+    expect([all(), server.text]).toEqual([['one two three', 'one two three', 'one two three'], 'one two three'])
+  })
+  it('stays, as the sides that have it are closed', async () => {
+    const [first, second, third] = sides
+    second.breaks = 'all'
+    first.types(' two')
+    keeper.leave(first)
+    keeper.leave(third)
+    expect([keeper.text(), second.its]).toEqual(['one two', 'one'])
+    second.types('!')
+    await later(3000)
+    expect([server.text, keeper.text(), keeper.state.untaken]).toEqual(['one two', 'one two', true])
+    expect(new Side().in(keeper).its).toBe('one two')
+  })
+  it('of somebody else stays too, that the side which was typed in last could not take', async () => {
+    const [first, second] = sides
+    first.types(' two')
+    await later(3000)
+    first.breaks = 'all'
+    server.text = 'theirs'
+    server.edit = 50
+    keeper.seen(server.shown())
+    expect([all(), keeper.text(), keeper.state.untaken]).toEqual([['one two', 'theirs', 'theirs'], 'theirs', true])
+    first.types('!')
+    second.types(' too')
+    await later(3000)
+    expect([server.text, keeper.text()]).toEqual(['theirs too', 'theirs too'])
+  })
+  it('stays, whichever side breaks, is mended, closed or opened, in any order', async () => {
+    for (let seed = 1; seed <= 60; seed += 1) {
+      let state = seed * 7919 + 17
+      const chance = (n: number) => { state = (state * 1103515245 + 12345) % 2147483648; return Math.floor(state / 65536) % n }
+      server = new Server()
+      vi.stubGlobal('fetch', server.fetch)
+      keeper = kept()
+      const open = [new Side().in(keeper), new Side().in(keeper)]
+      let is = 'one'
+      for (let step = 0; step < 40; step += 1) {
+        const one = open[chance(open.length)] as Side
+        const breaks = (['nothing', 'echo', 'all'] as const)[chance(3)] ?? 'nothing'
+        const what = chance(10)
+        if (what < 5) {
+          if (one.its === is) is += ` ${step}` // else it has an older text, and is given this one
+          one.types(` ${step}`)
+        } else if (what < 7) one.breaks = breaks
+        else if (what === 7 && open.length > 1) { keeper.leave(one); open.splice(open.indexOf(one), 1) }
+        else if (what === 8 && open.length < 4) open.push(Object.assign(new Side(), { breaks }).in(keeper))
+        else await later(chance(4000))
+        expect([keeper.text(), keeper.state.untaken], `seed ${seed}, step ${step}`).toEqual([is, open.some(({ its }) => its !== is)])
+      }
+      await later(5000)
+      expect(server.text, `seed ${seed}`).toBe(is)
+      keeper.drop()
+    }
+  })
   it('is in a side that was made before it, and comes in after it', () => {
     const late = new Side()
     sides[0].types(' two')

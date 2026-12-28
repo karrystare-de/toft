@@ -166,7 +166,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   let editor: Editing | null = null // the one that was typed in last
   const untaken = new Set<Editing>() // the ones that hold not all that was typed in them
   const behind = new Set<Editing>() // and those that broke as they were to show what this holds
-  let last = first.text ?? '' // the text, while no editor has it
+  let last = first.text ?? '' // the text, while no editor has it, or the one that had it is behind
   let known = { text: last, edit: first.edit } // what the document held when it last said so
   // The edit of the document that the text here was made from. It has all that toft changed in the
   // text until then, and nothing it changed later: that came as more was typed (`baseOf`).
@@ -190,7 +190,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   let queue: Promise<unknown> = Promise.resolve()
   let timer: number | undefined
 
-  const text = () => editor?.text() ?? last
+  const text = () => (editor && !behind.has(editor) ? editor.text() : last)
   const isChanged = () => typedNo !== keptNo
   /** The text to send now, and its number. */
   const taken = (): [its: string, no: number] => {
@@ -444,10 +444,10 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     isAt: (edit) => known.edit === edit && known.text === text(),
     leftAt: () => at('left'),
     attach(given) {
-      if (editor && given.text() !== text()) given.show(text()) // it was typed on as this one opened
-      editor ??= given
       open.set(given, given)
       left = false
+      if (given.text() !== text()) goesTo(given, text) // it was typed on as this one opened
+      editor ??= given
       if (!turns) rest()
     },
     stay(page) {
@@ -456,6 +456,9 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       if (!turns) rest()
     },
     typed(by, made) {
+      // its text is an older one: kept, it would take away what the other sides have. It gets the text again, and
+      // takes letters once it has that; until then it is said that it doesn't
+      if (by && behind.has(by)) return goesTo(by, text)
       if (by) editor = by
       // it counts before the other sides hear of it: one of them may break, and it is to be kept all the same
       typedAt = Date.now()

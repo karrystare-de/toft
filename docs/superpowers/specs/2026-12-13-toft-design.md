@@ -10364,7 +10364,8 @@ a text opens on its own side. Swapping sides takes what was typed along.
 - **The second side knows what the first one does,** before the server answers it: it opens where the cursor is there,
   that line in sight with some under it, and what can't be typed in on one side can't on the other.
 - **A letter is kept before the other side hears of it.** Should that one's editor break, it is given the whole text; if
-  that fails too, the saved line says so until it has the text or is closed.
+  that fails too, the saved line says so until it has the text or is closed. What is typed in that side meanwhile is not
+  taken: its older text would come in the place of what the other one has. It gets the text again with each letter.
 - **Alt+V goes back into the text** that its reader left on that side, as it goes back to the row of a list.
 - **Two tabs of the browser are still two writers:** both texts are kept as versions there, and the page asks.
 - **What concerns both is said once:** that the text was changed elsewhere, or that a name in it is another one now. The
