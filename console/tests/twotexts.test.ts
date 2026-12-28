@@ -141,6 +141,21 @@ describe('one document on both sides', () => {
     type(page, 0, 'five')
     expect(mine?.text()).toBe('one\r\ntwo\nthree\r\nfour\r\nfive')
   })
+  it('keeps what is typed after a line with an odd end was deleted on the other side', async () => {
+    const page = await both(ONE)
+    has[ONE] = { ...has[ONE] as Kept, text: 'one\r\ntwo\r\nthree\n', edit: 9 }
+    await later(12_000)
+    editor(page, 0).dispatch({ changes: { from: 8, to: 14 }, userEvent: 'delete' })
+    type(page, 1, ' HELLO')
+    type(page, 0, ' there')
+    await later(3000)
+    expect([texts(page), has[ONE]?.text]).toEqual([['one\ntwo\n HELLO there', 'one\ntwo\n HELLO there'], 'one\r\ntwo\r\n HELLO there'])
+    undo(editor(page, 0))
+    undo(editor(page, 0))
+    expect(texts(page)).toEqual(['one\ntwo\n HELLOthree\n', 'one\ntwo\n HELLOthree\n'])
+    await later(3000)
+    expect(has[ONE]?.text).toBe('one\r\ntwo\r\n HELLOthree\n')
+  })
   it('is saved by either, once, and both say so', async () => {
     const page = await both(ONE)
     type(page, 0, 'More.')

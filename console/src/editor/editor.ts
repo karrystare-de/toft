@@ -5,7 +5,7 @@
 // Content-Security-Policy allows; in the page itself they would be <style> elements, which it
 // refuses. What the page listens for finds the editor's own elements by `composedPath`.
 import {
-  copyLineDown, copyLineUp, deleteLine, history, historyKeymap, indentLess, indentMore, insertNewline, isolateHistory,
+  copyLineDown, copyLineUp, deleteLine, historyKeymap, indentLess, indentMore, insertNewline, isolateHistory,
   moveLineDown, moveLineUp, redo, simplifySelection, standardKeymap, undo,
 } from '@codemirror/commands'
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search'
@@ -261,7 +261,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       doc,
       selection: { anchor: cursor },
       extensions: [
-        exact(ends), history(), standing, language === 'sql' ? [words, sql(engine), sqlBox(!!chooses), offers, wants ? wanting(wants) : [], held] : [picked, follow ? links(follow, !!peeks) : [], peeks ? peeking({ ...peeks, open: follow }) : [], naming ? linkNames(naming) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies, tasks }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
+        exact(ends), standing, language === 'sql' ? [words, sql(engine), sqlBox(!!chooses), offers, wants ? wanting(wants) : [], held] : [picked, follow ? links(follow, !!peeks) : [], peeks ? peeking({ ...peeks, open: follow }) : [], naming ? linkNames(naming) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies, tasks }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
         takes ? files(takes, asks) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keymap.of(back ? [{ key: 'Mod-z', run: back }, { mac: 'Ctrl-z', run: back }] : []), hearsLit ? lit(hearsLit) : [], pageFinds ? [keymap.of([{ mac: 'Cmd-f', run: openSearchPanel, scope: 'editor search-panel' }]), keysBut('Mod-f', 'Ctrl-f')] : keysBut(), look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), underHeader(box), forNobody,

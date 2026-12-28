@@ -1,9 +1,9 @@
 // A text in the editor, and back, letter for letter. The editor holds lines, and tells no line
 // end from another: here is how each line ends. Most end alike, and so does each new one; the
 // others are marked, and a mark goes and comes back (undo) with the line end it is on.
-import { invertedEffects } from '@codemirror/commands'
+import { history, invertedEffects } from '@codemirror/commands'
 import {
-  type ChangeSet, type EditorState, type Extension, RangeSet, RangeSetBuilder, RangeValue, StateEffect, StateField, Text, Transaction,
+  type ChangeDesc, ChangeSet, type EditorState, type Extension, RangeSet, RangeSetBuilder, RangeValue, StateEffect, StateField, Text, Transaction,
   type TransactionSpec,
 } from '@codemirror/state'
 import { EditorView, type ViewUpdate } from '@codemirror/view'
@@ -27,9 +27,24 @@ interface Ends {
   odd: RangeSet<Odd>
 }
 interface Place { at: number; end: End }
+/** The marks that went with what was deleted, where they stand once it is taken back, and `back`, the change that
+ * does that. */
+interface Gone { places: Place[]; back: ChangeDesc }
 
-const again = StateEffect.define<Place[]>({
-  map: (places, changes) => places.map(({ at, end }) => ({ at: changes.mapPos(at, 1), end })),
+/** CodeMirror's history maps this in two ways, and has one word for both: by a change that comes after it, as an
+ * effect is mapped everywhere (one step joins another, `ChangeSet`), and by one that was made to the text as it is
+ * now, before anything is taken back (somebody else's, a `ChangeDesc`). A place is of the text after `back`, so for
+ * the second it is moved by what that change is there. */
+const again = StateEffect.define<Gone>({
+  map({ places, back }, changes) {
+    const isAfter = changes instanceof ChangeSet
+    if (changes.length !== (isAfter ? back.newLength : back.length)) return undefined // the marks alone are lost
+    const by = isAfter ? changes : changes.mapDesc(back, true)
+    return {
+      places: places.map(({ at, end }) => ({ at: by.mapPos(at, 1), end })),
+      back: isAfter ? back.composeDesc(changes.desc) : back.mapDesc(changes),
+    }
+  },
 })
 const others = StateEffect.define<Ends>()
 
@@ -41,22 +56,36 @@ const field = StateField.define<Ends>({
       if (effect.is(others)) ({ own, odd } = effect.value)
       if (!effect.is(again)) continue
       const isEnd = (at: number) => at < newDoc.length && newDoc.lineAt(at).to === at
-      const add = effect.value.filter(({ at, end }) => end !== own && isEnd(at)).map(({ at, end }) => ODD[end].range(at, at + 1))
+      const add = effect.value.places.filter(({ at, end }) => end !== own && isEnd(at)).map(({ at, end }) => ODD[end].range(at, at + 1))
       odd = odd.update({ add, sort: true, filter: (from) => !add.some((one) => one.from === from) })
     }
     return own === ends.own && odd === ends.odd ? ends : { own, odd }
   },
 })
 
-/** A change that is taken back brings the marks back that went with it. */
-const marksToo = invertedEffects.of(({ changes, startState }) => {
+/** The marks that go with the changes of `tr`. */
+function goneWith({ changes, startState }: Transaction): Place[] {
   const gone: Place[] = []
   changes.iterChangedRanges((start, end) => {
     startState.field(field).odd.between(start, end, (from, to, { end: how }) => {
       if (from >= start && to <= end) gone.push({ at: from, end: how })
     })
   })
-  return gone.length ? [again.of(gone)] : []
+  return gone
+}
+/** A change that is taken back brings the marks back that went with it. */
+const marksToo = invertedEffects.of((tr) => {
+  const places = goneWith(tr)
+  return places.length ? [again.of({ places, back: tr.changes.invertedDesc })] : []
+})
+/** Whether marks went with the last change of its reader's own. Such a one is a step of its own: joined with
+ * another, `back` would not be what takes the two of them back. */
+const wentLast = StateField.define<boolean>({
+  create: () => false,
+  update: (was, tr) => (tr.docChanged && tr.annotation(Transaction.addToHistory) !== false ? goneWith(tr).length > 0 : was),
+})
+const steps = history({
+  joinToEvent: (tr, isBeside) => isBeside && !tr.startState.field(wentLast) && !goneWith(tr).length,
 })
 
 /** Of a long text only a part is drawn, with a gap above it. When the browser adds several lines at
@@ -75,8 +104,8 @@ const breakOfTheGap = EditorView.inputHandler.of((view, from, to, text, insert) 
   return true
 })
 
-/** Keeps how each line ends, from what `opening` found. */
-export const exact = (own: Ends): Extension => [field.init(() => own), marksToo, breakOfTheGap]
+/** Keeps how each line ends, from what `opening` found, and what can be taken back. */
+export const exact = (own: Ends): Extension => [field.init(() => own), marksToo, wentLast, steps, breakOfTheGap]
 
 /** The lines of `text`, and how they end. */
 export function opening(text: string): { doc: Text; own: Ends } {

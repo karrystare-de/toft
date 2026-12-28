@@ -105,8 +105,8 @@ export interface Keeper extends Closing {
   stay: (page: object) => void
   /** The writer changed the text, in the editor `by`: the others do what was `made` there. */
   typed: (by?: Editing, made?: Typed) => void
-  /** The editor holds not all that was typed; or, after that, it does. */
-  missed: (is: boolean) => void
+  /** The editor `by` holds not all that was typed in it; or, after that, it does. */
+  missed: (is: boolean, by?: Editing) => void
   /** What the document is now: its text is shown if it is a newer one, and nothing here waits.
    * True when it took the place of the one in the editor, and it says more than another title
    * in its links (`State.renames`). */
@@ -155,6 +155,8 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   let { title } = first
   const open = new Map<object, Editing | null>() // the pages and the editors of it
   let editor: Editing | null = null // the one that was typed in last
+  const untaken = new Set<Editing>() // the ones that hold not all that was typed in them
+  const behind = new Set<Editing>() // and those that broke as they were to show what this holds
   let last = first.text ?? '' // the text, while no editor has it
   let known = { text: last, edit: first.edit } // what the document held when it last said so
   // The edit of the document that the text here was made from. It has all that toft changed in the
@@ -222,8 +224,29 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   }
   function show(its: string) {
     last = its
-    for (const one of open.values()) one?.show(its)
+    for (const one of open.values()) if (one) goesTo(one, () => its)
   }
+  /** `one` does what was `made` in another editor, so its cursor and its undo stay with their words; or, with
+   * nothing said, or when that breaks it, it is given the whole text. A fault of that editor is its own: nobody
+   * else hears less for it, and what can't be shown there is said. */
+  function goesTo(one: Editing, its: () => string, made?: Typed) {
+    if (made && one.echo && !behind.has(one)) {
+      try {
+        return one.echo(made)
+      } catch (error) {
+        console.error(error)
+      }
+    }
+    try {
+      one.show(its())
+      behind.delete(one)
+    } catch (error) {
+      console.error(error)
+      behind.add(one)
+    }
+    tellsUntaken()
+  }
+  function tellsUntaken() { state.untaken = [...untaken, ...behind].some((one) => open.has(one)) }
   /** The editor has the text the document has after a change that toft made in it. */
   function shows(its: string, why: 'renames' | 'carries') {
     show(its)
@@ -422,23 +445,24 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       if (!turns) rest()
     },
     typed(by, made) {
-      if (by) {
-        editor = by
-        for (const one of open.values()) {
-          if (!one || one === by) continue
-          if (made && one.echo) one.echo(made)
-          else one.show(by.text())
-        }
-      }
+      if (by) editor = by
+      // it counts before the other sides hear of it: one of them may break, and it is to be kept all the same
       typedAt = Date.now()
       if (typedNo === sentNo) changedAt = typedAt
       const isWaiting = isChanged() && !state.stuck
       typedNo += 1
-      if (isWaiting) return // it is on its way already
-      state.stuck = false
-      if (!turns) rest()
+      if (!isWaiting) { // else it is on its way already
+        state.stuck = false
+        if (!turns) rest()
+      }
+      if (by) for (const one of open.values()) if (one && one !== by) goesTo(one, () => by.text(), made)
     },
-    missed(is) { state.untaken = is },
+    missed(is, by = editor ?? undefined) {
+      if (!by) return
+      if (is) untaken.add(by)
+      else untaken.delete(by)
+      tellsUntaken()
+    },
     seen(now) {
       if (now.id !== state.id) return false // it goes on as a new one
       title = now.title
@@ -506,10 +530,8 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       last = text()
       if (by) open.delete(by)
       else open.clear()
-      if (!by || by === editor) {
-        editor = [...open.values()].find((one) => one) ?? null
-        state.untaken = false
-      }
+      if (!by || by === editor) editor = [...open.values()].find((one) => one) ?? null
+      tellsUntaken()
       if (open.size) return
       left = true
       if (!turns) rest()
