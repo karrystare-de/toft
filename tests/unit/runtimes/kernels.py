@@ -37,7 +37,7 @@ from toft.modules import MODULES
 from toft.runtimes.catalog import RuntimeCatalog
 from toft.session import Session
 from toft.sessions.catalog import SessionsCatalog
-from toft.sessions.jobs import JobEffectApplied, JobEnded, JobTold
+from toft.sessions.jobs import JobEffectsApplied, JobEnded, JobTold
 from toft.testing import MemorySecrets
 from toft.vault.configs import VaultConfig
 from toft_pipeline.catalog import PipelineCatalog
@@ -184,8 +184,8 @@ def halt_at(step: str | None) -> None:
 # whether main is to halt after it or before it
 TELLING: dict[str, tuple[Any, str, bool]] = {
     "taken": (JobEnded, "on_handle", True),
-    "effect done": (JobEffectApplied, "on_handle", False),
-    "effect kept": (JobEffectApplied, "on_handle", True),
+    "effect done": (JobEffectsApplied, "on_handle", False),
+    "effect kept": (JobEffectsApplied, "on_handle", True),
     "untold": (RecordRun, "on_handle", False),
     "indexed": (PipelineCatalog, "end_run", True),
     "unlinked": (Link, "on_handle", False),

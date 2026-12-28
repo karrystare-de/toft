@@ -26,14 +26,16 @@ from typing import Any
 import pytest
 
 import toft_echo
+from toft import testing
 from toft.cli.main import main
-from toft.contracts import ExecutionResult
+from toft.contracts import ExecutionResult, RuntimeResult, Ticket
 from toft.core.paths import FILES
 from toft.core.processes import Liveness, liveness
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Dispatcher, NullRunStore, finishing
+from toft.dispatch import Dispatcher, NullRunStore, Outcome, RuntimeCall, apply, finishing
+from toft.dispatch.apply import Progress, apply_result
 from toft.dispatch.jobs import LOG_FILE, RESULT_FILE
-from toft.runtimes.jobs import MAX_TRIES
+from toft.runtimes.jobs import MAX_TRIES, keep_effects, take_end
 from toft.session import Session
 from toft.sessions import MODULE as SESSIONS
 from toft.sessions import catalog as sessions_catalog
@@ -764,6 +766,105 @@ def test_ctrl_c_in_a_call_leaves_the_job_to_the_session_s_next_one(s, monkeypatc
         assert left_in_temp() == NOTHING and jobs() == []
 
 
+class _Applies(testing._LeftJobs):
+    """A kernel that has its job's result too: it took the job's end, and applies what the job
+    asked for as main does, until `dies` ends it."""
+
+    dies: Callable[[], contextlib.AbstractContextManager[Any]]
+
+    def send(self, ticket: Ticket, value: Any) -> tuple[RuntimeResult, Any]:
+        result, given = super().send(ticket, value)
+        self.result = (ticket, result)
+        return result, given
+
+    def execute(self, call: RuntimeCall) -> Outcome:
+        done = super().execute(call)
+        ticket, result = self.result
+        with contextlib.suppress(Died, KeyboardInterrupt), type(self).dies():
+            assert take_end(self.context, ticket.ticket_id, "done")
+            keep = keep_effects(self.context, ticket.ticket_id)
+            apply_result(self.context, ticket, result, Progress({}, keep))
+        return done
+
+
+def killed_as_it_applied(s: Session, dies: Callable[[], Any], operation: str, **params: Any) -> str:
+    """`killed_mid_job`, of a kernel that lived until `dies` ended it. The run's id."""
+    applies = type("_AppliesUntil", (_Applies,), {"dies": staticmethod(dies)})
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(testing, "_LeftJobs", applies)
+        return killed_mid_job(s, operation, **params)
+
+
+@pytest.mark.parametrize("part", [2, 100])
+@pytest.mark.parametrize("ends", [dying, stopped], ids=["killed", "Ctrl-C"])
+def test_a_kernel_that_ends_as_it_writes_a_job_s_files_is_carried_on(box, monkeypatch, ends, part):
+    """Wherever it was: what it had moved is told as written and never written again, the rest is
+    moved now, and the next session's own death in the middle of it changes nothing."""
+    monkeypatch.setattr(apply, "PART", part)
+    box_files = {f"{n}.csv": f"{n}" for n in range(3)}
+    remote = next(m for m in box._specs if m.name == "remote")
+    remote.handlers[0].box.files = {name: text.encode() for name, text in box_files.items()}
+    at, whole = 0, False
+    while not whole:
+        at += 1
+        ok(box.dispatch("storage.create", scope=f"s{at}", classification="internal"))
+        seen: list[list[str]] = []
+
+        def dies(at: int = at, seen: list[list[str]] = seen) -> Any:
+            return _watched(ends(at), seen)
+
+        run_id = killed_as_it_applied(box, dies, "remote.download", name="*.csv", to_scope=f"s{at}")
+        (steps,) = seen
+        whole = len(steps) < at
+        there = files(f"s{at}")
+        with contextlib.suppress(Died), dying(6):
+            finish_left_jobs(box)
+        finish_left_jobs(box)
+        run, where = shown(box, run_id), f"step {at}: {'none' if whole else steps[at - 1]}"
+        assert (run["status"], codes(run)) == ("success", []), where
+        assert files(f"s{at}") == box_files and there.items() <= box_files.items(), where
+        assert jobs() == [] and finish_left_jobs(box) == [], where
+        with other_session() as other:
+            a_sweep(other)
+        assert left_in_temp() == NOTHING, where
+    assert at > 8
+
+
+@contextlib.contextmanager
+def _watched(ending: Any, seen: list[list[str]]) -> Iterator[None]:
+    with ending as steps:
+        seen.append(steps)
+        yield
+
+
+def test_the_owner_s_change_to_a_file_the_dead_kernel_wrote_stays(box):
+    """It wrote the file and died before it said so: the next session must not write it again."""
+
+    def dies() -> Any:
+        return dying_before("b.csv")
+
+    run_id = killed_as_it_applied(box, dies, "remote.download", name="*.csv", to_scope="raw")
+    assert files() == {"a.csv": "one"}
+    ok(
+        box.dispatch(
+            "storage.write_file", b"mine", scope="raw", path="a.csv", if_exists="overwrite"
+        )
+    )
+    (collected,) = finish_left_jobs(box)
+    assert collected["status"] == "success" and codes(shown(box, run_id)) == []
+    assert files() == {"a.csv": "mine", "b.csv": "two"}
+    assert [(row["to_name"], row["action"]) for row in collected["files"]] == [
+        ("a.csv", "written"), ("b.csv", "written"),
+    ]  # fmt: skip
+
+
+@contextlib.contextmanager
+def dying_before(name: str) -> Iterator[None]:
+    with pytest.MonkeyPatch.context() as patched:
+        ends_at(patched, name, Died)
+        yield
+
+
 def test_a_job_that_ends_each_session_that_finishes_it_is_given_up(box, monkeypatch):
     """Its first file is there; the write of its second kills each session. After a few it is
     not tried again: the run ends with what is missing, and no later session has the job."""
@@ -779,7 +880,10 @@ def test_a_job_that_ends_each_session_that_finishes_it_is_given_up(box, monkeypa
     assert (run["status"], codes(run)) == ("partial", ["EFFECTS_GIVEN_UP"])
     (error,) = run["result"]["errors"]
     assert "in:d/b.csv" in error["message"] and "a.csv" not in error["message"]
-    assert files("in") == {"d/a.csv": "one"} and tries == MAX_TRIES + 1
+    assert files("in") == {"d/a.csv": "one"}
+    # the first wrote both as one part and died before it told of either; the second told of the
+    # first file, and the count is of the sessions since a file was last told of
+    assert tries == MAX_TRIES + 2
     assert finish_left_jobs(box) == []
 
 

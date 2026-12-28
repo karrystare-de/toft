@@ -16,6 +16,7 @@ that carries on applies none twice (`untold_jobs`). `tries` counts the sessions 
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import astuple, dataclass, fields
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -421,10 +422,11 @@ class SessionsCatalog(Catalog):
         )
         return found[0] if found else None
 
-    def effect_applied(self, ticket_id: str, place: int, result: str) -> None:
-        """Keep what deferred write `place` of job `ticket_id` gave (`result`, JSON)."""
+    def keep_effects(self, ticket_id: str, first: int, results: Sequence[str]) -> None:
+        """Keep what the deferred writes of job `ticket_id` from place `first` on gave (JSON)."""
         with self.transaction():
-            self.execute("INSERT INTO job_effects VALUES (?, ?, ?)", (ticket_id, place, result))
+            for place, result in enumerate(results, first):
+                self.execute("INSERT INTO job_effects VALUES (?, ?, ?)", (ticket_id, place, result))
             self.execute("UPDATE jobs SET tries = 1 WHERE ticket_id = ?", (ticket_id,))
 
     def effects_applied(self, ticket_id: str) -> list[tuple[int, str]]:

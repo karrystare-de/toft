@@ -25,6 +25,7 @@ from toft.runs.catalog import RunCatalog
 from toft.session import Session
 from toft.storage.catalog import OutdatedThen, StorageCatalog, TaskResult
 from toft_query.runs_needed import FETCHES as OF_QUERIES
+from toft_schedule import clock
 
 from .runs.test_cleaning import aged
 from .test_module_catalogs import CATALOGS
@@ -261,7 +262,9 @@ LAST_RUNS = (
 )  # fmt: skip
 
 
-def test_the_pages_show_after_it_what_they_showed_before(tmp_path):
+def test_the_pages_show_after_it_what_they_showed_before(tmp_path, monkeypatch):
+    at = clock.now()  # the schedule says it, to the minute, which may turn between the two looks
+    monkeypatch.setattr(clock, "now", lambda: at)
     with filled_level(tmp_path) as ids:
         needed, before = ran_long_ago(ids)
         aged(toft_home(), where="finished_at IS NOT NULL")

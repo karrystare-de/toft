@@ -302,7 +302,7 @@ The jobs table is written only through hidden, child-only steps of other modules
 | `sessions.job_told` | runtimes, runs | All that keeps how a run ended has the job's end: nothing is left to do for it. With `whole=False` a part is left, and main lets go of the job, so its next call finishes it. |
 | `sessions.jobs_to_collect` | runtimes, storage | The jobs whose worker and main are both gone and whose end is still to be told: the ones a session finishes, and whose temp scopes it may take over. |
 | `sessions.job_finishing` | runtimes | A session begins to finish a job: how it ended, if that was taken; one more try; and what was applied of it. From here the job can't be cancelled. |
-| `sessions.job_effect_applied` | runtimes | Keeps what one effect of the job gave. |
+| `sessions.job_effects_applied` | runtimes | Keeps what effects of the job gave: one, or a part of its files. |
 | `sessions.job_temps` | storage | The temp scopes of the jobs that run or whose end is still to be told, which every sweep keeps. |
 | `sessions.jobs_left` | runtimes | The runs of the jobs that go on in a runtime though their session is gone: a change of the runtime waits for them. A cancelled one counts until its worker is gone. `unsure`: those whose worker this process can't tell of. |
 | `sessions.running_job` | runs | The running job of a run, or none: where `runs log` reads what it writes. |

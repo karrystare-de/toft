@@ -1197,6 +1197,9 @@ to one tenant, an environment, and the jobs it started.
     moved counts as written. Any other deferred operation must stand being run twice for the
     same call. When 5 sessions in a row end on one effect, the run ends with
     `EFFECTS_GIVEN_UP`, which names the files not written.
+  - **A part of its files *(ticket 99, call)*.** Main writes a job's files in parts, and so does the
+    first session that finishes a job of which nothing was told yet. If that one dies as well, the
+    next ones write file by file, so that what is told, and in the end given up, is a single file.
   - **The owner is told *(ticket 104's review)*.** A session says on stderr which jobs it
     finished, how they ended and where their files are, and what it is doing when one takes
     more than 1.5 s. A job that has to wait is a note of `sessions doctor`
@@ -1395,6 +1398,8 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   `storage.write_parquet` answers that it moved there;
 - `write_files` (hidden, for modules: many staged files in one call; see
   "`storage.write_files`");
+- `write_staged` (hidden, for main: a part of the files a job staged; see
+  "`storage.write_staged`");
 - `path` (resolve for reading; `write=True` only for the owner: a module for its own scope,
   the user for every scope no module owns), `search`;
 - `copy_in` (from another scope or an outside path into a scope; see "Files from outside
@@ -1577,6 +1582,27 @@ leave it out.
   `classification_override`, `dry_run`. Run history keeps the counts, `bytes` and `dry_run`;
   the params row keeps `names` as `"<N not recorded>"` (the `unrecorded` metadata), never the
   names.
+
+### `storage.write_staged`
+
+*(ticket 99)* The files a job staged, up to 100 of them in one call, each written as `write_file`
+writes one. Main calls it as it applies the effects of a job; it is hidden, and only a child call.
+- Params: `scope`, `paths` (where each goes), `staged` (internal: each file, in a temp scope of the
+  session), `source_names` (internal, for run history), `if_exists`, `allow_classification` and
+  `classification` (internal).
+- **In order, each with `write_file`'s own code and words.** The first that can't be written ends the
+  call: `PARTIAL` once one before it is there. That is the difference to `write_files`, which tests
+  every target first: here each file has a grant of its own, and what a call says of its files must not
+  depend on how they were cut into parts.
+- **What makes it faster:** the scope, its gate and its level, the catalog and the folders are looked for
+  once, and there is one run in history for the part.
+- **Killed in the middle of a part.** Before the first file is moved, the moves of all of them are noted
+  on the temp scope's row, with what the report says of each: one write to the catalog for the part. The
+  session that finishes the job tells by it which files were moved, whether it writes a part or a file
+  alone, and carries the notes on until the part is told.
+- Report: `files` (what `write_file` reports, for each), `written_count`, `skipped_count`, `bytes`. Run
+  history keeps the three numbers, and in the params where each file went and where it came from: the
+  download's own run keeps no row for each file.
 
 ### Temp scopes *(owner)*
 
@@ -2699,7 +2725,9 @@ When the worker exits, main:
    naming `toft runtimes doctor NAME, then toft runtimes reset NAME` *(ticket 18 review;
    ticket 27 review; ticket 28 review)*.
 3. **Applies the effects in order,** each as a child dispatch from the effect's module, through
-   the normal gates, and only those the ticket allowed. The first effect that does not fully
+   the normal gates, and only those the ticket allowed. Files that follow each other, for one scope
+   and by one rule, go in parts of up to 100, each part one `storage.write_staged` *(ticket 99)*: every
+   file still takes its own free grant, and what is said of it is the same. The first effect that does not fully
    succeed stops the effects after it, since they may depend on it: a FAILED effect and a
    PARTIAL one (applied in part) alike, read from the effect's status, not its errors. The
    call is then PARTIAL and gets every error and warning of that effect; an
@@ -3786,7 +3814,8 @@ in `toft.dispatch` hold them *(call on the names)*.
   and another for the rest.
 - **Every write goes through storage.** The processor writes into the call's temp scope.
   After the call, storage moves each file into place through a deferred `storage.write_file`
-  with a folder grant (`path_under=to_dir`), one write per file. Temp scopes and `files/`
+  with a folder grant (`path_under=to_dir`), one write per file, which main applies in parts
+  (`storage.write_staged`). Temp scopes and `files/`
   share a disk, so the move is an `os.replace`.
 - **The same checks as a lake write:** the source's classification against the scope's,
   `if_exists`, and `dry_run`. The write is deferred with the source's classification, so
@@ -11832,6 +11861,31 @@ a day with 200 such calls. Against that:
 What could still be had without one: importing the CLI's plugins only when a command names them, which
 would save up to 1.2 s of each command in a terminal and nothing of a session's calls. It needs each
 plugin's list of operations without its import, and was left.
+
+## How long many small files take *(measured in ticket 99)*
+
+A download of files of 500 bytes over SFTP, from a server on the same computer (the owner's, Windows 11),
+into a scope. In milliseconds for each file, the middle of three with the worst in brackets, old and new
+in turns:
+
+| 1,000 files | before | after |
+|---|---|---|
+| the whole call | 57.3 (57.4) | 22.7 (23.7) |
+| of it, main writes them into the scope | 39.6 (40.2) | 7.2 (7.5) |
+
+5,000 files took 154 s after, once, with other work on the computer (31 ms a file); at the speed from
+before they would take 285 s.
+
+- Before, each file was a run of `storage.write_file` (some 30 ms: its rows in history, the catalog
+  opened, the scope and the paths looked for), and what it gave was kept in the sessions catalog (some
+  14). Both are now done once for a part of 100 files.
+- What is left in main is opening each staged file once for its SHA-256 (some 3 ms on Windows, with
+  Defender) and moving it. What is left in the job is the transfer: opening, reading and closing a file
+  over SFTP, one after another.
+- Parts of 100 *(call)*: a part costs some 40 ms of toft's own, which a hundred files don't feel, and a
+  larger one would only make what a killed session has to find again larger.
+- What could still be had: reading several files from the server at once. It needs several connections,
+  which some servers of banks refuse, and was left.
 
 ## Left to the builder
 

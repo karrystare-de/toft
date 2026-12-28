@@ -208,6 +208,14 @@ The report has `written` and `skipped` (paths in the scope), `written_count`,
 there were. `dry_run=True` needs no staged files and adds `actions`, what each file's write
 would do. Moving 2,000 files takes about 10 seconds on Windows, testing them under one.
 
+### The files of a job
+
+A plugin's `download` defers one `storage.write_file` for each file (`Delivery.put`). Main writes
+those that follow each other in parts of up to 100, each in one `storage.write_staged`: hidden, and
+nothing a plugin calls. In `toft runs show` a download of 250 files has three such child runs, whose
+params say where each file went and what the source calls it. The report's `files` are the same as with
+a `write_file` for each. The first file that can't be written ends it; those before it stay.
+
 ## Copying in
 
 `copy-in` brings a file or folder in, from outside toft or from another scope:

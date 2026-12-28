@@ -3,7 +3,7 @@ started them): the grant record main writes as a job starts, the claim that take
 once, what the sweeps keep, and the cancel.
 
 These are hidden steps of other modules' work, never runs of their own, each for the module
-that takes it: `job_started`, `job_ended`, `job_effect_applied`, `job_told` and `jobs_to_collect`
+that takes it: `job_started`, `job_ended`, `job_effects_applied`, `job_told` and `jobs_to_collect`
 for the runtimes module (its executor, and the collect a session runs, which also takes
 `job_finishing`: what a session that dies meanwhile leaves the next one to go on from) and
 `jobs_left` for its changes, which wait for the jobs that go on in a runtime, `job_told`
@@ -84,10 +84,12 @@ class JobFinishingParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
-class JobEffectParams(Params):
+class JobEffectsParams(Params):
     ticket_id: str = field(metadata={"help": "The job's ticket id."})
-    place: int = field(metadata={"help": "The deferred write's place in its result, from 0."})
-    result: str = field(metadata={"help": "JSON: the ExecutionResult it gave."})
+    place: int = field(metadata={"help": "The first deferred write's place in its result, from 0."})
+    results: tuple[str, ...] = field(
+        metadata={"help": "JSON: the ExecutionResult that it and each one after it gave."}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -228,16 +230,16 @@ class JobFinishing(_JobStep):
         return Outcome(report=report)
 
 
-class JobEffectApplied(_JobStep):
-    """Keep what a deferred write of a job gave, once it is applied."""
+class JobEffectsApplied(_JobStep):
+    """Keep what deferred writes of a job gave, one after another, once they are applied."""
 
-    name = "sessions.job_effect_applied"
-    params_cls = JobEffectParams
+    name = "sessions.job_effects_applied"
+    params_cls = JobEffectsParams
 
     def on_handle(self, request: Request) -> Outcome:
-        p: JobEffectParams = request.params
+        p: JobEffectsParams = request.params
         with self.catalog(request) as catalog:
-            catalog.effect_applied(p.ticket_id, p.place, p.result)
+            catalog.keep_effects(p.ticket_id, p.place, p.results)
         return Outcome()
 
 
@@ -455,7 +457,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     JobEnded,
     JobTold,
     JobFinishing,
-    JobEffectApplied,
+    JobEffectsApplied,
     JobsLeft,
     JobsToCollect,
     JobTemps,
