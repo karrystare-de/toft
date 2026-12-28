@@ -246,6 +246,7 @@ NO_VALUE = {
     "nanoseconds": (pa.array([NS], pa.timestamp("ns")), "2023-11-14 22:13:20.000000001"),
     "a time of day": (pa.array([1], pa.time64("ns")), "00:00:00.000000001"),
     "a length": (pa.array([90_000_000_001], pa.duration("ns")), "00:01:30.000000001"),
+    "a length of seconds": (pa.array([10**15], pa.duration("s")), "11574074074 days 01:46:40"),
     "past the calendar": (
         pa.array([253_402_300_799_000_000], pa.timestamp("us", "+07:00")),
         "9999-12-31 23:59:59.000000Z",
@@ -258,9 +259,21 @@ NO_VALUE = {
     ),
     "no text": (NO_UTF8, "\\xff ab"),
     "a dictionary's": (NO_UTF8.dictionary_encode(), "\\xff ab"),
+    "in a run": (
+        pa.RunEndEncodedArray.from_arrays([1], pa.array([NS], pa.timestamp("ns"))),
+        "2023-11-14 22:13:20.000000001",
+    ),
     "in a list": (
         pa.array([[None, NS]], pa.list_(pa.timestamp("ns"))),
         [None, "2023-11-14 22:13:20.000000001"],
+    ),
+    "in a map": (
+        pa.array([[("a", None), ("b", NS)]], pa.map_(pa.string(), pa.timestamp("ns"))),
+        [("a", None), ("b", "2023-11-14 22:13:20.000000001")],
+    ),
+    "in a list's view": (
+        pa.array([[NS]], pa.list_view(pa.timestamp("ns"))),
+        ["2023-11-14 22:13:20.000000001"],
     ),
     "in a struct": (
         pa.StructArray.from_arrays([pa.array([1]), NO_UTF8], ["n", "text"]),

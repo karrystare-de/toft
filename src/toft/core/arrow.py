@@ -167,6 +167,7 @@ def values(column: pa.Array | pa.ChunkedArray) -> list[Any]:
 def _value(one: pa.Array) -> Any:
     """The value of an array's only cell, or the text that stands for it."""
     import pyarrow as pa
+    import pyarrow.compute
 
     t = one.type
     try:
@@ -174,15 +175,22 @@ def _value(one: pa.Array) -> Any:
     except (ValueError, OverflowError, LookupError, pa.ArrowException):
         if pa.types.is_dictionary(t):
             return _value(one.dictionary_decode())
+        if pa.types.is_run_end_encoded(t):
+            return _value(pa.compute.run_end_decode(one))
         if pa.types.is_struct(t):
             return {f.name: _value(part) for f, part in zip(t, one.flatten(), strict=True)}
-        if is_list(t) or pa.types.is_map(t):
-            return values(one.flatten())
-        if pa.types.is_duration(t):  # only of nanoseconds: a longer one fits in Python's
-            return duration_text(one.cast(pa.int64())[0].as_py())
-        if pa.types.is_temporal(t):
-            return one.to_string(skip_new_lines=True)[1:-1]  # `[9999-12-31 23:59:59.000000Z]`
-        return bytes(one[0].as_buffer()).decode("utf-8", "backslashreplace")
+        if pa.types.is_map(t):  # its pairs, as `as_py` gives them
+            return [tuple(pair.values()) for pair in values(one[0].values)]
+        if is_list(t):
+            return values(one[0].values)
+        if pa.types.is_duration(t):
+            return duration_text(one.cast(pa.int64())[0].as_py() * _NANOSECONDS[t.unit])
+        if pa.types.is_string(t) or pa.types.is_large_string(t) or pa.types.is_string_view(t):
+            return bytes(one[0].as_buffer()).decode("utf-8", "backslashreplace")
+        return one.to_string(skip_new_lines=True)[1:-1]  # `[9999-12-31 23:59:59.000000Z]`
+
+
+_NANOSECONDS = {"s": 10**9, "ms": 10**6, "us": 10**3, "ns": 1}
 
 
 # -- a Parquet file, a few rows at a time -------------------------------------------------------
