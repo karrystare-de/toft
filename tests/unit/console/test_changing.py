@@ -64,6 +64,9 @@ def test_a_page_is_told_that_it_is_an_end_and_of_no_other(code, over):
         ("artifacts.doctor", {"repair": True}, {}, True),
         ("artifacts.views", {"action": "list"}, {}, False),
         ("artifacts.views", {"action": "save"}, {}, True),
+        ("storage.lint", {"args": ["--select", "I"]}, {}, False),
+        ("storage.lint", {"args": ["src", "--fix"]}, {}, True),
+        ("storage.lint", {}, {}, False),
         ("runs.cancel", {}, {"status": "cancelled", "stopped": False}, True),
         ("runs.cancel", {}, {"status": "success", "stopped": False}, False),  # it had ended before
         # the Notebooks screen starts it by itself, and nobody who presses Ctrl+Z means that

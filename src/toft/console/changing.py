@@ -66,8 +66,11 @@ def _nothing(operation: str, report: Mapping[str, Any]) -> bool:
 
 
 def _asked_for(what: str, params: Mapping[str, Any]) -> bool:
-    """Whether the params ask for the part of a read that changes: `--repair`, or `ACTION other
-    than list`."""
+    """Whether the params ask for the part of a read that changes: `--repair`, `ACTION other
+    than list`, or `ARGS with --fix`."""
     name, _, but = what.partition(" other than ")
+    name, _, word = name.partition(" with ")
     value = params.get(name.strip().lstrip("-").lower().replace("-", "_"))
+    if word:
+        return word in (value or ())
     return value not in (None, False, "", "false", but or None)

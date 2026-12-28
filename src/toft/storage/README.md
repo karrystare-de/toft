@@ -1150,11 +1150,10 @@ would go on without it, so each runs in a job object of its own from its first m
 - **What a project's own task wrote stays.** toft can't know what that was.
 - **A program may leave its job object** when it asks to (`CREATE_BREAKAWAY_FROM_JOB` on Windows, a
   session of its own elsewhere). It then goes on after a cancel, as it does after Ctrl-C.
-- **When the console's process is killed**, its job objects go with it but end nothing: a debug run
-  goes on waiting for VS Code, and holds its port (`DEBUG_PORT_BUSY`). Attach from VS Code and stop it
-  there, or end it by its process id. On Windows: `Get-NetTCPConnection -LocalPort PORT` shows
-  the id as `OwningProcess`, and `Stop-Process -Id ID` ends it. Elsewhere: `lsof -i :PORT`, then
-  `kill ID`.
+- **When toft's own process is killed** (a kernel that crashes, the console ended from the Task
+  Manager), Windows ends the program with it. Elsewhere it goes on: a debug run waits for VS Code,
+  and holds its port (`DEBUG_PORT_BUSY`). Attach from VS Code and stop it there, or end it by its
+  process id: `lsof -i :PORT`, then `kill ID`.
 
 **`project_reset`** removes `.pytest_cache`, `.ruff_cache` and every `__pycache__` (a link named as one
 is removed as itself, never followed), moves `.venv` to the project's temp folder, and runs toft's own

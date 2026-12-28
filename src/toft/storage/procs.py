@@ -120,7 +120,8 @@ class Together:
     """A program of a project, with what it starts, for whoever ends it: uv starts a project's
     command as a program of its own, which on Windows goes on without uv, and still writes to the
     pipe that toft reads. There the program runs nothing before it is in a job object, so whatever
-    it starts is in it too."""
+    it starts is in it too, and ends with a toft that is killed. Once toft is through with it, what
+    it left running goes on."""
 
     def __init__(self) -> None:
         self._process: subprocess.Popen[Any] | None = None
@@ -138,7 +139,7 @@ class Together:
                 handle = int(process._handle)  # type: ignore[attr-defined]
                 with contextlib.suppress(OSError):  # a job with limits may take no other in it
                     self._job = job_objects.around(handle)
-                    weakref.finalize(self, kernel32().CloseHandle, self._job)
+                    weakref.finalize(self, job_objects.leave, self._job)
                 job_objects.run(handle)
             self._process = process
         except BaseException:  # Ctrl-C too: it would wait for good
