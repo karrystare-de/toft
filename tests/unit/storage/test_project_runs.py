@@ -329,6 +329,7 @@ def test_a_sync_that_changes_nothing_is_not_shown(d, uv_says, capsys):
         # half a venv, as a sync that was killed leaves it, or a member's new dependency
         ("packages", " - fx", " + pytest==9.1.0\n - fx"),
         ("packages", " - fx", " - six==1.17.0\n - fx"),
+        ("packages", " - fx", " - six==1.17.0\n + six==1.17.0\n - fx"),  # the same one, once more
         ("packages", "Resolved", "Using CPython 3.12.10\nCreating virtual environment\nResolved"),
         ("packages", "Resolved", "warning: Failed to hardlink files\nResolved"),
         ("packages", " - fx", f" - parts==0.1.0 {HERE}\n - fx"),  # a member that is gone
@@ -348,11 +349,15 @@ def test_a_sync_that_writes_another_lock_is_shown(d, uv_says, capsys):
     assert words_before(d, capsys) == ""
 
 
+NOTES = "".join(f"  note {n}\n" for n in range(60)) + "error: no such package\n"
+
+
+@pytest.mark.parametrize("last", [NOTES, ""], ids=["with its error", "without a word"])
 @pytest.mark.parametrize("failing", WORDS)
-def test_a_sync_that_fails_is_shown_from_its_first_line(d, uv_says, capsys, failing):
-    """The error says that uv's full output is above."""
+def test_a_sync_that_fails_is_shown_from_its_first_line(d, uv_says, capsys, failing, last):
+    """The error says that uv's full output is above. One that somebody ended says no more."""
     uv_says["failing"] = failing
-    uv_says[failing] += "".join(f"  note {n}\n" for n in range(60)) + "error: no such package\n"
+    uv_says[failing] += last
     until = [*WORDS][: [*WORDS].index(failing) + 1]
     assert words_before(d, capsys) == "".join(uv_says[step] for step in until)
 
