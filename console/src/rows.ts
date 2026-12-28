@@ -139,10 +139,11 @@ interface Had {
  * row that is moved loses it, one that is gone leaves it to its neighbour. It scrolls nothing, but to
  * keep the row where it was on the screen. `into`: the row was gone into, as a folder is, and `at` has
  * the focus until what is in there can be walked. What this gives puts the focus back on the row that
- * the page was left at, and says whether it did: for who comes back from the page beside. */
+ * the page was left at, or into the text, and says whether it did: for who comes back from the page beside. */
 function useKeptFocus(pane: () => HTMLElement | null | undefined, asked: ReadonlySet<Asked>, into: (at: Element) => void): () => boolean {
   let had: Had | null = null
   let last: Had | null = null // the row that the focus left this page from
+  let text: HTMLElement | null = null // or the text
   let gone: { had: Had; at: Element } | null = null // the list has neither it nor its neighbours: for now, it may be
   const question = () => [...asked].map((one) => one.question?.() ?? '').join('\n')
   const pageOf = (at: Element) => [...pane()?.children ?? []].find((one) => one.contains(at)) ?? null
@@ -175,7 +176,9 @@ function useKeptFocus(pane: () => HTMLElement | null | undefined, asked: Readonl
     // rows that are behind are of the question before
     const isOf = [...asked].some((one) => one.behind?.()) ? had?.question ?? '' : question()
     had = at && page ? { at, page, place, list, deep: deepOf(at), question: isOf } : null
-    if (isHere) last = place ? had : null
+    if (!isHere) return
+    last = place ? had : null
+    text = at.shadowRoot?.querySelector<HTMLElement>('[contenteditable=true]') ?? null
   }
   /** It went from there: by a press elsewhere, or as the list was drawn again, which is known by then. */
   function left(): void {
@@ -239,6 +242,10 @@ function useKeptFocus(pane: () => HTMLElement | null | undefined, asked: Readonl
     for (const kind of ['keydown', 'pointerdown']) document.removeEventListener(kind, acted)
   })
   return () => {
+    if (text?.isConnected) {
+      text.focus({ preventScroll: true })
+      return true
+    }
     const [box, place] = [pane(), last?.place]
     const found = box && place ? foundAt(box, place) : null
     if (!found) return false

@@ -10,11 +10,19 @@ const isOn = ref(false)
 const texts = shallowReactive(new Set<symbol>()) // the pages that are open with a text, or ask for theirs
 export const focusing = computed(() => isOn.value && texts.size > 0)
 watch(focusing, (is) => { document.documentElement.classList.toggle('is-focused', is) }, { flush: 'sync' })
+/** Makes a change around a text, and keeps that at the line it was at. */
+type Around = (change: () => Promise<void>) => Promise<void>
+const arounds = shallowReactive(new Set<Around>()) // of each text there is, on both sides of the window
+function turn(change: () => void): Promise<void> {
+  const does = async () => {
+    change()
+    await nextTick()
+  }
+  return [...arounds].reduce<() => Promise<void>>((inner, around) => () => around(inner), does)()
+}
 // its key works here too: who asks for the menu gets it, and is not left with one that folds unseen
 watch(folded, () => {
-  if (!focusing.value) return
-  isOn.value = false
-  fold(false)
+  if (focusing.value) void turn(() => { isOn.value = false; fold(false) })
 })
 
 /** For a page of a text, from its beginning on: `has` says whether there is one, or may be. */
@@ -27,13 +35,11 @@ export function useText(has: () => boolean): void {
   watch(has, (is) => { if (is) texts.add(me); else goes() }, { immediate: true, flush: 'sync' })
   onBeforeUnmount(goes)
 }
-/** What turns focus mode on and off, for the button that does. `around` makes the change, and the text stays
- * at the line it was at; `toText` has the focus when what had it goes. */
-export function useFocusMode(around: (change: () => Promise<void>) => Promise<void>, toText: () => void): () => Promise<void> {
-  const turn = () => around(async () => {
-    isOn.value = !isOn.value
-    await nextTick()
-  })
+/** What turns focus mode on and off, for the button that does. `around` is of its text, which stays where it is
+ * whatever turns it; `toText` has the focus when what had it goes. */
+export function useFocusMode(around: Around, toText: () => void): () => Promise<void> {
+  arounds.add(around)
+  onBeforeUnmount(() => { arounds.delete(around) })
   followLost(focusing, () => ({ focus: toText }))
-  return turn
+  return () => turn(() => { isOn.value = !isOn.value })
 }

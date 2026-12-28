@@ -374,6 +374,20 @@ describe('two documents beside each other', () => {
     await page.press('Alt+E')
     expect(document.activeElement).toBe(box(page, 0))
   })
+  it('have the text again that each was left in, on the key that goes to the other side', async () => {
+    const page = await both(TWO)
+    editor(page, 0).focus()
+    editor(page, 1).focus() // by the mouse
+    const at = () => [0, 1].map((nth) => document.activeElement === box(page, nth))
+    await page.press('Alt+V')
+    expect(at()).toEqual([true, false])
+    await page.press('Alt+V')
+    expect(at()).toEqual([false, true])
+    ;(page.all('.beside-page .document-acts button')[0] as HTMLElement).focus() // it was left at a button
+    await page.press('Alt+V')
+    await page.press('Alt+V')
+    expect([at(), document.activeElement?.className]).toEqual([[false, false], 'beside-page'])
+  })
   it('open a link of theirs on their own side', async () => {
     const page = await both(TWO)
     const view = editor(page, 1)

@@ -202,7 +202,7 @@ const size = computed(() => {
           <StatusPill v-if="document.status !== 'active'" :status="document.status" />
         </div>
         <div class="row document-acts">
-          <SaveLine v-if="keeper" :keeper="keeper" :document="document" :read-only="!!fixed" :elsewhere="elsewhere" />
+          <SaveLine v-if="keeper" :keeper="keeper" :document="document" :fixed="fixed" :elsewhere="elsewhere" />
           <SaveVersion :keeper="keeper" :fixed="fixed" @saved="now" />
           <FocusButton v-if="keeper" :text="() => editorBox" />
           <ProjectButton v-if="isDesign && !trashed && !focusing" :level="level" :acts="design" :projects="projects" :fixed="fixed" :change="changeArtifact" :making="linking" :keyless="!keeper || ['failing', 'apart'].includes(keeper.state.phase)" @links="showPanel('links')" />

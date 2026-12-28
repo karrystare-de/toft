@@ -11,7 +11,7 @@ import { keepers } from '../src/screens/documents/keeper'
 import { beside } from '../src/tabs'
 import { REAL } from './answers'
 import { opened, useEditors } from './hands'
-import { type Answers, close, later, open, refused, settled, type ShownPage } from './page'
+import { type Answers, close, later, open, refused, settled, type ShownPage, START } from './page'
 
 const { documents: DOCS, daily: DAILY, designs: DESIGNS } = REAL
 const AT = '/api/levels/acme'
@@ -164,6 +164,29 @@ describe('focus mode', () => {
     await page.press('Ctrl+\\')
     await settled()
     expect([isHidden(), folded.value, page.all('#app > nav, nav[aria-label="toft console"]').length]).toEqual([false, false, 1])
+  })
+  it('each text beside another stays at its line, whichever key ends it', async () => {
+    const page = await shown()
+    beside.value = { level: 'acme', place: `/l/acme/documents/${OTHER}` }
+    await ready(page, 1)
+    const goes = vi.spyOn(EditorView, 'scrollIntoView')
+    const times: number[] = []
+    for (const key of ['F8', 'F8', 'F8', 'Ctrl+\\']) {
+      goes.mockClear()
+      await page.press(key)
+      await settled()
+      times.push(goes.mock.calls.length)
+    }
+    expect([times, isHidden()]).toEqual([[2, 2, 2, 2], false])
+    goes.mockRestore()
+  })
+  it('says beside the title why a text can’t be typed in, which stands in what it hides', async () => {
+    const levels = START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one))
+    const page = await shown({ '/api/start': { ...START, levels } })
+    const said = () => page.the('.saved-line, .save-line', '').textContent
+    expect(said()).not.toContain('archived')
+    await page.press('F8')
+    expect(said()).toContain('acme is archived: nothing in it can be changed')
   })
   it('a menu that was folded opens by that key, and one that was folded stays so by F8', async () => {
     fold(true)

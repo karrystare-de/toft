@@ -118,6 +118,15 @@ it('the bar for what is ticked stays at the foot of the window, and no row and n
 it('what the arrows marked in a list to pick from is seen in the reader’s own colours too', () => {
   expect(RULES.find(({ when, selector }) => when.includes('forced-colors') && selector === '.palette-pick[aria-selected=true]')?.body).toContain('outline: 2px solid Highlight')
 })
+it('the day that shows, today, a day with a log and the heading that its reader is at are told apart in those too', () => {
+  const [forced] = [RULES.filter(({ when }) => when.includes('forced-colors'))]
+  const bodyOf = (selector: string) => forced.find((rule) => rule.selector === selector)?.body
+  expect(bodyOf(':is(.button.chip:is([aria-pressed=true], [aria-current=true]), .day[aria-current], .log-day[aria-current])')).toMatch(/background: Highlight;.* color: HighlightText; forced-color-adjust: none;/)
+  // a border that is not seen is painted there: only today has its ring
+  expect(bodyOf('.log-day:not(.is-today, [aria-current])')).toContain('border-color: Canvas;')
+  expect(bodyOf('.log-day.is-log:not([aria-current])::after')).toContain('background: CanvasText;')
+  expect(bodyOf('.outline-list .palette-pick:not([aria-current])')).toContain('border-left-color: Canvas;')
+})
 it('what Tab goes to stops clear of the header, the filter and the head of its table, by no number of a page’s own', () => {
   const [tab] = RULES.filter(({ selector }) => selector.startsWith(':where(main, .beside-page) :where(a[href], button, input'))
   expect(tab?.body).toContain('scroll-margin-top: calc(var(--over) + var(--filters, 0px) + var(--thead, 0px) + 10px);')
