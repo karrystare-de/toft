@@ -1828,9 +1828,18 @@ after it.
     filter, or an artifact's neighbours to a depth; several kinds and types of link at once, only
     what is linked, and how many each of its filters would leave *(ticket 54)*), `tag`, `untag`, `describe`, `set_status`
     (archive, supersede), `set_stage`, `sort` (clears `unsorted`), `link`, `unlink`, `undo`,
+    `tag_many`, `untag_many` and `archive_many` (up to 200 in one change *(ticket 138)*),
     `views` and `doctor`; and for modules, hidden, `linked` (the links of up to a whole list of
     artifacts and runs) and `relink` (links made and dropped, and artifacts sorted, in one change)
     *(ticket 64)*.
+  - **Many at once *(ticket 138)*.** One call, one transaction, one run and one undo for up to 200
+    artifacts of any type, each with `dry_run`. Two rules, as for tasks: those named by hand change all or
+    none; those picked from a list come with how they were seen (`seen`, each id with its `updated_at`),
+    and one that changed since is left and told while the rest goes through. The undo is all or
+    nothing: one that a later change went over refuses it, and is named. A document's kind is its
+    module's (`docs.set_kind_many`, which writes the kinds through the hidden `artifacts.set_kinds`);
+    a design, a daily log and a review keep theirs, and many don't become a design at once *(call: each
+    starts a review checklist of its own, so one by one)*.
   - **Undo *(call, ticket 47)*.** Each of those changes keeps what it replaced, in the catalog
     and under its run's id, the last 100 of a level and for an hour: what was replaced may be
     a secret typed by mistake, so the catalog overwrites what it drops. The first change to the
@@ -3531,7 +3540,7 @@ to select which package to install")*.
 | backup | none | none | create, list, restore, take_secret, prune, delete, doctor | none | none |
 | lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, runs, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
-| docs | `docs` (none) | none | new, add, list, search, show, edit, draft, save, name_version, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; the library's add, list, show, rename, set_source, delete, restore and put_back *(ticket 53)*; later context | DocsCatalog; `library` | document, library_file |
+| docs | `docs` (none) | none | new, add, list, search, show, edit, draft, save, name_version, versions, diff, kinds, set_kind, set_kind_many *(ticket 138)*, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; the library's add, list, show, rename, set_source, delete, restore and put_back *(ticket 53)*; later context | DocsCatalog; `library` | document, library_file |
 | work | `work` (none) | none | list, search, show, counts, create, update, set_status, undo, doctor; initiatives, initiative_show, _create, _update, _set_status, _link, _unlink, _counts | WorkCatalog | task, initiative |
 | schedule | `schedule` (none) | none | list, show, create, update, remove, put_back, notes, import, free, unplanned, undo, doctor; names, read, set_aside, undoable and import_sent (hidden) | ScheduleCatalog | schedule_entry |
 

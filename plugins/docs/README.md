@@ -68,6 +68,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.search` | main | S0 | Search the text of the documents for words, the best match first, with snippets. |
 | `docs.set_fields` | main | S1 | Set the fields a document's kind has: a decision's status, an idea's or design's stage. |
 | `docs.set_kind` | main | S1 | Make a document another kind; its text stays, unless it is still the old template. |
+| `docs.set_kind_many` | main | S1 | Make many documents another kind, in one change that one undo takes back. |
 | `docs.settings` | main | S0 | What a page that edits a document goes by: when to ask for a version, how much it holds. |
 | `docs.show` | main | S0 | Show a document: its text (the draft, when it has one), its kind, fields and tags. |
 | `docs.start_project` | main | S1 | Start a project from a design: the project, its link to the design, and its first tasks. |
@@ -80,7 +81,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.templates` | main | S0 | List what a new document can start from: each kind's template, and the five of a design. |
 | `docs.tick_question` | main | S1 | Tick an open question of a document: it is answered. The text gets a new version. |
 | `docs.unarchive` | main | S1 | Show an archived document in lists again. |
-| `docs.undo` | main | S1 | Undo one of your last changes to a design, a daily log or a template, or a project's start. |
+| `docs.undo` | main | S1 | Undo one of your last changes to a design, a log or a template, or to many documents. |
 | `docs.undo_refused` | main | S0 | Which documents and library files can't be put back as they were, and why (modules only). |
 | `docs.undoable` | main | S0 | The changes that `docs.undo` can still take back, the newest first (screens only). |
 | `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
@@ -148,6 +149,15 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   own, so `artifacts.set_stage` changes it too). A field's value stays while the document is another
   kind, and is there again when it comes back. An archived document can be given another kind and
   stays archived; its new kind's first stage is set when `unarchive` shows it again.
+- **The kind of many.** `toft docs set-kind-many research "Lake costs" "Order feeds"` gives up to 200
+  documents one kind, in one change that one `docs undo` takes back within the hour. `--dry-run` says of
+  each what would change. A design, a daily log and a review keep their kind, as their dates and parts
+  hang on it, and many can't become a design at once: do that one by one, with `set-kind`. Named by
+  hand, all go through or none. With `--seen` (each id and its `updated` from `toft --json docs list`),
+  one that was changed or went to the trash meanwhile is left as it is and named (`DOCUMENTS_LEFT`),
+  and the rest goes through. The undo leaves what you did since: a stage that you set, and text that
+  you wrote in place of the new kind's template. Tag and archive many with `toft artifacts tag_many` and
+  `archive_many`, which take documents like all else.
 - **Your own templates.** What a new document of a kind starts from can be changed, in each level for
   itself:
 

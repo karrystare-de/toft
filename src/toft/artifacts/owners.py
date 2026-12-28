@@ -379,6 +379,43 @@ class Touch(ArtifactsHandler):
         return {"touched": len(found), "times": times}
 
 
+@dataclass(frozen=True, kw_only=True)
+class KindsParams(Params):
+    kinds: dict[str, dict[str, Any]] = field(
+        metadata={
+            "help": "Per artifact its `kind` and its `stage`: what it `was` and what it is `now`.",
+            "unrecorded": True,
+        }
+    )
+
+
+class SetKinds(ArtifactsHandler):
+    """Set the kind and the stage of several artifacts, all or none (their module only). Refused
+    when one is another kind by now, or at another stage, than it was."""
+
+    name = "artifacts.set_kinds"
+    params_cls = KindsParams
+    hidden = True
+    history_keys = ("set",)
+    touches = False
+
+    def run(self, levels: Levels, p: KindsParams, r: Request) -> Report:
+        cat = self.catalog(levels)
+        with cat.transaction():
+            for id_, its in p.kinds.items():
+                row = self.changeable(levels, id_).row
+                owned(row, r.caller)
+                if {"kind": row.kind, "stage": row.stage} != its["was"]:
+                    raise HandlerError(
+                        ErrorCategory.CONFLICT,
+                        "KIND_CHANGED",
+                        "one of them has another kind or stage by now, so none was changed",
+                        f"See it: toft artifacts get {row.id}. Then do it again.",
+                    )
+                change(cat, row, kind=fields.kind(its["now"]["kind"]), stage=its["now"]["stage"])
+        return {"set": len(p.kinds)}
+
+
 class Rename(ArtifactsHandler):
     """Rename an artifact (its module only). A [[link]] to the name it had goes on naming it,
     until another artifact has that name."""
@@ -514,6 +551,7 @@ HANDLERS = (
     Ensure,
     Update,
     Touch,
+    SetKinds,
     Rename,
     Marks,
     Remove,

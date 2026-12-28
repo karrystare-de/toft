@@ -79,9 +79,13 @@ class ArtifactsHandler(Handler):
                 own.close()
         warnings = (*report.pop(WARNINGS, ()), *levels.warnings)
         errors = tuple(report.pop(ERRORS, ()))
-        touched = (report["id"],) if self.touches and "id" in report else ()
+        touched = self.touched(report)
         status = Status.PARTIAL if errors else Status.SUCCESS
         return Outcome(status, report, warnings, errors, artifacts=touched)
+
+    def touched(self, report: Report) -> tuple[str, ...]:
+        """The artifacts that the call touched: what run history lists it by."""
+        return (str(report["id"]),) if self.touches and "id" in report else ()
 
     def looked_up(self, levels: Levels, r: Request) -> Any:
         """The params with what `run` needs of another module looked up. `kept` holds the catalog's
@@ -98,7 +102,7 @@ class ArtifactsHandler(Handler):
             cat.journal = journal = Journal()
             report = self.run(levels, r.params, r)
             if journal:
-                cat.keep_change(r.run_id, self.name, str(report["id"]), journal)
+                cat.keep_change(r.run_id, self.name, self.touched(report)[0], journal)
                 report["undo"] = r.run_id
         return report
 
