@@ -413,6 +413,7 @@ describe('restoring one', () => {
     await later(16_000)
     expect(page.of('/storage/scopes').length).toBeGreaterThan(1) // asked meanwhile, and not answered
     expect(page.all('[role=alert]')).toHaveLength(0) // its own restore is what it waits for: no error
+    expect(page.all('.not-answered')).toHaveLength(0) // nor anything to ask again
     expect(page.all('.note').map((note) => note.textContent)).toEqual([expect.stringMatching(/Restoring acme….*The pages of acme wait/)])
     await page.click(page.the('.tabs a', 'Usage'))
     await later(16_000)
