@@ -58,7 +58,7 @@ def flagify(text: str, fields: Sequence[FieldInfo]) -> str:
     by_name = {f.name: f for f in fields}
     text = re.sub(
         r"--([a-z0-9_]+)",
-        lambda m: f"--{by_name[m[1]].cli_name.replace('_', '-')}" if m[1] in by_name else m[0],
+        lambda m: flag(by_name[m[1]]) if m[1] in by_name else m[0],
         text,
     )
     text = re.sub(

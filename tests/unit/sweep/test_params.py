@@ -11,10 +11,11 @@ from typing import Any
 
 import pytest
 
-from toft.cli.render import json_text
+from toft.cli.flags import flag
+from toft.cli.render import flagify, json_text
 from toft.contracts import ExecutionResult
 from toft.core.errors import HandlerError
-from toft.core.params import FieldInfo, describe, type_text
+from toft.core.params import FieldInfo, describe, problems_in, type_text
 from toft.dispatch import OperationInfo
 from toft.modules import MODULES
 from toft.session import TenantCommands, operations
@@ -131,6 +132,19 @@ def test_a_wrong_param_is_named_with_what_to_do(module, empty_place):
     kept = [f for f in at.level.changed() if PLANTED.encode() in f.read_bytes()]
     assert not wrong, "\n".join(wrong)
     assert not kept
+
+
+@pytest.mark.parametrize("operation", [o.name for o in shown()])
+def test_a_typed_value_of_another_kind_is_told_with_a_flag_there_is(operation):
+    """The hint says how to type it: a param that has no flag is the word itself."""
+    info = next(o for o in shown() if o.name == operation)
+    fields = describe(info.params_cls)
+    flags = {flag(f) for f in fields}
+    for f in fields:
+        found = problems_in(info.params_cls, {f.name: "x: {"}, from_cli=True)
+        hint = next((flagify(p.fix, fields) for p in found if p.field == f.name), "")
+        named = {*re.findall(r"(?<![\w-])--[a-z][\w-]*", hint)}
+        assert named <= flags, f"{f.name}: {hint}"
 
 
 def faults(o: OperationInfo, dispatch: Callable[..., ExecutionResult]) -> Iterator[str]:

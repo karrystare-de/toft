@@ -514,30 +514,33 @@ def cli_mismatch(text: str, annotation: Any) -> str | None:
     return None if matches_type(value, annotation) else f"expected {type_text(annotation)}"
 
 
-def _cli_hint(key: str, annotation: Any, default: Any = None) -> str:
+def _cli_hint(field: dataclasses.Field[Any], annotation: Any) -> str:
     """The hint for CLI text that is not the field's type, when the CLI spells it its own
     way or an example helps (a whole number: the field's default, when it is one); ""
-    otherwise."""
+    otherwise. A positional field has no flag to name: the word itself is given."""
+    key, default = field.name, field.default
+    flag = "" if field.metadata.get("positional") else f"--{key.replace('_', '-')} "
     if (many := list_type(annotation)) is not None:
         item = item_type(many)
         each = f" (each {type_text(item)})" if item is not None else ""
-        return f"Give `{key}` once per value{each}: repeat the flag, or list the words."
+        again = "repeat the flag, or list the words" if flag else "list the words"
+        return f"Give `{key}` once per value{each}: {again}."
     if pairs_type(annotation) is not None:
-        flag = "--" + key.replace("_", "-")  # the CLI writes the one the field has
+        again = " (repeat the flag)" if flag else ""
         return (
-            f"Give `{key}` once per key: {flag} KEY=VALUE (repeat the flag), e.g. {flag} "
-            f'host=db1; or as one JSON object, e.g. {flag} \'{{"host": "db1"}}\'.'
+            f"Give `{key}` once per key: {flag}KEY=VALUE{again}, e.g. {flag}host=db1; or as one "
+            f'JSON object, e.g. {flag}\'{{"host": "db1"}}\'.'
         )
     candidates = union_members(annotation)
     if any(_is_container(a, Mapping) for a in candidates):
-        return f"Pass `{key}` as JSON, e.g. --{key.replace('_', '-')} '{{\"k\": 1}}'."
+        return f"Pass `{key}` as JSON, e.g. {flag}'{{\"k\": 1}}'."
     if bool in candidates:
         return f"Set `{key}` to one of: true/false/yes/no/1/0."
     if float in candidates:
         return f"Set `{key}` to a finite number (not nan or inf)."
     if int in candidates:
         example = default if isinstance(default, int) and not isinstance(default, bool) else 1
-        return f"Set `{key}` to a whole number, e.g. --{key.replace('_', '-')} {example}."
+        return f"Set `{key}` to a whole number, e.g. {flag}{example}."
     return ""
 
 
@@ -665,7 +668,7 @@ def _read(
             if matches_type(value, hints[key]):
                 values[key] = value
             else:
-                cli = _cli_hint(key, hints[key], fields[key].default) if from_cli else ""
+                cli = _cli_hint(fields[key], hints[key]) if from_cli else ""
                 refuse(
                     key,
                     Wrong.TYPE,
