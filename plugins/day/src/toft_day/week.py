@@ -158,24 +158,22 @@ def _document(one: Mapping[str, Any]) -> Report:
 def failed(asked: Asked, week: Week) -> Report:
     """The runs that ended badly in the week. One whose end nobody saw is of the week it began."""
     begins = stamp(week.begins)
-    found = [
-        one
-        for one in asked.read(
-            "runs.failures", since=stamp(week.begins - JUST_BEFORE), until=stamp(week.ends),
-            but_refused=OWN, limit=EVERY,
-        )["failures"]
-        if (one["ended_at"] or one["started_at"]) >= begins
-    ]  # fmt: skip
+    read = asked.read(
+        "runs.failures", since=stamp(week.begins - JUST_BEFORE), until=stamp(week.ends),
+        but_refused=OWN, limit=EVERY,
+    )  # fmt: skip
+    found = [one for one in read["failures"] if (one["ended_at"] or one["started_at"]) >= begins]
     report: Report = {
         "runs": _lines(asked, found, _run),
         "total": len(found),
         "still": sum(one["ran_well"] is None for one in found),
     }
-    report["hint"] = (
-        "What happened: toft runs show RUN_ID, and toft runs log RUN_ID"
-        if found
-        else asked.none("Nothing failed. Every run: toft runs list")
-    )
+    if read["deleted"] is not None:  # runs of the week, so nobody knows whether more failed
+        report["deleted"] = read["deleted"]
+    if found:
+        report["hint"] = "What happened: toft runs show RUN_ID, and toft runs log RUN_ID"
+    elif "deleted" not in report:
+        report["hint"] = asked.none("Nothing failed. Every run: toft runs list")
     return report
 
 

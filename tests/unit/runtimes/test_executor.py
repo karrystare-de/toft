@@ -308,6 +308,88 @@ def test_a_real_worker_runs_a_call_and_no_secret_reaches_anything(d, spawns, cap
     after()
 
 
+# A worker whose operation {taker} logs in with the secret it is given, by a driver that says it in
+# all it writes, and then fails by {error}. Last it says which modules it has imported.
+LOGS_IN = """
+import logging, os, sys, types, warnings
+import toft_echo.handlers as echo
+
+driver = types.ModuleType("somedriver")
+exec("class LoginError(Exception): pass", driver.__dict__)
+
+def login(self, request):
+    if hasattr(request.params, "token"):
+        secret = request.params.token
+    else:
+        name = request.params.profile
+        secret = self.context.dispatch("vault.secret", name=name).report["secret"]
+    said = f"ORA-01017: scott/{{secret}} is refused; tried {{secret!r}} at db1"
+    print(said, flush=True)
+    os.write(2, said.encode())  # past Python, as a driver in C writes
+    logging.getLogger("somedriver").error(said)
+    warnings.warn(said)
+    try:
+        raise driver.LoginError(said)
+    except driver.LoginError as exc:
+        {error}
+
+echo.{taker}.on_handle = login
+from toft.worker.__main__ import main
+code = main({args})
+print(" ".join(["IMPORTED", *(m for m in sys.modules if m.startswith("toft"))]), file=sys.stderr)
+sys.exit(code)
+"""
+OF_ANOTHER = "from toft.storage.tree import OutOfTime; raise OutOfTime(said) from exc"
+CODED = (
+    "from toft.core.errors import ErrorCategory as C, HandlerError; "
+    "raise HandlerError(C.PERMISSION, 'LOGIN_FAILED', said, 'Mend ' + said) from exc"
+)
+
+
+@pytest.mark.parametrize("debug", [False, True])
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        pytest.param("raise", "UNEXPECTED_ERROR", id="the driver's own"),
+        pytest.param(OF_ANOTHER, "UNEXPECTED_ERROR", id="a module's that the ticket does not name"),
+        pytest.param(CODED, "LOGIN_FAILED", id="toft's, with the driver's words"),
+    ],
+)
+@pytest.mark.parametrize("taker", ["Secret", "Token"])
+def test_a_login_that_a_real_worker_s_driver_refuses_with_the_secret_in_its_words(
+    d, spawns, capfd, caplog, monkeypatch, taker, error, code, debug
+):
+    """Whether its ticket names the vault (a profile's secret) or not (a secret param), and so
+    whether the worker imports it: neither the answer, nor history, nor a log has the secret."""
+    if debug:
+        monkeypatch.setenv("TOFT_DEBUG", "1")
+    ok(d.dispatch("echo.say", text="first"))
+    ok(d.dispatch("vault.add", name="erp", platform="echo", secret=MARKER))
+    capfd.readouterr()
+    spawns.mode, spawns.arg = (
+        "real",
+        LOGS_IN.format(taker=taker, error=error, args=["--debug"] if debug else []),
+    )
+    if taker == "Secret":
+        res = d.dispatch("echo.secret", profile="erp")
+    else:
+        res = d.dispatch("echo.token", token=MARKER)
+    said = err(res, code)
+    out, wrote = capfd.readouterr()
+    imported = wrote.split("IMPORTED")[1].split()
+    assert ("toft.vault" in imported) is (taker == "Secret") and "toft.runs" not in imported
+    assert ("in login" in wrote) is (debug and code == "UNEXPECTED_ERROR")  # where a bug is
+    log = str(dict(ok(d.dispatch("runs.log", run_id=res.run_id))))
+    assert "ORA-01017" in wrote and "ORA-01017" in log  # it was said, and scrubbed
+    answer = f"{said}{res.to_dict()}{res.warnings}"
+    for text in (answer, str(shown(d, res.run_id)), log, wrote, out, caplog.text):
+        assert MARKER not in text
+    for path in Path(toft_home()).rglob("*"):
+        if path.is_file() and path.suffix != ".lock":
+            assert MARKER.encode() not in path.read_bytes(), path
+    after()
+
+
 def test_a_real_worker_process_that_exits_without_a_result_is_crashed(d, spawns, monkeypatch):
     ok(d.dispatch("echo.say", text="first"))
     spawns.mode, spawns.arg = "real", "raise SystemExit(5)"  # this code, not the worker

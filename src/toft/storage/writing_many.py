@@ -8,13 +8,18 @@ gate and the level, every target (`write_action`), two names for one place, ever
 file. Only then is the first one moved into place, so a refusal writes nothing. Moving
 thousands takes seconds: unless `if_exists` is `overwrite`, a file that came meanwhile is
 never replaced (FILE_EXISTS). A failure once a file is written is PARTIAL: what was written
-stays, listed in `written`, for the person to keep or trash."""
+stays, listed in `written`, for the person to keep or trash.
+
+`storage.write_staged` is for the files a job staged, each of which its plan granted by itself: a
+part of them in one call, each tested and written in turn as `write_file` does, so that what the
+call says of each is what a call for it alone would say."""
 
 from __future__ import annotations
 
 import errno
+import functools
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -28,18 +33,23 @@ from toft.dispatch import IF_EXISTS_FIELD, IfExists, Outcome, Request, files
 from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import read_catalog
 from toft.storage.scopes import CLOSE_HINT
-from toft.storage.temp_moves import Moves
+from toft.storage.temp_moves import Moves, Notes
 from toft.storage.writing import (
     ON_EXISTING,
     WOULD,
     Action,
+    Target,
     check_names,
     exists_error,
+    in_temp,
     in_the_way,
     invalid_params,
     level_check,
     not_regular,
+    on_disk,
     refuse_file_on_the_way,
+    refuse_scope_folder,
+    refuse_unstaged,
     regular_file,
     staged_error,
     staged_folder,
@@ -379,4 +389,235 @@ def _partly(exc: HandlerError, path: ScopedPath, p: WriteFilesParams, done: int)
     )
 
 
-HANDLERS = (WriteFiles,)
+# -- the files of a job --------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class WriteStagedParams(Params):
+    scope: str = field(metadata=SCOPE_FIELD)
+    paths: tuple[str, ...] = field(metadata={"help": "Where in the scope each file goes."})
+    staged: tuple[str, ...] = field(
+        metadata={
+            "help": "Each file, in a temp scope of the session, in the order of `paths`.",
+            "internal": True,
+        }
+    )
+    source_names: tuple[str | None, ...] = field(
+        default=(),
+        metadata={
+            "help": "Where each came from (a remote file's name), for run history; storage does "
+            "nothing else with it.",
+            "internal": True,
+        },
+    )
+    if_exists: IfExists = field(default="fail", metadata=IF_EXISTS_FIELD)
+    allow_classification: Classification | None = field(
+        default=None,
+        metadata={"help": "Write data up to this level into a scope that holds less, once."},
+    )
+    classification: Classification | None = field(
+        default=None, metadata={"help": "The files' level (from their producer).", "internal": True}
+    )
+
+
+@dataclass(frozen=True)
+class Ready:
+    """A file that passed every test: where it goes, what `write_file` says of it once it is
+    there, and the OS path of the staged file to move (None: it is skipped, or was moved by a
+    session that died)."""
+
+    where: ScopedPath
+    report: dict[str, Any]
+    source: str | None = None
+
+
+class WriteStaged(StorageHandler):
+    """Write the files a job staged into a scope, one after another, each as storage.write_file
+    writes one (for main, which writes a call's many files in parts). The first that can't be
+    written ends the call: PARTIAL once one before it is there."""
+
+    name = "storage.write_staged"
+    params_cls = WriteStagedParams
+    hidden = True
+    child_only = True
+    history_keys = ("written_count", "skipped_count", "bytes")
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: WriteStagedParams = request.params
+        if not p.paths or len(p.paths) != len(p.staged):
+            raise invalid_params(
+                f"{len(p.paths)} path(s) for {len(p.staged)} staged file(s)",
+                "Give each staged file its path, in the same order.",
+            )
+        check_names(p.paths[0])  # as write_file: before the scope is looked for
+        done: list[dict[str, Any]] = []
+        problem: HandlerError | None = None
+        with read_catalog(self.tenant) as cat, HeldFolders() as held:
+            folder = target(cat, self.tenant, p.scope, "", self.requester(request), "writing")
+            override = level_check(folder.row, p.classification, p.allow_classification)
+            extra = {"classification_override": override} if override else {}
+            session, notes = self.context.dispatcher.session_id, Notes(cat, self.tenant)
+            find = functools.partial(in_temp, cat, self.tenant, session=session, what="a file")
+            files = _Staged(p, folder, extra, find, notes)
+            while problem is None and files.left:
+                ready, refused = files.ready()
+                if not ready:
+                    problem = refused
+                    break  # else it is tested again at its turn: somebody may take it away
+                if any(file.source is not None for file in ready):
+                    notes.keep()
+                before = len(done)
+                problem = self._write(p, ready, files, held, done)
+                files.again(len(ready) - (len(done) - before))
+        if problem is not None and not done:
+            raise problem
+        skipped = sum(said["action"] == "skipped" for said in done)
+        report = {
+            "scope": folder.row.name,
+            "files": done,
+            "written_count": len(done) - skipped,
+            "skipped_count": skipped,
+            "bytes": sum(said["size"] for said in done if said["action"] != "skipped"),
+        }
+        if problem is None:
+            return Outcome(report=report)
+        return Outcome(Status.PARTIAL, report=report, errors=(Issue.from_error(problem),))
+
+    @staticmethod
+    def _write(
+        p: WriteStagedParams,
+        ready: Sequence[Ready],
+        files: _Staged,
+        held: HeldFolders,
+        done: list[dict[str, Any]],
+    ) -> HandlerError | None:
+        """Move each file into place, what is said of it into `done`; why one could not be. Ends
+        before one of whose place another program made something else since it was tested."""
+        for file in ready:
+            if files.changed(file):
+                return None
+            if file.source is not None:
+                move = _move(file.source, held, new=p.if_exists != "overwrite")
+                try:
+                    written(file.where, move)
+                except HandlerError as exc:
+                    return exc
+                except OSError as exc:
+                    return _write_error(exc, file.where)
+            done.append(file.report)
+        return None
+
+
+class _Staged:
+    """The files of a call that are still to be written, in order."""
+
+    def __init__(
+        self,
+        p: WriteStagedParams,
+        folder: Target,
+        extra: dict[str, Any],
+        find: Callable[[str], ScopedPath],
+        notes: Notes,
+    ) -> None:
+        self._p, self._folder, self._extra, self._notes = p, folder, extra, notes
+        self._folders = _Folders(p.if_exists)
+        self._find = find  # a folder of staged files, by its OS path: looked for once
+        self._temps: dict[str, tuple[ScopedPath, str]] = {}
+        self._place = 0
+
+    @property
+    def left(self) -> bool:
+        return self._place < len(self._p.paths)
+
+    def ready(self) -> tuple[list[Ready], HandlerError | None]:
+        """The next ones that pass every test, and why the one after them does not. They end
+        before one whose place an earlier one of them changes (the same file, or a folder of its
+        path): what is there is seen only once that one is written."""
+        found: list[Ready] = []
+        taken: set[str] = set()  # the places of `found`
+        needed: set[str] = set()  # the folders above them
+        try:
+            for at in range(self._place, len(self._p.paths)):
+                where = self._where(self._p.paths[at])
+                key = self._folders.key(where.path)
+                above = set(_above(key))
+                if key in taken or key in needed or not above.isdisjoint(taken):
+                    return found, None
+                found.append(self._tested(where, at))
+                self._place += 1
+                taken.add(key)
+                needed |= above
+        except HandlerError as exc:
+            return found, exc
+        return found, None
+
+    def again(self, many: int) -> None:
+        """The last `many` that were `ready` are still to be written: they are tested again."""
+        self._place -= many
+
+    def changed(self, file: Ready) -> bool:
+        """Whether a write would now do something else there than when `file` was tested."""
+        action = file.report["action"]
+        if file.source is None and action != "skipped":  # it is there: a session moved it
+            return False
+        try:
+            return bool(self._action(file.where) != action)
+        except HandlerError:
+            return True
+
+    def _action(self, path: ScopedPath) -> Action:
+        found, rule = self._folders.look(path), self._p.if_exists
+        if found is None:
+            return "written"
+        if regular_file(found) and rule != "fail":
+            return ON_EXISTING[rule]
+        return write_action(path, rule)
+
+    def _where(self, path: str) -> Target:
+        check_names(path)
+        where = Target(self._folder.row, self._folder.path / path, self._folder.folder)
+        refuse_scope_folder(where, "raw/data.csv")
+        refuse_file_on_the_way(where.path)
+        return where
+
+    def _tested(self, where: Target, at: int) -> Ready:
+        os_folder, name = os.path.split(self._p.staged[at])
+        if os_folder not in self._temps:
+            found = self._find(os_folder)
+            self._temps[os_folder] = (found, str(found.os_path_to_read()))
+        folder, real = self._temps[os_folder]
+        source, to = folder / name, f"{self._p.scope}:{self._p.paths[at]}"
+        moved = self._notes.moved(source, where.path, to)
+        if moved is not None:
+            return Ready(where.path, moved)
+        try:
+            refuse_unstaged(source)
+        except HandlerError as exc:
+            if exc.code == "PATH_OUTSIDE_SCOPE":
+                exc = staged_error("`staged` is a link that leads out of its temp scope")
+            raise exc from None
+        action = self._action(where.path)
+        skipped = action == "skipped"
+        report = {
+            "path": where.shown,
+            "scope": where.row.name,
+            "rel_path": where.rel,
+            **self._extra,
+            **on_disk(where.path if skipped else source),
+            "action": action,
+            "dry_run": False,
+        }
+        if skipped:
+            return Ready(where.path, report)
+        self._notes.add(source, to, report)
+        return Ready(where.path, report, os.path.join(real, source.name))
+
+
+def _above(key: str) -> Iterator[str]:
+    """Each folder above `key`, a real path with `/` between names."""
+    while "/" in key:
+        key = key.rpartition("/")[0]
+        yield key
+
+
+HANDLERS = (WriteFiles, WriteStaged)

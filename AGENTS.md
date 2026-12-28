@@ -88,10 +88,10 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
   and every first-party plugin (a workspace source, never a base dependency); `notebook` adds
   JupyterLab. Runtimes install `toft` with no extras plus the plugin features a call needs.
   Drivers live in plugin extras, never in main's, except deltalake and duckdb.
-- `toft.modules.MANAGING` lists the managing modules; the worker reads it and loads a plugin
-  by name. `MODULES` adds the `MODULE`s of the plugins `FIRST_PARTY` names, imported on its
-  first read. A new first-party plugin goes in the `main` extra, `[tool.uv.sources]` and
-  `FIRST_PARTY`.
+- `toft.modules.OWN` names the managing modules and `MANAGING` holds them; the worker loads one
+  (`managing(name)`), or a plugin, by name. `MODULES` adds the `MODULE`s of the plugins
+  `FIRST_PARTY` names, imported on its first read. A new first-party plugin goes in the `main`
+  extra, `[tool.uv.sources]` and `FIRST_PARTY`.
 - A module lives in `src/toft/<module>/` and exports `MODULE` (a `ModuleSpec`: name,
   `config_cls`, `handlers`, `owns_scope`, `artifact_types`, `connector_configs`). Engines live
   in `<module>/types/<engine>/`. What the engines of two plugins share lives in

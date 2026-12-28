@@ -35,6 +35,8 @@ def counts(asked: Asked) -> Report:
     """What Global says of a level's week: how many, never which; None of what is not known."""
     week = with_part(asked, "day.week", "done")
     failed = part_known(asked, "day.week", "failed")
+    if failed.get("deleted"):  # runs of the week were, and what they came to nobody knows
+        failed = {}
     return {
         "finished": week["finished"] is not None if "finished" in week else None,
         "done": (week.get("done") or {}).get("total"),

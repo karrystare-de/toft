@@ -5,6 +5,7 @@ profile's tables and columns can be kept in the tenant, for an editor to offer."
 from __future__ import annotations
 
 from toft.dispatch import ModuleSpec, NameSource
+from toft_db import runs_needed
 from toft_db.catalog import NamesCatalog
 from toft_db.configs import DbConfig
 from toft_db.handlers import HANDLERS
@@ -15,7 +16,7 @@ from toft_db.platforms import CONNECTORS
 MODULE = ModuleSpec(
     "db",
     DbConfig,
-    (*HANDLERS, *NAME_HANDLERS),
+    (*HANDLERS, *NAME_HANDLERS, *runs_needed.HANDLERS),
     connector_configs=dict(CONNECTORS),
     catalog=NamesCatalog,
     names={OBJECT: NameSource("db.object_names", key="objects", given=("profile",), typed="typed")},

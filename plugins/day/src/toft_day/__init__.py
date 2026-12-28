@@ -8,13 +8,14 @@ from toft.core.config import ModuleConfig
 from toft.dispatch import ModuleSpec
 from toft_day.catalog import DayCatalog
 from toft_day.finishing import HANDLERS as FINISHING
+from toft_day.runs_needed import HANDLERS as RUNS_NEEDED
 from toft_day.seeing import HANDLERS as SEEING
 from toft_day.show import HANDLERS as SHOWING
 from toft_day.ticking import HANDLERS as TICKING
 from toft_day.undoing import HANDLERS as UNDOING
 from toft_day.week import HANDLERS as WEEK
 
-HANDLERS = (*SHOWING, *WEEK, *FINISHING, *SEEING, *TICKING, *UNDOING)
+HANDLERS = (*SHOWING, *WEEK, *FINISHING, *SEEING, *TICKING, *UNDOING, *RUNS_NEEDED)
 MODULE = ModuleSpec("day", ModuleConfig, HANDLERS, catalog=DayCatalog)
 
 __all__ = ["MODULE"]

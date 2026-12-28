@@ -14,7 +14,7 @@ import WeekRows from './WeekRows.vue'
 const props = defineProps<{ level: string; part: Part<'failed'> }>()
 const count = computed(() => {
   const { total = 0, still = 0 } = props.part.is ?? {}
-  return total ? (still ? `${still.toLocaleString('en')} not run well since` : 'all ran well since') : ''
+  return total ? (still ? `${still.toLocaleString('en')} not run well since` : props.part.is?.deleted ? '' : 'all ran well since') : ''
 })
 const card = useTemplateRef('card')
 defineExpose({ box: () => card.value?.box })
@@ -36,6 +36,7 @@ defineExpose({ box: () => card.value?.box })
       </template>
       <template #cut="{ many }">And <RouterLink :to="withQuery(pageIn(level, 'runs'), { status: 'failed' })">{{ many }} more among the runs</RouterLink>.</template>
     </WeekRows>
-    <p v-if="!part.is?.total && part.whole" class="muted">Nothing failed in this week.</p>
+    <p v-if="part.is?.deleted" class="muted"><SaidWords :text="part.is.deleted" /></p>
+    <p v-else-if="!part.is?.total && part.whole" class="muted">Nothing failed in this week.</p>
   </PartCard>
 </template>

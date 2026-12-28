@@ -27,6 +27,7 @@ Plugin `toft-db` (import `toft_db`), module `db`.
 | `db.load_columns` | runtime | S1 | Read the names and types of one table's columns, and keep them with the profile's names. |
 | `db.load_names` | runtime | S1 | Read the names of a profile's tables and views once, and keep them for the editor. |
 | `db.names` | main | S0 | Show the names of a profile's tables that are kept, with the day they were read. |
+| `db.needs_runs` | main | S0 | Tell the runs of the last texts that ran on a profile: only history has these texts. |
 | `db.object_names` | main | S0 | List the names that are kept of a profile's tables, for completion, as a call takes them. |
 | `db.probe` | runtime | S0 | Test a profile: log in, run one trivial call and say what the login may do. |
 | `db.screen` | main | S0 | Say whether a text only reads: READ_ONLY_SQL for one that shows it does more. |

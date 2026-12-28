@@ -16,10 +16,12 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 |---|---|---|---|
 | `pipeline.dates` | main | S0 | Say what each date word would be in a run that starts now (hidden). |
 | `pipeline.diff` | main | S0 | Compare two revisions of a pipeline: what changed in its document from A to B. |
+| `pipeline.doctor` | main | S0 | List the saved pipelines whose latest revision can't run any more, and what is in the way. |
 | `pipeline.list` | main | S0 | List the pipelines by name, each with its last run and whether what it reads is newer. |
 | `pipeline.load` | main | S0 | Load a pipeline's document, the latest or another revision, with why it can't run if so. |
 | `pipeline.named` | main | S0 | Say what a pipeline's document names, and write it with a level's own names (hidden). |
 | `pipeline.names_profile` | main | S0 | Tell the pipelines whose latest revision connects with a vault profile. |
+| `pipeline.needs_runs` | main | S0 | Tell each pipeline's last run, which its page leads to. |
 | `pipeline.new` | main | S1 | Make the notebook of a new pipeline: its source, a place for steps, a rule and a table. |
 | `pipeline.new_look` | main | S0 | Say what `pipeline.new` would refuse of some answers, and what is known of them. |
 | `pipeline.overview` | main | S0 | Tell of each pipeline what a page that lists them shows. |
@@ -945,6 +947,7 @@ toft pipeline runs big_orders                       # its runs, with what each s
 toft pipeline diff big_orders 1 2                   # what changed between two revisions
 toft pipeline rename big_orders large_orders
 toft runtimes explain pipeline.run large_orders     # what a run would do
+toft pipeline doctor                                # which can't run any more, and what is in the way
 ```
 
 Names, `--rev` and the variables of `--var` complete on Tab, and every command takes `--json`.

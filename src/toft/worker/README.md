@@ -19,10 +19,12 @@ worker exits. A `fetch_many` ticket keeps it open as a cursor until main is done
    runtime whose toft, or one of whose plugins, is not the version main runs is
    `RUNTIME_STALE`: rebuild it with `toft runtimes reset NAME`.
 4. **It loads the modules the ticket names**: its operation, its children, its answers and
-   its deferred writes. A managing module comes from `toft.modules.MANAGING`; a plugin is
+   its deferred writes. A managing module comes from `toft.modules.managing`; a plugin is
    imported as `toft_<name>` and gives its `MODULE`. A module that is neither is
-   `PLUGIN_NOT_INSTALLED`, whose hint is `toft runtimes install NAME <plugin>`. A plugin that
-   does not import, or whose `MODULE` is not its spec, is `PLUGIN_BROKEN`.
+   `PLUGIN_NOT_INSTALLED`, whose hint is `toft runtimes install NAME <plugin>`. One that does
+   not import, or a plugin whose `MODULE` is not its spec, is `PLUGIN_BROKEN`. No other module
+   is imported, and a call into one that the ticket does not name is `NOT_GRANTED`, which
+   names the call.
 5. **It runs the ticket** with `TicketRun` (`toft.dispatch._ticketrun`), the same code the
    inline executor runs in tests: the call's main-side operations are stand-ins, its secrets
    are scrubbed, and its writes come back as effects.

@@ -241,7 +241,7 @@ two types have an artifact of the source's name (a saved query and a lake table 
 | `supports` | is evidence for it. |
 | `references` | cites it. |
 | `derived_from` | was made from it. |
-| `produced_by` | was made by it (a run, a pipeline). |
+| `produced_by` | was made by it (a run, a pipeline). A pipeline links what it wrote to its run; that link goes when `runs gc` deletes the run. |
 | `depends_on` | needs it to work. |
 | `part_of` | belongs to it. |
 | `supersedes` | replaces it: the target becomes `superseded` (a cycle is `SUPERSEDES_CYCLE`). |

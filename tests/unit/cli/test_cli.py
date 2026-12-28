@@ -9,9 +9,11 @@ import io
 import json
 import signal
 import sqlite3
+import subprocess
 import sys
 from contextlib import closing
 from dataclasses import dataclass, field
+from importlib.metadata import version
 
 import pytest
 
@@ -367,6 +369,17 @@ def test_a_flag_is_never_abbreviated(acme, run):
 def test_json_is_the_flag_parsed_not_a_word_that_spells_it(acme, run):
     code, out, err = run("demo", "say", "--bogus", "--", "--json")
     assert code == 2 and out == "" and "unknown flag `--bogus`" in err
+
+
+def test_the_version_is_said_without_reading_the_cli():
+    code = (
+        "import sys, toft.__main__ as m; code = m.main(['--version']);"
+        "print(code, *(one for one in ('toft.cli', 'toft.modules') if one in sys.modules))"
+    )
+    ran = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=True
+    )
+    assert ran.stdout.split() == ["toft", version("toft"), "0"]
 
 
 def test_version_after_a_command_says_where_it_goes(acme, run):

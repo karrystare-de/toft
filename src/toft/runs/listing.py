@@ -17,7 +17,7 @@ from toft.core.ages import parse_moment, stamp
 from toft.core.params import Params
 from toft.core.personal import personal_part
 from toft.core.search import folded_words
-from toft.dispatch import Level, OpenedBy
+from toft.dispatch import OPERATION_NAMES, Level, NameSource, OpenedBy
 from toft.runs.catalog import (
     LIVE,
     RUNNING,
@@ -36,6 +36,7 @@ from toft.runs.reading import (
     invalid,
     limit_field,
     line,
+    older_deleted,
     refuse_below_one,
     runs_in,
     runtime_operations,
@@ -58,6 +59,7 @@ class RunFilters(Params):
         metadata={
             "help": "Only runs of this operation, or of those it starts: storage.",
             "positional": True,
+            "complete": OPERATION_NAMES,
         },
     )
     exact: bool = field(
@@ -96,14 +98,22 @@ class RunFilters(Params):
             "complete": "artifact",
         },
     )
-    module: str | None = field(default=None, metadata={"help": "Only runs of this module."})
+    module: str | None = field(
+        default=None, metadata={"help": "Only runs of this module.", "complete": "module_in_runs"}
+    )
     in_environment: str | None = field(
         default=None,
-        metadata={"help": "Only runs made in this environment, or - for those in none."},
+        metadata={
+            "help": "Only runs made in this environment, or - for those in none.",
+            "complete": "in_environment_in_runs",
+        },
     )
     runtime: str | None = field(
         default=None,
-        metadata={"help": "Only runs that ran in this runtime, or main for those in main."},
+        metadata={
+            "help": "Only runs that ran in this runtime, or main for those in main.",
+            "complete": "runtime_in_runs",
+        },
     )
     opened_by: OpenedBy | None = field(
         default=None,
@@ -271,6 +281,7 @@ class ListRuns(Read):
             clauses.append(Clause("id < ?", (_run_id(p.before),)))
         if cat is None:
             return self.found([])
+        since = None if p.since is None else stamp(parse_moment(p.since, "since"))
         where, values = where_text(clauses)
         sql = (
             "SELECT *, (SELECT count(*) FROM runs c WHERE c.parent_run_id = runs.id) AS children,"
@@ -285,6 +296,9 @@ class ListRuns(Read):
         rows = [(r, line(r, status_of(r, runs))) for r in cat.query(sql, values, row=ListedRow)]
         if status:
             rows = [(r, shown) for r, shown in rows if shown["status"] == status]
+        # it ends here, and one that runs is never deleted
+        ends = len(rows) < p.limit and status != RUNNING
+        deleted = older_deleted(cat, since) if ends else None
         in_runtime = runtime_operations(self.context.dispatcher) if p.wide else frozenset()
         return self.found(
             [
@@ -297,7 +311,7 @@ class ListRuns(Read):
                 )
                 for r, shown in rows[: p.limit]
             ]
-        )
+        ) | ({} if deleted is None else {"deleted": deleted})
 
 
 def _run_id(text: str) -> str:
@@ -390,13 +404,25 @@ class CountRuns(Read):
                 if _matches(values_of, others):
                     tally[values_of[name]] += n
             counts += [_count(name, value, n) for value, n in tally.most_common()]
-        return {"counts": counts}
+        since = None if p.since is None else stamp(parse_moment(p.since, "since"))
+        deleted = None if status == RUNNING else older_deleted(cat, since)
+        return {"counts": counts} | ({} if deleted is None else {"deleted": deleted})
 
     @staticmethod
     def _apart(cat: RunCatalog, columns: str, clauses: list[Clause]) -> list[ToldApart]:
         where, values = where_text(clauses)
         sql = f"SELECT {columns}, count(*) AS runs FROM runs{where} GROUP BY {columns}"
         return cat.query(sql, values, row=ToldApart)
+
+
+# What Tab offers for a filter: the values that history has for it, so one that is gone, such as a
+# runtime that was removed, is among them. Child runs count: most steps of a pipeline are some.
+IN_RUNS = {
+    f"{name}_in_runs": NameSource(
+        CountRuns.name, "counts", field="value", where={"filter": name}, params={"all": True}
+    )
+    for name in ("module", "in_environment", "runtime")
+}
 
 
 def _values(group: ToldApart) -> dict[str, str]:

@@ -1361,6 +1361,7 @@
       }
     ],
     "more": false,
+    "deleted": null,
     "warnings": []
   },
   "changed": {

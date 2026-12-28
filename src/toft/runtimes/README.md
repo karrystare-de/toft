@@ -372,9 +372,10 @@ call ever runs in it, and an `auto-*` runtime is never made for a pipeline.
   feature the run needs, else the run is `FEATURE_MISSING` with the `toft runtimes install`
   command. A run never installs into it.
 
-Two hidden operations serve the pipeline plugin (`prepare.py`): `runtimes.ensure` makes the runtime
-of a call ready without running the call, and `runtimes.conflicts` refuses a job whose features
-the checkout's `pyproject.toml` says can't be installed together (`[tool.uv] conflicts`).
+Three hidden operations serve the pipeline plugin (`prepare.py`): `runtimes.ensure` makes the
+runtime of a call ready without running the call, `runtimes.conflicts` refuses a job whose features
+the checkout's `pyproject.toml` says can't be installed together (`[tool.uv] conflicts`), and
+`runtimes.refusals` tells what would refuse a call if it were made now, for `pipeline.doctor`.
 
 ### Progress lines
 
@@ -588,7 +589,7 @@ with storage's hint; see the storage README.
 | `maintenance.py` | `doctor NAME`, `test`, `remove` and `gc`, and which runtimes gc removes (`GcRules`). |
 | `doctor.py` | `runtimes doctor`: the findings, or one runtime's own doctor. |
 | `explain.py` | `runtimes explain`, on the dispatcher's explain mode (`toft.dispatch.explain`). |
-| `prepare.py` | The hidden `runtimes.ensure` and `runtimes.conflicts` (`toft.dispatch.ahead`): what is done for a pipeline ahead of its run. |
+| `prepare.py` | The hidden `runtimes.ensure`, `runtimes.conflicts` and `runtimes.refusals` (`toft.dispatch.ahead`): what is done for a pipeline ahead of its run. |
 | `locks.py` | A runtime's change gate and use locks (the files live in `toft.core.locks`). |
 | `processors.py` | The processor catalog: the plugins and kits a runtime can install, and checking the features a person names. |
 | `catalog.py` | `catalogs/runtimes.sqlite`: one row per runtime. |

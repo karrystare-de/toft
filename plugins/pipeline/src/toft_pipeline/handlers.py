@@ -38,7 +38,7 @@ from toft_pipeline.dates import run_day
 from toft_pipeline.document import PipelineDocument, digest, read_json
 from toft_pipeline.new import New, NewLook
 from toft_pipeline.ops import OPS
-from toft_pipeline.overview import NamesProfileOfPipelines, Overview
+from toft_pipeline.overview import NamesProfileOfPipelines, NeedsRunsOfPipelines, Overview
 from toft_pipeline.own_runtime import made_for, needs_runtime, plan_runtime
 from toft_pipeline.params import (
     DatesParams,
@@ -665,6 +665,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     Overview,
     Uses,
     NamesProfileOfPipelines,
+    NeedsRunsOfPipelines,
     Show,
     Runs,
     Diff,

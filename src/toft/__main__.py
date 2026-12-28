@@ -1,16 +1,22 @@
-"""The `toft` command. It is the CLI (`toft.cli`), but for one command that has to be there sooner
-than the CLI can be read: `toft capture --window` shows its window first."""
+"""The `toft` command. It is the CLI (`toft.cli`), but for what has to be there sooner than the
+CLI can be read: `toft capture --window` shows its window first, and `toft --version` needs no
+more than the version."""
 
 from __future__ import annotations
 
 import sys
 from collections.abc import Sequence
 
+import toft
+
 
 def main(argv: Sequence[str] | None = None) -> int:
     words = list(sys.argv[1:] if argv is None else argv)
     if (level := _of_window(words)) is not None:
         return _window(*level)
+    if words == ["--version"]:
+        print(f"toft {toft.__version__}")
+        return 0
     from toft.cli.main import main as cli
 
     return cli(words)

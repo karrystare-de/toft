@@ -53,7 +53,7 @@ def test_the_module_owns_the_three_platforms_and_runs_each_query_in_a_runtime():
     names = {h.name: h for h in spec.handlers}
     fetches = {"db.fetch_one", "db.fetch_many", "db.fetch_all"}
     kept = {"db.names", "db.object_names", "db.whose_names", "db.keep_names", "db.keep_columns",
-            "db.forget_names", "db.doctor"}  # fmt: skip
+            "db.forget_names", "db.doctor", "db.needs_runs"}  # fmt: skip
     assert set(names) == {
         "db.probe", "db.list", "db.show", "db.sqlite", "db.connector_schema", "db.download",
         "db.screen", *fetches, "db.load_names", "db.load_columns", *kept,

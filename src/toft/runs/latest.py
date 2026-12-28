@@ -6,7 +6,8 @@ kept nothing there: it was cancelled as it began, it failed, or an older toft ma
 found by a param instead, and told apart, as a name may have been another thing's then.
 
 Only the newest `LOOKED_AT` runs of each operation are looked at, which takes well under a tenth of
-a second however long the history is; `since` says from when on that was."""
+a second however long the history is; `since` says from when on that was. `whole` looks at all of
+them, for who must miss none (`runs.gc`)."""
 
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ from toft.runs.listing import HISTORY_KEY
 from toft.runs.reading import Read, Report, invalid
 
 LOOKED_AT = 3000
+EVERY = -1  # as a statement's LIMIT has it
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -39,6 +41,10 @@ class LatestParams(Params):
     tell: list[str] = field(
         default_factory=list,
         metadata={"help": "More keys of a run's report to give with it, as history keeps them."},
+    )
+    whole: bool = field(
+        default=False,
+        metadata={"help": "Look at every run of the operations, and not only at the newest."},
     )
 
 
@@ -75,7 +81,7 @@ class LatestRuns(Read):
                 found, value = (by_param, given) if kept is None else (latest, kept)
                 if value is not None:
                     found.append((value, run_id))
-            since += _oldest_looked_at(cat, operation)
+            since += [] if p.whole else _oldest_looked_at(cat, operation)
         return {
             "latest": _told(cat, latest, p.tell),
             "by_param": _told(cat, by_param, p.tell),
@@ -95,7 +101,14 @@ def _newest(cat: RunCatalog, operation: str, p: LatestParams) -> Iterator[tuple[
         " FROM runs WHERE operation = ? ORDER BY id DESC LIMIT ?)"
         " WHERE ? OR json_extract(params_json, '$.dry_run') IS NOT 1"
         " GROUP BY 1, 2, CASE WHEN status = ? THEN id END",
-        (f"$.{p.param or p.key}", f"$.report.{p.key}", operation, LOOKED_AT, p.dry_runs, RUNNING),
+        (
+            f"$.{p.param or p.key}",
+            f"$.report.{p.key}",
+            operation,
+            EVERY if p.whole else LOOKED_AT,
+            p.dry_runs,
+            RUNNING,
+        ),
     )
     return ((row["kept"], row["given"] if p.param else None, row["id"]) for row in rows)
 

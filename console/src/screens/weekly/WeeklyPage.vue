@@ -61,7 +61,7 @@ const notes = useTemplateRef('notes')
  * one that has not answered on this visit. */
 const known = <N extends Name>(name: N) => (parts[name].failure || parts[name].old ? null : (parts[name] as Part<N>).is)
 /** Whether there may be more than a part counts, so its 0 says nothing. */
-const lacks = (name: Name) => !!known(name) && !parts[name].whole
+const lacks = (name: Name) => !!known(name) && (!parts[name].whole || (name === 'failed' && !!known('failed')?.deleted))
 const counted = (name: Name, many: number | undefined) => (lacks(name) && !many ? null : many ?? null)
 const noNumber = (name: Name) => (parts[name].failure ? 'not known' : lacks(name) ? 'not all known' : 'asking…')
 const called = (what: string, many: number | undefined) => (many === 1 ? what : `${what}s`)

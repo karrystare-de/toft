@@ -30,7 +30,8 @@ export interface Written {
   hint?: string
 }
 /** `still`: how many of them no later run made good. */
-export interface Failed { runs: Omit<FailedRun, 'older'>[]; total: number; still: number; hint?: string }
+/** `deleted`: that runs of the week were deleted, and when; nobody knows whether more of it failed. */
+export interface Failed { runs: Omit<FailedRun, 'older'>[]; total: number; still: number; hint?: string; deleted?: string }
 
 export interface Parts { done: Done; open: Open; written: Written; failed: Failed }
 export type Name = keyof Parts

@@ -14,6 +14,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
 
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
+| `day.needs_runs` | main | S0 | Tell the failures that Today still shows, and the later runs that went well. |
 | `day.seen` | main | S1 | Say that you have seen these failures, so those from before the last three days go. |
 | `day.show` | main | S0 | Show the day: its schedule, the tasks due or carried over, today's log, jobs and failures. |
 | `day.tick` | main | S1 | Tick a line of today's plan, and mark the task that it links to done. |
@@ -138,7 +139,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   | `done` | the tasks that were marked done in the week and still are, and how many were dropped, also those that you archived since; a subtask by itself only when its task was not closed in the same week | in that week |
   | `open` | what is neither planned nor dropped (`to_decide`), and what is planned until the end of next week | things are now, whichever week is shown |
   | `written` | the documents that got a version or a draft in the week, with their number of versions; not one in which only a link followed a new title, nor the reviews; and the daily logs | in that week |
-  | `failed` | the runs that failed in the week, and which of them ran well since | in that week |
+  | `failed` | the runs that failed in the week, and which of them ran well since. Once `toft runs gc` deleted runs of the week, it says so (`deleted`), and never that nothing failed | in that week |
 
 - **What is to decide** is a task with no day, or with one that has gone by, whatever its status: one
   that waits for somebody has no day to ask again. A subtask goes with its task while that is open,

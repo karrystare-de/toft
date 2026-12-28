@@ -302,7 +302,7 @@ The jobs table is written only through hidden, child-only steps of other modules
 | `sessions.job_told` | runtimes, runs | All that keeps how a run ended has the job's end: nothing is left to do for it. With `whole=False` a part is left, and main lets go of the job, so its next call finishes it. |
 | `sessions.jobs_to_collect` | runtimes, storage | The jobs whose worker and main are both gone and whose end is still to be told: the ones a session finishes, and whose temp scopes it may take over. |
 | `sessions.job_finishing` | runtimes | A session begins to finish a job: how it ended, if that was taken; one more try; and what was applied of it. From here the job can't be cancelled. |
-| `sessions.job_effect_applied` | runtimes | Keeps what one effect of the job gave. |
+| `sessions.job_effects_applied` | runtimes | Keeps what effects of the job gave: one, or a part of its files. |
 | `sessions.job_temps` | storage | The temp scopes of the jobs that run or whose end is still to be told, which every sweep keeps. |
 | `sessions.jobs_left` | runtimes | The runs of the jobs that go on in a runtime though their session is gone: a change of the runtime waits for them. A cancelled one counts until its worker is gone. `unsure`: those whose worker this process can't tell of. |
 | `sessions.running_job` | runs | The running job of a run, or none: where `runs log` reads what it writes. |
@@ -356,7 +356,7 @@ They are not runs (`recorded = False`): run history shows the calls, not their b
 | `sessions.list` | S0 | Each open session: token, notebook, tenant, environment, when it opened, its last call, expiry, `expired`, `current` and `jobs` (each running job's run, operation and whether its worker runs: `running`, `gone` or `unknown`), the newest first; then each finished session that still holds a running job. |
 | `sessions.finish` | S0 | Finishes an open session whose process is gone (`toft sessions finish TOKEN`): its record, temp scopes and runs. |
 | `sessions.jobs` | S0, hidden | The runs of the jobs a session holds, and of those that ended, the newest first; one it took over with the session it resumed is among them. What the console's Notebooks screen lists beside a notebook. |
-| `sessions.waiting_jobs` | S0, hidden | The jobs that have ended with their session gone and that no session has collected yet, in every environment: each one's run, operation and environment. What archiving a tenant counts. |
+| `sessions.waiting_jobs` | S0, hidden | The jobs that have ended with their session gone and that no session has collected yet, in every environment: each one's run, operation and environment. What archiving a tenant counts. `untold` has the runs of every job that nobody was told the end of, also of those that go on: `runs.doctor` leaves them alone. |
 | `sessions.doctor` | S0 | Finishes every expired session whose process is gone and lists each (`--dry-run` only lists), and notes each running job no open session holds (`JOB_UNHELD`) and each that ended and no session has finished (`JOB_NOT_FINISHED`). `toft doctor` runs it. |
 | `sessions.open` | S0, hidden | Records the session, or brings its environment up to date. |
 | `sessions.touch` | S0, hidden | Records a call: the last call and the new expiry. |

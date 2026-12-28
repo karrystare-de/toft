@@ -1,9 +1,10 @@
-"""What is done for a job ahead of its run: whether its features can be installed together, and
-its runtime made ready. Two hidden operations every executor module shares, as it does `explain`
-(`toft.dispatch.explain`), for the module whose call it is: `pipeline.save` asks the first
-(`runtimes.conflicts`) and `pipeline.prepare` the second (`runtimes.ensure`).
+"""What is done for a job ahead of its run: whether its features can be installed together, its
+runtime made ready, and what would refuse it. Hidden operations every executor module shares, as it
+does `explain` (`toft.dispatch.explain`), for the module whose call it is: `pipeline.save` asks the
+first (`runtimes.conflicts`), `pipeline.prepare` the second (`runtimes.ensure`) and
+`pipeline.doctor` the third (`runtimes.refusals`).
 
-Both plan the call for its features alone (`Planner.features_only`): it runs nothing, fetches no
+Each plans the call for its features alone (`Planner.features_only`): it runs nothing, fetches no
 secret, and goes on where a run would be refused.
 
 **Conflicts.** uv finds a clash of features by locking them together, which takes seconds and the
@@ -21,7 +22,7 @@ from toft.core import checkout as source
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.calls import explain_plan
 from toft.dispatch.dispatcher import refuse_unless_caller
-from toft.dispatch.explain import ExplainParams
+from toft.dispatch.explain import Explain, ExplainParams
 from toft.dispatch.handler import Handler, Outcome, Request
 from toft.dispatch.planner import Plan
 
@@ -76,6 +77,37 @@ class Conflicts(Handler):
         if plan is not None and plan.as_job:
             refuse_conflict(plan.features)
         return Outcome(report={"operation": p.operation})
+
+
+class Refusals(Explain):
+    """Tell what would refuse a call if it were made now, in the words the call would say it in.
+
+    It goes on past what refuses one part, to tell all of them, and past what only a run is given (a
+    variable without a value). It runs nothing, fetches no secret and asks no server, so what only
+    those could say is not told. A subclass gives the `name` and `module`, and what the executor
+    knows of the runtime (`runtime_of`)."""
+
+    hidden = True
+    child_only = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        p = request.params
+        try:
+            _, plan = explain_plan(self.context, p.operation, p.params, features_only=True)
+        except HandlerError as exc:  # nothing after it can be told
+            return Outcome(report=_refused([Issue.from_error(exc)]))
+        if plan is None:
+            return Outcome(report=_refused([]))
+        # in the call's own words, when it says them: which of its parts it is
+        found = [*(plan.unsure or tuple(refused.error for refused in plan.refused))]
+        if plan.as_job:
+            found += self.runtime_of(plan)[1]
+        return Outcome(report=_refused(found))
+
+
+def _refused(found: Iterable[Issue]) -> dict[str, Any]:
+    told = [{"code": one.code, "message": one.message, "hint": one.hint} for one in found]
+    return {"refusals": told}
 
 
 @dataclass(frozen=True, kw_only=True)

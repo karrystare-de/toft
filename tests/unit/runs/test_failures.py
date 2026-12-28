@@ -164,7 +164,7 @@ def test_a_history_that_is_not_there_has_none(home):
     from toft.session import Session
 
     with Session("personal", opened_by="script") as s:
-        assert failures(s) == {"failures": [], "total": 0, "left_out": 0}
+        assert failures(s) == {"failures": [], "total": 0, "left_out": 0, "deleted": None}
 
 
 def test_a_long_history_is_read_quickly(s, home):

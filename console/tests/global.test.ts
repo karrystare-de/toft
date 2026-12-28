@@ -203,7 +203,7 @@ describe('Global', () => {
     expect(bars[6]?.title).toBe('acme, week 50, 7 Dec to 13 Dec: 1 run, 0 failed, 1 job whose time is not known')
     expect(bars[7]?.title).toBe('acme, week 51, 14 Dec to 20 Dec: 40 runs, 2 failed, 1.5 h of job time and 2 jobs whose time is not known')
     expect(page.text).toContain('“≥” leaves out jobs that were killed or still run: nobody knows how long they worked.')
-    expect(page.text).toContain('“?” is what can’t be read now, or the time of such jobs alone.')
+    expect(page.text).toContain('“?” is what can’t be read now, days whose runs were deleted (toft runs gc), or the time of such jobs alone.')
     close()
     of.quick.trends = of.quick.trends.map((one) => (one.level === 'acme' && one.job_seconds ? { ...one, job_seconds: 0 } : one))
     const again = await show('/global', of)

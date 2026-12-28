@@ -93,6 +93,13 @@ def test_global_counts_no_part_that_is_not_whole_and_still_says_whether_it_is_fi
     assert [said[name] for name in counted] == [None] * 5
 
 
+def test_global_counts_no_failures_of_a_week_whose_runs_were_deleted(start):
+    week = WEEK | {"failed": WEEK["failed"] | {"deleted": "The runs from before then."}}
+    up = start({"day.week": lambda session, **asked: _one_part(week, **asked)})
+    said = up.browser.get(ACME + "review/counts").json()
+    assert (said["failed"], said["still"], said["written"]) == (None, None, 4)
+
+
 def history() -> int:
     with Session("acme", record=False) as session:
         return session.dispatch("runs.counts").report["counts"][0]["runs"]

@@ -527,9 +527,9 @@ def get_named(s, *named: str, **params):
     return s.dispatch("box.download_named", to_scope="pub", named=named, **params)
 
 
-def in_scope() -> dict[str, str]:
+def in_scope(scope: str = "pub") -> dict[str, str]:
     """Every file in the scope, by its path there, and what is in it."""
-    top = toft_home() / "tenants" / "t" / "files" / "pub"
+    top = toft_home() / "tenants" / "t" / "files" / scope
     return {p.relative_to(top).as_posix(): p.read_text() for p in top.rglob("*") if p.is_file()}
 
 

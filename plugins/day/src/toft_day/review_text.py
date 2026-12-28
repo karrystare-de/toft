@@ -128,8 +128,14 @@ def _lists(held: Held) -> dict[str, str]:
         "Dropped": _list(map(_closed, held.dropped), len(held.dropped), "No task was dropped."),
         "Planned": _joined([planned, f"With a later day: {held.later:,}." if held.later else ""]),
         "Written": _joined([documents, f"The daily logs of {days}." if days else ""]),
-        "Failed": _list(map(_run, failed["runs"]), failed["total"], "No run failed."),
+        "Failed": _failed(failed),
     }
+
+
+def _failed(failed: Report) -> str:
+    deleted = failed.get("deleted")  # some of the week's runs were: nobody knows what they came to
+    listed = _list(map(_run, failed["runs"]), failed["total"], "" if deleted else "No run failed.")
+    return _joined([listed, deleted or ""])
 
 
 def _list(lines: Iterable[str], total: int, none: str) -> str:

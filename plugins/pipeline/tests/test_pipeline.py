@@ -28,7 +28,7 @@ def test_the_module_has_its_config_its_artifact_type_no_scope_and_its_operations
     tiers = {o.name.removeprefix("pipeline."): o.safety_tier for o in d.operations()}
     reads = dict.fromkeys(
         ("load", "list", "show", "diff", "runs", "overview", "names_profile", "named", "uses",
-         "dates", "new_look", "tally"), "S0"
+         "dates", "new_look", "tally", "doctor", "needs_runs"), "S0"
     )  # fmt: skip
     changes = dict.fromkeys(("save", "rename", "prepare", "run", "new"), "S1")
     assert tiers == {**reads, **changes, "record_run": "S0"}
@@ -38,7 +38,7 @@ def test_the_module_has_its_config_its_artifact_type_no_scope_and_its_operations
     assert {o.name: o.child_only for o in d.operations() if o.hidden} == {
         "pipeline.record_run": True, "pipeline.overview": False, "pipeline.names_profile": False,
         "pipeline.named": False, "pipeline.uses": False, "pipeline.dates": False,
-        "pipeline.new_look": False,
+        "pipeline.new_look": False, "pipeline.needs_runs": False,
         "pipeline.tally": True,
     }  # fmt: skip
 

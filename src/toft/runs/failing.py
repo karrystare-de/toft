@@ -10,7 +10,8 @@ this morning is this morning's. When an interrupted one ended is not known until
 finished, and it is told until then, however old it is.
 
 **Nothing is left out in silence**: `total` says how many there are, `left_out` how many of those
-that the caller named (`but`, what its reader has seen) there were beside them."""
+that the caller named (`but`, what its reader has seen) there were beside them, and `deleted` that
+runs of then were deleted (`runs.gc`), so there may have been more."""
 
 from __future__ import annotations
 
@@ -31,7 +32,15 @@ from toft.runs.catalog import (
     status_of,
 )
 from toft.runs.listing import wide
-from toft.runs.reading import Read, Report, limit_field, line, refuse_below_one, runtime_operations
+from toft.runs.reading import (
+    Read,
+    Report,
+    limit_field,
+    line,
+    older_deleted,
+    refuse_below_one,
+    runtime_operations,
+)
 
 # what `toft.core.params.sanitize` writes in place of a value: such a call may be another one
 _NOT_KEPT = re.compile(r"<redacted>|<\d+ not recorded>")
@@ -90,7 +99,7 @@ class Failures(Read):
         refuse_below_one(p.limit)
         since = stamp(parse_moment(p.since, "since"))
         if cat is None:
-            return {"failures": [], "total": 0, "left_out": 0}
+            return {"failures": [], "total": 0, "left_out": 0, "deleted": None}
         until = None if p.until is None else parse_moment(p.until, "until")
         found = _since(cat, since, until, p.but_refused)
         if p.ids is not None:
@@ -112,6 +121,7 @@ class Failures(Read):
             ],
             "total": len(left),
             "left_out": len(found) - len(left),
+            "deleted": older_deleted(cat, since),
         }
 
 
@@ -148,7 +158,8 @@ def _rows(cat: RunCatalog, ids: list[str]) -> list[ListedRow]:
         (json.dumps(ids),),
         row=ListedRow,
     )
-    return sorted(rows, key=lambda row: ids.index(row.id))
+    place = {run_id: at for at, run_id in enumerate(ids)}
+    return sorted(rows, key=lambda row: place[row.id])
 
 
 def _ran_well(cat: RunCatalog, rows: Sequence[ListedRow]) -> dict[str, Report]:

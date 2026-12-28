@@ -300,6 +300,7 @@ def test_names_revisions_and_variables_complete(cli):
     assert complete(cli, "pipeline", "run", "customers", "--var", "") == ["few="]
     assert complete(cli, "pipeline", "") == [
         "diff",
+        "doctor",
         "list",
         "load",
         "new",

@@ -32,6 +32,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.core.terminal import ask, interactive
 from toft.dispatch import Outcome, Request
+from toft.dispatch.needed_runs import NeedsRuns
 from toft.dispatch.profiles import NamesProfile, Naming
 from toft.storage import rebuilding, scopes, template, tree, uv
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
@@ -167,6 +168,17 @@ class NamesProfileOfProjects(NamesProfile):
         with read_catalog(cast(TenantContext, self.context.tenant)) as cat:
             names = [] if cat is None else cat.approved_for(profile)
         return [Naming("project", name) for name in names]
+
+
+class NeedsRunsOfProjects(NeedsRuns):
+    """Tell the runs that gave the results a project's page shows."""
+
+    name = "storage.needs_runs"
+    module = "storage"
+
+    def needed(self) -> list[str]:
+        with read_catalog(cast(TenantContext, self.context.tenant)) as cat:
+            return [] if cat is None else cat.runs_named()
 
 
 # -- debug ---------------------------------------------------------------------------------------
@@ -712,5 +724,5 @@ def open_failed(message: str, hint: str) -> HandlerError:
 
 HANDLERS = (
     ApproveSecrets, Debug, ProjectStatus, ProjectReset, Build, Command, Open,
-    NamesProfileOfProjects,
+    NamesProfileOfProjects, NeedsRunsOfProjects,
 )  # fmt: skip
