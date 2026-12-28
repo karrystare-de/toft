@@ -79,6 +79,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "dataset.tables": {},
     "dataset.whereabouts": {"id": "{artifact}"},
     "day.needs_runs": {},
+    "db.needs_runs": {},
     "day.show": {"wide": True, "parts": [*day.PARTS, *day.NAMED]},
     "day.undoable": {},
     "day.week": {"wide": True},

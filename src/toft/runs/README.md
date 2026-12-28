@@ -271,6 +271,7 @@ A run goes with its child runs and their logs, or not at all. However old they a
 - the last run of each operation, and the last that went well; the last run of each preset, pipeline
   and saved query; the last test of each profile; how the last write and check of each table went;
 - the last run of each operation that changed an artifact, so an initiative still knows what moved it;
+- the runs with the last six texts that Scratch shows, on a profile and over the lakes;
 - a run that you linked to something, one that a project's page shows as its last result, and a
   failure on Today that you have not seen.
 

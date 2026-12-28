@@ -11,16 +11,18 @@ from collections.abc import Iterable, Iterator
 from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
 from toft.artifacts.catalog import ArtifactCatalog
 from toft.console.screens.queries import FETCHES
+from toft.console.screens.scratch import ON_A_PROFILE, ON_THE_LAKES, ran
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
-from toft.dispatch.needed_runs import NEEDS_RUNS, NeedsRuns
+from toft.dispatch.needed_runs import NEEDS_RUNS, TEXTS, NeedsRuns
 from toft.modules import MODULES
 from toft.runs import latest
 from toft.runs.catalog import RunCatalog
@@ -82,7 +84,7 @@ KEPT: dict[str, str] = {
     "work.changes.what": UNDO,
 }
 # modules that keep no id of what they need: they ask run history for the last run of each thing
-ASK_HISTORY = {"dataset", "day", "query", "vault"}
+ASK_HISTORY = {"dataset", "day", "db", "query", "vault"}
 NAMES_A_RUN = re.compile(r"(^|_)runs?(_ids?)?$|^handed_by$|^rerun_of$")
 AN_ID = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
 
@@ -192,6 +194,7 @@ def had(
     *,
     touched: Iterable[str] = (),
     by: str | None = None,
+    **params: Any,
 ) -> str:
     """A run of the level's that went well, as history keeps it, which a job would take long to
     make. It changed what it `touched`; `by`: the run that made it."""
@@ -199,7 +202,7 @@ def had(
     body = {**json.loads(row["result_json"]), "report": report, "errors": []}
     row |= {
         "id": new_id(), "operation": operation, "module": operation.partition(".")[0],
-        "status": "success", "params_json": "{}", "result_json": json.dumps(body),
+        "status": "success", "params_json": json.dumps(params), "result_json": json.dumps(body),
         "artifacts_json": json.dumps(list(touched)), "parent_run_id": by, "preset": None,
     }  # fmt: skip
     marks = ", ".join("?" * len(row))
@@ -269,6 +272,13 @@ def ran_long_ago(ids: dict[str, str]) -> tuple[set[str], set[str]]:
             had(cat, operation, {**report, **{k: other_one[k] for k in report if k in other_one}})
             if operation.startswith("storage."):
                 ids[operation] = ran_as[operation]
+        for operation in (ON_A_PROFILE, ON_THE_LAKES):
+            for n in range(TEXTS + 2):  # each twice, and the first two are not among the last ones
+                run, again = (had(cat, operation, {}, sql=f"SELECT {n}, '{operation}'")
+                              for _ in range(2))  # fmt: skip
+                before |= {run} if n > 1 else {run, again}
+                needed |= {again} if n > 1 else set()
+            had(cat, operation, {}, sql="SELECT 1, 'a query'", by=looks[4])
     with StorageCatalog.for_tenant(acme) as cat:
         (project, *_) = cat.query("SELECT id FROM scopes WHERE kind = 'project'")
         lint = TaskResult("lint", ids["storage.lint"], "storage.lint", 0, "2026-09-01")
@@ -293,6 +303,8 @@ def reports(ids: dict[str, str]) -> dict[str, Any]:
             asked = {"operations": operations, "key": key, "tell": ["table"]}
             said = d.read("runs.latest", **asked).report["latest"]
             found[operations[0]] = [one for one in said if one["value"] != "other"]
+        read = SimpleNamespace(read=lambda name, **asked: d.read(name, **asked).report)
+        found["scratch/ran"] = ran(cast(Any, read))["texts"]
     return found
 
 
@@ -321,7 +333,7 @@ def test_the_pages_show_after_it_what_they_showed_before(tmp_path, monkeypatch):
     assert runs_linked() <= left  # toft's own link to a run goes with it
     assert done.report["removed"] >= len(before)
     whys = {row["why"] for row in done.report["stays"]}
-    asked = ("artifacts", "dataset", "pipeline", "query", "storage", "vault")
+    asked = ("artifacts", "dataset", "db", "pipeline", "query", "storage", "vault")
     assert whys >= {f"needed by {module}" for module in asked}
 
 

@@ -12,6 +12,7 @@ from toft.core.params import Params
 from toft.dispatch.handler import Handler, Outcome, Request
 
 NEEDS_RUNS = "needs_runs"  # `<module>.needs_runs`, a `NeedsRuns`
+TEXTS = 6  # of SQL, of those that ran last: how many the console's Scratch page shows
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -23,6 +24,14 @@ class NeedsRunsParams(Params):
             "out a thing whose last run many others came after."
         },
     )
+
+
+def last_texts(found: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The texts of SQL that ran last, each by its newest run: of what `runs.latest` says of the
+    runs by their text. One that ran last as a saved query's has a name, and is not among them; nor
+    is one that another operation ran."""
+    own = [run for run in found["by_param"] if not (run["parent_operation"] or run["handed_by"])]
+    return sorted(own, key=lambda run: str(run["run_id"]), reverse=True)[:TEXTS]
 
 
 class NeedsRuns(Handler):
@@ -52,6 +61,11 @@ class NeedsRuns(Handler):
         """What `runs.latest` says for `asked`, over the whole history. A page asks it for the
         newest few thousand runs alone, so it may show less than this."""
         return self.context.read("runs.latest", whole=self._whole, **asked).report
+
+    def last_texts(self, operation: str) -> list[str]:
+        """The runs of `operation` with the texts that Scratch shows: nothing else keeps them."""
+        found = self.latest(operations=[operation], key="sql", param="sql")
+        return [run["run_id"] for run in last_texts(found)]
 
     def last_runs(self, **asked: Any) -> list[str]:
         """The runs that `latest` gives for `asked`: of each thing, the last one."""

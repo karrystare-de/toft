@@ -2095,6 +2095,7 @@ somebody says what it needs.
 | `dataset`: the commits in a table's own log | which run wrote each version | each table's last write, and its last check by its contract; an older version keeps its time and operation |
 | `day`: none, it asks `runs.failures` | Today's failures, after a time away as far back as that | those that the owner has not seen, and the run that went well since |
 | `storage`: `project_results`, `project_outdated` | a project's last results | those runs |
+| `db`, `dataset`: none, Scratch asks `runs.latest` | the last six texts that ran, which nothing else keeps | the newest run of each of the last six on a profile, and of the last six over the lakes |
 | `sessions`: `jobs` | a job that nobody was told the end of | nothing more: its run has no end yet, so it stays |
 | `day`: `seen` | the failures that need not show again | nothing: one that is gone does not |
 | `schedule`: an entry's `edit` | whether another change came between | nothing: it is only compared |
