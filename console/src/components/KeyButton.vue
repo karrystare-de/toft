@@ -3,7 +3,7 @@
 // and which presses it from anywhere on the page; one of many `alike` (a button in each row of a
 // table), or one whose act has no key, is reached with Tab and pressed with Enter, which it shows
 // while it has the focus; one in each row (`in-row`) has its act's key while its row has the focus.
-import { computed, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { type Act, ACTS } from '../acts'
 import { ariaKeys, useActOf, useKey } from '../keys'
 import { useRead } from '../moment'
@@ -41,6 +41,7 @@ const props = withDefaults(defineProps<
 })
 const emit = defineEmits<{ press: [] }>()
 
+const TOLD_MS = 5000
 const button = useTemplateRef('button')
 const act = useActOf(() => props.act)
 const keys = computed(() => act.value && ACTS[act.value])
@@ -50,13 +51,26 @@ const isRead = useRead(() => props.act, () => !props.unavailable)
 const press = () => {
   if (!props.unavailable && isRead()) emit('press')
 }
-useKey(() => act.value, () => (props.byKey ?? press)(), { anywhere: props.anywhere, inWord: !!props.byKey, enabled: () => !props.unavailable && (props.keyWhen?.() ?? true), button: () => button.value })
+/** Its key was pressed while it can't be: the tip with the reason shows for a moment, as it does under the mouse. */
+const isTold = ref(false)
+let untold: number | undefined
+const refuse = () => {
+  if (!props.unavailable) return false
+  button.value?.scrollIntoView({ block: 'nearest' })
+  isTold.value = true
+  clearTimeout(untold)
+  untold = window.setTimeout(() => { isTold.value = false }, TOLD_MS)
+  return true
+}
+watch(() => props.unavailable, () => { isTold.value = false })
+onBeforeUnmount(() => { clearTimeout(untold) })
+useKey(() => act.value, () => (props.byKey ?? press)(), { refuse, anywhere: props.anywhere, inWord: !!props.byKey, enabled: () => !props.unavailable && (props.keyWhen?.() ?? true), button: () => button.value })
 defineExpose({ focus: () => button.value?.focus(), hasFocus: () => !!button.value && button.value === document.activeElement })
 </script>
 
 <template>
   <button
-    ref="button" type="button" class="button" :class="[look, { small }]"
+    ref="button" type="button" class="button" :class="[look, { small, told: isTold }]"
     :aria-label="label" :aria-disabled="unavailable ? 'true' : undefined"
     :aria-pressed="on" :aria-current="current || undefined"
     :data-act="inRow" :aria-keyshortcuts="keys || rowKeys ? ariaKeys(keys ?? rowKeys ?? '') : undefined" @click="press"
@@ -65,6 +79,6 @@ defineExpose({ focus: () => button.value?.focus(), hasFocus: () => !!button.valu
     <KeyHint v-if="alike || (props.act && !act)" class="focused" keys="Enter" />
     <KeyHint v-else-if="rowKeys" class="focused in-row" :keys="rowKeys" />
     <KeyHint v-else-if="keys && !keyInTip" :keys="keys" />
-    <span v-if="keyInTip || unavailable" class="tip">{{ unavailable || label }} <KeyHint v-if="keys && keyInTip" :keys="keys" /></span>
+    <span v-if="keyInTip || unavailable" class="tip" :role="isTold ? 'alert' : undefined">{{ unavailable || label }} <KeyHint v-if="keys && keyInTip" :keys="keys" /></span>
   </button>
 </template>

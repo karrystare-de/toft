@@ -459,7 +459,7 @@
           {
             "code": "SCOPE_NOT_FOUND",
             "message": "no scope 'nowhere'",
-            "hint": "See them all: toft storage list",
+            "hint": "See them all: toft storage list, or make it: toft storage create nowhere",
             "category": "NOT_FOUND"
           }
         ],
@@ -2446,7 +2446,7 @@
         {
           "code": "SCOPE_NOT_FOUND",
           "message": "no scope 'sale'",
-          "hint": "Did you mean `sales`? See them all: toft storage list",
+          "hint": "Did you mean `sales`? See them all: toft storage list, or make it: toft storage create sale",
           "over": true,
           "field": null
         }
@@ -19039,7 +19039,7 @@
       "error": {
         "code": "SCOPE_NOT_FOUND",
         "message": "no scope 'scn'",
-        "hint": "See them all: toft storage list",
+        "hint": "See them all: toft storage list, or make it: toft storage create scn",
         "over": true
       }
     },

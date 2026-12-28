@@ -18,6 +18,8 @@ interface Bound {
   enabled?: () => boolean
   /** What the key presses, when it is a button: Enter on it is its own, and it says what it does. */
   button?: () => Element | null | undefined
+  /** Say why it can't be done now, where it can't: whether there is a reason to say. */
+  refuse?: () => boolean
   /** What it does now, for one that no button shows; '' while that is done, as going where one is. */
   does?: () => string
   /** The view it is in: the shell's when none is given. */
@@ -182,7 +184,7 @@ function useView(): View {
 /** `onKey` for as long as a component is on the page; it does something while `enabled` says so. `spare`:
  * another part of the page may have the key too, while this one leaves it. `anywhere`: it works
  * whatever is open over the page. */
-export function useKey(act: () => Act | undefined, run: Run, { enabled = () => true, button, does, inWord, aside, spare, anywhere }: Told & Pick<Bound, 'enabled' | 'inWord' | 'aside'> & { spare?: boolean; anywhere?: boolean }): void {
+export function useKey(act: () => Act | undefined, run: Run, { enabled = () => true, button, refuse, does, inWord, aside, spare, anywhere }: Told & Pick<Bound, 'enabled' | 'refuse' | 'inWord' | 'aside'> & { spare?: boolean; anywhere?: boolean }): void {
   const its = anywhere ? ANYWHERE : useView()
   const view = spare ? { ...its } : its // a view of its own: in one, a key is for one thing
   let off: (() => void) | undefined
@@ -190,7 +192,7 @@ export function useKey(act: () => Act | undefined, run: Run, { enabled = () => t
     act,
     (now) => {
       off?.()
-      off = now ? onKey(now, run, { enabled, button, does, view, inWord, aside }) : undefined
+      off = now ? onKey(now, run, { enabled, button, refuse, does, view, inWord, aside }) : undefined
     },
     { immediate: true },
   )
@@ -430,22 +432,25 @@ function letterOf({ key, code }: KeyboardEvent): string | null {
  * card that is carried. The letters are that one's then. */
 export const isBusy = (): boolean =>
   bound.some((one) => keysOf(one) === 'Escape' && !one.aside && isAble(one))
-const isAble = (one: Bound): boolean =>
-  viewOf(one).above >= (modals.at(-1)?.above ?? 0) && (one.enabled?.() ?? true) && (one.view?.here?.() ?? true)
+const isAble = (one: Bound): boolean => isInReach(one) && (one.enabled?.() ?? true)
+const isInReach = (one: Bound): boolean =>
+  viewOf(one).above >= (modals.at(-1)?.above ?? 0) && (one.view?.here?.() ?? true)
 
 function pressed(event: KeyboardEvent): void {
   if (event.defaultPrevented) return // what has the focus took it
   if (event.isComposing && event.keyCode === 229) return unheard(event) // an input method takes it
-  const above = (one: Bound) => viewOf(one).above
-  const able = bound.filter((one) => matches(event, keysOf(one)) && (one.inWord || !event.isComposing) && isAble(one))
-  const [first, ...others] = able
-  if (!first) {
+  const topOf = (some: Bound[]) => some.reduce<Bound | undefined>((top, one) => (top && viewOf(one).above < viewOf(top).above ? top : one), undefined)
+  const isLeft = (one: Bound) => isKept(one, event.composedPath()[0]) || (/^(.|Delete)$/.test(keysOf(one)) && isTyped())
+  const its = bound.filter((one) => matches(event, keysOf(one)) && (one.inWord || !event.isComposing) && isInReach(one))
+  const found = topOf(its.filter(isAble))
+  if (!found) {
+    const cannot = topOf(its.filter((one) => one.refuse))
+    if (cannot && !isLeft(cannot) && cannot.refuse?.()) return event.preventDefault()
     // a page that saves with it can't now: the browser would save the page itself as a file
     if (matches(event, ACTS.keepVersion) && bound.some((one) => one.act === 'keepVersion')) event.preventDefault()
     const into = !takesLetters(event.composedPath()[0]) && INTO_TEXT.find((act) => matches(event, ACTS[act]))
     return into ? mayCome(into) : unheard(event)
   }
-  const found = others.reduce((top, one) => (above(one) >= above(top) ? one : top), first)
   if (isKept(found, event.composedPath()[0])) return
   if (/^(.|Delete)$/.test(keysOf(found)) && isTyped()) return unheard(event)
   event.preventDefault()

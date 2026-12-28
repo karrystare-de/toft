@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApp, nextTick } from 'vue'
+import { createApp, h, nextTick, reactive } from 'vue'
 import type { Act } from '../src/acts'
+import KeyButton from '../src/components/KeyButton.vue'
 import { focusedNow, keysNow, onKey, openedBy, shownKeys, usePartKeys } from '../src/keys'
 import { broken } from '../src/opened'
 
@@ -46,6 +47,48 @@ describe('keys', () => {
     expect(by).toEqual([button, null])
     button.focus()
     expect(openedBy()).toBe(button)
+  })
+  it('says why its button cannot be pressed now, and leaves the key to who can take it', () => {
+    const [run, shell] = [vi.fn(), vi.fn()]
+    const refuse = vi.fn(() => true)
+    on('keepVersion', run, { enabled: () => false, refuse, view: { above: 2 } })
+    expect(press({ key: 's', code: 'KeyS', ctrlKey: true }).defaultPrevented).toBe(true)
+    expect([run.mock.calls.length, refuse.mock.calls.length]).toEqual([0, 1])
+    on('keepVersion', shell)
+    press({ key: 's', code: 'KeyS', ctrlKey: true })
+    expect([shell.mock.calls.length, refuse.mock.calls.length]).toEqual([1, 1])
+  })
+  it('says nothing of a Del that is meant for what is typed', () => {
+    const refuse = vi.fn(() => true)
+    on('remove', vi.fn(), { enabled: () => false, refuse })
+    const field = document.body.appendChild(document.createElement('input'))
+    field.focus()
+    expect(press({ key: 'Delete', code: 'Delete', on: field }).defaultPrevented).toBe(false)
+    expect(refuse).not.toHaveBeenCalled()
+  })
+  it('shows the reason beside the button for a moment, until it can be pressed', async () => {
+    vi.useFakeTimers()
+    const now = reactive({ why: 'It needs a name' as string | null })
+    const yes = vi.fn()
+    const place = document.body.appendChild(document.createElement('div'))
+    const app = createApp(() => h(KeyButton, { act: 'keepVersion', unavailable: now.why, onPress: yes }, () => 'Save'))
+    app.mount(place)
+    const seen = () => [place.querySelector('button')?.classList.contains('told'), place.querySelector('[role=alert]')?.textContent.trim()]
+    const pressIt = async () => { press({ key: 's', code: 'KeyS', ctrlKey: true }); await nextTick() }
+    expect(seen()).toEqual([false, undefined])
+    await pressIt()
+    expect(seen()).toEqual([true, 'It needs a name'])
+    vi.advanceTimersByTime(5000)
+    await nextTick()
+    expect(seen()).toEqual([false, undefined])
+    await pressIt()
+    now.why = null
+    await nextTick()
+    expect([...seen(), yes.mock.calls.length]).toEqual([false, undefined, 0])
+    await pressIt()
+    expect(yes).toHaveBeenCalledTimes(1)
+    app.unmount()
+    vi.useRealTimers()
   })
   it('leaves a letter to the field it is typed in, but not a key with Alt or Ctrl', () => {
     const letter = vi.fn()
