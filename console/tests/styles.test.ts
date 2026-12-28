@@ -58,8 +58,8 @@ it('the row that has the focus is marked, stops clear of what stays in sight ove
   expect(of('background', 'tr[data-row]', ':focus-visible', ':has(:focus-visible)').map(({ body }) => body.trim())).toEqual(['background: var(--tint);'])
   expect(of('background', '[data-row]:not(tr)', ':focus-visible')).toHaveLength(1)
   const room = of('scroll-margin', '[data-row]', 'input[type=search]')
-  expect(room.map(({ body }) => ['--header', '--list-head'].every((one) => body.includes(one)))).toEqual([true])
-  expect(of('scroll-margin-top', '.beside-page', '[data-row]')).toHaveLength(1) // the head of a side is its own
+  expect(room.map(({ body }) => ['--over', '--filters', '--thead'].every((one) => body.includes(one)))).toEqual([true])
+  expect(rules.filter(({ selector, body }) => selector.endsWith('.beside-page') && body.includes('--over: '))).toHaveLength(1) // the head of a side is its own
   expect(of('display', '[data-row]:has(:focus-visible) .in-row')).toHaveLength(1)
   for (const pane of ['main [data-row]', '.beside-page:has(']) expect(of('overflow-anchor', pane), 'or the browser scrolls as well as rows.ts').toHaveLength(1)
 })
@@ -71,6 +71,6 @@ it('nothing makes the page wider than the window: no long name in the header, no
   // the header is one line: a name is cut off in it, and the row of levels is not there when it has no room
   for (const one of [/\n\.running \{[^}]*min-width: 0;/, /\n\.running > :last-child \{ overflow: hidden; text-overflow: ellipsis; \}/, /\n\.one-level \{ max-width: 210px; \}/, /\n\.one-level > \.level-name \{ overflow: hidden; text-overflow: ellipsis;/, /\nheader > \.segments\.unseen \{[^}]*height: 0;[^}]*overflow: hidden;/]) expect(css).toMatch(one)
   // `.hidden` is laid out from the nearest box with a position: the box that scrolls has none, as what a button in it opens reaches over its edge
-  expect(css).toMatch(/\n\.scroll th:has\(> \.hidden\) \{ position: relative; \}/)
+  expect(css).toMatch(/\n:where\(\.scroll\) th:has\(> \.hidden\) \{ position: relative; \}/) // and one that stays has one by that
   expect(css).not.toMatch(/\n\.scroll \{[^}]*position:/)
 })
