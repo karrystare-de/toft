@@ -151,5 +151,11 @@ OperationError: INVALID_PARAMS: SomeParams: unknown parameter `nmae`
 hint: Did you mean `name`? Valid parameters: name.
 ```
 
+Above it a cell shows your own lines alone, also those of a function of yours that toft called, and
+none of toft's: they say nothing of what to mend. An error that isn't toft's looks as ever, and a
+handler that you or a library set (`set_custom_exc`, rich) stays yours. All of toft's lines are there for a bug (`INTERNAL`), after `%xmode Verbose`
+and in `%debug`. The error itself is `sys.last_value`, so `sys.last_value.result.report` is what the
+failed call reported.
+
 `raise_or_warn(result, stacklevel=...)` raises it for a failed result and warns about each
 warning of any other.

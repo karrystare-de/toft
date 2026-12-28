@@ -8748,6 +8748,7 @@ criteria come from this text and its mockup.
   level goes to that tab as it was left *(ticket 135)*.
 - **A key that can't do its act now says why** *(ticket 99)*: its button is grey, and shows the reason beside
   it for five seconds, as it does under the mouse. A letter or Del that is meant for what is typed says nothing.
+  Back and Forward go on to the browser then: it may have the page that the console was opened from.
 - **A page that got no answer says why, and one press asks again** *(ticket 99)*: **Try again** (Alt+T)
   asks for all that the page has no answer to, also what a part of the page says itself where the reader
   is, and a level that Global got no count of. It is not there for what the server refused, as it would
@@ -11466,6 +11467,12 @@ run finds nothing to delete, nobody is asked.
 - *Why not before.* The console asked and a terminal didn't, since a command is typed out where a button is
   one press. But the net for a slip is the trash, an Undo or an older version, and what these delete has
   none of the three.
+
+**A refusal in a cell is short *(ticket 99)*.** A notebook shows the person's own lines down to the call,
+the message and the hint. It showed five of toft's functions between them, forty lines in which the two
+that matter stood last. The error keeps its whole traceback: `%xmode Verbose`, `%debug` and a script have
+it, and a bug (`INTERNAL`) always shows it. toft sets no handler: IPython asks the error itself, so an
+error of another kind looks as ever, and a handler that somebody set, earlier or later, stays theirs.
 
 A filter by a tag that nothing has (`--tag`) finds nothing and doesn't warn *(ticket 99)*: history keeps
 no tag, so toft can't tell a mistyped one from one whose last holder is gone. For artifacts Tab offers

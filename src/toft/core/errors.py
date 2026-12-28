@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import difflib
 import re
+import sys
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
+from types import FrameType, TracebackType
 from typing import Any
 
 # A code is stable and upper case (`NOT_FOUND`, `INVALID_PARAMS`): callers and tests match on it.
@@ -72,6 +75,67 @@ class HandlerError(Exception):
     def __reduce__(self) -> tuple[Any, ...]:
         parts = (self.category, self.code, self.message, self.hint)
         return (type(self), parts, {"at": self.at, "param": self.param})
+
+    def _render_traceback_(self) -> list[str]:
+        """What a notebook's cell shows of it (IPython's own way asks for this; whoever put another
+        in its place is not asked): the person's own lines, the message and the hint, with no line
+        of toft's between them, which say nothing of what to mend. A bug's has them all, and so
+        has any after `%xmode Verbose`."""
+        shell = sys.modules["IPython"].get_ipython()
+        if shell is None:  # one that is not the program's own
+            import traceback  # here alone: every command imports this module
+
+            return traceback.format_exception(self)
+        shows, lines = shell.InteractiveTB, None
+        if shows.mode != "Verbose" and self.category is not ErrorCategory.INTERNAL:
+            lines = _persons_lines(self.__traceback__)
+        said: list[str] = (
+            shows.structured_traceback(type(self), self, lines, tb_offset=0)
+            if lines
+            else shows.structured_traceback(type(self), self, self.__traceback__)
+        )
+        if self.hint and "hint: " not in "\n".join(said):
+            said.append(f"hint: {self.hint}")
+        return said
+
+
+def _persons_lines(at: TracebackType | None) -> TracebackType | None:
+    """The traceback `at` without IPython's lines, toft's, and those of a library that toft called:
+    what is left is the person's, also a function of theirs that toft called."""
+    theirs, met = [], False
+    while at is not None:
+        if is_toft(at.tb_frame):
+            met = True
+        elif _package(at.tb_frame) != "IPython" and not (met and _is_library(at.tb_frame)):
+            theirs.append(at)
+        at = at.tb_next
+    lines = None
+    for one in reversed(theirs):
+        lines = TracebackType(lines, one.tb_frame, one.tb_lasti, one.tb_lineno)
+    return lines
+
+
+def _package(frame: FrameType) -> str:
+    return str(frame.f_globals.get("__name__", "")).partition(".")[0]
+
+
+def _is_library(frame: FrameType) -> bool:
+    """Whether its code is Python's own or an installed package's."""
+    file = frame.f_code.co_filename
+    if file.startswith("<frozen"):
+        return True
+    import sysconfig  # here alone, as above
+
+    within = {sysconfig.get_path(name) for name in ("stdlib", "platstdlib", "purelib", "platlib")}
+    return any(Path(file).is_relative_to(folder) for folder in within)
+
+
+def is_toft(frame: FrameType) -> bool:
+    """Whether its code is toft's, or a plugin's: a package `toft_...` with a `MODULE`, which a
+    person's own `toft_report` has none of."""
+    package = _package(frame)
+    plugin = package.startswith("toft_") and hasattr(sys.modules.get(package), "MODULE")
+    return package == "toft" or plugin
 
 
 @contextmanager
