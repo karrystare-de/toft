@@ -106,6 +106,13 @@ def drop_half_installed(venv: ScopedPath) -> None:
                 _say(f"{info.name.removesuffix('.dist-info')} was half installed: it goes in anew")
 
 
+def installed_at(venv: ScopedPath) -> float | None:
+    """When a package last came into `venv` or went out of it; None when none ever did."""
+    if venv.is_link() or not venv.is_dir():
+        return None
+    return max((packages.stat().st_mtime for packages in _site_packages(venv)), default=None)
+
+
 def _site_packages(venv: ScopedPath) -> Iterator[ScopedPath]:
     if sys.platform == "win32":
         found = [venv / "Lib" / "site-packages"]

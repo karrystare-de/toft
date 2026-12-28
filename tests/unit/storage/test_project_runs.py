@@ -245,6 +245,42 @@ def test_a_sync_that_fails_is_sync_failed_and_runs_no_task(d, project, spawned):
     assert "code 2" in e.message and "above" in e.hint
 
 
+def test_uv_says_nothing_before_a_task_while_nothing_changed(d, project, monkeypatch, capsys):
+    """A sync takes the project itself out and in again, sixteen lines before each test run. What
+    changes a venv is told, and so is a sync that somebody asked for, and one that fails."""
+    real_spawn, code = projects.spawn, [0]
+
+    def uv(argv, *, cwd, env, **kwargs):
+        say = f"print('uv {argv[1]}'); raise SystemExit({code[0]})"
+        return real_spawn([sys.executable, "-c", say], cwd=cwd, env=env, **kwargs)
+
+    def told(operation: str) -> list[str]:
+        capsys.readouterr()
+        result = d.dispatch(operation, scope="p")
+        assert result.ok != bool(code[0])
+        return [
+            line.split()[1] for line in capsys.readouterr().err.splitlines() if line[:3] == "uv "
+        ]
+
+    monkeypatch.setattr(projects, "spawn", uv)
+    venv = project / ".venv"
+    packages = venv / ("Lib" if sys.platform == "win32" else "lib/python3.12") / "site-packages"
+    assert told("storage.test") == ["sync", "pip", "sync", "run"]  # there is no venv yet
+    packages.mkdir(parents=True)
+    for name in ("pyproject.toml", "uv.lock", ".python-version"):
+        (project / name).touch()
+        os.utime(project / name, (1_000, 1_000))
+    os.utime(packages, (2_000, 2_000))
+    assert told("storage.test") == ["run"]
+    assert told("storage.sync") == ["sync", "pip", "sync"]
+    for name in ("pyproject.toml", "uv.lock", ".python-version"):
+        os.utime(project / name, (3_000, 3_000))
+        assert told("storage.test") == ["sync", "pip", "sync", "run"], name
+        os.utime(project / name, (1_000, 1_000))
+    code[0] = 2
+    assert told("storage.test") == ["sync"]  # what went wrong is shown
+
+
 INDEX = {
     "UV_INDEX_URL": "https://tok:1ndex-s3cret@mirror.example/simple",
     "UV_EXTRA_INDEX_URL": "https://extra.example/simple",

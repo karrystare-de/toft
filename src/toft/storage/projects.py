@@ -1320,7 +1320,7 @@ class ProjectHandler(StorageHandler):
         # before a sync
         secrets = self.secret_variables(wanted)
         project = self.prepare(row, scopes.checked_folder(self.tenant, row.name))
-        uv.sync(self, project)
+        uv.sync(self, project, quiet=uv.is_settled(project))
         env = {**project.env, **settings.env, **secrets}
         return ReadyTask(command, project, env, hidden_secrets(secrets, wanted))
 

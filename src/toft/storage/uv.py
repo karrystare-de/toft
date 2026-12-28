@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import posixpath
 import re
+import sys
 import tomllib
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -948,6 +949,7 @@ def run_uv(
     index: bool = True,
     cwd: Path | None = None,
     keeps: str | None = None,
+    quiet: bool = False,
 ) -> int:
     """uv with `words` in the project (or in folder `cwd`, a runtime's call that reads the
     checkout or works in the package store): toft's own uv call, so it alone gets main's
@@ -955,7 +957,7 @@ def run_uv(
     raised, with uv's reason (`reason`, redacted). With `cwd` too, the credential take-back
     still watches the project's own files (`project.files`): what uv writes in `cwd` is
     not watched. `keeps`: why it can't be cancelled. One that was ended part way leaves no
-    package half installed."""
+    package half installed. With `quiet` what uv says is shown only when it fails."""
     given = index_variables() if index else {}
     refuse_index_tokens(given)
     env = {**project.env, **given}
@@ -964,7 +966,13 @@ def run_uv(
     where = project.root if cwd is None else cwd
     try:
         code = runner.spawn_in(
-            where, [project.uv, *words], env, tail=tail, stdout=stdout, keeps=keeps
+            where,
+            [project.uv, *words],
+            env,
+            tail=tail,
+            stdout=stdout,
+            keeps=keeps,
+            **({"quiet": True} if quiet else {}),
         )
     except Exception:
         raise
@@ -974,11 +982,14 @@ def run_uv(
         raise
     _take_back_credentials(project, kept, index_credentials(env), code)
     if code != 0:
+        if quiet:
+            sys.stderr.write("".join(tail))
         raise failed(code, redact(reason("".join(tail)), network_secrets(env)))
     return code
 
 
 WATCHED = ("pyproject.toml", "uv.lock")  # what uv writes that git keeps
+MADE_FROM = (*WATCHED, ".python-version")  # what says which packages a venv has
 
 
 def _read(path: ScopedPath) -> bytes | None:
@@ -1050,8 +1061,21 @@ def _take_back_credentials(
     )
 
 
+def is_settled(project: Project) -> bool:
+    """Whether the venv was written after all that says what is in it: a sync takes only the
+    project itself out and in again, and a person who runs a task gains nothing by reading that."""
+    installed = halfway.installed_at(project.files / VENV)
+    made_from = [project.files / name for name in MADE_FROM]
+    changed = [path.stat().st_mtime for path in made_from if path.is_file()]
+    return installed is not None and all(installed > moment for moment in changed)
+
+
 def sync(
-    runner: Runner, project: Project, *, with_backends: Callable[[], object] | None = None
+    runner: Runner,
+    project: Project,
+    *,
+    with_backends: Callable[[], object] | None = None,
+    quiet: bool = False,
 ) -> int:
     """toft's own `uv sync` on the project's Python (`.python-version`, which UV_NO_CONFIG=1
     makes uv skip): what makes and syncs a project's venv, `storage.sync`'s and the one
@@ -1063,21 +1087,21 @@ def sync(
     a step fails. Two things still run with the variables (see the design's "Network
     settings"): a dependency's build from an sdist, and a project's own build to lock it
     when its metadata is dynamic. `with_backends` runs while the backends are in the venv,
-    before the last step drops them (`storage.build`)."""
+    before the last step drops them (`storage.build`). `quiet`: `run_uv`'s."""
     base = ["sync", "--python", project.python, "--project", str(project.root)]
 
     def failed(code: int, why: str) -> UvFailed:
         return sync_failed(project.scope, code, why)
 
-    run_uv(runner, project, [*base, "--no-install-local"], failed)
+    run_uv(runner, project, [*base, "--no-install-local"], failed, quiet=quiet)
     if project.build_requires:
         python = str(project.root / VENV / template.venv_python())
         backend = ["pip", "install", "--python", python, *project.build_requires]
-        run_uv(runner, project, backend, failed)
+        run_uv(runner, project, backend, failed, quiet=quiet)
     if with_backends is not None:
         with_backends()
     offline = [*base, "--frozen", "--offline", "--no-build-isolation"]
-    return run_uv(runner, project, offline, failed, index=False)
+    return run_uv(runner, project, offline, failed, index=False, quiet=quiet)
 
 
 # -- uv's reason -----------------------------------------------------------------------------
