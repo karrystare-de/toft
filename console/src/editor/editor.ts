@@ -38,7 +38,7 @@ import { preview } from './preview'
 import { type Pictures, type Read, readingOf } from './reading'
 import { sectionAt } from './sections'
 import { sheets } from './sheets'
-import { goAnd, inSight } from './sight'
+import { goAnd, holdPage, inSight, stayPut } from './sight'
 import { sql, writtenFor } from './sql'
 import { type Spot, spotAt, type Start, startOf } from './starts'
 import { standing, swap } from './stands'
@@ -87,6 +87,8 @@ export interface Editor {
   stepLit: (by: 1 | -1) => void
   /** Scroll the page to the text, once something over it came or went. */
   inSight: () => void
+  /** Make a `change` around the text that gives it another size: it stays at the line it was at. */
+  staysPut: (change: () => Promise<void>) => Promise<void>
   putOut: () => void
   /** Open its own find, or go to its field. */
   find: () => void
@@ -266,6 +268,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
     }),
     scrollTo: place ? EditorView.scrollIntoView(within(place.top), { y: 'start', yMargin: 0 }) : cursor ? EditorView.scrollIntoView(cursor, { y: 'center' }) : undefined,
   })
+  holdPage(view)
   chooses?.(chosenNow(view.state))
   return {
     text: () => textOf(view.state),
@@ -317,6 +320,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
     light: (typed, snippet) => light(view, typed, snippet),
     stepLit: (by) => { stepLit(by)(view) },
     inSight: () => { inSight(view) },
+    staysPut: (change) => stayPut(view, change),
     putOut: () => { putOut(view) },
     find() {
       inSight(view)

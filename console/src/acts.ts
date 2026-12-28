@@ -45,6 +45,7 @@ export const SHARED = {
   cancel: 'Escape',
   add: 'Alt+N', useHere: 'Alt+N', // a new one, and a copy of Personal's here
   edit: 'Alt+E', intoText: 'Alt+E', intoLab: 'Alt+E',
+  focusMode: 'F8', // a text alone on the window, and back; also inside the text
   menu: 'Alt+U',
   copyLink: 'Alt+C', copyCall: 'Alt+G', copyText: 'Alt+Y',
   addLink: 'Alt+L', tag: 'Alt+G', initiative: 'Alt+N', pin: 'Alt+P',

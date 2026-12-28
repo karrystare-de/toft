@@ -11,6 +11,7 @@ import StatusPill from '../../components/StatusPill.vue'
 import { shortDay } from '../../days'
 import type { Outlined } from '../../editor/heads'
 import { focusIfLost, followLost } from '../../focus'
+import { focusing } from '../../focusmode'
 import { useKey } from '../../keys'
 import { labelOf } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
@@ -20,6 +21,7 @@ import { openIn } from '../artifacts/address'
 import { useActs } from '../documents/acts'
 import ApartBox from '../documents/ApartBox.vue'
 import EditorBox from '../documents/EditorBox.vue'
+import FocusButton from '../documents/FocusButton.vue'
 import { useFollow } from '../documents/follow'
 import { wasMadeNow } from '../documents/fresh'
 import { useDocument } from '../documents/open'
@@ -124,29 +126,32 @@ async function leave(): Promise<void> {
 
 <template>
   <ErrorBox v-if="failure && !failing && keeper?.state.phase !== 'failing'" :issue="failure" />
-  <CarryBox v-if="offer && (!offer.answered || again)" ref="carryBox" :offer="offer" :from="from" :stopped="stopped" @carry="carry" @leave="leave" />
-  <p v-else-if="offer" class="row small muted">
-    <span>{{ many(offer.lines.length + offer.more, 'unticked line') }} of the log of {{ from }} {{ offer.lines.length + offer.more === 1 ? 'was' : 'were' }} left there.</span>
-    <KeyButton ref="showButton" act="lookAgain" small @press="again = true">Look again</KeyButton>
-  </p>
+  <template v-if="!focusing">
+    <CarryBox v-if="offer && (!offer.answered || again)" ref="carryBox" :offer="offer" :from="from" :stopped="stopped" @carry="carry" @leave="leave" />
+    <p v-else-if="offer" class="row small muted">
+      <span>{{ many(offer.lines.length + offer.more, 'unticked line') }} of the log of {{ from }} {{ offer.lines.length + offer.more === 1 ? 'was' : 'were' }} left there.</span>
+      <KeyButton ref="showButton" act="lookAgain" small @press="again = true">Look again</KeyButton>
+    </p>
+  </template>
   <template v-if="keeper">
     <ApartBox v-if="keeper.state.apart" :keeper="keeper" :apart="keeper.state.apart" :to-text="() => editorBox?.focus()" />
     <UnkeptBox v-else-if="keeper.state.phase === 'failing'" :keeper="keeper" :title="title" kind="daily log" @dropped="letGo" />
     <div v-if="!gone || keeper.state.phase !== 'kept'" class="day-log">
       <article>
         <div v-if="document" class="row day-head">
-          <span>Kind <b>{{ visible(document.kind) }}</b></span>
+          <span v-if="!focusing">Kind <b>{{ visible(document.kind) }}</b></span>
           <span>Level <b>{{ visible(labelOf(level)) }}</b></span>
           <StatusPill v-if="document.status !== 'active'" :status="document.status" />
           <SaveLine :keeper="keeper" :document="document" :read-only="!!fixed" :elsewhere="elsewhere" />
           <span class="row document-acts">
-            <RouterLink :to="openIn(level, { id, type: 'document', kind: 'daily' })">Open as a document</RouterLink>
+            <RouterLink v-if="!focusing" :to="openIn(level, { id, type: 'document', kind: 'daily' })">Open as a document</RouterLink>
             <SaveVersion :keeper="keeper" :fixed="fixed" @saved="now" />
+            <FocusButton :text="() => editorBox" />
           </span>
         </div>
         <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :document="document" :kept="document?.place" :log="isToday" :back="acts.undoTask" @follow="follow" @task="acts.makeTask" @outlined="outlined = $event" />
       </article>
-      <aside :aria-label="isToday ? 'Today' : 'This day'">
+      <aside v-if="!focusing" :aria-label="isToday ? 'Today' : 'This day'">
         <template v-if="isToday">
           <DueToday :level="level" :today="day.today" />
           <RunningJobs :level="level" />
@@ -159,5 +164,5 @@ async function leave(): Promise<void> {
       </aside>
     </div>
   </template>
-  <p v-else-if="!failure" class="muted">Asking for the log…</p>
+  <p v-else-if="!failure" class="muted">Asking for the log… <FocusButton v-if="focusing" :text="() => null" /></p>
 </template>

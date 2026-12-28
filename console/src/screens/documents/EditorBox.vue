@@ -249,7 +249,8 @@ usePartKeys({
 const swap = (spot: Cursor, was: string, to: string): Put | null => editor?.swap(spot, was, to) ?? null
 const goToSpot = (spot: Cursor): void => editor?.goToSpot(spot)
 const goToHead = (nth: number): void => editor?.goToHead(nth)
-defineExpose({ focus, goTo, goToHead, goToSpot, swap, todo: () => editor?.todo() ?? null, print })
+const staysPut = (change: () => Promise<void>): Promise<void> => (editor ? editor.staysPut(change) : change())
+defineExpose({ focus, goTo, goToHead, goToSpot, staysPut, swap, todo: () => editor?.todo() ?? null, print })
 </script>
 
 <template>

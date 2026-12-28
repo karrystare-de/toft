@@ -41,7 +41,7 @@ const nameOf = (one: Element) => (one.matches('button') ? saysOf(one) : one.getA
 const HEADS: Record<string, string[]> = {
   'screens/artifacts/ArtifactPage.vue': ['Add link', 'Archive', 'Copy link', 'Pin', 'Supersede…'],
   'screens/artifacts/SavedViews.vue': ['Delete it', 'Unpin x', 'x pinned'], // of the view that is open, and no other
-  'screens/documents/MoreMenu.vue': ['Add missing sections…', 'Archive', 'Copy link', 'Make a task of the line', 'Make a task…', 'More', 'Move to trash', 'Pin', 'Print or save as PDF', 'Rename…', 'Save version', 'Start a project from this design'],
+  'screens/documents/MoreMenu.vue': ['Add missing sections…', 'Archive', 'Copy link', 'Focus mode', 'Make a task of the line', 'Make a task…', 'More', 'Move to trash', 'Pin', 'Print or save as PDF', 'Rename…', 'Save version', 'Start a project from this design'],
   'screens/initiatives/InitiativePage.vue': ['Archive', 'Copy link', 'Edit…', 'Pin'],
   'screens/lakes/ContractTab.vue': ['Check now', 'Clear it', 'Set other rules…'],
   'screens/library/FileMenu.vue': ['Archive', 'Copy ![[…]]', 'Copy the link to this page', 'Download', 'Make a task…', 'More', 'Move to the trash', 'Pin', 'Rename', 'its title'],

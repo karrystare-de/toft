@@ -617,6 +617,11 @@ aside.document-panel { width: 320px; padding: 12px; gap: 10px; border-left: 1px 
 .version-mark .button:not([aria-disabled=true]) { color: var(--accent-strong); font-weight: 600; }
 .version.on { border-color: var(--accent); }
 .version:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* focus mode (`focusmode.ts`): the text alone. What tells of it stays, so it is named here what goes */
+:root.is-focused :is(#app > nav, .beside > :is(header, .open-tabs), .editor-foot) { display: none; }
+:root.is-focused .page.of-text { width: 100%; max-width: 1010px; margin: 0 auto; padding-bottom: 16px; }
+:root.is-focused .of-text .editor { height: max(420px, calc(100vh - 118px)); border-radius: 8px; }
+:root.is-focused .day-log .editor { height: max(420px, calc(100vh - 134px)); }
 /* the design space */
 .designs { min-width: 760px; table-layout: fixed; }
 .designs th:nth-child(2) { width: 104px; }

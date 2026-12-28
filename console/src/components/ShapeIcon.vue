@@ -14,6 +14,7 @@ const SHAPES = {
   putBack: 'M9 5L4 10l5 5M4 10h10.5a5 5 0 0 1 0 10H9',
   link: 'M9 15l6-6M10 6h8v8M6 10v8h8',
   tick: 'M5 13l4.5 4.5L19 7',
+  focus: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
   pen: 'M4 20l1-4.5L16.5 4l3.5 3.5L8.5 19z',
   warning: 'M12 4l9 16H3zM12 10.5v4M12 17v.2',
 }

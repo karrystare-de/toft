@@ -91,6 +91,7 @@ function apart(): Answers {
   return oneDocument({
     [DOC]: () => now, [`${DOC}/diff`]: DOCS.diff, [`POST ${DOC}/aside`]: { mine: 7, theirs: 8, edit: 9, ...undoneBy() },
     [`POST ${DOC}/draft`]: () => { now = { ...now, text: 'theirs', edit: 9 }; return Response.json(DOCS.stale, { status: 409 }) },
+    [`POST ${DOC}/save`]: ({ body }: Asked) => { now = { ...now, text: (body as { text: string }).text, edit: 10 }; return { ...DOCS.saved, edit: 10 } },
   })
 }
 /** A search that finds the document by its text. */
@@ -201,6 +202,8 @@ export const FURTHER: State[] = [
   { name: 'a design without a baseline', address: `/l/acme/design/${DESIGN}`, answers: aDesign({ baseline: null, baseline_name: null, since: null }), go: () => undefined },
   { name: 'a project that starts from a design', address: `/l/acme/design/${STARTS}`, answers: starting, go: (page) => page.press('Alt+Y') },
   { name: 'the outline of a document', address: DOC_AT, answers: oneDocument(), go: async (page) => { await vi.dynamicImportSettled(); await later(100); await page.press('Alt+Q') } },
+  { name: 'the focus mode of a document', address: DOC_AT, answers: oneDocument(), go: async (page) => { await vi.dynamicImportSettled(); await page.press('F8'); expect(page.button('Leave focus mode')).toBeTruthy() } },
+  { name: 'the focus mode of a log', address: '/l/acme/daily', answers: { ...SAMPLES.daily?.answers, [`${AT}/daily`]: REAL.daily.answered, [`${AT}/daily/today`]: REAL.daily.answered, [`${AT}/documents/${REAL.daily.answered.id}`]: REAL.daily.log }, go: async (page) => { await vi.dynamicImportSettled(); await page.press('F8'); expect(page.button('Leave focus mode')).toBeTruthy() } },
   { name: 'documents that have it in their text', address: '/l/acme/knowledge', typed: { title: 'seven' }, answers: { ...SAMPLES.knowledge?.answers, [`${AT}/documents/texts`]: { ...DOCS.texts, more: true }, [`${AT}/documents`]: { documents: [], more: false } }, go: () => undefined },
   { name: 'a text at the words that a search found it by', address: '/l/acme/search', typed: { text: 'years' }, answers: foundByText, go: async (page) => { await page.click(page.all('.result-name')[0] as HTMLElement); await vi.dynamicImportSettled(); await later(500) } },
   { name: 'a document that is still on its way', address: DOC_AT, answers: oneDocument({ [DOC]: () => new Promise(() => undefined) }), go: () => undefined },

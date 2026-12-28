@@ -713,6 +713,10 @@ address for good, stop the console and delete `console.json`.
     read and write. A long document opens with it. Type some words of a heading and press `Enter`, or walk
     the list with `↓` and `↑`; a click goes there too. A design has it beside its checklist, and a day's log
     under what is due.
+  - **Focus mode** (`F8`, also inside the text) leaves the text alone on the window, of a document, a design or a
+    day's log: the menu, the tabs, the properties and the side panels go. The title, whether it is saved,
+    **Save version**, notices and errors stay. **Leave focus mode** (`F8`) brings the rest back, as `Esc` does
+    outside the text. It stays as you go to another text, and a reload ends it.
   - **Backlinks** (`Alt`+`B`) lists what links here, each once, with the sentence around each link, and those
     put away last. In a tenant, what links to one of personal's is the tenant's own and personal's, and in
     personal only personal's. A sentence is the one of the version that was last kept.

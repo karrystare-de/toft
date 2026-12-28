@@ -8967,6 +8967,7 @@ An idea is on E and not on I, as Edge keeps Alt+I for itself in a text *(call, t
 | The yes that Enter must not give: archive a profile, the second yes, save over what is there | Alt+Y |
 | New; use Personal's here | Alt+N |
 | Edit the text of this page or the thing itself; into a document's text; in and out of JupyterLab | Alt+E |
+| Focus mode, and out of it, also inside the text *(ticket 138)* | F8 |
 | More actions (the menu of a page) | Alt+U |
 | Copy the link; copy as a command or a call; copy a text | Alt+C; Alt+G; Alt+Y |
 | Add a link; a tag; put it in an initiative; pin it | Alt+L; Alt+G; Alt+N; Alt+P |
@@ -10277,6 +10278,27 @@ their words, each as far in as the headings it stands under, whatever its level 
   that is underlined is one, and of two with the same words each goes to its own. One is read 0.3 s after the last
   letter. Past 500, words find the others. In a narrow window or beside another page it stands under the text, as every
   side panel does. It is on no paper.
+
+**Focus mode is a text alone on the window** *(calls, ticket 138)*, for who writes or reads a document, a design or a
+day's log. F8 turns it on and off, also inside the text.
+
+- **What goes:** the menu, the header, the tabs, the way back to the list, the properties, a design's stages, baseline
+  and sections, every side panel, a log's other days and what is due, the offer to carry lines over, and the line of
+  help under the text.
+- **What stays says what its reader must know:** the title with the sign of its level, whether the text is saved, "Save
+  version", a failure, the question about two texts, that the document is in the trash, a notice with its Undo, and
+  the words that a search lit. Something that needs an answer is never behind it.
+- **Its way out is in sight:** "Leave focus mode", or F8. Esc in the text, or in a field, is that one's own as
+  everywhere; outside them Esc leaves too. *(A: a second Esc in the text leaves. B, taken: an Esc too many, as after a
+  find, would take the text's look away from who types.)* Ctrl+\ asks for the menu, so it leaves as well, and the
+  menu is open then.
+- **It is of the window,** so of both texts of two pages side by side. It stays from one text to the next, as by
+  Ctrl+K or a link, and ends with a page that has no text. The other keys work as ever.
+- **It is kept nowhere:** a reload shows the whole page. *(A: kept as the look of a list is. B, taken: a page without
+  its menu is a surprise to who did not ask for it today.)*
+- **The line of the cursor stays where it was** on the text's box as the box gets another size; with the cursor out of
+  sight, the first line that shows does. The lines are as wide as a page of a book lets them be, however wide the
+  window is.
 
 **What a document can do** *(calls, ticket 139)*. Nothing of this happens because a document was opened,
 read or saved: each needs a press on that very thing.
