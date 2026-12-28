@@ -7,7 +7,7 @@ import RunForm from '../src/screens/search/RunForm.vue'
 import { heard, underWay, watched, watchOver } from '../src/screens/storage/backups'
 import type { Backup } from '../src/screens/storage/shapes'
 import { formOf, REAL } from './answers'
-import { type Answers, callOf, callsTold, close, focused, later, madeBy, open, refused, type ShownPage, START } from './page'
+import { type Answers, callOf, callsTold, close, focused, goTo, later, madeBy, open, refused, type ShownPage, START } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -425,6 +425,31 @@ describe('restoring one', () => {
     await later(500)
     expect(page.shown).toContain('Restored acme')
     expect(page.all('[role=alert]').map((said) => said.textContent)).toEqual([])
+  })
+  it('asks again at once for what a page of its level shows, as it ends', async () => {
+    let now: Partial<Started> = { ended: false }
+    let held = false
+    const TASK = `${LEVEL}/tasks/T`
+    const page = await open(AT, {
+      ...restoring(),
+      [TASK]: () => (held ? refused(503, 'LEVEL_BUSY', 'backup.restore has this level to itself', 'Wait.') : refused(404, 'TASK_NOT_FOUND', 'no such task', 'Look at the list.')),
+      [`${LEVEL}/started/backup.restore`]: () => ({ operation: 'backup.restore', run_id: null, warnings: [], ...now }),
+    })
+    await page.click(page.the('table.backups button', 'Restore'))
+    await later(500)
+    await typeSecrets(page, PASSPHRASE)
+    await page.press('Ctrl+Enter')
+    await later(700)
+    held = true
+    await page.press('Enter')
+    await goTo('/l/acme/tasks/T')
+    await later(500)
+    expect(page.text).not.toContain('This task is not here any more')
+    held = false
+    now = { ended: true, status: 'success', report: { name: 'x', replaced_level: 'y' }, errors: [] }
+    for (let tries = 0; tries < 60 && !page.shown.includes('Restored acme'); tries += 1) await later(100)
+    await later(200)
+    expect(page.text).toContain('This task is not here any more') // and not 15 s later
   })
   it('says so when a level it does not restore is busy', async () => {
     const page = await open(AT, { ...listed(), [`${LEVEL}/storage/backups`]: () => refused(503, 'LEVEL_BUSY', 'another call still runs', 'Wait.') })

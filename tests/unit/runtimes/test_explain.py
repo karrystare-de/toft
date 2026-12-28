@@ -427,6 +427,15 @@ def test_explain_completes_operation_names(capsys):
     assert {"runtimes.list", "storage.show"} <= set(offered) and "@last" not in offered
 
 
+def test_no_yes_is_offered_for_a_call_that_is_only_explained(capsys):
+    """`toft runs gc` deletes for good, and takes `--confirm`; what explains it deletes nothing."""
+    assert main(["_complete", "runs", "gc", "--"]) == 0
+    assert "--confirm" in capsys.readouterr().out.split()
+    assert main(["_complete", "runtimes", "explain", "runs.gc", "--"]) == 0
+    offered = capsys.readouterr().out.split()
+    assert "--dry-run" in offered and "--confirm" not in offered
+
+
 @pytest.fixture(name="cli")
 def cli_fixture(monkeypatch, capsys):
     """cli(*argv) -> (exit code, stdout, stderr): the real CLI in tenant acme, with the fake

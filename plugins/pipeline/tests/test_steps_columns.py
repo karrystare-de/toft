@@ -169,6 +169,9 @@ def test_a_failed_cast_says_how_a_decimal_comma_becomes_a_number(lakes):
     for columns in ({"amount": "integer"}, {"due day": "double"}):  # no name an expression can say
         for error in both_refuse(lakes, table, "cast", columns=columns):
             assert "comma" not in error.hint
+    numbers = pa.table({"amount": [1234]})  # it has no comma: it is too large
+    for error in both_refuse(lakes, numbers, "cast", columns={"amount": "decimal(3,0)"}):
+        assert "comma" not in error.hint
 
 
 MOMENTS = {

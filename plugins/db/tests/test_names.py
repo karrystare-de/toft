@@ -187,6 +187,18 @@ def test_tab_offers_the_names_that_are_kept_as_a_call_takes_them(s, erp, shop, o
         ok(s.dispatch("db.show", profile=profile, object=name))
 
 
+def test_a_quote_in_a_name_is_doubled_and_the_own_schema_comes_first(s, local, app_db):
+    odd = '"sizes 5"""'  # as SQL writes the name `sizes 5"`
+    with closing(sqlite3.connect(app_db)) as conn:
+        conn.execute(f"CREATE TABLE {odd} (id INTEGER)")
+    ok(s.dispatch("db.load_names", profile=local))
+    assert for_tab(s, local, "sizes") == [odd]
+    assert ok(s.dispatch("db.show", profile=local, object=odd)).report["name"] == 'sizes 5"'
+    with closing(sqlite3.connect(catalog_file())) as con, con:
+        con.execute("UPDATE tables SET own = 0, schema = 'audit' WHERE name = 'big'")
+    assert for_tab(s, local) == ["orders", odd, "audit.big"]
+
+
 def test_tab_asks_no_server_and_makes_no_catalog(s, erp, oracle, app_db):
     assert for_tab(s, erp) == [] and not catalog_file().exists()
     ok(s.dispatch("db.load_names", profile=erp))

@@ -225,6 +225,8 @@ def test_a_group_that_nobody_is_in_says_so_with_the_closest(d, under, near):
 
 def test_a_group_with_no_scope_of_the_kind_asked_for_is_no_wrong_name(d):
     ok(d.dispatch("storage.create", scope="work/q3"))
+    itself = d.dispatch("storage.list", under="work/q3", kind="lake")  # the name of a scope
+    assert ok(itself)["scopes"] == [] and itself.warnings == ()
     for narrowed in ({"kind": "lake"}, {"status": "archived"}, {"kind": "temp"}):
         listed = d.dispatch("storage.list", under="work", **narrowed)
         assert ok(listed)["scopes"] == [] and listed.warnings == ()

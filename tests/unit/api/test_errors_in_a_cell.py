@@ -153,6 +153,13 @@ def test_a_function_of_the_person_that_toft_called_is_there(shown):
     assert is_short(said) and "call(mine)" in said and re.search(r"-> *2 +ask\(\)", said)
 
 
+def test_a_library_that_the_person_called_first_keeps_its_lines(shown):
+    """It is between two lines of theirs, and says how one came to the other."""
+    said = shown(refusal(), "import json\njson.loads('{}', object_hook=lambda _: ask())")
+    assert "TAKEN: the name is taken" in said and "made_up" not in said
+    assert "JSONDecoder" in said or "decoder.py" in said
+
+
 def test_an_error_of_the_person_s_own_that_is_the_cause_is_there_with_its_line(shown):
     said = shown(refusal(), "def mine():\n    return {}['amount']\nrefuse_after(mine)")
     assert "KeyError: 'amount'" in said and "return {}['amount']" in said

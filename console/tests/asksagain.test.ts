@@ -4,7 +4,11 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createApp, h, nextTick, ref } from 'vue'
 import { addresses } from './addresses'
+import { useAcross } from '../src/across'
+import { Failure } from '../src/api'
+import { failingHere } from '../src/poll'
 import { type Answers, type Asked, close, later, open, refused, settled } from './page'
 
 afterEach(close)
@@ -80,6 +84,21 @@ it('a level that Global got no count of is asked again, and no other', async () 
   await settled()
   expect(page.the('.level', 'acme').textContent).toContain('3 open')
   expect(page.of('/personal/tasks/counts')).toHaveLength(asked)
+})
+
+it('a level that Global still asked as its reader left it is not asked again', async () => {
+  await open('/global/tasks') // which levels there are
+  const asked = ref<string | null>('late')
+  let fail: (why: Failure) => void = () => undefined
+  const answered = new Promise<string>((_, no) => { fail = no })
+  const line = createApp({ setup: () => { useAcross(() => answered, () => asked.value); return () => h('p') } })
+  line.mount(document.createElement('div'))
+  asked.value = null
+  await nextTick()
+  fail(new Failure({ code: 'NO_ANSWER', message: AWAY, hint: 'Look at it.', passing: true }))
+  await settled()
+  expect(failingHere.size).toBe(0)
+  line.unmount()
 })
 
 describe('a page that says itself why it has no answer', () => {

@@ -24,6 +24,9 @@ from toft.tenants import MODULE as TENANTS
 from toft.testing import folder_link, inline_session, run_cli
 from toft_dataset import manage
 from toft_dataset.catalog import DatasetCatalog
+from toft_dataset.doctor.lakes import Finding, Trash
+from toft_dataset.doctor.repair import apart
+from toft_dataset.doctor.wording import in_trash as in_trash_note
 
 from .conftest import (
     LINK_KINDS,
@@ -664,6 +667,26 @@ def test_two_lakes_of_one_name_in_the_trash_are_two_notes(s):
     first, second = in_trash(res)
     assert made[0] in first[1] and made[1] in second[1]
     assert "of 1 table" in first[0] and "of 2 tables" in second[0]
+
+
+def test_what_waits_for_two_lakes_is_in_both_notes_and_a_table_counts_once():
+    trash = Trash([
+        {"trash_id": f"t-{one}", "scope": f"work/{one}", "scope_id": one, "path": None}
+        for one in ("hr", "sales")
+    ])  # fmt: skip
+
+    def of(code: str, *lakes: str, fix: Any = lambda: "done") -> Finding:
+        return Finding(Issue(code, "", ""), frozenset(lakes), "hr.staff", fix)
+
+    both, twice = of("ALIAS_ORPHAN", "hr", "sales"), of("ENTRY_TRASH_GONE", "hr")
+    contract, no_repair = of("CONTRACT_ORPHAN", "hr"), of("CONTRACT_TARGET_GONE", "hr", fix=None)
+    left, waiting = apart([both, twice, contract, no_repair], [], trash)
+    assert left == [no_repair]
+    assert {lake.scope: found for lake, found in waiting.items()} == {
+        "work/hr": [both, twice, contract], "work/sales": [both],
+    }  # fmt: skip
+    (staff, _) = (in_trash_note(lake, found)["message"] for lake, found in waiting.items())
+    assert "the notes or contracts of 1 table and 1 artifact wait" in staff
 
 
 def test_what_is_wrong_beside_a_lake_in_the_trash_is_a_finding_still(s, hr):

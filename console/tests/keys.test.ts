@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, reactive } from 'vue'
 import type { Act } from '../src/acts'
 import KeyButton from '../src/components/KeyButton.vue'
-import { focusedNow, keysNow, onKey, openedBy, shownKeys, usePartKeys } from '../src/keys'
+import { focusedNow, keysNow, onKey, openedBy, shownKeys, useOwnKeys, usePartKeys } from '../src/keys'
+import { meant } from '../src/letters'
 import { broken } from '../src/opened'
 
 const offs: (() => void)[] = []
@@ -66,6 +67,25 @@ describe('keys', () => {
     expect(press({ key: 'Delete', code: 'Delete', on: field }).defaultPrevented).toBe(false)
     expect(refuse).not.toHaveBeenCalled()
   })
+  it('says nothing of a letter of a word that is typed, nor of a button under an open box', () => {
+    const refuse = vi.fn(() => true)
+    on('follow', vi.fn(), { enabled: () => false, refuse, view: { above: 0 } })
+    const field = document.body.appendChild(document.createElement('input'))
+    field.focus()
+    expect(press({ key: 'f', code: 'KeyF', on: field }).defaultPrevented).toBe(false)
+    field.remove() // as a form that closes while its reader types on
+    press({ key: 'f', code: 'KeyF' })
+    expect(refuse).not.toHaveBeenCalled()
+    meant()
+    const box = createApp({ setup: () => { useOwnKeys(true); return () => h('p') } })
+    box.mount(document.body.appendChild(document.createElement('div')))
+    press({ key: 'f', code: 'KeyF' })
+    expect(refuse).not.toHaveBeenCalled()
+    box.unmount()
+    meant()
+    press({ key: 'f', code: 'KeyF' })
+    expect(refuse).toHaveBeenCalledTimes(1)
+  })
   it('leaves Back and Forward to the browser where toft has no page to go to', () => {
     const refuse = vi.fn(() => true)
     for (const act of ['back', 'forward'] as const) on(act, vi.fn(), { enabled: () => false, refuse })
@@ -82,8 +102,11 @@ describe('keys', () => {
     const seen = () => [place.querySelector('button')?.classList.contains('told'), place.querySelector('[role=alert]')?.textContent.trim()]
     const pressIt = async () => { press({ key: 's', code: 'KeyS', ctrlKey: true }); await nextTick() }
     expect(seen()).toEqual([false, undefined])
+    const inSight = vi.fn()
+    Object.assign(place.querySelector('button') ?? {}, { scrollIntoView: inSight })
     await pressIt()
     expect(seen()).toEqual([true, 'It needs a name'])
+    expect(inSight).toHaveBeenCalledWith({ block: 'nearest' }) // it may be far down the page
     vi.advanceTimersByTime(5000)
     await nextTick()
     expect(seen()).toEqual([false, undefined])
