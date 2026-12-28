@@ -6,9 +6,11 @@ import { RouterLink, useRouter } from 'vue-router'
 import { get, inLevel } from '../../api'
 import ChoiceRow from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
+import FiltersPlace from '../../components/FiltersPlace.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageFilters from '../../components/PageFilters.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TimeOf from '../../components/TimeOf.vue'
@@ -129,11 +131,11 @@ async function begun(): Promise<void> {
       <RouterLink v-for="line in lost.slice(0, 5)" :key="line.id" class="button small" :to="pageIn(level, 'library', line.id)">Open {{ lost.length === 1 ? 'it' : briefly(visible(line.title)) }}</RouterLink>
     </div>
     <div v-if="found" class="with-aside">
-      <aside aria-label="Filters">
+      <PageFilters :on="[filters.type, filters.level, filters.tags]">
         <ChoiceRow v-model="type" name="Type" act="type" :choices="choices.types" />
         <ChoiceRow v-if="inTenant" v-model="ofLevel" name="Level" act="level" :choices="choices.levels" />
         <TagChips :tags="tags" />
-      </aside>
+      </PageFilters>
       <div class="stack grow">
         <div class="row">
           <label class="field grow">
@@ -141,6 +143,7 @@ async function begun(): Promise<void> {
             <input ref="textBox" v-model="text" type="search" aria-label="Find a file" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Find by title, file name, source or tag">
             <KeyHint act="filter" />
           </label>
+          <FiltersPlace />
           <span class="muted small" role="status" data-rest>{{ Math.min(rows.length, limit) }} of {{ ofStatus }} shown</span>
           <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear</KeyButton>
         </div>

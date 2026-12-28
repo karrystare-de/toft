@@ -103,8 +103,10 @@ followLost(() => `${said.value?.id} ${said.value?.status}`, () => previous.value
           <RouterLink v-if="one.id" class="day" :to="addressOf(one.day)" :aria-current="one.day === said.day ? 'date' : undefined">{{ stripDay(one.day) }}<span v-if="one.day === said.today" class="hidden">, today</span></RouterLink>
           <span v-else class="day none" :class="{ shown: one.day === said.day }" title="No log this day">{{ stripDay(one.day) }}<span class="hidden">, no log</span></span>
         </template>
-        <span class="muted small days-note">Grey days have no log</span>
-        <DayField :level="level" :day="said" :address-of="addressOf" @go="open" />
+        <span class="days-end">
+          <span class="muted small">Grey days have no log</span>
+          <DayField :level="level" :day="said" :address-of="addressOf" @go="open" />
+        </span>
       </nav>
       <template v-if="said.id && said.status === 'trashed'">
         <TrashNote :title="said.title ?? ''" :until="said.restore_by" :unavailable="fixed" @restore="restore" />

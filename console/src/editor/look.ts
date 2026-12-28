@@ -40,6 +40,7 @@ export const look = EditorView.theme({
   '&.cm-focused': { outline: 'none' },
   '.cm-scroller': { fontFamily: 'inherit', lineHeight: '1.6', overflow: 'auto' },
   '.cm-content': { padding: '12px 0 40px', caretColor: 'var(--accent)' },
+  '.cm-content.cm-lineWrapping': { minWidth: '0' }, // a wide table goes over the edge, which it is scrolled to, and the words wrap at it
   '.cm-line': { padding: '0 20px 0 10px' },
   '.cm-gutters': { backgroundColor: 'var(--paper)', color: 'var(--muted)', border: '0', fontFamily: 'var(--mono)', fontSize: '11px', lineHeight: '23px' },
   // the line under a table's head is as high as a line on the page: its number has no room there

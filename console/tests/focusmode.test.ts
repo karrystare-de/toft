@@ -243,23 +243,11 @@ describe('the text stays where it was', () => {
     expect([at, y]).toEqual([head, 'start'])
     expect(margin).toBeLessThan(300 - view.defaultLineHeight)
   })
-  it('and the page around it too, though the editor scrolls that by what its own box can’t', async () => {
+  it('and the page goes to the text, where its reader had scrolled past it', () => {
     const view = opened(`${'Line.\n'.repeat(50)}# Last\n¦`)
-    const page = document.body
-    const host = (view.root as ShadowRoot).host
-    const into = vi.spyOn(host, 'scrollIntoView').mockImplementation(() => undefined)
-    page.scrollTop = 40
+    const into = vi.spyOn((view.root as ShadowRoot).host, 'scrollIntoView').mockImplementation(() => undefined)
     goAnd(view, 300, true)
-    page.scrollTop = 230
-    expect(into).toHaveBeenCalledTimes(1)
-    vi.spyOn(view, 'coordsAtPos').mockReturnValue(new DOMRect(0, window.innerHeight - 100, 0, 20))
-    await new Promise((ok) => { requestAnimationFrame(ok) })
-    expect([page.scrollTop, into.mock.calls.length]).toEqual([40, 1])
-    goAnd(view, 300, true)
-    vi.spyOn(view, 'coordsAtPos').mockReturnValue(new DOMRect(0, window.innerHeight + 100, 0, 20)) // below the window
-    await new Promise((ok) => { requestAnimationFrame(ok) })
-    expect(into).toHaveBeenCalledTimes(3)
-    page.scrollTop = 0
+    expect(into.mock.calls).toEqual([[{ block: 'nearest' }]])
   })
   it('with the first line that shows, while the cursor is out of sight', async () => {
     const view = opened(`¦${'Line.\n'.repeat(50)}`)

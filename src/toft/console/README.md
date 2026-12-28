@@ -70,6 +70,8 @@ address for good, stop the console and delete `console.json`.
     screen you are on. The key of the level you are in goes to the screen's list.
   - *Archived tenants* stand under **More**, with the day they were archived. Their keys and Ctrl+K
     open them too, and the one you are in stands in the row.
+  - *Where the header has no room for all of them* they are one button, with the name of the one you are in.
+    It opens a list of them all, archived ones too, with their keys, which work all the same.
 - **Times.** A moment is written one way on every page: `today 09:58`, `yesterday 17:52`, `24 Dec 06:30`,
   and `24 Dec 2025` when it is of another year and half a year away or more. Rest the mouse on it for the
   whole of it, with its seconds. They stand on the page of a run alone. What goes on says how long
@@ -388,7 +390,9 @@ address for good, stop the console and delete `console.json`.
   itself, and `Alt`+`V` goes to the other side. Each side has its own back, and the keys work on
   the side you are in. A document that is open on both sides is one text: what you type on one side is
   on the other at once, and is saved once. The tabs of a level show in that level only. They are in the page's memory:
-  a reload leaves the page you are on.
+  a reload leaves the page you are on. Two pages need a window of 1,000 px: in a narrower one, `Alt`+`J`
+  and `Alt`+`Enter` open a tab and say so. When you make a window with two pages narrower, the one you are in
+  shows, `Alt`+`V` shows the other, and nothing you typed in either is lost.
 - **A screen opens as you left it**, the next day too, in each level by itself: the filters you picked,
   its order, its columns, board or list. When a filter hides something, a line over the page says so
   ("Opened as you left it: Status failed"), and **Show all of them** (`Alt`+`X`) takes the filters off,
@@ -404,8 +408,29 @@ address for good, stop the console and delete `console.json`.
     without the filters you left there, as a level's count in Global does.
   - *When something else is writing in the level*, as a backup is, a pick may not be kept at once. Your page
     goes by it all the same, and it is kept with the next thing you pick.
-- **The menu** opens with the groups you left open in that level. The button before **Back**, or
-  `Ctrl`+`\`, folds it away, for every level, until you open it again; the key works inside a text too.
+- **The menu** opens with the groups you left open in that level. Its own button, or `Ctrl`+`\`, folds it
+  away, for every level, until you open it again; the key works inside a text too. The button to open it
+  stands before **Back** then. It scrolls by itself, so the head of a page is what you see first after a
+  click in it.
+  - *In a window under 1,000 px* it is a drawer over the page, closed at first. The same button and key open
+    it. It closes as a page opens, and the page has the focus; `Esc`, the key or a click beside it closes it too.
+    When you close it, the focus is back where it was, also in the middle of a text. How you left the menu holds
+    again once the window is wide.
+  - *While it is not there*, the header still says what runs, the number on **Menu** is what Doctor found, and
+    `G` shows the letters of the screens. **Light or dark** is in Ctrl+K, too.
+  - *On a keyboard that has `\` only with `AltGr`*, as a German one, the browser never hears `Ctrl`+`\`. Press the
+    button, or type `menu` in Ctrl+K: **Fold or open the menu**.
+- **A narrow window**, and a large zoom, which is the same to a page. No page scrolls sideways from 700 px on; a
+  wide table does, in its own box.
+  - *Filters* stand beside their list where the page has 1,000 px, and stay there as it scrolls. In less room they
+    are behind the button **Filters**, which says how many are picked. `Alt`+`F` opens them, `Esc` closes them,
+    and the key of each filter opens them at that one.
+  - *Runs* say the environment beside **Runs in** where the page itself has 800 px or less: in a window of 700 px,
+    or in one of 1,024 px with the menu beside the page. At 860 px it has its column, as in a wide window.
+- **What stays while you scroll**: the header, the field with the filter and what stands in its row, and under
+  them the head of the table, also in a table that scrolls sideways. When you pick a filter or type in its
+  field, you see the first rows of what it leaves; opening **Filters** or **Columns** moves nothing. In a window less than 480 px high only the header stays. In a browser
+  other than Edge and Chrome the head of a table that scrolls sideways may go up with its rows; all else stays.
 - **Projects** (screen 24) lists the level's own projects: kind, stage, purpose, how the last lint
   and test ended, where git stands and the Python. Filter by kind or stage, or type part of a name.
   What git says comes a moment after the rest. **New project** (`Alt`+`N`) is a form of a project's

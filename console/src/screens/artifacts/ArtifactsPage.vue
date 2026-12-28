@@ -6,9 +6,11 @@ import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import ChoiceRow from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
+import FiltersPlace from '../../components/FiltersPlace.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageFilters from '../../components/PageFilters.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StagePill from '../../components/StagePill.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -18,6 +20,7 @@ import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { MOST, useSortedList } from '../../list'
+import { usePageRoom } from '../../pageroom'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
@@ -40,6 +43,7 @@ const inTenant = computed(() => props.level !== 'personal')
 
 const { filters, pick, clear, one, typing } = useFilters([...PICKED, 'sort', 'columns'] as const, TYPED)
 const filtered = computed(() => FILTERS.some((filter) => filters.value[filter]))
+const { narrow: isNarrow } = usePageRoom()
 /** Whether a filter is why nothing shows: a level that holds nothing shows none by itself. */
 const narrowed = computed(() => FILTERS.some((filter) => filter !== 'level' && filters.value[filter]))
 const chosen = Object.fromEntries(FACETS.map(({ filter }) => [filter, one(filter)]))
@@ -135,15 +139,16 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
     </div>
     <SavedViews :level="level" :saved="saved" :ready="ready" :shows="(view) => shows(filters, view, level)" :view-now="() => viewOf(filters)" @pick="(view) => pick(filtersOf(view, level))" />
     <div class="with-aside">
-      <aside aria-label="Filters">
+      <PageFilters :on="[...FACETS.map(({ filter }) => filters[filter]), filters.tags, filters.since, filters.unsorted, filters.broken]">
         <ChoiceRow
           v-for="{ filter, name: called, act } in FACETS" :key="filter" v-model="chosen[filter]!.value"
           :name="called" :act="act" :choices="choicesOf(filter, filters[filter], counts, words.stages, name)"
         />
+        <ChoiceRow v-if="isNarrow" v-model="since" name="Updated" act="when" :choices="DATES" />
         <TagChips :tags="tags" />
         <div><KeyButton alike look="chip" small :on="!!filters.unsorted" @press="toggleUnsorted">Unsorted</KeyButton></div>
         <div><KeyButton act="broken" look="chip" small :on="!!filters.broken" @press="toggleBroken">With a broken link</KeyButton></div>
-      </aside>
+      </PageFilters>
       <div class="stack grow">
         <div class="row">
           <label class="field grow">
@@ -151,7 +156,8 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
             <input ref="textBox" v-model="text" type="search" aria-label="Filter artifacts" maxlength="500" autocomplete="one-time-code" form="nowhere" placeholder="Filter by name, description or tag">
             <KeyHint act="filter" />
           </label>
-          <ChoiceRow v-model="since" name="Updated" act="when" :choices="DATES" chips />
+          <FiltersPlace />
+          <ChoiceRow v-if="!isNarrow" v-model="since" name="Updated" act="when" :choices="DATES" chips />
           <span v-if="total !== null && !loading" class="muted small" data-rest>{{ rows.length }} of {{ total }} shown</span>
           <KeyButton act="columns" :on="choosing" @press="choosing = !choosing">Columns</KeyButton>
           <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear filters</KeyButton>

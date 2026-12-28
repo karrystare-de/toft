@@ -189,7 +189,7 @@ describe('it says', () => {
   it.each([...addresses.map((one) => ({ ...one, name: one.address, go: () => undefined })), ...FURTHER])('the key of each button that can be pressed, and of none that can’t, and Ctrl+K has the same: $name', async (state) => {
     const page = await there(state)
     const shows = (one: Element | null): boolean => !one || (one as HTMLElement).style.display !== 'none' && shows(one.parentElement)
-    const buttons = page.all<HTMLButtonElement>('button').filter((one) => (!onTop.value || onTop.value.contains(one)) && shows(one))
+    const buttons = page.all<HTMLButtonElement>('button').filter((one) => (!onTop.value || onTop.value.contains(one)) && shows(one) && !one.closest('[inert]'))
     const hintOf = (button: Element) => [...button.querySelector('.keys:not(.focused)')?.querySelectorAll('kbd') ?? []].map((key) => key.textContent).join('+')
     const linesNow = () => keysNow().flatMap(({ lines }) => lines.flatMap(({ does, keys }) => keys.split(' | ').map((one) => `${shownKeys(one).join('+')}, ${does}`)))
     const [lines, waits] = [linesNow(), keysNow().map(({ later: how = '' }) => how).join()]

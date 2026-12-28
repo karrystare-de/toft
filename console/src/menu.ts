@@ -1,7 +1,11 @@
 // The menu as it is left, kept on the server as the screens are (`asleft.ts`): the groups that its
 // reader opened or closed, by level, and whether it is folded, for every level at once. It is asked for
 // once a level, with the first page of it, so nothing in the menu moves once it shows.
-import { computed } from 'vue'
+//
+// It stands beside the page, or in a window under 1,000 px over it, as a drawer that closes as each page
+// opens (`shell/MenuDrawer.vue`). A drawer is no fold: how the menu was left holds once the window is wide
+// again. `style.css` has the same width where a rule goes by the window's.
+import { computed, shallowRef } from 'vue'
 import type { Router } from 'vue-router'
 import { keep, keptOf, knowLeft } from './asleft'
 
@@ -12,6 +16,22 @@ const EVERYWHERE = [PERSONAL, 'everywhere'] as const
 
 export const folded = computed(() => keptOf(...EVERYWHERE)?.folded === 'yes')
 export const fold = (is: boolean): void => keep(...EVERYWHERE, { folded: is ? 'yes' : '' })
+
+const small = window.matchMedia('(max-width: 999.98px)')
+const isSmall = shallowRef(small.matches)
+small.addEventListener('change', () => {
+  isSmall.value = small.matches
+  drawer.value = false
+})
+/** Whether the window has no room for the menu, or for a second page, beside the page. */
+export const narrow = computed(() => isSmall.value)
+/** Whether the menu is open over the page. */
+export const drawer = shallowRef(false)
+/** What the one button and the one key of the menu do, in a window of any width. */
+export function turnMenu(): void {
+  if (narrow.value) drawer.value = !drawer.value
+  else fold(!folded.value)
+}
 
 /** Whether its reader left this group open or closed; undefined when it is as it is by default. */
 export const leftOpen = (level: string | null, group: string): boolean | undefined =>

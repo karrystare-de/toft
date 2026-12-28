@@ -5,7 +5,7 @@ table keeps its filters and its head in sight.
 
 **Blocked by:** 112 Mockups: what the screen review adds
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Design:** "Console QoL", "What the screen review settled"
 
@@ -13,14 +13,14 @@ table keeps its filters and its head in sight.
 
 ## Acceptance criteria
 
-- [ ] Under 1,000 px the menu is a drawer with a button and a key; it closes after a click and
+- [x] Under 1,000 px the menu is a drawer with a button and a key; it closes after a click and
       gives the focus to the page. The same key folds it at any width, and that is remembered.
-- [ ] The page's head and content are the first thing seen after each click.
-- [ ] The filters and the head of a table stay under the header while its rows scroll, also in a
+- [x] The page's head and content are the first thing seen after each click.
+- [x] The filters and the head of a table stay under the header while its rows scroll, also in a
       table that scrolls sideways.
-- [ ] At 700, 860, 1024 and 1440 px no page scrolls sideways, and the level switcher fits.
-- [ ] Matches the approved mockup (ticket 112).
-- [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria
+- [x] At 700, 860, 1024 and 1440 px no page scrolls sideways, and the level switcher fits.
+- [x] Matches the approved mockup (ticket 112).
+- [x] The README, the help text and this ticket's status are updated (`Status: done`, criteria
       ticked).
 
 ## Comments
@@ -33,3 +33,8 @@ table keeps its filters and its head in sight.
   and the filters stand behind one button, "Filters". Where the page itself has under 800 px, the
   environment stands beside "Runs in", so that no column is lost. Two pages do not fit beside each
   other under 1,000 px: the second opens in a tab.
+- 2026-12-28, what the next tickets need to know: a page goes by its own width (`@container`), its filters by
+  `PageFilters` and `FiltersPlace`, and what stays over a list by `heads.ts`, with no line in the page itself. Alt+F is
+  Filters in a narrow page, so the graph's Fit is on Alt+B. Where the head of a table stays depends on the browser:
+  Edge and Chrome have it, and one that can't cut off one way and scroll the other has the head go up with its rows.
+  A new box that scrolls by itself is named in the one rule of `style.css` for them (`--over: 0px`), and no other box.

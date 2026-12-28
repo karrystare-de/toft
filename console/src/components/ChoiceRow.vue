@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // One of several, as radio buttons: the arrows move between them, and the key of its act goes to it.
-import { useId, useTemplateRef } from 'vue'
+import { inject, useId, useTemplateRef } from 'vue'
 import type { Act } from '../acts'
 import { useKey } from '../keys'
+import { SHOW_FILTERS } from '../pageroom'
 import { visible } from '../text'
 import KeyHint from './KeyHint.vue'
 
@@ -18,9 +19,13 @@ const chosen = defineModel<string>({ required: true })
 
 const group = useId()
 const box = useTemplateRef('box')
+const show = inject(SHOW_FILTERS, null)
 useKey(
   () => props.act,
-  () => (box.value?.querySelector<HTMLInputElement>('input:checked') ?? box.value?.querySelector('input'))?.focus(),
+  async () => {
+    await show?.()
+    ;(box.value?.querySelector<HTMLInputElement>('input:checked') ?? box.value?.querySelector('input'))?.focus()
+  },
   { does: () => `To ${props.name.toLowerCase()}` },
 )
 </script>

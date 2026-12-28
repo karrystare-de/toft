@@ -8721,6 +8721,8 @@ criteria come from this text and its mockup.
 - **Quick capture** is Ctrl+Shift+Space anywhere in the console *(owner)*.
 - Every change shows a notice with **Undo** where it can be undone, and Undo works on after its notice
   went: see "One set of keys" *(owner, ticket 118)*.
+- **Any width from 700 px on** *(owner, ticket 133)*: the menu becomes a drawer, the filters stand behind a button, and
+  the header, the filter and the head of a table stay while a list scrolls. See "What the screen review settled".
 - Tabs, two pages side by side, back and forward; keyboard hints on every button; empty
   states that say what to do next. The tabs are the page's own, by level, and in its memory
   only: a reload leaves the page the owner is on *(call, ticket 47)*. A tab is of one level: a step
@@ -8988,6 +8990,7 @@ An idea is on E and not on I, as Edge keeps Alt+I for itself in a text *(call, t
 | Previous; next; the newest | Alt+P; Alt+F; Alt+N |
 | Show everything, after a part of it | Alt+E |
 | Columns; the other view of a list; let go of what is picked | Alt+O; Alt+B; Alt+C |
+| Open the filters, where the page has no room for them beside its list | Alt+F |
 | Filters: kind, type, status, stage, level, when | Alt+K, Alt+Y, Alt+U, Alt+S, Alt+L, Alt+W |
 
 Two acts with one key never stand on one page at the same time: one of them has no key there.
@@ -9244,6 +9247,31 @@ criteria of the tickets that were still open.
     setting for this (`adaptive-theme`) was tried and refused: it writes each theme that it takes as if it were
     picked, and while it is on, the first pick only switches it off.
   - **The words found in a list** stand on a quieter yellow than the mockup's, as grey text on that one had 3.5 to 1.
+- **A narrow window, and heads that stay** *(owner, ticket 112; calls, ticket 133)*. At 700, 860, 1,024 and
+  1,440 px no page scrolls sideways. A window at 200 % zoom is half as wide to its pages, so all this is also for
+  who reads large.
+  - **Two widths count.** The window's, 1,000 px, says whether the menu stands beside the page or over it, as
+    a drawer, and whether two pages fit beside each other. All else goes by the page's own width, as a menu and
+    a page beside take from it: under 1,000 px its filters stand behind one button, **Filters** (Alt+F). With more they
+    are a column beside the list, which stays as the list scrolls, and scrolls by itself where the window is lower.
+  - **One button and one key turn the menu**, Ctrl+\ also inside a text: they fold it in a wide window, which
+    Personal keeps, and open the drawer in a narrow one, which nothing keeps. A click in the drawer closes it and
+    gives the page the focus. A keyboard that has `\` only with AltGr can't press that key in a browser: the button and
+    "Fold or open the menu" in Ctrl+K stand in for it, and it gets no second key.
+  - **The menu scrolls by itself**, so a click in it leaves the page at its top. A document's page and today's log open
+    with the cursor in the text and are scrolled no further than the cursor needs, so their heads show first too.
+  - **The header is one line at any width.** Where the row of levels has no room it is one button with a list, the
+    same for the keys. What the closed menu would say is said there: what runs, and what Doctor found.
+  - **A second page needs 1,000 px**; in less it opens in a tab, with a word on why. Of two that were open as the
+    window got narrow, the one with the focus shows and Alt+V changes them. The other is not drawn again, so
+    nothing typed in it is lost.
+  - **The filter's row and the head of a table stay** under the header, by the browser's own `position: sticky`. The
+    table's box cuts off what is over its height (`overflow-y: clip`) and scrolls sideways alone; a browser that can't do
+    both is found by trying it once, and there the head goes up with its rows. With 5,000 rows a frame takes 6 ms
+    at the median, as before, and 73 to 91 ms for the slowest twentieth (71 before). Moving the head by a script was
+    tried and refused: 90 ms at the median, and a pixel behind. The line that counts the rows goes up with them,
+    not as in the mockup: each line that stays takes one from the list. In a window under 480 px high only the
+    header stays. The list begins anew as something is picked or typed, and not at a press only to look.
 - **Colours have names** *(ticket 131)*, all in one file of the console, each with what it is for, and a
   test refuses one that is written out anywhere else. Near-equal ones became one name. A text has a
   contrast of 4.5 to 1 on its ground, and a sign 3 to 1, in both looks. The dark look gives the same names

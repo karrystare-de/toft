@@ -63,6 +63,7 @@ export const SHARED = {
   previous: 'Alt+P', next: 'Alt+F', newest: 'Alt+N',
   everything: 'Alt+E',
   columns: 'Alt+O', view: 'Alt+B', pickNone: 'Alt+C',
+  showFilters: 'Alt+F', // where they stand behind a button
   kind: 'Alt+K', type: 'Alt+Y', status: 'Alt+U', stage: 'Alt+S', level: 'Alt+L', when: 'Alt+W',
 } as const
 
@@ -79,7 +80,7 @@ export const ALONE = {
   today: 'Alt+O', goToDay: 'Alt+G', carry: 'Alt+C', leaveThem: 'Alt+L', lookAgain: 'Alt+L', // one takes the other back
   // the graph
   intoGraph: 'Alt+G', steps: 'Alt+S', unlinked: 'Alt+W', neighbours: 'Alt+N',
-  zoomOut: 'Alt+O', zoomIn: 'Alt+P', fit: 'Alt+F',
+  zoomOut: 'Alt+O', zoomIn: 'Alt+P', fit: 'Alt+B',
   // artifacts
   broken: 'Alt+B', saveView: 'Alt+E', supersede: 'Alt+S',
   // runs

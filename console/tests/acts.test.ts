@@ -37,7 +37,7 @@ const OTHERS: [row: string, ...acts: (keyof typeof SHARED)[]][] = [
   ['More actions', 'menu'], ['Copy the link;', 'copyLink', 'copyCall', 'copyText'], ['Add a link;', 'addLink', 'tag', 'initiative', 'pin'], ['Make a task', 'makeTask'], ['Set what was picked', 'setPicked'],
   ['Restore,', 'restore'], ['Compare,', 'compare'], ['Dry run,', 'dryRun'], ['Cancel what runs,', 'stop', 'stopReading'], ['Open its run;', 'openRun', 'openInCode'],
   ['Test code;', 'test', 'check'], ['Go on with mine;', 'mine', 'other', 'discard'], ['Save as a preset', 'savePreset'], ['Previous;', 'previous', 'next', 'newest'],
-  ['Show everything', 'everything'], ['Columns;', 'columns', 'view', 'pickNone'], ['Filters:', 'kind', 'type', 'status', 'stage', 'level', 'when'],
+  ['Show everything', 'everything'], ['Columns;', 'columns', 'view', 'pickNone'], ['Open the filters', 'showFilters'], ['Filters:', 'kind', 'type', 'status', 'stage', 'level', 'when'],
 ]
 
 describe('the keys', () => {
@@ -147,7 +147,7 @@ const HEARS: Record<string, string> = {
   'editor/editor.ts': 'a text: tests/inside.test.ts reads its keymaps', 'editor/box.ts': 'a text', 'editor/links.ts': 'a text',
   'editor/near.ts': 'a text', 'editor/cells.ts': 'a text', 'editor/menu.ts': 'a text', 'editor/offers.ts': 'a text', 'editor/linknames.ts': 'a text', 'editor/peek.ts': 'a text', 'editor/lit.ts': 'a text',
   'editor/held.ts': 'a text: it only leaves out what repeats',
-  'components/DataGrid.vue': 'a part (`usePartKeys`): tests/inside.test.ts presses every key in it', 'components/PopList.vue': 'a part', 'graph/GraphPicture.vue': 'a part', 'screens/pipelines/StepDiagram.vue': 'a part', 'screens/tasks/TaskBoard.vue': 'a part',
+  'components/DataGrid.vue': 'a part (`usePartKeys`): tests/inside.test.ts presses every key in it', 'components/PopList.vue': 'a part', 'shell/MenuDrawer.vue': 'a part', 'graph/GraphPicture.vue': 'a part', 'screens/pipelines/StepDiagram.vue': 'a part', 'screens/tasks/TaskBoard.vue': 'a part',
   'screens/schedule/WeekGrid.vue': 'a part', 'screens/schedule/MonthGrid.vue': 'a part', 'screens/daily/LogMonth.vue': 'a part', 'screens/schedule/SetAside.vue': 'a part', 'screens/runs/RunLog.vue': 'a part',
 }
 it('a key is heard by `keys.ts`, by a part of a page that says its keys, and by a field its Enter, Esc and arrows', () => {

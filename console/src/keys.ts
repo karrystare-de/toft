@@ -462,10 +462,10 @@ function run(one: Bound): void {
   one.run()
 }
 
-/** What opens a dialog now, which has the focus back as that goes: what has it, or the button whose
- * key was pressed while nothing had it. */
+/** What opens a dialog now, which has the focus back as that goes: what has it, in an editor its text, or the
+ * button whose key was pressed while nothing had it. */
 export function openedBy(): HTMLElement | null {
-  const at = document.activeElement
+  const at = focusedNow()
   const by = at && at !== document.body ? at : byKey
   return by instanceof HTMLElement ? by : null
 }
