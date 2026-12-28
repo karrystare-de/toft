@@ -427,6 +427,9 @@ def _hint_of(kind: str) -> str:
     return f"{values} If DuckDB ran out of memory or disk, {room}"
 
 
+_BAR = "enable_progress_bar"
+
+
 def sandboxed[C: Running](
     connect: Callable[[], C],
     temp: Path | None,
@@ -436,10 +439,10 @@ def sandboxed[C: Running](
     errors_as_data: bool = False,
 ) -> Stoppable[C]:
     """A new connection from `connect` (the driver's, for a database in memory), locked in by
-    `sandbox_statements` before anything else runs on it; closed again if a SET fails or Ctrl-C
-    comes. The caller closes it. Every DuckDB of toft's is opened here, so all have the same
-    lock. `errors_as_data`: its errors come as `data_of` reads them, for a caller who says where
-    in a person's SQL one is.
+    `sandbox_statements` before a query runs on it, and drawing nothing; closed again if a SET
+    fails or Ctrl-C comes. The caller closes it. Every DuckDB of toft's is opened here, so all
+    have the same lock. `errors_as_data`: its errors come as `data_of` reads them, for a caller
+    who says where in a person's SQL one is.
 
     It is opened on its `Stoppable`'s own thread too. DuckDB looks for Python modules as it
     begins: it drops a Ctrl-C raised in one, and makes one raised in a SET its own error."""
@@ -449,6 +452,12 @@ def sandboxed[C: Running](
         held._con = con = connect()
         if errors_as_data:  # before the lock, which refuses every SET
             con.execute("SET errors_as_json = true")
+        # DuckDB draws a progress bar for a query of more than 2 s where the process has no script
+        # (a prompt, a notebook). On Windows it goes to the handle that was stdout as DuckDB was
+        # loaded: once that is closed, another file may have its number, and the bar is written
+        # into that. In a notebook without ipywidgets it draws none, and refuses to be told so
+        if con.execute(f"SELECT current_setting('{_BAR}')").fetchone() != (False,):
+            con.execute(f"SET {_BAR} = false")
         for statement in sandbox_statements(allowed, temp, files):
             con.execute(statement)
 
@@ -471,8 +480,8 @@ class _NotOpen:
 def sandbox_statements(
     allowed: Sequence[Path], temp: Path | None, files: Sequence[Path] = ()
 ) -> list[str]:
-    """The SETs that lock a new DuckDB connection in: UTC timestamps, no progress bar, no extension
-    installed or loaded on its own, spill files, secrets and `~` under `temp` (never the user's own
+    """The SETs that lock a new DuckDB connection in: UTC timestamps, no extension installed or
+    loaded on its own, spill files, secrets and `~` under `temp` (never the user's own
     folders), the files in the folders `allowed` and `files` themselves, and no other file,
     extension or database. With no `temp` it spills nowhere, so a query that needs more memory than
     its limit fails. Run them in order, before anything else. Turning external access off locks only
@@ -483,10 +492,6 @@ def sandbox_statements(
     spill, secrets = ("''", "''") if own is None else (_quoted(own), _quoted(own / "secrets"))
     return [
         "SET TimeZone = 'UTC'",  # else timestamps come back in the machine's local time
-        # else a query of more than 2 s draws one, where the process has no script (a prompt, a
-        # notebook). On Windows it goes to the handle that was stdout as DuckDB was loaded: once
-        # that is closed, another file may have its number, and the bar is written into that
-        "SET enable_progress_bar = false",
         "SET autoinstall_known_extensions = false",
         "SET autoload_known_extensions = false",
         f"SET temp_directory = {spill}",  # else <cwd>/.tmp, allowed too
