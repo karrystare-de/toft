@@ -20,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Literal
 
-from toft.core.arrow import duration_text, holds, length_text, lengths_said
+from toft.core.arrow import duration_text, holds, length_text, lengths_said, values
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -116,7 +116,7 @@ def _texts(column: pa.ChunkedArray) -> Iterator[str | None]:
         said = lambda parts: length_text(*parts)  # noqa: E731
     elif is_.is_nested(t) and holds(t, _is_length):
         said = lambda value: _said(lengths_said(value))  # noqa: E731
-    for value in column.to_pylist():
+    for value in values(column):
         yield None if value is None else said(value)
 
 
@@ -148,7 +148,11 @@ def _zone(name: str | None) -> Any:
     try:  # Arrow's own way to say a fixed one
         return datetime.strptime(name, "%z").tzinfo
     except ValueError:
+        pass
+    try:
         return ZoneInfo(name)
+    except (ValueError, LookupError):
+        return UTC  # a zone nobody knows: a file may name any. The column's type says it
 
 
 def _moment(n: int, unit: str, zone: Any) -> str:

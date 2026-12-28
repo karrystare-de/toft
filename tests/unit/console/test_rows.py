@@ -184,6 +184,15 @@ def test_the_page_reads_the_texts_of_every_type_as_they_are_made_here():
     )
 
 
+def test_a_value_python_has_no_type_for_is_shown_too():
+    no_text = pa.Array.from_buffers(pa.string(), 1, pa.array([b"\xff ab"]).buffers())
+    lost = pa.array([0], pa.timestamp("s", "Mars/Olympus"))
+    listed = pa.array([[1_700_000_000_000_000_001]], pa.list_(pa.timestamp("ns")))
+    page = page_of(pa.table({"text": no_text, "at": lost, "list": listed}))
+    said = ["\\xff ab", "1970-01-01 00:00:00+00:00", '["2023-11-14 22:13:20.000000001"]']
+    assert page.rows == [said]
+
+
 def test_a_column_says_its_name_its_type_and_how_it_reads():
     table = pa.table({
         "n": pa.array([1], pa.decimal128(38, 10)), "t": ["x"], "at": pa.array([AT]),

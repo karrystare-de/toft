@@ -24,6 +24,7 @@ from toft.api.rows import (
     is_table,
     show_tables,
     table_html,
+    table_rows,
     table_text,
     text_table,
     visible,
@@ -33,6 +34,8 @@ from toft.core.errors import HandlerError, with_names
 from toft.core.params import describe, help_lines, parameters
 from toft.dispatch import OperationInfo, Returns, moved_hint
 from toft.dispatch.fetch import WRITE_TO
+
+SQL = "sql"  # the param that holds it, of each operation that takes a query
 
 if TYPE_CHECKING:
     import pyarrow
@@ -58,6 +61,7 @@ __all__ = [
     "raise_or_warn",
     "show_tables",
     "table_html",
+    "table_rows",
     "table_text",
     "text_table",
     "visible",
@@ -135,7 +139,7 @@ def facade_method(info: OperationInfo, run: Run) -> Callable[..., Any]:
 
     def method(*given: Any, **params: Any) -> Any:
         if given:
-            raise TypeError(_by_name(method, len(given)))
+            raise TypeError(_by_name(method, given, params))
         return run(operation, **params)
 
     signature, lines = parameters(fields), help_lines(fields)
@@ -158,15 +162,21 @@ def facade_method(info: OperationInfo, run: Run) -> Callable[..., Any]:
     return method
 
 
-def _by_name(method: Callable[..., Any], given: int) -> str:
-    """What to type instead of `given` values without a name: the command line takes some so, and
-    Python's own words name none. A value is never repeated: it may be a secret."""
+def _by_name(method: Callable[..., Any], given: Sequence[Any], named: Mapping[str, Any]) -> str:
+    """What to type instead of the values `given` without a name, beside the `named` ones: the
+    command line takes some so, and Python's own words name none. They are the params that are
+    needed, then the others, in their order; a text with a blank in it is the SQL of a method that
+    takes one. A value is never repeated: it may be a secret."""
     takes = inspect.signature(method).parameters.values()
-    needed = [p.name for p in takes if p.default is inspect.Parameter.empty]
-    names = [*needed, *(p.name for p in takes if p.name not in needed)]
-    if not names:
+    if not takes:
         return f"{method.__name__}() takes no values"
-    shown = ", ".join(f"{name}=..." for name in names[:given])
+    needed = [p.name for p in takes if p.default is inspect.Parameter.empty]
+    left = [p for p in dict.fromkeys([*needed, *(p.name for p in takes)]) if p not in named]
+    meant = []
+    for value in given[: len(left)]:
+        is_sql = SQL in left and isinstance(value, str) and len(value.split()) > 1
+        meant.append(left.pop(left.index(SQL) if is_sql else 0))
+    shown = ", ".join(f"{name}=..." for name in (*meant, *(n for n in named if n not in meant)))
     return (
         f"{method.__name__}() takes its values by name: {method.__name__}({shown}). "
         f"help({method.__name__}) says what each is"

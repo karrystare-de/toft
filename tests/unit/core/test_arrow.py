@@ -23,6 +23,7 @@ from toft.core.arrow import (
     parquet_reader,
     retyped,
     structs,
+    values,
 )
 
 
@@ -235,3 +236,45 @@ def test_the_lengths_in_a_value_are_said_and_the_rest_stays_as_it_is():
 def test_no_parquet_file_is_refused_as_it_is_opened():
     with pytest.raises(pa.ArrowInvalid), parquet_reader(io.BytesIO(b"no parquet"), 10):
         raise AssertionError("it was opened")
+
+
+# -- cells that Python has no value for ----------------------------------------------------------
+
+NS = 1_700_000_000_000_000_001
+NO_UTF8 = pa.Array.from_buffers(pa.string(), 1, pa.array([b"\xff ab"]).buffers())
+NO_VALUE = {
+    "nanoseconds": (pa.array([NS], pa.timestamp("ns")), "2023-11-14 22:13:20.000000001"),
+    "a time of day": (pa.array([1], pa.time64("ns")), "00:00:00.000000001"),
+    "a length": (pa.array([90_000_000_001], pa.duration("ns")), "00:01:30.000000001"),
+    "past the calendar": (
+        pa.array([253_402_300_799_000_000], pa.timestamp("us", "+07:00")),
+        "9999-12-31 23:59:59.000000Z",
+    ),
+    "before it": (pa.array([-62_200_000_000], pa.timestamp("s")), "-0002-12-17 14:13:20"),
+    "a day": (pa.array([3_000_000], pa.date32()), "10183-09-21"),
+    "no such zone": (
+        pa.array([0], pa.timestamp("us", "Mars/Olympus")),
+        "1970-01-01 00:00:00.000000Z",
+    ),
+    "no text": (NO_UTF8, "\\xff ab"),
+    "a dictionary's": (NO_UTF8.dictionary_encode(), "\\xff ab"),
+    "in a list": (
+        pa.array([[None, NS]], pa.list_(pa.timestamp("ns"))),
+        [None, "2023-11-14 22:13:20.000000001"],
+    ),
+    "in a struct": (
+        pa.StructArray.from_arrays([pa.array([1]), NO_UTF8], ["n", "text"]),
+        {"n": 1, "text": "\\xff ab"},
+    ),
+}
+
+
+@pytest.mark.parametrize("which", NO_VALUE)
+def test_a_value_python_has_no_type_for_is_a_text(which):
+    column, said = NO_VALUE[which]
+    assert values(column) == [said]
+
+
+def test_the_values_beside_it_stay_what_they_are():
+    column = pa.chunked_array([pa.array([0, None], pa.timestamp("ns")), NO_VALUE["nanoseconds"][0]])
+    assert values(column) == [dt.datetime(1970, 1, 1), None, "2023-11-14 22:13:20.000000001"]

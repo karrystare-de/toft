@@ -69,3 +69,28 @@ def test_a_method_says_what_it_takes_and_a_wrong_name_what_is_meant(module, empt
             if not re.search(rf"Did you mean `{name}", str(told.value)):
                 wrong.append(f"{o.name}: {typed} is told {told.value}")
     assert not wrong, "\n".join(wrong)
+
+
+@pytest.mark.parametrize(
+    ("operation", "given", "named", "meant"),
+    [
+        ("storage.copy_in", ("raw", "C:/hunter2.csv"), {}, "scope=..., source=..."),
+        ("storage.copy_in", ("C:/hunter2.csv",), {"scope": "raw"}, "source=..., scope=..."),
+        ("dataset.fetch_all", ("sales.hunter2",), {}, "table=..."),
+        ("dataset.fetch_all", ("select hunter2 from sales.orders",), {}, "sql=..."),
+        ("db.fetch_all", ("app", "select 'hunter2'"), {}, "profile=..., sql=..."),
+        ("db.fetch_all", ("select 'hunter2'", "app"), {}, "sql=..., profile=..."),
+        ("vault.show", ("app", "hunter2"), {}, "name=..."),
+    ],
+)
+def test_a_value_without_its_name_is_told_the_name_and_not_repeated(
+    empty_place, operation, given, named, meant
+):
+    """The command line takes SCOPE SOURCE so, and Python's own words name neither."""
+    module, verb = operation.split(".")
+    with empty_place(operation).session() as s:
+        with pytest.raises(TypeError) as raised:
+            getattr(getattr(s, module), verb)(*given, **named)
+        assert str(raised.value) == (
+            f"{verb}() takes its values by name: {verb}({meant}). help({verb}) says what each is"
+        )
