@@ -116,13 +116,26 @@ def never_ends(s: Any, folder: Path) -> dict[str, Any]:
     return {**DOCUMENT, "steps": [*STEPS[:2], asks, STEPS[3]]}
 
 
-def opens(pid: int, name: str) -> bool:
-    with contextlib.suppress(psutil.Error):  # it may be gone by now
-        return any(Path(file.path).name == name for file in psutil.Process(pid).open_files())
+def is_open(database: Path, workers: list[int]) -> bool:
+    """Whether one of `workers` has `database` open. Not asked of psutil on Windows: it has a thread
+    look there, and ends it when it is late. Ended as it starts, that thread keeps every later one
+    of this process from starting, and the tests stand still."""
+    if os.name == "nt":  # moved onto itself nothing changes, and SQLite's open file refuses it
+        try:
+            os.replace(database, database)
+        except PermissionError:
+            return True
+        return False
+    for pid in workers:
+        with contextlib.suppress(psutil.Error):  # it may be gone by now
+            if any(
+                Path(file.path).name == database.name for file in psutil.Process(pid).open_files()
+            ):
+                return True
     return False
 
 
-def deaf() -> Callable[[], list[Any]]:
+def deaf(folder: Path) -> Callable[[], list[Any]]:
     """The running job of `never_ends`, once its worker hears no Ctrl-C. Its last word is the step
     before: a press as it still reads the query's plugin ends it at once. It opens the database
     right before SQLite computes, so it is deaf when that has been open for a moment."""
@@ -130,7 +143,8 @@ def deaf() -> Callable[[], list[Any]]:
 
     def job_of_it() -> list[Any]:
         told = in_the_api()
-        if any(opens(pid, "app.db") for job in told for pid in (job.pid, *started_by(job.pid))):
+        workers = [pid for job in told for pid in (job.pid, *started_by(job.pid))]
+        if is_open(folder / "app.db", workers):
             since.append(time.monotonic())
         return told if since and since[-1] - since[0] > 0.5 else []
 
@@ -453,7 +467,7 @@ def test_its_runtime_is_not_changed_while_a_cancelled_run_still_stops(
     with session(configs=impatient) as s:
         ok(s.dispatch("pipeline.save", document=never_ends(s, tmp_path)))
         kernel = Kernel(process_watch, RUN, name="p")
-        (job,) = until(deaf(), "the run never got to its query")
+        (job,) = until(deaf(tmp_path), "the run never got to its query")
         process_watch(job.pid)
         kernel.kill()
         done: list[Any] = []
@@ -735,7 +749,7 @@ def test_ctrl_c_in_a_query_that_can_t_be_stopped_ends_its_worker(
     at once when one presses again."""
     with session() as s:
         ok(s.dispatch("pipeline.save", document=never_ends(s, tmp_path)))
-        is_deaf = deaf()
+        is_deaf = deaf(tmp_path)
         with ctrl_c(lambda: bool(is_deaf()), presses=presses, apart=0.5) as stop:
             s.dispatch(RUN, name="p")
         soonest, latest = (0, STOP_WAIT_S) if presses == 2 else (STOP_WAIT_S, 20)
