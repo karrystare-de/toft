@@ -165,6 +165,18 @@ def test_what_ran_before_it_failed_is_no_refusal(s, home, typed):
     assert set(ids(failures(s, refusals=False))) == {job, check, killed}
 
 
+def test_what_worked_for_a_while_before_it_failed_is_no_refusal(s, home, typed):
+    """A download of 60 million rows runs in main and fails at the last one, as a value there is no
+    number: 12 seconds later nobody may be looking at the terminal any more."""
+    soon, late = (typed.dispatch("probe.fail").run_id for _ in range(2))
+    began = datetime.now(UTC) - timedelta(hours=1)
+    for run, seconds in ((soon, 2), (late, 4)):
+        end = began + timedelta(seconds=seconds)
+        change(home, run, started_at=stamp(began), finished_at=stamp(end))
+    report = failures(s, refusals=False)
+    assert ids(report) == [late] and report["refused"] == 1
+
+
 def test_a_refusal_whose_result_was_too_long_to_keep_is_told(s, home, typed):
     run = typed.dispatch("probe.fail").run_id
     for kept in ('{"too_long": true}', "{}", None):

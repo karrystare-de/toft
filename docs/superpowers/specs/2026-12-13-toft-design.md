@@ -740,7 +740,9 @@ toft code a module or plugin may import.
     `secret` (never recorded), `unrecorded` (run history keeps how many items, as
     `"<2 not recorded>"`, never the items: `storage.write_files`' `names`; None stays
     None), `day_words` (its date words are kept though its values are not; it names the param that
-    is the call's day), `complete` (`"profile"`, `"scope"`, `"operation"`: what the shell completes, and
+    is the call's day, which a call without a date word is not given, so made again tomorrow it is the
+    same call; `day_always` on that param when what the call names may have words of its own, as a
+    pipeline's document *(2026-12-29, ticket 99)*), `complete` (`"profile"`, `"scope"`, `"operation"`: what the shell completes, and
     `"profile"` is also planned automatically), `params_of` (a dict of another operation's
     params) and, in kits, `file`.
   - `parse(cls, raw: Mapping) -> Params` refuses unknown, missing and wrongly typed keys with
@@ -6676,7 +6678,8 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   be a word (`toft.core.days.day_given`), which a pipeline goes by where nobody knows what a value is: a
   text with an `@` that is no word is refused, with the words there are, and `@@bob` is the text `@bob`. The
   report says which day each became (`dates`), a terminal on stderr beside the table; run history keeps the
-  words and the day they count from (`today`), and no other value.
+  words and the day they count from (`today`), and no other value. A call without a word has no `today`:
+  one that failed yesterday and ran well today is told as the same call.
 - **Binds** are what the SQL declares as its engine reads it (`toft.core.sql_text`, which db's
   screen reads with too): outside strings, comments and quoted names, `:name` on Oracle (in
   any case) and SQLite, `%(name)s` on PostgreSQL.
@@ -11817,7 +11820,9 @@ starts that time again *(owner, ticket 56)*.
     a wrong name, one that is taken, a value that won't do. They read why at once, in a terminal or on the
     page. Neither Today nor a week lists or counts it, and Runs keeps it. The error's category says which
     those are (INVALID_INPUT, NOT_FOUND, and a code that ends in EXISTS). A failure is none the less what a
-    job, a pipeline, a kit, a script or a notebook's cell was refused, and what nobody typed: run history
+    job, a pipeline, a kit, a script or a notebook's cell was refused; what took 3 seconds or longer, as a
+    query of the lake or a download runs in main, may fail at its last row with an error that says the input
+    is wrong, and whoever waited has turned away by then; and what nobody typed: run history
     keeps whether anybody could see what a command said (`typed`), so a load that Task Scheduler runs at
     night is told when its table is gone.
   - **A task about a pipeline or a preset** shows how that ran last, and Run opens its form. When the run

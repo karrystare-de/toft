@@ -12,8 +12,9 @@ finished, and it is told until then, however old it is.
 **A refusal is told only to who wants it** (`refusals`): a call that a person typed and that toft
 refused before anything ran, as a name was wrong or taken, or a value (`_REFUSED`). They read why
 at once, and typed it again. What ran is none, whatever it failed at: a job, a call that has
-something to tell in its report. Nor is a pipeline or a kit, as what stands in one was not typed
-with the call; nor a call that nobody typed, or of which that is not known (`runs.typed`).
+something to tell in its report, one that took `AT_ONCE_S` or longer. Nor is a pipeline or a kit,
+as what stands in one was not typed with the call; nor a call that nobody typed, or of which that is
+not known (`runs.typed`).
 
 **Nothing is left out in silence**: `total` says how many there are, `left_out` how many of those
 that the caller named (`but`, what its reader has seen) there were beside them, `refused` how many
@@ -50,6 +51,9 @@ from toft.runs.reading import (
     runtime_operations,
 )
 
+# seconds: who waits longer for a call may have turned away from it, and what it did until then was
+# work (a query of the lake runs in main, and may fail at its last row)
+AT_ONCE_S = 3
 # what `toft.core.params.sanitize` writes in place of a value: such a call may be another one
 _NOT_KEPT = re.compile(r"<redacted>|<\d+ not recorded>")
 
@@ -73,8 +77,9 @@ class FailuresParams(Params):
     refusals: bool = field(
         default=True,
         metadata={
-            "help": "Tell also of a call that a person typed and that was refused before anything "
-            "ran: a wrong name, a name that is taken, a value that won't do."
+            "help": "Tell also of a call that a person typed and that was refused at once (within "
+            f"{AT_ONCE_S} s), before anything ran: a wrong name, a name that is taken, a value "
+            "that won't do."
         },
     )
     ids: list[str] | None = field(
@@ -156,10 +161,11 @@ def _works(dispatcher: Dispatcher) -> list[str]:
 
 
 # A call that a person typed and that was refused before anything ran: it has no runtime and nothing
-# to tell, and its error says that what was typed is wrong. NULL, for a result that history does not
-# hold whole, is no.
+# to tell, it was over at once, and its error says that what was typed is wrong. NULL, for a result
+# that history does not hold whole, is no.
 _REFUSED = """coalesce(status = 'failed' AND typed = 1 AND runtime IS NULL
     AND operation NOT IN (SELECT value FROM json_each(?))
+    AND (julianday(finished_at) - julianday(started_at)) * 86400 < ?
     AND CASE WHEN json_valid(result_json) THEN result_json -> '$.report' = '{}'
         AND (result_json ->> '$.errors[0].category' IN ('INVALID_INPUT', 'NOT_FOUND')
             OR result_json ->> '$.errors[0].code' GLOB '*EXISTS') END, 0)"""
@@ -183,7 +189,16 @@ def _since(
         " OR status IN ('failed', ?) AND finished_at > ?"
         " OR status = 'partial' AND finished_at > ? AND safety_tier != 'S0')"
         " AND NOT (status = 'failed' AND operation IN (SELECT value FROM json_each(?)))",
-        (json.dumps(works), RUNNING, RUNNING, RUNNING, since, since, json.dumps(but_refused)),
+        (
+            json.dumps(works),
+            AT_ONCE_S,
+            RUNNING,
+            RUNNING,
+            RUNNING,
+            since,
+            since,
+            json.dumps(but_refused),
+        ),
         row=_Ended,
     )
     runs = cache(process_runs)

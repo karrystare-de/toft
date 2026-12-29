@@ -88,8 +88,9 @@ Plugin `toft-day` (import `toft_day`), module `day`.
 - **What you typed and toft refused at once is no failure**, neither here nor in a week: a wrong name, one
   that is taken, a value that won't do. You read why there and then. `refused` says how many there were,
   and `toft runs list --status failed` has them. What a job, a pipeline, a kit, a script or a notebook's
-  cell was refused is one, whatever the error; and so is a refusal that nobody saw, such as that of a
-  command which Task Scheduler runs.
+  cell was refused is one, whatever the error; so is what worked for 3 seconds or longer before it
+  failed, such as a download whose last row is no number: you may have turned to something else by then.
+  And so is a refusal that nobody saw, such as that of a command which Task Scheduler runs.
 - **A tick in the plan** (`toft day tick`, or the box on the page) marks the task that the line links to
   done, both or neither, and one undo takes both back. It closes a task only when the line links to that
   one alone, it is still to do, and it is the level's own: a line that links to two is ticked by itself.
