@@ -372,10 +372,16 @@ from toft.session import Session
 
 source, replace = sys.argv[1], os.replace
 
-def last(one, to, **kwargs):
-    if str(to).endswith("a.csv") and os.path.exists(to) and os.stat(to).st_nlink == 2:
+def names_of(path, folder):
+    try:
+        return os.stat(path, dir_fd=folder).st_nlink
+    except FileNotFoundError:
+        return 0
+
+def last(one, to, *, src_dir_fd=None, dst_dir_fd=None):  # by its bare name on Linux and a Mac
+    if str(to).endswith("a.csv") and names_of(to, dst_dir_fd) == 2:
         os.kill(os.getpid(), getattr(signal, "SIGKILL", signal.SIGTERM))
-    replace(one, to, **kwargs)
+    replace(one, to, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
 
 os.replace = last
 with Session("acme") as s:
