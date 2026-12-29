@@ -1131,7 +1131,7 @@ drops the `PM`, and an offset too: use a pipeline's `cast` step for text like it
 | anything `/` anything | a DOUBLE: `7 / 2` is 3.5, never 3. It keeps some 15 digits, of a decimal and a long whole number too: round what you compare. |
 | decimal `+ - *` decimal or whole number | an exact decimal: `price * qty` has the digits after the point of both. |
 | a number written with a point, `0.1` | a decimal, exactly one tenth. Beside a DOUBLE it is one: `d + 0.1`. |
-| a whole number past 64 bits, `12345678901234567890123`, written or a pipeline's variable | a `DECIMAL(38,0)`, with every digit *(2026-12-30, ticket 99: it was rounded to a DOUBLE as it went to a file)*. |
+| a whole number past 64 bits, `12345678901234567890123`, written or a pipeline's variable | a `DECIMAL(38,0)`, with every digit *(2026-12-30, ticket 99: it was rounded to a DOUBLE as it went to a file)*. To append it to a column that is a `DOUBLE` since then, write `cast(:v, 'double')`. |
 | a number under 0.0001, or of 10^16 and up with a point or an `e` (`1e-20`, `0.00001`, `1e16`) | a DOUBLE, some 15 digits. |
 | DOUBLE with anything | a DOUBLE. NaN and infinity that are in the data stay what they are: `nan + 1` is NaN, and a DOUBLE too large beside one is no error. |
 | FLOAT with anything but a DOUBLE | a FLOAT, some 7 digits: `f + 0.1`, `f / 3` and a FLOAT with a decimal too. `cast(f, 'double')` first keeps 15. |

@@ -825,8 +825,11 @@ WIDE_WHOLE = f"DECIMAL({DECIMAL_DIGITS},0)"
 
 
 def is_wide(number: object) -> bool:
-    """Whether `number` is a whole one that a BIGINT can't hold."""
-    return type(number) is int and not -(2**63) <= number < 2**63
+    """Whether `number` is a whole one that a BIGINT can't hold, and `WIDE_WHOLE` can: what is
+    larger yet stays a HUGEINT or a DOUBLE (an old rule may have it)."""
+    if type(number) is not int or -(2**63) <= number < 2**63:
+        return False
+    return abs(number) < 10**DECIMAL_DIGITS
 
 
 def number_value(sql: str, number: int | float) -> Value:
