@@ -7,6 +7,7 @@ build that made one fails, and names the files. Of an older one the doctor says 
 from __future__ import annotations
 
 import io
+import random
 import tarfile
 import zipfile
 from pathlib import Path
@@ -130,3 +131,19 @@ def test_the_doctor_names_an_older_file_that_holds_one(d, project, monkeypatch):
     assert ok(d.dispatch("storage.doctor"))["env_in_build"] == []
     archive(project / "dist" / WHEEL, "p/.env")
     assert ok(d.dispatch("storage.doctor"))["env_in_build"][0]["files"] == [f"dist/{WHEEL}"]
+
+
+@pytest.mark.parametrize("kind", ["gz", "bz2", "xz"])
+def test_an_archive_that_is_damaged_inside_ends_no_doctor(d, project, kind):
+    """It opens as one, and fails as it is read on: each kind has an error of its own for that."""
+    whole = project / f"dist/p-0.0.1.tar.{kind}"
+    whole.parent.mkdir(exist_ok=True)
+    with tarfile.open(whole, f"w:{kind}") as sdist:
+        for name in ("p-0.0.1/data.bin", "p-0.0.1/.env"):
+            info = tarfile.TarInfo(name)
+            info.size = 400_000
+            sdist.addfile(info, io.BytesIO(random.Random(name).randbytes(info.size)))
+    data = whole.read_bytes()
+    cut = len(data) // 2
+    whole.write_bytes(data[:cut] + bytes(255 - b for b in data[cut:]))
+    assert ok(d.dispatch("storage.doctor"))["env_in_build"] == []

@@ -33,7 +33,7 @@ from toft.sessions import MODULE as SESSIONS
 from toft.sessions import catalog
 from toft.storage import MODULE as STORAGE
 
-from .conftest import MANAGING, PROBE
+from .conftest import MANAGING, PROBE, on_windows
 from .test_notebook_folder import kept_in
 from .test_sweep import SCRATCH, scopes_in
 
@@ -369,6 +369,20 @@ def test_any_next_init_finishes_every_expired_session_whose_process_is_gone(home
     clock.passes(hours=13)
     s = toft.init()  # a script's: it resumes nothing, and finishes them all
     assert statuses(home) == {dead[0].token: "finished", dead[1].token: "finished", s.token: "open"}
+
+
+@on_windows
+def test_what_the_dead_kernels_left_open_holds_up_no_start(home, clock, notebook, opened, no_time):
+    dead = [dead_kernel(home, notebook=n) for n in (notebook, "a.ipynb", "b.ipynb")]
+    for one in dead:
+        opened(one.scope)
+    clock.passes(hours=11)  # the notebook's own is carried on from
+    s = toft.init()
+    assert s.resumed == dead[0].token and len(scopes_in(home)) == 3
+    clock.passes(hours=13)
+    toft.init()  # finishes them all
+    assert "open" not in [statuses(home)[one.token] for one in dead]
+    assert no_time.waited == 0
 
 
 # -- a CLI command's session ---------------------------------------------------------------------

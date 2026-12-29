@@ -233,6 +233,9 @@ toft storage copy-in work/q3 D:/drop/today --mode move            # take it out 
 `--path` is where it goes, its new name with it; one that ends in `/` is the folder to put it in,
 made if it is not there, and the source keeps its own name in it.
 
+No terminal of Windows expands `*.csv`: give the folder, or one file at a time. A path may keep the
+quotes that Explorer's "Copy as path" puts around it.
+
 The source is an `OutsidePath`: one inside `TOFT_HOME` is `INSIDE_TOFT_HOME`, one in another
 tenant's folder `OTHER_TENANT_PATH`. A scope's files are given as `SCOPE:PATH` and read in
 any scope, at that scope's level, whatever the working folder (inside `TOFT_HOME` too): a
@@ -254,10 +257,14 @@ file.
 
 Everything is copied into a temp scope of the session first, then moved into place in one
 rename. `--if-exists` is `fail` (the default, `FILE_EXISTS` with a free name for `--path`),
-`overwrite` (a file is replaced, a folder merged: each file it replaces is kept aside until
-the merge is done, and a merge that fails is put back as it was) or `skip` (a file that is
-there stays, listed in `skipped`). A link, or a file where the source has a folder (or the
-other way), is `FILE_EXISTS` whatever `--if-exists` says, before anything is copied.
+`overwrite` (a file is replaced, a folder merged: each file it replaces is kept until
+the merge is done, and a merge that fails, or that you stop with Ctrl-C, is put back as it was; the
+scope has the old file or the new one at every moment, also when toft is ended by force) or `skip`
+(a file that is there stays, listed in `skipped`). A link, or a file where the source has a folder
+(or the other way), is `FILE_EXISTS` whatever `--if-exists` says, before anything is copied. On
+Windows `overwrite` replaces a read-only file too, and one that a program has open but lets others
+delete (VS Code, polars): that program reads on in the old one. One that Excel has open is
+`RESOURCE_BUSY`, and so is each open file on a disk that isn't NTFS.
 
 A copy over `StorageConfig.max_copy_bytes` (10 GiB) is `COPY_TOO_LARGE`, with sizes as people
 read them (`orders holds 12.3 GiB, over the 10.0 GiB copy limit`). The report has `scope`,
@@ -291,7 +298,8 @@ once a second, then `copied 3.4 GiB`; never in a report or a log.
   folder only to a free name;
 - on one disk it is a rename: nothing is copied, and the cap and the prompt don't apply. A
   file another program holds open is `RESOURCE_BUSY`, a rename refused for permission
-  `MOVE_NOT_PERMITTED`; nothing moved. On POSIX the group and other write bits are cleared,
+  `MOVE_NOT_PERMITTED` (on Windows also a folder with an open file in it: Windows says the same of
+  both, so the message names both); nothing moved. On POSIX the group and other write bits are cleared,
   and a file another user owns, alone or in the folder, is copied as across disks instead:
   a rename would keep them its owner, able to change it inside `TOFT_HOME`;
 - across disks it copies, reading every file again to compare its SHA-256
@@ -323,14 +331,17 @@ finds `Đối soát`). It shows up to 5 lines of each file, with their numbers; 
 searched for text (`skipped_large`), nor a binary one (`skipped_binary`). `--newer-than`,
 `--older-than`, `--min-bytes` and `--max-bytes` narrow it; `--limit` (200) caps the matches
 and `truncated` says when it did. A search never enters a folder link or junction, and reads
-a file link only when it stays in its scope (`skipped_links` counts the rest). It skips
+a file link only when it stays in its scope (`skipped_links` counts the rest). A file or folder
+that can't be opened ends no search: one that is open in Excel, `run_10:28.log` on Linux, one you
+have no right to, or whose path is longer than the system allows. It is left out (`left_out`), and
+the warning `FILES_LEFT_OUT` names the first three with why. It skips
 `.git`, `.venv`, `node_modules` and `__pycache__`. A search of every scope leaves out
 runtimes and the store; naming one searches it. A temp scope is `TEMP_MANAGED`.
 
 `storage.entries` is hidden: the shell's Tab asks it for the paths in one folder of a scope
 that start with what is typed, 200 at most (`truncated` says when there are more). A folder's
 path ends in `/`. A link that leaves the scope is left out, and so is a dotted name until its
-dot is typed.
+dot is typed. What can't be opened by its name is left out with the same warning as in a search.
 
 ## Looking through a scope
 
@@ -589,11 +600,19 @@ entry that was restored, or emptied by another gc, before its turn came. `Tab` o
 `restore` too. It deletes through the guarded delete (`tree.py`), never
 following a link. An entry is first renamed `<id>.deleting`, so one that can't be removed all at once (a
 file another program holds open) is never restored half: it stays with a `TRASH_NOT_EMPTIED`
-warning, and the next gc finishes it.
+warning, which says why, and the next gc finishes it. `emptied` and its sizes are of what is wholly
+gone. What lies deeper than Windows' 260 letters goes too, whatever the system's setting: in the
+trash a file lies some 40 letters deeper than it did in its scope.
 
 The move is one rename, so it all goes or nothing does: a file another program holds open on
-Windows (Excel, an editor) is `RESOURCE_BUSY`, and everything stays where it was. A module's
-whole scope is refused (`SCOPE_OWNED`); a path in a lake is the dataset module's to drop
+Windows (Excel, an editor) is `RESOURCE_BUSY`, and everything stays where it was. One held for a
+blink, as a virus scanner, a sync program or an indexer holds each new file, is waited for, here
+and in whatever else storage writes, renames or deletes: two seconds at most, in all of a call
+and not for each file. While toft waits for one to move, another toft that uses storage in the same
+level waits too, also one that only reads there (`list`, `show`, `search`): each looks first whether
+a move was left half done.
+
+A module's whole scope is refused (`SCOPE_OWNED`); a path in a lake is the dataset module's to drop
 (`LAKE_READ_ONLY`); a runtime or the store, or a path in one, is the runtimes module's
 (`SCOPE_OWNED`).
 
@@ -700,7 +719,10 @@ The sweep when a session opens stops after about a second (`OPEN_BUDGET_S`), bet
 deletions, so a big temp scope never holds up a session's start: the rest waits, its rows
 as they were, for the next sweep (its report says `backlog`), and `temp/backlog` notes when
 until a sweep finishes (one that leaves leftovers to another leaves the note too). The sweep
-when a session closes has no limit.
+when a session closes has no limit. For a file that another program has open it waits two
+seconds, in all, and only in its own session's temp scopes. What an earlier session left is
+waited for at no start and at no end, or each command would be slower for as long as that file is
+open: the next sweep tries again.
 
 Everything is deleted through scoped paths, so a link or junction is removed as itself and
 what it leads to is never touched; a folder swapped for a link while it is emptied is
@@ -1346,7 +1368,8 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `SCOPE_EXISTS` | The name is taken (by a scope, or a file or folder at its place). |
 | `SCOPE_NOT_FOUND` | No scope has the name; the hint has the closest one, says a module's scope is made on its first write, or that `runtimes` is a plain folder. |
 | `SCOPE_FOLDER_MISSING` | A write into, or a `browse`, `rename` or `move` of, a scope whose folder was deleted or moved by hand (a warning of `show --size`, and of `mark` for a lake; a doctor finding). toft never makes it again: put it back, make an empty one, or trash the scope. Only a module's own scope comes back empty, with the module's next write. |
-| `FOLDER_UNREADABLE` | `browse` of a folder the system does not let toft list, or `trash` of one, or of a scope or folder with one in it: nothing moves. |
+| `FOLDER_UNREADABLE` | `browse` of a folder the system does not let toft list, or `trash` of one, or of a scope or folder with one in it: nothing moves. The hint has the command that opens it. |
+| `FOLDER_CLOSED` | `storage doctor`: you may not look into a scope's folder, as when a toft in a terminal opened "as administrator" made it. The hint has the command that gives it back. |
 | `SIZE_INCOMPLETE` (warning) | `show --size` could not read every folder: the size is what the rest takes. |
 | `SCOPE_RESERVED` | The name is a module's own scope, or `runtimes` or a name in it (only runtimes and the store sit there). The hint offers only names that would be taken. |
 | `KIND_RESERVED` | `create` of a `temp` scope, or of a `runtime` or `store` scope by anyone but the runtimes module. |
@@ -1370,7 +1393,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `LAKE_FOLDER_NOT_EMPTY` | A lake created where files already are. |
 | `PATH_OUTSIDE_SCOPE` | A path that leaves its scope (`..`, a root, a drive, a link out). |
 | `PATH_READ_ONLY`, `PERSONAL_READ_ONLY` | A write through a path given to read, or into personal from a tenant session. |
-| `FILE_NOT_FOUND` | `trash` of a path that is not there; the hint has the closest name; a staged file that is gone. |
+| `FILE_NOT_FOUND` | `trash` of a path that is not there; the hint has the closest name; a staged file that is gone; the source of `copy_in` that is not there, or can't be (a pattern, a name of 300 letters). |
 | `FILE_EXISTS` | `write_file`, `mkdir` or `copy_in` onto a file that exists (`--if-exists fail`); the hint has free names. |
 | `NOT_A_FOLDER` | A file sits where a folder of the path must be; the message names it. Or `browse` of a file. |
 | `NOT_STAGED` | `staged` is not a file in one of the session's temp scopes (its own, or a finished job's it took over). |
@@ -1392,7 +1415,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `TRASH_LINKED` | `restore` found a link or junction in the trash where toft put none (the slot, its `data`, its `origin.json`); remove the link itself. |
 | `RESTORE_CONFLICT` | `restore` to a place that is taken again; the hint has a free `--as NAME`. |
 | `LAKE_NOT_FOUND` | `restore` of a lake's table whose lake went; restore the lake first. |
-| `TRASH_NOT_EMPTIED` (warning) | `gc` left an item, or part of one, that another program holds open; the next gc removes it. |
+| `TRASH_NOT_EMPTIED` (warning) | `gc` left an item, or part of one, and says why: mostly another program holds a file of it open. The next gc removes it. |
 | `FILE_IN_THE_WAY` | A file sits where a scope's folder, or a group above it, would be. |
 | `RESOURCE_BUSY` | A file to move is open in another program; nothing moved. |
 | `TEMP_MANAGED` | `mark`, `rename`, `move`, `trash` or `path` of a temp scope by its owner. |

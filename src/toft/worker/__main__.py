@@ -72,6 +72,7 @@ import platform
 import re
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from importlib import metadata
 from typing import IO, Any
@@ -86,7 +87,7 @@ from toft.contracts import (
     Ticket,
 )
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.interrupts import finishes, start_thread
+from toft.core.interrupts import finishes, lost_a_press, start_thread
 from toft.core.packages import normal
 from toft.core.processes import kill_group
 from toft.core.redact import StreamScrubber
@@ -115,6 +116,7 @@ _REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")  # a requirement's
 _EXTRA = re.compile(r"\bextra\s*==")  # its marker names an extra
 NO_MODULE_SPEC = "NO_MODULE_SPEC"  # in --doctor's `failed`: a plugin whose MODULE is no spec
 STDIN_GRACE_S = 5.0  # how long a cursor's worker may take to close once stdin has ended
+PRESS_AGAIN_S = 2.0  # how long a job that lost its press goes on, until it is told to stop again
 STOP_POLL_S = 0.2  # how often a job's worker looks whether it was told to stop
 LOG_IDLE_S = 0.2  # how long a job's log waits for more before its whole lines go on
 LOG_DRAIN_S = 5.0  # how long the log waits for what a job's child processes still write
@@ -343,7 +345,7 @@ def _answered(run: TicketRun, temp: ScopedPath, answer: list[RuntimeResult]) -> 
     ended = threading.Event()
     watch = _watch_stop(temp, ended)
     try:
-        result = _result(run, temp)
+        result = _result(run, temp, ended)
     except (HandlerError, SystemExit):  # refused before the call ran (`_answer` says why), or
         raise  # a plugin ended the process: main sees RUNTIME_CRASHED (the design)
     except BaseException as exc:  # not an Exception, so nothing caught it: effects still go
@@ -356,11 +358,14 @@ def _answered(run: TicketRun, temp: ScopedPath, answer: list[RuntimeResult]) -> 
     answer.append(result)
 
 
-def _result(run: TicketRun, temp: ScopedPath) -> RuntimeResult:
-    """Run the call. What it writes to descriptors 1 and 2 (its run log) is scrubbed of the secrets
-    it met (`_scrubbed_log`)."""
+def _result(run: TicketRun, temp: ScopedPath, ended: threading.Event) -> RuntimeResult:
+    """Run the call, and say when it `ended`. What it writes to descriptors 1 and 2 (its run log) is
+    scrubbed of the secrets it met (`_scrubbed_log`)."""
     with _scrubbed_log(lambda: run.marked):
-        result = run.result()
+        try:
+            result = run.result()
+        finally:
+            ended.set()  # before the log drains: nothing is left that a press could stop
     if run.value is None:
         return result
     try:
@@ -450,7 +455,10 @@ class _LogScrubber(threading.Thread):
 
 class _WatchStop(threading.Thread):
     """Watches whether the job was told to stop (its temp scope's stop file, `toft runs cancel`),
-    until the call `ended`; once it is `told`, interrupts the call, as Ctrl-C would."""
+    until the call `ended`; once it is `told`, interrupts the call, as Ctrl-C would. Code in C can
+    lose such a press and tell nobody: a call that goes on after it is interrupted again. One that
+    is still in C is not: it hears the first press, or none, and a second one would come in the
+    clean-up after it."""
 
     def __init__(self, temp: ScopedPath, ended: threading.Event) -> None:
         super().__init__(name="toft-stop-watch", daemon=True)
@@ -458,12 +466,20 @@ class _WatchStop(threading.Thread):
         self._temp, self._ended = temp, ended
 
     def run(self) -> None:
-        while not self._ended.wait(STOP_POLL_S):
-            if stop_asked(self._temp):
-                print("toft worker: told to stop: the call is interrupted", file=sys.stderr)
-                self.told = True
-                _thread.interrupt_main()
-                return
+        while not self._ended.wait(STOP_POLL_S) and not stop_asked(self._temp):
+            pass
+        if self._ended.is_set():
+            return
+        print("toft worker: told to stop: the call is interrupted", file=sys.stderr)
+        self.told = True
+        while not self._ended.is_set():
+            pressed = goes_on = time.perf_counter()  # since when: for as long as it is lost
+            _thread.interrupt_main()
+            while time.perf_counter() - goes_on < PRESS_AGAIN_S:
+                if self._ended.wait(STOP_POLL_S):
+                    return
+                if not lost_a_press(pressed):
+                    goes_on = time.perf_counter()
 
 
 def _watch_stop(temp: ScopedPath, ended: threading.Event) -> _WatchStop:

@@ -14,10 +14,10 @@ from typing import Any
 import IPython
 import pytest
 from IPython.core.interactiveshell import InteractiveShell
-from jupyter_client.manager import start_new_kernel
 
 from toft.api.errors import OperationError
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.testing import start_kernel
 
 COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 CELL = "def load():\n    ask()\nload()"
@@ -216,7 +216,7 @@ def test_a_shell_that_is_not_the_program_s_own_shows_the_whole(shown, monkeypatc
 
 def test_a_kernel_tells_the_name_and_the_words_and_a_run_of_all_stops_there(tmp_path: Path):
     """The red box has `ename` and `evalue`; the cells that wait after it are not run."""
-    manager, client = start_new_kernel(cwd=str(tmp_path))
+    manager, client = start_kernel(cwd=str(tmp_path))
     try:
         cells = [
             "import toft",

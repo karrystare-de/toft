@@ -18,7 +18,7 @@ from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage.catalog import StorageCatalog
 
-from .conftest import DATASET, NOTES, err, ok
+from .conftest import DATASET, NOTES, err, ok, on_windows
 
 
 @pytest.fixture
@@ -99,13 +99,17 @@ def test_a_module_s_own_scope_is_registered_when_it_is_made(d, home):
     assert len(ok(d.dispatch("artifacts.find", type="scope"))["artifacts"]) == 1
 
 
-def test_a_failed_registration_undoes_the_scope(d, home):
+@pytest.mark.parametrize("held", [False, pytest.param(True, marks=on_windows)])
+def test_a_failed_registration_undoes_the_scope(d, home, held, request):
     """A scope renamed while its artifact was not (a crash between the two) holds the old
-    name: making a scope of that name again is refused, and leaves nothing behind."""
+    name: making a scope of that name again is refused, and leaves nothing behind, also while a
+    scanner looks at what was just made."""
     ok(d.dispatch("storage.create", scope="a", kind="lake"))
     with StorageCatalog.for_tenant(TenantContext.at(home, "acme")) as cat:
         cat.changed("a", {"name": "b"})  # the scope moved on, its artifact did not
     (home / "tenants/acme/files/a").rename(home / "tenants/acme/files/b")
+    if held:
+        request.getfixturevalue("scanner")
     e = err(d.dispatch("storage.create", scope="a", kind="lake", alias="a2"), "ARTIFACT_EXISTS")
     assert "set_status" in e.hint  # what holds the name, and how to free it
     err(d.dispatch("storage.show", scope="a"), "SCOPE_NOT_FOUND")

@@ -141,9 +141,7 @@ def test_a_shortcut_is_taken_away(made, capsys):
 
 
 def help_of(*words: str, capsys) -> str:
-    with pytest.raises(SystemExit) as ended:
-        main([*words, "--help"])
-    assert ended.value.code == 0
+    assert main([*words, "--help"]) == 0
     return capsys.readouterr().out
 
 

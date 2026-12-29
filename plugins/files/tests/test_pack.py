@@ -863,7 +863,8 @@ def test_a_file_whose_path_is_too_long_is_never_left_out_without_a_word(s, work,
 
 def test_a_file_the_walk_may_not_look_at_is_named(s, work, monkeypatch):
     put(s, "in/a.csv", SECRET)
-    failing_look(monkeypatch, "a.csv", PermissionError(errno.EACCES, "Permission denied"))
+    denied = PermissionError(errno.EACCES, "Permission denied", str(work / "in/a.csv"))
+    failing_look(monkeypatch, "a.csv", denied)  # the system names what it won't look at
     e = refused(s, pack(s, "in", "*"), "FILE_UNREADABLE", work)
     assert e.message == "in/a.csv could not be read (PermissionError)" and e.hint == READ_IT
 

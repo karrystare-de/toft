@@ -11,6 +11,7 @@ import importlib
 import io
 import itertools
 import os
+import queue
 import signal
 import socket
 import subprocess
@@ -20,6 +21,7 @@ import time
 import traceback
 import weakref
 from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
 from functools import partial
 
 import pytest
@@ -27,11 +29,13 @@ import pytest
 from toft.core import interrupts
 from toft.core.interrupts import (
     UnbrokenEvent,
+    answers_a_press,
     committed,
     finishes,
     interruptible,
     is_done,
     last,
+    lost_a_press,
     one_call,
     pressed_again,
     say_committed,
@@ -1706,6 +1710,205 @@ def test_an_error_of_the_hook_that_was_there_is_not_swallowed(monkeypatch, capsy
     monkeypatch.setattr(sys, "unraisablehook", fails)
     finishes(interruptible(drops_an_error))()
     assert "ValueError: the hook's own" in capsys.readouterr().err
+
+
+def test_another_thread_sees_that_a_press_is_answered():
+    """What presses for a person does it again only where the first one was lost."""
+
+    def seen() -> bool:
+        with ThreadPoolExecutor(1) as other:
+            return other.submit(answers_a_press).result()
+
+    assert not seen()
+    try:
+        raise KeyboardInterrupt
+    except KeyboardInterrupt:
+        assert seen()
+        try:
+            raise OSError("the clean-up failed")
+        except OSError:
+            assert seen()
+    try:
+        raise OSError("no press")
+    except OSError:
+        assert not seen()
+    assert not seen()
+
+
+@pytest.mark.parametrize(
+    ("taken_by", "lost"),
+    [("a clean-up", False), ("an except", True), ("an except that keeps it", True)],
+)
+def test_another_thread_sees_that_a_press_is_lost(taken_by, lost):
+    """What presses for a person does it again only then."""
+    kept: list[BaseException] = []
+
+    def seen(since: float) -> bool:
+        with ThreadPoolExecutor(1) as other:
+            return other.submit(lost_a_press, since).result()
+
+    @finishes
+    @interruptible
+    def works() -> bool:
+        assert not seen(since)  # none has come
+        try:
+            _thread.interrupt_main()
+            while True:
+                time.sleep(0.001)
+        except KeyboardInterrupt as press:
+            if "keeps" in taken_by:
+                kept.append(press)
+            if taken_by == "a clean-up":
+                return seen(since)
+        return seen(since)
+
+    since = time.perf_counter()
+    assert works() is lost
+    assert not seen(time.perf_counter())  # nor is one that is made now
+
+
+def test_a_press_that_waits_for_the_call_s_end_is_not_lost():
+    """It came as the work was done (`too_late`). The call goes on to its answer, as it should."""
+
+    @one_call
+    def call() -> None:
+        try:
+            _thread.interrupt_main()
+            while True:
+                time.sleep(0.001)
+        except KeyboardInterrupt as press:
+            assert too_late(press)
+        with ThreadPoolExecutor(1) as other:
+            looked.append(other.submit(lost_a_press, since).result())
+
+    looked: list[bool] = []
+    since = time.perf_counter()
+    with pytest.raises(KeyboardInterrupt):
+        finishes(interruptible(call))()
+    assert looked == [False]
+
+
+def test_a_press_is_lost_in_a_loop_that_is_at_the_same_step_ever_again():
+    """`while True: con.execute(...)`: where the call is says nothing of whether it went on."""
+    steps: queue.SimpleQueue[bool] = queue.SimpleQueue()  # its `get` is C: no frame of its own
+    begun: list[bool] = []
+    taken: list[str] = []
+
+    def looks() -> bool | None:
+        """`lost_a_press`, once the main thread is at the step again that it was pressed at."""
+        try:
+            while not begun:
+                time.sleep(0.001)
+            for _ in range(10):  # one may come at another step than `get`
+                since = time.perf_counter()
+                _thread.interrupt_main()
+                steps.put(True)
+                while time.perf_counter() - since < 1:
+                    at = sys._current_frames()[main]
+                    if taken and interrupts._raised.steps.get(id(at)) == at.f_lasti:
+                        return lost_a_press(since)
+                    time.sleep(0.005)
+            return None
+        finally:
+            steps.put(False)
+
+    @finishes
+    @interruptible
+    def works() -> None:
+        while True:
+            try:
+                begun.append(True)
+                if not steps.get():
+                    return
+            except KeyboardInterrupt:
+                taken.append("for one file's error")
+
+    main = threading.get_ident()
+    with ThreadPoolExecutor(1) as other:
+        looked = other.submit(looks)
+        works()
+        assert looked.result() is True
+
+
+def test_a_press_that_duckdb_has_heard_is_not_lost():
+    """It ends the work at hand before it says so: another one would come in the clean-up."""
+    import duckdb
+
+    con = duckdb.connect()
+    con.execute("SET threads = 2")
+    looked: list[bool] = []
+    over = threading.Event()
+
+    def presses() -> None:
+        time.sleep(0.02)
+        since = time.perf_counter()
+        _thread.interrupt_main()
+        while not over.wait(0.01):
+            lost = lost_a_press(since)
+            if not over.is_set():  # else the call may have been over as this looked
+                looked.append(lost)
+
+    query = """SELECT count(*) FROM (
+        SELECT a.range r FROM range(60000) a, range(800) b WHERE (a.range * b.range) % 7 = 3
+    ) WHERE r % 11 = 3"""
+
+    @finishes
+    @interruptible
+    def works() -> None:
+        try:
+            watch.start()
+            con.execute(query).fetchall()
+        finally:
+            over.set()
+
+    watch = threading.Thread(target=presses)
+    try:
+        with pytest.raises((RuntimeError, KeyboardInterrupt)):
+            works()
+    finally:
+        over.set()
+        watch.join()
+        con.close()
+    assert not any(looked)
+
+
+def test_duckdb_answers_a_press_with_an_error_of_its_own():
+    """A plugin's own connection does; one of toft's raises KeyboardInterrupt (`Stoppable`)."""
+    import duckdb
+
+    con = duckdb.connect()
+    con.execute("SET threads = 1")  # with more, this one only waits for them and hears no press
+    press = threading.Timer(0.3, _thread.interrupt_main)
+    press.start()
+    try:
+        with pytest.raises(RuntimeError) as stopped:
+            con.execute("SELECT sum(range % 7) FROM range(100_000_000_000)").fetchall()
+    finally:
+        press.join()
+        con.close()
+    with ThreadPoolExecutor(1) as other:
+        try:
+            raise stopped.value
+        except RuntimeError:
+            assert other.submit(answers_a_press).result()
+        assert not other.submit(answers_a_press).result()  # it was swallowed, and the call goes on
+        try:
+            raise RuntimeError("another")
+        except RuntimeError:
+            assert not other.submit(answers_a_press).result()
+
+
+def test_errors_that_a_program_tied_into_a_ring_hold_up_nobody():
+    first, second = OSError("first"), OSError("second")
+    first.__context__, second.__context__ = second, first
+    asked: Future[bool] = Future()
+    asks = threading.Thread(target=lambda: asked.set_result(answers_a_press()), daemon=True)
+    try:
+        raise first
+    except OSError as raised:
+        assert raised.__context__ is second and second.__context__ is first
+        asks.start()
+        assert asked.result(timeout=30) is False
 
 
 @pytest.mark.parametrize("again", [None, 1, 7, 40])

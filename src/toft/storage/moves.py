@@ -12,9 +12,9 @@ next, or it was never begun.
   was begun. It moves nothing, and it follows no link.
 - `StorageCatalog.for_tenant` settles, so each call sees what is there. With no note that is one
   look at an empty folder, and nothing that goes wrong in it stops a call.
-- A whole scope is an artifact too. The note of one that was finished stays as `<id>.done.json`,
-  until the next session that opens or closes brings its artifact in step
-  (`registration.caught_up`)."""
+- A whole scope is an artifact too, which follows once its rows are committed. So a note that is
+  there yet by then, or whose move was finished here, stays as `<id>.done.json`, until the next
+  session that opens or closes brings its artifact in step (`registration.caught_up`)."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ from typing import Any
 from toft.core.catalog import brief_waits, held_catalog
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.paths import long_form, write_atomic
+from toft.core.paths import long_form, one_wait, when_let_go, write_atomic
 from toft.core.tenant import TenantContext
 from toft.storage import temp_folders
 from toft.storage.catalog import ScopeRow, StorageCatalog, TrashRow
@@ -190,7 +190,7 @@ class Mover:
         source, target = move.places(self._tenant)
         if _look(source) is None and _look(target) is not None:
             try:
-                os.rename(target, source)
+                when_let_go(lambda: os.rename(target, source))
             except OSError as exc:
                 raise _stranded(move) from exc
         self._drop_note()
@@ -214,7 +214,7 @@ class Mover:
 
     def _drop_note(self) -> None:
         with contextlib.suppress(OSError):  # one that stays: the next call takes it away
-            self._note.unlink(missing_ok=True)
+            when_let_go(lambda: self._note.unlink(missing_ok=True))
 
 
 def _stranded(move: Move) -> HandlerError:
@@ -255,21 +255,23 @@ def moving(cat: StorageCatalog, tenant: TenantContext) -> Iterator[Mover]:
 @dataclass(frozen=True)
 class _Settled:
     """A note that says nothing more once the transaction is committed. `scope`: whether its move
-    was finished now, and of a whole scope, whose artifact has to follow."""
+    was made, and of a whole scope, whose artifact has to follow."""
 
     note: Path
     move: Move
     scope: bool
 
     def over(self, tenant: TenantContext) -> None:
-        with contextlib.suppress(OSError):
+        """What is open meanwhile is waited for by nobody, as each call would: the next one that
+        finds the note is here again."""
+        with one_wait(0), contextlib.suppress(OSError, HandlerError):
+            self._drop_old_name(tenant)
+            if self.move.entry is not None:
+                _drop_slot(tenant, self.move.entry.id)
             if self.scope:
                 os.replace(self.note, self.note.with_name(self.note.stem + _DONE))
             else:
                 self.note.unlink(missing_ok=True)
-            self._drop_old_name(tenant)
-        if self.move.entry is not None:
-            tidy(tenant, self.move.entry.id)
 
     def _drop_old_name(self, tenant: TenantContext) -> None:
         """Of a file that came back and has its name in the trash yet (POSIX): that name goes."""
@@ -325,8 +327,8 @@ def _settle_in(cat: StorageCatalog, tenant: TenantContext) -> list[_Settled]:
         with contextlib.suppress(OSError):
             if _on_a_link(tenant, move):
                 continue
-            finished = not move.written(cat) and move.made(tenant) and _finish(cat, tenant, move)
-            scope = finished and move.scope is not None and move.scope.artifact_type is not None
+            made = move.written(cat) or (move.made(tenant) and _finish(cat, tenant, move))
+            scope = made and move.scope is not None and move.scope.artifact_type is not None
             settled.append(_Settled(note, move, scope))
     return settled
 
@@ -378,12 +380,16 @@ def _finish(cat: StorageCatalog, tenant: TenantContext, move: Move) -> bool:
 def tidy(tenant: TenantContext, trash_id: str) -> None:
     """Take away slot `trash_id` of the trash once nothing is in it but what toft put there."""
     with contextlib.suppress(OSError, HandlerError):
-        holder = temp_folders.folder(tenant, TRASH)
-        slot = holder / trash_id if holder is not None else None
-        if slot is None or slot.is_link() or (slot / DATA).lexists():
-            return
-        (slot / ORIGIN).unlink(missing_ok=True)
-        slot.rmdir()
+        _drop_slot(tenant, trash_id)
+
+
+def _drop_slot(tenant: TenantContext, trash_id: str) -> None:
+    holder = temp_folders.folder(tenant, TRASH)
+    slot = holder / trash_id if holder is not None else None
+    if slot is None or not slot.lexists() or slot.is_link() or (slot / DATA).lexists():
+        return
+    (slot / ORIGIN).unlink(missing_ok=True)
+    slot.rmdir()
 
 
 # -- its artifact -----------------------------------------------------------------------------

@@ -15,6 +15,7 @@ import os
 import shutil
 import signal
 import sqlite3
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -244,6 +245,17 @@ def folder_left() -> Path:
 
 def shown(s: Session, run_id: str) -> dict[str, Any]:
     return dict(ok(s.dispatch("runs.show", run_id=run_id)).report)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="elsewhere an open file stops no deletion")
+def test_an_open_file_that_a_job_left_holds_up_no_start(s, no_time):
+    """Its end is told, its files are in their scope, and what stays of it is the next sweep's."""
+    run_id = left(s)
+    with (folder_left() / "log.txt").open("w"), session() as later:
+        assert shown(later, run_id)["status"] == "success"
+        assert no_time.waited == 0 and left_in_temp() != NOTHING
+    with session():
+        assert left_in_temp() == NOTHING
 
 
 def test_its_report_lists_the_file_as_a_live_job_s_does(s):
