@@ -13,8 +13,9 @@ import toft
 def main(argv: Sequence[str] | None = None) -> int:
     """What `toft` runs, and how it ends where a person did not wait for it: Ctrl-C as it is still
     read is `interrupted` as any later one is, and a pipe that nobody reads any more (`toft ... |
-    head -1`) ends it quietly."""
-    words, code = list(sys.argv[1:] if argv is None else argv), 0
+    head -1`) ends it quietly, with the code of the call, or 1 where that is not known: what prints
+    otherwise than by `render.say` gets no further then."""
+    words, code = list(sys.argv[1:] if argv is None else argv), 1
     try:
         code = _run(words)
         for stream in (sys.stdout, sys.stderr):
@@ -43,7 +44,12 @@ def _run(words: list[str]) -> int:
         return 0
     from toft.cli.main import main as cli
 
-    return cli(words)
+    try:
+        return cli(words)
+    except SystemExit as ended:  # argparse's, after its help or an error of its own
+        if isinstance(ended.code, int):
+            return ended.code
+        raise
 
 
 def _of_window(words: list[str]) -> tuple[str | None] | None:

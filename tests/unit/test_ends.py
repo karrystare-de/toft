@@ -92,6 +92,40 @@ def test_an_error_that_nobody_reads_keeps_its_exit_code(start):
     assert ran.wait(SOON) == 3
 
 
+@pytest.mark.parametrize("words", [("--help",), ("tenant", "--help"), ("tenant",)])
+def test_help_that_nobody_reads_ends_quietly_too(start, words):
+    """argparse prints it, and ends the process itself."""
+    heard = start("", *words)
+    heard.communicate(timeout=SOON)
+    ran = start("", *words)
+    assert ran.stdout is not None and ran.stderr is not None
+    ran.stdout.close()
+    said = ran.stderr.read()
+    assert ran.wait(SOON) == heard.returncode and b"Exception ignored" not in said
+
+
+def test_the_doctors_findings_that_nobody_reads_keep_their_exit_code(start, capsys, monkeypatch):
+    assert run_cli(("tenant", "create", "acme"), capsys, monkeypatch, tty=False)[0] == 0
+    (toft_home() / "tenants/acme/catalogs/storage.sqlite").write_bytes(b"no catalog")
+    monkeypatch.setenv("PYTHONUNBUFFERED", "1")  # each print fails at once, not the last flush
+    for as_json in ((), ("--json",)):
+        ran = start("", *as_json, "doctor", stderr=subprocess.STDOUT)
+        assert ran.stdout is not None
+        ran.stdout.close()
+        assert ran.wait(SOON) == 5
+
+
+def test_a_call_whose_end_nobody_can_tell_any_more_did_not_go_well(start):
+    """What prints elsewhere than `render.say`, and gets no further."""
+    code = """
+import toft.cli.main
+sys.modules["toft.cli.main"].main = lambda words: print("a" * 20_000) or 5"""
+    ran = start(code, "today")
+    assert ran.stdout is not None and ran.stderr is not None
+    ran.stdout.close()
+    assert (ran.stderr.read(), ran.wait(SOON)) == (b"", 1)
+
+
 @pytest.mark.parametrize("words", [("--version",), ("tenant", "list")], ids=["version", "a call"])
 def test_another_error_of_the_output_is_still_one(start, words):
     """A full disk, for a file that takes the answer."""

@@ -143,8 +143,8 @@ system's too, which is what Python reads. So a Python program that you start in 
 reads toft's output, takes `--json`, which is ASCII, or says `encoding="oem"`
 (`subprocess.run([...], capture_output=True, encoding="oem")`); `PYTHONUTF8=1` gives UTF-8 everywhere.
 
-What reads the output may leave early (`toft runs list | head -1`, `| less` that you quit): `toft`
-ends without a word, and its exit code says how the command went.
+What reads the output may leave early (`toft runs list | head -1`, `toft --help | less` that you
+quit): `toft` ends without a word, and its exit code says how the command went.
 
 `--json` prints the result contract (`ExecutionResult.to_dict()`) and nothing else on
 stdout, for scripts. A params error names the flags there too (`--n`, not `n`), as the plain

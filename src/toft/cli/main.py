@@ -62,6 +62,7 @@ from toft.cli.render import (
     exit_code,
     issues,
     render,
+    say,
 )
 from toft.cli.runners import Runner, runner_for
 from toft.cli.scripts import unix_lines
@@ -985,7 +986,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return render(failed_result("toft", error), as_json=as_json)
         as_json = args.json
         if args.version:
-            print(f"toft {toft.__version__}")
+            say(f"toft {toft.__version__}")
             return 0
         if args.command is None:
             if as_json:
@@ -1015,7 +1016,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 if as_json:
                     return render(result, as_json=True)
                 if said:
-                    print(said)
+                    say(said)
                 return 0
         info = meant(info, bool(_under(args, PREFIX)), ops)
         operation, typed = info.name, _Typed(info, args, ops)
