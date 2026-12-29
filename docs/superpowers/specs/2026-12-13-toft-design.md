@@ -9282,10 +9282,11 @@ criteria come from this text and its mockup.
   on the server *(ticket 119)*. Every other form keeps to the same *(2026-12-29, ticket 99)*: what was typed is
   there when it is opened again for the same thing, the browser asks before a reload loses it, and a notice
   says that it is kept, with **Discard**. A secret and a passphrase go when the form closes, and the form says so.
-  A form that is opened in two ways is two forms: "Re-run" has what the run had, and "Change and run again" what was
-  typed there before. No sentence over kept words says that they are the run's, the preset's or the file's own. Files
-  that the server refuses have their titles, the source and the tags again once they are given again. What was picked is
-  called by its name of now. A form speaks of something hidden only when something was typed hidden. Closing the
+  A form that is opened in two ways is two forms: "Re-run" and "Change and run again" have each what was typed there
+  before, and "Start over" what the run had. No sentence over kept words says that they are the run's, the
+  preset's or the file's own. Files that the server refuses have their titles, the source and the tags again once
+  they are given again. Those never go by themselves into a form that has other files in it: they wait beside it,
+  until its reader puts them in. What was picked is called by its name of now. A form speaks of something hidden only when something was typed hidden. Closing the
   browser's file picker leaves the form as it is
   *(2026-12-29, ticket 99, second pass)*.
   A form that changes something shows beside a field what another page or a terminal gave it since.

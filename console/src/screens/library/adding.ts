@@ -95,9 +95,18 @@ export function useAdding(level: string, titled: (file: string) => string | unde
     rows.value = rows.value.filter((one) => one.key !== row.key)
     void look()
   }
-  function retitle(row: Row, title: string, how: 'typed' | 'whole' = 'whole'): void {
-    Object.assign(row, { title, own: false })
+  /** `title`: null for the one that its file has. */
+  function entitle(row: Row, title: string | null): void {
+    Object.assign(row, { title: title ?? row.name, own: title === null })
     if (row.said) row.said = { ...row.said, title_refused: null, takes_over: null, free: null } // it was of another
+  }
+  /** Have each file say what is typed for it by now. */
+  function retitleAll(changed: readonly Row[]): void {
+    for (const row of changed) entitle(row, titled(fileOf(row)) ?? null)
+    if (changed.length) void look()
+  }
+  function retitle(row: Row, title: string, how: 'typed' | 'whole' = 'whole'): void {
+    entitle(row, title)
     clearTimeout(timer)
     if (how === 'whole') void look()
     else timer = window.setTimeout(() => void look(), PAUSE)
@@ -129,7 +138,7 @@ export function useAdding(level: string, titled: (file: string) => string | unde
     const back = isBack(row)
     return { name, bytes, title: back ? said?.there?.title ?? name : row.title.trim(), own, takeOver: !!said?.takes_over, from, move, back, confirm: yes === true }
   })
-  return { rows, going, limit, failure, looking, over, take, takePath, drop, retitle, wrong, next, settle, files }
+  return { rows, going, limit, failure, looking, over, take, takePath, drop, retitle, retitleAll, wrong, next, settle, files }
 }
 export type Adding = ReturnType<typeof useAdding>
 
