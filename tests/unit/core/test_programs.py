@@ -7,6 +7,7 @@ import codecs
 import ctypes
 import io
 import json
+import locale
 import os
 import subprocess
 import sys
@@ -372,6 +373,17 @@ def _by_windows(text: str, page: str) -> bytes:
     return codecs.code_page_encode(int(page[2:]), text, "replace")[0]
 
 
+@pytest.mark.parametrize("page", ["cp850", "cp437", "utf-16-le"])
+def test_a_secret_that_windows_powershell_read_from_a_file_is_hidden(monkeypatch, page: str):
+    """`Get-Content dot.env` takes a file of UTF-8 for Windows' own page, and writes what it read in
+    the console's."""
+    monkeypatch.setattr(locale, "getencoding", lambda: "cp1252")
+    secret = f"Größenwahn-{page}-Käfer"
+    read = f"it is {secret}!".encode().decode("cp1252")
+    got = said(read.encode(page, "replace"), secrets=[secret]).replace("\0", "")
+    assert got == "it is <redacted>!"
+
+
 def test_what_is_no_beginning_of_a_secret_is_given_at_once():
     printed = programs.Printed(lambda: [UMLAUTS, "Hollerbusch-4411"])
     assert printed.feed(b"50 %\r") == "50 %\r"
@@ -382,7 +394,7 @@ def test_what_is_no_beginning_of_a_secret_is_given_at_once():
     assert printed.finish() == ""
 
 
-@pytest.mark.parametrize("begins", ["\n", "\r\n", " ", "\t", "\n\n    ", "", "\r\nab"])
+@pytest.mark.parametrize("begins", ["\n", "\r\n", " ", "\t", "\n\n    ", "", "\r\nab", "%0D%0A"])
 @pytest.mark.parametrize("page", ["utf-8", "utf-16-le", "utf-16-be"])
 def test_a_line_is_given_at_once_whatever_a_secret_begins_with(begins: str, page: str):
     """A key in triple quotes begins with a line end, as the end of every line then does: a server

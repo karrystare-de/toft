@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import codecs
 import json
+import locale
 import random
 import re
 import string
@@ -1384,6 +1385,34 @@ def test_a_secret_is_hidden_in_whatever_page_it_was_written_and_in_whatever_it_w
     assert redact(text, [secret]) == "it said <redacted> twice"
 
 
+@pytest.mark.parametrize("read_as", ["latin-1", "cp437", "cp850"])
+def test_so_is_one_where_the_systems_own_page_is_utf_8(monkeypatch, read_as: str):
+    """Linux, a Mac, and a Windows that is set to it."""
+    monkeypatch.setattr(locale, "getencoding", lambda: "utf-8")
+    secret = f"Über-Größe-{read_as}"
+    assert redact(f"it is {secret}!".encode().decode(read_as), [secret]) == "it is <redacted>!"
+
+
+@pytest.mark.parametrize("page", ["cp850", "cp437", "utf-8"])
+@pytest.mark.parametrize("read_as", ["utf-8", "cp1252", "cp850"])
+def test_a_secret_that_windows_powershell_read_and_wrote_is_hidden(monkeypatch, page, read_as):
+    """`Get-Content dot.env` takes a file of UTF-8 for Windows' own page, and is written in the
+    console's: the one secret was misread twice."""
+    monkeypatch.setattr(locale, "getencoding", lambda: "cp1252")
+    secret = f"Größenwahn-{page}-{read_as}-Käfer"
+    got = secret.encode().decode("cp1252").encode(page, "replace").decode(read_as, "replace")
+    assert redact(f"it is {got}!", [secret]) == "it is <redacted>!"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="it is Windows that reads so")
+def test_a_secret_that_windows_itself_read_is_hidden():
+    """A byte that a page lacks is a letter to Windows (and to .NET), and a mark to Python."""
+    for secret in ("Ágnes-Öl-Ýr-77", "Íris-Straße-4711"):
+        for page in (1252, 437, 850):
+            got, _ = codecs.code_page_decode(page, secret.encode(), "replace", True)
+            assert redact(f"it is {got}!", [secret]) == "it is <redacted>!"
+
+
 @pytest.mark.parametrize("secret", ODD)
 @pytest.mark.parametrize("page", PAGES)
 def test_a_secret_is_hidden_in_the_bytes_that_python_shows(secret: str, page: str):
@@ -1413,7 +1442,8 @@ def test_a_secret_with_quotes_is_hidden_whichever_stand_about_it():
     for secret in ("it's-4711-über", "it's-4711-plain", "both'-and\"-über", "a\\b'c-über"):
         for beside in ("", "'", '"', "'\""):
             text = f"login {secret} {beside}"
-            for shown in (repr(text), repr(text.encode()), repr(text.encode("cp1252"))):
+            written = (repr(text.encode(page, "replace")) for page in PAGES)
+            for shown in (repr(text), *written):
                 assert redact(shown, [secret]).count("<redacted>") == 1, shown
                 assert "4711" not in redact(shown, [secret])
 
