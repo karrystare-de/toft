@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 from toft.contracts import Issue
 from toft.core import rules as core_rules
 from toft.core import sql as core_sql
+from toft.core.arrow import holds
 from toft.core.errors import HandlerError
 from toft.core.ids import new_id
 from toft.core.packages import needs
@@ -100,9 +101,34 @@ def connected(
 def _register(con: Lake, found: Located, name: str) -> tables.Whole:
     """The table at its version (`@N`, else the latest) as view `name`, every data file it
     names there."""
-    read = tables.open_whole(found)
-    con.register(name, tables.to_filter(read))
+    read, rows = _rows_of(con, found, f"__files_{new_id()}")
+    con.execute(f"CREATE TEMP VIEW {ident(name)} AS {rows}")
     return read
+
+
+def _rows_of(con: Lake, found: Located, files: str) -> tuple[tables.Whole, str]:
+    """The table at its version, its data files registered as `files`, and the SELECT of its rows.
+
+    DuckDB hands a filter on to Arrow, which passes over what a file says it has not. deltalake
+    writes a merge's files with Arrow's view types, though the table's column is plain text, and
+    Arrow (26) can't compare the two: the whole scan fails. So a column with texts or bytes in it
+    is read by an expression, which DuckDB filters itself. The others are handed on as ever."""
+    read = tables.open_whole(found)
+    given = tables.to_filter(read)
+    con.register(files, given)
+    own = [
+        f"coalesce({ident(field.name)}, NULL) AS {ident(field.name)}"
+        for field in given.schema
+        if holds(field.type, _text)
+    ]
+    changed = f" REPLACE ({', '.join(own)})" if own else ""
+    return read, f"SELECT *{changed} FROM {ident(files)}"
+
+
+def _text(type_: pa.DataType) -> bool:
+    import pyarrow as pa
+
+    return pa.types.is_string(type_) or pa.types.is_binary(type_)
 
 
 @contextmanager
@@ -501,10 +527,16 @@ class Query:
 
     def _unread(self, exc: BaseException) -> HandlerError | None:
         """What is wrong with the table whose files `exc` says could not be read; None when it
-        says nothing of the kind."""
+        says nothing of the kind, or every row of the table can be read: nobody puts an older copy
+        over a whole table."""
         named = _SCAN_OF.search(words_of(exc))
         read = self._made.get(named[1]) if named else None
-        return None if read is None else damage.why_unread(read.found, read.table, exc)
+        if read is not None:
+            try:
+                tables.refuse_damaged_files(read)
+            except HandlerError as damaged:
+                return damaged
+        return None
 
     def _views(self, con: Lake) -> list[TableRef]:
         """Each readable table as a view "<alias>"."<table>", by alias then table. A table
@@ -585,9 +617,9 @@ class Query:
 def _view(con: Lake, found: Located, registered: str, name: str | None = None) -> tables.Whole:
     """The table at its version as view "<alias>"."<name>" (the table's own name by default),
     over the Arrow dataset registered as `registered`."""
-    read = _register(con, found, registered)
+    read, rows = _rows_of(con, found, registered)
     view = refused.shown(TableRef(found.ref.alias, name or found.ref.table))
-    con.execute(f"CREATE VIEW {view} AS SELECT * FROM {ident(registered)}")
+    con.execute(f"CREATE VIEW {view} AS {rows}")
     return read
 
 
