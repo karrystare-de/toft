@@ -285,13 +285,14 @@ def test_platforms_names_what_each_takes_and_one_says_what_each_setting_is(cli):
     code, out, err = cli("vault", "platforms", "shopdb")
     assert code == 0 and "instead of host" in out and "db2.example" in out, err
     assert WORDY in out  # what a setting may be is what one asks for: it is never cut
-    for wrong, near in (
-        ("shop", "Did you mean `shopdb`?"),
-        ("local", "Local files need no profile"),
+    for wrong, near, said in (
+        ("shop", "Did you mean `shopdb`?", "no installed plugin provides a platform 'shop'"),
+        ("nosuch", "Platforms here:", "no installed plugin provides a platform 'nosuch'"),
+        ("local", "Local files need no profile", "toft has no platform 'local'"),
     ):
         code, out, err = cli("vault", "platforms", wrong)
         assert code != 0 and near in err
-        assert "profile '" not in err and f"platform '{wrong}'" in err  # nobody named one
+        assert f": {said}\n" in err  # the whole of it: nobody named a profile
     (settings,) = [f for f in describe(AddParams) if f.name == "settings"]
     assert "`toft vault platforms PLATFORM`" in settings.help
 

@@ -3,6 +3,7 @@ and only a console is a terminal. hidden_lines: what is typed or pasted there, s
 
 from __future__ import annotations
 
+import ctypes
 import getpass
 import io
 import os
@@ -148,6 +149,20 @@ def test_a_window_that_task_scheduler_opened_can_be_asked_in_and_is_read_by_nobo
     monkeypatch.setattr(terminal, "_starter_of", started_by.__getitem__)
     monkeypatch.setattr(terminal, "_process_of_service", lambda name: scheduler)
     assert (is_seen(), interactive(), is_read()) == (True, True, read)
+
+
+@pytest.mark.parametrize(("count", "found"), [(2, [71, 72]), (64, [71, 72, *[0] * 62]), (65, [])])
+def test_a_console_with_more_programs_than_are_looked_at_tells_none(monkeypatch, count, found):
+    """Windows says how many there are then, and names none: no pid is made up of that."""
+
+    def listed(into: ctypes.Array, size: int) -> int:
+        if count <= size:
+            into[0], into[1] = 71, 72
+        return count
+
+    kernel32 = SimpleNamespace(GetConsoleProcessList=listed)
+    monkeypatch.setattr(ctypes, "WinDLL", {"kernel32": kernel32}.__getitem__, raising=False)
+    assert terminal._on_this_console() == found
 
 
 def test_what_opened_a_terminal_is_asked_of_windows_alone(monkeypatch):
