@@ -10,6 +10,7 @@ import sys
 
 import pytest
 
+from toft.core import paths
 from toft.core.tenant import TenantContext
 from toft.storage.catalog import StorageCatalog
 
@@ -116,6 +117,14 @@ def test_a_folder_that_cannot_be_listed_is_refused_and_nothing_moves(
     e = err(d.dispatch("storage.trash", **given), "FOLDER_UNREADABLE")
     assert "toft storage show work/q3" in e.hint and "elsewhere" not in str(e)
     assert (work / "raw/a.csv").exists() and trash_rows(home) == [] and slots(home) == []
+
+
+def test_what_lies_too_deep_for_a_plain_path_counts_in_the_size(d, work, short_paths):
+    """With Windows' long paths off a folder past the limit was empty, to toft."""
+    deep = paths.long_form(work / "raw" / ("d" * 100) / ("e" * 100) / ("f" * 60))
+    os.makedirs(deep)
+    (deep / "b.csv").write_bytes(b"123")
+    assert ok(d.dispatch("storage.trash", scope="work/q3", dry_run=True))["bytes"] == 8
 
 
 def _hold_open(path):

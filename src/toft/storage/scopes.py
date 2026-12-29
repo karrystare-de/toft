@@ -30,6 +30,7 @@ from toft.core.paths import (
     case_insensitive,
     held_open,
     locate,
+    long_form,
     make_private_folder,
     path_too_long,
     when_let_go,
@@ -600,7 +601,9 @@ def undo_folders(made: list[Path]) -> None:
 def tree_size(path: Path, unread: Callable[[OSError], None] | None = None) -> int:
     """The bytes of `path`, or of every file under it: a link (or a Windows junction) counts
     as itself, never as what it leads to. A file that goes meanwhile counts as nothing. A
-    folder that can't be read raises, or is given to `unread` and counts as nothing."""
+    folder that can't be read raises, or is given to `unread` and counts as nothing. Files past
+    Windows' 260 letters count too, whatever its setting."""
+    path = long_form(path)
     try:
         found = path.lstat()
     except FileNotFoundError:

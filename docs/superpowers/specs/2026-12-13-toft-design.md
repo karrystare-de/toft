@@ -1646,6 +1646,11 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
     has begun among them; 0 is one it would take now. Nothing empties the trash by itself, so such an
     entry stays until somebody does. `restored_by` names the module whose `restore` brings it back:
     `storage`, `dataset` for a lake's table, or nothing for a module's own (a runtime).
+  - `emptied` and its sizes are of the entries that are wholly gone; one of which a part stays is a
+    `TRASH_NOT_EMPTIED` warning that says why *(2026-12-29, ticket 99)*. The guarded delete asks
+    Windows by the long form of each path (`\\?\`): in the trash a file lies some 40 letters
+    deeper than in its scope, so with long paths off, Windows' default, a file at 219 to 259 letters
+    went there and never out, and each gc said that it had been emptied.
   - `gc(only=[…])` takes only the entries with these ids, and of them only those that are old enough. So
     a page empties what its question named: what went to the trash while the question stood there stays,
     and one that was restored meanwhile is skipped and counted (`skipped`).

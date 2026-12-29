@@ -637,7 +637,9 @@ class _Guarded:
     # -- checking ----------------------------------------------------------------------------
 
     def _real(self) -> Path:
-        """The real path now, checked: inside the root, which is still where it was."""
+        """The real path now, checked: inside the root, which is still where it was. In Windows'
+        long form when the root was given in it: who does that means what lies past 260 letters
+        too, whatever the system's setting (a deletion, `toft.storage.tree`)."""
         if self.note is not None:
             raise _invalid_name(self.note)
         now = real_path(self._folder)
@@ -647,7 +649,8 @@ class _Guarded:
             raise self._left_root()
         if not is_within(real, now):
             raise self._led_out()
-        return Path(real)
+        found = Path(real)
+        return long_form(found) if str(self._folder).startswith("\\\\?\\") else found
 
     def _parent_real(self) -> tuple[Path, str]:
         """The real folder holding this path, and its last name: a write or a removal acts on

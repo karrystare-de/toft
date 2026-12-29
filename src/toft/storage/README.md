@@ -589,7 +589,9 @@ entry that was restored, or emptied by another gc, before its turn came. `Tab` o
 `restore` too. It deletes through the guarded delete (`tree.py`), never
 following a link. An entry is first renamed `<id>.deleting`, so one that can't be removed all at once (a
 file another program holds open) is never restored half: it stays with a `TRASH_NOT_EMPTIED`
-warning, and the next gc finishes it.
+warning, which says why, and the next gc finishes it. `emptied` and its sizes are of what is wholly
+gone. What lies deeper than Windows' 260 letters goes too, whatever the system's setting: in the
+trash a file lies some 40 letters deeper than it did in its scope.
 
 The move is one rename, so it all goes or nothing does: a file another program holds open on
 Windows (Excel, an editor) is `RESOURCE_BUSY`, and everything stays where it was. One held for a
@@ -1373,7 +1375,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `TRASH_LINKED` | `restore` found a link or junction in the trash where toft put none (the slot, its `data`, its `origin.json`); remove the link itself. |
 | `RESTORE_CONFLICT` | `restore` to a place that is taken again; the hint has a free `--as NAME`. |
 | `LAKE_NOT_FOUND` | `restore` of a lake's table whose lake went; restore the lake first. |
-| `TRASH_NOT_EMPTIED` (warning) | `gc` left an item, or part of one, that another program holds open; the next gc removes it. |
+| `TRASH_NOT_EMPTIED` (warning) | `gc` left an item, or part of one, and says why: mostly another program holds a file of it open. The next gc removes it. |
 | `FILE_IN_THE_WAY` | A file sits where a scope's folder, or a group above it, would be. |
 | `RESOURCE_BUSY` | A file to move is open in another program; nothing moved. |
 | `TEMP_MANAGED` | `mark`, `rename`, `move`, `trash` or `path` of a temp scope by its owner. |

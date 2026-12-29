@@ -213,13 +213,41 @@ def locked(monkeypatch):
 
     def lock(folder: Path, error: type[OSError] = PermissionError, code: int = 13) -> None:
         def scandir(path):
-            if os.path.normcase(os.fspath(path)) == os.path.normcase(folder):
+            if paths.same_path(path, folder):  # in Windows' long form too
                 raise error(code, "Access is denied: C:/elsewhere/private", str(path))
             return real(path)
 
         monkeypatch.setattr(os, "scandir", scandir)
 
     return lock
+
+
+@pytest.fixture
+def short_paths(monkeypatch):
+    """Windows as it is by default, whatever this one's setting is: a plain path past its limit
+    is not found, however the system is asked for it, and the long form is. A listing's limit
+    comes sooner, as Python lists `x` by asking for `x\\*.*`. Elsewhere it changes nothing."""
+    if sys.platform != "win32":
+        return
+    import _winapi
+
+    monkeypatch.setattr(paths, "_takes_long_paths", lambda: False)
+
+    def limited(module: Any, name: str, limit: int) -> None:
+        real = getattr(module, name)
+
+        def ask(path, *rest, **kw):
+            if len(os.fspath(path)) >= limit and not os.fspath(path).startswith("\\\\?\\"):
+                raise FileNotFoundError(errno.ENOENT, "path not found", os.fspath(path), 3)
+            return real(path, *rest, **kw)
+
+        monkeypatch.setattr(module, name, ask)
+
+    for name in ("lstat", "stat", "unlink", "remove", "rmdir", "mkdir", "open", "chmod"):
+        limited(os, name, 260)
+    limited(_winapi, "CreateFile", 260)
+    for name in ("listdir", "scandir"):
+        limited(os, name, 257)
 
 
 @pytest.fixture
