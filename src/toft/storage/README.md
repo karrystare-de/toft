@@ -1043,9 +1043,9 @@ full output stays above and in the run's log. With no package in a terminal, `ad
 `remove` ask for one.
 
 **`sync` goes by uv's records, not by the files.** A package of which only the files are gone, deleted
-by hand or by a virus scanner, stays gone: the sync ends well, and the import fails. uv tells of it
-neither in `uv sync --check` nor in `uv pip check` (0.13). `toft storage project_reset SCOPE` makes the
-venv again *(2026-12-30, ticket 99)*.
+by hand or by a virus scanner, stays gone: the sync ends well, and the import fails. No command of
+uv's (0.13) tells of it, so neither can toft. `toft storage project_reset SCOPE` makes the venv again
+*(2026-12-30, ticket 99)*.
 
 **A dry run puts the files back, even after a crash.** uv has no dry run for `add` and
 `remove`, so toft runs uv on the project's own files and puts them back. Before uv starts,

@@ -32,10 +32,13 @@ def load_ahead(names: Iterable[str]) -> None:
 
 def is_newer_on_disk() -> bool:
     """Whether a file of toft's code, or of a plugin's, that this process loaded was changed (or
-    taken away) since it began."""
+    taken away) since it began. A plugin is a package: a module of one file may have such a name too
+    and is the owner's, as a kit is, which the toolkit loads as `toft_kit_NAME`."""
     for name, module in list(sys.modules.items()):
-        file = getattr(module, "__file__", None)
-        if file is None or not (name.partition(".")[0] == "toft" or name.startswith("toft_")):
+        file, top = getattr(module, "__file__", None), name.partition(".")[0]
+        if file is None or not (top == "toft" or top.startswith("toft_")):
+            continue
+        if not hasattr(sys.modules.get(top), "__path__"):
             continue
         try:
             if Path(file).stat().st_mtime > BEGAN:

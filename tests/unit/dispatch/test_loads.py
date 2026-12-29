@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import ast
 import errno
-import importlib
+import importlib.util
+import os
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -140,10 +141,23 @@ def test_what_the_computer_refuses_is_said_as_ever(newer):
 
 def test_a_file_that_an_update_took_away_counts_as_changed(monkeypatch, tmp_path):
     assert not loaded.is_newer_on_disk()
-    gone = ModuleType("toft_gone")
-    gone.__file__ = str(tmp_path / "gone.py")
-    monkeypatch.setitem(sys.modules, "toft_gone", gone)
+    for name, file in {"toft_gone": "__init__.py", "toft_gone.steps": "steps.py"}.items():
+        gone = ModuleType(name)
+        gone.__file__ = str(tmp_path / file)
+        monkeypatch.setitem(sys.modules, name, gone)
+    sys.modules["toft_gone"].__path__ = [str(tmp_path)]
     assert loaded.is_newer_on_disk()
+
+
+def test_a_kit_that_its_owner_changes_is_no_update(monkeypatch, tmp_path):
+    """The toolkit loads a kit's one file under such a name (`toft_toolkit.script`), and a kernel
+    goes on while its owner works on it: a bug it meets then is no update of toft's."""
+    kit = tmp_path / "halves.py"
+    kit.write_text("x = 1", encoding="utf-8")
+    os.utime(kit, (loaded.BEGAN + 60, loaded.BEGAN + 60))
+    spec = importlib.util.spec_from_file_location("toft_kit_halves", kit)
+    monkeypatch.setitem(sys.modules, "toft_kit_halves", importlib.util.module_from_spec(spec))
+    assert not loaded.is_newer_on_disk()
 
 
 def test_a_run_history_that_a_newer_toft_made_says_that(tenant, store):
