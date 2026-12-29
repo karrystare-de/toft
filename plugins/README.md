@@ -150,8 +150,9 @@ duties, so the vault can keep profiles on it (see [the vault README](../src/toft
 - **Say what a form asks for**, with the config's `profile_form()`: each setting its profiles take
   with a help text and an example, those that are required first, and what its secret is in words
   (`the password`; None for a platform that needs none). The console's add and edit forms are made of
-  it (screen 30), and `toft vault add` in a terminal asks for the same. Left out, a form asks for what
-  `profile_settings()` names, and for a secret.
+  it (screen 30), and `toft vault add` in a terminal asks for the same. One of its `more` that may be given
+  in the place of a needed setting says so (`stands_for=("dsn",)` of `host` and of `service`, which do it
+  together); nothing else does. Left out, a form asks for what `profile_settings()` names, and for a secret.
 - **Say which settings there are**, with `profile_settings()`: `return cls.profile_form().helps()` when
   the form names them all. `vault add` and `vault edit` then refuse another at once, with the near
   name. Left out, only the plugin can say so, when the profile is used.

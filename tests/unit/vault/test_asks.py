@@ -37,7 +37,7 @@ class ShopConfig(ConnectorConfig):
                 ProfileSetting("port", "5432 when left out.", "5432"),
             ),
             more=(
-                ProfileSetting("dsn", "host:port/database, instead of them."),
+                ProfileSetting("dsn", "host:port/database, instead of host.", stands_for=("host",)),
                 ProfileSetting("header_NAME", "One more header."),
             ),
             secret="the password",
@@ -103,7 +103,7 @@ def test_a_terminal_asks_for_what_the_platform_needs_and_says_what_is_optional(
         "port (5432 when left out. E.g. 5432) [Enter for none]: ",
     ]
     assert hidden == ["secret (the password) [Enter for none]: "]
-    assert "it may have --settings dsn=VALUE (host:port/database, instead of them)" in out
+    assert "it may have --settings dsn=VALUE (host:port/database, instead of host)" in out
     assert "it may have --settings header_NAME=VALUE (One more header)" in out
     made = shown(cli, "wh3")
     assert made["settings"] == {"host": "db1", "user": "sam", "port": 6543}
@@ -114,7 +114,11 @@ def test_what_is_given_is_not_asked_and_what_is_optional_is_not_then(cli, monkey
     given = ("--platform", "shopdb", "--settings", "dsn=db1:1/x", "--settings", "header_x=a")
     asked = answer_prompts(monkeypatch, "sam")
     assert cli("vault", "add", "wh3", *given, tty=True)[0] == 0
-    assert asked == []  # one of `more` may stand in for what is missing
+    assert asked == ["user (Who logs in): "]  # dsn stands for the host, and for nothing else
+    asked = answer_prompts(monkeypatch, "db1", "sam")
+    given = ("--platform", "shopdb", "--settings", "header_x=a")
+    assert cli("vault", "add", "wh5", *given, tty=True)[0] == 0 and len(asked) == 2
+    asked = answer_prompts(monkeypatch, "sam")
     given = ("--platform", "shopdb", "--settings", '{"host": "01"}')
     code, out, err = cli("vault", "add", "wh4", *given, tty=True)
     assert code == 0 and asked == ["user (Who logs in): "] and "it may have" not in out, err
@@ -202,7 +206,7 @@ def test_platforms_names_what_each_takes_and_one_says_what_each_setting_is(cli):
     assert by["shopdb"]["takes_too"] == "port, dsn, header_NAME"
     assert (by["shopdb"]["secret"], by["onefile"]["secret"]) == ("the password", None)
     code, out, err = cli("vault", "platforms", "shopdb")
-    assert code == 0 and "instead of them" in out and "db2.example" in out, err
+    assert code == 0 and "instead of host" in out and "db2.example" in out, err
     code, out, err = cli("vault", "platforms", "shop")
     assert code != 0 and "Did you mean `shopdb`?" in err
     (settings,) = [f for f in describe(AddParams) if f.name == "settings"]
@@ -250,7 +254,7 @@ def test_an_import_takes_a_profile_with_a_setting_there_is_not_and_says_so(tmp_p
         ("erp-prod", FULL, "name"),
         ("ERPPROD", FULL, "name"),
         ("erp", {**FULL, "host": "proddb01"}, "host"),
-        ("erp", {"dsn": "10.0.0.7:1521/erp.PRODUCTION"}, "dsn"),
+        ("erp", {"dsn": "10.0.0.7:1521/erp.PRODUCTION", "user": "reader"}, "dsn"),
     ],
 )
 def test_a_profile_that_says_prod_and_has_no_tag_is_told_what_the_tag_does(s, name, settings, says):

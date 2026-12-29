@@ -119,8 +119,10 @@ port (5432 when left out. E.g. 5432) [Enter for none]:
 secret (the password) [Enter for none]:
 ```
 
-With some of them given as `--settings`, it asks only for those that are still needed. A pipe, a script and
-`--json` are asked nothing.
+With some of them given as `--settings`, it asks only for those that are still needed. On oracle `host` and
+`service` together stand for `dsn`, on postgres `dsn` for `host` and `database`: with `host=db1` alone an
+oracle profile still lacks its `service` and its `user`. The console's form goes by the same rule. A pipe, a
+script and `--json` are asked nothing.
 
 **Connector values** are tested by the plugin that provides the platform
 (`<module>.connector_schema`): a wrong key is `INVALID_CONFIG`, with the close field when

@@ -403,6 +403,9 @@ class ProfileSetting:
     help: str = ""
     example: str = ""
     required: bool = False
+    # the needed settings that it stands for, together with the others that say so: `host` and
+    # `service` for `dsn`. What says nothing here stands for none
+    stands_for: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)

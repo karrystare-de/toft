@@ -163,13 +163,17 @@ def check_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def lacking(form: Mapping[str, Any], settings: Mapping[str, Any]) -> list[str]:
-    """The settings that a platform's form needs and `settings` has not. One of its `more` may stand
-    in for any of them (`host` with `service` for `dsn`), so with one of those none is missed: the
-    console's form goes by the same rule."""
-    if any(_is_given(settings, one["name"]) for one in form["more"]):
-        return []
-    needed = (one["name"] for one in form["settings"] if one["required"])
-    return [name for name in needed if not _is_given(settings, name)]
+    """The settings that a platform's form needs and `settings` has not. Those that stand for one do
+    so together (`host` and `service` for `dsn`): with one of them given, the rest of them is
+    missing. The console's form goes by the same rule: `lacks.json` holds what both say."""
+    found: list[str] = []
+    for one in form["settings"]:
+        if not one["required"] or _is_given(settings, one["name"]):
+            continue
+        for_it = [other["name"] for other in form["more"] if one["name"] in other["stands_for"]]
+        left = [name for name in for_it if not _is_given(settings, name)]
+        found += [one["name"]] if left == for_it else left
+    return list(dict.fromkeys(found))
 
 
 def _is_given(settings: Mapping[str, Any], name: str) -> bool:

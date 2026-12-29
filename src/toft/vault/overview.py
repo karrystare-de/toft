@@ -249,10 +249,12 @@ class Asks(_PageRead):
         profile = Profile(name=p.name or "new", platform=p.platform, settings=p.settings)
         _, form = self.check_new(profile, secret=None, empty_secret_hint="")
         lacks = lacking(form, p.settings)
+        # what is optional is asked of one of which nothing is given yet
+        optional = [one["name"] for one in form["settings"] if not (p.settings or one["required"])]
+        by = {one["name"]: one for one in (*form["settings"], *form["more"])}
         wanted = [
-            {"name": one["name"], "help": _said(one), "required": one["required"]}
-            for one in form["settings"]
-            if one["name"] in lacks or not (p.settings or one["required"])
+            {"name": name, "help": _said(by[name]), "required": name in lacks}
+            for name in (*lacks, *optional)
         ]
         secret = form["secret"]
         asks = {"settings": wanted, "secret": None if secret is None else {"help": secret}}

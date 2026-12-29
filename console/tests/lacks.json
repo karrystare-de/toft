@@ -1,0 +1,16 @@
+[
+  ["sftp", { "base_dir": "/in" }, ["host", "user"]],
+  ["http", { "login": "basic", "user": "bob" }, ["base_url"]],
+  ["http", { "header_accept": "text/csv" }, ["base_url"]],
+  ["owa", { "login_url": "https://x.example" }, ["mailbox", "tenant_id", "client_id"]],
+  ["oracle", {}, ["dsn", "user"]],
+  ["oracle", { "port": "1521" }, ["dsn", "user"]],
+  ["oracle", { "host": "db1" }, ["service", "user"]],
+  ["oracle", { "service": "ERP", "user": "reader" }, ["host"]],
+  ["oracle", { "host": "db1", "service": "ERP" }, ["user"]],
+  ["oracle", { "host": "db1", "service": "ERP", "user": "reader" }, []],
+  ["postgres", { "host": "db1" }, ["database", "user"]],
+  ["postgres", { "dsn": "db1/shop" }, ["user"]],
+  ["postgres", { "dsn": "db1/shop", "user": "reader" }, []],
+  ["sqlite", {}, ["path"]]
+]

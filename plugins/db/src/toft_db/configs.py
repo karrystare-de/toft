@@ -83,9 +83,13 @@ class OracleConfig(ConnectorConfig):
                 ProfileSetting("user", _READER, "toft_reader", required=True),
             ),
             more=(
-                ProfileSetting("host", "The server, with `service`, instead of dsn."),
+                ProfileSetting(
+                    "host", "The server, with `service`, instead of dsn.", stands_for=("dsn",)
+                ),
                 ProfileSetting("port", "1521 when left out."),
-                ProfileSetting("service", "The database's service name, with `host`."),
+                ProfileSetting(
+                    "service", "The database's service name, with `host`.", stands_for=("dsn",)
+                ),
             ),
             secret="the password",
         )
@@ -133,7 +137,13 @@ class PostgresConfig(ConnectorConfig):
                 ProfileSetting("user", _READER, "toft_reader", required=True),
                 ProfileSetting("port", "5432 when left out.", "5432"),
             ),
-            more=(ProfileSetting("dsn", "host:port/database, instead of the three."),),
+            more=(
+                ProfileSetting(
+                    "dsn",
+                    "host:port/database, instead of the three.",
+                    stands_for=("host", "database"),
+                ),
+            ),
             secret="the password",
         )
 

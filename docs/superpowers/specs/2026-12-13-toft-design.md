@@ -4458,7 +4458,10 @@ and the end-to-end secret path are Task 17b.
   (`ConnectorConfig.profile_form()`): the settings its profiles take, each with a help text and an
   example, and its secret in words, so that no page has a table of platforms *(ticket 97)*. A terminal
   asks for the same, `vault platforms` lists it, and each platform of toft's own names all its settings,
-  so `vault.add` and `vault.edit` refuse another at once *(2026-12-29, ticket 99)*. An unowned platform is `PROFILE_PLATFORM_UNOWNED`, with the
+  so `vault.add` and `vault.edit` refuse another at once *(2026-12-29, ticket 99)*. A setting that stands for
+  one that is needed says for which (`stands_for`: `host` and `service`, together, for `dsn`), and by that
+  one rule the terminal, `lacks`, the overview and the page's form say what is missing *(2026-12-29, ticket
+  99)*. *Rejected:* any of a form's `more` for a stand-in: a `base_dir` then hid that the host is missing. An unowned platform is `PROFILE_PLATFORM_UNOWNED`, with the
   close name and the platforms there are. The internal `echo` plugin owns platform `echo`
   (`EchoConnector`), for tests.
 - **Connector fields are tuning knobs, so each has a default.** A profile may leave every

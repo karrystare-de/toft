@@ -16563,13 +16563,15 @@
                 "name": "fallback",
                 "help": "",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": []
               },
               {
                 "name": "show",
                 "help": "",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": []
               }
             ],
             "more": [],
@@ -16586,19 +16588,22 @@
                 "name": "mailbox",
                 "help": "The mailbox's address.",
                 "example": "reports@shop.example",
-                "required": true
+                "required": true,
+                "stands_for": []
               },
               {
                 "name": "server",
                 "help": "Your own Exchange server.",
                 "example": "mail.example",
-                "required": true
+                "required": true,
+                "stands_for": []
               },
               {
                 "name": "user",
                 "help": "Who logs in, DOMAIN\\USER.",
                 "example": "SHOP\\reports",
-                "required": true
+                "required": true,
+                "stands_for": []
               }
             ],
             "more": [],
@@ -16632,13 +16637,15 @@
                 "name": "base_url",
                 "help": "What every call's path is added to.",
                 "example": "https://api.example/v2",
-                "required": true
+                "required": true,
+                "stands_for": []
               },
               {
                 "name": "login",
                 "help": "How the secret is sent: none, bearer, basic, api_key_header or oauth_client.",
                 "example": "bearer",
-                "required": false
+                "required": false,
+                "stands_for": []
               }
             ],
             "more": [
@@ -16646,37 +16653,43 @@
                 "name": "user",
                 "help": "Who logs in, for login basic.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": []
               },
               {
                 "name": "login_header",
                 "help": "The key's header, for login api_key_header.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": []
               },
               {
                 "name": "client_id",
                 "help": "The app, for login oauth_client.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": []
               },
               {
                 "name": "login_url",
                 "help": "Where it asks for a token, for login oauth_client.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": []
               },
               {
                 "name": "scope",
                 "help": "What it asks for, for login oauth_client.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": []
               },
               {
                 "name": "header_NAME",
                 "help": "One more header for each request, NAME its name.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": []
               }
             ],
             "secret": "the key, token or password"
@@ -16711,7 +16724,8 @@
                 "name": "timeout",
                 "help": "",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": []
               }
             ],
             "more": [],
@@ -16728,13 +16742,15 @@
                 "name": "dsn",
                 "help": "host:port/service, or a TNS alias. It never holds a login.",
                 "example": "db1.example:1521/ORCL",
-                "required": true
+                "required": true,
+                "stands_for": []
               },
               {
                 "name": "user",
                 "help": "Best a login that may only read.",
                 "example": "toft_reader",
-                "required": true
+                "required": true,
+                "stands_for": []
               }
             ],
             "more": [
@@ -16742,19 +16758,26 @@
                 "name": "host",
                 "help": "The server, with `service`, instead of dsn.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [
+                  "dsn"
+                ]
               },
               {
                 "name": "port",
                 "help": "1521 when left out.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": []
               },
               {
                 "name": "service",
                 "help": "The database's service name, with `host`.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [
+                  "dsn"
+                ]
               }
             ],
             "secret": "the password"
@@ -16801,25 +16824,29 @@
                 "name": "mailbox",
                 "help": "The mailbox's address.",
                 "example": "reports@shop.example",
-                "required": true
+                "required": true,
+                "stands_for": []
               },
               {
                 "name": "tenant_id",
                 "help": "The organisation's directory: its id, or its domain.",
                 "example": "shop.example",
-                "required": true
+                "required": true,
+                "stands_for": []
               },
               {
                 "name": "client_id",
                 "help": "The app registered in it.",
                 "example": "",
-                "required": true
+                "required": true,
+                "stands_for": []
               },
               {
                 "name": "login",
                 "help": "oauth_client when left out, or oauth_device.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": []
               }
             ],
             "more": [
@@ -16827,13 +16854,15 @@
                 "name": "login_url",
                 "help": "Where one signs in, in another Microsoft cloud.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": []
               },
               {
                 "name": "graph_url",
                 "help": "Where Graph is, in another Microsoft cloud.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": []
               }
             ],
             "secret": "the app's client secret"
@@ -16872,25 +16901,29 @@
                 "name": "host",
                 "help": "The server.",
                 "example": "db2.example",
-                "required": true
+                "required": true,
+                "stands_for": []
               },
               {
                 "name": "database",
                 "help": "The database on it.",
                 "example": "shop",
-                "required": true
+                "required": true,
+                "stands_for": []
               },
               {
                 "name": "user",
                 "help": "Best a login that may only read.",
                 "example": "toft_reader",
-                "required": true
+                "required": true,
+                "stands_for": []
               },
               {
                 "name": "port",
                 "help": "5432 when left out.",
                 "example": "5432",
-                "required": false
+                "required": false,
+                "stands_for": []
               }
             ],
             "more": [
@@ -16898,7 +16931,11 @@
                 "name": "dsn",
                 "help": "host:port/database, instead of the three.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [
+                  "host",
+                  "database"
+                ]
               }
             ],
             "secret": "the password"
@@ -16933,25 +16970,29 @@
                 "name": "host",
                 "help": "The server.",
                 "example": "sftp.example",
-                "required": true
+                "required": true,
+                "stands_for": []
               },
               {
                 "name": "user",
                 "help": "Who logs in.",
                 "example": "reports",
-                "required": true
+                "required": true,
+                "stands_for": []
               },
               {
                 "name": "fingerprint",
                 "help": "The server's key. Leave it out: the first test shows it, to compare and set.",
                 "example": "SHA256:…",
-                "required": false
+                "required": false,
+                "stands_for": []
               },
               {
                 "name": "port",
                 "help": "22 when left out.",
                 "example": "22",
-                "required": false
+                "required": false,
+                "stands_for": []
               }
             ],
             "more": [
@@ -16959,7 +17000,8 @@
                 "name": "base_dir",
                 "help": "The folder paths start from, if not the login's own.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": []
               }
             ],
             "secret": "the password or a private key"
@@ -16982,7 +17024,8 @@
                 "name": "path",
                 "help": "The full path of the file. It has no user and no password.",
                 "example": "C:/data/app.db",
-                "required": true
+                "required": true,
+                "stands_for": []
               }
             ],
             "more": [],
@@ -29443,9 +29486,9 @@
             "line": "profile",
             "state": "there",
             "command": "toft --tenant mill vault add",
-            "lacks": "erp (no secret yet)",
+            "lacks": "erp (no user or secret yet)",
             "names": [
-              "erp (oracle, dev, no secret yet)"
+              "erp (oracle, dev, no user or secret yet)"
             ],
             "type": null,
             "total": 1,
@@ -29533,9 +29576,9 @@
             "line": "profile",
             "state": "there",
             "command": "toft --tenant mill vault add",
-            "lacks": "erp (no secret yet)",
+            "lacks": "erp (no user or secret yet)",
             "names": [
-              "erp (oracle, dev, no secret yet)"
+              "erp (oracle, dev, no user or secret yet)"
             ],
             "type": null,
             "total": 1,
@@ -29610,9 +29653,9 @@
             "line": "profile",
             "state": "there",
             "command": "toft --tenant mill vault add",
-            "lacks": null,
+            "lacks": "erp (no user yet)",
             "names": [
-              "erp (oracle, dev)"
+              "erp (oracle, dev, no user yet)"
             ],
             "type": null,
             "total": 1,
@@ -29687,9 +29730,9 @@
             "line": "profile",
             "state": "there",
             "command": "toft --tenant mill vault add",
-            "lacks": null,
+            "lacks": "erp (no user yet)",
             "names": [
-              "erp (oracle, dev)"
+              "erp (oracle, dev, no user yet)"
             ],
             "type": null,
             "total": 1,
