@@ -157,7 +157,8 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 - **A program that shows a text before it changes it** gives what it read as `was`: `work.update` of a
   description that says something else by now is `DESCRIPTION_CHANGED`, and `work.initiative_update` of
   a goal `GOAL_CHANGED`. Nothing changes then. Without `was`, as you type it, it always goes through.
-  What is typed on a page and not saved is kept by `artifacts.draft`, and the undo of `create` is
+  A new title, date or person to wait for always does, and the answer's own `was` has what each said
+  before. What is typed on a page and not saved is kept by `artifacts.draft`, and the undo of `create` is
   refused while there is some.
 - **Subtasks** go one level deep: a subtask of a subtask is `SUBTASK_DEPTH`. `work list` shows them
   with their task (`2` of `5`), and as lines of their own when you ask for a due date, a title or
