@@ -262,6 +262,17 @@ def test_what_a_snippet_holds_never_hides_its_hit_as_it_is_escaped():
     assert "**Ito**" in repr(Rows([{"snippet": text}]))
 
 
+@pytest.mark.parametrize("before", range(12))
+def test_a_snippet_is_never_cut_within_what_an_escape_writes_out(before):
+    """A joiner (of a family, say) is written out as `\\u200d`: a cell began with `200d` alone."""
+    family = "\U0001f469\u200d\U0001f469\u200d\U0001f466"
+    text = f"{family * 3}{'a' * before} **zebra** {family * 3}{'a' * before}"
+    cell = repr(Rows([{"snippet": text}])).splitlines()[1]
+    assert "**zebra**" in cell and len(cell) <= 40
+    left = cell.replace("\\u200d", "")
+    assert not set(left) - set(f"{family}a…*zebra "), cell
+
+
 def test_a_fetched_column_called_snippet_is_a_column():
     text = "a" * 60 + " **b** c"
     assert table_text(pa.table({"snippet": [text]})).splitlines()[1] == "a" * 39 + "…"

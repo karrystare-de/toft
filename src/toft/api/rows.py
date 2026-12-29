@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 HTML_ROWS = 50  # a notebook shows at most this many rows, and says how many more there are
 TEXT_WIDTH = 40  # a plain table cuts a longer cell
 SNIPPET = "snippet"  # what every search calls the text around its hit
+HIT_WIDTH = 12  # and one no further than to this, however long its escapes are
 HTML_WIDTH = 200  # ... and so does a notebook's table of fetched rows, which has more room
 # a declared column's Python type, as Arrow types it (`Handler.tables`); a list is of strings,
 # and a dict (keyed by names a call chooses, so with no fixed fields) is compact JSON text, as a
@@ -73,10 +74,18 @@ def _short(value: Any, width: int = TEXT_WIDTH) -> str:
 
 def _around_hit(value: Any) -> str:
     """The snippet of a search as `_short` gives a value, cut around its hit: at its beginning
-    alone nobody sees what was found. Escaped first, as that makes it longer."""
+    alone nobody sees what was found. An escape makes it longer, so it is cut to fewer letters until
+    it fits: once it was written out, a cut would leave half an escape."""
     from toft.core.search import narrowed  # searches alone have one
 
-    return narrowed(visible(value), TEXT_WIDTH) if isinstance(value, str) else _short(value)
+    if not isinstance(value, str):
+        return _short(value)
+    cut = ""
+    for width in range(TEXT_WIDTH, HIT_WIDTH - 1, -1):
+        cut = visible(narrowed(value, width))
+        if len(cut) <= TEXT_WIDTH:
+            break
+    return cut
 
 
 def columns(rows: Sequence[Mapping[str, Any]]) -> list[str]:
