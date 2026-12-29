@@ -46,7 +46,9 @@ toft --help                    # every command group and its operations
   repeated flag (`--kit a --kit b`), or one JSON list (`--kit '["a", "b"]'`). A mapping
   field with text keys takes `--settings KEY=VALUE` once per key, each VALUE read as JSON
   only when it reads back the same (`1521`, `true` and `[1,2]` do; `3.10`, `01` and `True`
-  stay text), or one JSON object (`--settings '{"host": "db1"}'`). Explain's `--params` is
+  stay text), or one JSON object (`--settings '{"host": "db1"}'`). An option that is JSON alone
+  (`--csv '{"delimiter": ";"}'`) is typed `--csv '{\"delimiter\": \";\"}'` in Windows PowerShell
+  5.1, which takes plain double quotes out: the refusal there says so. Explain's `--params` is
   such a field: its KEY=VALUE flags merge, before and after OPERATION
   (`src/toft/runtimes/README.md`, "Explain").
 - **A file** (an operation that takes `FileSource`) is one `DIR/NAME` word, split at its

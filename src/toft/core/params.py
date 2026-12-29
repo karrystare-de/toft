@@ -39,6 +39,7 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.paths import home_hidden
 from toft.core.redact import REDACTED, is_secret_name, redact
 from toft.core.scoped_paths import Outside, OutsidePath, OutsidePlacement, scope_path
+from toft.core.shell import quotes_lost
 
 # CLI numbers are ASCII: int() and float() would also take `١`, `1_000` and spaces.
 _INT_TEXT = re.compile(r"[+-]?[0-9]+")
@@ -532,7 +533,7 @@ def cli_mismatch(text: str, annotation: Any) -> str | None:
     return None if matches_type(value, annotation) else f"expected {type_text(annotation)}"
 
 
-def _cli_hint(field: dataclasses.Field[Any], annotation: Any) -> str:
+def _cli_hint(field: dataclasses.Field[Any], annotation: Any, given: Any) -> str:
     """The hint for CLI text that is not the field's type, when the CLI spells it its own
     way or an example helps (a whole number: the field's default, when it is one); ""
     otherwise. A positional field has no flag to name: the word itself is given."""
@@ -551,7 +552,8 @@ def _cli_hint(field: dataclasses.Field[Any], annotation: Any) -> str:
         )
     candidates = union_members(annotation)
     if any(_is_container(a, Mapping) for a in candidates):
-        return f"Pass `{key}` as JSON, e.g. {flag}'{{\"k\": 1}}'."
+        example = f"{flag}'{{\"k\": 1}}'"
+        return f"Pass `{key}` as JSON, e.g. {example}.{quotes_lost(given, example)}"
     if bool in candidates:
         return f"Set `{key}` to one of: true/false/yes/no/1/0."
     if float in candidates:
@@ -686,7 +688,7 @@ def _read(
             if matches_type(value, hints[key]):
                 values[key] = value
             else:
-                cli = _cli_hint(fields[key], hints[key]) if from_cli else ""
+                cli = _cli_hint(fields[key], hints[key], raw[key]) if from_cli else ""
                 refuse(
                     key,
                     Wrong.TYPE,

@@ -14,6 +14,7 @@ from typing import Any
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import nested_too_deep, too_deep
 from toft.core.redact import holds_credential, is_secret_name
+from toft.core.shell import quotes_lost
 from toft_lookups.params import SetParams
 
 MAX_VALUE_BYTES = 1024 * 1024
@@ -71,10 +72,11 @@ def decode(text: str) -> Any:
     except RecursionError:
         raise too_deep(SetParams, "data") from None
     except ValueError:
+        example = """--json-value '{"704": "VND"}'"""
         raise _invalid(
             "the value is not JSON text",
-            'Give JSON, e.g. --json-value \'{"704": "VND"}\' (in Python, pass the value '
-            "itself); without --json-value the text is kept as it is.",
+            f"Give JSON, e.g. {example} (in Python, pass the value itself); without --json-value "
+            f"the text is kept as it is.{quotes_lost(text, example)}",
         ) from None
     if nested_too_deep(value):
         raise too_deep(SetParams, "data")

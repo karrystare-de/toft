@@ -3746,7 +3746,8 @@ Maintenance operations, list size, recent runs, completion.
   OPERATION's own call: `Session._shortcuts` goes into a `params_of` field's dict with the
   named operation's fields (the CLI and the Python API alike). A required param it lacks is
   asked for in a terminal. Plain words need no quotes, so one line runs in bash, cmd.exe and
-  PowerShell 5.1. `--params` stays the fallback (as Task 14 kept JSON next to the portable
+  PowerShell 5.1. (JSON that has lost its double quotes there is refused with the form that keeps
+  them, `'{\"k\": 1}'`: `toft.core.shell.quotes_lost` *(2026-12-29, ticket 99)*.) `--params` stays the fallback (as Task 14 kept JSON next to the portable
   forms): `KEY=VALUE`, repeated and merged, before or after OPERATION, or one JSON object
   (ticket 28 review: a repeat kept only the last), but not with its flags (`INVALID_ARGS`). The Python API takes the dict:
   `runtimes.explain(operation, params={...})`. Completion offers OPERATION's flags after it.
