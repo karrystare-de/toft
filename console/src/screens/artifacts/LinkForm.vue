@@ -7,18 +7,19 @@ import { type Came, useForm } from '../../forms'
 import { useOwnKeys } from '../../keys'
 import { visible } from '../../text'
 import ArtifactPicker from './ArtifactPicker.vue'
+import { type Picked, useNameNow } from './picked'
 import type { Artifact } from './shapes'
 
 const props = defineProps<{ level: string; artifact: Pick<Artifact, 'id' | 'name'>; types: string[]; add: (type: string, target: { id: string; name: string }) => Promise<Came> }>()
 const emit = defineEmits<{ cancel: [] }>()
 useOwnKeys()
-interface One { id: string; name: string; type: string; read_only: boolean }
 const form = useForm({
   level: props.level, form: 'artifacts.link', of: props.artifact.id, name: `a link of ${visible(props.artifact.name)}`,
-  begins: () => ({ type: 'related_to', typed: '', target: null as One | null }), close: () => { emit('cancel') },
+  begins: () => ({ type: 'related_to', typed: '', target: null as Picked | null }), close: () => { emit('cancel') },
 })
 const { now } = form
-const cannot = computed(() => (form.going ? 'It is on its way' : now.target ? null : 'Pick what it links to'))
+const looking = useNameNow(props.level, () => form.turn, () => now.target)
+const cannot = computed(() => (form.going ? 'It is on its way' : looking.value ? 'toft looks up its name' : now.target ? null : 'Pick what it links to'))
 const add = () => {
   const { type, target } = now
   if (target) void form.send(() => props.add(type, { id: target.id, name: target.name }), { what: `The link to ${visible(target.name)}`, done: 'added' })
