@@ -21,6 +21,7 @@ const there = ref('Plan') // what the thing says that the form changes
 const of = ref('one')
 const level = ref('acme')
 const typesOn = ref(false) // it changes the text of one thing
+const hides = ref('') // what the thing itself says in the field that is typed hidden
 interface Says { title: string; about: string; kind: string; secret: string }
 let store: Store<Says> | undefined // where the form keeps it, when that is not with the others
 const Form = defineComponent({
@@ -29,7 +30,7 @@ const Form = defineComponent({
   setup(_, { emit }) {
     const form = useForm({
       level: level.value, form: 'a.form', of: of.value, typesOn: typesOn.value, store, name: 'a new thing',
-      begins: () => ({ title: there.value, about: '', kind: 'note', secret: '' }), close: () => { emit('close') },
+      begins: () => ({ title: there.value, about: '', kind: 'note', secret: hides.value }), close: () => { emit('close') },
     })
     const { now } = form
     const press = () => void form.send(() => new Promise<Came>((said) => { sent.push({ title: now.title, secret: now.secret, said }) }), { what: `“${now.title}”`, done: 'made' })
@@ -56,6 +57,7 @@ beforeEach(() => {
   app.mount(document.body.appendChild(document.createElement('div')))
 })
 afterEach(() => {
+  hides.value = ''
   app?.unmount()
   forgetForms()
   hide()
@@ -462,6 +464,15 @@ describe('what is typed hidden is in nothing that is kept', () => {
     if (keeps) expect(keptNow()).toContain(keeps)
     else expect(keptNow()).toBe('[]')
     expect(notice.value?.text ?? '').not.toContain(SECRET)
+  })
+  it.each(['Esc', 'Esc, refused'])('nor what the thing itself says there, by %s', async (how) => {
+    hides.value = SECRET
+    await begin()
+    await type('title', 'Mine')
+    if (how !== 'Esc') await press('Ctrl+Enter')
+    await press('Escape')
+    if (how !== 'Esc') await answer(no)
+    expect([keptNow().includes('Mine'), keptNow().includes(SECRET)]).toEqual([true, false])
   })
   it('and the form says that it is missing, also of one that was put aside', async () => {
     await begin()

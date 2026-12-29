@@ -187,6 +187,7 @@ describe('a field that is gone', () => {
     if (change) { // it is the next one's
       await vi.waitFor(async () => { await settled(); expect(page.the('.notice', '').textContent).toContain('Saved trip as rev 1') })
       expect([at(), page.all<HTMLInputElement>('dialog input')[0]?.value, page.all('dialog').length]).toEqual(['/l/acme/queries', '', 1])
+      expect(page.the('.notice', '').textContent).toContain('Open it')
       expect([EditorView.findFromDOM(box() as HTMLElement)?.state.doc.toString(), document.activeElement?.className]).toEqual([next, 'sql'])
       return
     }

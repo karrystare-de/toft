@@ -165,6 +165,21 @@ describe('what is typed hidden in a real form', () => {
     expect(inBox(page)).toEqual(['orders'])
     expect(form(page)).toContain('but for what is typed hidden: type that again')
   })
+  it('of an operation is in the form no longer once the call has it, while its reader waits there for the end', async () => {
+    const page = await scopes({ ms: 1000 })
+    const its = formOf('storage.create')
+    page.answers[`${LEVEL}/commands/storage.create`] = { ...its, dry_run: false, fields: its.fields.map((one) => (one.name === 'scope' ? one : { ...one, secret: one.kind === 'text' })) }
+    await page.press('Escape')
+    await again(page)
+    await page.fill('scope', 'orders')
+    await page.click(page.the('dialog button', 'Options'))
+    await hides(page)
+    await page.press('Ctrl+Enter')
+    await later(100)
+    expect(secrets(page).every(({ value }) => value === SECRET)).toBe(true)
+    await later(1200)
+    expect([page.all('dialog').length, secrets(page).filter(({ value }) => value)]).toEqual([1, []])
+  })
   it('and a param that run history does not keep is as one that is hidden', async () => {
     const [run, rerun] = [REAL.run.succeeded, madeOf('asks')]
     const [name] = rerun.again.map(({ field }) => field) as [string]
