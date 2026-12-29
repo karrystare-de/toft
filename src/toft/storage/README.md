@@ -1041,6 +1041,11 @@ command that fails is `UV_FAILED` (`SYNC_FAILED` for the sync) with the code and
 full output stays above and in the run's log. With no package in a terminal, `add` and
 `remove` ask for one.
 
+**`sync` goes by uv's records, not by the files.** A package of which only the files are gone, deleted
+by hand or by a virus scanner, stays gone: the sync ends well, and the import fails. uv tells of it
+neither in `uv sync --check` nor in `uv pip check` (0.13). `toft storage project_reset SCOPE` makes the
+venv again *(2026-12-30, ticket 99)*.
+
 **A dry run puts the files back, even after a crash.** uv has no dry run for `add` and
 `remove`, so toft runs uv on the project's own files and puts them back. Before uv starts,
 it copies `pyproject.toml` and `uv.lock`, then a marker, into
