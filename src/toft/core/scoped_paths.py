@@ -364,19 +364,20 @@ def rename_over(source: str | os.PathLike[str], to: str | os.PathLike[str]) -> N
     from ctypes import wintypes
 
     name = os.fspath(to)
+    units = len(name.encode("utf-16-le", "surrogatepass")) // 2  # an emoji is two of them
 
     class Rename(ctypes.Structure):  # FILE_RENAME_INFO
         _fields_ = [
             ("flags", wintypes.DWORD),
             ("folder", wintypes.HANDLE),
             ("bytes", wintypes.DWORD),
-            ("name", wintypes.WCHAR * (len(name) + 1)),
+            ("name", wintypes.WCHAR * (units + 1)),
         ]
 
     set_info = ctypes.WinDLL("kernel32", use_last_error=True).SetFileInformationByHandle
     set_info.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
     set_info.restype = wintypes.BOOL
-    asked = Rename(_REPLACE_AS_IT_IS, None, len(name) * 2, name)
+    asked = Rename(_REPLACE_AS_IT_IS, None, units * 2, name)
     handle = _winapi.CreateFile(
         os.fspath(source), _DELETE | _SYNCHRONIZE, _SHARE_ALL, 0, _winapi.OPEN_EXISTING,
         _FILE_FLAG_OPEN_REPARSE_POINT, 0,

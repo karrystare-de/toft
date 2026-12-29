@@ -571,6 +571,27 @@ def test_a_staged_link_goes_in_as_the_link(work, outside, tmp_path):
     assert target.is_symlink() and not os.path.lexists(tmp_path / "link")
 
 
+@on_windows
+@pytest.mark.parametrize(
+    "letters", ["\N{GRINNING FACE}", "\N{ROCKET}\N{GRINNING FACE}", "\u65e5", "\ud83d"]
+)
+def test_a_read_only_file_is_replaced_whatever_is_in_its_name(work, tmp_path, letters):
+    """Windows counts an emoji as two letters. It reads a name up to the zero after it: without one
+    the new file has what comes next in the memory in its name, and the old one stays. That is not
+    zero at one length in four."""
+    staged = tmp_path / "staged.csv"
+    names = [f"{'x' * more}{letters}.csv" for more in range(4)]
+    before = sorted(p.name for p in (work / "raw").iterdir())
+    for name in names:
+        staged.write_bytes(b"new")
+        target = work / "raw" / name
+        target.write_bytes(b"old")
+        target.chmod(stat.S_IREAD)
+        scoped_paths.rename_over(staged, target)
+        assert target.read_bytes() == b"new" and not staged.exists()
+    assert sorted(p.name for p in (work / "raw").iterdir()) == sorted([*before, *names])
+
+
 def cant(source, to) -> None:
     """`rename_over` on a disk that has no such rename."""
     raise OSError(errno.EINVAL, "never", os.fspath(source), 87, os.fspath(to))
