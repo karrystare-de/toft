@@ -1345,6 +1345,8 @@ class OutsidePath(_Guarded):
 
     def __init__(self, given: str | os.PathLike[str]) -> None:
         self.given = os.fspath(given)
+        if sys.platform == "win32":  # Explorer copies a path in quotes, which no name there holds
+            self.given = self.given.strip('"')
         self._folder, self._root, self._parts = Path(), "", ()
         self._home: Path | None = None  # None until the Dispatcher binds it
         self._placement: OutsidePlacement | None = None  # a runtime's binding
@@ -1360,7 +1362,9 @@ class OutsidePath(_Guarded):
         made._root = real_path(made._folder)
         made._home, made._own, made._label = home, own, label
         made._use = use or Outside()
-        made._refuse_hard_link(made._real())
+        real = made._real()
+        made._refuse_closed(real)
+        made._refuse_hard_link(real)
         return made
 
     def is_bound(self) -> bool:
@@ -1430,6 +1434,20 @@ class OutsidePath(_Guarded):
                 "Give a path outside TOFT_HOME; a scope's files are reached with storage "
                 "(toft storage path SCOPE PATH), and personal's with s.personal.",
             )
+
+    def _refuse_closed(self, real: Path) -> None:
+        """Refuse what nobody can say of whether it is there: every use would call it missing."""
+        try:
+            os.stat(real)
+        except PermissionError:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "FOLDER_CLOSED",
+                f"`{self._label}` is in a folder that your account may not look into",
+                "Open that folder to your account, or give a path in another one.",
+            ) from None
+        except OSError:
+            pass  # not there, or opening it says what is wrong
 
     def _beyond(self, message: str) -> HandlerError:
         return HandlerError(

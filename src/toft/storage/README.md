@@ -233,6 +233,9 @@ toft storage copy-in work/q3 D:/drop/today --mode move            # take it out 
 `--path` is where it goes, its new name with it; one that ends in `/` is the folder to put it in,
 made if it is not there, and the source keeps its own name in it.
 
+No terminal of Windows expands `*.csv`: give the folder, or one file at a time. A path may keep the
+quotes that Explorer's "Copy as path" puts around it.
+
 The source is an `OutsidePath`: one inside `TOFT_HOME` is `INSIDE_TOFT_HOME`, one in another
 tenant's folder `OTHER_TENANT_PATH`. A scope's files are given as `SCOPE:PATH` and read in
 any scope, at that scope's level, whatever the working folder (inside `TOFT_HOME` too): a
@@ -1376,7 +1379,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `LAKE_FOLDER_NOT_EMPTY` | A lake created where files already are. |
 | `PATH_OUTSIDE_SCOPE` | A path that leaves its scope (`..`, a root, a drive, a link out). |
 | `PATH_READ_ONLY`, `PERSONAL_READ_ONLY` | A write through a path given to read, or into personal from a tenant session. |
-| `FILE_NOT_FOUND` | `trash` of a path that is not there; the hint has the closest name; a staged file that is gone. |
+| `FILE_NOT_FOUND` | `trash` of a path that is not there; the hint has the closest name; a staged file that is gone; the source of `copy_in` that is not there, or can't be (a pattern, a name of 300 letters). |
 | `FILE_EXISTS` | `write_file`, `mkdir` or `copy_in` onto a file that exists (`--if-exists fail`); the hint has free names. |
 | `NOT_A_FOLDER` | A file sits where a folder of the path must be; the message names it. Or `browse` of a file. |
 | `NOT_STAGED` | `staged` is not a file in one of the session's temp scopes (its own, or a finished job's it took over). |

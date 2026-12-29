@@ -725,6 +725,17 @@ def test_a_write_that_can_not_begin_leaves_nothing(work):
 FOLDER_TO_WRITE = Outside(folder=True, write=True)
 
 
+def test_an_outside_path_in_a_closed_folder_is_not_called_missing(home, tmp_path, close):
+    """Each use would say that no such file is there."""
+    theirs = tmp_path / "theirs"
+    theirs.mkdir()
+    (theirs / "a.csv").write_bytes(b"a")
+    assert bound(theirs / "a.csv").read_bytes() == b"a"
+    close(theirs)
+    e = refused("FOLDER_CLOSED", bound, theirs / "a.csv")
+    assert e.message == "`source` is in a folder that your account may not look into"
+
+
 def bound(given: str | Path, own: str = "acme", use: Outside = FOLDER_TO_WRITE) -> OutsidePath:
     from toft.core.tenant import toft_home
 

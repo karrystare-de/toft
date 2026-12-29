@@ -636,7 +636,7 @@ def locate(home: Path, own: str, path: Path, cache: Listing | None = None) -> Pl
     real = resolved(path)
     tail: list[str] = []  # the parts that do not exist, outermost first, as given
     cur = real
-    while not cur.exists() and cur != cur.parent:
+    while not _is_seen(cur) and cur != cur.parent:
         tail.insert(0, cur.name)
         cur = cur.parent
     if not home.exists():
@@ -654,6 +654,17 @@ def locate(home: Path, own: str, path: Path, cache: Listing | None = None) -> Pl
                 folder = folder / names[-1]
             return _interpret([*names, *tail], own, insensitive)
     return Place("outside")
+
+
+def _is_seen(path: Path) -> bool:
+    """False also where this person may not look, or where no name is that long: the folder that it
+    would be in tells its place as well."""
+    try:
+        return path.exists()
+    except OSError as exc:
+        if isinstance(exc, PermissionError) or exc.errno == errno.ENAMETOOLONG:
+            return False
+        raise
 
 
 def _interpret(names: list[str], own: str, insensitive: bool) -> Place:

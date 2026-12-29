@@ -510,6 +510,23 @@ def test_a_file_s_folder_is_made_when_it_alone_is_missing(tmp_path):
 # -- a folder that is closed to its person ---------------------------------------------------------
 
 
+def test_what_is_in_a_closed_folder_lies_where_its_folder_does(home, tmp_path, close):
+    """Nobody can tell whether it is there: whoever reads it says that they may not."""
+    theirs = tmp_path / "theirs"
+    theirs.mkdir()
+    close(home / "tenants/bee")
+    close(theirs)
+    assert locate(home, "acme", theirs / "a.csv").area == "outside"
+    place = locate(home, "acme", home / "tenants/bee/files/x.csv")
+    assert (place.area, place.tenant) == ("tenant", "bee")
+    assert locate(home, "acme", home / "tenants/BEE/files/x.csv").area == "tenant"
+
+
+def test_a_name_longer_than_any_lies_where_its_folder_does(tmp_path):
+    (tmp_path / "home").mkdir()
+    assert locate(tmp_path / "home", "acme", tmp_path / ("x" * 300)).area == "outside"
+
+
 def test_what_is_closed_is_named_with_the_command_that_gives_it_back(tmp_path, close):
     home = tmp_path / "my home"
     (home / "tenants/acme").mkdir(parents=True)

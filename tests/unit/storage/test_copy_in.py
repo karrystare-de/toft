@@ -190,6 +190,38 @@ def test_a_source_that_is_not_there_is_file_not_found(d, work, tmp_path):
     assert "SCOPE:PATH" in e.hint
 
 
+@pytest.mark.parametrize("name", ["*.csv", "a|b.csv", "x" * 300 + ".csv", "a?.csv"])
+def test_a_source_that_no_file_can_be_is_file_not_found_too(d, work, outside, name):
+    """Windows refuses such a name with other words than those for a file that is not there."""
+    e = err(copy(d, f"{outside}{os.sep}{name}"), "FILE_NOT_FOUND")
+    pattern = "*" in name or "?" in name
+    assert ("pattern" in e.hint) is pattern
+    if pattern and sys.platform == "win32":
+        assert "Windows' terminals" in e.hint
+
+
+def test_a_source_in_a_folder_closed_to_you_is_not_said_to_be_missing(d, work, outside, close):
+    close(outside)
+    e = err(copy(d, f"{outside}{os.sep}a.csv"), "FOLDER_CLOSED")
+    assert "your account may not look into" in e.message
+
+
+def test_nor_is_one_in_a_closed_folder_of_a_scope(d, work, files, close):
+    (files / "work/shut").mkdir()
+    (files / "work/shut/a.csv").write_bytes(b"a")
+    close(files / "work/shut")
+    e = err(copy(d, "work:shut/a.csv"), "SOURCE_NOT_READABLE")
+    assert "no permission to read it" in e.message
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a quote is a letter of a name elsewhere")
+@pytest.mark.parametrize("pasted", ['"{}"', '{}"'], ids=["as Explorer copies it", 'after "...\\"'])
+def test_a_pasted_path_loses_its_quotes(d, work, outside, pasted):
+    """Explorer copies a path in quotes, and cmd leaves the last one of `"C:\\my data\\"`."""
+    ok(copy(d, pasted.format(outside)))
+    assert (work / "drop/a.csv").read_bytes() == b"a" * 10
+
+
 def test_scope_path_copies_from_another_scope_at_its_level(d, work, files):
     ok(d.dispatch("storage.create", scope="secret", classification="confidential"))
     (files / "secret/raw").mkdir()

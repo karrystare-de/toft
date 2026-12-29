@@ -20,6 +20,7 @@ import hashlib
 import os
 import re
 import stat
+import sys
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from functools import partial
@@ -166,21 +167,37 @@ def source_of(cat: StorageCatalog | None, tenant: TenantContext, given: OutsideP
         root, level, name = given, DEFAULT_LEVEL, given.name
     try:
         found = os.stat(root.os_path_to_read())
-    except (FileNotFoundError, NotADirectoryError):
+    except OSError as exc:
+        if not _is_nowhere(exc):
+            raise source_error(exc, label) or exc from exc
         if row is not None and root.name:
             raise file_not_found(root.parent.os_path_to_read(), root.name, row.name) from None
         raise HandlerError(
             ErrorCategory.NOT_FOUND,
             "FILE_NOT_FOUND",
             f"no file or folder {label}",
-            "Give an outside file or folder, or SCOPE:PATH for one in a scope "
+            _PATTERN_HINT
+            if set(name) & set("*?")
+            else "Give an outside file or folder, or SCOPE:PATH for one in a scope "
             "(e.g. raw:2026/a.csv).",
         ) from None
-    except OSError as exc:
-        raise source_error(exc, label) or exc from exc
     if not (stat.S_ISDIR(found.st_mode) or stat.S_ISREG(found.st_mode)):
         raise not_a_file(label)
     return Source(root, label, level, row is None, stat.S_ISDIR(found.st_mode), name)
+
+
+_PATTERN_HINT = (
+    "Windows' terminals don't expand a pattern: give the folder, or one file at a time."
+    if sys.platform == "win32"
+    else "No file matches the pattern. Give the folder, or one file at a time."
+)
+
+
+def _is_nowhere(exc: OSError) -> bool:
+    """Whether nothing is there, or nothing can be: a pattern, or a sign or a length that no name
+    has, for which Windows has other words."""
+    gone = (errno.ENOENT, errno.ENOTDIR, errno.EINVAL, errno.ENAMETOOLONG)
+    return exc.errno in gone and not held_open(exc)
 
 
 def not_a_file(label: str) -> HandlerError:
