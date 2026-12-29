@@ -33,7 +33,8 @@ CONFIRM_TRIES = 3  # pairs a `confirm` field may be typed in before the command 
 
 def interactive() -> bool:
     """Whether to ask for what is missing: stdin and stdout are both a terminal, and somebody
-    sees it (Task Scheduler gives a command one where a question would wait for ever)."""
+    sees it (a task that Task Scheduler runs hidden has one, where a question would wait for
+    ever)."""
     return is_terminal(sys.stdin) and is_terminal(sys.stdout) and is_seen()
 
 

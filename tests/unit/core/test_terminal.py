@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from toft.core import terminal
-from toft.core.terminal import hidden_lines, interactive, is_seen, is_terminal
+from toft.core.terminal import hidden_lines, interactive, is_read, is_seen, is_terminal
 
 
 def test_a_stream_with_no_handle_is_a_terminal_when_it_says_so(monkeypatch):
@@ -92,7 +92,6 @@ def test_a_console_that_nobody_sees_is_told_from_a_terminal(monkeypatch, window,
     monkeypatch.setattr(terminal, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(terminal, "_console_window", lambda: window)
     monkeypatch.setattr(terminal, "_is_on_a_screen", lambda: on_a_screen)
-    monkeypatch.setattr(terminal, "_opened_by_a_task", lambda: False)
     assert is_seen() is seen
     monkeypatch.setattr(terminal, "is_terminal", lambda _: True)
     monkeypatch.setattr(terminal, "sys", SimpleNamespace(platform="win32", stdin=0, stderr=0))
@@ -117,7 +116,6 @@ def test_the_hidden_console_of_winpty_is_somebodys(monkeypatch, said, window, on
     monkeypatch.setattr(terminal, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(terminal, "_console_window", lambda: window)
     monkeypatch.setattr(terminal, "_is_on_a_screen", lambda: on_a_screen)
-    monkeypatch.setattr(terminal, "_opened_by_a_task", lambda: False)
     assert is_seen() is seen
 
 
@@ -125,7 +123,7 @@ SCHEDULER, EXPLORER, SHELL, TOFT = 3000, 40, 71, 72
 
 
 @pytest.mark.parametrize(
-    ("on_the_console", "started_by", "scheduler", "seen"),
+    ("on_the_console", "started_by", "scheduler", "read"),
     [
         ([TOFT], {TOFT: SCHEDULER}, SCHEDULER, False),  # a task that is `toft ...`
         ([TOFT, SHELL], {TOFT: SHELL, SHELL: SCHEDULER}, SCHEDULER, False),  # one that is a script
@@ -137,17 +135,26 @@ SCHEDULER, EXPLORER, SHELL, TOFT = 3000, 40, 71, 72
     ],
 )
 @pytest.mark.parametrize("kind", ["ConsoleWindowClass", "PseudoConsoleWindow"])
-def test_a_window_that_task_scheduler_opened_is_read_by_nobody(
-    monkeypatch, kind, on_the_console, started_by, scheduler, seen
+def test_a_window_that_task_scheduler_opened_can_be_asked_in_and_is_read_by_nobody(
+    monkeypatch, kind, on_the_console, started_by, scheduler, read
 ):
-    """Its usual kind of task opens a window on the desktop, at two in the morning too."""
-    monkeypatch.setattr(terminal, "sys", SimpleNamespace(platform="win32"))
+    """Its usual kind of task opens a window on the desktop, at two in the morning too. It may also
+    be a person's shell, so a question comes there: without one, a deletion would just run."""
+    monkeypatch.setattr(terminal, "is_terminal", lambda _: True)
+    monkeypatch.setattr(terminal, "sys", SimpleNamespace(platform="win32", stdin=0, stderr=0))
     monkeypatch.setattr(terminal, "_console_window", lambda: (kind, True))
     monkeypatch.setattr(terminal, "_is_on_a_screen", lambda: True)
     monkeypatch.setattr(terminal, "_on_this_console", lambda: on_the_console)
     monkeypatch.setattr(terminal, "_starter_of", started_by.__getitem__)
     monkeypatch.setattr(terminal, "_process_of_service", lambda name: scheduler)
-    assert is_seen() is seen
+    assert (is_seen(), interactive(), is_read()) == (True, True, read)
+
+
+def test_what_opened_a_terminal_is_asked_of_windows_alone(monkeypatch):
+    monkeypatch.setattr(terminal, "is_terminal", lambda _: True)
+    monkeypatch.setattr(terminal, "sys", SimpleNamespace(platform="linux", stdin=0, stderr=0))
+    monkeypatch.setattr(terminal, "_opened_by_a_task", lambda: pytest.fail("asked of Windows"))
+    assert (is_seen(), interactive(), is_read()) == (True, True, True)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows' consoles")

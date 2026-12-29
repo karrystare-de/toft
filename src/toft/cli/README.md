@@ -218,12 +218,13 @@ hint: Did you mean `--display-name`? Run: toft tenant create --help
 
 When stdin and stdout are a terminal and `--json` is not given, `toft` asks for what follows.
 On Windows a terminal is a console that somebody sees: `< NUL` is none, though Python calls it a tty, nor
-is the one that Task Scheduler opens for a command, hidden or in a window on your desktop, where a question
-would wait for ever. In Git Bash's own
+is a hidden one, as a task of Task Scheduler has that runs whether you are logged on or not: a question
+would wait for ever there. In Git Bash's own
 window (mintty) a program gets pipes and no console, so toft asks nothing there: type `winpty toft ...`.
 
 A script that a person starts in a terminal (`run.bat`, `run.sh`) has that terminal, so it is asked too, and so
-is a CI step or a `tmux` that has one of its own. Give such a command all that it needs, and `--confirm` where it
+is a CI step or a `tmux` that has one of its own, and a task whose window Task Scheduler shows on your desktop:
+it may be a shell that you type in. Give such a command all that it needs, and `--confirm` where it
 deletes for good.
 
 - each required param left out. A `Literal`'s choices and the known names of a field's
@@ -272,8 +273,9 @@ and asks again. Of a long list the first 20 stand there, and how many more there
 delete, or toft refuses the command anyway, nobody is asked. All of it is on stderr, so `--json` on stdout stays
 the result alone.
 `--confirm` leaves the question out, and `--dry-run` asks nothing. Who isn't at a terminal is not asked: a pipe,
-most CI, Task Scheduler, a notebook, and Git Bash's own window without `winpty`. A script that runs in a terminal
-is, whoever wrote it: put `--confirm` there.
+most CI, a hidden task of Task Scheduler, a notebook, and Git Bash's own window without `winpty`. A script that
+runs in a terminal is, whoever wrote it, also in the window that Task Scheduler shows for a task: it waits
+there, and nothing is deleted. Put `--confirm` there.
 
 These ask: `storage gc`, `docs gc`, `runs gc`, `runtimes gc`, `runtimes remove`, `backup prune`, `backup delete`,
 `backup take-secret` when it replaces a secret that is there, `lookups remove`, `vault archive` and

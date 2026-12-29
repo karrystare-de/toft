@@ -46,35 +46,38 @@ def unattended() -> Iterator[None]:
 def interactive() -> bool:
     """Whether a person is at a terminal to answer: stdin and stderr both are one
     (`is_terminal`: on Windows a console, never `< NUL`), and somebody can see it (`is_seen`). A
-    script, CI, a scheduled command or a notebook is never asked, so it never hangs; nor is a call
-    made for somebody else (`unattended`)."""
+    pipe, most CI, a task that runs hidden or a notebook is never asked, so it never hangs; nor is
+    a call made for somebody else (`unattended`)."""
     if _elsewhere.get():
         return False
     return is_terminal(sys.stdin) and is_terminal(sys.stderr) and is_seen()
 
 
 def is_read() -> bool:
-    """Whether a person reads what a command says of its errors: stderr is a terminal, and somebody
-    can see it (`is_seen`). Its stdin may be a pipe, and its stdout a file."""
-    return is_terminal(sys.stderr) and is_seen()
+    """Whether a person typed a command and reads what it says of its errors: stderr is a terminal,
+    somebody can see it (`is_seen`), and Task Scheduler didn't open it (`_opened_by_a_task`): its
+    usual kind of task shows a window on the desktop, at night too. Its stdin may be a pipe, and
+    its stdout a file. No reason to leave a question out: `interactive` says that."""
+    if not (is_terminal(sys.stderr) and is_seen()):
+        return False
+    return sys.platform != "win32" or not _opened_by_a_task()
 
 
 def is_seen() -> bool:
     """Whether somebody can see the terminal that `is_terminal` found. Windows gives a program a
-    console also where nobody looks: for Task Scheduler, a service, or one that was started
-    hidden. A terminal's own (Windows Terminal, VS Code, SSH) is hidden too, behind the terminal,
-    and says so by its kind. winpty's is a hidden one of the old kind, so there the terminal says
-    it, by its name. And Task Scheduler's usual kind of task shows its window on the desktop, where
-    nobody typed it (`_opened_by_a_task`). True wherever that can't be told, and on Linux and macOS:
-    what runs by itself has no terminal there."""
+    console also where nobody looks: for a service, a task that runs hidden, or a program that was
+    started so. A terminal's own (Windows Terminal, VS Code, SSH) is hidden too, behind the
+    terminal, and says so by its kind. winpty's is a hidden one of the old kind, so there the
+    terminal says it, by its name. It is about the window alone, whoever opened it: a shell from
+    Task Scheduler may be a person's, and what asks before it deletes has to ask there. True
+    wherever that can't be told, and on Linux and macOS: what runs by itself has no terminal
+    there."""
     if sys.platform != "win32":
         return True
     kind, is_shown = _console_window()
-    if kind != _BEHIND_A_TERMINAL:
-        is_shown = is_shown or (kind == _OF_OLD and _has_winpty())
-        if not (is_shown and _is_on_a_screen()):
-            return False
-    return not _opened_by_a_task()
+    if kind == _BEHIND_A_TERMINAL:
+        return True
+    return (is_shown or (kind == _OF_OLD and _has_winpty())) and _is_on_a_screen()
 
 
 _BEHIND_A_TERMINAL = "PseudoConsoleWindow"

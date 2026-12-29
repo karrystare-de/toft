@@ -12039,10 +12039,12 @@ names a person knows them by, not how many; of a long list the first 20 and how 
   `--confirm`. Never Python, a notebook, a pipe, a job, a child call or the console, which asks
   by itself. For all of them nothing changed: no refusal, no other exit code. `runs.rerun` and a preset
   ask as they did, once.
-- *A console that nobody sees* is no terminal: Task Scheduler gives a command one, and a question there
-  would wait for ever. Its usual kind of task opens a window on the desktop, which nobody typed in: so where
-  the scheduler's service started one of the programs in a console, that one counts as unseen too *(2026-12-29,
-  ticket 99)*. It is told by the service's process and not by the name `svchost`, which starts what the Start
+- *A console that nobody sees* is no terminal: a task that Task Scheduler runs hidden has one, and a question
+  there would wait for ever. Its usual kind of task opens a window on the desktop, and there toft asks as in any
+  other, because it may be a person's shell and "nobody to ask" lets a deletion run; a task's own script waits at
+  the question, and nothing is lost. Whether somebody *typed* the command is another matter, and history alone
+  goes by it (`typed`): where the scheduler's service started one of the programs in a console, nobody did
+  *(2026-12-29, ticket 99)*. It is told by the service's process and not by the name `svchost`, which starts what the Start
   menu opens as well; what can't be told is taken for typed. winpty's is hidden too and is somebody's: Git Bash's window (mintty) and JetBrains'
   terminals run a console program in it, and say their names. In mintty without winpty a program has pipes
   alone, so there nobody is asked. That holds for all that toft asks. `runs.rerun` and `storage.approve_secrets` refuse

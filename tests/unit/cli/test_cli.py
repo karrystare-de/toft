@@ -532,9 +532,10 @@ def test_history_knows_whether_anybody_saw_what_a_command_answered(acme, run, mo
     assert typed() == [0, 0, 0]  # a pipe: cron, a build, a program that runs toft
     monkeypatch.setattr(terminal, "is_terminal", lambda stream: stream is sys.stderr)
     monkeypatch.setattr(terminal, "is_seen", lambda: True)
+    monkeypatch.setattr(terminal, "_opened_by_a_task", lambda: False)
     assert typed() == [1, 1, 1]
     monkeypatch.setattr(terminal, "is_seen", lambda: False)
-    assert typed() == [0, 0, 0]  # the console that Task Scheduler gives a command
+    assert typed() == [0, 0, 0]  # the console of a task that runs hidden
 
 
 def test_ctrl_c_while_a_call_runs_closes_the_session_and_exits_130(acme, run, interrupted):
