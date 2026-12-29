@@ -112,7 +112,7 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   the bind's name, never its value. A day may be a date word, in quotes: `--binds
   'first=@last-month'` is the first of last month, as text (`2026-11-01`). `@today`, `@yesterday`,
   `@today-7` and `@month` are the others, and `--today` is another day for them to count from. The
-  report says which day each became (`dates`), and run history keeps the word. A text that begins
+  report says which day each became (`dates`; `fetch_many`'s with its first rows), and run history keeps the word. A text that begins
   with `@` takes one more: `@@bob`.
 - **A query only reads.** `sql` is one SELECT (or `WITH ... SELECT`; VALUES and TABLE on
   PostgreSQL). Main refuses anything else as `READ_ONLY_SQL` before a runtime starts, and

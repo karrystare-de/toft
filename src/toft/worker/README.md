@@ -64,7 +64,7 @@ one byte for its kind, a 4-byte big-endian length and a contract's JSON:
 | ticket | `T` | main | The `Ticket`: the one job. |
 | result | `R` | the worker | The `RuntimeResult`: the call's outcome, the value file, the child runs and the effects. |
 | request | `Q` | main | A `BatchRequest`: the next batch's size, or `close`. |
-| batch | `B` | the worker | A `BatchMessage`: how many `rows`, the Arrow file that holds them (`value_file`), and whether the source ran out with it (`done`). |
+| batch | `B` | the worker | A `BatchMessage`: how many `rows`, the Arrow file that holds them (`value_file`), and whether the source ran out with it (`done`). The first one also has what the call can report by then (`report`). |
 
 A frame holds at most 64 MiB (`MAX_FRAME`). A bigger one is refused when it is written and
 when it is read (`FRAME_TOO_LARGE`). A result over the limit goes back failed with

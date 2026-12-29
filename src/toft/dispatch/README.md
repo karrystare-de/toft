@@ -1125,7 +1125,8 @@ MODULE = ModuleSpec("shop", FetchConfig, (*Orders.verbs(),))
 - `batches` yields one schema throughout (another is `SCHEMA_CHANGED`) and, with no rows,
   one empty batch with the schema. A failure to close the source is a `SOURCE_NOT_CLOSED`
   warning naming the error's type only: the rows read are complete.
-- Optional: `source_report()` (the call's report, asked once the source is closed),
+- Optional: `source_report()` (the call's report, asked once the source is closed; with
+  `reports_at_once = True` as a cursor opens too, for a report that is whole by then),
   `source_warnings()` and `source_classification(params)`.
 - Optional: `stage_source(params, planner)`, a classmethod, for a source that reads a file
   from outside toft (`planner.stage(params.outside)`). The verbs plan it last, after the

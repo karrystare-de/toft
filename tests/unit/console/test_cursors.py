@@ -171,7 +171,7 @@ def test_it_says_which_day_a_date_word_of_the_call_is_also_with_no_row(hold, row
     held = hold(source)
     id_ = held.start(binds={"d": "@yesterday"})
     assert held.when(id_, "open")["dates"] == dates
-    source.says = {}  # only the first batch says it
+    source.says = {}  # a later one does not (`test_queries_screen.py` has db's own)
     held.cursors.of("acme", id_).next(after=1)
     assert held.when(id_, "ended", have=1)["dates"] == dates
 

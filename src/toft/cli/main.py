@@ -883,6 +883,9 @@ def _fetched(
         if not ask_for_more():
             return issues(as_cli(runner.close_cursor(str(cursor)), fields, on_level))
         result = runner.next_batch(str(cursor))
+        # the last one reports all of it again, and the first rows said the days
+        report = {name: value for name, value in result.report.items() if name != "dates"}
+        result = dataclasses.replace(result, report=report)
         show(result, value=result.value if result.ok else None)
     return exit_code(result)
 

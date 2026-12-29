@@ -915,7 +915,8 @@ toft code a module or plugin may import.
 - **Runtime contracts:** `Ticket` and `RuntimeResult`, schema version 1 (see "Planning a call"
   and "Results, effects and run history"); the effect record (`module`, `operation`, `params`,
   `value_file`, `grant`); the cursor's messages: the next-batch request (`size`, or `close`) and the
-  batch message (`rows`, `value_file`, `done`).
+  batch message (`rows`, `value_file`, `done`, and with the first one what the call can `report` by then
+  *(2026-12-30, ticket 99)*).
 - **Versioning.** Every contract has a schema version, except a cursor's two messages: they
   pass only between main and the worker that already read the ticket, after its version
   matched. Readers ignore unknown fields and reject other schema versions. Removing or
@@ -5451,7 +5452,8 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
 - **The report** is `versions`: each opened table's `alias.table` and the version it read. `read` is a short
   text of those the statement names, `sales.orders@2 (the newest then), sales.orders@1`: a level may
   have a thousand tables, and run history keeps short texts only. An open cursor has the report as
-  well (`FetchHandler.reports_at_once`). The rows stream from DuckDB's Arrow reader in batches of the module's `fetch_size`; `max_rows`,
+  well (`FetchHandler.reports_at_once`), as one of `db` has, which says the day of each date word with its
+  first rows *(2026-12-30, ticket 99)*. The rows stream from DuckDB's Arrow reader in batches of the module's `fetch_size`; `max_rows`,
   `fetch_one` and a cursor work as for a table.
 - **A result may show the call's temp path.** `current_setting('temp_directory')` and
   `duckdb_settings()` are ordinary SELECTs, so a query can return the call's spill folder

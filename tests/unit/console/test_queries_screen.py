@@ -388,6 +388,15 @@ def test_the_rows_of_a_query_come_batch_by_batch_to_the_last_digit(page):
     assert (now["rows"], now["how"], len(now["batch"]["rows"])) == (300, "done", 100)
 
 
+def test_the_first_rows_say_which_day_a_date_word_is(page):
+    save(page, sql=ORDERS.replace("WHERE", "WHERE :day IS NOT NULL AND"))
+    cursor = run(page, values=[*EU, ["day", "text", "@yesterday"]], size=200)["started"]
+    now = when(page, cursor, "open")
+    assert [(one["name"], one["word"]) for one in now["dates"]] == [("day", "@yesterday")]
+    assert page.post(f"{ACME}cursors/{cursor}/next", {"after": 1}).status == 200
+    assert when(page, cursor, "ended", have=1)["dates"] == now["dates"]
+
+
 def test_the_library_says_how_the_last_run_of_a_query_went(page):
     save(page)
     save(page, "never")

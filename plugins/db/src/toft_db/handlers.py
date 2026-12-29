@@ -298,6 +298,7 @@ class DbFetch(FetchHandler):
     source_cls = SourceParams
     tables = {"dates": DATES}
     result_names = DATE_NAMES
+    reports_at_once = True
 
     def __init__(self) -> None:
         super().__init__()

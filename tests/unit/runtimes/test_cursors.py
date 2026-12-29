@@ -30,6 +30,7 @@ from toft.runtimes.executor import RuntimeExecutor
 from toft.storage import procs
 from toft.storage.temp_folders import SCOPES
 from toft.testing import ctrl_c_at
+from toft_echo.handlers import Numbered
 
 from .conftest import acme, err, free, ok
 from .executor_helpers import WAIT_S, after, held, shown, temps
@@ -147,6 +148,18 @@ def test_the_batch_a_source_runs_out_in_closes_the_cursor(d, spawns):
     assert proc.gone
     assert d.next_batch(cursor).errors[0].code == "CURSOR_NOT_FOUND"
     del last
+    after()
+
+
+def test_an_open_cursor_reports_its_source_with_the_first_batch_where_that_is_whole(
+    d, spawns, monkeypatch
+):
+    monkeypatch.setattr(Numbered, "reports_at_once", True)
+    first = d.dispatch("echo.fetch_many", n=5, batch=2, size=2)
+    assert (ok(first)["opened"], first.report["closed"], first.report["done"]) == (1, 0, False)
+    assert "opened" not in d.next_batch(first.run_id).report
+    assert ok(d.close_cursor(first.run_id))["closed"] == 1
+    del first
     after()
 
 
