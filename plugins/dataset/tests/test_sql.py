@@ -219,7 +219,7 @@ def test_join_across_two_lakes(lakes):
     ok(write(lakes, "sales.orders", orders(1)))
     again = ok(sql(lakes, "SELECT count(*) AS n FROM sales.orders"))
     assert again.value.to_pylist() == [{"n": 3}]
-    assert again.report["versions"] == {"crm.customer": 0, "sales.orders": 1}
+    assert again.report["versions"] == {"sales.orders": 1}
 
 
 def test_s_dataset_fetch_all_takes_sql(lakes):
@@ -422,7 +422,8 @@ def test_broken_table_is_skipped(lakes):
     ok(write(lakes, "sales.damaged", orders(1, note=SENTINEL)))
     (damaged / "_delta_log" / "00000000000000000000.json").write_bytes(SENTINEL.encode())
     res = ok(sql(lakes, "SELECT count(*) AS n FROM sales.orders"))
-    assert res.value.to_pylist() == [{"n": 2}]
+    assert res.value.to_pylist() == [{"n": 2}] and res.warnings == ()  # it names neither
+    res = ok(sql(lakes, "SHOW TABLES"))
     skipped = {w.message.split(" ")[0]: w for w in res.warnings}
     assert sorted(skipped) == ["sales.broken", "sales.damaged"]
     for name, w in skipped.items():
@@ -433,10 +434,10 @@ def test_broken_table_is_skipped(lakes):
     assert SENTINEL not in as_json(res)
     assert sorted(res.report["versions"]) == ["crm.customer", "sales.orders"]
     gone = sql(lakes, "SELECT * FROM sales.broken")  # a skipped table is no view
-    assert error(gone).code == "NO_SUCH_TABLE"
-    assert [w.code for w in gone.warnings] == ["TABLE_SKIPPED", "TABLE_SKIPPED"]
+    assert error(gone).code == "NO_SUCH_TABLE" and "sales.broken" not in error(gone).hint
+    assert gone.warnings == (skipped["sales.broken"],)
     # the cursor reports the skipped tables when it closes
-    opened = ok(lakes.dispatch("dataset.fetch_many", sql="SELECT * FROM range(5)", size=2))
+    opened = ok(lakes.dispatch("dataset.fetch_many", sql="FROM duckdb_types()", size=2))
     closed = lakes.close_cursor(opened.run_id)
     assert [w.code for w in closed.warnings] == ["TABLE_SKIPPED", "TABLE_SKIPPED"]
 
@@ -454,16 +455,19 @@ def test_a_link_in_a_lake_is_skipped_not_every_query_broken(lakes, tmp_path, kin
         ("SELECT count(*) AS n FROM sales.orders", [{"n": 2}]),
     ):
         res = ok(sql(lakes, query))
-        assert res.value.to_pylist() == rows, query
+        assert res.value.to_pylist() == rows and res.warnings == (), query
+    named, every = sql(lakes, "SELECT * FROM sales.linked"), ok(sql(lakes, "SHOW TABLES"))
+    assert error(named).code == "NO_SUCH_TABLE"
+    for res in (named, every):
         (w,) = res.warnings
         assert w.code == "TABLE_SKIPPED" and w.message.startswith("sales.linked "), w
         assert "(PATH_OUTSIDE_SCOPE)" in w.message and str(elsewhere) not in as_json(res)
-    assert sorted(ok(sql(lakes, "SELECT 1")).report["versions"]) == ["crm.customer", "sales.orders"]
+    assert sorted(every.report["versions"]) == ["crm.customer", "sales.orders"]
 
 
 def test_a_link_to_a_table_of_the_lake_is_no_second_table(lakes):
     folder_link(lake_folder(lakes) / "copy", lake_folder(lakes) / "orders")
-    res = ok(sql(lakes, "SELECT count(*) AS n FROM sales.orders"))
+    res = ok(sql(lakes, "SHOW TABLES"))
     (w,) = res.warnings
     assert w.code == "TABLE_SKIPPED" and w.message.startswith("sales.copy ")
     assert "(TABLE_IS_LINK)" in w.message and "sales.copy" not in res.report["versions"]
@@ -474,8 +478,8 @@ def test_a_table_whose_data_file_is_gone_is_skipped(lakes):
     log's statistics prune: the table is skipped instead, as for a damaged log."""
     for data in (lake_folder(lakes) / "orders").glob("*.parquet"):
         data.unlink()
-    res = ok(sql(lakes, "SELECT count(*) AS n FROM crm.customer"))
-    (w,) = res.warnings
+    assert ok(sql(lakes, "SELECT count(*) AS n FROM crm.customer")).warnings == ()
+    (w,) = ok(sql(lakes, "SHOW TABLES")).warnings
     assert w.code == "TABLE_SKIPPED" and w.message.startswith("sales.orders ")
     assert "(TABLE_UNREADABLE)" in w.message
 

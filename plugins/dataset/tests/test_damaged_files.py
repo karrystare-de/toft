@@ -129,10 +129,12 @@ def test_a_query_skips_the_table_or_says_what_is_wrong_with_it(one_file, damage,
     (file,) = files(s)
     with damaged(damage, file):
         good = ok(s.dispatch("dataset.fetch_all", sql="SELECT count(*) AS n FROM sales.good"))
+        every = ok(s.dispatch("dataset.fetch_all", sql="SHOW TABLES"))
         res = s.dispatch("dataset.fetch_all", sql="SELECT note, u FROM sales.good JOIN sales.t t "
                          "USING (note, u)")  # fmt: skip
+        assert good.warnings == ()  # it does not name the other
         if answer in (MISSING, RESIZED):
-            (skipped,) = good.warnings
+            (skipped,) = every.warnings
             assert skipped.code == "TABLE_SKIPPED" and "(TABLE_UNREADABLE)" in skipped.message
             says(
                 "what the hint names",
@@ -141,9 +143,9 @@ def test_a_query_skips_the_table_or_says_what_is_wrong_with_it(one_file, damage,
                 folder,
             )
             assert "toft dataset fetch-one sales.t" in skipped.hint
-            assert error(res).code == "NO_SUCH_TABLE" and res.warnings == good.warnings
+            assert error(res).code == "NO_SUCH_TABLE" and res.warnings == every.warnings
         else:
-            assert good.warnings == ()
+            assert every.warnings == ()
             says("sql", res, answer, folder)
     assert good.value.to_pylist() == [{"n": 1000}]
 

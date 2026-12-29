@@ -39,6 +39,7 @@ from toft.core.sql import (
     names_written,
     number_value,
     one_type,
+    reads_only_named,
     sandbox_statements,
     sandboxed,
     single_select,
@@ -267,6 +268,39 @@ def test_the_tables_a_query_reads_are_told_as_they_are_written_and_as_often():
     con.execute = lambda sql, parameters=(): FakeCursor([(json.dumps(tree),)], ["json"])
     read = [("", "old"), ("", "old"), ("Sales", "orders@3"), ("sales", "Orders")]
     assert sorted(tables_read(con, "SELECT ...")) == read
+
+
+def _ref(type_: str, **more: Any) -> dict[str, Any]:
+    return {"type": type_, "table_name": "", "schema_name": "", **more}
+
+
+def _function(name: str) -> dict[str, Any]:
+    return _ref("TABLE_FUNCTION", function={"class": "FUNCTION", "function_name": name})
+
+
+@pytest.mark.parametrize(
+    ("ref", "only"),
+    [
+        (_ref("BASE_TABLE", table_name="orders", schema_name="SALES"), True),
+        (_ref("BASE_TABLE", table_name="Mine"), True),  # the WITH's own
+        (_ref("BASE_TABLE", table_name="orders"), False),
+        (_ref("BASE_TABLE", table_name="tables", schema_name="information_schema"), False),
+        (_function("range"), True),
+        (_function("UNNEST"), True),
+        (_function("query_table"), False),
+        (_function("duckdb_views"), False),
+        (_function("a_new_one"), False),
+        (_ref("SHOW_REF"), True),  # DESCRIBE, of what stands in it
+        (_ref("SHOW_REF", table_name='"tables"'), False),
+    ],
+)
+def test_a_query_is_known_to_read_only_what_it_names_or_is_not(ref, only):
+    ctes = {"map": [{"key": "mine", "value": {"query": {"node": {"from_table": {}}}}}]}
+    node = {"type": "SELECT_NODE", "cte_map": ctes, "from_table": {"type": "JOIN", "left": ref}}
+    tree = {"error": False, "statements": [{"node": node}]}
+    con = FakeConnection("SELECT")
+    con.execute = lambda sql, parameters=(): FakeCursor([(json.dumps(tree),)], ["json"])
+    assert reads_only_named(con, "SELECT ...", {"sales"}) is only
 
 
 def test_a_dynamic_pivot_is_told_to_list_its_values():

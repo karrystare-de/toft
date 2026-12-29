@@ -17,7 +17,7 @@ import sys
 import threading
 import time
 import weakref
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Container, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from queue import SimpleQueue
@@ -185,6 +185,36 @@ def tables_read(con: Statements, sql: str) -> list[tuple[str, str]]:
         for part in _each(_serialized(con, sql))
         if isinstance(part, dict) and part.get("type") == "BASE_TABLE"
     ]
+
+
+_MAKE_ROWS = frozenset({"range", "generate_series", "unnest", "json_each", "json_tree"})
+
+
+def reads_only_named(con: Statements, sql: str, schemas: Container[str]) -> bool:
+    """Whether `sql`, which `single_select` let through, can see no table but those of `schemas`
+    (folded) that `tables_read` gives. False for what lists the tables (`SHOW TABLES`,
+    `information_schema`), for one named in a text (`query_table`), and for anything unknown."""
+    parts = [part for part in _each(_serialized(con, sql)) if isinstance(part, dict)]
+    own = {one["key"].casefold() for part in parts for one in _ctes(part)}
+    for part in parts:
+        table = (part.get("table_name") or "").casefold()
+        match part.get("type"):
+            case "BASE_TABLE":
+                schema = (part.get("schema_name") or "").casefold()
+                known = schema in schemas if schema else table in own
+            case "TABLE_FUNCTION":
+                known = part["function"]["function_name"].casefold() in _MAKE_ROWS
+            case "SHOW_REF":  # a DESCRIBE has what it describes in it, and no name
+                known = not table
+            case _:
+                continue
+        if not known:
+            return False
+    return True
+
+
+def _ctes(part: dict[str, Any]) -> Iterable[dict[str, Any]]:
+    return (part.get("cte_map") or {}).get("map", ())
 
 
 def _names(tree: Any) -> Iterator[str]:

@@ -97,7 +97,7 @@ def test_a_file_outside_the_table_s_folder_is_never_read(s, name):
     e = error(read(s, TABLE))
     assert e.code == "TABLE_UNREADABLE"
     assert "the log of sales.t (version 0) names 1 data file outside" in e.message
-    (skipped,) = ok(s.dispatch("dataset.fetch_all", sql="SELECT 1 AS n")).warnings
+    (skipped,) = ok(s.dispatch("dataset.fetch_all", sql="SHOW TABLES")).warnings
     assert skipped.code == "TABLE_SKIPPED" and "(TABLE_UNREADABLE)" in skipped.message
 
 

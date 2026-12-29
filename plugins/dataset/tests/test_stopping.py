@@ -131,7 +131,7 @@ def test_a_session_told_to_stop_opens_no_more_tables(t, monkeypatch):
     monkeypatch.setattr(tables, "open_whole", slowly)
 
     def fetches() -> object:
-        return t.dispatch("dataset.fetch_all", sql="select 1")
+        return t.dispatch("dataset.fetch_all", sql="show tables")
 
     told_to_stop(t, fetches, lambda: bool(opened))
     assert opened == ["lines"] and last_run(t) == ("dataset.fetch_all", "cancelled")
