@@ -383,6 +383,7 @@ def test_a_window_that_task_scheduler_opened_is_asked_as_any_other(place, person
     monkeypatch.setattr(terminal, "_console_window", lambda: ("ConsoleWindowClass", True))
     monkeypatch.setattr(terminal, "_is_on_a_screen", lambda: True)
     monkeypatch.setattr(terminal, "_opened_by_a_task", lambda: True)
+    monkeypatch.setattr(terminal, "_pipe_of", lambda _: None)  # what it writes to is the window
     archive = next(o for o in DELETES if o.name == "vault.archive")
     at, words = ready(place, archive)
     before, kept = contents(), dict(at.secrets.entries)
