@@ -393,7 +393,9 @@ function goesOn(event: KeyboardEvent): boolean {
  * an input method. The browser changes what is there after this, so that is the next one's. */
 function changes(event: Event): void {
   const at = event.target
-  if (!(at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement)) return // an editor says so itself (`goesOnIn`)
+  const isField = at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement
+  // an editor says so itself (`goesOnIn`); but its text can't be taken from under an input method that writes in it
+  if (!(isField || (at instanceof HTMLElement && event.type === 'compositionstart'))) return
   if (at instanceof HTMLInputElement && (event as InputEvent).inputType === 'insertLineBreak') return // Enter, which puts nothing in it
   goers.findLast(({ isGoing, has }) => isGoing() && has(at))?.begin(at)
 }

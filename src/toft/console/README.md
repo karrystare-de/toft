@@ -336,8 +336,10 @@ address for good, stop the console and delete `console.json`.
   another page and another level. A notice says that it is kept and not saved, with **Discard**; **Start over**
   in the form empties it. It is in this tab alone, so the browser asks before a reload or a closed tab
   loses it. A password, a key or a passphrase is never kept: the form says so, and has the rest.
-  - *Quickly one after another:* while a form is being saved, its key or your next letter begins the next one
-    in the same box. When the first is refused, both are there.
+  - *Quickly one after another:* while a form is being saved, its key or the first thing that you change in it, by
+    a letter, `Backspace`, a paste or `Ctrl+Z`, begins the next one, empty, in the same box. When the first is
+    refused, it is there as you sent it, beside the next one. In a title, a name or another edit of one thing there
+    is no next one: you type on in it, and `Enter` saves the rest.
   - *Somebody else changed the same meanwhile:* the form shows what it says now beside yours. A title, a day, a
     source and a profile are saved over it, and the notice says what was there.
 - **What you type is kept as a draft too,** where it is a task's description, a new task or initiative,

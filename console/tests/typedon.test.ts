@@ -164,6 +164,7 @@ describe('a field that is gone', () => {
   })
   it.each([
     ['a letter before its form closes', { from: 8, insert: 'A' }, 'A'],
+    ['an input method before its form closes', 'compositionstart', ''],
     ['Backspace before its form closes', { from: 7, to: 8 }, ''],
     ['a paste over all of it before its form closes', { from: 0, to: 8, insert: 'SELECT 2' }, 'SELECT 2'],
     ['a letter after it', null, ''],
@@ -178,7 +179,9 @@ describe('a field that is gone', () => {
     EditorView.findFromDOM(box() as HTMLElement)?.dispatch({ changes: { from: 0, insert: 'SELECT 1' }, userEvent: 'input.type' })
     await settled()
     await page.press('Ctrl+S', box())
-    if (change) EditorView.findFromDOM(box() as HTMLElement)?.dispatch({ changes: change, userEvent: 'input.type' })
+    // the window hears of what is in a shadow root as of its host, which happy-dom does not do
+    if (typeof change === 'string') page.all('dialog .sql')[0]?.dispatchEvent(new CompositionEvent(change, { bubbles: true }))
+    else if (change) EditorView.findFromDOM(box() as HTMLElement)?.dispatch({ changes: change, userEvent: 'input.type' })
     await later(3000)
     await saved.come()
     if (change) { // it is the next one's

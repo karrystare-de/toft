@@ -390,6 +390,12 @@ describe('the next one begins with the first change of the form', () => {
     expect(says()).toEqual(is)
     expect(text()).toContain('Not done, and still here: “First, words”. it is taken')
   })
+  it('says of the one that waits what was picked by its name, and of several settings those that say something', () => {
+    const now = { typed: 'or', target: { id: '01M', name: 'orders' }, settings: { host: 'db.test', port: '' } }
+    app = createApp(KeptHere, { form: { asides: [{ now, was: {}, why: null }], takeUp: () => undefined, throwAway: () => undefined } })
+    app.mount(document.body.appendChild(document.createElement('div')))
+    expect(document.body.textContent).toContain('Not done, and still here: “or, orders, db.test”.')
+  })
   it.each(['deleteContentBackward', 'deleteContentForward', 'deleteByCut', 'historyUndo'])('by %s, which leaves it empty: the refused one is there whole', async (how) => {
     await begin()
     await type('about', 'words')

@@ -26,7 +26,12 @@ defineProps<{
   knows?: boolean
 }>()
 const LONGEST = 80 // characters of it that show
-const said = (what: unknown): string => visible((Array.isArray(what) ? what.join(', ') : typeof what === 'string' ? what : JSON.stringify(what)).slice(0, LONGEST))
+/** What a field says, in words: what was picked by its name, and of several that are one field each that says something. */
+function textOf(what: unknown): string {
+  if (typeof what !== 'object' || !what) return String(what ?? '')
+  return 'name' in what ? String(what.name) : Object.values(what).filter(Boolean).map(textOf).join(', ')
+}
+const said = (what: unknown): string => visible(textOf(what).slice(0, LONGEST))
 /** What was typed in one that waits, in a line. */
 function words({ now, was }: Aside): string {
   const before = was as Record<string, unknown>

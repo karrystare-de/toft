@@ -9154,8 +9154,9 @@ criteria come from this text and its mockup.
   says that it is kept, with **Discard**. A secret and a passphrase go when the form closes, and the form says so.
   A form that changes something shows beside a field what another page or a terminal gave it since.
 - **The next one begins while the last is being saved** *(2026-12-29, ticket 99)*, in quick capture and in every form
-  that closes once its call has ended: the key that opened it, or the next letter, empties it for the next one.
-  Each is sent once, in their order. When one is refused, it and what is typed by then are both there.
+  that closes once its call has ended: the key that opened it, or the first change of what it says, whatever made
+  it, empties it for the next one. Each is sent once, in their order. When one is refused, it and what is typed by
+  then are both there. The text of one thing, as a title, has no next one: what is typed goes on in it.
 - **Who typed over another's change is told** *(2026-12-29, ticket 99)*: the title, the day and what is waited for of a
   task, a file's source and a profile's settings are saved over what a terminal gave them meanwhile, and the notice says
   what that was. The profile's question before it is saved says so too.
