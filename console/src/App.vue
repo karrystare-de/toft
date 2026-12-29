@@ -23,7 +23,7 @@ import { usePoll } from './poll'
 import { ELSEWHERE } from './rows'
 import { FIRST } from './screens'
 import CaptureBox from './screens/inbox/CaptureBox.vue'
-import { boxOf, capturing, readTyped } from './screens/inbox/capturing'
+import { boxOf, capturing, type Capturing, goesOn, readTyped } from './screens/inbox/capturing'
 import { labs } from './screens/notebooks/frames'
 import { LabFrames } from './screens/notebooks/load'
 import { LEFT } from './screens/search/left'
@@ -211,7 +211,9 @@ function capture(): void {
   const to = of ?? 'personal'
   const why = notActive(to)
   if (why) return tell(`${why}.`, { hint: 'Open another level, and capture it there.' })
-  capturing.value = { level: to, fromGlobal: of === null, about: aboutIn(inSide() ? side.value?.pane() : main.value) }
+  const next: Capturing = { level: to, fromGlobal: of === null, about: aboutIn(inSide() ? side.value?.pane() : main.value) }
+  if (capturing.value && boxOf(capturing.value) === boxOf(next)) goesOn.value?.() // while the last one is being kept there
+  else capturing.value = next
 }
 watch(() => (known.value && start.value?.levels.length ? level.value ?? 'personal' : null), (of) => {
   if (of && !notActive(of)) void readTyped({ level: of })
