@@ -301,13 +301,17 @@ def open_shared(real: Path) -> int:
 
 
 _DELETE = 0x00010000
+_SYNCHRONIZE = 0x00100000
 _FILE_READ_ATTRIBUTES = 0x80
 _SHARE_ALL = 0x1 | 0x2 | 0x4
 _FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000  # a link is opened as itself
 _FILE_DISPOSITION_INFO_EX = 21  # FILE_INFO_BY_HANDLE_CLASS.FileDispositionInfoEx
 # FILE_DISPOSITION_FLAG_DELETE | _POSIX_SEMANTICS | _IGNORE_READONLY_ATTRIBUTE
 _DELETE_AS_IT_IS = 0x1 | 0x2 | 0x10
-# what Windows before 10 1809, or a file system without POSIX deletion, answers
+_FILE_RENAME_INFO_EX = 22  # FileRenameInfoEx
+# FILE_RENAME_FLAG_REPLACE_IF_EXISTS | _POSIX_SEMANTICS | _IGNORE_READONLY_ATTRIBUTE
+_REPLACE_AS_IT_IS = 0x1 | 0x2 | 0x40
+# what Windows before 10 1809, or a file system without either, answers
 _UNSUPPORTED = (1, 50, 87)  # ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, _INVALID_PARAMETER
 
 
@@ -348,6 +352,70 @@ def _delete_read_only(path: Path, refused: PermissionError) -> None:
         if getattr(exc, "winerror", None) in (*_UNSUPPORTED, 5):  # 5: ERROR_ACCESS_DENIED
             raise refused from None
         raise
+
+
+def rename_over(source: str | os.PathLike[str], to: str | os.PathLike[str]) -> None:
+    """Move the file `source` over the file `to` in one step on Windows, as POSIX's rename does:
+    also where `to` is read-only, which its other names stay, and where a program has it open and
+    lets others delete it, which reads on in what it opened. `os.replace` refuses both (error 5).
+    Windows 10 1809 and later, on NTFS; elsewhere the winerror is one of `_UNSUPPORTED`."""
+    import _winapi
+    import ctypes
+    from ctypes import wintypes
+
+    name = os.fspath(to)
+
+    class Rename(ctypes.Structure):  # FILE_RENAME_INFO
+        _fields_ = [
+            ("flags", wintypes.DWORD),
+            ("folder", wintypes.HANDLE),
+            ("bytes", wintypes.DWORD),
+            ("name", wintypes.WCHAR * (len(name) + 1)),
+        ]
+
+    set_info = ctypes.WinDLL("kernel32", use_last_error=True).SetFileInformationByHandle
+    set_info.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+    set_info.restype = wintypes.BOOL
+    asked = Rename(_REPLACE_AS_IT_IS, None, len(name) * 2, name)
+    handle = _winapi.CreateFile(
+        os.fspath(source), _DELETE | _SYNCHRONIZE, _SHARE_ALL, 0, _winapi.OPEN_EXISTING,
+        _FILE_FLAG_OPEN_REPARSE_POINT, 0,
+    )  # fmt: skip
+    try:
+        if not set_info(handle, _FILE_RENAME_INFO_EX, ctypes.byref(asked), ctypes.sizeof(asked)):
+            code = ctypes.get_last_error()
+            why = ctypes.FormatError(code)
+            raise OSError(None, why, os.fspath(source), code, name)
+    finally:
+        _winapi.CloseHandle(handle)
+
+
+def _replace_as_it_is(source: str | os.PathLike[str], to: str | Path) -> None:
+    """`os.replace`, and `rename_over` where Windows refuses that. A disk that can't do it has a
+    read-only file made writable for as long as it takes."""
+    try:
+        os.replace(source, to)
+        return
+    except PermissionError as exc:
+        if getattr(exc, "winerror", None) != 5:  # ERROR_ACCESS_DENIED
+            raise
+        refused = exc
+    try:
+        rename_over(source, to)
+    except OSError as exc:
+        code = getattr(exc, "winerror", None)
+        mode = os.lstat(to).st_mode
+        if code == 5 or (code in _UNSUPPORTED and mode & stat.S_IWRITE):
+            raise refused from None
+        if code not in _UNSUPPORTED:
+            raise
+        try:
+            os.chmod(to, mode | stat.S_IWRITE)
+            os.replace(source, to)
+        except BaseException:
+            if os.path.lexists(source):  # it was not replaced
+                os.chmod(to, mode)
+            raise
 
 
 # a folder passed through on the way, opened only to go on from (Linux: no read right needed);
@@ -473,16 +541,25 @@ class _Held:
             raise self._refuse
 
     def move_in(
-        self, source: str | os.PathLike[str], name: str, *, new: bool, here: bool = False
+        self,
+        source: str | os.PathLike[str],
+        name: str,
+        *,
+        new: bool,
+        here: bool = False,
+        read_only_too: bool = False,
     ) -> None:
         """Move `source` (with `here`, a name in this folder) to `name` here: over what is
-        there, or with `new` only where nothing is, also when something came a moment before
-        (FileExistsError). What holds either file for a moment is waited for."""
+        there (`read_only_too`: as `replace_from`), or with `new` only where nothing is, also
+        when something came a moment before (FileExistsError). What holds either file for a
+        moment is waited for."""
         from_fd = self.fd if here else None
         if here:
             source = self.at(os.fspath(source))
         if new:
             when_let_go(lambda: _move_new(source, self.at(name), from_fd, self.fd))
+        elif read_only_too and _WINDOWS:
+            when_let_go(lambda: _replace_as_it_is(source, self.at(name)))
         else:
             to = self.at(name)
             when_let_go(lambda: os.replace(source, to, src_dir_fd=from_fd, dst_dir_fd=self.fd))
@@ -891,22 +968,26 @@ class _Guarded:
                         os.rmdir(Path(os.path.realpath(held.folder), real.name))
                     raise
 
-    def replace_from(self, source: str | os.PathLike[str]) -> None:
+    def replace_from(self, source: str | os.PathLike[str], *, read_only_too: bool = False) -> None:
         """Move `source`, a file or folder toft staged on this volume (a temp scope's), to
         this path: a file at this name is replaced, a link at it as the link. The folder
-        holding it is held while it moves (`HeldFolder`)."""
-        self._move_in(source, new=False)
+        holding it is held while it moves (`HeldFolder`). Windows refuses to replace a file that
+        is read-only, or that a program has open, also one that lets others delete it; with
+        `read_only_too` only one that others may not delete is refused (`rename_over`)."""
+        self._move_in(source, new=False, read_only_too=read_only_too)
 
     def create_from(self, source: str | os.PathLike[str]) -> None:
         """`replace_from`, only where nothing is: FileExistsError for a file, a folder or a
         link at this name, one that came a moment ago too, which stays as it is."""
         self._move_in(source, new=True)
 
-    def _move_in(self, source: str | os.PathLike[str], *, new: bool) -> None:
+    def _move_in(
+        self, source: str | os.PathLike[str], *, new: bool, read_only_too: bool = False
+    ) -> None:
         self._may_write("moving a file into it")
         folder, name = self._parent_real()
         with HeldFolder(self, folder) as held:
-            held.move_in(source, name, new=new)
+            held.move_in(source, name, new=new, read_only_too=read_only_too)
 
     def held(self) -> HeldFolder:
         """This folder held while many files are made in it or moved into it, its real place
@@ -985,12 +1066,19 @@ class HeldFolder:
     def __init__(self, path: _Guarded, real: Path) -> None:
         self._held = _Held(path._root, real, path._led_out())
 
-    def move_in(self, source: str | os.PathLike[str], name: str, *, new: bool) -> None:
-        """Move `source` to `name`: over a file or a link there, or with `new` only where
-        nothing is (FileExistsError)."""
+    def move_in(
+        self,
+        source: str | os.PathLike[str],
+        name: str,
+        *,
+        new: bool,
+        read_only_too: bool = False,
+    ) -> None:
+        """Move `source` to `name`: over a file or a link there (`read_only_too`: as
+        `replace_from`), or with `new` only where nothing is (FileExistsError)."""
         held = self._held
         held.check_still()
-        held.move_in(source, name, new=new)
+        held.move_in(source, name, new=new, read_only_too=read_only_too)
         try:
             held.check_still()
         except HandlerError:

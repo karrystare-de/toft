@@ -258,10 +258,13 @@ file.
 Everything is copied into a temp scope of the session first, then moved into place in one
 rename. `--if-exists` is `fail` (the default, `FILE_EXISTS` with a free name for `--path`),
 `overwrite` (a file is replaced, a folder merged: each file it replaces is kept until
-the merge is done, and a merge that fails is put back as it was; the scope has the old file or the
-new one at every moment, also when toft is ended by force) or `skip` (a file that is
-there stays, listed in `skipped`). A link, or a file where the source has a folder (or the
-other way), is `FILE_EXISTS` whatever `--if-exists` says, before anything is copied.
+the merge is done, and a merge that fails, or that you stop with Ctrl-C, is put back as it was; the
+scope has the old file or the new one at every moment, also when toft is ended by force) or `skip`
+(a file that is there stays, listed in `skipped`). A link, or a file where the source has a folder
+(or the other way), is `FILE_EXISTS` whatever `--if-exists` says, before anything is copied. On
+Windows `overwrite` replaces a read-only file too, and one that a program has open but lets others
+delete (VS Code, polars): that program reads on in the old one. One that Excel has open is
+`RESOURCE_BUSY`, and so is each open file on a disk that isn't NTFS.
 
 A copy over `StorageConfig.max_copy_bytes` (10 GiB) is `COPY_TOO_LARGE`, with sizes as people
 read them (`orders holds 12.3 GiB, over the 10.0 GiB copy limit`). The report has `scope`,
@@ -602,9 +605,11 @@ The move is one rename, so it all goes or nothing does: a file another program h
 Windows (Excel, an editor) is `RESOURCE_BUSY`, and everything stays where it was. One held for a
 blink, as a virus scanner, a sync program or an indexer holds each new file, is waited for, here
 and in whatever else storage writes, renames or deletes: two seconds at most, in all of a call
-and not for each file. While toft waits for one, another toft that writes in the same level waits
-too. A module's
-whole scope is refused (`SCOPE_OWNED`); a path in a lake is the dataset module's to drop
+and not for each file. While toft waits for one to move, another toft that uses storage in the same
+level waits too, also one that only reads there (`list`, `show`, `search`): each looks first whether
+a move was left half done.
+
+A module's whole scope is refused (`SCOPE_OWNED`); a path in a lake is the dataset module's to drop
 (`LAKE_READ_ONLY`); a runtime or the store, or a path in one, is the runtimes module's
 (`SCOPE_OWNED`).
 

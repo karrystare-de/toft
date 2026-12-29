@@ -25,7 +25,6 @@ import sys
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from functools import partial
-from pathlib import Path
 from typing import Any, Literal
 
 from toft.contracts import Issue, Status
@@ -587,24 +586,26 @@ def merge(
     toft may be ended at any. With `skip`, a file that is there by now stays: those are
     returned."""
     late: list[Entry] = []
-    done: list[tuple[ScopedPath, ScopedPath | None]] = []
+    done: list[_Put] = []
     made: list[list[ScopedPath]] = []
     try:
         for entry in files:
-            target = dest / entry.rel
+            target, new = dest / entry.rel, staged / entry.rel
             if skip and target.lexists():  # come since the copy was planned
                 late.append(entry)
                 continue
             check_merge(dest, [entry])  # checked before the copy, and again: it may change
             made.append(make_folders_for(target))
             saved = backup / entry.rel if target.lexists() else None
-            done.append((target, saved))
+            mode = 0 if saved is None else os.lstat(target.os_path_itself()).st_mode
+            put = _Put(target, new, saved, mode)
+            done.append(put)
             try:
                 if saved is None:
-                    _replace(target, staged / entry.rel)
+                    _replace(target, new)
                 else:
                     saved.parent.mkdir(parents=True, exist_ok=True)
-                    when_let_go(partial(_over, target, staged / entry.rel, saved))
+                    when_let_go(partial(_over, put, saved))
             except OSError as exc:
                 raise busy_error(exc, target.relative) or exc from exc
     except BaseException:
@@ -615,65 +616,67 @@ def merge(
     return late
 
 
+@dataclass(frozen=True)
+class _Put:
+    """A file that a merge puts at `target`: `staged`, over one of `mode`, kept as `saved`."""
+
+    target: ScopedPath
+    staged: ScopedPath
+    saved: ScopedPath | None
+    mode: int
+
+    @property
+    def is_in(self) -> bool:
+        """Whether it is there. The staged one goes in that same step, so this holds whatever ended
+        the merge, and whenever."""
+        return not self.staged.lexists()
+
+
 def _replace(into: ScopedPath, source: ScopedPath) -> None:
-    into.replace_from(source.os_path_to_write())
+    into.replace_from(source.os_path_to_write(), read_only_too=True)
 
 
-def _over(target: ScopedPath, staged: ScopedPath, saved: ScopedPath) -> None:
-    """Put `staged` in the place of the file `target` in one step, and keep that one as `saved`:
-    by a second name, or by a copy where the disk makes none. Toft reads no file that has two
-    names. So this waits for nobody: it is refused before the old file gets its second name, or
-    takes that away again, and whoever calls it waits between two tries."""
-    old, kept = target.os_path_itself(), saved.os_path_itself()
+def _over(put: _Put, saved: ScopedPath) -> None:
+    """Put a staged file in the place of the old one in one step, and keep that one as `saved`: by
+    a second name, or by a copy where the disk makes none. Toft reads no file that has two names.
+    So this waits for nobody: it is refused before the old file gets its second name, or takes that
+    away again, and whoever calls it waits between two tries."""
+    old, kept = put.target.os_path_itself(), saved.os_path_itself()
     with one_wait(0):
-        for name in (old, staged.os_path_itself()):
+        for name in (old, put.staged.os_path_itself()):
             os.replace(name, name)  # nothing moves: Windows says whether it could
         try:
             os.link(old, kept)
         except OSError:
-            with target.open("rb") as file, saved.open("wb") as out:  # it is there whole, or not
+            with put.target.open("rb") as file, saved.open("wb") as out:  # there whole, or not
                 shutil.copyfileobj(file, out, CHUNK)
             shutil.copystat(old, kept)
         try:
-            with _writable(old, kept):
-                _replace(target, staged)
-        except OSError:  # a press may come once it is replaced: `_put_back` looks what is there
-            saved.unlink(missing_ok=True, read_only_too=True)
+            _replace(put.target, put.staged)
+        except OSError:
+            if not put.is_in:
+                saved.unlink(missing_ok=True, read_only_too=True)
             raise
 
 
-@contextlib.contextmanager
-def _writable(old: Path, kept: Path) -> Iterator[None]:
-    """In the block the file `old`, kept as `kept`, is not read-only: Windows replaces no file that
-    is."""
-    mode = os.lstat(old).st_mode
-    if os.name != "nt" or mode & stat.S_IWRITE:
-        yield
-        return
-    os.chmod(old, mode | stat.S_IWRITE)
-    try:
-        yield
-    except OSError:  # it was not replaced
-        os.chmod(old, mode)
-        raise
-    finally:
-        os.chmod(kept, mode)
-
-
-def _put_back(
-    done: list[tuple[ScopedPath, ScopedPath | None]], backup: ScopedPath, dest: ScopedPath
-) -> None:
+def _put_back(done: list[_Put], backup: ScopedPath, dest: ScopedPath) -> None:
     """Undo a partial merge: every replaced file back, every added one gone. It keeps going
     past failures; a file that can't go back leaves the backup, which the error names."""
     failed = []
-    for target, saved in reversed(done):
+    for put in reversed(done):
         try:
-            if saved is None:
-                target.unlink(missing_ok=True)
-            elif saved.lexists():  # else it was not replaced
-                target.replace_from(saved.os_path_to_write())
+            if not put.is_in:  # the old one is where it was, maybe by a second name too
+                if put.saved is not None:
+                    put.saved.unlink(missing_ok=True, read_only_too=True)
+            elif put.saved is None:
+                put.target.unlink(missing_ok=True)
+            else:  # it may have had names of its own: no reason to refuse it here
+                put.target.replace_from(put.saved.os_path_itself(), read_only_too=True)
+                at = put.target.os_path_itself()
+                if os.lstat(at).st_mode != put.mode:  # a disk had it made writable to replace it
+                    os.chmod(at, stat.S_IMODE(put.mode))
         except (OSError, HandlerError):
-            failed.append(target.relative)
+            failed.append(put.target.relative)
     if failed:
         raise HandlerError(
             ErrorCategory.RESOURCE,

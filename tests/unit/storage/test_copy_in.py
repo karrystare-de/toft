@@ -5,6 +5,8 @@ the cap is refused and a large one asks first in a terminal."""
 from __future__ import annotations
 
 import contextlib
+import errno
+import itertools
 import json
 import os
 import shutil
@@ -14,11 +16,13 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from dataclasses import fields
+from functools import partial
 from pathlib import Path
 
 import pytest
 
 import toft
+from toft.core import scoped_paths
 from toft.core.paths import home_hidden
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
@@ -30,6 +34,8 @@ from toft.testing import ENDED, fill_disk, inline_session
 
 from .conftest import ARTIFACTS, DATASET, NOTES, as_, err, ok, on_windows
 from .test_runtime_scopes import RUNTIMES, make_sealed
+
+WINDOWS = sys.platform == "win32"
 
 
 @pytest.fixture
@@ -336,6 +342,7 @@ def over(d, work, outside) -> Path:
 
 
 NEW = b"a" * 10
+NEW_ONES = {"a.csv": (NEW, 1), "b.csv": (b"b" * 20, 1), "c.csv": (b"c" * 30, 1)}
 
 
 @pytest.mark.parametrize("links", [True, False])
@@ -364,6 +371,83 @@ def test_the_scope_has_the_old_file_or_the_new_one_at_every_step(
     assert seen[0] == b"old, the only one" and seen[-1] == NEW == over.read_bytes()
     assert seen == sorted(seen, reverse=True) and set(seen) == {seen[0], NEW}
     assert over.stat().st_nlink == 1
+
+
+DISKS = {  # what a disk can't do, and the system's error for it
+    "all": {},
+    "no second names": {"link": 1},
+    "an old Windows": {"rename_over": 87},
+    "a memory card": {"link": 1, "rename_over": 87},
+}
+ASKS = {  # what a merge asks of the system
+    **dict.fromkeys(("link", "replace", "unlink", "chmod"), os),
+    **dict.fromkeys(("copyfileobj", "copystat"), shutil),
+    "rename_over": scoped_paths,
+}
+
+
+@pytest.mark.parametrize("disk", list(DISKS) if WINDOWS else list(DISKS)[:2])
+@pytest.mark.parametrize(
+    ("end", "after"), [(KeyboardInterrupt, True), (OSError, False), (OSError, True)]
+)
+def test_a_merge_that_ends_at_any_step_leaves_all_as_it_was(
+    d, work, outside, over, monkeypatch, disk, end, after
+):
+    """A press, or an error of the disk, at each thing that it asks of the system. Of what it
+    replaces one is read-only; the last file is a new one, so both of the others go back too."""
+    (work / "drop/raw").mkdir()
+    old = {over: 0o400, work / "drop/raw/b.csv": 0o600}
+    new = work / "drop/raw/deep/c.csv"
+    real, merge, calls = {name: getattr(of, name) for name, of in ASKS.items()}, copying.merge, []
+
+    def held() -> dict[str, tuple[bytes, int, int, int]]:
+        files = [path for path in (*old, new) if path.exists()]
+        assert len(files) == len(tree(work / "drop"))  # and nothing beside them
+        looked = [(path, path.stat()) for path in files]
+        return {p.name: (p.read_bytes(), s.st_mode, s.st_mtime_ns, s.st_nlink) for p, s in looked}
+
+    def asked(name: str, last: int, *args, **kwargs):
+        calls.append(name)
+        if len(calls) == last and not after:
+            raise end(errno.EIO, "here")
+        if name in DISKS[disk]:
+            raise OSError(errno.EINVAL, "never", str(over), DISKS[disk][name], str(over))
+        done = real[name](*args, **kwargs)
+        if len(calls) == last:
+            raise end(errno.EIO, "here")
+        return done
+
+    def merging(last: int, *args):
+        with monkeypatch.context() as patched:
+            for name, of in ASKS.items():
+                patched.setattr(of, name, partial(asked, name, last))
+            return merge(*args)
+
+    for last in itertools.count(1):
+        for path, mode in old.items():
+            path.write_bytes(b"old " + path.name.encode())
+            path.chmod(mode)
+            os.utime(path, ns=(10**18, 10**18))
+        new.unlink(missing_ok=True)
+        before = held()
+        calls.clear()
+        with monkeypatch.context() as patched:
+            patched.setattr(copying, "merge", partial(merging, last))
+            try:
+                came = copy(d, outside, if_exists="overwrite")
+            except KeyboardInterrupt:
+                came = None
+        where, now = (last, calls[last - 1 :][:1]), held()
+        assert not list((d.tenant.temp / "scopes").rglob("*.csv")), where
+        if came is not None and came.ok:
+            assert {name: (found[0], found[3]) for name, found in now.items()} == NEW_ONES, where
+        else:
+            assert now == before, where
+            assert came is None or came.errors[0].code != "COPY_ROLLBACK_INCOMPLETE", where
+        over.chmod(0o600)
+        if len(calls) < last:  # it went through them all
+            break
+    assert last > 8 and came.ok
 
 
 KILLED = """
@@ -419,11 +503,11 @@ def test_a_second_ctrl_c_does_not_stop_the_way_back(d, work, outside, over, monk
         if len(calls) == 2:
             raise KeyboardInterrupt
 
-    def pressed_again(self, source, _real=ScopedPath.replace_from) -> None:
+    def pressed_again(self, source, _real=ScopedPath.replace_from, **how) -> None:
         if len(calls) == 2:
             calls.append("back")
             signal.raise_signal(signal.SIGINT)
-        _real(self, source)
+        _real(self, source, **how)
 
     monkeypatch.setattr(copying, "_replace", pressed)
     monkeypatch.setattr(ScopedPath, "replace_from", pressed_again)

@@ -1779,13 +1779,18 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   ticket 99)*. A session's start waits for none, and its end for its own temp scopes alone, two
   seconds in all: each command of a day starts and ends a session, and what an earlier one left
   open would hold up each of them. A catalog is waited for at a start too, since the session can do
-  nothing without it, and so is a file that the end of a job writes over. Toft may be ended by force in any such wait, so none stands where what was there is
-  gone and what is to come is not there: a copy that writes over a file gives the old one a second
-  name right before one `os.replace` (a copy of it, where the disk makes no such name), waits with
-  neither done, and takes the name away again (`copying.merge`); the tests end toft in each wait
-  (`test_ended_in_a_wait.py`). Nor is an installed package that lost a file:
-  `PACKAGE_DAMAGED` (`core.packages.damaged`). No folder made for it stays: `_mkdirs` undoes what it made when one
-  fails. Core can't tell whether long paths are on, so a dry run says `would_write`.
+  nothing without it, and so is a file that the end of a job writes over. Toft may be ended by force
+  in any such wait, so none stands where what was there is gone and what is to come is not there: a
+  copy that writes over a file gives the old one a second name right before one rename over it (a
+  copy of it, where the disk makes no such name), waits with neither done, and takes the name away
+  again (`copying.merge`); the tests end toft in each wait (`test_ended_in_a_wait.py`). Whether a
+  file was replaced is told by the staged one, which goes in the same step: so Ctrl-C, or an error,
+  between any two steps puts back just what was. That rename is Windows' own of POSIX's kind where
+  `os.replace` is refused (`scoped_paths.rename_over`): it goes over a read-only file, and over one
+  that is open and may be deleted *(2026-12-30, ticket 99)*. Nor is an installed package that lost a
+  file: `PACKAGE_DAMAGED` (`core.packages.damaged`). No folder made for it stays: `_mkdirs` undoes
+  what it made when one fails. Core can't tell whether long paths are on, so a dry run says
+  `would_write`.
 - Its report has `path`, `scope`, `rel_path`, `size`, `sha256` and `action` (`written`,
   `overwritten` or `skipped`). A skipped file reports what is on disk.
 - `dry_run=True` (Task 24a) runs the gate, the level check and `if_exists`, and the source
