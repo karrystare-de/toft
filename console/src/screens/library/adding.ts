@@ -29,8 +29,13 @@ export function outOf({ said, yes }: Row): Out | null {
 /** Whether its file is what one of the library is missing, which gets it back. */
 export const isBack = (row: Row): boolean => !!row.said?.there && !outOf(row)
 
-/** Which file it is, for a form that is given it once more. */
-export const fileOf = ({ name, bytes, path }: Pick<Row, 'name' | 'bytes' | 'path'>): string => path ?? `${name} ${bytes}`
+/** Which file it is, for a form that is given it once more: its size, its name, and its path when it was named by one. */
+export const fileOf = ({ name, bytes, path }: Pick<Row, 'name' | 'bytes' | 'path'>): string => [bytes, name, ...(path === null ? [] : [path])].join('/')
+/** Whether both are one file, as far as can be told: one that is picked says no path. */
+export const isOneFile = (one: string, other: string): boolean => one === other || one.startsWith(`${other}/`) || other.startsWith(`${one}/`)
+export type Titles = Record<string, string>
+/** What was typed as the title of a file, by what `fileOf` calls it. */
+export const titleIn = (titles: Titles, file: string): string | undefined => titles[file] ?? Object.entries(titles).find(([one]) => isOneFile(one, file))?.[1]
 
 /** `titled`: the title that its reader typed for a file before. */
 export function useAdding(level: string, titled: (file: string) => string | undefined = () => undefined) {

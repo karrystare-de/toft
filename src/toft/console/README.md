@@ -346,7 +346,8 @@ address for good, stop the console and delete `console.json`.
   - *Somebody else changed the same meanwhile:* the form shows what it says now beside yours. A title, a day, a
     source and a profile are saved over it, and the notice says what was there.
   - *Files that toft refused* are given again: **Add files** then has the titles, the source and the tags that you
-    typed for them. They never go to other files by themselves. When the form has another file in it, they
+    typed for them. You can give them one by one, and pick a file that you named by its path before: toft knows it by
+    its name and size. They never go to other files by themselves. When the form has another file in it, they
     wait beside it as "Not done, and still here", until you press **Put it in the form** or **Discard**.
 - **What you type is kept as a draft too,** where it is a task's description, a new task or initiative,
   an initiative's goal and days, an artifact's description or a table's note: as a draft, two seconds

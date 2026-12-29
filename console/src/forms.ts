@@ -190,6 +190,8 @@ export interface FormOf<T extends object> {
   /** What is in it beside its fields, as the files that it is given, each by a word that is its own. What was typed
    * for others goes in by itself never, as it would be saved with these. */
   holds?: () => readonly string[]
+  /** Whether two such words may be of one thing. */
+  isOne?: (one: string, other: string) => boolean
   /** Those that are fields by their names themselves, as the settings of a profile. */
   groups?: readonly (keyof T & string)[]
   /** It changes the text of one thing: what is typed while it is sent goes on from that. */
@@ -274,7 +276,7 @@ function besides<T extends object>(place: ReturnType<typeof placeOf<T>>, leaves:
 
 export type Form<T extends object = Record<string, unknown>> = ReturnType<typeof useForm<T>>
 /** The fields of a form, with what was typed in them when it was left (above). */
-export function useForm<T extends object>({ level, form, of, name, begins, unkept = () => ({}), holds = () => [], groups, typesOn, store, close, first }: FormOf<T>) {
+export function useForm<T extends object>({ level, form, of, name, begins, unkept = () => ({}), holds = () => [], isOne = (one, other) => one === other, groups, typesOn, store, close, first }: FormOf<T>) {
   const fields = fieldsOf<T>(groups)
   const { get, put: set, between, without } = fields
   const typedHidden = new Set<string>()
@@ -298,7 +300,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, unkep
     // one that is typed on is in the store with that
     has: (one) => (typesOn ? Object.keys(store.now()).length > 0 : !between({ ...one.was, ...store.now() }, one.now).length),
   })
-  const fits = (one: Kept<T> | Kept) => !one.with || holds().every((its) => one.with?.includes(its))
+  const fits = (one: Kept<T> | Kept) => !one.with || holds().every((its) => one.with?.some((other) => isOne(its, other)))
   const isTypedOn = () => !!typesOn && !!sent && between(now, sent).length > 0
   const isOnItsWay = () => !!going.value && !!sent && !between(now, sent).length
   function lost(): Lost {
@@ -378,21 +380,25 @@ export function useForm<T extends object>({ level, form, of, name, begins, unkep
 
   const forget = () => { put(null) }
   /** What it says goes its own way in parts, as files do that are copied one after the other, and the form is the
-   * next one's. What this gives has what `part` leaves of it back, once those (`which`) were refused. */
+   * next one's. What this gives has what `part` leaves of it back, for those (`which`) that were refused, or are not
+   * given yet. */
   function letGo(): (which: readonly string[], part: (its: Partial<T>) => Partial<T>) => 'here' | 'kept' | 'gone' {
     const one = bare()
     forget()
     return (which, part) => {
       const now = one && part(copy(one.now))
-      return now && between(now, one.was).length ? place.back({ ...one, now, with: which }) : 'gone'
+      return now && between(now, one.was).length ? place.back({ ...one, id: Symbol(form), now, with: which }) : 'gone'
     }
   }
-  /** Something came into it as it was empty, also as it opens: what goes with other things waits beside it from now on. */
+  /** Something came into it as it was empty, also as it opens: what goes with other things waits beside it from now on,
+   * and what goes with this is in it. */
   function meetsFirst(): void {
     const one = went && bare()
     if (!one || fits(one)) return
     place.leave(one)
     forget()
+    const its = place.all.value.find((other) => other.with && fits(other))
+    if (its && place.drop(its.id)) put(its)
   }
   function startOver(): void {
     forget()

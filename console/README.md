@@ -516,8 +516,9 @@ Its server part comes first: "Add a screen" in the server's README. Then:
     that says no `of`.
   - *What goes its way in parts*, as files that are copied one after the other, has what was typed for the refused ones
     again (`letGo`): their titles, the source and the tags. The files are given again. A form that has something in
-    it beside its fields says what (`holds`): what was typed for other files goes in only when its reader puts it
-    there, and waits beside until then. A form that stays open once what it was sent for is done keeps what is typed
+    it beside its fields says what (`holds`, and `isOne` which two are the same): what was typed for other files goes in
+    only when its reader puts it there, and waits beside until then. A title of a file that was not given again yet
+    waits too when the others go. A form that stays open once what it was sent for is done keeps what is typed
     next as any other.
   - *A thing that was picked* is called by its name of now when the form is opened again (`useNameNow`), there and in the
     notice.

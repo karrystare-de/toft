@@ -20,7 +20,7 @@ import { many as counted, visible } from '../../text'
 import { copyCommand } from '../runs/again'
 import { tagsIn } from '../artifacts/tagged'
 import TagField from '../artifacts/TagField.vue'
-import { fileOf, isBack, outOf, type Row, useAdding } from './adding'
+import { fileOf, isBack, isOneFile, outOf, type Row, titleIn, type Titles, useAdding } from './adding'
 import { addCommand, whole } from './command'
 import { addFiles } from './copying'
 import GivePlace from './GivePlace.vue'
@@ -32,21 +32,21 @@ const props = defineProps<{ level: string; files: readonly File[]; folders: read
 /** `begun`: some are on their way. */
 const emit = defineEmits<{ begun: []; done: [] }>()
 const router = useRouter()
-const adding = useAdding(props.level, (file) => now.titles[file])
+const adding = useAdding(props.level, (file) => titleIn(now.titles, file))
 const { rows, going, limit, failure, looking, over } = adding
 const place = useTemplateRef<{ waits: () => string; focus: () => void }>('place')
 // not the files: they are given again, and each then has the title that was typed for it
 const form = useForm({
-  level: props.level, form: 'library.add', name: 'files to add', begins: () => ({ source: '', tags: '', titles: {} as Record<string, string> }), close: () => undefined, first: () => null,
-  holds: (): string[] => [...rows.value.map(fileOf), place.value?.waits() ?? ''].filter(Boolean),
+  level: props.level, form: 'library.add', name: 'files to add', begins: () => ({ source: '', tags: '', titles: {} as Titles }), close: () => undefined, first: () => null,
+  holds: (): string[] => [...rows.value.map(fileOf), place.value?.waits() ?? ''].filter(Boolean), isOne: isOneFile,
 })
 const { now } = form
 watch(() => now.titles, (titles, had) => { // it says another one: a file that is in it already has the title of that
-  adding.retitleAll(rows.value.filter((row) => titles[fileOf(row)] !== had[fileOf(row)]))
+  adding.retitleAll(rows.value.filter((row) => titleIn(titles, fileOf(row)) !== titleIn(had, fileOf(row))))
 })
 watch(() => rows.value.length > 0, (is) => { if (is) form.meetsFirst() })
 /** What was typed and does not show, as it is for files that are not given yet. */
-const told = computed(() => (now.source || now.tags ? rows.value.length : rows.value.some((row) => now.titles[fileOf(row)] !== undefined)) ? null : 'Give the files again: what you typed for them is filled in then.')
+const told = computed(() => (now.source || now.tags ? rows.value.length : rows.value.some((row) => titleIn(now.titles, fileOf(row)) !== undefined)) ? null : 'Give the files again: what you typed for them is filled in then.')
 const library = computed(() => `${visible(labelOf(props.level))}’s library`)
 
 const box = useTemplateRef('box')
@@ -72,7 +72,11 @@ onMounted(() => {
   else place.value?.focus()
 })
 const details = computed(() => ({ source: now.source.trim(), tags: tagsIn(now.tags) }))
+const only = (titles: Titles = {}, is: (file: string) => boolean): Titles => Object.fromEntries(Object.entries(titles).filter(([file]) => is(file)))
+/** Whether a title is this file's, and no other one's in the form. */
+const isIts = (row: Row) => (file: string) => isOneFile(file, fileOf(row)) && !rows.value.some((other) => other !== row && fileOf(other) === file)
 function entitle(row: Row, title: string): void {
+  for (const file of Object.keys(now.titles).filter(isIts(row))) if (file !== fileOf(row)) Reflect.deleteProperty(now.titles, file)
   now.titles[fileOf(row)] = title
   adding.retitle(row, title, 'typed')
 }
@@ -84,7 +88,8 @@ const copy = () => void attempt(() => copyCommand(whole(command.value ?? '')))
 
 function drop(row: Row): void {
   const at = rows.value.indexOf(row)
-  now.titles = Object.fromEntries(Object.entries(now.titles).filter(([file]) => file !== fileOf(row)))
+  const its = isIts(row)
+  now.titles = only(now.titles, (file) => !its(file))
   adding.drop(row)
   const next = rows.value[at] ?? rows.value[at - 1]
   void nextTick(() => ((next && titleOf(next)) ?? place.value)?.focus())
@@ -117,12 +122,15 @@ async function add(): Promise<void> {
     return
   }
   const [files, said, left] = [adding.files(), details.value, rows.value.length - going.value.length]
+  const absent = Object.keys(now.titles).filter((file) => !rows.value.some((row) => isOneFile(file, fileOf(row)))) // not given again yet
+  const titled = (its: readonly string[]) => ({ titles }: { titles?: Titles }) => ({ titles: only(titles, (file) => its.some((one) => isOneFile(one, file))) })
   const again = form.letGo()
+  again(absent, titled(absent))
   void addFiles(props.level, files, said, {
     left, open: (made) => router.push(pageIn(props.level, 'library', made)),
     back(refused) {
       const its = refused.map(({ name, bytes, from }) => fileOf({ name, bytes, path: typeof from === 'string' ? from : null }))
-      return again(its, (typed) => ({ ...typed, titles: Object.fromEntries(Object.entries(typed.titles ?? {}).filter(([file]) => its.includes(file))) })) === 'kept'
+      return again(its, (typed) => ({ ...typed, ...titled(its)(typed) })) === 'kept'
     },
   })
   emit('begun')
