@@ -419,6 +419,22 @@ def to_filter(read: Whole) -> pads.Dataset:
     return pads.FileSystemDataset(files, given.schema, given.format, given.filesystem)
 
 
+def typed_otherwise(files: pads.FileSystemDataset) -> set[str]:
+    """The columns that one of the files has with another type than the table's, as a merge writes
+    a text; all of them when a file can't be looked into, which its scan will say. What is read
+    of a file here (its footer) is kept for the scan."""
+    import pyarrow as pa
+
+    own = {field.name: field.type for field in files.schema}
+    others: set[str] = set()
+    try:
+        for file in files.get_fragments():
+            others |= {f.name for f in file.physical_schema if own.get(f.name, f.type) != f.type}
+    except (OSError, pa.ArrowException):
+        return set(own)
+    return others
+
+
 def _exact_in_json(type_: pa.DataType) -> bool:
     import pyarrow as pa
 

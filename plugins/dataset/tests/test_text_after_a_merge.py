@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 import decimal
+import time
 from typing import Any
 
 import pyarrow as pa
@@ -113,3 +114,36 @@ def test_a_scan_that_fails_blames_no_table_that_can_be_read(merged, monkeypatch)
     monkeypatch.setattr(tables, "to_filter", of_another_type)
     e = error(merged.dispatch("dataset.fetch_all", sql=f"SELECT status FROM {TABLE}"))
     assert e.code == "SQL_ERROR" and "backup" not in e.hint
+
+
+# -- a table with very many columns of texts -----------------------------------------------------
+
+
+def wide(ids: range, text: str, texts: int = 400) -> pa.Table:
+    return pa.table({"id": ids} | {f"c{i}": [text] * len(ids) for i in range(texts)})
+
+
+@pytest.mark.parametrize("texts", [20, 400], ids=["each by an expression", "looked into"])
+def test_a_wide_table_s_texts_are_compared_after_a_merge_too(s, texts):
+    ok(write(s, "sales.wide", wide(range(4), "open", texts)))
+    first = ok(s.dispatch("dataset.fetch_all", sql="SELECT id FROM sales.wide WHERE c7 = 'open'"))
+    assert sorted(first.value["id"].to_pylist()) == [0, 1, 2, 3]
+    ok(write(s, "sales.wide", wide(range(2, 6), "paid", texts), mode="merge", keys=["id"]))
+    given = "SELECT * FROM sales.wide WHERE c7 = 'paid' AND c8 <> 'open' ORDER BY id"
+    res = ok(s.dispatch("dataset.fetch_all", sql=given))
+    assert res.value.equals(wide(range(2, 6), "paid", texts)) and not res.warnings
+
+
+def test_a_query_of_many_texts_takes_about_as_long_as_one_of_many_numbers(s):
+    """DuckDB's time for `SELECT * REPLACE (...)` grew with the square of the columns: 14 s for
+    3,000 of them, where numbers took half a second."""
+    many = 2_000
+    texts = pa.table({f"c{i}": ["x", "y"] for i in range(many)})
+    ok(write(s, "sales.texts", texts))
+    ok(write(s, "sales.numbers", pa.table({f"c{i}": [1, 2] for i in range(many)})))
+    took: dict[str, float] = {}
+    for table in ("sales.texts", "sales.numbers") * 3:
+        began = time.perf_counter()
+        ok(s.dispatch("dataset.fetch_all", sql=f"SELECT c7 FROM {table}"))
+        took[table] = min(time.perf_counter() - began, took.get(table, 60))
+    assert took["sales.texts"] < 4 * took["sales.numbers"] + 0.5, took

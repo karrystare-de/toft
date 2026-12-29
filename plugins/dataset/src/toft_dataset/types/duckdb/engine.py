@@ -113,23 +113,35 @@ def _register(con: Lake, found: Located, name: str) -> tables.Whole:
     return read
 
 
+_COLUMNS_A_LOOK = 100  # that many expressions take as long as a look into one file
+
+
 def _rows_of(con: Lake, found: Located, files: str) -> tuple[tables.Whole, str]:
     """The table at its version, its data files registered as `files`, and the SELECT of its rows.
 
     DuckDB hands a filter on to Arrow, which passes over what a file says it has not. deltalake
     writes a merge's files with Arrow's view types, though the table's column is plain text, and
     Arrow (26) can't compare the two: the whole scan fails. So a column with texts or bytes in it
-    is read by an expression, which DuckDB filters itself. The others are handed on as ever."""
+    that a file has so is read by an expression, which DuckDB filters itself. The others are
+    handed on as ever.
+
+    One expression costs next to nothing, some thousands cost a `SELECT *` seconds. A look into a
+    file costs what a hundred of them do, so a wide table of few files is looked into for the
+    columns that need one; of any other table each column of texts is read by one."""
     read = tables.open_whole(found)
     given = tables.to_filter(read)
     con.register(files, given)
-    own = [
-        f"coalesce({ident(field.name)}, NULL) AS {ident(field.name)}"
-        for field in given.schema
-        if holds(field.type, _text)
-    ]
-    changed = f" REPLACE ({', '.join(own)})" if own else ""
-    return read, f"SELECT *{changed} FROM {ident(files)}"
+    texts = {field.name for field in given.schema if holds(field.type, _text)}
+    if len(given.files) * _COLUMNS_A_LOOK <= len(texts):
+        texts &= tables.typed_otherwise(given)
+    if not texts:
+        return read, f"SELECT * FROM {ident(files)}"
+    # each column by its name: DuckDB's time for `* REPLACE (...)` grows with the square of its list
+    columns = ", ".join(
+        f"coalesce({ident(name)}, NULL) AS {ident(name)}" if name in texts else ident(name)
+        for name in given.schema.names
+    )
+    return read, f"SELECT {columns} FROM {ident(files)}"
 
 
 def _text(type_: pa.DataType) -> bool:
