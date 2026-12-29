@@ -443,7 +443,9 @@ def test_nothing_is_looked_for_through_a_link(d, files, tmp_path, link_kind):
 
 
 def test_a_lake_toml_that_can_t_be_read_hides_no_other(d, files):
+    """Nor does one that lies in `files/` itself, which is no lake's folder."""
     ok(d.dispatch("storage.create", scope="sales", kind="lake"))
+    shutil.copy(files / "sales/lake.toml", files)
     os.rename(files / "sales", files / "zz")
     for name, data in {"a": b"\xff\xfe", "b": b"alias = [", "c": b"alias = 3"}.items():
         (files / name).mkdir()

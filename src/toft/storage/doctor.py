@@ -149,7 +149,7 @@ def _lakes_elsewhere(
         if not todo:
             break
         group, folder = todo.popleft()
-        alias = _alias_in(folder)
+        alias = _alias_in(folder) if group else ""  # `files/` itself is no lake's
         if alias in aliases:
             found.setdefault(alias, group)
             continue
