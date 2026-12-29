@@ -19,18 +19,30 @@ import errno
 import hashlib
 import os
 import re
+import shutil
 import stat
 import sys
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from functools import partial
+from pathlib import Path
 from typing import Any, Literal
 
 from toft.contracts import Issue, Status
 from toft.core.classification import DEFAULT_LEVEL, Classification
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import unbroken
 from toft.core.params import Params
-from toft.core.paths import OTHER_CLOCK_S, Seen, held_open, home_hidden, seen, shown_home
+from toft.core.paths import (
+    OTHER_CLOCK_S,
+    Seen,
+    held_open,
+    home_hidden,
+    one_wait,
+    seen,
+    shown_home,
+    when_let_go,
+)
 from toft.core.scoped_paths import Outside, OutsidePath, ScopedPath, scope_path, unservable
 from toft.core.sizes import Progress, human_size
 from toft.core.tenant import TenantContext
@@ -570,9 +582,10 @@ def stage(work: ScopedPath, taken: Listing, copier: Copier) -> ScopedPath:
 def merge(
     staged: ScopedPath, backup: ScopedPath, dest: ScopedPath, files: list[Entry], skip: bool
 ) -> list[Entry]:
-    """Merge the staged folder into the folder `dest`: each file it replaces is backed up
+    """Merge the staged folder into the folder `dest`: each file it replaces is kept in `backup`
     first, and if a step fails every replaced file goes back and every added one goes, so the
-    folder is never half-merged. With `skip`, a file that is there by now stays: those are
+    folder is never half-merged. At every moment it has the old file or the new one (`_over`), as
+    toft may be ended at any. With `skip`, a file that is there by now stays: those are
     returned."""
     late: list[Entry] = []
     done: list[tuple[ScopedPath, ScopedPath | None]] = []
@@ -585,15 +598,18 @@ def merge(
                 continue
             check_merge(dest, [entry])  # checked before the copy, and again: it may change
             made.append(make_folders_for(target))
-            saved = None
-            if target.lexists():
-                saved = backup / entry.rel
-                saved.parent.mkdir(parents=True, exist_ok=True)
-                _replace(saved, target)
+            saved = backup / entry.rel if target.lexists() else None
             done.append((target, saved))
-            _replace(target, staged / entry.rel)
+            try:
+                if saved is None:
+                    _replace(target, staged / entry.rel)
+                else:
+                    saved.parent.mkdir(parents=True, exist_ok=True)
+                    when_let_go(partial(_over, target, staged / entry.rel, saved))
+            except OSError as exc:
+                raise busy_error(exc, target.relative) or exc from exc
     except BaseException:
-        _put_back(done, backup, dest)
+        unbroken(_put_back)(done, backup, dest)
         for folders in reversed(made):
             undo_folders_made(folders)
         raise
@@ -601,10 +617,48 @@ def merge(
 
 
 def _replace(into: ScopedPath, source: ScopedPath) -> None:
+    into.replace_from(source.os_path_to_write())
+
+
+def _over(target: ScopedPath, staged: ScopedPath, saved: ScopedPath) -> None:
+    """Put `staged` in the place of the file `target` in one step, and keep that one as `saved`:
+    by a second name, or by a copy where the disk makes none. Toft reads no file that has two
+    names. So this waits for nobody: it is refused before the old file gets its second name, or
+    takes that away again, and whoever calls it waits between two tries."""
+    old, kept = target.os_path_itself(), saved.os_path_itself()
+    with one_wait(0):
+        for name in (old, staged.os_path_itself()):
+            os.replace(name, name)  # nothing moves: Windows says whether it could
+        try:
+            os.link(old, kept)
+        except OSError:
+            with target.open("rb") as file, saved.open("wb") as out:  # it is there whole, or not
+                shutil.copyfileobj(file, out, CHUNK)
+            shutil.copystat(old, kept)
+        try:
+            with _writable(old, kept):
+                _replace(target, staged)
+        except OSError:  # a press may come once it is replaced: `_put_back` looks what is there
+            saved.unlink(missing_ok=True, read_only_too=True)
+            raise
+
+
+@contextlib.contextmanager
+def _writable(old: Path, kept: Path) -> Iterator[None]:
+    """In the block the file `old`, kept as `kept`, is not read-only: Windows replaces no file that
+    is."""
+    mode = os.lstat(old).st_mode
+    if os.name != "nt" or mode & stat.S_IWRITE:
+        yield
+        return
+    os.chmod(old, mode | stat.S_IWRITE)
     try:
-        into.replace_from(source.os_path_to_write())
-    except OSError as exc:
-        raise busy_error(exc, into.relative) or exc from exc
+        yield
+    except OSError:  # it was not replaced
+        os.chmod(old, mode)
+        raise
+    finally:
+        os.chmod(kept, mode)
 
 
 def _put_back(
@@ -617,7 +671,7 @@ def _put_back(
         try:
             if saved is None:
                 target.unlink(missing_ok=True)
-            else:
+            elif saved.lexists():  # else it was not replaced
                 target.replace_from(saved.os_path_to_write())
         except (OSError, HandlerError):
             failed.append(target.relative)

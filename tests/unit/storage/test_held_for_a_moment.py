@@ -14,6 +14,7 @@ from toft.contracts import Status
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
+from toft.storage import copying
 
 from .conftest import err, ok, on_windows
 
@@ -66,14 +67,14 @@ def test_a_day_of_work_goes_on_while_each_file_is_looked_at_once(d, work, scanne
 
 @pytest.fixture
 def look():
-    """`look(path)` opens a file as a scanner does: others may read and write it, not move it.
-    Gives what closes it."""
+    """`look(path)` opens a file as a scanner does: others may read and write it, not move it
+    (`moves`: they may, but put nothing over it). Gives what closes it."""
     import _winapi
 
     opened = []
 
-    def hold(path):
-        share = 1 | 2  # FILE_SHARE_READ and FILE_SHARE_WRITE, and no FILE_SHARE_DELETE
+    def hold(path, moves=False):
+        share = 1 | 2 | (4 if moves else 0)  # FILE_SHARE_READ, _WRITE, and _DELETE
         handle = _winapi.CreateFile(
             str(path), _winapi.GENERIC_READ, share, 0, _winapi.OPEN_EXISTING, 0, 0
         )
@@ -109,6 +110,52 @@ def test_what_is_held_for_a_moment_is_waited_for(d, work, look, no_time, operati
     assert no_time.waited > 0
     if value:
         assert (work / "raw/a.csv").read_bytes() == value
+
+
+@on_windows
+@pytest.mark.parametrize("held", ["the old one", "the new one", "the old one, by who lets it move"])
+def test_an_overwriting_copy_waits_with_the_old_file_in_its_place(
+    d, home, work, look, no_time, tmp_path, monkeypatch, held
+):
+    """Toft may be ended while it waits: the scope has the old file then, and nobody finds it with
+    a second name, which toft refuses to read."""
+    (tmp_path / "in").mkdir()
+    (tmp_path / "in/a.csv").write_bytes(b"new")
+    old, merge, at_the_wait = work / "raw/a.csv", copying.merge, []
+
+    def merging(staged, *rest, **kw):
+        path = (staged / "a.csv").os_path_to_read() if held == "the new one" else old
+        let_go = look(path, moves="move" in held)
+
+        def then() -> None:
+            at_the_wait.append((old.read_bytes(), old.stat().st_nlink))
+            if len(at_the_wait) == 3:
+                let_go()
+
+        no_time.then = then
+        return merge(staged, *rest, **kw)
+
+    monkeypatch.setattr(copying, "merge", merging)
+    params = {"scope": "work", "source": str(tmp_path / "in"), "path": "raw"}
+    ok(d.dispatch("storage.copy_in", **params, if_exists="overwrite"))
+    assert at_the_wait == [(b"12345", 1)] * 3
+    assert old.read_bytes() == b"new" and old.stat().st_nlink == 1
+
+
+@on_windows
+def test_an_overwriting_copy_onto_an_open_file_changes_nothing(d, work, look, no_time, tmp_path):
+    (tmp_path / "in").mkdir()
+    for name in ("0.csv", "a.csv"):
+        (tmp_path / "in" / name).write_bytes(b"new")
+    (work / "raw/0.csv").write_bytes(b"0")
+    look(work / "raw/a.csv")
+    params = {"scope": "work", "source": str(tmp_path / "in"), "path": "raw"}
+    e = err(d.dispatch("storage.copy_in", **params, if_exists="overwrite"), "RESOURCE_BUSY")
+    assert e.message == "raw/a.csv is open in another program"
+    assert 1.9 < no_time.waited < 2.1
+    assert {p.name: p.read_bytes() for p in (work / "raw").iterdir()} == {
+        "0.csv": b"0", "a.csv": b"12345",
+    }  # fmt: skip
 
 
 @on_windows

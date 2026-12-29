@@ -185,20 +185,23 @@ _waits: ContextVar[_Waits | None] = ContextVar("toft-waits", default=None)
 
 
 @contextlib.contextmanager
-def one_wait() -> Iterator[None]:
-    """In this block (and thread) `while_held` waits DENIED_S in all, and not for each file, for
-    what is never let go: a call that goes on past a file (gc, a sweep, a move's originals) says
-    after two seconds what stayed, and not after as many for each of thousands. A wait that ended
-    well takes nothing of it, as whoever held that file only looks at each one. One within another
-    is the outer one's."""
-    if _waits.get() is not None:
-        yield
-        return
-    token = _waits.set(_Waits(DENIED_S))
+def one_wait(for_s: float = DENIED_S) -> Iterator[None]:
+    """In this block (and thread) `while_held` waits `for_s` seconds in all, and not for each file,
+    for what is never let go: a call that goes on past a file (gc, a sweep, a move's originals) says
+    after two seconds what stayed, and not after as many for each of thousands. With 0 it waits for
+    nothing: for what the next toft does all the same. A wait that ended well takes nothing of it,
+    as whoever held that file only looks at each one. One within another never waits longer than
+    the outer one has left, and what it takes is the outer one's too."""
+    outer = _waits.get()
+    has = for_s if outer is None else min(for_s, outer.left)
+    mine = _Waits(has)
+    token = _waits.set(mine)
     try:
         yield
     finally:
         _waits.reset(token)
+        if outer is not None:
+            outer.left = max(outer.left - (has - mine.left), 0)
 
 
 def when_let_go[T](do: Callable[[], T]) -> T:
