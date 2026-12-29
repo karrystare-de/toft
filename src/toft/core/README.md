@@ -385,6 +385,9 @@ print(scrubber.scrub("login: K?fer-77-Gr??e"))  # what is left of it, 4 characte
 # login: <redacted>
 ```
 
+A letter that a page lacks is one `?` to Python. An emoji is two to Windows and .NET, which count in
+UTF-16: both are known.
+
 Blanks and line ends about a value tell nothing: it is known without them, and they stay in the text.
 
 - **What stays:** a value that was misread twice, but for UTF-8 that Windows PowerShell read of a file
