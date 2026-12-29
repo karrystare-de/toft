@@ -111,6 +111,10 @@ class Params:
     (`AskedBy`: a new profile's settings, by its platform).
     revision_of names the field whose thing this one gives a revision of (`rev` of `name`), or
     another mark that only one level's has (its id), and
+    as_seen marks one that says only what its caller saw, so that nothing else runs in its place
+    (a pipeline's id, its latest revision): it is no part of what was asked for, so the same call
+    may have another one the next time, and a call made again has none (`toft.core.kept`). Not one
+    that a change is refused by: made again, it would undo what came in between. And
     lookups says that a text in the field may read a lookup, as `{{lookup:NAME}}`, and makes that
     the call makes the thing it names when there is none (a lake table that rows are written to):
     with `complete`, they say what a call names (`toft.dispatch.given_names`).

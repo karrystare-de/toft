@@ -513,7 +513,8 @@ address for good, stop the console and delete `console.json`.
   It starts at once when run history kept all of it, and otherwise shows the operation's form with
   what was kept filled in and what was dropped to give again: a secret, bind values. What deletes or
   replaces something asks first, each time. When the answer to it is lost, pressing it again asks for
-  the same call, and starts no second one. A date word (`@yesterday`) is the day it was in that run: such
+  the same call, and starts no second one. A pipeline's run, made again, is of its latest revision, unless
+  another one was picked for it. A date word (`@yesterday`) is the day it was in that run: such
   a run opens the form, which says the day, and asks for it when history has none. The run's page says
   under its params which day each was.
   **Re-run last failed** does it for the newest run of the
@@ -1865,7 +1866,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/queries/ID/remember` | `query.remember`: the profile, the rows at a time and the kind of each value, never a value. No run |
 | `POST …/queries/binds`, `…/query/NAME/compare` | `query.binds`, `query.compare`: of an edited text, which only a body can hold. They read, and are no runs |
 | `POST …/query/NAME/save`, `…/query/NAME/rename` | `query.save`, `query.rename` |
-| `POST …/query/NAME/rows` | `query.fetch_many`, or `db.fetch_many` for an edited text, in a session and a thread of its own |
+| `POST …/query/NAME/rows` | `query.fetch_many`, or `db.fetch_many` for an edited text, in a session and a thread of its own. It says the latest revision that the page shows (`seen`), or the one that was picked (`rev`) |
 | `GET …/scratch`, `POST …/scratch` | `vault.list`: the profiles the Scratch page can run on. A page that has a `yes` posts it, and hears for how long it holds. No run |
 | `GET …/scratch/ran` | `runs.latest`, `runs.show`: the last texts that ran and have no name |
 | `GET …/scratch/names` | `dataset.tables`, `dataset.columns`, `storage.list`: the lake tables with their columns, all in one answer, or that they are the `same` as those of the `mark` it is given. `left` says how many are still to be read. No run |

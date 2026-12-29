@@ -5,11 +5,15 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from toft.core.ages import stamp
+from toft.core.params import Params
+from toft.core.scoped_paths import Outside, OutsidePath
 from toft.dispatch.handler import LateParams
 from toft.runs import failing
 from toft.runs.catalog import RunCatalog
@@ -273,6 +277,75 @@ def test_two_calls_of_which_history_keeps_only_the_names_of_what_they_gave_may_b
     for run_id in (first, second):
         change(home, run_id, params_json=json.dumps(record | {"params": []}))
     assert failures(s)["failures"][0]["ran_well"]["run_id"] == second
+
+
+@dataclass(frozen=True, kw_only=True)
+class Shown(Params):
+    """Those of a call that says what its caller saw, and that names a file."""
+
+    name: str = "nightly"
+    seen: int | None = field(default=None, metadata={"as_seen": True})
+    id: str | None = field(default=None, metadata={"as_seen": True})
+    to_name: str | None = None
+    file: OutsidePath | None = field(default=None, metadata={"outside": Outside()})
+
+
+@pytest.fixture
+def pair(s, home, monkeypatch) -> Callable[..., bool]:
+    """Whether a call that failed is told as one that ran well since, once the next one did."""
+    monkeypatch.setattr(Fail, "params_cls", Shown)
+
+    def told(first: dict, then: dict, **columns: tuple) -> bool:
+        for at, (operation, record) in enumerate((("probe.fail", first), ("probe.ok", then))):
+            run_id = s.dispatch(operation).run_id
+            its = {name: both[at] for name, both in columns.items()}
+            change(home, run_id, operation="probe.fail", params_json=json.dumps(record), **its)
+        return failures(s)["failures"][0]["ran_well"] is not None
+
+    return told
+
+
+@pytest.mark.parametrize("then", [{}, {"seen": None, "id": None}, {"id": "01", "seen": 4}])
+def test_what_its_caller_saw_makes_no_other_call(pair, then):
+    """A page sends the revision that it shows, a terminal none: one that was mended has another."""
+    assert pair({"name": "nightly", "seen": 3, "id": "01"}, {"name": "nightly", **then})
+
+
+def test_a_call_that_is_another_one_is_so_whatever_its_caller_saw(pair):
+    assert not pair({"name": "nightly", "seen": 3}, {"name": "weekly", "seen": 3})
+
+
+def test_another_environment_makes_another_call(pair):
+    """What failed in prod is not well because it ran well in dev."""
+    call = {"name": "nightly"}
+    assert not pair(call, call, environment=("prod", "dev"))
+
+
+@pytest.mark.parametrize("both", ["prod", None])
+def test_the_same_environment_makes_the_same_call(pair, both):
+    assert pair({"name": "nightly"}, {"name": "nightly"}, environment=(both, both))
+
+
+def test_a_file_that_is_named_by_the_day_makes_another_day_s_call_another_one(pair):
+    call = {"name": "nightly", "to_name": "orders_{date}.csv"}
+    noon = datetime.now().astimezone().replace(hour=12, minute=0, second=0, microsecond=0)
+    days = tuple(stamp(noon - timedelta(days=n)) for n in (2, 1))
+    assert not pair(call, call, started_at=days)
+    assert pair(call, call, started_at=(days[0], stamp(noon - timedelta(days=2, hours=-3))))
+
+
+def test_a_file_whose_name_has_no_day_makes_the_same_call_the_next_day(pair):
+    call = {"name": "nightly", "to_name": "orders.csv"}
+    assert pair(call, call, started_at=(ago(days=2), ago(days=1)))
+
+
+def test_a_relative_path_may_be_another_file_the_next_time(pair, tmp_path):
+    assert not pair({"file": "orders.csv"}, {"file": "orders.csv"})
+
+
+def test_a_whole_path_is_the_same_file(pair, tmp_path):
+    whole = {"file": str(tmp_path / "orders.csv")}
+    assert pair(whole, whole)
 
 
 def test_no_kit_is_loaded_to_tell_whether_its_run_went_well_since(s, home, monkeypatch):

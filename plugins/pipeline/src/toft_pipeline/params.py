@@ -34,6 +34,19 @@ def _rev() -> Any:
     return field(default=None, metadata={"help": REV_HELP, **of})
 
 
+def _seen() -> Any:
+    return field(
+        default=None,
+        metadata={
+            "help": "The latest revision as you saw it: that one runs, also when another was saved "
+            "since. The same call made again runs the latest one of then, as with neither this "
+            "nor rev.",
+            "revision_of": "name",
+            "as_seen": True,
+        },
+    )
+
+
 @dataclass(frozen=True, kw_only=True)
 class ListParams(Params):
     inputs: bool = field(
@@ -158,6 +171,12 @@ class DatesParams(Params):
     today: str | None = field(
         default=None, metadata={"help": "The day of the run.", "day_always": True}
     )
+    seen: int | None = _seen()
+
+    @property
+    def revision(self) -> int | None:
+        """The one that runs; None: the latest."""
+        return self.seen if self.rev is None else self.rev
 
     def __post_init__(self) -> None:
         refuse_today(self.today)
@@ -238,8 +257,15 @@ class RunParams(Params):
             "help": "The pipeline's id, as save and load give it: the run is refused when `name` "
             "is another pipeline's by now.",
             "revision_of": "name",
+            "as_seen": True,
         },
     )
+    seen: int | None = _seen()
+
+    @property
+    def revision(self) -> int | None:
+        """The one that runs; None: the latest."""
+        return self.seen if self.rev is None else self.rev
 
     def __post_init__(self) -> None:
         """What is wrong whatever the pipeline is: refused before anything is read."""
@@ -257,12 +283,17 @@ class RunParams(Params):
                     "Save it first, then run it by its name: p.save(), and p.run(). To try it as "
                     "it is: p.dry_run().",
                 )
-            for one in ("rev", "id"):
+            for one in ("rev", "id", "seen"):
                 if getattr(self, one) is not None:
                     raise _invalid(
                         f"`{one}` is of a saved pipeline, and a `document` was given",
                         f"Leave out `{one}`, or give the pipeline's `name`.",
                     )
+        if self.rev is not None and self.seen is not None:
+            raise _invalid(
+                "give `rev` or `seen`, not both: each says which revision runs",
+                "Leave out `seen` to run revision `rev`.",
+            )
         if self.rows is not None and not self.dry_run:
             raise _invalid(
                 "`rows` is for a dry run: a real run reads every row",

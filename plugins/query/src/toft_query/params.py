@@ -40,6 +40,19 @@ def _rev() -> Any:
     return field(default=None, metadata={"help": REV_HELP, "revision_of": "name"})
 
 
+def _seen() -> Any:
+    return field(
+        default=None,
+        metadata={
+            "help": "The latest revision as you saw it: that one runs, also when another was saved "
+            "since. The same call made again runs the latest one of then, as with neither this "
+            "nor rev.",
+            "revision_of": "name",
+            "as_seen": True,
+        },
+    )
+
+
 @dataclass(frozen=True, kw_only=True)
 class SaveParams(Writing):
     base: int | None = field(
@@ -369,10 +382,22 @@ class FetchParams(Params):
             "help": "The query's id, as save and show give it: the run is refused when `name` is "
             "another query's by now.",
             "revision_of": "name",
+            "as_seen": True,
         },
     )
+    seen: int | None = _seen()
+
+    @property
+    def revision(self) -> int | None:
+        """The one that runs; None: the latest."""
+        return self.seen if self.rev is None else self.rev
 
     def __post_init__(self) -> None:
+        if self.rev is not None and self.seen is not None:
+            raise _invalid(
+                "give `rev` or `seen`, not both: each says which revision runs",
+                "Leave out `seen` to run revision `rev`.",
+            )
         refuse_today(self.today)
 
 

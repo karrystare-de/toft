@@ -94,11 +94,13 @@ class Operations(Protocol):
 @dataclass(frozen=True)
 class _Saved:
     """The revision a pipeline was saved as, with the pipeline's id, and the sha256 its document
-    had then. The id tells the run when the name is another pipeline's by now."""
+    had then. The id tells the run when the name is another pipeline's by now, and `is_latest` that
+    nobody asked for just this revision."""
 
     id: str
     rev: int
     sha256: str
+    is_latest: bool = True
 
 
 class Pipeline:
@@ -166,7 +168,8 @@ class Pipeline:
         made._start(document, operations)
         with suppress(HandlerError):
             made._columns = validate_steps(document)
-        made._saved = _Saved(loaded["id"], loaded["rev"], document.sha256())
+        is_latest = loaded["rev"] == loaded["latest"]
+        made._saved = _Saved(loaded["id"], loaded["rev"], document.sha256(), is_latest)
         return made
 
     # -- its steps -----------------------------------------------------------------------------
@@ -411,7 +414,8 @@ class Pipeline:
     def _what_runs(self) -> dict[str, Any]:
         if self._saved is None or self._draft:
             return {"document": self._document.to_dict()}
-        return {"name": self.name, "rev": self._saved.rev, "id": self._saved.id}
+        which = "seen" if self._saved.is_latest else "rev"
+        return {"name": self.name, which: self._saved.rev, "id": self._saved.id}
 
     # -- shown ---------------------------------------------------------------------------------
 

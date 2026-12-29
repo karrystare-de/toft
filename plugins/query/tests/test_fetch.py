@@ -68,6 +68,27 @@ def test_a_name_that_is_another_query_s_now_is_refused_by_the_id_of_the_one_mean
     assert ok(done)["id"] == theirs
 
 
+@pytest.mark.parametrize("verb", ["fetch_one", "fetch_all", "fetch_many"])
+def test_the_revision_its_caller_saw_runs_and_is_no_part_of_the_call(s, local, verb):
+    """As a query's page runs it: the text that it shows, also when another was saved since."""
+    id_ = save(s, sql="SELECT 1 AS n FROM nothing")["id"]
+    call = {"name": "orders", "profile": local}
+    failed = s.dispatch(f"query.{verb}", **call, id=id_, seen=1)
+    save(s, sql="SELECT 2 AS n")
+    assert not failed.ok and not s.dispatch(f"query.{verb}", **call, id=id_, seen=1).ok
+    well = s.dispatch(f"query.{verb}", **call)
+    assert ok(well)["rev"] == 2
+    said = ok(s.read("runs.failures", since="2020-01-01T00:00:00+00:00"))["failures"]
+    # a cursor has a run of its own, which the query's one handed it to: both ran well since
+    assert {one["operation"] for one in said} == {f"query.{verb}", well.operation}
+    assert all(one["ran_well"] is not None for one in said)
+    assert {o["ran_well"]["run_id"] for o in said if o["operation"] == well.operation} == {
+        well.run_id
+    }
+    why = refused(s.dispatch(f"query.{verb}", **call, rev=1, seen=1), "INVALID_PARAMS")
+    assert "`rev`" in why.message and "`seen`" in why.message
+
+
 def test_fetch_all_stops_at_max_rows_and_says_what_to_do_with_a_saved_query(s, local):
     save(s)
     got = s.dispatch(

@@ -121,6 +121,8 @@ def read_back(cls: type[Params], record: Mapping[str, Any]) -> Kept | None:
         if f.metadata.get("internal"):
             if name in record and record[name] != _default(cls, f):
                 inner.append(name)
+        elif f.metadata.get("as_seen"):
+            continue  # what is there now, its caller has not seen
         elif name == CONFIRM and hints[name] is bool:
             continue
         elif name not in record:
@@ -141,11 +143,22 @@ def read_back(cls: type[Params], record: Mapping[str, Any]) -> Kept | None:
 
 
 def holds_back(cls: type[Params], record: Mapping[str, Any]) -> bool:
-    """Whether `record`, history's params of a call of `cls`, lacks a value that the call had:
-    another call may have the same one then. A field that was given nothing (`<0 not recorded>`)
-    lacks none."""
+    """Whether `record`, history's params of a call of `cls`, lacks a value that the call had, or
+    the folder of a relative path: another call may have the same one then. A field that was given
+    nothing (`<0 not recorded>`) lacks none."""
     given = {name: value for name, value in record.items() if value not in _SAID_NOTHING}
-    return _is_too_long(record) or bool(marks(cls, given))
+    return _is_too_long(record) or bool(marks(cls, given)) or _is_of_a_folder(cls, given)
+
+
+def _is_of_a_folder(cls: type[Params], given: Mapping[str, Any]) -> bool:
+    hints = field_types(cls)
+    paths = [f for f in dataclasses.fields(cls) if f.name in given and _is_path(hints[f.name])]
+    return any(_is_relative(text, f) for f in paths for text in _texts(given[f.name]))
+
+
+def as_seen(cls: type[Params]) -> tuple[str, ...]:
+    """The fields of `cls` that say what the caller saw, and not what it asks for."""
+    return tuple(f.name for f in dataclasses.fields(cls) if f.metadata.get("as_seen"))
 
 
 def _is_too_long(record: Mapping[str, Any]) -> bool:

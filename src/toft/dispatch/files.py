@@ -939,9 +939,11 @@ def named_at(params: Params, at: datetime) -> datetime:
     return at if day is None else datetime.combine(day, at.timetz())
 
 
-def names_day(params: Params) -> bool:
-    """Whether a file or a folder of a call with `params` is named by its day (`named_at`)."""
-    templates = (getattr(params, name, None) for name in ("to_dir", "to_name"))
+def names_day(params: Params | Mapping[str, Any]) -> bool:
+    """Whether a file or a folder of a call with `params`, or with those that history kept of it, is
+    named by its day (`named_at`)."""
+    given = params if isinstance(params, Mapping) else vars(params)
+    templates = (given.get(name) for name in ("to_dir", "to_name"))
     return any(isinstance(one, str) and "{date}" in one for one in templates)
 
 

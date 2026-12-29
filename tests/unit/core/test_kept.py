@@ -14,7 +14,16 @@ from typing import Any
 import pytest
 
 from toft.core.config import Config
-from toft.core.kept import Why, dates_in, holds_back, of_no_day, read_back, with_words
+from toft.core.kept import (
+    Kept,
+    Why,
+    as_seen,
+    dates_in,
+    holds_back,
+    of_no_day,
+    read_back,
+    with_words,
+)
 from toft.core.params import Params, parse, sanitize, secret_values
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import Outside, OutsidePath
@@ -153,6 +162,24 @@ def test_params_that_changed_since_are_told_apart():
     assert kept.params == {"name": "orders"}
 
 
+@dataclass(frozen=True, kw_only=True)
+class Shown(Params):
+    """A call that says what its caller saw of the thing it names."""
+
+    name: str
+    rev: int | None = None
+    seen: int | None = field(default=None, metadata={"as_seen": True})
+    id: str | None = field(default=None, metadata={"as_seen": True})
+
+
+def test_what_a_caller_saw_is_no_part_of_what_it_asked_for():
+    """So the call is another day's too, once what it saw then is there no more."""
+    kept = read_back(Shown, {"name": "orders", "rev": 1, "seen": 3, "id": "01ABC"})
+    assert kept == Kept(params={"name": "orders", "rev": 1})
+    assert read_back(Shown, {"name": "orders", "rev": 1}) == kept
+    assert as_seen(Shown) == ("seen", "id") and as_seen(Call) == ()
+
+
 # -- date words ------------------------------------------------------------------------------------
 
 
@@ -273,6 +300,10 @@ def test_a_word_whose_day_was_not_kept_has_to_be_given_one(on):
         ({"tags": ("a",)}, True),
         ({"settings": {"host": "db"}}, True),
         ({"rules": [{"type": "x", "values": [1]}]}, True),
+        ({"file": "orders.csv"}, True),  # of the folder it was typed in, which is not kept
+        ({"files": ("/data/a.csv", "b.csv")}, True),
+        ({"file": str(Path("/data/orders.csv").absolute())}, False),
+        ({"near": "raw:orders.csv"}, False),
     ],
 )
 def test_a_record_says_whether_it_lacks_a_value_that_the_call_had(given, is_held_back):
