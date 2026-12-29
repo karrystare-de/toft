@@ -763,7 +763,12 @@ a warning whose hint is its fix:
   life");
 - each project whose git has a `.env` file, in a commit or staged for one (`ENV_FILE_IN_GIT`, the
   report's `env_in_git` naming them): take it out with `git rm --cached`, which keeps the file, and
-  change every secret that was ever committed, as git's history keeps it.
+  change every secret that was ever committed, as git's history keeps it;
+- each project with a `.env` file that git would take with the next `git add .` (`ENV_FILE_OPEN`,
+  `env_open`). One that a rule of your own lets in (`!.env`) stays let in: it is only said;
+- each project with a wheel or a source archive in `dist/` that holds a `.env` file
+  (`ENV_FILE_IN_BUILD`, `env_in_build`): delete it, and give it to nobody. Only the names in it are
+  read, and a source archive over 20 MB is passed over, as its names can't be read quickly.
 
 A missing VS Code `code` command is `notebook.doctor`'s note (`VSCODE_NOT_INSTALLED`), which
 `toft doctor` shows once and does not count: only `storage.open` and `notebook open --vscode`
@@ -818,7 +823,8 @@ name Python can't import, a standard module's or a dev tool's gets `p_` in front
 - `AGENTS.md`, which points coding agents at the context package (`.toft/docs/`) and the
   project's rules, and `CLAUDE.md`, which imports it;
 - `README.md`, `CHANGELOG.md`, `.editorconfig`, `.python-version` and a `.gitignore` that
-  also ignores `.toft/`, and each `.env` and `.env.*` in any folder but `.env.example`;
+  also ignores `.toft/`, and each `.env` and `.env.*` in any folder but the three that show what
+  goes in one (`.env.example`, `.env.sample`, `.env.template`);
 - `.vscode/`: `settings.json` (the `.venv` interpreter, Test Explorer on `tests/`, ruff
   formatting on save, notebooks on the project's venv, caches hidden), `launch.json`
   ("Attach to a debug run toft started", on 127.0.0.1 and the project's own debug port,
@@ -848,12 +854,19 @@ One that is a Python project already (it has a `pyproject.toml`, a `setup.py` or
 its own package: toft adds no `src/<package>/` and no test of one, as setuptools would then build that
 one alone. Nor does it add `inputs/`, `outputs/` and `notebooks/`: setuptools refuses to build a project
 that has more folders at the top than its package. The report's `note` says where toft found the package (`fxtools/`, `src/fxtools/`), or which
-table of the `pyproject.toml` says it, or that toft can't tell. A folder that holds a `setup.py` and no
-`pyproject.toml` gets one that builds the packages that are there. A folder that already
+table of the `pyproject.toml` says it, or that its code is in a place of its own (`setup.py` with
+`lib/`, a single module), or that toft sees none. A folder that holds a `setup.py` and no
+`pyproject.toml` gets one that builds the packages that are there. **Its own settings stay the only
+ones:** toft adds no pytest settings to it, and no ruff settings when it has some, in whatever file
+(`pytest.ini`, `tox.ini`, `setup.cfg`, `ruff.toml`), so the tests that ran before still run. uv
+installs what `[project]` says and nothing else, so for a project that names its packages in a
+`requirements.txt` or for Poetry the `note` has the command that takes them over (`uv add -r
+requirements.txt`, `uvx migrate-to-uv`; run it in the project's folder). A folder that already
 holds a git repository keeps it, and gets no commit: the report's `note` has the command that adds
 the files toft wrote, and those alone. `git add .` is never the advice: it would take a `.env` file
 too. One that git neither has nor ignores is an `ENV_FILE_OPEN` warning, with the lines for
-`.gitignore`, and one that git has already is `ENV_FILE_IN_GIT`. toft tells such a file by its name,
+`.gitignore`, and one that git has already is `ENV_FILE_IN_GIT`; `project_update`, `project_status` and
+a `toft storage git SCOPE add` or `commit` say that too. toft tells such a file by its name,
 and never reads one. git and uv must be installed
 (`NOT_INSTALLED`, with where to get them). A create that fails part-way leaves no scope row,
 no folder and no `.git`.
@@ -1209,7 +1222,10 @@ VS Code's Python on the venv holds one; a file it may not delete) and how to fre
 `uv build ROOT --out-dir ROOT/dist --offline --no-build-isolation` on the project's venv
 during toft's sync, while the build backends are in it: the project's own code builds
 without main's index variables. Its report lists the files it wrote. A project with no
-`[build-system]` is `BUILD_SETTING_MISSING`.
+`[build-system]` is `BUILD_SETTING_MISSING`. **No archive with a `.env` file in it is kept**
+(`ENV_FILE_IN_BUILD`): a build backend goes by rules of its own, and what it makes is given to others.
+toft looks at the names in what the build wrote, deletes an archive that holds such a file, and says
+which it was and what keeps it out.
 
 **`command`** is main's escape hatch (S2): one program, found by its name on the run's PATH
 (the clean one: toft's folders are off it, so `toft` is `COMMAND_NOT_FOUND`) or by a path in
@@ -1237,7 +1253,13 @@ ruff and pytest settings, the default tasks, `tests/` (its first test only when
 `src/<package>/` is there), each missing `.vscode/` file, `AGENTS.md` and `CLAUDE.md`, the
 `.gitignore` line of a `tasks.json` that names this machine, and the lines that keep `.env` files
 out of git (`.env ignore lines`; a project made before 2026-12-29 lacks them). It asks git
-whether another rule covers one already, such as `*.env`, and adds only what is not covered.
+whether another rule covers one already, such as `*.env`, and adds only what is not covered. These
+go to the top of the file, after its first comment: git goes by the last rule that fits, so whatever
+your own lines let in stays let in, and is said by its name (`ENV_FILE_OPEN`).
+**It adds no setting where you have one**, in whatever file it is, and no pytest settings to a project
+that was there before toft: `testpaths` would leave out the tests that lie outside `tests/`, and a
+failing one would no longer show. The report's `left_out` names each such part, and why. A project that
+toft made and that has tests elsewhere by now gets the settings without `testpaths`.
 What it adds is the template's own text. It never changes a line the project has: a key goes at
 the end of its table, a table at the end of the file, in the file's own line ends, and a file only
 where there is none. An existing `launch.json` or `tasks.json` gets the template's entries it lacks (the
@@ -1423,7 +1445,8 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `RESET_BLOCKED` | `project_reset` could not remove a cache or move the venv out of the way (a program holds a file in it, or toft may not delete one); the message says which, nothing was synced. |
 | `RESET_RUNNING` | The project's venv is being made again (a reset, or the first call after its folder moved), and is not whole yet. Wait for it to end, then run again. |
 | `OLD_VENV_LEFT` (warning) | The new venv is there, but the old one could not be deleted from the project's temp folder. It is out of the project and only takes room; the next reset deletes it. |
-| `BUILD_SETTING_MISSING` | `build` of a project with no `[build-system]`; `project_update` adds it. |
+| `BUILD_SETTING_MISSING` | `build` of a project with no `[build-system]`; `project_update` adds it, or, where toft can't tell what the package is, the hint has the lines to write yourself. |
+| `ENV_FILE_IN_BUILD` | `build` made an archive with a `.env` file in it, which toft deleted; the hint says what keeps the file out. As a doctor finding: an older archive in `dist/` holds one, and is still there. |
 | `COMMAND_NOT_FOUND`, `COMMAND_REFUSED` | `command` was given a program not on the run's PATH or in the project, or a path out of the project. |
 | `COMMAND_FAILED` | The program `command` ran exited with an error; its output is above. |
 | `OPEN_FAILED` | VS Code's `code` command could not start, did not end, or failed; open the folder from VS Code. |
@@ -1437,7 +1460,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `PERSONAL_NOT_LINKED` | `context --bring` or `--take-out` names something that is not linked, was not brought, or that two have; the hint lists what can be named. |
 | `CONTEXT_PERSONAL_LEFT_OUT`, `CONTEXT_NOT_IGNORED` (warnings) | Personal's documents or tasks are linked and were not picked; git would commit the copies. |
 | `CONTEXT_SECRETS_HIDDEN`, `CONTEXT_CUT`, `CONTEXT_OTHER_FILES` (warnings) | What looks like a secret is hidden in some copies; some of what is linked is not copied; files toft did not write are in the folder, and stayed. |
-| `ENV_FILE_OPEN` (warning) | `create` over a folder with a `.env` file that git neither has nor ignores: put the lines it gives into `.gitignore` before you add anything. |
-| `ENV_FILE_IN_GIT` | A doctor finding, and a warning of `create`: git has a `.env` file. Take it out (`git rm --cached`), and change a secret that was committed. |
+| `ENV_FILE_OPEN` | A doctor finding, and a warning of `create` and `project_update`: git neither has nor ignores a `.env` file, so `git add .` would take it. Put the lines it gives into `.gitignore` before you add anything, or, when a rule of your own lets the file in, take that out unless it is meant. |
+| `ENV_FILE_IN_GIT` | A doctor finding, and a warning of `create`, `project_update`, `project_status` and of `git` with `add`, `stage` or `commit`: git has a `.env` file. Take it out (`git rm --cached`), and change a secret that was committed. |
 | `UPDATE_BY_HAND` (warning) | `project_update` could not add a part without changing a line; add it by hand. |
 | `PROJECT_TEMPLATE_GAPS` | A doctor finding: a project lacks parts of the template; `project_update` adds them. |

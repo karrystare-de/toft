@@ -1196,9 +1196,7 @@ def read_toml(path: ScopedPath, hint: str, *, by_hand: bool = True) -> dict[str,
             f"the project's {path.relative}: is not valid TOML at {where}",
             f"Look at {f'line {line}' if line else 'its end'}{under}. {hint}" if by_hand else hint,
         ) from None
-    except (
-        RecursionError
-    ):  # thousands of brackets in each other: no project's, but a file may hold it
+    except RecursionError:  # thousands of brackets in each other
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "BAD_PROJECT",

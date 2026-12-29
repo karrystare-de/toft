@@ -118,7 +118,7 @@ packages = ["src/toft"]
 
 # read by each kernel that main's Python starts, VS Code's too (toft.core.jupyter)
 [tool.hatch.build.targets.wheel.shared-data]
-"src/toft/notebook/ipython_kernel_config.py" = "etc/ipython/ipython_kernel_config.py"
+"etc/ipython/ipython_kernel_config.py" = "etc/ipython/ipython_kernel_config.py"
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "plugins"]
