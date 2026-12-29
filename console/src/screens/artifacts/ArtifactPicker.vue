@@ -11,8 +11,8 @@ import { marked, wordsOf } from '../../marks'
 import { usePicker } from '../../picker'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
+import type { Picked as One } from './picked'
 
-interface One { id: string; name: string; type: string; read_only: boolean }
 const props = defineProps<{ level: string; label: string; type?: string; own?: boolean; except: string; without?: string; /** What was typed in it before. */ begin?: string }>()
 const picked = defineModel<One | null>({ required: true })
 const emit = defineEmits<{ /** What the field has now, before one is picked. */ typed: [text: string] }>()
@@ -46,7 +46,7 @@ const { failure } = usePoll({
   own: 'failure',
 })
 const picks = computed(() => found.value.all.map((one) => ({ ...one, key: one.id })))
-const open = ref(true)
+const open = ref(!picked.value) // one that was picked before is there: nothing is to be picked
 /** What is shown is of an earlier text: none of it can be picked. */
 const waiting = computed(() => typed.value.trim() !== found.value.of && !picked.value)
 const { id, chosen, active, optionId, move } = usePicker(() => (waiting.value ? [] : picks.value), () => true)
@@ -72,6 +72,7 @@ const shown = computed({
   get: () => (picked.value ? picked.value.name : typed.value),
   set: (text) => {
     open.value = true
+    picked.value = null // also when it says again what was typed before one was picked
     typed.value = text
   },
 })

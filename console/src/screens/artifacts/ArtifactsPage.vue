@@ -137,7 +137,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
       </div>
       <RouterLink class="button" :to="withQuery(pageIn(level, 'storage', 'doctor'), { of: 'artifacts' })">Broken links in Doctor</RouterLink>
     </div>
-    <SavedViews :level="level" :saved="saved" :ready="ready" :shows="(view) => shows(filters, view, level)" :view-now="() => viewOf(filters)" @pick="(view) => pick(filtersOf(view, level))" />
+    <SavedViews of="artifacts" :level="level" :saved="saved" :ready="ready" :shows="(view) => shows(filters, view, level)" :view-now="() => viewOf(filters)" @pick="(view) => pick(filtersOf(view, level))" />
     <div class="with-aside">
       <PageFilters :on="[...FACETS.map(({ filter }) => filters[filter]), filters.tags, filters.since, filters.without_kind, filters.unsorted, filters.broken]">
         <ChoiceRow

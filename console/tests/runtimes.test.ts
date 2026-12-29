@@ -1,6 +1,7 @@
 // Screen 27, Runtimes: a level's runtimes, what the doctor finds, the package store, and one runtime.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Runtime, Line, Listed, Sizes } from '../src/screens/runtimes/shapes'
+import { notice } from '../src/notices'
 import { REAL, runtimeOf, RUNTIMES } from './answers'
 import { Calls, linesOf, TWICE } from './calling'
 import { type Answers, close, focused, later, open, refused, settled, type ShownPage, START } from './page'
@@ -170,9 +171,14 @@ it('a new runtime is made by its form; what was typed stays for who closes it', 
   const page = await open('/l/acme/runtimes', { ...LIST, ...calls.answers('runtimes.create'), ...formOf('runtimes.create', field('name', { required: true, asked: true }), field('features', { kind: 'list' })) })
   await page.press('Alt+N')
   await page.fill('name', 'reports')
-  await page.press('Escape')
-  await page.press('Alt+N')
-  expect(page.all<HTMLInputElement>('.param input')[0]?.value).toBe('reports')
+  for (const time of ['once', 'twice']) { // nothing in it is typed hidden, and no sentence says so
+    await page.press('Escape')
+    expect(notice.value?.text, time).toBe('What you typed for a new runtime is kept, and not saved. Open it again to go on.')
+    await later(500)
+    await page.press('Alt+N')
+    expect(page.all<HTMLInputElement>('.param input')[0]?.value).toBe('reports')
+    expect(page.the('dialog', '').textContent, time).toContain('Filled in as you left it.')
+  }
   await later(500)
   await page.press('Ctrl+Enter')
   expect(calls.of('runtimes.create')?.params).toEqual({ name: 'reports' })

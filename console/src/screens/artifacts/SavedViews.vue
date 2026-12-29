@@ -18,6 +18,8 @@ import type { View } from './shapes'
 
 const props = defineProps<{
   level: string; saved: SavedOfLevel
+  /** Which list it stands over. */
+  of: string
   /** Whether the list shows this view now, all of it and nothing else. */
   shows: (view: View) => boolean
   /** What the list shows now, as a view keeps it. */
@@ -91,7 +93,7 @@ const deleted = (view: View) => alone(() => remove(view))
     <KeyButton v-for="view in views" :key="view.name" alike look="chip" :current="view === open" :data-del="deletes && view === open || undefined" @press="emit('pick', view)">
       <span class="chip-name">{{ visible(view.name) }}</span> <span v-if="view.pinned" class="hidden">pinned</span> <span class="count">{{ view.artifacts ?? '?' }}</span>
     </KeyButton>
-    <NameForm v-if="naming" :level="level" form="artifacts.views" called="a view’s name" label="The view’s name" does="Save view" :save="saveNow" @cancel="done" />
+    <NameForm v-if="naming" :level="level" form="artifacts.views" :of="of" called="a view’s name" label="The view’s name" does="Save view" :save="saveNow" @cancel="done" />
     <KeyButton v-else ref="saveButton" act="saveView" look="chip" :unavailable="notActive(level) ?? whyNot" @press="naming = true"><ShapeIcon shape="plus" />Save current view</KeyButton>
     <span v-if="open && !naming" class="row tight" :data-del="!!deletes || undefined">
       <KeyButton act="pin" look="chip" :unavailable="making" @press="pinned(open)">{{ open.pinned ? 'Unpin' : 'Pin' }} {{ visible(open.name) }}</KeyButton>

@@ -10,12 +10,13 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from toft.core.ages import stamp
+from toft.dispatch.handler import LateParams
 from toft.runs import failing
 from toft.runs.catalog import RunCatalog
 from toft.session import Session
 
 from ..conftest import is_done_in
-from .conftest import err, ok
+from .conftest import Fail, err, ok
 from .test_latest import filled
 
 LONG_AGO = "2020-01-01T00:00:00+00:00"
@@ -230,6 +231,64 @@ def test_a_call_whose_params_history_lacks_is_not_said_to_be_the_same(s, home):
     other = s.dispatch("probe.ok", token="y").run_id
     change(home, other, operation="probe.fail")
     assert failures(s)["failures"][0]["ran_well"] is None
+
+
+def told_well(s, home, record: dict) -> bool:
+    """Whether a call that history has so, which failed, is told as one that ran well since, once
+    another one that it has just so did."""
+    for operation in ("probe.fail", "probe.ok"):
+        run_id = s.dispatch(operation).run_id
+        change(home, run_id, operation="probe.any", params_json=json.dumps(record))
+    return failures(s)["failures"][0]["ran_well"] is not None
+
+
+@pytest.mark.parametrize("nothing", ["<0 not recorded>", None, [], {}])
+def test_a_field_that_was_given_nothing_makes_no_other_call(s, home, nothing):
+    """History keeps of a pipeline's variables how many there were, `<0 not recorded>` for none."""
+    assert told_well(s, home, {"name": "nightly", "vars": nothing, "dry_run": False})
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "<1 not recorded>",
+        "<10 not recorded>",
+        "<redacted>",
+        ["day=<redacted>"],
+        {"day": "@yesterday", "...": "<1 value>"},
+        [{"type": "range", "min": "<1 value>"}],
+    ],
+)
+def test_a_call_of_which_history_keeps_a_value_back_may_be_another_one(s, home, given):
+    assert not told_well(s, home, {"name": "nightly", "vars": given})
+
+
+def test_two_calls_of_which_history_keeps_only_the_names_of_what_they_gave_may_be_two(s, home):
+    """`runs.preset_run` keeps of the params that it was given which they were."""
+    record = {"name": "nightly", "params": ["count"], "saved_at": None}
+    first, second = (s.dispatch(name).run_id for name in ("probe.fail", "probe.ok"))
+    for run_id in (first, second):
+        change(home, run_id, operation="runs.preset_run", params_json=json.dumps(record))
+    assert failures(s)["failures"][0]["ran_well"] is None
+    for run_id in (first, second):
+        change(home, run_id, params_json=json.dumps(record | {"params": []}))
+    assert failures(s)["failures"][0]["ran_well"]["run_id"] == second
+
+
+def test_no_kit_is_loaded_to_tell_whether_its_run_went_well_since(s, home, monkeypatch):
+    failed, well = (s.dispatch(name, text="orders").run_id for name in ("probe.fail", "probe.ok"))
+    change(home, well, operation="probe.fail")
+
+    def load():
+        raise AssertionError("a look at Today ran a kit's script")
+
+    monkeypatch.setattr(Fail, "params_cls", LateParams(load))
+    (said,) = failures(s)["failures"]
+    assert (said["run_id"], said["ran_well"]["run_id"]) == (failed, well)
+
+
+def test_two_calls_whose_params_were_too_long_to_keep_may_be_two(s, home):
+    assert not told_well(s, home, {"truncated": True, "bytes": 70000})
 
 
 def test_one_that_ran_well_before_it_failed_is_no_better_for_it(s, home):

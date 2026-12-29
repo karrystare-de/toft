@@ -26,7 +26,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <dialog ref="box" class="key-sheet" aria-label="Keys of this page" tabindex="-1" @cancel.prevent="emit('close')" @click.self="emit('close')">
+  <dialog ref="box" class="key-sheet" aria-label="Keys of this page" tabindex="-1" @cancel.self.prevent="emit('close')" @click.self="emit('close')">
     <div class="key-all">
       <div class="row top">
         <div class="grow">

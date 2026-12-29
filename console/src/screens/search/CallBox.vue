@@ -86,6 +86,7 @@ const which = ref(0) // a text that was typed elsewhere has a form of its own
 let mine: Typing | null = props.draft?.text ?? null // what the form shows
 const keeping: Left | undefined = props.draft ? {
   isDraft: true,
+  get at() { return props.draft?.at ?? '' },
   now: () => ({ ...(props.draft?.text?.texts as Values | undefined) }), // also once this is gone, by which time it may be another
   keep(values) {
     const [was, fields] = [mine?.was ?? {}, form.value?.fields ?? []]

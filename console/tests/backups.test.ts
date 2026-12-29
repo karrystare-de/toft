@@ -259,6 +259,18 @@ describe('restoring one', () => {
       expect(asked(page, 'backup.restore').at(-1)?.params).toEqual({ name: first.name, without_secrets: true })
       expect(notice(page)).toContain('Restored acme from')
     })
+    it('says over the form what a tick that was left does, once the form has it again', async () => {
+      const page = await open(AT, answers())
+      const restore = async () => {
+        await page.click(page.the('table.backups button', 'Restore'))
+        await later(1000)
+      }
+      await restore()
+      await page.click(tick(page))
+      await page.press('Escape')
+      await restore()
+      expect([tick(page).checked, plan(page)]).toEqual([true, expect.stringContaining('no secret: no password or key')])
+    })
     it('tells the page above the form nothing of what is hidden', () => {
       const told: unknown[] = []
       const at = document.createElement('div')

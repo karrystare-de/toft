@@ -14,6 +14,7 @@ import KeptHere from '../../components/KeptHere.vue'
 import type { Saving } from '../../drafts'
 import { focusFrom } from '../../focus'
 import { calledBy, type Sent, useForm } from '../../forms'
+import { placeOf } from '../../keptforms'
 import { atOnce, saw, turn, useClaim } from '../../following'
 import { notActive } from '../../levels'
 import { usePoll } from '../../poll'
@@ -41,6 +42,9 @@ const props = defineProps<{
   /** For a dialog: goes on with the call that was started, `save` of whose draft it is. What came of it closes
    * the form, or not; `after` is done after that. `one` tells whether its reader still waits there. */
   starts?: (id: string, save: Saving | null, one: Sent) => Goes | Promise<Goes>
+  /** Which of the forms that a dialog has for the same call, when it has more than one: what is typed in one is
+   * none of the other's. */
+  way?: string
   /** What a dialog is called, for a notice of what was typed in it. */
   title?: string
   /** What a first try to start it said. */
@@ -99,14 +103,16 @@ const before = () => ({ ...emptyValues(props.form.fields), ...props.filled, ...m
 const asKept = (all: Values) => keepable(fields.value, all, dropped.value)
 /** In a dialog, a form as every other. */
 const small = props.inBox ? useForm<Values>({
-  level: props.level, form: JSON.stringify(props.at), of: JSON.stringify(props.filled ?? {}), name: calledBy(props.title ?? operation.value),
-  begins: before, hidden: () => props.form.fields.map(({ name }) => name).filter((name) => !(name in asKept({}))),
+  level: props.level, form: JSON.stringify(props.at), of: JSON.stringify([props.filled ?? {}, props.sent ?? {}, props.way ?? '']), name: calledBy(props.title ?? operation.value),
+  begins: before, hidden: () => fields.value.map(({ name }) => name).filter((name) => !(name in asKept({}))),
   store: props.keeps && { ...props.keeps, keep: (now) => { props.keeps?.keep(asKept(now)) } }, typesOn: props.edits, close: () => { emit('cancel') },
   first: () => box.value?.querySelector<HTMLElement>('.param :is(input:not([type=checkbox], [type=radio]), textarea)'),
 }) : null
 // on a page of its own, whose calls show under it: it stays as it is
 const left = small ? null : useLeft(props.level, props.at, made.value?.saved_at)
 const kept = shallowRef<Values>(left?.now() ?? {})
+const place = left && placeOf(left.at)
+const lacks = place?.lacks() // something was typed hidden when it was left
 if (!small) useKept(`form ${made.value?.saved_at ?? ''}`, kept) // this visit's own: a form may be open twice
 const onPage = ref<Values>({ ...before(), ...kept.value })
 const values = small ? computed<Values>({ get: () => small.now, set: (now) => { Object.assign(small.now, now) } }) : onPage
@@ -163,10 +169,17 @@ async function show(found: Problem[], later = false): Promise<void> {
   if (later && document.activeElement?.matches('input, select, textarea')) return
   box.value?.querySelector('.param.wrong')?.querySelector<HTMLElement>('input, select, textarea')?.focus()
 }
-if (props.found?.length) void show(props.found)
-else if (made.value?.wrong?.length && !asLeft.value) void show(made.value.wrong, true)
+/** Of what is `found` wrong with what was filled in, what is still there: a value that its reader typed and left
+ * is another one, of which nothing is said yet. */
+const ofFilled = (found: readonly Problem[] = []) => found.filter(({ field }) => JSON.stringify(values.value[field]) === JSON.stringify(opened[field]))
+if (props.found?.length) void show(ofFilled(props.found))
+else void show(ofFilled(made.value?.wrong ?? []), true)
 watch(() => props.wrong, (found) => { if (found?.length) void show(found) })
+/** What is filled in is what its reader typed before, and not what the call or the page has. */
+const isKept = computed(() => !!small?.isBack && small.isTyped)
+defineExpose({ isKept })
 onMounted(() => { // a dialog that opens with the form takes the focus after this
+  if (small?.isBack) emit('typed', open()) // what stands over the form is of that
   const find = (among: string) => box.value?.querySelector<HTMLElement>(`${among} :is(input, textarea, select)`)
   focusFrom(find('.param.wrong') ?? find('.param'))
 })
@@ -198,7 +211,10 @@ const starting = ref(false)
 const isStarted = ref(false) // the call of a dialog that stays goes on
 const resting = ref(false)
 let rest: number | undefined
-onBeforeUnmount(() => clearTimeout(rest))
+onBeforeUnmount(() => {
+  clearTimeout(rest)
+  place?.left(fields.value.some(({ secret, name }) => secret && values.value[name]))
+})
 /** The key of the call that is asked for: a press after an answer that got lost asks for the same
  * one, and other params, or other days of its date words, for another. */
 let asking = { of: '', once: '' }
@@ -357,7 +373,7 @@ const { failure: lost } = usePoll<Started | null>({
       <h2 v-if="!inBox">Params</h2>
       <KeptHere v-if="small" :form="small" :names="namesOf" :drafted="keeps?.isDraft" />
       <p v-if="asLeft" class="small">
-        Filled in as you left it{{ fields.some((field) => field.secret) ? ', but for what is typed hidden' : '' }}.
+        Filled in as you left it{{ lacks ? ', but for what is typed hidden' : '' }}.
         <KeyButton alike small @press="startOver">{{ made ? 'As it was saved' : Object.keys(filled ?? {}).length ? 'Start over' : 'Empty the form' }}</KeyButton>
       </p>
       <p v-if="made?.added.length" class="muted small">

@@ -140,6 +140,8 @@ export function useDraft(place: () => Place | null) {
   }
   return proxyRefs({
     keeper, text, discard, called, saves,
+    /** Its address, for the form that it is typed in. */
+    at: computed(() => key() ?? ''),
     /** Whether the server said what it has; or it can't, and what this page knows is all there is. */
     isKnown: computed(() => isKnown.value || !!failure.value || !place()),
   })

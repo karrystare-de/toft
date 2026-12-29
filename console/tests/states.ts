@@ -174,6 +174,7 @@ const PIPE = `${AT}/pipelines/pipeline/nightly`
 const NIGHTLY = REAL.pipelines.one.nightly
 const RUN = `${AT}/runs/A`
 const going = { ...SAMPLES['runs/:runId']?.answers, [RUN]: { ...REAL.run.running, run_id: 'A' }, [`${RUN}/log`]: { ...REAL.log.live, start: 5, end: 9, size: 90, log: 'one\n', live: true } }
+const lacking = { ...SAMPLES['runs/:runId']?.answers, [RUN]: { ...REAL.run.succeeded, run_id: 'A' }, [`${RUN}/rerun`]: madeOf('asks') }
 const checkedAgain = { ...SAMPLES['runs/:runId']?.answers, [RUN]: { ...REAL.lakes.broken.check, run_id: 'A' }, [`${RUN}/rerun`]: REAL.lakes.broken.form, [`POST ${RUN}/rerun`]: { problems: [], asks: [], started: 'S1' }, [`${AT}/started/S1`]: REAL.lakes.broken.again }
 const NONE = { initiatives: [], total: 0, counts: { active: 0, paused: 1, done: 0, dropped: 0, archived: 0 } }
 /** The trash, whose first entry is not put back, and what would help. */
@@ -244,6 +245,7 @@ export const FURTHER: State[] = [
     await later(12_000)
   } },
   { name: 'a new task that is typed', address: '/l/acme/tasks', answers: { ...SAMPLES.tasks?.answers, [`${AT}/commands/work.create`]: REAL.new_task.form }, go: async (page) => { await page.press('Alt+N'); await page.fill('title', 'Call'); await later(2000) } },
+  { name: 'a file whose title was taken while it was in the trash', address: `/l/acme/library/${REAL.library.page.trashed.id}`, answers: { ...SAMPLES['library/:id']?.answers, [`POST ${AT}/library/plan`]: REAL.library.plan, [`POST ${AT}/library/${REAL.library.page.trashed.id}/restore`]: refused(400, 'LIBRARY_FILE_EXISTS', 'another library file has that title', 'Name another.') }, go: (page) => page.press('Alt+W') },
   { name: 'a file to add by its path', address: '/l/acme/library', answers: { ...SAMPLES.library?.answers, [`POST ${AT}/library/plan`]: REAL.library.plan, [`POST ${AT}/library/look`]: REAL.library.looked }, go: async (page) => {
     await click(page, 'Add files')
     await page.press('Alt+P')
@@ -314,6 +316,8 @@ export const FURTHER: State[] = [
   { name: 'a change that the lakes refuse', address: '/l/acme/scratch', answers: scratch(null, { [`${AT}/cursors/C`]: REAL.scratch.lakes_change, [`${AT}/commands/dataset.write`]: formOf('storage.trash') }), go: async (page) => { await write(page, ' ', '.sql'); await page.press('Ctrl+Enter'); await later(300) } },
   { name: 'a runtime while nothing runs', address: '/l/acme/runtimes/dev', answers: { ...SAMPLES['runtimes/:name']?.answers, [`${AT}/runs/about`]: { runs: [], more: false } }, go: () => undefined },
   { name: 'a line to carry over', address: '/l/acme/daily', answers: { ...SAMPLES.daily?.answers, [`${AT}/daily`]: REAL.daily.offered, [`POST ${AT}/daily/carry`]: () => ({ ...REAL.daily.carried, ...undoneBy() }) }, go: () => undefined },
+  { name: 'a run whose call lacks something that history dropped', address: '/l/acme/runs/A', answers: lacking, go: () => undefined },
+  { name: 'that run made again with a value changed', address: '/l/acme/runs/A', answers: lacking, go: (page) => click(page, 'Change and run again') },
   { name: 'a run that goes on, and its log scrolled up', address: '/l/acme/runs/A', answers: going, go: (page) => page.press('F') },
   { name: 'a preset whose name is taken', address: '/l/acme/runs/A', answers: { [RUN]: { ...REAL.run.succeeded, run_id: 'A' }, [`POST ${AT}/presets`]: () => refused(409, 'PRESET_EXISTS', 'there is a preset of this name here already', 'Pick another name.') }, go: async (page) => { await click(page, 'Save as preset'); await later(500); await page.press('Ctrl+Enter') } },
   { name: 'a card that is picked up with the keys', address: '/l/acme/tasks', answers: SAMPLES.tasks?.answers ?? {}, go: async (page) => { page.all('.board a')[0]?.focus(); await page.press(' ') } },
