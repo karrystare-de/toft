@@ -55,6 +55,7 @@ from toft.dispatch.fetch import SourceCursor
 from toft.dispatch.grants import Grants, not_granted, runs_as_job, runs_here
 from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Returns
 from toft.dispatch.jobs import job_stopped
+from toft.dispatch.loaded import load_ahead
 from toft.dispatch.module import ModuleSpec
 from toft.dispatch.planner import call_of
 from toft.dispatch.runlog import RunLog
@@ -445,6 +446,8 @@ class TicketRun:
 
     def _dispatcher(self) -> Dispatcher:
         t = self.ticket
+        here = {op.split(".")[0] for op in (t.operation, *(c.operation for c in t.children))}
+        load_ahead(name for s in self._modules if s.name in here for name in s.loads)
         tenant = TenantContext.for_runtime(t.tenant, t.environment, Path(t.temp))
         dispatcher = self._ran = Dispatcher(
             tenant, self._configs(), self._store, grants=self._grants

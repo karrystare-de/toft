@@ -37,6 +37,7 @@ from .executor_helpers import WAIT_S
 from .kernels import TELLING, Died, Kernel, session
 from .test_collected_files import NOTHING, jobs, left_in_temp, run_of, tenant, until
 from .test_stopped_writes import COMMITTED, at
+from .test_updated_code import WATCHED
 
 RUN = "pipeline.run"
 MARKER = "MARKER-7f3a"
@@ -456,6 +457,15 @@ def test_a_pipeline_cancelled_as_its_last_step_commits_ended_well(saved):
         "two": ("success", ["CANCEL_TOO_LATE"]),
         "four": ("cancelled", ["COMMITTED_BEFORE_STOP"]),
     }
+
+
+def test_a_pipeline_s_job_imports_nothing_of_toft_s_once_it_has_begun(saved, tmp_path):
+    """An update of toft that comes between two of its steps takes nothing from it."""
+    saved.go.set()
+    late = tmp_path / "late.json"
+    with session(worker=WATCHED.format(late=str(late))) as s:
+        ok(s.dispatch(RUN, **GIVEN))
+    assert json.loads(late.read_text()) == []
 
 
 def test_its_runtime_is_not_changed_while_a_cancelled_run_still_stops(

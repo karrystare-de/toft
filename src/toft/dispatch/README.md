@@ -42,6 +42,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `apply.py` | `apply_result`: what main does with a runtime's result, once (child runs recorded, then effects in order); `Progress`, how far a session that is gone got with it. |
 | `finishing.py` | What a session says on stderr of the jobs it finishes for sessions that are gone: a line each, and one while a job takes long. |
 | `calls.py` | Main's side of a runtime call, for every executor: its temp scope, its plan and its ticket; and `own_temp`, a temp scope of its own for an operation that makes a file in main, discarded however the call ends (`TEMP_NOT_REMOVED` when storage can't); the call's children find a file there by its name (`values.shared_file`). |
+| `loaded.py` | toft's code as this process has it: `load_ahead(names)` for `ModuleSpec.loads`, and `updated(exc, what)`, the error for what goes wrong because an update changed the files since. |
 | `writes.py` | What a job says of its lake writes in its temp scope (`writes.json`), for whoever ends it: `say_write(request, table, version=None)`, first once all its rows are handed over and again with the version it made, and `say_no_write` when it made none. `left_in_tables(folder)` gives the warnings of a job that gave no answer (`COMMITTED_BEFORE_STOP`, `MAY_BE_COMMITTED`). |
 | `explain.py`, `ahead.py` | The operations every executor module shares, on a call's plan: what the call would need (`Explain`), its runtime made ready ahead of it (`Ensure`), and a job refused whose features can't be installed together (`Conflicts`, `refuse_conflict`: what `[tool.uv] conflicts` declares, with no uv run). A subclass gives the name and module (`runtimes.explain`, `runtimes.ensure`, `runtimes.conflicts`). |
 | `_inline.py` | `InlineExecutor` (private): the whole ticket path in this process, for tests (`toft.testing.inline_session`). |
@@ -162,6 +163,7 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 | `whereabouts` | Those of its artifact types whose things can go to a trash or be gone, each to the hidden read that says where one is by its artifact's `id` (`WhereaboutsParams`). It reports a `Whereabouts`: `state` is `there`, `trash`, `gone` or `away`, and of one in the trash `until` when it is kept and the command that restores it (`restore`, None once nothing does). While a thing is not there, nobody but its module makes its artifact active (`artifacts.set_status`). |
 | `tally` | How much the module keeps in a level, for the [global view](#numbers-for-the-global-view): `Tallied(operation, held=(), daily=(), busy=False)`. Every module that keeps records of its own has one. |
 | `connector_configs` | Platform to `ConnectorConfig` class; the plugin that holds a platform owns its feature, and no second module may name it (`PLATFORM_EXISTS`). |
+| `loads` | The modules of toft's or its own that its calls import only as they work (`toft_dataset.types.delta.tables`), by their whole names. A job imports them before its call begins, so an update of toft takes nothing from one that runs. A test finds a late import that is not named here. |
 | `catalog` | The class of the module's catalog (`catalogs/<name>.sqlite`), when it has one: a restore migrates a backup's copy with it and hands over what the copy keeps of today's (`Catalog.carry_over`, [core](../core/README.md)). Name it, or a restore says the catalog is no module's. |
 | `run_store` | Set by the module that keeps run history (`runs`): its tenant and its config to its `RunStore`. |
 | `executor` | Set by the one module that runs runtime operations (`runtimes`): its context to the `Executor`. |
@@ -360,7 +362,8 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   for a call on this thread of each run once history has it: how the console knows the run of a
   call it started, without looking for it. A store that fails
   never fails the call: the result gets a `RUN_NOT_RECORDED` warning, after `finished` is
-  tried twice. A store that has a `kept_open()` (a context manager) is held open by it for the
+  tried twice. Its hint is the catalog's own where that knows more (`CATALOG_TOO_NEW`: a newer toft
+  made it, so start this one again). A store that has a `kept_open()` (a context manager) is held open by it for the
   thread of a call, from its first event to the end of the call and of those it makes there: a
   call that makes ten others opens run history once, not 22 times. The store still writes each
   event at once and locks nothing between two. One that has a `param_dropped(run_id, param)` takes that
@@ -396,7 +399,8 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   result (a status it does not know). What the computer refuses is no bug: `PATH_TOO_LONG`,
   `DISK_FULL`, or `RESOURCE_BUSY` for a file that another program holds. Nor is a package that
   is installed and does not load, as a file of it is gone: `PACKAGE_DAMAGED`, with the command that
-  puts it back.
+  puts it back. In a process that was open over an update of toft it is `TOFT_UPDATED`: its code on
+  disk is newer than the code that runs, so the hint says to start it again.
 - **Runtime operations.** A `runs_in="runtime"` operation has its params built and its run
   recorded like any call, then goes to the executor instead of to its handler. The one
   module whose spec sets `executor` provides it, built on the first runtime call and closed

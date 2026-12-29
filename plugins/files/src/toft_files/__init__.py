@@ -20,6 +20,10 @@ MODULE = ModuleSpec(
         *packing.HANDLERS,
         *unpacking.HANDLERS,
     ),
+    loads=tuple(
+        f"toft_files.types.{package}.reader"
+        for package in ("csv", "json", "parquet", "excel", "xml")
+    ),
     facade=FilesFacade,  # s.files.write(table, ...)
 )
 

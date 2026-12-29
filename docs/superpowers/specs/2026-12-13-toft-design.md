@@ -1041,6 +1041,15 @@ included), and fails the build in these cases:
   keyring, and only in `src/toft/vault/types/<engine>/`; no plugin imports keyring.
   `deltalake` and `duckdb` are allowed only in the `dataset` and `pipeline` plugins. Drivers
   are imported lazily.
+- **A job has toft's code before it begins** *(2026-12-30, ticket 99)*. The engines were imported as a
+  call came to them, `dataset.write`'s after the last row was read. An update of toft in between gave
+  an old worker new code, and it lost all it had read (`ImportError in dataset.write`). So a module
+  names what its calls import late (`ModuleSpec.loads`), and the worker imports that of each module
+  that runs there before its call begins. It takes 25 to 75 ms, as the engines import their drivers
+  later still, and those lie in the runtime's own venv, which no update touches while a job runs. A
+  test reads every late import of toft's and its plugins' code and asks for it in `loads`; another
+  watches the imports of six kinds of job. Rejected: a list for each operation, which a test can't
+  hold to the code, and a copy of toft's code for each job.
 - **A root reaching into handlers:** the roots (the `toft` package's own `__init__` and
   `__main__`, `toft.cli`, `toft.api`, `toft.session`, `toft.capture`, `toft.console`,
   `toft.modules`, `toft.worker` and `toft.testing`) may import only each module's and plugin's `cli` and `facade` submodules and
@@ -1737,7 +1746,10 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   error that no handler expected. It says `DISK_FULL` and `RESOURCE_BUSY` so too *(2026-12-29,
   ticket 99)*: no room for a new folder, or a scanner that holds a temp file at its rename, was
   called a bug in toft (`dispatch.files.refused`). Nor is an installed package that lost a file:
-  `PACKAGE_DAMAGED` (`core.packages.damaged`). No folder made for it stays: `_mkdirs` undoes what it made when one
+  `PACKAGE_DAMAGED` (`core.packages.damaged`). Nor is an error in a kernel, a console or a job that was
+  open over an update of toft, as its old code met new code: `TOFT_UPDATED` says to start it again
+  *(2026-12-30, ticket 99)*. toft knows it by a file of its loaded code that changed since the process
+  began (`dispatch.loaded`). No folder made for it stays: `_mkdirs` undoes what it made when one
   fails. Core can't tell whether long paths are on, so a dry run says `would_write`.
 - Its report has `path`, `scope`, `rel_path`, `size`, `sha256` and `action` (`written`,
   `overwritten` or `skipped`). A skipped file reports what is on disk.

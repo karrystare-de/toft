@@ -158,6 +158,7 @@ from toft.dispatch.handler import (
     value_required_error,
 )
 from toft.dispatch.handoff import HandedBy, HandOff, handed_on, refuse_hand_off, refuse_target
+from toft.dispatch.loaded import updated
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
 from toft.dispatch.planner import Ending, Planner, call_of, local_now, secrets_of
 from toft.dispatch.runlog import Capture, RunLog, capturing, followed
@@ -192,6 +193,8 @@ CLI_COMMANDS = ("completion", "doctor", "console", "use", "today", "capture", "l
 RUNTIMES_FOLDER = "runtimes"
 OPERATION_RULE = "lower-case letters, digits and `_`, starting with a letter"
 _OPERATION = re.compile(r"[a-z][a-z0-9_]*")
+# why a run was not recorded, where the catalog itself knows what to do about it
+SAYS_MORE = frozenset((MISSING, "CATALOG_CORRUPT", "CATALOG_TOO_NEW", "CATALOG_WAL_UNAVAILABLE"))
 HISTORY_TEXT_MAX = 200  # run history keeps a report's text up to this long, no longer
 # where an executor ran a call (`Outcome.placement`), which run history keeps beside the
 # handler's own `history_keys`
@@ -1784,7 +1787,7 @@ class Dispatcher:
             logger.warning("run history: %s failed (%s)", event, why)
             hint = (
                 exc.hint
-                if isinstance(exc, HandlerError) and exc.code == MISSING
+                if isinstance(exc, HandlerError) and exc.code in SAYS_MORE
                 else "Another toft process is writing the run history; later runs are recorded "
                 "once it is free (see them with: toft runs list)."
                 if why == "CATALOG_BUSY"
@@ -2374,9 +2377,9 @@ def unexpected_error(run_id: str, operation: str, exc: BaseException) -> Issue:
     connection string or a bound value). Where it happened goes to stderr when debugging.
     The worker gives one too, for what escapes a call or the worker itself. What the computer
     refuses is no bug, wherever the call met it: a path too long, a full disk, a held file; nor is
-    an installed package that lost a file."""
+    an installed package that lost a file, or toft's own code that an update changed under it."""
     print_where(exc, f"{operation} (run {run_id})")
-    if told := files.refused(exc, operation) or damaged(exc):
+    if told := files.refused(exc, operation) or damaged(exc) or updated(exc, operation):
         return Issue.from_error(told)
     return Issue(
         "UNEXPECTED_ERROR",
