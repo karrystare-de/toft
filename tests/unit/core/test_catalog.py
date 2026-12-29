@@ -28,7 +28,7 @@ from typing import IO
 import pytest
 
 from toft.core import catalog as catalog_module
-from toft.core import locks
+from toft.core import locks, paths
 from toft.core.catalog import Catalog, held_catalog, read_only_uri
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import finishes, interruptible
@@ -881,7 +881,7 @@ def test_a_catalog_someone_holds_for_a_moment_can_be_written_once_it_is_open(pat
 def test_a_catalog_nobody_may_write_can_still_be_read(path, monkeypatch):
     with Probe(path) as cat:
         cat.execute("INSERT INTO a (v) VALUES ('x')")
-    monkeypatch.setattr("toft.core.paths.DENIED_S", 0.05)
+    monkeypatch.setattr("toft.core.catalog.DENIED_S", 0.05)
     with held_by_another(path, READ, SHARE_READ), Probe(path) as cat:
         assert cat.query("SELECT v FROM a") == [{"v": "x"}]
         with pytest.raises(HandlerError) as caught:
@@ -970,7 +970,7 @@ def test_a_folder_that_cannot_be_written_is_unavailable_at_once(path):
 
     assert caught.value.code == "CATALOG_UNAVAILABLE"
     assert str(path.parent) in caught.value.hint and names(path.parent) == []
-    assert took < locks.DENIED_S / 2
+    assert took < paths.DENIED_S / 2
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="POSIX opens a file that is held open")
@@ -998,7 +998,7 @@ def test_a_leftover_that_cannot_be_looked_at_keeps_no_open_waiting(path):
         for handle in alone:
             _winapi.CloseHandle(handle)
 
-    assert took < locks.DENIED_S / 2
+    assert took < paths.DENIED_S / 2
     with Probe(path):  # let go: they are removed now
         pass
     assert names(path.parent) == ["probe.sqlite"]

@@ -804,7 +804,8 @@ def held_to_write(path: Path) -> Iterator[None]:
     access = _winapi.GENERIC_READ | _winapi.GENERIC_WRITE
     place = (str(path), access, share_read_write, 0, _winapi.OPEN_EXISTING, 0, 0)
     try:
-        held = while_held(lambda: _winapi.CreateFile(*place))
+        # its own bound, also where a session's start waits for nothing: it goes on with no other
+        held = while_held(lambda: _winapi.CreateFile(*place), for_s=DENIED_S)
     except OSError:
         held = None
     try:
@@ -885,7 +886,7 @@ def _move_in(made: Path, place: Path) -> bool:
     Windows refuses to move a file someone holds open, and a virus scanner reads each new one
     for a moment: it is tried again for a while. Any other refusal raises at once."""
     try:
-        return while_held(lambda: move_new_file(made, place))
+        return while_held(lambda: move_new_file(made, place), for_s=DENIED_S)
     except FileExistsError:
         return True
 

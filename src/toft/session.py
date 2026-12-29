@@ -90,7 +90,7 @@ from toft.core.interrupts import finishes, interruptible
 from toft.core.level_swap import being_restored, is_restoring
 from toft.core.names import is_tenant_name, validate_tenant_name
 from toft.core.params import describe
-from toft.core.paths import FILES, locate
+from toft.core.paths import FILES, locate, one_wait
 from toft.core.personal import PERSONAL
 from toft.core.tenant import (
     TENANT_VARIABLE,
@@ -922,12 +922,13 @@ class Session(_Facades):
         self._end(dispatcher, sweep=sweep)
 
     def _end(self, dispatcher: Dispatcher, *, sweep: bool) -> None:
-        try:
-            _close_cursors(dispatcher)  # before the sweep: an open cursor holds a temp scope
-            if sweep:
-                self._sweep(dispatcher, closing=True)
-        finally:
-            _close_quietly(dispatcher)
+        with one_wait():  # another thread may end it (`_ended`), with a bound of its own
+            try:
+                _close_cursors(dispatcher)  # before the sweep: an open cursor holds a temp scope
+                if sweep:
+                    self._sweep(dispatcher, closing=True)
+            finally:
+                _close_quietly(dispatcher)
 
     def _touch(self) -> Issue | None:
         """Record a call (`sessions.touch`); a warning for the call when that fails. A
@@ -1074,7 +1075,8 @@ class Session(_Facades):
     ) -> Dispatcher:
         """Finish the session this one carries on from (`sessions.resume`) through `own`;
         `own`, or one for the environment carried over. A refusal closes `own` and raises."""
-        result = own.session_call(RESUME, token=carry.token, notebook=self._notebook)
+        with one_wait(0):  # a start waits for no file that a session which is gone left open
+            result = own.session_call(RESUME, token=carry.token, notebook=self._notebook)
         if not result.ok:
             _close_quietly(own)
             result.raise_for_error()
@@ -1146,8 +1148,9 @@ class Session(_Facades):
         return self._reader
 
     def close(self) -> None:
-        """Record the session closed and shut its handlers down. Closing again does nothing."""
-        with _PROCESS.lock, self._lock:
+        """Record the session closed and shut its handlers down. Closing again does nothing. Of all
+        that it does only its own temp scopes are waited for, with one bound (`one_wait`)."""
+        with _PROCESS.lock, self._lock, one_wait():
             if self._closed:
                 return
             self._closed = True
@@ -1322,7 +1325,8 @@ class _ToCount:
 def _sweep(dispatcher: Dispatcher, *, closing: bool) -> None:
     """Discard the temp scopes of the sessions that are gone, and this session's own when it is
     `closing` (`storage.temp_sweep`). What fails or stays goes to the debug log: it never stops
-    the session, and the doctor reports what stays."""
+    the session, and the doctor reports what stays. A start waits for no file that another program
+    holds (`storage.temp_sweep` sees to it): every command of a day starts a session."""
     swept = dispatcher.session_call(SWEEP, session=dispatcher.session_id, closing=closing)
     for issue in (*swept.errors, *swept.warnings):
         log.debug("sweeping temp scopes: %s: %s", issue.code, issue.message)

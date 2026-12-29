@@ -47,7 +47,8 @@ def work(d, files) -> Path:
 def ended(d, home, scanner, no_time, tmp_path, monkeypatch) -> Iterator[Callable[..., Any]]:
     """`ended(operation, value, **params)`: a Dispatcher for each wait of that call, on a copy of
     TOFT_HOME (and of the tests' outside folder beside it) as a toft that is killed right then
-    leaves them. A program lets go of each file after the first try. The call itself ends well."""
+    leaves them; by then nothing is held any more. A program lets go of each file after the first
+    try. The call itself ends well."""
 
     def leave() -> None:
         at = tmp_path / f"killed-{len(left)}"
@@ -62,6 +63,7 @@ def ended(d, home, scanner, no_time, tmp_path, monkeypatch) -> Iterator[Callable
         no_time.then = leave
         ok(d.dispatch(operation, value, **params))
         no_time.then = lambda: None
+        scanner.gone = True
         assert left, "it waited for nothing"
         for at in left:
             monkeypatch.setenv("TOFT_HOME", str(at))

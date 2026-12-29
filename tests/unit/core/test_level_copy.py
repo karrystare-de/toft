@@ -1166,7 +1166,7 @@ def test_catalogs_someone_held_as_they_were_opened_are_copied_as_they_all_were(
 @pytest.mark.skipif(not WINDOWS, reason="Windows' sharing modes")
 def test_a_catalog_nobody_may_write_is_copied_as_it_is(tmp_path, monkeypatch):
     """Nobody writes to it either, for as long as it is held so."""
-    monkeypatch.setattr("toft.core.paths.DENIED_S", 0.05)
+    monkeypatch.setattr("toft.core.catalog.DENIED_S", 0.05)
     (tmp_path / "copy").mkdir()
     path = tmp_path / "catalogs/notes.sqlite"
     with Notes(path) as notes:
@@ -1238,7 +1238,7 @@ def test_a_catalog_another_program_holds_is_not_called_damaged(
     tmp_path, monkeypatch, act, part, share
 ):
     """Who is told so moves it aside, and it was sound."""
-    monkeypatch.setattr("toft.core.paths.DENIED_S", 0.05)
+    monkeypatch.setattr("toft.core.catalog.DENIED_S", 0.05)
     folder, copy = tmp_path / "catalogs", tmp_path / "copy"
     copy.mkdir()
     left_in_its_wal_file(folder / "notes.sqlite")

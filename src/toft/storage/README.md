@@ -710,7 +710,10 @@ The sweep when a session opens stops after about a second (`OPEN_BUDGET_S`), bet
 deletions, so a big temp scope never holds up a session's start: the rest waits, its rows
 as they were, for the next sweep (its report says `backlog`), and `temp/backlog` notes when
 until a sweep finishes (one that leaves leftovers to another leaves the note too). The sweep
-when a session closes has no limit.
+when a session closes has no limit. For a file that another program has open it waits two
+seconds, in all, and only in its own session's temp scopes. What an earlier session left is
+waited for at no start and at no end, or each command would be slower for as long as that file is
+open: the next sweep tries again.
 
 Everything is deleted through scoped paths, so a link or junction is removed as itself and
 what it leads to is never touched; a folder swapped for a link while it is emptied is

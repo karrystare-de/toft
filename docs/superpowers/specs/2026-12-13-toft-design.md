@@ -1534,7 +1534,8 @@ to one tenant, an environment, and the jobs it started.
   - A pipe that nobody reads any more (`toft ... | head -1`) ends it without a word, with the exit
     code of the call.
   - A pipe on Windows gets the console's code page, which `more`, `findstr` and PowerShell read it
-    in, not Python's choice, the system's. A file keeps that one, and PYTHONUTF8 or
+    in, not Python's choice, the system's. A file keeps that one, and so does a pipe that a
+    notebook's cell reads (`!toft`), or a program whose console nobody sees; PYTHONUTF8 or
     PYTHONIOENCODING is obeyed.
   - `-` for a secret or a text is refused in a console that nobody sees (`NOBODY_TO_ASK`).
 
@@ -1773,7 +1774,10 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   holds for a blink is waited for wherever toft moves, replaces or deletes
   (`core.paths.when_let_go`), two seconds at most in all of a call (`one_wait`, opened by the
   Dispatcher), so that one that meets a thousand open files still says so at once *(2026-12-29,
-  ticket 99)*. Toft may be ended by force in any such wait, so none stands where what was there is
+  ticket 99)*. A session's start waits for none, and its end for its own temp scopes alone, two
+  seconds in all: each command of a day starts and ends a session, and what an earlier one left
+  open would hold up each of them. A catalog is waited for at a start too, since the session can do
+  nothing without it, and so is a file that the end of a job writes over. Toft may be ended by force in any such wait, so none stands where what was there is
   gone and what is to come is not there: a copy that writes over a file gives the old one a second
   name right before one `os.replace` (a copy of it, where the disk makes no such name), waits with
   neither done, and takes the name away again (`copying.merge`); the tests end toft in each wait

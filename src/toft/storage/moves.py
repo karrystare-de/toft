@@ -31,7 +31,7 @@ from typing import Any
 from toft.core.catalog import brief_waits, held_catalog
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.paths import long_form, when_let_go, write_atomic
+from toft.core.paths import long_form, one_wait, when_let_go, write_atomic
 from toft.core.tenant import TenantContext
 from toft.storage import temp_folders
 from toft.storage.catalog import ScopeRow, StorageCatalog, TrashRow
@@ -262,15 +262,16 @@ class _Settled:
     scope: bool
 
     def over(self, tenant: TenantContext) -> None:
-        with contextlib.suppress(OSError):
-            if self.scope:
-                done = self.note.with_name(self.note.stem + _DONE)
-                when_let_go(lambda: os.replace(self.note, done))
-            else:
-                when_let_go(lambda: self.note.unlink(missing_ok=True))
+        """What is open meanwhile is waited for by nobody, as each call would: the next one that
+        finds the note is here again."""
+        with one_wait(0), contextlib.suppress(OSError, HandlerError):
             self._drop_old_name(tenant)
-        if self.move.entry is not None:
-            tidy(tenant, self.move.entry.id)
+            if self.move.entry is not None:
+                _drop_slot(tenant, self.move.entry.id)
+            if self.scope:
+                os.replace(self.note, self.note.with_name(self.note.stem + _DONE))
+            else:
+                self.note.unlink(missing_ok=True)
 
     def _drop_old_name(self, tenant: TenantContext) -> None:
         """Of a file that came back and has its name in the trash yet (POSIX): that name goes."""
@@ -279,7 +280,7 @@ class _Settled:
         source, target = self.move.places(tenant)
         left, came = _look(source), _look(target)
         if left is not None and came is not None and _one(left, came):
-            when_let_go(source.unlink)
+            source.unlink()
 
 
 def settle(tenant: TenantContext) -> None:
@@ -379,12 +380,16 @@ def _finish(cat: StorageCatalog, tenant: TenantContext, move: Move) -> bool:
 def tidy(tenant: TenantContext, trash_id: str) -> None:
     """Take away slot `trash_id` of the trash once nothing is in it but what toft put there."""
     with contextlib.suppress(OSError, HandlerError):
-        holder = temp_folders.folder(tenant, TRASH)
-        slot = holder / trash_id if holder is not None else None
-        if slot is None or slot.is_link() or (slot / DATA).lexists():
-            return
-        (slot / ORIGIN).unlink(missing_ok=True)
-        slot.rmdir()
+        _drop_slot(tenant, trash_id)
+
+
+def _drop_slot(tenant: TenantContext, trash_id: str) -> None:
+    holder = temp_folders.folder(tenant, TRASH)
+    slot = holder / trash_id if holder is not None else None
+    if slot is None or not slot.lexists() or slot.is_link() or (slot / DATA).lexists():
+        return
+    (slot / ORIGIN).unlink(missing_ok=True)
+    slot.rmdir()
 
 
 # -- its artifact -----------------------------------------------------------------------------

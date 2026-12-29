@@ -252,6 +252,29 @@ def test_all_waits_of_a_call_have_one_bound(waited):
     assert 4.4 < waited.now < 4.6
 
 
+def test_a_part_of_a_call_may_have_less_of_the_bound_or_none(waited):
+    def never() -> None:
+        raise held_open()
+
+    def refused_after(bound: float | None = None) -> float:
+        before = waited.now
+        with pytest.raises(PermissionError):
+            if bound is None:
+                paths.while_held(never)
+            else:
+                with paths.one_wait(bound):
+                    paths.while_held(never)
+        return waited.now - before
+
+    with paths.one_wait():
+        assert refused_after(0) == 0
+        assert 0.45 < refused_after(0.5) < 0.55
+        assert 1.45 < refused_after() < 1.55  # what that part left
+        assert refused_after(5) == 0  # nobody gets more than the call has
+    with paths.one_wait(0):
+        assert refused_after(2) == 0
+
+
 def test_a_wait_that_ended_well_takes_nothing_from_the_next(waited):
     """A scanner that looks at each of 4,000 files for 30 ms never uses up a call's patience."""
 

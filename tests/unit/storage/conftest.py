@@ -21,11 +21,9 @@ import os
 import shutil
 import stat
 import sys
-import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -251,34 +249,24 @@ def short_paths(monkeypatch):
         limited(os, name, 257)
 
 
-@pytest.fixture
-def no_time(monkeypatch):
-    """A clock that only a wait moves: how long toft waited for a file, and not one second of it
-    is waited here. `no_time.then` is done at the first wait."""
-    clock = SimpleNamespace(now=1000.0, waited=0.0, then=lambda: None)
+class LookedAt(set[tuple[str, str]]):
+    """What `scanner` refused once: each deed and its path. It refuses nothing once it is `gone`."""
 
-    def sleep(seconds: float) -> None:
-        clock.then()
-        clock.now += seconds
-        clock.waited += seconds
-
-    its = SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep, time_ns=time.time_ns)
-    monkeypatch.setattr(paths, "time", its)
-    return clock
+    gone = False
 
 
 @pytest.fixture
 def scanner(monkeypatch, no_time):
     """Windows, while a scanner looks at each file once: the first time that a file or folder is
     moved, replaced or deleted it is refused, and the next time it goes. Gives what it refused."""
-    looked_at: set[tuple[str, str]] = set()
+    looked_at = LookedAt()
 
     def once_refused(name: str) -> None:
         real = getattr(os, name)
 
         def act(path, *rest, **kw):
             key = (name, os.fspath(path))
-            if key not in looked_at and os.path.lexists(path):
+            if not looked_at.gone and key not in looked_at and os.path.lexists(path):
                 looked_at.add(key)
                 exc = PermissionError(errno.EACCES, "in use", os.fspath(path))
                 exc.winerror = 32

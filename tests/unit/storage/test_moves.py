@@ -24,7 +24,14 @@ from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import moves, trash
 from toft.storage.catalog import StorageCatalog
-from toft.testing import ENDED, act_before, folder_link, killed_in_a_move, on_each_move
+from toft.testing import (
+    ENDED,
+    act_before,
+    folder_link,
+    inline_session,
+    killed_in_a_move,
+    on_each_move,
+)
 
 from .conftest import DATASET, NOTES, as_, err, ok, on_windows
 
@@ -211,15 +218,17 @@ def test_a_file_that_has_both_its_names_yet_is_back(d, cut, work, monkeypatch):
 
 
 @on_windows
-def test_what_holds_the_name_it_had_or_the_note_for_a_moment_is_waited_for(d, cut, work, request):
+def test_the_name_it_had_or_the_note_goes_once_it_is_let_go(d, cut, work, request, no_time):
+    """The call that finishes the move does not wait for that, nor does any after it."""
     tid = ok(d.dispatch("storage.trash", scope="work/q3", path="raw/a.csv"))["trash_id"]
     after = cut("storage.restore", trash_id=tid)
     slot = toft_home() / "tenants/acme/temp/trash" / tid
     slot.mkdir(exist_ok=True)
     os.link(there("work/q3/raw/a.csv"), slot / "data")
-    looked_at = request.getfixturevalue("scanner")
-    assert in_trash(after) == [] and slots() == [] and notes() == []
-    assert {Path(path).suffix for name, path in looked_at if name == "unlink"} >= {".json", ""}
+    request.getfixturevalue("scanner")
+    while slot.exists():
+        assert in_trash(after) == [] and len(notes()) == 1
+    assert in_trash(after) == [] and notes() == [] and no_time.waited == 0
 
 
 OTHERS = {"its name": ("lk", None), "its alias": ("other", "lk"), "a name in it": ("lk/x", None)}
@@ -667,3 +676,29 @@ def test_a_note_that_can_not_be_kept_stops_the_move(d, work, monkeypatch):
     assert not d.dispatch("storage.rename", scope="lk", new="lake2").ok
     assert there("lk/orders").is_dir() and not there("lake2").exists() and "lk" in listed(d)
     assert notes() == []
+
+
+@on_windows
+@pytest.mark.parametrize("its_scope_is_there", [False, True])
+def test_an_open_note_of_a_killed_move_holds_up_no_session(
+    create, monkeypatch, no_time, its_scope_is_there
+):
+    """The move is finished, and the note goes once it is let go. `its_scope_is_there`: it is that
+    of a scope whose artifact alone has yet to follow."""
+    create("acme")
+    with inline_session("acme") as s:
+        s.dispatch("storage.create", scope="work").raise_for_error()
+        with killed_in_a_move(monkeypatch, before="commit") as left:
+            s.dispatch("storage.rename", scope="work", new="new").raise_for_error()
+    monkeypatch.setenv("TOFT_HOME", str(left))
+    folder = left / "tenants/acme/temp/moves"
+    if its_scope_is_there:
+        moves.settle(TenantContext.at(left, "acme"))
+    (note,) = folder.iterdir()
+    with note.open("rb"):
+        with inline_session("acme") as s:
+            assert s.dispatch("storage.show", scope="new").ok
+        assert no_time.waited == 0
+    with inline_session("acme") as s:
+        assert list(folder.iterdir()) == []
+        assert s.dispatch("artifacts.doctor").raise_for_error().report["findings"] == []

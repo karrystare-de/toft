@@ -34,7 +34,7 @@ from typing import Any
 import pytest
 
 from toft.contracts import DeferredGrant, Ticket
-from toft.core import ids, jupyter
+from toft.core import ids, jupyter, paths
 from toft.core.errors import HandlerError
 from toft.core.ids import new_id
 from toft.core.processes import (
@@ -658,6 +658,22 @@ def is_done_in(work: Callable[[], object], seconds: float) -> bool:
     tried on: on a machine that is four times as slow at reading a text, four times as many. A
     bound by the clock breaks there with nothing wrong, and one wide enough for it sees less."""
     return is_quicker(work, seconds / _NAMED_S, lambda: _NAMED.findall(_LINE))
+
+
+@pytest.fixture
+def no_time(monkeypatch):
+    """A clock that only a wait moves: how long toft waited for a file, and not one second of it
+    is waited here. `no_time.then` is done at the first wait."""
+    clock = SimpleNamespace(now=1000.0, waited=0.0, then=lambda: None)
+
+    def sleep(seconds: float) -> None:
+        clock.then()
+        clock.now += seconds
+        clock.waited += seconds
+
+    its = SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep, time_ns=time.time_ns)
+    monkeypatch.setattr(paths, "time", its)
+    return clock
 
 
 @pytest.fixture

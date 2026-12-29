@@ -1114,14 +1114,15 @@ class Dispatcher:
             return failed_result(operation, refused)
         if cls is not None and not cls.session_runs:
             return failed_result(operation, _child_only(cls))
-        return self._dispatch(
-            operation,
-            None,
-            caller=SESSION_CALLER,
-            parent_run_id=self._parent_run(),
-            from_cli=False,
-            raw=raw,
-        )
+        with one_wait():  # as a call from outside; a session's start and its end say less
+            return self._dispatch(
+                operation,
+                None,
+                caller=SESSION_CALLER,
+                parent_run_id=self._parent_run(),
+                from_cli=False,
+                raw=raw,
+            )
 
     def history_kept_open(self) -> AbstractContextManager[None]:
         """Run history held open for this thread's calls, from the first event it is told on: for
