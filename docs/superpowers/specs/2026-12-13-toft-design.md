@@ -7286,6 +7286,12 @@ project's venv and variables.
 - **Status reads the project's own files** (the lock, `pyproject.toml`, git), so it stays
   right when the owner adds a package in VS Code's terminal. The last lint and test results
   are those of runs toft started.
+- **A venv is made again after its project moved** *(2026-12-29, ticket 99)*. The programs in a venv
+  (pytest among them) hold the path of the folder it was made in, and don't start in another. So each
+  of toft's syncs reads what the venv's `activate` says of it: when that names another folder (after
+  `rename`, `move`, `restore --as`, a renamed tenant), the venv is made anew, with a line of notice.
+  The move itself does nothing about it: it stays quick, and works without a network. The old venv
+  stays when a new one can't be made. Status and `storage doctor` say nothing of it.
 - **A missing task** (a project made before the template) fails with `TASK_NOT_FOUND`. The
   hint shows the line to add, and names `toft storage project_update SCOPE`.
 - **Every one of them refuses a scope that is not a project** (`NOT_A_PROJECT`), a runtime

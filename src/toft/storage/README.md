@@ -865,6 +865,15 @@ some sixteen lines of it (it takes the project itself out and puts it in again):
 comes first. As soon as it does anything else, all of uv's words are shown, as they come: a package
 that goes in or out, a new `uv.lock`, a warning. A sync that fails is `SYNC_FAILED`, below all that uv
 said, and no task runs.
+
+A venv belongs to the folder it was made in: `pytest` and its other programs hold that folder's path,
+and don't start anywhere else. So after `storage rename`, `storage move`, `storage restore --as` or a
+renamed tenant, the next sync (`toft storage sync`, or the one before a task) makes the venv again, with
+a line that says so (`the venv of kinds/books was made for another folder: making it again`). The
+rename itself stays quick, and needs no network. When the venv can't be made again (no network, a
+program that holds the old one), the old one stays, and a line says what may not start in it. Until
+that first sync, `uv run pytest` in a terminal of your own fails too.
+
 `lint` (S0), `format` (S1; `--check` is passed to the task) and `test` (S0) run their tasks
 the same way: `toft storage test SCOPE -- -k name`. Every word after `--` goes to the task,
 options too, and toft's own flags work anywhere before it:
@@ -1378,7 +1387,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `SECRET_ENV_INVALID` | The vault answered with a variable outside the project's prefixes (a bug); nothing ran. |
 | `DEBUG_PORT_BUSY` | Something holds the port `debug` waits on (another debug run?), checked before it starts and read from debugpy's output after; wait on another with `--port`. |
 | `RESET_BLOCKED` | `project_reset` could not remove a cache or move the venv out of the way (a program holds a file in it, or toft may not delete one); the message says which, nothing was synced. |
-| `RESET_RUNNING` | A reset runs on the project, and its venv is not whole yet. Wait for it to end, then run again. |
+| `RESET_RUNNING` | The project's venv is being made again (a reset, or the first call after its folder moved), and is not whole yet. Wait for it to end, then run again. |
 | `OLD_VENV_LEFT` (warning) | The new venv is there, but the old one could not be deleted from the project's temp folder. It is out of the project and only takes room; the next reset deletes it. |
 | `BUILD_SETTING_MISSING` | `build` of a project with no `[build-system]`; `project_update` adds it. |
 | `COMMAND_NOT_FOUND`, `COMMAND_REFUSED` | `command` was given a program not on the run's PATH or in the project, or a path out of the project. |

@@ -1212,6 +1212,35 @@ class ProjectHandler(StorageHandler):
             row, root, files, python, uv_found, variables.env, backends, variables.warnings
         )
 
+    def sync(
+        self,
+        project: uv.Project,
+        *,
+        with_backends: Callable[[], object] | None = None,
+        quiet: bool = False,
+    ) -> int:
+        """toft's own sync of the project's venv (`uv.sync`), which makes one again that was made
+        for another folder (`rebuilding.made_elsewhere`). Where that can't be done (no network, a
+        program that holds the old one), the old one is synced as ever, with a line that says what
+        won't start."""
+        if rebuilding.made_elsewhere(project.files):
+            said = rebuilding.MAKING_IT_AGAIN.format(scope=project.scope)
+            print(said, file=sys.stderr)
+            kept, left = reset_folder(self.tenant, project.row), list[Issue]()
+            try:
+                with rebuilding.venv_anew(project.scope, project.files, kept, left):
+                    code = uv.sync(self, project, quiet=quiet)
+            except HandlerError as e:
+                if e.code == rebuilding.RUNNING:
+                    raise
+                print(rebuilding.old_one_stays(project.scope, e), file=sys.stderr)
+            else:
+                for issue in left:
+                    print(f"toft: {issue.message}. {issue.hint}", file=sys.stderr)
+                if with_backends is None:
+                    return code
+        return uv.sync(self, project, with_backends=with_backends, quiet=quiet)
+
     def project_toml(self, row: ScopeRow, path: str) -> dict[str, Any] | None:
         """A TOML file of a package of the project's own (a workspace member's, a path
         source's `pyproject.toml` or `uv.toml`) by its `path` in the project, or None when
@@ -1313,7 +1342,7 @@ class ProjectHandler(StorageHandler):
             cat.task_ran(row.id, result)
 
     def ready_task(self, row: ScopeRow, task: str | None) -> ReadyTask:
-        """What a run of project task `task` needs, once its venv is synced (`uv.sync`).
+        """What a run of project task `task` needs, once its venv is synced (`sync`).
         Refused before anything starts: TASK_REQUIRED, TASK_NOT_FOUND, SECRET_NOT_APPROVED,
         and the vault's refusal of a profile (PROFILE_NOT_FOUND, PROFILE_WRONG_ENVIRONMENT)."""
         self.refuse_changes()
@@ -1324,7 +1353,7 @@ class ProjectHandler(StorageHandler):
         # before a sync
         secrets = self.secret_variables(wanted)
         project = self.prepare(row, scopes.checked_folder(self.tenant, row.name))
-        uv.sync(self, project, quiet=True)
+        self.sync(project, quiet=True)
         env = {**project.env, **settings.env, **secrets}
         return ReadyTask(command, project, env, hidden_secrets(secrets, wanted))
 
@@ -1339,7 +1368,7 @@ class ProjectHandler(StorageHandler):
     ) -> Outcome:
         """Run project task `task` with `args` after its own words, in the project's folder
         and venv, with the clean variables, the project's own and its approved secrets: first
-        toft's own sync (`uv.sync`), then `uv run --no-sync`. Its report (with `extra`), or
+        toft's own sync (`sync`), then `uv run --no-sync`. Its report (with `extra`), or
         SYNC_FAILED, or TASK_FAILED. How lint and test ended is kept for status. `keeps`: why
         the task can't be cancelled, once the sync is done."""
         ready = self.ready_task(row, task)

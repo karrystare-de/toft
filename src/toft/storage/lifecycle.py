@@ -478,7 +478,7 @@ class Build(PackageHandler):
             return uv.run_uv(self, project, words, failed, index=False, keeps=BUILD_GOES_ON)
 
         was = written(project.files / DIST)
-        code = uv.sync(self, project, with_backends=build)
+        code = self.sync(project, with_backends=build)
         now = written(project.files / DIST)
         built = sorted(f"{DIST}/{name}" for name, at in now.items() if was.get(name) != at)
         return {"built": built, "exit_code": code}
