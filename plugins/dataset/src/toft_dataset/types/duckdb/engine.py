@@ -13,7 +13,6 @@ view is made. The connection is closed on every path.
 from __future__ import annotations
 
 import re
-from collections import Counter
 from collections.abc import Container, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import replace
@@ -117,12 +116,10 @@ def _rows_of(con: Lake, found: Located, files: str) -> tuple[tables.Whole, str]:
     read = tables.open_whole(found)
     given = tables.to_filter(read)
     con.register(files, given)
-    names = Counter(name.casefold() for name in given.schema.names)
     own = [
         f"coalesce({ident(field.name)}, NULL) AS {ident(field.name)}"
         for field in given.schema
-        # another tool's table may have two names that DuckDB takes for one, and renames
-        if holds(field.type, _text) and names[field.name.casefold()] == 1
+        if holds(field.type, _text)
     ]
     changed = f" REPLACE ({', '.join(own)})" if own else ""
     return read, f"SELECT *{changed} FROM {ident(files)}"
