@@ -185,7 +185,7 @@ async function copy(): Promise<void> {
         <section class="card" aria-label="Result">
           <h2>Result</h2>
           <p v-if="running">
-            Running for {{ visible(run.duration ?? '') }}. {{ usuallyTakes(run.usually_takes) }}
+            {{ run.duration ? `Running for ${visible(run.duration)}.` : 'It runs.' }} {{ usuallyTakes(run.usually_takes) }}
             <template v-if="run.job">The result arrives when the job ends; follow the log below.</template>
             <template v-else-if="run.can_cancel">It waits for a program: follow the log below.</template>
             <template v-else>It runs in main: stop it where it was started (Ctrl-C, or the notebook's stop button).</template>

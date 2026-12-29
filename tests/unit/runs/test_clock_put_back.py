@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -171,6 +171,20 @@ def test_of_the_old_runs_the_one_that_came_in_last_stays(s, home, ahead):
     with closing(sqlite3.connect(home / "tenants/acme/catalogs/runs.sqlite")) as con:
         found = con.execute("SELECT id FROM runs WHERE operation = 'probe.ok'").fetchall()
     assert found == [(last,)]
+
+
+def test_a_run_that_was_going_on_then_has_no_duration(s, home):
+    """It says that it ended before it began: nobody knows how long it took."""
+    ended, runs_now = (s.dispatch("probe.ok", text=text).run_id for text in "ab")
+    with closing(sqlite3.connect(home / "tenants/acme/catalogs/runs.sqlite")) as con, con:
+        con.execute("UPDATE runs SET started_at = ?", (stamp(datetime.now(UTC) + HOUR),))
+        con.execute(
+            "UPDATE runs SET status = 'running', finished_at = NULL WHERE id = ?", (runs_now,)
+        )
+    for id_ in (ended, runs_now):
+        assert ok(s.read("runs.show", run_id=id_))["duration"] is None
+    listed = ok(s.read("runs.list", operation="probe.ok"))["runs"]
+    assert [run["duration"] for run in listed] == [None, None]
 
 
 def test_a_level_without_that_hour_is_read_as_before(s, monkeypatch):

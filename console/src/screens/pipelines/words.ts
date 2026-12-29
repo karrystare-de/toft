@@ -26,10 +26,10 @@ function inWords(duration: string): string {
   const all = Number(h ?? 0) * 3600 + Number(min ?? 0) * 60 + Number(s ?? 0) + Number(ms ?? 0) / 1000
   return h ?? min ?? s ?? ms ? seconds(all) : duration
 }
-/** How long a run took; '' while that is not known. Of one that is not in the run index, history says it. */
+/** How long a run took; '' while that is not known, and when it ended before it began, as its clock was put back. Of one that is not in the run index, history says it. */
 export function tookOf({ started_at: from, finished_at: to, duration }: Pick<Run, 'started_at' | 'finished_at' | 'duration'>): string {
   const took = to ? (Date.parse(to) - Date.parse(from)) / 1000 : NaN
-  return Number.isNaN(took) ? inWords(duration ?? '') : seconds(Math.max(0, took))
+  return Number.isNaN(took) ? inWords(duration ?? '') : took < 0 ? '' : seconds(took)
 }
 export const versionOf = ({ table, version }: Wrote): string => `${table} version ${number(version)}`
 const listed = (names: readonly string[]) =>

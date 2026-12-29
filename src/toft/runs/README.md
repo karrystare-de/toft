@@ -402,7 +402,8 @@ latest run ids and `@last-run`.
 The latest run is the one that came in last, and so the list and its pages go: not by the time that a
 run says it began, nor by its id, which begins with that time. A computer's clock may be put back, and
 the runs from before that would stand on top until their hour had come *(2026-12-30, ticket 99)*. The
-times you see are what the clock said. `--since` goes by them.
+times you see are what the clock said. `--since` goes by them. A run that was going on as the clock was
+put back ends before it began by them: it has no duration.
 
 ## Errors
 

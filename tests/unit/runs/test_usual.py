@@ -89,6 +89,14 @@ def test_nothing_is_said_of_one_that_varies_too_much(s, ran, took, said):
     assert usually(s, ran()) == said
 
 
+def test_one_that_a_clock_was_put_back_in_does_not_count(s, ran):
+    for seconds in (100, 101, -3500, -3500, -3500):
+        ran(seconds)
+    assert usually(s, ran()) is None  # two are too few
+    ran(102)
+    assert usually(s, ran()) == "1m41s"
+
+
 def test_only_so_many_runs_are_read(s, ran, monkeypatch):
     monkeypatch.setattr(usual, "LOOKED_AT", 4)
     for _ in range(3):
