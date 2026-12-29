@@ -4,13 +4,13 @@
 import { get, inLevel } from '../../api'
 import { pageIn } from '../../levels'
 import AcrossLevels from '../../shell/AcrossLevels.vue'
-import { many } from '../tasks/tasks'
+import { many, number } from '../../text'
 import type { Counts } from './shapes'
 
 const KINDS: [keyof Counts, (n: number) => string, string][] = [
-  ['due', (n) => `${many(n, 'task')} due`, 'its tasks'], ['late', (n) => `${n.toLocaleString('en')} late`, ''],
+  ['due', (n) => `${many(n, 'task')} due`, 'its tasks'], ['late', (n) => `${number(n)} late`, ''],
   ['running', (n) => `${many(n, 'job')} running`, 'its jobs'], ['failures', (n) => many(n, 'failure'), 'its failures'],
-  ['waiting', (n) => `${n.toLocaleString('en')} unsorted`, 'its Inbox'],
+  ['waiting', (n) => `${number(n)} unsorted`, 'its Inbox'],
 ]
 async function count(level: string, signal: AbortSignal): Promise<string> {
   const counts = await get<Counts>(inLevel(level, 'today', 'counts'), {}, signal)

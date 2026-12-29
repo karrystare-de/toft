@@ -5,7 +5,7 @@ import { RouterLink } from 'vue-router'
 import TimedWords from '../../components/TimedWords.vue'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { humanSize } from '../../size'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { timed } from '../../time'
 import { useBackups } from './backups'
 import type { useLook } from './doctor'
@@ -49,7 +49,7 @@ defineExpose({ focus: () => heading.value?.focus() })
     <RouterLink :to="pageIn(level, 'storage', 'usage')">Usage <span class="count">{{ scopes ? humanSize(storage.used.value ?? 0) : '' }}</span></RouterLink>
     <RouterLink :to="pageIn(level, 'storage', 'doctor')">Doctor <span class="count">{{ doctor.found.value ?? '' }}</span></RouterLink>
     <RouterLink :to="pageIn(level, 'storage', 'backups')">Backups <span class="count">{{ backups?.backups.length ?? '' }}</span></RouterLink>
-    <RouterLink :to="pageIn(level, 'storage', 'trash')">Trash <span class="count">{{ scopes?.trash.entries ?? '' }}</span></RouterLink>
+    <RouterLink :to="pageIn(level, 'storage', 'trash')">Trash <span class="count">{{ scopes ? number(scopes.trash.entries) : '' }}</span></RouterLink>
   </div>
   <div v-if="notActive(level)" class="personal-note">{{ notActive(level) }}</div>
 </template>

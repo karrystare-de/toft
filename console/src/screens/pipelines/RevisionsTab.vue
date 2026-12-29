@@ -10,9 +10,8 @@ import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
 import { pageIn, withQuery } from '../../levels'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import { useKept } from '../../visits'
-import { many, number } from '../lakes/words'
 import type { Change, Diff, Revisions } from './shapes'
 
 const props = defineProps<{ level: string; name: string; count: number; latest: number }>()

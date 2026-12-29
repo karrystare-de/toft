@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // What each level holds now, a column for each.
+import { number } from '../../text'
 import { when, wholeMoment } from '../../time'
 import LevelName from './LevelName.vue'
 import type { Held, Kind, Numbers } from './shapes'
-import { COMING, lastActive, number, sizeOf } from './words'
+import { COMING, lastActive, sizeOf } from './words'
 
 const props = defineProps<{ numbers: Numbers }>()
 interface Fact { name: string; of: (one: Held) => string; title?: (one: Held) => string | undefined }
@@ -39,7 +40,7 @@ function tasks(one: Held): string {
   <section class="group" aria-labelledby="every-facts">
     <h2 id="every-facts">What each level holds</h2>
     <div class="scroll">
-      <table class="every-facts">
+      <table class="every-facts" aria-label="Every level">
         <thead>
           <tr><th scope="col"><span class="hidden">Fact</span></th><th v-for="one in numbers.levels" :key="one.name" scope="col"><LevelName :of="one.name" /></th></tr>
         </thead>

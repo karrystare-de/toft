@@ -3,13 +3,12 @@ import type { ShallowRef } from 'vue'
 import { type Failure, inLevel, post } from '../../api'
 import { near } from '../../days'
 import type { Todo } from '../../editor/ticks'
-import { inWords, visible } from '../../text'
+import { inWords, many, visible } from '../../text'
 import { midnight } from '../../time'
 import { undoRun } from '../../undoing'
 import type { Run, Told } from '../../undos'
 import { useDocumentChanges } from './changes'
 import type { Keeper } from './keeper'
-import { many } from '../tasks/tasks'
 import { type Document, type MadeTask, type MissingSections, type Renamed, type Saved, titleOf } from './shapes'
 
 export type DocumentActs = ReturnType<typeof useActs>
@@ -35,13 +34,13 @@ export function useActs({ level, document, keeper, now }: Page) {
   /** Have what was typed kept before a change that is about the text. */
   const first = async () => { await keeper.value?.flush() }
 
-  async function rename(to: string): Promise<boolean> {
+  async function rename(to: string, _: string, refused: (why: Failure) => void): Promise<boolean> {
     const was = title()
     // what can't be kept now stops no rename: it is sent with the new title in its links
     const sent = () => first().catch(() => {})
-    return to === was || await change<Renamed>(id(), ['rename', { to }], ({ changed }) => ({
+    return to === was || await inTurn<Renamed>(id(), ['rename', { to }], ({ changed }) => ({
       text: `“${was}” is called “${to}” now${changed ? `, in the text of ${changed} document${changed === 1 ? '' : 's'} too` : ''} (docs.rename).`,
-    }), { first: sent, rewrites: true })
+    }), { first: sent, rewrites: true, refused })
   }
   const setKind = (kind: string) => change(
     id(), ['kind', { kind }],
@@ -64,8 +63,8 @@ export function useActs({ level, document, keeper, now }: Page) {
     id(), ['delete'],
     () => ({ text: `Moved “${title()}” to the trash: it can be restored for 30 days (docs.delete).` }), { first },
   )
-  async function restore(as_?: string): Promise<boolean> {
-    const done = await change(id(), ['restore', as_ ? { as_ } : {}], () => ({ text: `“${as_ ?? title()}” is back (docs.restore).` }))
+  async function restore(as_?: string, _?: string, refused?: (why: Failure) => void): Promise<boolean> {
+    const done = await change(id(), ['restore', as_ ? { as_ } : {}], () => ({ text: `“${as_ ?? title()}” is back (docs.restore).` }), { refused })
     if (done) keeper.value?.again().catch(() => {}) // what was typed before it went
     return done
   }

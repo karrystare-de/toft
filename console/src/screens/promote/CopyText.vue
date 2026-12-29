@@ -5,11 +5,10 @@ import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
 import OwnKeys from '../../components/OwnKeys.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
-import { visible } from '../../text'
+import { many as counted, number, visible } from '../../text'
 import { changedLines, Lines, LINES, placed, shownLines } from './lines'
 import type { Copy, Finding } from './shapes'
 import type { Promote } from './store'
-import { counted } from './words'
 import { isChanged, textOf } from './work'
 
 const props = defineProps<{ promote: Promote; copy: Copy }>()
@@ -118,7 +117,7 @@ defineExpose({ show })
     </div>
     <div v-if="text === null" class="card-foot">
       <p>
-        {{ visible(partName) }} has {{ part?.length.toLocaleString('en') }} characters: too many to show here. It is scanned and copied all the same.
+        {{ visible(partName) }} has {{ number(part?.length ?? 0) }} characters: too many to show here. It is scanned and copied all the same.
         Change it in a terminal: <TypedCommand :command="`--tenant ${level} tenant promote ${id} --replace OLD=NEW`" />
       </p>
     </div>
@@ -151,10 +150,10 @@ defineExpose({ show })
           <span><span aria-hidden="true">{{ line.sign === '+' ? '+ ' : '− ' }}</span><span class="hidden">{{ line.sign === '+' ? 'added: ' : 'removed: ' }}</span>{{ line.text }}</span>
         </div>
       </div>
-      <p v-if="changes && changes.added + changes.removed > changes.lines.length" class="muted small card-foot">The first {{ changes.lines.length }} lines of them.</p>
+      <p v-if="changes && changes.added + changes.removed > changes.lines.length" class="muted small card-foot">The first {{ number(changes.lines.length) }} lines of them.</p>
     </template>
     <div v-if="view === 'copy' && !editing && lines.count > LINES" class="card-foot row">
-      <span class="muted small">Lines {{ first + 1 }} to {{ Math.min(first + LINES, lines.count) }} of {{ lines.count }}</span>
+      <span class="muted small">Lines {{ number(first + 1) }} to {{ number(Math.min(first + LINES, lines.count)) }} of {{ number(lines.count) }}</span>
       <KeyButton alike small :unavailable="first ? null : 'These are the first'" @press="first = Math.max(0, first - LINES)">Earlier lines</KeyButton>
       <KeyButton alike small :unavailable="first + LINES < lines.count ? null : 'These are the last'" @press="first += LINES">Later lines</KeyButton>
     </div>

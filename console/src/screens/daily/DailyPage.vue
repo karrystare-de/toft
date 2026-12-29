@@ -109,7 +109,7 @@ followLost(() => `${said.value?.id} ${said.value?.status}`, () => previous.value
         </span>
       </nav>
       <template v-if="said.id && said.status === 'trashed'">
-        <TrashNote :title="said.title ?? ''" :until="said.restore_by" :unavailable="fixed" @restore="restore" />
+        <TrashNote :title="said.title ?? ''" :until="said.restore_by" :unavailable="fixed" :level="level" :of="said.id" :restore="restore" />
         <EmptyState v-if="isToday" title="Today’s log is in the trash">
           <span>Restore it, or start another one: the one in the trash is no daily log any more then.</span>
           <KeyButton act="add" :unavailable="fixed" @press="start">Start another log for today</KeyButton>

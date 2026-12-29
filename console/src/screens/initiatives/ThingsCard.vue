@@ -8,9 +8,9 @@ import StatusPill from '../../components/StatusPill.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
 import { pageIn } from '../../levels'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import { openIn } from '../artifacts/address'
-import { isPersonals, many } from '../tasks/tasks'
+import { isPersonals } from '../tasks/tasks'
 import { aboutThing, byKind, type Thing, nameOf, type Whole } from './initiatives'
 import PickOne from './PickOne.vue'
 
@@ -55,7 +55,7 @@ const openThing = (thing: Thing) => openIn(props.level, thing)
     </div>
     <div v-if="kinds.length" class="kinds">
       <div v-for="kind in kinds" :key="kind.name" class="linked-kind" role="group" :aria-label="kind.name">
-        <span class="choices-name bare">{{ kind.name }} · {{ kind.things.length }}</span>
+        <span class="choices-name bare">{{ kind.name }} · {{ number(kind.things.length) }}</span>
         <div v-for="thing in kind.things" :key="thing.id" class="belongs">
           <span class="grow">
             <RouterLink :to="openThing(thing)">{{ nameOf(thing) }}</RouterLink>
@@ -67,9 +67,9 @@ const openThing = (thing: Thing) => openIn(props.level, thing)
       </div>
     </div>
     <div v-if="one.runs.length" class="stack part" role="group" aria-label="Runs">
-      <span class="choices-name bare">Runs · {{ one.runs.length }}</span>
+      <span class="choices-name bare">Runs · {{ number(one.runs.length) }}</span>
       <div class="scroll">
-        <table class="linked-runs">
+        <table class="linked-runs" aria-label="Runs linked to it">
           <thead><tr><th scope="col">Status</th><th scope="col">Operation</th><th scope="col">Started</th><th scope="col"><span class="hidden">Take out</span></th></tr></thead>
           <tbody>
             <tr v-for="run in one.runs" :key="run.run_id">

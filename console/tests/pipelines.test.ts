@@ -816,7 +816,7 @@ describe('running it', () => {
     await page.fill('rows', '50')
     await page.press('Escape')
     await page.press('Alt+R') // which has no `rows`
-    await page.click(page.button('Empty the form'))
+    await page.click(page.button('Start over'))
     expect(page.the('dialog', '').textContent).not.toContain('Filled in as you left it')
     await page.press('Escape')
     await page.press('Alt+R')
@@ -1137,7 +1137,7 @@ describe('running it', () => {
     await page.fill('low', '7')
     await page.press('Escape')
     await page.press('Alt+R')
-    await page.click(page.button('Empty the form')) // the form's, not the log's behind it
+    await page.click(page.button('Start over')) // the form's, not the log's behind it
     expect(page.all<HTMLInputElement>('dialog input')[0]?.value).toBe('')
     page.answers[pathOf('nightly', 'runs')] = { runs: [{ ...now, dry_run: true }], more: false }
     await later(1100) // a dry one writes nothing, so the two are in nobody's way

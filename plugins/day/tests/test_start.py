@@ -300,7 +300,10 @@ def test_a_folder_of_backups_that_is_not_there_is_no_sign_that_there_are_none(
     assert result.status is Status.PARTIAL and result.report["not_whole"] == ["start"]
     assert [one.code for one in result.warnings] == ["BACKUPS_NOT_THERE"]
     said = result.report["start"]["lines"][3]
-    assert said["state"] == "not_known" and "folder that backups go to is not there" in said["why"]
+    assert said["state"] == "not_known"
+    assert said["why"].startswith(  # it was never there: nobody took a drive away
+        "the folder that backups go to is not there yet. The first backup makes it: "
+    )
 
 
 def test_a_backup_that_can_t_be_read_is_neither_there_nor_missing(s, backups):

@@ -80,6 +80,7 @@ export function onKey(act: Act, run: Run, more: Omit<Bound, 'act' | 'run'> = {})
   if (!bound.length) {
     window.addEventListener('keydown', pressed)
     window.addEventListener('keydown', heard, true) // before what has the focus takes it
+    for (const kind of ['compositionstart', 'beforeinput']) window.addEventListener(kind, changes, true)
     window.addEventListener('focusin', moved)
     window.addEventListener('pointerdown', pointed, true)
     window.addEventListener('click', clickedTwice, true)
@@ -352,6 +353,60 @@ export function pressSoon(wanted: Wanted, then?: (isLast: () => boolean) => void
   }
 }
 
+// -- while a form is being sent: what its reader does next is of the next one (`forms.ts`)
+interface GoesOn {
+  /** What opened the form, whose key opens the next one. */
+  act: Act | null
+  /** Whether what was typed in it is on its way, and it can have a next one. */
+  isGoing: () => boolean
+  has: (at: Element | null) => boolean
+  /** Have the next one ready and the cursor in it: in `at`, the text that is about to be changed. */
+  begin: (at?: HTMLElement) => void
+}
+const goers: GoesOn[] = []
+let byAct: Act | null = null // the one that is run now, by its key or its button
+/** That `act` is done: what is opened before the page is drawn again was opened by it. */
+export function doing(act: Act | undefined): void {
+  byAct = act ?? null
+  window.setTimeout(() => { byAct = null })
+}
+const OPENED_BY: InjectionKey<Act | null> = Symbol('the act that opened the box around a form')
+/** For a box that asks for its form first: what opens the box now opens the form in it. */
+export function useOpener(): void {
+  provide(OPENED_BY, byAct)
+}
+/** The key that opened this component, or the first change of a text in it, begins the next one. */
+export function useGoOn(one: Omit<GoesOn, 'act'>): void {
+  const mine: GoesOn = { ...one, act: byAct ?? inject(OPENED_BY, null) }
+  goers.push(mine)
+  onBeforeUnmount(() => { goers.splice(goers.indexOf(mine), 1) })
+}
+/** Whether `event` was the key of the form that is being sent, which has the focus, or nothing has it. */
+function goesOn(event: KeyboardEvent): boolean {
+  const at = document.activeElement
+  const one = goers.findLast(({ isGoing, has }) => isGoing() && (at === document.body || has(at)))
+  if (!one?.act || !matches(event, ACTS[one.act])) return false
+  one.begin()
+  return true
+}
+/** A text is about to be changed, by whatever: a letter, Backspace, a paste, a text that is dropped or dictated,
+ * an input method. The browser changes what is there after this, so that is the next one's. */
+function changes(event: Event): void {
+  const at = event.target
+  const isField = at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement
+  // an editor says so itself (`goesOnIn`); but its text can't be taken from under an input method that writes in it
+  if (!(isField || (at instanceof HTMLElement && event.type === 'compositionstart'))) return
+  if (at instanceof HTMLInputElement && (event as InputEvent).inputType === 'insertLineBreak') return // Enter, which puts nothing in it
+  goers.findLast(({ isGoing, has }) => isGoing() && has(at))?.begin(at)
+}
+
+/** The text of the editor `at` was changed. Whether the next one began with that, and has only what was put in. */
+export function goesOnIn(at: HTMLElement | null): boolean {
+  const one = goers.findLast(({ isGoing, has }) => isGoing() && has(at))
+  one?.begin(at ?? undefined)
+  return !!one
+}
+
 // -- a letter after a key, as after G
 /** What waits for it: `by` is the key that it came with. */
 interface Next { by: Bound; take: (letter: string) => Taken; end: () => void }
@@ -387,6 +442,7 @@ function heard(event: KeyboardEvent): void {
     event.stopImmediatePropagation()
   }
   if (isSecond(event)) return mine()
+  if (!event.repeat && goesOn(event)) return mine()
   wayOut = event.key === 'Escape'
   if (!event.repeat) typing(event, matches(event, ACTS.keepVersion))
   if (isTyped()) endNext()
@@ -465,6 +521,7 @@ let byKey: Element | null = null // the button that a key presses now
 let presses = 0 // by a key or a click
 function run(one: Bound): void {
   presses += 1
+  doing(one.act)
   byKey = one.button?.() ?? null
   window.setTimeout(() => { byKey = null }) // what it opens is there by then
   one.run()

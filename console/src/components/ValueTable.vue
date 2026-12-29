@@ -6,7 +6,7 @@ defineProps<{ values: Record<string, unknown> }>()
 </script>
 
 <template>
-  <table class="values">
+  <table class="values" aria-label="Names and values">
     <tbody>
       <tr v-for="(value, name) in values" :key="name">
         <th scope="row">{{ visible(String(name)) }}</th>

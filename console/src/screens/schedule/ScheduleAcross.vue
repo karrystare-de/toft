@@ -3,7 +3,7 @@
 import { get, inLevel } from '../../api'
 import { pageIn } from '../../levels'
 import AcrossLevels from '../../shell/AcrossLevels.vue'
-import { many } from '../tasks/tasks'
+import { many } from '../../text'
 
 const count = async (level: string, signal: AbortSignal): Promise<string> =>
   `${many((await get<{ week: number }>(inLevel(level, 'schedule', 'counts'), {}, signal)).week, 'entry', 'entries')} this week`

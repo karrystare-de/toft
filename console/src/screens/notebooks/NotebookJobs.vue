@@ -10,7 +10,7 @@ import { followLost } from '../../focus'
 import { labelOf, pageIn } from '../../levels'
 import { attempt, changed } from '../../notices'
 import { usePoll } from '../../poll'
-import { fileName, visible } from '../../text'
+import { fileName, number, visible } from '../../text'
 import { leftUntil } from '../../time'
 import { takenBack, type Told } from '../../undos'
 import { openedBy } from '../runs/filters'
@@ -89,7 +89,7 @@ defineExpose({ focus })
         <span><StartedFrom :of="one" /></span>
         <span class="muted small">{{ visible(one.environment ?? 'no environment') }}<template v-if="one.notebook"> · {{ visible(openedBy(one.opened_by)) }}</template><template v-if="one.jobs.length"> · {{ one.jobs.length }} running</template></span>
       </div>
-      <p v-if="beside?.more_others" class="muted small">And {{ beside.more_others }} more.</p>
+      <p v-if="beside?.more_others" class="muted small">And {{ number(beside.more_others) }} more.</p>
       <p v-if="!beside?.others.length" class="muted">{{ beside ? 'None.' : 'Asking…' }}</p>
       <RouterLink class="small" :to="pageIn(level, 'sessions')">All sessions and jobs in Runs and jobs</RouterLink>
     </section>

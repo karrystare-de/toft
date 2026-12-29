@@ -8,10 +8,11 @@ import type { Place } from '../../looking'
 import { bare, marked, type Piece, piecesOf } from '../../marks'
 import { untilNextLook, usePoll } from '../../poll'
 import { atWords } from '../../sought'
+import { many } from '../../text'
 import { midnight, timed } from '../../time'
 import { isToldBy, openIn, openNamed } from '../artifacts/address'
 import type { Hit } from '../artifacts/shapes'
-import { dueText, isClosed, lower, many, type Status } from '../tasks/tasks'
+import { dueText, isClosed, lower, type Status } from '../tasks/tasks'
 
 export const FROM = ['sql', 'tasks', 'columns'] as const
 export type From = (typeof FROM)[number]

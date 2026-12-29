@@ -3,7 +3,7 @@
 import { get } from '../../api'
 import { pageIn } from '../../levels'
 import AcrossLevels from '../../shell/AcrossLevels.vue'
-import { many } from '../lakes/words'
+import { many } from '../../text'
 import { inVault } from './vault'
 
 const count = async (level: string, signal: AbortSignal): Promise<string> =>

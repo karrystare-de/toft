@@ -5,6 +5,7 @@ import { get, inLevel } from '../api'
 import { countOf, type Counts } from '../counts'
 import { screenIn } from '../goto'
 import { FIRST, screenAt } from '../screens'
+import { number } from '../text'
 import { midnight } from '../time'
 import AcrossLevels from './AcrossLevels.vue'
 import OpeningPage from './OpeningPage.vue'
@@ -16,7 +17,7 @@ async function count(level: string, signal: AbortSignal): Promise<string> {
   const { counts } = await get<Counts>(inLevel(level, 'runs', 'counts'), { since: midnight() }, signal)
   const running = countOf(counts, 'status', 'running')
   return [
-    `${countOf(counts, 'total')} runs today`,
+    `${number(countOf(counts, 'total'))} runs today`,
     `${countOf(counts, 'status', 'failed')} failed`,
     ...(running ? [`${running} running`] : []),
   ].join(' · ')

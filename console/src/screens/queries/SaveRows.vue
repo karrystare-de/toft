@@ -5,7 +5,7 @@
 import { computed, shallowRef } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { notActive } from '../../levels'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import CallBox from '../search/CallBox.vue'
 import type { Values } from '../search/form'
 import { useLeft } from '../search/left'
@@ -18,7 +18,7 @@ const why = computed(() => (props.name.startsWith('personal:')
   ? 'Personal’s table goes to a file of Personal’s: open it there' : notActive(props.level)))
 const many = computed(() => {
   const came = props.now.before + props.now.rows.length
-  return `${came.toLocaleString('en')} row${came === 1 ? '' : 's'}`
+  return `${number(came)} row${came === 1 ? '' : 's'}`
 })
 const keeps = computed(() => useLeft(props.level, ['save all rows', props.now.ran.all.operation, props.name]))
 
@@ -34,7 +34,7 @@ function said(report: Record<string, unknown>): string {
   const [name, where] = [visible(file.to_name), visible([file.to_scope, file.to_dir].filter(Boolean).join('/'))]
   if (file.action === 'skipped') return `${name} is in ${where} already: it stays, and no row was written.`
   const rows = Number(report.rows)
-  return `Saved ${rows.toLocaleString('en')} row${rows === 1 ? '' : 's'} as ${name} in ${where}.`
+  return `Saved ${number(rows)} row${rows === 1 ? '' : 's'} as ${name} in ${where}.`
 }
 </script>
 

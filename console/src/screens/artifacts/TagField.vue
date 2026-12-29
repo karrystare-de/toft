@@ -7,6 +7,7 @@ import MarkedText from '../../components/MarkedText.vue'
 import { usePartKeys } from '../../keys'
 import { marked, wordsOf } from '../../marks'
 import { usePicker } from '../../picker'
+import { number } from '../../text'
 import { askTags, type Known, offered, partAll, partAt, spelled, tagsIn } from './tagged'
 
 const props = defineProps<{
@@ -128,7 +129,7 @@ defineExpose({ focus: () => box.value?.focus() })
         v-for="one in picks" :id="optionId(one)" :key="one.key" class="palette-pick" role="option" :aria-selected="one === active"
         @mousedown.prevent @click="take(one.key)"
       ><span class="palette-label">#<MarkedText :pieces="marked(one.key, wordsOf(part.typed))" /></span></span>
-      <span v-if="found.length > picks.length" class="palette-none">{{ found.length - picks.length }} more begin so: type on.</span>
+      <span v-if="found.length > picks.length" class="palette-none">{{ number(found.length - picks.length) }} more begin so: type on.</span>
     </span>
   </span>
 </template>

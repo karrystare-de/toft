@@ -3,8 +3,9 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { pageIn } from '../../levels'
+import { many } from '../../text'
 import AddLine from './AddLine.vue'
-import { dueWords, isClosed, kindOf, lower, many, type Sub, titleOf, type Typed, type Whole } from './tasks'
+import { dueWords, isClosed, kindOf, lower, type Sub, titleOf, type Typed, type Whole } from './tasks'
 
 const props = defineProps<{
   level: string; task: Whole; today: string; fixed: string | null

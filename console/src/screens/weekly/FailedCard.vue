@@ -6,7 +6,7 @@ import SaidWords from '../../components/SaidWords.vue'
 import StatusDot from '../../components/StatusDot.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { pageIn, withQuery } from '../../levels'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import PartCard from '../today/PartCard.vue'
 import type { Part } from './week'
 import WeekRows from './WeekRows.vue'
@@ -14,7 +14,7 @@ import WeekRows from './WeekRows.vue'
 const props = defineProps<{ level: string; part: Part<'failed'> }>()
 const count = computed(() => {
   const { total = 0, still = 0 } = props.part.is ?? {}
-  return total ? (still ? `${still.toLocaleString('en')} not run well since` : props.part.is?.deleted ? '' : 'all ran well since') : ''
+  return total ? (still ? `${number(still)} not run well since` : props.part.is?.deleted ? '' : 'all ran well since') : ''
 })
 const card = useTemplateRef('card')
 defineExpose({ box: () => card.value?.box })

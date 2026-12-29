@@ -27,6 +27,9 @@ export interface Capturing {
 }
 /** What the box is open for; null while it is closed. */
 export const capturing = shallowRef<Capturing | null>(null)
+/** Have the box go on to the next one, while what was typed there is still on its way; null when it has
+ * nothing on its way that it is to close after. */
+export const goesOn = shallowRef<(() => void) | null>(null)
 /** Whether the box stays for the next one, for as long as this page lives. */
 export const staysOpen = shallowRef(false)
 
@@ -88,7 +91,7 @@ export function takenAs(file: File, now = new Date()): Taken {
 
 /** For a test: a page that starts anew has none. */
 export function forgetCapture(): void {
-  capturing.value = null
+  capturing.value = goesOn.value = null
   staysOpen.value = false
   taken.clear()
   known.clear()

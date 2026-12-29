@@ -5,7 +5,7 @@ import { computed, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import { labelOf, notActive, pageIn } from '../../levels'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import NewQuery from './NewQuery.vue'
 import type { Library } from './shapes'
 
@@ -23,8 +23,8 @@ const fixed = computed(() => notActive(props.level))
 const says = computed(() => {
   const now = props.library
   if (!now) return `The queries of ${name.value}.`
-  const own = `${now.own} ${now.own === 1 ? 'query' : 'queries'} of ${name.value}`
-  return props.level === 'personal' ? `${own}. Every tenant sees them, read-only.` : `${own}, and ${now.personal} of Personal’s, read-only here.`
+  const own = `${many(now.own, 'query', 'queries')} of ${name.value}`
+  return props.level === 'personal' ? `${own}. Every tenant sees them, read-only.` : `${own}, and ${number(now.personal)} of Personal’s, read-only here.`
 })
 const making = ref(false)
 function made(query: string): void {

@@ -11,13 +11,14 @@ import { sending } from './box'
 import { spend } from './held'
 import { drawing, type Listed, saysOf, turned } from './listbox'
 import { folded } from '../marks'
+import { number } from '../text'
 import { type Known, namesAt, type Offer, type ProfileTable } from './names'
 import { read, writtenFor } from './sql'
 import { COLOURED_MAX } from './tokens'
 
 const MOST = 50 // rows: who has more to choose from types on
 const NOTHING = 'Nothing to offer here'
-const TOO_LONG = `The text is over ${COLOURED_MAX.toLocaleString('en')} letters long: no names are offered`
+const TOO_LONG = `The text is over ${number(COLOURED_MAX)} letters long: no names are offered`
 const ID = 'cm-names'
 
 interface List extends Listed {
@@ -60,7 +61,7 @@ const known = StateField.define<Known>({
 function listed(offers: readonly Offer[], at: number, more: Pick<List, 'from' | 'to' | 'typed' | 'asked'>, says?: string): List {
   const shown = offers.slice(0, MOST)
   const foot = [
-    ...(says ? [`${says}.`] : []), ...(offers.length > MOST ? [`${MOST} of ${offers.length.toLocaleString('en')}, type on.`] : []), at < 0 ? '↓ to choose' : 'Enter or Tab takes it, Esc closes',
+    ...(says ? [`${says}.`] : []), ...(offers.length > MOST ? [`${MOST} of ${number(offers.length)}, type on.`] : []), at < 0 ? '↓ to choose' : 'Enter or Tab takes it, Esc closes',
   ].join(' ')
   return { ...more, offers, at, foot, rows: shown.map(({ name, kind }) => ({ name, sign: kind, ...(more.typed.length > 1 && { hit: more.typed }) })) }
 }

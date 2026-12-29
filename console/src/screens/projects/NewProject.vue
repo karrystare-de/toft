@@ -1,12 +1,14 @@
 <script setup lang="ts">
 // The form of a new project, made of its config's typed params. It stays until the project is made:
 // what was typed is still there when toft refuses it.
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { failureOf, get, inLevel, type Issue } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import { KEPT, type Sent } from '../../forms'
+import { useOpener } from '../../keys'
 import { labelOf, pageIn } from '../../levels'
 import { changed, tellNotDone } from '../../notices'
 import { visible } from '../../text'
@@ -14,12 +16,13 @@ import { takenBack } from '../../undos'
 import type { Form, Problem, Started, Values } from '../search/form'
 import { useLeft } from '../search/left'
 import RunForm from '../search/RunForm.vue'
-import { follow, failureIn } from '../search/started'
+import { follow, failureIn, type Goes } from '../search/started'
 import type { Place } from './shapes'
 import { KINDS, MADE_WITH, placeOf } from './words'
 
 const props = defineProps<{ level: string }>()
 const emit = defineEmits<{ made: []; cancel: [] }>()
+useOpener()
 const router = useRouter()
 const form = shallowRef<Form | null>(null)
 const errors = shallowRef<Issue[]>([])
@@ -33,8 +36,9 @@ const keeps = {
   now: left.now,
   keep(now: Values) { left.keep(now); values.value = now },
   drop() { left.drop(); values.value = {} },
+  sent: left.sent,
 }
-const going = ref(false)
+const going = ref(false) // the form shows one that is being made
 const kind = computed(() => KINDS[String(values.value.kind || 'library')] ?? '')
 
 /** What is at its place already, or why its name is refused: asked once the name has rested. */
@@ -73,30 +77,37 @@ function sends({ scope, ...config }: Record<string, unknown>): Record<string, un
   return { scope, kind: 'project', project: JSON.stringify({ ...config, ...Object.fromEntries(pairs) }) }
 }
 
-let gone = false
-onBeforeUnmount(() => { gone = true })
-async function started(id: string): Promise<void> {
-  going.value = true
+async function starts(id: string, _: unknown, one: Sent): Promise<Goes> {
+  going.value = one.isHere()
   errors.value = []
   place.value = null
   const { level } = props // the form may be closed meanwhile: it is made all the same
+  const over = left.sent()
   let now: Started | undefined
   try {
     now = await follow(level, id, ({ ended }) => ended)
   } catch (error) {
-    errors.value = [failureOf(error)]
+    const why = failureOf(error)
+    return { came: false, after: () => { refuse(one, [why], why) } }
   }
-  going.value = false
-  if (!now) return gone ? tellNotDone(errors.value[0] as Issue, 'The project', 'made') : undefined
   const why = failureIn(now)
-  if (why) errors.value = now.errors?.length ? now.errors : [why]
-  if (why) return gone ? tellNotDone(why, 'The project', 'made', 'No project was made') : undefined
-  left.drop()
-  emit('made')
+  if (why) return { came: false, after: () => { refuse(one, now.errors?.length ? now.errors : [why], why, 'No project was made') } }
   const name = String(now.report?.name ?? '')
-  const open = () => router.push(pageIn(level, 'projects', name))
-  changed(`Made the project ${name} (storage.create).`, takenBack(now), { act: gone ? { label: 'Open it', run: open } : undefined, warnings: now.warnings })
-  if (!gone) await open()
+  const [isHere, goes] = [one.isHere(), one.goes()]
+  return { came: true, async after() {
+    over()
+    if (isHere) going.value = false
+    emit('made')
+    const open = () => router.push(pageIn(level, 'projects', name))
+    changed(`Made the project ${name} (storage.create).`, takenBack(now), { act: goes ? undefined : { label: 'Open it', run: open }, warnings: now.warnings })
+    if (goes) await open()
+  } }
+}
+/** Why it was not made: in the form that waited for it, else in a notice. */
+function refuse({ where }: Sent, all: Issue[], why: Issue, not?: string): void {
+  going.value = false
+  if (where === 'here') errors.value = all
+  else tellNotDone({ ...why, message: why.message, hint: [why.hint, where === 'kept' ? KEPT : ''].filter(Boolean).join(' ') }, 'The project', 'made', not)
 }
 </script>
 
@@ -104,7 +115,7 @@ async function started(id: string): Promise<void> {
   <FormBox :title="`New project in ${visible(labelOf(level))}`" @cancel="emit('cancel')">
     <RunForm
       v-if="form" :level="level" :form="form" :at="['commands', 'storage.create', 'start']" :keeps="keeps" :shown="['kind', 'python', 'classification', 'purpose']" :sends="sends" :wrong-in="wrongIn"
-      :waits="going" does="Create project" in-box @started="started" @cancel="emit('cancel')"
+      title="New project" does="Create project" in-box :starts="starts" @cancel="emit('cancel')"
     >
       <template #command>
         <p v-if="place?.said" class="small" :class="{ 'project-bad': place.refused }" role="status">{{ visible(place.said) }}</p>

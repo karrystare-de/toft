@@ -1,9 +1,8 @@
 // The rows of the Review queue, and what is said of them.
 import { shortDay } from '../../days'
-import { inWords, visible } from '../../text'
+import { inWords, many, visible } from '../../text'
 import { midnight, timed } from '../../time'
 import type { Capture } from '../inbox/shapes'
-import { many } from '../inbox/sorting'
 import type { Asks, Found, SaidRight, Stale, Ticked, Why } from './shapes'
 
 /** One thing that waits, for the one reason it is there. */

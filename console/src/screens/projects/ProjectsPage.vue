@@ -17,10 +17,9 @@ import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { holds, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
-import { inWords, visible } from '../../text'
+import { inWords, many, number, visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useKept } from '../../visits'
-import { many, number } from '../lakes/words'
 import NewProject from './NewProject.vue'
 import type { GitLine, Line, Listed } from './shapes'
 import { gitOf, outdatedOf } from './words'
@@ -103,7 +102,7 @@ const making = ref(false)
       </div>
       <KeyButton v-if="found" act="add" look="main" :unavailable="notActive(level)" @press="making = true">New project</KeyButton>
     </div>
-    <NewProject v-if="making" :level="level" @made="making = false; now()" @cancel="making = false" />
+    <NewProject v-if="making" :level="level" @made="now" @cancel="making = false" />
     <EmptyState v-if="found && !lines.length" :title="`No projects in ${name} yet`">
       <span>A project is a folder you work on in VS Code, with its own venv, tests and git. Make one from the template with New project, and it is ready to lint, test and debug.</span>
     </EmptyState>

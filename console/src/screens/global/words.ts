@@ -1,17 +1,16 @@
 // How the numbers of a level are said.
+import { many } from '../../text'
 import { when } from '../../time'
 import { heldBy, isUnread } from './numbers'
 import type { Held, Kind, Numbers } from './shapes'
 
 export const COMING = '…'
-export const number = (n: number): string => n.toLocaleString('en')
 const PARTS: [kind: Kind, one: string, many: string][] = [
   ['profiles', 'profile', 'profiles'], ['documents', 'document', 'documents'], ['tasks', 'task', 'tasks'],
   ['projects', 'project', 'projects'], ['lake_tables', 'lake table', 'lake tables'], ['queries', 'query', 'queries'],
   ['pipelines', 'pipeline', 'pipelines'], ['lookups', 'dictionary', 'dictionaries'], ['runtimes', 'runtime', 'runtimes'],
   ['entries', 'schedule entry', 'schedule entries'],
 ]
-const many = (n: number, one: string, more: string): string => `${number(n)} ${n === 1 ? one : more}`
 
 /** When something was last done in the level: a moment, `not yet`, `not known`, or … while it is
  * on its way. */

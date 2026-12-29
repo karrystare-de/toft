@@ -22,7 +22,7 @@ import { labelOf, notActive, pageIn } from '../../levels'
 import { filteredBy } from '../../looking'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { midnight } from '../../time'
+import { clockOf, midnight } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import { isPersonals, type Task } from '../tasks/tasks'
@@ -192,9 +192,9 @@ function add(day: string, at?: string, timed = false): void {
 /** Today from the next half hour on, or the first day of another week. */
 function addHere(): void {
   if (!isNow.value && !month.value) return add(from.value)
-  const { value: now } = day
-  const minutes = now ? minutesOf(now.now.slice(11, 16)) : 0
-  add(today.value, now && minutes > minutesOf('09:00') ? timeOf(Math.min(DAY - 30, Math.ceil(minutes / 30) * 30)) : undefined)
+  // Ctrl+K presses the button before the page heard what is on today: the computer has the same clock
+  const minutes = minutesOf(day.value?.now.slice(11, 16) ?? clockOf(new Date()))
+  add(today.value, minutes > minutesOf('09:00') ? timeOf(Math.min(DAY - 30, Math.ceil(minutes / 30) * 30)) : undefined)
 }
 const fill = ({ day: on, at, length }: Slot) => { editing.value = { begins: { kind: 'time_block', day: typedDay(on), at, length }, timed: true } }
 async function close(): Promise<void> {

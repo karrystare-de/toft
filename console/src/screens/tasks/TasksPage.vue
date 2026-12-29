@@ -23,14 +23,14 @@ import { labelOf, notActive } from '../../levels'
 import { attempt } from '../../notices'
 import { holds, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import { midnight } from '../../time'
 import { useKept } from '../../visits'
 import CallBox from '../search/CallBox.vue'
 import NextTasks from './NextTasks.vue'
 import TaskBoard from './TaskBoard.vue'
 import {
-  type AnySet, type Counts, DUE_NAMES, fixedAt, type Found, initiativesOf, isClosed, isDue, isLately, isPersonals, many, PRIORITIES, saidOfMany, saidOfNew,
+  type AnySet, type Counts, DUE_NAMES, fixedAt, type Found, initiativesOf, isClosed, isDue, isLately, isPersonals, PRIORITIES, saidOfMany, saidOfNew,
   saidOfStatus, saidOfUpdate, type Seen, type Status, STATUSES, type StatusSet, type Task, titleOf, type Updated, type What,
 } from './tasks'
 import TaskTable from './TaskTable.vue'
@@ -109,7 +109,7 @@ const line = computed(() => {
   const left = (of: Counts | undefined) => (of ? of.open + of.in_progress + of.waiting : 0)
   const own = left(found.value?.counts[props.level])
   const theirs = inTenant.value ? left(found.value?.counts.personal) : 0
-  return `${wholeDay(today.value)} · ${many(own, 'open task')} in ${name.value}${theirs ? `, and ${theirs.toLocaleString('en')} of Personal’s, read-only here` : ''}.`
+  return `${wholeDay(today.value)} · ${many(own, 'open task')} in ${name.value}${theirs ? `, and ${number(theirs)} of Personal’s, read-only here` : ''}.`
 })
 
 /** Why nothing in this level can be changed, and why a task can't. */
@@ -202,7 +202,7 @@ const added = (report: Record<string, unknown>) => saidOfNew(report as unknown a
           @older="showOlder"
         />
         <p v-if="found.total > found.tasks.length" class="muted small">
-          These are the first {{ found.tasks.length.toLocaleString('en') }} of {{ found.total.toLocaleString('en') }}, with what is to do before what was closed. Find any other with
+          These are the first {{ number(found.tasks.length) }} of {{ number(found.total) }}, with what is to do before what was closed. Find any other with
           <TypedCommand :command="`--tenant ${level} work list --status all --title WORDS`" />.
         </p>
       </template>

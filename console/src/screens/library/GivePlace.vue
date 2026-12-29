@@ -1,13 +1,18 @@
 <script setup lang="ts">
 // Where a form is given files: dropped on it, picked, or named by a path of this computer.
-import { ref, shallowRef, useId, useTemplateRef } from 'vue'
-import { type Failure, failureOf } from '../../api'
+import { useId, useTemplateRef } from 'vue'
 import ErrorBox from '../../components/ErrorBox.vue'
+import KeptHere from '../../components/KeptHere.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
+import { useForm } from '../../forms'
 import { useKey } from '../../keys'
+import { visible } from '../../text'
 
 const props = defineProps<{
+  level: string
+  /** What the files are for: a path that is typed and not taken yet is there again in that form. */
+  of: string
   /** One file, not several. */
   one?: boolean
   /** Take the file at a path; it throws why not. */
@@ -25,39 +30,33 @@ function picked(event: Event): void {
 }
 
 const pathBox = useTemplateRef('pathBox')
-const path = ref('')
-const refused = shallowRef<Failure | null>(null)
-const taking = ref(false)
+const form = useForm({ level: props.level, form: 'a path', of: props.of, name: 'a path', begins: () => ({ path: '' }), close: () => undefined, first: () => pathBox.value })
+const { now } = form
 const onPath = () => document.activeElement === pathBox.value
 useKey(() => 'path', () => pathBox.value?.focus(), { does: () => 'To the path' })
-async function takePath(): Promise<void> {
-  if (taking.value) return
-  taking.value = true
-  const asked = path.value
-  try {
-    await props.look(asked.trim().replace(/^"(.*)"$/, '$1')) // quoted, as "Copy as path" gives it
-    refused.value = null
-    if (path.value === asked) path.value = ''
-  } catch (error) {
-    refused.value = failureOf(error)
-    if (path.value !== asked) refused.value = null // it was of what was typed before
-  } finally {
-    taking.value = false
-  }
+function takePath(): void {
+  const path = now.path.trim().replace(/^"(.*)"$/, '$1') // quoted, as "Copy as path" gives it
+  void form.send(async () => {
+    await props.look(path)
+    return true
+  }, { what: visible(path), done: 'taken' })
 }
 defineExpose({ focus: () => pick.value?.focus() })
 </script>
 
 <template>
-  <div class="drop-here">
-    <span>{{ one ? 'Drop the file here' : 'Drop files here' }}</span><span class="muted">or</span>
-    <KeyButton ref="pick" act="pickFiles" @press="picker?.click()">{{ one ? 'Pick the file…' : 'Pick files…' }}</KeyButton>
-    <input ref="picker" type="file" :multiple="!one" hidden tabindex="-1" :aria-label="one ? 'The file' : 'Files to add'" autocomplete="one-time-code" form="nowhere" @change="picked">
+  <div class="stack">
+    <div class="drop-here">
+      <span>{{ one ? 'Drop the file here' : 'Drop files here' }}</span><span class="muted">or</span>
+      <KeyButton ref="pick" act="pickFiles" @press="picker?.click()">{{ one ? 'Pick the file…' : 'Pick files…' }}</KeyButton>
+      <input ref="picker" type="file" :multiple="!one" hidden tabindex="-1" :aria-label="one ? 'The file' : 'Files to add'" autocomplete="one-time-code" form="nowhere" @change="picked">
+    </div>
+    <div class="row path-row">
+      <label class="muted" :for="id">or a path on this computer</label><KeyHint act="path" />
+      <input :id="id" ref="pathBox" v-model="now.path" class="line grow mono" type="text" maxlength="4000" spellcheck="false" autocomplete="one-time-code" form="nowhere" :aria-invalid="!!form.refused || undefined" @input="form.refused = null">
+      <KeyButton act="confirm" :key-when="onPath" :unavailable="form.going ? 'toft looks for it' : now.path.trim() ? null : 'Type its path first'" @press="takePath">Take it</KeyButton>
+    </div>
+    <KeptHere :form="form" />
+    <ErrorBox v-if="form.refused" :issue="form.refused" />
   </div>
-  <div class="row path-row">
-    <label class="muted" :for="id">or a path on this computer</label><KeyHint act="path" />
-    <input :id="id" ref="pathBox" v-model="path" class="line grow mono" type="text" maxlength="4000" spellcheck="false" autocomplete="one-time-code" form="nowhere" :aria-invalid="!!refused || undefined" @input="refused = null">
-    <KeyButton act="confirm" :key-when="onPath" :unavailable="taking ? 'toft looks for it' : path.trim() ? null : 'Type its path first'" @press="takePath">Take it</KeyButton>
-  </div>
-  <ErrorBox v-if="refused" :issue="refused" />
 </template>

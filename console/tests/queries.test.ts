@@ -861,6 +861,20 @@ it('a query is renamed, and Undo gives it its name back', async () => {
   expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
   expect(window.location.pathname).toBe('/l/acme/queries/orders')
 })
+it('a letter after Enter goes on in the new name of a query, also on its page under the one it got', async () => {
+  const slow = async () => { await new Promise((ok) => setTimeout(ok, 500)); return { name: 'sales', ...undoneBy() } }
+  const { query, ...rest } = said.query.orders
+  const page = await edit({ [`POST ${ONE}/rename`]: slow, [`${AT}/query/sales`]: { ...rest, query: { ...query, name: 'sales' } } })
+  await page.press('F2')
+  await page.fill('The new name', 'sales')
+  await page.press('Enter')
+  await page.fill('The new name', 'sales_all')
+  await later(600)
+  const its = page.the('dialog input', '') as HTMLInputElement
+  expect([window.location.pathname, its.value, document.activeElement === its]).toEqual(['/l/acme/queries/sales', 'sales_all', true])
+  expect(page.the('dialog', '').textContent).toContain('Rename sales')
+  expect(page.the('.notice', '').textContent).toContain('Renamed orders to sales')
+})
 it('a query says which pipelines run it, and again before it is renamed', async () => {
   const uses = { pipelines: [{ id: 'P', name: 'daily', reads: ['db'], writes: [], through: [] }], may: [], contracts: [], said: ['One pipeline uses it: `daily` runs it in step db.'] }
   const page = await edit({ [`${AT}/pipelines/uses`]: uses, [`POST ${ONE}/rename`]: () => ({ name: 'sales' }) })
@@ -889,6 +903,24 @@ it('a query whose pipelines can’t be looked up says so, and is renamed all the
   await page.fill('The new name', 'sales')
   await page.press('Enter')
   expect(page.of('/orders/rename', 'POST')).toHaveLength(1)
+})
+it.each([
+  ['renamed', { name: 'orders_every', status: 'active' }, ['This query is called orders_every now', 'What you typed is kept with it, and shows there.']],
+  ['archived', { name: 'orders', status: 'archived' }, ['This query is not here any more', 'It was archived: its artifact page says more.']],
+  ['put in the trash', null, ['This query is not here any more', 'It was renamed, archived or superseded, or it is of another level.', 'personal:orders']],
+])('a query that a terminal has %s says what became of it', async (_, now, says) => {
+  let here = true
+  const { id } = said.query.orders.query
+  const page = await edit({
+    [ONE]: () => (here ? said.query.orders : refused(404, 'QUERY_NOT_FOUND', 'there is no query `orders`', 'Did you mean personal:orders?')),
+    [`/api/levels/acme/artifacts/${id}`]: () => (now ? { ...REAL.starts.page, artifact: { ...REAL.starts.page.artifact, id, ...now } } : refused(404, 'ARTIFACT_NOT_FOUND', 'there is none', 'Look.')),
+  })
+  await write(page, 'SELECT 1')
+  here = false
+  await later(15_000)
+  for (const one of says) expect(page.text).toContain(one)
+  expect(page.text.includes('personal:orders')).toBe(!now) // nothing is guessed of one that is known
+  expect(page.all<HTMLAnchorElement>('a.button.main').map((link) => link.getAttribute('href'))).toEqual(now?.status === 'active' ? ['/l/acme/queries/orders_every'] : [])
 })
 it('a query that is gone leaves its edited text to be copied', async () => {
   let here = true

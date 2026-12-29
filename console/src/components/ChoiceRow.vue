@@ -4,7 +4,7 @@ import { inject, useId, useTemplateRef } from 'vue'
 import type { Act } from '../acts'
 import { useKey } from '../keys'
 import { SHOW_FILTERS } from '../pageroom'
-import { visible } from '../text'
+import { number, visible } from '../text'
 import KeyHint from './KeyHint.vue'
 
 export interface Choice {
@@ -36,7 +36,7 @@ useKey(
     <label v-for="choice in choices" :key="choice.value" class="choice">
       <input v-model="chosen" type="radio" :name="group" :value="choice.value">
       <span class="choice-label">{{ visible(choice.label) }}</span>
-      <span v-if="choice.count !== undefined" class="count">{{ choice.count }}{{ choice.atLeast ? '+' : '' }}</span>
+      <span v-if="choice.count !== undefined" class="count">{{ number(choice.count) }}{{ choice.atLeast ? '+' : '' }}</span>
     </label>
   </div>
 </template>

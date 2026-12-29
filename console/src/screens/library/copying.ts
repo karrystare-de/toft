@@ -6,10 +6,11 @@ import { Failure, failureOf, inLevel, type Issue, post } from '../../api'
 import { askBeforeLosing } from '../../unsaved'
 import { labelOf } from '../../levels'
 import { changed, partly, tell, tellFailure } from '../../notices'
+import { many as counted } from '../../text'
 import { takenBack, type Told, type Undo } from '../../undos'
 import { follow, failureIn } from '../search/started'
 import { sendFile, Stopped } from './sending'
-import { type Added, briefly, counted } from './shapes'
+import { type Added, briefly } from './shapes'
 
 /** A file that is to be added: one the browser has, or one at a path of this computer. */
 export interface Coming {

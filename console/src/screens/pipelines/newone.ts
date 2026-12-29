@@ -38,7 +38,7 @@ export interface Made { name: string; notebook: string; table: string }
 const RESTED = 300 // ms
 const TRIES = 3 // of a request whose answer does not come
 
-type Asked = Given & { once: string; draft: object }
+type Asked = Given & { once: string; draft?: object }
 /** Have it made, and give how that ended. `away` is told why nothing is heard for now, and null once it is. */
 export async function makeIt(level: string, body: Asked, away: (why: Failure | null) => void): Promise<Started> {
   const started = (await start(level, body)).started ?? ''

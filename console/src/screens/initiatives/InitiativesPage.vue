@@ -14,12 +14,12 @@ import { useDraft } from '../../drafts'
 import { useFilters } from '../../filters'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import { midnight } from '../../time'
 import { useKept } from '../../visits'
 import CallBox from '../search/CallBox.vue'
 import type { Started } from '../search/form'
-import { isPersonals, many } from '../tasks/tasks'
+import { isPersonals } from '../tasks/tasks'
 import { madeNow } from './fresh'
 import InitiativeRow from './InitiativeRow.vue'
 import { type Found, type Line, NAMES, NOTES, quoted, type Status, STATUSES } from './initiatives'
@@ -107,7 +107,7 @@ async function opened(ended?: Started): Promise<void> {
       <div v-if="found.initiatives.length || found.counts.archived" class="row">
         <ChoiceRow v-model="status" name="Status" act="status" :choices="choices" chips />
         <label v-if="inTenant" class="check"><input type="checkbox" :checked="withPersonal" @change="pick({ personal: withPersonal ? 'no' : '' })"><LevelSquare :of="{ name: 'personal', colour: null }" plain />Personal’s</label>
-        <label v-if="found.counts.archived || withOld" class="check"><input type="checkbox" :checked="withOld" @change="pick({ archived: withOld ? '' : 'yes' })">Archived ones, {{ found.counts.archived.toLocaleString('en') }}</label>
+        <label v-if="found.counts.archived || withOld" class="check"><input type="checkbox" :checked="withOld" @change="pick({ archived: withOld ? '' : 'yes' })">Archived ones, {{ number(found.counts.archived) }}</label>
       </div>
       <EmptyState v-if="empty" :title="`No initiative in ${name} yet`">
         <span>
@@ -125,7 +125,7 @@ async function opened(ended?: Started): Promise<void> {
         </div>
       </section>
       <p v-if="found.total > found.initiatives.length" class="muted small" data-rest>
-        These are the first {{ found.initiatives.length.toLocaleString('en') }} of {{ found.total.toLocaleString('en') }}. Find any other with
+        These are the first {{ number(found.initiatives.length) }} of {{ number(found.total) }}. Find any other with
         <TypedCommand :command="`--tenant ${level} work initiatives --name PART`" />.
       </p>
       <p v-if="!empty" class="muted small">An initiative is a piece of work with a goal. It moves when something that belongs to it does: a task, a document, a run.</p>

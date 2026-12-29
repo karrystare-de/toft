@@ -7,13 +7,13 @@ import ConfirmBox from '../../components/ConfirmBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
-import { inWords, visible } from '../../text'
+import { inWords, many, visible } from '../../text'
 import CompareBox from '../documents/CompareBox.vue'
 import type { Link } from '../artifacts/shapes'
 import type { Document } from '../documents/shapes'
 import ChecklistBar from './ChecklistBar.vue'
 import type { DesignActs } from './design'
-import { BUILDING, CHECKED, isAhead, many, STAGES, STILL_OPEN } from './shapes'
+import { BUILDING, CHECKED, isAhead, STAGES, STILL_OPEN } from './shapes'
 
 const props = defineProps<{
   level: string; document: Document; acts: DesignActs

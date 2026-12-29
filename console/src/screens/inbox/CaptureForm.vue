@@ -5,7 +5,7 @@
 // Nothing typed here is lost. It is a draft from the first letter on, the level's own, so it outlives
 // Esc, a reload and the console; the box closes by itself only once the server has it as a capture;
 // and one that is refused is here again, with why. What is sent has left the box (`underway.ts`): it only
-// shows here until that is over, or until something else can be typed.
+// shows here until that is over, or until the next one begins, with its first letter or by the box's key.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { About } from '../../about'
@@ -25,12 +25,12 @@ import { notActive } from '../../levels'
 import type { Place } from '../../looking'
 import { usePoll } from '../../poll'
 import { humanSize } from '../../size'
-import { visible } from '../../text'
+import { many, visible } from '../../text'
 import { clockOf } from '../../time'
 import { useReading } from '../tasks/reading'
 import ReadChips from '../tasks/ReadChips.vue'
-import { type LineRead, many, type Read } from '../tasks/tasks'
-import { boxOf, type Capturing, isAddress, type Kind, linesOf, placeOf, staysOpen, taken, takenAs } from './capturing'
+import { type LineRead, type Read } from '../tasks/tasks'
+import { boxOf, type Capturing, goesOn, isAddress, type Kind, linesOf, placeOf, staysOpen, taken, takenAs } from './capturing'
 import { heardLeft, isUnderWay, refusals, send, type Sent, sentIn, setAside, type What } from './underway'
 import UnderWay from './UnderWay.vue'
 import { FOOT, HINTS, stayWords } from './words'
@@ -51,8 +51,14 @@ const box = useTemplateRef('box')
 const its = boxOf(props.to)
 /** The last that was sent, when the box is to close after it. */
 const last = shallowRef<Sent | null>(null)
-/** It, while it still shows: null when the next one can be typed. */
+/** It, while it still shows: null when the next one began. */
 const mine = computed(() => (last.value && ['waits', 'sent'].includes(last.value.state) ? last.value : null))
+/** The next one is what is typed and picked from now on, and the box stays for it. */
+function goOn(): void {
+  if (mine.value) last.value = null
+}
+watch(mine, (now) => { goesOn.value = now ? () => { goOn(); here() } : null }, { flush: 'sync' })
+onBeforeUnmount(() => { goesOn.value = null })
 const others = computed(() => sentIn(level).filter((one) => one !== mine.value))
 const file = computed(() => (mine.value ? mine.value.file : taken.get(its)))
 
@@ -81,7 +87,6 @@ const showsAbout = computed(() => !!about.value && kind.value !== 'log') // a li
 
 /** What is typed is `more` from now on. A text that says nothing is no draft. */
 function put(more: { text?: string; kind?: Kind; keep?: string[]; isAbout?: boolean }): void {
-  if (mine.value) return // it is sent as it is
   const typed = asTyped(more)
   before.value = { kind: typed.texts.kind as Kind | undefined, isAbout: !!typed.texts.about }
   begins.value = ''
@@ -118,6 +123,7 @@ const why = computed<Issue | null>({
 })
 onBeforeUnmount(() => { why.value = null })
 function type(event: Event): void {
+  goOn()
   const now = (event.target as HTMLTextAreaElement).value
   isFresh.value = false
   why.value = null
@@ -126,6 +132,7 @@ function type(event: Event): void {
 }
 const here = () => box.value?.focus()
 function pick(as: Kind): void {
+  goOn()
   if (as === 'file' && kind.value === 'file' && !file.value) return chooser.value?.click() // its key again
   put({ kind: as })
   why.value = null
@@ -154,7 +161,7 @@ async function empty(): Promise<void> {
 
 // -- a file
 function take(files: File[], folders: string[] = []): void {
-  if (mine.value) return
+  goOn()
   const [one] = files
   why.value = null
   if (folders.length) why.value = { code: 'NOT_A_FILE', message: 'a folder can’t be captured', hint: 'Give a file in it, or link the folder in a note.' }
@@ -184,7 +191,7 @@ function pasted(event: ClipboardEvent): void {
   event.preventDefault()
   take(files, folders)
 }
-const { over } = useDrops(() => root.value?.closest('dialog'), () => !mine.value, take)
+const { over } = useDrops(() => root.value?.closest('dialog'), () => true, take)
 const chooser = useTemplateRef('chooser')
 function chosen(event: Event): void {
   const from = event.target as HTMLInputElement
@@ -261,12 +268,16 @@ watch(() => last.value?.state, (now) => {
   if (now === 'over' && !draft.text && !file.value) emit('close')
   else if (now === 'over' || now === 'again' || now === 'refused') void nextTick(here)
 }, { flush: 'sync' })
-useKey(() => (showsAbout.value ? 'about' : undefined), () => put({ isAbout: !isAbout.value }), { does: () => `${isAbout.value ? 'Don’t link' : 'Link'} it to ${aboutWhat.value}` })
+function toggleAbout(): void {
+  goOn()
+  put({ isAbout: !isAbout.value })
+}
+useKey(() => (showsAbout.value ? 'about' : undefined), toggleAbout, { does: () => `${isAbout.value ? 'Don’t link' : 'Link'} it to ${aboutWhat.value}` })
 useKey(() => 'keepOpen', () => { staysOpen.value = !staysOpen.value }, { does: () => (staysOpen.value ? 'Close it after this one' : 'Keep it open for the next one') })
 const KIND_BUTTONS: [kind: Kind, act: Act, label: string][] = [
   ['note', 'asNote', 'Note'], ['task', 'asTask', 'Task'], ['idea', 'asIdea', 'Idea'], ['link', 'asLink', 'Link'], ['file', 'asFile', 'File'], ['log', 'asLog', 'Today’s log'],
 ]
-const notNow = (as: Kind) => (mine.value ? 'It is being kept' : file.value && as !== 'file' ? 'There is a file: take it out first' : null)
+const notNow = (as: Kind) => (!mine.value && file.value && as !== 'file' ? 'There is a file: take it out first' : null)
 onMounted(() => {
   root.value?.closest('dialog')?.addEventListener('paste', pasted) // wherever in it the focus is
   void reading.again()
@@ -303,7 +314,7 @@ defineExpose({ begin })
       <div v-else class="row capture-file">
         <span class="capture-sign" :class="{ 'is-picture': file.isPicture }" aria-hidden="true">{{ file.isPicture ? 'picture' : visible((file.name.split('.').pop() ?? '').slice(0, 4).toUpperCase()) }}</span>
         <div class="stack grow">
-          <input type="text" class="line" :value="file.name" aria-label="Its name" maxlength="200" autocomplete="one-time-code" form="nowhere" @input="rename">
+          <input type="text" class="line" :value="file.name" aria-label="Its name" maxlength="200" autocomplete="one-time-code" form="nowhere" :readonly="!!mine" @input="rename">
           <span class="muted small">{{ humanSize(file.file.size) }}. It is on this page only until it is captured.</span>
         </div>
         <KeyButton alike small :unavailable="mine ? 'It is being kept' : null" @press="takeOut">Take it out</KeyButton>
@@ -311,7 +322,7 @@ defineExpose({ begin })
       <input ref="chooser" type="file" hidden aria-label="Choose a file" autocomplete="one-time-code" form="nowhere" @change="chosen">
     </template>
     <textarea
-      ref="box" class="capture-text" :value="text" :readonly="!!mine" aria-label="What to capture" :placeholder="HINTS[kind]" rows="4"
+      ref="box" class="capture-text" :value="mine ? '' : text" aria-label="What to capture" :placeholder="mine ? visible(text) : HINTS[kind]" rows="4"
       autocomplete="one-time-code" form="nowhere" spellcheck="false" @input="type" @keydown="undoPaste"
     />
     <DraftLine :draft="draft" open @gone="here" />
@@ -345,7 +356,7 @@ defineExpose({ begin })
       <KeyButton v-if="why.code === 'COPY_NOT_CONFIRMED'" alike small @press="keepIt(true)">Keep it all the same</KeyButton>
     </ErrorBox>
     <div v-if="showsAbout && about" class="row">
-      <label class="check capture-about"><input type="checkbox" :checked="isAbout" :disabled="!!mine" @change="put({ isAbout: !isAbout })"><span>About: {{ aboutWhat }} <b>{{ visible(about.name) }}</b></span> <KeyHint act="about" /></label>
+      <label class="check capture-about"><input type="checkbox" :checked="isAbout" @change="toggleAbout"><span>About: {{ aboutWhat }} <b>{{ visible(about.name) }}</b></span> <KeyHint act="about" /></label>
     </div>
     <div class="row">
       <label class="check grow"><input v-model="staysOpen" type="checkbox">Keep it open for the next one <KeyHint act="keepOpen" /></label>

@@ -193,8 +193,8 @@ address for good, stop the console and delete `console.json`.
   after a run of it. When rows broke a rule, **The rows that break it are below** goes to them: they
   are in this page only.
 - **What a form holds** is a `toft` command with `Alt`+`G`, and a preset with `Alt`+`P`; neither runs
-  anything. What you typed and did not run is there when you come to the form again, until you reload
-  the page, and **Empty the form** or **Start over** clears it. **Options** are open when something is filled in under them; closed,
+  anything. What you typed and did not run is there when you come to the form again; the browser asks
+  before a reload loses it, and **Empty the form** or **Start over** clears it. **Options** are open when something is filled in under them; closed,
   they say what they hold. What is typed hidden goes to the call and nowhere else: a preset
   or a command asks for it each time.
 - **An operation without a form** says where it starts instead: one that takes rows or bytes, or gives rows
@@ -215,7 +215,8 @@ address for good, stop the console and delete `console.json`.
   `Alt`+`C`, and other filters untick all.
 - **Tags** are offered while you type one, wherever that is: `perf` offers `oracle/performance`. The arrows go
   through them and `Enter` takes the one that is marked; with none marked, `Enter` makes the tag that you typed. A
-  tag that is there already in other letters keeps its own: `Oracle` becomes `oracle`.
+  tag that is there already in other letters keeps its own: `Oracle` becomes `oracle`. Beside a list stand
+  the twelve that are used most, and **28 more** has the others by name. In a filter `#lake` finds what `lake` does.
 - **An artifact's page** has what it is, its links both ways, and the runs that touched it. Tag it,
   describe it, move its stage, archive or supersede it, link or unlink it: each is a run, and
   **Undo** takes back that one change, or says that it was changed again since. `Ctrl`+`Z` and the run's
@@ -276,6 +277,7 @@ address for good, stop the console and delete `console.json`.
     file, anything else a note. `Alt` and a letter say otherwise: `N` note, `T` task, `E` idea, `L`
     link, `F` file, `G` a line in today's log, with its time. When the box chose, it says so, and one
     press takes that back.
+  - *The next thought* need not wait: press the key again, or type on, while the last one is being saved.
   - *A day, `!high` and `#tags`* at the end of the first line are read, and show as chips; a press on
     one puts its words back into the title. In a note a day stays in the title: `Alt`+`T` makes it a
     task.
@@ -328,11 +330,21 @@ address for good, stop the console and delete `console.json`.
 - **A task's page** has its status, day, priority, repeat rule, description, subtasks, tags, links
   and runs. Search, Ctrl+K and links open it for a task. Each is changed where it stands: a day is
   typed as on the command line (`fri`, `24 Dec`). A day, a rule and what it waits for are kept when
-  you leave their line. A description is a draft until you save it (see **What you type in a form**
-  below); a title, a tag or a subtask that you have not saved goes when you leave the page. Every
+  you leave their line. A description is a draft until you save it, and a title, a tag or a
+  subtask that you have not saved is there when you come back (see **What you type in any form** below). Every
   change is a run, and its notice has **Undo**, as `toft work undo RUN_ID` does it. A task is archived
   on its artifact's page.
-- **What you type in a form is kept too,** where it is a task's description, a new task or initiative,
+- **What you type in any form is there when you open it again,** for the same thing: after `Esc`, Back,
+  another page and another level. A notice says that it is kept and not saved, with **Discard**; **Start over**
+  in the form empties it. It is in this tab alone, so the browser asks before a reload or a closed tab
+  loses it. A password, a key or a passphrase is never kept: the form says so, and has the rest.
+  - *Quickly one after another:* while a form is being saved, its key or the first thing that you change in it, by
+    a letter, `Backspace`, a paste or `Ctrl+Z`, begins the next one, empty, in the same box. When the first is
+    refused, it is there as you sent it, beside the next one. In a title, a name or another edit of one thing there
+    is no next one: you type on in it, and `Enter` saves the rest.
+  - *Somebody else changed the same meanwhile:* the form shows what it says now beside yours. A title, a day, a
+    source and a profile are saved over it, and the notice says what was there.
+- **What you type is kept as a draft too,** where it is a task's description, a new task or initiative,
   an initiative's goal and days, an artifact's description or a table's note: as a draft, two seconds
   after a letter. `Esc`, another page, a reload and a stopped console keep it, and nothing of it is
   saved. The page says what is typed there and which button has it. **Discard** throws it away, with

@@ -6,6 +6,7 @@ import { type Failure, failureOf, get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import { useOpener } from '../../keys'
 import { visible } from '../../text'
 import type { Form, Values } from '../search/form'
 import type { Left } from '../search/left'
@@ -20,7 +21,11 @@ const props = defineProps<{
   shown?: string[]
   keeps?: Left
 }>()
+/** `cancel`: it can go, also as a call was started. */
 const emit = defineEmits<{ started: [id: string]; cancel: [] }>()
+useOpener()
+/** How the call goes shows with the page's others: the form is done with it. */
+const starts = (id: string) => { emit('started', id); return { came: true } }
 const form = shallowRef<Form | null>(null)
 const failure = shallowRef<Failure | null>(null)
 get<Form>(inLevel(props.level, 'commands', props.operation))
@@ -33,8 +38,8 @@ get<Form>(inLevel(props.level, 'commands', props.operation))
     <p v-if="form" class="muted">{{ visible(form.help) }}</p>
     <slot />
     <RunForm
-      v-if="form" :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" fixed :shown="shown" :keeps="keeps" :does="does" in-box
-      @started="emit('started', $event)" @cancel="emit('cancel')"
+      v-if="form" :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" fixed :shown="shown" :keeps="keeps" :does="does" :title="title" :starts="starts" in-box
+      @cancel="emit('cancel')"
     >
       <template #command="{ typed, show }">
         <FormCommand :level="level" :operation="operation" :usage="form.usage" :typed="typed" :show="show" />

@@ -4,8 +4,7 @@
 import { get, inLevel } from '../../api'
 import { pageIn, start } from '../../levels'
 import AcrossLevels from '../../shell/AcrossLevels.vue'
-import { visible } from '../../text'
-import { counted } from './words'
+import { many as counted, visible } from '../../text'
 
 defineProps<{ level?: string }>()
 async function count(level: string, signal: AbortSignal): Promise<string> {

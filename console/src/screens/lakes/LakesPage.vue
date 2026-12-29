@@ -19,14 +19,14 @@ import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { holds, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import { timed } from '../../time'
 import { useKept } from '../../visits'
 import { useFacts, useLast } from './facts'
 import type { Fact, Lake, Lakes } from './shapes'
 import { type Group, type Judged, trustIn } from './trust'
 import TrustPill from './TrustPill.vue'
-import { bare, firstOf, many, number, writer } from './words'
+import { bare, firstOf, writer } from './words'
 
 const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
