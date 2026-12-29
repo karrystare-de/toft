@@ -9,7 +9,7 @@ import json
 from collections.abc import Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, overload
 
-from toft.core.arrow import lengths_said, values
+from toft.core.arrow import as_text, lengths_said, values
 from toft.core.errors import ErrorCategory, HandlerError, with_names
 
 if TYPE_CHECKING:
@@ -39,8 +39,8 @@ def cell(value: Any) -> str:
         return "yes" if value else "no"
     value = lengths_said(value)
     if isinstance(value, Mapping | list | tuple):
-        return visible(json.dumps(value, default=str, separators=(",", ":")))
-    return visible(str(value))
+        return visible(json.dumps(value, default=as_text, separators=(",", ":")))
+    return visible(as_text(value))
 
 
 def visible(text: str) -> str:
@@ -182,7 +182,7 @@ def _json_cells(record: dict[str, Any], names: Sequence[str]) -> dict[str, Any]:
 
 
 def _compact(value: Mapping[str, Any] | list[Any]) -> str:
-    return json.dumps(value, default=str, separators=(",", ":"))
+    return json.dumps(value, default=as_text, separators=(",", ":"))
 
 
 class _Table:

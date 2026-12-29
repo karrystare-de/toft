@@ -57,6 +57,88 @@ def cell(fmt: str, column: pa.Array) -> str:
     raise AssertionError(fmt)
 
 
+AMOUNTS = ["10.5", "0", "0.0000012", "-0.0000000001", None, "12345678901234567.0000000001"]
+DIGITS = [
+    "10.5000000000", "0.0000000000", "0.0000012000", "-0.0000000001", None,
+    "12345678901234567.0000000001",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("kind", ["decimal", "dictionary"])
+def test_a_decimal_is_written_with_its_digits(kind):
+    """An Oracle NUMBER is one of ten places here. Each 0 in it was `0E-10`: no decimal in XML, a
+    text in a CSV read again, and hard to read anywhere."""
+    values = [None if v is None else Decimal(v) for v in AMOUNTS]
+    amount = pa.array(values, pa.decimal128(38, 10))
+    if kind == "dictionary":
+        amount = amount.dictionary_encode()
+    said = pa.array(['a "b"', "ü\nö", None, "", "c,d", "e"])
+    table = pa.table({"n": range(6), "amount": amount, "said": said})
+    rows = text("csv", table).removeprefix('"n","amount","said"\n')
+    words = ['"a ""b"""', '"ü\nö"', "", '""', '"c,d"', '"e"']
+    assert rows == "".join(
+        f"{n},{digits or ''},{word}\n"
+        for n, (digits, word) in enumerate(zip(DIGITS, words, strict=True))
+    )
+    read = [json.loads(line, parse_float=str) for line in text("jsonl", table).splitlines()]
+    assert [row["amount"] for row in read] == DIGITS
+    amounts = ElementTree.fromstring(text("xml", table).replace("\n", "")).iter("amount")
+    assert [one.text for one in amounts] == DIGITS
+
+
+def test_a_decimal_of_a_large_scale_or_one_before_the_point_has_its_digits_too():
+    one = [Decimal("0E-37"), Decimal("1E-37")]
+    table = pa.table({"small": pa.array(one, pa.decimal128(38, 37))})
+    assert text("csv", table) == f'"small"\n0.{"0" * 37}\n0.{"0" * 36}1\n'
+    hundreds = (
+        pa.array([0, 7], pa.int64())
+        .cast(pa.decimal128(38, 0))
+        .cast(pa.decimal128(5, -2), safe=False)
+    )
+    assert text("csv", pa.table({"h": hundreds})) in ('"h"\n0\n0\n', '"h"\n000\n000\n')
+
+
+def test_rows_with_such_a_decimal_are_written_as_all_others_are():
+    """Toft writes their lines itself, and pyarrow all others: not a letter may differ."""
+    moment = dt.datetime(2026, 12, 29, 7, 5, 1, 230000)
+    columns = {
+        "i": pa.array([1, None, -3], pa.int16()),
+        "f": pa.array([0.1, float("nan"), 1e300]),
+        "b": pa.array([True, False, None]),
+        "s": pa.array(["", None, 'x"y\r\nz,']),
+        "view": pa.array(["a", None, "b"], pa.string_view()),
+        "words": pa.array(["a", None, "b"]).dictionary_encode(),
+        "day": pa.array([moment.date(), None, dt.date(1, 1, 1)]),
+        "at": pa.array([moment, None, moment], pa.timestamp("ns")),
+        "there": pa.array([moment, None, moment], pa.timestamp("us", "Europe/Berlin")),
+        "clock": pa.array([moment.time(), None, dt.time()]),
+        "none": pa.nulls(3),
+        "whole": pa.array([Decimal(7), None, Decimal(0)], pa.decimal128(38, 0)),
+    }
+    options = CsvOptions(delimiter=";", null_values=["N/A"])
+    plain = text("csv", pa.table(columns), options).splitlines(keepends=True)
+    zeros = pa.array([Decimal(0)] * 3, pa.decimal128(38, 10))
+    mixed = text("csv", pa.table({**columns, "z": zeros}), options).splitlines(keepends=True)
+    assert "".join(mixed) == "".join(plain).replace("\n", ";0.0000000000\n").replace(
+        "\r;0.0000000000\n", "\r\n"
+    ).replace('"whole";0.0000000000', '"whole";"z"')
+
+
+def test_its_lines_stand_between_those_of_other_batches_and_in_the_file_s_encoding():
+    def batch(name: str, amount: str) -> pa.RecordBatch:
+        amounts = pa.array([Decimal(amount)], pa.decimal128(38, 10))
+        return pa.record_batch({"name": pa.array([name]), "amount": amounts})
+
+    batches = [batch("ä", "1"), batch("ö", "0"), batch("ü", "2"), batch("ß", "0")]
+    sink = io.BytesIO()
+    row_format("csv", CsvOptions(encoding="cp1252", header=False)).write(
+        iter(batches), sink, schema=batches[0].schema
+    )
+    assert sink.getvalue().decode("cp1252") == (
+        '"ä",1.0000000000\n"ö",0.0000000000\n"ü",2.0000000000\n"ß",0.0000000000\n'
+    )
+
+
 def test_batches_are_written_as_they_come():
     """One batch at a time: the next is asked for once the one before it is written."""
     sinks = {fmt: io.BytesIO() for fmt in ("csv", "jsonl", "xml")}

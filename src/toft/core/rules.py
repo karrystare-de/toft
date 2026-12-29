@@ -29,6 +29,7 @@ from uuid import UUID
 
 from toft.core import dsl
 from toft.core.ages import parse_age
+from toft.core.arrow import as_text
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.sql import (
     SANDBOX_ERROR,
@@ -940,13 +941,13 @@ def _column_problems(expect: Any, columns: Mapping[str, str]) -> list[dict[str, 
 
 
 def json_safe(value: Any) -> Any:
-    """`value` with what JSON cannot hold made text: Decimal, UUID and timedelta (an
-    INTERVAL) as `str()` text, dates and times as ISO text, bytes as hex, a float that is no
-    finite number as JSON's own words for it (`NaN`, `Infinity`, `-Infinity`), which strict
-    JSON leaves out; lists and tuples become lists, and a mapping's keys become text,
+    """`value` with what JSON cannot hold made text: a Decimal with its digits, UUID and
+    timedelta (an INTERVAL) as `str()` text, dates and times as ISO text, bytes as hex, a float
+    that is no finite number as JSON's own words for it (`NaN`, `Infinity`, `-Infinity`), which
+    strict JSON leaves out; lists and tuples become lists, and a mapping's keys become text,
     converted inside as well."""
     if isinstance(value, Decimal | UUID | timedelta):
-        return str(value)
+        return as_text(value)
     if isinstance(value, float) and not math.isfinite(value):
         return json.dumps(value)  # NaN, Infinity or -Infinity
     if isinstance(value, date | time):  # datetime is a date
