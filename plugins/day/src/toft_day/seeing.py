@@ -22,6 +22,7 @@ from toft.contracts import Issue
 from toft.core.ages import parse_moment, stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.personal import from_tenant
 from toft.dispatch import HandlerContext, Outcome, Request
 from toft_day import clock
 from toft_day.base import DayHandler
@@ -98,7 +99,8 @@ class Seen(DayHandler):
         if there:
             are = "is no run" if len(there) == 1 else "are no runs"
             what = f"{_named(there)} {are} of this level"
-            said.append(Issue("FAILURE_NOT_FOUND", what, _ELSEWHERE))
+            hint = _ELSEWHERE if from_tenant(self.tenant) else _IN_A_TENANT
+            said.append(Issue("FAILURE_NOT_FOUND", what, hint))
         return tuple(said)
 
     def ended(self, seen: Window, ids: Sequence[str]) -> list[tuple[str, str]]:
@@ -118,6 +120,7 @@ _ELSEWHERE = (
     "One of Personal's is seen there, and one of another tenant in that: "
     "toft --tenant personal day seen RUN_ID."
 )
+_IN_A_TENANT = "A tenant's is seen in that tenant: toft --tenant NAME day seen RUN_ID."
 
 
 def _named(ids: Sequence[str]) -> str:

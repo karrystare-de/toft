@@ -59,6 +59,9 @@ def test_a_seen_names_what_is_no_failure_and_what_is_no_run_of_this_level(s, clo
     assert "toft --tenant personal day seen" in there.hint
     error = refused(s.dispatch("day.seen", runs=[theirs]), "FAILURE_NOT_FOUND")
     assert theirs in error.message and "toft --tenant personal day seen" in error.hint
+    with Session("personal") as other:
+        error = refused(other.dispatch("day.seen", runs=[failed]), "FAILURE_NOT_FOUND")
+        assert failed in error.message and "toft --tenant NAME day seen" in error.hint
     error = refused(s.dispatch("day.seen", runs=[well]), "FAILURE_NOT_FOUND")
     assert well in error.message and "toft today failures" in error.hint
 
