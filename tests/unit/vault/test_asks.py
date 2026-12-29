@@ -331,6 +331,49 @@ def test_an_import_takes_a_profile_with_a_setting_there_is_not_and_says_so(tmp_p
         ok(s.dispatch("vault.edit", name="wh", settings={"username": None, "user": "sam"}))
 
 
+def test_an_import_brings_a_setting_in_as_the_text_or_the_number_that_it_is(tmp_path, fast_kdf):
+    """`add` kept whatever was typed: a login 1234 as a number, and a port of letters."""
+    path = tmp_path / "v.tftvault"
+    with session("one", modules=(SHOP,)) as s:
+        for name, port in (("wh", "5433"), ("odd", "abc")):
+            ok(s.dispatch("vault.add", name=name, platform="shopdb", secret=SECRET))
+            older_settings(s, name, {"host": 2026, "user": 1234, "port": port})
+        ok(s.dispatch("vault.export", path=path, passphrase=PASSPHRASE))
+    with session("two", modules=(SHOP,)) as s:
+        done = s.dispatch("vault.import", path=path, passphrase=PASSPHRASE)
+        ok(done)
+        (warning,) = done.warnings
+        assert warning.code == "SETTINGS_INVALID" and "profile odd: `port`" in warning.message
+        assert "toft vault edit odd --settings port=VALUE" in (warning.hint or "")
+        assert "abc" not in warning.message + (warning.hint or "")
+        kept = {"host": "2026", "user": "1234"}
+        assert ok(s.dispatch("vault.show", name="wh"))["settings"] == {**kept, "port": 5433}
+        assert ok(s.dispatch("vault.show", name="odd"))["settings"] == {**kept, "port": "abc"}
+        assert [f["profile"] for f in ok(s.dispatch("vault.doctor"))["findings"]] == ["odd"]
+
+
+def test_the_doctor_names_a_profile_whose_setting_is_of_the_wrong_kind(s):
+    """It said "findings: none", and a call that used the profile failed."""
+    ok(s.dispatch("vault.add", name="wh", platform="shopdb", secret=SECRET))
+    kept = {"host": "db1", "user": 987654, "port": "5x5", "header_a": True, "zone": 7}
+    older_settings(s, "wh", kept)
+    done = s.dispatch("vault.doctor")
+    unknown, wrong = done.report["findings"]
+    assert "`zone` is no setting" in unknown["why"]
+    assert (wrong["profile"], wrong["code"]) == ("wh", "SETTINGS_INVALID")
+    kinds = "`user` (a text), `port` (a whole number, 0 or more), `header_a` (a text)"
+    assert kinds in wrong["why"]
+    again = "--settings user=VALUE --settings port=VALUE --settings header_a=VALUE"
+    assert f"toft vault edit wh {again}" in wrong["fix"]
+    assert "987654" not in str(done.report) and "5x5" not in str(done.report)
+    mended = {"user": 987654, "port": 5, "header_a": "true", "zone": None}
+    ok(s.dispatch("vault.edit", name="wh", settings=mended))
+    assert ok(s.dispatch("vault.doctor"))["found"] == 0
+    ok(s.dispatch("vault.add", name="file", platform="onefile", settings={"path": 7, "n": True}))
+    older_settings(s, "file", {"path": "x", "n": True})  # its platform says nothing of `n`
+    assert ok(s.dispatch("vault.doctor"))["found"] == 0
+
+
 def test_every_setting_that_the_platform_has_not_is_named_at_once(s, tmp_path, fast_kdf):
     """The import named one, and after it was mended the next; `vault doctor` said nothing."""
     given = {"platform": "shopdb", "secret": SECRET}

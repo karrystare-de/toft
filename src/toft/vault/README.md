@@ -288,8 +288,9 @@ file`) is read once.
 
 **Import** checks every profile, with `vault add`'s rules, before it writes any:
 
-- A setting that its platform has not is a warning (`SETTINGS_INVALID`), not a refusal: toft took any
-  until 2026-12-29. The profile comes in with its secret, and the warning says how to mend it.
+- A setting that its platform has not, or a `port` that is no number, is a warning (`SETTINGS_INVALID`), not a
+  refusal: toft took any until 2026-12-29. The profile comes in with its secret, and the warning says how to
+  mend it. A login that was kept as the number 1234 comes in as the text "1234", as `add` keeps it.
 - A profile the vault would refuse (a bad name, environment, setting or classification, connector
   values its plugin refuses, a platform no plugin provides) is refused on its own, and the
   call is PARTIAL; the rest import. The report's `refused` lists each name and code, and
@@ -363,6 +364,7 @@ imported only when a file is sealed or opened.
 | `PROFILE_PLATFORM_UNOWNED` | No installed plugin provides the profile's platform. | Install the plugin that provides it, or `toft vault archive NAME`. |
 | `PROFILE_CONNECTOR_INVALID` | The plugin refuses the profile's connector values now (an upgrade). | `toft vault edit NAME --connector KEY=VALUE` (`KEY=null` removes one). |
 | `SETTINGS_INVALID` | The profile has settings that its platform has not, all of them named: any were taken until 2026-12-29, and no call can use it as it is. | `toft vault edit NAME --settings KEY=null` for each, or the one that was meant. |
+| `SETTINGS_INVALID` | It has settings of another kind than its platform says: a login kept as the number 1234, or a `port` that is no whole number. A call that uses it may fail. | `toft vault edit NAME --settings KEY=VALUE` for each, as it was meant: `user=1234` is kept as a text now. |
 | `PROFILE_ARTIFACT_MISSING` | The profile has no artifact, so `@last` and completion miss it. | `toft artifacts doctor` |
 
 A profile that has no secret, on a platform whose form asks for one, is a note (`NO_SECRET`) and no

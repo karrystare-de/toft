@@ -263,17 +263,16 @@ class VaultHandler(Handler):
         """The checks every new profile passes, from `vault.add` or `vault.import`: its name,
         environment, settings and secret, and its connector values by the plugin that
         provides its platform; and unless `known` is false, that the platform has each setting,
-        and that one which it says is a number is one. Returns `profile` with its environment and
-        settings as the vault keeps them, each the text or the number that the platform says it
-        is, and what a form asks for on its platform."""
+        and that one which it says is a number can be one. Returns `profile` with its environment
+        and settings as the vault keeps them, each the text or the number that the platform says
+        it is, and what a form asks for on its platform."""
         profiles.check_profile_name(profile.name)
         environment = profiles.check_environment_name(profile.environment)
         settings = profiles.check_settings(profile.settings)
         check_secret(secret, empty_secret_hint)
         names = settings if known else None
         form = self.check_connector(profile.name, profile.platform, profile.connector, names)
-        if known:
-            settings = profiles.checked_by_form(form, settings)
+        settings = (profiles.checked_by_form if known else profiles.by_form)(form, settings)
         return replace(profile, environment=environment, settings=settings), form
 
     def check_connector(
@@ -297,24 +296,36 @@ class VaultHandler(Handler):
         owner = platform_owner(self.context.dispatcher.modules(), platform, name)
         return f"{owner.name}.connector_schema"
 
-    def odd_settings(self, name: str, platform: str, settings: Mapping[str, Any]) -> Issue | None:
-        """What is wrong with a profile that has settings which its platform has not, and the
-        command that takes all of them away; None for one that has none such. `vault.add` took any
-        until 2026-12-29, and a call that uses the profile refuses them."""
+    def odd_settings(
+        self, name: str, platform: str, settings: Mapping[str, Any]
+    ) -> tuple[Issue, ...]:
+        """What is wrong with the settings of a profile: those that its platform has not, and those
+        whose value is of another kind than it says, each with the command that mends all of them.
+        `vault.add` took any until 2026-12-29, and kept each as the kind it was typed in."""
         op = self._schema_of(name, platform)
-        found = self.context.read(op, check=False, platform=platform, settings=dict(settings))
-        if found.ok:
-            return None
-        error = found.errors[0]
         schema = self.context.read(op, platform=platform).report
-        known = {one["name"] for one in schema.get("settings", ())}
-        odd = [key for key in settings if not is_setting(key, known)]
-        return Issue(
-            error.code,
-            f"{error.message}, so no call can use it as it is",
-            f"Take that away, or give what was meant: {profiles.without_settings(name, odd)}. "
-            f"{error.hint or ''}".rstrip(),
-        )
+        issues: list[Issue] = []
+        found = self.context.read(op, check=False, platform=platform, settings=dict(settings))
+        if not found.ok:
+            error = found.errors[0]
+            known = {one["name"] for one in schema.get("settings", ())}
+            odd = [key for key in settings if not is_setting(key, known)]
+            message = f"{error.message}, so no call can use it as it is"
+            fix = f"Take that away, or give what was meant: {profiles.without_settings(name, odd)}."
+            issues.append(Issue(error.code, message, f"{fix} {error.hint or ''}".rstrip()))
+        if wrong := profiles.of_another_kind(schema["form"], settings):
+            kinds = ", ".join(f"`{key}` ({kind})" for key, kind in wrong.items())
+            its = "is" if len(wrong) == 1 else "are"
+            issues.append(
+                Issue(
+                    "SETTINGS_INVALID",
+                    f"{kinds} {its} kept as another kind of value than a profile on {platform} "
+                    "has there, so a call that uses it may fail",
+                    f"Give what was meant: {profiles.set_settings(name, list(wrong))}. What is "
+                    f"kept now: toft vault show {name}",
+                )
+            )
+        return tuple(issues)
 
     def secret_of(self, row: ProfileRow) -> str | None:
         """The profile's secret: None when it never had one; SECRET_UNAVAILABLE when its

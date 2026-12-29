@@ -353,6 +353,12 @@ PLANTS: dict[str, tuple[Plant, ...]] = {
                             "'$.zone', 7) WHERE name = 'app'"),
               ("toft vault edit app --settings usr=null --settings zone=null",)),
     ),
+    "vault: a setting of another kind": (
+        Plant("SETTINGS_INVALID",
+              rows("vault", "UPDATE profiles SET settings = json_set(settings, '$.path', 2026) "
+                            "WHERE name = 'app'"),
+              ("toft vault edit app --settings path=VALUE",), ("VALUE", "C:/data/app.db")),
+    ),
     "vault: its artifact": (
         Plant("PROFILE_ARTIFACT_MISSING",
               rows("artifacts", "DELETE FROM artifacts WHERE name = 'app'"),

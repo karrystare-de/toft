@@ -7150,7 +7150,9 @@ netpath, pdftools, regextest, splitfile, xmltable).
   whole number from 0 up and refuse any other value, at a question as after `--settings` and in the console's
   form, naming the setting and never the value; every other setting that it names is a text, so a login 1234
   is "1234" *(2026-12-29, ticket 99)*. `vault.import` brings such a profile in, with a warning that
-  names all of them, as toft took any setting of the other platforms until then, and `vault doctor` finds it
+  names all of them, as toft took any setting of the other platforms until then, and `vault doctor` finds it.
+  What it brings in is the text or the number that the platform says, as `add` keeps it; what can be no number
+  comes with a warning too, and the doctor names each setting that is kept as another kind
   *(2026-12-29, ticket 99)*. A connector's config says which settings its profiles
   take with `ConnectorConfig.profile_settings()`; None leaves it to the plugin that uses one.
 - **A job defers a `storage.write_file` for each file.** One deferred `storage.write_files` can't take
