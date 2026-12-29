@@ -289,7 +289,7 @@ as UTF-8 whatever the console's code page (a UTF-8 BOM is dropped); bytes that a
 are `STDIN_NOT_UTF8`, never shown. Pass a secret that way, never as its value: a value on the
 command line stays in the shell's history.
 
-A text field marked `piped` (a document's text) takes `-` too: all of stdin, as UTF-8 and exactly,
+A text field marked `piped` (a document's text, the SQL of a query or a fetch) takes `-` too: all of stdin, as UTF-8 and exactly,
 its line ends and its last line as they are (`toft docs save Plan --text - < plan.md`); a UTF-8
 BOM is dropped, and nothing on stdin is an empty text. More than 100 MB is `STDIN_TOO_LONG`.
 

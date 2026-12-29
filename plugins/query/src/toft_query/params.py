@@ -57,6 +57,7 @@ class SaveParams(Writing):
             "values are binds, given when it runs: :name (Oracle, SQLite) or %(name)s "
             "(PostgreSQL). A shell can change what is in quotes: give longer SQL with file.",
             "positional": True,
+            "piped": True,
             "unrecorded": True,  # the query keeps it; run history keeps its size
         },
     )
@@ -140,6 +141,7 @@ class DraftParams(Writing):
         metadata={
             "help": "The SQL as it was typed, half a statement too.",
             "positional": True,
+            "piped": True,
             "unrecorded": True,
         },
     )

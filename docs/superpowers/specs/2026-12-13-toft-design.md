@@ -6676,7 +6676,8 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   - `save(name, sql, engine, file=None, description=None)`, which registers a `query` artifact.
     The SQL is `sql` or in `file`, an outside path read as UTF-8 (`SQL_NOT_UTF8`), so that no
     shell stands between a file and what is kept: Windows PowerShell 5.1 drops the double
-    quotes of an argument;
+    quotes of an argument. `-` for any SQL that is typed (`query.save`, `db.fetch_*`,
+    `dataset.fetch_*`, the downloads) reads it from stdin, as a document's text *(2026-12-29, ticket 99)*;
   - `show(name, rev=None)`, `list`, `search(text)`, `diff(name, a, b)`, `rename(name, to)`. A
     search looks for each word in the names, descriptions and tags (as part of one) and in the
     latest SQL (as whole words), in any case and without marks: what has them as they were typed

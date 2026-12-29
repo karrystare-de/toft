@@ -295,6 +295,7 @@ The fetch verbs take a table or one SQL query, never both (`TABLE_OR_SQL`; a bla
 ```sh
 toft dataset fetch-all --sql "select * from sales.orders"
 toft dataset fetch-all --sql "select o.id, c.name from sales.orders o join crm.customer c using (id)"
+toft dataset fetch-all --sql - < orders_by_customer.sql   # from a file, whose quotes no shell reads
 toft dataset fetch-all --sql "select * from crm.customer" --to sales.customers --allow-classification confidential
 ```
 

@@ -101,7 +101,7 @@ class SourceParams(Params):
     """What the fetch verbs read: a query on a profile's database, and its binds."""
 
     profile: str = field(metadata=PROFILE)
-    sql: str = field(metadata={"help": SQL_HELP, "positional": True})
+    sql: str = field(metadata={"help": SQL_HELP, "positional": True, "piped": True})
     binds: Mapping[str, Any] = field(
         default_factory=dict, metadata={"help": BINDS_HELP, "day_words": "today"}
     )
@@ -130,7 +130,7 @@ class DownloadParams(SourceParams, DownloadInto):
 
     sql: str | None = field(  # type: ignore[assignment]  # optional: objects need none
         default=None,
-        metadata={"help": f"{SQL_HELP} Its rows are written as parquet or csv."},
+        metadata={"help": f"{SQL_HELP} Its rows are written as parquet or csv.", "piped": True},
     )
     objects: tuple[str, ...] = field(
         default=(),

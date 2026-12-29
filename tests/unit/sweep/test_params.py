@@ -225,6 +225,12 @@ def test_a_param_that_names_a_thing_is_completed_or_is_here_with_why():
     assert NOT_COMPLETED.keys() == bare
 
 
+def test_each_sql_text_can_come_from_stdin():
+    """A shell changes the quotes of a long query: `--sql - < q.sql` changes nothing."""
+    typed = [f for _, f in SHOWN if f.name == "sql" and f.type is not bool]
+    assert len(typed) >= 10 and all(f.piped for f in typed)
+
+
 def test_each_type_that_is_completed_has_names_to_offer():
     """`operation` is the command line's own (`toft.cli.complete`)."""
     assert {f.complete for _, f in SHOWN if f.complete} <= {*SOURCES, "operation"}

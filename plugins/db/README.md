@@ -102,6 +102,9 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   `cur.close()`, which stops the query). `fetch_all` stops at `max_rows` (PARTIAL,
   `TRUNCATED`): read on with `fetch-many`, or write every row to a lake table with
   `--to sales.orders`, which plans `dataset.write` with the profile's classification.
+- **A long query** can come from a file: `toft db fetch-all erp - < orders.sql`. No shell reads its
+  quotes then, as one may in `"..."`. (Windows PowerShell has no `<`, and 5.1 pipes in ASCII: keep the
+  query with `toft query save orders --file orders.sql` there.)
 - **Binds.** Values go in `binds`, never into the SQL text: `:region` on Oracle and
   SQLite, `%(region)s` on PostgreSQL. Each is text, a number, true/false or null; pass a
   date as text and convert it in the query (`TO_DATE(:day, 'YYYY-MM-DD')`,
