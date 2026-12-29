@@ -302,7 +302,8 @@ def test_each_postgres_refusal_has_its_own_code(s, shop, postgres, words, code, 
     ],
 )
 def test_settings_that_cannot_connect_are_refused_while_planning(s, oracle, settings, said):
-    add_profile(s, "bad", "oracle", secret=SECRET, settings=settings)
+    add_profile(s, "bad", "oracle", secret=SECRET)
+    older_settings(s, "bad", settings)  # `vault.add` refuses a port that is no number
     error = failed(s.dispatch("db.probe", profile="bad"), "SETTINGS_INVALID")
     assert said in error.message and "toft vault edit bad" in error.hint
     assert "scott@" not in error.message + error.hint

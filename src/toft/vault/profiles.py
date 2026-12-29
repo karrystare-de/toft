@@ -192,17 +192,54 @@ def lacking(form: Mapping[str, Any], settings: Mapping[str, Any]) -> list[str]:
 def by_form(form: Mapping[str, Any], settings: Mapping[str, Any]) -> dict[str, Any]:
     """`settings`, each as its platform's form says that it is: a text (`user=1234` is the login
     "1234"), or a whole number, also one that came as text. One that the form doesn't name, or
-    doesn't say it of, is as it was given."""
-    known = {one["name"]: one["number"] for one in (*form["settings"], *form["more"])}
+    doesn't say it of, is as it was given, and so is what can be no number."""
     out: dict[str, Any] = {}
     for name, value in settings.items():
-        number = known.get(name, known.get(f"{name.partition('_')[0]}_NAME"))
+        number = _is_number(form, name)
         if number is False and isinstance(value, bool | int | float):
             value = json.dumps(value)  # as it was typed: `true`, 1234, 2.5
         elif number and isinstance(value, str) and _DIGITS.fullmatch(value.strip()):
             value = int(value)
         out[name] = value
     return out
+
+
+def checked_by_form(form: Mapping[str, Any], settings: Mapping[str, Any]) -> dict[str, Any]:
+    """`settings` as `by_form` has them, or SETTINGS_INVALID for those that can be no number where
+    the platform says that they are one. `vault.test` says which numbers do."""
+    out = by_form(form, settings)
+    if not (wrong := of_another_kind(form, out)):
+        return out
+    are = "is a whole number" if len(wrong) == 1 else "are whole numbers"
+    help_of = {one["name"]: one["help"] for one in (*form["settings"], *form["more"])}
+    about = " ".join(f"`{name}`: {help_of[name]}" for name in wrong if help_of.get(name))
+    given = " ".join(f"--settings {name}=VALUE" for name in wrong)
+    raise _invalid(
+        "SETTINGS_INVALID",
+        f"{', '.join(f'`{name}`' for name in wrong)} {are}, 0 or more, and what was given is not",
+        f"Give digits alone: {given}. {about}".rstrip(),
+    )
+
+
+def of_another_kind(form: Mapping[str, Any], settings: Mapping[str, Any]) -> dict[str, str]:
+    """The `settings` whose value is of another kind than the platform's form says, each with the
+    kind that it says, in words."""
+    found: dict[str, str] = {}
+    for name, value in settings.items():
+        number = _is_number(form, name)
+        if number and (type(value) is not int or value < 0):  # a bool is an int as well
+            found[name] = "a whole number, 0 or more"
+        elif number is False and not isinstance(value, str):
+            found[name] = "a text"
+    return found
+
+
+def _is_number(form: Mapping[str, Any], name: str) -> bool | None:
+    """Whether the form says of setting `name` that it is a whole number, and not a text; None when
+    it doesn't say."""
+    known = {one["name"]: one["number"] for one in (*form["settings"], *form["more"])}
+    said = known.get(name, known.get(f"{name.partition('_')[0]}_NAME"))
+    return None if said is None else bool(said)
 
 
 def _is_given(settings: Mapping[str, Any], name: str) -> bool:

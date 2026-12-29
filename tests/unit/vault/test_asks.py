@@ -132,10 +132,11 @@ def test_what_is_typed_at_a_question_is_text_but_for_a_number_which_is_asked_for
     cli, monkeypatch, hidden, capsys
 ):
     # a staff number is an everyday login, and nothing here is JSON as after the flag
-    asked = answer_prompts(monkeypatch, "2026", "1234", '{"a": 1}', "54x", "6543")
+    asked = answer_prompts(monkeypatch, "2026", "1234", '{"a": 1}', "54x", "-3", "6543")
     code, out, err = cli("vault", "add", "wh3", "--platform", "shopdb", tty=True)
     assert code == 0, out + err
-    assert [q.partition(" ")[0] for q in asked] == ["host", "user", "port", "port", "port"]
+    assert [q.partition(" ")[0] for q in asked] == ["host", "user", *["port"] * 4]
+    assert "`port` is a whole number, 0 or more, and what was given is not; try again" in out
     assert shown(cli, "wh3")["settings"] == {"host": "2026", "user": "1234", "port": 6543}
     answer_prompts(monkeypatch, "null", '"x"')
     given = ("--platform", "shopdb", "--settings", "port=1")
@@ -178,6 +179,7 @@ def test_a_platform_with_no_secret_is_asked_none(cli, monkeypatch, hidden):
     ("given", "code", "hint"),
     [
         (("wh3", "--platform", "shopdb", "--settings", "users=x"), "SETTINGS_INVALID", "`user`"),
+        (("wh3", "--platform", "shopdb", "--settings", "port=x"), "SETTINGS_INVALID", "digits"),
         (("wh3", "--platform", "shopbd"), "PROFILE_PLATFORM_UNOWNED", "`shopdb`"),
         (("wh3", "--platform", "shopdb", "--settings", "pwd=x"), "SECRET_IN_SETTINGS", "--secret"),
         (("w 3", "--platform", "shopdb"), "INVALID_NAME", "letters"),
@@ -244,6 +246,21 @@ def test_a_setting_is_the_text_or_the_number_that_its_platform_says_however_it_w
     given = ("--platform", "onefile", "--settings", "code=7", "--settings", "on=true")
     assert cli("vault", "add", "f", *given)[0] == 0  # it names no such setting: as it was typed
     assert shown(cli, "f")["settings"] == {"code": 7, "on": True}
+
+
+@pytest.mark.parametrize("given", ["5433x", "-3", "54.75", "true", '"abc"', "", "8" * 19 + "x"])
+def test_a_setting_that_is_a_number_takes_no_other_value_after_the_flag_either(cli, given):
+    """`vault edit --settings port=5433x` kept it, and the next call with the profile failed."""
+    add = ("vault", "add", "wh", "--platform", "shopdb", "--settings", "host=db1")
+    code, out, err = cli(*add, "--settings", f"port={given}")
+    assert code != 0 and "SETTINGS_INVALID: `port` is a whole number, 0 or more" in err, out
+    assert "--settings port=VALUE" in err and "5432 when left out" in err
+    assert not given or given.strip('"') not in out + err
+    assert cli(*add, "--settings", "port=0")[0] == 0
+    code, out, err = cli("vault", "edit", "wh", "--settings", f"port={given}")
+    assert code != 0 and "SETTINGS_INVALID: `port` is a whole number" in err, out
+    assert shown(cli, "wh")["settings"] == {"host": "db1", "port": 0}
+    assert cli("vault", "edit", "wh", "--settings", "port=99999999")[0] == 0  # a test says that
 
 
 def test_a_question_makes_no_run_and_keeps_nothing_typed(s):

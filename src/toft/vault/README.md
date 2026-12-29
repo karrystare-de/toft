@@ -127,9 +127,11 @@ oracle profile still lacks its `service` and its `user`. The console's form goes
 script and `--json` are asked nothing.
 
 What you type at a question is text, just as it is: a user `1234` or a database `2026` is a name. Only what
-the platform says is a number (`port`) is one, and anything else is asked for again there. So is what no
-setting may hold, such as a URL with a login in it: the other answers stay. After `--settings` it is the
-same: `--settings user=1234` is the user "1234".
+the platform says is a number (`port`) is one, a whole number from 0 up, and anything else is asked for again
+there. So is what no setting may hold, such as a URL with a login in it: the other answers stay. After
+`--settings` it is the same, for `add` as for `edit`, and in the console's form: `--settings user=1234` is the
+user "1234", and `--settings port=5433x` is refused (`SETTINGS_INVALID`), naming the setting and not what was
+typed. Whether there is such a port is for `toft vault test` to say.
 
 **Connector values** are tested by the plugin that provides the platform
 (`<module>.connector_schema`): a wrong key is `INVALID_CONFIG`, with the close field when

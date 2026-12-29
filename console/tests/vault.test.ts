@@ -456,6 +456,14 @@ describe('the form of a new one', () => {
     expect(secretField(page).value).toBe(SECRET)
     expect(everywhere(page)).not.toContain(SECRET)
   })
+  it('says at the field of a setting that it takes a number', async () => {
+    const wrong = refused(400, 'SETTINGS_INVALID', '`user` is a whole number, 0 or more, and what was given is not', 'Give digits alone: --settings user=VALUE.')
+    const page = await show('vault', server(), { [`POST ${LEVEL}/vault`]: wrong })
+    await filled(page)
+    await page.press('Ctrl+Enter')
+    expect(page.the('.vault-field.wrong', '').textContent).toContain('is a whole number, 0 or more')
+    expect((document.activeElement as HTMLInputElement).value).toBe('toft_reader')
+  })
   it('says one that is about no field below them all', async () => {
     const page = await show('vault', server(), { [`POST ${LEVEL}/vault`]: refused(503, 'LEVEL_BUSY', 'another call still runs', 'Wait for it.') })
     await filled(page)

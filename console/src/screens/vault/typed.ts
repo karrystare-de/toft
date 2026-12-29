@@ -97,7 +97,7 @@ export function given(typed: Typed, settings: Record<string, string>, was: Profi
 }
 
 const ABOUT: Record<string, Part> = {
-  INVALID_NAME: 'name', PROFILE_EXISTS: 'name', PROFILE_PLATFORM_UNOWNED: 'platform', SECRET_IN_SETTINGS: 'more', SETTING_NAME_CLASH: 'more',
+  INVALID_NAME: 'name', PROFILE_EXISTS: 'name', PROFILE_PLATFORM_UNOWNED: 'platform', SECRET_IN_SETTINGS: 'more', SETTING_NAME_CLASH: 'more', SETTINGS_INVALID: 'more',
 }
 /** The field that a refusal is about, by its code; of the settings the one it names, when that has
  * a field of its own. */

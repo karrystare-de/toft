@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from toft.testing import add_profile, plan_of
+from toft.testing import add_profile, older_settings, plan_of
 from toft_toolkit import script
 from toft_toolkit.kits import kits_of
 from toft_toolkit.params import shape_of
@@ -139,7 +139,8 @@ def test_a_profile_the_kit_cannot_use_is_refused(
     kits, start, needs, platform, settings, code, said
 ):
     s = send(kits, start, needs)
-    add_profile(s, "p", platform, settings=settings)
+    add_profile(s, "p", platform)
+    older_settings(s, "p", settings)  # `vault.add` refuses a port that is no number
     e = error(s.dispatch("toolkit.send", profile="p"), code)
     assert said in e.message and "hunter2" not in f"{e.message}{e.hint}"
 

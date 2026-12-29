@@ -263,9 +263,9 @@ class VaultHandler(Handler):
         """The checks every new profile passes, from `vault.add` or `vault.import`: its name,
         environment, settings and secret, and its connector values by the plugin that
         provides its platform; and unless `known` is false, that the platform has each setting,
-        which is then the text or the number that the platform says it is. Returns `profile` with
-        its environment and settings as the vault keeps them, and what a form asks for on its
-        platform."""
+        and that one which it says is a number is one. Returns `profile` with its environment and
+        settings as the vault keeps them, each the text or the number that the platform says it
+        is, and what a form asks for on its platform."""
         profiles.check_profile_name(profile.name)
         environment = profiles.check_environment_name(profile.environment)
         settings = profiles.check_settings(profile.settings)
@@ -273,7 +273,7 @@ class VaultHandler(Handler):
         names = settings if known else None
         form = self.check_connector(profile.name, profile.platform, profile.connector, names)
         if known:
-            settings = profiles.by_form(form, settings)
+            settings = profiles.checked_by_form(form, settings)
         return replace(profile, environment=environment, settings=settings), form
 
     def check_connector(
@@ -583,7 +583,7 @@ class Edit(ProfileHandler):
             values = changes.get("connector", row.connector)
             form = self.check_connector(row.name, row.platform, values, given)
             if p.settings is not None:
-                changes["settings"] |= profiles.by_form(form, given)
+                changes["settings"] |= profiles.checked_by_form(form, given)
         if p.tag is not None:
             changes["environment"] = profiles.check_environment_name(p.tag)
         if p.classification is not None:

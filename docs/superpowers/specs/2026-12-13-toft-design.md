@@ -7146,7 +7146,10 @@ netpath, pdftools, regextest, splitfile, xmltable).
 - **A `.env` setting's range is the setting's alone.** Through toft, as on the kit's own
   command line, it does not bind the argument the setting is the default of.
 - **A kit's platform names its settings**, so `vault.add` and `edit` refuse a setting
-  the kit has not (`SETTINGS_INVALID`). `vault.import` brings such a profile in, with a warning that
+  the kit has not (`SETTINGS_INVALID`). Where a platform says that a setting is a number (`port`), they keep a
+  whole number from 0 up and refuse any other value, at a question as after `--settings` and in the console's
+  form, naming the setting and never the value; every other setting that it names is a text, so a login 1234
+  is "1234" *(2026-12-29, ticket 99)*. `vault.import` brings such a profile in, with a warning that
   names all of them, as toft took any setting of the other platforms until then, and `vault doctor` finds it
   *(2026-12-29, ticket 99)*. A connector's config says which settings its profiles
   take with `ConnectorConfig.profile_settings()`; None leaves it to the plugin that uses one.
