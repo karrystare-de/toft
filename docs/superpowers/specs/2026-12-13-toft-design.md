@@ -8604,7 +8604,17 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
   first, a run from a clock that ran ahead stayed the last one until its time had come, as if the later
   ones had not been. No migration is needed for it: the index of a pipeline's runs has the row number
   of each, and SQLite gives a new row the next one. 200 pipelines with 1,000 runs each take 0.07 s
-  where they took 0.01 s.
+  where they took 0.01 s. *(2026-12-30, ticket 99)* Run history goes by the same (`toft.runs.order`):
+  `@last-run`, the list and its pages, the last run of a query, a profile or a preset, what `runs gc`
+  leaves of the old ones, and the good run after a failure. So do the changes that can still be undone,
+  the pins and the last artifacts looked at. Before that, for an hour after a clock was an hour ahead,
+  `@last-run` was another run than the last, and Ctrl+Z took back an older change than the last one.
+  A list that shows a time goes by that time still. The child runs of a runtime call come in once it is
+  over: they are as new as the outermost run that they are a part of. Of runs that went on at one time
+  the newest is still the one that ended last, but where one says it began a minute or more before one
+  that came in earlier: then the clock was put back between them. A page of 20 runs of an operation that
+  has 50,000 takes 11 ms where it took 0.2 ms, as its index has the ids in order and not the rows;
+  an index more would be a migration, and each run would write it.
 - **Not known** are a database, an address, a file, a lookup, a table whose log can't be read, a slice
   that the run was given the value of, and a step with an op, an argument or an expression that this
   toft can't read. It is said beside whatever is newer, and it wins over "no input is newer".

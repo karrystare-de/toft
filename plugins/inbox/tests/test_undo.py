@@ -11,7 +11,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.level_copy import carry_over
 from toft.core.tenant import toft_home
 from toft.dispatch import HandlerContext
-from toft_inbox.catalog import InboxCatalog
+from toft_inbox.catalog import CHANGES_KEPT, InboxCatalog
 
 from .conftest import capture, ok, refused, waiting
 
@@ -45,6 +45,18 @@ def three(s, kind="note", **more):
 def tasks_named(s, name):
     found = ok(s.dispatch("work.list", status="all"))["tasks"]
     return next(one["id"] for one in found if one["title"].startswith(name))
+
+
+def test_the_newest_is_the_one_made_last_though_the_clock_was_put_back(s):
+    """A run's id has its time in front: those from when the clock was ahead are the greatest."""
+    a_step = [{"once": "a-word"}]
+    with InboxCatalog(toft_home() / "tenants/t/catalogs/inbox.sqlite") as catalog:
+        for run_id in (*(f"Z{n:03}" for n in range(CHANGES_KEPT)), "A1", "A2"):
+            catalog.keep(run_id, "inbox.capture", None, a_step, {})
+        kept = [change.run_id for change in catalog.kept()]
+        stopped = catalog.stopped("a-word")
+    assert kept[:3] == ["A2", "A1", f"Z{CHANGES_KEPT - 1:03}"] and len(kept) == CHANGES_KEPT
+    assert stopped is not None and stopped.run_id == "A2"
 
 
 def _as_tasks(s):

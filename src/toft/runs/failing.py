@@ -41,6 +41,7 @@ from toft.runs.catalog import (
     status_of,
 )
 from toft.runs.listing import wide
+from toft.runs.order import beginnings
 from toft.runs.reading import (
     Read,
     Report,
@@ -251,17 +252,19 @@ def _ran_well(
     hundred thousand. It ends once each has its own."""
     left = {row.id: row for row in rows}
     found: dict[str, Report] = {}
-    after = min(left, default="")
+    came = {id_: one.came for id_, one in beginnings(cat, left).items()}
+    after = min(came.values(), default=0)
     while left:
         asked = json.dumps([[id_, row.operation, calls[id_]] for id_, row in left.items()])
         good = cat.query(_GOOD, (asked, after, GOOD), row=_Good)
         for one in good:
-            for id_ in [id_ for id_, row in left.items() if _is_it(one, row, calls[id_])]:
+            after = one.came
+            its = [id_ for id_, row in left.items() if _is_it(one, row, calls[id_])]
+            for id_ in [id_ for id_ in its if one.came > came[id_]]:
                 del left[id_]
                 found[id_] = {"run_id": one.id, "at": one.finished_at}
         if len(good) < GOOD:
             break
-        after = good[-1].id
     return found
 
 
@@ -270,15 +273,16 @@ _GOOD = """
     WITH bad AS MATERIALIZED (
         SELECT value ->> 0 AS id, value ->> 1 AS operation, value ->> 2 AS call FROM json_each(?)
     )
-    SELECT id, operation, params_json, rerun_of, finished_at FROM runs
-    WHERE id > ? AND status = 'success' AND parent_run_id IS NULL
+    SELECT rowid AS came, id, operation, params_json, rerun_of, finished_at FROM runs
+    WHERE rowid > ? AND status = 'success' AND parent_run_id IS NULL
         AND operation IN (SELECT operation FROM bad)
         AND (rerun_of IN (SELECT id FROM bad) OR params_json IN (SELECT call FROM bad))
-    ORDER BY id LIMIT ?"""
+    ORDER BY rowid LIMIT ?"""
 
 
 @dataclass(frozen=True, kw_only=True)
 class _Good:
+    came: int  # `toft.runs.order`
     id: str
     operation: str
     params_json: str
@@ -288,7 +292,7 @@ class _Good:
 
 def _is_it(good: _Good, bad: ListedRow, call: str | None) -> bool:
     is_same = good.rerun_of == bad.id or good.params_json == call
-    return is_same and good.operation == bad.operation and good.id > bad.id
+    return is_same and good.operation == bad.operation
 
 
 HANDLERS = (Failures,)

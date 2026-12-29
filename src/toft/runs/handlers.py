@@ -166,7 +166,7 @@ class Recent(Read):
             return self.found([])
         top = " WHERE parent_run_id IS NULL" if p.top_level else ""
         rows = cat.query(
-            f"SELECT * FROM runs{top} ORDER BY id DESC LIMIT ?", (p.limit,), row=RunRow
+            f"SELECT * FROM runs{top} ORDER BY rowid DESC LIMIT ?", (p.limit,), row=RunRow
         )
         runs = cache(process_runs)
         return self.found(

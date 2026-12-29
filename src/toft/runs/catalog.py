@@ -404,8 +404,8 @@ class RunCatalog(Catalog):
 
     def last_of_presets(self) -> dict[str, RunRow]:
         """The newest run of each preset that has made one, by its artifact's id."""
-        newest = "SELECT max(id) FROM runs WHERE preset IS NOT NULL GROUP BY preset"
-        rows = self.query(f"SELECT * FROM runs WHERE id IN ({newest})", row=RunRow)
+        newest = "SELECT max(rowid) FROM runs WHERE preset IS NOT NULL GROUP BY preset"
+        rows = self.query(f"SELECT * FROM runs WHERE rowid IN ({newest})", row=RunRow)
         return {row.preset: row for row in rows if row.preset is not None}
 
     def save_preset(self, row: PresetRow, *, replace: bool) -> bool:

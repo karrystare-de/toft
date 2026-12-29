@@ -92,7 +92,8 @@ class InboxCatalog(Catalog):
             )  # fmt: skip
             self.execute(
                 "DELETE FROM changes WHERE made_at <= ? OR run_id NOT IN "
-                "(SELECT run_id FROM changes ORDER BY run_id DESC LIMIT ?)",  # in time's order
+                # not by the ids: the clock may have been put back
+                "(SELECT run_id FROM changes ORDER BY rowid DESC LIMIT ?)",
                 (_after(), CHANGES_KEPT),
             )
 
@@ -114,7 +115,7 @@ class InboxCatalog(Catalog):
     def stopped(self, word: str) -> ChangeRow | None:
         """The capture that was called `word`, of which nobody wrote down what it made."""
         sql = "SELECT * FROM changes WHERE json_extract(steps, '$[0].once') = ? AND made_at > ? "
-        return self.one(sql + "ORDER BY run_id DESC", (word, _after()), row=ChangeRow)
+        return self.one(sql + "ORDER BY rowid DESC", (word, _after()), row=ChangeRow)
 
     def last_of(self, id_: str) -> list[ChangeRow]:
         """The changes whose last step was of the capture `id_`."""
@@ -131,7 +132,7 @@ class InboxCatalog(Catalog):
 
     def kept(self) -> list[ChangeRow]:
         """Those that can still be undone, the newest first."""
-        sql = "SELECT * FROM changes WHERE made_at > ? ORDER BY run_id DESC"
+        sql = "SELECT * FROM changes WHERE made_at > ? ORDER BY rowid DESC"
         return self.query(sql, (_after(),), row=ChangeRow)
 
 

@@ -181,6 +181,16 @@ def test_the_last_hundred_are_kept(books):
     assert (len(kept(books)), kept(books)[-1]) == (CHANGES_KEPT, "R002")
 
 
+def test_the_newest_is_the_one_made_last_though_the_clock_was_put_back(books):
+    """A run's id has its time in front: those from when the clock was ahead are the greatest."""
+    for n in range(CHANGES_KEPT):
+        move(books, f"R{n:03}", str(n))
+    move(books, "A1", "a")
+    move(books, "A2", "b")
+    assert kept(books)[:3] == ["A2", "A1", f"R{CHANGES_KEPT - 1:03}"]
+    assert (len(kept(books)), kept(books)[-1]) == (CHANGES_KEPT, "R002")
+
+
 def test_an_undone_change_is_dropped(books):
     move(books, "R1", "a")
     move(books, "R2", "b")

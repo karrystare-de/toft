@@ -20,10 +20,13 @@ from typing import Any
 from toft.core.params import Params
 from toft.runs.catalog import RUNNING, RunCatalog, RunRow, process_runs, status_of
 from toft.runs.listing import HISTORY_KEY
+from toft.runs.order import beginnings, by_index, last_to_end
 from toft.runs.reading import Read, Report, invalid
 
 LOOKED_AT = 3000
 EVERY = -1  # as a statement's LIMIT has it
+ID = 26  # characters of a run's id
+_ITS = by_index("operation = ?")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -77,10 +80,10 @@ class LatestRuns(Read):
         by_param: list[tuple[str, str]] = []
         since: list[str] = []
         for operation in dict.fromkeys(p.operations):
-            for kept, given, run_id in _newest(cat, operation, p):
+            for kept, given, *newest in _newest(cat, operation, p):
                 found, value = (by_param, given) if kept is None else (latest, kept)
                 if value is not None:
-                    found.append((value, run_id))
+                    found += ((value, run_id) for run_id in dict.fromkeys(newest))
             since += [] if p.whole else _oldest_looked_at(cat, operation)
         return {
             "latest": _told(cat, latest, p.tell),
@@ -89,16 +92,19 @@ class LatestRuns(Read):
         }
 
 
-def _newest(cat: RunCatalog, operation: str, p: LatestParams) -> Iterator[tuple[Any, Any, str]]:
+def _newest(
+    cat: RunCatalog, operation: str, p: LatestParams
+) -> Iterator[tuple[Any, Any, str, str]]:
     """Of each value under the key, and of each value of the param among the runs that kept none
-    there, the run that ended last, and each that says it is running: whether it is, only its
-    process can say."""
+    there, the run that ended last by the clock and the one that came in last, one of which is the
+    newest (`_told`); and each that says it is running: whether it is, only its process can say."""
     rows = cat.query(
         "SELECT kept, CASE WHEN kept IS NULL THEN CAST(json_extract(params_json, ?) AS TEXT) END"
-        " AS given, id, max(coalesce(finished_at, '') || id) FROM"
-        " (SELECT id, status, finished_at, params_json, CAST(CASE WHEN"
+        " AS given, max(coalesce(finished_at, '') || id) AS ended,"
+        " max(printf('%020d', came) || id) AS last FROM"
+        " (SELECT id, rowid AS came, status, finished_at, params_json, CAST(CASE WHEN"
         " json_valid(result_json) THEN json_extract(result_json, ?) END AS TEXT) AS kept"
-        " FROM runs WHERE operation = ? ORDER BY id DESC LIMIT ?)"
+        f" FROM runs WHERE {_ITS} ORDER BY rowid DESC LIMIT ?)"
         " WHERE ? OR json_extract(params_json, '$.dry_run') IS NOT 1"
         " GROUP BY 1, 2, CASE WHEN status = ? THEN id END",
         (
@@ -110,13 +116,16 @@ def _newest(cat: RunCatalog, operation: str, p: LatestParams) -> Iterator[tuple[
             RUNNING,
         ),
     )
-    return ((row["kept"], row["given"] if p.param else None, row["id"]) for row in rows)
+    return (
+        (row["kept"], row["given"] if p.param else None, row["ended"][-ID:], row["last"][-ID:])
+        for row in rows
+    )
 
 
 def _oldest_looked_at(cat: RunCatalog, operation: str) -> list[str]:
     """When the oldest of the operation's runs that were looked at began; none when that was all."""
     rows = cat.query(
-        "SELECT started_at FROM runs WHERE operation = ? ORDER BY id DESC LIMIT 2 OFFSET ?",
+        f"SELECT started_at FROM runs WHERE {_ITS} ORDER BY rowid DESC LIMIT 2 OFFSET ?",
         (operation, LOOKED_AT - 1),
     )
     return [rows[0]["started_at"]] if len(rows) == 2 else []
@@ -127,16 +136,14 @@ def _told(cat: RunCatalog, found: Sequence[tuple[str, str]], tell: Sequence[str]
     rows = cat.query(
         "SELECT runs.*, json_extract(wanted.value, '$[0]') AS value, (SELECT operation FROM runs u"
         " WHERE u.id = runs.parent_run_id) AS parent_operation FROM json_each(?) wanted"
-        " JOIN runs ON runs.id = json_extract(wanted.value, '$[1]') ORDER BY runs.id DESC",
+        " JOIN runs ON runs.id = json_extract(wanted.value, '$[1]')",
         (json.dumps(found),),
         row=LatestRow,
     )
     runs = cache(process_runs)
-    in_order = sorted(
-        ((status_of(row, runs), row) for row in rows),
-        key=lambda one: (one[0] == RUNNING, one[1].finished_at or one[1].started_at),
-        reverse=True,  # of two that ended at once, the one that began later stays first
-    )
+    ended = last_to_end(rows, beginnings(cat, [row.id for row in rows]))
+    in_order = [(status_of(row, runs), row) for row in ended]
+    in_order.sort(key=lambda one: one[0] != RUNNING)  # those that run come first
     newest: dict[str, Report] = {}
     for status, row in in_order:
         if row.value not in newest:

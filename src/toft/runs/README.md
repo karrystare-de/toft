@@ -318,7 +318,7 @@ made smaller, when that is worth it.
 
 | Operation | Tier | What it does |
 |---|---|---|
-| `runs.list` | S0 | Top-level runs, newest first, with status, start, duration, how many child runs and the parent. Filters below. `deleted`: where the list ends, older runs were deleted (`runs gc`), and when. |
+| `runs.list` | S0 | Top-level runs, the last to come in first, with status, start, duration, how many child runs and the parent. Filters below. `deleted`: where the list ends, older runs were deleted (`runs gc`), and when. |
 | `runs.counts` | S0 | How many runs each filter would leave: `total`, and for `status`, `module`, `in_environment`, `runtime` and `opened_by` each value with its runs. Takes the filters below but `--before`, `--wide` and `--limit`; a filter's own counts leave that filter out. |
 | `runs.show RUN_ID` | S0 | One run: what it was about, its params, result, artifacts and child runs as a tree (each level indented, with what it was about and where it ran); `job` says it is a running job, `can_cancel` that `runs cancel` stops it (a running job, or a call of this process that waits for a program), and `progress`, there only when such a job says it, what it has done so far (a pipeline's steps). `usually_takes` is there for a run that goes on: the middle of the last ten runs of its operation about the same thing (dry runs by themselves), from the third on, and not when more than a third of them took under half or over twice as long. |
 | `runs.log RUN_ID` | S0 | The run's log, live for a running job and for a call this process runs, with how many bytes it wrote and how many were cut, or a note saying why there is none. `--after`, `--before` and `--limit` read a part. |
@@ -398,6 +398,11 @@ is the same call again is `NO_COMMAND`: run it again instead.
 (`toft runs show 01JF3`; any case), or `@last-run`: this tenant's latest top-level run (at
 the level of the call: from `s.personal`, personal's own). In a terminal, Tab completes the
 latest run ids and `@last-run`.
+
+The latest run is the one that came in last, and so the list and its pages go: not by the time that a
+run says it began, nor by its id, which begins with that time. A computer's clock may be put back, and
+the runs from before that would stand on top until their hour had come *(2026-12-30, ticket 99)*. The
+times you see are what the clock said. `--since` goes by them.
 
 ## Errors
 
