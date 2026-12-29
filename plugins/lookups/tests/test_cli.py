@@ -59,7 +59,7 @@ def test_a_value_is_text_unless_it_is_given_as_json(run):
 def test_json_that_lost_its_quotes_on_windows_says_how_it_is_written(run, monkeypatch):
     monkeypatch.setattr("toft.core.shell.sys.platform", "win32")
     code, _, err = run("lookups", "set", "fx", "{704: VND}", "--json-value")
-    assert code == 2 and """there write --json-value '{\\"704\\": \\"VND\\"}'.""" in err
+    assert code == 2 and """there write --json-value '{\\"704\\": \\"VND\\"}', with""" in err
     assert "VND}" not in err.replace('VND\\"}', "")
 
 

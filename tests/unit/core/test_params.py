@@ -870,6 +870,40 @@ def test_cli_mapping_takes_key_value_words():
     assert parse(Pairs, {"settings": [" host =db3"]}, from_cli=True).settings == {"host": "db3"}
 
 
+@dataclass(frozen=True, kw_only=True)
+class Ruled(Params):
+    rules: tuple[dict[str, Any], ...] | None = None
+    more: list[dict[str, Any]] = field(default_factory=list, metadata={"positional": True})
+
+
+def test_a_list_of_objects_is_hinted_as_json():
+    e = err({"rules": ["not_null"]}, Ruled, from_cli=True)
+    assert """or as one JSON list, e.g. --rules '[{"k": 1}]'.""" in e.hint
+    e = err({"more": ["not_null"]}, Ruled, from_cli=True)
+    assert """or as one JSON list, e.g. '[{"k": 1}]'.""" in e.hint
+    (rule,) = parse(Ruled, {"rules": ['[{"k": 1}]']}, from_cli=True).rules
+    assert rule == {"k": 1}
+
+
+@pytest.mark.parametrize(
+    ("cls", "raw", "said"),
+    [
+        (Pairs, {"settings": ["{path: D:/x.db}"]}, """--settings '{\\"host\\": \\"db1\\"}'"""),
+        (Pairs, {"settings": "{path: D:/x.db}"}, """--settings '{\\"host\\": \\"db1\\"}'"""),
+        (Ruled, {"rules": ["[{type: not_null, column: id}]"]}, """--rules '[{\\"k\\": 1}]'"""),
+    ],
+)
+def test_json_whose_quotes_a_shell_took_out_is_told_so_wherever_the_hint_names_json(
+    cls, raw, said, monkeypatch
+):
+    """The hint else names the very form that was typed."""
+    monkeypatch.setattr("toft.core.shell.sys.platform", "win32")
+    hint = err(raw, cls, from_cli=True).hint
+    assert "Windows PowerShell 5.1" in hint and f"there write {said}" in hint
+    monkeypatch.setattr("toft.core.shell.sys.platform", "linux")
+    assert "PowerShell" not in err(raw, cls, from_cli=True).hint
+
+
 def test_cli_mapping_keeps_the_text_of_a_value_json_would_change():
     """A VALUE is read as JSON only when it reads back the same: `3.10` (a version), `1e3`,
     `01`, `-0` and `True` stay text, so nothing is changed without a word."""

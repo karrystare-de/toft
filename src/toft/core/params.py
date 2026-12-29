@@ -542,21 +542,27 @@ def _cli_hint(field: dataclasses.Field[Any], annotation: Any, given: Any) -> str
     otherwise. A positional field has no flag to name: the word itself is given."""
     key, default = field.name, field.default
     flag = "" if field.metadata.get("positional") else f"--{key.replace('_', '-')} "
+    one = given[0] if isinstance(given, list) and len(given) == 1 else given
     if (many := list_type(annotation)) is not None:
         item = item_type(many)
         each = f" (each {type_text(item)})" if item is not None else ""
         again = "repeat the flag, or list the words" if flag else "list the words"
-        return f"Give `{key}` once per value{each}: {again}."
+        said = f"Give `{key}` once per value{each}: {again}"
+        if item is None or not any(_is_container(a, Mapping) for a in union_members(item)):
+            return f"{said}."
+        example = f"{flag}'[{{\"k\": 1}}]'"
+        return f"{said}, or as one JSON list, e.g. {example}.{quotes_lost(one, example)}"
     if pairs_type(annotation) is not None:
         again = " (repeat the flag)" if flag else ""
+        example = f'{flag}\'{{"host": "db1"}}\''
         return (
             f"Give `{key}` once per key: {flag}KEY=VALUE{again}, e.g. {flag}host=db1; or as one "
-            f'JSON object, e.g. {flag}\'{{"host": "db1"}}\'.'
+            f"JSON object, e.g. {example}.{quotes_lost(one, example)}"
         )
     candidates = union_members(annotation)
     if any(_is_container(a, Mapping) for a in candidates):
         example = f"{flag}'{{\"k\": 1}}'"
-        return f"Pass `{key}` as JSON, e.g. {example}.{quotes_lost(given, example)}"
+        return f"Pass `{key}` as JSON, e.g. {example}.{quotes_lost(one, example)}"
     if bool in candidates:
         return f"Set `{key}` to one of: true/false/yes/no/1/0."
     if float in candidates:

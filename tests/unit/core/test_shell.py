@@ -56,7 +56,10 @@ def test_json_whose_quotes_powershell_5_1_took_out_is_told_how_it_is_written_the
     given, monkeypatch
 ):
     monkeypatch.setattr("toft.core.shell.sys.platform", "win32")
-    assert quotes_lost(given, EXAMPLE).endswith("""there write --csv '{\\"k\\": 1}'.""")
+    said = quotes_lost(given, EXAMPLE)
+    assert """there write --csv '{\\"k\\": 1}', with""" in said
+    # `'{\\"a\\":\\"b c\\"}'` arrives as two words, and with a blank after the colon as one
+    assert said.endswith("with the blank after the colon.")
     monkeypatch.setattr("toft.core.shell.sys.platform", "linux")
     assert quotes_lost(given, EXAMPLE) == ""
 

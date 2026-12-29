@@ -14,13 +14,18 @@ _EXPANDS_IN_DOUBLE = re.compile(r'["$`\\%]|!(?!=)')
 
 def quotes_lost(text: object, example: str) -> str:
     """What a hint says more when `text`, which is to be JSON, is as Windows PowerShell 5.1 hands it
-    to a program: with no double quote left. `example` is the option with JSON in single quotes."""
+    to a program: with no double quote left. `example` is the option with JSON in single quotes,
+    with a blank after each colon: 5.1 hands `{\\"a\\":\\"b c\\"}` on as two words, as it puts
+    quotes around the whole only for a blank that stands outside of quotes."""
     if sys.platform != "win32" or not isinstance(text, str) or '"' in text:
         return ""
     if not re.fullmatch(r"\s*(?:\{.*\}|\[.*\])\s*", text, re.DOTALL):
         return ""
     escaped = example.replace('"', '\\"')
-    return f" Windows PowerShell 5.1 takes the double quotes out: there write {escaped}."
+    return (
+        f" Windows PowerShell 5.1 takes the double quotes out: there write {escaped}, with "
+        "the blank after the colon."
+    )
 
 
 def word(value: str) -> str:
