@@ -204,6 +204,7 @@ Field metadata says more about a field; the CLI, the facade and run history read
 | `flag` | What the CLI calls its flag when that is not the field's name: `vars`, given one at a time, is `--var K=V`. |
 | `ask` | The CLI asks for it in a terminal even though it is optional; Enter leaves it out. |
 | `confirm` | A terminal asks for it twice and compares, as for a passphrase. |
+| `asked_by` | The hidden read that says what a terminal asks for the field, by what is typed already (`AskedBy`): a new profile's settings and secret, by its platform. What it refuses, the call refuses, and nothing more is asked. |
 | `ask_after` | The codes of the refusals it answers when it is left out: a terminal shows the refusal, then asks for it once and runs the call again (files' `format`, for `FORMAT_REQUIRED`). |
 | `asks_first` | The field's values that delete or replace something, each with what is lost in a sentence: `{"overwrite": "A file that is already there is replaced, ..."}`. The console asks with it before it runs such a call; an operation that always does so says it on its handler ([dispatch](../dispatch/README.md)). |
 | `deletes_for_good` | Those of the `asks_first` values that delete for good: a command typed at a terminal asks for them too. |
@@ -228,7 +229,7 @@ print(parse(WriteParams, raw, caller="storage").classification)  # internal
 
 `describe(cls)` gives each public field (internal ones are hidden) as a `FieldInfo`: its
 `name`, `type`, `required`, `default`, `help`, `choices` (a `Literal`'s values), `secret`,
-`complete`, `revision_of`, `lookups`, `makes`, `ask`, `confirm`, `positional`, `params_of`, `rest`, `ask_after`, `mends`,
+`complete`, `revision_of`, `lookups`, `makes`, `ask`, `confirm`, `positional`, `params_of`, `rest`, `ask_after`, `asked_by`, `mends`,
 `asks_first` and `deletes_for_good`, for the CLI, the facade, completion and the console's forms to build on.
 `problems_in(cls, raw, from_cli=False)` lists what `parse` would refuse, a `Problem` each (its
 `field`, `kind`, `message` and `fix`), so a form shows each where it is. `message` and `fix` are

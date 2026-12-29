@@ -25,7 +25,8 @@ NAMES = {
     "profile": NameSource(
         "artifacts.find", key="artifacts", params={"type": ARTIFACT_TYPE, "limit": 10_000}
     ),
-    "platform": NameSource("vault.platforms", key="platforms"),
+    "platform": NameSource("vault.platforms", key="platforms", params={"brief": True}),
+    "setting": NameSource("vault.platforms", key="settings", given=("platform",), suffix="="),
     "environment": NameSource("vault.list", key="profiles", field="environment"),
 }
 

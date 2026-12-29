@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from toft.testing import add_profile, failed, ok, plan_of, refused_imports
+from toft.testing import add_profile, failed, ok, older_settings, plan_of, refused_imports
 from toft_mail.configs import EwsConfig, OwaConfig
 from toft_mail.settings import EWS_KEYS, OWA_KEYS
 
@@ -36,7 +36,8 @@ EWS = {"mailbox": MAILBOX, "server": "exchange.test", "user": "CORP\\ann"}
     ],
 )  # fmt: skip
 def test_settings_that_open_no_mailbox_are_refused_before_a_job_starts(s, server, settings, names):
-    add_owa(s, "x", **settings)
+    add_owa(s, "x")
+    older_settings(s, "x", {**OWA, **settings})
     error = failed(s.dispatch("vault.test", name="x"), "SETTINGS_INVALID")
     assert names in error.message and "toft vault edit x --settings" in error.hint
     value = next(iter(settings.values()))
@@ -66,8 +67,8 @@ def test_another_of_microsoft_s_clouds_is_two_settings(s, server: GraphServer):
     ],
 )  # fmt: skip
 def test_the_settings_of_a_server_of_your_own(s, server, settings, names):
-    given = {k: v for k, v in {**EWS, **settings}.items() if v is not None}
-    add_profile(s, "x", "ews", secret=SECRET, settings=given)
+    add_profile(s, "x", "ews", secret=SECRET)
+    older_settings(s, "x", {**EWS, **settings})
     error = failed(s.dispatch("vault.test", name="x"), "SETTINGS_INVALID")
     assert names in error.message and "toft vault edit x --settings" in error.hint
 

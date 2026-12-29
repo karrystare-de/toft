@@ -9,7 +9,7 @@ import json
 import os
 import types
 import typing
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal, Self
@@ -396,7 +396,8 @@ class ModuleConfig(Config):
 
 @dataclass(frozen=True)
 class ProfileSetting:
-    """A setting of a profile, as a form asks for it."""
+    """A setting of a profile, as a form asks for it. A name that ends in `NAME` stands for each
+    that begins as it does (`header_NAME`: `header_accept`)."""
 
     name: str
     help: str = ""
@@ -413,6 +414,18 @@ class ProfileForm:
     more: tuple[ProfileSetting, ...] = ()
     secret: str | None = "a password, a key or a token"
 
+    def helps(self) -> dict[str, str]:
+        """The help of each setting, by its name: a platform's `profile_settings`, when its form
+        names all that there are."""
+        return {one.name: one.help for one in (*self.settings, *self.more)}
+
+
+def is_setting(name: str, known: Container[str]) -> bool:
+    """Whether `known`, the names that a platform's settings have, has `name`, or a `prefix_NAME`
+    that stands for it."""
+    prefix, under, rest = name.partition("_")
+    return name in known or bool(under and rest and f"{prefix}_NAME" in known)
+
 
 @dataclass(frozen=True, kw_only=True)
 class ConnectorConfig(Config):
@@ -426,7 +439,7 @@ class ConnectorConfig(Config):
 
     @classmethod
     def profile_form(cls) -> ProfileForm:
-        """What a form asks for a profile on the platform, so the console can ask in the
-        platform's own words. It refuses nothing: a profile may have other settings."""
+        """What a form asks for a profile on the platform, so the console and a terminal can ask in
+        the platform's own words. It refuses nothing: `profile_settings` does."""
         known = cls.profile_settings() or {}
         return ProfileForm(settings=tuple(ProfileSetting(n, h) for n, h in known.items()))

@@ -7,6 +7,7 @@ test of the server's key off.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from toft.core.config import ConnectorConfig, ProfileForm, ProfileSetting, at_least, up_to
@@ -55,6 +56,10 @@ class SftpConfig(ConnectorConfig):
             "(a file's next 64 KiB)."
         },
     )
+
+    @classmethod
+    def profile_settings(cls) -> Mapping[str, str]:
+        return cls.profile_form().helps()
 
     @classmethod
     def profile_form(cls) -> ProfileForm:

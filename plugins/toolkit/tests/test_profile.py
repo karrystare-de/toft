@@ -129,7 +129,7 @@ def test_a_dry_run_and_a_plan_read_no_secret(kits, start, needs, monkeypatch):
 @pytest.mark.parametrize(
     ("platform", "settings", "code", "said"),
     [
-        ("sqlite", {"database": "x.db"}, "NOT_A_KIT_PROFILE", "takes one on 'send'"),
+        ("sqlite", {"path": "x.db"}, "NOT_A_KIT_PROFILE", "takes one on 'send'"),
         ("send", {"port": "hunter2"}, "SETTINGS_INVALID", "`port`"),
         ("send", {"port": 100}, "SETTINGS_INVALID", "`port` setting must be 1 to 99"),
         ("send", {"wait": -1}, "SETTINGS_INVALID", "`wait`"),
@@ -324,9 +324,9 @@ def test_a_secret_that_is_not_one_for_each_field_is_not_ready(kits, start, needs
 
 
 def test_settings_with_other_names_are_mapped(kits, start):
-    interface = 'writes = true\nplatform = "sqlite"\n[tool.kit.interface.settings]\nhost="database"'
+    interface = 'writes = true\nplatform = "sqlite"\n[tool.kit.interface.settings]\nhost="path"'
     s = send(kits, start, interface=interface)
-    add_profile(s, "p", "sqlite", settings={"database": "x.db"})
+    add_profile(s, "p", "sqlite", settings={"path": "x.db"})
     assert ok(s.dispatch("toolkit.send", profile="p")).report["host"] == "x.db"
 
 

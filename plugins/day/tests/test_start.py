@@ -80,7 +80,7 @@ def test_it_records_nothing_and_makes_no_catalog(s):
 
 
 def test_a_profile_is_there_once_it_was_added_and_says_what_it_lacks(s):
-    add_profile(s, "erp", "oracle", environment="dev", settings={"host": "db", "service_name": "x"})
+    add_profile(s, "erp", "oracle", environment="dev", settings={"host": "db", "service": "x"})
     said = line(s, "profile")
     assert (said["state"], said["names"]) == ("there", ["erp (oracle, dev, no secret yet)"])
     assert said["lacks"] == "erp (no secret yet)"

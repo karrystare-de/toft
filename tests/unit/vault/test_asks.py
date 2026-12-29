@@ -1,0 +1,243 @@
+"""What a new profile needs, by its platform: a terminal asks for it, says what is optional and
+refuses a setting that there isn't before it asks anything (`vault.asks`); a pipe and `--json` are
+asked nothing; `toft vault platforms` names the settings of each. And an import of a profile that
+has such a setting, which toft once took."""
+
+from __future__ import annotations
+
+import getpass
+import json
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+
+import pytest
+
+from toft import modules
+from toft.core.config import ConnectorConfig, ModuleConfig, ProfileForm, ProfileSetting
+from toft.core.params import describe
+from toft.dispatch import ModuleSpec, connector_schema_handler
+from toft.testing import answer_prompts, older_settings, tenant_cli
+from toft.vault.handlers import AddParams
+
+from .conftest import PASSPHRASE, SECRET, failed, ok, run_rows, session
+
+
+@dataclass(frozen=True, kw_only=True)
+class ShopConfig(ConnectorConfig):
+    @classmethod
+    def profile_settings(cls) -> Mapping[str, str]:
+        return cls.profile_form().helps()
+
+    @classmethod
+    def profile_form(cls) -> ProfileForm:
+        return ProfileForm(
+            settings=(
+                ProfileSetting("host", "The server.", "db2.example", required=True),
+                ProfileSetting("user", "Who logs in.", required=True),
+                ProfileSetting("port", "5432 when left out.", "5432"),
+            ),
+            more=(
+                ProfileSetting("dsn", "host:port/database, instead of them."),
+                ProfileSetting("header_NAME", "One more header."),
+            ),
+            secret="the password",
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class FileConfig(ConnectorConfig):
+    @classmethod
+    def profile_form(cls) -> ProfileForm:
+        path = ProfileSetting("path", "The full path of the file.", "C:/data/app.db", required=True)
+        return ProfileForm(settings=(path,), secret=None)
+
+
+SHOP = ModuleSpec(
+    "shop",
+    ModuleConfig,
+    (connector_schema_handler("shop"),),
+    connector_configs={"shopdb": ShopConfig, "onefile": FileConfig},
+)
+
+type Cli = Callable[..., tuple[int, str, str]]
+
+
+@pytest.fixture
+def cli(capsys, monkeypatch) -> Cli:
+    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, SHOP))
+    return tenant_cli(capsys, monkeypatch, SHOP)
+
+
+@pytest.fixture
+def s():
+    with session(modules=(SHOP,)) as opened:
+        yield opened
+
+
+@pytest.fixture
+def hidden(monkeypatch) -> list[str]:
+    asked: list[str] = []
+    monkeypatch.setattr(getpass, "getpass", lambda p="": asked.append(p) or SECRET)
+    return asked
+
+
+def shown(cli: Cli, name: str) -> dict:
+    code, out, err = cli("vault", "show", name, "--json")
+    assert code == 0, out + err
+    return json.loads(out)["report"]
+
+
+# -- in a terminal ---------------------------------------------------------------------------------
+
+
+def test_a_terminal_asks_for_what_the_platform_needs_and_says_what_is_optional(
+    cli, monkeypatch, hidden
+):
+    asked = answer_prompts(monkeypatch, "shopdb", "db1", "sam", "6543")
+    code, out, err = cli("vault", "add", "wh3", tty=True)
+    assert code == 0, out + err
+    assert asked[1:] == [
+        "host (The server. E.g. db2.example): ",
+        "user (Who logs in): ",
+        "port (5432 when left out. E.g. 5432) [Enter for none]: ",
+    ]
+    assert hidden == ["secret (the password) [Enter for none]: "]
+    assert "it may have --settings dsn=VALUE (host:port/database, instead of them)" in out
+    assert "it may have --settings header_NAME=VALUE (One more header)" in out
+    made = shown(cli, "wh3")
+    assert made["settings"] == {"host": "db1", "user": "sam", "port": 6543}
+    assert made["has_secret"] is True and SECRET not in out + err and "note" not in out
+
+
+def test_what_is_given_is_not_asked_and_what_is_optional_is_not_then(cli, monkeypatch, hidden):
+    given = ("--platform", "shopdb", "--settings", "dsn=db1:1/x", "--settings", "header_x=a")
+    asked = answer_prompts(monkeypatch, "sam")
+    assert cli("vault", "add", "wh3", *given, tty=True)[0] == 0
+    assert asked == []  # one of `more` may stand in for what is missing
+    given = ("--platform", "shopdb", "--settings", '{"host": "01"}')
+    code, out, err = cli("vault", "add", "wh4", *given, tty=True)
+    assert code == 0 and asked == ["user (Who logs in): "] and "it may have" not in out, err
+    assert shown(cli, "wh4")["settings"] == {"host": "01", "user": "sam"}  # still a text
+
+
+def test_a_platform_with_no_secret_is_asked_none(cli, monkeypatch, hidden):
+    asked = answer_prompts(monkeypatch, "D:/app.db")
+    code, out, err = cli("vault", "add", "app", "--platform", "onefile", tty=True)
+    assert code == 0, out + err
+    assert len(asked) == 1 and hidden == [] and "note" not in out
+    assert shown(cli, "app")["settings"] == {"path": "D:/app.db"}
+
+
+@pytest.mark.parametrize(
+    ("given", "code", "hint"),
+    [
+        (("wh3", "--platform", "shopdb", "--settings", "users=x"), "SETTINGS_INVALID", "`user`"),
+        (("wh3", "--platform", "shopbd"), "PROFILE_PLATFORM_UNOWNED", "`shopdb`"),
+        (("wh3", "--platform", "shopdb", "--settings", "pwd=x"), "SECRET_IN_SETTINGS", "--secret"),
+        (("w 3", "--platform", "shopdb"), "INVALID_NAME", "letters"),
+        (("OLD", "--platform", "shopdb"), "PROFILE_EXISTS", "old"),
+        (("wh3", "--platform", "shopdb", "--settings", "host"), "INVALID_PARAMS", "KEY=VALUE"),
+    ],
+)
+def test_what_add_refuses_is_refused_before_anything_is_asked(
+    cli, monkeypatch, hidden, given, code, hint
+):
+    assert cli("vault", "add", "old", "--platform", "onefile")[0] == 0
+    asked = answer_prompts(monkeypatch, "x", "y", "z")
+    got, out, err = cli("vault", "add", *given, tty=True)
+    assert got != 0 and code in err and hint in err, out + err
+    assert asked == [] and hidden == []
+
+
+def test_enter_leaves_one_out_and_the_answer_says_what_it_still_needs(cli, monkeypatch, hidden):
+    answer_prompts(monkeypatch, "db1", "", "")
+    code, out, err = cli("vault", "add", "wh3", "--platform", "shopdb", tty=True)
+    assert code == 0, out + err
+    assert "vault edit wh3 --settings user=VALUE" in out
+    assert shown(cli, "wh3")["settings"] == {"host": "db1"}
+
+
+# -- a pipe, --json and a script -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("tty", [True, False])
+def test_json_and_a_pipe_are_asked_nothing_and_get_the_refusal(cli, monkeypatch, hidden, tty):
+    asked = answer_prompts(monkeypatch)
+    add = ("vault", "add", "wh3", "--platform", "shopdb")
+    code, out, err = cli(*add, "--settings", "username=sam", *(["--json"] if tty else []), tty=tty)
+    assert code != 0 and "Did you mean `user`?" in out + err
+    code, out, err = cli(*add, "--json", tty=tty)
+    assert code == 0 and asked == [] and hidden == []
+    report = json.loads(out)["report"]
+    assert report["lacks"] == ["host", "user"]
+    assert "--settings host=VALUE --settings user=VALUE" in report["note"]
+
+
+def test_a_change_refuses_a_setting_there_is_not_and_takes_one_away(s):
+    ok(s.dispatch("vault.add", name="wh", platform="shopdb", settings={"dsn": "db1:1/x"}))
+    error = failed(s.dispatch("vault.edit", name="wh", settings={"prot": 1}), "SETTINGS_INVALID")
+    assert "`port`" in error.hint
+    ok(s.dispatch("vault.edit", name="wh", settings={"header_a": "x", "gone": None}))
+    failed(s.dispatch("vault.edit", name="wh", settings={"header_": "x"}), "SETTINGS_INVALID")
+
+
+def test_a_question_makes_no_run_and_keeps_nothing_typed(s):
+    ok(s.dispatch("vault.add", name="wh", platform="onefile"))
+    before = run_rows(s)
+    given = {"platform": "shopdb", "settings": {"host": "typed-by-hand"}}
+    asks = ok(s.dispatch("vault.asks", name="new", **given))["asks"]
+    assert [one["name"] for one in asks["settings"]] == ["user"]
+    assert run_rows(s) == before
+
+
+# -- the platforms ---------------------------------------------------------------------------------
+
+
+def test_platforms_names_what_each_takes_and_one_says_what_each_setting_is(cli):
+    code, out, err = cli("vault", "platforms", "--json")
+    assert code == 0, err
+    by = {one["name"]: one for one in json.loads(out)["report"]["platforms"]}
+    assert by["shopdb"]["needs"] == "host, user"
+    assert by["shopdb"]["takes_too"] == "port, dsn, header_NAME"
+    assert (by["shopdb"]["secret"], by["onefile"]["secret"]) == ("the password", None)
+    code, out, err = cli("vault", "platforms", "shopdb")
+    assert code == 0 and "instead of them" in out and "db2.example" in out, err
+    code, out, err = cli("vault", "platforms", "shop")
+    assert code != 0 and "Did you mean `shopdb`?" in err
+    (settings,) = [f for f in describe(AddParams) if f.name == "settings"]
+    assert "`toft vault platforms PLATFORM`" in settings.help
+
+
+def test_tab_offers_the_platforms_and_the_settings_of_the_one_given(cli):
+    add = ("_complete", "vault", "add", "x", "--platform")
+    assert cli(*add, "")[1].split() == ["onefile", "shopdb"]
+    offered = cli(*add, "shopdb", "--settings", "")[1].split()
+    assert offered == ["dsn=", "header_NAME=", "host=", "port=", "user="]
+    assert cli("_complete", "vault", "add", "x", "--settings", "")[1].split() == []
+
+
+# -- what toft took before ------------------------------------------------------------------------
+
+
+def test_an_import_takes_a_profile_with_a_setting_there_is_not_and_says_so(tmp_path, fast_kdf):
+    path = tmp_path / "v.tftvault"
+    with session("one", modules=(SHOP,)) as s:
+        for name in ("wh", "fine"):
+            given = {"platform": "shopdb", "settings": {"host": "db1", "user": "sam"}}
+            ok(s.dispatch("vault.add", name=name, secret=SECRET, **given))
+        older_settings(s, "wh", {"username": "sam"})
+        ok(s.dispatch("vault.export", path=path, passphrase=PASSPHRASE))
+    with session("two", modules=(SHOP,)) as s:
+        given = {"path": path, "passphrase": PASSPHRASE}
+        for dry_run in (True, False):
+            done = s.dispatch("vault.import", dry_run=dry_run, **given)
+            ok(done)
+            (warning,) = done.warnings
+            assert "profile wh: `username`" in warning.message and "Did you mean `user`?" in (
+                warning.hint or ""
+            )
+        kept = ok(s.dispatch("vault.show", name="wh"))
+        assert kept["settings"] == {"username": "sam"} and kept["has_secret"]
+        again = s.dispatch("vault.import", on_conflict="skip", **given)
+        assert ok(again) and again.warnings == ()
+        ok(s.dispatch("vault.edit", name="wh", settings={"username": None, "user": "sam"}))

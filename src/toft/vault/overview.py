@@ -7,7 +7,7 @@ are no run (the console's screen 30 is made from them).
   without it. Each module says what it keeps itself (`<module>.names_profile`,
   `toft.dispatch.profiles.NamesProfile`), and what of it it can't read: a warning, never "nothing".
 - `vault.forms`: what a form asks for a profile on each platform, in the platform's own words
-  (`<module>.connector_schema`).
+  (`<module>.connector_schema`). `vault.asks` is it for one that is being typed in a terminal.
 - `vault.whereabouts`: whether the profile of an artifact is there, or was archived, which nothing
   takes back.
 - `vault.check_settings`: whether settings that are typed in a form may be kept, by the rule that
@@ -38,9 +38,9 @@ from toft.dispatch import (
 )
 from toft.dispatch.needed_runs import NeedsRuns
 from toft.dispatch.profiles import NAMES_NOT_TOLD, NAMES_PROFILE
-from toft.vault.catalog import ProfileRow, VaultCatalog
-from toft.vault.handlers import NAMED_BY, NameParams, NoParams, VaultHandler
-from toft.vault.profiles import check_settings, merged
+from toft.vault.catalog import Profile, ProfileRow, VaultCatalog
+from toft.vault.handlers import NAMED_BY, NameParams, NoParams, VaultHandler, refuse_taken
+from toft.vault.profiles import check_settings, lacking, merged
 
 TEST = "vault.test"
 LAST_TESTS = {"operations": [TEST], "key": "name", "param": "name"}  # of `runs.latest`
@@ -119,20 +119,6 @@ class Overview(_PageRead):
         return Outcome(report=report)
 
 
-def _lacking(form: Mapping[str, Any], settings: Mapping[str, Any]) -> list[str]:
-    """The settings that a platform's form needs and `settings` has not. One of its `more` may stand
-    in for any of them (`host` with `service` for `dsn`), so with one of those none is missed: the
-    console's form goes by the same rule."""
-    if any(_is_given(settings, one["name"]) for one in form["more"]):
-        return []
-    needed = (one["name"] for one in form["settings"] if one["required"])
-    return [name for name in needed if not _is_given(settings, name)]
-
-
-def _is_given(settings: Mapping[str, Any], name: str) -> bool:
-    return settings.get(name) not in (None, "")
-
-
 def _line(row: ProfileRow, test: LastTest | None, form: Mapping[str, Any] | None) -> ProfileLine:
     # a test before the profile was added was of another, whose name it has; and what an
     # archived one's last test said is of no use: a newer profile may have the name
@@ -155,7 +141,7 @@ def _line(row: ProfileRow, test: LastTest | None, form: Mapping[str, Any] | None
         environment=row.environment,
         classification=row.classification.value,
         settings=row.settings,
-        lacks=[] if form is None or row.archived_at else _lacking(form, row.settings),
+        lacks=[] if form is None or row.archived_at else lacking(form, row.settings),
         connector=row.connector,
         secret=secret,
         created_at=row.created_at,
@@ -236,6 +222,50 @@ def _not_told(module: str, errors: Iterable[Issue]) -> Issue:
     )
 
 
+@dataclass(frozen=True, kw_only=True)
+class AsksParams(Params):
+    platform: str = field(metadata={"help": "The new profile's platform."})
+    name: str | None = field(default=None, metadata={"help": "Its name."})
+    settings: Mapping[str, Any] = field(
+        default_factory=dict, metadata={"help": "The settings given so far.", "names_only": True}
+    )
+
+
+class Asks(_PageRead):
+    """Tell what a terminal still asks for a new profile, by what is typed so far.
+
+    What `vault.add` would refuse of that is refused here too, before anything more is typed."""
+
+    name = "vault.asks"
+    params_cls = AsksParams
+    recorded = False  # the call that it asks for is the run
+
+    def on_handle(self, request: Request[AsksParams]) -> Outcome:
+        p = request.params
+        cat = None if p.name is None else VaultCatalog.existing(self.tenant)
+        if cat is not None:
+            with cat:
+                refuse_taken(cat, p.name or "")
+        profile = Profile(name=p.name or "new", platform=p.platform, settings=p.settings)
+        _, form = self.check_new(profile, secret=None, empty_secret_hint="")
+        lacks = lacking(form, p.settings)
+        wanted = [
+            {"name": one["name"], "help": _said(one), "required": one["required"]}
+            for one in form["settings"]
+            if one["name"] in lacks or not (p.settings or one["required"])
+        ]
+        secret = form["secret"]
+        asks = {"settings": wanted, "secret": None if secret is None else {"help": secret}}
+        also = [] if p.settings else [{"name": m["name"], "help": _said(m)} for m in form["more"]]
+        return Outcome(report={"asks": asks, "also": {"settings": also}})
+
+
+def _said(setting: Mapping[str, Any]) -> str:
+    """A setting's help, with its example."""
+    example = f"E.g. {setting['example']}" if setting["example"] else ""
+    return " ".join(part for part in (setting["help"], example) if part)
+
+
 class Forms(_PageRead):
     """Tell what a form asks for a profile on each platform there is."""
 
@@ -306,5 +336,5 @@ class WhereIs(_PageRead):
 
 
 HANDLERS: tuple[type[Handler], ...] = (
-    Overview, NamedBy, NeedsRunsOfTests, Forms, CheckSettings, WhereIs,
+    Overview, NamedBy, NeedsRunsOfTests, Forms, Asks, CheckSettings, WhereIs,
 )  # fmt: skip

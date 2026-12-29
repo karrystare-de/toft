@@ -8,6 +8,7 @@ class default < the profile's `connector` < the call's (`platforms.layered`).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from toft.core.config import (
@@ -66,6 +67,10 @@ class OracleConfig(ConnectorConfig):
     )
 
     @classmethod
+    def profile_settings(cls) -> Mapping[str, str]:
+        return cls.profile_form().helps()
+
+    @classmethod
     def profile_form(cls) -> ProfileForm:
         return ProfileForm(
             settings=(
@@ -116,6 +121,10 @@ class PostgresConfig(ConnectorConfig):
     )
 
     @classmethod
+    def profile_settings(cls) -> Mapping[str, str]:
+        return cls.profile_form().helps()
+
+    @classmethod
     def profile_form(cls) -> ProfileForm:
         return ProfileForm(
             settings=(
@@ -138,6 +147,10 @@ class PostgresConfig(ConnectorConfig):
 @dataclass(frozen=True, kw_only=True)
 class SqliteConfig(ConnectorConfig):
     """The `sqlite` platform has no knobs: its file is the profile's `path` setting."""
+
+    @classmethod
+    def profile_settings(cls) -> Mapping[str, str]:
+        return cls.profile_form().helps()
 
     @classmethod
     def profile_form(cls) -> ProfileForm:

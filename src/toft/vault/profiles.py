@@ -5,7 +5,7 @@ gets from it."""
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -69,6 +69,12 @@ def check_profile_name(name: str) -> str:
 def set_secret(name: str) -> str:
     """The command that sets profile `name`'s secret, typed hidden."""
     return f"toft vault edit {name} --secret -"
+
+
+def set_settings(name: str, settings: Sequence[str]) -> str:
+    """The command that gives profile `name` each of `settings`."""
+    given = " ".join(f"--settings {one}=VALUE" for one in settings)
+    return f"toft vault edit {name} {given}"
 
 
 def check_environment_name(environment: str | None) -> str | None:
@@ -140,6 +146,20 @@ def check_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
             "Give each setting one value, e.g. --settings host=db1 --settings port=1521.",
         )
     return dict(settings)
+
+
+def lacking(form: Mapping[str, Any], settings: Mapping[str, Any]) -> list[str]:
+    """The settings that a platform's form needs and `settings` has not. One of its `more` may stand
+    in for any of them (`host` with `service` for `dsn`), so with one of those none is missed: the
+    console's form goes by the same rule."""
+    if any(_is_given(settings, one["name"]) for one in form["more"]):
+        return []
+    needed = (one["name"] for one in form["settings"] if one["required"])
+    return [name for name in needed if not _is_given(settings, name)]
+
+
+def _is_given(settings: Mapping[str, Any], name: str) -> bool:
+    return settings.get(name) not in (None, "")
 
 
 def merged(old: Mapping[str, Any], changes: Mapping[str, Any]) -> dict[str, Any]:

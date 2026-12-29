@@ -1,5 +1,6 @@
 """What a terminal asks for: a missing required value, an optional one marked `ask`, a secret
-typed hidden, a `confirm` field typed twice, whether to show a cursor's next batch, a field
+typed hidden, a `confirm` field typed twice, what another field needs (`asked_by`: a profile's
+settings, by its platform), whether to show a cursor's next batch, a field
 a call was refused for leaving out (its `ask_after`: a file's format); and a secret passed as
 `-`, typed hidden in a terminal or read from stdin: one line, or a private key's lines whole
 (with its passphrase, if it has one, on the line after). And a text given as `-` (a `piped`
@@ -18,7 +19,7 @@ from toft.cli.flags import flag
 from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.kept import Why
-from toft.core.params import FieldInfo, cli_mismatch
+from toft.core.params import AskedBy, FieldInfo, cli_mismatch, cli_value
 from toft.core.private_keys import begins, ends, ends_private_key
 from toft.core.terminal import hidden_lines, is_seen, is_terminal
 from toft.dispatch import OPERATION_NAMES
@@ -45,13 +46,58 @@ def ask_for_more() -> bool:
 
 def ask_missing(raw: dict[str, Any], fields: list[FieldInfo], finder: NameFinder) -> None:
     """Ask for each required field not given, and each optional one marked `ask` unless a
-    field that stands in for it (`ask_unless`) is given."""
+    field that stands in for it (`ask_unless`) is given. One that is `asked_by` a read is asked for
+    as that says, of what is typed by then: a new profile's settings, by its platform."""
+    told: dict[AskedBy, Mapping[str, Any]] = {}
     for f in fields:
+        if f.asked_by is not None:
+            if f.asked_by not in told:
+                found = finder.asked(f.asked_by, _typed_so_far(f.asked_by, fields, raw))
+                if found is None:  # the call is refused as it stands, and says why
+                    return
+                told[f.asked_by] = found
+            asks = told[f.asked_by]["asks"][f.name]
+            if asks is None:
+                continue
+            if isinstance(asks, list):
+                _ask_each(f, asks, told[f.asked_by]["also"][f.name], raw, finder)
+                continue
+            f = dataclasses.replace(f, help=asks["help"])
         stood_in = any(name in raw for name in f.ask_unless)
         if (f.required or (f.ask and not stood_in)) and f.name not in raw:
             answer = _prompt(f, finder, raw)
             if answer is not None:
                 raw[f.name] = answer
+
+
+def _typed_so_far(by: AskedBy, fields: list[FieldInfo], raw: Mapping[str, Any]) -> dict[str, Any]:
+    types = {f.name: f.type for f in fields}
+    return {name: cli_value(raw[name], types[name]) for name in by.given if name in raw}
+
+
+def _ask_each(
+    f: FieldInfo,
+    keys: Sequence[Mapping[str, Any]],
+    also: Sequence[Mapping[str, Any]],
+    raw: dict[str, Any],
+    finder: NameFinder,
+) -> None:
+    """Ask for each of `keys` that a KEY=VALUE field takes, after a line for each of `also`, which
+    are not asked for. What was given stays, and what is typed is read as after the flag."""
+    for one in also:
+        said = f" ({one['help'].rstrip('.')})" if one["help"] else ""
+        print(f"  it may have {flag(f)} {one['name']}=VALUE{said}")
+    typed = []
+    for one in keys:
+        key = dataclasses.replace(
+            f, name=one["name"], help=one["help"], required=one["required"], type=str, complete=None
+        )
+        answer = _prompt(key, finder, raw)
+        if answer is not None:
+            typed.append(f"{one['name']}={answer}")
+    if typed:
+        given = cli_value(raw[f.name], f.type) if f.name in raw else {}
+        raw[f.name] = [*(f"{k}={json.dumps(v)}" for k, v in given.items()), *typed]
 
 
 def ask_again(

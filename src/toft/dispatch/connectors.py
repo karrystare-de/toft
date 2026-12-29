@@ -19,7 +19,14 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from toft.core.config import ConnectorConfig, field_default, field_types, required, type_text
+from toft.core.config import (
+    ConnectorConfig,
+    field_default,
+    field_types,
+    is_setting,
+    required,
+    type_text,
+)
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean, with_names
 from toft.core.params import Params
 from toft.dispatch.handler import Handler, Outcome, Request
@@ -83,7 +90,7 @@ def _refuse_unknown(platform: str, settings: Mapping[str, Any], known: Mapping[s
     """SETTINGS_INVALID for a setting no profile on `platform` takes, whose value nothing would
     ever read."""
     for name in settings:
-        if name not in known:
+        if not is_setting(name, known):
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
                 "SETTINGS_INVALID",

@@ -4450,7 +4450,9 @@ and the end-to-end secret path are Task 17b.
   names it is refused when it registers (`PLATFORM_EXISTS`), for a profile has one plugin's
   settings, feature and probe. `connector_schema` also gives the platform's `form`
   (`ConnectorConfig.profile_form()`): the settings its profiles take, each with a help text and an
-  example, and its secret in words, so that no page has a table of platforms *(ticket 97)*. An unowned platform is `PROFILE_PLATFORM_UNOWNED`, with the
+  example, and its secret in words, so that no page has a table of platforms *(ticket 97)*. A terminal
+  asks for the same, `vault platforms` lists it, and each platform of toft's own names all its settings,
+  so `vault.add` and `vault.edit` refuse another at once *(2026-12-29, ticket 99)*. An unowned platform is `PROFILE_PLATFORM_UNOWNED`, with the
   close name and the platforms there are. The internal `echo` plugin owns platform `echo`
   (`EchoConnector`), for tests.
 - **Connector fields are tuning knobs, so each has a default.** A profile may leave every
@@ -7098,8 +7100,9 @@ netpath, pdftools, regextest, splitfile, xmltable).
   history keeps it; the report's `file` has the name.
 - **A `.env` setting's range is the setting's alone.** Through toft, as on the kit's own
   command line, it does not bind the argument the setting is the default of.
-- **A kit's platform names its settings**, so `vault.add`, `edit` and `import` refuse a setting
-  the kit has not (`SETTINGS_INVALID`). A connector's config says which settings its profiles
+- **A kit's platform names its settings**, so `vault.add` and `edit` refuse a setting
+  the kit has not (`SETTINGS_INVALID`). `vault.import` brings such a profile in, with a warning, as toft
+  took any setting of the other platforms until then *(2026-12-29, ticket 99)*. A connector's config says which settings its profiles
   take with `ConnectorConfig.profile_settings()`; None leaves it to the plugin that uses one.
 - **A job defers a `storage.write_file` for each file.** One deferred `storage.write_files` can't take
   their place: only the kit knows its files' names, and a grant for a folder allows

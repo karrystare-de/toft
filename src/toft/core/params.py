@@ -102,6 +102,8 @@ class Params:
     console asks before it runs a call that gives one (`Handler.asks_first`). deletes_for_good names
     those of them that delete for good: the command line asks a person too. piped: a text the
     CLI reads from stdin, all of it and exactly, when it is given as `-` (a document's).
+    asked_by: the read that says what a terminal asks for the field, by what is typed already
+    (`AskedBy`: a new profile's settings, by its platform).
     revision_of names the field whose thing this one gives a revision of (`rev` of `name`), or
     another mark that only one level's has (its id), and
     lookups says that a text in the field may read a lookup, as `{{lookup:NAME}}`, and makes that
@@ -121,6 +123,20 @@ class Params:
         kept = sanitize(self)
         shown = ", ".join(f"{f.name}={kept[f.name]!r}" for f in dataclasses.fields(self) if f.repr)
         return f"{type(self).__qualname__}({shown})"
+
+
+@dataclass(frozen=True)
+class AskedBy:
+    """The hidden read that says what a terminal asks for a field (metadata `asked_by`), by what is
+    typed so far of the params in `given`: what a new profile needs, say, by its platform.
+
+    Its report has `asks`, by field: None (nothing), what the terminal says it is (`help`), or, for
+    a field of KEY=VALUE, each key (`name`, `help`, `required`); and `also`, by field, the keys that
+    are named and not asked for. When it is refused nothing more is asked, as the call is refused
+    too."""
+
+    operation: str
+    given: tuple[str, ...]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -168,6 +184,7 @@ class FieldInfo:
     revision_of: str | None = None  # the field whose thing it gives a revision or the id of
     lookups: bool = False  # a text in it may read a lookup, as `{{lookup:NAME}}`
     makes: bool = False  # the call makes what it names, when there is none
+    asked_by: AskedBy | None = None
 
     @property
     def cli_name(self) -> str:
@@ -212,6 +229,7 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 revision_of=f.metadata.get("revision_of"),
                 lookups=bool(f.metadata.get("lookups")),
                 makes=bool(f.metadata.get("makes")),
+                asked_by=f.metadata.get("asked_by"),
             )
         )
     return out

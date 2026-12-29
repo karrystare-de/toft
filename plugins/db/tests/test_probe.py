@@ -11,7 +11,7 @@ import pytest
 
 from toft.core.errors import HandlerError
 from toft.core.packages import download_command
-from toft.testing import add_profile, failed, ok, plan_of
+from toft.testing import add_profile, failed, ok, older_settings, plan_of
 from toft_db.configs import OracleConfig, PostgresConfig
 from toft_db.engines import Login, engine
 from toft_db.platforms import PLATFORMS
@@ -320,8 +320,13 @@ def test_settings_that_cannot_connect_are_refused_while_planning(s, oracle, sett
 )
 def test_an_unknown_setting_is_refused_with_its_close_name(s, platform, settings, close):
     (unknown,) = set(settings) - {"host", "dsn", "user"}
-    add_profile(s, "bad", platform, secret=None if platform == "sqlite" else SECRET,
-                settings=settings)  # fmt: skip
+    made = {"platform": platform, "secret": None if platform == "sqlite" else SECRET}
+    refused = failed(
+        s.dispatch("vault.add", name="x", settings=settings, **made), "SETTINGS_INVALID"
+    )
+    assert f"`{unknown}`" in refused.message and f"Did you mean `{close}`?" in refused.hint
+    add_profile(s, "bad", **made)
+    older_settings(s, "bad", settings)
     error = failed(s.dispatch("db.probe", profile="bad"), "SETTINGS_INVALID")
     assert f"`{unknown}`" in error.message and f"Did you mean `{close}`?" in error.message
     assert "ORCL" not in error.message + error.hint  # the setting, never its value

@@ -227,6 +227,9 @@ deletes for good.
   the value. A wrong answer is asked again. Enter leaves it out, and the operation says
   what is missing;
 - each optional field marked `ask`; Enter leaves it out;
+- what a value typed before it calls for (`asked_by`): `toft vault add` asks for the settings that the
+  profile's platform needs, each with what it is, and says which others it may have. A call that is
+  refused as it stands, for a setting that there is not say, is refused before anything is asked;
 - a field a call was refused for leaving out, when only the call could tell (the field's
   `ask_after` metadata names the refusal's code): `toft files fetch-all raw x/export` is
   `FORMAT_REQUIRED`, as the file's name

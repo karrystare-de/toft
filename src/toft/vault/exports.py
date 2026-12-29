@@ -277,9 +277,11 @@ class Import(VaultHandler):
                 self.context.mark_secret(e.secret)
         refused = dict(doc.refused)  # a profile the file itself can't give
         ready: list[portable.Entry] = []
+        odd: dict[str, Issue] = {}
         for entry in doc.entries:  # every profile is checked before any is written
             try:
                 ready.append(self.check(entry))
+                odd |= self.odd_settings(ready[-1])
             except HandlerError as exc:
                 refused[entry.name] = exc
         with VaultCatalog.for_tenant(self.tenant) as cat:
@@ -298,12 +300,15 @@ class Import(VaultHandler):
             )
             if not p.dry_run:
                 self.apply(cat, imported)
+            taken_in = (s.entry.name for s in imported.steps if s.action is not _Action.SKIP)
+            imported.notes.extend(odd[name] for name in taken_in if name in odd)
         return _outcome(imported)
 
     def check(self, entry: portable.Entry) -> portable.Entry:
         """`entry` as the vault would add it (its environment and settings checked), or the
         error that refuses it: `vault.add`'s checks (`check_new`), after an import's own
-        (an old export's archived profile)."""
+        (an old export's archived profile). A setting that its platform has not is no reason to
+        leave the profile and its secret behind (`odd_settings`)."""
         if entry.archived:
             raise HandlerError(
                 ErrorCategory.NOT_FOUND,
@@ -312,12 +317,25 @@ class Import(VaultHandler):
                 "An archived profile is not imported; to use it, add it again: toft vault "
                 f"add {entry.name} --platform {entry.platform}",
             )
-        return self.check_new(
+        checked, _ = self.check_new(
             entry,
             secret=entry.secret,
             empty_secret_hint="Export it again with its secret, or set it here after: "
             + profiles.set_secret(entry.name),
+            known=False,
         )
+        return checked
+
+    def odd_settings(self, entry: portable.Entry) -> dict[str, Issue]:
+        """By the profile's name, the warning that its platform has no such setting: `vault.add`
+        took any until 2026-12-29, and a call that uses the profile refuses it."""
+        try:
+            self.check_connector(entry.name, entry.platform, {}, entry.settings)
+        except HandlerError as exc:
+            what = f"profile {entry.name}: {exc.message}, so no call can use it as it is"
+            fix = f"Take it away, or give the one meant: toft vault edit {entry.name} --settings "
+            return {entry.name: Issue(exc.code, what, f"{fix}KEY=null. {exc.hint}")}
+        return {}
 
     def carrying(self, cat: VaultCatalog, step: _Step) -> _Step:
         """`step`, marked `carries` when it replaces a profile that has a secret with an entry
