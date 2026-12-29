@@ -181,7 +181,16 @@ def test_a_mistake_that_python_itself_quotes_is_told_without_it(d, project, wron
         assert "hunter2" not in e.message  # the hint may name the table that the line is in
 
 
-@pytest.mark.parametrize("text", ["x = " + "[" * 4000 + "]" * 4000, f"[{'.'.join('a' * 4000)}]"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "x = " + "[" * 4000 + "]" * 4000,
+        f"[{'.'.join('a' * 4000)}]",  # Python 3.12.10 reads it, and a later one doesn't
+        f"[{'.'.join('a' * 200)}]",  # each Python reads it, and uv doesn't
+        "x = " + "[" * 200 + "]" * 200,
+    ],
+    ids=["lists", "a long name", "a name of 200 parts", "200 lists"],
+)
 def test_a_file_nested_beyond_reading_is_the_problem_of_its_project_alone(d, project, text):
     """No person writes one; a repository from elsewhere may have it."""
     ok(d.dispatch("storage.create", scope="q", kind="project"))

@@ -1171,6 +1171,9 @@ def project_kind(meta: Mapping[str, Any]) -> str | None:
     return kind if isinstance(kind, str) and kind in set(ProjectKind) else None
 
 
+DEEPEST = (
+    100  # tables in each other in a project's TOML: uv reads some 80, and no person writes ten
+)
 # of a table, or of one in a list; also one whose bracket is never closed
 TABLE_HEAD = re.compile(r"""^\s*\[\[?\s*([A-Za-z_][\w."' -]*?)\s*(?:\]|$)""")
 
@@ -1185,7 +1188,10 @@ def read_toml(path: ScopedPath, hint: str, *, by_hand: bool = True) -> dict[str,
         return None
     text = without_mark(text)
     try:
-        return tomllib.loads(text)
+        meta = tomllib.loads(text)
+        if _deeper_than(DEEPEST, meta):  # what Python reads differs from one 3.12 to the next
+            raise RecursionError
+        return meta
     except tomllib.TOMLDecodeError as exc:
         line, table = _mistake(text, exc)
         where = f"line {line}" if line else "its end: a bracket or a quote is never closed"
@@ -1196,13 +1202,24 @@ def read_toml(path: ScopedPath, hint: str, *, by_hand: bool = True) -> dict[str,
             f"the project's {path.relative}: is not valid TOML at {where}",
             f"Look at {f'line {line}' if line else 'its end'}{under}. {hint}" if by_hand else hint,
         ) from None
-    except RecursionError:  # thousands of brackets in each other
+    except RecursionError:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "BAD_PROJECT",
             f"the project's {path.relative}: is nested too deeply to be read",
             hint,
         ) from None
+
+
+def _deeper_than(levels: int, table: dict[str, Any]) -> bool:
+    """Whether more than `levels` tables and lists lie in each other in `table`."""
+    inside: list[Any] = [table]
+    for _ in range(levels):
+        within = (one.values() if isinstance(one, dict) else one for one in inside)
+        inside = [i for one in within for i in one if isinstance(i, dict | list)]
+        if not inside:
+            return False
+    return True
 
 
 def without_mark(text: str) -> str:

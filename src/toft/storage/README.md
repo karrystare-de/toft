@@ -1418,7 +1418,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `NOT_A_PROJECT` | A project operation on a scope of another kind, a runtime's included. |
 | `NOT_INSTALLED` | git, uv or (for `open`) VS Code's `code` is not on PATH; the hint says where to get it. |
 | `INVALID_CONFIG` | A `ProjectConfig` breaks a rule: a reserved `env` or `secrets` name, a bad task. |
-| `BAD_PROJECT` | The project's `pyproject.toml` is gone, is no TOML (the message has the line, the hint the table that it is in), has something else where toft reads a table, begins with a byte order mark that its build can't read, or breaks a rule of `[tool.toft]`; its `.python-version` is missing or holds no single version, or (`project_update`) its `launch.json` or `tasks.json` is not plain JSON. |
+| `BAD_PROJECT` | The project's `pyproject.toml` is gone, is no TOML (the message has the line, the hint the table that it is in), has something else where toft reads a table, has over 100 tables or lists in each other (uv reads some 80), begins with a byte order mark that its build can't read, or breaks a rule of `[tool.toft]`; its `.python-version` is missing or holds no single version, or (`project_update`) its `launch.json` or `tasks.json` is not plain JSON. |
 | `TASK_REQUIRED`, `TASK_NOT_FOUND` | No task given, or one the project lacks; the hint names its tasks. |
 | `SYNC_FAILED` | toft's `uv sync` could not make or sync the project's venv; the message has uv's exit code and reason, its full output is above, and no task ran. |
 | `PYTHON_NOT_FOUND` | `python_pin` was given a version no Python answers, installed or to download; nothing changed. `toft storage uv SCOPE -- python list` lists them. |
