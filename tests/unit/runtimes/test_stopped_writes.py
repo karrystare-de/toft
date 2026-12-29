@@ -16,9 +16,11 @@ from typing import Any
 import pytest
 
 from toft.contracts import ExecutionResult
+from toft.core import interrupts
 from toft.dispatch.jobs import ask_to_stop
+from toft.runtimes.process import Worker
 from toft.sessions.catalog import JobRecord
-from toft.testing import add_profile, ctrl_c, ok
+from toft.testing import add_profile, ctrl_c, ctrl_c_at, ok
 
 from .executor_helpers import WAIT_S
 from .kernels import Kernel, session
@@ -151,6 +153,24 @@ def test_ctrl_c_once_the_rows_are_committed_leaves_the_run_as_it_ended(shop, cap
         assert run["status"] == "success"
         assert rows(s) == 3
     assert "version 0 of sales.orders" in capfd.readouterr().err
+
+
+def test_ctrl_c_long_after_the_job_s_answer_says_what_is_in_the_table(shop, capfd, monkeypatch):
+    """The rest of a call takes long when what it reads back is big: nobody is held for that."""
+    came, run = [], Worker.run
+    monkeypatch.setattr(Worker, "run", lambda *given: (run(*given), came.append(True))[0])
+    monkeypatch.setattr(interrupts, "CLEAN_UP_S", 0.0)
+    with session() as s:
+        with ctrl_c_at(lambda: bool(came) and came.pop()) as got:
+            s.dispatch("db.fetch_all", **LOAD)
+        assert got.stopped
+        (run, *_) = ok(s.dispatch("runs.list", operation="db.fetch_all")).report["runs"]
+        shown = ok(s.dispatch("runs.show", run_id=run["run_id"])).report
+        assert shown["status"] == "cancelled" and rows(s) == 3
+        (left,) = shown["result"]["warnings"]
+        assert left["code"] == "COMMITTED_BEFORE_STOP"
+        assert "version 0 of sales.orders" in left["message"]
+    assert left["message"] in capfd.readouterr().err
 
 
 def test_a_load_that_must_be_ended_says_that_its_rows_may_be_in_the_table(shop):

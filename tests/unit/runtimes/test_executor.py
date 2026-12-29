@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import gc
+import sys
 import threading
 from pathlib import Path
 
@@ -22,7 +23,9 @@ from toft.dispatch.values import read_value, temp_scope
 from toft.runtimes import executor as executor_module
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.executor import installed_text
+from toft.runtimes.process import Worker
 from toft.storage.temp_folders import SCOPES
+from toft.testing import ctrl_c_at
 
 from .conftest import acme, err, ok
 from .executor_helpers import (
@@ -174,6 +177,53 @@ def test_ctrl_c_says_what_kept_the_jobs_end_from_being_recorded(d, spawns, capfd
     said = capfd.readouterr().err
     assert "toft: warning: JOB_NOT_FOUND: the job's end was not recorded" in said
     assert spawns.started[-1].killed.is_set() and spawns.started[-1].gone
+    after()
+
+
+@pytest.fixture
+def answered(monkeypatch) -> list[bool]:
+    """One more in it each time that a job's answer has come: `Worker.run` is about to return."""
+    came, run = [], Worker.run
+
+    def runs(self: Worker, ticket: object) -> object:
+        try:
+            return run(self, ticket)
+        finally:
+            came.append(True)
+
+    monkeypatch.setattr(Worker, "run", runs)
+    return came
+
+
+@pytest.mark.parametrize(("mode", "ends"), [("serve", "success"), ("crash", "failed")])
+def test_ctrl_c_wherever_it_comes_after_the_answer_leaves_the_run_as_it_ended(
+    d, spawns, answered, mode, ends
+):
+    """What the job did stands: a run that says `cancelled` would be made again. One press for each
+    of the executor's functions that runs by then, and those it asks."""
+    ok(d.dispatch("echo.say", text="first"))
+    spawns.mode = mode
+    asked = {"executor.py", "process.py", "calls.py", "progress.py", "apply.py", "jobs.py"}
+    places: set[str] = set()
+
+    def first_time_here() -> bool:
+        code = sys._getframe(1).f_locals["code"]
+        if not answered or Path(code.co_filename).name not in asked or code.co_name in places:
+            return False
+        places.add(code.co_name)
+        answered.clear()
+        return True
+
+    while True:
+        answered.clear()
+        with ctrl_c_at(first_time_here) as got:
+            d.dispatch("echo.say", text="hi")
+        (run,) = ok(d.dispatch("runs.list", operation="echo.say", limit=1))["runs"]
+        assert run["status"] == ends, got.pressed
+        if not got.pressed:
+            break
+        assert got.stopped, got.pressed
+    assert {"_take_end", "keep_progress"} <= places and len(places) > 15
     after()
 
 

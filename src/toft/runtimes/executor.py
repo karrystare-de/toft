@@ -107,7 +107,14 @@ from typing import Any, cast
 
 from toft.contracts import BatchRequest, ExecutionResult, Issue, RuntimeResult, Status, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.interrupts import UnbrokenEvent, start_thread, too_late, unbroken
+from toft.core.interrupts import (
+    UnbrokenEvent,
+    interruptible,
+    last,
+    start_thread,
+    too_late,
+    unbroken,
+)
 from toft.dispatch import (
     HISTORY_TEXT_MAX,
     HandlerContext,
@@ -197,8 +204,9 @@ class RuntimeExecutor:
             except HandlerError as exc:  # failed: still report a temp scope left behind
                 outcome = Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
             keep_progress(call, temp)
-        except BaseException:  # Ctrl-C or a bug: a temp scope left behind is logged
+        except BaseException as stop:  # Ctrl-C or a bug: a temp scope left behind is logged
             keep_progress(call, temp)
+            say_left(stop, _left(temp))
             if not call.after_end:
                 logged(self._temps.let_go(temp))
             raise
@@ -265,7 +273,8 @@ class RuntimeExecutor:
         before the worker gets the ticket; then take the job's end once and apply its result
         here. A job cancelled meanwhile (`toft runs cancel`) is JOB_CANCELLED, nothing of it
         applied, and warns of what it left in a lake table. Ctrl-C cancels it (`_stopped`) and
-        goes on, unless it had come to its end by then. A worker that ends with main anyway
+        goes on, unless it had come to its end by then. What it did stands from there on, so
+        Ctrl-C waits until the call has told of it. A worker that ends with main anyway
         (main's job object lets nothing break away) is said at once, on stderr and in `said`,
         the run's warnings."""
         granted = grants_for(self.context, ticket, call)
@@ -281,19 +290,18 @@ class RuntimeExecutor:
             worker.stop()
             raise
         try:
-            result = worker.run(ticket)
-        except HandlerError as exc:  # the worker crashed, or was ended by a cancel
-            worker.stop()
-            how = "cancelled" if stop_asked(temp.scoped(writable=False)) else "lost"
-            if not self._take_end(call, ticket.ticket_id, temp, how) or how == "cancelled":
-                return _cancelled(ticket, call, temp)
-            return Outcome(Status.FAILED, errors=(Issue.from_error(exc),), warnings=_left(temp))
+            result = last(interruptible(_result))(worker, ticket)
         except BaseException as stop:
             answer = self._stopped(call, ticket, temp, worker, stop)
             if answer is None:
                 raise
             result = answer
         worker.stop()
+        if isinstance(result, HandlerError):  # the worker crashed, or was ended by a cancel
+            how = "cancelled" if stop_asked(temp.scoped(writable=False)) else "lost"
+            if not self._take_end(call, ticket.ticket_id, temp, how) or how == "cancelled":
+                return _cancelled(ticket, call, temp)
+            return Outcome(Status.FAILED, errors=(Issue.from_error(result),), warnings=_left(temp))
         how = "cancelled" if was_stopped(result) else "done"
         if not self._take_end(call, ticket.ticket_id, temp, how) or how == "cancelled":
             return _cancelled(ticket, call, temp)
@@ -305,11 +313,11 @@ class RuntimeExecutor:
     def _stopped(
         self, call: RuntimeCall, ticket: Ticket, temp: Temp, worker: Worker, stop: BaseException
     ) -> RuntimeResult | None:
-        """Ctrl-C (`stop`) as the job ran: it is cancelled with the call, and what it left in a lake
-        table is said, on stderr and on `stop`. A job that writes to one by then, or that something
-        is told the end of, is told to stop first and given a moment, any other is ended at once.
-        One that came to its end all the same gives its answer here, and Ctrl-C waits until the
-        call has done with that."""
+        """Ctrl-C (`stop`) as the job ran: it is cancelled with the call (`execute` says what it
+        left in a lake table). A job that writes to one by then, or that something is told the end
+        of, is told to stop first and given a moment, any other is ended at once. One that came to
+        its end all the same gives its answer here, and Ctrl-C waits until the call has done with
+        that."""
         folder = str(temp.path)
         try:
             if (call.tells_its_end or read_writes(folder)) and ask_to_stop(folder):
@@ -326,7 +334,6 @@ class RuntimeExecutor:
                 f"toft: warning: {exc.code}: the job's end was not recorded: {exc}",
                 file=sys.stderr,
             )
-        say_left(stop, _left(temp))
         return None
 
     def _take_end(self, call: RuntimeCall, ticket_id: str, temp: Temp, status: str) -> bool:
@@ -642,6 +649,14 @@ def _taken(lock: threading.Lock, limit: float | None = None) -> Iterator[bool]:
     finally:
         if taken:
             lock.release()
+
+
+def _result(worker: Worker, ticket: Ticket) -> RuntimeResult | HandlerError:
+    """What the job answered, or why it gave no answer."""
+    try:
+        return worker.run(ticket)
+    except HandlerError as exc:
+        return exc
 
 
 def _applied(

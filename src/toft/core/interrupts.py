@@ -205,12 +205,13 @@ def last[**P, R](work: Callable[P, R]) -> Callable[P, R]:
 def is_done() -> bool:
     """Say that the work of the call at hand is done, so that a press can't stop it any more: one
     that comes now waits for the call's end, `CLEAN_UP_S` at most. False where no call runs that a
-    press waits for."""
+    press waits for. In what such a call then makes it says so of that call again."""
     global _done
     if not _on_main_thread():
         return False
-    calls = (id(at) for at in _stack(sys._getframe()) if at.f_code is _calling.__code__)
-    _done = _Done(next(calls, 0), time.perf_counter())
+    calls = [id(at) for at in _stack(sys._getframe()) if at.f_code is _calling.__code__]
+    call = _done.call if _done.call in calls else next(iter(calls), 0)
+    _done = _Done(call, time.perf_counter())
     return _done.call != 0
 
 

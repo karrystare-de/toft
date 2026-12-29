@@ -2016,6 +2016,13 @@ def test_a_caller_with_more_to_do_stops_there_and_one_with_none_ends():
     assert ran == ["ended"]
 
 
+def test_a_call_that_is_done_stays_so_when_one_it_makes_is_done_too():
+    done: list[object] = []
+    with pytest.raises(KeyboardInterrupt):
+        a_call(lambda: [is_done(), a_call(is_done, []), press(), "told of it"], done)
+    assert done == [[True, None, None, "told of it"]]
+
+
 def test_the_rest_of_a_call_is_stopped_all_the_same_when_it_takes_long(monkeypatch):
     monkeypatch.setattr(interrupts, "CLEAN_UP_S", 0.0)
     done: list[object] = []
