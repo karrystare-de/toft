@@ -360,6 +360,13 @@ def read_stdin(raw: dict[str, Any], fields: list[FieldInfo]) -> dict[str, Any]:
         dash = raw.get(f.name) in ("-", ["-"])  # a repeated flag's list too
         if not (dash and (f.secret or f.piped)):
             continue
+        if is_terminal(sys.stdin) and not is_seen():
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "NOBODY_TO_ASK",
+                f"`{flag(f)} -` asks in the terminal, and nobody sees this one",
+                f"Give it what to read instead: `... {flag(f)} - < file`.",
+            )
         # a pipe gives one line: only a terminal is asked twice
         if f.secret and is_terminal(sys.stdin):
             raw[f.name] = _confirmed(f, lambda f=f: _hidden(f"{f.name}: "))

@@ -12,7 +12,8 @@ from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.level_backup import Backup, Holds, Level
-from toft.core.level_copy import LeftOut, Skips
+from toft.core.level_copy import LeftOut, Shortfall, Skips
+from toft.core.paths import FILES
 from toft.core.sizes import human_size
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, HandlerContext
@@ -20,6 +21,7 @@ from toft_backup.configs import BackupConfig
 from toft_backup.params import RestoreParams
 
 SHOWN = 20  # how many names a report or a message lists; it counts them all
+FEW = 5  # and one that comes with each backup
 COPIED = ("folder", "project", "lake")  # the kinds of scope whose files a backup holds
 
 
@@ -131,7 +133,7 @@ def as_typed(p: RestoreParams, **changed: Any) -> str:
 def without_them(p: RestoreParams) -> str:
     """The way to restore the backup for who lost its passphrase, and what it costs."""
     return (
-        "To restore everything but the logins' passwords and keys, without a passphrase: "
+        "Without a passphrase, this restores everything but the logins' passwords and keys: "
         f"{as_typed(p, passphrase=None, without_secrets=True)}. A login whose secret is not in "
         "this computer's keyring then needs it set again."
     )
@@ -145,7 +147,7 @@ def needed(passphrase: str | None, command: str) -> str:
         ErrorCategory.INVALID_INPUT,
         "PASSPHRASE_REQUIRED",
         "a backup's secrets are encrypted with a passphrase, and none was given",
-        f"Give it: {command} asks for it, typed hidden (in Python: passphrase=...).",
+        f"Give it: {command} asks for it, typed hidden (in Python, the parameter `passphrase`).",
     )
 
 
@@ -185,35 +187,97 @@ def left_out_issue(left: Sequence[LeftOut], count: int) -> Issue:
     )
 
 
-def lacking_issue(backup: Backup) -> Issue:
-    """BACKUP_LEFT_OUT: what a restore of `backup` does not bring back, each with why."""
-    m = backup.manifest
-    whose = "that level's own folder" if m.replaced else "the level as it was before the restore"
-    return Issue(
-        "BACKUP_LEFT_OUT",
-        f"{m.left_out_count} file(s) or folder(s) do not come back, as the backup lacks them: "
-        + _named(m.left_out, m.left_out_count),
-        f"What there is of them stays in {whose}: toft backup list shows it (replaced).",
+def not_everywhere(names: Sequence[LeftOut]) -> tuple[Issue, ...]:
+    """NAMES_NOT_HELD_ELSEWHERE: what of a level has a name that some other system can't hold. The
+    backup has it all, and here it comes back."""
+    if not names:
+        return ()
+    return (
+        Issue(
+            "NAMES_NOT_HELD_ELSEWHERE",
+            f"{len(names)} name(s) of the level are for this system alone, and another can't hold "
+            f"them: {_named(names, len(names), FEW)}",
+            "The backup has them, and here they come back. A restore on another system may leave "
+            "them out: before you move there, rename them, then back up again.",
+        ),
     )
 
 
-def refuse_lacking(backup: Backup, p: RestoreParams) -> None:
-    """BACKUP_NOT_WHOLE when `backup` lacks a file, unless the call `p` says that it may."""
-    if backup.manifest.whole or p.incomplete:
+def short_issues(backup: Backup, short: Shortfall) -> tuple[Issue, ...]:
+    """What a restore of `backup` does not bring back, each with why: BACKUP_LEFT_OUT for what the
+    backup lacks, from the start or since, NAMES_NOT_HELD_HERE for what this system can't name."""
+    m, said = backup.manifest, []
+    if lost := m.left_out_count + len(short.gone):
+        whose = (
+            "that level's own folder" if m.replaced else "the level as it was before the restore"
+        )
+        left = (*m.left_out[:SHOWN], *short.gone[:SHOWN])
+        said.append(
+            Issue(
+                "BACKUP_LEFT_OUT",
+                f"{lost} file(s) or folder(s) do not come back, as the backup lacks them: "
+                + _named(left, lost),
+                f"What there is of them stays in {whose}: toft backup list shows it (replaced).",
+            )
+        )
+    if short.unheld:
+        count = len(short.unheld)
+        said.append(
+            Issue(
+                "NAMES_NOT_HELD_HERE",
+                f"{count} file(s) or folder(s) do not come back, as this system can't hold their "
+                f"names: {_named(short.unheld, count)}",
+                "Nothing is wrong with the backup: another system made it. To have them here too, "
+                "rename them there, back up again, and restore that one.",
+            )
+        )
+    return tuple(said)
+
+
+def refuse_short(backup: Backup, short: Shortfall, p: RestoreParams) -> None:
+    """The first of `short_issues` as an error that has them all, BACKUP_NOT_WHOLE for what the
+    backup lacks, unless the call `p` says that they may stay out."""
+    said = short_issues(backup, short)
+    if not said or p.incomplete:
         return
+    lacks = said[0].code == "BACKUP_LEFT_OUT"
+    hints = [f"To restore all else: {as_typed(p, incomplete=True)}."]
+    if lacks:
+        hints.append("toft backup list shows which backups are whole.")
+    if short.unheld:
+        hints.append(said[-1].hint or "")
     raise HandlerError(
         ErrorCategory.CONFLICT,
-        "BACKUP_NOT_WHOLE",
-        f"nothing was restored: {lacking_issue(backup).message}",
-        f"To restore it without them: {as_typed(p, incomplete=True)}. toft backup list shows which "
-        "backups are whole.",
+        "BACKUP_NOT_WHOLE" if lacks else said[0].code,
+        f"nothing was restored: {'; '.join(one.message for one in said)}",
+        " ".join(hints),
     )
 
 
-def _named(left: Sequence[LeftOut], count: int) -> str:
-    return shortened([f"{one.path}: {one.why}" for one in left], count)
+def with_short(report: dict[str, Any], backup: Backup, short: Shortfall) -> dict[str, Any]:
+    """A backup's `line` as a restore says it: with what files of it are gone too, which `list` does
+    not look for, and with each thing that stays out and why (a backup names the first `NAMED` that
+    it lacks from the start), as the messages name the first `SHOWN` alone."""
+    out = (*backup.manifest.left_out, *short.gone, *short.unheld)
+    gone = [*backup.gone, *(f"{FILES}/{one.path}" for one in short.gone)]
+    return report | {
+        "whole": backup.whole and short == Shortfall(),
+        "left_out": backup.manifest.left_out_count + len(short.gone) + len(short.unheld),
+        "gone": shortened(gone, len(gone), between=", ") or None,
+        "not_restored": [{"path": as_text(one.path), "why": as_text(one.why)} for one in out],
+    }
 
 
-def shortened(names: Sequence[str], count: int) -> str:
-    """`a; b; and 3 more`: the first SHOWN of `names`, which are `count` in all."""
-    return "; ".join(names[:SHOWN]) + (f"; and {count - SHOWN} more" if count > SHOWN else "")
+def _named(left: Sequence[LeftOut], count: int, most: int = SHOWN) -> str:
+    return shortened([f"{as_text(one.path)}: {as_text(one.why)}" for one in left], count, most)
+
+
+def as_text(name: str) -> str:
+    """A name as text that any output takes: on some system half a character may be in one."""
+    return name.encode("utf-8", "replace").decode("utf-8")
+
+
+def shortened(names: Sequence[str], count: int, most: int = SHOWN, *, between: str = "; ") -> str:
+    """`a; b; and 3 more`: the first `most` of `names`, which are `count` in all."""
+    rest = f"{between}and {count - most} more" if count > most else ""
+    return between.join(names[:most]) + rest

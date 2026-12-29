@@ -62,7 +62,7 @@ class RestoreParams(Params):
         default=False,
         metadata={
             "help": "Restore everything but the logins' passwords and keys, and ask for no "
-            "passphrase: for a backup whose passphrase is lost. A login whose secret is in this "
+            "passphrase, for a backup whose passphrase is lost. A login whose secret is in this "
             "computer's keyring keeps that one, and works if its user is still the backup's (toft "
             "vault test NAME); each of the others needs its secret set again.",
             "asks_first": {
@@ -74,8 +74,8 @@ class RestoreParams(Params):
     incomplete: bool = field(
         default=False,
         metadata={
-            "help": "Restore a backup that lacks files too: a dry run says which. What the level "
-            "has of them now is kept with it."
+            "help": "Restore a backup that lacks files too, or has names that this system can't "
+            "hold: a dry run says which. What the level has of them now is kept with it."
         },
     )
     dry_run: bool = _dry_run("restore")

@@ -24,6 +24,7 @@ from toft.contracts import Issue
 from toft.core import locks
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import unbroken
+from toft.core.paths import when_let_go
 from toft.core.scoped_paths import ScopedPath
 from toft.storage import scopes, temp_problems, template, tree
 from toft.storage.uv import VENV
@@ -207,4 +208,4 @@ def _drop_old(scope: str, kept: ScopedPath, issues: list[Issue]) -> None:
 
 
 def _rename(one: ScopedPath, to: ScopedPath) -> None:
-    os.rename(one.os_path_itself(), to.os_path_itself())
+    when_let_go(lambda: os.rename(one.os_path_itself(), to.os_path_itself()))

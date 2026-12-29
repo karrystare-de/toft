@@ -84,8 +84,8 @@ def the_rest_shows(row: ScopeRow, problems: list[Issue]) -> Iterator[None]:
         yield
     except HandlerError as e:
         problems.append(issue_of(e))
-    except OSError:  # a folder of it that the system does not let toft into, say
-        problems.append(issue_of(scopes.unreadable(row.name)))
+    except OSError as exc:  # a folder of it that the system does not let toft into, say
+        problems.append(issue_of(scopes.unreadable(row.name, exc)))
 
 
 def venv_version(text: str) -> str | None:
@@ -679,8 +679,8 @@ class ProjectPlace(ProjectHandler):
             held = os.listdir(folder)
         except FileNotFoundError:
             held = None
-        except OSError:
-            raise scopes.unreadable(name) from None
+        except OSError as exc:
+            raise scopes.unreadable(name, exc) from None
         there = held is not None
         report = {
             "scope": name,

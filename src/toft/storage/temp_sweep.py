@@ -6,7 +6,10 @@ fails to take. It never decides by a process id.
 The sweep when a session opens stops after about a second (`OPEN_BUDGET_S`), between two
 deletions, so a big temp scope never holds up a session's start: the rest waits, its rows as
 they were, for the next sweep, and `temp/backlog` says when that happened until a sweep
-finishes. The sweep when a session closes has no limit.
+finishes. The sweep when a session closes has no limit. For a file that another program has open
+only that one waits, for two seconds in all, and only in its session's own temp scopes: what an
+earlier session left would hold up the start and the end of each command, for as long as the file
+is open. The next sweep tries again.
 
 It also removes what no row owns: anything in `temp/scopes/` without a row, by any name (a
 row is written before its folder and deleted after it, so nothing will claim it; toft puts
@@ -38,6 +41,7 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
+from toft.core.paths import one_wait
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.storage import temp_folders, temp_locks, tree
@@ -98,12 +102,14 @@ def sweep(
     finished = True
     try:
         owners = _sweep_rows(tenant, session, closing, swept, keep)
-        _remove_free_locks(tenant, owners | {session}, swept)
-        finished = _remove_leftovers(tenant, _leftovers(tenant, swept), swept)
+        with one_wait(0):
+            _remove_free_locks(tenant, owners | {session}, swept)
+            finished = _remove_leftovers(tenant, _leftovers(tenant, swept), swept)
     except tree.OutOfTime:
         swept.backlog = True
     if finished:
-        swept.issues += _note_backlog(tenant, swept.backlog)
+        with one_wait(0):
+            swept.issues += _note_backlog(tenant, swept.backlog)
     else:  # what an earlier sweep's note tells of may still be there
         swept.backlog = os.path.lexists(tenant.temp / BACKLOG)
     return swept
@@ -154,7 +160,8 @@ def _sweep_rows(
                 if closing:
                     swept.discard(cat, tenant, rows)
             else:
-                _sweep_other(cat, tenant, owner, rows, swept)
+                with one_wait(0):
+                    _sweep_other(cat, tenant, owner, rows, swept)
     return set(groups)
 
 

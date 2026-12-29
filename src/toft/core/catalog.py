@@ -34,7 +34,7 @@ from typing import IO, Any, Protocol, Self, overload
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import unbroken
 from toft.core.locks import MAKE_TRIES, NoLocks, drop, lock_or_say, try_lock, unlock
-from toft.core.paths import DENIED_POLL_S, DENIED_S, while_held
+from toft.core.paths import DENIED_POLL_S, DENIED_S, folder_closed, is_there, while_held
 from toft.core.scoped_paths import ReadOnlyPath, move_new_file
 
 BUSY_TIMEOUT_MS = 5000
@@ -225,7 +225,7 @@ class Catalog:
         nothing, so a read of personal from a tenant session, or of an archived tenant,
         leaves it as it was."""
         catalog = cls.for_tenant(tenant)
-        return catalog if catalog.path.exists() else None
+        return catalog if is_there(catalog.path) else None
 
     @classmethod
     def in_memory(cls, image: bytes) -> Self:
@@ -354,6 +354,8 @@ class Catalog:
         )
 
     def _unavailable(self, code: int, name: str) -> HandlerError:
+        if (closed := folder_closed(self.path)) is not None:
+            return closed
         hint = f"Check the disk has space and {self.path.parent} can be written to."
         if name == _NO_LOCKS:
             hint = "Keep TOFT_HOME on a local disk: no file can be locked where it is now."
@@ -802,7 +804,8 @@ def held_to_write(path: Path) -> Iterator[None]:
     access = _winapi.GENERIC_READ | _winapi.GENERIC_WRITE
     place = (str(path), access, share_read_write, 0, _winapi.OPEN_EXISTING, 0, 0)
     try:
-        held = while_held(lambda: _winapi.CreateFile(*place))
+        # its own bound, also where a session's start waits for nothing: it goes on with no other
+        held = while_held(lambda: _winapi.CreateFile(*place), for_s=DENIED_S)
     except OSError:
         held = None
     try:
@@ -883,7 +886,7 @@ def _move_in(made: Path, place: Path) -> bool:
     Windows refuses to move a file someone holds open, and a virus scanner reads each new one
     for a moment: it is tried again for a while. Any other refusal raises at once."""
     try:
-        return while_held(lambda: move_new_file(made, place))
+        return while_held(lambda: move_new_file(made, place), for_s=DENIED_S)
     except FileExistsError:
         return True
 

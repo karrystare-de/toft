@@ -49,8 +49,8 @@ def key_presented(profile: str, address: str, key: HostKey) -> HandlerError:
     return HandlerError(
         ErrorCategory.PERMISSION,
         "HOST_KEY_UNKNOWN",
-        f"profile {profile!r}: {address} presents the {key.kind} key {key.fingerprint}, and the "
-        "profile does not say that it is the server's; no login was sent",
+        f"with profile {profile!r}, {address} presents the {key.kind} key {key.fingerprint}, and "
+        "the profile does not say that it is the server's; no login was sent",
         f"{_COMPARE}. When it is the same, keep it: toft vault edit {word(profile)} --settings "
         f"fingerprint={key.fingerprint}",
     )
@@ -61,8 +61,8 @@ def key_changed(profile: str, address: str, known: str, key: HostKey) -> Handler
     return HandlerError(
         ErrorCategory.PERMISSION,
         "HOST_KEY_CHANGED",
-        f"profile {profile!r}: {address} presents the {key.kind} key {key.fingerprint}, and the "
-        f"profile knows the server by {known}; no login was sent",
+        f"with profile {profile!r}, {address} presents the {key.kind} key {key.fingerprint}, and "
+        f"the profile knows the server by {known}; no login was sent",
         "Someone may be between you and the server, or it has a new key. A server also has one "
         "key of each kind, and its administrator may have given another's: ask for the "
         f"{key.kind} one. Only when they confirm it: toft vault edit {word(profile)} --settings "
@@ -77,14 +77,14 @@ def failed(
     profile: str, user: str, address: str, place: str, exc: ServerFailed, seconds: float
 ) -> HandlerError:
     """The error for a step that failed at `place` (`the login`, `out/a.csv`)."""
-    name, said = word(profile), f"profile {profile!r}: {place}"
+    name, said = word(profile), f"with profile {profile!r}, {place}"
     secret = f"toft vault edit {name} --secret -"
     show = f"toft vault show {name}"
     match exc.trouble:
         case Trouble.UNREACHABLE:
             return outside(
                 "SFTP_UNREACHABLE",
-                f"profile {profile!r}: {address} could not be reached ({exc.error})",
+                f"with profile {profile!r}, {address} could not be reached ({exc.error})",
                 f"Check `host` and `port` ({show}) and that this machine can reach them (a VPN, "
                 "a firewall); then run it again.",
             )
@@ -113,8 +113,8 @@ def failed(
         case Trouble.KEY_LOCKED:
             return invalid(
                 "KEY_LOCKED",
-                f"profile {profile!r}: its private key has a passphrase, and none that opens it "
-                "is in the secret",
+                f"with profile {profile!r}, its private key has a passphrase, and none that opens "
+                "it is in the secret",
                 f"Give the key again, with its passphrase after it: {secret}, which asks for "
                 "both in a terminal; from a pipe it is the line after the key's last.",
             )
@@ -124,7 +124,7 @@ def failed(
             return HandlerError(
                 ErrorCategory.PERMISSION,
                 "LOGIN_FAILED",
-                f"profile {profile!r}: {address} did not accept the login of {user!r}",
+                f"with profile {profile!r}, {address} did not accept the login of {user!r}",
                 f"Check `user` ({show}) and give the secret again: {secret}. For a private key, "
                 "its .pub file's line must be on the server, in that user's authorized_keys.",
             )
@@ -132,22 +132,24 @@ def failed(
             return HandlerError(
                 ErrorCategory.PERMISSION,
                 "LOGIN_WAY_REFUSED",
-                f"profile {profile!r}: {address} takes no login of this kind",
+                f"with profile {profile!r}, {address} takes no login of this kind",
                 "A server may take only a private key, or only a password. Give the other as the "
-                f"secret: {secret}.",
+                f"secret, with {secret}.",
             )
         case Trouble.SECOND_STEP:
             return HandlerError(
                 ErrorCategory.UNSUPPORTED,
                 "LOGIN_NEEDS_MORE",
-                f"profile {profile!r}: {address} took the login, and wants a second step after it",
+                f"with profile {profile!r}, {address} took the login, and wants a second step "
+                "after it",
                 "A call can't answer a second step (a code, or a key and a password): ask the "
                 "server's administrator for a login that needs one step.",
             )
         case Trouble.NO_SFTP:
             return outside(
                 "SFTP_NOT_OFFERED",
-                f"profile {profile!r}: {address} took the login of {user!r} and gives it no SFTP",
+                f"with profile {profile!r}, {address} took the login of {user!r} and gives it no "
+                "SFTP",
                 "Ask the server's administrator to turn SFTP on for that user.",
             )
         case Trouble.MISSING:
@@ -186,7 +188,7 @@ def nothing_matches(
     return HandlerError(
         ErrorCategory.NOT_FOUND,
         "REMOTE_NOT_FOUND",
-        f"profile {profile!r}: no file in {place(folder)} is or matches `{name}`",
+        f"with profile {profile!r}, no file in {place(folder)} is or matches `{name}`",
         " ".join(p for p in (near, held, f"See them: {see}", "(names keep their case).") if p),
     )
 
@@ -204,7 +206,7 @@ def not_a_file(profile: str, path: str, what: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.UNSUPPORTED,
         "NOT_A_FILE",
-        f"profile {profile!r}: {path} is {what}, not a file",
+        f"with profile {profile!r}, {path} is {what}, not a file",
         "Only plain files are read, and links are not followed: name the file itself. A "
         "folder's files are a pattern in it: dir='out', name='*'.",
     )
@@ -213,7 +215,7 @@ def not_a_file(profile: str, path: str, what: str) -> HandlerError:
 def too_many_names(profile: str, folder: str, most: int) -> HandlerError:
     return outside(
         "TOO_MANY_NAMES",
-        f"profile {profile!r}: {place(folder)} lists more than {most:_} names",
+        f"with profile {profile!r}, {place(folder)} lists more than {most:_} names",
         "Name the file itself (no pattern), or a folder with fewer; or raise the transfer "
         "config's `max_names`.",
     )
@@ -222,7 +224,7 @@ def too_many_names(profile: str, folder: str, most: int) -> HandlerError:
 def list_too_long(profile: str, folder: str, seconds: float) -> HandlerError:
     return outside(
         "SFTP_TIMEOUT",
-        f"profile {profile!r}: listing {place(folder)} took longer than {seconds:g} seconds",
+        f"with profile {profile!r}, listing {place(folder)} took longer than {seconds:g} seconds",
         "Name the file itself (no pattern), or a folder with fewer names; or raise the transfer "
         "config's `max_list_s`.",
     )
@@ -236,8 +238,8 @@ def size_mismatch(profile: str, path: str, said: int, came: int | None) -> Handl
     got = f"more than {said:_} came" if came is None else f"{came:_} came"
     return outside(
         "SIZE_MISMATCH",
-        f"profile {profile!r}: the server said {path} is {said:_} bytes, and {got}; it was not "
-        "kept",
+        f"with profile {profile!r}, the server said {path} is {said:_} bytes, and {got}; it was "
+        "not kept",
         "The file may still be being written there: run the call again once it is finished.",
     )
 
@@ -245,8 +247,8 @@ def size_mismatch(profile: str, path: str, said: int, came: int | None) -> Handl
 def size_unknown(profile: str, path: str) -> HandlerError:
     return outside(
         "SIZE_UNKNOWN",
-        f"profile {profile!r}: the server does not say how large {path} is, so a copy cut short "
-        "could not be told from a whole one; it was not downloaded",
+        f"with profile {profile!r}, the server does not say how large {path} is, so a copy cut "
+        "short could not be told from a whole one; it was not downloaded",
         "Ask the server's administrator: every SFTP server can give a file's size.",
     )
 

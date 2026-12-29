@@ -87,8 +87,8 @@ class Probe(Handler):
             warnings.append(
                 Issue(
                     "LOGIN_NOT_TESTED",
-                    f"profile {profile.name!r}: the API was reached, and answered its base_url "
-                    f"with {status_text(status)}, which says nothing of the login",
+                    f"with profile {profile.name!r}, the API was reached, and answered its "
+                    f"base_url with {status_text(status)}, which says nothing of the login",
                     f"Test it with a path of the API's own: toft httpapi fetch-one "
                     f"{word(profile.name)} PATH",
                 )

@@ -222,7 +222,7 @@ class RememberParams(Params):
                 ErrorCategory.INVALID_INPUT,
                 "SECRET_IN_TEXT",
                 "a bind's name in `kinds`, or `profile`, holds what looks like a password or a "
-                "token: nothing was kept",
+                "token, so nothing was kept",
                 "Pass the binds' names as the query's SQL has them, and never a value.",
             )
         if len(self.kinds) > KINDS_MAX or any(len(name) > BIND_MAX for name in self.kinds):

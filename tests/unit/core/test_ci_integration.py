@@ -40,14 +40,17 @@ both = pytest.mark.parametrize("text", [DATABASES, UV], ids=["databases", "uv"])
             UV,
             [
                 "tests/integration/**",
+                "tests/e2e/test_runtime_e2e.py",
                 "src/toft/storage/**",
                 "src/toft/runtimes/**",
                 "src/toft/dispatch/**",
                 "src/toft/worker/**",
                 "src/toft/core/checkout.py",
                 "src/toft/core/packages.py",
+                "src/toft/core/processes.py",
                 "src/toft/core/redact.py",
                 "plugins/lookups/**",
+                "plugins/echo/**",
                 "pyproject.toml",
                 "uv.lock",
                 ".github/workflows/uv.yml",
@@ -99,15 +102,30 @@ def test_the_databases_run_names_every_server_that_a_test_asks_for():
 def test_a_run_whose_tests_skip_themselves_fails(text):
     """Each does without its server or without uv, and pytest calls that a success. `-v` names
     each test with what became of it; a shell without `pipefail` would hear `tee` alone."""
-    step = text[text.index("uv run pytest ") :]
-    assert re.search(r' -v\b[^|]*\| tee "\$RUNNER_TEMP/ran\.txt"\n', step)
-    assert re.search(r'if grep -q " SKIPPED" "\$RUNNER_TEMP/ran\.txt"; then\n.+\n +exit 1\n', step)
-    assert "    defaults:\n      run:\n        shell: bash\n" in text  # GitHub's has pipefail
+    steps = text.split("uv run pytest ")[1:]
+    for step in steps:
+        assert re.search(r' -v\b[^|]*\| tee "\$RUNNER_TEMP/ran\.txt"\n', step)
+        ends = r'if grep -q " SKIPPED" "\$RUNNER_TEMP/ran\.txt"; then\n.+\n +exit 1\n'
+        assert re.search(ends, step)
+    shell = "    defaults:\n      run:\n        shell: bash\n"  # GitHub's has pipefail
+    assert text.count(shell) == len(steps)
 
 
 @both
 def test_it_ends_soon_however_a_server_hangs(text):
-    assert re.search(r"^    timeout-minutes: 10$", text, re.M)
+    assert text.count("\n    timeout-minutes: 10\n") == text.count("\n    runs-on: ") > 0
+
+
+def test_windows_runs_a_renamed_project_and_a_runtime_for_real():
+    """uv's programs hold their venv's folder there, and a worker runs in a job object. With the
+    real uv on Linux alone, a renamed project that could not run its tests was seen by no run."""
+    _, windows = UV.split("\n    runs-on: windows-latest\n")
+    files = re.findall(r"tests/\w+/\w+\.py", windows)
+    assert files == ["tests/integration/test_project_template.py", "tests/e2e/test_runtime_e2e.py"]
+    template, runtime = ((ROOT / file).read_text(encoding="utf-8") for file in files)
+    assert '-m "uv or e2e" -k "renamed or runtime_e2e"' in windows
+    assert "\ndef test_a_renamed_project_passes_its_own_checks(" in template
+    assert "\npytestmark = pytest.mark.e2e\n" in runtime
 
 
 # the words of an integration test's marker beside `integration`: what it needs

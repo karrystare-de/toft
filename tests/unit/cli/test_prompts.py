@@ -13,6 +13,7 @@ import os
 import sys
 from dataclasses import dataclass, field
 from types import SimpleNamespace
+from typing import Literal
 
 import pytest
 
@@ -455,6 +456,9 @@ class SeveralParams(Params):
         (["the 2 of them"], ["the 2 of them"]),  # and one that has a space
         (["beta, the 2 of them"], ["beta", "the 2 of them"]),  # so a comma parts them
         (["Gamma, delta"], ["Gamma, delta"]),  # but not one of the list, in any case
+        (["1 abc"], ["1 abc"]),  # also when its first word is a number
+        (["2026 report"], ["2026 report"]),
+        (["1 and 2"], ["1 and 2"]),  # or two of its words are
         (['["beta", "1"]'], ["beta", "1"]),
         (["1 5", "0 1", "1"], ["acme"]),  # one that is none of them is asked for again
     ],
@@ -568,6 +572,21 @@ def test_a_call_that_makes_what_it_names_is_not_told_that_there_is_none(monkeypa
     answers(monkeypatch, "x")
     ask_missing(raw, describe(Makes), listing(none="table"))
     assert capsys.readouterr().out == "" and raw == {"table": "x"}
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class OneOfThemParams(Params):
+    tenant: str = dataclasses.field(metadata={"help": "Which.", "complete": "tenant"})
+    color: Literal["red", "blue"] = dataclasses.field(metadata={"help": "Its color."})
+
+
+def test_a_param_that_takes_one_value_is_given_no_list(monkeypatch, capsys):
+    """`1 2` is a name as it stands where any may be typed, and no choice where only those are."""
+    asked, raw = answers(monkeypatch, "1 2", "1 2", "2"), {}
+    ask_missing(raw, describe(OneOfThemParams), listing("acme", "beta", "gamma"))
+    assert raw == {"tenant": "1 2", "color": "blue"}
+    assert not any("several" in prompt for _, prompt in asked)
+    assert capsys.readouterr().out.count("pick 1-2 or one of: red, blue") == 1
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)

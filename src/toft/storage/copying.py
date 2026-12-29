@@ -19,7 +19,9 @@ import errno
 import hashlib
 import os
 import re
+import shutil
 import stat
+import sys
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from functools import partial
@@ -28,8 +30,18 @@ from typing import Any, Literal
 from toft.contracts import Issue, Status
 from toft.core.classification import DEFAULT_LEVEL, Classification
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import unbroken
 from toft.core.params import Params
-from toft.core.paths import OTHER_CLOCK_S, Seen, held_open, home_hidden, seen, shown_home
+from toft.core.paths import (
+    OTHER_CLOCK_S,
+    Seen,
+    held_open,
+    home_hidden,
+    one_wait,
+    seen,
+    shown_home,
+    when_let_go,
+)
 from toft.core.scoped_paths import Outside, OutsidePath, ScopedPath, scope_path, unservable
 from toft.core.sizes import Progress, human_size
 from toft.core.tenant import TenantContext
@@ -166,21 +178,36 @@ def source_of(cat: StorageCatalog | None, tenant: TenantContext, given: OutsideP
         root, level, name = given, DEFAULT_LEVEL, given.name
     try:
         found = os.stat(root.os_path_to_read())
-    except (FileNotFoundError, NotADirectoryError):
+    except OSError as exc:
+        if not _is_nowhere(exc):
+            raise source_error(exc, label) or exc from exc
         if row is not None and root.name:
             raise file_not_found(root.parent.os_path_to_read(), root.name, row.name) from None
         raise HandlerError(
             ErrorCategory.NOT_FOUND,
             "FILE_NOT_FOUND",
             f"no file or folder {label}",
-            "Give an outside file or folder, or SCOPE:PATH for one in a scope "
+            _PATTERN_HINT
+            if set(name) & set("*?")
+            else "Give an outside file or folder, or SCOPE:PATH for one in a scope "
             "(e.g. raw:2026/a.csv).",
         ) from None
-    except OSError as exc:
-        raise source_error(exc, label) or exc from exc
     if not (stat.S_ISDIR(found.st_mode) or stat.S_ISREG(found.st_mode)):
         raise not_a_file(label)
     return Source(root, label, level, row is None, stat.S_ISDIR(found.st_mode), name)
+
+
+_PATTERN_HINT = (
+    "Windows' terminals don't expand a pattern: give the folder, or one file at a time."
+    if sys.platform == "win32"
+    else "No file matches the pattern. Give the folder, or one file at a time."
+)
+
+
+def _is_nowhere(exc: OSError) -> bool:
+    """Whether nothing is there, or nothing can be: a pattern, or a sign or a length that no name
+    has, for which Windows has other words."""
+    return exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.EINVAL, errno.ENAMETOOLONG)
 
 
 def not_a_file(label: str) -> HandlerError:
@@ -553,57 +580,103 @@ def stage(work: ScopedPath, taken: Listing, copier: Copier) -> ScopedPath:
 def merge(
     staged: ScopedPath, backup: ScopedPath, dest: ScopedPath, files: list[Entry], skip: bool
 ) -> list[Entry]:
-    """Merge the staged folder into the folder `dest`: each file it replaces is backed up
+    """Merge the staged folder into the folder `dest`: each file it replaces is kept in `backup`
     first, and if a step fails every replaced file goes back and every added one goes, so the
-    folder is never half-merged. With `skip`, a file that is there by now stays: those are
+    folder is never half-merged. At every moment it has the old file or the new one (`_over`), as
+    toft may be ended at any. With `skip`, a file that is there by now stays: those are
     returned."""
     late: list[Entry] = []
-    done: list[tuple[ScopedPath, ScopedPath | None]] = []
+    done: list[_Put] = []
     made: list[list[ScopedPath]] = []
     try:
         for entry in files:
-            target = dest / entry.rel
+            target, new = dest / entry.rel, staged / entry.rel
             if skip and target.lexists():  # come since the copy was planned
                 late.append(entry)
                 continue
             check_merge(dest, [entry])  # checked before the copy, and again: it may change
             made.append(make_folders_for(target))
-            saved = None
-            if target.lexists():
-                saved = backup / entry.rel
-                saved.parent.mkdir(parents=True, exist_ok=True)
-                _replace(saved, target)
-            done.append((target, saved))
-            _replace(target, staged / entry.rel)
+            saved = backup / entry.rel if target.lexists() else None
+            mode = 0 if saved is None else os.lstat(target.os_path_itself()).st_mode
+            put = _Put(target, new, saved, mode)
+            done.append(put)
+            try:
+                if saved is None:
+                    _replace(target, new)
+                else:
+                    saved.parent.mkdir(parents=True, exist_ok=True)
+                    when_let_go(partial(_over, put, saved))
+            except OSError as exc:
+                raise busy_error(exc, target.relative) or exc from exc
     except BaseException:
-        _put_back(done, backup, dest)
+        unbroken(_put_back)(done, backup, dest)
         for folders in reversed(made):
             undo_folders_made(folders)
         raise
     return late
 
 
+@dataclass(frozen=True)
+class _Put:
+    """A file that a merge puts at `target`: `staged`, over one of `mode`, kept as `saved`."""
+
+    target: ScopedPath
+    staged: ScopedPath
+    saved: ScopedPath | None
+    mode: int
+
+    @property
+    def is_in(self) -> bool:
+        """Whether it is there. The staged one goes in that same step, so this holds whatever ended
+        the merge, and whenever."""
+        return not self.staged.lexists()
+
+
 def _replace(into: ScopedPath, source: ScopedPath) -> None:
-    try:
-        into.replace_from(source.os_path_to_write())
-    except OSError as exc:
-        raise busy_error(exc, into.relative) or exc from exc
+    into.replace_from(source.os_path_to_write(), read_only_too=True)
 
 
-def _put_back(
-    done: list[tuple[ScopedPath, ScopedPath | None]], backup: ScopedPath, dest: ScopedPath
-) -> None:
+def _over(put: _Put, saved: ScopedPath) -> None:
+    """Put a staged file in the place of the old one in one step, and keep that one as `saved`: by
+    a second name, or by a copy where the disk makes none. Toft reads no file that has two names.
+    So this waits for nobody: it is refused before the old file gets its second name, or takes that
+    away again, and whoever calls it waits between two tries."""
+    old, kept = put.target.os_path_itself(), saved.os_path_itself()
+    with one_wait(0):
+        for name in (old, put.staged.os_path_itself()):
+            os.replace(name, name)  # nothing moves: Windows says whether it could
+        try:
+            os.link(old, kept)
+        except OSError:
+            with put.target.open("rb") as file, saved.open("wb") as out:  # there whole, or not
+                shutil.copyfileobj(file, out, CHUNK)
+            shutil.copystat(old, kept)
+        try:
+            _replace(put.target, put.staged)
+        except OSError:
+            if not put.is_in:
+                saved.unlink(missing_ok=True, read_only_too=True)
+            raise
+
+
+def _put_back(done: list[_Put], backup: ScopedPath, dest: ScopedPath) -> None:
     """Undo a partial merge: every replaced file back, every added one gone. It keeps going
     past failures; a file that can't go back leaves the backup, which the error names."""
     failed = []
-    for target, saved in reversed(done):
+    for put in reversed(done):
         try:
-            if saved is None:
-                target.unlink(missing_ok=True)
-            else:
-                target.replace_from(saved.os_path_to_write())
+            if not put.is_in:  # the old one is where it was, maybe by a second name too
+                if put.saved is not None:
+                    put.saved.unlink(missing_ok=True, read_only_too=True)
+            elif put.saved is None:
+                put.target.unlink(missing_ok=True)
+            else:  # it may have had names of its own: no reason to refuse it here
+                put.target.replace_from(put.saved.os_path_itself(), read_only_too=True)
+                at = put.target.os_path_itself()
+                if os.lstat(at).st_mode != put.mode:  # a disk had it made writable to replace it
+                    os.chmod(at, stat.S_IMODE(put.mode))
         except (OSError, HandlerError):
-            failed.append(target.relative)
+            failed.append(put.target.relative)
     if failed:
         raise HandlerError(
             ErrorCategory.RESOURCE,
@@ -673,13 +746,16 @@ def renamed(src: Source, dest: ScopedPath) -> bool:
                 MOVE_BUSY_HINT,
             ) from exc
         if isinstance(exc, PermissionError):  # a read-only folder, or another user's
+            why, hint = "no permission to change it", ""
+            if src.folder and sys.platform == "win32":  # which says the same of an open file in it
+                why = f"a program has a file in it open, or there is {why}"
+                hint = "Close any program that has a file in it open, then run it again. Else: "
             raise HandlerError(
                 ErrorCategory.PERMISSION,
                 "MOVE_NOT_PERMITTED",
-                f"{src.label} can't be taken out of its folder: no permission to change it",
-                "Copy it instead (the default mode): toft storage copy-in SCOPE SOURCE; or "
-                "move it as a user who may change that folder. On Windows, also close any "
-                "program that has a file in it open.",
+                f"{src.label} can't be taken out of its folder: {why}",
+                f"{hint}Copy it instead (the default mode): toft storage copy-in SCOPE SOURCE; or "
+                "move it as a user who may change that folder.",
             ) from exc
         raise
     return True

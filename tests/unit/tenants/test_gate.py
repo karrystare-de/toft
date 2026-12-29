@@ -47,6 +47,8 @@ def test_what_a_module_could_not_read_is_not_known_with_the_code_that_says_why()
     out = passed(told({**GOOD, "held": {"documents": None}, "unread": "FOLDER_UNREADABLE"}))
     assert out.held["documents"] is None and out.daily["created"] == [1, None]
     assert out.unread == {"docs": "FOLDER_UNREADABLE"}
+    out = passed(told({**GOOD, "held": {"documents": None}, "unread": "FOLDER_CLOSED"}))
+    assert out.unread == {"docs": "FOLDER_CLOSED"}
     for unread in (WORD.upper(), None):  # a code nobody knows, and no word of why at all
         out = passed(told({**GOOD, "held": {"documents": None}, "unread": unread}))
         assert out.unread == {"docs": gate.NOT_COUNTED}

@@ -23,6 +23,7 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from toft.contracts import Issue, Status
+from toft.core.descriptions import refuse_secret
 from toft.core.errors import ErrorCategory, HandlerError, add_hint
 from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath
@@ -107,7 +108,7 @@ def _check_passphrase(passphrase: str) -> None:
             ErrorCategory.INVALID_INPUT,
             "INVALID_PARAMS",
             "a passphrase cannot be empty",
-            "Give one: --passphrase - (typed hidden; in Python: passphrase=...).",
+            "Give one: --passphrase - (typed hidden; in Python, the parameter `passphrase`).",
         )
 
 
@@ -120,7 +121,7 @@ def needs_secret(names: Sequence[str], what: str) -> tuple[Issue, ...]:
         Issue(
             "NEEDS_SECRET",
             f"{len(names)} profile(s) {what} without the secret they need: {', '.join(names)}",
-            f"Set each one's secret: {fixes}" + (" (and so on)" if len(names) > 3 else ""),
+            f"Set the secret of each: {fixes}" + (" (and so on)" if len(names) > 3 else ""),
         ),
     )
 
@@ -277,24 +278,18 @@ class Import(VaultHandler):
                 self.context.mark_secret(e.secret)
         refused = dict(doc.refused)  # a profile the file itself can't give
         ready: list[portable.Entry] = []
-        odd: dict[str, list[Issue]] = {}
         for entry in doc.entries:  # every profile is checked before any is written
             try:
-                checked = self.check(entry)
-                told = self.odd_settings(entry.name, entry.platform, checked.settings)
+                ready.append(self.check(entry))
             except HandlerError as exc:
                 refused[entry.name] = exc
-                continue
-            ready.append(checked)
-            odd[entry.name] = [
-                replace(one, message=f"profile {entry.name}: {one.message}") for one in told
-            ]
         with VaultCatalog.for_tenant(self.tenant) as cat:
             taken = {n.lower() for n in cat.names()}  # names are compared without case
             conflicts = [e.name for e in ready if e.name.lower() in taken]
             if conflicts and p.on_conflict is None and not p.dry_run:
                 raise _conflict(conflicts, "nothing was imported")
             steps = [self.carrying(cat, s) for s in _plan(ready, taken, p.on_conflict, refused)]
+            odd = {s.name: self.odd(s) for s in steps if s.action in _WRITES}
             imported = _Imported(
                 doc=doc,
                 path=None if p.path is None else str(p.path),
@@ -305,8 +300,8 @@ class Import(VaultHandler):
             )
             if not p.dry_run:
                 self.apply(cat, imported)
-            taken_in = (s.entry.name for s in imported.steps if s.action is not _Action.SKIP)
-            imported.notes.extend(one for name in taken_in for one in odd[name])
+            written = (s for s in imported.steps if s.action in _WRITES)
+            imported.notes.extend(one for s in written for one in odd[s.name])
         return _outcome(imported)
 
     def check(self, entry: portable.Entry) -> portable.Entry:
@@ -323,14 +318,30 @@ class Import(VaultHandler):
                 "An archived profile is not imported; to use it, add it again: toft vault "
                 f"add {entry.name} --platform {entry.platform}",
             )
+        profiles.check_profile_name(entry.name)
+        refuse_secret(
+            entry.environment or "",
+            "tag",
+            f'Where it came from, take its tag away: toft vault edit {entry.name} --tag "". Then '
+            "export it again.",
+        )
         checked, _ = self.check_new(
             entry,
             secret=entry.secret,
-            empty_secret_hint="Export it again with its secret, or set it here after: "
-            + profiles.set_secret(entry.name),
+            # no `vault edit`: this one is not here, and one of its name would be another
+            empty_secret_hint="Export it again with its secret, or add it here by itself: toft "
+            f"vault add {entry.name} --platform {entry.platform} --secret -",
             known=False,
         )
         return checked
+
+    def odd(self, step: _Step) -> list[Issue]:
+        """What is odd of the settings that `step` brings in (`odd_settings`), said of the name it
+        has here: the file's may be the name of another profile, which its command would change."""
+        told = self.odd_settings(step.name, step.entry.platform, step.entry.settings)
+        return [
+            replace(one, message=f"profile {step.name} needs a look: {one.message}") for one in told
+        ]
 
     def carrying(self, cat: VaultCatalog, step: _Step) -> _Step:
         """`step`, marked `carries` when it replaces a profile that has a secret with an entry

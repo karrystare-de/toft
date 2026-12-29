@@ -139,7 +139,15 @@ has a readable `size` leaves out its `bytes`, which `--json` keeps, as one with 
 does its `inputs_detail`. Control
 characters in a value show as escapes, so a value cannot break the table or recolor the
 terminal; a character the output's code page lacks (a Windows pipe) shows as its escape:
-`☃` as `\u2603`.
+`☃` as `\u2603`. On Windows a pipe gets the console's code page (`chcp`), in which `more`, `findstr`
+and PowerShell (`$x = toft docs list`) read it, and a file (`> list.txt` in cmd) the system's.
+A pipe in a notebook (`!toft docs list`), or in a task that runs hidden, gets the
+system's too, which is what Python reads. So a Python program that you start in a terminal, and that
+reads toft's output, takes `--json`, which is ASCII, or says `encoding="oem"`
+(`subprocess.run([...], capture_output=True, encoding="oem")`); `PYTHONUTF8=1` gives UTF-8 everywhere.
+
+What reads the output may leave early (`toft runs list | head -1`, `toft --help | less` that you
+quit): `toft` ends without a word, and its exit code says how the command went.
 
 `--json` prints the result contract (`ExecutionResult.to_dict()`) and nothing else on
 stdout, for scripts. A params error names the flags there too (`--n`, not `n`), as the plain
@@ -194,7 +202,7 @@ hint: See the recent runs: toft --tenant acme runs list (or name the last one: @
 | 4 | Refused permission. |
 | 5 | A partial result (its report and warnings are printed), or findings (`toft doctor`). |
 | 1 | Anything else. |
-| 130 | Interrupted (Ctrl-C). |
+| 130 | Interrupted (Ctrl-C), also while toft is still starting. |
 | 143 | Terminated (SIGTERM). |
 
 Stopped by Ctrl-C or SIGTERM, `toft` prints `interrupted` or `terminated` on stderr. After a call that
@@ -299,6 +307,8 @@ A secret can also be given as `-`: in a terminal it is then typed hidden (twice 
 of it when a private key begins there, after a comment too. A key pasted in a terminal is read
 to its last line, so none is left for the shell, and then its passphrase is asked for; either way
 the passphrase is the line after the key. (`toft.core.private_keys` tells a key's text.)
+A console that nobody sees, as a task that runs hidden has one, asks nothing: `-` is
+`NOBODY_TO_ASK` there, whose hint says to give a file (`... --passphrase - < file`).
 A pipe gives one secret only (`STDIN_USED`); an empty one is `STDIN_EMPTY`. It is read
 as UTF-8 whatever the console's code page (a UTF-8 BOM is dropped); bytes that are no UTF-8
 are `STDIN_NOT_UTF8`, never shown. Pass a secret that way, never as its value: a value on the

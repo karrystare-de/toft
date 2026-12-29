@@ -10,6 +10,7 @@ sleeps for a fixed time: each waits on a signal, bounded."""
 
 from __future__ import annotations
 
+import contextlib
 import gc
 import itertools
 import os
@@ -20,8 +21,10 @@ import pytest
 
 from toft.api import Cursor, OperationError
 from toft.contracts import Status
+from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
-from toft.dispatch import Dispatcher
+from toft.core.params import Params
+from toft.dispatch import Dispatcher, Handler, ModuleSpec, Outcome, Request
 from toft.dispatch import channel as channel_module
 from toft.dispatch import planner as planner_module
 from toft.runtimes import process as process_module
@@ -34,6 +37,7 @@ from toft_echo.handlers import Numbered
 
 from .conftest import acme, err, free, ok
 from .executor_helpers import WAIT_S, after, held, shown, temps
+from .kernels import session, specs
 
 
 def ids(table) -> list[int]:
@@ -352,6 +356,51 @@ def test_a_session_told_to_stop_between_two_batches_closes_without_a_word(d, spa
         assert shown(d, cursor)["status"] == "cancelled"
     assert found(d) == []
     after()
+
+
+BEGAN, GO = threading.Event(), threading.Event()
+
+
+class Wait(Handler):
+    """A call that ends when the test says so."""
+
+    name = "wait.go"
+    module = "wait"
+    params_cls = Params
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        BEGAN.set()
+        assert GO.wait(WAIT_S)
+        return Outcome()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="elsewhere an open file stops no deletion")
+@pytest.mark.parametrize("ends_in", ["its own thread", "the thread of its last call"])
+def test_open_files_of_cursors_hold_up_a_session_s_end_once(
+    create, process_watch, no_time, ends_in
+):
+    """Each close of a cursor discards its temp scope, and the sweep looks at what stayed."""
+    create("acme")
+    BEGAN.clear()
+    GO.clear()
+    with contextlib.ExitStack() as opened:
+        with session(modules=(*specs(), ModuleSpec("wait", ModuleConfig, (Wait,)))) as s:
+            for _ in range(2):
+                ok(s.dispatch("echo.fetch_many", n=9, batch=2, size=2))
+            for scope in (acme().temp / SCOPES).iterdir():
+                (scope / "open.txt").touch()
+                opened.enter_context((scope / "open.txt").open())
+            no_time.waited = 0.0
+            last = threading.Thread(target=s.dispatch, args=("wait.go",))
+            if ends_in != "its own thread":
+                last.start()
+                assert BEGAN.wait(WAIT_S)
+        if ends_in != "its own thread":
+            assert no_time.waited == 0
+            GO.set()
+            last.join(WAIT_S)
+        assert 1.9 < no_time.waited < 2.1
 
 
 def test_a_step_after_an_interrupt_drops_the_cursor_at_once(d, spawns):

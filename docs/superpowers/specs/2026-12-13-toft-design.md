@@ -640,6 +640,20 @@ TOFT_HOME/
 ```
 - Tenant names match `^[a-z0-9][a-z0-9_-]{0,99}$`.
 - Catalog files are created at mode 0600 in folders at mode 0700.
+- *(2026-12-29, ticket 99)* **What toft makes belongs to the person who runs it.** On Windows 0700
+  lets in SYSTEM, the administrators and the owner alone, and what a process in a terminal opened "as
+  administrator" makes belongs to the group of the administrators, which counts for nothing in an
+  ordinary terminal: one such start shut a person out of their own home. So the first thing that a
+  Dispatcher does is to have what its process makes, and what that starts makes, belong to its own
+  account (`core.paths.give_to_its_person`; a Windows that refuses it stops nothing).
+- *(2026-12-29, ticket 99)* **A closed folder is said to be one.** `FOLDER_CLOSED` (PERMISSION) names
+  the topmost folder of `TOFT_HOME` that this person may not look into, and the command that gives it
+  back: `takeown` in a terminal opened "as administrator", `sudo chown` or `chmod` elsewhere
+  (`core.paths.folder_closed`). A catalog says it, the tenant list, and the Dispatcher of an error
+  that no handler expected; storage's doctor of each scope. Before, `today` and `doctor` ended in a
+  traceback, and other commands called it a bug in toft or a full disk. Windows does not tell whose
+  a closed folder is, so there the words don't either. A path outside toft in such a folder is
+  `FOLDER_CLOSED` as the Dispatcher takes it (`OutsidePath.bound`), so no operation calls it missing.
 - A keyring entry is service `toft/<tenant>`, user the profile's id (see "Settled when it
   was built (Task 17a)").
 - Git holds fresh source only. State lives under `TOFT_HOME`, never in the repository.
@@ -1521,7 +1535,20 @@ to one tenant, an environment, and the jobs it started.
   `TOFT_TENANT`, so the console's tenant switcher keeps working. They keep using
   main's environment (the checkout's `.venv` from `uv sync`); runtimes never use it.
   `run.sh -- COMMAND` runs any other toft command with that home, so the first tenant of a new
-  folder can be made in it; the console's first-run hints name it *(ticket 46)*.
+  folder can be made in it; the console's first-run hints name it *(ticket 46)*. `run.bat` hands
+  the words of COMMAND on as they were typed (`key=value`, `a,b`, `""`), and when a double click
+  started it and it failed, its window waits for a key *(2026-12-29, ticket 99)*.
+- **How a command ends in a terminal** *(2026-12-29, ticket 99)*, in one place, `toft.__main__`:
+  - Ctrl-C is `interrupted` and exit code 130 from the first moment, also while toft is still being
+    read. Python gives another code when the press came in a text that it ran as code, as each
+    dataclass is made of one, even if the press was caught: that is taken back.
+  - A pipe that nobody reads any more (`toft ... | head -1`) ends it without a word, with the exit
+    code of the call.
+  - A pipe on Windows gets the console's code page, which `more`, `findstr` and PowerShell read it
+    in, not Python's choice, the system's. A file keeps that one, and so does a pipe that a
+    notebook's cell reads (`!toft`), or a program whose console nobody sees; PYTHONUTF8 or
+    PYTHONIOENCODING is obeyed.
+  - `-` for a secret or a text is refused in a console that nobody sees (`NOBODY_TO_ASK`).
 
 ## Storage
 
@@ -1594,7 +1621,9 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
 - `write_staged` (hidden, for main: a part of the files a job staged; see
   "`storage.write_staged`");
 - `path` (resolve for reading; `write=True` only for the owner: a module for its own scope,
-  the user for every scope no module owns), `search`;
+  the user for every scope no module owns), `search`. A file or folder that can't be opened,
+  named or found ends no search and no list of `entries`: it is left out, counted (`left_out`)
+  and named, the first three of them, with why (`FILES_LEFT_OUT`) *(2026-12-29, ticket 99)*;
 - `copy_in` (from another scope or an outside path into a scope; see "Files from outside
   toft");
 - `approve_secrets`, `run`, `uv` and the Makefile operations (see "Projects");
@@ -1655,6 +1684,11 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
     has begun among them; 0 is one it would take now. Nothing empties the trash by itself, so such an
     entry stays until somebody does. `restored_by` names the module whose `restore` brings it back:
     `storage`, `dataset` for a lake's table, or nothing for a module's own (a runtime).
+  - `emptied` and its sizes are of the entries that are wholly gone; one of which a part stays is a
+    `TRASH_NOT_EMPTIED` warning that says why *(2026-12-29, ticket 99)*. The guarded delete asks
+    Windows by the long form of each path (`\\?\`): in the trash a file lies some 40 letters
+    deeper than in its scope, so with long paths off, Windows' default, a file at 219 to 259 letters
+    went there and never out, and each gc said that it had been emptied.
   - `gc(only=[…])` takes only the entries with these ids, and of them only those that are old enough. So
     a page empties what its question named: what went to the trash while the question stood there stays,
     and one that was restored meanwhile is skipped and counted (`skipped`).
@@ -1683,7 +1717,9 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
     is there again by a level's restore: the thing stays in the trash, listed.
   - It stops no read. A catalog that is locked is read as it is after a second, a level that is only
     read is left alone, and so is a note that toft can't read.
-  - A whole scope's artifact follows when the next session opens or closes (`registration.caught_up`).
+  - A whole scope's artifact follows when the next session opens or closes (`registration.caught_up`),
+    also where the rows were committed and the note was there yet: a scanner may hold the note, and
+    toft be ended as it waits for that.
     What `dataset` does after storage's own part, in a drop or a restore of a table, its doctor
     finds, as before.
   - *Why a note and no table of the catalog (call):* a table needs a commit of its own before the
@@ -1745,9 +1781,25 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   `UNEXPECTED_ERROR`). So is one that a call meets anywhere else: the Dispatcher says it of an
   error that no handler expected. It says `DISK_FULL` and `RESOURCE_BUSY` so too *(2026-12-29,
   ticket 99)*: no room for a new folder, or a scanner that holds a temp file at its rename, was
-  called a bug in toft (`dispatch.files.refused`). Nor is an installed package that lost a file:
-  `PACKAGE_DAMAGED` (`core.packages.damaged`). No folder made for it stays: `_mkdirs` undoes what it made when one
-  fails. Core can't tell whether long paths are on, so a dry run says `would_write`.
+  called a bug in toft (`dispatch.files.refused`). What a scanner, a sync program or an indexer
+  holds for a blink is waited for wherever toft moves, replaces or deletes
+  (`core.paths.when_let_go`), two seconds at most in all of a call (`one_wait`, opened by the
+  Dispatcher), so that one that meets a thousand open files still says so at once *(2026-12-29,
+  ticket 99)*. A session's start waits for none, and its end for its own temp scopes alone, two
+  seconds in all: each command of a day starts and ends a session, and what an earlier one left
+  open would hold up each of them. A catalog is waited for at a start too, since the session can do
+  nothing without it, and so is a file that the end of a job writes over. Toft may be ended by force
+  in any such wait, so none stands where what was there is gone and what is to come is not there: a
+  copy that writes over a file gives the old one a second name right before one rename over it (a
+  copy of it, where the disk makes no such name), waits with neither done, and takes the name away
+  again (`copying.merge`); the tests end toft in each wait (`test_ended_in_a_wait.py`). Whether a
+  file was replaced is told by the staged one, which goes in the same step: so Ctrl-C, or an error,
+  between any two steps puts back just what was. That rename is Windows' own of POSIX's kind where
+  `os.replace` is refused (`scoped_paths.rename_over`): it goes over a read-only file, and over one
+  that is open and may be deleted *(2026-12-30, ticket 99)*. Nor is an installed package that lost a
+  file: `PACKAGE_DAMAGED` (`core.packages.damaged`). No folder made for it stays: `_mkdirs` undoes
+  what it made when one fails. Core can't tell whether long paths are on, so a dry run says
+  `would_write`.
 - Its report has `path`, `scope`, `rel_path`, `size`, `sha256` and `action` (`written`,
   `overwritten` or `skipped`). A skipped file reports what is on disk.
 - `dry_run=True` (Task 24a) runs the gate, the level check and `if_exists`, and the source
@@ -2193,6 +2245,14 @@ after it.
 - **Cancel *(owner)*.** `runs.cancel(run_id)` stops a running job (its worker is told to stop,
   then ended, and gone when the cancel is done) and records it as `cancelled`, as Ctrl-C does. What its worker wrote is kept as
   its log, though its kernel is gone. The console's Runs and jobs screen has the button.
+  Code in C can lose that one press and tell nobody (see the accepted gaps of Ctrl-C), and nobody is
+  there to press again: so the worker is interrupted again once the call went on for 2 s after a press
+  that was lost (`lost_a_press`): what it raised is gone, or a program keeps it and is at another step,
+  and the call is not on its way out (DuckDB's own error for a press says so as well as Python's), nor
+  has it given its result, though its log is still read *(2026-12-29, ticket 99)*. A call that is still
+  in C is not interrupted again: DuckDB hears a press and ends the work at hand first, for seconds, and
+  a second one would be raised at the first step of the clean-up *(2026-12-30, ticket 99)*. What stays
+  in C is ended after the 5 s that main has.
   A call that runs in main and waits for a program, a project's tests say, can be cancelled too, from
   another session of its own process, as the console's are: the program ends, with what it started,
   and the call fails with `CALL_CANCELLED` *(call, ticket 50)*. A cancel holds for the whole call, so
@@ -4229,7 +4289,8 @@ mode="copy", confirm=False, dry_run=False)`.
   (Windows errors 32 and 33, sharing and lock violations), and a rename refused for permission
   (a read-only drop folder, another user's; Windows error 5, access denied)
   `MOVE_NOT_PERMITTED`: no copy falls back, as the delete would fail too. Windows also says
-  access denied of a folder holding an open file, so that hint says to close such a program.
+  access denied of a folder holding an open file, so of a folder the message names both causes, and
+  the hint says first to close such a program *(2026-12-29, ticket 99)*.
   Other storage operations keep `busy_error`'s default, where 5 is busy too.
 - **A source that can't be read.** Opening or reading a source file another program holds
   open is `RESOURCE_BUSY` with `busy_error`'s hint, which names Excel (it holds a CSV it shows
@@ -4432,7 +4493,8 @@ and the end-to-end secret path are Task 17b.
   rule; `vault.edit --tag ''` makes a profile untagged. A new tag never lowers the
   classification: it becomes the stricter of the old one and the new tag's default (pass
   `--classification` to lower it). A profile whose name or settings say prod, added without a tag, is
-  told in one line what the tag does, and never refused *(2026-12-29, ticket 99)*.
+  told in one line what the tag does, and never refused *(2026-12-29, ticket 99)*. A tag that looks
+  like a token is `SECRET_IN_TEXT`, in the words that a name is refused in *(2026-12-29, ticket 99)*.
 - **Operations and tiers.** S0: `show`, `list`, `resolve`, `secret`, `secret_env`. S1: `add`,
   `edit`, `archive`. `resolve`, `secret` and `secret_env` are child-only and hidden.
   `add(name, platform, settings={}, secret=None, tag=None, connector={},
@@ -4615,7 +4677,10 @@ person using it.
   PARTIAL; the rest import. A name an active profile has is a conflict: without
   `on_conflict` the call writes nothing and fails `PROFILE_EXISTS`, listing the names (hint
   `--on-conflict skip|rename|replace`). `skip` keeps the one here; `rename` takes the first
-  `<name>-N` (N from 2) that no profile here, no entry of the file and no other rename has;
+  `<name>-N` (N from 2) that no profile here, no entry of the file and no other rename has, and
+  each warning, with its command, is of that name: the file's is another profile's here, the good
+  one *(2026-12-29, ticket 99)*. A dry run without `on_conflict` says nothing of such an entry's
+  settings, for the same reason;
   `replace` archives the one here and its artifact first (the new artifact takes its name),
   then adds the new one; if that fails, the old profile and its artifact are active again.
   *(Ruled in the final review:)* when the incoming entry needs a secret it lacks
@@ -7377,6 +7442,37 @@ does. Secrets the project asks for must be approved first (`SECRET_NOT_APPROVED`
   something before each. Of a JSON secret each password in it is one, by its name or its look. A
   line of fewer than 8 characters stays: it may be any text's. So it is wherever toft hides a
   secret: `toft.core.redact`, `parts`.
+- **A secret is hidden in whatever page the program wrote it** *(2026-12-29, ticket 99)*. `cmd`, a
+  `.bat`, Windows PowerShell 5.1 and many command-line programs write the console's page into a pipe,
+  and `Größenwahn-Käfer-77` stood on the terminal and in the log but for its three umlauts. So the
+  secret is looked for in the bytes, before they are read as text: in UTF-16, in Windows' own page, in
+  the console's (the system's OEM page, and the one that the console has now), and in cp1252, cp437 and
+  cp850 on every system, also where a write cut it in two.
+  - *Rejected:* to know the secret as it looks once it was written in one page and read in another. In
+    the text its first or last letter may be read as one with what stands beside it: in cp1252 a `ß` and
+    a closing quote are the two bytes of one UTF-8 letter. That is how it is found all the same in what a
+    task, a kit or a plugin read by itself, for toft has the bytes no more. `GrÃ¶ÃŸe` is UTF-8 that was
+    read in Windows' own page, by `open(path)` or `text=True` in a task: the most common one of all, so
+    each page that a program may write is taken with each that it may be read in, and no pair is left out
+    that nobody thought of. Its bytes are known as Python shows them too (`Gr\xc3\xb6\xc3\x9fe`), and what
+    Windows PowerShell reads of a file and writes in its console's page.
+  - A secret is looked for without the blanks and line ends about it, which tell nothing. A key in triple
+    quotes begins with a line end, as the end of every line then did: where a server serves was not said
+    before its next line came. And a key that was kept with a line end behind it was told without that.
+  - The page of the console is asked for again as the program runs, and those that were stay among them:
+    after a `chcp 852`, `cmd` goes on in the page that it began with, and what it starts does not.
+  - A document that was bound (3 million characters with umlauts) is looked for in UTF-8 alone. In every
+    page and every reading, one of 20 MB would take 2.6 GB.
+  - A page may lack a letter. Windows then writes the nearest one (`l` for `ł`), and `?` where there is
+    none; both are looked for. What is left of a short secret so may be any word's, `du?ng` of `đường`,
+    and stays: fewer than 8 characters with nothing but letters in them, or fewer than 4 that are left.
+    A secret of fewer than 4 characters is known in UTF-8 alone, as a whole word.
+  - **Whatever reads a program's output reads it with `toft.core.programs.Printed`**: `storage.run`, git,
+    uv and a project's own commands (`storage.projects.spawn`), a job's log, with what the job's
+    children write past Python into it, and the bytes that a module's code writes to `sys.stdout.buffer`.
+    `tests/unit/test_reads_programs.py` finds each place in the source that starts one and reads it.
+  - Not covered: `!dir` in a notebook's cell. IPython starts that program and JupyterLab shows what it
+    says; nothing of toft is between them, as with a `print` in a cell.
 
 ### Storage as the Makefile *(owner)*
 
@@ -8651,7 +8747,21 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
   A dry run of `create` opens each file and tests each catalog, so it names what the copy would.
   `TOFT_HOME` and `TOFT_BACKUP_DIR` may lie behind a junction, a symbolic link, a mapped or a
   `subst` drive: real paths are compared with real paths. A file that is gone by the time the copy
-  comes to it was deleted, and is no loss. **A job that has ended and waits** for a session of its
+  comes to it was deleted, and is no loss.
+  *(2026-12-29, ticket 99)* **What went from a backup since, and a name that this system can't hold,
+  are no damage either.** A restore looks through the names in `files/` before it asks for anything,
+  its dry run too (`Level.lacks`): a file that is gone is `BACKUP_NOT_WHOLE` as one that was never in
+  it, and one whose name the system can't hold (a backup of Linux with `run_10:28.log`, or two names
+  that Windows takes for one) is `NAMES_NOT_HELD_HERE`. With `incomplete` all else comes back, and
+  both are named. Before, one such log kept every other file of the level out, and was called damage.
+  What *changed* is `BACKUP_DAMAGED` as ever, `incomplete` or not. No path is made of such a name:
+  to Windows it may lead out of the folder. Of two names that are one here the backup's folder has
+  one file, that which its copy kept: the one with its hash comes back. Of two folders that differ by
+  case only the first does. The report has each thing that stays out, with why (`not_restored`), and
+  is not `whole` then; the messages name 20, and the run keeps the counts alone. `create` says which names
+  not every system holds (`NAMES_NOT_HELD_ELSEWHERE`), and is no less whole for them. A device's name
+  or a dot at the end is held by Windows' long form, so it comes back.
+  **A job that has ended and waits** for a session of its
   environment is named the same way *(with ticket 94)*: what it made is in its temp scope alone,
   which no backup copies. In an archived tenant all jobs wait; there no backup is made either
   (`TENANT_ARCHIVED`), so once it is back they are finished, or named, before anything is backed up. A full disk stops the backup before it starts,
@@ -12231,7 +12341,10 @@ was built (Task 21b)").
 - **The tests of projects and runtimes with the real uv** and the package index
   (`tests/integration/`, marked `uv`) run the same way in `.github/workflows/uv.yml`, when `storage`,
   `runtimes` or what they stand on changes. It is no required check either: an index that is away for
-  a minute would hold up every merge.
+  a minute would hold up every merge. They run on Linux; on Windows two run beside them *(2026-12-29,
+  ticket 99)*: a project that is renamed and then runs its tests, as uv's programs hold their venv's
+  folder there, and the end-to-end call in a real runtime, whose worker runs in a job object. A fault
+  of the first kind stood unseen while everything real ran on Linux alone.
 - **Unit tests need no network, no database and no driver:** they inject fake adapters or fake
   drivers and use a temporary `TOFT_HOME` (the root `conftest.py` gives every test one).
 - **Plugins.** A plugin's unit tests run in-process through an **inline executor**: the same
@@ -12241,7 +12354,7 @@ was built (Task 21b)").
 - **One end-to-end test** builds a real runtime with uv, offline, from a test plugin with no
   outside dependencies. It runs a call, and checks the result, the run history, the effects
   and that no `TOFT_*` variable reached the worker. It runs in CI (see "Settled when it was
-  built (Task 16b)").
+  built (Task 16b)"), on Linux with every other end-to-end test, on Windows in the workflow `uv`.
 - **Failure paths:**
   - a child call not in the ticket gives `NOT_GRANTED`;
   - a second envelope for a ticket is refused;

@@ -31,7 +31,7 @@ class Finding:
     def issue(self) -> Issue:
         if self.profile is None:
             return Issue(self.code, self.why, self.fix)
-        return Issue(self.code, f"profile {self.profile}: {self.why}", self.fix)
+        return Issue(self.code, f"profile {self.profile} needs a look: {self.why}", self.fix)
 
 
 class Doctor(ProfileHandler):
@@ -85,7 +85,7 @@ class Doctor(ProfileHandler):
         return [
             DoctorNote(
                 code="NO_SECRET",
-                message=f"{len(names)} profile(s) have no secret: {', '.join(names)}",
+                message=f"{len(names)} profile(s) have no secret set: {', '.join(names)}",
                 hint=f"If the system asks for one, set it: {fixes}"
                 + (" (and so on)" if len(names) > 3 else ""),
             )

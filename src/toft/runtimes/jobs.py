@@ -57,6 +57,7 @@ from typing import Any
 
 from toft.contracts import ExecutionResult, Issue, Status, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.paths import one_wait
 from toft.dispatch import Handler, HandlerContext, Outcome, Request, refuse_unless_session
 from toft.dispatch.apply import Progress
 from toft.dispatch.calls import Temp
@@ -278,8 +279,9 @@ def _told(
 
 def _discard(context: HandlerContext, job: JobReport) -> None:
     """Give the job's temp scope back: one the OS will not delete yet is this session's closing
-    sweep's."""
-    context.dispatch("storage.temp_discard", check=False, scope=job.temp_scope)
+    sweep's, and holds up no start."""
+    with one_wait(0):
+        context.dispatch("storage.temp_discard", check=False, scope=job.temp_scope)
 
 
 def _end_unbegun(context: HandlerContext, job: JobReport, last: bool) -> Finished:

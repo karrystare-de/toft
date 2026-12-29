@@ -10,7 +10,7 @@ import math
 import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TextIO
 
 from toft.api import (
     cell,
@@ -27,6 +27,7 @@ from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.arrow import as_text, lengths_said
 from toft.core.errors import ErrorCategory
 from toft.core.params import FieldInfo
+from toft.core.terminal import leads_nowhere
 
 if TYPE_CHECKING:
     import pyarrow
@@ -211,20 +212,31 @@ def render(
         data = result.to_dict()
         if value is not None:
             data["value"] = lengths_said(table_rows(value))
-        print(json_text(data))
+        say(json_text(data))
         return exit_code(result)
     report, shape = result.report, result.own_report()
     if not result.ok:  # nor a cursor's bookkeeping nor where it ran mean anything now
         report = shape = {k: v for k, v in shape.items() if k not in CURSOR_KEYS}
     if report and (value is None or preview):
-        print(plain(report, shape))
+        say(plain(report, shape))
         if none_found and result.ok and is_table(shape) and not any(shape.values()):
-            print(f"hint: {none_found}", file=sys.stderr)
+            say(f"hint: {none_found}", sys.stderr)
     if value is not None:
-        print(("\n" if preview else "") + table_text(value))
+        say(("\n" if preview else "") + table_text(value))
         if not preview and (days := _days(report)):  # stdout has the table alone, maybe no row
-            print("\n".join(days), file=sys.stderr)
+            say("\n".join(days), sys.stderr)
     return issues(result)
+
+
+def say(text: str, stream: TextIO | None = None) -> None:
+    """Print `text`. Where nobody reads it any more (`toft ... | head -1`) nothing is said: the
+    exit code still tells how the call went."""
+    stream = sys.stdout if stream is None else stream
+    try:
+        print(text, file=stream)
+    except OSError as exc:
+        if not (leads_nowhere(stream) or isinstance(exc, BrokenPipeError)):
+            raise
 
 
 def _days(report: Mapping[str, Any]) -> list[str]:
@@ -247,5 +259,5 @@ def issues(result: ExecutionResult) -> int:
     lines += [x for w in result.warnings for x in issue_lines("warning", w)]
     lines += [x for e in result.errors for x in issue_lines("error", e)]
     if lines:
-        print("\n".join(lines), file=sys.stderr)
+        say("\n".join(lines), sys.stderr)
     return exit_code(result)

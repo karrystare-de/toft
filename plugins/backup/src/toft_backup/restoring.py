@@ -22,7 +22,7 @@ from toft.core.level_backup import (
     read_secrets,
     read_settings,
 )
-from toft.core.level_copy import UNREADABLE, Skips, carry_over
+from toft.core.level_copy import UNREADABLE, Shortfall, Skips, carry_over
 from toft.core.level_swap import Unfinished
 from toft.core.personal import MISSING
 from toft.core.sizes import Progress
@@ -30,12 +30,13 @@ from toft.dispatch import Outcome, Request
 from toft_backup.base import (
     BackupHandler,
     as_typed,
-    lacking_issue,
     line,
     needed,
     now,
-    refuse_lacking,
+    refuse_short,
+    short_issues,
     skips_of,
+    with_short,
     without_them,
 )
 from toft_backup.holders import holders, in_use
@@ -79,7 +80,7 @@ class Restore(BackupHandler):
     level_may_be_gone = True
     history_keys = (
         "name", "replaced", "replaced_level", "catalogs", "files", "secrets", "without_secrets",
-        "size", "dry_run",
+        "size", "whole", "left_out", "dry_run",
     )  # fmt: skip
 
     def on_handle(self, request: Request[RestoreParams]) -> Outcome:
@@ -94,8 +95,9 @@ class Restore(BackupHandler):
             )
         level = self.level()
         backup = level.get(p.name)
+        short = level.lacks(backup)
         if not p.dry_run:
-            refuse_lacking(backup, p)
+            refuse_short(backup, short, p)
         # of no use to a restore that brings no secret back: it writes over none either
         passphrase, blob = None, None
         other: Mapping[str, Any] = {}
@@ -116,11 +118,12 @@ class Restore(BackupHandler):
         level.refuse_blocked()
         level.room_to_restore(backup)
         report = self.report(backup, level, dry_run=p.dry_run) | {"without_secrets": blob is None}
+        report = with_short(report, backup, short)
         copies = _copies_since(level, backup)
         if p.dry_run:
             busy = (Issue.from_error(in_use(found)),) if found else ()
             gone = (*_taken_off(would.report["removed"], None), *would.warnings)
-            known = (*self.of_backup(backup), *_unchecked(backup))
+            known = (*self.of_backup(backup, short), *_unchecked(backup))
             kept = _of_others(other, backup.name, aside=None)
             if blob is None:
                 logins, kept = self.logins(backup, restored=False)
@@ -148,12 +151,11 @@ class Restore(BackupHandler):
             },
         }
 
-    def of_backup(self, backup: Backup) -> tuple[Issue, ...]:
-        """What to know of the backup itself: it lacks a file, or a module that is not here
-        kept a catalog in it."""
-        m = backup.manifest
-        left = () if m.whole else (lacking_issue(backup),)
-        return (*left, *self.unknown([c.name for c in m.catalogs]))
+    def of_backup(self, backup: Backup, short: Shortfall) -> tuple[Issue, ...]:
+        """What to know of the backup itself: what of it does not come back, or that a module that
+        is not here kept a catalog in it."""
+        names = [c.name for c in backup.manifest.catalogs]
+        return (*short_issues(backup, short), *self.unknown(names))
 
     def classes(self) -> dict[str, Any]:
         return {
@@ -191,8 +193,8 @@ class Restore(BackupHandler):
         with level.restoring() as swap, level.using(backup):
             if unchecked:
                 backup = level.seal(backup)
-                refuse_lacking(backup, request.params)  # only now it is known
-            level.stage(swap, backup, classes, progress.add)
+            short = level.stage(swap, backup, classes, progress.add)
+            refuse_short(backup, short, request.params)  # what went since, or this disk alone says
             swap.close(backup.name, secrets=brings)
             if found := holders(self.context, request):  # again: nobody can come in now
                 raise in_use(found)
@@ -216,12 +218,13 @@ class Restore(BackupHandler):
             logins = (*_may_be_older(checked.copies, found_here), *logins)
         # the words first: the console's notice has the first alone, and they can wait an hour
         warnings = [
-            *gone, *self.of_backup(backup), *unchecked, *logins, *noted,
+            *gone, *self.of_backup(backup, short), *unchecked, *logins, *noted,
             *secrets.pop("warnings", ()),
             *_of_others(secrets.pop("others", {}), backup.name, aside=aside),
             *_unread(unread), *unread_through,
         ]  # fmt: skip
-        whole = not problems and backup.manifest.whole
+        whole = not problems and backup.manifest.whole and short == Shortfall()
+        report = with_short(report, backup, short)
         return Outcome(
             status=Status.SUCCESS if whole else Status.PARTIAL,
             report={**report, "replaced_level": aside, **secrets},
@@ -458,7 +461,7 @@ def _to_set(lacks: Mapping[str, str], backup: Backup, *, restored: bool) -> tupl
             "NEEDS_SECRET",
             f"{len(lacks)} profile(s) {'are' if restored else 'would be'} left without the secret "
             f"they need: {', '.join(lacks)}",
-            f"Set each one's secret: {commands}{found if backup.manifest.has_secrets else ''}",
+            f"Set the secret of each: {commands}{found if backup.manifest.has_secrets else ''}",
         ),
     )
 

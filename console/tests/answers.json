@@ -2274,7 +2274,7 @@
           "kind": "flag",
           "required": false,
           "default": "no",
-          "help": "Restore everything but the logins' passwords and keys, and ask for no passphrase: for a backup whose passphrase is lost. A login whose secret is in this computer's keyring keeps that one, and works if its user is still the backup's (toft vault test NAME); each of the others needs its secret set again.",
+          "help": "Restore everything but the logins' passwords and keys, and ask for no passphrase, for a backup whose passphrase is lost. A login whose secret is in this computer's keyring keeps that one, and works if its user is still the backup's (toft vault test NAME); each of the others needs its secret set again.",
           "choices": [],
           "secret": false,
           "confirm": false,
@@ -2290,7 +2290,7 @@
           "kind": "flag",
           "required": false,
           "default": "no",
-          "help": "Restore a backup that lacks files too: a dry run says which. What the level has of them now is kept with it.",
+          "help": "Restore a backup that lacks files too, or has names that this system can't hold: a dry run says which. What the level has of them now is kept with it.",
           "choices": [],
           "secret": false,
           "confirm": false,
@@ -4969,7 +4969,8 @@
             "runtimes": [],
             "package_stores": []
           },
-          "without_secrets": false
+          "without_secrets": false,
+          "not_restored": []
         },
         "cut": {},
         "broken": [],
@@ -5018,6 +5019,7 @@
             "package_stores": []
           },
           "without_secrets": true,
+          "not_restored": [],
           "secrets_here": [],
           "without_secret": [],
           "set_secret": [],
@@ -17272,7 +17274,7 @@
       "error": {
         "code": "SECRET_IN_SETTINGS",
         "message": "settings never hold a secret, and `token` names one",
-        "hint": "Give the credential with --secret - (typed hidden; in Python: secret=...), which the vault keeps in the OS keyring, and keep only its plain parts in the settings: --settings host=db1 --settings user=app."
+        "hint": "Give the credential with --secret - (typed hidden; in Python, the parameter `secret`), which the vault keeps in the OS keyring, and keep only its plain parts in the settings: --settings host=db1 --settings user=app."
       }
     },
     "command": {

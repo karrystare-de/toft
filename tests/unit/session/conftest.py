@@ -10,8 +10,10 @@ catalog it opens itself."""
 
 from __future__ import annotations
 
+import contextlib
+import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -174,3 +176,16 @@ def probe(monkeypatch) -> ModuleSpec:
 def home(create) -> Iterator[Path]:
     """TOFT_HOME with the tenant acme (and personal)."""
     yield create("acme")
+
+
+on_windows = pytest.mark.skipif(
+    sys.platform != "win32", reason="elsewhere an open file stops no deletion"
+)
+
+
+@pytest.fixture
+def opened(home) -> Iterator[Callable[[str], Callable[[], None]]]:
+    """`opened(scope)`: another program has a file of that temp scope open. Gives what lets go."""
+    folder = home / "tenants/acme/temp/scopes"
+    with contextlib.ExitStack() as stack:
+        yield lambda scope: stack.enter_context((folder / scope / "part-0.arrow").open("rb")).close

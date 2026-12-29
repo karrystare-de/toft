@@ -135,8 +135,8 @@ def listed_in(folder: ScopedPath, scope: str) -> list[os.DirEntry[str]]:
     try:
         with os.scandir(folder.os_path_to_read()) as listing:
             return list(listing)
-    except OSError:  # no right to it, or the disk fails
-        raise unreadable(scope) from None
+    except OSError as exc:  # no right to it, or the disk fails
+        raise unreadable(scope, exc) from None
 
 
 def _is_link(entry: os.DirEntry[str]) -> bool:
@@ -237,8 +237,8 @@ class Contents(StorageHandler):
             raise folder_missing(row.name)
         try:
             kind, held = _contents(at, LOOKED_THROUGH)
-        except OSError:  # no right to a folder in it, or the disk fails
-            raise unreadable(row.name) from None
+        except OSError as exc:  # no right to a folder in it, or the disk fails
+            raise unreadable(row.name, exc) from None
         report = {"scope_id": row.id, "kind": kind, "held": held, "more": held is None}
         return Outcome(report={**report, "looked_through": LOOKED_THROUGH})
 

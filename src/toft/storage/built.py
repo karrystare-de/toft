@@ -19,13 +19,22 @@ from toft.storage import template
 from toft.storage.catalog import ScopeRow
 from toft.storage.uv import DIST
 
+try:
+    from lzma import LZMAError
+except ImportError:  # a Python built without it: its tarfile refuses an xz by itself
+
+    class LZMAError(Exception): ...
+
+
 IN_BUILD = "ENV_FILE_IN_BUILD"
 SDISTS = (".tar.gz", ".tgz", ".tar.bz2", ".tar.xz")
 WHEELS = (".whl", ".zip", ".egg")
 SHOWN = 5  # names in one message
 # an older sdist of this size is unpacked in a moment for its names; the doctor passes over others
 QUICK = 20 * 1024 * 1024
-_NO_ARCHIVE = (OSError, EOFError, ValueError, tarfile.TarError, zipfile.BadZipFile, zlib.error)
+_NO_ARCHIVE = (
+    OSError, EOFError, ValueError, tarfile.TarError, zipfile.BadZipFile, zlib.error, LZMAError
+)  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -111,7 +120,7 @@ def older(row: ScopeRow, files: ScopedPath) -> tuple[list[str], Issue | None]:
     said = "; ".join(f"{DIST}/{one.name} holds {_named(one.files)}" for one in found[:SHOWN])
     issue = Issue(
         IN_BUILD,
-        f"what a build of {row.name} left holds settings and secrets: {said}",
+        f"settings and secrets are in what a build of {row.name} left: {said}",
         "Delete it in the project's folder, and give it to nobody. If somebody has it, change each "
         f"secret in it where it is used. {_keep_out(row)}",
         ErrorCategory.CONFLICT,
