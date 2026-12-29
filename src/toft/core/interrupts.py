@@ -48,7 +48,7 @@ In a call two presses are still lost, and the person has to press again: one tha
 drops and tells nobody, such as the `close()` that Python calls for a file object which nobody
 holds any more; and, once the work has put a hook of its own in place of `_ignored`, one that
 comes while that hook runs, or that it does not tell the hook it found. Nobody presses again for a
-job, so its worker does, for as long as the job goes on and answers none (`answers_a_press`).
+job, so its worker does, but only where the first press was lost (`lost_a_press`).
 
 Python's own `threading` knows none of this. Where the main thread waits for another one, it does
 so with an `UnbrokenEvent`, and it starts one with `start_thread`.
@@ -67,6 +67,7 @@ import signal
 import sys
 import threading
 import time
+import weakref
 from collections.abc import Callable, Iterator, Mapping
 from contextvars import ContextVar
 from inspect import CO_ASYNC_GENERATOR, CO_COROUTINE, CO_GENERATOR
@@ -105,6 +106,19 @@ class _Dropped(NamedTuple):
     burst_ends: float = 0.0  # 0: none has begun, or it rests after one
 
 
+class _Mark:
+    """On what a press raised (its `toft_mark`): it goes when that does."""
+
+
+class _Raised(NamedTuple):
+    """The last press that was raised, for another thread: `lost_a_press`."""
+
+    at: float
+    steps: Mapping[int, int]  # where the main thread was then: `_steps`
+    mark: weakref.ref[_Mark]
+
+
+_raised: _Raised | None = None
 _answers: dict[int, _Answer] = {}  # what a signal does when nothing is finishing
 _waiting: dict[int, BaseException | None] = {}  # the signals that came meanwhile: `raises`
 _dropped: dict[int, _Dropped] = {}
@@ -176,10 +190,25 @@ def start_thread(thread: threading.Thread) -> None:
     thread.start()
 
 
+def lost_a_press(since: float) -> bool:
+    """Whether the press made at `since` (`time.perf_counter()`) was raised in the main thread and
+    is lost: the call goes on as if none had come. For the thread that presses for somebody who is
+    not there to press again.
+
+    It was raised, or it would still come. It was dropped, by C code or by an `except`, so what it
+    raised is gone; or a program keeps that, and the main thread has gone on to another step. While
+    DuckDB, say, first ends the work at hand, neither is so. Nor is anything on its way out."""
+    last = _raised
+    if last is None or last.at < since or answers_a_press():
+        return False
+    frame = sys._current_frames().get(threading.main_thread().ident or 0)
+    goes_on = frame is not None and last.steps.get(id(frame)) != frame.f_lasti
+    return last.mark() is None or goes_on
+
+
 def answers_a_press() -> bool:
     """Whether the main thread is on its way out after a press, in an `except`, a `finally` or an
-    `__exit__`. For the thread that presses for somebody who is not there to press again: where
-    this is so, the press was not lost."""
+    `__exit__`."""
     exc = sys._current_exceptions().get(threading.main_thread().ident or 0)
     seen: set[int] = set()  # a program may tie them into a ring
     while exc is not None and id(exc) not in seen:
@@ -289,6 +318,7 @@ def _pressed(signum: int, frame: FrameType | None) -> None:
 def _answer(signum: int, frame: FrameType | None, again: BaseException | None) -> None:
     """Answer the press `signum` at `frame`: let it wait, or raise what it raised before
     (`again`). Else do what the signal did before `_pressed` was put in its place."""
+    global _raised
     try:
         if _waits(frame):
             _waiting[signum] = _waiting.get(signum) or again
@@ -300,6 +330,8 @@ def _answer(signum: int, frame: FrameType | None, again: BaseException | None) -
         waits = {} if again is None else _answered(again).waits
         answered = _Answered(signum, time.perf_counter(), _steps(sys._getframe()), waits)
         exc.toft_answered = answered  # type: ignore[attr-defined]
+        exc.toft_mark = mark = _Mark()  # type: ignore[attr-defined]
+        _raised = _Raised(answered.raised, _steps(frame), weakref.ref(mark))
         raise
     finally:
         del again  # its traceback holds this

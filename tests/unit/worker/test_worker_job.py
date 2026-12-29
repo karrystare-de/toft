@@ -10,6 +10,7 @@ import io
 import os
 import subprocess
 import sys
+import threading
 import time
 import warnings
 from pathlib import Path
@@ -297,7 +298,8 @@ def test_a_job_that_cleans_up_after_its_press_is_not_pressed_again(
     def cleans_up(seconds: float) -> None:
         ask_to_stop(ticket.temp)
         try:
-            time.sleep(10)
+            while True:
+                time.sleep(0.01)
         finally:
             ends = time.monotonic() + 0.5
             while time.monotonic() < ends:
@@ -310,6 +312,64 @@ def test_a_job_that_cleans_up_after_its_press_is_not_pressed_again(
     (error,) = served(ticket).outcome.errors
     assert "KeyboardInterrupt" in error.message
     assert asked and not any(asked)
+
+
+def test_a_job_in_a_long_query_cleans_up_whole(probe_here, make_ticket, monkeypatch):
+    """DuckDB hears the press, and ends the work at hand first. One that came again meanwhile would
+    be raised at the first step of the clean-up."""
+    import duckdb
+
+    probe = importlib.import_module("toft_probe")
+    done: list[str] = []
+
+    def works(seconds: float) -> None:
+        con = duckdb.connect()
+        con.execute("SET threads = 2")
+        threading.Timer(0.2, ask_to_stop, (ticket.temp,)).start()
+        try:
+            con.execute(LONG_QUERY).fetchall()
+        finally:
+            ends = time.monotonic() + 0.5
+            while time.monotonic() < ends:
+                time.sleep(0.01)
+            done.append("whole")
+
+    monkeypatch.setattr(probe, "time", SimpleNamespace(sleep=works, monotonic=time.monotonic))
+    monkeypatch.setattr(worker_main, "STOP_POLL_S", 0.02)
+    monkeypatch.setattr(worker_main, "PRESS_AGAIN_S", 0.1)
+    ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
+    (error,) = served(ticket).outcome.errors
+    assert done == ["whole"] and "RuntimeError" in error.message
+
+
+# its parts take some tenths of a second each, and DuckDB looks for a press between two of them
+LONG_QUERY = """SELECT count(*) FROM (
+    SELECT a.range r FROM range(60000) a, range(800) b WHERE (a.range * b.range) % 7 = 3
+) WHERE r % 11 = 3"""
+
+
+def test_a_job_that_goes_on_after_its_press_is_pressed_again(probe_here, make_ticket, monkeypatch):
+    """Its loop took the press for one file's error, and went on with the next one at the same
+    line."""
+    probe = importlib.import_module("toft_probe")
+    presses: list[float] = []
+
+    def takes_two(seconds: float) -> None:
+        ask_to_stop(ticket.temp)
+        ends = time.monotonic() + 5
+        while len(presses) < 2 and time.monotonic() < ends:
+            try:
+                time.sleep(0.01)
+            except KeyboardInterrupt:
+                presses.append(time.monotonic())
+        (Path(ticket.temp) / "go").touch()  # what the probe waits for
+
+    monkeypatch.setattr(probe, "time", SimpleNamespace(sleep=takes_two, monotonic=time.monotonic))
+    monkeypatch.setattr(worker_main, "STOP_POLL_S", 0.02)
+    monkeypatch.setattr(worker_main, "PRESS_AGAIN_S", 0.3)
+    ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
+    assert served(ticket).outcome.errors == ()
+    assert len(presses) == 2 and presses[1] - presses[0] > 0.25
 
 
 def test_a_job_that_answered_is_not_pressed_as_its_log_drains(

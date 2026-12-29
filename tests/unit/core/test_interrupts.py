@@ -30,6 +30,7 @@ from toft.core.interrupts import (
     committed,
     finishes,
     interruptible,
+    lost_a_press,
     pressed_again,
     say_committed,
     start_thread,
@@ -1725,6 +1726,78 @@ def test_another_thread_sees_that_a_press_is_answered():
     except OSError:
         assert not seen()
     assert not seen()
+
+
+@pytest.mark.parametrize(
+    ("taken_by", "lost"),
+    [("a clean-up", False), ("an except", True), ("an except that keeps it", True)],
+)
+def test_another_thread_sees_that_a_press_is_lost(taken_by, lost):
+    """What presses for a person does it again only then."""
+    kept: list[BaseException] = []
+
+    def seen(since: float) -> bool:
+        with ThreadPoolExecutor(1) as other:
+            return other.submit(lost_a_press, since).result()
+
+    @finishes
+    @interruptible
+    def works() -> bool:
+        assert not seen(since)  # none has come
+        try:
+            _thread.interrupt_main()
+            while True:
+                time.sleep(0.001)
+        except KeyboardInterrupt as press:
+            if "keeps" in taken_by:
+                kept.append(press)
+            if taken_by == "a clean-up":
+                return seen(since)
+        return seen(since)
+
+    since = time.perf_counter()
+    assert works() is lost
+    assert not seen(time.perf_counter())  # nor is one that is made now
+
+
+def test_a_press_that_duckdb_has_heard_is_not_lost():
+    """It ends the work at hand before it says so: another one would come in the clean-up."""
+    import duckdb
+
+    con = duckdb.connect()
+    con.execute("SET threads = 2")
+    looked: list[bool] = []
+    over = threading.Event()
+
+    def presses() -> None:
+        time.sleep(0.2)
+        since = time.perf_counter()
+        _thread.interrupt_main()
+        while not over.wait(0.01):
+            looked.append(lost_a_press(since))
+
+    query = """SELECT count(*) FROM (
+        SELECT a.range r FROM range(60000) a, range(600) b WHERE (a.range * b.range) % 7 = 3
+    ) WHERE r % 11 = 3"""
+
+    @finishes
+    @interruptible
+    def works() -> None:
+        try:
+            con.execute(query).fetchall()
+        finally:
+            over.set()
+
+    watch = threading.Thread(target=presses)
+    watch.start()
+    try:
+        with pytest.raises((RuntimeError, KeyboardInterrupt)):
+            works()
+    finally:
+        over.set()
+        watch.join()
+        con.close()
+    assert looked and not any(looked)
 
 
 def test_duckdb_answers_a_press_with_an_error_of_its_own():

@@ -2236,9 +2236,13 @@ after it.
   then ended, and gone when the cancel is done) and records it as `cancelled`, as Ctrl-C does. What its worker wrote is kept as
   its log, though its kernel is gone. The console's Runs and jobs screen has the button.
   Code in C can lose that one press and tell nobody (see the accepted gaps of Ctrl-C), and nobody is
-  there to press again: so the worker is interrupted again after 2 s, unless the call is on its way
-  out by then (`answers_a_press`; DuckDB's own error for a press says so as well as Python's), or has
-  given its result, though its log is still read *(2026-12-29, ticket 99)*.
+  there to press again: so the worker is interrupted again once the call went on for 2 s after a press
+  that was lost (`lost_a_press`): what it raised is gone, or a program keeps it and is at another step,
+  and the call is not on its way out (DuckDB's own error for a press says so as well as Python's), nor
+  has it given its result, though its log is still read *(2026-12-29, ticket 99)*. A call that is still
+  in C is not interrupted again: DuckDB hears a press and ends the work at hand first, for seconds, and
+  a second one would be raised at the first step of the clean-up *(2026-12-30, ticket 99)*. What stays
+  in C is ended after the 5 s that main has.
   A call that runs in main and waits for a program, a project's tests say, can be cancelled too, from
   another session of its own process, as the console's are: the program ends, with what it started,
   and the call fails with `CALL_CANCELLED` *(call, ticket 50)*. A cancel holds for the whole call, so

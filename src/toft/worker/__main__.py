@@ -71,6 +71,7 @@ import platform
 import re
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from importlib import metadata
 from typing import IO, Any
@@ -85,7 +86,7 @@ from toft.contracts import (
     Ticket,
 )
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.interrupts import answers_a_press, start_thread
+from toft.core.interrupts import lost_a_press, start_thread
 from toft.core.packages import normal
 from toft.core.processes import kill_group
 from toft.core.redact import StreamScrubber
@@ -114,7 +115,7 @@ _REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")  # a requirement's
 _EXTRA = re.compile(r"\bextra\s*==")  # its marker names an extra
 NO_MODULE_SPEC = "NO_MODULE_SPEC"  # in --doctor's `failed`: a plugin whose MODULE is no spec
 STDIN_GRACE_S = 5.0  # how long a cursor's worker may take to close once stdin has ended
-PRESS_AGAIN_S = 2.0  # how long after it told a job to stop it does so again, if that was lost
+PRESS_AGAIN_S = 2.0  # how long a job that lost its press goes on, until it is told to stop again
 STOP_POLL_S = 0.2  # how often a job's worker looks whether it was told to stop
 LOG_IDLE_S = 0.2  # how long a job's log waits for more before its whole lines go on
 LOG_DRAIN_S = 5.0  # how long the log waits for what a job's child processes still write
@@ -431,7 +432,9 @@ class _LogScrubber(threading.Thread):
 def _watch_stop(temp: ScopedPath, ended: threading.Event) -> None:
     """Watch, on a thread of its own, whether the job was told to stop (its temp scope's
     stop file, `toft runs cancel`); once it is, interrupt the call, as Ctrl-C would. Code in C can
-    lose such a press and tell nobody: where the call goes on, it is interrupted again."""
+    lose such a press and tell nobody: a call that goes on after it is interrupted again. One that
+    is still in C is not: it hears the first press, or none, and a second one would come in the
+    clean-up after it."""
 
     def watch() -> None:
         while not ended.wait(STOP_POLL_S) and not stop_asked(temp):
@@ -440,9 +443,11 @@ def _watch_stop(temp: ScopedPath, ended: threading.Event) -> None:
             return
         print("toft worker: told to stop: the call is interrupted", file=sys.stderr)
         while not ended.is_set():
-            if not answers_a_press():
-                _thread.interrupt_main()
-            ended.wait(PRESS_AGAIN_S)
+            pressed = goes_on = time.perf_counter()  # since when: for as long as it is lost
+            _thread.interrupt_main()
+            while time.perf_counter() - goes_on < PRESS_AGAIN_S and not ended.wait(STOP_POLL_S):
+                if not lost_a_press(pressed):
+                    goes_on = time.perf_counter()
 
     threading.Thread(target=watch, name="toft-stop-watch", daemon=True).start()
 
