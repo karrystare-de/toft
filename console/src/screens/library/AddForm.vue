@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Files that are to be added: dropped, picked, or named by a path. Each says what adding it would
 // do before anything is sent: which is here already, which is too large, and which title is taken.
-import { computed, nextTick, onMounted, ref, useId, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, ref, useId, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { inLevel, post } from '../../api'
 import { useOneAtATime } from '../../changes'
@@ -32,17 +32,24 @@ const props = defineProps<{ level: string; files: readonly File[]; folders: read
 /** `begun`: some are on their way. */
 const emit = defineEmits<{ begun: []; done: [] }>()
 const router = useRouter()
+const adding = useAdding(props.level, (file) => now.titles[file])
+const { rows, going, limit, failure, looking, over } = adding
+const place = useTemplateRef<{ waits: () => string; focus: () => void }>('place')
 // not the files: they are given again, and each then has the title that was typed for it
 const form = useForm({
   level: props.level, form: 'library.add', name: 'files to add', begins: () => ({ source: '', tags: '', titles: {} as Record<string, string> }), close: () => undefined, first: () => null,
+  holds: (): string[] => [...rows.value.map(fileOf), place.value?.waits() ?? ''].filter(Boolean),
 })
 const { now } = form
-const adding = useAdding(props.level, (file) => now.titles[file])
-const { rows, going, limit, failure, looking, over } = adding
+watch(() => now.titles, (titles, had) => { // it says another one: a file that is in it already has the title of that
+  adding.retitleAll(rows.value.filter((row) => titles[fileOf(row)] !== had[fileOf(row)]))
+})
+watch(() => rows.value.length > 0, (is) => { if (is) form.meetsFirst() })
+/** What was typed and does not show, as it is for files that are not given yet. */
+const told = computed(() => (now.source || now.tags ? rows.value.length : rows.value.some((row) => now.titles[fileOf(row)] !== undefined)) ? null : 'Give the files again: what you typed for them is filled in then.')
 const library = computed(() => `${visible(labelOf(props.level))}’s library`)
 
 const box = useTemplateRef('box')
-const place = useTemplateRef('place')
 const folders = ref<readonly string[]>(props.folders)
 const id = useId()
 const titleOf = (row: Row) => box.value?.querySelector<HTMLInputElement>(`[id="${id}-${row.key}"]`)
@@ -109,8 +116,15 @@ async function add(): Promise<void> {
     asking.value = next.size
     return
   }
-  void addFiles(props.level, adding.files(), details.value, rows.value.length - going.value.length, (made) => router.push(pageIn(props.level, 'library', made)))
-  form.forget()
+  const [files, said, left] = [adding.files(), details.value, rows.value.length - going.value.length]
+  const again = form.letGo()
+  void addFiles(props.level, files, said, {
+    left, open: (made) => router.push(pageIn(props.level, 'library', made)),
+    back(refused) {
+      const its = refused.map(({ name, bytes, from }) => fileOf({ name, bytes, path: typeof from === 'string' ? from : null }))
+      return again(its, (typed) => ({ ...typed, titles: Object.fromEntries(Object.entries(typed.titles ?? {}).filter(([file]) => its.includes(file))) })) === 'kept'
+    },
+  })
   emit('begun')
 }
 function answer(yes: boolean): void {
@@ -129,7 +143,7 @@ const moved = computed(() => going.value.some((row) => row.move))
   <FormBox :title="`Add files to ${library}`" class="adding" @cancel="emit('done')">
     <div ref="box" class="stack">
       <p class="muted">{{ moved ? 'Each is kept once in toft. What you move goes from where it is.' : 'Each is copied into toft and kept once. The originals stay where they are.' }}</p>
-      <KeptHere :form="form" />
+      <KeptHere :form="form" :told="told" />
       <GivePlace ref="place" :level="level" of="library.add" :look="adding.takePath" @take="take" />
       <p v-if="folders.length" class="small waits" role="alert">
         {{ folders.map((name) => `“${visible(name)}”`).join(', ') }} {{ folders.length === 1 ? 'is a folder' : 'are folders' }}: open {{ folders.length === 1 ? 'it' : 'them' }} and drop the files in {{ folders.length === 1 ? 'it' : 'them' }}.

@@ -351,7 +351,7 @@ const said = computed(() => {
 
 <template>
   <dialog
-    ref="box" class="palette" aria-label="Search and commands" @cancel.prevent="emit('close')"
+    ref="box" class="palette" aria-label="Search and commands" @cancel.self.prevent="emit('close')"
     @click.self="emit('close')"
   >
     <div class="palette-field">

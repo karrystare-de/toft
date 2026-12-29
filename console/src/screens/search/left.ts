@@ -30,6 +30,7 @@ export function useLeft(level: string, at: readonly string[], saved?: string | n
   const all = inject(LEFT, new Map() as Kept)
   const key = JSON.stringify([level, at, saved ?? null])
   return {
+    at: key,
     now: () => all.get(key)?.values ?? {},
     keep(values) {
       if (Object.keys(values).length) all.set(key, { values, isSent: false })

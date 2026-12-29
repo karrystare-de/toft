@@ -4,8 +4,8 @@
 import KeyButton from '../../components/KeyButton.vue'
 import { useOwnKeys } from '../../keys'
 import ArtifactPicker from '../artifacts/ArtifactPicker.vue'
+import type { Picked as One } from '../artifacts/picked'
 
-interface One { id: string; name: string; type: string; read_only: boolean }
 defineProps<{
   level: string; making: string | null
   /** What its field, its button and that button before anything is picked say; and the other one. */

@@ -347,6 +347,9 @@ address for good, stop the console and delete `console.json`.
     is no next one: you type on in it, and `Enter` saves the rest.
   - *Somebody else changed the same meanwhile:* the form shows what it says now beside yours. A title, a day, a
     source and a profile are saved over it, and the notice says what was there.
+  - *Files that toft refused* are given again: **Add files** then has the titles, the source and the tags that you
+    typed for them. They never go to other files by themselves. When the form has another file in it, they
+    wait beside it as "Not done, and still here", until you press **Put it in the form** or **Discard**.
 - **What you type is kept as a draft too,** where it is a task's description, a new task or initiative,
   an initiative's goal and days, an artifact's description or a table's note: as a draft, two seconds
   after a letter. `Esc`, another page, a reload and a stopped console keep it, and nothing of it is
@@ -519,7 +522,9 @@ address for good, stop the console and delete `console.json`.
   level that failed. An operation the console never runs says so, with the command to type.
 - **Change and run again**, beside it, always opens that form, with what the run was given filled in,
   and starts nothing before you run it: change a date and run it. What run history did not keep is
-  empty there, and says why. The last runs on an operation's page, on Tools, have it too. No form
+  empty there, and says why. What you typed there before and did not run is there again, and it says so;
+  **Start over** has what the run had. A **Re-run** that opens a form keeps what you type in that form the same
+  way, and neither has what you typed in the other. The last runs on an operation's page, on Tools, have it too. No form
   shows the rows of a cursor, so neither button can be pressed for the run of a text on the Scratch
   page. It says to put the text in the box there again, where production is asked about. That of a
   saved query, or of a lake's table, names the page to run it on.

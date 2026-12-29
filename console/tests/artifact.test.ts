@@ -277,6 +277,57 @@ describe('a change', () => {
     expect(notice(page)).toContain('Linked sales depends_on dwh-it (artifacts.link).')
     expect(focused()).toContain('Add link')
   })
+  describe('one that was picked and left', () => {
+    const OTHER = REAL.artifacts.artifacts.find((one) => one.id !== ID) as { id: string; name: string }
+    const field = (page: Page, label: string) => page.the('input', label) as HTMLInputElement
+    /** A server that has another name for it by then; it finds none by what was typed before. */
+    const renamed = (more: Answers) => show({
+      ...more, [`${LEVEL}/artifacts/${OTHER.id}`]: { ...linked, artifact: { ...linked.artifact, id: OTHER.id, name: 'its new name' } },
+      [`${LEVEL}/search`]: { artifacts: [], more: false },
+    })
+    async function pickAndLeave(page: Page, key: string, label: string): Promise<void> {
+      await page.press(key)
+      await page.press('Enter')
+      expect(field(page, label).value).toBe(OTHER.name)
+      await page.press('Escape')
+      await later(1000)
+      await page.press(key)
+      await settled()
+    }
+    it.each([
+      ['supersedes it', 'Alt+S', 'What supersedes it', 'status', 'sales is superseded by its new name (artifacts.set_status).'],
+      ['is linked to', 'Alt+L', 'Link target', 'link', 'Linked sales related_to its new name (artifacts.link).'],
+    ])('is called as it is by now, where it %s', async (_, key, label, verb, says) => {
+      const page = await renamed(changes(`artifacts/${ID}/${verb}`))
+      await pickAndLeave(page, key, label)
+      expect(field(page, label).value).toBe('its new name')
+      expect(page.all('.picker [role=listbox]')).toEqual([]) // nothing is to be picked: no line says that there is none
+      await page.press('Enter')
+      expect(did(page)).toMatchObject([[`artifacts/${ID}/${verb}`, { [verb === 'link' ? 'target' : 'superseded_by']: OTHER.id }]])
+      expect(notice(page)).toContain(says)
+    })
+    it('is not taken before its name of now is there, and is as it was when that can not be read', async () => {
+      let say: ((answer: object) => void) | undefined
+      const page = await show({ ...changes(`artifacts/${ID}/status`), [`${LEVEL}/artifacts/${OTHER.id}`]: () => new Promise((answer) => { say = answer }) })
+      await pickAndLeave(page, 'Alt+S', 'What supersedes it')
+      await page.press('Enter')
+      expect(did(page)).toEqual([])
+      say?.(refused(404, 'ARTIFACT_NOT_FOUND', 'there is none', 'Look.'))
+      await settled()
+      expect(field(page, 'What supersedes it').value).toBe(OTHER.name)
+      await page.press('Enter')
+      expect(did(page)).toEqual([[`artifacts/${ID}/status`, { status: 'superseded', superseded_by: OTHER.id }]])
+    })
+    it('is picked no more once its field was emptied', async () => {
+      const page = await show(changes(`artifacts/${ID}/status`))
+      await page.press('Alt+S')
+      await page.press('Enter')
+      await page.fill('What supersedes it', '')
+      expect(field(page, 'What supersedes it').value).toBe('')
+      await page.click(page.the('.form-row button', 'Supersede'))
+      expect(did(page)).toEqual([])
+    })
+  })
   it('removes a link of its owner, and not one a module wrote', async () => {
     const [mine] = linked.links.filter((link) => link.name === 'raw')
     const page = await show({

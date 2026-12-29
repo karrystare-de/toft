@@ -22,6 +22,8 @@ defineProps<{
   names?: Record<string, string>
   /** What it is of is a draft on the server, which has a line of its own (`DraftLine.vue`). */
   drafted?: boolean
+  /** What it says of them in place of that they are filled in, where nothing of it is to be seen yet. */
+  told?: string | null
   /** The form says itself what was changed under it. */
   knows?: boolean
 }>()
@@ -41,7 +43,8 @@ function words({ now, was }: Aside): string {
 
 <template>
   <span v-if="form.isBack && form.isTyped" class="row tight small kept-here">
-    <span>Filled in as you left it{{ form.lacks ? ', but for what is typed hidden: type that again' : '' }}.</span>
+    <span v-if="told">{{ told }}</span>
+    <span v-else>Filled in as you left it{{ form.lacks ? ', but for what is typed hidden: type that again' : '' }}.</span>
     <KeyButton v-if="!drafted" alike small @press="form.startOver?.()">Start over</KeyButton>
   </span>
   <span v-for="{ field, there } in knows ? [] : form.newer ?? []" :key="field" class="row tight small changed-since" role="alert">

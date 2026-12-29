@@ -508,8 +508,22 @@ Its server part comes first: "Add a screen" in the server's README. Then:
     so the browser asks before a reload. A notice says that it is kept, with **Discard**. The cursor is at its
     end then, and at the end of a refused one that is put in the form, so the next letter goes on in it. Only a
     text that was sent, or the one that a thing has, is picked for the next letter to take its place.
-  - *A secret is not kept*, and the form says so: type it in a `HiddenInput`, whose `field` says which one it is.
-    The other fields stay. One that is on its way goes from the page with its answer.
+  - *A form that is opened in two ways is two forms.* What was typed in one is found by its address alone
+    (`addressOf`): the level, `form` and `of`, or where its store keeps it (`at`). "Re-run" and "Change and run
+    again" have each what was typed there before. Where that is shown no sentence says that it is the run's, the
+    file's or the preset's. `twoways.test.ts` has such pairs; `pressed.test.ts` opens every small form there is, and
+    finds two that share an address.
+  - *What goes its way in parts*, as files that are copied one after the other, has what was typed for the refused ones
+    again (`letGo`): their titles, the source and the tags. The files are given again. A form that has something in
+    it beside its fields says what (`holds`): what was typed for other files goes in only when its reader puts it
+    there, and waits beside until then. A form that stays open once what it was sent for is done keeps what is typed
+    next as any other.
+  - *A thing that was picked* is called by its name of now when the form is opened again (`useNameNow`), there and in the
+    notice.
+  - *A dialog hears its own `cancel` alone* (`@cancel.self`): a file picker that is closed with nothing picked says it
+    too, and it goes up to the dialog. `cancels.test.ts` finds one that hears any.
+  - *A secret is not kept*, and the form says so when one was typed, and only then: type it in a `HiddenInput`, whose
+    `field` says which one it is. The other fields stay. One that is on its way goes from the page with its answer.
   - *A form that changes something* keeps with each field what the thing had when its reader began (`was`), and never
     what was sent. When the thing says something else by now the form shows that beside it (`newer`), and the
     fields that nobody typed in follow.

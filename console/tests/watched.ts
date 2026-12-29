@@ -2,6 +2,7 @@
 // without doing it. A test that wants it mocks `src/keys` with `watching`.
 import { getCurrentInstance, onBeforeUnmount, onMounted } from 'vue'
 import type { Act } from '../src/acts'
+import type * as Forms from '../src/forms'
 import type * as Keys from '../src/keys'
 
 export interface Registered { file: string; act: Act; can: () => boolean; button?: () => Element | null | undefined; does?: () => string }
@@ -50,6 +51,21 @@ export function watching(real: typeof Keys): typeof Keys {
       real.usePartKeys(part)
       parts.add(one)
       onBeforeUnmount(() => parts.delete(one))
+    },
+  }
+}
+
+/** The small forms that are there now: where each keeps what is typed in it, and what it is made of. */
+export const forms = new Set<{ file: string; address: string; at: () => Element | null }>()
+export function watchingForms(real: typeof Forms): typeof Forms {
+  return {
+    ...real,
+    useForm: (told) => {
+      const me = getCurrentInstance() as unknown as Me & { proxy: { $el: Node } | null }
+      const one = { file: fileOf(me), address: real.addressOf(told), at: () => { const its = me.proxy?.$el; return its instanceof Element ? its : its?.parentElement ?? null } }
+      onMounted(() => forms.add(one))
+      onBeforeUnmount(() => forms.delete(one))
+      return real.useForm(told)
     },
   }
 }

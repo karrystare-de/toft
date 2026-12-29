@@ -138,7 +138,7 @@ followLost(() => !!finished.value, () => (cards.finished.value ?? notes.value)?.
     <div class="week-parts">
       <div class="week-main">
         <FinishedCard v-if="of && finished" ref="finished" :level="level" :week="of.week" :finished="finished" :goes-on="!of.over" :fixed="stopped" />
-        <OpenCard v-else ref="open" :level="level" :part="parts.open" :today="today" :making="making" :making-of="makingOf" :plan="plan" :file="file" @drop="drop" @remove="remove" />
+        <OpenCard v-else ref="open" :level="level" :week="of?.week ?? ''" :part="parts.open" :today="today" :making="making" :making-of="makingOf" :plan="plan" :file="file" @drop="drop" @remove="remove" />
         <DoneCard ref="done" :level="level" :part="parts.done" :today="today" />
       </div>
       <div class="week-side">

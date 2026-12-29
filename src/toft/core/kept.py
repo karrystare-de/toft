@@ -108,7 +108,7 @@ class Kept:
 def read_back(cls: type[Params], record: Mapping[str, Any]) -> Kept | None:
     """What `record`, history's params of a call, gives of `cls`, the params of its operation;
     None when the params were too long to be kept at all."""
-    if record.get("truncated") is True and record.keys() == {"truncated", "bytes"}:
+    if _is_too_long(record):
         return None
     hints, fields = field_types(cls), {f.name: f for f in dataclasses.fields(cls)}
     kept = Kept(
@@ -138,6 +138,19 @@ def read_back(cls: type[Params], record: Mapping[str, Any]) -> Kept | None:
             kept.dropped[day] = Dropped(Why.DAY)
     added = [name for name in added if name not in kept.dropped]
     return dataclasses.replace(kept, added=tuple(added), inner=tuple(inner))
+
+
+def holds_back(cls: type[Params], record: Mapping[str, Any]) -> bool:
+    """Whether `record`, history's params of a call of `cls`, lacks a value that the call had:
+    another call may have the same one then. A field that was given nothing (`<0 not recorded>`)
+    lacks none."""
+    given = {name: value for name, value in record.items() if value not in _SAID_NOTHING}
+    return _is_too_long(record) or bool(marks(cls, given))
+
+
+def _is_too_long(record: Mapping[str, Any]) -> bool:
+    """Whether it says only how long the params were, as they were too long to be kept."""
+    return record.get("truncated") is True and record.keys() == {"truncated", "bytes"}
 
 
 def with_words(

@@ -21,6 +21,7 @@ const there = ref('Plan') // what the thing says that the form changes
 const of = ref('one')
 const level = ref('acme')
 const typesOn = ref(false) // it changes the text of one thing
+const stays = ref(false) // it is open still when what it was sent for is done
 const hides = ref('') // what the thing itself says in the field that is typed hidden
 interface Says { title: string; about: string; kind: string; secret: string }
 let store: Store<Says> | undefined // where the form keeps it, when that is not with the others
@@ -31,7 +32,7 @@ const Form = defineComponent({
   setup(_, { emit }) {
     const form = useForm({
       level: level.value, form: 'a.form', of: of.value, typesOn: typesOn.value, store, name: 'a new thing',
-      begins: () => ({ title: there.value, about: '', kind: 'note', secret: hides.value }), close: () => { emit('close') },
+      begins: () => ({ title: there.value, about: '', kind: 'note', secret: hides.value }), close: () => { if (!stays.value) emit('close') },
     })
     const { now } = form
     says = now
@@ -66,7 +67,7 @@ afterEach(() => {
   sent.length = 0
   there.value = 'Plan'
   of.value = 'one'
-  typesOn.value = false
+  typesOn.value = stays.value = false
   store = undefined
   level.value = 'acme'
   document.body.replaceChildren()
@@ -277,6 +278,20 @@ describe('what is sent', () => {
     sent[0]?.said(failure('it is taken'))
     await later(0)
     expect(document.activeElement).toBe(field('secret'))
+  })
+  it('is kept of the next one too, in a form that stays when the first is done', async () => {
+    stays.value = true
+    await begin()
+    await type('title', 'First')
+    await press('Ctrl+Enter')
+    sent[0]?.said(true)
+    await later(0)
+    expect(values()[0]).toBe('Plan')
+    await type('title', 'Second')
+    await press('Escape')
+    expect(notice.value?.text).toBe('What you typed for a new thing is kept, and not saved. Open it again to go on.')
+    await begin()
+    expect(values()[0]).toBe('Second')
   })
   it('is there again when it is refused after its form was left', async () => {
     await begin()
@@ -579,7 +594,7 @@ describe('a form that keeps what is typed elsewhere, as an operation’s own', (
   let started = 0
   beforeEach(() => {
     [there, started] = [{}, 0]
-    store = { now: () => there, keep: (all) => { there = all }, drop: () => { there = {} }, sent() { started += 1; return () => undefined } }
+    store = { at: 'elsewhere', now: () => there, keep: (all) => { there = all }, drop: () => { there = {} }, sent() { started += 1; return () => undefined } }
   })
   it('has nothing hidden there, nor when that is all that is typed', async () => {
     await begin()
@@ -587,6 +602,25 @@ describe('a form that keeps what is typed elsewhere, as an operation’s own', (
     expect(there).toEqual({})
     await type('title', 'Mine')
     expect(there).toEqual({ title: 'Mine', about: '', kind: 'note' })
+  })
+  it.each([[true, 'S3CRET'], [false, '']])('says that something hidden is missing: %s, when “%s” was typed there', async (isSaid, secret) => {
+    await begin()
+    await type('title', 'Mine')
+    await type('secret', secret)
+    for (const time of ['once', 'twice']) {
+      await press('Escape')
+      expect(notice.value?.text.includes('but for what is typed hidden'), time).toBe(isSaid)
+      await begin()
+      expect(text(), time).toContain('Filled in as you left it')
+      expect(text().includes('but for what is typed hidden: type that again'), time).toBe(isSaid)
+    }
+    await type('secret', 'another')
+    await press('Ctrl+Enter')
+    sent[0]?.said(failure('no'))
+    await later(0)
+    await press('Escape')
+    await begin()
+    expect(text()).toContain('type that again') // it went with what was refused
   })
   it('goes once it is done, with no word of what was typed: that was started', async () => {
     await begin()

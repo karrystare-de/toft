@@ -7,18 +7,19 @@ import { type Came, useForm } from '../../forms'
 import { useOwnKeys } from '../../keys'
 import { visible } from '../../text'
 import ArtifactPicker from './ArtifactPicker.vue'
+import { type Picked, useNameNow } from './picked'
 import type { Artifact } from './shapes'
 
 const props = defineProps<{ level: string; artifact: Artifact; pick: (by: { id: string; name: string }) => Promise<Came> }>()
 const emit = defineEmits<{ cancel: [] }>()
 useOwnKeys()
-interface One { id: string; name: string; type: string; read_only: boolean }
 const form = useForm({
   level: props.level, form: 'artifacts.supersede', of: props.artifact.id, name: `what supersedes ${visible(props.artifact.name)}`,
-  begins: () => ({ typed: '', by: null as One | null }), close: () => { emit('cancel') },
+  begins: () => ({ typed: '', by: null as Picked | null }), close: () => { emit('cancel') },
 })
 const { now } = form
-const cannot = computed(() => (form.going ? 'It is on its way' : now.by ? null : 'Pick what supersedes it'))
+const looking = useNameNow(props.level, () => form.turn, () => now.by)
+const cannot = computed(() => (form.going ? 'It is on its way' : looking.value ? 'toft looks up its name' : now.by ? null : 'Pick what supersedes it'))
 /** It was done after a question that the page asked first. */
 defineExpose({ done: () => { form.forget(); emit('cancel') } })
 const pick = () => {
