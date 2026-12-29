@@ -195,8 +195,8 @@ def not_everywhere(names: Sequence[LeftOut]) -> tuple[Issue, ...]:
     return (
         Issue(
             "NAMES_NOT_HELD_ELSEWHERE",
-            f"{len(names)} name(s) of the level are for this system alone, not for each that toft "
-            f"runs on: {_named(names, len(names), FEW)}",
+            f"{len(names)} name(s) of the level are for this system alone, and another can't hold "
+            f"them: {_named(names, len(names), FEW)}",
             "The backup has them, and here they come back. A restore on another system may leave "
             "them out: before you move there, rename them, then back up again.",
         ),
