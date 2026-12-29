@@ -60,6 +60,8 @@ LONG_PATHS_HINT = (
 )
 _OWN_STREAMS = ("::$DATA", ":Zone.Identifier:$DATA")  # a file's data, a download's mark
 WIN_HELD_OPEN = (32, 33)  # Windows' sharing and lock violations; access denied (5) is not one
+_FULL = (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC))
+_WIN_FULL = (39, 112)  # Windows' ERROR_HANDLE_DISK_FULL and ERROR_DISK_FULL
 # what Windows gives for moving a folder that holds a file another program has open
 WIN_ACCESS_DENIED = 5
 DENIED_S = 2.0  # how long what Windows refuses for a moment is tried again (`while_held`)
@@ -116,6 +118,11 @@ def path_too_long(exc: OSError, path: str | os.PathLike[str] | None = None) -> b
              if isinstance(p, str | os.PathLike)]  # fmt: skip
     past = any(len(p) >= MAX_PATH and not str(p).startswith("\\\\?\\") for p in named)
     return past and not (_WINDOWS and _takes_long_paths())
+
+
+def is_full(exc: OSError) -> bool:
+    """Whether `exc` is a disk with no room left (or the user's share of it)."""
+    return exc.errno in _FULL or getattr(exc, "winerror", None) in _WIN_FULL
 
 
 def held_open(exc: BaseException) -> bool:
