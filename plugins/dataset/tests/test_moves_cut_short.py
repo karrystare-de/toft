@@ -29,6 +29,7 @@ from .conftest import (
     ok,
     orders,
     read,
+    shown,
     tables,
     with_ids,
     write,
@@ -83,6 +84,25 @@ def test_a_drop_that_was_cut_short_is_in_the_trash_and_comes_back(cut, t):
     assert ok(read(after, "sales.orders")).value.num_rows == 2
     assert contract_rules(after) == rules and list(artifact_ids(after)) == ["sales.orders"]
     assert ok(after.dispatch("dataset.doctor")).warnings == ()
+
+
+def test_a_repair_keeps_the_contract_of_a_table_whose_drop_was_cut_short(cut, t):
+    """The drop never came to put the note and contract away with the table."""
+    ok(annotate(t))
+    ok(contract(t, rules=UNIQUE))
+    rules = contract_rules(t)
+    after = cut("dataset.drop", table="sales.orders")
+    ((_, tid),) = trashed(after)
+    fixed = ok(after.dispatch("dataset.doctor", repair=True))
+    assert ("CONTRACT_ORPHAN", "sales.orders", "put away") in [
+        (one["code"], one["what"], one["done"]) for one in fixed.report["repaired"]
+    ]
+    assert ok(after.dispatch("dataset.doctor")).warnings == ()
+    ok(write(after, "sales.orders", orders()))  # a new table of the name has neither
+    assert contract_rules(after) == [] and shown(after)["note"] is None
+    drop(after, "sales.orders")
+    ok(after.dispatch("dataset.restore", trash_id=tid))
+    assert contract_rules(after) == rules
 
 
 def test_a_restore_that_was_cut_short_is_back(cut, t):

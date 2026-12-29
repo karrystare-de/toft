@@ -24,7 +24,7 @@ from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import moves, trash
 from toft.storage.catalog import StorageCatalog
-from toft.testing import ENDED, act_before, folder_link, killed_in_a_move
+from toft.testing import ENDED, act_before, folder_link, killed_in_a_move, on_each_move
 
 from .conftest import DATASET, NOTES, as_, err, ok
 
@@ -269,6 +269,14 @@ def test_a_rename_ended_before_it_was_made_was_never_begun(cut, work):
     assert "lk" in listed(after) and "lake2" not in listed(after) and notes() == []
     ok(after.dispatch("storage.rename", scope="lk", new="lake2"))
     assert there("lake2/orders/_delta_log/0.json").exists()
+
+
+def test_a_note_that_another_toft_wrote_is_left_to_it(cut, work):
+    after = cut("storage.rename", scope="work/q3", new="q4")
+    (name,) = notes()
+    note = toft_home() / "tenants/acme/temp/moves" / name
+    note.write_text(json.dumps(json.loads(note.read_text("utf-8")) | {"schema": 2}), "utf-8")
+    assert "work/q3" in listed(after) and notes() == [name]
 
 
 def test_a_folder_that_came_to_the_new_name_is_not_the_scopes(cut, work):
@@ -611,6 +619,17 @@ def test_a_process_that_is_killed_leaves_nothing_half_done(d, work):
     assert in_trash(d) == [] and "lk" in listed(d)
     assert there("lk/orders/_delta_log/0.json").read_bytes() == b"{}"
     assert slots() == []
+
+
+def test_the_note_is_on_the_disk_before_anything_moves(d, work, monkeypatch):
+    """After a power cut too the next call can tell what was begun."""
+    done: list[str] = []
+    flush = os.fsync
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "fsync", lambda fd: (flush(fd), done.append("flushed"))[0])
+        on_each_move(patched, lambda source, _: done.append(Path(source).name), calls=("rename",))
+        ok(d.dispatch("storage.rename", scope="lk", new="lake2"))
+    assert done[: done.index("lk") + 1] == ["flushed", "lk"]
 
 
 def test_a_note_that_can_not_be_kept_stops_the_move(d, work, monkeypatch):

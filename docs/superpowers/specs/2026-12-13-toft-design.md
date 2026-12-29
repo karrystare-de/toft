@@ -4756,7 +4756,7 @@ before a runtime starts. `core.rules.constant_rules` tells them.
   contract that cannot be read (see "Settled when it was built (Task 21a)").
 - `dataset.doctor` reports `CONTRACT_ORPHAN` for an entry whose table is gone, and
   `ENTRY_TRASH_GONE` for an entry `drop` marked whose trash entry is gone (as it does the
-  archived artifact); `repair=True` removes them (Task 21b).
+  archived artifact); `repair=True` removes them (Task 21b), but an entry of a table in the trash.
 
 ### SQL
 
@@ -5480,7 +5480,8 @@ The dataset doctor and `inspect_tables` (ruling A8b: `toft doctor` stays cheap a
   lake's folder is checked, also in a narrowed run, so a held lake is known. The catalog
   (`DatasetCatalog.entries`, one SELECT; a row whose rules are not JSON is listed with no
   entry): `CONTRACT_ORPHAN` (a live entry
-  whose lake or folder is gone), `ENTRY_TRASH_GONE` (a marked entry whose trash id
+  whose lake or folder is gone; of a table that lies in the trash the repair marks the entry, as
+  its drop would have, and removes nothing *(2026-12-29, ticket 99)*), `ENTRY_TRASH_GONE` (a marked entry whose trash id
   `storage.trash_list` no longer lists), `CONTRACT_TARGET_GONE` (`contract_targets`, the
   write's own lookup, refuses a target: its message and hint for a `NOT_FOUND`, so a gone
   table counts as well as a gone alias, and the code alone for one that is there and can't
