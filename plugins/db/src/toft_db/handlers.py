@@ -309,7 +309,7 @@ class DbFetch(FetchHandler):
     def plan(cls, params: SourceParams, planner: Planner) -> None:
         platform, checked = planned_profile(params, planner)
         screen_sql(params.sql, platform.name)
-        params = planned_days(params, planner, platform)
+        params = planned_days(params, platform)
         if not platform.server:
             planner.child(FILE_OPERATION, **file_call("fetch", params, checked))
 
@@ -353,14 +353,10 @@ class DbFetch(FetchHandler):
         )
 
 
-def planned_days[P: SourceParams](params: P, planner: Planner, platform: Platform) -> P:
-    """`params` as the job has them, with the day of each date word in their binds (`with_days`).
-    Nothing keeps the day of a call without one."""
+def planned_days[P: SourceParams](params: P, platform: Platform) -> P:
+    """`params` as the job has them, with the day of each date word in their binds (`with_days`)."""
     validate_binds(params.binds, sql=params.sql, platform=platform.name)
-    params, dates = with_days(params)
-    if not dates:
-        planner.day_unused("today")
-    return params
+    return with_days(params)[0]
 
 
 def told_days(context: HandlerContext, dates: Sequence[Dated]) -> dict[str, Any]:
@@ -436,7 +432,7 @@ class Download(Handler):
         downloads.validate(params)
         if params.sql is not None:
             screen_sql(params.sql, platform.name)
-        params = planned_days(params, planner, platform)
+        params = planned_days(params, platform)
         level = level_of(planner.ask(RESOLVE, name=params.profile))
         sources = [f.source_name for f in downloads.planned_files(params)]
         planner.download_targets(

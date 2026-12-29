@@ -17,15 +17,16 @@ from collections.abc import Iterator
 from typing import Any, ClassVar
 
 from toft.contracts import Issue
-from toft.core.days import DATE_NAMES, DATES, date_word
+from toft.core.days import DATE_NAMES, DATES
 from toft.core.diff import TextDiff, text_diff
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import has_date_word
 from toft.core.personal import LevelName, from_tenant
 from toft.core.search import INDEX_STALE, check_limit, search_words
 from toft.core.sql_text import bind_names, match_binds, refuse_other_platform
 from toft.dispatch import Handler, HandOff, Outcome, Planner, Request, Returns
 from toft.dispatch.fetch import FetchAll, FetchMany, FetchOne
-from toft.dispatch.handler import day_unused, raised_or_errors
+from toft.dispatch.handler import raised_or_errors
 from toft.dispatch.named import ranges, to_run
 from toft_query.catalog import INDEX, RevisionRow
 from toft_query.configs import QueriesConfig
@@ -349,7 +350,7 @@ class QueryFetch(QueryHandler):
             bind_names(sql, engine), p.binds, platform=engine, of=f"the query `{name}`"
         )
         options = {option: getattr(p, option) for option, *_ in cls.verb.own_fields()}
-        if has_word(p):  # db works it out, and says so in its report
+        if has_date_word(p.binds):  # db works it out, and says so in its report
             options["today"] = p.today
         return {"profile": p.profile, "sql": sql, "binds": binds, **options}
 
@@ -366,10 +367,6 @@ class QueryFetch(QueryHandler):
         platform = self.context.dispatch("vault.resolve", name=p.profile).report["platform"]
         refuse_other_platform(name.shown, at.query.engine, p.profile, platform)
         return at, self.db_params(p, name.shown, at.query.engine, saved.text(at))
-
-    def day_unused(self, p: FetchParams) -> tuple[Issue, ...]:
-        """What `Planner.day_unused` says of a call without a date word: nothing keeps its day."""
-        return () if has_word(p) or self.context.drop_day("today") else (day_unused("today"),)
 
     def refuse_personal(self, name: LevelName) -> None:
         """PERSONAL_NOT_COPIED for one of personal's queries in a tenant session, through the
@@ -396,12 +393,11 @@ class ChildFetch(QueryFetch):
 
     def on_handle(self, request: Request) -> Outcome:
         at, params = self.call(request)
-        unused = self.day_unused(request.params)
         done = self.context.dispatch(self.operation, check=False, **params)
         self.context.mark_open(*(one["day"] for one in done.report.get("dates", ())))
         done = dataclasses.replace(
             done,
-            warnings=(*unused, *map(own, done.warnings)),
+            warnings=tuple(map(own, done.warnings)),
             errors=tuple(map(own, done.errors)),
         )
         return Outcome(
@@ -448,14 +444,8 @@ class QueryFetchMany(QueryFetch):
 
     def on_handle(self, request: Request) -> Outcome:
         at, params = self.call(request)
-        unused = self.day_unused(request.params)
         call = HandOff(self.operation, params, own)
-        return Outcome(report=self.source(at), warnings=unused, value=call)
-
-
-def has_word(p: FetchParams) -> bool:
-    """Whether a bind of the call is a date word."""
-    return any(isinstance(v, str) and date_word(v) is not None for v in p.binds.values())
+        return Outcome(report=self.source(at), value=call)
 
 
 def refuse_another(name: str, id_: str, meant: str | None) -> None:

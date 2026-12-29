@@ -112,6 +112,34 @@ def test_a_day_that_changes_nothing_is_told_and_one_that_toft_gave_is_not(s, pai
     assert done.ok and [w.code for w in done.warnings] == ["DAY_NOT_USED"]
 
 
+@pytest.mark.parametrize("verb", ["db.fetch_one", "db.fetch_all", "db.download", "query.fetch_all"])
+def test_a_call_that_failed_yesterday_and_ran_well_today_is_the_same_call(
+    s, paid, on, tmp_path, verb
+):
+    """No value of it is a date word, so nothing in it counts from the day it was made on."""
+    call = {"profile": "erp", "sql": "SELECT id FROM later"}
+    if verb == "db.download":
+        s.dispatch("storage.create", scope="raw")
+        call |= {"to_scope": "raw", "to_name": "later.csv", "format": "csv"}
+    elif verb == "query.fetch_all":
+        save(s, "later", call.pop("sql"))
+        call |= {"name": "later"}
+    on(date(2026, 12, 28))
+    failed = s.dispatch(verb, **call)
+    assert failed.status is Status.FAILED
+    with sqlite3.connect(tmp_path / "data" / "erp.db") as conn:
+        conn.execute("CREATE TABLE later (id INTEGER)")
+        conn.execute("INSERT INTO later VALUES (1)")
+    conn.close()
+    on(date(2026, 12, 29))
+    well = s.dispatch(verb, **call)
+    assert ok(well) and [w.code for w in well.warnings] == []
+    said = ok(s.read("runs.failures", since="2020-01-01T00:00:00+00:00"))["failures"]
+    assert [one["ran_well"]["run_id"] for one in said] == [well.run_id]
+    told = s.dispatch(verb, **call, today="2026-02-02")
+    assert "DAY_NOT_USED" in [w.code for w in told.warnings], told
+
+
 def test_every_way_to_read_rows_takes_one(s, paid, on):
     many = s.dispatch("query.fetch_many", name="paid", profile="erp", binds=NOVEMBER, size=9)
     assert ok(many)["dates"][0]["day"] == "2026-11-01" and many.value.num_rows == 2

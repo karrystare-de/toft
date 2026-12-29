@@ -80,7 +80,9 @@ class Params:
     or a list under each, bound into what the call runs, so what each holds is redacted wherever
     a run writes it, and a date, a time or a decimal crosses to a runtime as one), day_words (beside
     bound: a value may be a date word, `@yesterday`, which is no secret, so it is kept; it names the
-    field that has the day such words count from, which a call that is given none gets, `on_day`),
+    field that has the day such words count from, which a call with a word that is given none gets,
+    `on_day`), day_always (of that field: a call without a word gets it too, as what it names may
+    have some: a pipeline's document; its handler says when none had, `Planner.day_unused`),
     complete (what the shell completes: "profile", "scope", "operation"), internal (child dispatch
     only), positional, ask (the CLI asks for the optional field in a terminal when it is not given,
     hidden when it is secret; Enter leaves it out), confirm (a terminal asks for the value twice and
@@ -786,12 +788,39 @@ def on_day[P: Params](params: P, day: date) -> tuple[P, frozenset[str]]:
     """`params` with `day` for their date words to count from (the field that `day_words` names),
     when they say none or `@today`; and the names of the fields that have it from here. The
     Dispatcher does so before anything else is done for a call, so all of it has one day, and run
-    history keeps that day with the words."""
+    history keeps that day with the words. A call without a date word gets none, as nothing in it
+    counts from a day: made again tomorrow it is the same call."""
     given = {name: getattr(params, name) for name in day_fields(type(params)).values()}
     said = {n for n, v in given.items() if v is None or (type(v) is str and date_word(v) == TODAY)}
-    if not said:
+    counted = said - _without_words(params)
+    days = {name: day.isoformat() if name in counted else None for name in said}
+    if all(given[name] == value for name, value in days.items()):
         return params, frozenset()
-    return dataclasses.replace(params, **dict.fromkeys(said, day.isoformat())), frozenset(said)
+    return dataclasses.replace(params, **days), frozenset(counted)
+
+
+def unused_days(params: Params) -> list[str]:
+    """The days that `params` give and that change nothing, as no value of theirs is a date word."""
+    idle = _without_words(params)
+    return [name for name in sorted(idle) if getattr(params, name) is not None]
+
+
+def _without_words(params: Params) -> set[str]:
+    """The fields for a day that nothing in `params` counts from. What a call names may have date
+    words of its own, as a pipeline's document has: then the field says so (`day_always`)."""
+    always = {f.name for f in dataclasses.fields(params) if f.metadata.get("day_always")}
+    days = day_fields(type(params))
+    used = {day for name, day in days.items() if has_date_word(getattr(params, name))}
+    return set(days.values()) - used - always
+
+
+def has_date_word(value: Any) -> bool:
+    """Whether `value`, or one in it, is a date word, under whatever name it is."""
+    if isinstance(value, Mapping):
+        return any(map(has_date_word, value.values()))
+    if isinstance(value, list | tuple):
+        return any(map(has_date_word, value))
+    return isinstance(value, str) and date_word(value) is not None
 
 
 def day_fields(cls: type[Params]) -> dict[str, str]:

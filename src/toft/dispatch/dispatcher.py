@@ -105,6 +105,7 @@ from toft.core.params import (
     sanitize,
     secret_values,
     texts_of,
+    unused_days,
 )
 from toft.core.personal import MISSING, PERSONAL, personal_read_only
 from toft.core.redact import Scrubber
@@ -148,6 +149,7 @@ from toft.dispatch.handler import (
     RunsIn,
     SafetyTier,
     Tenant,
+    day_unused,
     has_late_params,
     moved_hint,
     refuse_reserved_params,
@@ -827,6 +829,9 @@ class Dispatcher:
                 run_id, operation, unexpected_error(run_id, operation, exc)
             )
         days = days.union(kept_days)
+        # told to who gave them: no child's caller typed one, and main told what a runtime's says
+        idle = unused_days(params) if caller is None and not rules.in_runtime else []
+        notes = [day_unused(name) for name in idle if name not in days]
         request = Request(run_id, operation, params, value, caller, parent_run_id, rules.planned)
         recorded = outer.recorded if outer else ()
         capture = outer.capture if outer else None
@@ -840,7 +845,7 @@ class Dispatcher:
             started = outer.started if outer else None
             frame = _Frame(
                 (*runs, run_id), recorded, capture, cls.module, caller, quiet=quiet,
-                started=started, operation=operation, at=at, days=days,
+                started=started, operation=operation, at=at, days=days, notes=notes,
             )  # fmt: skip
             if capture is not None:
                 capture.add_params(secret_values(params))
@@ -859,6 +864,7 @@ class Dispatcher:
         frame = _Frame(
             (*runs, run_id), (*recorded, run_id), call, cls.module, caller,
             owns_log=capture is None, started=started, operation=operation, at=at, days=days,
+            notes=notes,
         )  # fmt: skip
         start = RunStart(
             run_id=run_id,

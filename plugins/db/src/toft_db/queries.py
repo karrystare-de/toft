@@ -220,7 +220,8 @@ class _Dated(Protocol):
 def with_days[P: _Dated](p: P) -> tuple[P, list[Dated]]:
     """`p`, whose binds are checked (`validate_binds`), with the day of each date word in them, and
     what became of each: the same in the plan and in the job, as both have the call's day."""
-    today, binds, dates = run_day(p.today), {}, []
+    today = None if p.today is None else run_day(p.today)  # none for a call without a word
+    binds, dates = {}, []
     for place, (name, value) in enumerate(p.binds.items(), start=1):
         who = f"the {bind_label(name, place)}"
         binds[name], found = day_given(name, value, today, who=who, names=SHORTCUT_WORDS)

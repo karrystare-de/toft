@@ -30,12 +30,14 @@ from toft.core.params import (
     is_option_block,
     list_type,
     nested_too_deep,
+    on_day,
     pairs_type,
     parse,
     problems_in,
     sanitize,
     secret_values,
     too_deep,
+    unused_days,
 )
 from toft.core.scoped_paths import OutsidePath
 
@@ -1235,3 +1237,48 @@ def test_each_problem_is_told_by_its_field_in_the_words_parse_uses():
     for p in found.values():
         assert p.message in e.value.message and p.fix in e.value.hint
     assert problems_in(P, {"name": "x", "size": "2"}, from_cli=True) == []
+
+
+@dataclass(frozen=True, kw_only=True)
+class Counted(Params):
+    """A call whose values may be date words, which count from its `on`."""
+
+    values: Mapping[str, Any] = field(default_factory=dict, metadata={"day_words": "on"})
+    on: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class CountedAnyway(Counted):
+    on: str | None = field(default=None, metadata={"day_always": True})
+
+
+THAT_DAY = date(2026, 12, 29)
+
+
+@pytest.mark.parametrize("given", [None, "@today", " @Today "])
+@pytest.mark.parametrize(
+    "values", [{"a": "@month"}, {"a": [1, "@today-7"]}, {"no name!": "@yesterday"}]
+)
+def test_a_call_with_a_date_word_has_the_day_it_is_made_on(values, given):
+    params, days = on_day(Counted(values=values, on=given), THAT_DAY)
+    assert params.on == "2026-12-29" and days == {"on"} and unused_days(params) == []
+
+
+@pytest.mark.parametrize("given", [None, "@today"])
+@pytest.mark.parametrize("values", [{}, {"a": "x", "b": "@@today", "c": 7}, {"@today": "x"}])
+def test_a_call_without_one_has_no_day_and_is_the_same_call_tomorrow(values, given):
+    params, days = on_day(Counted(values=values, on=given), THAT_DAY)
+    assert params == Counted(values=values) and not days and unused_days(params) == []
+
+
+def test_a_day_that_was_given_stays_and_is_told_when_nothing_counts_from_it():
+    params, days = on_day(Counted(values={"a": "x"}, on="2026-02-02"), THAT_DAY)
+    assert params.on == "2026-02-02" and not days and unused_days(params) == ["on"]
+    assert unused_days(Counted(values={"a": "@today"}, on="2026-02-02")) == []
+
+
+def test_what_a_call_names_may_have_words_of_its_own():
+    """A pipeline's document: only its handler can tell, so the call has its day until then."""
+    params, days = on_day(CountedAnyway(values={"a": "x"}), THAT_DAY)
+    assert params.on == "2026-12-29" and days == {"on"}
+    assert unused_days(CountedAnyway(values={}, on="2026-02-02")) == []

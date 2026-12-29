@@ -263,7 +263,7 @@ def dated(name: str, word: str, today: date, who: str, code: str) -> Dated:
 def day_given(
     name: str,
     value: Any,
-    today: date,
+    today: date | None,
     *,
     who: str,
     code: str = "INVALID_PARAMS",
@@ -272,10 +272,11 @@ def day_given(
     """`value`, given for `name`, of which nobody knows whether it is a day: the day of the date
     word it is, with what became of it, or else itself, without the @ that says that it is a text
     (`own_text`). Another text with an @ is refused, with the words there are (`no_word`). `who` is
-    what a refusal calls it: "the bind `first`"."""
+    what a refusal calls it: "the bind `first`". `today` is None for a call without a date word."""
     if not isinstance(value, str) or not value.lstrip().startswith("@"):
         return value, None
     if (word := date_word(value)) is not None:
+        assert today is not None  # the Dispatcher gives a call with a word its day
         found = dated(name, word, today, who, code)
         return found.day, found
     if says_text(value):
@@ -317,7 +318,7 @@ def no_word(
 
 def run_day(today: str | None) -> date:
     """The day of a run, of its param `today` (a field's `day_words`)."""
-    assert today is not None  # the Dispatcher gives each call its day
+    assert today is not None  # the Dispatcher gives it to each call that counts from one
     return date.fromisoformat(today)
 
 

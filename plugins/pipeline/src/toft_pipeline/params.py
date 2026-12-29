@@ -155,7 +155,9 @@ class DatesParams(Params):
         default=None,
         metadata={"help": "The document of one that is not saved.", "unrecorded": True},
     )
-    today: str | None = field(default=None, metadata={"help": "The day of the run."})
+    today: str | None = field(
+        default=None, metadata={"help": "The day of the run.", "day_always": True}
+    )
 
     def __post_init__(self) -> None:
         refuse_today(self.today)
@@ -198,7 +200,8 @@ class RunParams(Params):
         metadata={
             "help": "The day of the run, which @today and {date} are, and which the other date "
             "words count from: 2026-12-24, for a day that was missed (default: this computer's, "
-            "as the run is called)."
+            "as the run is called).",
+            "day_always": True,  # the document may have words, and {date}, of its own
         },
     )
     dry_run: bool = field(

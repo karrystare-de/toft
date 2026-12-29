@@ -54,7 +54,7 @@ class ChainParams(Params):
     values: Mapping[str, Any] = field(
         default_factory=dict, metadata={"unrecorded": True, "bound": True, "day_words": "on"}
     )
-    on: str | None = None
+    on: str | None = field(default=None, metadata={"day_always": True})
     dry_run: bool = False
 
 
