@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shutil
 import stat
 import sys
 from collections.abc import Iterator
@@ -687,6 +688,19 @@ def test_a_repository_deeper_in_the_folder_is_named_too(d, work, outside):
     (outside / ".git").rename(outside / "raw/.git")
     (left,) = copy(d, outside).warnings
     assert "raw" in left.message
+    # it is the repository, and not the folder around it, that can be cloned
+    assert "toft storage create raw --kind project" in left.hint and "acme/files/raw" in (
+        left.hint.replace("\\", "/")
+    )
+
+
+def test_of_several_repositories_in_a_folder_one_shows_the_way(d, work, outside):
+    (outside / ".git").rename(outside / "raw/.git")
+    shutil.copytree(outside / "raw", outside / "Second One")
+    (left,) = copy(d, outside).warnings
+    assert "raw" in left.message and "Second One" in left.message
+    assert "Each" in left.hint and "For Second One, clone it" in left.hint
+    assert "toft storage create second-one --kind project" in left.hint
 
 
 def test_a_copy_without_a_repository_and_a_move_with_one_say_nothing_of_it(d, work, outside):

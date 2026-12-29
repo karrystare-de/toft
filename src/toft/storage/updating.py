@@ -33,6 +33,7 @@ from toft.storage.configs import ProjectConfig, ProjectKind
 from toft.storage.env_files import EnvFiles
 from toft.storage.projects import (
     DEBUG_PORTS,
+    MARK,
     PROJECT_FIELD,
     PYPROJECT,
     PYTHON_FILE,
@@ -40,11 +41,11 @@ from toft.storage.projects import (
     buttons_template,
     known_debug_port,
     no_pyproject,
-    packages_there,
     project_debug_port,
     project_kind,
     read_pyproject,
     read_text,
+    what_is_there,
     without_mark,
 )
 
@@ -85,16 +86,29 @@ class Addition:
         return {"part": self.part, "file": self.file}
 
 
+@dataclass(frozen=True)
+class LeftOut:
+    """One part the template has and the project keeps its own way in, and why toft adds none."""
+
+    part: Part
+    why: str
+
+    def report(self) -> dict[str, str]:
+        return {"part": self.part, "why": self.why}
+
+
 @dataclass
 class Plan:
     """What an update adds (`added`), the new text of each file it writes (`texts`), the
-    parts it leaves for the owner to add by hand (`by_hand`), and the VS Code files it can't
-    read (`unreadable`), which refuse the update."""
+    parts it leaves for the owner to add by hand (`by_hand`), the VS Code files it can't
+    read (`unreadable`), which refuse the update, and the parts that the project has in its own
+    way, so that the template's would switch off what it says (`left_out`): no gaps of it."""
 
     added: list[Addition] = field(default_factory=list)
     texts: dict[str, str] = field(default_factory=dict)
     by_hand: list[Addition] = field(default_factory=list)
     unreadable: list[Addition] = field(default_factory=list)
+    left_out: list[LeftOut] = field(default_factory=list)
 
     def parts(self) -> list[str]:
         every = [*self.added, *self.by_hand, *self.unreadable]
@@ -121,11 +135,15 @@ def plan_update(
     t = buttons_template(tenant, row, _config(files, row.name), port)
     package = template.package_name(row.name)
     has_package = (files / f"src/{package}/__init__.py").is_file()
-    if own := packages_there(tenant, row):
-        t = replace(t, places=own.places)
+    there = what_is_there(tenant, row)
+    if there is None:
+        raise scopes.folder_missing(row.name)
+    if there.meta is None:
+        raise no_pyproject(row.name)
+    t = there.fitted(t)
     made = template.project_files(t)
     plan = Plan()
-    _pyproject(plan, files / PYPROJECT, row.name, made[PYPROJECT], bool(t.code))
+    _pyproject(plan, files / PYPROJECT, row.name, made[PYPROJECT], t)
     if not (files / TESTS).lexists():
         tests = ["tests/conftest.py"] + ([f"tests/test_{package}.py"] if has_package else [])
         _add_files(plan, files, Part.TESTS, tests, made)
@@ -143,12 +161,12 @@ def plan_update(
         return plan
     if any(a.file in local for a in plan.added):
         why = "# this machine's own: it names the tenant or TOFT_HOME"
-        _ignore(plan, Part.VSCODE, ignore, [(why, rel) for rel in sorted(local)])
+        _ignore(plan, Part.VSCODE, ignore, [(why, rel) for rel in sorted(local)], first=False)
     env_lines = env_files.lacking(tenant, row, ignore, env_found)
     if env_lines:
         why = "# settings and secrets: git never has them"
         given = [(why if n == 0 else None, line) for n, line in enumerate(env_lines)]
-        _ignore(plan, Part.ENV, plan.texts.get(GITIGNORE, ignore), given)
+        _ignore(plan, Part.ENV, plan.texts.get(GITIGNORE, ignore), given, first=True)
     return plan
 
 
@@ -186,32 +204,54 @@ def _add_files(
             plan.texts[rel] = made[rel]
 
 
-def _ignore(plan: Plan, part: Part, text: str, lines: Sequence[tuple[str | None, str]]) -> None:
-    """The ignore `lines` of `part`, each with the comment that goes above it, at the end of
-    `text`, the project's `.gitignore`; one that is there already isn't added again."""
+def _ignore(
+    plan: Plan, part: Part, text: str, lines: Sequence[tuple[str | None, str]], *, first: bool
+) -> None:
+    """The ignore `lines` of `part`, each with the comment that goes above it, in `text`, the
+    project's `.gitignore`; one that is there already isn't added again. `first`: before the owner's
+    rules, so that each of theirs stands; otherwise at the end, where no other undoes them."""
     have = {line.strip() for line in text.splitlines()}
     missing = [(why, line) for why, line in lines if line not in have]
     if not missing:
         return
     eol = "\r\n" if "\r\n" in text else "\n"
-    if text and not text.endswith("\n"):
-        text += eol
-    text += "".join((f"{why}{eol}" if why else "") + line + eol for why, line in missing)
+    block = "".join((f"{why}{eol}" if why else "") + line + eol for why, line in missing)
+    if first:
+        head, rest = _headed(text)
+        block += eol if rest.partition("\n")[0].strip() else ""
+        text = head + block + rest
+    else:
+        text += eol if text and not text.endswith("\n") else ""
+        text += block
     plan.added.append(Addition(part, GITIGNORE))
     plan.texts[GITIGNORE] = text
+
+
+# a byte order mark, and the comment that a blank line parts from the first rule: of the whole file
+_HEAD = re.compile(rf"\A{MARK}?(?:(?:#[^\n]*\n)+[ \t\r]*\n)?")
+
+
+def _headed(text: str) -> tuple[str, str]:
+    """`text`, a `.gitignore`, as what heads it and the rest, where its rules begin."""
+    end = _HEAD.match(text).end()  # type: ignore[union-attr]  # it fits the empty text too
+    return text[:end], text[end:]
 
 
 # -- pyproject.toml ------------------------------------------------------------------------------
 
 
-def _pyproject(plan: Plan, path: ScopedPath, scope: str, made: str, has_package: bool) -> None:
-    """The parts of the template's `pyproject.toml` (`made`) the project's lacks."""
+def _pyproject(plan: Plan, path: ScopedPath, scope: str, made: str, t: template.Template) -> None:
+    """The parts of the template's `pyproject.toml` (`made`, of `t`) the project's lacks."""
     meta = read_pyproject(path, _then(scope))
     text = read_text(path)
     if meta is None or text is None:
         raise no_pyproject(scope)
     text = before = without_mark(text)
-    for part, additions in _pyproject_parts(meta, template_tables(made), has_package):
+    plan.left_out += _left_out(meta, t)
+    left = {one.part for one in plan.left_out}
+    for part, additions in _pyproject_parts(meta, template_tables(made), t):
+        if part in left:
+            continue
         changed = _added(text, additions)
         if changed is None:
             plan.by_hand.append(Addition(part, PYPROJECT))
@@ -241,14 +281,34 @@ def template_tables(text: str) -> dict[tuple[str, ...], list[str]]:
     return tables
 
 
+def _left_out(meta: Mapping[str, Any], t: template.Template) -> list[LeftOut]:
+    """The parts that `meta` lacks and the project has in its own way: a table of the template's
+    would switch off, without a word, what another file says (`own_settings`)."""
+    tool = _table(meta, "tool")
+    left = []
+    if "build-system" not in meta and t.settings.build is not None and not t.settings.hatch:
+        left.append(LeftOut(Part.BUILD, _says(t.settings.build, "it is built")))
+    if "ruff" not in tool and t.settings.ruff is not None:
+        left.append(LeftOut(Part.RUFF, _says(t.settings.ruff, "ruff checks it")))
+    if "pytest" not in tool and t.settings.pytest is not None:
+        left.append(LeftOut(Part.PYTEST, _says(t.settings.pytest, "it is tested")))
+    elif "pytest" not in tool and t.taken_over:
+        left.append(LeftOut(Part.PYTEST, "its tests run as they did before toft came"))
+    return left
+
+
+def _says(where: str, what: str) -> str:
+    return f"{where} says how {what}"
+
+
 def _pyproject_parts(
-    meta: Mapping[str, Any], tables: Mapping[tuple[str, ...], list[str]], has_package: bool
+    meta: Mapping[str, Any], tables: Mapping[tuple[str, ...], list[str]], t: template.Template
 ) -> list[tuple[Part, list[Table]]]:
-    """The template's parts of `pyproject.toml` (its `tables`) that `meta` lacks, each as the
-    lines to add to each of its tables."""
+    """The template's parts of `pyproject.toml` (its `tables`, made of `t`) that `meta` lacks, each
+    as the lines to add to each of its tables."""
 
     def lines(keys: tuple[str, ...], keep: Callable[[str], bool] = lambda key: True) -> Table:
-        return keys, [line for line in tables[keys] if keep(line.split("=", 1)[0].strip())]
+        return keys, [line for line in tables.get(keys, ()) if keep(line.split("=", 1)[0].strip())]
 
     tool = _table(meta, "tool")
     parts: list[tuple[Part, list[Table]]] = []
@@ -256,19 +316,17 @@ def _pyproject_parts(
     dev = groups.get("dev")
     if dev is None:
         parts.append((Part.DEV_GROUP, [lines(("dependency-groups",))]))
-    if "build-system" not in meta and has_package:  # hatchling refuses to build one without
-        build = [lines(("build-system",))]
-        if "hatch" not in tool:
-            build.append(lines(WHEEL))
-        parts.append((Part.BUILD, build))
+    if "build-system" not in meta and (t.code or t.settings.hatch):  # as the template has it
+        parts.append((Part.BUILD, [lines(keys) for keys in (("build-system",), WHEEL)
+                                   if keys in tables]))  # fmt: skip
     if "ruff" not in tool:
         parts.append((Part.RUFF, [lines(("tool", "ruff")), lines(("tool", "ruff", "lint"))]))
     if "pytest" not in tool:
         dev_group = template.DEV_GROUP if dev is None else dev if isinstance(dev, list) else ()
-        covered = has_package and any(str(r).lower().startswith(COVERAGE) for r in dev_group)
-        parts.append(
-            (Part.PYTEST, [lines(PYTEST_OPTIONS, lambda key: covered or key != "addopts")])
-        )
+        covered = any(str(r).lower().startswith(COVERAGE) for r in dev_group)
+        options = lines(PYTEST_OPTIONS, lambda key: covered or key != "addopts")
+        if options[1]:
+            parts.append((Part.PYTEST, [options]))
     tasks = _table(_table(tool, "toft"), "tasks")
     missing = lines(TOFT_TASKS, lambda key: key not in tasks)
     if missing[1]:
@@ -501,10 +559,24 @@ class ProjectUpdate(ProjectHandler):
             "dry_run": p.dry_run,
             "added": [a.report() for a in plan.added],
             "by_hand": [a.report() for a in plan.by_hand],
+            "left_out": [one.report() for one in plan.left_out],
         }
         if plan.added and not p.dry_run:
             report["review"] = f"Review it, then commit it: toft storage git {row.name} -- diff"
-        return Outcome(report=report, warnings=(*self.by_hand(row.name, plan), *unsaid))
+        warnings = (
+            *self.by_hand(row.name, plan),
+            *self.env_files(row, env_found, plan, p),
+            *unsaid,
+        )
+        return Outcome(report=report, warnings=warnings)
+
+    def env_files(
+        self, row: ScopeRow, found: EnvFiles, plan: Plan, p: UpdateParams
+    ) -> tuple[Issue, ...]:
+        """The `.env` files that git has, or would still take after this update."""
+        if any(a.part is Part.ENV for a in plan.added):  # its lines are there, or would be
+            found = replace(found, open=()) if p.dry_run else env_files.asked(self.tenant, row)[0]
+        return env_files.issues(row, found)
 
     def by_hand(self, scope: str, plan: Plan) -> list[Issue]:
         return [

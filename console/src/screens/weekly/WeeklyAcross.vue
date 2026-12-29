@@ -4,6 +4,7 @@
 import { get, inLevel } from '../../api'
 import { pageIn } from '../../levels'
 import AcrossLevels from '../../shell/AcrossLevels.vue'
+import { number } from '../../text'
 import type { Counts } from './shapes'
 
 const KINDS: [keyof Counts, string, string][] = [
@@ -13,7 +14,7 @@ async function count(level: string, signal: AbortSignal): Promise<string> {
   const counts = await get<Counts>(inLevel(level, 'review', 'counts'), {}, signal)
   // a finished week has nothing left to decide: what came since is the next one's
   const kinds = counts.finished ? KINDS.filter(([name]) => name !== 'to_decide') : KINDS
-  const said = kinds.flatMap(([name, words]) => (counts[name] ? [`${counts[name].toLocaleString('en')} ${words}`] : []))
+  const said = kinds.flatMap(([name, words]) => (counts[name] ? [`${number(Number(counts[name]))} ${words}`] : []))
   const unknown = kinds.flatMap(([name, , what]) => (counts[name] === null ? [what] : []))
   if (counts.finished) said.unshift('finished')
   if (counts.finished === null) unknown.push('whether it is finished')

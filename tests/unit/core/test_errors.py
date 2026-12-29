@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import copy
+import json
 import pickle
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -115,3 +119,43 @@ def test_more_is_added_to_the_hint_an_error_has_and_only_to_a_handler_error():
     add_hint(bare, "A file is left: a.csv.")
     assert bare.hint == "A file is left: a.csv."
     add_hint(KeyboardInterrupt(), "it has no hint to add to")
+
+
+KEPT = """
+import importlib, json, pathlib, pkgutil
+
+def of_one(name):
+    try:
+        module = importlib.import_module(name)
+    except ImportError:  # it is for another system
+        return []
+    its = [m for m in vars(module).values() if isinstance(m, type) and m.__module__ == name]
+    return [(name, key) for one in (module, *its) for key, value in vars(one).items()
+            if any(isinstance(v, BaseException) for v in in_it(value))]
+
+def in_it(value):
+    if isinstance(value, dict):
+        return list(value.values())
+    return list(value) if isinstance(value, (tuple, list, set, frozenset)) else [value]
+
+plugins = sorted(p.name for p in pathlib.Path("plugins").glob("*/src/toft_*"))
+names = [
+    module.name
+    for package in ("toft", *plugins)
+    for module in pkgutil.walk_packages(importlib.import_module(package).__path__, package + ".")
+    if not module.name.endswith("__main__")
+]
+print(json.dumps([names, [found for name in names for found in of_one(name)]]))
+"""
+
+
+def test_no_module_and_no_class_keeps_an_error_to_raise():
+    """One that is raised again gets the frames of each time on top, and holds what they held: the
+    console once kept every request that way. Make it anew: a function, or a `partial`."""
+    root = Path(__file__).parents[3]
+    ran = subprocess.run(
+        [sys.executable, "-P", "-c", KEPT], cwd=root, capture_output=True, timeout=120, check=True
+    )
+    names, kept = json.loads(ran.stdout.splitlines()[-1])
+    assert "toft.console.server" in names and "toft_docs.handlers" in names
+    assert kept == []

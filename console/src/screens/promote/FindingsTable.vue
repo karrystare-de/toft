@@ -3,11 +3,11 @@
 // is never shown: only what kind of one it is.
 import { computed, ref } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
-import { visible } from '../../text'
+import { many as counted, number, visible } from '../../text'
 import { coveredIn, Lines, placed } from './lines'
 import type { Copy, Finding } from './shapes'
 import type { Promote } from './store'
-import { counted, kindOf } from './words'
+import { kindOf } from './words'
 import { textOf } from './work'
 
 const props = defineProps<{ promote: Promote; copy: Copy }>()
@@ -58,7 +58,7 @@ function put(row: Row): void {
   <section class="card flush" aria-label="What was found">
     <div class="card-head"><b>{{ head }}</b> <span class="muted small">Say something else in the copy, or leave the whole thing out</span></div>
     <div class="scroll">
-      <table class="found" :class="{ 'by-file': many }">
+      <table class="found" :class="{ 'by-file': many }" aria-label="What was found">
         <thead><tr><th scope="col">What</th><th scope="col">Line</th><th scope="col">What matched</th><th scope="col">Put this in its place</th></tr></thead>
         <tbody>
           <tr v-for="(row, at) in rows" :key="at" :class="{ 'is-past': !row.left }">
@@ -88,6 +88,6 @@ function put(row: Row): void {
         </tbody>
       </table>
     </div>
-    <p v-if="copy.count > rows.length" class="muted small card-foot">The first {{ rows.length }} of {{ copy.count }}. Change these and scan again to see the others.</p>
+    <p v-if="copy.count > rows.length" class="muted small card-foot">The first {{ number(rows.length) }} of {{ number(copy.count) }}. Change these and scan again to see the others.</p>
   </section>
 </template>

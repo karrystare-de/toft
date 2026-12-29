@@ -3,6 +3,7 @@ import { shallowReactive, shallowRef } from 'vue'
 import { type Failure, get, inLevel } from '../../api'
 import { usePoll } from '../../poll'
 import { humanSize } from '../../size'
+import { many } from '../../text'
 import { useKept } from '../../visits'
 import type { Started } from '../search/form'
 import { follow, shareOf } from '../search/started'
@@ -70,11 +71,10 @@ export function heard(level: string, startedId: string, now: Started): void {
   else underWay.set(level, { ...going, now })
 }
 
-const count = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString('en')} ${n === 1 ? one : many}`
 /** What a backup has, as its row says it: `14 catalogs · 31 files · 3 secrets (encrypted)`. */
 export function holdsOf({ catalogs, files, secrets, needs_passphrase }: Pick<Backup, 'catalogs' | 'files' | 'secrets' | 'needs_passphrase'>): string {
-  const sealed = secrets ? [`${count(secrets, 'secret')} (encrypted)`] : needs_passphrase ? [] : ['no secrets, so no passphrase']
-  return [count(catalogs, 'catalog'), count(files, 'file'), ...sealed].join(' · ')
+  const sealed = secrets ? [`${many(secrets, 'secret')} (encrypted)`] : needs_passphrase ? [] : ['no secrets, so no passphrase']
+  return [many(catalogs, 'catalog'), many(files, 'file'), ...sealed].join(' · ')
 }
 
 /** What an operation would do, in two lists, and whether there is anything to do. */
@@ -94,7 +94,7 @@ const part = (report: Report, name: string): Report => (report[name] ?? {}) as R
 /** `12 promote words`: how many, as a backup tells nobody which. */
 function wordsIn(holds: Report): string[] {
   const words = n(part(holds, 'settings').promote_words)
-  return words ? [count(words, 'promote word')] : []
+  return words ? [many(words, 'promote word')] : []
 }
 
 const PLANS: Record<string, (report: Report) => Plan> = {
@@ -102,8 +102,8 @@ const PLANS: Record<string, (report: Report) => Plan> = {
     const [holds, skips] = [part(report, 'holds'), part(report, 'skips')]
     return {
       does: ['It holds', [
-        `${count(n(report.catalogs), 'catalog')}, copied while they are open`,
-        `${count(n(report.files), 'file')} of ${count(names(holds.scopes).length, 'scope')} (folders, projects, lakes)`,
+        `${many(n(report.catalogs), 'catalog')}, copied while they are open`,
+        `${many(n(report.files), 'file')} of ${many(names(holds.scopes).length, 'scope')} (folders, projects, lakes)`,
         ...listed('the secret of each profile, encrypted', holds.secrets),
         ...wordsIn(holds),
         `${humanSize(n(report.bytes))} in all`,
@@ -112,7 +112,7 @@ const PLANS: Record<string, (report: Report) => Plan> = {
         ...listed('runtimes, but for each runtime.toml', skips.runtimes),
         ...listed('the package store', skips.package_stores),
         ...listed('folders that tools make again', skips.rebuilt),
-        n(skips.trash) ? `temp scopes, and ${count(n(skips.trash), 'thing')} in the trash` : 'temp scopes and the trash',
+        n(skips.trash) ? `temp scopes, and ${many(n(skips.trash), 'thing')} in the trash` : 'temp scopes and the trash',
       ]],
       some: true,
     }
@@ -122,8 +122,8 @@ const PLANS: Record<string, (report: Report) => Plan> = {
     const brings = report.without_secrets !== true
     return {
       does: ['It would put back', [
-        `${count(n(report.catalogs), 'catalog')}, in place of today’s`,
-        `${count(n(report.files), 'file')} of its scopes, ${humanSize(n(report.bytes))} in all`,
+        `${many(n(report.catalogs), 'catalog')}, in place of today’s`,
+        `${many(n(report.files), 'file')} of its scopes, ${humanSize(n(report.bytes))} in all`,
         ...(brings ? listed('the secret of each profile', holds.secrets) : ['no secret: no password or key of a profile']),
         ...wordsIn(holds),
       ]],

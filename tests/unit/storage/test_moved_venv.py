@@ -8,6 +8,7 @@ stands in for uv (`projects.spawn`), which writes a venv's `activate` as uv does
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -211,3 +212,45 @@ def test_a_second_call_while_it_is_made_again_says_so(d, project, fake):
     ok(d.dispatch("storage.test", scope="p"))
     e = err(said[0], "RESET_RUNNING")
     assert "venv" in e.message and "run this again" in e.hint
+
+
+def test_a_venv_that_begins_to_be_made_again_just_now_is_left_to_that_call(
+    d, project, fake, monkeypatch
+):
+    """The other call began after this one had looked: it holds the old venv, and the new one is
+    not whole. Nothing is synced into either."""
+    keep = made_at(project, named=project.parent / "elsewhere/.venv")
+    held = []
+
+    def begun(tenant, row):
+        kept = reset_folder(tenant, row)
+        held.append(rebuilding._hold(row.name, kept))
+        return kept
+
+    reset_folder = projects.reset_folder
+    monkeypatch.setattr(projects, "reset_folder", begun)
+    try:
+        err(d.dispatch("storage.test", scope="p"), "RESET_RUNNING")
+    finally:
+        for one in held:
+            one.close()
+    assert held and not fake.calls and keep.exists()
+
+
+def test_a_venv_that_is_a_link_is_not_toft_s_to_make_again(d, project, fake, link):
+    """The person chose which of their venvs it is (one that leads out of it is refused)."""
+    keep = made_at(project / "venvs/one", named=project.parent / "elsewhere/.venv")
+    link(project / ".venv", project / "venvs/one/.venv")
+    ok(d.dispatch("storage.sync", scope="p"))
+    assert os.path.realpath(project / ".venv") == os.path.realpath(keep.parent)
+    assert keep.exists()
+
+
+def test_a_build_after_a_move_gets_its_backend_and_is_made(d, project, fake):
+    made_at(project)
+    ok(d.dispatch("storage.rename", scope="p", new="q"))
+    ok(d.dispatch("storage.build", scope="q"))
+    done = commands(fake)
+    # the new venv, and then the sync that has what the build needs in it
+    assert done[:3] == SYNC and "build" in done[3:]
+    assert ["pip", "install"] in [argv[:2] for argv in fake.argvs[3 : 3 + done[3:].index("build")]]

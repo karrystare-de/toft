@@ -27,6 +27,15 @@ export async function carry(router: Router, level: string, carried: Carried): Pr
   })
   await router.push(path)
 }
+/** The query whose name is typed on while it gets a new one: its page under that opens with the form for it. */
+let typedOn: string | null = null
+export const goOnNaming = (level: string, name: string): void => { typedOn = `${level} ${name}` }
+/** Whether the page of `name`, which opens now, is that of the one. */
+export function isNaming(level: string, name: string): boolean {
+  const is = typedOn === `${level} ${name}`
+  typedOn = null
+  return is
+}
 /** The one for the Scratch page of `level` that opens now. */
 export function carriedTo(level: string): Carried | null {
   if (waiting?.level !== level) return null

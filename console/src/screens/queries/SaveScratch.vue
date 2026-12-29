@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // "Save as query": a name for a statement of the Scratch page, which stays there too.
-import { computed, ref, shallowRef } from 'vue'
+import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { failureOf, inLevel, type Issue, post } from '../../api'
-import { useOneAtATime } from '../../changes'
+import { inLevel, type Issue, post } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
+import KeptHere from '../../components/KeptHere.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import { useForm } from '../../forms'
 import { pageIn } from '../../levels'
 import { changed } from '../../notices'
 import { visible } from '../../text'
@@ -19,19 +20,18 @@ const props = defineProps<{
   engine: string
   /** What the statement is called on its page: `Statement 2`. */
   called: string
+  /** Told of each that was saved. */
+  saved: () => unknown
 }>()
-const emit = defineEmits<{ close: []; saved: [] }>()
+const emit = defineEmits<{ close: [] }>()
 const router = useRouter()
-const name = ref('')
-const about = ref('')
-const failure = shallowRef<Issue | null>(null)
-const { alone, making } = useOneAtATime()
-const why = computed(() => making.value ?? (name.value.trim() ? null : 'It needs a name'))
+const form = useForm({ level: props.level, form: 'scratch.save', of: props.sql, name: `a query of ${props.called}`, begins: () => ({ name: '', about: '' }), close: () => { emit('close') } })
+const { now } = form
+const why = computed(() => (form.going ? 'It is being saved' : now.name.trim() ? null : 'It needs a name'))
 
-const save = () => alone(async () => {
-  const [{ level, sql, engine }, its, description] = [props, name.value.trim(), about.value.trim()]
-  failure.value = null
-  try {
+function save(): void {
+  const [{ level, sql, engine, saved: told }, its, description] = [props, now.name.trim(), now.about.trim()]
+  void form.send(async () => {
     const saved = await post<{ id: string; rev: number; warnings?: Issue[] } & Told>(
       inLevel(level, 'query', its, 'save'), { sql, engine, after: 0, ...(description ? { description } : {}) })
     changed(`Saved ${its} as rev ${saved.rev}`, takenBack(saved, undefined, async (undo) => {
@@ -40,20 +40,20 @@ const save = () => alone(async () => {
       if (router.currentRoute.value.path === pageIn(level, 'queries', its)) await router.replace(pageIn(level, 'scratch'))
       return `${its} is archived. Its text is on the Scratch page as it was.`
     }), { warnings: saved.warnings, act: { label: 'Open it', run: () => router.push(pageIn(level, 'queries', its)) } })
-    emit('saved')
-  } catch (error) {
-    failure.value = failureOf(error)
-  }
-})
+    told()
+    return true
+  }, { what: visible(its), done: 'saved' })
+}
 </script>
 
 <template>
   <FormBox title="Save as query" @cancel="emit('close')">
     <p class="muted">{{ called }} becomes rev 1 of a query that runs on {{ engine }}. It stays on the Scratch page too.</p>
-    <label class="stack">Name<input v-model="name" class="line mono" type="text" maxlength="100" autocomplete="one-time-code" form="nowhere" spellcheck="false" placeholder="for example orders_of_today"></label>
-    <label class="stack">What it answers, in a few words<input v-model="about" class="line" type="text" maxlength="2000" autocomplete="one-time-code" form="nowhere"></label>
+    <KeptHere :form="form" />
+    <label class="stack">Name<input v-model="now.name" class="line mono" type="text" maxlength="100" autocomplete="one-time-code" form="nowhere" spellcheck="false" placeholder="for example orders_of_today"></label>
+    <label class="stack">What it answers, in a few words<input v-model="now.about" class="line" type="text" maxlength="2000" autocomplete="one-time-code" form="nowhere"></label>
     <pre class="whole what-runs" tabindex="0" aria-label="What is saved">{{ visible(sql) }}</pre>
-    <ErrorBox v-if="failure" :issue="failure" />
+    <ErrorBox v-if="form.refused" :issue="form.refused" />
     <div class="row end">
       <KeyButton act="cancel" @press="emit('close')">Close</KeyButton>
       <KeyButton act="doIt" look="main" :unavailable="why" @press="save">Save as query</KeyButton>

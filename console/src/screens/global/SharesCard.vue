@@ -35,7 +35,7 @@ const width = (n: number) => `${most.value ? (100 * n) / most.value : 0}%`
       <span><svg viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2" class="every-solid" /></svg>{{ legend[0] }}</span>
       <span><svg viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2" :fill="hatched" /></svg>{{ legend[1] }}</span>
     </div>
-    <table>
+    <table :aria-label="name">
       <thead class="hidden"><tr><th scope="col">Level</th><th scope="col">{{ column }}</th></tr></thead>
       <tbody>
         <tr v-for="{ name: level, parts: [solid, rest], unsaid, said, under } in rows" :key="level" :data-row="level">

@@ -22,7 +22,7 @@ from toft.contracts import Issue
 from toft.core.errors import HandlerError
 from toft.core.paths import folder_closed
 from toft.core.tenant import TenantContext
-from toft.storage import env_files, temp_locks, temp_problems, updating
+from toft.storage import built, env_files, temp_locks, temp_problems, updating
 from toft.storage.catalog import ScopeRow, StorageCatalog
 from toft.storage.scopes import (
     LAKE_TOML,
@@ -51,7 +51,7 @@ def examine(
     if cat is None:
         empty = ("temp_kept", "temp_leftovers", "lake_toml_drift", "lake_toml_linked")
         report = {**{key: [] for key in empty}, "temp_linked": linked, "temp_backlog": None}
-        report |= {"temp_locks": [str(p) for p, _ in locks], "project_gaps": [], "env_in_git": []}
+        report |= {"temp_locks": [str(p) for p, _ in locks], **{key: [] for key in PROJECT_LISTS}}
         return {**report, "folders_missing": []}, findings
     kept, found = temp_problems.kept(cat, tenant)
     left, leftover = temp_problems.leftovers(cat, tenant)
@@ -63,7 +63,7 @@ def examine(
     closed = [folder_closed(named_folder(tenant.files_root, row.name)) for row in cat.scopes()]
     without = {row["scope"] for row in missing}
     projects = [row for row in cat.scopes(kind="project") if row.name not in without]
-    gaps, in_git, lacking = project_gaps(tenant, projects)
+    of_projects, lacking = project_findings(tenant, projects)
     findings = [
         *found,
         *findings,
@@ -90,8 +90,7 @@ def examine(
         "temp_locks": [str(path) for path, _ in locks],
         "lake_toml_drift": [{"scope": row.name, "alias": row.alias} for row in drifted],
         "lake_toml_linked": [{"scope": row.name, "alias": row.alias} for row in led_out],
-        "project_gaps": gaps,
-        "env_in_git": in_git,
+        **of_projects,
         "folders_missing": missing,
     }
     return report, findings
@@ -179,28 +178,37 @@ def _alias_in(folder: Path) -> str:
     return alias if isinstance(alias, str) else ""
 
 
-def project_gaps(
+PROJECT_LISTS = ("project_gaps", "env_in_git", "env_open", "env_in_build")
+
+
+def project_findings(
     tenant: TenantContext, projects: list[ScopeRow]
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[Issue]]:
-    """Each project's missing parts of the template, a finding each, the fix
-    `storage.project_update`, and its `.env` files that git has; a project whose files can't be
-    read is a finding with its own error's hint."""
-    gaps: list[dict[str, Any]] = []
-    in_git: list[dict[str, Any]] = []
+) -> tuple[dict[str, list[dict[str, Any]]], list[Issue]]:
+    """The doctor's `PROJECT_LISTS`, and a finding for each entry: the project's missing parts of
+    the template, the fix `storage.project_update`; and its `.env` files, those that git has, those
+    that it would take, and the files of `dist/` that hold one. A project whose files can't be read
+    is a finding with its own error's hint."""
+    lists: dict[str, list[dict[str, Any]]] = {key: [] for key in PROJECT_LISTS}
     findings: list[Issue] = []
     for row in projects:
         try:
             found, unsaid = env_files.asked(tenant, row)
-            findings += unsaid
-            if (held := env_files.in_git(row, found.held)) is not None:
-                in_git.append({"scope": row.name, "files": list(found.held)})
-                findings.append(held)
+            built_with, told = built.older(row, scoped(tenant, row, writable=False))
+            findings += [*unsaid, *env_files.issues(row, found), *([told] if told else [])]
+            taken = (*found.open, *found.let_in)
+            for key, files in (
+                ("env_in_git", found.held),
+                ("env_open", taken),
+                ("env_in_build", built_with),
+            ):
+                if files:
+                    lists[key].append({"scope": row.name, "files": list(files)})
             parts = updating.plan_update(tenant, row, env_found=found).parts()
         except HandlerError as e:
             findings.append(Issue(e.code, f"{row.name}: {e.message}", e.hint, e.category))
             continue
         if parts:
-            gaps.append({"scope": row.name, "parts": parts})
+            lists["project_gaps"].append({"scope": row.name, "parts": parts})
             findings.append(
                 Issue(
                     GAPS,
@@ -209,7 +217,7 @@ def project_gaps(
                     "first); it changes no line the project has, and commits nothing.",
                 )
             )
-    return gaps, in_git, findings
+    return lists, findings
 
 
 def _lake_toml(tenant: TenantContext, row: ScopeRow) -> str | None:

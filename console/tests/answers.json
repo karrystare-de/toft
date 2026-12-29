@@ -8565,6 +8565,9 @@
       "waiting_for": null,
       "changed": true,
       "only_name": true,
+      "was": {
+        "title": "Compare the engines"
+      },
       "undo": "01K00000000000000000000132",
       "runs_made": [
         {
@@ -19139,7 +19142,7 @@
         {
           "name": ".gitignore",
           "kind": "file",
-          "bytes": 556,
+          "bytes": 584,
           "entries": null,
           "modified": "2026-12-22T14:00:00.000+00:00",
           "why": null
@@ -19382,7 +19385,8 @@
             "part": "VS Code",
             "file": ".vscode/tasks.json"
           }
-        ]
+        ],
+        "left_out": []
       },
       "cut": {},
       "broken": [],

@@ -9,7 +9,7 @@ from toft.contracts import Issue, Status
 from toft.core.errors import HandlerError
 from toft.core.level_backup import Backup, Level, Spared
 from toft.core.sizes import Progress
-from toft.dispatch import Outcome, Request
+from toft.dispatch import HandlerContext, Outcome, Request
 from toft_backup.base import (
     COPIED,
     SHOWN,
@@ -147,22 +147,46 @@ class List(BackupHandler):
                     for u in unreadable]  # fmt: skip
         return Outcome(
             report=report,
-            warnings=(*warnings, *not_there(level, self.config), *not_finished(level)),
+            warnings=(
+                *warnings,
+                *not_there(level, self.config, self.context),
+                *not_finished(level),
+            ),
             metrics={"backups": len(backups)},
         )
 
 
-def not_there(level: Level, config: BackupConfig) -> tuple[Issue, ...]:
+def missed(level: Level, context: HandlerContext) -> bool:
+    """Whether the folder that backups go to should be there: its drive is gone, or the level was
+    backed up. The first backup makes it, so until then nothing is wrong."""
+    if not level.has_drive():
+        return True
+    made = context.read(
+        "runs.list", check=False, operation="backup.create", status="success", limit=1
+    )
+    return made.ok and bool(made.report["runs"])
+
+
+def not_there(level: Level, config: BackupConfig, context: HandlerContext) -> tuple[Issue, ...]:
     """BACKUPS_NOT_THERE: the folder that was chosen for the backups is not there, which is no
     sign that there are none."""
     if level.is_there() or not config.is_chosen:
         return ()
+    if not missed(level, context):
+        return (
+            Issue(
+                "BACKUPS_NOT_THERE",
+                "the folder that backups go to is not there yet",
+                "The first backup makes it: toft backup create. If there should be backups in it "
+                "already, connect its drive, or choose another folder with TOFT_BACKUP_DIR.",
+            ),
+        )
     return (
         Issue(
             "BACKUPS_NOT_THERE",
             "the folder that backups go to is not there, so none in it can be seen",
-            "Connect its drive, or choose another folder with TOFT_BACKUP_DIR. When no backup was "
-            "made in it yet, the first one makes it: toft backup create",
+            "Connect its drive, or choose another folder with TOFT_BACKUP_DIR. When it is to begin "
+            "anew, the next backup makes it: toft backup create",
         ),
     )
 
@@ -234,7 +258,7 @@ class Prune(BackupHandler):
         return Outcome(
             status=Status.PARTIAL if errors else Status.SUCCESS,
             report=report,
-            warnings=(*not_there(level, self.config), *_spared(pruning.spared)),
+            warnings=(*not_there(level, self.config, self.context), *_spared(pruning.spared)),
             errors=tuple(errors),
         )
 

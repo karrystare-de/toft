@@ -3,13 +3,14 @@
 import { get, inLevel } from '../../api'
 import { pageIn } from '../../levels'
 import AcrossLevels from '../../shell/AcrossLevels.vue'
+import { many } from '../../text'
 import { countIn } from './filters'
 import type { ArtifactCount } from './shapes'
 
 async function count(level: string, signal: AbortSignal): Promise<string> {
   const { counts } = await get<{ counts: ArtifactCount[] }>(inLevel(level, 'artifacts', 'counts'), {}, signal)
   const total = countIn(counts, 'total')
-  return `${total} artifact${total === 1 ? '' : 's'}`
+  return many(total, 'artifact')
 }
 </script>
 

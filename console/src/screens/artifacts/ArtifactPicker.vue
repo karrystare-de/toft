@@ -13,13 +13,13 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 
 interface One { id: string; name: string; type: string; read_only: boolean }
-const props = defineProps<{ level: string; label: string; type?: string; own?: boolean; except: string; without?: string }>()
+const props = defineProps<{ level: string; label: string; type?: string; own?: boolean; except: string; without?: string; /** What was typed in it before. */ begin?: string }>()
 const picked = defineModel<One | null>({ required: true })
 const emit = defineEmits<{ /** What the field has now, before one is picked. */ typed: [text: string] }>()
 
 const SHOWN = 9
-const typed = ref('')
-const asked = ref('')
+const typed = ref(props.begin ?? '')
+const asked = ref(typed.value.trim())
 let pause: number | undefined
 watch(typed, (text) => {
   clearTimeout(pause)

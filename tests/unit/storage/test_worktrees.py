@@ -6,6 +6,7 @@ from __future__ import annotations
 import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -103,6 +104,14 @@ def test_one_that_was_deleted_by_hand_is_not_named(d, project, elsewhere, tmp_pa
     shutil.rmtree(project / INSIDE)
     elsewhere.rename(tmp_path / "gone")
     assert renamed(d)[1] == ()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a path on POSIX names no disk")
+def test_one_on_a_disk_that_is_away_is_counted_and_not_looked_for(d, project, elsewhere):
+    shutil.rmtree(project / INSIDE)
+    (project / ".git/worktrees/out/gitdir").write_text("//away.invalid/x/out/.git\n")
+    _, (said,) = renamed(d)
+    assert "1 git worktree of g/q" in said.message and "1 outside it" in said.message
 
 
 def test_back_where_it_was_nothing_is_wrong(d, project, elsewhere):

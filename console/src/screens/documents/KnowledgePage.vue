@@ -22,7 +22,7 @@ import { useFilterKey } from '../../keys'
 import { labelOf, notActive } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { usePoll } from '../../poll'
-import { inWords, visible } from '../../text'
+import { inWords, number, visible } from '../../text'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import { countIn, scopeOf } from '../artifacts/filters'
@@ -162,12 +162,12 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
             <KeyHint act="filter" />
           </label>
           <FiltersPlace />
-          <span v-if="!loading" class="muted small" data-rest>{{ rows.length }}{{ total === null ? '' : ` of ${total}` }} {{ inTexts ? 'by title' : 'shown' }}</span>
+          <span v-if="!loading" class="muted small" data-rest>{{ number(rows.length) }}{{ total === null ? '' : ` of ${number(total)}` }} {{ inTexts ? 'by title' : 'shown' }}</span>
           <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear filters</KeyButton>
         </div>
         <ChoiceRow v-model="status" name="Status" act="status" :choices="STATUSES" chips />
         <div v-if="rows.length" class="scroll">
-          <table class="documents">
+          <table class="documents" aria-label="Documents">
             <thead>
               <tr>
                 <th v-if="!isTrash" scope="col" class="tick"><input type="checkbox" :data-del="ticks.chosen.value.length ? 'row' : undefined" :checked="ticks.isAll.value" :disabled="!tickable.length" aria-label="Select every document shown" @change="ticks.toggleAll()"></th>
@@ -193,7 +193,7 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
                 <td>{{ visible(line.kind) }}</td>
                 <td><StagePill v-if="line.state" :stage="line.state" /></td>
                 <td><TagsCell :tags="line.tags" /></td>
-                <td>{{ line.links }}</td>
+                <td>{{ number(line.links) }}</td>
                 <td v-if="isTrash">
                   <TimeOf class="muted" :at="line.restore_by" />
                   <KeyButton v-if="!(inTenant && line.level === 'personal')" alike small :unavailable="notActive(level) ?? makingOf(line.id)" @press="restore(line)">Restore <span class="hidden">{{ visible(line.title) }}</span></KeyButton>

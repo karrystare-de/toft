@@ -73,9 +73,7 @@ const keeps = computed(() => useLeft(props.level, ['projects', props.name, form.
 function started(id: string): void {
   const { value: of } = form
   if (!of) return
-  const left = keeps.value
-  calls.follow(id, of.operation, of.says, () => left.drop())
-  form.value = null
+  calls.follow(id, of.operation, of.says, keeps.value.sent())
 }
 const approve = (seen: string[]) => void calls.begin('storage.approve_secrets', { scope: props.name, confirm: true, seen }, 'Approve secrets')
 const open = () => void calls.begin('storage.open', { scope: props.name }, 'Open in VS Code')

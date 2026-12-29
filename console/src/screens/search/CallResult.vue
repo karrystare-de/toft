@@ -11,7 +11,7 @@ import StatusPill from '../../components/StatusPill.vue'
 import ValueTable from '../../components/ValueTable.vue'
 import WarningList from '../../components/WarningList.vue'
 import { pageIn } from '../../levels'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import BrokenRows from '../lakes/BrokenRows.vue'
 import { useUsual } from '../runs/usual'
 import type { Started } from './form'
@@ -54,7 +54,7 @@ const said = <T extends Issue>(issues: readonly T[] = []): T[] => issues.map((is
       <div v-for="[name, rows] in tables" :key="name" class="stack">
         <b class="small">{{ visible(name) }} <span class="count">{{ started?.cut?.[name] ?? rows.length }}</span></b>
         <RowTable :rows="rows" />
-        <span v-if="started?.cut?.[name]" class="muted small">The first {{ rows.length }} of {{ started.cut[name] }}: the command line shows them all.</span>
+        <span v-if="started?.cut?.[name]" class="muted small">The first {{ number(rows.length) }} of {{ number(started.cut[name] ?? 0) }}: the command line shows them all.</span>
       </div>
       <template v-if="broken.length">
         <BrokenRows ref="brokenRows" :rules="broken" />

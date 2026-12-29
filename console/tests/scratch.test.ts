@@ -902,6 +902,21 @@ describe('Save as query', () => {
     await page.click(page.button('Open it'))
     expect(window.location.pathname).toBe('/l/acme/queries/orders_of_today')
   })
+  it('has the name that was typed again for that statement, and no other', async () => {
+    const page = await show(new Server())
+    const name = () => page.all<HTMLInputElement>('dialog input')[0]?.value
+    await write(page, TWO)
+    await page.press('Ctrl+S')
+    await page.fill('Name', 'orders_of_today')
+    await page.press('Escape')
+    await pick(page, 0)
+    await page.press('Ctrl+S')
+    expect([page.the('dialog', '').textContent?.includes('Statement 1 becomes'), name()]).toEqual([true, ''])
+    await page.press('Escape')
+    await write(page, 'select id\nfrom orders') // the same one, which has another number now
+    await page.press('Ctrl+S')
+    expect(name()).toBe('orders_of_today')
+  })
   it('a name that is taken is said in the form, which stays', async () => {
     const server = new Server({ sql: 'select 1' })
     server.answers[`POST ${AT}/query/orders/save`] = refused(409, 'QUERY_EXISTS', 'there is a query `orders`', 'Pick another name.')

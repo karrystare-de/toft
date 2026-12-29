@@ -14,7 +14,7 @@ import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { humanSize } from '../../size'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import { when, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
@@ -35,7 +35,7 @@ import { inSql, whyNoSql } from './statement'
 import TableSide from './TableSide.vue'
 import { labelOf as wordOf, trustOf } from './trust'
 import TrustCard from './TrustCard.vue'
-import { bare, many, number, readInTenant, writer } from './words'
+import { bare, readInTenant, writer } from './words'
 
 const props = defineProps<{ level: string; name: string }>()
 const levelName = computed(() => visible(labelOf(props.level)))

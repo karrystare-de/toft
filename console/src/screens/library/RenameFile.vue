@@ -1,35 +1,48 @@
 <script setup lang="ts">
 // Another title for a file, or the one it comes back under from the trash. One that is taken is
 // refused here, with one that is free.
-import { computed, onMounted, ref, useId, useTemplateRef } from 'vue'
+import { computed, onMounted, useId } from 'vue'
+import type { Failure } from '../../api'
+import KeptHere from '../../components/KeptHere.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import SaidWords from '../../components/SaidWords.vue'
+import { orWhy, useForm } from '../../forms'
 import { useOwnKeys } from '../../keys'
 import { visible } from '../../text'
 import type { Taken } from './acts'
 
-const props = defineProps<{ begin: string; does: string; making: string | null; taken: Taken | null }>()
-/** `anyway`: with the title that was refused, as the documents that show another file by it are to
- * show this one. */
-const emit = defineEmits<{ save: [title: string]; anyway: [title: string]; cancel: []; typed: [] }>()
+const props = defineProps<{
+  level: string; of: string; begin: string; does: string; making: string | null; taken: Taken | null
+  /** Gives it the title, and says so: whether it was done. `anyway`: with one that was refused, as the documents
+   * that show another file by it are to show this one. `refused` is told why it was not done. */
+  save: (title: string, anyway: boolean | undefined, refused: (why: Failure) => void) => Promise<boolean>
+}>()
+const emit = defineEmits<{ cancel: []; typed: [] }>()
 useOwnKeys()
-const text = ref(props.begin)
-const box = useTemplateRef('box')
+const form = useForm({
+  level: props.level, form: 'library.title', of: props.of, typesOn: true, name: `another title for “${visible(props.begin)}”`, begins: () => ({ title: props.begin }), close: () => { emit('cancel') },
+})
+const { now } = form
 const id = useId()
-onMounted(() => { box.value?.focus(); box.value?.select() })
-const cannot = computed(() => props.making ?? (text.value.trim() ? null : 'Type its title first'))
+onMounted(() => { if (!form.isBack) form.toFirst() })
+const cannot = computed(() => (form.going ? 'It is on its way' : props.making ?? (now.title.trim() ? null : 'Type its title first')))
+const save = (anyway?: boolean) => {
+  const title = now.title.trim()
+  void form.send(orWhy((refused) => props.save(title, anyway, refused)), { what: `“${visible(title)}”`, done: 'saved' })
+}
 function take(free: string): void {
-  text.value = free
+  now.title = free
   emit('typed')
-  box.value?.focus()
+  form.toEnd()
 }
 </script>
 
 <template>
   <div class="stack rename">
+    <KeptHere :form="form" />
     <div class="row">
-      <input :id="id" ref="box" v-model="text" class="line grow" type="text" maxlength="200" aria-label="Title" autocomplete="one-time-code" form="nowhere" :aria-invalid="!!taken || undefined" :aria-describedby="taken ? `${id}-why` : undefined" @input="emit('typed')">
-      <KeyButton act="confirm" look="main" :unavailable="cannot" @press="emit('save', text.trim())">{{ does }}</KeyButton>
+      <input :id="id" v-model="now.title" class="line grow" type="text" maxlength="200" aria-label="Title" autocomplete="one-time-code" form="nowhere" :aria-invalid="!!taken || undefined" :aria-describedby="taken ? `${id}-why` : undefined" @input="emit('typed')">
+      <KeyButton act="confirm" look="main" :unavailable="cannot" @press="save()">{{ does }}</KeyButton>
       <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
     </div>
     <div v-if="taken" :id="`${id}-why`" class="error small" role="alert">
@@ -37,7 +50,7 @@ function take(free: string): void {
       <div class="fix">
         <b>How to fix:</b> <SaidWords :text="(!taken.free && taken.failure.hint) || 'give it another title.'" />
         <KeyButton v-if="taken.free" alike small @press="take(taken.free)">Use “{{ visible(taken.free) }}”</KeyButton>
-        <KeyButton v-if="taken.anyway" alike small @press="emit('anyway', text.trim())">Have them show this one</KeyButton>
+        <KeyButton v-if="taken.anyway" alike small @press="save(true)">Have them show this one</KeyButton>
       </div>
     </div>
     <slot />

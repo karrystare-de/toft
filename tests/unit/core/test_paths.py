@@ -20,6 +20,7 @@ from toft.core.paths import (
     case_insensitive,
     has_streams,
     home_hidden,
+    in_private_folder,
     locate,
     path_too_long,
     same_name_key,
@@ -493,6 +494,17 @@ def test_a_file_that_goes_as_toft_looks_is_still_whose_it_was(home, monkeypatch,
     file.write_bytes(b"x")
     act_as_looked_up(monkeypatch, file, file.unlink, after=after)
     assert locate(home, "acme", file) == paths.Place("tenant", "bee", "files/x.csv")
+
+
+def test_a_file_s_folder_is_made_when_it_alone_is_missing(tmp_path):
+    file = tmp_path / "temp" / "x.sqlite"
+    assert in_private_folder(str(file)) == file and file.parent.is_dir() and not file.exists()
+    if os.name != "nt":
+        assert file.parent.stat().st_mode & 0o777 == 0o700
+    (file.parent / "kept").write_text("")
+    assert in_private_folder(str(file)) == file and (file.parent / "kept").is_file()
+    away = tmp_path / "not" / "there" / "x"  # a level that was deleted is not made again
+    assert in_private_folder(str(away)) == away and not (tmp_path / "not").exists()
 
 
 # -- a folder that is closed to its person ---------------------------------------------------------

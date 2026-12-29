@@ -286,10 +286,6 @@ function nameIt(): void {
   failed.value = refusal() // of a very long text it is known only now
   if (!failed.value) saving.value = { sql: sqlNow() ?? '', engine: engine.value, called: large(calledNow() ?? 'the statement') }
 }
-function named(): void {
-  saving.value = null
-  void count()
-}
 
 /** Put a statement into the box, and the cursor at it. `more` is what else the notice says of it, asked
  * once it is there. `back`: what else an Undo takes back. */
@@ -423,7 +419,7 @@ onBeforeUnmount(() => {
     </EmptyState>
     <LastTexts :level="level" :after="`${shown?.runId ?? ''} ${shown?.state === 'ended'}`" @put="putBack" />
     <p class="muted small">This page only reads. Run history keeps the text of what ran, with passwords left out, and never a value or a row.</p>
-    <SaveScratch v-if="saving" :level="level" v-bind="saving" @close="saving = null" @saved="named" />
+    <SaveScratch v-if="saving" :level="level" v-bind="saving" :saved="count" @close="saving = null" />
     <ConfirmBox v-if="asks" over danger :title="visible(asks.said)" keep="Don’t run it" does="Run it on production" @keep="refuse" @act="asks.again()">
       <span>Only what reads can run, and its load is on the database that people work with.</span>
       <span>After your yes, this page runs on {{ visible(asks.on) }} without asking until <TimeOf :at="wouldHold" /> ({{ Math.round(asks.holds / 60) }} minutes), or until you leave it.</span>

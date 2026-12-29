@@ -3,9 +3,8 @@
 // has them; what tells of the broken rule there has a link here (`go`).
 import { useTemplateRef } from 'vue'
 import type { Broken } from '../../brokenrows'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import SampleRows from '../pipelines/SampleRows.vue'
-import { number } from './words'
 
 defineProps<{
   rules: readonly Broken[]

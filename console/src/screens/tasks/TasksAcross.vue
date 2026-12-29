@@ -3,12 +3,13 @@
 import { get, inLevel } from '../../api'
 import { pageIn } from '../../levels'
 import AcrossLevels from '../../shell/AcrossLevels.vue'
+import { number } from '../../text'
 import type { Counts } from './tasks'
 
 async function count(level: string, signal: AbortSignal): Promise<string> {
   const { open, in_progress, waiting, late, to_chase: chase } = await get<Counts>(inLevel(level, 'tasks', 'counts'), {}, signal)
   const all = { open: open + in_progress + waiting, late, 'to chase': chase }
-  return Object.entries(all).filter(([word, n]) => n || word === 'open').map(([word, n]) => `${n.toLocaleString('en')} ${word}`).join(', ')
+  return Object.entries(all).filter(([word, n]) => n || word === 'open').map(([word, n]) => `${number(n)} ${word}`).join(', ')
 }
 </script>
 

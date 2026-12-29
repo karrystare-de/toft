@@ -7,10 +7,10 @@ import LevelDot from '../../components/LevelDot.vue'
 import WarningList from '../../components/WarningList.vue'
 import { pageIn } from '../../levels'
 import { asItIs } from '../../looking'
-import { visible } from '../../text'
+import { many as counted, visible } from '../../text'
 import { openIn } from '../artifacts/address'
 import type { Done } from './store'
-import { counted, isTitle, typeOf } from './words'
+import { isTitle, typeOf } from './words'
 
 const props = defineProps<{ level: string; done: Done; left: number }>()
 const emit = defineEmits<{ more: []; rest: [] }>()

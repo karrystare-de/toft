@@ -4,6 +4,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { failureOf, type Issue, post } from '../../api'
 import { wordsOf } from '../../marks'
+import { number } from '../../text'
 
 /** A line that has the words: where it is, in bytes, and which one it is. */
 export interface Found { at: number; end: number; line: number; lines: number }
@@ -24,7 +25,6 @@ interface With {
 const WAIT = 200 // ms after a letter: the next one may be on its way
 const SLOW = 400 // ms after which a look says how far it is
 const END = Number.MAX_SAFE_INTEGER // the server takes the log's own
-const number = (n: number) => n.toLocaleString('en')
 
 export function useLogFind({ address, show }: With) {
   /** What is looked for; null while nothing is. */

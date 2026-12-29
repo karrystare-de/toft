@@ -3,9 +3,9 @@
 import { computed } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { humanSize } from '../../size'
-import { visible } from '../../text'
+import { many as counted, visible } from '../../text'
 import type { Queue } from './copying'
-import { briefly, counted } from './shapes'
+import { briefly } from './shapes'
 
 const props = defineProps<{ queue: Queue }>()
 const now = computed(() => props.queue.now.value)

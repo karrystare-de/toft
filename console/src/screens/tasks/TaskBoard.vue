@@ -11,7 +11,7 @@ import { useKey, usePartKeys } from '../../keys'
 import { pageIn } from '../../levels'
 import { tell } from '../../notices'
 import { toRow } from '../../rows'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import DuePill from './DuePill.vue'
 import { dueWords, inInitiatives, inOrder, isClosed, isLately, isPersonals, lower, NAMES, partOf, type Status, STATUSES, type Task, titleOf } from './tasks'
 
@@ -59,7 +59,7 @@ const columns = computed(() => STATUSES.map((status) => {
   const closed = status === 'done' || status === 'dropped'
   const left = props.whole.includes(status) ? 0 : count - cards.length
   const which = !props.counts ? 'more' : closed ? 'from before' : 'more, due later'
-  return { status, cards, count, left, more: `Show ${left.toLocaleString('en')} ${which}` }
+  return { status, cards, count, left, more: `Show ${number(left)} ${which}` }
 }))
 const EMPTY: Record<Status, string> = {
   open: 'Nothing is open.',
@@ -206,7 +206,7 @@ const line = computed(() => {
         v-for="column in columns" :key="column.status" class="column" :class="{ over: isTarget(column.status) }" role="group" :aria-label="NAMES[column.status]"
         @dragover="over($event, column.status)" @drop="drop($event, column.status)"
       >
-        <div class="row tight"><b>{{ NAMES[column.status] }}</b><span class="muted small">{{ column.count.toLocaleString('en') }}</span></div>
+        <div class="row tight"><b>{{ NAMES[column.status] }}</b><span class="muted small">{{ number(column.count) }}</span></div>
         <template v-for="task in column.cards" :key="task.id">
           <RouterLink
             class="task-card" :class="{ 'is-fixed': fixed(task), held: byKeys?.id === task.id, ended: ended(task) }" :to="pageIn(level, 'tasks', task.id)" :data-row="task.id"
@@ -222,7 +222,7 @@ const line = computed(() => {
                 <b v-if="task.priority === 'high'" class="high">high priority</b>
                 <span v-else-if="task.priority === 'low'">low priority</span>
                 <span v-if="task.repeats">↻ {{ task.repeats }}</span>
-                <span v-if="task.subtasks">{{ task.subtasks_done }} of {{ task.subtasks }} subtasks</span>
+                <span v-if="task.subtasks">{{ number(task.subtasks_done) }} of {{ number(task.subtasks) }} subtasks</span>
               </span>
               <span v-if="task.part_of" class="muted small">{{ partOf(task) }}</span>
               <span v-if="task.initiative_ids.length" class="muted small">{{ inInitiatives(task) }}</span>

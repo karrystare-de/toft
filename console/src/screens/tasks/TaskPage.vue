@@ -75,9 +75,9 @@ const over = computed(() => !!task.value && isClosed(task.value))
 const finish = () => set(over.value ? 'open' : 'done')
 /** What was typed waits its turn, and says itself why it was refused; of two presses, the second
  * does nothing. */
-const update = (asked: Record<string, string>, refused?: (failure: Failure) => void) =>
+const update = (asked: Record<string, string>, refused?: (failure: Failure) => void, began?: string) =>
   (refused ? inTurn<Updated> : change<Updated>)(
-    ['tasks', task.value?.id ?? props.id, 'update'], asked, (answer) => saidOfUpdate(asked, answer, today.value), refused,
+    ['tasks', task.value?.id ?? props.id, 'update'], asked, (answer) => saidOfUpdate(asked, answer, today.value, began), refused,
   )
 const addSubtask = (typed: Typed) =>
   inTurn<Added>(['tasks', 'add'], { ...typed, parent: task.value?.id }, (answer) => saidOfAdded(answer, today.value), notAdded(typed.line))
@@ -94,9 +94,8 @@ async function close(which: keyof typeof buttons): Promise<void> {
   await nextTick()
   buttons[which].value?.focus()
 }
-async function rename(to: string): Promise<void> {
-  if (to === title.value || await update({ title: to })) await close('rename')
-}
+const rename = async (to: string, began: string, refused: (why: Failure) => void) => to === title.value
+  || await inTurn<Updated>(['tasks', task.value?.id ?? props.id, 'update'], { title: to }, (answer) => saidOfUpdate({ title: to }, answer, today.value, began), refused)
 /** Where its description is typed; personal's in Personal alone. */
 const describing = (of: string) => (props.level !== 'personal' && of.startsWith('personal:')
   ? null : { level: props.level, save: 'work.update', of, name: `the description of ${found.value ? titleOf(found.value) : 'this task'}` })
@@ -150,7 +149,7 @@ const facts = computed(() => {
       <div class="row">
         <div class="row grow">
           <LevelDot :personal="personal || level === 'personal'" said />
-          <NameForm v-if="renaming" label="Title" does="Rename" :begin="title" @save="rename" @cancel="close('rename')" />
+          <NameForm v-if="renaming" :level="level" form="work.update" types-on :of="task.id" :called="`another title for “${visible(title)}”`" label="Title" does="Rename" :begin="title" :save="rename" @cancel="close('rename')" />
           <h1 v-else>{{ title }}</h1>
           <span class="pill is-quiet">{{ task.part_of ? 'subtask' : 'task' }}</span>
           <TaskPill :status="task.status" />

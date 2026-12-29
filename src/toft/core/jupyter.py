@@ -33,8 +33,9 @@ commands (`Names`), so another module can run its servers the same way.
   (`KERNEL`), which it finds before the virtual environment's.
 - **What is typed in a cell** IPython keeps in one file of the person's, for every kernel they
   have. A level's kernels keep it in the level (`HISTORY`): `HISTORY_VARIABLE` names the file, and
-  `toft/notebook/ipython_kernel_config.py`, which toft's install puts where IPython looks, reads
-  it. VS Code writes its kernels' command lines itself, so a variable is all that reaches both.
+  the checkout's `etc/ipython/ipython_kernel_config.py`, which toft's install puts where IPython
+  looks, reads it. VS Code writes its kernels' command lines itself, so a variable is all that
+  reaches both.
 - **The seams.** `Processes` starts a server and calls it (`LOCAL` is the real one), and
   `launch`, `find_code` and `open_browser` run VS Code and the browser: tests replace them, so
   no unit test starts a process or listens anywhere.

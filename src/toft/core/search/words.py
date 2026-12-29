@@ -59,8 +59,9 @@ def bare(word: str) -> str:
 
 def _asking(words: list[str]) -> list[str]:
     """Those of `words` that ask for something: one without a letter or a digit does not (the dash
-    of a title that was pasted, an emoji), unless each of them is such a one."""
-    return [word for word in words if any(map(str.isalnum, word))] or words
+    of a title that was pasted, an emoji), unless each of them is such a one. A tag may be typed as
+    it is written everywhere, `#lake`: a filter of a list finds it so as a search does."""
+    return [word.lstrip("#") for word in words if any(map(str.isalnum, word))] or words
 
 
 def holds_words(text: str, words: Iterable[str]) -> bool:

@@ -6,10 +6,11 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { type Failure, failureOf, get, inLevel, post } from '../../api'
-import { type Change, useOneAtATime } from '../../changes'
+import type { Change } from '../../changes'
 import DraftLine from '../../components/DraftLine.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
+import KeptHere from '../../components/KeptHere.vue'
 import KeptLine from '../../components/KeptLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
@@ -18,8 +19,9 @@ import SaidWords from '../../components/SaidWords.vue'
 import { copyText } from '../../copy'
 import { near, shortDay } from '../../days'
 import { savedUndo, type Texts, type Typing, useDraft } from '../../drafts'
+import { useDrafted } from '../../forms'
 import { labelOf, pageIn, start } from '../../levels'
-import { attempt, changed, tell, tellNotDone } from '../../notices'
+import { attempt, changed, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { isNotRun } from '../../sending'
 import { visible } from '../../text'
@@ -229,38 +231,45 @@ const box = useTemplateRef('box')
 const toFirst = () => box.value?.querySelector<HTMLElement>('input')?.focus()
 // the fields come after the form, which had none to give the focus to; one to look at first keeps Del for itself
 watch(isOpen, (is) => { if (is && isNew && document.activeElement?.matches('dialog, body')) toFirst() }, { flush: 'post' })
-const refused = shallowRef<Failure | null>(null)
-const { alone, making } = useOneAtATime()
+/** The next one begins empty while this is added; an entry that is changed is typed on. */
+const send = useDrafted<Texts>({
+  level: props.level, form: `an entry ${props.id ?? ''}`, typesOn: !isNew, first: () => box.value?.querySelector<HTMLElement>('input'), close: () => { emit('done') },
+  text: () => draft.text?.texts ?? null, type: (texts) => { draft.keeper?.typed({ texts: texts ?? {}, was: {} }, !texts) },
+})
+const making = computed(() => (send.going ? 'It is on its way' : null))
 const cannot = computed(() => making.value ?? (!form.title.trim() ? 'Say what it is first' : isNew || isTyped.value ? null : 'Nothing is changed yet'))
-const save = () => alone(async () => {
-  refused.value = null
+function save(): void {
+  if (send.going) return
+  send.refused = null
   if (wrong.value) return void box.value?.querySelector<HTMLElement>('.wrong input')?.focus()
   const { level, then } = props
   const { keeper, text: sent } = draft
   const of = found.value
   // the very day that the form says: `tomorrow` is another one after midnight
   const day = isRead.value && reads.value && 'day' in typed.value ? { day: reads.value.day } : {}
-  const saves = draft.saves()
-  const body = { ...typed.value, ...day, ...(of ? { ...which.value, seen: of.edit } : {}), ...(saves ? { draft: saves.draft } : {}) }
-  try {
-    const saved = await post<Changed & Told>(inLevel(level, 'schedule', ...(of ? [of.id, 'update'] : ['create'])), body)
-    void saves?.over(true)
-    changed(of ? saidOfChange(saved) : saidOfNew(saved), keeper && sent ? savedUndo(keeper, sent, saved, then) : undefined)
-    await then()
-    emit('done')
-  } catch (error) {
-    const why = failureOf(error)
-    void saves?.over(isNotRun(why) ? null : false).then(async (isWell) => { // the answer alone was lost
-      if (!isWell) return
-      tell('It was saved after all.')
+  const body = { ...typed.value, ...day, ...(of ? { ...which.value, seen: of.edit } : {}) }
+  void send.send(async (one) => {
+    const saves = one.isHere() ? draft.saves() : null // else the draft is the next one's by now
+    try {
+      const saved = await post<Changed & Told>(inLevel(level, 'schedule', ...(of ? [of.id, 'update'] : ['create'])), { ...body, ...(saves ? { draft: saves.draft } : {}) })
+      void saves?.over(true)
+      changed(of ? saidOfChange(saved) : saidOfNew(saved), keeper && sent ? savedUndo(keeper, sent, saved, then) : undefined)
       await then()
-      if (!left) emit('done')
-    })
-    if (left) tellNotDone(why, 'The entry', 'saved')
-    else refused.value = why
-    if (why.code === 'ENTRY_CHANGED') await look()
-  }
-})
+      if (of && draft.text && one.isHere()) await look() // it was typed on: the next save is of what the entry is now
+      return true
+    } catch (error) {
+      const why = failureOf(error)
+      void saves?.over(isNotRun(why) ? null : false).then(async (isWell) => { // the answer alone was lost
+        if (!isWell) return
+        tell('It was saved after all.')
+        await then()
+        if (one.where === 'here' && !left) emit('done')
+      })
+      if (why.code === 'ENTRY_CHANGED' && one.isHere()) await look()
+      return why
+    }
+  }, { what: 'The entry', done: 'saved' })
+}
 async function discard(): Promise<void> {
   const goesOn = ofOtherTime.value // with the time that was picked
   if (!await draft.discard()) return
@@ -325,6 +334,7 @@ const own = computed(() => found.value?.days ?? [])
 
     <div v-else ref="box" class="stack">
       <DraftLine :draft="draft" opens="" open alone @gone="toFirst" />
+      <KeptHere :form="send" />
       <p v-if="ofOtherDay" class="small entry-note" role="status">This is what you typed for {{ theDay }}, and did not save. Discard it to have the day you picked.</p>
       <p v-if="ofOtherTime" class="small entry-note" role="status">This is what you typed before, and did not save. Discard it to begin with {{ props.begins?.day }}{{ props.begins?.at ? ` ${props.begins.at}` : '' }}.</p>
       <label class="stack entry-field"><span class="choices-name bare">What</span>
@@ -389,7 +399,7 @@ const own = computed(() => found.value?.days ?? [])
         <code class="grow">{{ command === null ? 'What you typed can’t be one command: it has more than one line, or quotes of both kinds.' : visible(`${start?.toft ?? 'toft'} ${command}`) }}</code>
         <KeyButton act="copyCall" small :unavailable="command === null ? 'It is no one command' : form.title.trim() ? null : 'Say what it is first'" @press="copy">Copy as command</KeyButton>
       </div>
-      <ErrorBox v-if="refused" :issue="refused"><p v-if="refused.code === 'ENTRY_CHANGED'" class="small">The form shows it as it is now, with what you typed. Save it again to keep yours.</p></ErrorBox>
+      <ErrorBox v-if="send.refused" :issue="send.refused"><p v-if="send.refused.code === 'ENTRY_CHANGED'" class="small">The form shows it as it is now, with what you typed. Save it again to keep yours.</p></ErrorBox>
       <WhichOnes v-if="removing" over :title="`Remove ${title ? quoted(found!) : 'it'}?`" :only="`Only ${theDay}`" keep="Keep it" danger @keep="removing = false" @pick="take">{{ saidOfSeries(found!) }}</WhichOnes>
     </div>
 

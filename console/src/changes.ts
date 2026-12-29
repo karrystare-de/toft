@@ -17,13 +17,17 @@ interface Changed extends Told {
 /** `answer` without the warnings that the reader was shown before it was made. */
 export const butFor = <Answer>(known: readonly string[], answer: Answer): Answer =>
   (known.length ? { ...answer, warnings: warningsIn(answer).filter(({ code }) => !known.includes(code)) } : answer)
+/** What a notice adds when another page or a terminal changed the same meanwhile, so that what was typed over it
+ * is no surprise: ` It was changed meanwhile: it was “sales”.` `began` is what it showed as its reader began. */
+export const meanwhile = (was: string, began: string | undefined, says: string): string =>
+  (began === undefined || visible(was) === visible(began) ? '' : ` It was changed meanwhile: ${says}.`)
 /** What was done, in words: said before the answer comes, or made of it. */
 type Said<Answer> = string | ((answer: Answer) => string)
 type Body = object | (() => Promise<object>)
 type Asked<Answer> = [path: readonly string[], body: Body, what: Said<Answer>, refused?: (failure: Failure) => void, known?: readonly string[]]
 export type Change = ReturnType<typeof useChanges>['change']
 /** What a list needs whose rows each have a change of their own. */
-export type Changes = Pick<ReturnType<typeof useChanges>, 'change' | 'changeOf' | 'makingOf'>
+export type Changes = Pick<ReturnType<typeof useChanges>, 'change' | 'changeOf' | 'inTurn' | 'makingOf'>
 
 const REST = 400 // ms: the second of two quick presses may come after the first was answered
 const MAKING = 'A change of it is being made'

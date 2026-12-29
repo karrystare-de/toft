@@ -1,13 +1,15 @@
 """A project's `.env` files, which hold settings and secrets: toft never has a person put one into
 git. Only their names are told, and no one is read: git says which it has (`EnvFiles.held`) and
-which it would take with the next `git add .` (`EnvFiles.open`).
+which it would take with the next `git add .` (`EnvFiles.open`, `EnvFiles.let_in`).
 
 The lines of `.gitignore` that keep them out are the template's (`template.ENV_LINES`);
-`storage.project_update` adds those a project lacks (`lacking`)."""
+`storage.project_update` adds those a project lacks (`lacking`), before the owner's own: git goes by
+the last rule that fits, so whatever they let in they still do, and that is said by its name."""
 
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,7 +20,7 @@ from toft.core.errors import ErrorCategory
 from toft.core.tenant import TenantContext
 from toft.storage import scopes, temp_folders, template
 from toft.storage.catalog import ScopeRow
-from toft.storage.projects import clean_variables, find_git, git_output
+from toft.storage.projects import clean_variables, find_git, git_output, that_fit
 
 HELD = "ENV_FILE_IN_GIT"
 OPEN = "ENV_FILE_OPEN"
@@ -27,15 +29,19 @@ SHOWN = 5  # names in one message
 ANYWHERE = tuple(f":(glob,icase)**/{name}" for name in (".env", ".env.*"))
 # what each line keeps out, to ask git whether another does so already
 EXAMPLES = {".env": ".env", ".env.*": ".env.local"}
+# what `git check-ignore -v` says of a path that a rule lets in: `FILE:LINE:!RULE`, a tab, the path
+_LETS_IN = re.compile(r"[^:]*:\d+:!")
 
 
 @dataclass(frozen=True)
 class EnvFiles:
     """The `.env` files in a project's folder that git has, in a commit or staged for one, and
-    those that it neither has nor ignores."""
+    those that it neither has nor ignores: no rule fits one of `open`, and one of the project's own
+    (`!.env`) says so of one of `let_in`."""
 
     held: tuple[str, ...] = ()
     open: tuple[str, ...] = ()
+    let_in: tuple[str, ...] = ()
 
 
 def asked(tenant: TenantContext, row: ScopeRow) -> tuple[EnvFiles, tuple[Issue, ...]]:
@@ -45,7 +51,8 @@ def asked(tenant: TenantContext, row: ScopeRow) -> tuple[EnvFiles, tuple[Issue, 
     if git is None or not os.path.lexists(root / ".git"):
         return EnvFiles(), ()
     listing = ("ls-files", "-t", "-z", "--cached", "--others", "--exclude-standard", "--")
-    listed = git_output(git, root, _variables(tenant, row, root), *listing, *ANYWHERE)
+    env = _variables(tenant, row, root)
+    listed = git_output(git, root, env, *listing, *ANYWHERE)
     if listed is None:
         why = Issue(
             "GIT_FAILED",
@@ -59,7 +66,20 @@ def asked(tenant: TenantContext, row: ScopeRow) -> tuple[EnvFiles, tuple[Issue, 
         mark, _, path = line.partition(" ")
         if template.ENV_FILE.fullmatch(path.rpartition("/")[2]):
             (taken if mark == "?" else held).add(path)
-    return EnvFiles(tuple(sorted(held)), tuple(sorted(taken))), ()
+    let_in = _let_in(git, root, env, sorted(taken))
+    return EnvFiles(tuple(sorted(held)), tuple(sorted(taken - let_in)), tuple(sorted(let_in))), ()
+
+
+def _let_in(git: str, root: Path, env: Mapping[str, str], paths: Sequence[str]) -> set[str]:
+    """Those of `paths` that a rule of the repository's own lets in."""
+    asks = ("check-ignore", "--verbose", "--non-matching", "--no-index", "--")
+    found: set[str] = set()
+    for some in that_fit(paths) if paths else ():
+        names = [f"./{path}" for path in some]  # so none begins as a pattern of git's, with `:`
+        said = git_output(git, root, env, *asks, *names)  # None: no rule fits any of them
+        lines = (said or "").splitlines()  # one for each path, in their order
+        found |= {path for path, line in zip(some, lines, strict=False) if _LETS_IN.match(line)}
+    return found
 
 
 def lacking(
@@ -78,7 +98,7 @@ def lacking(
         needed.add(".env" if bare else ".env.*")
     there = {line.strip() for line in text.splitlines()}  # one that is, and undone: the owner's
     lines = [line for line in EXAMPLES if line in needed and line not in there]
-    return [*lines, template.KEPT_EXAMPLE] if ".env.*" in lines else lines
+    return [*lines, *template.KEPT_EXAMPLES] if ".env.*" in lines else lines
 
 
 def _ignored_by_git(tenant: TenantContext, row: ScopeRow) -> set[str]:
@@ -104,17 +124,23 @@ def _variables(tenant: TenantContext, row: ScopeRow, root: Path) -> Mapping[str,
 
 def issues(row: ScopeRow, found: EnvFiles) -> tuple[Issue, ...]:
     """What to do about the files that git would take, and about those it has."""
-    return tuple(filter(None, (still_open(row, found.open), in_git(row, found.held))))
+    said = (still_open(row, found.open), let_in(row, found.let_in), in_git(row, found.held))
+    return tuple(filter(None, said))
+
+
+def now_held(tenant: TenantContext, row: ScopeRow) -> tuple[Issue, ...]:
+    """What to say once git was given files of project `row`: which `.env` it has now."""
+    found, unsaid = asked(tenant, row)
+    return tuple(filter(None, (in_git(row, found.held), *unsaid)))
 
 
 def still_open(row: ScopeRow, paths: Sequence[str]) -> Issue | None:
     if not paths:
         return None
-    them = "it" if len(paths) == 1 else "them"
     return Issue(
         OPEN,
-        f"git does not ignore {_named(paths)} in {row.name}: git add . would take {them}, with "
-        "every secret inside",
+        f"git does not ignore {_named(paths)} in {row.name}: git add . would take {_them(paths)}, "
+        "with every secret inside",
         f"Before you add anything, put these lines into its .gitignore: {lines()} (toft storage "
         f"project_update {row.name} adds them, with the rest of the template that it "
         "lacks).",
@@ -122,26 +148,53 @@ def still_open(row: ScopeRow, paths: Sequence[str]) -> Issue | None:
     )
 
 
+def let_in(row: ScopeRow, paths: Sequence[str]) -> Issue | None:
+    """The project's own rule stands, whatever toft adds: its owner decides."""
+    if not paths:
+        return None
+    return Issue(
+        OPEN,
+        f"a rule of {row.name}'s own lets git take {_named(paths)}: git add . would take "
+        f"{_them(paths)}, with every secret inside",
+        "Leave it so if that is meant and no secret is in there. Otherwise take the rule out: "
+        f"toft storage git {row.name} -- check-ignore -v --no-index -- {shell.word(paths[0])} "
+        "says its file and line.",
+        ErrorCategory.CONFLICT,
+    )
+
+
+def _them(paths: Sequence[str]) -> str:
+    return "it" if len(paths) == 1 else "them"
+
+
 def in_git(row: ScopeRow, paths: Sequence[str]) -> Issue | None:
     if not paths:
         return None
-    files = " ".join(shell.word(path) for path in paths[:SHOWN])
     more = f" (and the {len(paths) - SHOWN} others)" if len(paths) > SHOWN else ""
     return Issue(
         HELD,
         f"git has {_named(paths)} of {row.name}, where settings and secrets are",
-        f"Take it out of git and keep the file: toft storage git {row.name} -- rm "
-        f"--cached -- {files} , then commit{more}. A secret that was ever committed stays in git's "
-        "history, so change it where it is used.",
+        f"Take it out of git and keep the file: {_take_out(row, paths)} , then commit{more}. A "
+        "secret that was ever committed stays in git's history, so change it where it is used.",
         ErrorCategory.CONFLICT,
     )
 
 
 def before_adding(row: ScopeRow, found: EnvFiles) -> str:
-    """What a hint that says `git add .` says first, while git would take a `.env` file."""
-    if not found.open:
-        return ""
-    return f"First keep {_named(found.open)} out of git: toft storage project_update {row.name}. "
+    """What a hint that has a person add files says first, while git would take a `.env` file, or
+    has one already."""
+    said = ""
+    if found.held:
+        said += f"First take {_named(found.held)} out of git: {_take_out(row, found.held)} . "
+    if found.open:
+        said += f"First keep {_named(found.open)} out of git: toft storage project_update "
+        said += f"{row.name}. "
+    return said
+
+
+def _take_out(row: ScopeRow, paths: Sequence[str]) -> str:
+    files = " ".join(shell.word(path) for path in paths[:SHOWN])
+    return f"toft storage git {row.name} -- rm --cached -- {files}"
 
 
 def lines() -> str:

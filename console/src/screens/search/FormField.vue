@@ -93,7 +93,7 @@ const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-pr
       </label>
       <template v-else>
         <div v-for="(text, at) in texts" :key="at" class="row tight">
-          <HiddenInput v-if="field.secret" :id="`${id}-${at}`" :value="text" :label="called" :described-by="describedBy" :invalid="!!problem" :placeholder="dropped && wants" @set="set(at, $event)" />
+          <HiddenInput v-if="field.secret" :id="`${id}-${at}`" :field="field.name" :value="text" :label="called" :described-by="describedBy" :invalid="!!problem" :placeholder="dropped && wants" @set="set(at, $event)" />
           <textarea
             v-else-if="long || text.includes('\n')" :id="`${id}-${at}`" :value="text" rows="4" autocomplete="one-time-code" form="nowhere" spellcheck="false" :aria-describedby="describedBy" :aria-invalid="!!problem"
             @input="set(at, ($event.target as HTMLTextAreaElement).value)"
@@ -110,7 +110,7 @@ const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-pr
         <KeyButton v-if="isMany(field)" alike small @press="add">Another {{ field.kind === 'pairs' ? 'KEY=VALUE' : 'value' }}</KeyButton>
         <label v-if="field.confirm" class="row tight">
           <span class="muted">Again</span>
-          <HiddenInput :id="`${id}-again`" :value="again" :label="`${called} again`" :described-by="describedBy" :invalid="!!problem" @set="again = $event" />
+          <HiddenInput :id="`${id}-again`" :field="field.name" :value="again" :label="`${called} again`" :described-by="describedBy" :invalid="!!problem" @set="again = $event" />
         </label>
       </template>
       <div v-if="problem" :id="`${id}-problem`" class="problem" role="alert">

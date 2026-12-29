@@ -4,6 +4,7 @@
 import type { Call } from './following'
 import { labelOf } from './levels'
 import type { Notice } from './notices'
+import { number } from './text'
 
 export const NAMED = 3 // of those that failed
 const HOW: [string, string][] = [['success', 'well'], ['partial', 'in part'], ['cancelled', 'cancelled'], ['failed', 'failed']]
@@ -44,7 +45,7 @@ export function endOf(calls: readonly Call[], here: string | null, open: (level:
   const named = bad.slice(0, NAMED).map((call) => one(call, here).text.replace(/[.!?]?$/, '.'))
   const next = bad.find(({ run_id: run }) => run)
   return {
-    text: `${calls.length} runs ended${alone !== null && alone !== here ? ` in ${labelOf(alone)}` : ''}: ${counted.join(', ')}.`,
+    text: `${number(calls.length)} runs ended${alone !== null && alone !== here ? ` in ${labelOf(alone)}` : ''}: ${counted.join(', ')}.`,
     hint: [...named, bad.length > NAMED ? `And ${bad.length - NAMED} more.` : ''].filter(Boolean).join(' ') || null,
     failed: bad.length > 0,
     // of several levels there is no one list

@@ -6,7 +6,7 @@ import { labelOf } from './levels'
 import { notice, show, tell, type Words } from './notices'
 import { closed, labs } from './screens/notebooks/frames'
 import { follow } from './screens/search/started'
-import { many } from './screens/tasks/tasks'
+import { many } from './text'
 import { areBack, asOfNow, type Change, changesFrom, doubt, inItsLevel, isAway, nextAfter, nextOf, ofRun, type Run, sayOf } from './undos'
 
 const LONGEST = 20_000 // ms that a press waits for a change that is being sent

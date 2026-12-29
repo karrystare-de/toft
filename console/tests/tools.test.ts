@@ -737,6 +737,21 @@ describe('a form', () => {
     await page.press('Alt+Z')
     expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
   })
+  it('has the name typed for its preset again as long as it says the same, and no other', async () => {
+    const page = await show('storage.create', { [looked]: COMMAND })
+    const name = () => (page.the('dialog', '').querySelector('input') as HTMLInputElement).value
+    await page.fill('scope', 'raw')
+    await page.press('Alt+P')
+    await page.fill('Name', 'mine')
+    await page.press('Escape')
+    await page.fill('scope', 'other')
+    await page.press('Alt+P')
+    expect(name()).toBe('storage_create_other')
+    await page.press('Escape')
+    await page.fill('scope', 'raw')
+    await page.press('Alt+P')
+    expect(name()).toBe('mine')
+  })
   it('with something wrong in it says so on the field, and keeps nothing', async () => {
     const page = await show('storage.create', { [looked]: REAL.tools.wrong })
     for (const key of ['Alt+P', 'Alt+G']) {

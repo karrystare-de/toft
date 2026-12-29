@@ -4,7 +4,7 @@ import { inject, useId, useTemplateRef } from 'vue'
 import type { Act } from '../acts'
 import { useKey } from '../keys'
 import { SHOW_FILTERS } from '../pageroom'
-import { visible } from '../text'
+import { number, visible } from '../text'
 import type { Choice } from './ChoiceRow.vue'
 import KeyHint from './KeyHint.vue'
 
@@ -37,7 +37,7 @@ const toggle = (value: string) => {
       <input type="checkbox" :checked="chosen.includes(choice.value)" @change="toggle(choice.value)">
       <slot :choice="choice" />
       <span class="choice-label grow">{{ visible(choice.label) }}</span>
-      <span v-if="choice.count !== undefined" class="count">{{ choice.count }}</span>
+      <span v-if="choice.count !== undefined" class="count">{{ number(choice.count) }}</span>
     </label>
   </div>
 </template>

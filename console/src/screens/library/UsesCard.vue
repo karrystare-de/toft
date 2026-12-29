@@ -6,10 +6,10 @@ import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import PlaceLines from '../../components/PlaceLines.vue'
 import StatusPill from '../../components/StatusPill.vue'
-import { visible } from '../../text'
+import { many as counted, number, visible } from '../../text'
 import { openIn } from '../artifacts/address'
 import type { Link } from '../artifacts/shapes'
-import { bareOf, counted, type LibraryFile } from './shapes'
+import { bareOf, type LibraryFile } from './shapes'
 
 const PAGE = 20
 const props = defineProps<{ level: string; file: LibraryFile; links: readonly Link[]; /** The file's text has the key that shows more. */ keyless: boolean }>()
@@ -30,7 +30,7 @@ const kindOf = (id: string) => props.links.find((link) => link.id === id)?.kind 
       </div>
       <PlaceLines :places="use.places" :times="use.times" />
     </div>
-    <KeyButton v-if="uses.length > limit" v-bind="keyless ? { alike: true as const } : { act: 'showMore' as const }" small @press="limit += 10 * PAGE">Show more ({{ uses.length - limit }})</KeyButton>
+    <KeyButton v-if="uses.length > limit" v-bind="keyless ? { alike: true as const } : { act: 'showMore' as const }" small @press="limit += 10 * PAGE">Show more ({{ number(uses.length - limit) }})</KeyButton>
     <p v-if="!uses.length && file.status !== 'trashed' && file.embed" class="muted">Paste <code>{{ visible(file.embed) }}</code> into a document, and the file shows there.</p>
     <p v-if="level === 'personal'" class="muted small">Documents of tenants are not counted: Personal reads no tenant.</p>
   </section>

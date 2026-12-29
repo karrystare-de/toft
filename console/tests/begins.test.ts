@@ -269,23 +269,25 @@ describe('a form that was opened from another page', () => {
   const KEPT = { [`POST ${LEVEL}/queries/new/draft`]: { of: 'new', kept: true, draft: true, edit: 1, typed_at: null } }
   const typeIn = async (text: string) => {
     const one = field()
-    if (!one.matches('input, textarea')) return
+    if (!one.matches('input, textarea')) return false
     one.value = text
     one.dispatchEvent(new Event('input', { bubbles: true }))
     await settled()
+    return true
   }
-  it.each(FORMED)('%s: who is led back after they typed is told that it is kept, and where, when it is', async (name, path) => {
+  it.each(FORMED)('%s: who is led back after they typed is told that it is kept, and where', async (name, path) => {
     const { page, from } = await begun(name, path, KEPT)
-    await typeIn('hunter2')
+    const isTyped = await typeIn('hunter2')
     await later(15_000)
     const drafts = page.asked.filter((one) => one.method !== 'GET' && /\/drafts\/|\/queries\/new\/draft$/.test(one.path))
     expect(drafts.length > 0).toBe(name in HAS_DRAFT)
     await page.press('Escape')
     await arrive()
     expect([at(), window.history.state?.position]).toEqual(['/l/acme/runs', from])
-    if (!(name in HAS_DRAFT)) return expect(page.all('.notice')).toEqual([])
+    if (!isTyped) return expect([name, page.all('.notice')]).toEqual([expect.stringMatching(/^(Add files|Back up now)$/), []]) // it begins with a button
     const [told] = said([page.the('.notice', '')])
-    expect(told).toContain(`What you typed for a ${name.toLowerCase()} is kept, and not saved. “${name}” on the ${HAS_DRAFT[name]} page has it.`)
+    const where = name in HAS_DRAFT ? `“${name}” on the ${HAS_DRAFT[name]} page has it.` : 'Open it again to go on.'
+    expect(told).toContain(`What you typed for a ${name.toLowerCase().replace('add a', 'new')} is kept, and not saved. ${where}`)
     expect(told).not.toContain('hunter2')
   })
   it('tells it at once, and after a click on Close too; but not on its own page, nor of nothing', async () => {

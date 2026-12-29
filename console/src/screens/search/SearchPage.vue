@@ -26,7 +26,7 @@ import { labelOf, pageIn } from '../../levels'
 import { marked, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
 import { foundOf } from '../../sought'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import { when, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { tagsOf } from '../artifacts/filters'
@@ -35,7 +35,6 @@ import TagChips from '../artifacts/TagChips.vue'
 import { useTags } from '../artifacts/tags'
 import { useWords } from '../artifacts/words'
 import { besidesOf, type DeepHit, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, nameOf, placeOfHit, tablesAsOf, useClosest, useDeeper, useStanding } from './deeper'
-import { many } from '../tasks/tasks'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from './operations'
 
 const props = defineProps<{ level: string }>()
@@ -187,7 +186,7 @@ const said = computed(() => {
   if (!looked.value) return `Type to search what ${name.value} keeps.`
   if (waiting.value) return 'Looking…'
   const inPersonal = props.level === 'personal' ? '' : ' (Personal’s are read-only here)'
-  const length = isMore.value ? `The best ${shown.value}` : isCut.value ? String(shown.value) : `${shown.value} of ${total.value}`
+  const length = isMore.value ? `The best ${number(shown.value)}` : isCut.value ? number(shown.value) : `${number(shown.value)} of ${number(total.value)}`
   const still = isSeeking.value ? ` · still looking in ${inWords(FROM.filter((from) => !deeper.isWhole(from)))}` : ''
   return `${length} results at ${name.value}${inPersonal} · ${operationsSaid}${still}`
 })
@@ -215,7 +214,7 @@ const said = computed(() => {
         <ChoiceRow v-model="since" name="Changed" act="when" :choices="CHANGED" />
         <div><KeyButton alike look="chip" small :on="!!filters.unsorted" @press="toggleUnsorted">Unsorted</KeyButton></div>
         <div v-if="filtered"><KeyButton act="clearFilters" small @press="clear">Clear filters</KeyButton></div>
-        <p v-if="isCut" class="muted small">Counted in the best {{ total }}: a + may leave more.</p>
+        <p v-if="isCut" class="muted small">Counted in the best {{ number(total) }}: a + may leave more.</p>
       </PageFilters>
       <div class="stack grow">
         <p v-if="only" class="muted">Operations only, because the search starts with “&gt;”.</p>
@@ -248,7 +247,7 @@ const said = computed(() => {
             <span v-if="close.length">Similar names: <template v-for="(near, at) in close" :key="near.id">{{ at ? ', ' : '' }}<RouterLink :to="placeOfHit(props.level, near)">{{ visible(near.name) }}</RouterLink></template></span>
           </EmptyState>
           <p v-if="asOf" class="muted small"><TimedWords :text="asOf" /></p>
-          <p v-if="isMore && !waiting" class="muted" data-rest>The best {{ shown }} are shown: another word, or a filter, narrows them.</p>
+          <p v-if="isMore && !waiting" class="muted" data-rest>The best {{ number(shown) }} are shown: another word, or a filter, narrows them.</p>
         </template>
         <EmptyState v-else title="Search what this level keeps">
           <span>Names, descriptions, tags, the text of documents, the SQL of queries, tasks and the columns of tables are searched, by the start of a word or any part of a name. Every operation is beside it: pick one to open its form.</span>

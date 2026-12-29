@@ -7252,11 +7252,16 @@ then runs `git init` with one first commit. Without git installed it fails with
   `CHANGELOG.md`, `.editorconfig`, `.python-version` and `.gitignore` (which also ignores
   `.toft/`).
 - **A `.env` file never gets into git by toft's advice** *(2026-12-29, ticket 99)*. The template's
-  `.gitignore` leaves out `.env` and `.env.*`, but `.env.example`; `project_update` adds the lines to
-  a project that lacks them, unless git says that another rule covers one. A create over a repository
-  names the files toft wrote to add, never `add .`, and warns of a `.env` that git neither has nor
-  ignores; the doctor names one that git has, with the way out. toft tells them by their names, as
-  promote does, and reads none.
+  `.gitignore` leaves out `.env` and `.env.*`, but the three that hold no secret (`.env.example`,
+  `.env.sample`, `.env.template`); `project_update` adds the lines to a project that lacks them, unless
+  git says that another rule covers one. They go before the owner's own: git goes by the last rule that
+  fits, so what the owner lets in stays let in. A create over a repository names the files toft wrote to
+  add, never `add .`. What git has, and what the next `git add .` would take, is said by name, by a
+  create, an update, the status, the doctor and after a `storage git` that adds or commits: a warning,
+  as it is the owner's repository. A build is refused one: the archive is what others get, and each
+  backend goes by rules of its own (hatchling by `.gitignore`, setuptools and uv_build by neither), so
+  toft looks at the names in what came out and keeps no archive with such a file
+  (`ENV_FILE_IN_BUILD`). toft tells them by their names, as promote does, and reads none.
 - **A Python project that is there already keeps its own package** *(2026-12-29, ticket 99)*. A create
   over a folder with a `pyproject.toml`, a `setup.py` or a `setup.cfg` adds no `src/<package>/` and no
   test of one: beside a package of the owner's, setuptools finds `src/` and leaves his out. Nor
@@ -7266,6 +7271,12 @@ then runs `git init` with one first commit. Without git installed it fails with
   `src/`, but `tests`, `docs` and the like, or the build backend's table), or says that it can't tell.
   What else it writes (agent files, README, notebook) speaks of that package; `project_update` adds the
   build setting for it, and none where it sees no package, as hatchling then refuses to build.
+- **toft switches off no setting that a project has** *(2026-12-29, ticket 99)*. pytest and ruff read
+  one file and no other, and a `testpaths` leaves out every test that lies elsewhere: seen, five kinds of
+  project whose failing test no longer ran after an update, so that `storage test` was green.
+  So a pytest, ruff or build setting is added only where none of the project's files says something of it
+  (`toft.storage.own_settings`), and `testpaths` never to a project that was there before toft or has
+  tests outside `tests/`. The update's report says what it left out, and why.
 - **A project's own `pyproject.toml` is anybody's text** *(2026-12-29, ticket 99)*. One reader
   (`projects.read_pyproject`) reads it, past a byte order mark as uv does,
   but where a build backend in Python reads the file next: hatchling and setuptools fail on the mark, so
@@ -7388,7 +7399,8 @@ project's venv and variables.
   - Without git installed, it fails with `NOT_INSTALLED` and a hint, as project creation does.
 - **`storage.project_update`** adds only what is missing: the build setting, the `dev` group,
   the ruff and pytest settings, the default tasks, `tests/`, `.vscode/`, the agent files and the
-  lines that keep `.env` files out of git *(2026-12-29, ticket 99)*. It never changes a line the
+  lines that keep `.env` files out of git *(2026-12-29, ticket 99)*, but no setting where the project
+  has its own (`left_out`). It never changes a line the
   project already has, and `--dry-run` lists what it would add. It commits nothing; the owner
   reviews the change with `storage.git SCOPE diff`.
 - **`storage.open`** needs VS Code's `code` command. Without it, it fails with `NOT_INSTALLED`
@@ -8843,7 +8855,7 @@ whatever ends it.
 - **A folder for backups that is not there** (its drive was taken out) is told by `list` and
   `prune` (`BACKUPS_NOT_THERE`), as an empty list would say that there are none. The first backup
   makes the folder, so the doctor misses it only when its drive is gone or run history has a backup
-  of the level. The default folder, which nobody chose, is told by none of them.
+  of the level, and until then the others say that the first backup makes it *(2026-12-29, ticket 99)*. The default folder, which nobody chose, is told by none of them.
 - **Doctor asks for a backup** *(ticket 130)*: `BACKUP_OLD`, one finding a level however many backups are
   old, personal's too.
   - *(call)* What counts is a backup that would bring this level back: whole by its manifest, made by
@@ -8990,8 +9002,11 @@ whatever ends it.
   person's own profile and startup files stay in use, so it is `HistoryManager.hist_file` and no other
   `IPYTHONDIR`. VS Code writes its kernels' command lines itself, so a variable names the file
   (`TOFT_IPYTHON_HISTORY`, beside the others that a kernel gets), and a setting that toft's install puts
-  in `.venv/etc/ipython/` reads it; every other kernel of main's Python is left as it is. The notebook's
-  file still holds what was typed, and the README says how a cell asks for a secret (`getpass`).
+  in `.venv/etc/ipython/` reads it (it lies in the checkout's `etc/`, as only IPython can run it, so it
+  is no module); every other kernel of main's Python is left as it is. A file that can't be opened, or a
+  `temp/` that is not there, stops no kernel. (A damaged file does on Windows, where IPython can't
+  rename what it has open; the README says to delete it.) The notebook's file still holds what was
+  typed, and the README says how a cell asks for a secret (`getpass`).
 - **Jobs.** A cell that calls a runtime operation starts a job. JupyterLab's sidebar in the
   console lists the session's jobs live; in VS Code the cell shows a job line that updates
   while the job runs. The Runs and jobs screen lists every job.
@@ -9254,7 +9269,17 @@ criteria come from this text and its mockup.
   form, in the page's memory only *(call, ticket 101)*. A run that ended well drops it. What is typed
   hidden is never kept. On a query's page the values stay after a run too, and all but the values comes
   back with the query after a reload *(ticket 120)*. The forms of a task and of an initiative are drafts
-  on the server *(ticket 119)*.
+  on the server *(ticket 119)*. Every other form keeps to the same *(2026-12-29, ticket 99)*: what was typed is
+  there when it is opened again for the same thing, the browser asks before a reload loses it, and a notice
+  says that it is kept, with **Discard**. A secret and a passphrase go when the form closes, and the form says so.
+  A form that changes something shows beside a field what another page or a terminal gave it since.
+- **The next one begins while the last is being saved** *(2026-12-29, ticket 99)*, in quick capture and in every form
+  that closes once its call has ended: the key that opened it, or the first change of what it says, whatever made
+  it, empties it for the next one. Each is sent once, in their order. When one is refused, it and what is typed by
+  then are both there. The text of one thing, as a title, has no next one: what is typed goes on in it.
+- **Who typed over another's change is told** *(2026-12-29, ticket 99)*: the title, the day and what is waited for of a
+  task, a file's source and a profile's settings are saved over what a terminal gave them meanwhile, and the notice says
+  what that was. The profile's question before it is saved says so too.
 - **What is typed into a field of a page is kept** when the field is left, or the page *(call, ticket
   57)*: a due date, what a task waits for. A value that is refused stays in its field, with why.
 - **Quick capture** is Ctrl+Shift+Space anywhere in the console *(owner)*.
@@ -11721,12 +11746,14 @@ starts that time again *(owner, ticket 56)*.
     box begins with it the next time and says so. "Make a task" has a draft of its own for each thing,
     so no thought is mixed into it. Files are in the page's memory alone, so the browser asks before a
     tab that has some is closed. After an Undo the text is in the box again. It is not kept as a line
-    that is typed and not sent yet, in the page's memory: that is gone with a reload or a closed tab.
+    that is typed and not sent yet, in the page's memory: that is gone with a reload or a closed tab, which
+    the browser asks about first *(2026-12-29, ticket 99)*.
     The box opens before the server says what was left in it, so every letter is in it; when another
     text was left there, both show. After it closes, typing goes on where the cursor was.
   - **While it is saved** the box shows it, not to be changed, and closes once it is there; Esc closes it
     before, and it goes on. With "Keep it open" it leaves the box at once, so that the next thought can
-    be typed. Until toft has said that it is captured, what was sent is a draft of its own; they go one
+    be typed; without it the key of quick capture or the next letter does the same *(2026-12-29, ticket 99)*. Until toft
+    has said that it is captured, what was sent is a draft of its own; they go one
     after the other. One that got no answer is sent again by the same word (`once`) and is there once.
     One that is refused comes back into the box, or stands below it while something else is typed.
     After Ctrl+Enter a second one does nothing to the page under the box until the keys were let go and
@@ -12089,7 +12116,7 @@ time, and the others go on without it.
 - **`runtimes.doctor`:** each runtime's first problem (half-removed, expired, unused, broken,
   stale, unpinned packages) and the store's size (see "Settled when it was built (Task 16b)").
 - **Projects** whose template is missing parts, with the `project_update` command, and those whose
-  git has a `.env` file.
+  git has a `.env` file or would take one, or whose `dist/` has one in an archive.
 - **Main:** packages that differ from what toft installed, and a missing VS Code `code`
   command (only a note: every project operation but `storage.open` works without it).
 - **Sessions:** expired sessions, which Doctor finishes (see "Sessions").

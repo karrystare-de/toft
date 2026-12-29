@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from toft.storage.configs import ProjectConfig, ProjectKind
+from toft.storage.own_settings import BUILD_BACKEND, OwnSettings
 from toft.storage.scopes import toml_str
 
 # what every project's venv gets: a lower bound and a cap on the next major (0.x: the next
@@ -33,7 +34,6 @@ DEV_GROUP = (
     "pytest-cov>=7,<8",
     "ruff>=0.17,<0.18",
 )
-BUILD_BACKEND = "hatchling>=1.27,<2"
 DEFAULT_TASKS = {"lint": "ruff check .", "format": "ruff format .", "test": "pytest"}
 RUFF_RULES = ("E", "F", "I", "B", "UP", "SIM")
 EXTENSIONS = (
@@ -84,6 +84,8 @@ GITIGNORE = """\
 .env
 .env.*
 !.env.example
+!.env.sample
+!.env.template
 # data exchanged with toft: the folders stay, their files don't
 inputs/*
 !inputs/.gitkeep
@@ -101,9 +103,9 @@ dist/
 build/
 *.egg-info/
 """
-# those lines, for a project that lacks them; the last goes with the one before it
-KEPT_EXAMPLE = "!.env.example"
-ENV_LINES = (".env", ".env.*", KEPT_EXAMPLE)
+# those lines, for a project that lacks them; the examples go with the one before them
+KEPT_EXAMPLES = ("!.env.example", "!.env.sample", "!.env.template")
+ENV_LINES = (".env", ".env.*", *KEPT_EXAMPLES)
 # the name of a file of settings and secrets: git, `storage.source` and promote leave it out
 ENV_FILE = re.compile(r"\.env(?:\.(?!example\Z|sample\Z|template\Z).*)?", re.IGNORECASE)
 EDITORCONFIG = """\
@@ -127,7 +129,10 @@ class Template:
     """What a new project's files are made from: its scope's name and config, for the
     platform the project is made on; and the tenant and `toft_home` VS Code's buttons must
     name, when toft would not take them by default (None otherwise). `places`: the folders of the
-    packages that it has already, none when toft can't tell; None when it gets the template's."""
+    packages that it has already, none when toft can't tell; None when it gets the template's.
+    `settings`: what it says of its tools in files of its own: the template never switches it off.
+    `taken_over`: it was a project before toft came. `tests_elsewhere`: it has a test outside
+    `tests/`, which `testpaths` would hide."""
 
     scope: str
     config: ProjectConfig
@@ -137,6 +142,9 @@ class Template:
     platform: str = sys.platform
     today: date = field(default_factory=date.today)
     places: tuple[str, ...] | None = None
+    settings: OwnSettings = OwnSettings()
+    taken_over: bool = False
+    tests_elsewhere: bool = False
 
     @property
     def package(self) -> str:
@@ -239,7 +247,8 @@ def project_files(t: Template) -> dict[str, str]:
         "pyproject.toml": _pyproject(t, package),
         ".python-version": t.config.python + "\n",
         ".gitignore": GITIGNORE + ignored,
-        ".editorconfig": EDITORCONFIG,
+        # in a taken-over project it would have the editor write each file in toft's way
+        **({} if t.taken_over else {".editorconfig": EDITORCONFIG}),
         "README.md": _readme(t),
         "CHANGELOG.md": _changelog(t),
         "AGENTS.md": _agents(t),
@@ -314,39 +323,29 @@ def _pyproject(t: Template, package: str) -> str:
     lines += ["", "[dependency-groups]", "dev = ["]
     lines += [f"    {toml_str(requirement)}," for requirement in DEV_GROUP]
     lines += ["]", ""]
-    if t.code:  # hatchling refuses to build a project without one
+    if t.code or t.settings.hatch:  # hatchling refuses to build a project without a package
         lines += [
             "[build-system]",
             f"requires = [{toml_str(BUILD_BACKEND)}]",
             'build-backend = "hatchling.build"',
             "",
-            "[tool.hatch.build.targets.wheel]",
-            f"packages = [{', '.join(map(toml_str, t.code))}]",
-            "",
         ]
+        if not t.settings.hatch:
+            lines += ["[tool.hatch.build.targets.wheel]"]
+            lines += [f"packages = [{', '.join(map(toml_str, t.code))}]", ""]
     lines += [
         # the project is its own workspace's root, so uv never takes a pyproject.toml above
         # it as one, and writes its venv and uv.lock nowhere else (uv 0.13.1)
         "[tool.uv.workspace]",
         "members = []",
         "",
-        "[tool.ruff]",
-        "line-length = 100",
-        "",
-        "[tool.ruff.lint]",
-        "select = [" + ", ".join(toml_str(r) for r in RUFF_RULES) + "]",
-        "",
-        "[tool.pytest.ini_options]",
-        'testpaths = ["tests"]',
     ]
-    if t.code:
-        covered = " ".join(f"--cov={name}" for name in t.packages)
-        lines.append(f'addopts = "{covered} --cov-report=term-missing"')
-    lines += [
-        "",
-        "[tool.toft]",
-        f"kind = {toml_str(config.kind.value)}",
-    ]
+    if t.settings.ruff is None:
+        lines += ["[tool.ruff]", "line-length = 100", "", "[tool.ruff.lint]"]
+        lines += ["select = [" + ", ".join(toml_str(r) for r in RUFF_RULES) + "]", ""]
+    if options := pytest_options(t):
+        lines += ["[tool.pytest.ini_options]", *options, ""]
+    lines += ["[tool.toft]", f"kind = {toml_str(config.kind.value)}"]
     tables = (("tasks", project_tasks(config)), ("env", config.env), ("secrets", config.secrets))
     for table, values in tables:
         if values:
@@ -355,6 +354,18 @@ def _pyproject(t: Template, package: str) -> str:
     text = "\n".join(lines) + "\n"
     tomllib.loads(text)  # every value was escaped: this never fails
     return text
+
+
+def pytest_options(t: Template) -> list[str]:
+    """The lines of `[tool.pytest.ini_options]`: none for a project that was tested before toft
+    came, or says in another file how it is (pytest would then read one of the two alone)."""
+    if t.taken_over or t.settings.pytest is not None:
+        return []
+    lines = [] if t.tests_elsewhere else ['testpaths = ["tests"]']
+    if t.code and t.settings.coverage is None:  # `--cov=NAME` goes before what those files say
+        covered = " ".join(f"--cov={name}" for name in t.packages)
+        lines.append(f'addopts = "{covered} --cov-report=term-missing"')
+    return lines
 
 
 def _one_line(text: str | None) -> str:
@@ -474,13 +485,13 @@ def _json(value: Any) -> str:
 
 def _settings(t: Template) -> dict[str, Any]:
     """The project's own settings. uv, which its terminal uses, is on the owner's own PATH,
-    where toft found it: no path of the machine is written here."""
-    return {
-        "python.defaultInterpreterPath": "${workspaceFolder}/.venv/" + venv_python(t.platform),
-        "python.terminal.activateEnvironment": True,
+    where toft found it: no path of the machine is written here. A project that was one before toft
+    came is tested and formatted as it was: these settings would go before its owner's own."""
+    in_tests = {} if t.tests_elsewhere else {"python.testing.pytestArgs": ["tests"]}
+    ours: dict[str, Any] = {
         "python.testing.pytestEnabled": True,
         "python.testing.unittestEnabled": False,
-        "python.testing.pytestArgs": ["tests"],
+        **in_tests,
         "[python]": {
             "editor.defaultFormatter": "charliermarsh.ruff",
             "editor.formatOnSave": True,
@@ -488,6 +499,11 @@ def _settings(t: Template) -> dict[str, Any]:
         },
         "notebook.defaultFormatter": "charliermarsh.ruff",
         "notebook.formatOnSave.enabled": True,
+    }
+    return {
+        "python.defaultInterpreterPath": "${workspaceFolder}/.venv/" + venv_python(t.platform),
+        "python.terminal.activateEnvironment": True,
+        **({} if t.taken_over else ours),
         "ruff.importStrategy": "fromEnvironment",  # the venv's ruff: the one `lint` runs
         "jupyter.notebookFileRoot": "${workspaceFolder}",
         "files.exclude": {
@@ -627,6 +643,9 @@ def _agents(t: Template) -> str:
     where = f"Code lives in {code}, tests in `tests/`." if code else "Tests live in `tests/`."
     data = "- Data comes in through `inputs/` and results go to `outputs/`; both stay out of git.\n"
     data = data if t.places is None else ""
+    ruff = "Ruff is the law: line length 100, rules `E F I B UP SIM`."
+    if t.taken_over or t.settings.ruff is not None:
+        ruff = "Ruff checks and formats the code, with the project's own settings where it has any."
     return f"""\
 # AGENTS.md: rules for coding agents in {scope}
 
@@ -640,7 +659,7 @@ def _agents(t: Template) -> str:
 ## Rules
 
 - {where} Write the failing test first.
-- Ruff is the law: line length 100, rules `E F I B UP SIM`.
+- {ruff}
 - Run lint, format and tests through toft, from main: `toft storage lint {scope}`,
   `toft storage format {scope} --check` and `toft storage test {scope}`.
 - Add, remove and upgrade packages through toft too (`toft storage add {scope} polars`,

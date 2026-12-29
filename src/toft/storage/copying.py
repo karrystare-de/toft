@@ -849,15 +849,19 @@ def left_out(tenant: TenantContext, src: Source, found: Listing) -> tuple[Issue,
     if not found.repositories:
         return ()
     inside = [inner for inner in found.repositories if inner]
-    of = src.label if len(inside) < len(found.repositories) else ", ".join(inside[:3])
-    name = re.sub(r"[^a-z0-9_.-]+", "-", src.name.lower()).strip("-.") or "NAME"
+    whole = len(inside) < len(found.repositories)  # what is copied is a repository itself
+    of = src.label if whole else ", ".join(inside[:3])
+    one = src.name if whole else inside[0].rpartition("/")[2]
+    name = re.sub(r"[^a-z0-9_.-]+", "-", one.lower()).strip("-.") or "NAME"
     place = shown_home(tenant.files_root / name)
+    start = "To go on with it as a project of toft's, clone it"
+    if not whole and len(inside) > 1:
+        start = f"Each becomes a project of its own. For {inside[0]}, clone it"
     return (
         Issue(
             "REPOSITORY_LEFT_OUT",
             f"the git repository of {of} was left out: a copy takes the files, and no history",
-            f"To go on with it as a project of toft's, clone it (or move it) to {place}, then: "
-            f"toft storage create {name} --kind project",
+            f"{start} (or move it) to {place}, then: toft storage create {name} --kind project",
         ),
     )
 

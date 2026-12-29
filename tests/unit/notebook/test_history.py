@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shutil
 import sqlite3
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -117,3 +118,22 @@ def test_what_the_persons_own_profile_says_of_the_history_counts(own, home, d, l
     (own / "profile_default/ipython_kernel_config.py").write_text(setting, encoding="utf-8")
     typed(["x = 1"], jupyterlabs(d, lab, scope) | {"IPYTHONDIR": str(own)})
     assert kept(mine) == ["x = 1"] and not kept(home / "tenants/acme/temp/ipython.sqlite")
+
+
+def test_a_kernel_of_a_level_without_its_temp_folder_starts(own, home, d, lab, code, scope):
+    """A level that was just restored, opened in VS Code before any call of toft."""
+    variables = jupyterlabs(d, lab, scope) | {"IPYTHONDIR": str(own)}
+    temp = home / "tenants/acme/temp"
+    shutil.rmtree(temp)
+    assert "1" in typed(["x = 1", "print(x)"], variables)
+    assert kept(temp / "ipython.sqlite") == ["x = 1", "print(x)"]
+
+
+def test_a_history_that_cannot_be_opened_stops_no_kernel(own, home, d, lab, code, scope):
+    variables = jupyterlabs(d, lab, scope) | {"IPYTHONDIR": str(own)}
+    at = home / "tenants/acme/temp/ipython.sqlite"
+    at.mkdir(parents=True)  # a folder in its place
+    assert "1" in typed(["x = 1", "print(x)"], variables)
+    shutil.rmtree(at.parent)
+    at.parent.write_bytes(b"")  # nor can its folder be made
+    assert "1" in typed(["x = 1", "print(x)"], variables)
