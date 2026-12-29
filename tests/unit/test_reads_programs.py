@@ -62,11 +62,12 @@ def readers(tree: ast.Module) -> Iterator[str]:
 
 
 def found() -> dict[str, str]:
-    """Each reader, and the module that it is in."""
+    """Each reader, and the module that it is in. `toft.testing` starts some for a test alone."""
     texts = {
         path.relative_to(root).as_posix(): path.read_text("utf-8")
         for root in CODE
         for path in root.rglob("*.py")
+        if path != ROOT / "src/toft/testing.py"
     }
     return {f"{at} {who}": text for at, text in texts.items() for who in readers(ast.parse(text))}
 
