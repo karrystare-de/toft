@@ -335,7 +335,10 @@ toft completion powershell | Out-String | Invoke-Expression   # in $PROFILE
 
 Tab completes command groups, operations, flags, a `Literal`'s choices and the known names
 of each field's `complete` type, or those of its `offers` type, when it has one: the ones that the call
-can take (`--tenant` offers the active tenants). It offers `@last` where it is filled. A module lists the names of a type with `ModuleSpec.names`
+can take (`--tenant` offers the active tenants). What is put away is offered by its title, which the call
+takes (`toft docs restore Note<Tab>`), and by its id only where two have the title, or something else has it by
+now. An id is offered by the start of what it is of too, and PowerShell shows that beside it (`toft runs
+cancel <Tab>`). It offers `@last` where it is filled. A module lists the names of a type with `ModuleSpec.names`
 (`NameSource("tenant.list", key="tenants")`, see the dispatch README); completion dispatches
 that operation in a session that records no run and nothing of itself, and opens one only
 when a name list needs a tenant. A name list that cannot run (no tenant yet, say) offers no
@@ -353,7 +356,7 @@ A name with spaces or a character the shell reads (`$`, a quote, `#`) is written
 backslashes it needs, so `toft work show Rep<Tab>` gives toft the one title; a quote you began is
 kept in bash and zsh, and PowerShell gets a single-quoted name. Nothing in the line is run. bash cuts
 a word at each `:`, `=` and `@`, so its script hands toft the line, which answers with what takes the
-place of the last piece. After a name that a value follows (`since=`) there is no space, but in
+place of the last piece. PowerShell gets what an id is of after a tab. After a name that a value follows (`since=`) there is no space, but in
 bash 3.2, which macOS has: delete it there.
 
 Completion never prints a traceback: a bug is one line on stderr, `toft _complete:

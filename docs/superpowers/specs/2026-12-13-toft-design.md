@@ -740,12 +740,13 @@ toft code a module or plugin may import.
     `secret` (never recorded), `unrecorded` (run history keeps how many items, as
     `"<2 not recorded>"`, never the items: `storage.write_files`' `names`; None stays
     None), `day_words` (its date words are kept though its values are not; it names the param that
-    is the call's day, which a call without a date word is not given, so made again tomorrow it is the
-    same call; `day_always` on that param when what the call names may have words of its own, as a
+    is the call's day, which a call without a date word is not given (nor a `{date}` in the name of its file), so
+    made again tomorrow it is the same call; `day_always` on that param when what the call names may have words of its own, as a
     pipeline's document *(2026-12-29, ticket 99)*), `complete` (`"profile"`, `"scope"`, `"operation"`: what the shell completes, and
     `"profile"` is also planned automatically), `offers` (beside `complete`: the type of name that a
     question, Tab and a form list for it, as the call takes only those: what is in the trash, say, or
-    what runs *(2026-12-29, ticket 99)*), `is_id` (the id of the thing that the call names: which one is
+    what runs *(2026-12-29, ticket 99)*. A question shows an id with its title beside it; Tab, which has no place for
+    that in most shells, offers the title, and the id only where the title says too little *(2026-12-30, ticket 99)*), `is_id` (the id of the thing that the call names: which one is
     meant, whatever it is called by now), `as_seen` (what the caller saw of the thing it names, so that
     nothing else runs in its place: no part of what was asked for *(2026-12-29, ticket 99)*), `params_of` (a dict of another operation's
     params) and, in kits, `file`.

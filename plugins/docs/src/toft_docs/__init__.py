@@ -47,24 +47,26 @@ from toft_docs.whereabouts import WhereIs
 from toft_docs.written import HANDLERS as WRITTEN
 
 _LISTED = 1000  # the last changed first: more are found by their title
-# what is put away, by its id and with its title beside it: what brings it back offers it
+# what is put away, by its id and with its title beside it, which Tab offers in its place: what
+# brings it back offers it
 AWAY = {
     TRASHED_DOCUMENT: NameSource(
         "docs.list", key="documents", field="id", params={"status": "trashed", "limit": _LISTED},
-        beside="title", own=True, said="document in the trash",
+        beside="title", titled=(DOCUMENT,), own=True, said="document in the trash",
     ),
     ARCHIVED_DOCUMENT: NameSource(
         "docs.list", key="documents", field="id", params={"status": "archived", "limit": _LISTED},
-        beside="title", own=True,
+        beside="title", titled=(DOCUMENT,), own=True,
     ),
     TRASHED_FILE: NameSource(
         "docs.library_list", key="files", field="id",
         params={"status": "trashed", "limit": _LISTED},
-        beside="title", own=True, said="library file in the trash",
+        beside="title", titled=(LIBRARY_FILE,), own=True, said="library file in the trash",
     ),
     MISSING_FILE: NameSource(
         "docs.library_list", key="files", field="id", params={"limit": _LISTED},
-        where={"missing": True}, beside="title", own=True, said="library file whose file is gone",
+        where={"missing": True}, beside="title", titled=(), own=True,
+        said="library file whose file is gone",
     ),
 }  # fmt: skip
 

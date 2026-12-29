@@ -897,16 +897,19 @@ def _with_warning(result: ExecutionResult, warning: Issue) -> ExecutionResult:
 def _complete(words: list[str]) -> int:
     """`toft _complete WORDS...`: one candidate a line, in UTF-8. bash gives the line instead
     (`--bash LINE BREAKS`) and gets each as the line takes it, and PowerShell the words after
-    `--escaped`. A module that breaks a rule offers nothing (the command itself says why); a bug
-    is one line on stderr, which the scripts drop, naming where it happened but never its message
-    (it may hold what was typed)."""
+    `--escaped`: it has a place for what an id is of, which it gets after a tab. A module that
+    breaks a rule offers nothing (the command itself says why); a bug is one line on stderr, which
+    the scripts drop, naming where it happened, never its message (it may hold what was typed)."""
     unix_lines(encoding="utf-8")
     try:
-        if words[:1] == [ESCAPED]:
+        if escaped := words[:1] == [ESCAPED]:
             words = unescaped(words[1:])
         typed = read_line(*words[1:]) if words[:1] == ["--bash"] and len(words) == 3 else None
-        offered = complete(typed.words if typed else words, operations(), modules.MODULES)
-        offered = [typed.goes_on(name) for name in offered] if typed else offered
+        found = complete(typed.words if typed else words, operations(), modules.MODULES)
+        if typed:
+            offered = [typed.goes_on(name) for name in found if typed.takes(name)]
+        else:
+            offered = [f"{name}\t{of}" if of and escaped else name for name, of in found.items()]
     except HandlerError:
         offered = []
     except Exception as exc:  # the boundary: Tab must never print a traceback

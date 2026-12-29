@@ -6,14 +6,17 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from toft import modules
+from toft.cli.complete import LazyRunner, NameFinder
 from toft.contracts import ExecutionResult
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch import ModuleSpec, RunLog, RunStart, Shortcut
+from toft.dispatch import ModuleSpec, NameSource, RunLog, RunStart, Shortcut
 
 from .conftest import DEMO, MANAGING, fill_shortcut
 from .test_tab import BREAKS
@@ -147,6 +150,55 @@ def test_a_name_list_that_cannot_run_offers_nothing(acme, complete, monkeypatch)
 
     monkeypatch.setattr(completion, "Session", no_tenant)
     assert complete("demo", "say", "--table", "") == []
+
+
+class Lists:
+    """A runner whose every list has `rows`, or that can't read one."""
+
+    def __init__(self, rows: list[dict[str, Any]] | None) -> None:
+        self.rows = rows
+
+    def dispatch(self, operation: str, **params: Any) -> SimpleNamespace:
+        return SimpleNamespace(ok=self.rows is not None, report={"rows": self.rows})
+
+
+def finder(rows: list[dict[str, Any]] | None, **more: Any) -> NameFinder:
+    spec = SimpleNamespace(names={"note": NameSource("a.list", key="rows", **more)}, shortcuts={})
+    return NameFinder([spec], (), in_tenant=LazyRunner(given=Lists(rows)))  # type: ignore[arg-type]
+
+
+def test_numbers_come_in_their_order_and_names_in_theirs():
+    """Revision 10 after 9, so each is at its own place in a question."""
+    revisions = [{"name": number} for number in (10, 9, 1, 11, 2)]
+    assert finder(revisions).names("note") == ["1", "2", "9", "10", "11"]
+    assert finder([*revisions, {"name": "x"}]).names("note") == ["1", "10", "11", "2", "9", "x"]
+
+
+@pytest.mark.parametrize(
+    ("rows", "said", "says"),
+    [
+        ([], "", "note"),
+        ([], "note in the trash", "note in the trash"),
+        ([], None, None),  # the list may lack some
+        ([{"name": "personal:one"}], "", "note"),
+        ([{"name": "one"}], "", None),
+        (None, "", None),  # it can't be read: "there is none" would be false
+    ],
+)
+def test_there_is_none_only_where_the_list_was_read_and_is_empty(rows, said, says):
+    assert finder(rows, own=True, said=said).none_of("note", {}) == says
+    assert finder(rows, given=("name",)).none_of("note", {}) is None  # what it is of isn't typed
+
+
+def test_what_a_call_changes_is_offered_from_the_level_s_own_alone():
+    rows = [{"name": "one"}, {"name": "personal:two"}]
+    assert finder(rows, own=True).names("note") == ["one"]
+    assert finder(rows).names("note") == ["one", "personal:two"]
+
+
+def test_an_id_that_tab_offers_has_beside_it_what_it_is_of():
+    rows = [{"name": "01AB", "of": "docs.save"}, {"name": "01AA", "of": "docs.new"}]
+    assert finder(rows, beside="of").at_tab("note") == {"01AA": "docs.new", "01AB": "docs.save"}
 
 
 def test_a_bug_in_completion_is_one_quiet_line_never_a_traceback(run, monkeypatch):

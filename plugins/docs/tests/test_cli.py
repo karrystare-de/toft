@@ -90,6 +90,37 @@ def test_the_last_document_is_at_last_and_its_title_completes(cli):
     assert "meeting notes" in out
 
 
+def test_tab_offers_what_is_put_away_by_its_title_and_an_id_where_that_says_too_little(cli):
+    def at(*words: str) -> list[str]:
+        return cli("_complete", "--tenant", "acme", "docs", *words)[1].splitlines()
+
+    def new(title: str, then: str, *level: str) -> str:
+        made = report(cli("docs", "new", title, "--json", *level))["id"]
+        assert cli("docs", then, made, *level)[0] == 0
+        return made
+
+    new("Mine", "delete", "--tenant", "personal")
+    new("My own", "archive", "--tenant", "personal")
+    for title in ("Note 01", "Smith, John"):
+        new(title, "delete")
+    two = [new(title, "delete") for title in ("Note 02", "note 02")]
+    again = new("Note 03", "delete")
+    cli("docs", "new", "NOTE 03")
+    new("Note 04", "archive")
+    assert at("restore", "") == [*sorted([again, *two, "Note 01", "Smith, John"]), "@last"]
+    assert at("restore", "Note") == [*sorted([again, two[0]]), "Note 01"]  # of what is typed
+    assert at("unarchive", "") == ["Note 04", "@last"]  # none of personal's: it is changed there
+    assert at("restore", again[:-1]) == [again]
+    assert cli("docs", "restore", "Note 01")[0] == 0 and cli("docs", "unarchive", "Note 04")[0] == 0
+    assert at("unarchive", "") == ["@last"]
+    # PowerShell has a place for what an id is of; in bash a word that it cut takes no other
+    _, out, _ = cli("_complete", "--escaped", "docs", "restore", "Note")
+    assert out.splitlines() == sorted([f"{again}\tNote 03", f"{two[0]}\tNote 02"])
+    for line, offered in (("toft docs restore No", 2), ("toft docs restore Note\\ 0", 2)):
+        _, out, _ = cli("_complete", "--bash", line, " \t\n\"'@><=;|&(:")
+        assert len(out.splitlines()) == offered, line
+
+
 def test_a_text_is_read_from_stdin_exactly(cli, stdin):
     data = "# Đà Nẵng \U0001f600\r\n\r\ntwo  \nno end".encode()
     stdin(data)

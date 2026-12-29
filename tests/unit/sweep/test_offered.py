@@ -81,6 +81,8 @@ def test_what_the_call_takes_is_offered_and_what_is_offered_it_takes(module, pla
                     at = place(info.name)
                 del left[0]
                 each = [(f, [str(one) for one in values(f, finder, at.params)]) for f in fields]
+                at_tab = [(f, [*finder.at_tab(f.listed, at.params)]) for f in fields]
+                each += [one for one in at_tab if one[1] and one not in each]
                 for f, offered in each:  # all read before the first call: that may change them
                     found = faults(at, f, offered, s if info.needs_tenant else commands, s)
                     wrong += [f"{info.name}.{f.name}: {why}" for why in found]

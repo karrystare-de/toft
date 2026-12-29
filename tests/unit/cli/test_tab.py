@@ -43,7 +43,7 @@ if sys.argv[1:2] != ["_complete"]:
 import toft.cli
 main = sys.modules["toft.cli.main"]
 names = json.loads(os.environ["TOFT_NAMES"])
-main.complete = lambda words, ops, specs: [n for n in names if n.startswith(words[-1])]
+main.complete = lambda words, ops, specs: {n: "" for n in names if n.startswith(words[-1])}
 sys.exit(main.main())
 """
 
@@ -196,6 +196,26 @@ foreach ($word in ($env:TOFT_WORDS | ConvertFrom-Json)) { Invoke-Expression (Get
     assert got(shell([*argv, str(script)], "", tmp_path)) == [
         ["a b", *NAMES], *(["a b", NAMES[at]] for at in (0, 2, 1, 9)),
     ]  # fmt: skip
+
+
+@pytest.mark.parametrize("name", POWERSHELLS)
+def test_an_id_shows_what_it_is_of_in_powershell(name, tmp_path):
+    script = tmp_path / "tab.ps1"
+    script.write_text(
+        SCRIPTS["powershell"]
+        + """
+function toft { "01AB`tSmith, John's"; "Note 01" }
+$found = (TabExpansion2 'toft docs restore ' 18).CompletionMatches
+ConvertTo-Json -Compress @($found | ForEach-Object {
+    , @($_.CompletionText, $_.ListItemText, $_.ToolTip) })
+""",
+        encoding="utf-8-sig",
+    )
+    argv = [name, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]
+    assert json.loads(shell([*argv, str(script)], "", tmp_path)[-1]) == [
+        ["01AB", "Smith, John's (01AB)", "Smith, John's"],
+        ["'Note 01'", "Note 01", "Note 01"],
+    ]
 
 
 @pytest.mark.skipif(ZSH is None, reason="needs zsh")

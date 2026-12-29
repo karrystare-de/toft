@@ -6,6 +6,7 @@ names."""
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -72,6 +73,7 @@ class NameFinder:
         self._in_tenant = in_tenant
         self._tenantless = tenantless if tenantless is not None else LazyRunner(TenantCommands)
         self.shortcuts = shortcuts_of(specs)
+        self.beside_at_tab: dict[str, str] = {}  # of the names that Tab was offered last
 
     def names(
         self, kind: str | None, known: Mapping[str, object] | None = None, typed: str = ""
@@ -92,11 +94,41 @@ class NameFinder:
             return None
         return said or kind.replace("_", " ")
 
+    def at_tab(
+        self, kind: str | None, known: Mapping[str, object] | None = None, typed: str = ""
+    ) -> dict[str, str]:
+        """The names of type `kind` as Tab offers them, each with what stands beside it, which most
+        shells have no place for: so where the call takes a title too, that is offered and no id,
+        unless the title is another's as well (`NameSource.titled`)."""
+        source = self._sources.get(kind) if kind else None
+        if source is None or source.beside is None:
+            return dict.fromkeys(self.names(kind, known, typed), "")
+        rows = self._rows(source, known or {}, typed) or []
+        beside = {str(r[source.field]): str(r[source.beside]) for r in rows}
+        if source.titled is not None and beside:
+            have = Counter(title.casefold() for title in beside.values())
+            have.update(name.casefold() for one in source.titled for name in self.names(one))
+            alone = {id_: title for id_, title in beside.items() if have[title.casefold()] == 1}
+            beside = {alone.get(id_, id_): "" if id_ in alone else of for id_, of in beside.items()}
+        return dict(sorted(beside.items()))
+
     def _listed(
         self, kind: str | None, known: Mapping[str, object], typed: str = ""
     ) -> list[str] | None:
         """The names that the list of `kind` has; None when it can't be read."""
         source = self._sources.get(kind) if kind else None
+        rows = self._rows(source, known, typed) if source is not None else None
+        if source is None or rows is None:
+            return None
+        # each once: a plugin has a row per feature
+        found = {f"{r[source.field]}{source.suffix}" for r in rows}
+        # revision 10 comes after 9, so that each is at its own place in a question
+        return sorted(found, key=int if all(map(str.isdecimal, found)) else None)
+
+    def _rows(
+        self, source: NameSource, known: Mapping[str, object], typed: str
+    ) -> list[Mapping[str, Any]] | None:
+        """The records of `source` that have a name to offer; None when they can't be read."""
         if source is None or any(not isinstance(known.get(name), str) for name in source.given):
             return None
         params = {**source.params, **{name: known[name] for name in source.given}}
@@ -106,15 +138,13 @@ class NameFinder:
         records = self._records(source.operation, params, source.key)
         if records is None:
             return None
-        wanted = source.where.items()
-        names = {  # each once: a plugin has a row per feature
-            f"{r[source.field]}{source.suffix}"
+        return [
+            r
             for r in records
-            if r.get(source.field) is not None and all(r.get(k) == v for k, v in wanted)
-        }
-        found = [one for one in names if not source.own or not one.startswith(PREFIX)]
-        # revision 10 comes after 9, so that each is at its own place in a question
-        return sorted(found, key=int if all(map(str.isdecimal, found)) else None)
+            if r.get(source.field) is not None
+            and all(r.get(k) == v for k, v in source.where.items())
+            and not (source.own and str(r[source.field]).startswith(PREFIX))
+        ]
 
     def _records(
         self, operation: str, params: Mapping[str, Any], key: str
@@ -189,7 +219,11 @@ def _completions(
 ) -> list[str]:
     """Values to offer on Tab: choices, known names and the shortcut words filled for them."""
     filled = [w for w in SHORTCUT_WORDS if filling(finder.shortcuts, w, f.complete)]
-    return values(f, finder, known, typed) + filled
+    if f.choices:
+        return [*values(f, finder), *filled]
+    offered = finder.at_tab(f.listed, known, typed)
+    finder.beside_at_tab.update(offered)
+    return [*offered, *filled]
 
 
 def candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) -> list[str]:
@@ -199,7 +233,9 @@ def candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) -
     if cur.startswith("--") and "=" in cur:
         name, _, part = cur.partition("=")
         return [f"{name}={c}" for c in candidates([*words[:-1], name, part], ops, finder)]
-    return [c for c in _candidates(words, ops, finder) if c.startswith(cur)]
+    offered, of = _candidates(words, ops, finder), finder.beside_at_tab
+    # an id is offered by the start of what it is of, too
+    return [c for c in offered if c.startswith(cur) or of.get(c, "").startswith(cur)]
 
 
 def typed_tenant(words: list[str]) -> str | None:
@@ -309,13 +345,16 @@ def _for_operation(
     return [c for c in _completions(positional[used], finder, known, cur) if c not in listed]
 
 
-def complete(words: list[str], ops: list[OperationInfo], specs: Iterable[ModuleSpec]) -> list[str]:
-    """`toft _complete WORDS...`: the candidates, read in a session that records no run and
-    no record of itself, opened only when a name list needs a tenant."""
+def complete(
+    words: list[str], ops: list[OperationInfo], specs: Iterable[ModuleSpec]
+) -> dict[str, str]:
+    """`toft _complete WORDS...`: the candidates, each with what an id is of, or "". They are read
+    in a session that records no run and no record of itself, opened only when a name list needs a
+    tenant."""
     tenant = typed_tenant(words)
     session = LazyRunner(lambda: Session(tenant, record=False, runs=False))
     finder = NameFinder(specs, ops, in_tenant=session)
     try:
-        return candidates(words, ops, finder)
+        return {c: finder.beside_at_tab.get(c, "") for c in candidates(words, ops, finder)}
     finally:
         finder.close()
