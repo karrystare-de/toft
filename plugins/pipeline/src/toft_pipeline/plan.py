@@ -34,6 +34,7 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.classification import Classification, strictest
+from toft.core.days import Dated, run_day
 from toft.core.dsl import VariableKind, lookup_parameter, parse
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.errors import about as about_param
@@ -41,7 +42,7 @@ from toft.dispatch import Planner
 from toft.dispatch.fetch import LAKE_TABLE
 from toft_pipeline import report
 from toft_pipeline.configs import PipelineConfig
-from toft_pipeline.dates import Dated, file_days, given_days, on_day, own_days, own_text, run_day
+from toft_pipeline.dates import file_days, given_days, on_day, own_days, own_text
 from toft_pipeline.document import PipelineDocument, Step
 from toft_pipeline.names import Names, expressions
 from toft_pipeline.ops import (

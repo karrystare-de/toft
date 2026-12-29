@@ -9,6 +9,7 @@ Whose mailbox it is and how toft signs in to it are the profile's settings
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from toft.core.config import ConnectorConfig, ProfileForm, ProfileSetting, at_least, up_to
@@ -74,6 +75,10 @@ class OwaConfig(ConnectorConfig):
     )
 
     @classmethod
+    def profile_settings(cls) -> Mapping[str, str]:
+        return cls.profile_form().helps()
+
+    @classmethod
     def profile_form(cls) -> ProfileForm:
         tenant = "The organisation's directory: its id, or its domain."
         return ProfileForm(
@@ -110,6 +115,10 @@ class EwsConfig(ConnectorConfig):
         default=60,
         metadata={"help": "Seconds to wait for a connection, and for each part of an answer."},
     )
+
+    @classmethod
+    def profile_settings(cls) -> Mapping[str, str]:
+        return cls.profile_form().helps()
 
     @classmethod
     def profile_form(cls) -> ProfileForm:

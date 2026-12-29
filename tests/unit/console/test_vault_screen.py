@@ -18,6 +18,7 @@ from toft.session import Session, TenantCommands
 from toft.testing import MemoryClipboard, MemorySecrets, inline_session, make_tenants
 from toft.vault.configs import VaultConfig
 
+from ..vault.test_asks import SHOP
 from .conftest import Browser, kept_under, over_own_sessions
 from .test_commands import ended
 
@@ -38,15 +39,15 @@ def clipboard() -> MemoryClipboard:
 
 @pytest.fixture
 def opened(secrets, clipboard) -> Any:
-    """A session with the echo plugin, whose secrets and clipboard are the test's."""
+    """A session with the echo plugin and one whose port is a number, whose secrets and clipboard
+    are the test's."""
     import toft_echo
 
     vault = VaultConfig(secret_store=secrets, clipboard=clipboard)
 
     def make(level: str, environment: str | None = None) -> Session:
-        return inline_session(
-            level, modules=(toft_echo.MODULE,), environment=environment, vault=vault
-        )
+        modules = (toft_echo.MODULE, SHOP)
+        return inline_session(level, modules=modules, environment=environment, vault=vault)
 
     return make
 
@@ -245,6 +246,18 @@ def test_a_refused_add_says_why_and_keeps_nothing(page):
     refused(reply, 400, "SECRET_IN_SETTINGS")
     assert SECRET not in reply.text
     assert list(listed(page)) == ["erp"]
+
+
+def test_a_port_that_is_no_number_is_refused_in_the_form_as_in_a_terminal(page):
+    """The form sends what stands in a field as a text, and `abc` was kept."""
+    shop = {"name": "wh", "platform": "shopdb"}
+    reply = page.post(VAULT, {**shop, "settings": {"port": "a1c"}})
+    error = refused(reply, 400, "SETTINGS_INVALID")
+    assert "`port` is a whole number" in error["message"] and "a1c" not in str(error)
+    said(page.post(VAULT, {**shop, "settings": {"port": "5433", "user": "1234"}}))
+    changed = page.post(f"{VAULT}/profile/wh/edit", {"settings": {"port": "-3"}})
+    refused(changed, 400, "SETTINGS_INVALID")
+    assert listed(page)["wh"]["settings"] == {"port": 5433, "user": "1234"}
 
 
 @pytest.mark.parametrize(

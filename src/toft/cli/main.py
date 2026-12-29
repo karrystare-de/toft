@@ -491,10 +491,13 @@ class _Typed:
     args: argparse.Namespace
     ops: list[OperationInfo]
 
-    def on_level(self, answer: ExecutionResult) -> ExecutionResult:
+    def at_level(self) -> OnLevel:
         # read by then, as the words after an operation may name the tenant too. The tenant ones
         # take none: their answers are about the tenant that they name
-        return OnLevel(self.args.tenant if self.info.needs_tenant else None, self.ops)(answer)
+        return OnLevel(self.args.tenant if self.info.needs_tenant else None, self.ops)
+
+    def on_level(self, answer: ExecutionResult) -> ExecutionResult:
+        return self.at_level()(answer)
 
     def writes_to(self) -> str | None:
         """The lake table that the call writes to (TABLE: its words don't say which), or None."""
@@ -617,7 +620,8 @@ def _run(typed: _Typed) -> int:
         value = result.value if info.returns is not Returns.REPORT else None
         preview = info.returns is Returns.PREVIEW
         how = {"fields": shown, "value": value, "preview": preview, "on_level": on_level}
-        return render(result, as_json=args.json, **how)
+        none_found = info.none_found and typed.at_level().text(info.none_found)
+        return render(result, as_json=args.json, none_found=none_found, **how)
     finally:
         if finder is not None:
             finder.close()

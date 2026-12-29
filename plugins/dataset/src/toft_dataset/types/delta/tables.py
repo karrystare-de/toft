@@ -74,6 +74,8 @@ class Written:
     batches: int
     # each column whose timestamps lost their part below the microsecond: how many did
     truncated: dict[str, int] = field(default_factory=dict)
+    # how many rows the table had that an append went to (None: any other write, or not known)
+    had: int | None = None
 
 
 @dataclass(frozen=True)
@@ -504,17 +506,33 @@ def describe(found: Located) -> dict[str, Any]:
     table = open_table(found)
     files = pa.table(table.get_add_actions(flatten=True))
     schema = _schema(table)
-    counts = files.column("num_records") if "num_records" in files.column_names else None
-    known = files.num_rows == 0 or (counts is not None and not counts.null_count)
     return {
         "version": table.version(),
         "delta_id": str(table.metadata().id),
         **_commit(found, table),
-        "rows": (int(pc.sum(counts).as_py() or 0) if files.num_rows else 0) if known else None,
+        "rows": _rows_of(files),
         "files": files.num_rows,
         "bytes": int(pc.sum(files.column("size_bytes")).as_py() or 0),
         "columns": [{"name": f.name, "type": str(f.type)} for f in schema],
     }
+
+
+def _rows_in(table: Any) -> int | None:
+    import pyarrow as pa
+
+    return _rows_of(pa.table(table.get_add_actions(flatten=True)))
+
+
+def _rows_of(files: pa.Table) -> int | None:
+    """The rows of a table's `files`, by its log; None when a file's are not in it."""
+    import pyarrow.compute as pc
+
+    if not files.num_rows:
+        return 0
+    counts = files.column("num_records") if "num_records" in files.column_names else None
+    if counts is None or counts.null_count:
+        return None
+    return int(pc.sum(counts).as_py() or 0)
 
 
 def column_names(found: Located) -> list[str]:
@@ -616,7 +634,14 @@ def dry_run(
     schema is tried as a write tries it (`fit_for_write`), and every batch is cast as a
     write casts it, so a dry run fails exactly when the write would."""
     fits = fit_for_write(found, data.schema, mode, scratch)
-    return Written(fits.version, *count(data, batch_rows, fits.fit))
+    return Written(fits.version, *count(data, batch_rows, fits.fit), had=rows_had(found, mode))
+
+
+def rows_had(found: Located, mode: WriteMode) -> int | None:
+    """`Written.had` of an append that is not made: the rows there are now."""
+    if mode != "append" or (table := _existing(found, _read_form(found.path))) is None:
+        return None
+    return _rows_in(table)
 
 
 def count(
@@ -842,7 +867,21 @@ def _write(
         if failed is None:
             raise
         raise _and_left(failed, left) from None
-    return Written(version, pieces.rows, pieces.batches, dict(pieces.fit.truncated))
+    had = None if append is None else _rows_before(table, version, pieces.rows)
+    return Written(version, pieces.rows, pieces.batches, dict(pieces.fit.truncated), had)
+
+
+def _rows_before(table: Any, version: int, rows: int) -> int | None:
+    """How many rows the table had before the append of `rows` that made `version`; None when the
+    log does not say. The rows are in it by now, so nothing that goes wrong here may say that they
+    are not."""
+    try:
+        if table.version() != version:  # others came before it, or after
+            table.load_as_version(version)
+        now = _rows_in(table)
+    except Exception:  # whatever deltalake makes of its log: it is only not known
+        return None
+    return None if now is None else now - rows
 
 
 def _merge(

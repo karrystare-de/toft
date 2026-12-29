@@ -754,7 +754,9 @@ toft code a module or plugin may import.
     `secret` (never recorded), `unrecorded` (run history keeps how many items, as
     `"<2 not recorded>"`, never the items: `storage.write_files`' `names`; None stays
     None), `day_words` (its date words are kept though its values are not; it names the param that
-    is the call's day), `complete` (`"profile"`, `"scope"`, `"operation"`: what the shell completes, and
+    is the call's day, which a call without a date word is not given, so made again tomorrow it is the
+    same call; `day_always` on that param when what the call names may have words of its own, as a
+    pipeline's document *(2026-12-29, ticket 99)*), `complete` (`"profile"`, `"scope"`, `"operation"`: what the shell completes, and
     `"profile"` is also planned automatically), `params_of` (a dict of another operation's
     params) and, in kits, `file`.
   - `parse(cls, raw: Mapping) -> Params` refuses unknown, missing and wrongly typed keys with
@@ -2046,7 +2048,9 @@ after it.
 - **Search.** An FTS5 index over names, descriptions and tags. `artifacts.search` returns
   ranked matches with highlighted snippets and filters (type, kind, tag, level, stage, date), by
   the one rule for finding words (see "What the screen review settled").
-  Document text has its own index in `docs` (see "Knowledge base"); the console merges both.
+  Document text has its own index in `docs` (see "Knowledge base"); the console merges both. In a
+  terminal a search with no hit names `docs search` and `query search` (`Handler.none_found`)
+  *(2026-12-29, ticket 99)*.
   - **What is in the trash is restored by its module, and by nothing else** *(call, 2026-12-26)*.
     The artifact of a scope, a lake table, a document or a library file stays while its thing is in
     the trash, archived. Making it active there gave an artifact of nothing: its page said "active",
@@ -2184,7 +2188,7 @@ after it.
   and an `unrecorded` field (a batch's names) is kept as how many it holds. A bind that is a
   constant of a saved document is no secret: a handler says so (`mark_open`), and only the
   param itself stays dropped *(call, ticket 103 review)*. A date word (`@yesterday`) in a pipeline's
-  `vars` is no secret either: history keeps the word as it was typed, and in `today` the day it counts
+  `vars`, or in a query's `binds` *(2026-12-29, ticket 99)*, is no secret either: history keeps the word as it was typed, and in `today` the day it counts
   from. A call has one time, and that day is put in before the first event, so a run that is refused for
   its values has it too *(call, ticket 128)*. A value a call gives only to a child it
   plans is a secret of the call as well, in main, in a job's record and in the runtime.
@@ -3813,7 +3817,8 @@ Maintenance operations, list size, recent runs, completion.
   OPERATION's own call: `Session._shortcuts` goes into a `params_of` field's dict with the
   named operation's fields (the CLI and the Python API alike). A required param it lacks is
   asked for in a terminal. Plain words need no quotes, so one line runs in bash, cmd.exe and
-  PowerShell 5.1. `--params` stays the fallback (as Task 14 kept JSON next to the portable
+  PowerShell 5.1. (JSON that has lost its double quotes there is refused with the form that keeps
+  them, `'{\"k\": 1}'`: `toft.core.shell.quotes_lost` *(2026-12-29, ticket 99)*.) `--params` stays the fallback (as Task 14 kept JSON next to the portable
   forms): `KEY=VALUE`, repeated and merged, before or after OPERATION, or one JSON object
   (ticket 28 review: a repeat kept only the last), but not with its flags (`INVALID_ARGS`). The Python API takes the dict:
   `runtimes.explain(operation, params={...})`. Completion offers OPERATION's flags after it.
@@ -4449,7 +4454,8 @@ and the end-to-end secret path are Task 17b.
   (`PARAM_NAME_RESERVED`). Reports keep the key `environment`. A tag follows the tenant name
   rule; `vault.edit --tag ''` makes a profile untagged. A new tag never lowers the
   classification: it becomes the stricter of the old one and the new tag's default (pass
-  `--classification` to lower it).
+  `--classification` to lower it). A profile whose name or settings say prod, added without a tag, is
+  told in one line what the tag does, and never refused *(2026-12-29, ticket 99)*.
 - **Operations and tiers.** S0: `show`, `list`, `resolve`, `secret`, `secret_env`. S1: `add`,
   `edit`, `archive`. `resolve`, `secret` and `secret_env` are child-only and hidden.
   `add(name, platform, settings={}, secret=None, tag=None, connector={},
@@ -4525,7 +4531,15 @@ and the end-to-end secret path are Task 17b.
   names it is refused when it registers (`PLATFORM_EXISTS`), for a profile has one plugin's
   settings, feature and probe. `connector_schema` also gives the platform's `form`
   (`ConnectorConfig.profile_form()`): the settings its profiles take, each with a help text and an
-  example, and its secret in words, so that no page has a table of platforms *(ticket 97)*. An unowned platform is `PROFILE_PLATFORM_UNOWNED`, with the
+  example, and its secret in words, so that no page has a table of platforms *(ticket 97)*. A terminal
+  asks for the same, `vault platforms` lists it, and each platform of toft's own names all its settings,
+  so `vault.add` and `vault.edit` refuse another at once *(2026-12-29, ticket 99)*. A setting that stands for
+  one that is needed says for which (`stands_for`: `host` and `service`, together, for `dsn`), and by that
+  one rule the terminal, `lacks`, the overview and the page's form say what is missing *(2026-12-29, ticket
+  99)*. *Rejected:* any of a form's `more` for a stand-in: a `base_dir` then hid that the host is missing. A
+  setting is text unless its form says that it is a number (`port`): so a staff number is a login, whether it is
+  typed at the question or after `--settings`, and an answer that is no number, or that no setting may hold, is
+  asked for again at its own question *(2026-12-29, ticket 99)*. An unowned platform is `PROFILE_PLATFORM_UNOWNED`, with the
   close name and the platforms there are. The internal `echo` plugin owns platform `echo`
   (`EchoConnector`), for tests.
 - **Connector fields are tuning knobs, so each has a default.** A profile may leave every
@@ -5189,6 +5203,12 @@ docs.
     `DUPLICATE_COLUMNS` (INVALID_INPUT, naming each by its path, "id twice; s.a and s.A",
     hint "Rename or drop one of each pair, then write again."), the same for the dry run
     and the write.
+  - *(2026-12-29, ticket 99)* An append to a table that was there reports `rows_before` and
+    `rows_after` beside `rows`: the same fetch run twice doubles the rows, and its report said
+    only how many it wrote. They come from the log's own counts at the version the append made
+    (0.13 s for 2,000 files of 50 columns), and are left out when the log does not count a
+    file's rows: the rows are in by then, so nothing about them fails the write. A dry run says
+    them as the table is now.
   - `overwrite` replaces the columns too; an append whose columns differ is `SCHEMA_MISMATCH`,
     naming the columns, hint `--mode overwrite`. So is an append whose column does not fit the
     table's type (`columns.fits`), naming the column and both types. *(Final fix:)* A column
@@ -6733,6 +6753,14 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   holds one: after `IDENTIFIED BY` or `PASSWORD` with no statement before it, and as
   `user/password@host` or `password=...` in a string.
   It does not screen for one SELECT: db does at each run, and only its answer counts.
+- **A bind takes a date word** *(2026-12-29, ticket 99)*, as a pipeline's value does: `@last-month` in
+  `query.fetch_*`, `db.fetch_*` and `db.download`, so also in a preset of one, which is the report of each
+  month. Until then such a query gave no rows and said nothing. Core has the one reading of a value that may
+  be a word (`toft.core.days.day_given`), which a pipeline goes by where nobody knows what a value is: a
+  text with an `@` that is no word is refused, with the words there are, and `@@bob` is the text `@bob`. The
+  report says which day each became (`dates`), a terminal on stderr beside the table; run history keeps the
+  words and the day they count from (`today`), and no other value. A call without a word has no `today`:
+  one that failed yesterday and ran well today is told as the same call.
 - **Binds** are what the SQL declares as its engine reads it (`toft.core.sql_text`, which db's
   screen reads with too): outside strings, comments and quoted names, `:name` on Oracle (in
   any case) and SQLite, `%(name)s` on PostgreSQL.
@@ -6740,7 +6768,8 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   - `save(name, sql, engine, file=None, description=None)`, which registers a `query` artifact.
     The SQL is `sql` or in `file`, an outside path read as UTF-8 (`SQL_NOT_UTF8`), so that no
     shell stands between a file and what is kept: Windows PowerShell 5.1 drops the double
-    quotes of an argument;
+    quotes of an argument. `-` for any SQL that is typed (`query.save`, `db.fetch_*`,
+    `dataset.fetch_*`, the downloads) reads it from stdin, as a document's text *(2026-12-29, ticket 99)*;
   - `show(name, rev=None)`, `list`, `search(text)`, `diff(name, a, b)`, `rename(name, to)`. A
     search looks for each word in the names, descriptions and tags (as part of one) and in the
     latest SQL (as whole words), in any case and without marks: what has them as they were typed
@@ -7168,8 +7197,15 @@ netpath, pdftools, regextest, splitfile, xmltable).
   history keeps it; the report's `file` has the name.
 - **A `.env` setting's range is the setting's alone.** Through toft, as on the kit's own
   command line, it does not bind the argument the setting is the default of.
-- **A kit's platform names its settings**, so `vault.add`, `edit` and `import` refuse a setting
-  the kit has not (`SETTINGS_INVALID`). A connector's config says which settings its profiles
+- **A kit's platform names its settings**, so `vault.add` and `edit` refuse a setting
+  the kit has not (`SETTINGS_INVALID`). Where a platform says that a setting is a number (`port`), they keep a
+  whole number from 0 up and refuse any other value, at a question as after `--settings` and in the console's
+  form, naming the setting and never the value; every other setting that it names is a text, so a login 1234
+  is "1234" *(2026-12-29, ticket 99)*. `vault.import` brings such a profile in, with a warning that
+  names all of them, as toft took any setting of the other platforms until then, and `vault doctor` finds it.
+  What it brings in is the text or the number that the platform says, as `add` keeps it; what can be no number
+  comes with a warning too, and the doctor names each setting that is kept as another kind
+  *(2026-12-29, ticket 99)*. A connector's config says which settings its profiles
   take with `ConnectorConfig.profile_settings()`; None leaves it to the plugin that uses one.
 - **A job defers a `storage.write_file` for each file.** One deferred `storage.write_files` can't take
   their place: only the kit knows its files' names, and a grant for a folder allows
@@ -7504,6 +7540,10 @@ project's venv and variables.
   about those *(ticket 83)*. It works on
   a draft too: a pipeline with unsaved changes is passed as `document` (see "Running a
   pipeline: `pipeline.run`").
+- **`print(p)`** shows each step with its args *(2026-12-29, ticket 99; only their ops until then)*,
+  and never what a bind, a `var`, a rule holds or an API is sent, nor what looks like a secret: a
+  notebook keeps what a cell shows. What an operation of its own hides from run history is hidden
+  here too; what `fill_null` puts in and the mapping of a `lookup` show, as they are what the step does.
 - **`p.save()`** stores the pipeline in the catalog as an immutable revision.
   `pipeline.load(name, rev=None)` returns it. `p.run(**vars)` executes it; a draft is refused
   with the hint `p.save()`. The CLI is `toft pipeline run NAME [--var k=v] [--rev N] [--dry-run
@@ -7612,6 +7652,9 @@ recorded run.
     before stores nothing and makes that revision the latest again.
   - **One `UPDATE` touches a revision:** saving a document whose sha256 is recorded puts back
     what was changed by hand in that row, so its text is the one that sha256 is of.
+  - **What changed between two** is told of each step by its name where it has one, and by what it does
+    where it has none: its id is its place then, which a step put in before it changes. `was` is the id
+    it had *(2026-12-29, ticket 99; until then one step put in showed as nine changes)*.
   - **A number is never used twice.** The next is one more than the highest of the latest,
     the revisions and the run index, so a recorded run never comes to mean another document.
     A query's number follows the same rule. It is written once, in `toft.dispatch.named`
@@ -10793,7 +10836,9 @@ text; the document opens at that very line, and never says it is there when it i
   such places the one where they stand the closest, and of those the first. So `the partition of the orders table`
   shows the line that says that, and not a `the` in the paragraph before. This holds for every search that shows a
   line (`toft.core.search.snippet_of`): of texts, queries, tasks, lookups and descriptions. It looks at the first
-  5,000 matches of a text, and the page counts as many.
+  5,000 matches of a text, and the page counts as many. A table in a terminal has 40 letters for it and cuts
+  it around the hit, never at its beginning alone, with the hit between `**`: `…fill - 10:52 Mr **Ito** (Finance)
+  asked…` *(2026-12-29, ticket 99)*.
 - **A word may stand in the title and another in the text.** `kafka retention` finds the note "Kafka topics" whose text
   says "Retention is seven days". Such a one stands behind all whose text has every word, and shows the line of its
   text (`docs.search`, and so the Search page, Ctrl+K and the Knowledge home).
@@ -10865,6 +10910,12 @@ else. Pressed again, as **Unpin**, it takes that back.
 - **One list and one view find the same documents,** in the same order. The page makes the one of the other, and a
   table of cases holds the server to it (`console/tests/documentviews.json`). So Personal's documents stand by their
   own titles in a list by title, and no longer all of them under "p".
+- **The daily logs can be left out by one press** *(2026-12-29, ticket 99)*, "Without daily logs" under the kinds:
+  after a year they were 196 of 357 documents, and a kind could be picked, not left out. It is a filter like the
+  others, so it is kept, "Clear filters" takes it back, and a view says it (`--without-kind`, which
+  `artifacts.find`, `counts`, `search` and `graph`, `docs.list` and `docs.search` take). A kind that is picked shows
+  whatever is left out. The kinds' own counts still say how many logs there are. *(A: they never show here, as Daily
+  log has a page of its own. B, taken: a log is a document, and is looked for among them too.)*
 - **Its number is of what its list shows.** So one view may say 4 here and 8 on Artifacts, whose list has what is in the
   trash among the archived.
 - **The trash is no view, and neither is the whole list.** A name that a view of other things has already is refused
@@ -11917,15 +11968,30 @@ starts that time again *(owner, ticket 56)*.
     and what a tick closes are always the same task.
   - **A task that repeats** goes to its next day, as anywhere, and its line in the plan stays ticked and
     shows as done. The line of the next day is about the next one.
-  - **Failures** are those of the last three days, always: also one that was run again well since, which
+  - **Failures** are those of the last three days: also one that was run again well since, which
     says so. After a longer time away they go back to the visit before it, and the card says of which day that
-    was. Those older ones stay until "Seen", which means the ones that stood there as it was pressed. When
+    was. Each goes from the list and from every count once it was "Seen", however new it is
+    *(2026-12-29, ticket 99; until then only one from before the three days did)*; that means the ones
+    that stood there as it was pressed. Older ones stay until then. When
     there are none, the next visit ends the time away. A visit is the
     page being opened, come back to or used: never a page that was left open, a poll or `toft today`.
     When that was and what was seen is in the level's `day` catalog, in no run, and goes with a backup;
     a level that lost it shows too much, never too little. Those from a time away show beside the last 50,
     however many are newer: nobody could say "Seen" to them else. What Today itself refused, such as a tick of
-    a line that changed, was told as it was pressed, so it is none.
+    a line that changed, was told as it was pressed, so it is none. `toft day seen` asks with the failures
+    that show, of which several are picked by their numbers (`1 3`), as at each question for a list. When none
+    shows it asks nothing and says since when nothing failed. It names each id that is none of them, or no run
+    of this level *(2026-12-29, ticket 99)*.
+  - **What a person typed and toft refused before anything ran is no failure** *(2026-12-29, ticket 99)*:
+    a wrong name, one that is taken, a value that won't do. They read why at once, in a terminal or on the
+    page. Neither Today nor a week lists or counts it as one: each says how many such calls there were, in a
+    line that leads to the failed runs, and Runs keeps them. The error's category says which
+    those are (INVALID_INPUT, NOT_FOUND, and a code that ends in EXISTS). A failure is none the less what a
+    job, a pipeline, a kit, a preset, a script or a notebook's cell was refused; what took 3 seconds or longer, as a
+    query of the lake or a download runs in main, may fail at its last row with an error that says the input
+    is wrong, and whoever waited has turned away by then; and what nobody typed: run history
+    keeps whether anybody could see what a command said (`typed`), so a load that Task Scheduler runs at
+    night is told when its table is gone.
   - **A task about a pipeline or a preset** shows how that ran last, and Run opens its form. When the run
     ended well, its notice asks whether the task is done, also after the page was left. Nothing is
     ticked by that alone. It goes by what is then: a task that was closed meanwhile is not asked about,
@@ -11948,8 +12014,9 @@ starts that time again *(owner, ticket 56)*.
   - **It is in the `day` plugin,** and reads as Today does: each part by itself, one that can't be read
     says why, and looking leaves no run. A week is Monday to Sunday by this computer's days, with its ISO
     number, and a level reviews its own things alone. This week shows first, and any earlier one opens.
-  - **What is still open is as things are now,** whichever week shows: to plan last week and this one is
-    the same work. Every one of them has a row, with nothing cut. A tick, a day for several and a drop are
+  - **What is still open is as things are now:** to plan last week and this one is the same work. A week
+    before those has only what was made until its end, and says how many came later: a review of June asked
+    for a day for the tasks of December *(2026-12-29, ticket 99; until then every week had all)*. Every one of them has a row, with nothing cut. A tick, a day for several and a drop are
     changes of the tasks themselves, each one run with one Undo; a task that changed since its row was
     drawn is left as it is, and that is told. A task is dropped with its subtasks that are still to do.
     An archived task is put away: an open one is not to decide, and one that was done is told under Done.
@@ -12045,8 +12112,13 @@ names a person knows them by, not how many; of a long list the first 20 and how 
   `--confirm`. Never Python, a notebook, a pipe, a job, a child call or the console, which asks
   by itself. For all of them nothing changed: no refusal, no other exit code. `runs.rerun` and a preset
   ask as they did, once.
-- *A console that nobody sees* is no terminal: Task Scheduler gives a command one, and a question there
-  would wait for ever. winpty's is hidden too and is somebody's: Git Bash's window (mintty) and JetBrains'
+- *A console that nobody sees* is no terminal: a task that Task Scheduler runs hidden has one, and a question
+  there would wait for ever. Its usual kind of task opens a window on the desktop, and there toft asks as in any
+  other, because it may be a person's shell and "nobody to ask" lets a deletion run; a task's own script waits at
+  the question, and nothing is lost. Whether somebody *typed* the command is another matter, and history alone
+  goes by it (`typed`): where the scheduler's service started one of the programs in a console, nobody did
+  *(2026-12-29, ticket 99)*. It is told by the service's process and not by the name `svchost`, which starts what the Start
+  menu opens as well; what can't be told is taken for typed. winpty's is hidden too and is somebody's: Git Bash's window (mintty) and JetBrains'
   terminals run a console program in it, and say their names. In mintty without winpty a program has pipes
   alone, so there nobody is asked. That holds for all that toft asks. `runs.rerun` and `storage.approve_secrets` refuse
   there (`CONFIRM_REQUIRED`), a missing param is refused, and a large `copy-in` goes on, each as from a

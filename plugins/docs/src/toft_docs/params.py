@@ -18,6 +18,7 @@ from toft_docs.kinds import NOTE, StageName
 
 DOCUMENT = "document"  # the `complete` type of a document: `artifacts.names` lists the titles
 KIND = "document_kind"  # and of a kind: `docs.kinds` lists them
+WITHOUT_KIND = {"help": "Every kind but this one ('daily log').", "complete": KIND}
 TEMPLATE = "document_template"  # and of a template: `docs.templates` does
 LISTED = 100
 PLACE_MAX = 1_000_000_000  # lines, or letters of one: more than any text has
@@ -183,6 +184,7 @@ class AddParams(Params):
 @dataclass(frozen=True, kw_only=True)
 class ListParams(Params):
     kind: str | None = field(default=None, metadata={"help": "Only this kind.", "complete": KIND})
+    without_kind: str | None = field(default=None, metadata=WITHOUT_KIND)
     title: str | None = field(
         default=None,
         metadata={
@@ -288,6 +290,7 @@ class SearchParams(Params):
         default=None,
         metadata={"help": "Only this kind.", "complete": KIND, "unrecorded": True},
     )
+    without_kind: str | None = field(default=None, metadata={**WITHOUT_KIND, "unrecorded": True})
     tags: list[str] | None = field(
         default=None,
         metadata={

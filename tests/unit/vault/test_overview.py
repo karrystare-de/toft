@@ -193,7 +193,7 @@ def test_the_settings_that_a_platform_needs_and_a_profile_has_not():
         assert {name: one["lacks"] for name, one in overview(s).items()} == {
             "bare": ["dsn", "user"],
             "half": ["user"],
-            "other_way": [],  # what the form has under More stands in for the others
+            "other_way": ["user"],  # the two stand for dsn, and for nothing else
             "done": [],
             "old": [],
         }

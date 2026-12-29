@@ -4,7 +4,8 @@ open, what was written and what failed.
 It is read as the day is (`toft_day.show`): each part by itself, and one that can't be read, or is
 not whole, is named, never told as an empty one. A week is Monday to Sunday by this computer's days,
 and a level looks back at its own things alone. What got done, was written and failed is of the days
-of that week; what is still open is as it is now (`toft_day.deciding`)."""
+of that week; what is still open is as it is now, of a week before the last one without what was
+made after it (`toft_day.deciding`)."""
 
 from __future__ import annotations
 
@@ -19,9 +20,10 @@ from toft.core.params import Params
 from toft.dispatch import Handler, Outcome, Request
 from toft_day import clock
 from toft_day.asked import Asked, Report, local_time
-from toft_day.catalog import OWN
+from toft_day.catalog import NO_FAILURE
 from toft_day.closed import closed
 from toft_day.deciding import EVERY, Open, still_open
+from toft_day.failures import said_refused
 from toft_day.finished import reviews, told
 from toft_day.left_behind import rests
 from toft_day.show import gathered, parts_wanted
@@ -56,7 +58,7 @@ def _task_done(one: Mapping[str, Any]) -> Report:
 
 
 def open_(asked: Asked, week: Week) -> Report:
-    left = still_open(asked)
+    left = still_open(asked, week)
     most = EVERY if asked.wide else LINES
     planned: Report = {
         "last": left.last,
@@ -75,6 +77,8 @@ def open_(asked: Asked, week: Week) -> Report:
     }
     if left.unlisted:
         report["unlisted"] = left.unlisted
+    if left.later:
+        report["later"] = left.later  # made after the week, so of a later review
     if not left.to_decide:
         report["hint"] = asked.none(
             "Nothing is left to plan or to drop. What is planned: toft day show tasks"
@@ -160,7 +164,7 @@ def failed(asked: Asked, week: Week) -> Report:
     begins = stamp(week.begins)
     read = asked.read(
         "runs.failures", since=stamp(week.begins - JUST_BEFORE), until=stamp(week.ends),
-        but_refused=OWN, limit=EVERY,
+        limit=EVERY, **NO_FAILURE,
     )  # fmt: skip
     found = [one for one in read["failures"] if (one["ended_at"] or one["started_at"]) >= begins]
     report: Report = {
@@ -170,10 +174,13 @@ def failed(asked: Asked, week: Week) -> Report:
     }
     if read["deleted"] is not None:  # runs of the week, so nobody knows whether more failed
         report["deleted"] = read["deleted"]
+    if refused := read["refused"]:
+        report["refused"] = refused
     if found:
         report["hint"] = "What happened: toft runs show RUN_ID, and toft runs log RUN_ID"
     elif "deleted" not in report:
-        report["hint"] = asked.none("Nothing failed. Every run: toft runs list")
+        more = said_refused(refused) if refused else "Every run: toft runs list"
+        report["hint"] = asked.none(f"Nothing failed. {more}")
     return report
 
 
@@ -235,10 +242,11 @@ class WeekParams(Params):
 class ShowWeek(Handler):
     """Show a week: what got done, what is still open, what was written and what failed.
 
-    What is still open is as it is now, and says how many of it have no day to come and no time
-    block: those are to plan or to drop before the week can be finished. A week that was finished
-    has nothing left to decide, and shows it only when it is asked for. Only this level's own things
-    are here; personal's are in personal. A part that can't be read is named under `not_known`, and
+    What is still open is as it is now (of a week before the last one, without what was made after
+    it: `later`), and says how many of it have no day to come and no time block: those are to plan
+    or to drop before the week can be finished. A week that was finished has nothing left to decide,
+    and shows it only when it is asked for. Only this level's own things are here; personal's are in
+    personal. A part that can't be read is named under `not_known`, and
     one of which something is missing under `not_whole`, with why."""
 
     name = "day.week"

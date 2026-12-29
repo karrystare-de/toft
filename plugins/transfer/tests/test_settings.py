@@ -8,7 +8,15 @@ import pytest
 import toft_transfer
 from toft.core.config import ConnectorConfig, ModuleConfig
 from toft.dispatch import ModuleSpec, connector_schema_handler
-from toft.testing import MemorySecrets, add_profile, failed, inline_session, ok, plan_of
+from toft.testing import (
+    MemorySecrets,
+    add_profile,
+    failed,
+    inline_session,
+    ok,
+    older_settings,
+    plan_of,
+)
 from toft.vault.configs import VaultConfig
 from toft_transfer.configs import SftpConfig
 from toft_transfer.settings import KEYS
@@ -36,7 +44,8 @@ from .fakes import KEY
     ],
 )
 def test_settings_that_make_no_connection_are_refused_before_one(s, server, settings, says):
-    add_sftp(s, "bad", **settings)
+    add_sftp(s, "bad")
+    older_settings(s, "bad", {**SETTINGS, **settings})
     error = failed(s.dispatch("transfer.list", profile="bad"), "SETTINGS_INVALID")
     assert says in error.message and "toft vault edit bad --settings" in error.hint
     given = [str(v) for v in settings.values() if v not in (None, " ", 0, 7)]

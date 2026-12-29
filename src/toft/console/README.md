@@ -266,7 +266,9 @@ address for good, stop the console and delete `console.json`.
     it. The log is edited on its own page.
   - *A running job* shows the end of its log as it is written; `Alt`+`C` cancels it, after a question.
   - *Failures* are those of the last three days. When you were away for longer, they go back to your last
-    visit, until you press **Seen**: that is for the older ones that stand there, and no other.
+    visit. **Seen** takes one away, from the counts too, and **All seen** the older ones that stand there,
+    and no other. What you typed and toft refused at once, such as a wrong name, is none: a line
+    says how many such calls there were, and opens the failed runs, which they are among.
     `Alt`+`R` runs one again, and **Note in log** begins a line about it.
   - *What it shows may be a little old:* a task or an entry 30 seconds, the pipelines 5 minutes, the backup 10. A part
     that could not be read, or not all of it, is asked for again after 15 seconds. What
@@ -602,7 +604,8 @@ address for good, stop the console and delete `console.json`.
   [tenants](../tenants/README.md#use-here-take-a-copy-of-what-personal-has).
 - **Knowledge home** (screen 9) lists the level's documents, and personal's beside them, read-only
   in a tenant. Filter by kind, stage, level, status, tag or part of the title, and sort by either
-  heading. Two letters or more are looked for in the texts too: under the documents whose title has them stand
+  heading. **Without daily logs**, under the kinds, leaves those out, and the page opens so again until you
+  press it once more. Two letters or more are looked for in the texts too: under the documents whose title has them stand
   those whose text has them, each with its line, and none stands in both. `↓` walks through both, and `Enter`
   opens a text at that line. A text is found by how a word begins, a title by any part of it; one that has some of
   the words in its title and the others in its text is the last of those. A draft is found once

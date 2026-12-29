@@ -23,6 +23,7 @@ import pytest
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.search import (
     AROUND_CHARS,
+    CUT,
     HIGHLIGHT,
     INDEX_STALE,
     MATCH_CHARS,
@@ -37,6 +38,7 @@ from toft.core.search import (
     highlighted,
     holds_words,
     index_text,
+    narrowed,
     phrase,
     search_words,
     snippet_of,
@@ -823,6 +825,44 @@ def test_a_snippet_of_a_text_full_of_the_word_is_short_and_quick():
         found = snippet_of(text, ["a", "a b", "é"])
         assert found is None or len(found) < 600
     assert time.perf_counter() - start < 10  # FTS5's own snippet: minutes
+
+
+LONG = "w" * 60
+HITS = [
+    ("the words before it say where it is, and **Ito** (Finance) asked for the churn", "**Ito**"),
+    ("**Ito** (Finance) asked for the churn of 2025, and for that of each month before", "**Ito**"),
+    (
+        "what they said of it was long, and it ended as it began: with the name of **Ito**",
+        "**Ito**",
+    ),
+    (f"before **{LONG}** after", "**w"),
+    ("one **two** three **four** five **six** seven **eight** nine **ten** eleven", "**two**"),
+    ("**" + "**, **".join(map(str, range(10, 40))) + "**", "**10**"),
+]
+
+
+@pytest.mark.parametrize(("snippet", "hit"), HITS)
+def test_a_snippet_cut_to_any_width_shows_its_first_hit_whole_and_closes_every_mark(snippet, hit):
+    for width in range(12, len(snippet) + 2):
+        cut = narrowed(snippet, width)
+        assert len(cut) <= width and hit in cut and cut.count(HIGHLIGHT) % 2 == 0, (width, cut)
+        # what is left of it is its own text, and a cut is told at the end where it was made
+        kept = cut.replace(CUT, "").replace(HIGHLIGHT, "")
+        assert kept in snippet.replace(HIGHLIGHT, ""), cut
+        plain = snippet.replace(HIGHLIGHT, "")
+        assert cut.startswith(CUT) == (not plain.startswith(kept)), cut
+        assert (CUT in cut[1:]) == (not plain.endswith(kept)), cut
+    assert narrowed(snippet, len(snippet)) == snippet
+
+
+def test_a_snippet_that_is_cut_uses_the_room_and_keeps_more_of_what_follows():
+    text = "a " * 40 + "**Ito** " + "b " * 40
+    cut = narrowed(text, 40)
+    before, _, after = cut.partition("**Ito**")
+    assert len(cut) == 40 and len(after) > 2 * len(before) > 8
+    short = narrowed("a " * 40 + "**Ito** asked", 40)
+    assert short.endswith("**Ito** asked") and len(short) == 40  # what follows needs no more
+    assert narrowed(f"**{LONG}** after", 30) == f"**{'w' * 24}{CUT}**"  # one cut says it
 
 
 def test_a_snippet_marks_the_start_of_a_word_while_it_is_typed():

@@ -5,7 +5,7 @@ from __future__ import annotations
 import difflib
 import re
 import sys
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
@@ -170,11 +170,14 @@ def did_you_mean(name: str, names: Iterable[str]) -> str:
     return f"Did you mean `{near[0]}`?" if near else ""
 
 
-def with_names(what: str, name: str, names: Iterable[str], kind: str = "Names") -> str:
-    """`what`, then the closest of `names` to `name`, then every one of them under `kind`:
-    `s has no 'dmeo'. Did you mean `demo`? Command groups: demo, sessions.` With no names there
-    is `what` alone."""
+def with_names(
+    what: str, name: str | Sequence[str], names: Iterable[str], kind: str = "Names"
+) -> str:
+    """`what`, then the closest of `names` to `name` (or to each of several), then every one of
+    them under `kind`: `s has no 'dmeo'. Did you mean `demo`? Command groups: demo, sessions.` With
+    no names there is `what` alone."""
     names = sorted(names)
-    near = did_you_mean(name, names)
+    wrong = (name,) if isinstance(name, str) else name
+    near = " ".join(dict.fromkeys(filter(None, (did_you_mean(one, names) for one in wrong))))
     every = f"{kind}: {', '.join(names)}." if names else ""
     return " ".join(part for part in (what, near, every) if part)

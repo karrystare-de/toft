@@ -76,7 +76,7 @@ export const KEEPS: Record<string, Keeps> = {
     hides: { status: ['Status', { active: 'Active', paused: 'Paused', done: 'Done', dropped: 'Dropped' }], personal: personals },
     looks: { archived: ['yes'] },
   },
-  knowledge: { hides: { kind, stage, level, tags, status }, looks: { sort: ['title'] } },
+  knowledge: { hides: { kind, without_kind: ['Daily logs', { 'daily log': 'left out' }], stage, level, tags, status }, looks: { sort: ['title'] } },
   designs: {
     hides: {
       stages: stage, initiative: ['Initiative', 'named'], project: ['Project', visible],
@@ -94,7 +94,7 @@ export const KEEPS: Record<string, Keeps> = {
   },
   artifacts: {
     hides: {
-      type: ['Type', visible], kind, stage, level, tags, status: ['Status', { archived: 'Archived', superseded: 'Superseded', all: '' }], broken: ['Links', { true: 'broken' }],
+      type: ['Type', visible], kind, without_kind: ['Kind left out', visible], stage, level, tags, status: ['Status', { archived: 'Archived', superseded: 'Superseded', all: '' }], broken: ['Links', { true: 'broken' }],
       since: ['Updated', { '1d': '24 hours', '7d': '7 days', '30d': '30 days' }], before: ['Before', visible], unsorted,
     },
     // a saved view may be sorted by what is no column here

@@ -20,12 +20,13 @@ stages each file in the call's temp scope and asks main to move it into place, o
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from toft.contracts import Issue
 from toft.core.classification import Classification
+from toft.core.days import DATE_NAMES, DATES, Dated
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.shell import word
@@ -56,7 +57,7 @@ from toft_db.params import (
     Verb,
 )
 from toft_db.platforms import SERVERS, Platform, layered, platform_of
-from toft_db.queries import refuse_changes, screen_sql, validate_binds
+from toft_db.queries import refuse_changes, screen_sql, validate_binds, with_days
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -290,10 +291,13 @@ class DbFetch(FetchHandler):
     `sql` is one SELECT (or WITH ... SELECT); anything else is READ_ONLY_SQL before it
     reaches the server, and the connection refuses a write besides. Its values go in
     `binds` (:name on Oracle and SQLite, %(name)s on PostgreSQL), which reach only the
-    database. The rows carry the profile's classification."""
+    database. A date word there (`@last-month`) is the day it is, and the report says which
+    (`dates`). The rows carry the profile's classification."""
 
     module = MODULE_NAME
     source_cls = SourceParams
+    tables = {"dates": DATES}
+    result_names = DATE_NAMES
 
     def __init__(self) -> None:
         super().__init__()
@@ -305,7 +309,7 @@ class DbFetch(FetchHandler):
     def plan(cls, params: SourceParams, planner: Planner) -> None:
         platform, checked = planned_profile(params, planner)
         screen_sql(params.sql, platform.name)
-        validate_binds(params.binds, sql=params.sql, platform=platform.name)
+        params = planned_days(params, platform)
         if not platform.server:
             planner.child(FILE_OPERATION, **file_call("fetch", params, checked))
 
@@ -317,6 +321,8 @@ class DbFetch(FetchHandler):
         self._level = profile.level
         screen_sql(params.sql, platform)
         validate_binds(params.binds, sql=params.sql, platform=platform)
+        params, dates = with_days(params)
+        self._source.update(told_days(context, dates))
         first = self.first_rows(params)
         yield from query_rows(context, params, profile, self._warnings, first)
 
@@ -345,6 +351,19 @@ class DbFetch(FetchHandler):
             "Nothing to do if the query found no rows this time. If it should have, look at "
             "its WHERE clause and its binds, then run it again."
         )
+
+
+def planned_days[P: SourceParams](params: P, platform: Platform) -> P:
+    """`params` as the job has them, with the day of each date word in their binds (`with_days`)."""
+    validate_binds(params.binds, sql=params.sql, platform=platform.name)
+    return with_days(params)[0]
+
+
+def told_days(context: HandlerContext, dates: Sequence[Dated]) -> dict[str, Any]:
+    """What a call's report says of its date words, each with its day, which is no secret; nothing
+    when it had none."""
+    context.mark_open(*(one.day for one in dates))
+    return {"dates": [one.to_dict() for one in dates]} if dates else {}
 
 
 def query_rows(
@@ -403,6 +422,8 @@ class Download(Handler):
     safety_tier = "S1"
     runs_in = "runtime"
     history_keys = ("format", "rows", "dry_run")
+    tables = {"dates": DATES}
+    result_names = DATE_NAMES
 
     @classmethod
     def plan(cls, params: DownloadParams, planner: Planner) -> None:
@@ -411,7 +432,7 @@ class Download(Handler):
         downloads.validate(params)
         if params.sql is not None:
             screen_sql(params.sql, platform.name)
-        validate_binds(params.binds, sql=params.sql, platform=platform.name)
+        params = planned_days(params, platform)
         level = level_of(planner.ask(RESOLVE, name=params.profile))
         sources = [f.source_name for f in downloads.planned_files(params)]
         planner.download_targets(
@@ -425,21 +446,27 @@ class Download(Handler):
             planner.child(FILE_OPERATION, **_show_call(params.profile, checked, obj))
 
     def on_handle(self, request: Request) -> Outcome:
-        p: DownloadParams = request.params
+        p, dates = with_days(request.params)
+        days = told_days(self.context, dates)
         files = downloads.planned_files(p)
         if p.dry_run:  # main checked the scope, the folder and every name: nothing is read
             rows = would_write(request, [f.source_name for f in files])
             would = [{**row, "source": f.source} for row, f in zip(rows, files, strict=True)]
-            return Outcome(report={"dry_run": True, "would_write": would, "format": p.format})
+            report = {"dry_run": True, "would_write": would, "format": p.format, **days}
+            return Outcome(report=report)
         profile = resolved_profile(self.context, p.profile)
-        if p.sql is not None:
-            return self._rows(request, profile, files[0])
-        return self._ddl(request, profile, files)
+        if p.sql is None:
+            return self._ddl(request, profile, files)
+        done = self._rows(request, p, profile, files[0])
+        return dataclasses.replace(done, report={**done.report, **days})
 
     def _rows(
-        self, request: Request, profile: JobProfile, planned: downloads.PlannedFile
+        self,
+        request: Request,
+        p: DownloadParams,
+        profile: JobProfile,
+        planned: downloads.PlannedFile,
     ) -> Outcome:
-        p: DownloadParams = request.params
         level = profile.level
         warnings: list[Issue] = []
         delivery = Delivery(self.context, request, classification=level)

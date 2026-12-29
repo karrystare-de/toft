@@ -293,6 +293,16 @@ class HandlerContext:
         return self.dispatcher.drop_day(self, param)
 
 
+def day_unused(param: str) -> Issue:
+    """The warning that `param`, the day a call was given for its date words, changed nothing."""
+    return Issue(
+        "DAY_NOT_USED",
+        f"`{param}` changed nothing: no value of this call is a date word",
+        f"Leave `{param}` out, or give a value that is a date as a date word, such as "
+        "@yesterday, which is worked out from that day.",
+    )
+
+
 class AtLevel:
     """Another level, as `HandlerContext.at_level` gives it."""
 
@@ -483,6 +493,8 @@ class Handler(ABC):
     # list, dict), so a facade gives each as a table whose Arrow columns are typed even with
     # no row
     tables: ClassVar[Mapping[str, Mapping[str, type]]] = MappingProxyType({})
+    # what the command line says under a listing that came out empty: where else to look
+    none_found: ClassVar[str] = ""
     returns: ClassVar[Returns] = Returns.REPORT  # a fetch's VALUE; fetch_many's CURSOR
     # set (to a hint: how to give the value) for an operation that needs its value
     # (dataset.write's rows): main refuses a top-level call with none, VALUE_REQUIRED, right
@@ -599,6 +611,7 @@ class OperationInfo:
     needs_terminal: bool = False  # `Handler.needs_terminal`: no screen runs it
     needs_level_alone: bool = False  # `Handler.needs_level_alone`: the console steps aside
     more_help: str = ""  # what `--help` says after `help` (`Handler.full_help`)
+    none_found: str = ""  # `Handler.none_found`: said under an empty listing
 
     @property
     def late(self) -> bool:

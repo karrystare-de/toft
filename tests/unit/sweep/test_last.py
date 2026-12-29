@@ -28,7 +28,7 @@ SHOWS = {
 
 def test_each_kind_that_a_module_fills_is_here():
     filled = {word: kinds.types for m in MODULES for word, kinds in m.shortcuts.items()}
-    assert filled == {"@last": SHOWS.keys(), "@last-run": {"run"}}
+    assert filled == {"@last": SHOWS.keys(), "@last-run": {"run", "failed_run"}}
 
 
 @pytest.mark.parametrize("kind", SHOWS)
@@ -50,3 +50,10 @@ def test_the_last_run_is_the_one_before_it(place, capsys):
         was = at.call(operation).raise_for_error().run_id
         typed = at.typed("--json", *at.words(run_id="@last-run"), capsys=capsys)
         assert typed.code == 0 and typed.result.report["run_id"] == was
+
+
+def test_the_last_run_is_one_that_failed_when_it_did(place, capsys):
+    at = place("day.seen")
+    assert not at.call("docs.archive", doc="no such document").ok
+    typed = at.typed("--json", *at.words(runs=["@last-run"]), capsys=capsys)
+    assert typed.code == 0 and typed.result.report["seen"] == 1, typed.err

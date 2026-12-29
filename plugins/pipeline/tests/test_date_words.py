@@ -337,6 +337,16 @@ def test_a_bind_of_a_source_takes_words_in_the_document_and_in_a_run(jobs, local
     ]
 
 
+def test_a_text_with_an_at_goes_to_the_source_as_the_text_it_is(jobs, local, clock):
+    """Db reads a date word in a bind of its own: what a run gives it is what it says already."""
+    query = "select cast(:said as varchar) as s, cast(:other as varchar) as o"
+    args = {"profile": local, "query": query, "binds": {"said": "@@today", "other": None}}
+    saved(jobs, ("source", args), ("look", {}))
+    for given, read in (("@@@bob", "@@bob"), ("@@tody", "@tody"), (" @@x", " @x")):
+        ok(jobs.dispatch("pipeline.run", name="p", vars={"other": given}))
+        assert Look.seen[-1].rows == [{"s": "@today", "o": read}]
+
+
 def test_the_path_of_a_file_takes_the_day_of_the_run(jobs, raw, clock):
     """The same day as the words beside it, over midnight too; and in its folder, and a pattern."""
     for day in range(2, 29):

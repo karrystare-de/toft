@@ -398,10 +398,10 @@ def test_a_slice_that_takes_an_older_step_s_name_is_not_added(pl):
 
 def test_the_name_a_slice_keeps_is_shown(pl):
     p = pl.Pipeline("x")
-    p.lake("sales.orders").slice("ids", columns=["id"], where=f"note == '{SECRET}'")
-    assert "s2: slice ids <- s1" in repr(p)
+    p.lake("sales.orders").slice("ids", columns=["id"])
+    assert 's2: slice(name="ids", columns=["id"]) <- s1' in repr(p)
     page = p._repr_html_()
-    assert "<th>keeps</th>" in page and "<td>ids</td>" in page and SECRET not in page
+    assert "<th>keeps</th>" in page and "<td>ids</td>" in page
 
 
 # -- what is wrong shows where it was written ----------------------------------------------------
@@ -901,7 +901,7 @@ def test_a_loaded_pipeline_that_no_longer_passes_is_there_to_read_and_to_mend(la
     ok(lakes.dispatch("pipeline.save", document=document))
     del OPS["fake_later"]
     old = pl.load("old")
-    assert old.document.to_dict() == document and "s2: fake_later <- s1" in repr(old)
+    assert old.document.to_dict() == document and "s2: fake_later(n=…) <- s1" in repr(old)
     for call in (old.run, old.dry_run, old.save):
         with pytest.raises(OperationError) as e:
             call()
@@ -1096,23 +1096,70 @@ def test_an_operation_that_needs_nothing_is_what_a_call_with_nothing_is(pl):
 # -- in a notebook ----------------------------------------------------------------------------
 
 
-def test_its_text_shows_the_steps_and_no_arg(pl):
+def test_its_text_shows_the_steps_with_their_args_and_nothing_bound_or_secret(pl):
     p = pl.Pipeline("x")
     assert p._repr_html_() == "<p>pipeline &#x27;x&#x27; (unsaved)</p>"
-    end = p.lake("sales.orders").filter(f"note == '{SECRET}'")
+    end = p.lake("sales.orders").filter("note == 'late' and amount > 5")
     page = p._repr_html_()
-    for part in ("(unsaved)", "<th>id</th><th>op</th><th>takes</th>", "<td>filter</td><td>s1</td>"):
+    args = "expr=&quot;note == &#x27;late&#x27; and amount &gt; 5&quot;"
+    heads = "<th>id</th><th>op</th><th>args</th><th>takes</th>"
+    for part in ("(unsaved)", heads, f"<td>filter</td><td>{args}</td><td>s1</td>"):
         assert part in page, page
     assert SECRET not in page and end._repr_html_() == page.replace(
         "<p>", "<p>step &#x27;s2&#x27; of ", 1
     )
-    assert repr(p) == "pipeline 'x' (unsaved)\n  s1: lake\n  s2: filter <- s1"
+    assert repr(p) == (
+        "pipeline 'x' (unsaved)\n"
+        '  s1: lake(table="sales.orders")\n'
+        "  s2: filter(expr=\"note == 'late' and amount > 5\") <- s1"
+    )
     assert repr(end) == f"step 's2' of {p!r}"  # a chain ends in a handle, so `print(p)` shows it
     p.save()
     assert "(revision 1)" in repr(p)
     p.write("sales.x")
     assert "(revision 1, with unsaved changes)" in repr(p)
     assert SECRET not in repr(p.document) + repr(pl.filter(f"note == '{SECRET}'"))
+
+
+def test_what_a_bind_a_constant_or_a_rule_holds_is_in_no_text_of_a_pipeline(pl):
+    p = pl.Pipeline("x", vars={"given": SECRET})
+    query = f"select * from t where a = :a and password = '{SECRET}'"
+    rows = p.source("erp", query, binds={"a": SECRET, "b": None})
+    rules = [
+        {"type": "accepted_values", "column": "kind", "values": [SECRET]},
+        {"type": "range", "column": "qty", "min": 77_123, "name": SECRET},
+    ]
+    p.var("least", SECRET)
+    p.var("some", [SECRET, "b"])
+    end = rows.check(rules).pivot(on="kind", values=[SECRET], agg="sum(amount)")
+    end = end.select([f"column_{n}" for n in range(30)]).drop_empty_rows()
+    for text in (repr(p), repr(end), p._repr_html_(), end._repr_html_()):
+        assert SECRET not in text and "77123" not in text and "77,123" not in text, text
+    shown = repr(p)
+    assert "binds=…)" in shown and 'var(name="least", value=…)' in shown
+    assert '{"type": "range", "column": "qty", "min": …, "name": …}' in shown
+    assert "drop_empty_rows() <- " in shown and '"column_1", ' in shown
+    assert "column_29" not in shown and max(map(len, shown.splitlines())) < 400  # it is cut
+
+
+def test_what_an_api_is_sent_is_in_no_text_of_a_pipeline_as_history_has_none_of_it(pl):
+    p = pl.Pipeline("x")
+    rows = p.api("fx", "v1/rates", method="POST", params={"q": SECRET, "n": [77_123]},
+                 body={"x": SECRET, "deep": [{"y": 77_123}]})  # fmt: skip
+    p.api("fx", "v1/more", method="POST", body=[SECRET])
+    end = rows.fill_null({"note": "none"}).lookup("code", mapping={"HN": "Hanoi"})
+    for text in (repr(p), repr(end), p._repr_html_(), end._repr_html_()):
+        assert SECRET not in text and "77123" not in text and "77,123" not in text, text
+    shown = repr(p)
+    assert 'params=["n", "q"], body=…' in shown and shown.count("body=…") == 2, shown
+    assert '{"note": "none"}' in shown and '{"HN": "Hanoi"}' in shown  # part of what a step does
+
+
+def test_an_arg_is_one_line_whatever_it_holds(pl):
+    p = pl.Pipeline("x")
+    p.source("erp", "select 1\nfrom \u202edual\x9b2J -- ghi ch\u00fa")
+    line = 's1: source(profile="erp", query="select 1\\nfrom \\u202edual\\u009b2J -- ghi ch\u00fa")'
+    assert repr(p).splitlines()[1:] == [f"  {line}"]
 
 
 def test_a_page_shows_no_name_as_markup(pl):

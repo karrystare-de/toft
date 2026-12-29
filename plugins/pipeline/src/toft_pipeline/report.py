@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from toft.contracts import ExecutionResult, Issue, Status
+from toft.core.days import DATE_NAMES, DATES
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.rules import (
     RuleLevel,
@@ -45,7 +46,7 @@ TABLES: Mapping[str, Mapping[str, type]] = {
         "read": dict,
     },
     "variables": {"name": str, "kind": str},
-    "dates": {"name": str, "word": str, "day": str},  # of a run with date words alone
+    "dates": DATES,  # of a run with date words alone
     "writes": {"step": str, "table": str, "version": int, "rows": int},
     # a dry run's alone; the values themselves are of any type, and no column's
     "variable_values": {"name": str, "kind": str, "count": int},
@@ -68,8 +69,7 @@ NAMES = (
     "report.steps.*.read.version_id",
     "report.variables.*.name",
     "report.variables.*.kind",
-    "report.dates.*.name",
-    "report.dates.*.word",
+    *DATE_NAMES,
     "report.variable_values.*.name",
     "report.variable_values.*.kind",
     "report.writes.*.step",

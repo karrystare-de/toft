@@ -108,6 +108,25 @@ it('lists the documents of the level, and personal’s read-only beside them', a
   expect(page.of('/documents').at(-1)?.query).toEqual({ limit: '50', sort: 'title' })
 })
 
+it('leaves the daily logs out by one press, and says so; a kind that is picked shows whatever is left out', async () => {
+  const page = await home()
+  const daily = () => page.the('button', 'Without daily logs')
+  expect(daily().getAttribute('aria-pressed')).toBe('false')
+  await page.click(daily())
+  expect([daily().getAttribute('aria-pressed'), new URLSearchParams(window.location.search).get('without_kind')]).toEqual(['true', 'daily log'])
+  expect(page.of('/documents').at(-1)?.query).toEqual({ limit: '50', without_kind: 'daily log' })
+  expect(page.of('/artifacts/counts').at(-1)?.query).toMatchObject({ without_kind: 'daily log' })
+  await page.type('Filter documents', 'keep')
+  expect(page.of('/documents/texts').at(-1)?.query).toMatchObject({ text: 'keep', without_kind: 'daily log' })
+  await page.click(page.the('.choice', 'decision').querySelector('input') as HTMLElement)
+  expect(page.of('/documents').at(-1)?.query).toEqual({ limit: '50', kind: 'decision', title: 'keep' })
+  expect(daily().getAttribute('aria-pressed')).toBe('false')
+  await page.click(daily()) // every other kind again
+  expect(page.of('/documents').at(-1)?.query).toEqual({ limit: '50', without_kind: 'daily log', title: 'keep' })
+  await page.click(page.button('Clear filters'))
+  expect([daily().getAttribute('aria-pressed'), window.location.search]).toEqual(['false', ''])
+})
+
 it('makes a new one of a kind, and opens it with the cursor in its text', async () => {
   const page = await home('', { [`POST ${AT}/new`]: () => ({ ...DOCS.made, id: ID, ...undoneBy() }) })
   now = { ...now, latest: 1, draft: false }

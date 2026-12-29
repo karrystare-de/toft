@@ -21,6 +21,7 @@ from dataclasses import dataclass, field, fields
 from typing import Any, Literal
 
 from toft.contracts import Issue
+from toft.core.days import as_own_text
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.sql_text import (
@@ -253,7 +254,8 @@ def resolve_query(
     assert sql is not None  # the args take one of the two
     if platform in _PLATFORMS:  # any other is db's to refuse
         binds = match_binds(bind_names(sql, platform), binds, platform=platform, of=of)
-    return {"sql": sql, "binds": binds}
+    # each is what it says by now, and db would read a date word in it again
+    return {"sql": sql, "binds": {name: as_own_text(value) for name, value in binds.items()}}
 
 
 def _pinned_text(args: SourceArgs, saved: SavedStep, ask: Ask) -> Mapping[str, Any]:
@@ -389,12 +391,17 @@ class _Request(Params):
         default_factory=dict,
         metadata={
             "help": "The query's parameters, such as {'since': '{{since}}'}.",
+            "names_only": True,  # as history keeps those of `httpapi.fetch_all`
             "lookups": True,
         },
     )
     body: Mapping[str, Any] | tuple[Any, ...] | None = field(
         default=None,
-        metadata={"help": "The body of a POST: a JSON object or a list.", "lookups": True},
+        metadata={
+            "help": "The body of a POST: a JSON object or a list.",
+            "unrecorded": True,
+            "lookups": True,
+        },
     )
     binds: Mapping[str, Any] = _binds("the request")
     repeat_post: bool = field(

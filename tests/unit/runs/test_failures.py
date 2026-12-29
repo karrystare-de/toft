@@ -3,6 +3,7 @@ What it leaves out nobody looks at, so it says how many there are in all."""
 
 from __future__ import annotations
 
+import json
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -11,6 +12,7 @@ import pytest
 from toft.core.ages import stamp
 from toft.runs import failing
 from toft.runs.catalog import RunCatalog
+from toft.session import Session
 
 from ..conftest import is_done_in
 from .conftest import err, ok
@@ -113,6 +115,88 @@ def test_what_an_operation_refused_can_be_left_out_and_never_what_nobody_saw_end
     assert set(ids(report)) == {other, killed} and report["total"] == 2
 
 
+@pytest.fixture
+def typed(home, s):
+    """A session whose calls a person asked for, and read what became of them there."""
+    with Session("acme", opened_by="console") as console:
+        yield console
+
+
+REFUSED = {"category": "INVALID_INPUT", "code": "INVALID_PARAMS"}
+
+
+def refusal(home, run_id: str, report: dict | None = None, **error) -> None:
+    """Have that run be one that was refused so."""
+    issue = {"message": "no", "hint": "Do.", **REFUSED, **error}
+    change(home, run_id, result_json=json.dumps({"report": report or {}, "errors": [issue]}))
+
+
+def test_what_a_person_typed_and_was_refused_can_be_left_out_and_is_counted(s, home, typed):
+    """They read why at once, and typed it again: nothing of it failed."""
+    left = [typed.dispatch("probe.fail").run_id for _ in range(3)]
+    refusal(home, left[1], category="NOT_FOUND", code="TABLE_NOT_FOUND")
+    refusal(home, left[2], category="CONFLICT", code="PROFILE_EXISTS")
+    stays = [typed.dispatch("probe.fail").run_id for _ in range(3)]
+    refusal(home, stays[0], category="CONFLICT", code="TABLE_CHANGED")
+    refusal(home, stays[1], category="EXTERNAL", code="DB_UNREACHABLE")
+    refusal(home, stays[2], category="PERMISSION", code="ACCESS_DENIED")
+    assert set(ids(failures(s))) == {*left, *stays}
+    report = failures(s, refusals=False)
+    assert set(ids(report)) == set(stays)
+    assert (report["total"], report["left_out"], report["refused"]) == (3, 0, 3)
+
+
+def test_a_refusal_that_nobody_typed_is_a_failure(s, home, typed):
+    """A cell's, a script's, and that of a command that runs where nobody sees it. Of a run older
+    than this was kept nobody knows."""
+    cell = s.dispatch("probe.fail").run_id
+    old = typed.dispatch("probe.fail").run_id
+    change(home, old, typed=None)
+    report = failures(s, refusals=False)
+    assert ids(report) == [old, cell] and report["refused"] == 0
+
+
+def test_what_ran_before_it_failed_is_no_refusal(s, home, typed):
+    """A job, whatever it said; a call that has something to tell; and one whose end nobody saw."""
+    job, check, killed = (typed.dispatch("probe.fail").run_id for _ in range(3))
+    change(home, job, runtime="default")
+    refusal(home, check, report={"table": "sales.orders", "broken": 1})
+    change(home, killed, status="running", finished_at=None, pid=2**30)
+    assert set(ids(failures(s, refusals=False))) == {job, check, killed}
+
+
+def test_what_worked_for_a_while_before_it_failed_is_no_refusal(s, home, typed):
+    """A download of 60 million rows runs in main and fails at the last one, as a value there is no
+    number: 12 seconds later nobody may be looking at the terminal any more."""
+    soon, late = (typed.dispatch("probe.fail").run_id for _ in range(2))
+    began = datetime.now(UTC) - timedelta(hours=1)
+    for run, seconds in ((soon, 2), (late, 4)):
+        end = began + timedelta(seconds=seconds)
+        change(home, run, started_at=stamp(began), finished_at=stamp(end))
+    report = failures(s, refusals=False)
+    assert ids(report) == [late] and report["refused"] == 1
+
+
+def test_the_call_of_a_preset_that_was_refused_is_a_failure(s, typed):
+    """What stands in it was not typed with the call: its query was renamed since, say. A wrong
+    name for a preset leaves no run."""
+    ok(typed.dispatch("runs.preset_save", name="monthly", operation="probe.fail", params={}))
+    by_hand = typed.dispatch("probe.fail").run_id
+    assert not typed.dispatch("runs.preset_run", name="monthly").ok
+    assert not typed.dispatch("runs.preset_run", name="monthyl").ok
+    stale, other = ids(failures(s))
+    assert other == by_hand
+    report = failures(s, refusals=False)
+    assert ids(report) == [stale] and report["refused"] == 1
+
+
+def test_a_refusal_whose_result_was_too_long_to_keep_is_told(s, home, typed):
+    run = typed.dispatch("probe.fail").run_id
+    for kept in ('{"too_long": true}', "{}", None):
+        change(home, run, result_json=kept)
+        assert ids(failures(s, refusals=False)) == [run], kept
+
+
 def test_one_that_was_run_again_well_says_so(s, home):
     failed = s.dispatch("probe.fail", token="x").run_id
     again = s.dispatch("probe.ok").run_id
@@ -164,7 +248,13 @@ def test_a_history_that_is_not_there_has_none(home):
     from toft.session import Session
 
     with Session("personal", opened_by="script") as s:
-        assert failures(s) == {"failures": [], "total": 0, "left_out": 0, "deleted": None}
+        assert failures(s) == {
+            "failures": [],
+            "total": 0,
+            "left_out": 0,
+            "refused": 0,
+            "deleted": None,
+        }
 
 
 def test_a_long_history_is_read_quickly(s, home):

@@ -8,6 +8,7 @@ is its secret. No knob turns TLS verification off.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from toft.core.config import ConnectorConfig, ProfileForm, ProfileSetting, at_least, up_to
@@ -65,6 +66,10 @@ class HttpConfig(ConnectorConfig):
             "limit of its own (null: 100 for offset, else the API's own)."
         },
     )
+
+    @classmethod
+    def profile_settings(cls) -> Mapping[str, str]:
+        return cls.profile_form().helps()
 
     @classmethod
     def profile_form(cls) -> ProfileForm:

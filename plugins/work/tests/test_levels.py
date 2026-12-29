@@ -224,6 +224,7 @@ def test_the_commands_that_are_named_do_bring_personal_up_to_date(s, personal, t
     personal.close()
     for name in ("TABLE touched", "TRIGGER runs_touched_new", "TRIGGER runs_touched_ended"):
         rows(f"DROP {name}", level="personal", module="runs")
+    rows("ALTER TABLE runs DROP COLUMN typed", level="personal", module="runs")
     rows("PRAGMA user_version = 7", level="personal", module="runs")
     rows("DROP TABLE initiatives", level="personal")
     rows("PRAGMA user_version = 1", level="personal")

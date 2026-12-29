@@ -9,21 +9,30 @@ doctor, which ends `partial` too) is none.
 this morning is this morning's. When an interrupted one ended is not known until its session is
 finished, and it is told until then, however old it is.
 
+**A refusal is told only to who wants it** (`refusals`): a call that a person typed and that toft
+refused before anything ran, as a name was wrong or taken, or a value (`_REFUSED`). They read why
+at once, and typed it again. What ran is none, whatever it failed at: a job, a call that has
+something to tell in its report, one that took `AT_ONCE_S` or longer. Nor is a pipeline, a kit or
+the call of a preset, as what stands in one was not typed with the call; nor a call that nobody
+typed, or of which that is not known (`runs.typed`).
+
 **Nothing is left out in silence**: `total` says how many there are, `left_out` how many of those
-that the caller named (`but`, what its reader has seen) there were beside them, and `deleted` that
-runs of then were deleted (`runs.gc`), so there may have been more."""
+that the caller named (`but`, what its reader has seen) there were beside them, `refused` how many
+refusals, and `deleted` that runs of then were deleted (`runs.gc`), so there may have been more."""
 
 from __future__ import annotations
 
 import json
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import cache
 
 from toft.core.ages import parse_moment, stamp
 from toft.core.params import Params
+from toft.dispatch import Dispatcher
+from toft.dispatch.handler import has_late_params
 from toft.runs.catalog import (
     RUNNING,
     ListedRow,
@@ -42,6 +51,9 @@ from toft.runs.reading import (
     runtime_operations,
 )
 
+# seconds: who waits longer for a call may have turned away from it, and what it did until then was
+# work (a query of the lake runs in main, and may fail at its last row)
+AT_ONCE_S = 3
 # what `toft.core.params.sanitize` writes in place of a value: such a call may be another one
 _NOT_KEPT = re.compile(r"<redacted>|<\d+ not recorded>")
 
@@ -60,6 +72,14 @@ class FailuresParams(Params):
         metadata={
             "help": "Operations that tell who asks what they refused: a failed run of one is none "
             "here. One that was interrupted is."
+        },
+    )
+    refusals: bool = field(
+        default=True,
+        metadata={
+            "help": "Tell also of a call that a person typed and that was refused at once (within "
+            f"{AT_ONCE_S} s), before anything ran: a wrong name, a name that is taken, a value "
+            "that won't do."
         },
     )
     ids: list[str] | None = field(
@@ -85,6 +105,7 @@ class _Ended:
     finished_at: str | None
     pid: int | None
     process_started: str | None
+    is_refusal: int
 
 
 class Failures(Read):
@@ -99,12 +120,14 @@ class Failures(Read):
         refuse_below_one(p.limit)
         since = stamp(parse_moment(p.since, "since"))
         if cat is None:
-            return {"failures": [], "total": 0, "left_out": 0, "deleted": None}
+            return {"failures": [], "total": 0, "left_out": 0, "refused": 0, "deleted": None}
         until = None if p.until is None else parse_moment(p.until, "until")
-        found = _since(cat, since, until, p.but_refused)
+        works = _works(self.context.dispatcher)
+        found = _since(cat, since, until, p.but_refused, works)
         if p.ids is not None:
             found = {run_id: found[run_id] for run_id in found if run_id in set(p.ids)}
-        but = set(p.but)
+        refused = set() if p.refusals else {id_ for id_, one in found.items() if one.is_refusal}
+        but = refused.union(p.but)
         left = [run_id for run_id in found if run_id not in but]
         in_runtime = runtime_operations(self.context.dispatcher)
         rows = _rows(cat, left[: p.limit])
@@ -112,7 +135,7 @@ class Failures(Read):
         return {
             "failures": [
                 {
-                    **line(row, found[row.id]),
+                    **line(row, found[row.id].status),
                     **wide(row, in_runtime, row.handing_params_json),
                     "ended_at": row.finished_at,
                     "ran_well": well.get(row.id),
@@ -120,25 +143,62 @@ class Failures(Read):
                 for row in rows
             ],
             "total": len(left),
-            "left_out": len(found) - len(left),
+            "left_out": len(found) - len(left) - len(refused),
+            "refused": len(refused),
             "deleted": older_deleted(cat, since),
         }
 
 
+def _works(dispatcher: Dispatcher) -> list[str]:
+    """The operations that carry out what stands elsewhere, and was not typed with the call: a
+    pipeline's document, a kit's script."""
+    return [
+        handler.name
+        for module in dispatcher.modules()
+        for handler in module.handlers
+        if handler.may_be_job or has_late_params(handler)
+    ]
+
+
+# A call that a person typed and that was refused before anything ran: it has no runtime and nothing
+# to tell, it was over at once, and its error says that what was typed is wrong. NULL, for a result
+# that history does not hold whole, is no.
+_REFUSED = """coalesce(status = 'failed' AND typed = 1 AND runtime IS NULL AND preset IS NULL
+    AND operation NOT IN (SELECT value FROM json_each(?))
+    AND (julianday(finished_at) - julianday(started_at)) * 86400 < ?
+    AND CASE WHEN json_valid(result_json) THEN result_json -> '$.report' = '{}'
+        AND (result_json ->> '$.errors[0].category' IN ('INVALID_INPUT', 'NOT_FOUND')
+            OR result_json ->> '$.errors[0].code' GLOB '*EXISTS') END, 0)"""
+
+
 def _since(
-    cat: RunCatalog, since: str, until: datetime | None, but_refused: list[str]
-) -> dict[str, str]:
-    """The ids of the runs that went wrong since then, the last to end first, each with its
-    status."""
+    cat: RunCatalog,
+    since: str,
+    until: datetime | None,
+    but_refused: list[str],
+    works: list[str],
+) -> dict[str, _Ended]:
+    """The runs that went wrong since then by their ids, the last to end first, each with its
+    status as readers are shown it."""
     rows = cat.query(
-        "SELECT id, status, started_at, finished_at, pid, process_started FROM runs"
+        "SELECT id, status, started_at, finished_at, pid, process_started,"
+        f" {_REFUSED} AS is_refusal FROM runs"
         # both first, for the index `runs_told_apart`: a long history has few of these
         " WHERE parent_run_id IS NULL AND status IN ('failed', 'partial', ?)"
         " AND (status = ? AND finished_at IS NULL"
         " OR status IN ('failed', ?) AND finished_at > ?"
         " OR status = 'partial' AND finished_at > ? AND safety_tier != 'S0')"
         " AND NOT (status = 'failed' AND operation IN (SELECT value FROM json_each(?)))",
-        (RUNNING, RUNNING, RUNNING, since, since, json.dumps(but_refused)),
+        (
+            json.dumps(works),
+            AT_ONCE_S,
+            RUNNING,
+            RUNNING,
+            RUNNING,
+            since,
+            since,
+            json.dumps(but_refused),
+        ),
         row=_Ended,
     )
     runs = cache(process_runs)
@@ -147,7 +207,7 @@ def _since(
         found = [one for one in found if (one[0].finished_at or one[0].started_at) < stamp(until)]
     # one whose end is not known may have ended just now
     found.sort(key=lambda one: (one[0].finished_at or "~", one[0].id), reverse=True)
-    return {row.id: status for row, status in found}
+    return {row.id: replace(row, status=status) for row, status in found}
 
 
 def _rows(cat: RunCatalog, ids: list[str]) -> list[ListedRow]:

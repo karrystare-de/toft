@@ -12,6 +12,8 @@ import json
 import os
 import sys
 from dataclasses import dataclass, field
+from types import SimpleNamespace
+from typing import Literal
 
 import pytest
 
@@ -20,7 +22,7 @@ from toft.cli.complete import LazyRunner, NameFinder
 from toft.cli.prompts import ask_missing, read_stdin
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.params import Params, describe
+from toft.core.params import Params, cli_value, describe
 from toft.core.terminal import is_terminal
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 
@@ -211,14 +213,56 @@ class TextParams(Params):
     name: str | None = field(default=None, metadata={"help": "N."})
 
 
-def test_a_text_marked_piped_is_all_of_stdin_exactly(monkeypatch):
+def test_a_text_marked_piped_is_all_of_stdin_exactly(monkeypatch, capsys):
     fields = describe(TextParams)
     text = "a\u00e9\U0001f600\r\n\ttab  \n\n\0no end"
     for data in (text.encode(), b"\xef\xbb\xbf" + text.encode()):
         monkeypatch.setattr(sys, "stdin", piped(data))
         assert read_stdin({"text": "-", "name": "-"}, fields) == {"text": text, "name": "-"}
+    assert capsys.readouterr().err == ""
     monkeypatch.setattr(sys, "stdin", piped(b""))
     assert read_stdin({"text": "-"}, fields) == {"text": ""}  # an empty text is one
+    assert "`--text`: nothing came on stdin" in capsys.readouterr().err
+
+
+class Console(io.RawIOBase):
+    """A Windows console: it gives what was typed a line at a time and ends at a Ctrl-Z of its own
+    line, more may be typed after that, and one read of more than 32 MiB is an error."""
+
+    def __init__(self, *lines: bytes) -> None:
+        self.lines = list(lines)
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, into) -> int:
+        if len(into) > 32 * 1024 * 1024:
+            raise ValueError("cannot read more than 33554432 bytes")
+        line = self.lines.pop(0)
+        assert len(line) <= len(into)
+        into[: len(line)] = line
+        return len(line)
+
+
+def test_a_text_is_typed_at_a_windows_console_to_its_first_end(monkeypatch):
+    """The end of input is no end of the console: to read on there waits for more to be typed."""
+    typed = io.TextIOWrapper(io.BufferedReader(Console(b"SELECT 1\r\n", b"FROM t\r\n", b"", b"?")))
+    monkeypatch.setattr(sys, "stdin", typed)
+    text = read_stdin({"text": "-"}, describe(TextParams))["text"]
+    assert text == "SELECT 1\r\nFROM t\r\n"
+
+
+def test_a_long_text_is_read_whole_and_not_a_byte_more_than_may_be(monkeypatch):
+    monkeypatch.setattr("toft.cli.prompts.PIECE", 4)
+    monkeypatch.setattr("toft.cli.prompts.MAX_TEXT_BYTES", 10)
+    for size in (3, 4, 5, 8, 10):
+        monkeypatch.setattr(sys, "stdin", piped(b"x" * size))
+        assert read_stdin({"text": "-"}, describe(TextParams)) == {"text": "x" * size}
+    stdin = piped(b"x" * 50)
+    monkeypatch.setattr(sys, "stdin", stdin)
+    with pytest.raises(HandlerError) as refused:
+        read_stdin({"text": "-"}, describe(TextParams))
+    assert refused.value.code == "STDIN_TOO_LONG" and stdin.buffer.tell() == 11
 
 
 @pytest.mark.parametrize(
@@ -387,6 +431,53 @@ def test_a_confirm_field_read_from_a_pipe_is_read_once(acme, run, no_tty, monkey
     code, out, err = run("demo", "seal", "--path", "f", "--passphrase", "-")
     assert code == 0, out + err
     assert asked == [] and "length: 10" in out
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class SeveralParams(Params):
+    tenants: list[str] = dataclasses.field(metadata={"help": "Which.", "complete": "tenant"})
+
+
+@pytest.mark.parametrize(
+    ("typed", "given"),
+    [
+        (["1 3"], ["acme", "gamma"]),
+        (["1, 3"], ["acme", "gamma"]),
+        (["3,1 3"], ["gamma", "acme"]),
+        (["2"], ["beta"]),
+        (["beta"], ["beta"]),  # a name, as it is
+        (["the 2 of them"], ["the 2 of them"]),  # and one that has a space
+        (["1 abc"], ["1 abc"]),  # also when its first word is a number
+        (["2026 report"], ["2026 report"]),
+        (["1 and 2"], ["1 and 2"]),  # or two of its words are
+        (['["beta", "1"]'], ["beta", "1"]),
+        (["1 4", "0 1", "1"], ["acme"]),  # one that is none of them is asked for again
+    ],
+)
+def test_several_of_a_list_are_picked_by_their_numbers(monkeypatch, capsys, typed, given):
+    names = SimpleNamespace(names=lambda *_: ["acme", "beta", "gamma"], beside=lambda _: {})
+    asked, raw = answers(monkeypatch, *typed), {}
+    (f,) = describe(SeveralParams)
+    ask_missing(raw, [f], names)
+    assert cli_value(raw["tenants"], f.type) == given
+    assert len(asked) == len(typed) and asked[0][1] == "tenants (Which) [several: 1 2]: "
+    assert ("pick from 1 to 3" in capsys.readouterr().out) is (len(typed) > 1)
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class OneOfThemParams(Params):
+    tenant: str = dataclasses.field(metadata={"help": "Which.", "complete": "tenant"})
+    color: Literal["red", "blue"] = dataclasses.field(metadata={"help": "Its color."})
+
+
+def test_a_param_that_takes_one_value_is_given_no_list(monkeypatch, capsys):
+    """`1 2` is a name as it stands where any may be typed, and no choice where only those are."""
+    names = SimpleNamespace(names=lambda *_: ["acme", "beta", "gamma"], beside=lambda _: {})
+    asked, raw = answers(monkeypatch, "1 2", "1 2", "2"), {}
+    ask_missing(raw, describe(OneOfThemParams), names)
+    assert raw == {"tenant": "1 2", "color": "blue"}
+    assert not any("several" in prompt for _, prompt in asked)
+    assert capsys.readouterr().out.count("pick 1-2 or one of: red, blue") == 1
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)

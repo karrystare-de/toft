@@ -105,6 +105,7 @@ from toft.core.tenant import (
     toft_home,
     worked_in,
 )
+from toft.core.terminal import is_read
 from toft.dispatch import (
     SESSIONS_MODULE,
     SHORTCUT_WORDS,
@@ -204,6 +205,11 @@ def notebook_path() -> str | None:
     return os.environ.get(JUPYTERLAB_NOTEBOOK) or None
 
 
+def _opened(kind: OpenedBy, notebook: str | None = None) -> Opener:
+    is_typed = kind == "console" or (kind == "cli" and is_read())
+    return Opener(kind=kind, notebook=notebook, typed=is_typed)
+
+
 def _opener(opened_by: OpenedBy | None, notebook: str | None, *, record: bool) -> Opener:
     """What a session's runs keep of what opened it: a CLI command's session, which does not
     record itself, is the CLI's, also from a terminal in a notebook."""
@@ -211,7 +217,7 @@ def _opener(opened_by: OpenedBy | None, notebook: str | None, *, record: bool) -
         opened_by = "cli" if not record else "notebook" if notebook else "script"
     # split at both separators: VS Code may name a notebook on a remote of another system
     name = re.split(r"[/\\]", notebook)[-1] if notebook and opened_by == "notebook" else None
-    return Opener(kind=opened_by, notebook=name)
+    return _opened(opened_by, name)
 
 
 def notebook_tenant(home: Path, notebook: str | None) -> str | None:
@@ -1251,7 +1257,7 @@ class _Gateway:
         self._home = home
         self._specs = specs
         self._configs = configs
-        self._opener = Opener(kind=opened_by)
+        self._opener = _opened(opened_by)
 
     @contextlib.contextmanager
     def open(self, level: str, *, dry_run: bool = False) -> Iterator[RunThere]:
@@ -1610,7 +1616,7 @@ class TenantCommands:
         configs = {TENANT_MODULE: config, **(configs or {})}
         _refuse_unknown_modules(configs, specs)
         store = _HistoryOfNamed(functools.partial(run_store_of, specs, configs))
-        opener, gateway = Opener(kind=opened_by), _ToCount(specs)
+        opener, gateway = _opened(opened_by), _ToCount(specs)
         dispatcher = Dispatcher(None, configs, store, opener=opener, gateway=gateway)
         self._dispatcher = _registered(dispatcher, specs)
         self._ops = {o.name: o for o in self._dispatcher.operations()}

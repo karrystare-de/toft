@@ -19,7 +19,14 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from toft.core.config import ConnectorConfig, field_default, field_types, required, type_text
+from toft.core.config import (
+    ConnectorConfig,
+    field_default,
+    field_types,
+    is_setting,
+    required,
+    type_text,
+)
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean, with_names
 from toft.core.params import Params
 from toft.dispatch.handler import Handler, Outcome, Request
@@ -80,18 +87,21 @@ class ConnectorSchema(Handler):
 
 
 def _refuse_unknown(platform: str, settings: Mapping[str, Any], known: Mapping[str, str]) -> None:
-    """SETTINGS_INVALID for a setting no profile on `platform` takes, whose value nothing would
-    ever read."""
-    for name in settings:
-        if name not in known:
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "SETTINGS_INVALID",
-                f"`{name}` is no setting of a profile on {platform}",
-                with_names("", name, known, "Settings")
-                if known
-                else f"A profile on {platform} takes no settings, only its secret (--secret -).",
-            )
+    """SETTINGS_INVALID for the settings no profile on `platform` takes, whose values nothing would
+    ever read: all of them at once."""
+    unknown = [name for name in settings if not is_setting(name, known)]
+    if not unknown:
+        return
+    named = ", ".join(f"`{name}`" for name in unknown)
+    are = "is no setting" if len(unknown) == 1 else "are no settings"
+    raise HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "SETTINGS_INVALID",
+        f"{named} {are} of a profile on {platform}",
+        with_names("", unknown, known, "Settings")
+        if known
+        else f"A profile on {platform} takes no settings, only its secret (--secret -).",
+    )
 
 
 def connector_schema_handler(module: str) -> type[Handler]:
@@ -174,8 +184,9 @@ def refuse_owned_platform(spec: ModuleSpec, registered: Iterable[ModuleSpec]) ->
                 )
 
 
-def platform_owner(modules: Sequence[ModuleSpec], platform: Any, profile: str) -> ModuleSpec:
-    """The module whose connector configs hold `platform`, the platform of profile `profile`;
+def platform_owner(modules: Sequence[ModuleSpec], platform: Any, profile: str | None) -> ModuleSpec:
+    """The module whose connector configs hold `platform`, the platform of profile `profile` (None:
+    of none, somebody asked about the platform);
     PROFILE_PLATFORM_UNOWNED, naming the owned platforms (a close one first), when none does,
     or PLATFORM_REMOVED for `local`. A platform that is not text is named by its type only."""
     owned = sorted({p for spec in modules for p in spec.connector_configs})
@@ -199,18 +210,23 @@ def platform_owner(modules: Sequence[ModuleSpec], platform: Any, profile: str) -
     raise HandlerError(
         ErrorCategory.INVALID_INPUT,
         "PROFILE_PLATFORM_UNOWNED",
-        f"profile {profile!r} has {found}",
+        f"no installed plugin provides a platform {platform!r}"
+        if profile is None
+        else f"profile {profile!r} has {found}",
         hint,
     )
 
 
-def platform_removed(profile: str) -> HandlerError:
-    """PLATFORM_REMOVED: `profile` is on `local`, a platform toft's predecessor had. An old
-    export can hold one, and so can a vault whose plugin for `local` was removed."""
+def platform_removed(profile: str | None) -> HandlerError:
+    """PLATFORM_REMOVED: `profile` is on `local`, a platform toft's predecessor had (None: somebody
+    asked about that platform). An old export can hold one, and so can a vault whose plugin for
+    `local` was removed."""
     return HandlerError(
         ErrorCategory.UNSUPPORTED,
         "PLATFORM_REMOVED",
-        f"profile {profile!r} has platform {LOCAL!r}, which toft does not have",
+        f"toft has no platform {LOCAL!r}"
+        if profile is None
+        else f"profile {profile!r} has platform {LOCAL!r}, which toft does not have",
         "Local files need no profile: copy them into a storage scope, e.g. toft storage "
         "copy-in SCOPE PATH, and read them from there.",
     )

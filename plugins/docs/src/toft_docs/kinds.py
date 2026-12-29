@@ -217,6 +217,11 @@ def kind_named(text: str) -> Kind:
     )
 
 
+def kind_asked(text: str | None) -> str | None:
+    """The name of the kind that a filter names, if it names one."""
+    return None if text is None else kind_named(text).name
+
+
 def kind_of(name: str | None) -> Kind:
     """The kind an artifact has: a note when it has none, or one this toft does not know."""
     return KINDS.get(name or NOTE, KINDS[NOTE])

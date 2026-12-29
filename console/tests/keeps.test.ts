@@ -206,6 +206,7 @@ const of = (name: string) => name.split(' ') as [string, string]
 /** Why the server does not look whether the thing is still there that such a filter names. */
 const NOBODY_LOOKS: Record<string, string> = {
   'artifacts before': 'It is a day.',
+  'artifacts without_kind': 'A kind that is gone leaves nothing out.',
   'runs runtime': 'Run history keeps the runs of a runtime that is gone.',
   'runs module': 'Run history keeps the runs of a module that is gone.',
   'runs in_environment': 'Run history keeps the runs in an environment that is gone.',

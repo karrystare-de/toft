@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from toft.testing import add_profile, plan_of
+from toft.testing import add_profile, older_settings, plan_of
 from toft_toolkit import script
 from toft_toolkit.kits import kits_of
 from toft_toolkit.params import shape_of
@@ -129,7 +129,7 @@ def test_a_dry_run_and_a_plan_read_no_secret(kits, start, needs, monkeypatch):
 @pytest.mark.parametrize(
     ("platform", "settings", "code", "said"),
     [
-        ("sqlite", {"database": "x.db"}, "NOT_A_KIT_PROFILE", "takes one on 'send'"),
+        ("sqlite", {"path": "x.db"}, "NOT_A_KIT_PROFILE", "takes one on 'send'"),
         ("send", {"port": "hunter2"}, "SETTINGS_INVALID", "`port`"),
         ("send", {"port": 100}, "SETTINGS_INVALID", "`port` setting must be 1 to 99"),
         ("send", {"wait": -1}, "SETTINGS_INVALID", "`wait`"),
@@ -139,7 +139,8 @@ def test_a_profile_the_kit_cannot_use_is_refused(
     kits, start, needs, platform, settings, code, said
 ):
     s = send(kits, start, needs)
-    add_profile(s, "p", platform, settings=settings)
+    add_profile(s, "p", platform)
+    older_settings(s, "p", settings)  # `vault.add` refuses a port that is no number
     e = error(s.dispatch("toolkit.send", profile="p"), code)
     assert said in e.message and "hunter2" not in f"{e.message}{e.hint}"
 
@@ -158,6 +159,13 @@ def test_a_wrong_setting_is_refused_when_the_profile_is_made_and_changed(kits, s
     assert "`host`" in e.hint
     ok(s.dispatch("vault.edit", name="p", settings={"hots": None, "host": "b"}))
     assert ok(s.dispatch("toolkit.send", profile="p")).report["host"] == "b"
+
+
+def test_a_setting_is_the_text_or_the_number_that_the_kit_says(kits, start):
+    s = send(kits, start)
+    add_profile(s, "p", "send", settings={"host": 2026, "port": "7", "wait": 2})
+    kept = ok(s.dispatch("vault.show", name="p")).report["settings"]
+    assert kept == {"host": "2026", "port": 7, "wait": 2}  # `wait` may be 2.5: as it was typed
 
 
 def test_a_setting_the_kit_has_no_more_is_refused_at_the_call(kits, start):
@@ -324,9 +332,9 @@ def test_a_secret_that_is_not_one_for_each_field_is_not_ready(kits, start, needs
 
 
 def test_settings_with_other_names_are_mapped(kits, start):
-    interface = 'writes = true\nplatform = "sqlite"\n[tool.kit.interface.settings]\nhost="database"'
+    interface = 'writes = true\nplatform = "sqlite"\n[tool.kit.interface.settings]\nhost="path"'
     s = send(kits, start, interface=interface)
-    add_profile(s, "p", "sqlite", settings={"database": "x.db"})
+    add_profile(s, "p", "sqlite", settings={"path": "x.db"})
     assert ok(s.dispatch("toolkit.send", profile="p")).report["host"] == "x.db"
 
 

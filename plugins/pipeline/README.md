@@ -775,8 +775,12 @@ again = toft.pipeline.load("big_orders")  # in another notebook, or with rev=1
   `p.save()`. `p.dry_run()` takes the draft as it is. It runs the revision `p` was saved or
   loaded as, whatever was saved since, and when the name is another pipeline's by now it is
   refused (`PIPELINE_RENAMED`).
-- **`print(p)`** shows its steps, what each takes and the name a slice keeps, and no other arg. A
-  notebook shows the same as a table when `p`, or a chain, is the last line of a cell.
+- **`print(p)`** shows its steps, each with its args and what it takes:
+  `s2: filter(expr="amount > 5") <- s1`. A notebook shows the same as a table when `p`, or a chain, is
+  the last line of a cell. An ellipsis stands for what a bind, a `var` or a rule holds, for the body that
+  an API is sent (of its `params` you see the names), for a password in a text, and for the rest of a long
+  arg: a notebook is a file, and keeps what its cells show. What you write into an expression, a query, a
+  `fill_null` or a mapping shows, as it is the step; `p.document.to_dict()` has it all.
 
 **The document.** A saved pipeline is one JSON document, `PipelineDocument`:
 
@@ -1093,10 +1097,11 @@ artifact of type `pipeline`, with no folder and no file.
   this toft does not have, no revision), and lists the rest as usual. Changed text shows once
   the pipeline is shown or loaded; in a listing, its inputs are not known then. `show` reads its newest 20 revisions, or `limit`, and
   always the latest, which is an older one when an earlier document was saved again.
-- **A diff** goes step by step, by the steps' ids: `args.expr` of step `big`, before and
-  after. A step nobody named is called by its place, so putting one in front of it changes
-  its id, and the diff shows both. The changes hold what the args do: an operation that
-  gives them keeps them out of run history (`history_keys`).
+- **A diff** goes step by step: `args.expr` of step `big`, before and after. A step with a name is
+  matched by it. One that nobody named is called by its place (`s3`), so putting one in front of it
+  changes its id: it is matched by what it does, and `was` says the id it had. So a step put in
+  between two is two changes: the new step, and the one that takes its rows now. The changes hold
+  what the args do: an operation that gives them keeps them out of run history (`history_keys`).
 - **A first save that fails,** or whose process dies halfway, can leave the pipeline's name with
   no revision. A listing always says so, and saving that name again completes it. The error says
   so too, but only when that save made the name and was refused: not after an unexpected error or

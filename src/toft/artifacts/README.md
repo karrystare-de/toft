@@ -110,8 +110,8 @@ toft --tenant acme artifacts find --level all --sort=-stage --wide   # personal'
 toft --tenant acme artifacts counts --level all --tags finance       # how many each filter leaves
 ```
 
-`find` takes search's filters too (`--type`, `--kind`, `--tags`, `--stage`, `--since`,
-`--before`, `--date`). It lists the level the command runs at; `--level all` adds personal's from a
+`find` takes search's filters too (`--type`, `--kind`, `--without-kind`, `--tags`, `--stage`,
+`--since`, `--before`, `--date`). It lists the level the command runs at; `--level all` adds personal's from a
 tenant, and `--level personal` lists only those. `--sort COLUMN` sorts by any column an artifact
 has, and `--sort=-COLUMN` the last first; what has no value there goes last both ways, and a
 stage goes by its place in the list above. `--wide` adds the kind, the level, the classification,
@@ -161,7 +161,8 @@ description. Every word must match, in any order, in any case and with or withou
 `Đối tác` before `Doi tac` and `đồi`. Each result has its id, type, name, level, status and a
 **snippet**: the part
 of the description (or else the tags, or else the name) that holds the words, each matched
-word between `**`, cut with `…` around them.
+word between `**`, cut with `…` around them. A search that finds nothing says where else to look:
+`docs search` reads what the documents say, and `query search` the SQL of the saved queries.
 
 ```sh
 toft --tenant acme artifacts search "q3 numbers"
@@ -175,6 +176,7 @@ toft --tenant acme artifacts search numbers --level personal --limit 5
 |---|---|
 | `--type TYPE` | That type (`toft artifacts types`); another is `INVALID_PARAMS` with the closest. |
 | `--kind KIND` | That kind, in any case. |
+| `--without-kind KIND` | Every kind but that one, and what has none: `--without-kind "daily log"`. |
 | `--tags TAG ...` | Those with every tag given, in any case; a nested tag counts for its parent, so `--tags oracle` keeps `oracle/performance`. |
 | `--level tenant\|personal` | One level. From a tenant both are searched; from personal, only personal, so `--level tenant` there is `INVALID_PARAMS`. |
 | `--stage STAGE` | That stage; another is `INVALID_PARAMS` with the closest. |

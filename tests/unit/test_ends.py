@@ -187,7 +187,7 @@ cli.main = stopped"""
     ids=["no secret", "a secret", "a text"],
 )
 def test_nothing_is_asked_where_nobody_sees_the_question(start, many, words, said):
-    """Task Scheduler gives a command a hidden console, where `-` waited for ever."""
+    """A task that runs hidden has a console all the same, where `-` waited for ever."""
     hidden = "import os\nsys.stdin = open('CONIN$')"
     ran = start(hidden, *words)
     told = ran.communicate(timeout=SOON)[1]
@@ -236,7 +236,7 @@ def test_a_pipe_gets_the_letters_of_the_console(start, page, read_as, text):
 
 @only_windows
 def test_a_program_reads_the_letters_that_python_writes(start, monkeypatch):
-    """Task Scheduler's or a service's console, which nobody sees; a kernel's, which it may share
+    """The console of a hidden task or a service, which nobody sees; a kernel's, which it may share
     with the terminal that Jupyter was started in; one whose code page Python does not know."""
     of_python = "Gr\u00fc\u00dfe".encode(locale.getencoding())
     assert of_python in letters(start, 437, seen=False)

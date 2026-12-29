@@ -120,6 +120,8 @@ def test_a_dry_run_checks_the_contract_and_writes_nothing(t):
         "mode": "append",
         "created": False,
         "dry_run": True,
+        "rows_before": 2,
+        "rows_after": 4,
         "contract_id": shown(t)["contract"]["id"],
         "broken": None,
         "verdicts": [
@@ -173,6 +175,8 @@ def test_a_write_with_no_contract_opens_no_duckdb_and_takes_no_write_lock(t, mon
         "mode": "append",
         "created": False,
         "dry_run": False,
+        "rows_before": 2,
+        "rows_after": 4,
     }
     assert res.classification is None and set(res.metrics) == {"rows", "batches"}
     ok(write(t, "sales.orders", orders(2), dry_run=True))

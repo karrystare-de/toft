@@ -26,9 +26,10 @@ from typing import Any, Literal, TypeVar, cast
 
 from toft.contracts import Issue
 from toft.core.classification import Classification
+from toft.core.config import is_setting
 from toft.core.errors import ErrorCategory, HandlerError, add_hint
 from toft.core.ids import new_id
-from toft.core.params import Params
+from toft.core.params import AskedBy, Params
 from toft.core.personal import from_tenant, personal_part
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, HandlerContext, Outcome, Request, platform_owner
@@ -58,6 +59,7 @@ _CLASS_HELP = "How sensitive its data is: public, internal, confidential or rest
 # -- params -----------------------------------------------------------------------------------
 
 
+_ASKS = AskedBy("vault.asks", ("name", "platform", "settings"))  # what a terminal asks for
 NAMED_BY = "vault.named_by"  # what would fail without a profile (`toft.vault.overview`)
 
 
@@ -100,13 +102,22 @@ class AddParams(Params):
         default_factory=dict,
         metadata={
             "help": "Settings that are no secret, one text, number or true/false each, e.g. "
-            "host=db1 (a project gets them).",
+            "host=db1 (a project gets them). `toft vault platforms PLATFORM` names those of a "
+            "platform; a terminal asks for what it needs.",
             "names_only": True,
+            "complete": "setting",
+            "asked_by": _ASKS,
         },
     )
     secret: str | None = field(
         default=None,
-        metadata={"help": _SECRET_HELP, "secret": True, "ask": True, "mends": _SECRET_CODES},
+        metadata={
+            "help": _SECRET_HELP,
+            "secret": True,
+            "ask": True,
+            "asked_by": _ASKS,
+            "mends": _SECRET_CODES,
+        },
     )
     tag: str | None = field(default=None, metadata={"help": _TAG_HELP, "complete": "environment"})
     connector: Mapping[str, Any] = field(
@@ -246,33 +257,76 @@ class VaultHandler(Handler):
             self.context.mark_secret(value)
         return value
 
-    def check_new(self, profile: _P, *, secret: str | None, empty_secret_hint: str) -> _P:
+    def check_new(
+        self, profile: _P, *, secret: str | None, empty_secret_hint: str, known: bool = True
+    ) -> tuple[_P, Mapping[str, Any]]:
         """The checks every new profile passes, from `vault.add` or `vault.import`: its name,
         environment, settings and secret, and its connector values by the plugin that
-        provides its platform. Returns `profile` with its environment and settings as the
-        vault keeps them."""
+        provides its platform; and unless `known` is false, that the platform has each setting,
+        and that one which it says is a number can be one. Returns `profile` with its environment
+        and settings as the vault keeps them, each the text or the number that the platform says
+        it is, and what a form asks for on its platform."""
         profiles.check_profile_name(profile.name)
         environment = profiles.check_environment_name(profile.environment)
         settings = profiles.check_settings(profile.settings)
         check_secret(secret, empty_secret_hint)
-        self.check_connector(profile.name, profile.platform, profile.connector, settings)
-        return replace(profile, environment=environment, settings=settings)
+        names = settings if known else None
+        form = self.check_connector(profile.name, profile.platform, profile.connector, names)
+        settings = (profiles.checked_by_form if known else profiles.by_form)(form, settings)
+        return replace(profile, environment=environment, settings=settings), form
 
     def check_connector(
         self,
-        name: str,
+        name: str | None,
         platform: str,
         values: Mapping[str, Any],
         settings: Mapping[str, Any] | None = None,
-    ) -> None:
+    ) -> Mapping[str, Any]:
         """Connector values, and the names of `settings`, tested by the module that owns
         `platform` (its `connector_schema`, which `Dispatcher.register` makes sure it has;
         child dispatch): its INVALID_CONFIG and SETTINGS_INVALID name a close one. An unowned
-        platform is PROFILE_PLATFORM_UNOWNED (the old `local`: PLATFORM_REMOVED)."""
-        owner = platform_owner(self.context.dispatcher.modules(), platform, name)
-        op = f"{owner.name}.connector_schema"
+        platform is PROFILE_PLATFORM_UNOWNED (the old `local`: PLATFORM_REMOVED), said of no
+        profile without a `name`. Returns what a form asks for there."""
+        op = self._schema_of(name, platform)
         given = {} if settings is None else {"settings": dict(settings)}
-        self.context.dispatch(op, platform=platform, values=dict(values), **given)
+        found = self.context.dispatch(op, platform=platform, values=dict(values), **given)
+        return cast(Mapping[str, Any], found.report["form"])
+
+    def _schema_of(self, name: str | None, platform: str) -> str:
+        owner = platform_owner(self.context.dispatcher.modules(), platform, name)
+        return f"{owner.name}.connector_schema"
+
+    def odd_settings(
+        self, name: str, platform: str, settings: Mapping[str, Any]
+    ) -> tuple[Issue, ...]:
+        """What is wrong with the settings of a profile: those that its platform has not, and those
+        whose value is of another kind than it says, each with the command that mends all of them.
+        `vault.add` took any until 2026-12-29, and kept each as the kind it was typed in."""
+        op = self._schema_of(name, platform)
+        schema = self.context.read(op, platform=platform).report
+        issues: list[Issue] = []
+        found = self.context.read(op, check=False, platform=platform, settings=dict(settings))
+        if not found.ok:
+            error = found.errors[0]
+            known = {one["name"] for one in schema.get("settings", ())}
+            odd = [key for key in settings if not is_setting(key, known)]
+            message = f"{error.message}, so no call can use it as it is"
+            fix = f"Take that away, or give what was meant: {profiles.without_settings(name, odd)}."
+            issues.append(Issue(error.code, message, f"{fix} {error.hint or ''}".rstrip()))
+        if wrong := profiles.of_another_kind(schema["form"], settings):
+            named = ", ".join(f"`{key}`" for key in wrong)
+            kinds = "; ".join(f"`{key}`: {kind}" for key, kind in wrong.items())
+            its = "is" if len(wrong) == 1 else "are"
+            issues.append(
+                Issue(
+                    "SETTINGS_INVALID",
+                    f"{named} {its} kept as another kind of value than {platform} takes ({kinds}), "
+                    "so a call that uses the profile may fail",
+                    f"Give what was meant: {profiles.set_settings(name, list(wrong))}. What is "
+                    f"kept now: toft vault show {name}",
+                )
+            )
+        return tuple(issues)
 
     def secret_of(self, row: ProfileRow) -> str | None:
         """The profile's secret: None when it never had one; SECRET_UNAVAILABLE when its
@@ -442,6 +496,12 @@ def _is_text(value: str) -> bool:
     return True
 
 
+def refuse_taken(cat: VaultCatalog, name: str) -> None:
+    held = cat.active(name)
+    if held is not None:
+        raise exists(name, held.name)
+
+
 def exists(name: str, held: str) -> HandlerError:
     """PROFILE_EXISTS for `name`, which the active profile `held` has (in another case, it
     may be: names are compared without case)."""
@@ -485,16 +545,28 @@ class Add(ProfileHandler):
     history_keys = ("name", "platform", "environment", "artifact_id")
 
     def run(self, cat: VaultCatalog, p: AddParams) -> Outcome:
-        held = cat.active(p.name)
-        if held is not None:  # first: the rest can't help a taken name
-            raise exists(p.name, held.name)
-        profile = self.check_new(p.profile(), secret=p.secret, empty_secret_hint=_EMPTY_SECRET_ADD)
+        refuse_taken(cat, p.name)  # first: the rest can't help a taken name
+        given = p.profile()
+        profile, form = self.check_new(given, secret=p.secret, empty_secret_hint=_EMPTY_SECRET_ADD)
         row = self.new_row(profile, has_secret=p.secret is not None)
         artifact_id = self.insert(cat, row, p.secret)
         report = profiles.summary(profiles.find(cat, p.name))
-        if p.secret is None:
+        notes = []
+        if lacks := profiles.lacking(form, profile.settings):
+            report["lacks"] = lacks
+            notes.append(f"it needs more: {profiles.set_settings(p.name, lacks)}")
+        if p.secret is None and form["secret"] is not None:
             set_it = profiles.set_secret(p.name)
-            report["note"] = f"no secret: give one with {set_it} if it needs one"
+            notes.append(f"no secret: give one with {set_it} if it needs one")
+        if p.tag is None and (says := profiles.says_production(p.name, profile.settings)):
+            tag_it = f"toft vault edit {p.name} --tag prod"
+            notes.append(
+                f"its {says} says prod, and it has no tag: with {tag_it} the console asks before "
+                "it uses it, its data is confidential, and only a session with --environment prod "
+                "uses it"
+            )
+        if notes:
+            report["note"] = "; ".join(notes)
         return Outcome(report=report, artifacts=(artifact_id,))
 
 
@@ -521,7 +593,9 @@ class Edit(ProfileHandler):
             # only what is given: one the platform has no more is no reason to refuse another
             given = {k: v for k, v in (p.settings or {}).items() if v is not None}
             values = changes.get("connector", row.connector)
-            self.check_connector(row.name, row.platform, values, given)
+            form = self.check_connector(row.name, row.platform, values, given)
+            if p.settings is not None:
+                changes["settings"] |= profiles.checked_by_form(form, given)
         if p.tag is not None:
             changes["environment"] = profiles.check_environment_name(p.tag)
         if p.classification is not None:
@@ -793,23 +867,63 @@ class Copied(VaultHandler):
         return Outcome(report={**report, "left_s": left})
 
 
-class Platforms(Handler):
-    """List the connector platforms the registered plugins provide (for completion)."""
+@dataclass(frozen=True, kw_only=True)
+class PlatformsParams(Params):
+    platform: str | None = field(
+        default=None,
+        metadata={
+            "help": "One platform: each of its settings, and what it is.",
+            "positional": True,
+            "complete": "platform",
+        },
+    )
+    brief: bool = field(
+        default=False,
+        metadata={"help": "Only each one's name and the module that has it, as completion does."},
+    )
+
+
+class Platforms(VaultHandler):
+    """Tell which platforms a profile may be on, and the settings that each takes."""
 
     name = "vault.platforms"
-    module = MODULE_NAME
-    params_cls = NoParams
-    safety_tier = "S0"
-    hidden = True
-    recorded = False  # completion's: a Tab press is no run
+    params_cls = PlatformsParams
+    history_keys = ()
+    reads_only = True
+    recorded = False  # completion's too: a Tab press is no run
 
-    def on_handle(self, request: Request) -> Outcome:
-        found = [
+    def on_handle(self, request: Request[PlatformsParams]) -> Outcome:
+        p = request.params
+        if p.platform is not None:
+            form = self.check_connector(None, p.platform, {})
+            rows = [
+                {"name": one["name"], "needed": one["required"], "example": one["example"]}
+                | {"help": one["help"]}
+                for one in (*form["settings"], *form["more"])
+            ]
+            return Outcome(
+                report={"platform": p.platform, "secret": form["secret"], "settings": rows}
+            )
+        found: list[dict[str, Any]] = [
             {"name": platform, "module": spec.name}
             for spec in self.context.dispatcher.modules()
             for platform in spec.connector_configs
         ]
-        return Outcome(report={"platforms": sorted(found, key=lambda f: f["name"])})
+        found.sort(key=lambda one: str(one["name"]))
+        if not p.brief:
+            for one in found:
+                one |= self.names_of(one["name"])
+        return Outcome(report={"platforms": found})
+
+    def names_of(self, platform: str) -> dict[str, Any]:
+        form = self.check_connector(None, platform, {})
+        needs = [one["name"] for one in form["settings"] if one["required"]]
+        takes = [one["name"] for one in (*form["settings"], *form["more"])]
+        return {
+            "needs": ", ".join(needs),
+            "takes_too": ", ".join(name for name in takes if name not in needs),
+            "secret": form["secret"],
+        }
 
 
 # -- answers for the planner and storage ------------------------------------------------------

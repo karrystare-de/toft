@@ -3,6 +3,7 @@
   "same": [
     { "list": {}, "view": { "filter": { "type": "document", "level": "all" }, "sort": null } },
     { "list": { "kind": "idea" }, "view": { "filter": { "type": "document", "level": "all", "kind": "idea" }, "sort": null } },
+    { "list": { "without_kind": "daily log" }, "view": { "filter": { "type": "document", "level": "all", "without_kind": "daily log" }, "sort": null } },
     { "list": { "stage": "captured" }, "view": { "filter": { "type": "document", "level": "all", "stage": "captured" }, "sort": null } },
     { "list": { "tags": "oracle" }, "view": { "filter": { "type": "document", "level": "all", "tags": "oracle" }, "sort": null } },
     { "list": { "tags": "oracle,q3" }, "view": { "filter": { "type": "document", "level": "all", "tags": "oracle,q3" }, "sort": null } },
