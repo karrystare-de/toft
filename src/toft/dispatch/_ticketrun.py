@@ -54,6 +54,7 @@ from toft.dispatch.dispatcher import Dispatcher, RunStart, failed_result, unexpe
 from toft.dispatch.fetch import SourceCursor
 from toft.dispatch.grants import Grants, not_granted, runs_as_job, runs_here
 from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Returns
+from toft.dispatch.jobs import job_stopped
 from toft.dispatch.module import ModuleSpec
 from toft.dispatch.planner import call_of
 from toft.dispatch.runlog import RunLog
@@ -130,7 +131,13 @@ class BufferedRunStore:
         record["finished_at"] = _stamp(at)
 
     def cancelled(
-        self, run_id: str, reason: str, *, log: RunLog | None = None, at: datetime | None = None
+        self,
+        run_id: str,
+        reason: str,
+        *,
+        log: RunLog | None = None,
+        at: datetime | None = None,
+        warnings: Sequence[Issue] = (),
     ) -> None:
         record = self._runs[run_id]
         record["status"] = "cancelled"
@@ -391,6 +398,13 @@ class TicketRun:
         it; in main, Ctrl-C stays Ctrl-C."""
         t = self.ticket
         issue = unexpected_error(t.run_id, t.operation, exc)
+        return self._envelope(ExecutionResult.failed(t.run_id, t.operation, issue), ())
+
+    def stopped(self) -> RuntimeResult:
+        """The envelope of a job that was told to stop, and stopped before its end (JOB_STOPPED).
+        Main applies nothing of it."""
+        t = self.ticket
+        issue = Issue.from_error(job_stopped(t.operation))
         return self._envelope(ExecutionResult.failed(t.run_id, t.operation, issue), ())
 
     def _envelope(self, res: ExecutionResult, problems: Sequence[Issue]) -> RuntimeResult:

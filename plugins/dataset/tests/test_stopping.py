@@ -19,6 +19,7 @@ import pyarrow as pa
 import pytest
 
 from toft.core.interrupts import committed
+from toft.dispatch import ended_run
 from toft.session import Session
 from toft.testing import ctrl_c, ctrl_c_at
 from toft_dataset.types.delta import commits, tables
@@ -229,26 +230,47 @@ HOW = {"append": {}, "overwrite": {"mode": "overwrite"}, "merge": {"mode": "merg
 @pytest.mark.parametrize(
     ("table", "ruled"), [("sales.orders", True), ("sales.orders", False), ("sales.new", False)]
 )
-def test_a_stopped_write_says_which_version_it_had_committed(
+def test_a_write_that_ctrl_c_comes_too_late_for_ended_well_and_says_so(
     t, monkeypatch, capfd, table, mode, ruled
 ):
-    """Its run is only cancelled, and to run it again would add an append's rows twice."""
+    """A run that was `cancelled` would be run again, and that adds an append's rows twice."""
     if ruled:
         ok(contract(t, table, rules=[{"type": "not_null", "column": "id"}]))
     as_deltalake_commits(monkeypatch, KeyboardInterrupt, done=True)
     with pytest.raises(KeyboardInterrupt) as stop:
         write(t, table, with_ids(5), **HOW[mode])
     version = 1 if table == "sales.orders" else 0
-    assert committed(stop.value) == {"table": table, "version": version}  # for what called it
+    done = ended_run(stop.value)  # for what called it
+    assert done.ok and (done.report["table"], done.report["version"]) == (table, version)
     assert shown(t, table)["version"] == version
-    said = f"version {version} of {table} was committed before Ctrl-C was answered"
+    said = f"had ended (success) before it was stopped: version {version} of {table} stands"
+    assert said in capfd.readouterr().err
+    (run, *_) = ok(t.dispatch("runs.list", operation="dataset.write", limit=1)).report["runs"]
+    assert (run["run_id"], run["status"]) == (done.run_id, "success")
+    assert done.artifacts and shown(t, table)["table_id"]  # it is registered, as any other is
+
+
+@pytest.mark.parametrize("mode", HOW)
+def test_what_else_stops_a_write_says_which_version_it_had_committed(t, monkeypatch, capfd, mode):
+    """What no press raised ends the call at once: its run is `cancelled`, and says it."""
+
+    class Stopped(BaseException):
+        pass
+
+    as_deltalake_commits(monkeypatch, Stopped, done=True)
+    with pytest.raises(Stopped) as stop:
+        write(t, "sales.orders", with_ids(5), **HOW[mode])
+    assert committed(stop.value) == {"table": "sales.orders", "version": 1}
+    said = "version 1 of sales.orders was committed before it was stopped"
     assert said in capfd.readouterr().err
     (run, *_) = ok(t.dispatch("runs.list", operation="dataset.write", limit=1)).report["runs"]
     assert run["status"] == "cancelled"
     assert said in ok(t.dispatch("runs.log", run_id=run["run_id"])).report["log"]
+    kept = ok(t.dispatch("runs.show", run_id=run["run_id"])).report["result"]
+    assert [w["code"] for w in kept["warnings"]] == ["COMMITTED_BEFORE_STOP"]
 
 
-def test_one_stopped_as_it_lets_its_table_go_says_so_too(t, capfd):
+def test_one_pressed_as_it_lets_its_table_go_ended_well_too(t, capfd):
     committed_as = lake_folder(t) / "orders" / "_delta_log" / f"{1:020}.json"
 
     def lets_go() -> bool:
@@ -258,7 +280,9 @@ def test_one_stopped_as_it_lets_its_table_go_says_so_too(t, capfd):
     with ctrl_c_at(lambda: lets_go() and next(once) == 0) as got:
         write(t, "sales.orders", with_ids(5))
     assert got.pressed and got.stopped
-    assert "version 1 of sales.orders was committed" in capfd.readouterr().err
+    assert "version 1 of sales.orders stands" in capfd.readouterr().err
+    (run, *_) = ok(t.dispatch("runs.list", operation="dataset.write", limit=1)).report["runs"]
+    assert run["status"] == "success"
 
 
 def functions() -> set[str]:
@@ -295,9 +319,8 @@ def test_a_look_that_fails_hides_no_ctrl_c(t, monkeypatch, capfd):
 def test_ctrl_c_in_a_merge_leaves_a_whole_table_that_the_same_merge_completes(
     t, monkeypatch, presses
 ):
-    """The run is recorded as cancelled, though the merge may have gone through: deltalake looks
-    for no Ctrl-C while it merges. It gets no row before Ctrl-C is pressed, so that it can't be
-    done by then."""
+    """The run is as its merge ended: deltalake looks for no Ctrl-C while it merges, so it may have
+    gone through. It gets no row before Ctrl-C is pressed, so that it can't be done by then."""
     real = deltalake.DeltaTable.merge
     begun, pressed = threading.Event(), threading.Event()
 
@@ -321,9 +344,10 @@ def test_ctrl_c_in_a_merge_leaves_a_whole_table_that_the_same_merge_completes(
     with ctrl_c(merges, presses):
         write(t, "sales.orders", with_ids(*range(1, 20_000)), **how)
     (run, *_) = ok(t.dispatch("runs.list", limit=1)).report["runs"]
-    assert (run["operation"], run["status"]) == ("dataset.write", "cancelled")
     assert not (table_locks(t) / "write.lock").exists()
-    assert (shown(t)["version"], shown(t)["rows"]) in ((0, 2), (1, 20_000))
+    merged = {"cancelled": (0, 2), "success": (1, 20_000)}[run["status"]]
+    assert run["operation"] == "dataset.write"
+    assert (shown(t)["version"], shown(t)["rows"]) == merged
     ok(write(t, "sales.orders", with_ids(*range(1, 20_000)), **how))
     ids = ok(read(t, "sales.orders")).value.column("id").to_pylist()
     assert sorted(ids) == list(range(20_000))

@@ -184,7 +184,8 @@ met at the descriptors, across writes, before it reaches the disk: what a driver
 a child process writes there too. It sends its result on its channel and keeps the very same
 bytes in `result.json` first, so a session finishes the job if main is gone (one it can't
 keep is said, `RESULT_NOT_KEPT`, with the command that shows the run). It watches the scope's `stop` file: once `toft runs cancel` writes it,
-the call is interrupted, as Ctrl-C would, and the (failed) result still goes back.
+the call is interrupted, as Ctrl-C would, and the result still goes back: `JOB_STOPPED`, or the
+call's own when it had done its work by then.
 
 A job a deferred write of which holds a secret closes with its kernel, as a cursor does
 (`--ends-with-main`, the owner's call): toft keeps no secret for a later session, so it keeps

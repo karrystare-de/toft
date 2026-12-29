@@ -68,6 +68,7 @@ from toft.dispatch.jobs import (
     mark_unsent,
     never_began,
     read_result,
+    was_stopped,
 )
 
 JOB_STARTED = "sessions.job_started"
@@ -226,10 +227,13 @@ def _finish(context: HandlerContext, job: JobReport) -> Finished | None:
         _discard(context, job)
         return None
     how, last = begun["status"], begun["tries"] > MAX_TRIES
+    if how == "running" and _had_stopped(job):
+        how = "cancelled"  # whoever told it to stop is gone too
     if how == "cancelled":
         ended = context.dispatch(JOB_CANCELLED, check=False, job=job.to_dict())
         told = ended.ok and ended.report["whole"]
-        return _told(context, job, Finished(job.run_id, job.operation, how), told or last, taken)
+        finished = Finished(job.run_id, job.operation, how)
+        return _told(context, job, finished, told or last, taken, how)
     problem = _ended_with_main(job) if job.ends_with_main else _lost(job)
     kept = None
     if how != "lost":  # whoever told of it as that told of no result it left since
@@ -251,6 +255,15 @@ def _finish(context: HandlerContext, job: JobReport) -> Finished | None:
     files = finished.report.get("files")
     ended_so = Finished(finished.run_id, finished.operation, finished.status.value, files)
     return _told(context, job, ended_so, whole or last, taken, status)
+
+
+def _had_stopped(job: JobReport) -> bool:
+    """Whether the job answered that it stopped as it was told to."""
+    try:
+        kept = read_result(job.temp_folder)
+    except (HandlerError, OSError):  # what is wrong with it is said as its result is read
+        return False
+    return kept is not None and was_stopped(kept)
 
 
 def _told(

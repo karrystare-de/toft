@@ -44,7 +44,8 @@ scrubs it of the secrets the call met, across writes (`StreamScrubber`), before 
 log: nothing unscrubbed is written to disk, and after a restart this is the only scrub its log
 gets. Told to stop (`toft runs cancel` writes the stop file into its temp scope), a thread
 interrupts the call (a KeyboardInterrupt, as Ctrl-C would), and the canceller ends the worker
-anyway once its wait is over.
+anyway once its wait is over. The answer says whether that stopped it (JOB_STOPPED): an interrupt
+that comes once the work is done, a lake write's commit say, leaves the answer as it is.
 
 A cursor is not a job: it closes with its kernel, and its worker exits when its stdin ends; so
 does a job started `--ends-with-main`. Between batches a cursor reads stdin's end as main
@@ -58,6 +59,7 @@ alive. On Windows their job object ends them with main (`procs`).
 
 from __future__ import annotations
 
+import _thread
 import argparse
 import codecs
 import contextlib
@@ -84,7 +86,7 @@ from toft.contracts import (
     Ticket,
 )
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.interrupts import start_thread
+from toft.core.interrupts import finishes, start_thread
 from toft.core.packages import normal
 from toft.core.processes import kill_group
 from toft.core.redact import StreamScrubber
@@ -323,19 +325,42 @@ def _cursor(run: TicketRun, channel_in: IO[bytes], channel_out: IO[bytes]) -> Ru
 
 
 def _job(run: TicketRun, temp: ScopedPath) -> RuntimeResult:
-    """Run a one-shot call to its end, interrupted only if it is told to stop. What it writes
-    to descriptors 1 and 2 (its run log) is scrubbed of the secrets it met (`_scrubbed_log`)."""
-    ended = threading.Event()
-    _watch_stop(temp, ended)
+    """Run a one-shot call to its end, interrupted only if it is told to stop. An interrupt that
+    comes too late for the call takes nothing of its answer: main has to know what it did."""
+    answer: list[RuntimeResult] = []
     try:
-        with _scrubbed_log(lambda: run.marked):
-            result = run.result()
+        _answered(run, temp, answer)
+    except KeyboardInterrupt:  # it waited until the answer was whole
+        if not answer:
+            raise
+    return answer[0]
+
+
+@finishes
+def _answered(run: TicketRun, temp: ScopedPath, answer: list[RuntimeResult]) -> None:
+    """The answer of a one-shot call, into `answer`: JOB_STOPPED for one that ended because it was
+    told to stop, whatever that made of it."""
+    ended = threading.Event()
+    watch = _watch_stop(temp, ended)
+    try:
+        result = _result(run, temp)
     except (HandlerError, SystemExit):  # refused before the call ran (`_answer` says why), or
         raise  # a plugin ended the process: main sees RUNTIME_CRASHED (the design)
     except BaseException as exc:  # not an Exception, so nothing caught it: effects still go
-        return run.escaped(exc)
+        result = run.escaped(exc)
     finally:
         ended.set()
+        watch.join()  # no interrupt comes after this
+    if watch.told and result.outcome.status is Status.FAILED:
+        result = run.stopped()
+    answer.append(result)
+
+
+def _result(run: TicketRun, temp: ScopedPath) -> RuntimeResult:
+    """Run the call. What it writes to descriptors 1 and 2 (its run log) is scrubbed of the secrets
+    it met (`_scrubbed_log`)."""
+    with _scrubbed_log(lambda: run.marked):
+        result = run.result()
     if run.value is None:
         return result
     try:
@@ -423,20 +448,28 @@ class _LogScrubber(threading.Thread):
                 return
 
 
-def _watch_stop(temp: ScopedPath, ended: threading.Event) -> None:
-    """Watch, on a thread of its own, whether the job was told to stop (its temp scope's
-    stop file, `toft runs cancel`); once it is, interrupt the call, as Ctrl-C would."""
+class _WatchStop(threading.Thread):
+    """Watches whether the job was told to stop (its temp scope's stop file, `toft runs cancel`),
+    until the call `ended`; once it is `told`, interrupts the call, as Ctrl-C would."""
 
-    def watch() -> None:
-        while not ended.wait(STOP_POLL_S):
-            if stop_asked(temp):
+    def __init__(self, temp: ScopedPath, ended: threading.Event) -> None:
+        super().__init__(name="toft-stop-watch", daemon=True)
+        self.told = False
+        self._temp, self._ended = temp, ended
+
+    def run(self) -> None:
+        while not self._ended.wait(STOP_POLL_S):
+            if stop_asked(self._temp):
                 print("toft worker: told to stop: the call is interrupted", file=sys.stderr)
-                import _thread
-
+                self.told = True
                 _thread.interrupt_main()
                 return
 
-    threading.Thread(target=watch, name="toft-stop-watch", daemon=True).start()
+
+def _watch_stop(temp: ScopedPath, ended: threading.Event) -> _WatchStop:
+    watch = _WatchStop(temp, ended)
+    start_thread(watch)
+    return watch
 
 
 def _kept(temp: ScopedPath, result: RuntimeResult) -> RuntimeResult:

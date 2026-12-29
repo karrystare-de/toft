@@ -79,6 +79,7 @@ import logging
 import math
 import queue
 import re
+import sys
 import threading
 import time
 from collections import OrderedDict
@@ -96,7 +97,7 @@ from toft.core.catalog import held_catalog
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
-from toft.core.interrupts import finishes, interruptible, stopped_by, unbroken
+from toft.core.interrupts import finishes, interruptible, one_call, stopped_by, unbroken
 from toft.core.packages import damaged
 from toft.core.params import (
     Params,
@@ -170,6 +171,7 @@ from toft.dispatch.scrubbing import (
 from toft.dispatch.tally import TallyHandler, Told
 from toft.dispatch.values import answered_path
 from toft.dispatch.wire import to_json
+from toft.dispatch.writes import left_by
 
 logger = logging.getLogger("toft.dispatch")
 
@@ -248,7 +250,8 @@ class RunStore(Protocol):
     runtime sent back), None for now by the store's own clock. A store may have a `kept_open()`
     too, a context manager that holds it open for its thread (`history_kept_open`), and a
     `param_dropped(run_id, param)`, which makes null a param that toft gave a run and its plan has
-    no use for (`Planner.day_unused`)."""
+    no use for (`Planner.day_unused`). A cancelled run that left rows in a lake table says so in
+    its `warnings`, which are given only when there are some."""
 
     # the most of a log the store keeps, its end; 0 keeps none, and nothing is caught
     max_log_bytes: int
@@ -260,7 +263,13 @@ class RunStore(Protocol):
     ) -> None: ...
 
     def cancelled(
-        self, run_id: str, reason: str, *, log: RunLog | None = None, at: datetime | None = None
+        self,
+        run_id: str,
+        reason: str,
+        *,
+        log: RunLog | None = None,
+        at: datetime | None = None,
+        warnings: Sequence[Issue] = (),
     ) -> None: ...
 
 
@@ -279,7 +288,13 @@ class NullRunStore:
         pass
 
     def cancelled(
-        self, run_id: str, reason: str, *, log: RunLog | None = None, at: datetime | None = None
+        self,
+        run_id: str,
+        reason: str,
+        *,
+        log: RunLog | None = None,
+        at: datetime | None = None,
+        warnings: Sequence[Issue] = (),
     ) -> None:
         pass
 
@@ -753,20 +768,46 @@ class Dispatcher:
         top = self._frame.get() is None  # outside any call: a safe point, before and after
         if top:
             self.close_released()
-        result = self._dispatch(
-            operation,
-            value,
-            caller=None,
-            parent_run_id=None,
-            from_cli=from_cli,
-            raw=raw,
-            quiet=quiet,
-        )
+        ended: list[ExecutionResult] = []
+        try:
+            result = self._dispatch(
+                operation,
+                value,
+                caller=None,
+                parent_run_id=None,
+                from_cli=from_cli,
+                raw=raw,
+                quiet=quiet,
+                ended=ended,
+            )
+        except BaseException as stop:  # Ctrl-C, SIGTERM
+            if ended:
+                self._say_ended(stop, ended[0])
+            raise
         if top:  # what was released while it ran goes now, not at the next call
             self.close_released()
         return result
 
+    def _say_ended(self, stop: BaseException, done: ExecutionResult) -> None:
+        """Say that `stop` came too late for a call, which gave `done`: whoever pressed takes it for
+        stopped, and would make it again. Not of a call that only reads."""
+        with contextlib.suppress(AttributeError):
+            stop.toft_ended = done  # type: ignore[attr-defined]
+        made, report = "what it did", done.report
+        written = report.get("written") or (report if "table" in report else {})
+        if written.get("version") is not None:  # of a lake table: fetch_all(to=) only reads else
+            made = f"version {written['version']} of {written['table']}"
+        elif self.handler_for(done.operation).safety_tier == "S0":
+            return
+        said = (
+            f"toft: {done.operation} had ended ({done.status.value}) before it was stopped: {made} "
+            f"stands. See it: toft runs show {done.run_id}"
+        )
+        with contextlib.suppress(OSError, ValueError):
+            print(said, file=sys.stderr, flush=True)
+
     @finishes  # Ctrl-C waits, so that a run that starts ends in history; `_run` it stops
+    @one_call
     @_with_history_open  # from its run's start to its end, and for the calls it makes
     def _dispatch(
         self,
@@ -781,10 +822,12 @@ class Dispatcher:
         handed_by: HandedBy | None = None,
         at_once: bool = True,
         kept_days: Collection[str] = (),
+        ended: list[ExecutionResult] | None = None,
     ) -> ExecutionResult:
         """`at_once`: whether Ctrl-C stops the handler itself, as it does but for the end of
         a planned call (`_end`), which is written whole. `kept_days`: as `dispatch_as_called` is
-        given them."""
+        given them. `ended` gets the result, for a caller that a press may keep it from: one that
+        waited is raised as this returns."""
         rules = self._rules
         ticket = rules.ticket_call if caller is None else None  # a runtime's own call
         ticket_call = ticket is not None  # main records this run, not the runtime
@@ -902,7 +945,10 @@ class Dispatcher:
                 self._cancelled(run_id, frame, exc)
                 self._after_end(frame)
                 raise
-        return _noted(given, note, *left)
+        done = _noted(given, note, *left)
+        if ended is not None:
+            ended.append(done)
+        return done
 
     def _open_handed(
         self, result: ExecutionResult, by: HandedBy
@@ -964,9 +1010,10 @@ class Dispatcher:
         """Ctrl-C or SIGTERM stopped run `run_id`: record it cancelled, with its log, and name
         it on `exc`. Each level names its run on the way out, so the outermost's is left."""
         if recorded:
-            reason = type(exc).__name__
+            reason, left = type(exc).__name__, left_by(exc)
+            more = {"warnings": left} if left else {}
             failed = self._record(
-                "cancelled", lambda: self._store.cancelled(run_id, reason, log=frame.log())
+                "cancelled", lambda: self._store.cancelled(run_id, reason, log=frame.log(), **more)
             )
             frame.telling.whole &= failed is None
         with contextlib.suppress(AttributeError):
@@ -2391,6 +2438,12 @@ def cancelled_run(exc: BaseException) -> str | None:
     """The id of the outermost run `exc` (Ctrl-C, SIGTERM) stopped, as recorded `cancelled`;
     None when it stopped no run (it came before one started)."""
     return getattr(exc, "toft_run_id", None)
+
+
+def ended_run(exc: BaseException) -> ExecutionResult | None:
+    """What the call gave that had ended when `exc` (Ctrl-C, SIGTERM) came, too late to stop it;
+    None when there was none (`cancelled_run` names one that it stopped)."""
+    return getattr(exc, "toft_ended", None)
 
 
 @contextlib.contextmanager

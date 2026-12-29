@@ -42,10 +42,11 @@ class TellsEnds(Handler):
             return Told()
         return self._tell_end(run.id, run.operation, "interrupted")
 
-    def _tell_cancelled(self, job: JobReport, reason: str) -> Told:
+    def _tell_cancelled(self, job: JobReport, reason: str, left: Sequence[Issue] = ()) -> Told:
         """End the run of a job whose end was taken as cancelled, for `reason`: in run history,
-        with where it ran and what its worker wrote, and with the operation its own ends with,
-        which is told how far it got. A main that lives tells of it too: whoever is first."""
+        with where it ran, what its worker wrote and what it `left` in lake tables, and with the
+        operation its own ends with, which is told how far it got. A main that lives tells of it
+        too: whoever is first."""
         history = RunHistory.for_session(self.context.tenant, self.context.config)
         # the cancel took the job's end, so what its call recorded meanwhile (JOB_CANCELLED)
         # gives way; its log stays, and so does where it ran
@@ -54,6 +55,7 @@ class TellsEnds(Handler):
             reason,
             worker_log=left_log(job.temp_folder, history.max_log_bytes),
             report=job.placement.report(),
+            warnings=left,
         )
         if job.at_end is None:
             return Told()

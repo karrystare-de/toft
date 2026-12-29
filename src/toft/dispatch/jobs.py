@@ -17,8 +17,15 @@ started them). A job is a one-shot runtime call; a cursor is never one.
   the job ran (`never_began`): main died in between.
 - `stop`: written by `toft runs cancel` to tell the worker to stop (`ask_to_stop`); the worker
   watches for it (`stop_asked`), and is ended anyway once the cancel's wait is over. A main
-  that Ctrl-C stops writes it too, for a call whose end an operation is told of.
+  that Ctrl-C stops writes it too, for a call whose end an operation is told of, or that has handed
+  its rows to a lake table.
 - `progress.json`: how far the job got, as it says itself (`toft.dispatch.progress`).
+- `writes.json`: the lake tables it wrote to, and at which versions (`toft.dispatch.writes`).
+
+Whether a job that was told to stop did is its answer's to say, not that of whoever told it: what is
+done can't be stopped, and a run whose rows are in a table was not cancelled. An answer that is
+whole ends the job as it says, and one that is JOB_STOPPED (`was_stopped`) cancels it. A job that
+gives none was ended, and what it says it wrote is all that is known.
 
 Each name is a plain file in the temp scope, reached through a `ScopedPath`.
 
@@ -33,6 +40,7 @@ from __future__ import annotations
 
 import codecs
 import dataclasses
+import itertools
 import json
 import logging
 from collections.abc import Callable, Collection, Iterator, Mapping
@@ -42,7 +50,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import IO, Any, Self
 
-from toft.contracts import DeferredGrant, ExecutionResult, RuntimeResult, Ticket
+from toft.contracts import DeferredGrant, ExecutionResult, Issue, RuntimeResult, Status, Ticket
 from toft.contracts.schema import refuse_other_version
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params, secret_values
@@ -58,6 +66,7 @@ from toft.dispatch.progress import read_progress
 from toft.dispatch.runlog import Capture, RunLog
 from toft.dispatch.values import temp_scope
 from toft.dispatch.wire import to_json
+from toft.dispatch.writes import left_in_tables
 
 GRANTS_VERSION = 1
 LOG_CHUNK = 64 * 1024  # how much of a job's log a session reads at a time
@@ -65,6 +74,7 @@ STOP_WAIT_S = 5.0  # how long a worker that was told to stop has for it, before 
 LOG_FILE = "worker.log"
 RESULT_FILE = "result.json"
 STOP_FILE = "stop"
+STOPPED = "JOB_STOPPED"  # the error in the answer of a job that stopped as it was told to
 UNSENT_FILE = "unsent"
 
 log = logging.getLogger("toft.jobs")
@@ -157,18 +167,24 @@ def log_chunks(folder: str) -> Iterator[str]:
 
 
 def left_log(folder: str, limit: int) -> RunLog | None:
-    """The log an ended worker left in its temp scope `folder`, redacted and cut to `limit`
-    bytes as any run log is; None when it can't be told: a live main took the scope away, and
-    keeps its own."""
+    """The log an ended worker left in its temp scope `folder`, and what it left in lake tables,
+    redacted and cut to `limit` bytes as any run log is; None when it can't be told: a live main
+    took the scope away, and keeps its own."""
     capture = Capture(limit)
     if not capture.keeps_log or not Path(folder).is_dir():
         return None
     try:
-        for piece in log_chunks(folder):
+        for piece in (*log_chunks(folder), *_left_lines(folder)):
             capture.write(piece)
     except OSError:  # Windows: the scope goes while it is read
         return None
     return capture.log()
+
+
+def _left_lines(folder: str) -> Iterator[str]:
+    """What the log of a job that gave no answer ends with, as its main would have said it."""
+    for issue in left_in_tables(folder):
+        yield f"toft: warning: {issue.code}: {issue.message}\n"
 
 
 def ask_to_stop(folder: str) -> bool:
@@ -179,6 +195,30 @@ def ask_to_stop(folder: str) -> bool:
     except (OSError, HandlerError):
         return False
     return True
+
+
+def job_stopped(operation: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        STOPPED,
+        f"the job {operation} was told to stop, and stopped before its end",
+        "Run the call again if it is still needed.",
+    )
+
+
+def was_stopped(result: RuntimeResult) -> bool:
+    """Whether the job's answer says that it stopped before its end, as it was told to."""
+    return any(error.code == STOPPED for error in result.outcome.errors)
+
+
+def whole_answer(folder: str) -> RuntimeResult | None:
+    """The answer in the job's temp scope `folder` of a job that came to its end, though it was told
+    to stop; None when it gave none that can be read, or failed: told to stop, that is why."""
+    try:
+        kept = read_result(folder)
+    except (HandlerError, OSError):
+        return None
+    return None if kept is None or kept.outcome.status is Status.FAILED else kept
 
 
 def stop_asked(temp: ScopedPath) -> bool:
@@ -313,12 +353,13 @@ def finish_job(
     where it ran (`JobReport.placement`) in its history. `progress`: how far sessions that
     died finishing it got. Beside the result: whether all that keeps its end was told
     (`Dispatcher.finish_job`)."""
+    told = _left_lines(job.temp_folder)
     finishing = FinishedJob(
         run_id=job.run_id,
         operation=job.operation,
         tenant=job.tenant,
         started=_moment(job.started_at),
-        log=log_chunks(job.temp_folder),
+        log=itertools.chain(log_chunks(job.temp_folder), () if kept is not None else told),
         placement=job.placement,
         at_end=job.at_end,
         progress=read_progress(job.temp_folder) if kept is None else None,
@@ -326,7 +367,8 @@ def finish_job(
 
     def apply() -> Outcome:
         if kept is None:
-            raise missing
+            left = left_in_tables(job.temp_folder)
+            return Outcome(Status.FAILED, errors=(Issue.from_error(missing),), warnings=left)
         ticket = grant_ticket(job, tenant=context.tenant.name)
         return apply_result(context, ticket, kept, progress)
 

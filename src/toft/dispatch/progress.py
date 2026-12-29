@@ -28,7 +28,7 @@ from toft.dispatch.values import temp_scope
 from toft.dispatch.wire import to_json
 
 PROGRESS_FILE = "progress.json"
-PROGRESS_VERSION = 1
+SAID_VERSION = 1  # of each file in which a job says something of itself
 
 
 def write_progress(request: Request, progress: Mapping[str, Any]) -> None:
@@ -37,20 +37,30 @@ def write_progress(request: Request, progress: Mapping[str, Any]) -> None:
     can't be."""
     temp = request.planned.temp if request.planned is not None else None
     assert temp is not None  # a job has one
-    said = {"schema_version": PROGRESS_VERSION, **to_json(progress, "a job's progress")}
-    data = json.dumps(said, ensure_ascii=False).encode("utf-8")
-    _at_last(lambda: (temp_scope(temp, writable=True) / PROGRESS_FILE).write_bytes(data))
+    write_said(temp, PROGRESS_FILE, to_json(progress, "a job's progress"))
 
 
 def read_progress(folder: str) -> dict[str, Any] | None:
     """What the job whose temp scope is `folder` last wrote; None when it wrote nothing, its
     scope is gone, or what is there is no JSON object of this schema version."""
+    return read_said(folder, PROGRESS_FILE)
+
+
+def write_said(folder: str, file: str, said: Mapping[str, Any]) -> None:
+    """Write what a job says of itself, JSON already, into the `file` of its temp scope `folder`: as
+    `write_progress` does."""
+    data = json.dumps({"schema_version": SAID_VERSION, **said}, ensure_ascii=False).encode("utf-8")
+    _at_last(lambda: (temp_scope(folder, writable=True) / file).write_bytes(data))
+
+
+def read_said(folder: str, file: str) -> dict[str, Any] | None:
+    """What `write_said` wrote; None as for `read_progress`."""
     try:
-        raw = _at_last(lambda: (temp_scope(folder, writable=False) / PROGRESS_FILE).read_bytes())
+        raw = _at_last(lambda: (temp_scope(folder, writable=False) / file).read_bytes())
         found = json.loads(raw)
     except (OSError, HandlerError, ValueError, RecursionError):
         return None
-    if not isinstance(found, dict) or found.pop("schema_version", None) != PROGRESS_VERSION:
+    if not isinstance(found, dict) or found.pop("schema_version", None) != SAID_VERSION:
         return None
     return found
 

@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
 from typing import Any
@@ -28,6 +30,7 @@ from toft.dispatch import (
 )
 from toft.dispatch.jobs import JobReport
 from toft.dispatch.progress import read_progress
+from toft.dispatch.writes import LEFT, LakeWrite, left_in_tables
 from toft.runs import presets
 from toft.runs.again import Rerun
 from toft.runs.catalog import (
@@ -193,12 +196,14 @@ class Cancel(TellsEnds):
 
     From any session or a terminal. Its worker is told to stop, and ended with what it started
     after 5 s. toft applies nothing that it made; what it changed itself, in a database say,
-    stays changed. A call of the console that waits for a program (a project's tests, a debug run)
-    is cancelled from any of its pages: the program is ended, on Windows at once, and what it
-    wrote stays, but toft puts a project's pyproject.toml, uv.lock and .python-version back. A
-    program whose end would leave something half changed (a runtime's reset, a git checkout) is
-    NOT_CANCELLABLE. A run that is neither (it ended, is a cursor, or another process runs it) is
-    NOT_A_RUNNING_JOB, which says where to stop it."""
+    stays changed, and a lake table it had written to is named (COMMITTED_BEFORE_STOP,
+    MAY_BE_COMMITTED). A job whose work was done by then, its rows committed say, can't be stopped:
+    it ends as it would have, and CANCEL_TOO_LATE says so. A call of the console that waits for a
+    program (a project's tests, a debug run) is cancelled from any of its pages: the program is
+    ended, on Windows at once, and what it wrote stays, but toft puts a project's pyproject.toml,
+    uv.lock and .python-version back. A program whose end would leave something half changed (a
+    runtime's reset, a git checkout) is NOT_CANCELLABLE. A run that is neither (it ended, is a
+    cursor, or another process runs it) is NOT_A_RUNNING_JOB, which says where to stop it."""
 
     name = "runs.cancel"
     asks_first = (
@@ -231,7 +236,11 @@ class Cancel(TellsEnds):
         if not stopped.ok:
             raise _not_cancelled(row, stopped.errors[0])
         job = JobReport.from_dict(stopped.report)
-        told = self._tell_cancelled(job, "cancelled with toft runs cancel")
+        writes = [LakeWrite(**write) for write in stopped.report["writes"]]
+        if job.status != CANCELLED:
+            return self._too_late(row, stopped.report, writes)
+        left = tuple(write.left() for write in writes)
+        told = self._tell_cancelled(job, "cancelled with toft runs cancel", left)
         # else a session tells it all again, once its worker and its main are gone too
         if told.whole and not stopped.report["still_runs"]:
             self.context.dispatch("sessions.job_told", check=False, ticket_id=job.ticket_id)
@@ -242,7 +251,44 @@ class Cancel(TellsEnds):
             "ticket_id": job.ticket_id,
             "stopped": stopped.report["stopped"],  # it stopped when told to, before its end
         }
-        return Outcome(report=report, warnings=tuple(told.warnings))
+        return Outcome(report=report, warnings=(*self._left(row), *told.warnings))
+
+    def _left(self, row: RunRow) -> tuple[Issue, ...]:
+        """What the run's history says that it left in lake tables: main may have said so first."""
+        with RunCatalog.for_tenant(self.context.tenant) as cat:
+            told = json.loads(find(cat, row.id).result_json or "{}")
+        issues = map(Issue.from_dict, told.get("warnings") or ())
+        return tuple(issue for issue in issues if issue.code in LEFT)
+
+    def _too_late(
+        self, row: RunRow, job: Mapping[str, Any], writes: Sequence[LakeWrite]
+    ) -> Outcome:
+        """The answer for a `job` that had done its work (`sessions.cancel_job`'s report): how it
+        ended, once its own main recorded that. With no main left the next call or session does, by
+        the job's answer."""
+        deadline = time.monotonic() + (RECORDED_S if job["main_lives"] else 0)
+        with RunCatalog.for_tenant(self.context.tenant) as cat:
+            while (now := find(cat, row.id)).status == RUNNING and time.monotonic() < deadline:
+                time.sleep(0.1)
+            recorded = _lake_writes(cat, row.id)  # its temp scope, which says so too, may be gone
+        status = now.status if now.status != RUNNING else job["outcome"] or RUNNING
+        made = ", ".join(
+            f"version {w.version} of {w.table}" for w in recorded or writes if w.version is not None
+        )
+        late = Issue(
+            "CANCEL_TOO_LATE",
+            f"run {row.id} ({row.operation}) had done its work before the cancel came, so it "
+            f"ended as it would have ({status})" + (f": it made {made}" if made else ""),
+            f"See what it did: toft runs show {row.id}. Undo that by itself if it is not wanted.",
+        )
+        report = {
+            "run_id": row.id,
+            "operation": row.operation,
+            "status": status,
+            "ticket_id": job["ticket_id"],
+            "stopped": False,
+        }
+        return Outcome(report=report, warnings=(late,))
 
     def _ended(self, row: RunRow, over: threading.Event) -> Outcome:
         """How the call of this process ended whose program was: its own thread records that, once
@@ -404,9 +450,26 @@ class JobCancelled(TellsEnds):
             "toft runs cancel RUN_ID",
         )
         job = JobReport.from_dict(p.job)
-        told = self._tell_cancelled(job, "cancelled, and the session that did was gone")
+        left = left_in_tables(job.temp_folder)
+        told = self._tell_cancelled(job, "cancelled, and the session that did was gone", left)
         report = {"run_id": job.run_id, "whole": told.whole}
         return Outcome(report=report, warnings=tuple(told.warnings))
+
+
+def _lake_writes(cat: RunCatalog, run_id: str) -> list[LakeWrite]:
+    """The versions of lake tables that the calls of run `run_id` made, by what they report."""
+    calls = cat.query(
+        "SELECT id, result_json FROM runs WHERE parent_run_id = ? AND status != 'running' "
+        "ORDER BY rowid",
+        (run_id,),
+    )
+    made = []
+    for call in calls:
+        said = json.loads(call["result_json"] or "{}").get("report") or {}
+        none = said.get("dry_run") or (said.get("mode") == "merge" and not said.get("rows"))
+        if said.get("table") and said.get("version") is not None and not none:
+            made.append(LakeWrite(said["table"], call["id"], said["version"]))
+    return made
 
 
 def _goes_on(row: RunRow, why: str) -> HandlerError:

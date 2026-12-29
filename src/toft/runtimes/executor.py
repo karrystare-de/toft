@@ -107,7 +107,7 @@ from typing import Any, cast
 
 from toft.contracts import BatchRequest, ExecutionResult, Issue, RuntimeResult, Status, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.interrupts import UnbrokenEvent, start_thread, unbroken
+from toft.core.interrupts import UnbrokenEvent, start_thread, too_late, unbroken
 from toft.dispatch import (
     HISTORY_TEXT_MAX,
     HandlerContext,
@@ -131,7 +131,16 @@ from toft.dispatch.calls import (
 )
 from toft.dispatch.channel import doctor_hint
 from toft.dispatch.dispatcher import unexpected_error
-from toft.dispatch.jobs import STOP_WAIT_S, ask_to_stop, grants_for, open_log
+from toft.dispatch.jobs import (
+    STOP_WAIT_S,
+    ask_to_stop,
+    grants_for,
+    open_log,
+    stop_asked,
+    was_stopped,
+    whole_answer,
+)
+from toft.dispatch.writes import left_in_tables, read_writes, say_left
 from toft.runtimes import jobs, process
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.ensure import Ready, ensure_runtime
@@ -255,10 +264,10 @@ class RuntimeExecutor:
         """Run the ticket as a job, in a worker in the runtime, its grant record written
         before the worker gets the ticket; then take the job's end once and apply its result
         here. A job cancelled meanwhile (`toft runs cancel`) is JOB_CANCELLED, nothing of it
-        applied; Ctrl-C cancels it (the worker is stopped, and told to first when something
-        is told how the call ended) and goes on. A worker that ends
-        with main anyway (main's job object lets nothing break away) is said at once, on
-        stderr and in `said`, the run's warnings."""
+        applied, and warns of what it left in a lake table. Ctrl-C cancels it (`_stopped`) and
+        goes on, unless it had come to its end by then. A worker that ends with main anyway
+        (main's job object lets nothing break away) is said at once, on stderr and in `said`,
+        the run's warnings."""
         granted = grants_for(self.context, ticket, call)
         tied = granted.ends_with_main  # a deferred write holds a secret: it ends with main
         worker, spawned = self._spawn(ready, temp, outlives_main=not tied)
@@ -275,31 +284,50 @@ class RuntimeExecutor:
             result = worker.run(ticket)
         except HandlerError as exc:  # the worker crashed, or was ended by a cancel
             worker.stop()
-            if not self._take_end(call, ticket.ticket_id, temp, "lost"):
-                raise _cancelled(ticket, call) from None
-            raise exc from None
-        except BaseException:  # Ctrl-C: the job is cancelled with the call
-            try:
-                # so that what it commits as the stop comes is told of, too
-                if call.tells_its_end and ask_to_stop(str(temp.path)):
-                    worker.wait_for_its_end(STOP_WAIT_S)
-            finally:
-                worker.stop()
-            try:
-                self._take_end(call, ticket.ticket_id, temp, "cancelled")
-            except HandlerError as exc:  # Ctrl-C goes on; what kept its end is said
-                print(
-                    f"toft: warning: {exc.code}: the job's end was not recorded: {exc}",
-                    file=sys.stderr,
-                )
-            raise
+            how = "cancelled" if stop_asked(temp.scoped(writable=False)) else "lost"
+            if not self._take_end(call, ticket.ticket_id, temp, how) or how == "cancelled":
+                return _cancelled(ticket, call, temp)
+            return Outcome(Status.FAILED, errors=(Issue.from_error(exc),), warnings=_left(temp))
+        except BaseException as stop:
+            answer = self._stopped(call, ticket, temp, worker, stop)
+            if answer is None:
+                raise
+            result = answer
         worker.stop()
-        if not self._take_end(call, ticket.ticket_id, temp, "done"):
-            raise _cancelled(ticket, call)
+        how = "cancelled" if was_stopped(result) else "done"
+        if not self._take_end(call, ticket.ticket_id, temp, how) or how == "cancelled":
+            return _cancelled(ticket, call, temp)
         # a later session applies nothing of a job that ends with main
         keep = None if granted.ends_with_main else jobs.keep_effects(self.context, ticket.ticket_id)
         outcome = _applied(self.context, ticket, result, worker, keep)
         return self._temps.value_of(outcome, temp, result.value_file)
+
+    def _stopped(
+        self, call: RuntimeCall, ticket: Ticket, temp: Temp, worker: Worker, stop: BaseException
+    ) -> RuntimeResult | None:
+        """Ctrl-C (`stop`) as the job ran: it is cancelled with the call, and what it left in a lake
+        table is said, on stderr and on `stop`. A job that writes to one by then, or that something
+        is told the end of, is told to stop first and given a moment, any other is ended at once.
+        One that came to its end all the same gives its answer here, and Ctrl-C waits until the
+        call has done with that."""
+        folder = str(temp.path)
+        try:
+            if (call.tells_its_end or read_writes(folder)) and ask_to_stop(folder):
+                worker.wait_for_its_end(STOP_WAIT_S)
+        finally:
+            worker.stop()
+        answer = whole_answer(folder)
+        if answer is not None and too_late(stop):
+            return answer
+        try:
+            self._take_end(call, ticket.ticket_id, temp, "cancelled")
+        except HandlerError as exc:  # Ctrl-C goes on; what kept its end is said
+            print(
+                f"toft: warning: {exc.code}: the job's end was not recorded: {exc}",
+                file=sys.stderr,
+            )
+        say_left(stop, _left(temp))
+        return None
 
     def _take_end(self, call: RuntimeCall, ticket_id: str, temp: Temp, status: str) -> bool:
         """Take the job's end once (`jobs.take_end`). When it is this call's, the job and its temp
@@ -653,16 +681,29 @@ def _ends_with_main(ticket: Ticket) -> Issue:
     )
 
 
-def _cancelled(ticket: Ticket, call: RuntimeCall) -> HandlerError:
+def _cancelled(ticket: Ticket, call: RuntimeCall, temp: Temp) -> Outcome:
+    """JOB_CANCELLED, with what the job left in lake tables."""
     if call.ending is not None:
         call.ending.cancelled = True
-    return HandlerError(
-        ErrorCategory.CONFLICT,
+    left = _left(temp)
+    kept = "What it wrote to a lake table stays there. " if left else ""
+    error = Issue(
         "JOB_CANCELLED",
         f"the job {ticket.operation} was cancelled while it ran (toft runs cancel)",
-        "Main wrote nothing for it; a lake table it had written itself keeps those rows. Its "
-        f"log: toft runs log {ticket.run_id}. Run the call again if it is still needed.",
+        f"Main wrote nothing for it. {kept}Its log: toft runs log {ticket.run_id}. Run the call "
+        "again if it is still needed.",
+        ErrorCategory.CONFLICT,
     )
+    return Outcome(Status.FAILED, errors=(error,), warnings=left)
+
+
+def _left(temp: Temp) -> tuple[Issue, ...]:
+    """What a job that gave no answer left in lake tables: said on stderr, too, so the run's log has
+    it."""
+    left = left_in_tables(str(temp.path))
+    for issue in left:
+        print(f"toft: warning: {issue.code}: {issue.message}", file=sys.stderr)
+    return left
 
 
 def _no_process(runtime: str) -> HandlerError:

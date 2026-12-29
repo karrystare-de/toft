@@ -11,11 +11,13 @@ import os
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from toft.contracts import BatchMessage, Call, DeferredGrant, RuntimeResult, Status, Ticket
 from toft.core import paths
+from toft.dispatch._ticketrun import TicketRun
 from toft.dispatch.channel import read_frame, write_frame
 from toft.dispatch.jobs import (
     LOG_FILE,
@@ -31,7 +33,7 @@ from toft.dispatch.jobs import (
 from toft.dispatch.runlog import Capture
 from toft.dispatch.values import ticket_temp
 from toft.testing import held_open
-from toft.worker.__main__ import EXIT_NO_TICKET, EXIT_OK, STDIN_GRACE_S, serve
+from toft.worker.__main__ import EXIT_NO_TICKET, EXIT_OK, STDIN_GRACE_S, STOP_POLL_S, serve
 
 from ..conftest import start_main
 
@@ -216,7 +218,7 @@ def test_a_job_told_to_stop_is_interrupted_and_still_answers(worker, make_ticket
     result = worker.channel.receive()
     assert isinstance(result, RuntimeResult)
     assert result.outcome.status is Status.FAILED
-    assert "KeyboardInterrupt" in result.outcome.errors[0].message
+    assert [error.code for error in result.outcome.errors] == ["JOB_STOPPED"]
     assert result.effects == ()
     assert worker.exit_code() == 0
     assert read_result(ticket.temp) == result
@@ -248,7 +250,7 @@ def test_a_job_told_to_stop_in_code_whose_errors_python_drops_is_interrupted(
     monkeypatch.setattr(probe, "WAIT_S", 10.0)  # it fails with PROBE_NO_GO when it goes on
     ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
     (error,) = served(ticket).outcome.errors
-    assert asked == ["asked"] and "KeyboardInterrupt" in error.message
+    assert asked == ["asked"] and error.code == "JOB_STOPPED"
 
 
 def test_a_job_that_ends_with_main_keeps_no_result_file(start_worker, make_ticket):
@@ -329,3 +331,23 @@ def test_a_long_log_a_killed_main_left_is_redacted_before_it_is_cut(
     log = capture.log()
     assert log is not None and log.cut > 0 and log.written > 64 * 1024
     assert len(log.text.encode()) <= 4096 and marker[:6] not in log.text
+
+
+def test_a_job_told_to_stop_once_its_call_is_over_answers_as_it_ended(
+    probe_here, make_ticket, monkeypatch
+):
+    """The interrupt comes as the answer is made: main has to know what the call did."""
+    ticket = make_ticket("probe.job", {"wait": False}, deferred=(DeferredGrant(KEEP),))
+    real = TicketRun._envelope
+
+    def told(self, *args: Any) -> RuntimeResult:
+        ask_to_stop(ticket.temp)
+        ends = time.monotonic() + 2 * STOP_POLL_S
+        while time.monotonic() < ends:
+            time.sleep(0.001)
+        return real(self, *args)
+
+    monkeypatch.setattr(TicketRun, "_envelope", told)
+    result = served(ticket)
+    assert result.outcome.status is Status.SUCCESS and len(result.effects) == 1
+    assert read_result(ticket.temp) == result

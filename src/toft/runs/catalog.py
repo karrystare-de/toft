@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Protocol, Self, get_args
 
-from toft.contracts import ExecutionResult
+from toft.contracts import ExecutionResult, Issue
 from toft.core.ages import parse_moment, stamp
 from toft.core.catalog import Catalog, CatalogPaths
 from toft.core.config import ModuleConfig
@@ -603,12 +603,18 @@ class RunHistory:
         worker_log: RunLog | None = None,
         at: datetime | None = None,
         report: Mapping[str, Any] | None = None,
+        warnings: Sequence[Issue] = (),
     ) -> None:
         """Record run `run_id` cancelled, for `reason`; `report`: what its history keeps of
-        it all the same (where a job ran). One cancelled already stays as it is; a log kept
-        before stays when `log` is None. `worker_log`: what a job's worker wrote, kept when
-        main keeps no log of the job: main's has its own lines too, whichever comes first."""
-        body = {"status": "cancelled", "reason": reason, **({"report": report} if report else {})}
+        it all the same (where a job ran); `warnings`: what it left. One cancelled already stays as
+        it is; a log kept before stays when `log` is None. `worker_log`: what a job's worker wrote,
+        kept when main keeps no log of the job: main's has its own lines too, whichever comes
+        first."""
+        body: dict[str, Any] = {"status": "cancelled", "reason": reason}
+        if report:
+            body["report"] = report
+        if warnings:
+            body["warnings"] = [issue.to_dict() for issue in warnings]
         runtime = (report or {}).get("runtime")
         self._ended(run_id, "cancelled", json.dumps(body), None, log, at, runtime, worker_log)
 
@@ -647,7 +653,9 @@ class RunHistory:
     ) -> int:
         """Record the run's end and keep its log; how many old logs were pruned. The first end it
         gets stays, its log too, as a job's end may be told twice; but a cancel stands over any. One
-        cancelled already (`toft runs cancel`) stays cancelled: only its log is kept."""
+        cancelled already (`toft runs cancel`) stays cancelled: only its log is kept, and what it
+        warns of, as whoever was first may not have known what the job left in a table."""
+        result_json = _with_warnings(cat, run_id, status, result_json)
         ended = cat.execute(
             "UPDATE runs SET status = ?, finished_at = ?, result_json = ?, "
             "artifacts_json = coalesce(?, artifacts_json), runtime = coalesce(?, runtime) "
@@ -677,6 +685,23 @@ class RunHistory:
             (log_cutoff(moment, self.keep_log_days),),
         )
         return len(pruned)
+
+
+def _with_warnings(cat: RunCatalog, run_id: str, status: str, result_json: str) -> str:
+    """The result of an end of run `run_id` that is told again, one of the two a cancel: with the
+    warnings of both. The one that stays, where that is the first, gets them here."""
+    row = cat.one("SELECT status, result_json FROM runs WHERE id = ?", (run_id,))
+    if row is None or row["status"] == RUNNING or "cancelled" not in (row["status"], status):
+        return result_json
+    kept, given = json.loads(row["result_json"] or "{}"), json.loads(result_json)
+    before = list(kept.get("warnings") or ())
+    more = [issue for issue in given.get("warnings") or () if issue not in before]
+    if row["status"] == "cancelled" and more:
+        cat.execute(
+            "UPDATE runs SET result_json = ? WHERE id = ?",
+            (json.dumps({**kept, "warnings": [*before, *more]}), run_id),
+        )
+    return json.dumps({**given, "warnings": [*before, *more]}) if before else result_json
 
 
 def _log_known(cat: RunCatalog, run_id: str) -> bool:

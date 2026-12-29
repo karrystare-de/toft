@@ -1181,8 +1181,9 @@ dry run of it is a job too.
   finishes it: its end, its rows' links and its new tables' artifacts. `toft pipeline runs` shows its
   steps meanwhile, and `toft runs log` its log.
 - **`toft runs cancel` stops it,** as Ctrl-C does, in the middle of a query too. The worker has 5 s to
-  stop by itself, and is killed then; a write that was committed by then stays, and is listed with
-  the run.
+  stop by itself, and is killed then; a write that was committed by then stays, is listed with
+  the run, and is named in the cancel's answer (`COMMITTED_BEFORE_STOP`). A run whose last step was
+  done by then ended well, and the cancel says so (`CANCEL_TOO_LATE`).
 - **What a killed worker loses.** A worker that is killed (the computer goes off, out of memory)
   leaves the steps it had told of. A write it committed in its last moment is in the table's own
   history alone (`toft dataset history`), not in `toft pipeline runs`. If that made the table, it

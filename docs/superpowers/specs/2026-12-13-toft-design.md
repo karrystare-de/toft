@@ -2190,6 +2190,22 @@ after it.
   runs such a call, so no other process can stop it: there `runs.cancel` says where it can be stopped.
   As the console stops, it ends the programs its pages still wait for, as nobody would follow them and
   they hold a project's secrets.
+- **What is done is not cancelled** *(2026-12-30, ticket 99)*. deltalake hears no stop until its
+  commit is made, and a cancel that took a job's end first left `cancelled` over a load whose rows
+  were in the table; the same append again added them twice. So whoever stops a job asks, and the
+  job's answer decides. One that came to its end is recorded as it ended, `success` with its rows, and
+  the cancel says `CANCEL_TOO_LATE` with the version. One that stopped answers `JOB_STOPPED` and is
+  `cancelled`. One that doesn't answer within 5 s is ended, and is `cancelled`.
+  A job says in its temp scope which lake tables it wrote to (`writes.json`): once all its rows are
+  handed to deltalake, and at which version once they are committed. What gives no answer warns by
+  that (`COMMITTED_BEFORE_STOP`, `MAY_BE_COMMITTED`): the cancel, the call, `runs show`, `runs log`,
+  and a job whose worker crashed.
+  Rejected: `cancelled` with a warning for a job whose work is done. It is the smaller change, but
+  the run would lose its links, its counts and its new table's artifact, and `cancelled` is read as
+  "not done". Nothing says "stopped" of such a run now, so it is no lie.
+  A `db.download`, and every write a job defers, puts nothing in place before main took the job's
+  end, so a cancel until then leaves nothing. A pipeline that is stopped between two steps keeps
+  what it committed, and names each table; after its last step it ended.
 - **What Cancel ends leaves a project as it was, or there is no Cancel** *(call, ticket 50)*. A call
   that uv was changing a project's files for puts `pyproject.toml`, `uv.lock` and `.python-version`
   back, but for what the owner changed meanwhile, and a git that was ended leaves no lock of its own.
@@ -2251,7 +2267,10 @@ after it.
   the Dispatcher does between the two (`toft.core.interrupts`: `finishes`, `interruptible`). So
   no run that started is left `running` by it. The record waits for a locked history for a
   bounded time, so Ctrl-C does too. A call whose work was done when it was pressed is recorded
-  as it ended, and KeyboardInterrupt is raised then. More presses wait while the work that was
+  as it ended, and KeyboardInterrupt is raised then, with a line on stderr that the call had ended.
+  Work that committed something no stop takes back says that it is done (`is_done`, or `too_late`
+  when it learns of the press as C code returns), and the rest of its call runs on, 10 s at most
+  *(2026-12-30, ticket 99)*. More presses wait while the work that was
   stopped cleans up (closes its connections, removes its files); one that comes 10 s after the
   first (`CLEAN_UP_S`) stops the clean-up too, so that none that hangs holds the caller.
 - Ctrl-C waits for two kinds of code that can't bear one *(found in ticket 92's review)*. One is
@@ -2283,9 +2302,10 @@ after it.
   the one that is answered. On Windows a `time.sleep` that comes right after such a press ends
   first: two real signals at the same moment end the process there, so the thread uses Python's
   `interrupt_main`.
-- A pipeline's write that was committed as Ctrl-C came is the run's all the same: dataset says on
-  the exception which version it made (`say_committed`), and the run keeps it in its index and
-  links the table to itself before it ends, which Ctrl-C waits for (`unbroken`) *(ticket 85)*.
+- A pipeline's write that was committed as Ctrl-C came is the run's all the same: the write ends
+  as any other, and the run keeps it in its index and links the table to itself before it ends,
+  which Ctrl-C waits for (`unbroken`) *(ticket 85; 2026-12-30, ticket 99)*. The run stops at its next
+  step; after the last one it ended well.
 - A pipeline's dry run is labelled `dry_run` and never counted as a real run (see "Execution").
 
 ### Cleaning up run history *(ticket 99)*
@@ -3012,7 +3032,9 @@ Failures:
 - **A worker that dies** (crash, killed, non-zero exit without an envelope) fails the call with
   `RUNTIME_CRASHED`, the exit code, and the hint "Fix the runtime: `toft runtimes doctor
   NAME, then toft runtimes reset NAME`" *(ticket 27 review; ticket 28 review)*.
-- **Ctrl-C in main** kills the worker, and the run is recorded as cancelled.
+- **Ctrl-C in main** kills the worker, and the run is recorded as cancelled. A job that writes to a
+  lake table by then is told to stop first, and given 5 s to answer: when its rows were committed, the
+  run ended well *(2026-12-30, ticket 99)*.
 - **A temp scope that cannot be removed** (on Windows, a file still open in it) is a
   `TEMP_NOT_REMOVED` warning, naming the folder to delete. The call keeps its result.
 
@@ -6256,9 +6278,10 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
 - **Files no version names.** Those of a lost merge or overwrite stay, as nothing tells them
   from those of a write that another program has under way. The error and the README say so,
   and how to remove them (`vacuum(full=True)`, which leaves those of the last week).
-- **Ctrl-C while deltalake writes** is answered once it is done, so a cancelled run may have
-  committed. The write then looks for its run id in the log and says on stderr which version it
-  made. The CLI's hint for a cancelled run asks for that look before the run is repeated.
+- **Ctrl-C while deltalake writes** is answered once it is done. The write then looks for its run id
+  in the log. When it has committed, Ctrl-C came too late: the run is `success`, and stderr says
+  which version stands *(2026-12-30, ticket 99)*. The CLI's hint for a cancelled run still asks for a
+  look before the run is repeated, as a worker may have been ended.
 - **A missing or damaged data file refuses a merge** (`TABLE_UNREADABLE`): a merge that found
   no match in it would add its rows a second time.
 - **Its predicate holds values**: the smallest and the largest new key, in the table's log.

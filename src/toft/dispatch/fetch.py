@@ -50,6 +50,7 @@ from toft.contracts import Issue, Status
 from toft.core.classification import LEVELS, Classification, strictest
 from toft.core.config import ModuleConfig, at_least
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import last
 from toft.core.params import Params
 from toft.dispatch.downloads import call_scope
 from toft.dispatch.handler import (
@@ -967,7 +968,7 @@ class FetchAll(_Verb):
         rows = pa.RecordBatchReader.from_batches(
             reader.schema, sent.counted(itertools.chain(() if first is None else (first,), batches))
         )
-        done = self.context.dispatch(LAKE_WRITE, rows, check=False, **write)
+        done = last(self.context.dispatch)(LAKE_WRITE, rows, check=False, **write)
         if not done.ok and sent.failed is not None:
             raise sent.failed
         errors = raised_or_errors(done)

@@ -37,7 +37,7 @@ from toft.contracts import ExecutionResult, Issue, Status, json_value
 from toft.core.classification import Classification, strictest
 from toft.core.dsl import LIST_COLUMN, VariableKind
 from toft.core.errors import HandlerError
-from toft.core.interrupts import committed, finishes, interruptible, unbroken
+from toft.core.interrupts import committed, finishes, interruptible, is_done, unbroken
 from toft.core.rules import RuleNotRun
 from toft.core.sql import SQL_ERROR, ident
 from toft.dispatch.calls import own_temp
@@ -225,9 +225,13 @@ class _Run:
     def _step(self, ready: Runnable) -> bool:
         """Run a step and tell what it did; whether the run goes on. Ctrl-C stops the step's own
         work at once, and waits for the rest: a write that was committed as it came is told of as
-        any other is, though the run ends there."""
+        any other is, though the run ends there. After the last step it comes too late: the run is
+        done, and ends well."""
         try:
-            return self._run_step(ready)
+            goes_on = self._run_step(ready)
+            if ready is self.run.steps[-1]:
+                is_done()
+            return goes_on
         finally:
             self.warnings += unbroken(self.step_done)(self.lines, self.writes)
 

@@ -177,9 +177,10 @@ the call's secrets, is never written anywhere.
 
 Ctrl-C during a call kills the worker and what it started, records the run `cancelled`,
 discards the temp scope and frees the runtime. When an operation keeps how the call's runs end
-(`Handler.ends_with`: a pipeline's run), the worker is told to stop first and has 5 s to say how
-far it got (`toft.dispatch.progress`), so a table it had just written is known; a second Ctrl-C
-kills it at once.
+(`Handler.ends_with`: a pipeline's run), or the job has handed all its rows to a lake table, the
+worker is told to stop first and has 5 s to say how far it got (`toft.dispatch.progress`,
+`toft.dispatch.writes`); a second Ctrl-C kills it at once. A job that had done its work by then ends
+as it would have, `success` with its rows, and Ctrl-C goes on after that.
 
 ### Jobs outlive their kernel
 
@@ -262,6 +263,9 @@ toft runs cancel RUN_ID       # stop a running job, from any session or a termin
 `toft runs cancel RUN_ID` tells the job's worker to stop (the call is interrupted, as Ctrl-C
 would), gives it 5 s, then ends it and what it started, and records the run `cancelled`;
 toft applies nothing that it made, and what it changed itself, in a database say, stays changed.
+A job that had done its work, its rows committed to a lake table say, is not cancelled: it ends as
+it would have, and the cancel warns `CANCEL_TOO_LATE`. One that was stopped or ended after it wrote
+to a lake table names that table (`COMMITTED_BEFORE_STOP`, `MAY_BE_COMMITTED`).
 A run that is not a running job is `NOT_A_RUNNING_JOB`. A change of a runtime (`create`,
 `install`, `uninstall`, `reset`) is not cancelled (`NOT_CANCELLABLE`): a runtime that is changed only
 in part is broken. It ends by itself.
@@ -570,7 +574,7 @@ with the range in the hint.
 | `RUNTIME_LOCK_FAILED` | The runtime's lock folder (`temp/runtimes/NAME`) can't be written. |
 | `RUNTIME_CRASHED` | The worker exited before its result, with its exit code. What it printed is on stderr; then fix the runtime: `toft runtimes doctor NAME`, then `toft runtimes reset NAME`. |
 | `WORKER_NOT_EXITED` | (warning) The worker did not exit within 30 s of its result: it was killed, and its result still counts. |
-| `JOB_CANCELLED` | The job was cancelled (`toft runs cancel`) while the call waited for it: nothing it would have written was applied. What it printed: `toft runs log RUN_ID`. |
+| `JOB_CANCELLED` | The job was cancelled (`toft runs cancel`) while the call waited for it: nothing it would have written was applied. A lake table it had written to is named in a warning. What it printed: `toft runs log RUN_ID`. |
 | `EFFECTS_GIVEN_UP` | A job left by a gone kernel: 5 sessions in a row ended on its next write, so it and those after it were given up. The message names their files; run the call again for them (see "Jobs outlive their kernel"). |
 | `JOB_LOST` | A job whose session was gone ended without keeping a result (its worker crashed or was ended): nothing was applied. One whose worker never had the call is `interrupted` instead. |
 | `JOB_NOT_BEGUN` | The worker could not delete `unsent` in the call's temp scope, which says that nothing ran yet, so it did not run the call. Another program holds the file (a virus scanner, a backup): run the call again. |
