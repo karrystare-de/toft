@@ -23,6 +23,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, TypeVar
+from urllib.parse import unquote
 
 from toft.core.arrow import parquet_reader
 from toft.core.errors import ErrorCategory, HandlerError
@@ -33,12 +34,20 @@ from toft.core.sql import ident
 from toft_dataset.refs import DELTA_LOG, Located, TableRef, is_there, table_not_found
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME
 from toft_dataset.types.delta import commits, damage
-from toft_dataset.types.delta.columns import Fit, fits, key_columns
+from toft_dataset.types.delta.columns import (
+    Fit,
+    Side,
+    fits,
+    key_columns,
+    outside_calendar,
+    within_calendar,
+)
 from toft_dataset.types.delta.commits import BROKEN_KEY, CONTRACT_KEY, RUN_ID_KEY
 
 if TYPE_CHECKING:
     import pyarrow as pa
     import pyarrow.dataset as pads
+    import pyarrow.fs as pafs
 
     from toft.dispatch.fetch import WriteMode
 
@@ -163,18 +172,54 @@ def version_made_by(found: Located, run_id: str, *, after: int) -> int | None:
     return commits.made_by(found.path, run_id, after=after)
 
 
-def unreadable(found: Located) -> HandlerError | None:
+def looked_into(found: Located) -> HandlerError | list[FarDays]:
     """What a read of the table would fail with before it opens a data file (`open_whole`), for
-    `dataset.doctor --deep`; None when nothing is wrong with it so far, or when it was dropped
-    meanwhile."""
+    `dataset.doctor --deep`; or its columns with a day that no calendar has (`_far_days`): none
+    when nothing is wrong with it so far, or when it was dropped meanwhile."""
     try:
-        open_whole(found)
+        return _far_days(open_whole(found).table)
     except HandlerError as exc:
         dropped = exc.code == "TABLE_NOT_FOUND" and not is_there(found)
-        return None if dropped or exc.code == "TABLE_GONE" else exc
+        return [] if dropped or exc.code == "TABLE_GONE" else exc
     except Exception as exc:  # a boundary: whatever it raised is the finding, by its type
         return damage.why_unopened(found, exc)
-    return None
+
+
+@dataclass(frozen=True)
+class FarDays:
+    """A column that holds a day outside the calendar, by the table's log: on which sides, and the
+    SQL that puts the first or the last day there is in its place (`within_calendar`)."""
+
+    column: str
+    sides: tuple[Side, ...]
+    kept: str
+
+
+def _far_days(table: Any) -> list[FarDays]:
+    """The columns whose days deltalake can't give Arrow, so that it gives none of the table's
+    files (`to_pyarrow_dataset`): the smallest or the largest of a file's by the log, or a
+    partition's, is outside Python's calendar. No write of toft's makes one (`Fit`); another
+    tool's may, and toft's did until December 2026."""
+    import pyarrow as pa
+
+    kinds = {field.name: field.type for field in _schema(table)}
+    dated = {n for n, t in kinds.items() if pa.types.is_date32(t) or pa.types.is_timestamp(t)}
+    if not dated:
+        return []
+    files = pa.table(table.get_add_actions(flatten=True))
+    sides: dict[str, set[Side]] = {}
+    for name, values in zip(files.column_names, files.columns, strict=True):
+        what, _, column = name.partition(".")
+        plain = what in ("min", "max") and pa.types.is_date32(values.type)  # a moment does no harm
+        if column in dated and (plain or what == "partition") and values.type == kinds[column]:
+            for chunk in values.chunks:
+                sides.setdefault(column, set()).update(outside_calendar(chunk))
+    found = {name: tuple(side for side in Side if side in sides.get(name, ())) for name in kinds}
+    return [
+        FarDays(name, out, within_calendar(name, kinds[name], out))
+        for name, out in found.items()
+        if out
+    ]
 
 
 def open_table(found: Located) -> Any:
@@ -275,8 +320,14 @@ def refuse_damaged_files(read: Whole) -> None:
 
 
 def _dataset(read: Whole) -> pads.FileSystemDataset:
-    """The table's files as an Arrow dataset. TABLE_UNREADABLE when it uses a feature of Delta
-    that Arrow does not read.
+    """The table's files as an Arrow dataset (`_files_of`)."""
+    return _files_of(read)[0]
+
+
+def _files_of(read: Whole) -> tuple[pads.FileSystemDataset, bool]:
+    """The table's files as an Arrow dataset, and whether it says of each file its smallest and
+    largest values: not when one of those is a day that Python has not (`_untold`).
+    TABLE_UNREADABLE when it uses a feature of Delta that Arrow does not read.
 
     Arrow's threads read on after a scan is dropped, and let go of its bytes after its last
     row. deltalake has them read through Python, which ends a thread that asks for it once the
@@ -290,11 +341,41 @@ def _dataset(read: Whole) -> pads.FileSystemDataset:
         folder = pafs.SubTreeFileSystem(root, pafs.LocalFileSystem())
     try:
         given = read.table.to_pyarrow_dataset(filesystem=folder)
+        told = True
     except deltalake().exceptions.DeltaError as exc:
         raise damage.unsupported(read.found, exc) from None
-    if folder is None or not any(map(damage.like_a_url, given.files)):
-        return given
-    return _with_whole_paths(given, root)
+    except ValueError:  # Arrow's own for a value it can't take is one too
+        if not _far_days(read.table):
+            raise
+        given, told = _untold(read, folder), False
+    if folder is not None and any(map(damage.like_a_url, given.files)):
+        given = _with_whole_paths(given, root)
+    return given, told
+
+
+def _untold(read: Whole, folder: pafs.FileSystem | None) -> pads.FileSystemDataset:
+    """The table's files as `to_pyarrow_dataset` gives them, but for the smallest and the largest
+    values, which it can't. A partition's values stay: they are nowhere else."""
+    import pyarrow as pa
+    import pyarrow.dataset as pads
+    import pyarrow.fs as pafs
+    from deltalake.fs import DeltaStorageHandler
+
+    files = pa.table(read.table.get_add_actions(flatten=True))
+    keys = {
+        name: files.column(f"partition.{name}") for name in read.table.metadata().partition_columns
+    }
+    disk = folder or pafs.PyFileSystem(DeltaStorageHandler(_read_form(read.found.path)))
+    kind = pads.ParquetFileFormat()
+    made = []
+    for n, path in enumerate(files.column("path").to_pylist()):
+        same = [
+            pads.field(name) == values[n] if values[n].is_valid else pads.field(name).is_null()
+            for name, values in keys.items()
+        ]
+        kept = functools.reduce(operator.and_, same) if same else None
+        made.append(kind.make_fragment(unquote(path), disk, kept))
+    return pads.FileSystemDataset(made, _schema(read.table), kind, disk)
 
 
 def _with_whole_paths(given: pads.FileSystemDataset, root: str) -> pads.FileSystemDataset:
@@ -321,8 +402,8 @@ def to_filter(read: Whole) -> pads.Dataset:
     file itself says, which it reads right. (Of a struct's fields deltalake says nothing.)"""
     import pyarrow.dataset as pads
 
-    given = _dataset(read)
-    if all(_exact_in_json(field.type) for field in given.schema):
+    given, told = _files_of(read)
+    if not told or all(_exact_in_json(field.type) for field in given.schema):
         return given
 
     def bare(file: Any) -> Any:

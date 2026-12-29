@@ -125,6 +125,13 @@ toft dataset restore TRASH_ID
   whose type does not fit the table's, is `SCHEMA_MISMATCH` (`--mode overwrite` replaces the
   columns too), a value too large for its column is `VALUE_DOES_NOT_FIT`, and a type Delta
   cannot hold is `TYPE_NOT_IN_DELTA`. A dry run refuses what the write would.
+- **Days from 0001-01-01 to 9999-12-31.** A day or a moment outside them, also in a list, is
+  `VALUE_DOES_NOT_FIT` in every write: one such day, and the whole table could not be read again. It
+  comes of `valid_to + 1` where `valid_to` is the open end 9999-12-31, or of 'infinity'. The hint has
+  the SQL that keeps the last day: `if("valid_to" > make_date(9999, 12, 31), make_date(9999, 12, 31),
+  "valid_to")`. Not `least(...)`: that makes 9999-12-31 of an empty one too. In a pipeline that is a
+  `sql` step. A table that has such a day already (written before 30 December 2026, or by another
+  tool) is read, and `toft dataset doctor --deep` names the column and the write that mends it.
 - **Rows before and after.** An append adds its rows whether they are in the table or not, so the
   same fetch run twice doubles them. Its report says it: `rows` is what it wrote, `rows_before`
   what the table had and `rows_after` what it has now (in a dry run, would have). They are left
@@ -612,6 +619,7 @@ toft dataset doctor --repair
 
 - The repair never changes a folder, a table or a live contract. It looks at each thing
   again first and leaves one that changed (`left as it is`); one that fails is
+| `DAY_OUT_OF_RANGE` (`--deep`) | a table has a day before 0001-01-01 or after 9999-12-31, which Python and deltalake can't take. toft reads the table all the same | none: its hint has the write that puts the first or the last day in its place |
   `REPAIR_FAILED`, and the rest are still repaired.
 - A lake in the trash is no finding, and nothing of it is repaired: its restore brings its tables back
   to their notes, contracts and artifacts. A note says how many wait for it, with the command that

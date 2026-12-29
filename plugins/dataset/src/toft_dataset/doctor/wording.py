@@ -6,13 +6,19 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import replace
+from typing import TYPE_CHECKING
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.shell import quoted
+from toft.core.sql import ident
 from toft.dispatch import DoctorNote
 from toft.dispatch.fetch import LAKE_TABLE
 from toft_dataset import refs
 from toft_dataset.doctor.lakes import Finding, ReadLake, TrashedLake
+
+if TYPE_CHECKING:
+    from toft_dataset.types.delta.tables import FarDays
 
 DEEP = "toft dataset doctor --deep"
 
@@ -97,6 +103,23 @@ def bad_table(name: str, failed: HandlerError) -> Issue:
     whole = failed.category in (ErrorCategory.RESOURCE, ErrorCategory.PERMISSION)
     drop = "" if whole else f" With no backup, drop it to the trash: toft dataset drop {name}"
     return Issue("BAD_TABLE", failed.message, f"{failed.hint}{drop}")
+
+
+def far_days(name: str, columns: Sequence[FarDays]) -> Issue:
+    """What `looked_into` found in table `name`, and the write that mends it."""
+    where = " and ".join(f"{c.column} {' and '.join(c.sides)}" for c in columns)
+    return Issue(
+        "DAY_OUT_OF_RANGE",
+        f"{name} has a day that no calendar has: {where}",
+        "toft reads the table, but looks into each of its files, and a program that reads it by "
+        "deltalake or Python may fail. Put the first or the last day there is in its place: toft "
+        f"dataset fetch-all --sql {quoted(_mending(name, columns))} --to {name} --mode overwrite",
+    )
+
+
+def _mending(name: str, columns: Sequence[FarDays]) -> str:
+    kept = ", ".join(f"{column.kept} as {ident(column.column)}" for column in columns)
+    return f"select * replace ({kept}) from {'.'.join(map(ident, name.split('.')))}"
 
 
 def not_opened(count: int) -> DoctorNote:

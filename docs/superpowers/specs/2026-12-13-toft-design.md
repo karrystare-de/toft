@@ -5775,7 +5775,9 @@ The dataset doctor and `inspect_tables` (ruling A8b: `toft doctor` stays cheap a
   `inspect_tables` keeps `lake`, `tables`, `opened`. `BAD_TABLE` has the message
   and the hint of a read of the table (`TABLE_UNREADABLE`, or `TABLE_NOT_FOUND` for a log with no
   version), never deltalake's (it can hold paths and values); each data file is looked for, and
-  none opened.
+  none opened. *(2026-12-30, ticket 99)* A table that has a day before 0001-01-01 or after
+  9999-12-31 is `DAY_OUT_OF_RANGE`, with the column and the write that mends it. toft reads such a
+  table without the log's smallest and largest values, which deltalake can't take.
 - **A narrowed run.** `lake=ALIAS` (`LAKE_NOT_FOUND` with did-you-mean otherwise) checks that
   lake's folder and keeps the catalog and artifact findings of its scope id; a finding of a
   lake that is gone shows only in a run of every lake.
@@ -6196,6 +6198,12 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
     - A null in a column the table requires is `NULL_IN_REQUIRED_COLUMN` (INVALID_INPUT),
       naming the column and how many rows have none. The count covers a whole Table, but
       only "at least" for a reader, which is read a batch at a time. Hint "Fill or drop the
+    - *(2026-12-30, ticket 99)* A day or a moment before 0001-01-01 or after 9999-12-31 is
+      `VALUE_DOES_NOT_FIT` too, wherever it stands in a column: "valid_to (date32[day]) has a day
+      after 9999-12-31, which a lake table can't give back; nothing was written to <table>", with
+      SQL in the hint that puts the last day there is in its place and leaves a null. deltalake
+      writes such a day, and then can't read the statistics of the whole table; Python has no
+      value for a moment that far either.
       rows with no <column>, or replace the table with --mode overwrite.". *(Final fix:)* So is
       a null in a field the table requires inside a struct, at any depth through structs,
       counted only where every struct on the way is there, and named by its path ("sales.t's

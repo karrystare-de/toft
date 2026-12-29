@@ -175,13 +175,42 @@ def stats(found: Located, *, spill: ScopedPath) -> tuple[Version, list[dict[str,
         version = Version(read.version, tables.version_id(read))
         with _blaming(read):
             try:
-                cursor = con.execute(f"SUMMARIZE SELECT * FROM {ident(DATA)}")
-                names = [d[0] for d in cursor.description]
-                summary = [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+                summary = _summary(db, con)
                 nulls = _null_counts(con, [c["column_name"] for c in summary])
             except (db.Error, pa.ArrowException, OSError) as exc:
                 raise sql_error(exc, "") from None
         return version, core_rules.json_safe([_column(c, nulls) for c in summary])
+
+
+def _summary(db: Any, con: Connection) -> list[dict[str, Any]]:
+    """SUMMARIZE's rows. It takes the average of a date in nanoseconds, which end in 2262 and begin
+    in 1677, and fails for the usual open end, 9999-12-31: then each date is summarized as the
+    moment it begins, and said as a date again."""
+
+    def summarized(rows: str) -> list[dict[str, Any]]:
+        cursor = con.execute(f"SUMMARIZE {rows}")
+        names = [d[0] for d in cursor.description]
+        return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+
+    every = f"SELECT * FROM {ident(DATA)}"
+    try:
+        return summarized(every)
+    except db.ConversionException:
+        kinds = con.execute(f"DESCRIBE {every}").fetchall()
+        dates = {name for name, kind, *_ in kinds if kind == "DATE"}
+        if not dates:
+            raise
+    moments = ", ".join(f"{ident(d)}::TIMESTAMP AS {ident(d)}" for d in sorted(dates))
+    found = summarized(f"SELECT * REPLACE ({moments}) FROM {ident(DATA)}")
+    for column in found:
+        if column["column_name"] in dates:
+            days = {k: _TIME.sub("", column[k]) for k in _OF_DATES if column[k] is not None}
+            column |= {"column_type": "DATE", **days}
+    return found
+
+
+_TIME = re.compile(r" [0-9:.]+$")  # the time of a moment's text
+_OF_DATES = ("min", "max", "q25", "q50", "q75")  # what SUMMARIZE says of a date as a date
 
 
 def _null_counts(con: Connection, columns: Sequence[str]) -> dict[str, int]:

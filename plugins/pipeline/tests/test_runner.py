@@ -131,6 +131,20 @@ def test_a_merge_s_contract_and_keys_are_the_step_s_errors(lakes):
     assert "note" in error.message and MARKER not in json.dumps(res.to_dict(), default=str)
 
 
+@pytest.mark.parametrize("target", [write(), write(mode="overwrite"), merge("id")])
+def test_a_day_after_the_last_is_refused_and_the_hint_s_sql_keeps_it(lakes, target):
+    """One day more than an open end, and the table could not be read again."""
+    ok(run(lakes, LAKE, BIG, write()))
+    made = "SELECT * REPLACE ({} AS day) FROM input"
+    later = ("sql", {"query": made.format("DATE '9999-12-31' + 1")})
+    for dry_run in (True, False):
+        e = refused(run(lakes, LAKE, BIG, later, target, dry_run=dry_run), "VALUE_DOES_NOT_FIT")
+        assert e.message.startswith("step `s4` (write): day (")
+    assert ids(lakes, "sales.big") == [3, 4, 5]
+    kept = ("sql", {"query": made.format(e.hint.split("`")[1])})
+    ok(run(lakes, LAKE, BIG, later, kept, target))
+
+
 def test_the_readme_s_document_runs_as_it_is_written(lakes):
     """And gives the report the README says it does, its seconds and the version's id aside."""
     text = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")

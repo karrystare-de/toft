@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import ExecutionResult
+from toft.core.errors import HandlerError
 from toft.dispatch import Outcome, Request, refuse_changes
 from toft_dataset import refs
 from toft_dataset.doctor import wording
@@ -142,7 +143,8 @@ class InspectTables(DatasetHandler):
     """Open each table of a lake with deltalake, for dataset.doctor --deep.
 
     A table it can't open, or that has a data file missing or of another size, is BAD_TABLE:
-    what a read of the table would say. No data file is opened."""
+    what a read of the table would say. One with a day that no calendar has is
+    DAY_OUT_OF_RANGE. No data file is opened."""
 
     name = "dataset.inspect_tables"
     params_cls = InspectParams
@@ -165,14 +167,19 @@ class InspectTables(DatasetHandler):
                 warnings=(wording.inspect_failed(alias, scope, type(exc).__name__),),
                 metrics={"tables": 0, "opened": 0},
             )
-        bad = []
+        found = []
+        opened = 0
         for name in names:
-            failed = delta_engine().unreadable(lake.table(name))
-            if failed is not None:
-                bad.append(wording.bad_table(f"{alias}.{name}", failed))
-        opened = len(names) - len(bad)
+            table = f"{alias}.{name}"
+            seen = delta_engine().looked_into(lake.table(name))
+            if isinstance(seen, HandlerError):
+                found.append(wording.bad_table(table, seen))
+                continue
+            opened += 1
+            if seen:
+                found.append(wording.far_days(table, seen))
         return Outcome(
             report={"lake": alias, "tables": len(names), "opened": opened},
-            warnings=tuple(bad),
+            warnings=tuple(found),
             metrics={"tables": len(names), "opened": opened},
         )
