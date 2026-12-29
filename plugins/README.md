@@ -403,7 +403,7 @@ class BoxErrors(HttpErrors):
     less = "Ask for fewer files (--name 'a*')"
 
     def status_refused(self, place, status, *, login):
-        said = f"profile {self.profile!r}: the box answered {place} with {status_text(status)}"
+        said = f"with profile {self.profile!r}, the box answered {place} with {status_text(status)}"
         return HandlerError(ErrorCategory.EXTERNAL, "BOX_FAILED", said, "Run it again later.")
 
 

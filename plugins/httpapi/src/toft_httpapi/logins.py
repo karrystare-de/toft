@@ -184,7 +184,7 @@ def _token_refused(profile: str) -> Callable[[NoToken], HandlerError]:
         return HandlerError(
             ErrorCategory.PERMISSION,
             "TOKEN_REFUSED",
-            f"profile {profile!r}: {TokenAccess.PLACE} {answer.why}",
+            f"with profile {profile!r}, {TokenAccess.PLACE} {answer.why}",
             f"Check its login_url, client_id and scope (toft vault show {name}), then give its "
             f"client secret again: toft vault edit {name} --secret -",
         )

@@ -7,6 +7,7 @@ unchanged, with a name put in for what is filled in when it is said."""
 from __future__ import annotations
 
 import ast
+import re
 from collections.abc import Iterator
 from itertools import product
 
@@ -14,7 +15,12 @@ from toft.core.redact import redact
 
 from .test_every_hint import sources
 
-FILLED = "erp-prod-7"  # a profile's name, a folder, a command's end: what no rule takes for a word
+FILLED = "\ue000"  # where something is filled in when the text is said
+PLAIN = "erp-prod-7"  # a profile's name, a folder, a command's end: what no rule takes for a word
+# Names that people give to a login, after which a `:` or a `=` hides the next word. Put in where a
+# text names one: "profile api-token: `port` is kept as ..." stood in run history without the port.
+LOGINS = ("api-token", "my-password")
+NAMES_A_LOGIN = re.compile(rf"(\b(?:profiles?|logins?|vault [a-z]+) ['\"`]?){FILLED}")
 SQL = "a statement, which nobody is shown"
 HEADER = "what is sent to the server: the scrubber hides it on purpose, wherever it is said"
 FILE = "a line of a project's .gitignore, which no answer holds"
@@ -74,9 +80,15 @@ def is_operation(node: ast.ClassDef) -> bool:
     return "params_cls" in {ast.unparse(target) for target in named}
 
 
+def with_names(text: str) -> Iterator[str]:
+    """`text` as it is said, with a name in each place that is filled in."""
+    for login in (PLAIN, *LOGINS) if NAMES_A_LOGIN.search(text) else (PLAIN,):
+        yield NAMES_A_LOGIN.sub(rf"\g<1>{login}", text).replace(FILLED, PLAIN)
+
+
 def spoilt() -> Iterator[tuple[str, int, str, str]]:
     for file, module in sources().items():
-        for line, text in texts(module):
+        for line, text in ((n, each) for n, one in texts(module) for each in with_names(one)):
             # one word is no sentence: an address with its token, a pattern
             if " " in text and (left := redact(text)) != text:
                 yield file, line, text, left
@@ -102,11 +114,27 @@ fixes = "; ".join(names)
 raise Refused(f"Set each one's secret: {fixes}" + (" (and so on)" if more else ""))
 hint = f"Give it {'its secret: ' if one else 'nothing'}{name}"
 """
-    spoken = {text for _, text in texts(ast.parse(source))}
+    spoken = {each for _, text in texts(ast.parse(source)) for each in with_names(text)}
     assert {
-        f"Set each one's secret: {FILLED} (and so on)",
-        f"Set each one's secret: {FILLED}",
-        f"Give it its secret: {FILLED}",
-        f"Give it nothing{FILLED}",
+        f"Set each one's secret: {PLAIN} (and so on)",
+        f"Set each one's secret: {PLAIN}",
+        f"Give it its secret: {PLAIN}",
+        f"Give it nothing{PLAIN}",
     } <= spoken
     assert sum(redact(text) != text for text in spoken) == 3
+
+
+def test_a_login_that_is_named_as_a_secret_is_named_where_a_text_says_so():
+    source = """
+said = f"profile {name!r}: {why}"
+said = f"with profile {name!r}, {why}"
+hint = f"See it (toft vault show {word(name)}: `login`), for {scope}: {why}"
+"""
+    spoken = {each for _, text in texts(ast.parse(source)) for each in with_names(text)}
+    left = {redact(text) for text in spoken if redact(text) != text}
+    assert left == {
+        "profile api-token: <redacted>",
+        "profile my-password: <redacted>",
+        f"See it (toft vault show api-token: `<redacted>`), for {PLAIN}: {PLAIN}",
+        f"See it (toft vault show my-password: `<redacted>`), for {PLAIN}: {PLAIN}",
+    }

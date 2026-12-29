@@ -339,7 +339,9 @@ class Import(VaultHandler):
         """What is odd of the settings that `step` brings in (`odd_settings`), said of the name it
         has here: the file's may be the name of another profile, which its command would change."""
         told = self.odd_settings(step.name, step.entry.platform, step.entry.settings)
-        return [replace(one, message=f"profile {step.name}: {one.message}") for one in told]
+        return [
+            replace(one, message=f"profile {step.name} needs a look: {one.message}") for one in told
+        ]
 
     def carrying(self, cat: VaultCatalog, step: _Step) -> _Step:
         """`step`, marked `carries` when it replaces a profile that has a secret with an entry

@@ -323,8 +323,9 @@ def test_an_import_takes_a_profile_with_a_setting_there_is_not_and_says_so(tmp_p
             done = s.dispatch("vault.import", dry_run=dry_run, **given)
             ok(done)
             (warning,) = done.warnings
-            assert "profile wh: `username`" in warning.message and "Did you mean `user`?" in (
-                warning.hint or ""
+            assert (
+                "profile wh needs a look: `username`" in warning.message
+                and "Did you mean `user`?" in (warning.hint or "")
             )
         kept = ok(s.dispatch("vault.show", name="wh"))
         assert kept["settings"] == {"username": "sam"} and kept["has_secret"]
@@ -359,7 +360,7 @@ def test_what_an_import_says_of_a_renamed_profile_is_said_of_the_one_that_came(
         assert ok(done)["renamed"] == [{"from": "wh", "to": "wh-3"}]
         (warning,) = done.warnings
         said = f"{warning.message} {warning.hint}"
-        assert warning.message.startswith("profile wh-3: ") and command in said
+        assert warning.message.startswith("profile wh-3 needs a look: ") and command in said
         assert set(re.findall(r"\bwh(?:-\d)?\b", said)) == {"wh-3"}
         # nobody chose yet what to do with it: the one of its name is the good one
         asked = s.dispatch("vault.import", path=path, passphrase=PASSPHRASE, dry_run=True)
@@ -378,7 +379,10 @@ def test_an_import_brings_a_setting_in_as_the_text_or_the_number_that_it_is(tmp_
         done = s.dispatch("vault.import", path=path, passphrase=PASSPHRASE)
         ok(done)
         (warning,) = done.warnings
-        assert warning.code == "SETTINGS_INVALID" and "profile odd: `port`" in warning.message
+        assert (
+            warning.code == "SETTINGS_INVALID"
+            and "profile odd needs a look: `port`" in warning.message
+        )
         assert "toft vault edit odd --settings port=VALUE" in (warning.hint or "")
         assert "abc" not in warning.message + (warning.hint or "")
         kept = {"host": "2026", "user": "1234"}

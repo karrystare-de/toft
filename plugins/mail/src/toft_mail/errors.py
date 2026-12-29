@@ -36,7 +36,7 @@ def sign_in_required(profile: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.PERMISSION,
         "SIGN_IN_REQUIRED",
-        f"profile {profile!r}: nobody has signed in to its mailbox yet, and a call never asks",
+        f"with profile {profile!r}, nobody has signed in to its mailbox yet, and a call never asks",
         "Sign in once, in a browser, and keep what comes of it as the profile's secret, with "
         f"toft vault edit {word(profile)} --secret -. {_SIGN_IN}",
     )
@@ -45,7 +45,7 @@ def sign_in_required(profile: str) -> HandlerError:
 def token_refused(profile: str, login: LoginKind, answer: NoToken) -> HandlerError:
     """The error for a sign-in Entra ID refused, by OAuth's own word for why."""
     name = word(profile)
-    said = f"profile {profile!r}: {TokenAccess.PLACE} {answer.why}"
+    said = f"with profile {profile!r}, {TokenAccess.PLACE} {answer.why}"
     over = ("invalid_grant", "interaction_required", "login_required", "consent_required")
     if login is LoginKind.OAUTH_DEVICE and answer.error in over:
         return HandlerError(
@@ -75,7 +75,7 @@ def password_refused(profile: str, server: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.PERMISSION,
         "AUTH_FAILED",
-        f"profile {profile!r}: {server} did not accept its user and password",
+        f"with profile {profile!r}, {server} did not accept its user and password",
         f"Check `user` (toft vault show {name}; DOMAIN\\USER as a rule), then give the password "
         f"again: toft vault edit {name} --secret -. A server that takes no NTLM login refuses "
         "every one: its administrator must allow NTLM on Exchange Web Services.",
@@ -118,8 +118,8 @@ class MailErrors(HttpErrors):
     def list_too_long(self, config: MailConfig) -> HandlerError:
         return outside(
             "LIST_TOO_LONG",
-            f"profile {self.profile!r}: finding the messages took longer than {config.max_list_s} "
-            "seconds",
+            f"with profile {self.profile!r}, finding the messages took longer than "
+            f"{config.max_list_s} seconds",
             f"{self.less}, or raise the mail config's `max_list_s`.",
         )
 
@@ -127,8 +127,8 @@ class MailErrors(HttpErrors):
         """PAGE_LOOP: a page the server had given before, or more than any mailbox has."""
         return outside(
             "PAGE_LOOP",
-            f"profile {self.profile!r}: the server gives page after page of {place}, and never "
-            "the last",
+            f"with profile {self.profile!r}, the server gives page after page of {place}, and "
+            "never the last",
             self._again("Run it again; it may be over by then."),
         )
 
@@ -149,7 +149,7 @@ class GraphErrors(MailErrors):
         self._settings = settings
 
     def status_refused(self, place: str, status: int, *, login: bool) -> HandlerError:
-        said = f"profile {self.profile!r}: {self.server} answered the request for "
+        said = f"with profile {self.profile!r}, {self.server} answered the request for "
         said += f"{place} with {status_text(status)}"
         if status in (401, 403):
             return _access_denied(self.profile, self._settings, said)
@@ -186,14 +186,14 @@ class EwsErrors(MailErrors):
     setting = "server"
 
     def status_refused(self, place: str, status: int, *, login: bool) -> HandlerError:
-        said = f"profile {self.profile!r}: {self.server} answered the request for "
+        said = f"with profile {self.profile!r}, {self.server} answered the request for "
         said += f"{place} with {status_text(status)}"
         show = f"toft vault show {word(self.profile)}"
         if status == 403:
             return HandlerError(
                 ErrorCategory.PERMISSION,
                 "ACCESS_DENIED",
-                f"profile {self.profile!r}: {self.server} does not let its user see {place}",
+                f"with profile {self.profile!r}, {self.server} does not let its user see {place}",
                 "Ask your Exchange administrator for exactly this: Exchange Web Services turned "
                 "on for the user, and, for a mailbox that is not the user's own, full access to "
                 f"it. See which: {show}.",
@@ -201,7 +201,7 @@ class EwsErrors(MailErrors):
         if status == 429:
             return outside(
                 "RATE_LIMITED",
-                f"profile {self.profile!r}: {self.server} takes no more requests of its user "
+                f"with profile {self.profile!r}, {self.server} takes no more requests of its user "
                 "for now",
                 self._again("Run it again in a few minutes."),
             )
@@ -219,7 +219,7 @@ class EwsErrors(MailErrors):
     def redirected(self, place: str, status: int, method: str) -> HandlerError:
         return outside(
             "REDIRECTED",
-            f"profile {self.profile!r}: {self.server} sent the request for {place} to another "
+            f"with profile {self.profile!r}, {self.server} sent the request for {place} to another "
             f"address ({status_text(status)}), and the login does not follow it",
             "Give the host that answers for the mailbox itself, which your Exchange "
             f"administrator knows: toft vault edit {word(self.profile)} --settings server=HOST. "
@@ -234,7 +234,7 @@ def mailbox_not_found(profile: str, server: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.NOT_FOUND,
         "MAILBOX_NOT_FOUND",
-        f"profile {profile!r}: {server} has no such mailbox, or it is none it can open (one "
+        f"with profile {profile!r}, {server} has no such mailbox, or it is none it can open (one "
         "still on your own servers, or a person with no mailbox)",
         f"Check `mailbox` (toft vault show {word(profile)}): its whole address, "
         "NAME@EXAMPLE.COM. A mailbox on your own Exchange servers is a profile on platform ews.",
@@ -246,7 +246,7 @@ def own_mailbox_not_found(profile: str, server: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.NOT_FOUND,
         "MAILBOX_NOT_FOUND",
-        f"profile {profile!r}: {server} has no such mailbox, or does not let its user open it",
+        f"with profile {profile!r}, {server} has no such mailbox, or does not let its user open it",
         f"Check `mailbox` (toft vault show {word(profile)}): its whole address, "
         "NAME@EXAMPLE.COM. For a mailbox that is not the user's own, ask your Exchange "
         "administrator for full access to it. One moved to Exchange Online is a profile on "
@@ -258,7 +258,7 @@ def own_not_found(profile: str, place: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.NOT_FOUND,
         "MAIL_NOT_FOUND",
-        f"profile {profile!r}: the Exchange server no longer has {place}",
+        f"with profile {profile!r}, the Exchange server no longer has {place}",
         "It may have been moved or deleted meanwhile: list the messages again (toft mail list "
         f"{word(profile)}).",
     )
@@ -275,7 +275,7 @@ def folder_not_found(
     return HandlerError(
         ErrorCategory.NOT_FOUND,
         "FOLDER_NOT_FOUND",
-        f"profile {profile!r}: there is no folder `{asked}` {where}",
+        f"with profile {profile!r}, there is no folder `{asked}` {where}",
         " ".join(p for p in (near, held, "A folder in another is named by its path: "
                                          "--folder Inbox/Invoices.") if p),
     )  # fmt: skip
@@ -285,7 +285,7 @@ def too_many_folders(profile: str, there: str, most: int) -> HandlerError:
     where = f"`{there}`" if there else "the mailbox's top"
     return outside(
         "TOO_MANY_FOLDERS",
-        f"profile {profile!r}: {where} holds more than {most:_} folders",
+        f"with profile {profile!r}, {where} holds more than {most:_} folders",
         "Move the messages wanted into a folder of the Inbox, and name that one: --folder "
         "Inbox/Invoices.",
     )
@@ -303,7 +303,7 @@ def messages_not_found(profile: str, folder: str, labels: Sequence[str]) -> Hand
     return HandlerError(
         ErrorCategory.NOT_FOUND,
         "MESSAGE_NOT_FOUND",
-        f"profile {profile!r}: `{folder}` holds no message {listed(labels)}",
+        f"with profile {profile!r}, `{folder}` holds no message {listed(labels)}",
         "A message is looked for in one folder: name the one it is in now (--folder). See what "
         f"is there: toft mail list {word(profile)} --folder {word(folder)}.",
     )
@@ -312,7 +312,7 @@ def messages_not_found(profile: str, folder: str, labels: Sequence[str]) -> Hand
 def too_many_messages(profile: str, folder: str, most: int, fewer: str) -> HandlerError:
     return outside(
         "TOO_MANY_MESSAGES",
-        f"profile {profile!r}: `{folder}` holds more than {most:_} messages to look through",
+        f"with profile {profile!r}, `{folder}` holds more than {most:_} messages to look through",
         f"{fewer}, or raise the mail config's `max_messages`.",
     )
 
@@ -321,7 +321,7 @@ def unreadable(profile: str, place: str, why: str) -> HandlerError:
     """ANSWER_UNREADABLE: an answer that is not what the server's own documentation says."""
     return outside(
         "ANSWER_UNREADABLE",
-        f"profile {profile!r}: the answer with {place} {why}",
+        f"with profile {profile!r}, the answer with {place} {why}",
         f"Check the profile's address (toft vault show {word(profile)}): something else than "
         "Exchange may answer there. Then run it again.",
     )
@@ -333,7 +333,7 @@ def unreadable(profile: str, place: str, why: str) -> HandlerError:
 def too_many_attachments(profile: str, message: str, most: int) -> HandlerError:
     return outside(
         "TOO_MANY_ATTACHMENTS",
-        f"profile {profile!r}: message {message} has more than {most:_} attachments",
+        f"with profile {profile!r}, message {message} has more than {most:_} attachments",
         "Save the ones wanted from the message itself, in Outlook.",
     )
 
@@ -342,7 +342,7 @@ def too_many_found(profile: str, most: int) -> HandlerError:
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "TOO_MANY_FILES",
-        f"profile {profile!r}: the messages hold more than {most:_} files",
+        f"with profile {profile!r}, the messages hold more than {most:_} files",
         "Take fewer: --since 30d, --query 'invoice acme' or --attachment '*.csv'.",
     )
 
@@ -350,7 +350,7 @@ def too_many_found(profile: str, most: int) -> HandlerError:
 def file_too_slow(profile: str, name: str, config: MailConfig) -> HandlerError:
     return outside(
         "FILE_TOO_SLOW",
-        f"profile {profile!r}: {name} took longer than {config.max_file_s} seconds to come",
+        f"with profile {profile!r}, {name} took longer than {config.max_file_s} seconds to come",
         "Run it again; for a file that large, raise the mail config's `max_file_s`.",
     )
 
@@ -360,7 +360,8 @@ def too_much(profile: str, name: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "TOO_MUCH_DATA",
-        f"profile {profile!r}: with {name} the files come to more than one download brings",
+        f"with profile {profile!r}, the files come to more than one download brings, {name} with "
+        "them",
         "Take fewer (--messages, --attachment '*.csv'), or raise the mail config's "
         "`max_download_bytes`.",
     )
@@ -373,7 +374,7 @@ def exchange_failed(profile: str, place: str, name: str) -> HandlerError:
     """EXCHANGE_ERROR: a failure Exchange has a name for, which is no word of its own."""
     return outside(
         "EXCHANGE_ERROR",
-        f"profile {profile!r}: the Exchange server could not give {place} ({name})",
+        f"with profile {profile!r}, the Exchange server could not give {place} ({name})",
         "Run it again in a few minutes. If it goes on, tell your Exchange administrator that "
         "name: Microsoft's documentation of Exchange Web Services says what it means.",
     )
@@ -385,8 +386,8 @@ def driver_unfamiliar(profile: str, version: str, name: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.UNSUPPORTED,
         "DRIVER_NOT_SUPPORTED",
-        f"profile {profile!r}: toft can't hold exchangelib {version} to reading the mailbox, and "
-        f"takes nothing from it ({name})",
+        f"with profile {profile!r}, toft can't hold exchangelib {version} to reading the mailbox, "
+        f"and takes nothing from it ({name})",
         f"toft is tested with exchangelib {EXCHANGELIB}: give the runtime that one (toft "
         f"runtimes install NAME --package {word(tested)}).",
     )

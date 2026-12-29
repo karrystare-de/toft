@@ -215,7 +215,13 @@ class RestoreSecrets(StoreHandler):
                     if there == entry.secret:
                         had.append(row.name)
                 except HandlerError as exc:
-                    errors.append(Issue(exc.code, f"{row.name}: {exc.message}", exc.hint))
+                    errors.append(
+                        Issue(
+                            exc.code,
+                            f"profile {row.name} was not restored: {exc.message}",
+                            exc.hint,
+                        )
+                    )
                     continue
                 if not row.has_secret and not dry_run:
                     cat.update(row.id, has_secret=True)

@@ -31,7 +31,7 @@ class Finding:
     def issue(self) -> Issue:
         if self.profile is None:
             return Issue(self.code, self.why, self.fix)
-        return Issue(self.code, f"profile {self.profile}: {self.why}", self.fix)
+        return Issue(self.code, f"profile {self.profile} needs a look: {self.why}", self.fix)
 
 
 class Doctor(ProfileHandler):

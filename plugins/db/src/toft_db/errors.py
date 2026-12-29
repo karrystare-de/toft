@@ -65,7 +65,7 @@ def refused(kind: Refusal, profile: str, code: str | None, why: str) -> HandlerE
         return HandlerError(
             ErrorCategory.PERMISSION,
             "LOGIN_FAILED",
-            f"the database refused the login of profile {profile!r}: {said}",
+            f"the database refused the login of profile {profile!r}, and said: {said}",
             f"Check the user in its settings (toft vault show {word(profile)}), then give its "
             f"password again: {edit} --secret -",
         )
