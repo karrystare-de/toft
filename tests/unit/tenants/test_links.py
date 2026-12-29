@@ -30,7 +30,24 @@ from toft.tenants.links import Unlinked, linked_back, links_of, unlinked
         ("[[a|]] [[a| ]]", Unlinked("a| a|", links=2)),
         (r"[[a \[b\] \| c]]", Unlinked("a [b] | c", links=1)),
         ("[[ personal:a|b]]", Unlinked("[[a|b]]")),
+        # in a table's row, `\|` starts the words, and a bar in the copy would start a cell
+        (
+            r"""| x | [[Order rules\|the rules]] |
+| - | - |
+| [[a\|b]] | [[c]] |""",
+            Unlinked(
+                """| x | the rules |
+| - | - |
+| b | c |""",
+                links=3,
+            ),
+        ),
+        (
+            "a | b\n- | -\n" r"[[c\|d \| e]] | [[f\|]]" "\n",
+            Unlinked("a | b\n- | -\n" r"d \| e | f\|" "\n", links=2),
+        ),
         (r"\[[a]] and \\[[b]]", Unlinked(r"\[[a]] and \\b", links=1)),
+        (r"a \| [[c\|d]]", Unlinked(r"a \| c|d", links=1)),  # no cell ends there
         # what another reader takes for code stays as it is
         ("\t[[a]]\n\n    [[b]]\n", Unlinked("\t[[a]]\n\n    [[b]]\n")),
     ],

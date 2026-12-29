@@ -13,7 +13,8 @@ new. A file has one schema, `main`; DDL is the SQL SQLite keeps for each object.
 A query's rows (`SqliteRows`) are typed by what the rows hold, as SQLite keeps any value in
 any column: the query is read once first for each column's storage classes, so it runs
 twice. Integers are int64, integers and reals float64, text text, blobs bytes; a column of
-mixed classes is read as text (SQLITE_MIXED_TYPES).
+mixed classes, or of reals and an integer that a float would round, is read as text
+(SQLITE_MIXED_TYPES).
 
 A text SQLite cannot read is told by its line and its word (`refused.py`).
 
@@ -238,6 +239,8 @@ class SqliteRows:
         for name, classes in zip(names, seen or [None] * len(names), strict=True):
             kinds = set((classes or "").split(",")) - {"", "null"}
             kind, as_text = _kind(pa, kinds)
+            if kind == pa.float64() and "integer" in kinds and self._rounds(name, scanned):
+                kind = None
             if kind is None:
                 kind, as_text = pa.large_string(), True
                 warnings.append(_mixed(name, kinds))
@@ -245,6 +248,14 @@ class SqliteRows:
             select.append(f"CAST({q} AS TEXT) AS {q}" if as_text else q)
             columns.append(arrow.ResultColumn(name, kind, float if kind == pa.float64() else None))
         return f"SELECT {', '.join(select)} FROM {source}", columns
+
+    def _rounds(self, name: str, source: str) -> bool:
+        """Whether an integer of the column is past 2**53, where a float skips some."""
+        assert self._conn is not None
+        q = _quoted(name)
+        far = f"typeof({q}) = 'integer' AND {q} NOT BETWEEN -{2**53} AND {2**53}"
+        sql = f"SELECT EXISTS (SELECT 1 FROM {source} WHERE {far})"
+        return bool(self._conn.execute(sql, self._binds).fetchone()[0])
 
 
 def _kind(pa: Any, kinds: set[str]) -> tuple[Any, bool]:
@@ -263,9 +274,12 @@ def _kind(pa: Any, kinds: set[str]) -> tuple[Any, bool]:
 
 
 def _mixed(name: str, kinds: set[str]) -> Issue:
+    holds = f"{', '.join(sorted(kinds))} values"
+    if kinds == {"integer", "real"}:
+        holds = "fractions, and whole numbers that a float would round"
     return Issue(
         "SQLITE_MIXED_TYPES",
-        f"{name}: holds {', '.join(sorted(kinds))} values, so it is read as text",
+        f"{name}: holds {holds}, so it is read as text",
         f"Cast it in the query to the type you want, e.g. CAST({name} AS REAL).",
     )
 

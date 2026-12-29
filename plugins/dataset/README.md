@@ -593,6 +593,7 @@ toft dataset doctor --repair
 | `CONTRACT_UNREADABLE` | the stored contract is damaged: every write is refused | none: set it again, or `--clear` it |
 | `CONTRACT_RULE_CONSTANT` | an `expect` rule of the contract names no column, so it lets every write through, or none | none: `toft dataset show TABLE` says what to write, then set the contract again |
 | `ARTIFACT_TRASH_GONE` | a dropped table's archived artifact, and its trash item is gone | removes it |
+| `ARTIFACT_STILL_ARCHIVED` | a table is there, and its artifact is archived: a restore was cut short | makes it active again, with its tags, description and links |
 | `ALIAS_ORPHAN` | an artifact named after an alias its lake no longer has | renames it to its table; archives it when there is none |
 | `ALIAS_ORPHAN_AMBIGUOUS` | the same, and two lakes could be its own | none |
 | `BAD_TABLE` (`--deep`) | what a read of the table would say: its Delta log can't be read, or a data file is missing or of another size (see "A table whose files were changed"). No data file is opened | none: do what the hint says |

@@ -24,7 +24,7 @@ from toft.api import (
 )
 from toft.cli.flags import flag
 from toft.contracts import ExecutionResult, Issue, Status
-from toft.core.arrow import lengths_said
+from toft.core.arrow import as_text, lengths_said
 from toft.core.errors import ErrorCategory
 from toft.core.params import FieldInfo
 
@@ -174,7 +174,7 @@ def for_people(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
 def json_text(data: Any) -> str:
     """What `--json` prints: strict JSON (`allow_nan=False`), a number JSON cannot hold (NaN,
     infinity) as null, anything else JSON has no type for as its text."""
-    return json.dumps(_finite(data), indent=2, default=str, allow_nan=False)
+    return json.dumps(_finite(data), indent=2, default=as_text, allow_nan=False)
 
 
 def _finite(value: Any) -> Any:

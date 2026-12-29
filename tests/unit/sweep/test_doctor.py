@@ -195,6 +195,13 @@ def a_table_artifact(name: str, status: str, tag: str) -> Callable[[Place], None
     return plant
 
 
+def restored_in_part(at: Place) -> None:
+    """A table that is there, with its only artifact archived by a drop of long ago."""
+    row(at, "artifacts", "UPDATE artifacts SET status = 'archived', archived_because = 'chosen', "
+        "tags = ? WHERE type = 'lake_table' AND name = 'sales.orders'",
+        json.dumps(["trash-" + new_id()]))  # fmt: skip
+
+
 def without_pipelines(at: Place) -> None:
     """Else each that reads the lake is a finding too, as it can't run."""
     for one in at.call("pipeline.list").raise_for_error().report["pipelines"]:
@@ -298,6 +305,7 @@ PLANTS: dict[str, tuple[Plant, ...]] = {
               ("toft dataset doctor --repair",)),
         Plant("ALIAS_ORPHAN", a_table_artifact("nowhere.went", "active", "lake-"),
               ("toft dataset doctor --repair",)),
+        Plant("ARTIFACT_STILL_ARCHIVED", restored_in_part, ("toft dataset doctor --repair",)),
     ),
     "dataset: a lake in the trash": (
         Plant("LAKE_IN_TRASH", trashed_lake, ("toft storage restore {lake_trash}",), note=True),

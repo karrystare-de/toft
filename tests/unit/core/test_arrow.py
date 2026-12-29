@@ -13,6 +13,8 @@ import pytest
 
 from toft.core import arrow
 from toft.core.arrow import (
+    decimal_texts,
+    has_exponent,
     holds,
     inner_types,
     is_list,
@@ -291,3 +293,22 @@ def test_a_value_python_has_no_type_for_is_a_text(which):
 def test_the_values_beside_it_stay_what_they_are():
     column = pa.chunked_array([pa.array([0, None], pa.timestamp("ns")), NO_VALUE["nanoseconds"][0]])
     assert values(column) == [dt.datetime(1970, 1, 1), None, "2023-11-14 22:13:20.000000001"]
+
+
+@pytest.mark.parametrize("scale", [-3, 0, 5, 6, 7, 8, 10, 30])
+def test_each_decimal_has_its_digits_and_those_arrow_writes_with_an_exponent_are_known(scale):
+    """One at a time around the edge, where Arrow begins to write `1E-7`."""
+    given = [
+        0,
+        1,
+        -1,
+        *(sign * (10**n + more) for n in range(1, 26) for more in (-1, 0) for sign in (1, -1)),
+    ]
+    column = pa.array([decimal.Decimal(n).scaleb(-scale) for n in given], pa.decimal128(38, scale))
+    said = pa.compute.cast(column, pa.string()).to_pylist()
+    for n, short in enumerate(said):
+        assert has_exponent(column.slice(n, 1)) is ("E" in short), short
+    texts = [f"{decimal.Decimal(short):f}" for short in said]
+    assert decimal_texts(column).to_pylist() == texts and not any("E" in text for text in texts)
+    gaps = pa.array([None, *column.to_pylist(), None], column.type)
+    assert decimal_texts(gaps).to_pylist() == [None, *texts, None]

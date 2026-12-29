@@ -106,7 +106,9 @@ def test_a_read_with_recording_off_leaves_no_run(commands):
 
 def test_a_command_about_no_tenant_there_is_leaves_no_run_and_makes_nothing(commands):
     assert commands.dispatch("tenant.archive", name="olive").errors[0].code == "TENANT_NOT_FOUND"
-    assert commands.dispatch("tenant.create", name="No Good").errors[0].code == "INVALID_NAME"
+    for bad in ("No Good", "con", "lpt1"):  # Windows' own names look like good ones
+        refused = commands.dispatch("tenant.create", name=bad)
+        assert [e.code for e in refused.errors] == ["INVALID_NAME"] and not refused.warnings
     assert not toft_home().exists()
     commands.dispatch("tenant.create", name="olive").raise_for_error()
     commands.dispatch("tenant.create", name="lotus").raise_for_error()

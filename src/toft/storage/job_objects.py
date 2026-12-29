@@ -9,7 +9,8 @@ moment passes in which it runs, or waits to run, outside it. Windows only.
 - `give(job, process)`: a handle to the job in a process that runs in it, which then lasts as
   long as that process does.
 - `around(process)`: a job object around a process that Python started and that has yet to run
-  (`SUSPENDED`), to end it with what it starts. Closing it ends nothing. `run(process)` lets it run.
+  (`SUSPENDED`), to end it with what it starts, also when this process dies, however it dies.
+  `leave(job)` closes it and ends nothing. `run(process)` lets the process run.
 
 Python's own `CreateProcess` (`subprocess`) knows no job list, and a process that joins a job
 after it was created is outside it until then: whoever created it can die in between.
@@ -110,14 +111,22 @@ def create(name: str | None) -> int:
 
 def around(process: int) -> int:
     """A handle to a new job object with `process` (a handle to it) in it: what it starts from
-    now on is in it too, but what asks to break away, as a job's worker does. OSError when
-    Windows refuses."""
-    job = _made(None, _BREAKAWAY_OK)
+    now on is in it too, but what asks to break away, as a job's worker does. They end when the
+    handle closes by itself, as it does when this process is killed: `leave` closes it otherwise.
+    OSError when Windows refuses."""
+    job = _made(None, _KILL_ON_JOB_CLOSE | _BREAKAWAY_OK)
     if not kernel32().AssignProcessToJobObject(job, process):
         error = _win_error()
         kernel32().CloseHandle(job)
         raise error
     return job
+
+
+def leave(job: int) -> None:
+    """Close `job` (`around`) and end nothing in it: what a program left running when it ended, a
+    server say, goes on as in a terminal."""
+    _limit(job, _BREAKAWAY_OK)
+    kernel32().CloseHandle(job)
 
 
 def run(process: int) -> None:
@@ -134,15 +143,22 @@ def _made(name: str | None, limits: int) -> int:
     job = kernel32().CreateJobObjectW(None, name)
     if not job:
         raise _win_error()
-    info = _ExtendedLimit()
-    info.BasicLimitInformation.LimitFlags = limits
-    if not kernel32().SetInformationJobObject(
-        job, _EXTENDED_LIMIT_INFORMATION, ctypes.byref(info), ctypes.sizeof(info)
-    ):
+    if not _limit(job, limits):
         error = _win_error()
         kernel32().CloseHandle(job)
         raise error
     return int(job)
+
+
+def _limit(job: int, limits: int) -> bool:
+    info = _ExtendedLimit()
+    info.BasicLimitInformation.LimitFlags = limits
+    size = ctypes.sizeof(info)
+    return bool(
+        kernel32().SetInformationJobObject(
+            job, _EXTENDED_LIMIT_INFORMATION, ctypes.byref(info), size
+        )
+    )
 
 
 def start_in(

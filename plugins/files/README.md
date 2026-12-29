@@ -338,9 +338,9 @@ Read as written, a batch at a time. A pattern's files need the same columns and 
 - A batch holds `fetch_size` rows at most, and fewer when the rows are large (as many as
   64 MiB holds, by the bytes the file's metadata declares a row), so `fetch-one` never
   decodes a whole row group.
-- A column chunk over 1 MiB that declares more than 100 times its packed size is
+- A column chunk over 256 MiB that declares more than 100 times its packed size is
   `PARQUET_UNSAFE`, from the metadata, before a page is read: a value of 1 MiB in 1,600 rows
-  zips to 77 KB.
+  zips to 77 KB. toft writes no chunk that large.
 
 ### Excel (`--excel '{...}'`)
 

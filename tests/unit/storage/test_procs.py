@@ -641,6 +641,39 @@ def test_what_a_program_leaves_running_goes_on_as_in_a_terminal(tmp_path, flag):
         time.sleep(0.02)
 
 
+# a stand-in for main: runs PARENT as a program of a project, says what it printed, and is gone
+# without warning once it is told to be
+RUNS = """
+import os, signal, sys
+from toft.storage import procs
+program = procs.Together()
+process = program.start([sys.executable, "-I", "-c", sys.argv[1]], stdout=-1)
+print(process.stdout.readline().decode().strip(), flush=True)
+sys.stdin.readline()
+os.kill(os.getpid(), signal.SIGTERM)
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows has job objects")
+def test_a_program_ends_with_a_main_that_is_killed(tmp_path, process_watch):
+    """A kernel that crashes, say. History says that its call was interrupted, and to run it again:
+    the program must not still be at it, with no window to see it in."""
+    main = subprocess.Popen(
+        [sys.executable, "-c", RUNS, PARENT],
+        cwd=tmp_path, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    )  # fmt: skip
+    try:
+        assert main.stdout is not None
+        watches = [process_watch(int(pid)) for pid in main.stdout.readline().split()]
+        _ticks_after(tmp_path)
+        assert [w.gone_within(0) for w in watches] == [False, False]
+        main.communicate(b"now\n", timeout=WAIT_S)
+        assert main.returncode != 0
+        assert [w.gone_within(WAIT_S) for w in watches] == [True, True]
+    finally:
+        main.kill()
+
+
 def test_a_program_that_was_to_end_before_it_started_ends():
     program = procs.Together()
     program.end()

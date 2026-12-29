@@ -9,6 +9,7 @@ import builtins
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 import pyarrow as pa
 import pytest
@@ -39,8 +40,11 @@ class Probe(FetchHandler):
     source_cls = ProbeParams
 
     def batches(self, params: ProbeParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
-        rows = {params.col: ["x"] * params.n, "f": [float(params.number)] * params.n}
-        schema = pa.schema([(params.col, pa.string()), ("f", pa.float64())])
+        exact = params.number.startswith("exactly ")
+        number = Decimal(params.number.split()[1]) if exact else float(params.number)
+        rows = {params.col: ["x"] * params.n, "f": [number] * params.n}
+        type_ = pa.decimal128(38, 10) if exact else pa.float64()
+        schema = pa.schema([(params.col, pa.string()), ("f", type_)])
         yield pa.RecordBatch.from_pydict(rows, schema=schema)
 
 
@@ -163,8 +167,11 @@ def test_a_column_name_of_an_empty_table_is_escaped_too(run: Run, no_tty):
     assert code == 0 and "\x1b" not in out and out.endswith("f\n(no rows)\n")
 
 
-@pytest.mark.parametrize(("number", "shown"), [("nan", None), ("inf", None), ("-inf", None)])
-def test_json_carries_a_number_json_cannot_hold_as_null(run: Run, number, shown):
+@pytest.mark.parametrize(
+    ("number", "shown"),
+    [("nan", None), ("inf", None), ("-inf", None), ("exactly 0", "0.0000000000")],
+)
+def test_json_has_null_for_a_number_it_cannot_hold_and_a_decimal_s_digits(run: Run, number, shown):
     code, out, _ = run("--json", "probe", "fetch-all", f"--number={number}")
     data = json.loads(out, parse_constant=lambda word: pytest.fail(f"not JSON: {word}"))
     assert code == 0 and data["value"] == [{"c": "x", "f": shown}]

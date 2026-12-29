@@ -15,15 +15,15 @@ from toft.dispatch.fetch import LAKE_TABLE, Ask
 from toft_dataset import manage, refs
 from toft_dataset.doctor import wording
 from toft_dataset.doctor.lakes import Finding, ReadLake, Seen, Trash
-from toft_dataset.doctor.repair import GONE_FOR_GOOD, REPAIR, leaves
+from toft_dataset.doctor.repair import GONE_FOR_GOOD, LEFT, REPAIR, leaves
 
 
 def in_artifacts(
     context: HandlerContext, ask: Ask, lakes: Sequence[ReadLake], trash: Trash
 ) -> list[Finding]:
     """The lake_table artifacts, each list read once (`manage.FIND_LIMIT`, newest change
-    first; DOCTOR_LIST_CUT when it is cut): archived ones whose trash is gone, active ones
-    named after an alias no lake has."""
+    first; DOCTOR_LIST_CUT when it is cut): archived ones whose trash is gone, or whose table is
+    back, active ones named after an alias no lake has."""
     limit = manage.FIND_LIMIT
     found: list[Finding] = []
     listed: dict[str, list[Mapping[str, Any]]] = {}
@@ -32,8 +32,9 @@ def in_artifacts(
         listed[status] = rows["artifacts"]
         if len(listed[status]) >= limit:
             found.append(Finding(wording.cut(status, limit), None))
-    for row in listed["archived"]:
-        found += _dropped(context, row, lakes, trash)
+    back: set[str] = set()  # tables that take one of the archived
+    for row in listed["archived"]:  # newest first, as a restore would take it
+        found += _dropped(context, ask, row, lakes, trash, back)
     claimed: dict[str, str] = {}  # a new name, by the artifact that takes it
     for row in listed["active"]:  # newest first: the newest left behind takes the name
         left = _left_behind(row, lakes)
@@ -43,21 +44,63 @@ def in_artifacts(
 
 
 def _dropped(
-    context: HandlerContext, row: Mapping[str, Any], lakes: Sequence[ReadLake], trash: Trash
+    context: HandlerContext,
+    ask: Ask,
+    row: Mapping[str, Any],
+    lakes: Sequence[ReadLake],
+    trash: Trash,
+    back: set[str],
 ) -> list[Finding]:
-    """ARTIFACT_TRASH_GONE: an archived artifact a drop tagged, none of whose drops' trash
-    items is left (two tags: its restore could not untag the first)."""
+    """An archived artifact a drop tagged, none of whose drops' trash items is left (two tags:
+    its restore could not untag the first). ARTIFACT_STILL_ARCHIVED when its table is there again
+    and has no other: a restore was cut short, or could not change it. Else ARTIFACT_TRASH_GONE."""
     tids = _tagged(row, manage.TRASH_TAG)
     if not tids or any(tid in trash for tid in tids):
         return []
-    aid, what = str(row["id"]), f"{row['id']} ({row['name']})"
+    aid, name, of = str(row["id"]), str(row["name"]), _lakes_of(row, lakes)
+    folder = name.partition(".")[2]
+    homes = [lake for lake in lakes if lake.lake_id in of]
+    seen = [lake.look(folder) for lake in homes]
+    for lake in (lake for lake, here in zip(homes, seen, strict=True) if here is Seen.TABLE):
+        ref = refs.TableRef(lake.alias, folder)
+        if ref.name in back or refs.artifact_id(ask, ref) is not None:
+            continue
+        back.add(ref.name)
+        message = f"table {ref.name} is there, but its artifact {aid} is archived"
+        hint = f"A restore was cut short. {REPAIR} makes it active again."
+        fix = partial(_made_active, context, lake, folder, aid, tids)
+        issue = Issue("ARTIFACT_STILL_ARCHIVED", message, hint)
+        return [Finding(issue, of, f"{aid} ({name})", fix)]
     message = (
-        f"artifact {what} of a dropped table is archived, but its trash item "
+        f"artifact {aid} ({name}) of a dropped table is archived, but its trash item "
         f"{', '.join(tids)} is gone"
     )
-    hint = f"The table can't come back: {REPAIR} removes the artifact."
-    fix = partial(_change, context, "artifacts.remove", "removed", id=aid)
-    return [Finding(Issue("ARTIFACT_TRASH_GONE", message, hint), _lakes_of(row, lakes), what, fix)]
+    if Seen.UNCLEAR in seen:
+        hint = leaves(f"Whether the table is there is not known: {name} can't be read.")
+        return [Finding(Issue("ARTIFACT_TRASH_GONE", message, hint), of)]
+    gone = [lake for lake, here in zip(homes, seen, strict=True) if here is Seen.NONE]
+    why = "The table can't come back" if len(gone) == len(homes) else "Its table has another one"
+    hint = f"{why}: {REPAIR} removes the artifact."
+    fix = partial(_removed, context, gone, folder, aid)
+    return [Finding(Issue("ARTIFACT_TRASH_GONE", message, hint), of, f"{aid} ({name})", fix)]
+
+
+def _made_active(
+    context: HandlerContext, lake: ReadLake, folder: str, aid: str, tids: Sequence[str]
+) -> str:
+    """As the restore would have, unless the table went again meanwhile."""
+    if lake.look_now(folder) is not Seen.TABLE:
+        return LEFT
+    context.dispatch("artifacts.set_status", id=aid, status="active")
+    context.dispatch("artifacts.untag", id=aid, tags=[manage.trash_tag(tid) for tid in tids])
+    return "made active"
+
+
+def _removed(context: HandlerContext, gone: Sequence[ReadLake], folder: str, aid: str) -> str:
+    """For good, unless a table is where none was."""
+    if any(lake.look_now(folder) is not Seen.NONE for lake in gone):
+        return LEFT
+    return _change(context, "artifacts.remove", "removed", id=aid)
 
 
 @dataclass(frozen=True)
