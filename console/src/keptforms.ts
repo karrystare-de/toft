@@ -16,6 +16,9 @@ export interface Kept<T extends object = object> {
   was: Partial<T>
   why: Failure | null
   hid: Hid
+  /** What it went with that is no field of it, as the files that were refused: it goes by itself into no form
+   * that has anything else in it. */
+  with?: readonly string[]
 }
 /** Whether something was typed hidden too, which is not in it: it went with what was `sent`, or it is `gone`. */
 export type Hid = 'sent' | 'gone' | null
@@ -25,7 +28,8 @@ export interface OnItsWay<T extends object = object> { id: symbol; one: Kept<T> 
 export interface Open {
   /** The one that it shows. */
   id: () => symbol
-  isFree: () => boolean
+  /** Whether that one can go in by itself: nothing is typed there, and nothing else is in it. */
+  isFree: (one: Kept) => boolean
   /** Whether it says what that one does, as one that was opened again while it was on its way. */
   shows: (one: Kept) => boolean
   put: (one: Kept) => void
@@ -115,13 +119,13 @@ export function placeOf<T extends object>(key: string, stored?: Stored<T> & { ha
       typedNow.delete(mine)
     },
     /** `one` was sent and refused, and its form shows something else, or is gone. It is where its reader has it
-     * already, typed on or not; else in a form that is open and has nothing in it, or here for who opens it. */
+     * already, typed on or not; else in a form that is open and has nothing else in it, or here for who opens it. */
     back(one: Kept<T>): 'here' | 'kept' {
       const its = forms().findLast((other) => other.id() === one.id || other.shows(one as Kept))
       its?.refuse(one.why)
       if (its) return 'here'
       if (amend(one.id, (kept) => ({ ...kept, why: one.why, hid: kept.hid && 'gone' }))) return 'kept'
-      const free = forms().findLast((other) => other.isFree())
+      const free = forms().findLast((other) => other.isFree(one as Kept))
       free?.put(one as Kept)
       if (free) return 'here'
       if (stored && isEmpty() && !all().length && !forms().length) stored.keep(one.now as T)

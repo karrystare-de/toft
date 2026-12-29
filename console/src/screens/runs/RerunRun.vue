@@ -89,7 +89,7 @@ function started(id: string): void {
   </ConfirmBox>
   <FormBox v-else-if="form && inForm" :title="title" @cancel="emit('done')">
     <p class="muted">
-      <template v-if="isKept">What you typed here before is filled in, and not what it ran with. Nothing starts before you run it.</template>
+      <template v-if="isKept">What it ran with is not filled in here: Start over has that. Nothing starts before you run it.</template>
       <template v-else-if="changed">What it ran with is filled in: change what you like. Nothing starts before you run it.</template>
       <template v-else>The saved params are filled in.</template>{{ ' ' }}
       <template v-if="form.again.length">The record dropped what is marked below, so it is asked for again.</template>

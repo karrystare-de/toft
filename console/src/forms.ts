@@ -27,6 +27,8 @@ export interface Sent {
 }
 /** What a refusal says of a form that was left: `where` is `kept`. */
 export const KEPT = 'What you typed is there when you open the form again.'
+/** The same of some of what went, by their names. */
+export const keptFor = (what: string): string => `What you typed for ${what} is there when you open the form again.`
 /** How a notice says that it was not done, once the form shows something else: `“Plan”` was not `added`. */
 export interface NotDone { what: string; done: string; not?: string }
 /** What came of one: whether it was done, or why not. False: a notice says why already. */
@@ -185,6 +187,9 @@ export interface FormOf<T extends object> {
   begins: () => T
   /** Those that are not kept, beside those that are typed hidden (`HiddenInput.vue` says which). */
   hidden?: () => readonly string[]
+  /** What is in it beside its fields, as the files that it is given, each by a word that is its own. What was typed
+   * for others goes in by itself never, as it would be saved with these. */
+  holds?: () => readonly string[]
   /** Those that are fields by their names themselves, as the settings of a profile. */
   groups?: readonly (keyof T & string)[]
   /** It changes the text of one thing: what is typed while it is sent goes on from that. */
@@ -260,7 +265,7 @@ function besides<T extends object>(place: ReturnType<typeof placeOf<T>>, leaves:
     takeUp(one: Kept<T>): void {
       const mine = leaves()
       place.amend(one.id, () => mine)
-      put(one)
+      put({ ...one, with: undefined }) // its reader says where it goes
       toEnd()
     },
     throwAway: (one: Kept<T>) => place.drop(one.id),
@@ -269,7 +274,7 @@ function besides<T extends object>(place: ReturnType<typeof placeOf<T>>, leaves:
 
 export type Form<T extends object = Record<string, unknown>> = ReturnType<typeof useForm<T>>
 /** The fields of a form, with what was typed in them when it was left (above). */
-export function useForm<T extends object>({ level, form, of, name, begins, hidden: notKept = () => [], groups, typesOn, store, close, first }: FormOf<T>) {
+export function useForm<T extends object>({ level, form, of, name, begins, hidden: notKept = () => [], holds = () => [], groups, typesOn, store, close, first }: FormOf<T>) {
   const fields = fieldsOf<T>(groups)
   const { get, put: set, between, without } = fields
   const typedHidden = new Set<string>()
@@ -281,6 +286,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
   const { was, now, isTouched, isTyped, meets, newer, settle, show, goOn } = useFields(begins, fields, hidden)
   let id = Symbol(form)
   let sent: T | null = null // all of what is on its way and shows here, hidden or not
+  let went: Kept['with'] // what that which shows here went with, once it was refused
   const isBack = ref(false) // it shows what was typed before it was opened
   const lacks = ref<Hid>(null) // something that was typed hidden, and is not kept
   const turn = ref(0) // of what it shows, for a part that keeps a text of its own: another turn is another one
@@ -291,6 +297,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
     // one that is typed on is in the store with that
     has: (one) => (typesOn ? Object.keys(store.now()).length > 0 : !between({ ...one.was, ...store.now() }, one.now).length),
   })
+  const fits = (one: Kept<T> | Kept) => !one.with || holds().every((its) => one.with?.includes(its))
   const isTypedOn = () => !!typesOn && !!sent && between(now, sent).length > 0
   const isOnItsWay = () => !!going.value && !!sent && !between(now, sent).length
   function isHid(): Hid {
@@ -302,7 +309,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
    * hidden does, on either side. Null: nothing else is typed. */
   function bare(): Kept<T> | null {
     const [its, had] = [without(now, hidden()), without(was.value, hidden())]
-    return between(its, had).length ? { id, now: its, was: had, why: refused.value, hid: isHid() } : null
+    return between(its, had).length ? { id, now: its, was: had, why: refused.value, hid: isHid(), with: went } : null
   }
   /** The same, of what goes with its reader. What is on its way comes back by itself. */
   function leaves(): Kept<T> | null {
@@ -315,6 +322,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
   function put(one: Kept<T> | null): void {
     id = one?.id ?? Symbol(form)
     sent = going.value = null
+    went = one?.with
     show(one)
     refused.value = one?.why ?? null
     lacks.value = one?.hid ?? null
@@ -367,14 +375,21 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
 
   const forget = () => { put(null) }
   /** What it says goes its own way in parts, as files do that are copied one after the other, and the form is the
-   * next one's. What this gives has what `part` leaves of it back, once that was refused. */
-  function letGo(): (part: (its: Partial<T>) => Partial<T>) => 'here' | 'kept' | 'gone' {
+   * next one's. What this gives has what `part` leaves of it back, once those (`which`) were refused. */
+  function letGo(): (which: readonly string[], part: (its: Partial<T>) => Partial<T>) => 'here' | 'kept' | 'gone' {
     const one = bare()
     forget()
-    return (part) => {
+    return (which, part) => {
       const now = one && part(copy(one.now))
-      return now && between(now, one.was).length ? place.back({ ...one, now }) : 'gone'
+      return now && between(now, one.was).length ? place.back({ ...one, now, with: which }) : 'gone'
     }
+  }
+  /** Something came into it as it was empty, also as it opens: what goes with other things waits beside it from now on. */
+  function meetsFirst(): void {
+    const one = went && bare()
+    if (!one || fits(one)) return
+    place.leave(one)
+    forget()
   }
   function startOver(): void {
     forget()
@@ -383,8 +398,8 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
 
   // -- opened, and left
   const mine: Open = {
-    id: () => id, isFree: () => !isTyped.value && !going.value, put: (one) => { put(one as Kept<T>) },
-    shows: (one) => isTyped.value && !between(without(now, hidden()), one.now as Partial<T>).length,
+    id: () => id, isFree: (one) => !isTyped.value && !going.value && fits(one), put: (one) => { put(one as Kept<T>) },
+    shows: (one) => isTyped.value && !between(without(now, hidden()), one.now as Partial<T>).length && fits(one),
     refuse: (why) => { if (!going.value) refused.value = why }, saved: (one) => { saved(one as OnItsWay<T>) },
   }
   place.opened(mine)
@@ -412,7 +427,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
     const act = { label: 'Discard', run: () => { if (store) store.drop(); else place.drop(one.id) } }
     if (!notice.value?.failed) tell(`What you typed for ${name} is kept${one.hid === 'gone' ? ', but for what is typed hidden,' : ','} and not saved. Open it again to go on.`, { act })
   })
-  return proxyRefs({ now, was, turn, isTyped, isBack, lacks, newer, settle, forget, forgetHidden, letGo, startOver, ...besides(place, leaves, put, sending.toEnd), ...sending })
+  return proxyRefs({ now, was, turn, isTyped, isBack, lacks, newer, settle, forget, forgetHidden, letGo, meetsFirst, startOver, ...besides(place, leaves, put, sending.toEnd), ...sending })
 }
 
 /** How a form is sent whose draft the server keeps, of the one `form` that a level has: `text` is what is

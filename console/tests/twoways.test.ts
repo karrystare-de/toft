@@ -53,7 +53,8 @@ describe('a run made again, as it was and with a value changed', () => {
     await page.press('Escape')
     await change(page)
     expect(box(page)).not.toContain('What it ran with is filled in')
-    expect(box(page)).toContain('What you typed here before is filled in, and not what it ran with')
+    expect(box(page).match(/you typed here before|as you left it/g)).toHaveLength(1) // it is said once
+    expect(box(page)).toContain('What it ran with is not filled in here: Start over has that.')
     await page.click(page.the('dialog button', 'Start over'))
     expect(value(page)).toBe(made.values[name])
     expect(box(page)).toContain('What it ran with is filled in')

@@ -608,6 +608,8 @@ describe('adding files', () => {
 
   describe('and is refused', () => {
     const THERE = 'What you typed is there when you open the form again.'
+    const thereFor = (names: string) => `What you typed for ${names} is there when you open the form again.`
+    const form = (page: ShownPage) => textOf(page.the('dialog', 'Add files'))
     const full = refused(400, 'DISK_FULL', 'the disk is full', 'Free some.')
     /** A server whose disk is too full for these. */
     const without = (...names: string[]): Answers => {
@@ -633,28 +635,166 @@ describe('adding files', () => {
       await drop(page, [file('a.pdf')])
       expect([title(page, 'a.pdf'), ...says(page)]).toEqual(['Plan', 'By mail', 'lake, orders'])
       expect(textOf(page.the('dialog', 'Add files'))).toContain('Filled in as you left it.')
+      await page.click(page.the('dialog button', 'Start over'))
+      expect([title(page, 'a.pdf'), ...says(page)]).toEqual(['a.pdf', '', ''])
     })
 
     it('has them also when others were added, whose titles are done with', async () => {
       const page = await show(without('b.pdf'))
       await give(page, [file('a.pdf'), file('b.pdf')], { titles: { 'a.pdf': 'Plan', 'b.pdf': 'Slides' }, source: 'By mail' })
-      expect(notice.value).toMatchObject({ text: `Added “Plan” to acme’s library. ${THERE}`, warnings: [{ message: '“Slides”: the disk is full' }] })
-      await drop(page, [file('a.pdf'), file('b.pdf')])
-      expect([title(page, 'a.pdf'), title(page, 'b.pdf'), ...says(page)]).toEqual(['a.pdf', 'Slides', 'By mail', ''])
+      expect(notice.value).toMatchObject({ text: `Added “Plan” to acme’s library. ${thereFor('“Slides”')}`, warnings: [{ message: '“Slides”: the disk is full' }] })
+      await drop(page, [file('b.pdf')])
+      expect([title(page, 'b.pdf'), ...says(page)]).toEqual(['Slides', 'By mail', ''])
+      await drop(page, [file('a.pdf')])
+      expect(title(page, 'a.pdf')).toBe('a.pdf')
+    })
+
+    it('are named where what was typed for them is said to be there', async () => {
+      const names = ['b.pdf', 'c.pdf', 'd.pdf', 'e.pdf', 'f.pdf']
+      const page = await show(without(...names))
+      await give(page, [file('a.pdf'), ...names.map((name) => file(name))], { source: 'By mail' })
+      expect(notice.value?.text).toBe(`Added “a.pdf” to acme’s library. ${thereFor('“b.pdf”, “c.pdf”, “d.pdf” and 2 more')}`)
     })
 
     it('has them where the form was opened again meanwhile, with nothing in it', async () => {
       let said: ((answer: object) => void) | undefined
       const page = await show(adding({ [`POST ${AT}/send`]: () => new Promise((answer) => { said = answer }) }))
       await give(page, [file('a.pdf')], { titles: { 'a.pdf': 'Plan' }, source: 'By mail' })
-      await drop(page, [file('c.pdf')])
-      expect(says(page)).toEqual(['', ''])
+      await page.click(page.button('Add files'))
       said?.(full)
       await settled()
-      expect(says(page)).toEqual(['By mail', ''])
       expect(notice.value).toMatchObject({ text: '“Plan”: the disk is full', hint: 'Free some.' })
+      expect(form(page)).toContain('Give the files again: what you typed for them is filled in then.')
+      expect(form(page)).not.toContain('Filled in as you left it')
       await drop(page, [file('a.pdf')])
-      expect(title(page, 'a.pdf')).toBe('Plan')
+      expect([title(page, 'a.pdf'), ...says(page)]).toEqual(['Plan', 'By mail', ''])
+      expect(form(page)).toContain('Filled in as you left it.')
+    })
+
+    describe('while the form has something in it', () => {
+      let said: ((answer: object) => void) | undefined
+      /** A server that answers for `a.pdf` once it is told to, and takes every other. */
+      const waiting = (): Answers => {
+        const send = adding()[`POST ${AT}/send`] as (asked: Asked) => object
+        return adding({ [`POST ${AT}/send`]: (asked: Asked) => ((asked.body as { name: string }).name === 'a.pdf' ? new Promise((answer) => { said = answer }) : send(asked)) })
+      }
+      const ASIDE = 'Not done, and still here: “By mail, lake, Plan”.'
+      const typed = { titles: { 'a.pdf': 'Plan' }, source: 'By mail', tags: 'lake' }
+      async function refuse(): Promise<void> {
+        said?.(full)
+        await settled()
+      }
+      const sent = (page: ShownPage) => bodies(page, `${AT}/send`).at(-1) as { name: string; title?: string; source?: string; tags?: string[] }
+
+      it('waits beside other files, and is added with none of them', async () => {
+        const page = await show(waiting())
+        await give(page, [file('a.pdf')], typed)
+        await drop(page, [file('c.pdf')])
+        await refuse()
+        expect([title(page, 'c.pdf'), ...says(page)]).toEqual(['c.pdf', '', ''])
+        expect(form(page)).toContain(ASIDE)
+        expect(form(page)).not.toContain('Filled in as you left it')
+        await later(500)
+        await page.press('Ctrl+Enter')
+        await later(20_000)
+        expect(sent(page)).toMatchObject({ name: 'c.pdf' })
+        expect([sent(page).source ?? '', sent(page).tags ?? []]).toEqual(['', []])
+        await drop(page, [file('a.pdf')])
+        expect([title(page, 'a.pdf'), ...says(page)]).toEqual(['Plan', 'By mail', 'lake'])
+      })
+
+      it('waits beside other files that have the same source', async () => {
+        const page = await show(waiting())
+        await give(page, [file('a.pdf')], { source: 'By mail' })
+        await drop(page, [file('c.pdf')])
+        await page.fill('Source', 'By mail')
+        await refuse()
+        expect(form(page)).toContain('Not done, and still here: “By mail”.')
+      })
+
+      it('waits beside a path that is typed there', async () => {
+        const page = await show(waiting())
+        await give(page, [file('a.pdf')], typed)
+        await page.click(page.button('Add files'))
+        await page.fill('or a path on this computer', 'D:/other.pdf')
+        await refuse()
+        expect(form(page)).toContain(ASIDE)
+      })
+
+      it('is seen when the very same file was given again meanwhile: with its title', async () => {
+        const page = await show(waiting())
+        await give(page, [file('a.pdf')], typed)
+        await drop(page, [file('a.pdf')])
+        expect([title(page, 'a.pdf'), ...says(page)]).toEqual(['a.pdf', '', ''])
+        await refuse()
+        expect([title(page, 'a.pdf'), ...says(page)]).toEqual(['Plan', 'By mail', 'lake'])
+        await later(500)
+        await page.press('Ctrl+Enter')
+        await later(500)
+        expect(sent(page)).toMatchObject({ name: 'a.pdf', title: 'Plan', source: 'By mail' })
+        await refuse()
+      })
+
+      it('goes in on a press, and what was typed there waits in its place', async () => {
+        const page = await show(waiting())
+        await give(page, [file('a.pdf')], typed)
+        await drop(page, [file('a.pdf'), file('c.pdf')])
+        await page.fill('Title of c.pdf', 'Notes')
+        await page.fill('Source', 'Found')
+        await refuse()
+        expect([title(page, 'a.pdf'), title(page, 'c.pdf'), ...says(page)]).toEqual(['a.pdf', 'Notes', 'Found', ''])
+        await page.click(page.the('dialog button', 'Put it in the form'))
+        expect([title(page, 'a.pdf'), title(page, 'c.pdf'), ...says(page)]).toEqual(['Plan', 'c.pdf', 'By mail', 'lake'])
+        expect(form(page)).toContain('Not done, and still here: “Found, Notes”.')
+        await page.click(page.the('dialog button', 'Put it in the form'))
+        expect([title(page, 'a.pdf'), title(page, 'c.pdf'), ...says(page)]).toEqual(['a.pdf', 'Notes', 'Found', ''])
+      })
+    })
+
+    it('waits beside other files that are given to the empty form first, until its reader puts it in', async () => {
+      const page = await show(without('a.pdf'))
+      await give(page, [file('a.pdf')], { titles: { 'a.pdf': 'Plan' }, source: 'By mail' })
+      await page.click(page.button('Add files'))
+      await drop(page, [file('c.pdf')])
+      expect([title(page, 'c.pdf'), ...says(page)]).toEqual(['c.pdf', '', ''])
+      expect(form(page)).toContain('Not done, and still here: “By mail, Plan”.')
+      await page.click(page.the('dialog button', 'Put it in the form'))
+      expect([title(page, 'c.pdf'), ...says(page)]).toEqual(['c.pdf', 'By mail', ''])
+      await drop(page, [file('d.pdf')])
+      expect(says(page)).toEqual(['By mail', ''])
+      await page.press('Escape')
+      await drop(page, [file('e.pdf')])
+      expect(says(page)).toEqual(['By mail', '']) // it is what its reader has in the form since
+    })
+
+    it('waits beside its own file too when another comes with that', async () => {
+      const page = await show(without('a.pdf'))
+      await give(page, [file('a.pdf')], { titles: { 'a.pdf': 'Plan' } })
+      await page.click(page.button('Add files'))
+      await drop(page, [file('a.pdf'), file('c.pdf')])
+      expect([title(page, 'a.pdf'), title(page, 'c.pdf')]).toEqual(['a.pdf', 'c.pdf'])
+      expect(form(page)).toContain('Not done, and still here: “Plan”.')
+      await page.click(page.the('dialog button', 'Put it in the form'))
+      expect([title(page, 'a.pdf'), title(page, 'c.pdf')]).toEqual(['Plan', 'c.pdf'])
+    })
+
+    it('waits beside other files that the form is opened with, also once it was left', async () => {
+      const page = await show(without('a.pdf'))
+      await give(page, [file('a.pdf')], { source: 'By mail' })
+      for (const others of [[file('c.pdf')], [file('a.pdf'), file('c.pdf')]]) {
+        await drop(page, others)
+        expect(says(page)).toEqual(['', ''])
+        expect(form(page)).toContain('Not done, and still here: “By mail”.')
+        await page.press('Escape')
+      }
+      await page.click(page.button('Add files'))
+      expect(form(page)).toContain('Give the files again')
+      await page.press('Escape')
+      await drop(page, [file('c.pdf')])
+      expect(says(page)).toEqual(['', ''])
+      await page.press('Escape')
+      await drop(page, [file('a.pdf')])
+      expect(says(page)).toEqual(['By mail', ''])
     })
 
     it('has nothing, and nothing is said of it, when nothing was typed', async () => {
@@ -727,6 +867,21 @@ describe('a file at a path', () => {
     await later(1000)
     expect(notice.value?.text).toBe('Added “dba answers.pdf” to acme’s library.')
     expect(notice.value?.undo).toBeTruthy()
+  })
+
+  it('has its source and its title once it was refused and its path is given again', async () => {
+    const page = await take({ '/api/levels/acme/started/S': started({ ended: true, errors: [{ code: 'DISK_FULL', message: 'the disk is full', hint: null }] }) })
+    await page.fill(`Title of ${said.looked.name}`, 'Plan')
+    await page.fill('Source', 'By mail')
+    await later(500)
+    await page.press('Ctrl+Enter')
+    await later(1000)
+    await page.press('Alt+N')
+    expect(textOf(page.the('dialog', 'Add files'))).toContain('Give the files again')
+    await page.press('Alt+E')
+    await page.fill('or a path on this computer', '~/dba answers.pdf') // the server says which file that is
+    await page.press('Enter')
+    expect([`Title of ${said.looked.name}`, 'Source'].map((name) => (page.the('input', name) as HTMLInputElement).value)).toEqual(['Plan', 'By mail'])
   })
 
   it('is moved when that is picked, which no Undo brings back', async () => {

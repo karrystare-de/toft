@@ -34,14 +34,16 @@ const form = useForm({ level: props.level, form: 'a path', of: props.of, name: '
 const { now } = form
 const onPath = () => document.activeElement === pathBox.value
 useKey(() => 'path', () => pathBox.value?.focus(), { does: () => 'To the path' })
+const typed = () => now.path.trim().replace(/^"(.*)"$/, '$1') // quoted, as "Copy as path" gives it
 function takePath(): void {
-  const path = now.path.trim().replace(/^"(.*)"$/, '$1') // quoted, as "Copy as path" gives it
+  const path = typed()
   void form.send(async () => {
     await props.look(path)
     return true
   }, { what: visible(path), done: 'taken' })
 }
-defineExpose({ focus: () => pick.value?.focus() })
+/** `waits`: a path that is typed and not given yet; '' for none. */
+defineExpose({ waits: () => (form.going ? '' : typed()), focus: () => pick.value?.focus() })
 </script>
 
 <template>
