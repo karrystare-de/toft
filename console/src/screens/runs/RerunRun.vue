@@ -3,7 +3,7 @@
 // a form for what history dropped. One with date words has a form too: the days they are stand there
 // before it starts. To run it with something `changed` the form opens in any case, and nothing starts
 // before its reader says so. What it deletes or replaces is asked about first.
-import { computed, onMounted, shallowRef } from 'vue'
+import { computed, onMounted, shallowRef, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { failureOf, get, inLevel, post } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
@@ -34,6 +34,9 @@ const once = onceFor(props.level, props.runId)
 const form = shallowRef<Made | null>(null)
 const title = computed(() => (props.changed ? `Change and run ${visible(form.value?.name ?? '')} again` : `Re-run ${visible(form.value?.name ?? '')}`))
 const found = shallowRef<Problem[]>([])
+const fields = useTemplateRef('fields')
+/** What shows was typed here before: nothing that is said of what the run had is so then. */
+const isKept = computed(() => !!fields.value?.isKept)
 const inForm = shallowRef(false)
 const asks = shallowRef<string[] | null>(null)
 const more = shallowRef(false) // it was said yes to once, and is asked again
@@ -86,12 +89,13 @@ function started(id: string): void {
   </ConfirmBox>
   <FormBox v-else-if="form && inForm" :title="title" @cancel="emit('done')">
     <p class="muted">
-      <template v-if="changed">What it ran with is filled in: change what you like. Nothing starts before you run it.</template>
+      <template v-if="isKept">What you typed here before is filled in, and not what it ran with. Nothing starts before you run it.</template>
+      <template v-else-if="changed">What it ran with is filled in: change what you like. Nothing starts before you run it.</template>
       <template v-else>The saved params are filled in.</template>{{ ' ' }}
       <template v-if="form.again.length">The record dropped what is marked below, so it is asked for again.</template>
-      <template v-else-if="!changed && !found.length">Its date words are the days they were in that run, as it says below.</template>
-      <template v-else-if="!changed">The operation takes something else now than it did then: put right what is marked.</template>
+      <template v-else-if="!changed && found.length">The operation takes something else now than it did then{{ isKept ? '.' : ': put right what is marked.' }}</template>
+      <template v-else-if="!changed && !isKept">Its date words are the days they were in that run, as it says below.</template>
     </p>
-    <RunForm :level="level" :form="form" :at="at" :found="found" :title="title" :starts="(id) => ({ came: true, after: () => started(id) })" in-box @cancel="emit('done')" />
+    <RunForm ref="fields" :level="level" :form="form" :at="at" :way="changed ? 'changed' : 'as it was'" :found="found" :title="title" :starts="(id) => ({ came: true, after: () => started(id) })" in-box @cancel="emit('done')" />
   </FormBox>
 </template>

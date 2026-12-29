@@ -147,7 +147,7 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
     </div>
     <NewDocument v-if="making" :level="level" :kinds="words.kinds" :kind="filters.kind" @cancel="making = false" />
     <SavedViews
-      :level="level" :saved="saved" :takes="(view) => !!filtersOf(view, level)" :shows="(view) => shows(filters, view, level)"
+      of="knowledge" :level="level" :saved="saved" :takes="(view) => !!filtersOf(view, level)" :shows="(view) => shows(filters, view, level)"
       :view-now="() => viewOf(filters)" :why-not="whyNoView(filters)" @pick="(view) => pick(filtersOf(view, level) ?? {})"
     />
     <div class="with-aside">

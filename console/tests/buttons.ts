@@ -4,6 +4,8 @@ import { type ElementNode, NodeTypes, parse, type TemplateChildNode } from '@vue
 import { type Act, ACTS, LEVELS, MENU } from '../src/acts'
 
 const SOURCES = import.meta.glob('../src/**/*.vue', { eager: true, import: 'default', query: '?raw' }) as Record<string, string>
+/** The files of the console whose source has `what`. */
+export const filesWith = (what: RegExp): string[] => Object.entries(SOURCES).flatMap(([file, source]) => (what.test(source) ? [file.slice('../src/'.length)] : []))
 export interface Written {
   file: string; tag: string
   /** The acts it can have, whatever its page is like then. */

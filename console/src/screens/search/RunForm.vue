@@ -41,6 +41,9 @@ const props = defineProps<{
   /** For a dialog: goes on with the call that was started, `save` of whose draft it is. What came of it closes
    * the form, or not; `after` is done after that. `one` tells whether its reader still waits there. */
   starts?: (id: string, save: Saving | null, one: Sent) => Goes | Promise<Goes>
+  /** Which of the forms that a dialog has for the same call, when it has more than one: what is typed in one is
+   * none of the other's. */
+  way?: string
   /** What a dialog is called, for a notice of what was typed in it. */
   title?: string
   /** What a first try to start it said. */
@@ -99,7 +102,7 @@ const before = () => ({ ...emptyValues(props.form.fields), ...props.filled, ...m
 const asKept = (all: Values) => keepable(fields.value, all, dropped.value)
 /** In a dialog, a form as every other. */
 const small = props.inBox ? useForm<Values>({
-  level: props.level, form: JSON.stringify(props.at), of: JSON.stringify(props.filled ?? {}), name: calledBy(props.title ?? operation.value),
+  level: props.level, form: JSON.stringify(props.at), of: JSON.stringify([props.filled ?? {}, props.sent ?? {}, props.way ?? '']), name: calledBy(props.title ?? operation.value),
   begins: before, hidden: () => props.form.fields.map(({ name }) => name).filter((name) => !(name in asKept({}))),
   store: props.keeps && { ...props.keeps, keep: (now) => { props.keeps?.keep(asKept(now)) } }, typesOn: props.edits, close: () => { emit('cancel') },
   first: () => box.value?.querySelector<HTMLElement>('.param :is(input:not([type=checkbox], [type=radio]), textarea)'),
@@ -163,10 +166,17 @@ async function show(found: Problem[], later = false): Promise<void> {
   if (later && document.activeElement?.matches('input, select, textarea')) return
   box.value?.querySelector('.param.wrong')?.querySelector<HTMLElement>('input, select, textarea')?.focus()
 }
-if (props.found?.length) void show(props.found)
-else if (made.value?.wrong?.length && !asLeft.value) void show(made.value.wrong, true)
+/** Of what is `found` wrong with what was filled in, what is still there: a value that its reader typed and left
+ * is another one, of which nothing is said yet. */
+const ofFilled = (found: readonly Problem[] = []) => found.filter(({ field }) => JSON.stringify(values.value[field]) === JSON.stringify(opened[field]))
+if (props.found?.length) void show(ofFilled(props.found))
+else void show(ofFilled(made.value?.wrong ?? []), true)
 watch(() => props.wrong, (found) => { if (found?.length) void show(found) })
+/** What is filled in is what its reader typed before, and not what the call or the page has. */
+const isKept = computed(() => !!small?.isBack && small.isTyped)
+defineExpose({ isKept })
 onMounted(() => { // a dialog that opens with the form takes the focus after this
+  if (small?.isBack) emit('typed', open()) // what stands over the form is of that
   const find = (among: string) => box.value?.querySelector<HTMLElement>(`${among} :is(input, textarea, select)`)
   focusFrom(find('.param.wrong') ?? find('.param'))
 })

@@ -579,7 +579,7 @@ describe('a form that keeps what is typed elsewhere, as an operation’s own', (
   let started = 0
   beforeEach(() => {
     [there, started] = [{}, 0]
-    store = { now: () => there, keep: (all) => { there = all }, drop: () => { there = {} }, sent() { started += 1; return () => undefined } }
+    store = { at: 'elsewhere', now: () => there, keep: (all) => { there = all }, drop: () => { there = {} }, sent() { started += 1; return () => undefined } }
   })
   it('has nothing hidden there, nor when that is all that is typed', async () => {
     await begin()

@@ -44,7 +44,7 @@ onBeforeUnmount(() => {
 <template>
   <dialog
     ref="box" class="confirm" :class="{ over }" role="alertdialog" :aria-label="title" tabindex="-1"
-    @cancel.prevent="emit('keep')"
+    @cancel.self.prevent="emit('keep')"
   >
     <div class="confirm-said"><b>{{ title }}</b><slot /></div>
     <KeyButton act="cancel" @press="emit('keep')">{{ keep }}</KeyButton>

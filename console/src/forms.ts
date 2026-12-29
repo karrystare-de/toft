@@ -162,6 +162,8 @@ export function useSending<Typed>({ typed, empty, since, back, stays, done, save
 
 /** Where a form keeps what is typed in it as it is typed, when that is not here. */
 export interface Store<T = Record<string, unknown>> {
+  /** The address of that place, which is the form's too: two forms may be of one operation. */
+  at: string
   now: () => Partial<T>
   keep: (values: T) => void
   drop: () => void
@@ -192,6 +194,9 @@ export interface FormOf<T extends object> {
   close: () => void
   first?: () => HTMLElement | null | undefined
 }
+/** What tells a form from every other one: what was typed in it, and what was refused, is found by this alone.
+ * A component that is opened in two ways is two forms, and says so in `form` or in `of`. */
+export const addressOf = ({ level, form, of, store }: { level: string | null; form: string; of?: string; store?: { at: string } }): string => store?.at ?? JSON.stringify([level, form, of])
 /** Told the name of each field of the form around it that is typed hidden. */
 export const HIDES: InjectionKey<(field: string) => void> = Symbol('the form around a hidden field')
 
@@ -281,7 +286,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
   const turn = ref(0) // of what it shows, for a part that keeps a text of its own: another turn is another one
 
   // -- what goes out of it, and comes back
-  const place = placeOf<T>(JSON.stringify([level, form, of]), store && {
+  const place = placeOf<T>(addressOf({ level, form, of, store }), store && {
     now: store.now, keep: store.keep,
     // one that is typed on is in the store with that
     has: (one) => (typesOn ? Object.keys(store.now()).length > 0 : !between({ ...one.was, ...store.now() }, one.now).length),
