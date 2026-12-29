@@ -58,6 +58,7 @@ alive. On Windows their job object ends them with main (`procs`).
 
 from __future__ import annotations
 
+import _thread
 import argparse
 import codecs
 import contextlib
@@ -84,7 +85,7 @@ from toft.contracts import (
     Ticket,
 )
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.interrupts import start_thread
+from toft.core.interrupts import answers_a_press, start_thread
 from toft.core.packages import normal
 from toft.core.processes import kill_group
 from toft.core.redact import StreamScrubber
@@ -113,6 +114,7 @@ _REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")  # a requirement's
 _EXTRA = re.compile(r"\bextra\s*==")  # its marker names an extra
 NO_MODULE_SPEC = "NO_MODULE_SPEC"  # in --doctor's `failed`: a plugin whose MODULE is no spec
 STDIN_GRACE_S = 5.0  # how long a cursor's worker may take to close once stdin has ended
+PRESS_AGAIN_S = 2.0  # how long after it told a job to stop it does so again, if that was lost
 STOP_POLL_S = 0.2  # how often a job's worker looks whether it was told to stop
 LOG_IDLE_S = 0.2  # how long a job's log waits for more before its whole lines go on
 LOG_DRAIN_S = 5.0  # how long the log waits for what a job's child processes still write
@@ -425,16 +427,19 @@ class _LogScrubber(threading.Thread):
 
 def _watch_stop(temp: ScopedPath, ended: threading.Event) -> None:
     """Watch, on a thread of its own, whether the job was told to stop (its temp scope's
-    stop file, `toft runs cancel`); once it is, interrupt the call, as Ctrl-C would."""
+    stop file, `toft runs cancel`); once it is, interrupt the call, as Ctrl-C would. Code in C can
+    lose such a press and tell nobody: where the call goes on, it is interrupted again."""
 
     def watch() -> None:
-        while not ended.wait(STOP_POLL_S):
-            if stop_asked(temp):
-                print("toft worker: told to stop: the call is interrupted", file=sys.stderr)
-                import _thread
-
+        while not ended.wait(STOP_POLL_S) and not stop_asked(temp):
+            pass
+        if ended.is_set():
+            return
+        print("toft worker: told to stop: the call is interrupted", file=sys.stderr)
+        while not ended.is_set():
+            if not answers_a_press():
                 _thread.interrupt_main()
-                return
+            ended.wait(PRESS_AGAIN_S)
 
     threading.Thread(target=watch, name="toft-stop-watch", daemon=True).start()
 

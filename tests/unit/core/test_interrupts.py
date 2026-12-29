@@ -19,12 +19,14 @@ import threading
 import time
 import weakref
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 
 import pytest
 
 from toft.core.interrupts import (
     UnbrokenEvent,
+    answers_a_press,
     committed,
     finishes,
     interruptible,
@@ -1700,6 +1702,29 @@ def test_an_error_of_the_hook_that_was_there_is_not_swallowed(monkeypatch, capsy
     monkeypatch.setattr(sys, "unraisablehook", fails)
     finishes(interruptible(drops_an_error))()
     assert "ValueError: the hook's own" in capsys.readouterr().err
+
+
+def test_another_thread_sees_that_a_press_is_answered():
+    """What presses for a person does it again only where the first one was lost."""
+
+    def seen() -> bool:
+        with ThreadPoolExecutor(1) as other:
+            return other.submit(answers_a_press).result()
+
+    assert not seen()
+    try:
+        raise KeyboardInterrupt
+    except KeyboardInterrupt:
+        assert seen()
+        try:
+            raise OSError("the clean-up failed")
+        except OSError:
+            assert seen()
+    try:
+        raise OSError("no press")
+    except OSError:
+        assert not seen()
+    assert not seen()
 
 
 @pytest.mark.parametrize("again", [None, 1, 7, 40])

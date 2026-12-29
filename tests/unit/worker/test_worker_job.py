@@ -9,6 +9,7 @@ import importlib
 import io
 import os
 import time
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,6 +17,7 @@ import pytest
 
 from toft.contracts import BatchMessage, Call, DeferredGrant, RuntimeResult, Status, Ticket
 from toft.core import paths
+from toft.core.interrupts import pressed_again
 from toft.dispatch.channel import read_frame, write_frame
 from toft.dispatch.jobs import (
     LOG_FILE,
@@ -31,6 +33,7 @@ from toft.dispatch.jobs import (
 from toft.dispatch.runlog import Capture
 from toft.dispatch.values import ticket_temp
 from toft.testing import held_open
+from toft.worker import __main__ as worker_main
 from toft.worker.__main__ import EXIT_NO_TICKET, EXIT_OK, STDIN_GRACE_S, serve
 
 from ..conftest import start_main
@@ -249,6 +252,62 @@ def test_a_job_told_to_stop_in_code_whose_errors_python_drops_is_interrupted(
     ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
     (error,) = served(ticket).outcome.errors
     assert asked == ["asked"] and "KeyboardInterrupt" in error.message
+
+
+def test_a_job_whose_press_was_lost_is_told_again(probe_here, make_ticket, monkeypatch, tmp_path):
+    """C code may drop a press and tell nobody, as Python does for a file that nobody holds any
+    more. A person would press once more; the worker does it for them, before it is ended."""
+    probe = importlib.import_module("toft_probe")
+
+    def loses(*warned: object, **more: object) -> None:
+        asked.append(time.monotonic())  # first: the press may come as soon as it is
+        ask_to_stop(ticket.temp)
+        ends = time.monotonic() + 5
+        while time.monotonic() < ends:
+            time.sleep(0.001)
+        lost.append("nothing: no press came here")
+
+    def drops(seconds: float) -> None:
+        if not asked:
+            with warnings.catch_warnings():
+                warnings.simplefilter("always", ResourceWarning)
+                monkeypatch.setattr(warnings, "showwarning", loses)
+                open(tmp_path / "a.txt", "wb")  # noqa: SIM115 - nobody holds it
+        time.sleep(seconds)
+
+    asked: list[float] = []
+    lost: list[str] = []
+    monkeypatch.setattr(probe, "time", SimpleNamespace(sleep=drops, monotonic=time.monotonic))
+    monkeypatch.setattr(probe, "WAIT_S", 10.0)  # it fails with PROBE_NO_GO when it goes on
+    monkeypatch.setattr(worker_main, "PRESS_AGAIN_S", 0.5)
+    ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
+    (error,) = served(ticket).outcome.errors
+    assert lost == [] and "KeyboardInterrupt" in error.message
+
+
+def test_a_job_that_cleans_up_after_its_press_is_not_pressed_again(
+    probe_here, make_ticket, monkeypatch
+):
+    """A clean-up that waits for something cuts that short when somebody presses again."""
+    probe = importlib.import_module("toft_probe")
+    asked: list[bool] = []
+
+    def cleans_up(seconds: float) -> None:
+        ask_to_stop(ticket.temp)
+        try:
+            time.sleep(10)
+        finally:
+            ends = time.monotonic() + 0.5
+            while time.monotonic() < ends:
+                time.sleep(0.01)
+                asked.append(pressed_again())
+
+    monkeypatch.setattr(probe, "time", SimpleNamespace(sleep=cleans_up, monotonic=time.monotonic))
+    monkeypatch.setattr(worker_main, "PRESS_AGAIN_S", 0.1)
+    ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
+    (error,) = served(ticket).outcome.errors
+    assert "KeyboardInterrupt" in error.message
+    assert asked and not any(asked)
 
 
 def test_a_job_that_ends_with_main_keeps_no_result_file(start_worker, make_ticket):

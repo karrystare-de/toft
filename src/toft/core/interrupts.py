@@ -47,7 +47,8 @@ that has begun by then, as one from outside does, but not on Windows.
 In a call two presses are still lost, and the person has to press again: one that a place in C
 drops and tells nobody, such as the `close()` that Python calls for a file object which nobody
 holds any more; and, once the work has put a hook of its own in place of `_ignored`, one that
-comes while that hook runs, or that it does not tell the hook it found.
+comes while that hook runs, or that it does not tell the hook it found. Nobody presses again for a
+job, so its worker does, for as long as the job goes on and answers none (`answers_a_press`).
 
 Python's own `threading` knows none of this. Where the main thread waits for another one, it does
 so with an `UnbrokenEvent`, and it starts one with `start_thread`.
@@ -173,6 +174,20 @@ def start_thread(thread: threading.Thread) -> None:
     """`thread.start()`, which waits for an event of its own: a press in it could leave a thread
     that never begins its work, and that `join` refuses."""
     thread.start()
+
+
+def answers_a_press() -> bool:
+    """Whether the main thread is on its way out after a press, in an `except`, a `finally` or an
+    `__exit__`. For the thread that presses for somebody who is not there to press again: where
+    this is so, the press was not lost."""
+    exc = sys._current_exceptions().get(threading.main_thread().ident or 0)
+    seen: set[int] = set()  # a program may tie them into a ring
+    while exc is not None and id(exc) not in seen:
+        if isinstance(exc, KeyboardInterrupt):
+            return True
+        seen.add(id(exc))
+        exc = exc.__context__
+    return False
 
 
 def pressed_again() -> bool:
