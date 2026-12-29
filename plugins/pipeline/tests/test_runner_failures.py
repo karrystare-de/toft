@@ -602,3 +602,12 @@ def test_a_step_that_makes_two_columns_of_one_name_is_refused(lakes, again):
     res = run(lakes, LAKE, twice, write("sales.twice"))
     error = refused(res, "DUPLICATE_COLUMNS")
     assert f"`{again}`" in error.message and res.report["failed"] == "s2" and nothing_left(lakes)
+
+
+def test_a_run_makes_no_new_lake_in_the_place_of_one_whose_folder_is_gone(lakes, tmp_path):
+    ok(lakes.dispatch("storage.create", scope="work/out", kind="lake"))
+    folder = toft_home() / "tenants/t/files/work/out"
+    folder.rename(tmp_path / "away")
+    ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write("out.copy"))))
+    refused(lakes.dispatch("pipeline.run", name="p"), "LAKE_FOLDER_MISSING")
+    assert not folder.exists()

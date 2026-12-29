@@ -21,7 +21,7 @@ from toft.contracts import Issue
 from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
-from toft.storage import scopes
+from toft.storage import moves, scopes
 from toft.storage.catalog import ScopeRow, StorageCatalog
 
 REPAIR = "Fix it: toft artifacts doctor --repair"
@@ -152,6 +152,29 @@ def restored(context: HandlerContext, row: ScopeRow) -> tuple[Issue, ...]:
         code = "ARTIFACT_MISSING" if exc.code == "ARTIFACT_NOT_FOUND" else "ARTIFACT_STALE"
         return (_warning(code, f"scope {row.name} came back, its artifact did not", exc),)
     return ()
+
+
+def caught_up(context: HandlerContext) -> tuple[Issue, ...]:
+    """Bring the artifacts in step of the scopes whose trash, restore or new name was finished for
+    a process that was killed in it (`moves.finished`): it never came to that. Once for each: what
+    fails then is what doctor finds."""
+    tenant = context.tenant
+    if tenant.read_only or tenant.archived:  # it waits: nothing changes there now
+        return ()
+    issues: list[Issue] = []
+    for note, move in moves.finished(tenant):
+        was = move.scope
+        assert was is not None  # `finished` gives those of whole scopes
+        with StorageCatalog.for_tenant(tenant) as cat:
+            row = cat.scope_with_id(was.id)
+        if row is None:
+            issues += trashed(context, was)
+        elif move.what is moves.What.RESTORE:
+            issues += restored(context, row)
+        else:
+            issues += changed(context, row, {"name": row.name})
+        note.unlink(missing_ok=True)
+    return tuple(issues)
 
 
 def archive(context: HandlerContext, artifact_id: str) -> None:

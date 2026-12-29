@@ -5,6 +5,7 @@ batches of bounded bytes, so fetch_one never decodes a whole row group."""
 from __future__ import annotations
 
 import json
+import os
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -14,7 +15,7 @@ from toft.dispatch import row_files
 from toft_files.configs import FilesConfig
 from toft_files.types.parquet import reader as parquet_reader
 
-from .files_helpers import error, fetch, folder, ok
+from .files_helpers import error, fetch, folder, ok, put_parquet
 
 
 def test_a_column_that_unpacks_far_more_than_it_holds_is_refused(s, monkeypatch):
@@ -49,6 +50,16 @@ def test_a_file_that_toft_wrote_is_read_however_well_it_packs(s, monkeypatch):
     parts = chunks(s, "answers.parquet")
     assert len(parts) > 2 and max(part.total_uncompressed_size for part in parts) < 2**22
     assert ok(fetch(s, "answers.parquet")).value.equals(answers)
+
+
+def test_a_large_file_that_packs_as_data_does_is_read(s, monkeypatch):
+    assert 2 * row_files.GROUP_BYTES <= parquet_reader.LARGE  # what toft writes, toft reads
+    monkeypatch.setattr(parquet_reader, "LARGE", 2**22)
+    table = pa.table({"v": [os.urandom(2**10).hex() for _ in range(5_000)]})
+    put_parquet(s, "large.parquet", table)
+    (chunk,) = chunks(s, "large.parquet")
+    assert chunk.total_uncompressed_size > 2**23
+    assert ok(fetch(s, "large.parquet")).value.equals(table)
 
 
 def chunks(s, name: str) -> list[pq.ColumnChunkMetaData]:

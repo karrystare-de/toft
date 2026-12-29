@@ -654,7 +654,8 @@ class ResolvePath(StorageHandler):
         if p.write:
             scopes.refuse_write(row, who, "writing")
             folder = scopes.folder_to_change(self.tenant, row.name, who, "writing inside it")
-            scopes.make_folders(self.tenant.files_root, folder)
+            if not folder.is_dir():  # another in its place would hide where it went
+                raise scopes.folder_missing(row.name)
         path = scopes.scoped(self.tenant, row, p.relative, writable=p.write)
         folder = scopes.named_folder(self.tenant.files_root, row.name)
         report = _where(row.name, row.kind, strictest(row.classification), path, folder)
@@ -922,7 +923,8 @@ class TempTakeOver(_Temp):
 
 class TempSweep(_Temp):
     """Discard the temp scopes of sessions that are gone, and the session's own when it
-    closes (the session, when it opens and when it closes)."""
+    closes (the session, when it opens and when it closes). Then bring the artifacts in step of
+    the scopes whose move was finished for a process that is gone."""
 
     name = "storage.temp_sweep"
     params_cls = TempSweepParams
@@ -938,7 +940,8 @@ class TempSweep(_Temp):
         )
         self.hold(self.own(p.session))
         swept = temp_sweep.sweep(self.temp_tenant, p.session, p.closing, self.job_temps())
-        return Outcome(report=swept.report(), warnings=tuple(swept.issues))
+        followed = registration.caught_up(self.context)
+        return Outcome(report=swept.report(), warnings=(*swept.issues, *followed))
 
 
 class TempHold(_Temp):

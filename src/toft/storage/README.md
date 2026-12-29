@@ -504,6 +504,10 @@ beside it, and reports its trash id and the command that brings it back. A whole
 its row with it. `--dry-run` lists what would go and its bytes, and moves nothing. A link in
 the scope goes as the link, never what it leads to.
 
+A trash, a restore, a `rename` or a `move` that was cut short (toft was killed, or the power went) is
+finished by your next command, or it was never begun: nothing is lost between the two, and you have
+nothing to repair. A scope's artifact follows when the next session opens or closes.
+
 ```sh
 toft storage trash work/q3 raw/a.csv   # reports trash_id and "restore": "toft storage restore <id>"
 toft storage restore 01J9ZK3M7TQ8V5R2X4N6B1C0DE
@@ -736,9 +740,13 @@ a warning whose hint is its fix:
   folder for runtimes) when it is a link that leads elsewhere (`TEMP_LINKED`): toft makes and
   sweeps nothing through it, and builds no runtime through `temp/envs/`; the fix names the
   link to remove;
+- each scope whose folder was deleted or moved by hand (`SCOPE_FOLDER_MISSING`; all of them are in
+  the report's `folders_missing`). Of a lake the dataset doctor says so (`LAKE_FOLDER_MISSING`), and
+  this one says where its folder lies now (`LAKE_FOLDER_MOVED`), if a folder in `files/` that is no
+  scope's holds that lake's `lake.toml`: move it back;
 - each lake whose `lake.toml` is missing, unreadable, or says another alias, classification
   or purpose than its scope (`LAKE_TOML_DRIFT`), fixed by
-  `toft storage mark SCOPE --alias ALIAS`. A lake whose folder is gone is not listed;
+  `toft storage mark SCOPE --alias ALIAS`. A lake whose folder is gone is not listed here;
 - each lake whose `lake.toml` leads out of the lake through a link (`LAKE_TOML_LINKED`):
   toft never reads or writes it, so the fix is to remove the link, which it names, then run
   `toft storage mark`;
@@ -1273,7 +1281,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `SCOPE_NESTED` | A scope would sit inside another, or above one. |
 | `SCOPE_EXISTS` | The name is taken (by a scope, or a file or folder at its place). |
 | `SCOPE_NOT_FOUND` | No scope has the name; the hint has the closest one, says a module's scope is made on its first write, or that `runtimes` is a plain folder. |
-| `SCOPE_FOLDER_MISSING` | A write into, or a `browse` of, a scope whose folder was deleted or moved by hand (a warning of `show --size`, and of `mark` for a lake). toft never makes it again: put it back, make an empty one, or trash the scope. |
+| `SCOPE_FOLDER_MISSING` | A write into, or a `browse`, `rename` or `move` of, a scope whose folder was deleted or moved by hand (a warning of `show --size`, and of `mark` for a lake; a doctor finding). toft never makes it again: put it back, make an empty one, or trash the scope. Only a module's own scope comes back empty, with the module's next write. |
 | `FOLDER_UNREADABLE` | `browse` of a folder the system does not let toft list, or `trash` of one, or of a scope or folder with one in it: nothing moves. |
 | `SIZE_INCOMPLETE` (warning) | `show --size` could not read every folder: the size is what the rest takes. |
 | `SCOPE_RESERVED` | The name is a module's own scope, or `runtimes` or a name in it (only runtimes and the store sit there). The hint offers only names that would be taken. |
@@ -1336,6 +1344,8 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `TEMP_BACKLOG` | A doctor finding: the sweep when a session opened ran out of time; the rest waits for the next sweep. |
 | `TEMP_BACKLOG_NOT_NOTED` | A sweep's warning: it could not write or remove `temp/backlog`. |
 | `TEMP_LEFTOVER` | A doctor finding: something no row owns is still in `temp/scopes/` or `temp/projects/` (or `temp/inline/` is). |
+| `MOVE_STRANDED` | A trash, a restore or a new name whose rows could not be written (a full disk), and that could not be undone. The next command finishes it. |
+| `LAKE_FOLDER_MOVED` | A doctor finding: a lake's folder is not where it was, and lies in another folder of `files/`; move it back. |
 | `LAKE_TOML_DRIFT` | A doctor finding: a lake's `lake.toml` is missing or out of step. |
 | `LAKE_TOML_LINKED` | A doctor finding: a lake's `lake.toml` leads out of the lake through a link. |
 | `NO_COMMIT`, `SOURCE_TOO_LARGE` | `source` of a project that has no commit, or of more files than can be looked through. |

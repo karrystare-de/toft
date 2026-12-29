@@ -14,6 +14,7 @@ from typing import Any, Literal, Self
 
 from toft.core.catalog import Catalog, CatalogPaths
 from toft.core.classification import Classification
+from toft.core.tenant import TenantContext
 
 Kind = Literal["folder", "project", "lake", "runtime", "store", "temp"]
 Status = Literal["open", "done", "archived"]
@@ -232,6 +233,16 @@ class StorageCatalog(Catalog):
             packages_json TEXT NOT NULL
         )""",
     )
+
+    @classmethod
+    def for_tenant(cls, tenant: CatalogPaths) -> Self:
+        """The tenant's storage catalog, once what a process that is gone left half done in it is
+        finished (`moves.settle`): a trash, a restore or a scope's new name."""
+        if isinstance(tenant, TenantContext):
+            from toft.storage import moves  # it imports this module
+
+            moves.settle(tenant)
+        return super().for_tenant(tenant)
 
     def carry_over(self, today: Self | None) -> None:
         """The trash and the temp scopes lie in `temp/`, which a restore leaves alone: their

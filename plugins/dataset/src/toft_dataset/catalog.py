@@ -221,9 +221,12 @@ class DatasetCatalog(Catalog):
         same = {name: was.get(name) for name in contract} == json.loads(json.dumps(contract))
         return replace(change, contract_id=contract_id, changed=not same)
 
-    def mark(self, key: Key, trash_id: str) -> None:
-        """Hide the dropped table's entry, tied to its trash item."""
-        self.execute(f"UPDATE entries SET trash_id = ? {_LIVE}", (trash_id, *key))
+    def mark(self, key: Key, trash_id: str) -> bool:
+        """Hide the dropped table's entry, tied to its trash item: False when it has none."""
+        marked = self.execute(
+            f"UPDATE entries SET trash_id = ? {_LIVE} RETURNING folder", (trash_id, *key)
+        )
+        return bool(marked)
 
     def unmark(self, trash_id: str) -> Key | None:
         """Make the entry the drop with this trash id hid live again: whose it is, or None

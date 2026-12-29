@@ -478,6 +478,10 @@ PLANTS: dict[str, tuple[Plant, ...]] = {
         Plant("PROJECT_TEMPLATE_GAPS", without_ruff,
               ("toft storage project_update work/fx",)),
     ),
+    "storage: a scope's folder": (
+        Plant("SCOPE_FOLDER_MISSING", lambda at: shutil.rmtree(files(at) / "exports"),
+              ("toft storage trash exports",)),
+    ),
     "vault": (
         Plant("SECRET_UNAVAILABLE", lost_secret,
               ("toft vault edit crm --secret -",)),
@@ -634,6 +638,7 @@ NOT_TYPED = {
                               (NOTE, "tests/unit/sessions/test_finish.py")),
     "storage": {
         "TEMP_BACKLOG": (BY_ITSELF, STORAGE),
+        "LAKE_FOLDER_MOVED": ("a folder to move back: " + BY_HAND, STORAGE),
         **dict.fromkeys(("LAKE_TOML_LINKED", "TEMP_LINKED", "PATH_OUTSIDE_SCOPE"),
                         ("a link that leads elsewhere: " + BY_HAND, STORAGE)),
         "TEMP_READ_ONLY_LINK": (BY_HAND, "tests/unit/storage/test_temp.py"),

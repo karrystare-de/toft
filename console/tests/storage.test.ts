@@ -225,7 +225,7 @@ describe('Doctor', () => {
     expect(page.button('Run Doctor again').getAttribute('aria-disabled')).toBe('true')
     look = LOOK
     await later(1100)
-    expect(page.text).toContain('and found 5, each with how to fix it')
+    expect(page.text).toContain('and found 6, each with how to fix it')
     await page.press('Alt+R')
     const [one, two] = page.of('/storage/doctor', 'POST').map(({ body }) => (body as { once: string }).once)
     expect(two).toBeTruthy()
@@ -419,21 +419,21 @@ describe('Doctor', () => {
     const page = await open('/l/acme/runs', { [`${AT}/doctor`]: () => ({ look }), '/api/levels/borealis/storage/doctor': { look: null } })
     const go = (screen: string) => page.click(page.the('nav a', screen))
     const badge = () => page.the('nav a', 'Storage, Doctor and backups').querySelector('.badge')?.textContent
-    expect(badge()).toBe('5 found by Doctor')
+    expect(badge()).toBe('6 found by Doctor')
     await later(60_000)
     expect(page.of('/storage/doctor')).toHaveLength(1) // asked once: only Storage's own pages follow it
     await go('Storage, Doctor and backups')
     look = without('LAKE_TOML_DRIFT')
     await later(16_000)
     await go('Runs and jobs')
-    expect(badge()).toBe('4 found by Doctor')
+    expect(badge()).toBe('5 found by Doctor')
     look = null // the console was started again
     await go('Storage, Doctor and backups')
     await later(16_000)
     expect(badge()).toBeUndefined()
     look = LOOK
     await later(16_000)
-    expect(badge()).toBe('5 found by Doctor')
+    expect(badge()).toBe('6 found by Doctor')
     await page.press('Alt+3')
     expect(window.location.pathname).toMatch(/^\/l\/borealis\//)
     expect(badge()).toBeUndefined()
@@ -442,10 +442,10 @@ describe('Doctor', () => {
     let look: object = { ...LOOK, at: '2026-12-22T14:59:50Z' }
     const page = await open('/l/acme/storage/doctor', doctored({ [`${AT}/doctor`]: () => ({ look }) }))
     const heard = () => page.the('main [role=status]', '').textContent
-    expect(heard()).toBe('Doctor found 5 in acme.')
+    expect(heard()).toBe('Doctor found 6 in acme.')
     await later(180_000)
     expect(page.text).toMatch(/Doctor looked today \d\d:59/)
-    expect(heard()).toBe('Doctor found 5 in acme.')
+    expect(heard()).toBe('Doctor found 6 in acme.')
     look = looking
     await later(16_000)
     expect(heard()).toBe('Doctor is looking at acme.')
