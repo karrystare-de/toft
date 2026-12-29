@@ -37,6 +37,7 @@ from toft.core.paths import (
     real_path,
     refuse_other_tenant,
     same_path,
+    when_let_go,
 )
 from toft.core.personal import PERSONAL, personal_read_only
 
@@ -342,7 +343,7 @@ def _delete_read_only(path: Path, refused: PermissionError) -> None:
     """`_delete_as_it_is(path)`; `refused` again where this Windows can't, or where it was
     refused for another reason than the read-only mark (a folder, no right to delete)."""
     try:
-        _delete_as_it_is(path)
+        when_let_go(lambda: _delete_as_it_is(path))
     except OSError as exc:
         if getattr(exc, "winerror", None) in (*_UNSUPPORTED, 5):  # 5: ERROR_ACCESS_DENIED
             raise refused from None
@@ -476,14 +477,19 @@ class _Held:
     ) -> None:
         """Move `source` (with `here`, a name in this folder) to `name` here: over what is
         there, or with `new` only where nothing is, also when something came a moment before
-        (FileExistsError)."""
+        (FileExistsError). What holds either file for a moment is waited for."""
         from_fd = self.fd if here else None
         if here:
             source = self.at(os.fspath(source))
         if new:
-            _move_new(source, self.at(name), from_fd, self.fd)
+            when_let_go(lambda: _move_new(source, self.at(name), from_fd, self.fd))
         else:
-            os.replace(source, self.at(name), src_dir_fd=from_fd, dst_dir_fd=self.fd)
+            to = self.at(name)
+            when_let_go(lambda: os.replace(source, to, src_dir_fd=from_fd, dst_dir_fd=self.fd))
+
+    def remove(self, name: str) -> None:
+        """Delete the file or link `name` here; what holds it for a moment is waited for."""
+        when_let_go(lambda: os.unlink(self.at(name), dir_fd=self.fd))
 
     @unbroken  # half way, a number that is closed would be closed again, and be another's by then
     def close(self) -> None:
@@ -916,7 +922,7 @@ class _Guarded:
             held.check_still()
             try:
                 try:
-                    os.unlink(held.at(name), dir_fd=held.fd)
+                    held.remove(name)
                 except PermissionError as refused:
                     if not (read_only_too and _WINDOWS and getattr(refused, "winerror", 0) == 5):
                         raise
@@ -944,7 +950,7 @@ class _Guarded:
                 with os.fdopen(os.open(held.at(aside), _READING, dir_fd=held.fd), "rb") as file:
                     delete = same(file)
                 if delete:
-                    os.unlink(held.at(aside), dir_fd=held.fd)
+                    held.remove(aside)
                     return None
             except BaseException:
                 with contextlib.suppress(FileExistsError):
@@ -962,7 +968,7 @@ class _Guarded:
         folder, name = self._parent_real()
         with _Held(self._root, folder, self._led_out()) as held:
             held.check_still()
-            os.rmdir(held.at(name), dir_fd=held.fd)
+            when_let_go(lambda: os.rmdir(held.at(name), dir_fd=held.fd))
 
 
 class HeldFolder:
@@ -1106,7 +1112,7 @@ class _StagedWrite:
 
     def _drop(self) -> None:
         with contextlib.suppress(FileNotFoundError):
-            os.unlink(self._held.at(self._staged), dir_fd=self._held.fd)
+            self._held.remove(self._staged)
 
     def discard(self) -> None:
         """Drop the staged file: the target stays as it was."""

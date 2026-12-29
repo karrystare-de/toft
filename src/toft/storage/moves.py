@@ -31,7 +31,7 @@ from typing import Any
 from toft.core.catalog import brief_waits, held_catalog
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.paths import long_form, write_atomic
+from toft.core.paths import long_form, when_let_go, write_atomic
 from toft.core.tenant import TenantContext
 from toft.storage import temp_folders
 from toft.storage.catalog import ScopeRow, StorageCatalog, TrashRow
@@ -190,7 +190,7 @@ class Mover:
         source, target = move.places(self._tenant)
         if _look(source) is None and _look(target) is not None:
             try:
-                os.rename(target, source)
+                when_let_go(lambda: os.rename(target, source))
             except OSError as exc:
                 raise _stranded(move) from exc
         self._drop_note()
@@ -214,7 +214,7 @@ class Mover:
 
     def _drop_note(self) -> None:
         with contextlib.suppress(OSError):  # one that stays: the next call takes it away
-            self._note.unlink(missing_ok=True)
+            when_let_go(lambda: self._note.unlink(missing_ok=True))
 
 
 def _stranded(move: Move) -> HandlerError:
@@ -264,9 +264,10 @@ class _Settled:
     def over(self, tenant: TenantContext) -> None:
         with contextlib.suppress(OSError):
             if self.scope:
-                os.replace(self.note, self.note.with_name(self.note.stem + _DONE))
+                done = self.note.with_name(self.note.stem + _DONE)
+                when_let_go(lambda: os.replace(self.note, done))
             else:
-                self.note.unlink(missing_ok=True)
+                when_let_go(lambda: self.note.unlink(missing_ok=True))
             self._drop_old_name(tenant)
         if self.move.entry is not None:
             tidy(tenant, self.move.entry.id)
@@ -278,7 +279,7 @@ class _Settled:
         source, target = self.move.places(tenant)
         left, came = _look(source), _look(target)
         if left is not None and came is not None and _one(left, came):
-            source.unlink()
+            when_let_go(source.unlink)
 
 
 def settle(tenant: TenantContext) -> None:

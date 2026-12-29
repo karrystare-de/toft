@@ -217,6 +217,87 @@ def test_a_file_that_is_never_let_go_is_refused_after_a_while(monkeypatch):
     assert len(tries) == 1
 
 
+@pytest.fixture
+def waited(monkeypatch):
+    """What `while_held` waits, by a clock that only it moves."""
+    clock = SimpleNamespace(now=0.0)
+
+    def sleep(seconds: float) -> None:
+        clock.now += seconds
+
+    monkeypatch.setattr(paths, "time", SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep))
+    return clock
+
+
+def test_all_waits_of_a_call_have_one_bound(waited):
+    def never() -> None:
+        raise held_open()
+
+    with paths.one_wait():
+        for _ in range(100):
+            with pytest.raises(PermissionError), paths.one_wait():  # one within another is its own
+                paths.while_held(never)
+        assert 1.9 < waited.now < 2.1
+        paths.while_held(lambda: None)
+        with pytest.raises(PermissionError):  # who says how long has that
+            paths.while_held(never, for_s=0.5)
+        assert 2.4 < waited.now < 2.6
+    with pytest.raises(PermissionError):  # outside one, each has its own
+        paths.while_held(never)
+    assert 4.4 < waited.now < 4.6
+
+
+def test_a_wait_that_ended_well_takes_nothing_from_the_next(waited):
+    """A scanner that looks at each of 4,000 files for 30 ms never uses up a call's patience."""
+
+    def looked_at_for(seconds: float):
+        until = waited.now + seconds
+
+        def do() -> None:
+            if waited.now < until:
+                raise held_open()
+
+        return do
+
+    with paths.one_wait():
+        for _ in range(50):
+            paths.while_held(looked_at_for(1.0))
+    assert waited.now > 49
+
+
+def denied(path, to=None) -> PermissionError:
+    """What Windows says of a move, and of a deletion, that it denies."""
+    exc = PermissionError(13, "Access is denied", str(path), None, None if to is None else str(to))
+    exc.winerror = 5
+    return exc
+
+
+def test_a_move_that_is_denied_is_tried_again_but_where_no_wait_helps(tmp_path, waited):
+    """ "Access denied" is what Windows says when what a move would replace is open, or a file in a
+    folder that moves; and for ever of a file that is read-only, or a folder in the way."""
+    there, shut, folder = tmp_path / "there", tmp_path / "shut", tmp_path / "folder"
+    there.write_bytes(b"")
+    shut.write_bytes(b"")
+    shut.chmod(0o400)
+    folder.mkdir()
+    for to, tried in ((there, True), (tmp_path / "new", True), (shut, False), (folder, False)):
+        refusals, waited.now = [denied(there, to)], 0.0
+
+        def move(refusals=refusals) -> None:
+            if refusals:
+                raise refusals.pop()
+
+        if tried:
+            paths.when_let_go(move)
+        else:
+            with pytest.raises(PermissionError):
+                paths.when_let_go(move)
+        assert (waited.now > 0) is tried, to
+    with pytest.raises(PermissionError):  # of a deletion it says "in use"
+        paths.when_let_go(lambda: (_ for _ in ()).throw(denied(there)))
+    shut.chmod(0o600)
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows' locks")
 def test_bytes_that_another_program_locked_are_a_held_file(tmp_path):
     """A read of an open file is refused without a name and without Windows' own number."""
@@ -369,14 +450,16 @@ def writes(file: Path) -> None:
 @pytest.mark.skipif(sys.platform != "win32", reason="how Windows says it")
 @pytest.mark.parametrize("on", [False, True], ids=["long paths off", "long paths on"])
 @pytest.mark.parametrize(
-    "act", [writes, os.mkdir, os.listdir, lambda file: shutil.copy(__file__, file),
-            lambda file: os.replace(__file__, file)],
+    "act", [writes, os.mkdir, os.listdir, lambda file: shutil.copy(file.parents[1] / "mine", file),
+            lambda file: os.replace(file.parents[1] / "mine", file)],
     ids=["open", "mkdir", "listdir", "copy", "replace"],
 )  # fmt: skip
 def test_a_path_past_the_limit_is_told_from_one_that_is_not_there(tmp_path, monkeypatch, act, on):
     """With long paths off Windows says of it what it says of a folder that is not there, and
     `open` not even that: no error of Windows' at all."""
     monkeypatch.setattr(paths, "_takes_long_paths", lambda: on)
+    # its own: a move holds what it moves, and the next one's copy of that would be refused
+    (tmp_path / "mine").write_bytes(b"")
     for name, long in (("d" * 200, True), ("d", False)):
         with pytest.raises(FileNotFoundError) as refused:
             act(tmp_path / name / ("x" * 60 if long else "x"))

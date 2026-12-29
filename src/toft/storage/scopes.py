@@ -32,6 +32,7 @@ from toft.core.paths import (
     locate,
     make_private_folder,
     path_too_long,
+    when_let_go,
 )
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext, toft_home
@@ -591,7 +592,7 @@ def undo_folders(made: list[Path]) -> None:
     """Remove folders this call made, innermost first; one that gained content stays."""
     for path in reversed(made):
         try:
-            os.rmdir(path)
+            when_let_go(lambda path=path: os.rmdir(path))
         except OSError:
             break
 
@@ -878,7 +879,7 @@ def undo_create(cat: StorageCatalog, tenant: TenantContext, row: ScopeRow, made:
         made.filled.undo()
     if row.kind == "lake":
         with contextlib.suppress(FileNotFoundError):
-            os.remove(named_folder(tenant.files_root, row.name) / LAKE_TOML)
+            when_let_go(lambda: os.remove(named_folder(tenant.files_root, row.name) / LAKE_TOML))
     undo_folders(made.folders)
 
 
@@ -1010,7 +1011,7 @@ def relocate(
 
     def go() -> None:
         try:
-            os.rename(src, dst)
+            when_let_go(lambda: os.rename(src, dst))
         except OSError as exc:
             raise move_error(exc, f"scope {name!r}") from exc
 

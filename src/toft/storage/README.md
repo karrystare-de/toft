@@ -592,7 +592,10 @@ file another program holds open) is never restored half: it stays with a `TRASH_
 warning, and the next gc finishes it.
 
 The move is one rename, so it all goes or nothing does: a file another program holds open on
-Windows (Excel, an editor) is `RESOURCE_BUSY`, and everything stays where it was. A module's
+Windows (Excel, an editor) is `RESOURCE_BUSY`, and everything stays where it was. One held for a
+blink, as a virus scanner, a sync program or an indexer holds each new file, is waited for, here
+and in whatever else storage writes, renames or deletes: two seconds at most, in all of a call
+and not for each file. A module's
 whole scope is refused (`SCOPE_OWNED`); a path in a lake is the dataset module's to drop
 (`LAKE_READ_ONLY`); a runtime or the store, or a path in one, is the runtimes module's
 (`SCOPE_OWNED`).

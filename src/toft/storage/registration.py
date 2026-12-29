@@ -19,6 +19,7 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
+from toft.core.paths import when_let_go
 from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
 from toft.storage import moves, scopes
@@ -173,7 +174,7 @@ def caught_up(context: HandlerContext) -> tuple[Issue, ...]:
             issues += restored(context, row)
         else:
             issues += changed(context, row, {"name": row.name})
-        note.unlink(missing_ok=True)
+        when_let_go(lambda note=note: note.unlink(missing_ok=True))
     return tuple(issues)
 
 

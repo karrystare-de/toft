@@ -1736,7 +1736,11 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   `UNEXPECTED_ERROR`). So is one that a call meets anywhere else: the Dispatcher says it of an
   error that no handler expected. It says `DISK_FULL` and `RESOURCE_BUSY` so too *(2026-12-29,
   ticket 99)*: no room for a new folder, or a scanner that holds a temp file at its rename, was
-  called a bug in toft (`dispatch.files.refused`). Nor is an installed package that lost a file:
+  called a bug in toft (`dispatch.files.refused`). What a scanner, a sync program or an indexer
+  holds for a blink is waited for wherever toft moves, replaces or deletes
+  (`core.paths.when_let_go`), two seconds at most in all of a call (`one_wait`, opened by the
+  Dispatcher), so that one that meets a thousand open files still says so at once *(2026-12-29,
+  ticket 99)*. Nor is an installed package that lost a file:
   `PACKAGE_DAMAGED` (`core.packages.damaged`). No folder made for it stays: `_mkdirs` undoes what it made when one
   fails. Core can't tell whether long paths are on, so a dry run says `would_write`.
 - Its report has `path`, `scope`, `rel_path`, `size`, `sha256` and `action` (`written`,

@@ -3,7 +3,8 @@ on-disk names, never by spelling: on a case-insensitive volume `TENANTS/Acme` is
 folder as `tenants/acme`, and a link is followed to where it leads (`locate`,
 `refuse_other_tenant`). Also `TOFT_HOME`'s layout names, `make_private_folder`,
 `write_atomic`, `path_too_long` / `held_open` for Windows' errors, `while_held` to try again
-what one of them refuses for a moment, `seen` to tell whether a file was written to since it was
+what one of them refuses for a moment (`when_let_go` for a move or a deletion, `one_wait` for one
+bound on all that a call waits), `seen` to tell whether a file was written to since it was
 read, `disks_of` for the disks a folder is on, and `shown_home` for a path in a message. Two real
 paths are compared by `real_path` or `resolved` and `is_within` or `same_path`, never by
 `os.path.realpath` or `Path.resolve`, which on Windows can be wrong while a file changes. The
@@ -16,10 +17,12 @@ import errno
 import functools
 import os
 import re
+import stat
 import sys
 import time
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, NamedTuple
@@ -152,17 +155,68 @@ def while_held[T](
     """`do()`, tried again while Windows refuses it for a moment only: `passing` says whether a
     refusal may pass (by default: another program holds the file, as a virus scanner holds
     each new one while it reads it). For up to `for_s` seconds from the first refusal
-    (DENIED_S; 0 tries once), then the refusal is raised, as any other is at once."""
-    limit = DENIED_S if for_s is None else for_s
+    (DENIED_S, or what `one_wait` has left of it; 0 tries once), then the refusal is raised, as
+    any other is at once."""
+    all_of_it = _waits.get() if for_s is None else None
+    limit = all_of_it.left if all_of_it else DENIED_S if for_s is None else for_s
     since: float | None = None
     while True:
         try:
             return do()
         except PermissionError as exc:
             since = since or time.monotonic()
-            if time.monotonic() - since >= limit or not passing(exc):
+            waited = time.monotonic() - since
+            if waited >= limit or not passing(exc):
+                if all_of_it is not None:
+                    all_of_it.left = max(all_of_it.left - waited, 0)
                 raise
         time.sleep(DENIED_POLL_S)
+
+
+@dataclass
+class _Waits:
+    """What a call has left to wait for files that nobody lets go of."""
+
+    left: float
+
+
+_waits: ContextVar[_Waits | None] = ContextVar("toft-waits", default=None)
+
+
+@contextlib.contextmanager
+def one_wait() -> Iterator[None]:
+    """In this block (and thread) `while_held` waits DENIED_S in all, and not for each file, for
+    what is never let go: a call that goes on past a file (gc, a sweep, a move's originals) says
+    after two seconds what stayed, and not after as many for each of thousands. A wait that ended
+    well takes nothing of it, as whoever held that file only looks at each one. One within another
+    is the outer one's."""
+    if _waits.get() is not None:
+        yield
+        return
+    token = _waits.set(_Waits(DENIED_S))
+    try:
+        yield
+    finally:
+        _waits.reset(token)
+
+
+def when_let_go[T](do: Callable[[], T]) -> T:
+    """`do()`, a move or a deletion, `while_held`. Of a move Windows says "access denied", and not
+    "in use", when what it would replace is open, or a file in the folder that it moves."""
+    return while_held(do, passing=_may_let_go)
+
+
+def _may_let_go(exc: PermissionError) -> bool:
+    if held_open(exc):
+        return True
+    if getattr(exc, "winerror", None) != WIN_ACCESS_DENIED or exc.filename2 is None:
+        return False
+    try:
+        there = os.lstat(exc.filename2)
+    except OSError:  # nothing to replace: it is what moves
+        return True
+    # a folder, or a read-only file, is never replaced, however long one waits
+    return stat.S_ISREG(there.st_mode) and bool(there.st_mode & stat.S_IWRITE)
 
 
 class Seen(NamedTuple):
@@ -658,8 +712,8 @@ def write_atomic(path: Path, data: bytes, *, flush: bool = False) -> None:
             if flush:
                 fh.flush()
                 os.fsync(fh.fileno())
-        os.replace(staged, path)
+        when_let_go(lambda: os.replace(staged, path))
     except BaseException:
         with contextlib.suppress(FileNotFoundError):
-            os.unlink(staged)
+            when_let_go(lambda: os.unlink(staged))
         raise

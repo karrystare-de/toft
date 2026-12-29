@@ -107,6 +107,7 @@ from toft.core.params import (
     secret_values,
     texts_of,
 )
+from toft.core.paths import one_wait
 from toft.core.personal import MISSING, PERSONAL, personal_read_only
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import OutsidePlacement, ScopedPath
@@ -748,15 +749,16 @@ class Dispatcher:
         top = self._frame.get() is None  # outside any call: a safe point, before and after
         if top:
             self.close_released()
-        result = self._dispatch(
-            operation,
-            value,
-            caller=None,
-            parent_run_id=None,
-            from_cli=from_cli,
-            raw=raw,
-            quiet=quiet,
-        )
+        with one_wait():  # one bound for all that it waits for files that others hold
+            result = self._dispatch(
+                operation,
+                value,
+                caller=None,
+                parent_run_id=None,
+                from_cli=from_cli,
+                raw=raw,
+                quiet=quiet,
+            )
         if top:  # what was released while it ran goes now, not at the next call
             self.close_released()
         return result

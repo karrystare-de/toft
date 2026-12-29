@@ -32,7 +32,7 @@ from toft.core.ages import stamp
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.paths import write_atomic
+from toft.core.paths import when_let_go, write_atomic
 from toft.core.scoped_paths import ScopedPath, relative_parts
 from toft.core.sizes import human_size
 from toft.core.tenant import TenantContext
@@ -104,7 +104,7 @@ def trash(
 
     def go() -> None:
         try:
-            os.rename(src, place / DATA)
+            when_let_go(lambda: os.rename(src, place / DATA))
         except OSError as exc:
             what = f"scope {scope!r}" if relative is None else "the path"
             raise move_error(exc, what) from exc
@@ -388,7 +388,7 @@ def _restore_scope(
 
     def go() -> None:
         try:
-            os.rename(Path(data.os_path_itself()), dst)
+            when_let_go(lambda: os.rename(Path(data.os_path_itself()), dst))
         except OSError as exc:
             if os.path.lexists(dst):  # another program made it a moment ago
                 there = _standing(dst)
@@ -676,7 +676,8 @@ def _doomed(cat: StorageCatalog, holder: ScopedPath | None, entry: str) -> bool:
         cat.untrashed(entry)
         if holder is not None and (holder / entry).lexists():
             place = holder.os_path_to_write()
-            os.rename(Path(place, entry), Path(place, f"{entry}{DELETING}"))
+            doomed = Path(place, f"{entry}{DELETING}")
+            when_let_go(lambda: os.rename(Path(place, entry), doomed))
     return True
 
 
