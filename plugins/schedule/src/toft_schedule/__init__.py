@@ -4,7 +4,7 @@ artifact's. It never runs anything."""
 
 from __future__ import annotations
 
-from toft.dispatch import ModuleSpec, NameSource
+from toft.dispatch import ModuleSpec, NameSource, to_undo
 from toft_schedule.catalog import ScheduleCatalog
 from toft_schedule.changes import HANDLERS as CHANGES
 from toft_schedule.configs import ScheduleConfig
@@ -29,6 +29,7 @@ MODULE = ModuleSpec(
     names={
         # the titles of the entries, those that are not over first: the tenant's, then
         # personal:TITLE
+        "schedule_change": to_undo("schedule"),
         ENTRY: NameSource("schedule.names", key="entries", where={"type": ENTRY}, typed="typed"),
     },
 )

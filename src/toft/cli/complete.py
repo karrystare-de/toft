@@ -25,6 +25,7 @@ from toft.cli.runners import Runner
 from toft.contracts import ExecutionResult
 from toft.core.errors import HandlerError
 from toft.core.params import AskedBy, FieldInfo, describe, list_type
+from toft.core.personal import PREFIX
 from toft.dispatch import OPERATION_NAMES, SHORTCUT_WORDS, ModuleSpec, NameSource, OperationInfo
 from toft.session import Session, TenantCommands, filling, shortcuts_of
 
@@ -81,38 +82,50 @@ class NameFinder:
         OPERATION) is one of the operations the CLI knows."""
         if kind == OPERATION_NAMES:
             return sorted(self._needs_tenant)
+        return self._listed(kind, known or {}, typed) or []
+
+    def none_of(self, kind: str | None, known: Mapping[str, object]) -> str | None:
+        """What there is none of here, as a question says it, once the list of `kind` was read and
+        is empty; None when there are some, or it can't be said."""
+        said = self._sources[kind].said if kind in self._sources else None
+        if kind is None or said is None or self._listed(kind, known) != []:
+            return None
+        return said or kind.replace("_", " ")
+
+    def _listed(
+        self, kind: str | None, known: Mapping[str, object], typed: str = ""
+    ) -> list[str] | None:
+        """The names that the list of `kind` has; None when it can't be read."""
         source = self._sources.get(kind) if kind else None
-        if source is None:
-            return []
-        known = known or {}
-        if any(not isinstance(known.get(name), str) for name in source.given):
-            return []
+        if source is None or any(not isinstance(known.get(name), str) for name in source.given):
+            return None
         params = {**source.params, **{name: known[name] for name in source.given}}
         params |= {name: known[name] for name in source.maybe if isinstance(known.get(name), str)}
         if source.typed is not None:
             params[source.typed] = typed
         records = self._records(source.operation, params, source.key)
+        if records is None:
+            return None
         wanted = source.where.items()
-        return sorted(  # each once: a plugin has a row per feature
-            {
-                f"{r[source.field]}{source.suffix}"
-                for r in records
-                if r.get(source.field) is not None and all(r.get(k) == v for k, v in wanted)
-            }
-        )
+        names = {  # each once: a plugin has a row per feature
+            f"{r[source.field]}{source.suffix}"
+            for r in records
+            if r.get(source.field) is not None and all(r.get(k) == v for k, v in wanted)
+        }
+        return sorted(one for one in names if not source.own or not one.startswith(PREFIX))
 
     def _records(
         self, operation: str, params: Mapping[str, Any], key: str
-    ) -> list[Mapping[str, Any]]:
-        """The records that a list gives, none when it fails."""
+    ) -> list[Mapping[str, Any]] | None:
+        """The records that a list gives, None when it fails."""
         needs_tenant = self._needs_tenant.get(operation, True)
         try:
             runner = (self._in_tenant if needs_tenant else self._tenantless).get()
             result = runner.dispatch(operation, **params) if runner is not None else None
         except HandlerError:  # no tenant to list them in, say
-            return []
+            return None
         if result is None or not result.ok:
-            return []
+            return None
         return [one for one in result.report.get(key) or [] if isinstance(one, Mapping)]
 
     def asked(self, by: AskedBy, given: Mapping[str, Any]) -> ExecutionResult | None:
@@ -130,11 +143,11 @@ class NameFinder:
         with it."""
         source = self._sources.get(kind) if kind else None
         if source is not None and source.beside is not None:
-            rows = self._records(source.operation, source.params, source.key)
+            rows = self._records(source.operation, source.params, source.key) or []
             return {str(r[source.field]): str(r[source.beside]) for r in rows}
         if kind != "profile":
             return {}
-        rows = self._records("vault.list", {}, "profiles")
+        rows = self._records("vault.list", {}, "profiles") or []
         return {row["name"]: row["environment"] for row in rows if row.get("environment")}
 
     def operation_of(self, f: FieldInfo, named: str) -> str | None:
@@ -166,7 +179,7 @@ def values(
     value, for a list that takes it)."""
     if f.choices:
         return [str(c) for c in f.choices]
-    return finder.names(f.complete, known, typed) if finder is not None else []
+    return finder.names(f.listed, known, typed) if finder is not None else []
 
 
 def _completions(

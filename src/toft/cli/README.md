@@ -230,7 +230,9 @@ deletes for good.
 - each required param left out. A `Literal`'s choices and the known names of a field's
   `complete` type (`toft tenant show` lists the tenants) are numbered, a profile with its environment
   beside it (`2) erp (prod)`): type the number or
-  the value. A param that is a list takes several numbers, `1 3` or `1, 3`. A wrong answer is asked again.
+  the value. Only what the call can take is listed: `toft docs restore` lists what is in the trash,
+  `toft runs cancel` what runs, `toft work undo` the changes it can still take back. When there is none,
+  the question says so (`there is no document in the trash here`). A param that is a list takes several numbers, `1 3` or `1, 3`. A wrong answer is asked again.
   Enter leaves it out, and the operation says what is missing;
 - each optional field marked `ask`; Enter leaves it out;
 - what a value typed before it calls for (`asked_by`), or what there is now: `toft day seen` asks which of the
@@ -329,8 +331,8 @@ toft completion powershell | Out-String | Invoke-Expression   # in $PROFILE
 ```
 
 Tab completes command groups, operations, flags, a `Literal`'s choices and the known names
-of each field's `complete` type (`--tenant` offers the active tenants), and offers `@last`
-where it is filled. A module lists the names of a type with `ModuleSpec.names`
+of each field's `complete` type, or those of its `offers` type, when it has one: the ones that the call
+can take (`--tenant` offers the active tenants). It offers `@last` where it is filled. A module lists the names of a type with `ModuleSpec.names`
 (`NameSource("tenant.list", key="tenants")`, see the dispatch README); completion dispatches
 that operation in a session that records no run and nothing of itself, and opens one only
 when a name list needs a tenant. A name list that cannot run (no tenant yet, say) offers no

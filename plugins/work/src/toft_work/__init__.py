@@ -5,7 +5,7 @@ links of each are its artifact's."""
 from __future__ import annotations
 
 from toft.core.config import ModuleConfig
-from toft.dispatch import ModuleSpec, NameSource
+from toft.dispatch import ModuleSpec, NameSource, to_undo
 from toft_work.catalog import WorkCatalog
 from toft_work.changes import HANDLERS as CHANGES
 from toft_work.doctor import Doctor
@@ -46,6 +46,7 @@ MODULE = ModuleSpec(
     catalog=WorkCatalog,
     tally=TALLIED,
     names={
+        "work_change": to_undo("work"),
         # the titles of the tasks left to do: the tenant's, then personal:TITLE
         TASK_NAMES: NameSource("work.names", key="tasks", where={"type": TASK}, typed="typed"),
         # the initiatives that are not put away: the tenant's, then personal:NAME

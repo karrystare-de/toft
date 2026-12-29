@@ -4,7 +4,7 @@ nothing of its own but what its undo needs: a capture is a document, a task or a
 from __future__ import annotations
 
 from toft.core.config import ModuleConfig
-from toft.dispatch import ModuleSpec, NameSource
+from toft.dispatch import ModuleSpec, NameSource, to_undo
 from toft_inbox.capturing import HANDLERS as CAPTURING
 from toft_inbox.catalog import InboxCatalog
 from toft_inbox.listing import HANDLERS as LISTING
@@ -18,7 +18,10 @@ MODULE = ModuleSpec(
     (*CAPTURING, *LISTING, *SORTING, *UNDOING),
     catalog=InboxCatalog,
     # the titles of what waits in the level's own Inbox
-    names={WAITING: NameSource("inbox.list", key="captures")},
+    names={
+        WAITING: NameSource("inbox.list", key="captures", said="capture that waits"),
+        "inbox_change": to_undo("inbox"),
+    },
 )
 
 __all__ = ["MODULE"]

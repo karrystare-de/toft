@@ -32,7 +32,10 @@ class NameSource:
     `maybe` field's value goes along when it is typed. For names too many to list, the
     param `typed` takes the word as it is typed so far, and the operation lists those that
     start with it. `suffix` follows each name: `=` where the person types a value next. A
-    question shows the record's field `beside` with each: what an id is of, say."""
+    question shows the record's field `beside` with each: what an id is of, say. `own`: the
+    level's own alone, and none of personal's from a tenant, as the call would change them. `said`
+    is what a question calls the type when there is none to offer (the type itself, by default);
+    None: it says nothing then, as the list may lack some."""
 
     operation: str
     key: str
@@ -44,10 +47,20 @@ class NameSource:
     typed: str | None = None
     suffix: str = ""
     beside: str | None = None
+    own: bool = False
+    said: str | None = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "where", MappingProxyType(dict(self.where)))
         object.__setattr__(self, "params", MappingProxyType(dict(self.params)))
+
+
+def to_undo(module: str) -> NameSource:
+    """The runs whose changes the module's `undo` can still take back."""
+    return NameSource(
+        f"{module}.undoable", key="changes", field="run_id", beside="operation",
+        said="change to undo",
+    )  # fmt: skip
 
 
 # the shortcut words a field marked `complete` takes, in the CLI and the facades

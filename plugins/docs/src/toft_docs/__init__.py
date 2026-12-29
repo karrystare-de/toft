@@ -3,7 +3,7 @@ in the docs catalog with every version of it, written, compared, archived and de
 
 from __future__ import annotations
 
-from toft.dispatch import ModuleSpec, NameSource, Staged
+from toft.dispatch import ModuleSpec, NameSource, Staged, to_undo
 from toft_docs.backlinks import HANDLERS as BACKLINKS
 from toft_docs.broken import HANDLERS as BROKEN
 from toft_docs.carrying import HANDLERS as CARRYING
@@ -23,7 +23,7 @@ from toft_docs.kinds_many import HANDLERS as KINDS_MANY
 from toft_docs.level_templates import TEMPLATE_TYPE
 from toft_docs.library_adding import HANDLERS as LIBRARY_ADDING
 from toft_docs.library_handlers import HANDLERS as LIBRARY
-from toft_docs.library_params import LIBRARY_FILE
+from toft_docs.library_params import LIBRARY_FILE, MISSING_FILE, TRASHED_FILE
 from toft_docs.library_plan import HANDLERS as LIBRARY_PLAN
 from toft_docs.library_reading import HANDLERS as LIBRARY_READING
 from toft_docs.library_shown import HANDLERS as LIBRARY_SHOWN
@@ -32,7 +32,7 @@ from toft_docs.library_uses import HANDLERS as LIBRARY_USES
 from toft_docs.line_tasks import HANDLERS as LINE_TASKS
 from toft_docs.missing import HANDLERS as MISSING
 from toft_docs.own_templates import HANDLERS as OWN_TEMPLATES
-from toft_docs.params import DOCUMENT, KIND, TEMPLATE
+from toft_docs.params import ARCHIVED_DOCUMENT, DOCUMENT, KIND, TEMPLATE, TRASHED_DOCUMENT
 from toft_docs.reviewing import HANDLERS as REVIEWING
 from toft_docs.search import Search
 from toft_docs.start_project import DESIGN_PERSONAL
@@ -45,6 +45,28 @@ from toft_docs.unlinked import HANDLERS as UNLINKED
 from toft_docs.unsaved import LIBRARY as SCOPE
 from toft_docs.whereabouts import WhereIs
 from toft_docs.written import HANDLERS as WRITTEN
+
+_LISTED = 1000  # the last changed first: more are found by their title
+# what is put away, by its id and with its title beside it: what brings it back offers it
+AWAY = {
+    TRASHED_DOCUMENT: NameSource(
+        "docs.list", key="documents", field="id", params={"status": "trashed", "limit": _LISTED},
+        beside="title", own=True, said="document in the trash",
+    ),
+    ARCHIVED_DOCUMENT: NameSource(
+        "docs.list", key="documents", field="id", params={"status": "archived", "limit": _LISTED},
+        beside="title", own=True,
+    ),
+    TRASHED_FILE: NameSource(
+        "docs.library_list", key="files", field="id",
+        params={"status": "trashed", "limit": _LISTED},
+        beside="title", own=True, said="library file in the trash",
+    ),
+    MISSING_FILE: NameSource(
+        "docs.library_list", key="files", field="id", params={"limit": _LISTED},
+        where={"missing": True}, beside="title", own=True, said="library file whose file is gone",
+    ),
+}  # fmt: skip
 
 MODULE = ModuleSpec(
     "docs",
@@ -102,6 +124,8 @@ MODULE = ModuleSpec(
         # the titles: the tenant's, then personal:TITLE
         DOCUMENT: NameSource("artifacts.names", key="artifacts", where={"type": DOCUMENT}),
         LIBRARY_FILE: NameSource("artifacts.names", key="artifacts", where={"type": LIBRARY_FILE}),
+        **AWAY,
+        "docs_change": to_undo("docs"),
         KIND: NameSource("docs.kinds", key="kinds"),
         TEMPLATE: NameSource("docs.templates", key="templates"),
         DESIGN_PERSONAL: NameSource("docs.design_show", key="personal", given=("doc",)),

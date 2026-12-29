@@ -743,7 +743,9 @@ toft code a module or plugin may import.
     is the call's day, which a call without a date word is not given, so made again tomorrow it is the
     same call; `day_always` on that param when what the call names may have words of its own, as a
     pipeline's document *(2026-12-29, ticket 99)*), `complete` (`"profile"`, `"scope"`, `"operation"`: what the shell completes, and
-    `"profile"` is also planned automatically), `params_of` (a dict of another operation's
+    `"profile"` is also planned automatically), `offers` (beside `complete`: the type of name that a
+    question, Tab and a form list for it, as the call takes only those: what is in the trash, say, or
+    what runs *(2026-12-29, ticket 99)*), `params_of` (a dict of another operation's
     params) and, in kits, `file`.
   - `parse(cls, raw: Mapping) -> Params` refuses unknown, missing and wrongly typed keys with
     `INVALID_PARAMS`. It coerces only CLI strings for `int`/`float`/`bool`
@@ -2232,7 +2234,8 @@ after it.
   would change is written with escapes, behind `toft --escaped` *(ticket 68)*. It gives the call a
   form holds in the same way, before anything ran *(ticket 101)*.
 - **Operations:** `runs.list`, `runs.counts` (how many runs each filter of the list would
-  leave), `runs.show`, `runs.recent`, `runs.log`, `runs.cancel`, `runs.rerun`,
+  leave), `runs.show`, `runs.recent`, `runs.cancellable` (hidden: what a question for `runs.cancel` offers *(2026-12-29,
+  ticket 99)*), `runs.log`, `runs.cancel`, `runs.rerun`,
   `runs.preset_save`, `runs.preset_run`, `runs.presets` and `runs.preset_show`; and for modules,
   hidden, `runs.touching` (the last runs that changed one of each group of artifacts) and
   `runs.named` (what some runs were) *(ticket 64)*, and `runs.ended` (those that ended well since a

@@ -175,7 +175,9 @@ def _prompt(f: FieldInfo, finder: NameFinder, given: dict[str, Any]) -> Answer |
     one (`ask`) is left out. A secret is typed hidden and never shown back."""
     # a project's tasks need the project given before; every operation is too long a list
     options = values(f, finder, given) if f.complete != OPERATION_NAMES else []
-    beside = finder.beside(f.complete) if options else {}
+    beside = finder.beside(f.listed) if options else {}
+    if not options and not f.makes and (none := finder.none_of(f.listed, given)) is not None:
+        print(f"  there is no {none} here")
     for i, o in enumerate(options, 1):
         print(f"  {i}) {o}{f' ({beside[o]})' if o in beside else ''}")
     is_many = len(options) > 1 and list_type(f.type) is not None

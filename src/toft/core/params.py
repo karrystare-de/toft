@@ -83,7 +83,9 @@ class Params:
     field that has the day such words count from, which a call with a word that is given none gets,
     `on_day`), day_always (of that field: a call without a word gets it too, as what it names may
     have some: a pipeline's document; its handler says when none had, `Planner.day_unused`),
-    complete (what the shell completes: "profile", "scope", "operation"), internal (child dispatch
+    complete (what the shell completes: "profile", "scope", "operation"), offers (beside complete:
+    the type that has only those the call can take, as the documents in the trash are what one that
+    brings a document back takes), internal (child dispatch
     only), positional, ask (the CLI asks for the optional field in a terminal when it is not given,
     hidden when it is secret; Enter leaves it out), confirm (a terminal asks for the value twice and
     compares, as for a passphrase whose typo can't be undone), names_only (a mapping whose names run
@@ -189,12 +191,19 @@ class FieldInfo:
     revision_of: str | None = None  # the field whose thing it gives a revision or the id of
     lookups: bool = False  # a text in it may read a lookup, as `{{lookup:NAME}}`
     makes: bool = False  # the call makes what it names, when there is none
+    # which of them are listed for it, when the call can't take each: those in the trash, say
+    offers: str | None = None
     asked_by: AskedBy | None = None
 
     @property
     def cli_name(self) -> str:
         """What the CLI calls it, before it is spelled as a flag: `as_` is a Python keyword."""
         return self.flag or self.name.rstrip("_")
+
+    @property
+    def listed(self) -> str | None:
+        """The type whose names a terminal, Tab and a form list for it."""
+        return self.offers or self.complete
 
 
 def describe(cls: type[Params]) -> list[FieldInfo]:
@@ -234,6 +243,7 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 revision_of=f.metadata.get("revision_of"),
                 lookups=bool(f.metadata.get("lookups")),
                 makes=bool(f.metadata.get("makes")),
+                offers=f.metadata.get("offers"),
                 asked_by=f.metadata.get("asked_by"),
             )
         )

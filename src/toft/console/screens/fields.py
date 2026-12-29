@@ -49,7 +49,7 @@ def field_of(f: FieldInfo) -> Report:
     """A field as a form shows it. `kind` is how it is typed: `text`, a `choice`, a `flag`
     (off until it is set), a `list` (one text for each value) or `pairs` (a KEY=VALUE for
     each)."""
-    source = next((m.names[f.complete] for m in modules.MODULES if f.complete in m.names), None)
+    source = next((m.names[f.listed] for m in modules.MODULES if f.listed in m.names), None)
     return {
         "name": f.name,
         "flag": flag(f),
