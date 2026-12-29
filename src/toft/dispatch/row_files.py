@@ -39,6 +39,10 @@ NAMED = 10  # the columns a message names; the rest it counts
 GROUP_BYTES = 128 << 20  # what a row group of Parquet holds, unpacked
 SLICE = 10_000  # the rows made text at a time: a table's batch may be all of it
 CAST_HINT = "Cast the column to text first, or write it as Parquet."
+DURATION_HINT = (
+    "Such a file can't say whether a duration's number is of seconds or of parts of one. Make it a "
+    "number of seconds or a text first, or write it as Parquet or Excel."
+)
 PARQUET_HINT = "Cast the column to a type Parquet holds first."
 
 
@@ -69,11 +73,13 @@ class RowFormat:
         if self._takes(schema):
             return
         holds = {t: self._takes(pa.schema([("c", t)])) for t in set(schema.types)}
-        bad = [f"`{f.name}` ({f.type})" for f in schema if not holds[f.type]]
+        refused = [f for f in schema if not holds[f.type]]
+        bad = [f"`{f.name}` ({f.type})" for f in refused]
+        hint = PARQUET_HINT if self.name == "parquet" else CAST_HINT
+        if hint is CAST_HINT and refused and all(_holds_duration(f.type) for f in refused):
+            hint = DURATION_HINT
         raise _invalid(
-            f"{_a(self.name)} file can't hold {some(bad) or 'a column'}",
-            CAST_HINT if self.name != "parquet" else PARQUET_HINT,
-            "TYPE_NOT_WRITABLE",
+            f"{_a(self.name)} file can't hold {some(bad) or 'a column'}", hint, "TYPE_NOT_WRITABLE"
         )
 
     def refuse_rows(self, count: int) -> None:
@@ -241,13 +247,26 @@ def _holds_bytes(type_: pa.DataType) -> bool:
     import pyarrow as pa
 
     t = pa.types
+    return _holds(type_, t.is_binary, t.is_large_binary, t.is_fixed_size_binary, t.is_binary_view)
+
+
+def _holds_duration(type_: pa.DataType) -> bool:
+    """Whether a column of `type_` holds a duration, at any depth."""
+    import pyarrow as pa
+
+    return _holds(type_, pa.types.is_duration)
+
+
+def _holds(type_: pa.DataType, *kinds: Callable[[pa.DataType], bool]) -> bool:
+    import pyarrow as pa
+
+    t = pa.types
     if isinstance(type_, pa.BaseExtensionType):
-        return _holds_bytes(type_.storage_type)
+        return _holds(type_.storage_type, *kinds)
     if t.is_dictionary(type_):
-        return _holds_bytes(type_.value_type)
+        return _holds(type_.value_type, *kinds)
     if t.is_nested(type_):
-        return any(_holds_bytes(type_.field(i).type) for i in range(type_.num_fields))
-    kinds = (t.is_binary, t.is_large_binary, t.is_fixed_size_binary, t.is_binary_view)
+        return any(_holds(type_.field(i).type, *kinds) for i in range(type_.num_fields))
     return any(is_kind(type_) for is_kind in kinds)
 
 
@@ -299,8 +318,8 @@ class _CsvWriter:
         )
         self._cast = self._schema != schema
         for f in self._schema:  # the writer takes bytes that happen to be text
-            if _holds_bytes(f.type):
-                raise pa.ArrowInvalid("bytes")
+            if _holds_bytes(f.type) or _holds_duration(f.type):  # or a bare number, of what?
+                raise pa.ArrowInvalid("no text of its own")
         plain = codecs.lookup(options.encoding).name == "utf-8"
         self._recoded = None if plain else _Transcoded(sink, options.encoding)
         write = pacsv.WriteOptions(

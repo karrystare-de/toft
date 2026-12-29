@@ -315,6 +315,8 @@ RUNS = pa.RunEndEncodedArray.from_arrays([2], ["a"])
         ("csv", pa.array([{"x": 1}])),
         ("csv", pa.array([[("k", 1)]], pa.map_(pa.string(), pa.int64()))),
         ("csv", INTERVAL),
+        ("csv", pa.array([dt.timedelta(1)])),
+        ("csv", pa.array([dt.timedelta(1)]).dictionary_encode()),
         ("parquet", UNION),
         ("parquet", pa.nulls(1, pa.decimal128(5, -2))),
         ("parquet", pa.nulls(1, pa.decimal128(2, 5))),
@@ -359,6 +361,19 @@ def test_bytes_are_not_text(fmt, type_):
     e = refused(lambda: row_format(fmt).refuse_columns(schema))
     assert e.code == "TYPE_NOT_WRITABLE" and f"`b` ({type_})" in e.message
     assert "`id`" not in e.message and "Parquet" in e.hint
+
+
+@pytest.mark.parametrize("fmt", TEXT_FORMATS)
+@pytest.mark.parametrize("unit", ["s", "ms", "us", "ns"])
+def test_a_duration_is_refused_with_what_to_make_of_it(fmt, unit):
+    """A CSV had 5400000000 for an hour and a half, or 5400, as its unit was."""
+    schema = pa.schema([("id", pa.int64()), ("took", pa.duration(unit))])
+    e = refused(lambda: row_format(fmt).refuse_columns(schema))
+    assert e.code == "TYPE_NOT_WRITABLE" and f"`took` (duration[{unit}])" in e.message
+    assert "seconds" in e.hint and "Parquet" in e.hint and "`id`" not in e.message
+    both = schema.append(pa.field("raw", pa.binary()))
+    e = refused(lambda: row_format(fmt).refuse_columns(both))
+    assert "`took`" in e.message and "`raw`" in e.message
 
 
 def test_bytes_inside_a_json_list_are_refused_too():

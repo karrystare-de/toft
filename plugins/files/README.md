@@ -80,7 +80,9 @@ options and refuses another's. The value is an Arrow table, a record batch or an
 required; `to_dir`, `if_exists` and `dry_run` are as for every file toft writes.
 
 - **Nothing is changed to fit a format.** A column a format has no way to write (a list in a
-  CSV, bytes in any but Parquet) is `TYPE_NOT_WRITABLE`, before a row is read; so are two
+  CSV, bytes in any but Parquet, a duration in any but Parquet and Excel) is `TYPE_NOT_WRITABLE`,
+  before a row is read *(2026-12-30, ticket 99: a CSV had a bare number for a duration, of seconds
+  or of nanoseconds as its column was; make it a number of seconds, or a text, first)*; so are two
   columns of one name in Parquet, JSON or XML (`DUPLICATE_COLUMNS`). A value it can't hold is
   `VALUE_NOT_WRITABLE`, naming the column, never the value: NaN in JSON, a control character
   in XML, a number with more digits than Excel keeps, text that is not UTF-8 in any of them.
