@@ -177,7 +177,9 @@ class Write(DatasetHandler):
     whose contract changed after it was planned is CONTRACT_CHANGED.
 
     The report's `version` is the version the write made (in a dry run, would make); on
-    CONTRACT_FAILED it is the table's current version, as nothing was written. Its `created`
+    CONTRACT_FAILED it is the table's current version, as nothing was written. An append to a
+    table that was there says how many rows it had and has: `rows_before` and `rows_after`, so
+    a fetch that ran twice shows. Its `created`
     means the write registered a new lake_table artifact (none was active under alias.table),
     not that the folder is new: after a lake's alias changes, its tables' first writes say
     created.
@@ -391,7 +393,8 @@ class Write(DatasetHandler):
         if p.dry_run:
             counts = delta.count(rows.rows(), batch_rows, fits.fit)
             same = p.mode == "merge" and fits.version > 0 and counts[0] == 0  # no new version
-            done = delta.Written(fits.version - same, *counts)
+            had = delta.rows_had(found, p.mode)
+            done = delta.Written(fits.version - same, *counts, had=had)
         elif there and not refs.is_there(found):
             raise delta.table_gone(found)
         else:
@@ -430,6 +433,8 @@ class Write(DatasetHandler):
             "created": created,
             "dry_run": p.dry_run,
         }
+        if done.had is not None:
+            report |= {"rows_before": done.had, "rows_after": done.had + done.rows}
         if write.override is not None:
             report["classification_override"] = write.override
         cut = done.truncated

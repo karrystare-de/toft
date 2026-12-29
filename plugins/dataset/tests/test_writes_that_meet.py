@@ -118,6 +118,8 @@ def test_an_append_goes_through_what_commits_meanwhile(t, other, beside):
         "mode": "append",
         "created": False,
         "dry_run": False,
+        "rows_before": len(beside),  # those of the write that came first too
+        "rows_after": len(beside) + 3,
     }
     assert notes(t) == sorted([*beside, (10, "x"), (11, "x"), (12, "x")])  # none of them twice
     newest = ok(t.dispatch("dataset.history", table=TABLE, limit=1)).report["versions"][0]

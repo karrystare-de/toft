@@ -5120,6 +5120,12 @@ docs.
     `DUPLICATE_COLUMNS` (INVALID_INPUT, naming each by its path, "id twice; s.a and s.A",
     hint "Rename or drop one of each pair, then write again."), the same for the dry run
     and the write.
+  - *(2026-12-29, ticket 99)* An append to a table that was there reports `rows_before` and
+    `rows_after` beside `rows`: the same fetch run twice doubles the rows, and its report said
+    only how many it wrote. They come from the log's own counts at the version the append made
+    (0.13 s for 2,000 files of 50 columns), and are left out when the log does not count a
+    file's rows: the rows are in by then, so nothing about them fails the write. A dry run says
+    them as the table is now.
   - `overwrite` replaces the columns too; an append whose columns differ is `SCHEMA_MISMATCH`,
     naming the columns, hint `--mode overwrite`. So is an append whose column does not fit the
     table's type (`columns.fits`), naming the column and both types. *(Final fix:)* A column

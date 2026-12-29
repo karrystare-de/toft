@@ -6,12 +6,14 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import decimal
+import json
 import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import deltalake
 import pyarrow as pa
@@ -25,6 +27,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.testing import plan_of
 from toft_dataset import handlers
+from toft_dataset.types.delta import tables as delta_tables
 
 from .conftest import (
     artifact_ids,
@@ -209,6 +212,47 @@ def test_the_later_of_two_first_writes_takes_the_artifact_that_is_there(s):
     assert first.report["created"] is True and ok(late).report["created"] is False
     assert late.artifacts == first.artifacts != ()
     assert {first.report["version"], late.report["version"]} == {0, 1}
+    assert ok(read(s, "sales.orders")).value.num_rows == 4
+
+
+def before_and_after(report: Any) -> tuple[int | None, int | None]:
+    return report.get("rows_before"), report.get("rows_after")
+
+
+def test_an_append_says_how_many_rows_the_table_had_and_has(s):
+    """The same fetch twice doubles the rows, and its report said only how many it wrote."""
+    first = ok(write(s, "sales.orders", orders()))
+    assert before_and_after(first.report) == (None, None)  # it made the table
+    dry = ok(write(s, "sales.orders", orders(3), dry_run=True))
+    assert before_and_after(dry.report) == (2, 5)
+    assert before_and_after(ok(write(s, "sales.orders", orders(3))).report) == (2, 5)
+    again = ok(s.dispatch("dataset.fetch_all", table="sales.orders", to="sales.orders"))
+    assert before_and_after(again.report["written"]) == (5, 10)
+    new = ok(write(s, "sales.orders", orders(1), mode="overwrite"))
+    assert before_and_after(new.report) == (None, None)
+    assert before_and_after(ok(write(s, "sales.orders", orders(0))).report) == (1, 1)
+
+
+def test_an_append_to_a_table_whose_rows_the_log_does_not_count_says_nothing_of_them(s):
+    ok(write(s, "sales.orders", orders()))
+    (commit,) = (lake_folder(s) / "orders" / "_delta_log").glob("*.json")
+    lines = [json.loads(line) for line in commit.read_text("utf-8").splitlines()]
+    for line in lines:
+        line.get("add", {}).pop("stats", None)
+    commit.write_text("\n".join(map(json.dumps, lines)), "utf-8")
+    assert before_and_after(ok(write(s, "sales.orders", orders())).report) == (None, None)
+    assert ok(read(s, "sales.orders")).value.num_rows == 4
+
+
+def test_an_append_that_is_made_does_not_fail_as_its_rows_can_not_be_counted(s, monkeypatch):
+    ok(write(s, "sales.orders", orders()))
+
+    def unreadable(table: Any) -> int:
+        raise RuntimeError("a log this deltalake does not count")
+
+    monkeypatch.setattr(delta_tables, "_rows_in", unreadable)
+    res = ok(write(s, "sales.orders", orders()))
+    assert (res.report["version"], before_and_after(res.report)) == (1, (None, None))
     assert ok(read(s, "sales.orders")).value.num_rows == 4
 
 

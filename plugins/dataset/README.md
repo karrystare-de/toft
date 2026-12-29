@@ -125,6 +125,11 @@ toft dataset restore TRASH_ID
   whose type does not fit the table's, is `SCHEMA_MISMATCH` (`--mode overwrite` replaces the
   columns too), a value too large for its column is `VALUE_DOES_NOT_FIT`, and a type Delta
   cannot hold is `TYPE_NOT_IN_DELTA`. A dry run refuses what the write would.
+- **Rows before and after.** An append adds its rows whether they are in the table or not, so the
+  same fetch run twice doubles them. Its report says it: `rows` is what it wrote, `rows_before`
+  what the table had and `rows_after` what it has now (in a dry run, would have). They are left
+  out when the table is new, and when its log does not count each file's rows. Rows with a key are
+  better merged (`--mode merge --keys id`).
 - **A table another tool partitioned** is written like any other, and keeps its partitions (toft
   makes none). Delta has no empty text for a column a table is partitioned by: it is null
   there, for a contract and a merge's keys too. A partition column of bytes is refused
