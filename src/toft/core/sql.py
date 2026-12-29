@@ -820,6 +820,15 @@ class Value:
         return self.held or self.type
 
 
+# The type of a whole number past 64 bits: DuckDB makes it a HUGEINT, which a file has not
+WIDE_WHOLE = f"DECIMAL({DECIMAL_DIGITS},0)"
+
+
+def is_wide(number: object) -> bool:
+    """Whether `number` is a whole one that a BIGINT can't hold."""
+    return type(number) is int and not -(2**63) <= number < 2**63
+
+
 def number_value(sql: str, number: int | float) -> Value:
     """A finite number that a person wrote out, whose SQL is `sql`, as DuckDB reads it."""
     if isinstance(number, float):

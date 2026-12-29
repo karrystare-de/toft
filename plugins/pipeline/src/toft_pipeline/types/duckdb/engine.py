@@ -31,10 +31,12 @@ from toft.core.packages import needs
 from toft.core.rules import Verdict, evaluate, json_safe
 from toft.core.scoped_paths import ScopedPath
 from toft.core.sql import (
+    WIDE_WHOLE,
     Look,
     RaisedError,
     Stoppable,
     ident,
+    is_wide,
     literal,
     names_written,
     sandboxed,
@@ -164,7 +166,7 @@ class StepFiles:
         target = (self._folder / file).os_path_to_write()
         lists = {name: self._lists[name] for name in query.lists}
         bound = {name: values[name] for name in query.values}
-        query = self._typed(query)
+        query = self._typed(query, bound)
 
         def copied(con: Stoppable[Any]) -> int:
             made = with_lists(con, query, lists, bound)
@@ -176,9 +178,11 @@ class StepFiles:
 
         return self._over(inputs, copied, [target, *lists.values()], tables)
 
-    def _typed(self, query: Compiled) -> Compiled:
-        """`query` with what a slice cut read as its column's type."""
-        types = {name: self._types[name] for name in query.scalars if name in self._types}
+    def _typed(self, query: Compiled, bound: Mapping[str, Any]) -> Compiled:
+        """`query` with what a slice cut read as its column's type, and a whole number past 64 bits
+        as one that a file keeps every digit of."""
+        types = {name: WIDE_WHOLE for name in query.scalars if is_wide(bound.get(name))}
+        types |= {name: self._types[name] for name in query.scalars if name in self._types}
         return dataclasses.replace(query, sql=typed(query.sql, types))
 
     def type_of(self, step: str, values: Mapping[str, Any]) -> TypeOf:
@@ -188,7 +192,7 @@ class StepFiles:
         def asked(part: Compiled) -> str:
             bound = {name: values[name] for name in part.values}
             bound |= {name: str(self._lists[name]) for name in part.lists}
-            return type_of(self._con, self._typed(part), _read(self._source(step)), bound)
+            return type_of(self._con, self._typed(part, bound), _read(self._source(step)), bound)
 
         return asked
 

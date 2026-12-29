@@ -15,7 +15,7 @@ import pyarrow as pa
 import pytest
 
 from .conftest import ok
-from .running import Look, run
+from .running import Look, chain, run
 from .stepping import SECRET, all_refuse, both_refuse, same
 
 SMALL = pa.table({"id": [1, 2], "name": ["Ann", None], "amount": [0.5, 2.0]})
@@ -102,6 +102,28 @@ def test_new_columns_come_in_the_order_of_their_names(lakes, op):
     for names in (["b", "c", "a"], ["a", "b", "c"]):
         got = same(lakes, SMALL, op, columns=dict.fromkeys(names, "id"))
         assert got.column_names[-3:] == ["a", "b", "c"]
+
+
+@pytest.mark.parametrize(
+    "n", [2**63, 12345678901234567890123, 1 - 10**38], ids=["2^63", "23", "38"]
+)
+def test_a_constant_of_twenty_digits_and_more_keeps_each_of_them(lakes, n):
+    """A file has no HUGEINT, as DuckDB reads one, and COPY writes it as a DOUBLE."""
+    columns = {"x": str(n), "y": f"id + {n}", "z": f"case(id == 1, {n}, id)"}
+    got = same(lakes, SMALL, "add", columns=columns)
+    assert got["x"].to_pylist() == [Decimal(n)] * 2 and got["z"][0].as_py() == n
+    assert got["y"].to_pylist() == [Decimal(n + 1), Decimal(n + 2)]
+    # and a variable's, which a lake then holds
+    ok(lakes.dispatch("dataset.write", SMALL, table="sales.small"))
+    adds = {"x": ":v", "y": ":v + 1", "small": ":low"}
+    steps = (("lake", {"table": "sales.small"}), ("filter", {"expr": "id != :v"}),
+             ("add", {"columns": adds}), ("write", {"table": "sales.wide"}))  # fmt: skip
+    ok(lakes.dispatch("pipeline.save", document=chain(*steps, vars={"v": n, "low": -(2**63)})))
+    ok(lakes.dispatch("pipeline.run", name="p"))
+    held = lakes.dispatch("dataset.fetch_all", table="sales.wide").value
+    assert held["x"].to_pylist() == [Decimal(n)] * 2 and held["y"][0].as_py() == n + 1
+    assert held.schema.field("x").type == pa.decimal128(38, 0)
+    assert held.schema.field("small").type == pa.int64()
 
 
 def test_add_changes_a_column_it_names_where_it_stands(lakes):

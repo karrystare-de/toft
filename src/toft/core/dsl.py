@@ -57,6 +57,7 @@ from toft.core.sql import (
     TEXTS,
     VALUE_NOT_TAKEN,
     WHOLE,
+    WIDE_WHOLE,
     RaisedError,
     Value,
     among,
@@ -66,6 +67,7 @@ from toft.core.sql import (
     ident,
     in_one_type,
     is_number,
+    is_wide,
     item_of,
     json_is_valid,
     json_key_twice,
@@ -1112,7 +1114,8 @@ class _Compiler:
             if node.value is None:
                 return "NULL"
             # a number as Python writes it: DuckDB takes 0.1 as a DECIMAL and 1e-05 as a DOUBLE
-            return literal(node.value) if isinstance(node.value, str) else repr(node.value)
+            text = literal(node.value) if isinstance(node.value, str) else repr(node.value)
+            return f"CAST({text} AS {WIDE_WHOLE})" if is_wide(node.value) else text
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
             return f"(NOT {self.sql(node.operand)})"
         if _is_number(node):
@@ -1422,7 +1425,9 @@ class _Compiler:
     def value(self, node: ast.expr, text: str) -> Value:
         """The part `node`, whose SQL is `text`, with its type."""
         if _is_number(node):
-            return number_value(text, ast.literal_eval(node))
+            number = ast.literal_eval(node)
+            made = number_value(text, number)
+            return replace(made, type=WIDE_WHOLE) if is_wide(abs(number)) else made
         if isinstance(node, ast.Constant):
             return Value(text, NO_TYPE if node.value is None else "VARCHAR", given=True)
         column = isinstance(node, ast.Name) and self.expression.variable(node) is None
