@@ -180,6 +180,13 @@ describe('what is typed hidden in a real form', () => {
   })
 })
 
+it('every box that asks for its operation’s form first knows the key that opened it', () => {
+  const all = import.meta.glob<string>('../src/**/*.vue', { query: '?raw', import: 'default', eager: true })
+  const boxes = Object.entries(all).filter(([, text]) => /<RunForm/.test(text) && /\bin-box\b/.test(text))
+  expect(boxes.length).toBeGreaterThan(3)
+  expect(boxes.filter(([, text]) => !text.includes('useOpener()')).map(([path]) => path)).toEqual([])
+})
+
 describe('what was made', () => {
   const NEW = `POST ${LEVEL}/documents/new`
   it('is said, with its Undo and the way there, also when a refused one waits beside it', async () => {
