@@ -4,6 +4,7 @@
 // and asks again as long as it is open, as that may be over midnight.
 import { computed, ref, shallowRef, watch } from 'vue'
 import { type Failure, failureOf, inLevel, post } from '../../api'
+import type { DayOfWord } from '../../components/DayWords.vue'
 import { usePoll } from '../../poll'
 import { DRY_RUN } from './form'
 
@@ -11,7 +12,7 @@ export interface Days {
   /** The day they count from; `now`: the one it is on this computer. */
   today: string | null
   now: string | null
-  dates: { name: string; word: string; day: string }[]
+  dates: DayOfWord[]
 }
 const EVERY = 30_000
 const AFTER_FAILURE = 5000

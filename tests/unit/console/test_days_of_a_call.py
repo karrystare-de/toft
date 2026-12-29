@@ -16,7 +16,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.tenant import toft_home
 from toft.dispatch import planner as planner_module
-from toft.testing import inline_session, ok
+from toft.testing import add_profile, inline_session, ok
 
 from .conftest import Browser, over_own_sessions
 from .test_commands import ended
@@ -421,3 +421,32 @@ def test_a_command_that_is_copied_has_the_words_and_the_day_of_its_run(page, clo
     form["params"]["today"] = day(3)  # typed there, for a day that was missed
     said = page.post(f"{ACME}commands/pipeline.run/command", form).json()
     assert said["command"].endswith(f"pipeline run --var 'day=@yesterday' --today {day(3)} noted")
+
+
+# -- the page of a run -----------------------------------------------------------------------------
+
+
+def test_a_runs_page_says_which_day_a_date_word_of_its_binds_was(page, clock, tmp_path):
+    """Its report says it in a terminal and beside the rows, but history keeps no list of it."""
+    path = tmp_path / "erp.db"
+    sqlite3.connect(path).close()
+    with inline_session("acme") as s:
+        add_profile(s, "erp", "sqlite", settings={"path": str(path)})
+        call = {"profile": "erp", "sql": "SELECT :d AS d, :who AS who"}
+        done = s.dispatch("db.fetch_many", **call, binds={"d": "@yesterday", "who": MARKER})
+        ok(done)
+        plain = s.dispatch("db.fetch_all", **call, binds={"d": day(1), "who": MARKER})
+    clock(6)
+    said = page.get(f"{ACME}runs/{done.run_id}")
+    assert said.json()["dates"] == [{"name": "d", "word": "@yesterday", "day": day(2)}]
+    assert MARKER not in said.text
+    assert page.get(f"{ACME}runs/{plain.run_id}").json()["dates"] == []
+    lose_the_day(done.run_id)  # as an older toft kept it: no day is better than another
+    assert page.get(f"{ACME}runs/{done.run_id}").json()["dates"] == []
+
+
+def test_a_pipelines_run_says_the_day_of_a_word_it_was_given(page, clock):
+    run = first(page, vars=["day=@yesterday"])
+    clock(6)
+    said = page.get(f"{ACME}runs/{run}").json()
+    assert said["dates"] == [{**YESTERDAY, "day": day(2)}]

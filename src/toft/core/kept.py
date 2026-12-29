@@ -40,7 +40,7 @@ from toft.core.config import (
     required,
     union_members,
 )
-from toft.core.days import TODAY
+from toft.core.days import TODAY, Dated, date_word, day_of_word, run_day
 from toft.core.params import (
     BIND_FIELDS,
     Params,
@@ -165,6 +165,22 @@ def with_words(
         if isinstance(value, Mapping) and (words := date_words_in(held.get(name))):
             out[name] = {**words, **value}
     return out
+
+
+def dates_in(cls: type[Params], record: Mapping[str, Any]) -> list[Dated]:
+    """Each date word that `record`, history's params of a call of `cls`, has, and the day that it
+    was there; none of a record that does not have the day of its call."""
+    found = []
+    for name, day in day_fields(cls).items():
+        try:
+            today = run_day(record.get(day) or "")
+        except (TypeError, ValueError):  # an older toft kept none, or it is marked
+            continue
+        for key, words in date_words_in(record.get(name)).items():
+            for word in map(date_word, [words] if isinstance(words, str) else words):
+                if word is not None and (its := day_of_word(word, today)) is not None:
+                    found.append(Dated(key, word, its.isoformat()))
+    return found
 
 
 def of_no_day(

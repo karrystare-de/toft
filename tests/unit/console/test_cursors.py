@@ -44,6 +44,7 @@ class Source:
         self.run_id = new_id()
         self.thread: threading.Thread | None = None
         self.warns: tuple[Issue, ...] = ()
+        self.says: dict[str, Any] = {}  # what its report has besides
         self.profiles: list[dict[str, Any]] = []  # as the vault has them
 
     def read(self, operation: str, /, **params: Any) -> ExecutionResult:
@@ -67,7 +68,7 @@ class Source:
                 errors=(issue,),
             )  # fmt: skip
         done = at == len(self.batches) - 1
-        report = {"done": done, "cursor": None if done else self.run_id}
+        report = {"done": done, "cursor": None if done else self.run_id, **self.says}
         table = pa.table({"a": self.batches[at]})
         return ExecutionResult(
             run_id=self.run_id, operation="db.fetch_many", status=Status.SUCCESS,
@@ -161,6 +162,23 @@ def test_a_cursor_gives_its_batches_one_at_a_time_and_closes_at_the_end(hold):
     assert (now["how"], now["rows"], now["error"]) == ("done", 3, None)
     until(lambda: source.closed)
     assert source.steps == ["open", "next"]
+
+
+@pytest.mark.parametrize("rows", [[], [1, 2]])
+def test_it_says_which_day_a_date_word_of_the_call_is_also_with_no_row(hold, rows):
+    source = Source(rows, [3])
+    source.says = {"dates": (dates := [{"name": "d", "word": "@yesterday", "day": "2026-12-28"}])}
+    held = hold(source)
+    id_ = held.start(binds={"d": "@yesterday"})
+    assert held.when(id_, "open")["dates"] == dates
+    source.says = {}  # only the first batch says it
+    held.cursors.of("acme", id_).next(after=1)
+    assert held.when(id_, "ended", have=1)["dates"] == dates
+
+
+def test_a_call_with_no_date_word_says_no_day(hold):
+    held = hold(Source([1]))
+    assert held.when(held.start(), "ended")["dates"] == []
 
 
 def test_a_batch_is_given_again_until_the_page_says_it_has_it(hold):

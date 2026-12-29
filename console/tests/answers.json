@@ -419,6 +419,7 @@
       "no_rerun": null,
       "asks_for": [],
       "undo": false,
+      "dates": [],
       "warnings": []
     },
     "failed": {
@@ -472,6 +473,7 @@
       "no_rerun": null,
       "asks_for": [],
       "undo": false,
+      "dates": [],
       "warnings": []
     },
     "reached_no_runtime": {
@@ -539,6 +541,7 @@
       "no_rerun": null,
       "asks_for": [],
       "undo": false,
+      "dates": [],
       "warnings": []
     },
     "cancelled": {
@@ -579,6 +582,7 @@
       "no_rerun": null,
       "asks_for": [],
       "undo": false,
+      "dates": [],
       "warnings": []
     },
     "running": {
@@ -611,6 +615,7 @@
       "no_rerun": null,
       "asks_for": [],
       "undo": false,
+      "dates": [],
       "warnings": []
     },
     "artifact_gone": {
@@ -685,6 +690,7 @@
       "no_rerun": null,
       "asks_for": [],
       "undo": false,
+      "dates": [],
       "warnings": []
     },
     "child": {
@@ -754,6 +760,7 @@
       "no_rerun": null,
       "asks_for": [],
       "undo": false,
+      "dates": [],
       "warnings": []
     }
   },
@@ -2661,6 +2668,7 @@
     "no_rerun": null,
     "asks_for": [],
     "undo": false,
+    "dates": [],
     "warnings": []
   },
   "command": {
@@ -5531,6 +5539,7 @@
         "error": null,
         "run_id": "01K00000000000000000000077",
         "read": null,
+        "dates": [],
         "batches": 1,
         "rows": 50,
         "batch": {
@@ -5590,6 +5599,7 @@
         "error": null,
         "run_id": "01K00000000000000000000077",
         "read": null,
+        "dates": [],
         "batches": 2,
         "rows": 60,
         "batch": {
@@ -5655,6 +5665,7 @@
         },
         "run_id": "01K00000000000000000000078",
         "read": null,
+        "dates": [],
         "batches": 0,
         "rows": 0,
         "batch": null,
@@ -6144,7 +6155,7 @@
           "kind": "text",
           "required": false,
           "default": null,
-          "help": "The day that @today is, and that the other date words count from: 2026-12-24, for a day that was missed (default: this computer's, as the call is made).",
+          "help": "The day that @today is, and that the other date words count from: 2026-12-24, for a day that was missed (default: this computer's, as the call is made). {date} in a file's name is this day too.",
           "choices": [],
           "secret": false,
           "confirm": false,
@@ -7759,6 +7770,7 @@
         "no_rerun": "The console does not run dataset.write: it takes rows, which only code can give it.",
         "asks_for": [],
         "undo": false,
+        "dates": [],
         "warnings": []
       },
       "check": {
@@ -7853,6 +7865,7 @@
         "no_rerun": null,
         "asks_for": [],
         "undo": false,
+        "dates": [],
         "warnings": []
       },
       "form": {
@@ -20258,6 +20271,7 @@
       },
       "run_id": "01K00000000000000000000317",
       "read": null,
+      "dates": [],
       "batches": 0,
       "rows": 0,
       "batch": null,

@@ -2146,7 +2146,8 @@ after it.
   constant of a saved document is no secret: a handler says so (`mark_open`), and only the
   param itself stays dropped *(call, ticket 103 review)*. A date word (`@yesterday`) in a pipeline's
   `vars`, or in a query's `binds` *(2026-12-29, ticket 99)*, is no secret either: history keeps the word as it was typed, and in `today` the day it counts
-  from. A call has one time, and that day is put in before the first event, so a run that is refused for
+  from. So a run's page says which day each word was, and so do the rows on a query's page, also when none
+  came; that no run keeps the values is said there but for these *(2026-12-29, ticket 99)*. A call has one time, and that day is put in before the first event, so a run that is refused for
   its values has it too *(call, ticket 128)*. A value a call gives only to a child it
   plans is a secret of the call as well, in main, in a job's record and in the runtime.
 - **History keys.** A handler names report keys that run history keeps (`history_keys`). A

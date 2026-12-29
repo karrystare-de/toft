@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from toft.core.config import Config
-from toft.core.kept import Why, holds_back, of_no_day, read_back, with_words
+from toft.core.kept import Why, dates_in, holds_back, of_no_day, read_back, with_words
 from toft.core.params import Params, parse, sanitize, secret_values
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import Outside, OutsidePath
@@ -225,6 +225,30 @@ def test_a_word_goes_back_only_into_the_values_that_may_be_one():
 def test_a_call_that_is_kept_for_another_day_has_none_of_its_own():
     assert of_no_day(Dated, dated(day="@today") | {"on": "2026-12-24"})["on"] == "@today"
     assert of_no_day(Dated, dated(day="2026-12-20") | {"on": "2026-12-24"})["on"] is None
+
+
+def test_a_record_says_which_day_each_of_its_date_words_was():
+    record = dated(day=" @Yesterday", days=["@month", "@today-7"], other="S3CRET")
+    assert [one.to_dict() for one in dates_in(Dated, record | {"on": "2026-12-24"})] == [
+        {"name": "day", "word": "@yesterday", "day": "2026-12-23"},
+        {"name": "days", "word": "@month", "day": "2026-12-01"},
+        {"name": "days", "word": "@today-7", "day": "2026-12-17"},
+    ]
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"on": None},
+        {"on": "@today"},
+        {"on": "<str>"},
+        {"on": "1900-01-01"},
+        {"values": "<1 value>"},
+    ],
+)
+def test_a_record_that_does_not_have_the_day_says_none(more):
+    assert dates_in(Dated, dated(day="@yesterday") | {"on": "2026-12-24"} | more) == []
+    assert dates_in(Dated, {"truncated": True, "bytes": 70000}) == []
 
 
 @pytest.mark.parametrize("on", [{}, {"on": None}])

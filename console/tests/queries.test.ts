@@ -1052,7 +1052,7 @@ it('an edit is compared with the latest text before it is saved, with no run', a
 // -- its rows -----------------------------------------------------------------------------------
 
 const CURSOR = `${AT}/cursors/C`
-const told = (state: string, more: Partial<Told> = {}): Told => ({ state, how: null, idle_s: 480, error: null, run_id: null, read: null, batches: 0, rows: 0, batch: null, ...more })
+const told = (state: string, more: Partial<Told> = {}): Told => ({ state, how: null, idle_s: 480, error: null, run_id: null, read: null, dates: [], batches: 0, rows: 0, batch: null, ...more })
 /** A cursor on the server: what it says next is `now`. */
 function served(first: Told | Told[]) {
   const answers = Array.isArray(first) ? first : [first]
@@ -1507,6 +1507,21 @@ it('the rows in sight and the picked one stay where they are as the first rows g
   expect(isIn(page)).toBe(picked)
   expect(top - grid.scrollTop).toBe(500 * ROW)
 })
+it.each([['no row', []], ['a row', [['1']]]] as [string, string[][]][])('says which day each date word of its values was, also with %s', async (_, rows) => {
+  const dates = [{ name: 'from', word: '@yesterday', day: '2026-12-23' }, { name: 'to', word: '@yesterday', day: '2026-12-23' }, { name: 'since', word: '@month-1', day: '2025-11-01' }]
+  const batch = { number: 1, columns: [{ name: 'a', type: 'int64', kind: 'number' as const }], rows }
+  const { page } = await runs([told('open', { run_id: 'R', dates, batches: 1, rows: rows.length, batch }), told('ended', { run_id: 'R', how: 'done', dates, batches: 1, rows: rows.length })])
+  const said = () => page.the('[aria-label=Rows]', '').textContent
+  expect(said()).toContain('@yesterday is 23 Dec 2026, @month-1 is 1 Nov 2025.')
+  expect(said()?.match(/@yesterday/g)).toHaveLength(1)
+})
+
+it('values with no date word say nothing of one, and Run says what is kept of one', async () => {
+  const { page } = await runs()
+  expect(page.the('[aria-label=Rows]', '').textContent).not.toContain('@')
+  expect(page.text).toContain('no run, error or log keeps them, but for a date word such as @yesterday, which the run keeps with the day it was.')
+})
+
 it('a cut text is asked for by the batch it came in, also once the first rows went', async () => {
   const cutted = (number: number, first: number, rows: number) => {
     const batch = numbered(number, first, rows)
