@@ -20,7 +20,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
 | `day.tick` | main | S1 | Tick a line of today's plan, and mark the task that it links to done. |
 | `day.undo` | main | S1 | Undo a `toft day seen`, a `toft day tick` or a `toft day week-finish`, for an hour. |
 | `day.undoable` | main | S0 | The changes that `day.undo` can still take back, the newest first (screens only). |
-| `day.unseen` | main | S0 | List the failures that show, each with what it is, for a question that asks for one. |
+| `day.unseen` | main | S0 | List the failures that show, each with what it is, for a question that asks for some. |
 | `day.visit` | main | S0 | Keep when the owner looked at the day (screens only). |
 | `day.week` | main | S0 | Show a week: what got done, what is still open, what was written and what failed. |
 | `day.week_finish` | main | S1 | Finish the review of a week, and keep it as a document: your notes, and what the week held. |
@@ -46,7 +46,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   toft today --standup               # what to tell others, as plain lines to paste
   toft today start                   # what a new tenant has of its first four things, and the commands
   toft --json today                  # the result contract: each part by its name
-  toft day seen RUN_ID               # you have seen this failure
+  toft day seen RUN_ID               # you have seen this failure; without RUN_ID a terminal asks which
   toft day tick 7 a3f2c1             # tick line 7 of today's plan, and mark its task done
   toft day undo RUN_ID               # take back a seen or a tick, within the hour
   ```
@@ -81,7 +81,8 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   and stay until each of those older ones was seen. One that you have seen goes at once, from the list and
   from its counts, however new it is: `toft day seen RUN_ID`, or "Seen" on the page, which means
   the failures that stood there as you pressed it, and no other. Without an id the command asks, with the
-  failures that show and what each was. Of several ids it marks those that show and names the others; a
+  failures that show and what each was: pick several by their numbers (`1 3`). When none shows it asks
+  nothing and says since when nothing failed. Of several ids it marks those that show and names the others; a
   run of Personal's or of another tenant is seen at its own level. Run history keeps them. Only opening or using the console's Today
   counts as a look; a page left open does not, nor does `toft today`. A long list shows the last 50, and
   50 of those from the time away in any case. `to_look_at` is how many there are without those that show

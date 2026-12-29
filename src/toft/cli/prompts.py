@@ -19,7 +19,7 @@ from toft.cli.flags import flag
 from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.kept import Why
-from toft.core.params import AskedBy, FieldInfo, cli_mismatch, cli_value
+from toft.core.params import AskedBy, FieldInfo, cli_mismatch, cli_value, list_type
 from toft.core.private_keys import begins, ends, ends_private_key
 from toft.core.terminal import hidden_lines, is_seen, is_terminal
 from toft.dispatch import OPERATION_NAMES
@@ -65,7 +65,8 @@ def ask_missing(raw: dict[str, Any], fields: list[FieldInfo], finder: NameFinder
                 _say_also(f, told[f.asked_by]["also"][f.name])
                 _ask_each(f, asks, fields, raw, finder)
                 continue
-            f = dataclasses.replace(f, help=asks["help"])
+            is_needed = asks.get("required", f.required)
+            f = dataclasses.replace(f, help=asks["help"], required=is_needed)
         stood_in = any(name in raw for name in f.ask_unless)
         if (f.required or (f.ask and not stood_in)) and f.name not in raw:
             answer = _prompt(f, finder, raw)
@@ -164,20 +165,25 @@ def asked_after(
     return None if answer is None else {**raw, field.name: answer}
 
 
-def _prompt(f: FieldInfo, finder: NameFinder, given: dict[str, Any]) -> str | None:
+type Answer = str | list[str]  # several, for a field that takes a list
+
+
+def _prompt(f: FieldInfo, finder: NameFinder, given: dict[str, Any]) -> Answer | None:
     """Ask for one missing value until it fits (twice for a `confirm` field); choices and
-    known names are numbered. Enter (or end of input) skips: the operation then reports a
-    required value missing, and an optional one (`ask`) is left out. A secret is typed
-    hidden and never shown back."""
+    known names are numbered, and a field that takes a list takes several numbers (`1 3`). Enter
+    (or end of input) skips: the operation then reports a required value missing, and an optional
+    one (`ask`) is left out. A secret is typed hidden and never shown back."""
     # a project's tasks need the project given before; every operation is too long a list
     options = values(f, finder, given) if f.complete != OPERATION_NAMES else []
     beside = finder.beside(f.complete) if options else {}
     for i, o in enumerate(options, 1):
         print(f"  {i}) {o}{f' ({beside[o]})' if o in beside else ''}")
+    is_many = len(options) > 1 and list_type(f.type) is not None
     label = f.name + (f" ({f.help.rstrip('.')})" if f.help else "")
+    label += " [several: 1 2]" if is_many else ""
     label += ("" if f.required else " [Enter for none]") + ": "
 
-    def ask() -> str | None:
+    def ask() -> Answer | None:
         while True:
             try:
                 answer = _read(f, label)
@@ -185,8 +191,13 @@ def _prompt(f: FieldInfo, finder: NameFinder, given: dict[str, Any]) -> str | No
                 return None
             if not answer:
                 return None
-            if options and answer.isdigit() and 1 <= int(answer) <= len(options):
+            if options and answer.isdecimal() and 1 <= int(answer) <= len(options):
                 return options[int(answer) - 1]
+            if is_many and len(numbers := _numbers(answer)) > 1:
+                if all(1 <= n <= len(options) for n in numbers):
+                    return [options[n - 1] for n in dict.fromkeys(numbers)]
+                print(f"  pick from 1 to {len(options)}; try again")
+                continue
             if f.choices and answer not in options:
                 print(f"  pick 1-{len(options)} or one of: {', '.join(options)}")
                 continue
@@ -196,6 +207,12 @@ def _prompt(f: FieldInfo, finder: NameFinder, given: dict[str, Any]) -> str | No
             print(f"  {problem}, got {answer!r}; try again")  # never for a secret
 
     return _confirmed(f, ask)
+
+
+def _numbers(answer: str) -> list[int]:
+    """The numbers of `1 3` or `1, 3`; none when a word of it is no number, as in a name."""
+    words = answer.replace(",", " ").split()
+    return [int(word) for word in words] if all(map(str.isdecimal, words)) else []
 
 
 def _read(f: FieldInfo, label: str) -> str:
@@ -218,7 +235,7 @@ def _hidden(label: str) -> str:
     return "\n".join(lines).rstrip("\r\n")
 
 
-def _confirmed(f: FieldInfo, ask: Callable[[], str | None]) -> str | None:
+def _confirmed(f: FieldInfo, ask: Callable[[], Answer | None]) -> Answer | None:
     """`ask()`'s answer; for a `confirm` field, typed again and compared (a typo in a
     passphrase that seals an export can't be undone). A mismatch asks for both again, at
     most CONFIRM_TRIES times, then CONFIRM_MISMATCH. No answer (Enter) needs no second."""

@@ -204,7 +204,7 @@ Field metadata says more about a field; the CLI, the facade and run history read
 | `flag` | What the CLI calls its flag when that is not the field's name: `vars`, given one at a time, is `--var K=V`. |
 | `ask` | The CLI asks for it in a terminal even though it is optional; Enter leaves it out. |
 | `confirm` | A terminal asks for it twice and compares, as for a passphrase. |
-| `asked_by` | The hidden read that says what a terminal asks for the field, by what is typed already (`AskedBy`): a new profile's settings and secret, by its platform. What it refuses, the call refuses, and nothing more is asked. |
+| `asked_by` | The hidden read that says what a terminal asks for the field, by what is typed already (`AskedBy`): a new profile's settings and secret, by its platform; which of the failures that show were seen, and nothing when none does. What it refuses, the call refuses, and nothing more is asked. |
 | `ask_after` | The codes of the refusals it answers when it is left out: a terminal shows the refusal, then asks for it once and runs the call again (files' `format`, for `FORMAT_REQUIRED`). |
 | `asks_first` | The field's values that delete or replace something, each with what is lost in a sentence: `{"overwrite": "A file that is already there is replaced, ..."}`. The console asks with it before it runs such a call; an operation that always does so says it on its handler ([dispatch](../dispatch/README.md)). |
 | `deletes_for_good` | Those of the `asks_first` values that delete for good: a command typed at a terminal asks for them too. |

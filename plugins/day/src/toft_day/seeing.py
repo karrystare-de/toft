@@ -21,14 +21,16 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.ages import parse_moment, stamp
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.params import Params
+from toft.core.params import AskedBy, Params
 from toft.core.personal import from_tenant
 from toft.dispatch import HandlerContext, Outcome, Request
 from toft_day import clock
+from toft_day.asked import local_time
 from toft_day.base import DayHandler
 from toft_day.catalog import DayCatalog, Window, window
 
 FAILED_RUN = "failed_run"  # what the ids of the failures that show complete as
+RUNS_HELP = "The failed runs you have seen, each by its whole id, as toft today lists them."
 OFFERED = 50  # failures that a question or Tab names
 NAMED = 5  # ids that one message names
 
@@ -36,19 +38,21 @@ NAMED = 5  # ids that one message names
 @dataclass(frozen=True, kw_only=True)
 class SeenParams(Params):
     runs: list[str] = field(
+        default_factory=list,
         metadata={
-            "help": "The failed runs you have seen, each by its whole id, as toft today lists "
-            "them.",
+            "help": RUNS_HELP,
             "positional": True,
             "complete": FAILED_RUN,
-        }
+            "ask": True,
+            "asked_by": AskedBy("day.unseen", ()),  # nothing, when no failure shows
+        },
     )
 
 
 class Seen(DayHandler):
     """Say that you have seen these failures, so they go from Today.
 
-    Run history keeps them: toft runs list --status failed."""
+    A terminal lists them to pick from. Run history keeps them: toft runs list --status failed."""
 
     name = "day.seen"
     params_cls = SeenParams
@@ -58,6 +62,8 @@ class Seen(DayHandler):
         now = clock.now()
         ids = list(dict.fromkeys(one.strip().upper() for one in request.params.runs))
         seen = self.window(now)
+        if not ids:
+            return self.of_none(seen)
         runs = self.ended(seen, ids)
         failed = {run_id for run_id, _ in runs}
         others = self.others([one for one in ids if one not in failed])
@@ -65,8 +71,8 @@ class Seen(DayHandler):
             raise HandlerError(
                 ErrorCategory.NOT_FOUND,
                 "FAILURE_NOT_FOUND",
-                "; ".join(one.message for one in others) or "no run is named",
-                " ".join(one.hint or "" for one in others) or _SHOWN,
+                "; ".join(one.message for one in others),
+                " ".join(one.hint or "" for one in others),
             )
         with DayCatalog.for_tenant(self.tenant) as catalog:
             with catalog.transaction():
@@ -83,6 +89,14 @@ class Seen(DayHandler):
         if request.caller is None:
             report["undo"] = request.run_id
         return Outcome(report=report, warnings=others)
+
+    def of_none(self, seen: Window) -> Outcome:
+        """The answer to one that names no run: right when none failed, and else refused."""
+        if unseen(self.context, seen, older=False):
+            raise HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", _NO_RUN, _SHOWN)
+        since = seen.back_to or seen.since
+        hint = f"Nothing failed since {local_time(since)}. Every run: toft runs list"
+        return Outcome(report={"seen": 0, "left": 0, "since": seen.since, "hint": hint})
 
     def others(self, ids: Sequence[str]) -> tuple[Issue, ...]:
         """What to say of these runs, none of which is a failure that shows: that they are none, or
@@ -115,6 +129,7 @@ class Seen(DayHandler):
         return [(one["run_id"], one["ended_at"] or one["started_at"]) for one in found]
 
 
+_NO_RUN = "no run is named, and some failed"
 _SHOWN = "See them, with their whole ids: toft today failures."
 _ELSEWHERE = (
     "One of Personal's is seen there, and one of another tenant in that: "
@@ -134,7 +149,9 @@ class UnseenParams(Params):
 
 
 class Unseen(DayHandler):
-    """List the failures that show, each with what it is, for a question that asks for one."""
+    """List the failures that show, each with what it is, for a question that asks for some.
+
+    When none shows, nothing is asked."""
 
     name = "day.unseen"
     params_cls = UnseenParams
@@ -152,17 +169,15 @@ class Unseen(DayHandler):
             with catalog:
                 seen = catalog.window(now)
         said = self.context.read("runs.failures", **seen.asks(), well=False, limit=OFFERED)
-        return Outcome(
-            report={
-                "failures": [
-                    {
-                        "run_id": one["run_id"],
-                        "what": " ".join(filter(None, (one["operation"], one["about"]))),
-                    }
-                    for one in said.report["failures"]
-                ]
+        failures = [
+            {
+                "run_id": one["run_id"],
+                "what": " ".join(filter(None, (one["operation"], one["about"]))),
             }
-        )
+            for one in said.report["failures"]
+        ]
+        asks = {"help": RUNS_HELP, "required": True} if failures else None
+        return Outcome(report={"failures": failures, "asks": {"runs": asks}})
 
 
 @dataclass(frozen=True, kw_only=True)

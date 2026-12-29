@@ -230,10 +230,11 @@ deletes for good.
 - each required param left out. A `Literal`'s choices and the known names of a field's
   `complete` type (`toft tenant show` lists the tenants) are numbered, a profile with its environment
   beside it (`2) erp (prod)`): type the number or
-  the value. A wrong answer is asked again. Enter leaves it out, and the operation says
-  what is missing;
+  the value. A param that is a list takes several numbers, `1 3` or `1, 3`. A wrong answer is asked again.
+  Enter leaves it out, and the operation says what is missing;
 - each optional field marked `ask`; Enter leaves it out;
-- what a value typed before it calls for (`asked_by`): `toft vault add` asks for the settings that the
+- what a value typed before it calls for (`asked_by`), or what there is now: `toft day seen` asks which of the
+  failures that show, and nothing when none does; `toft vault add` asks for the settings that the
   profile's platform needs, each with what it is, and says which others it may have. A call that is
   refused as it stands, for a setting that there is not say, is refused before anything is asked;
 - a field a call was refused for leaving out, when only the call could tell (the field's

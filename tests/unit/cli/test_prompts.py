@@ -12,6 +12,7 @@ import json
 import os
 import sys
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 import pytest
 
@@ -20,7 +21,7 @@ from toft.cli.complete import LazyRunner, NameFinder
 from toft.cli.prompts import ask_missing, read_stdin
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.params import Params, describe
+from toft.core.params import Params, cli_value, describe
 from toft.core.terminal import is_terminal
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 
@@ -429,6 +430,34 @@ def test_a_confirm_field_read_from_a_pipe_is_read_once(acme, run, no_tty, monkey
     code, out, err = run("demo", "seal", "--path", "f", "--passphrase", "-")
     assert code == 0, out + err
     assert asked == [] and "length: 10" in out
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class SeveralParams(Params):
+    tenants: list[str] = dataclasses.field(metadata={"help": "Which.", "complete": "tenant"})
+
+
+@pytest.mark.parametrize(
+    ("typed", "given"),
+    [
+        (["1 3"], ["acme", "gamma"]),
+        (["1, 3"], ["acme", "gamma"]),
+        (["3,1 3"], ["gamma", "acme"]),
+        (["2"], ["beta"]),
+        (["beta"], ["beta"]),  # a name, as it is
+        (["the 2 of them"], ["the 2 of them"]),  # and one that has a space
+        (['["beta", "1"]'], ["beta", "1"]),
+        (["1 4", "0 1", "1"], ["acme"]),  # one that is none of them is asked for again
+    ],
+)
+def test_several_of_a_list_are_picked_by_their_numbers(monkeypatch, capsys, typed, given):
+    names = SimpleNamespace(names=lambda *_: ["acme", "beta", "gamma"], beside=lambda _: {})
+    asked, raw = answers(monkeypatch, *typed), {}
+    (f,) = describe(SeveralParams)
+    ask_missing(raw, [f], names)
+    assert cli_value(raw["tenants"], f.type) == given
+    assert len(asked) == len(typed) and asked[0][1] == "tenants (Which) [several: 1 2]: "
+    assert ("pick from 1 to 3" in capsys.readouterr().out) is (len(typed) > 1)
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)

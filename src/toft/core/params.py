@@ -133,11 +133,12 @@ class AskedBy:
     """The hidden read that says what a terminal asks for a field (metadata `asked_by`), by what is
     typed so far of the params in `given`: what a new profile needs, say, by its platform.
 
-    Its report has `asks`, by field: None (nothing), what the terminal says it is (`help`), or, for
-    a field of KEY=VALUE, each key (`name`, `help`, `required`, and `number`: whether it is a whole
-    number or a text; None: what is typed is read as after the flag); and `also`, by field, the keys
-    that are named and not asked for. When it is refused nothing more is asked, as the call is
-    refused too; when that comes with an answer, the answer is asked for again."""
+    Its report has `asks`, by field: None (nothing), what the terminal says it is (`help`, and
+    `required` when an optional one is needed by what there is now), or, for a field of KEY=VALUE,
+    each key (`name`, `help`, `required`, and `number`: whether it is a whole number or a text;
+    None: what is typed is read as after the flag); and `also`, by field, the keys that are named
+    and not asked for. When it is refused nothing more is asked, as the call is refused too; when
+    that comes with an answer, the answer is asked for again."""
 
     operation: str
     given: tuple[str, ...]

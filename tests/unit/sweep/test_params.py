@@ -39,6 +39,7 @@ BARE = {
     "dataset.fetch_all": REFUSED,
     "dataset.fetch_many": REFUSED,
     "dataset.fetch_one": REFUSED,
+    "day.seen": "it marks none: it is refused when some failed, and says so when none did",
     "day.week_finish": "it is refused while anything is left to decide, and day.undo takes it back",
     "docs.daily": NEW,
     "docs.daily_carry": "docs.undo takes it back for an hour",

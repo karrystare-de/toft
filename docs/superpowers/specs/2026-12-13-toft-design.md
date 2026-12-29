@@ -11913,7 +11913,9 @@ starts that time again *(owner, ticket 56)*.
     a level that lost it shows too much, never too little. Those from a time away show beside the last 50,
     however many are newer: nobody could say "Seen" to them else. What Today itself refused, such as a tick of
     a line that changed, was told as it was pressed, so it is none. `toft day seen` asks with the failures
-    that show, and names each id that is none of them, or no run of this level *(2026-12-29, ticket 99)*.
+    that show, of which several are picked by their numbers (`1 3`), as at each question for a list. When none
+    shows it asks nothing and says since when nothing failed. It names each id that is none of them, or no run
+    of this level *(2026-12-29, ticket 99)*.
   - **What a person typed and toft refused before anything ran is no failure** *(2026-12-29, ticket 99)*:
     a wrong name, one that is taken, a value that won't do. They read why at once, in a terminal or on the
     page. Neither Today nor a week lists or counts it as one: each says how many such calls there were, in a
