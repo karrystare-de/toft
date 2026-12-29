@@ -321,6 +321,20 @@ describe('a change', () => {
       await page.press('Enter')
       expect(did(page)).toEqual([[`artifacts/${ID}/${verb}`, body]])
     })
+    it.each([
+      ['supersedes it', 'Alt+S', 'What supersedes it', 'status', 'superseded_by'], ['is linked to', 'Alt+L', 'Link target', 'link', 'target'],
+    ])('is waited for no longer once another is picked: what %s', async (_, key, label, verb, as) => {
+      const page = await show({ ...changes(`artifacts/${ID}/${verb}`), [`${LEVEL}/artifacts/${OTHER.id}`]: () => new Promise(() => undefined) })
+      await pickAndLeave(page, key, label)
+      await page.fill(label, '')
+      await later(200)
+      await page.press('ArrowDown')
+      await page.press('Enter')
+      const [, second] = REAL.artifacts.artifacts.filter((one) => one.id !== ID)
+      expect(field(page, label).value).toBe(second?.name)
+      await page.press('Enter')
+      expect(did(page)).toMatchObject([[`artifacts/${ID}/${verb}`, { [as]: second?.id }]])
+    })
     it('is picked no more once its field was emptied', async () => {
       const page = await show(changes(`artifacts/${ID}/status`))
       await page.press('Alt+S')
