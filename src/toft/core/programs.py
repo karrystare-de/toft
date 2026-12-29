@@ -1,9 +1,12 @@
-"""Which file a program's name stands for, and a script of toft's own started as a program
-(`start_script`). A name is never looked up with `shutil.which`: on Windows that looks in main's
-own current folder first, and a folder from elsewhere may hold a `git.exe` or a `code.cmd`."""
+"""Which file a program's name stands for, a script of toft's own started as a program
+(`start_script`), and how what a program prints is read (`AS_SAID`). A name is never looked up
+with `shutil.which`: on Windows that looks in main's own current folder first, and a folder from
+elsewhere may hold a `git.exe` or a `code.cmd`."""
 
 from __future__ import annotations
 
+import codecs
+import locale
 import os
 import re
 import subprocess
@@ -15,7 +18,21 @@ from typing import Any
 from toft.core.paths import WIN_ACCESS_DENIED
 from toft.core.processes import CREATE_BREAKAWAY_FROM_JOB
 
+AS_SAID = "toft.as_said"  # how to decode what a program prints as UTF-8 (`errors=`): `_as_said`
 UNFILLED = re.compile(r"%[^%]+%")  # a variable nothing filled in: `%TOOLS%`
+
+
+def _as_said(error: UnicodeError) -> tuple[str, int]:
+    """What is no UTF-8 as the encoding of the system has it: a program that is no Python writes a
+    pipe in Windows' own. A letter that is lost is a mark, and a secret with it is no longer known
+    for one. Elsewhere that encoding is UTF-8 too, and it is the mark."""
+    if not isinstance(error, UnicodeDecodeError):
+        raise error
+    odd = error.object[error.start : error.end]
+    return odd.decode(locale.getencoding(), "replace"), error.end
+
+
+codecs.register_error(AS_SAID, _as_said)
 
 
 def find_on_path(name: str, path: str) -> str | None:
