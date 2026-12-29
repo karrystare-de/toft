@@ -661,12 +661,24 @@ describe('adding files', () => {
       await page.click(page.button('Add files'))
       expect(form(page)).toContain('Give the files again')
       await drop(page, [file('a.pdf')])
-      expect([title(page, 'a.pdf'), ...says(page)]).toEqual(['Plan', '', ''])
+      expect([title(page, 'a.pdf'), ...says(page)]).toEqual(['Plan', 'By mail', '']) // what was typed for all is for this one too
       await later(500)
       await page.press('Ctrl+Enter')
       await later(20_000)
       await page.click(page.button('Add files'))
       expect(form(page)).not.toMatch(/Give the files again|still here/)
+    })
+
+    it('has the source and the tags that were typed for all, also where no title was, until the last is given', async () => {
+      const page = await show(without('a.pdf', 'b.pdf', 'c.pdf'))
+      await give(page, ['a.pdf', 'b.pdf', 'c.pdf'].map((name) => file(name)), { source: 'By mail', tags: 'lake' })
+      page.answers[`POST ${AT}/send`] = adding()[`POST ${AT}/send`] as object
+      for (const name of ['c.pdf', 'a.pdf']) await give(page, [file(name)], {})
+      await give(page, [file('b.pdf')], { source: 'From Minh' }) // the last one's own
+      expect(bodies(page, `${AT}/send`).slice(-3)).toEqual([['c.pdf', 'By mail'], ['a.pdf', 'By mail'], ['b.pdf', 'From Minh']].map(([name, source]) => expect.objectContaining({ name, source, tags: ['lake'] }) as object))
+      await page.click(page.button('Add files'))
+      expect(form(page)).not.toMatch(/Give the files again|still here/)
+      expect(asksToStay()).toBe(false)
     })
 
     it('has what was typed for each also when the one that was given again is refused once more', async () => {
@@ -978,6 +990,32 @@ describe('a file at a path', () => {
     await page.click(page.the('dialog button', `Leave out ${name}`))
     await pick(page, file(name, 'x'.repeat(bytes)))
     expect(title()).toBe(name) // what was typed for it went with it
+  })
+
+  it('keeps its typed title when it is in the form twice, and one of the two is left out', async () => {
+    const ended = started({ ended: true, errors: [{ code: 'DISK_FULL', message: 'the disk is full', hint: null }] })
+    const page = await take({ '/api/levels/acme/started/S': ended })
+    const { name, bytes } = said.looked
+    const titles = () => page.all<HTMLInputElement>('.to-add input').map(({ value }) => value)
+    const leaveOut = () => page.click(page.all('.to-add button').find((one) => one.getAttribute('aria-label') === `Leave out ${name}`) as HTMLElement) // the first
+    await page.fill(`Title of ${name}`, 'Plan')
+    await later(500)
+    await page.press('Ctrl+Enter')
+    await later(1000)
+    await page.press('Alt+N')
+    await pick(page, file(name, 'x'.repeat(bytes)))
+    await page.press('Alt+E')
+    await page.fill('or a path on this computer', PATH)
+    await page.press('Enter')
+    expect(titles()).toEqual(['Plan', 'Plan'])
+    await leaveOut()
+    expect(titles()).toEqual(['Plan'])
+    await pick(page, file(name, 'x'.repeat(bytes)))
+    await leaveOut() // now the one at the path, by which the title is kept
+    expect(titles()).toEqual(['Plan'])
+    await leaveOut()
+    await pick(page, file(name, 'x'.repeat(bytes)))
+    expect(titles()).toEqual([name])
   })
 
   it('is moved when that is picked, which no Undo brings back', async () => {

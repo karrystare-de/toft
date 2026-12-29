@@ -20,7 +20,7 @@ import { many as counted, visible } from '../../text'
 import { copyCommand } from '../runs/again'
 import { tagsIn } from '../artifacts/tagged'
 import TagField from '../artifacts/TagField.vue'
-import { fileOf, isBack, isOneFile, outOf, type Row, titleIn, type Titles, useAdding } from './adding'
+import { fileOf, isBack, isOneFile, keyIn, outOf, type Row, titleIn, type Titles, useAdding } from './adding'
 import { addCommand, whole } from './command'
 import { addFiles } from './copying'
 import GivePlace from './GivePlace.vue'
@@ -88,8 +88,8 @@ const copy = () => void attempt(() => copyCommand(whole(command.value ?? '')))
 
 function drop(row: Row): void {
   const at = rows.value.indexOf(row)
-  const its = isIts(row)
-  now.titles = only(now.titles, (file) => !its(file))
+  const itsToo = rows.value.filter((other) => other !== row && other.title === titleIn(now.titles, fileOf(other))).map((other) => keyIn(now.titles, fileOf(other)))
+  now.titles = only(now.titles, (file) => !isOneFile(file, fileOf(row)) || itsToo.includes(file)) // it may be in the form twice
   adding.drop(row)
   const next = rows.value[at] ?? rows.value[at - 1]
   void nextTick(() => ((next && titleOf(next)) ?? place.value)?.focus())
@@ -122,15 +122,15 @@ async function add(): Promise<void> {
     return
   }
   const [files, said, left] = [adding.files(), details.value, rows.value.length - going.value.length]
-  const absent = Object.keys(now.titles).filter((file) => !rows.value.some((row) => isOneFile(file, fileOf(row)))) // not given again yet
-  const titled = (its: readonly string[]) => ({ titles }: { titles?: Titles }) => ({ titles: only(titles, (file) => its.some((one) => isOneFile(one, file))) })
+  // not given again yet: the source and the tags were typed for all
+  const absent = [...new Set([...Object.keys(now.titles), ...form.cameWith()])].filter((file) => !rows.value.some((row) => isOneFile(file, fileOf(row))))
   const again = form.letGo()
-  again(absent, titled(absent))
+  const keep = (its: readonly string[]) => again(its, (typed) => ({ ...typed, titles: only(typed.titles, (file) => its.some((one) => isOneFile(one, file))) }))
+  if (absent.length) keep(absent)
   void addFiles(props.level, files, said, {
     left, open: (made) => router.push(pageIn(props.level, 'library', made)),
     back(refused) {
-      const its = refused.map(({ name, bytes, from }) => fileOf({ name, bytes, path: typeof from === 'string' ? from : null }))
-      return again(its, (typed) => ({ ...typed, ...titled(its)(typed) })) === 'kept'
+      return keep(refused.map(({ name, bytes, from }) => fileOf({ name, bytes, path: typeof from === 'string' ? from : null }))) === 'kept'
     },
   })
   emit('begun')

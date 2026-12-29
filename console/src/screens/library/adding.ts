@@ -34,8 +34,9 @@ export const fileOf = ({ name, bytes, path }: Pick<Row, 'name' | 'bytes' | 'path
 /** Whether both are one file, as far as can be told: one that is picked says no path. */
 export const isOneFile = (one: string, other: string): boolean => one === other || one.startsWith(`${other}/`) || other.startsWith(`${one}/`)
 export type Titles = Record<string, string>
-/** What was typed as the title of a file, by what `fileOf` calls it. */
-export const titleIn = (titles: Titles, file: string): string | undefined => titles[file] ?? Object.entries(titles).find(([one]) => isOneFile(one, file))?.[1]
+/** By what the title is kept that was typed for a file: what `fileOf` calls it, or the same file otherwise named. */
+export const keyIn = (titles: Titles, file: string): string | undefined => (file in titles ? file : Object.keys(titles).find((one) => isOneFile(one, file)))
+export const titleIn = (titles: Titles, file: string): string | undefined => titles[keyIn(titles, file) ?? '']
 
 /** `titled`: the title that its reader typed for a file before. */
 export function useAdding(level: string, titled: (file: string) => string | undefined = () => undefined) {

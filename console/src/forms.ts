@@ -379,6 +379,8 @@ export function useForm<T extends object>({ level, form, of, name, begins, unkep
   watch([() => JSON.stringify(begins()), going], () => { if (!going.value) meets() })
 
   const forget = () => { put(null) }
+  /** What that went with which it shows, once it was refused (`Kept.with`). */
+  const cameWith = (): readonly string[] => went ?? []
   /** What it says goes its own way in parts, as files do that are copied one after the other, and the form is the
    * next one's. What this gives has what `part` leaves of it back, for those (`which`) that were refused, or are not
    * given yet. */
@@ -439,7 +441,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, unkep
     const act = { label: 'Discard', run: () => { if (store) store.drop(); else place.drop(one.id) } }
     if (!notice.value?.failed) tell(`What you typed for ${name} is kept${butFor(one.lost?.how === 'gone' ? one.lost.what : [])}, and not saved. Open it again to go on.`, { act })
   })
-  return proxyRefs({ now, was, turn, isTyped, isBack, lacks, newer, settle, forget, forgetHidden, letGo, meetsFirst, startOver, ...besides(place, leaves, put, sending.toEnd), ...sending })
+  return proxyRefs({ now, was, turn, isTyped, isBack, lacks, newer, settle, forget, forgetHidden, cameWith, letGo, meetsFirst, startOver, ...besides(place, leaves, put, sending.toEnd), ...sending })
 }
 
 /** How a form is sent whose draft the server keeps, of the one `form` that a level has: `text` is what is
