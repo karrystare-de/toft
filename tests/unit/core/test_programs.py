@@ -155,6 +155,7 @@ def test_one_that_nothing_holds_does_not_end_with_who_started_it(monkeypatch):
 # -- what a program prints -----------------------------------------------------------------------
 
 UMLAUTS, SIGN, VIETNAMESE = "Größenwahn-Käfer-77", "Pfennigfuchs€991", "Mật-khẩu-của-tôi-77"
+POLISH = "Zażółć-gęślą-99"  # a Python writes `?` where Windows writes the nearest letter, `z`
 PAGES = ("utf-8", "cp1252", "cp437", "cp850", "utf-16-le", "utf-16-be", "ascii")
 
 
@@ -170,7 +171,9 @@ def said(*writes: bytes, secrets: Sequence[str]) -> str:
 
 
 @pytest.mark.parametrize("page", PAGES[1:])  # UTF-8 is read as it is, and hidden as text
-@pytest.mark.parametrize("secret", [UMLAUTS, SIGN, VIETNAMESE], ids=["umlauts", "sign", "vi"])
+@pytest.mark.parametrize(
+    "secret", [UMLAUTS, SIGN, VIETNAMESE, POLISH], ids=["umlauts", "sign", "vi", "polish"]
+)
 def test_a_secret_is_hidden_in_whatever_page_a_program_writes_it_and_wherever_a_write_ends(
     secret: str, page: str
 ):

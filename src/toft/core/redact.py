@@ -1335,24 +1335,29 @@ def _beyond_ascii(values: Iterable[str]) -> list[str]:
 
 
 def _in_page(values: Sequence[str], page: str) -> Iterator[tuple[str, bytes]]:
-    """Each of `values` with what it is in `page`. A letter that the page lacks is a `?` there, on
-    Windows the letter that is nearest to it (`l` for `ł`), and its number where Python writes to
-    stderr."""
+    """Each of `values` with what it is in `page`. A letter that the page lacks is a `?` there, the
+    letter that is nearest to it where Windows itself writes it (`l` for `ł`), and its number where
+    Python writes to stderr."""
     joined = "\0".join(values)
     try:
         exact = _encoded(joined, page, "strict").split(b"\0")
     except UnicodeError:
         numbered = _encoded(joined, page, "backslashreplace").split(b"\0")
-        lacking = _encoded(joined, page, "replace").split(b"\0")
+        nearest = _encoded(joined, page, "replace").split(b"\0")
     except OSError:  # Windows writes nothing in such a page (UTF-7, one that shifts)
         return
     else:
         yield from zip(values, exact, strict=True)
         return
-    for value, whole, left in zip(values, numbered, lacking, strict=True):
+    try:
+        marked = joined.encode(page, "replace").split(b"\0")
+    except LookupError:  # a page that Windows has and Python has not
+        marked = nearest
+    for value, whole, *lacking in zip(values, numbered, nearest, marked, strict=True):
         yield value, whole
-        if left != whole and _still_tells(value, left.decode("latin-1")):
-            yield value, left
+        for left in set(lacking) - {whole}:
+            if _still_tells(value, left.decode("latin-1")):
+                yield value, left
 
 
 def _still_tells(value: str, left: str) -> bool:
