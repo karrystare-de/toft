@@ -1042,8 +1042,8 @@ def read_pyproject(path: ScopedPath, then: str = "Then retry.") -> dict[str, Any
 
 
 def _built_by_python(meta: Mapping[str, Any]) -> bool:
-    """Whether a build backend in Python reads the project's `pyproject.toml` when uv syncs: each
-    but uv's own, setuptools when none is named."""
+    """Whether a build backend in Python reads the project's `pyproject.toml` as uv installs it:
+    each but uv's own, setuptools when none is named."""
     if "build-system" not in meta or meta.get("tool", {}).get("uv", {}).get("package") is False:
         return False
     return meta["build-system"].get("build-backend") != "uv_build"

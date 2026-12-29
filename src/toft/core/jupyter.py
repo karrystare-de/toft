@@ -31,6 +31,10 @@ commands (`Names`), so another module can run its servers the same way.
   argument, and the tenant's `temp/` as `TEMP`, `TMP` and `TMPDIR`. The server runs with
   the first three, and the last through the kernel spec toft writes in its data folder
   (`KERNEL`), which it finds before the virtual environment's.
+- **What is typed in a cell** IPython keeps in one file of the person's, for every kernel they
+  have. A level's kernels keep it in the level (`HISTORY`): `HISTORY_VARIABLE` names the file, and
+  `toft/notebook/ipython_kernel_config.py`, which toft's install puts where IPython looks, reads
+  it. VS Code writes its kernels' command lines itself, so a variable is all that reaches both.
 - **The seams.** `Processes` starts a server and calls it (`LOCAL` is the real one), and
   `launch`, `find_code` and `open_browser` run VS Code and the browser: tests replace them, so
   no unit test starts a process or listens anywhere.
@@ -92,6 +96,8 @@ LET_GO = 5.0  # seconds one that answers no more has to let go of its temporary 
 POLL = 0.25
 TOKEN = re.compile(r"(token=)[^\s&]+")
 TEMP_VARIABLES = ("TEMP", "TMP", "TMPDIR")
+HISTORY_VARIABLE = "TOFT_IPYTHON_HISTORY"
+HISTORY = "ipython.sqlite"  # what was typed in a level's cells, in its temp/: no backup has it
 SERVER_TEMP = "tmp"  # a server's temporary folder, in its runtime folder
 KERNEL = "python3"  # the kernel spec toft writes, in place of main's own (ipykernel's)
 # the server extensions a server runs, by name: JupyterLab, its code intelligence and the
@@ -365,13 +371,14 @@ def within_root(os_path: str, root: str) -> bool:
 
 def kernel_variables(tenant: TenantContext) -> dict[str, str]:
     """The process variables a kernel for `tenant` gets: toft's home, the tenant, the
-    session's environment when there is one, and the tenant's `temp/` for temporary
-    files."""
+    session's environment when there is one, the tenant's `temp/` for temporary files, and the
+    file there for IPython's history."""
     temp = str(Path(tenant.temp).resolve())
     found = {
         HOME_VARIABLE: str(toft_home().resolve()),
         TENANT_VARIABLE: tenant.name,
         **dict.fromkeys(TEMP_VARIABLES, temp),
+        HISTORY_VARIABLE: os.path.join(temp, HISTORY),
     }
     if tenant.environment is not None:
         found[ENVIRONMENT_VARIABLE] = tenant.environment

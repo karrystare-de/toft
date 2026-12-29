@@ -8939,6 +8939,15 @@ whatever ends it.
   manager of toft's: a kernel whose job runs is ended at once, as a killed one is, and the job goes on.
   An open cursor is no job, as it ends with its kernel: that one is ended as JupyterLab does.
   "Interrupt Kernel" cancels it still *(call, ticket 48)*.
+- **What is typed in a cell stays in the level** *(2026-12-29, ticket 99)*. IPython keeps every cell of
+  every kernel in one file of the person's, `~/.ipython/profile_default/history.sqlite`: seen, `%history
+  -g` in one tenant's notebook gave a cell of the other's, a `vault.add(secret=...)` too. A level's
+  kernels keep it in `temp/ipython.sqlite`, which no backup has and which goes with the level. The
+  person's own profile and startup files stay in use, so it is `HistoryManager.hist_file` and no other
+  `IPYTHONDIR`. VS Code writes its kernels' command lines itself, so a variable names the file
+  (`TOFT_IPYTHON_HISTORY`, beside the others that a kernel gets), and a setting that toft's install puts
+  in `.venv/etc/ipython/` reads it; every other kernel of main's Python is left as it is. The notebook's
+  file still holds what was typed, and the README says how a cell asks for a secret (`getpass`).
 - **Jobs.** A cell that calls a runtime operation starts a job. JupyterLab's sidebar in the
   console lists the session's jobs live; in VS Code the cell shows a job line that updates
   while the job runs. The Runs and jobs screen lists every job.
