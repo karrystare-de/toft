@@ -16,7 +16,7 @@ from toft.core import level_backup
 from toft.core.level_copy import Shortfall
 
 from .conftest import back_up, failed, level, ok, place, restore, tree, write
-from .test_not_trusted import link_folder
+from .test_not_trusted import edit, link_folder
 
 WINDOWS = sys.platform == "win32"
 FOLDS = sys.platform in ("win32", "darwin")  # `A` and `a` are one name there
@@ -89,6 +89,8 @@ def test_a_name_that_can_t_be_here_is_named_and_the_rest_comes_back(filled, name
     assert done.status is Status.PARTIAL and done.errors == ()
     assert [w.code for w in done.warnings if w.code == HERE] == [HERE]
     assert tree(level() / "files") == RESTORED
+    for report in (dry.report, done.report):  # nothing is lost, and yet it is not whole
+        assert (report["whole"], report["left_out"], report["gone"]) == (False, 1, None)
 
 
 def test_the_report_has_each_name_that_stayed_out(filled, name):
@@ -107,6 +109,15 @@ def test_the_report_has_each_name_that_stayed_out(filled, name):
         assert said.message.endswith("and 10 more")
     run = ok(filled.dispatch("runs.show", run_id=back.run_id))["result"]["report"]
     assert (run["whole"], run["left_out"]) == (False, 31) and "not_restored" not in run
+
+
+def test_the_report_has_what_the_backup_lacked_from_the_start_too(filled, name):
+    lacks = {"path": "raw/book.xlsx", "why": "it can't be read"}
+    edit(place() / name, left_out=[lacks], left_out_count=1)
+    for given in ({"dry_run": True}, {"incomplete": True}):
+        report = restore(filled, name, **given).report
+        assert (report["whole"], report["left_out"], report["gone"]) == (False, 1, None)
+        assert report["not_restored"] == [lacks]
 
 
 def test_a_restore_of_all_that_was_there_says_so(filled, name):

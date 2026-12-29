@@ -590,6 +590,18 @@ def test_also_when_another_call_finished_the_move(d, cut, work):
     assert artifact(after, ids["lk"]) == ("lk", "archived") and notes() == []
 
 
+@on_windows
+def test_a_note_that_is_held_waits_for_the_next_session(d, cut, work, request, no_time):
+    ids = {s["name"]: s["id"] for s in ok(d.dispatch("storage.list"))["scopes"]}
+    after = cut("storage.trash", scope="lk")
+    assert "lk" not in listed(after)
+    request.getfixturevalue("scanner")  # which refuses to delete it once
+    sweep(after)
+    assert artifact(after, ids["lk"]) == ("lk", "archived") and len(notes()) == 1
+    sweep(after)
+    assert notes() == [] and no_time.waited == 0
+
+
 def test_and_makes_it_active_again_after_a_restore(d, cut, work):
     ids = {s["name"]: s["id"] for s in ok(d.dispatch("storage.list"))["scopes"]}
     tid = ok(d.dispatch("storage.trash", scope="lk"))["trash_id"]
