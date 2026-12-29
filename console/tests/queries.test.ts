@@ -1300,6 +1300,14 @@ async function questioned(now: object) {
   await later(11_000)
   return page
 }
+it('a revision that was the latest as it was run is asked for as that, whatever is saved before the answer', async () => {
+  const { query: was } = said.query.orders
+  const page = await questioned({ ...said.query.orders, query: { ...was, latest: 3 } }) // it shows rev 2 still
+  await page.press('Enter')
+  await later(500)
+  const [first, second] = page.of('/rows', 'POST').map(({ body }) => body as { seen?: number; rev?: number })
+  expect([first?.seen, second?.seen, second?.rev]).toEqual([2, 2, undefined])
+})
 it('a revision that is saved elsewhere while production is asked about is not the one that is saved whole', async () => {
   const { query: was } = said.query.orders
   const page = await questioned({ ...said.query.orders, query: { ...was, rev: 3, latest: 3, sql: 'SELECT 3 AS other WHERE 1 = :region', binds: ['region'] } })
