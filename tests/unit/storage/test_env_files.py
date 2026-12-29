@@ -245,6 +245,7 @@ def test_a_gitignore_that_is_not_there_is_made(d, project):
         (".env.*\n", (".env",)),
         ("# .env\n", LINES),
         (".env\n!.env\n", (".env.*", *EXAMPLES)),  # somebody wants git to have it
+        (".env\n.env.*\n!.env.*\n", ()),  # and the others: then no example needs a line either
         ("!.env.example\n", (".env", ".env.*", *EXAMPLES[1:])),
     ],
 )
