@@ -95,8 +95,9 @@ class Seen(DayHandler):
         if unseen(self.context, seen, older=False):
             raise HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", _NO_RUN, _SHOWN)
         since = seen.back_to or seen.since
-        hint = f"Nothing failed since {local_time(since)}. Every run: toft runs list"
-        return Outcome(report={"seen": 0, "left": 0, "since": seen.since, "hint": hint})
+        hint = f"Nothing failed since {local_time(since)} that you haven't seen."
+        report = {"seen": 0, "left": 0, "since": seen.since}
+        return Outcome(report={**report, "hint": f"{hint} Every run: toft runs list"})
 
     def others(self, ids: Sequence[str]) -> tuple[Issue, ...]:
         """What to say of these runs, none of which is a failure that shows: that they are none, or

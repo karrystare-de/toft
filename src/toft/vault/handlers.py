@@ -314,13 +314,14 @@ class VaultHandler(Handler):
             fix = f"Take that away, or give what was meant: {profiles.without_settings(name, odd)}."
             issues.append(Issue(error.code, message, f"{fix} {error.hint or ''}".rstrip()))
         if wrong := profiles.of_another_kind(schema["form"], settings):
-            kinds = ", ".join(f"`{key}` ({kind})" for key, kind in wrong.items())
+            named = ", ".join(f"`{key}`" for key in wrong)
+            kinds = "; ".join(f"`{key}`: {kind}" for key, kind in wrong.items())
             its = "is" if len(wrong) == 1 else "are"
             issues.append(
                 Issue(
                     "SETTINGS_INVALID",
-                    f"{kinds} {its} kept as another kind of value than a profile on {platform} "
-                    "has there, so a call that uses it may fail",
+                    f"{named} {its} kept as another kind of value than {platform} takes ({kinds}), "
+                    "so a call that uses the profile may fail",
                     f"Give what was meant: {profiles.set_settings(name, list(wrong))}. What is "
                     f"kept now: toft vault show {name}",
                 )

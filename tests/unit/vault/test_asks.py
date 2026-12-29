@@ -362,8 +362,9 @@ def test_the_doctor_names_a_profile_whose_setting_is_of_the_wrong_kind(s):
     unknown, wrong = done.report["findings"]
     assert "`zone` is no setting" in unknown["why"]
     assert (wrong["profile"], wrong["code"]) == ("wh", "SETTINGS_INVALID")
-    kinds = "`user` (a text), `port` (a whole number, 0 or more), `header_a` (a text)"
-    assert kinds in wrong["why"]
+    assert "`user`, `port`, `header_a` are kept as another kind of value" in wrong["why"]
+    kinds = "(`user`: a text; `port`: a whole number, 0 or more; `header_a`: a text)"
+    assert f"than shopdb takes {kinds}" in wrong["why"]
     again = "--settings user=VALUE --settings port=VALUE --settings header_a=VALUE"
     assert f"toft vault edit wh {again}" in wrong["fix"]
     assert "987654" not in str(done.report) and "5x5" not in str(done.report)
