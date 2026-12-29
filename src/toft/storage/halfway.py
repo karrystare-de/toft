@@ -8,9 +8,10 @@ import csv
 import os
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from pathlib import Path
 
+from toft.core.checkout import normal
 from toft.core.errors import HandlerError
 from toft.core.scoped_paths import ScopedPath
 from toft.storage import tree
@@ -33,6 +34,7 @@ _NO_INDEX = STOPPABLE - {"add", "diff", "stage", "status"}
 # has ended, and no other git waits for its lock. On Windows alone a fetch waits for it to end
 _MAINTENANCE_LOCK = "maintenance.lock"
 _WITH_MAINTENANCE = frozenset({"fetch"} if sys.platform == "win32" else ())
+DIST_INFO = ".dist-info"
 PASSING_S = 1.0  # a lock of another git's that is short has gone by then
 _LOOK_S = 0.05
 _OBJECTS = 2  # the length of a folder's name in .git/objects that holds objects alone
@@ -93,17 +95,33 @@ def _locks(folder: Path) -> Iterator[Path]:
         yield from (Path(at, name) for name in names if name.endswith(".lock"))
 
 
-def drop_half_installed(venv: ScopedPath) -> None:
+def drop_half_installed(venv: ScopedPath) -> bool:
     """Take out of `venv` what says that a package is installed when some of its files are not
     there, or not whole: uv goes by that alone, so its next sync would leave the package broken,
-    and now installs it."""
+    and now installs it. Gives whether there was one."""
+    half = [info for packages, info in _infos(venv) if not _whole(packages, info)]
+    for info in half:
+        tree.remove_tree(info.parent, info.name)
+        _say(f"{info.name.removesuffix(DIST_INFO)} was half installed: it goes in anew")
+    return bool(half)
+
+
+def not_whole(venv: ScopedPath, names: Collection[str]) -> list[str]:
+    """Which of the packages `names` (each `normal`) are not in `venv`, or not with all their files.
+    It looks at the size of each file of theirs, and reads none."""
+    there = {normal(info.name.partition("-")[0]): at for at in _infos(venv) if (info := at[1])}
+    return sorted(name for name in names if name not in there or not _whole(*there[name]))
+
+
+def _infos(venv: ScopedPath) -> Iterator[tuple[ScopedPath, ScopedPath]]:
+    """Of each package that `venv` says is installed: the folder that it is in, and its
+    `.dist-info`."""
     if venv.is_link() or not venv.is_dir():
         return
     for packages in _site_packages(venv):
         for info in packages.iterdir():
-            if info.name.endswith(".dist-info") and not _whole(packages, info):
-                tree.remove_tree(packages, info.name)
-                _say(f"{info.name.removesuffix('.dist-info')} was half installed: it goes in anew")
+            if info.name.endswith(DIST_INFO):
+                yield packages, info
 
 
 def _site_packages(venv: ScopedPath) -> Iterator[ScopedPath]:

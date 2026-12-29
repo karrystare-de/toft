@@ -121,6 +121,24 @@ def listed(find_links: Path) -> list[str]:
     return re.findall(r'href="[^"#]*/([^"/#]+\.whl)#sha256=', find_links.read_text("utf-8"))
 
 
+def site_packages(root: Path) -> Path:
+    """Where the packages of the venv in `root` are, on this system."""
+    within = "Lib" if os.name == "nt" else "lib/python3.12"
+    return root / ".venv" / within / "site-packages"
+
+
+def put_in(packages: Path, dist: str, version: str) -> None:
+    """Install `dist` into `packages`, unless its dist-info says that it is there."""
+    info = packages / f"{dist}-{version}.dist-info"
+    if info.is_dir():
+        return
+    (packages / dist).mkdir(parents=True, exist_ok=True)
+    (packages / dist / "__init__.py").write_text("x = 1\n", encoding="utf-8")
+    info.mkdir()
+    listed = f"{dist}/__init__.py,sha256=x,6\n{info.name}/RECORD,,\n"
+    (info / "RECORD").write_text(listed, encoding="utf-8")
+
+
 @dataclasses.dataclass
 class Call:
     argv: list[str]  # uv's words, without uv itself
@@ -157,6 +175,8 @@ class FakeUv:
         self.tamper = False  # pip download refuses what it got: it does not match its hash
         self.network: str | None = None  # what an online pip compile says: no index reached
         self.locked: list[str] | None = None  # the wheels a runtime's lock names (None: all)
+        # what a runtime's lock says of toft's own packages: name -> what it needs (None: nothing)
+        self.own: dict[str, list[str]] | None = None
         self.hooks: dict[str, Callable[[Call], None]] = {}
         self.says = "uv 0.13.0 (4ecd0eff2 2026-10-09 x86_64-pc-windows-msvc)"  # its --version
 
@@ -238,7 +258,8 @@ class FakeUv:
         return None
 
     def _install(self, c: Call) -> None:
-        """add, remove and sync: lock the wheels of the store and make the venv."""
+        """add, remove and sync: lock the wheels of the store, make the venv, and put into it what
+        no dist-info there names (uv goes by that alone)."""
         root = Path(c.opt("--project"))
         store = Path(c.opt("--find-links"))
         names = self.locked if self.locked is not None else listed(store)
@@ -249,10 +270,18 @@ class FakeUv:
             lock += ["", "[[package]]", f'name = "{dist}"', f'version = "{version}"']
             lock += [f'source = {{ registry = "{store.as_posix()}" }}']
             lock += [f'wheels = [{{ path = "{name}" }}]']
+        for dist, needs in (self.own or {}).items():
+            lock += ["", "[[package]]", f'name = "{dist}"', 'version = "0.1.0"']
+            lock += ['source = { editable = "x" }']
+            lock += [f"dependencies = [{', '.join(f'{{ name = "{n}" }}' for n in needs)}]"]
         (root / "uv.lock").write_text("\n".join(lock) + "\n", encoding="utf-8")
         python = envdef.venv_python(root)
         python.parent.mkdir(parents=True, exist_ok=True)
         python.touch()
+        dists = [tuple(name.split("-")[:2]) for name in names]
+        dists += [(dist.replace("-", "_"), "0.1.0") for dist in self.own or {}]
+        for dist, version in dists:
+            put_in(site_packages(root), dist, version)
 
     _sync = _install
 

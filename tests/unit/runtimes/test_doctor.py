@@ -198,3 +198,32 @@ def test_the_doctor_and_the_plugin_tests_never_call_themselves_a_check():
         assert not [t for t in said if re.search(r"\bcheck(s|ed|ing)?\b", t, re.I)], said
     assert not hasattr(maintenance.RuntimeUse, "check")
     assert not hasattr(doctor.Doctor, "checked")
+
+
+def test_doctor_names_a_plugin_that_is_gone_and_the_reset_that_leaves_it_out(d, storage):
+    ok(d.dispatch("runtimes.create", name="dev", features=["db", "dataset"]))
+    storage.stale["runtimes/dev"] = {
+        "plugins/dataset/pyproject.toml": {"runtime": "1", "main": None},
+        "plugins/db/pyproject.toml": {"runtime": "1", "main": "2"},
+    }
+    (told,) = [w for w in d.dispatch("runtimes.doctor").warnings if w.code == "RUNTIME_STALE"]
+    assert "plugins/db/pyproject.toml changed" in told.message
+    assert "plugins/dataset is gone from the checkout" in told.message
+    assert "toft runtimes reset dev" in told.hint
+
+
+def test_doctor_without_a_name_finds_a_package_that_is_gone_and_says_it_loaded_none(d, storage):
+    ok(d.dispatch("runtimes.create", name="dev", features=["db"]))
+    whole = ok(d.dispatch("runtimes.doctor"))
+    assert whole["findings"] == []
+    (note,) = whole["notes"]
+    assert note["code"] == "RUNTIMES_NOT_STARTED" and "toft runtimes doctor NAME" in note["hint"]
+    storage.damaged["runtimes/dev"] = ["duckdb", "pyarrow"]
+    result = d.dispatch("runtimes.doctor")
+    (found,) = ok(result)["findings"]
+    assert found["code"] == "RUNTIME_DAMAGED" and "duckdb, pyarrow" in found["why"]
+    assert "toft runtimes reset dev" in result.warnings[0].hint
+
+
+def test_doctor_without_a_runtime_says_nothing_of_loading(d):
+    assert "notes" not in ok(d.dispatch("runtimes.doctor"))

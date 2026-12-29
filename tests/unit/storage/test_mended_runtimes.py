@@ -8,10 +8,12 @@ again, and never fails as a bug. The fake uv is `test_env_ops.py`'s."""
 from __future__ import annotations
 
 import shutil
+import tomllib
+from pathlib import Path
 
 import pytest
 
-from toft.storage import projects
+from toft.storage import envuv, projects
 
 from .conftest import err, ok
 from .test_env_ops import (
@@ -26,6 +28,7 @@ from .test_env_ops import (
     rt,
     runs,
     runtime_def,
+    site_packages,
     store_root,
     users,
     uv,
@@ -241,3 +244,86 @@ def test_a_reset_that_failed_after_its_delete_has_changed_the_runtime(d, uv, roo
     uv.fail["sync"] = (1, CONFLICT)
     result = rt(d, "env_reset", scope=DEV)
     assert err(result, "ENV_CONFLICT") and changed(result) and not (root / ".venv").exists()
+
+
+# -- a package gone from the venv -----------------------------------------------------------------
+
+
+def take_away(root: Path, dist: str, how: str) -> Path:
+    """Something outside toft takes `dist` away from the venv. Gives its folder there."""
+    packages = site_packages(root)
+    (info,) = packages.glob(f"{dist}-*.dist-info")
+    if how == "a file":
+        (packages / dist / "__init__.py").unlink()
+    elif how == "a file cut off":
+        (packages / dist / "__init__.py").write_text("x", encoding="utf-8")
+    else:
+        shutil.rmtree(packages / dist)
+    if how == "all of it":
+        shutil.rmtree(info)
+    return packages / dist / "__init__.py"
+
+
+HOWS = ("a file", "a file cut off", "its folder", "all of it")
+
+
+@pytest.mark.parametrize("how", HOWS)
+def test_an_install_of_what_the_runtime_has_puts_back_what_is_gone_of_it(d, uv, root, how):
+    uv.own = {"toft-echo": ["pyarrow"]}
+    filled(d, packages=["requests"])
+    for asked, dist in (
+        ({"features": ["echo"]}, "pyarrow"),
+        ({"packages": ["requests"]}, "requests"),
+    ):
+        gone = take_away(root, dist, how)
+        report = ok(rt(d, "env_add", scope=DEV, **asked))
+        assert gone.read_text("utf-8") == "x = 1\n"
+        assert (
+            report["added"] == []
+            and dist in report["note"]
+            and "nothing to add" not in report["note"]
+        )
+        calls = len(uv.calls)
+        assert "nothing to add" in ok(rt(d, "env_add", scope=DEV, **asked))["note"]
+        assert len(uv.calls) == calls
+
+
+def test_an_install_looks_only_at_what_is_asked_for(d, uv, root):
+    uv.own = {"toft-echo": ["hatchling"], "toft-db": ["pyarrow"]}
+    filled(d, features=["echo", "db"], packages=["requests"])
+    take_away(root, "pyarrow", "its folder")
+    calls = len(uv.calls)
+    for asked in ({"features": ["echo"]}, {"packages": ["requests"]}, {"expires_after_days": 3}):
+        assert "nothing to add" in ok(rt(d, "env_add", scope=DEV, **asked))["note"]
+    assert len(uv.calls) == calls
+    assert "pyarrow" in ok(rt(d, "env_add", scope=DEV, features=["db"]))["note"]
+
+
+@pytest.mark.parametrize("op", ["env_sync", "env_add", "env_remove"])
+@pytest.mark.parametrize("how", HOWS)
+def test_a_change_of_the_runtime_puts_back_what_is_gone(d, uv, root, op, how):
+    filled(d, packages=["requests"])
+    gone = take_away(root, "pyarrow", how)
+    given = {"env_add": {"packages": ["pytest"]}, "env_remove": {"packages": ["requests"]}}
+    ok(rt(d, op, scope=DEV, **given.get(op, {})))
+    assert gone.read_text("utf-8") == "x = 1\n"
+
+
+def test_a_look_inside_names_what_is_not_whole(d, uv, root):
+    filled(d, packages=["requests"])
+    assert ok(rt(d, "env_status", scope=DEV))["damaged"] is None  # not looked: it takes longer
+    assert ok(rt(d, "env_status", scope=DEV, look_inside=True))["damaged"] == []
+    take_away(root, "pyarrow", "a file")
+    take_away(root, "requests", "all of it")
+    looked = ok(rt(d, "env_status", scope=DEV, look_inside=True))
+    assert looked["damaged"] == ["pyarrow", "requests"]
+    shutil.rmtree(root / ".venv")
+    looked = ok(rt(d, "env_status", scope=DEV, look_inside=True))
+    assert not looked["built"] and looked["damaged"] is None  # that it is not built says it
+
+
+def test_the_checkout_asks_for_the_uv_that_a_runtime_needs():
+    """uv says it by itself then, at the `uv sync` that installs toft."""
+    meta = tomllib.loads((Path(__file__).parents[3] / "pyproject.toml").read_text("utf-8"))
+    needed = ".".join(map(str, envuv.NEEDED))
+    assert meta["tool"]["uv"]["required-version"] == f">={needed}"

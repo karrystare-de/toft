@@ -26,6 +26,7 @@ from toft.core.shell import word
 from toft.core.sizes import human_size
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, HandlerContext, Outcome, Request
+from toft.dispatch.handler import child_result
 from toft.runtimes import locks
 from toft.runtimes.catalog import MadeBy, RuntimeCatalog, RuntimeRow
 from toft.runtimes.common import (
@@ -47,10 +48,11 @@ from toft.runtimes.common import (
 )
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.names import ARTIFACT_TYPE, MODULE_NAME, STORE, check_name, scope_of
-from toft.runtimes.processors import normalized, wanted
+from toft.runtimes.processors import normalized, taken_out_of, wanted
 
-# What storage refuses before it changes a runtime: a runtime that was ready stays ready. Any
-# other failure may have left it half-changed, so it is broken.
+# What storage refuses before it changes a runtime, where it doesn't say itself whether it did (the
+# report's `changed`): a runtime that was ready stays ready. Any other failure may have left it
+# half-changed, so it is broken. The first build of one that failed so is run again.
 REFUSED_FIRST = frozenset(
     {
         "ENV_CONFLICT",
@@ -59,6 +61,9 @@ REFUSED_FIRST = frozenset(
         "FEATURE_UNKNOWN",
         "NOT_IN_RUNTIME",
         "BAD_PROCESSOR",
+        "HASH_MISMATCH",
+        "NOT_INSTALLED",
+        "UV_TOO_OLD",
     }
 )
 FEATURE = {"help": FEATURES_HELP, "complete": "feature"}
@@ -280,11 +285,11 @@ class RuntimeChanges(Configured):
         (REMOVING) is refused before the lock and under it (RUNTIME_BEING_REMOVED).
 
         The row is `building` meanwhile. When `op` fails, however it fails (Ctrl-C too), the
-        row keeps its status if storage refused before changing anything (REFUSED_FIRST),
-        else it is `broken`; either way it records the code (`failure_code`). It is `ready`
-        once `op` worked, or as broken as before when `op` does not make it `whole`. When `op`
-        worked but the read-back fails, the runtime is `ready` with what `op` reported, and
-        a RUNTIME_UNREAD warning says why the rest is not up to date."""
+        row keeps its status if storage changed nothing (its report's `changed`, or the code:
+        REFUSED_FIRST), else it is `broken`; either way it records the code (`failure_code`).
+        It is `ready` once `op` worked, or as broken as before when `op` does not make it
+        `whole`. When `op` worked but the read-back fails, the runtime is `ready` with what `op`
+        reported, and a RUNTIME_UNREAD warning says why the rest is not up to date."""
         if lock is None:
             not_being_removed(row)  # before the lock, which a running remove holds
             with self.change_lock(row.name) as taken:
@@ -292,11 +297,15 @@ class RuntimeChanges(Configured):
                 return self.change(cat, row, op, **how, **params)
         row = not_being_removed(self.drained(cat, row.name, lock))
         cat.update(row.name, status="building")
+        changed: bool | None = None
         try:
-            got = self.context.dispatch(op, scope=row.scope, **params)
+            got = self.context.dispatch(op, check=False, scope=row.scope, **params)
+            changed = got.report.get("changed")
+            child_result(got)  # its error raised
         except BaseException as exc:
             code = failure_code(exc)
-            kept = code in REFUSED_FIRST and row.status != "building"
+            as_it_was = code in REFUSED_FIRST if changed is None else not changed
+            kept = as_it_was and row.status != "building"
             cat.update(row.name, status=row.status if kept else "broken", last_error_code=code)
             raise
         said = dict(got.report)
@@ -309,6 +318,7 @@ class RuntimeChanges(Configured):
             last_error_code=None if whole else row.last_error_code or "INTERRUPTED",
         )
         warnings = tuple(got.warnings) + self.read_back(cat, row)
+        warnings += _lost(row, runtime_row(cat, row.name), params.get("packages", ()))
         if artifact_id is None:
             artifact_id, more = self.artifact(row.name)
             warnings += more
@@ -499,6 +509,26 @@ def _exists(name: str) -> HandlerError:
     )
 
 
+def _lost(row: RuntimeRow, now: RuntimeRow, asked: Sequence[str]) -> tuple[Issue, ...]:
+    """A warning for the plain packages that runtime `row` held and does not hold `now`, though
+    nobody asked for it (`asked`): its folder, with its runtime.toml, was deleted by hand. Its
+    features come back by themselves, with the first call that needs them."""
+    known = {package_name(spec) for spec in (*now.packages, *asked)}
+    lost = [spec for spec in row.packages if package_name(spec) not in known]
+    if not lost:
+        return ()
+    said = " ".join(f"--package {word(spec)}" for spec in lost)
+    return (
+        Issue(
+            "PACKAGES_GONE",
+            f"runtime {row.name} was built without {', '.join(lost)}: its runtime.toml names "
+            f"{'it' if len(lost) == 1 else 'them'} no more",
+            f"If you still need {'it' if len(lost) == 1 else 'them'}: "
+            f"toft runtimes install {row.name} {said}",
+        ),
+    )
+
+
 def _finish_hint(hint: str | None, name: str, features: Sequence[str], days: int | None) -> str:
     """A failed create's hint: storage's fix, then the install command that finishes the
     runtime kept broken, with the expiry it asked for (which was not set)."""
@@ -673,7 +703,8 @@ class Install(RuntimeChange):
         if row.made_by == "pipeline" and (p.features or p.kit or p.package):
             raise of_pipeline(row, "nothing is installed in it by hand")
         found = checkout_processors()
-        feats = wanted(found, p.features, p.kit)
+        with taken_out_of(row, found, normalized(p.features, p.kit)):
+            feats = wanted(found, p.features, p.kit)
         found.refuse_changes()
         if p.dry_run:
             would = self.held(row).lacks(feats, p.package)

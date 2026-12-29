@@ -104,6 +104,14 @@ class EnvScopeParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class EnvStatusParams(EnvScopeParams):
+    look_inside: bool = field(
+        default=False,
+        metadata={"help": "Look for each file of the packages that its lock installs."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class EnvResetParams(Params):
     scope: str = field(metadata=_RUNTIME)
     dry_run: bool = field(default=False, metadata={"help": "Only show what would be deleted."})
@@ -287,17 +295,18 @@ class EnvReset(EnvHandler[EnvResetParams]):
         return ops.reset(p.scope, p.dry_run), None
 
 
-class EnvStatus(EnvHandler[EnvScopeParams]):
+class EnvStatus(EnvHandler[EnvStatusParams]):
     """What a runtime is, from its files alone: definition, staleness, the versions its lock
     installs and the hand-added packages the workspace lock does not pin. Starts nothing."""
 
     name = "storage.env_status"
+    params_cls = EnvStatusParams
     safety_tier = "S0"
     reads_only = True
     history_keys = ("scope", "built")
 
-    def env(self, ops: envs.EnvOps, p: EnvScopeParams, request: Request) -> Done:
-        return ops.status(p.scope), None
+    def env(self, ops: envs.EnvOps, p: EnvStatusParams, request: Request) -> Done:
+        return ops.status(p.scope, p.look_inside), None
 
 
 class EnvDoctor(EnvHandler[EnvScopeParams]):

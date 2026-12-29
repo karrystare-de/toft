@@ -704,8 +704,11 @@ def behind(row: RuntimeRow, status: Mapping[str, Any]) -> tuple[str, str]:
     why = []
     if row.toft_version != (main := toft_version()):
         why.append(f"it was built for toft {row.toft_version} (main: {main})")
-    if changed := sorted(k for k in stale if k != "source"):  # plugins/<name>/pyproject.toml
+    files = sorted(k for k in stale if k != "source")  # plugins/<name>/pyproject.toml
+    if changed := [k for k in files if stale[k]["main"] is not None]:
         why.append(f"{', '.join(changed)} changed")
+    if gone := [k.rpartition("/")[0] for k in files if stale[k]["main"] is None]:
+        why.append(f"{', '.join(gone)} is gone from the checkout, so it is left out from then on")
     if not status["built"]:
         why.append("its venv is missing")
     return "", "; ".join(why)

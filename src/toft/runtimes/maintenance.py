@@ -43,7 +43,7 @@ from toft.runtimes.common import (
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.handlers import CatalogHandler, RuntimeChange, runtime_row
 from toft.runtimes.names import ARTIFACT_TYPE, MODULE_NAME
-from toft.runtimes.processors import known_plugin
+from toft.runtimes.processors import known_plugin, taken_out_of
 from toft.runtimes.select import AUTO, expired
 
 Keep = Callable[[RuntimeRow], bool]  # a runtime that must stay, seen under its change lock
@@ -145,7 +145,9 @@ class PluginTests(RuntimeUse):
     history_keys = ("name", "plugin", "passed")
 
     def run(self, cat: RuntimeCatalog, p: PluginTestParams) -> Outcome:
-        known_plugin(checkout_processors(), p.plugin)  # else its hint would install it
+        found = checkout_processors()
+        with taken_out_of(runtime_row(cat, p.name), found, (p.plugin,)):
+            known_plugin(found, p.plugin)  # else its hint would install it
         with self.held(cat, p.name) as row:
             got = self.context.dispatch("storage.env_test", scope=row.scope, plugin=p.plugin)
         report = {"name": row.name, "plugin": p.plugin}

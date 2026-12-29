@@ -35,7 +35,7 @@ from toft.core.redact import redact
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch.jobs import LOG_FILE
-from toft.storage import procs, projects, scopes, temp, temp_folders, wheels
+from toft.storage import halfway, procs, projects, scopes, temp, temp_folders, wheels
 from toft.storage import uv as uvmod
 from toft.storage.catalog import ScopeRow, StorageCatalog, now, read_catalog
 from toft.storage.envdef import (
@@ -246,7 +246,9 @@ class EnvOps:
         self, uv: EnvUv, words: Sequence[str], rt: ScopeFolder, d: RuntimeDef, what: str
     ) -> None:
         """uv `words` in the runtime, for definition `d`; why it failed raised. From here on the
-        runtime is `changed`, unless uv refused before it touched the venv."""
+        runtime is `changed`, unless uv refused before it touched the venv. A package that lost a
+        file since is installed again."""
+        self.changed = halfway.drop_half_installed(rt.files / VENV) or self.changed
         ran = uv.install(words, rt.root)
         if ran.code != 0:
             failed = _failed(ran, what, d, rt.name)
@@ -336,14 +338,18 @@ class EnvOps:
             "added": [f.text for f in changed] + new_pkgs,
             "fetched": 0,
         }
-        whole = written == old and old.built_at is not None and venv_python(rt.root).is_file()
-        if not report["added"] and whole:
-            if d != old:
-                write_runtime_toml(rt.files / RUNTIME_TOML, d)
-            return {**report, "note": "nothing to add: the runtime has these already"}
-        if not report["added"]:  # never built, its venv or a plugin is gone: build it as it is
+        if not report["added"]:
+            whole = written == old and old.built_at is not None and venv_python(rt.root).is_file()
+            gone = self.gone_of(rt, features, packages) if whole else []
+            if whole and not gone:
+                if d != old:
+                    write_runtime_toml(rt.files / RUNTIME_TOML, d)
+                return {**report, "note": "nothing to add: the runtime has these already"}
+            # never built, or its venv, a plugin or a package is gone: build it as it is
             report["fetched"] = self.rebuild(rt, store, d)
-            return report
+            it = "it was" if len(gone) == 1 else "they were"
+            note = f"put back {', '.join(gone)}: {it} gone from the runtime, or not whole"
+            return {**report, "note": note} if gone else report
         env_uv = self.uv(rt, store)
         # a new package without an exact version may have a newer release than the store's
         fetched = self.fetch_child(rt.name, d, refresh=not all(map(pinned, new_pkgs)))
@@ -357,6 +363,16 @@ class EnvOps:
             self.install(env_uv, words, rt, d, "add")
         self.built(rt, store, d, feats, reset=False, build=fetched.build_wheels)
         return {**report, "fetched": fetched.fetched}
+
+    def gone_of(
+        self, rt: ScopeFolder, features: Sequence[str], packages: Sequence[str]
+    ) -> list[str]:
+        """What is not whole in the runtime's venv, of `features` and `packages`, which it has, and
+        of what these need."""
+        asked = [f"{PLUGIN_PREFIX}{split_feature(text)[0]}" for text in features]
+        asked += map(package_name, packages)
+        needed = wheels.lock_closure(_text(rt.files / LOCK) or "", asked)
+        return halfway.not_whole(rt.files / VENV, needed)
 
     def remove(
         self, scope: str, features: Sequence[str], packages: Sequence[str]
@@ -534,12 +550,13 @@ class EnvOps:
 
     # -- env_status / env_doctor / env_test -------------------------------------------------
 
-    def status(self, scope: str) -> dict[str, Any]:
+    def status(self, scope: str, look_inside: bool = False) -> dict[str, Any]:
         """What the runtime is, read from its files only (no process starts): its
         definition, what makes it stale, what its lock installs, the packages added by hand
         that neither the workspace lock nor one exact version pins (`not_pinned`; every one
         when `pins_read` is false), and the exact spec that would pin each at the version
-        installed now (`pin_now`)."""
+        installed now (`pin_now`). `damaged`: with `look_inside`, the packages of its lock that its
+        venv lacks, or has not whole; None when it did not look."""
         rt = self.runtime(scope)
         d = read_runtime_toml(rt.files / RUNTIME_TOML)
         built = venv_python(rt.root).is_file()
@@ -565,6 +582,9 @@ class EnvOps:
             "source": shown_source(d.source),  # where it was built from, as a message shows it
             "stale": drift_report(drift(d, checkout())),
             "installed": installed,
+            "damaged": halfway.not_whole(rt.files / VENV, installed)
+            if look_inside and built
+            else None,
             "not_pinned": loose,
             "pins_read": read is not None,
             "pin_now": {

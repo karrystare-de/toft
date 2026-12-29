@@ -70,6 +70,8 @@ class FakeStorage:
     defs: dict[str, Defined] = field(default_factory=dict)
     hooks: dict[str, Callable[[], None]] = field(default_factory=dict)
     fail: dict[str, HandlerError] = field(default_factory=dict)
+    # with `fail`: whether the operation says that it had changed the runtime by then
+    changed: dict[str, bool] = field(default_factory=dict)
     pinned: set[str] = field(default_factory=lambda: {"pyarrow"})
     # what env_status reports as stale, by scope (envdef.drift)
     stale: dict[str, dict[str, dict[str, str | None]]] = field(default_factory=dict)
@@ -78,6 +80,8 @@ class FakeStorage:
     status_warnings: dict[str, list[Issue]] = field(default_factory=dict)
     pins_unread: set[str] = field(default_factory=set)
     lock_unread: set[str] = field(default_factory=set)
+    # what a look into the venv of these scopes finds that is not whole
+    damaged: dict[str, list[str]] = field(default_factory=dict)
     doctor_warnings: dict[str, list[Issue]] = field(default_factory=dict)  # env_doctor's
     sizes: dict[str, int] = field(default_factory=dict)  # storage.show --size, by scope
     trashed: list[str] = field(default_factory=list)  # scopes storage.trash moved away
@@ -138,7 +142,11 @@ def fake_storage(state: FakeStorage) -> ModuleSpec:
             if self.name in state.hooks:
                 state.hooks[self.name]()
             if self.name in state.fail:
-                raise state.fail[self.name]
+                exc = state.fail[self.name]
+                if self.name not in state.changed:
+                    raise exc
+                report = {"changed": state.changed[self.name]}
+                return Outcome(Status.FAILED, report, errors=(Issue.from_error(exc),))
             got = self.run(request.params)
             return got if isinstance(got, Outcome) else Outcome(report=got)
 
@@ -247,7 +255,7 @@ def fake_storage(state: FakeStorage) -> ModuleSpec:
 
     class EnvStatus(_Fake):
         name = "storage.env_status"
-        params_cls = real_env.EnvScopeParams
+        params_cls = real_env.EnvStatusParams
         safety_tier = "S0"
 
         def run(self, p):
@@ -275,6 +283,7 @@ def fake_storage(state: FakeStorage) -> ModuleSpec:
                 "pins_read": p.scope not in state.pins_unread,
                 "pin_now": {s: pin_at(s, "1.0") for s in loose if installed},  # storage's
             }
+            report["damaged"] = state.damaged.get(p.scope, []) if p.look_inside else None
             warnings = tuple(state.status_warnings.get(p.scope, ()))
             return Outcome(report=report, warnings=warnings)
 

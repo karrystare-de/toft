@@ -71,6 +71,8 @@ all = [
 ]
 
 [tool.uv]
+# an earlier uv can't install a runtime (`storage/envuv.py`, NEEDED), and says this by itself
+required-version = ">=0.13"
 # kit conflicts: begin (scripts/gen_kit_extras.py writes these; do not edit)
 conflicts = []
 # kit conflicts: end

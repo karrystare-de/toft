@@ -13,13 +13,16 @@ databases on your disk.
 
 ## Install
 
-toft runs from its own folder. You need Git and [uv](https://docs.astral.sh/uv/), which brings
-Python 3.12. On Windows, in PowerShell:
+toft runs from its own folder. You need Git and [uv](https://docs.astral.sh/uv/) 0.13 or later, which
+brings Python 3.12. On Windows, in PowerShell:
 
 ```powershell
 winget install --id Git.Git -e
 winget install --id astral-sh.uv -e
 ```
+
+An earlier uv (`uv --version`) becomes a later one with `winget upgrade --id astral-sh.uv -e`, or with
+`uv self update` when its own script installed it.
 
 Open a new window, so that it finds both, and go to the folder where toft's folder is to be:
 
