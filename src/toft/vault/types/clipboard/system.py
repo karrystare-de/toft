@@ -132,7 +132,7 @@ def _refuse_when_not_copied(word: str | None) -> None:
         raise HandlerError(
             ErrorCategory.RESOURCE,
             "CLIPBOARD_FAILED",
-            "the clipboard did not take the secret: nothing of it is there",
+            "the clipboard did not take the secret, and nothing of it is there",
             "Try again. If it stays so, give the secret where it is asked for from the program "
             "that keeps it, or set a new one: toft vault edit NAME --secret -",
         )

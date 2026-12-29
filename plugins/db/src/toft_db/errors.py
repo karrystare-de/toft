@@ -99,7 +99,7 @@ def refused(kind: Refusal, profile: str, code: str | None, why: str) -> HandlerE
             ErrorCategory.PERMISSION,
             "DB_GSSAPI_FAILED",
             f"the database of profile {profile!r} asked for a Kerberos login: {said}",
-            "A db profile logs in with a user and a password: ask the database's "
+            "A db profile logs in with a user and a password, so ask the database's "
             "administrator for a pg_hba.conf rule that takes a password for this user "
             "(scram-sha-256).",
         )

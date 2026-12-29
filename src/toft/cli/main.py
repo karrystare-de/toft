@@ -290,7 +290,7 @@ def _one_text(info: OperationInfo | None) -> str | None:
 def _field_help(f: FieldInfo) -> str:
     text = f.help or ""
     if f.secret:
-        text += " (secret: pass - to type it hidden)"
+        text += " (a secret; pass - to type it hidden)"
     if f.piped:
         text += " (pass - to read it from stdin)"
     if f.required:

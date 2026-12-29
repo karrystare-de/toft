@@ -51,7 +51,8 @@ def sftp_settings(
         raise settings_invalid(
             profile,
             "its `host` holds more than a host's name or address (a scheme, a user or a path)",
-            "--settings host=HOST (and user=USER, port=N, base_dir=/FOLDER)",
+            "--settings host=HOST --settings user=USER --settings port=N --settings "
+            "base_dir=/FOLDER",
         )
     return SftpSettings(
         host=host.removeprefix("[").removesuffix("]"),

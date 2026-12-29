@@ -357,7 +357,7 @@ def _warnings(no_profile: list[str], left: list[str]) -> tuple[Issue, ...]:
             Issue(
                 "NEEDS_SECRET",
                 f"{len(left)} profile(s) are left without the secret they need: {', '.join(left)}",
-                f"Set each one's secret: {fixes}" + (" (and so on)" if len(left) > 3 else ""),
+                f"Set the secret of each: {fixes}" + (" (and so on)" if len(left) > 3 else ""),
             )
         )
     return tuple(found)

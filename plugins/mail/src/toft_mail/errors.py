@@ -37,8 +37,8 @@ def sign_in_required(profile: str) -> HandlerError:
         ErrorCategory.PERMISSION,
         "SIGN_IN_REQUIRED",
         f"profile {profile!r}: nobody has signed in to its mailbox yet, and a call never asks",
-        "Sign in once, in a browser, and keep what comes of it as the profile's secret: toft "
-        f"vault edit {word(profile)} --secret -. {_SIGN_IN}",
+        "Sign in once, in a browser, and keep what comes of it as the profile's secret, with "
+        f"toft vault edit {word(profile)} --secret -. {_SIGN_IN}",
     )
 
 

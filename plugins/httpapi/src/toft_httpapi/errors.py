@@ -41,7 +41,7 @@ class ApiErrors(HttpErrors):
                 "read that path."
                 if login
                 else "The profile logs in with nothing. Say how it does: toft vault edit "
-                f"{name} --settings login=bearer --secret -"
+                f"{name} --secret - --settings login=bearer"
             )
             return HandlerError(ErrorCategory.PERMISSION, "ACCESS_DENIED", said, fix)
         if status in (404, 410):

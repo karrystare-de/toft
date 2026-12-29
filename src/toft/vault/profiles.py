@@ -48,8 +48,8 @@ def _secret_in_settings(message: str) -> HandlerError:
     return _invalid(
         "SECRET_IN_SETTINGS",
         message,
-        "Give the credential with --secret - (typed hidden; in Python: secret=...), which the "
-        "vault keeps in the OS keyring, and keep only its plain parts in the settings: "
+        "Give the credential with --secret - (typed hidden; in Python, the parameter `secret`), "
+        "which the vault keeps in the OS keyring, and keep only its plain parts in the settings: "
         "--settings host=db1 --settings user=app.",
     )
 
@@ -324,8 +324,8 @@ def not_copied(name: str) -> HandlerError:
         "PERSONAL_NOT_COPIED",
         f"a tenant's runs and jobs use only its own profiles, and `{name}` is personal's",
         f"Add it here and use that: toft vault add {theirs} --platform PLATFORM. Or bring in all "
-        "of personal's, with their secrets: toft --tenant personal vault export --path FILE, then "
-        "toft vault import --path FILE --on-conflict skip.",
+        "of personal's and their secrets at once: toft --tenant personal vault export --path "
+        "FILE, then toft vault import --path FILE --on-conflict skip.",
     )
 
 

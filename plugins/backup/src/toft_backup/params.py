@@ -62,7 +62,7 @@ class RestoreParams(Params):
         default=False,
         metadata={
             "help": "Restore everything but the logins' passwords and keys, and ask for no "
-            "passphrase: for a backup whose passphrase is lost. A login whose secret is in this "
+            "passphrase, for a backup whose passphrase is lost. A login whose secret is in this "
             "computer's keyring keeps that one, and works if its user is still the backup's (toft "
             "vault test NAME); each of the others needs its secret set again.",
             "asks_first": {

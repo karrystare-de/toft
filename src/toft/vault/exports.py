@@ -107,7 +107,7 @@ def _check_passphrase(passphrase: str) -> None:
             ErrorCategory.INVALID_INPUT,
             "INVALID_PARAMS",
             "a passphrase cannot be empty",
-            "Give one: --passphrase - (typed hidden; in Python: passphrase=...).",
+            "Give one: --passphrase - (typed hidden; in Python, the parameter `passphrase`).",
         )
 
 
@@ -120,7 +120,7 @@ def needs_secret(names: Sequence[str], what: str) -> tuple[Issue, ...]:
         Issue(
             "NEEDS_SECRET",
             f"{len(names)} profile(s) {what} without the secret they need: {', '.join(names)}",
-            f"Set each one's secret: {fixes}" + (" (and so on)" if len(names) > 3 else ""),
+            f"Set the secret of each: {fixes}" + (" (and so on)" if len(names) > 3 else ""),
         ),
     )
 
