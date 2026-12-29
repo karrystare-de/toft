@@ -164,6 +164,18 @@ class Dated(_Shop):
         return Outcome(report={"on": request.params.on})
 
 
+@dataclass(frozen=True, kw_only=True)
+class PlainParams(ChainParams):
+    on: str | None = None
+
+
+class Plain(_Shop):
+    """One whose own values alone say whether its day is of any use."""
+
+    name = "shop.plain"
+    params_cls = PlainParams
+
+
 class Ended(_Shop):
     """That a chain began, and how it ended."""
 
@@ -228,7 +240,7 @@ class Rows(FetchHandler):
 
 
 ROWS = ModuleSpec("rows", FetchConfig, Rows.verbs())
-SHOP = ModuleSpec("shop", ModuleConfig, (Look, Read, Keep, Free, Dated, Ended, Chain))
+SHOP = ModuleSpec("shop", ModuleConfig, (Look, Read, Keep, Free, Dated, Plain, Ended, Chain))
 
 
 @pytest.fixture
@@ -704,6 +716,15 @@ def test_what_a_child_has_no_use_for_is_its_own_affair(s, clock):
     assert done.ok and done.warnings == ()
     s.dispatch("shop.chain").raise_for_error()
     assert days_kept() == ["2026-02-02", "2026-03-01"]
+
+
+def test_a_day_that_nothing_uses_is_told_to_who_gave_it_and_to_no_module(s, clock):
+    """A module gives the day of its own call to all that it calls, whatever they do with it."""
+    plans(lambda planner: planner.child("shop.plain", on="2026-02-02"))
+    acts(lambda context, _: context.dispatch("shop.plain", on="2026-02-02").warnings)
+    assert s.dispatch("shop.chain").raise_for_error().report["made"] == ()
+    (note,) = s.dispatch("shop.plain", on="2026-02-02").warnings
+    assert note.code == "DAY_NOT_USED"
 
 
 def test_a_plan_that_only_explains_changes_no_run(s, clock):

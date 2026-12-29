@@ -112,6 +112,30 @@ def test_a_day_that_changes_nothing_is_told_and_one_that_toft_gave_is_not(s, pai
     assert done.ok and [w.code for w in done.warnings] == ["DAY_NOT_USED"]
 
 
+def codes(done) -> list[str]:
+    assert done.ok, done.errors
+    return [w.code for w in done.warnings]
+
+
+def test_a_day_given_to_a_preset_that_nothing_uses_is_told_once(s, paid, on):
+    """As the plain call tells it. The day of a run that is made again nobody gives now."""
+    save(s, "whole", "SELECT id FROM paid")
+    call, plain = {"operation": "query.fetch_all"}, {"name": "whole", "profile": "erp"}
+    month = {"name": "paid", "profile": "erp", "binds": NOVEMBER}
+    s.dispatch("runs.preset_save", name="plain", params=plain, **call)
+    s.dispatch("runs.preset_save", name="month", params=month, **call)
+    assert codes(s.dispatch("runs.preset_run", name="plain")) == []
+    day = {"params": {"today": "2026-12-01"}}
+    ran = s.dispatch("runs.preset_run", name="plain", **day)
+    assert codes(ran) == ["DAY_NOT_USED"]
+    assert codes(s.dispatch("runs.preset_run", name="month", **day)) == []
+    kept = ok(s.dispatch("runs.show", run_id=ran.report["new_run"]))["params"]
+    assert kept["today"] == "2026-12-01"
+    assert codes(s.dispatch("runs.rerun", run_id=ran.report["new_run"])) == []
+    again = s.dispatch("runs.rerun", run_id=ran.report["new_run"], **day)
+    assert codes(again) == ["DAY_NOT_USED"]
+
+
 @pytest.mark.parametrize("verb", ["db.fetch_one", "db.fetch_all", "db.download", "query.fetch_all"])
 def test_a_call_that_failed_yesterday_and_ran_well_today_is_the_same_call(
     s, paid, on, tmp_path, verb
@@ -121,6 +145,7 @@ def test_a_call_that_failed_yesterday_and_ran_well_today_is_the_same_call(
     if verb == "db.download":
         s.dispatch("storage.create", scope="raw")
         call |= {"to_scope": "raw", "to_name": "later.csv", "format": "csv"}
+        call |= {"if_exists": "overwrite"}
     elif verb == "query.fetch_all":
         save(s, "later", call.pop("sql"))
         call |= {"name": "later"}
@@ -137,7 +162,7 @@ def test_a_call_that_failed_yesterday_and_ran_well_today_is_the_same_call(
     said = ok(s.read("runs.failures", since="2020-01-01T00:00:00+00:00"))["failures"]
     assert [one["ran_well"]["run_id"] for one in said] == [well.run_id]
     told = s.dispatch(verb, **call, today="2026-02-02")
-    assert "DAY_NOT_USED" in [w.code for w in told.warnings], told
+    assert codes(told) == ["DAY_NOT_USED"]  # once, also of one that a runtime runs
 
 
 def test_every_way_to_read_rows_takes_one(s, paid, on):
