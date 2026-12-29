@@ -80,6 +80,7 @@ export function onKey(act: Act, run: Run, more: Omit<Bound, 'act' | 'run'> = {})
   if (!bound.length) {
     window.addEventListener('keydown', pressed)
     window.addEventListener('keydown', heard, true) // before what has the focus takes it
+    for (const kind of ['compositionstart', 'beforeinput']) window.addEventListener(kind, changes, true)
     window.addEventListener('focusin', moved)
     window.addEventListener('pointerdown', pointed, true)
     window.addEventListener('click', clickedTwice, true)
@@ -353,8 +354,15 @@ export function pressSoon(wanted: Wanted, then?: (isLast: () => boolean) => void
 }
 
 // -- while a form is being sent: what its reader does next is of the next one (`forms.ts`)
-/** `act`: what opened the form, whose key opens the next one. `begin` has that ready, and the cursor in it. */
-interface GoesOn { act: Act | null; when: () => boolean; begin: () => void }
+interface GoesOn {
+  /** What opened the form, whose key opens the next one. */
+  act: Act | null
+  /** Whether what was typed in it is on its way, and it can have a next one. */
+  isGoing: () => boolean
+  has: (at: Element | null) => boolean
+  /** Have the next one ready and the cursor in it: in `at`, the text that is about to be changed. */
+  begin: (at?: HTMLElement) => void
+}
 const goers: GoesOn[] = []
 let byAct: Act | null = null // the one that is run now, by its key or its button
 /** That `act` is done: what is opened before the page is drawn again was opened by it. */
@@ -362,27 +370,32 @@ export function doing(act: Act | undefined): void {
   byAct = act ?? null
   window.setTimeout(() => { byAct = null })
 }
-/** While `when` says so, what was typed in this component is on its way, and it has the focus. The key that opened it, and the first
- * letter, `begin` the next one, and a letter goes on into the field that has the cursor by then. */
-export function useGoOn(when: () => boolean, begin: () => void): void {
-  const one: GoesOn = { act: byAct, when, begin }
-  goers.push(one)
-  onBeforeUnmount(() => { goers.splice(goers.indexOf(one), 1) })
+const OPENED_BY: InjectionKey<Act | null> = Symbol('the act that opened the box around a form')
+/** For a box that asks for its form first: what opens the box now opens the form in it. */
+export function useOpener(): void {
+  provide(OPENED_BY, byAct)
 }
-/** Whether a key puts something into a text: a letter, a word that an input method begins, or a paste. */
-function writes(event: KeyboardEvent): boolean {
-  if (matches(event, 'Ctrl+V')) return true
-  const isAltGr = event.getModifierState('AltGraph') && event.ctrlKey === event.altKey
-  if ((event.ctrlKey || event.altKey || event.metaKey) && !isAltGr) return false
-  if (event.key === ' ') return takesLetters(event.composedPath()[0]) // it presses a button
-  return event.keyCode === 229 || [...event.key].length === 1
+/** The key that opened this component, or the first change of a text in it, begins the next one. */
+export function useGoOn(one: Omit<GoesOn, 'act'>): void {
+  const mine: GoesOn = { ...one, act: byAct ?? inject(OPENED_BY, null) }
+  goers.push(mine)
+  onBeforeUnmount(() => { goers.splice(goers.indexOf(mine), 1) })
 }
-/** Whether `event` was the key of the form that is being sent; a letter goes on. */
+/** Whether `event` was the key of the form that is being sent, which has the focus, or nothing has it. */
 function goesOn(event: KeyboardEvent): boolean {
-  const one = goers.findLast(({ when }) => when())
-  const isKey = !!one?.act && matches(event, ACTS[one.act])
-  if (isKey || one && writes(event)) one.begin()
-  return isKey
+  const at = document.activeElement
+  const one = goers.findLast(({ isGoing, has }) => isGoing() && (at === document.body || has(at)))
+  if (!one?.act || !matches(event, ACTS[one.act])) return false
+  one.begin()
+  return true
+}
+/** A text is about to be changed, by whatever: a letter, Backspace, a paste, a text that is dropped or dictated,
+ * an input method. The browser changes what is there after this, so that is the next one's. */
+function changes(event: Event): void {
+  const at = event.target
+  if (!(at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement)) return // an editor changes its text itself
+  if (at instanceof HTMLInputElement && (event as InputEvent).inputType === 'insertLineBreak') return // Enter, which puts nothing in it
+  goers.findLast(({ isGoing, has }) => isGoing() && has(at))?.begin(at)
 }
 
 // -- a letter after a key, as after G

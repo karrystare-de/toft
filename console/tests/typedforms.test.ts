@@ -6,32 +6,39 @@ import { Failure } from '../src/api'
 import FormBox from '../src/components/FormBox.vue'
 import KeptHere from '../src/components/KeptHere.vue'
 import KeyButton from '../src/components/KeyButton.vue'
-import { type Came, forgetForms, useDrafted, useForm } from '../src/forms'
+import { type Came, type Store, useDrafted, useForm } from '../src/forms'
+import { forgetForms, keptNow } from '../src/keptforms'
 import { hide, notice } from '../src/notices'
+import HiddenInput from '../src/screens/search/HiddenInput.vue'
 import { useLeft } from '../src/screens/search/left'
 import { unsavedNow } from '../src/unsaved'
 import { later } from './page'
 
 type Answer = (came: Came) => void
 let app: ReturnType<typeof createApp> | undefined
-const sent: { title: string; said: Answer }[] = []
+const sent: { title: string; secret?: string; said: Answer }[] = []
 const there = ref('Plan') // what the thing says that the form changes
 const of = ref('one')
 const level = ref('acme')
 const typesOn = ref(false) // it changes the text of one thing
+interface Says { title: string; about: string; kind: string; secret: string }
+let store: Store<Says> | undefined // where the form keeps it, when that is not with the others
 const Form = defineComponent({
   props: { open: Boolean },
   emits: ['close'],
   setup(_, { emit }) {
     const form = useForm({
-      level: level.value, form: 'a.form', of: of.value, typesOn: typesOn.value, name: 'a new thing', hidden: ['secret'],
-      begins: () => ({ title: there.value, about: '', secret: '' }), close: () => { emit('close') },
+      level: level.value, form: 'a.form', of: of.value, typesOn: typesOn.value, store, name: 'a new thing',
+      begins: () => ({ title: there.value, about: '', kind: 'note', secret: '' }), close: () => { emit('close') },
     })
     const { now } = form
-    const press = () => void form.send(() => new Promise<Came>((said) => { sent.push({ title: now.title, said }) }), { what: `“${now.title}”`, done: 'made' })
-    const field = (name: 'title' | 'about' | 'secret') => h('input', { 'aria-label': name, value: now[name], onInput: (event: Event) => { now[name] = (event.target as HTMLInputElement).value } })
+    const press = () => void form.send(() => new Promise<Came>((said) => { sent.push({ title: now.title, secret: now.secret, said }) }), { what: `“${now.title}”`, done: 'made' })
+    const field = (name: 'title' | 'about') => h('input', { 'aria-label': name, value: now[name], onInput: (event: Event) => { now[name] = (event.target as HTMLInputElement).value } })
     return () => h(FormBox, { title: 'A form', onCancel: () => { emit('close') } }, () => [
-      h(KeptHere, { form }), field('title'), field('about'), field('secret'), form.refused && h('p', { class: 'refused' }, form.refused.message),
+      h(KeptHere, { form }), field('title'), field('about'),
+      h('select', { 'aria-label': 'kind', value: now.kind, onChange: (event: Event) => { now.kind = (event.target as HTMLSelectElement).value } }, ['note', 'plan'].map((one) => h('option', one))),
+      h(HiddenInput, { id: 'secret', field: 'secret', value: now.secret, label: 'secret', describedBy: '', invalid: false, onSet: (text: string) => { now.secret = text } }),
+      h(KeyButton, { alike: true, onPress: () => { now.about = 'a guess' } }, () => 'Guess'), form.refused && h('p', { class: 'refused' }, form.refused.message),
       h(KeyButton, { act: 'cancel', onPress: () => { emit('close') } }, () => 'Cancel'),
       h(KeyButton, { act: 'doIt', unavailable: form.going ? 'It is on its way' : null, onPress: press }, () => 'Make it'),
     ])
@@ -56,6 +63,7 @@ afterEach(() => {
   there.value = 'Plan'
   of.value = 'one'
   typesOn.value = false
+  store = undefined
   level.value = 'acme'
   document.body.replaceChildren()
   vi.useRealTimers()
@@ -75,15 +83,25 @@ async function type(name: string, value: string): Promise<void> {
   field(name).dispatchEvent(new Event('input', { bubbles: true }))
   await nextTick()
 }
-/** Letters as a hand types them: each its key, and then into what has the focus, in place of what is picked. */
+/** Something comes into what has the focus, in place of what is picked there, as the browser does it: it says so
+ * first, and changes what is there after that. */
+async function puts(text: string, how = 'insertText'): Promise<void> {
+  const before = document.activeElement as HTMLInputElement
+  if (!before.matches('input')) return
+  before.dispatchEvent(new InputEvent('beforeinput', { inputType: how, data: text, bubbles: true, cancelable: true }))
+  await later(0)
+  const at = document.activeElement as HTMLInputElement
+  const [from, to] = [at.selectionStart ?? 0, at.selectionEnd ?? 0]
+  const had = at.value
+  at.setRangeText(text, how === 'deleteContentBackward' && from === to ? Math.max(from - 1, 0) : from, to, 'end')
+  if (at.value !== had) at.dispatchEvent(new InputEvent('input', { inputType: how, data: text, bubbles: true }))
+  await nextTick()
+}
+/** Letters as a hand types them: each its key, and then into what has the focus. */
 async function letters(words: string): Promise<void> {
   for (const letter of words) {
     await press(letter)
-    const at = document.activeElement as HTMLInputElement
-    if (!at.matches('input')) continue
-    at.setRangeText(letter, at.selectionStart ?? 0, at.selectionEnd ?? 0, 'end')
-    at.dispatchEvent(new Event('input', { bubbles: true }))
-    await nextTick()
+    await puts(letter)
   }
 }
 const click = async (words: string) => {
@@ -313,17 +331,226 @@ describe('the next one, while the last is on its way', () => {
     await letters('S')
     expect([values()[0], beneath.value]).toEqual(['First', 'S'])
   })
-  it('is begun by no key that types nothing', async () => {
+  it('is begun by no key that changes nothing, as Enter in a line', async () => {
     await begin()
     await make('First')
-    for (const keys of ['Shift', 'ArrowLeft', 'Tab', 'Backspace', 'Ctrl+C', 'Alt+J']) {
+    for (const keys of ['Shift', 'ArrowLeft', 'Tab', 'Ctrl+C', 'Alt+J']) {
       await press(keys)
       expect([keys, values()[0]]).toEqual([keys, 'First'])
     }
+    field('title').dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertLineBreak', bubbles: true }))
+    await later(0)
     expect(values()[0]).toBe('First')
     sent[0]?.said(true)
     await later(0)
     expect(box()).toBeNull()
+  })
+})
+
+describe('the next one begins with the first change of the form', () => {
+  const pick = async (name: string, value: string) => {
+    field(name).value = value
+    field(name).dispatchEvent(new Event('change', { bubbles: true }))
+    await later(0)
+  }
+  /** What a hand does while the first is on its way, and what the next one says by then. */
+  const CHANGES: [by: string, go: () => Promise<void>, is: string[]][] = [
+    ['a letter', () => puts('S'), ['S', '', 'note']],
+    ['a letter of AltGr, whose key says Ctrl+Alt', () => puts('@'), ['@', '', 'note']],
+    ['the first word of an input method', async () => {
+      field('title').dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+      await later(0)
+      await puts('đ', 'insertCompositionText')
+    }, ['đ', '', 'note']],
+    ['a text that is pasted by the menu', () => puts('Second', 'insertFromPaste'), ['Second', '', 'note']],
+    ['a text that is dropped', () => puts('Second', 'insertFromDrop'), ['Second', '', 'note']],
+    ['one that comes with no word before it, as from a list of names', () => type('title', 'Second'), ['Second', '', 'note']],
+    ['a letter in another field', async () => { field('about').focus(); await puts('S') }, ['Plan', 'S', 'note']],
+    ['a select', () => pick('kind', 'plan'), ['Plan', '', 'plan']],
+    ['a button that fills something in', () => click('Guess'), ['Plan', 'a guess', 'note']],
+  ]
+  const says = () => [...values(), field('kind').value]
+  it.each(CHANGES)('by %s: it stays for that once the first is done', async (_, go, is) => {
+    await begin()
+    await type('about', 'words')
+    await make('First')
+    await go()
+    expect(says()).toEqual(is)
+    sent[0]?.said(true)
+    await later(0)
+    expect([says(), !!box()]).toEqual([is, true])
+  })
+  it.each(CHANGES)('by %s: both are there when the first is refused', async (_, go, is) => {
+    await begin()
+    await type('about', 'words')
+    await make('First')
+    await go()
+    sent[0]?.said(failure('it is taken'))
+    await later(0)
+    expect(says()).toEqual(is)
+    expect(text()).toContain('Not done, and still here: “First, words”. it is taken')
+  })
+  it.each(['deleteContentBackward', 'deleteContentForward', 'deleteByCut', 'historyUndo'])('by %s, which leaves it empty: the refused one is there whole', async (how) => {
+    await begin()
+    await type('about', 'words')
+    there.value = ''
+    await make('First')
+    await puts('', how)
+    expect(says()).toEqual(['', '', 'note'])
+    sent[0]?.said(failure('it is taken'))
+    await later(0)
+    expect([says(), document.querySelector('.refused')?.textContent]).toEqual([['First', 'words', 'note'], 'it is taken'])
+  })
+  it('keeps the cursor where its reader is', async () => {
+    await begin()
+    await make('First')
+    field('about').focus()
+    await letters('Se')
+    expect([values(), document.activeElement === field('about')]).toEqual([['Plan', 'Se'], true])
+  })
+  it('and one that is taken up while another is on its way stays when that is done', async () => {
+    await begin()
+    await make('First')
+    await letters('Second')
+    sent[0]?.said(failure('it is taken'))
+    await later(0)
+    await press('Ctrl+Enter')
+    await click('Put it in the form')
+    expect([values()[0], text().includes('“Second”')]).toEqual(['First', false])
+    sent[1]?.said(true)
+    await later(0)
+    expect(values()[0]).toBe('First')
+  })
+})
+
+describe('what is typed hidden is in nothing that is kept', () => {
+  const SECRET = 'S3CRET'
+  const fill = async () => { await type('title', 'Mine'); await type('secret', SECRET) }
+  const answer = async (came: Came) => { sent.at(-1)?.said(came); await later(0) }
+  const no = failure('no')
+  interface Way { typesOn?: boolean; keeps?: string; go: () => Promise<void> }
+  const WAYS: Record<string, Way> = {
+    'Esc': { keeps: 'Mine', async go() { await fill(); await press('Escape') } },
+    'Esc after a refusal': { keeps: 'Mine', async go() { await fill(); await press('Ctrl+Enter'); await answer(no); await press('Escape') } },
+    'Esc while it is sent, which is refused': { keeps: 'Mine', async go() { await fill(); await press('Ctrl+Enter'); await press('Escape'); await answer(no) } },
+    'Esc while it is sent, which is done': { async go() { await fill(); await press('Ctrl+Enter'); await press('Escape'); await answer(true) } },
+    'done': { async go() { await fill(); await press('Ctrl+Enter'); await answer(true) } },
+    'typed on, and Esc': { typesOn: true, keeps: 'since', async go() { await fill(); await press('Ctrl+Enter'); await type('about', 'since'); await press('Escape') } },
+    'typed on, Esc, done': { typesOn: true, keeps: 'since', async go() { await fill(); await press('Ctrl+Enter'); await type('about', 'since'); await press('Escape'); await answer(true) } },
+    'typed on, Esc, refused': { typesOn: true, keeps: 'Mine', async go() { await fill(); await press('Ctrl+Enter'); await type('about', 'since'); await press('Escape'); await answer(no) } },
+    'typed on, done, Esc': { typesOn: true, keeps: 'since', async go() { await fill(); await press('Ctrl+Enter'); await type('about', 'since'); await answer(true); await press('Escape') } },
+    'typed on, refused, Esc': { typesOn: true, keeps: 'Mine', async go() { await fill(); await press('Ctrl+Enter'); await type('about', 'since'); await answer(no); await press('Escape') } },
+    'the secret alone typed on, and Esc': { typesOn: true, keeps: 'Mine', async go() { await fill(); await press('Ctrl+Enter'); await type('secret', `${SECRET}2`); await press('Escape') } },
+    'put aside by the next one': { keeps: 'Mine', async go() { await fill(); await press('Ctrl+Enter'); await letters('N'); await answer(no) } },
+    'put aside as another is taken up': { keeps: 'Mine', async go() { await make('First'); await letters('N'); await fill(); await answer(no); await click('Put it in the form') } },
+    'taken up, and Esc': { keeps: 'Mine', async go() { await make('First'); await letters('N'); await fill(); await answer(no); await click('Put it in the form'); await click('Put it in the form'); await type('secret', SECRET); await press('Escape') } },
+    'opened again, and Esc': { keeps: 'Mine', async go() { await fill(); await press('Escape'); await begin(); await type('secret', SECRET); await press('Escape') } },
+    'another level': { keeps: 'Mine', async go() { await fill(); await press('Escape'); level.value = 'beta'; await begin() } },
+    'Start over': { async go() { await fill(); await press('Escape'); await begin(); await type('secret', SECRET); await click('Start over') } },
+  }
+  it.each(Object.entries(WAYS))('%s', async (_, { typesOn: on = false, keeps, go }) => {
+    typesOn.value = on
+    await begin()
+    await go()
+    expect(keptNow()).not.toContain(SECRET)
+    if (keeps) expect(keptNow()).toContain(keeps)
+    else expect(keptNow()).toBe('[]')
+    expect(notice.value?.text ?? '').not.toContain(SECRET)
+  })
+  it('and the form says that it is missing, also of one that was put aside', async () => {
+    await begin()
+    await make('First')
+    await letters('N')
+    await fill()
+    sent[0]?.said(no)
+    await later(0)
+    await click('Put it in the form')
+    expect(text()).not.toContain('type that again')
+    await click('Put it in the form')
+    expect(values()[0]).toBe('Mine')
+    expect(text()).toContain('but for what is typed hidden: type that again')
+  })
+  it('and is sent once: its field is empty after a save that was typed on', async () => {
+    typesOn.value = true
+    await begin()
+    await fill()
+    await press('Ctrl+Enter')
+    await type('about', 'since')
+    sent[0]?.said(true)
+    await later(0)
+    expect([values(), field('secret').value, text().includes('typed hidden')]).toEqual([['Mine', 'since'], '', false])
+    await press('Ctrl+Enter')
+    expect(sent.map(({ secret }) => secret)).toEqual([SECRET, ''])
+  })
+  it('but stays when it was typed since', async () => {
+    typesOn.value = true
+    await begin()
+    await fill()
+    await press('Ctrl+Enter')
+    await type('secret', 'another')
+    sent[0]?.said(true)
+    await later(0)
+    expect(field('secret').value).toBe('another')
+  })
+  it('and a hidden field whose form has no such name is refused as it is drawn', () => {
+    const wrong = createApp({
+      setup() {
+        useForm({ level: 'acme', form: 'wrong', name: 'it', begins: () => ({ password: '' }), close: () => undefined })
+        return () => h(HiddenInput, { id: 'x', field: 'secret', value: '', label: 'x', describedBy: '', invalid: false })
+      },
+    })
+    wrong.config.errorHandler = (why) => { throw why }
+    expect(() => wrong.mount(document.createElement('div'))).toThrow('the form wrong has no field secret')
+  })
+})
+
+describe('a form that keeps what is typed elsewhere, as an operation’s own', () => {
+  let there: Partial<Says> = {}
+  let started = 0
+  beforeEach(() => {
+    [there, started] = [{}, 0]
+    store = { now: () => there, keep: (all) => { there = all }, drop: () => { there = {} }, sent() { started += 1; return () => undefined } }
+  })
+  it('has nothing hidden there, nor when that is all that is typed', async () => {
+    await begin()
+    await type('secret', 'S3CRET')
+    expect(there).toEqual({})
+    await type('title', 'Mine')
+    expect(there).toEqual({ title: 'Mine', about: '', kind: 'note' })
+  })
+  it('goes once it is done, with no word of what was typed: that was started', async () => {
+    await begin()
+    await make('Mine')
+    sent[0]?.said(true)
+    await later(0)
+    expect([box(), started, notice.value, keptNow()]).toEqual([null, 1, null, '[]'])
+  })
+  it('has it once when it was left while it was sent and is refused, and says why where it was opened again', async () => {
+    await begin()
+    await make('Mine')
+    await press('Escape')
+    sent[0]?.said(failure('it is taken'))
+    await later(0)
+    expect([there.title, keptNow()]).toEqual(['Mine', '[]'])
+    await begin()
+    expect([values()[0], text().includes('Not done, and still here')]).toEqual(['Mine', false])
+    await later(1000)
+    await press('Ctrl+Enter')
+    await press('Escape')
+    await begin()
+    sent[1]?.said(failure('it is taken still'))
+    await later(0)
+    expect([values()[0], document.querySelector('.refused')?.textContent, text().includes('Not done, and still here')]).toEqual(['Mine', 'it is taken still', false])
+  })
+  it('has the refused one beside another that is typed there by then', async () => {
+    await begin()
+    await make('First')
+    await letters('Second')
+    await press('Escape')
+    sent[0]?.said(failure('it is taken'))
+    await later(0)
+    await begin()
+    expect([there.title, values()[0], text().includes('Not done, and still here: “First”')]).toEqual(['Second', 'Second', true])
   })
 })
 
@@ -332,7 +559,7 @@ describe('a form whose draft the server keeps', () => {
   const Drafted = defineComponent({
     emits: ['close'],
     setup(_, { emit }) {
-      const form = useDrafted({ level: 'acme', form: 'a.draft', text: () => draft.value, type: (now) => { draft.value = now }, close: () => { emit('close') } })
+      const form = useDrafted({ level: 'acme', form: 'a.draft', typesOn: typesOn.value, text: () => draft.value, type: (now) => { draft.value = now }, close: () => { emit('close') } })
       const press = () => void form.send(() => new Promise<Came>((said) => { sent.push({ title: draft.value?.title ?? '', said }) }), { what: 'it', done: 'made' })
       return () => h(FormBox, { title: 'A form', onCancel: () => { emit('close') } }, () => [
         h(KeptHere, { form, drafted: true }), h('input', { 'aria-label': 'title', value: draft.value?.title ?? '', onInput: (event: Event) => { draft.value = { title: (event.target as HTMLInputElement).value } } }),
@@ -369,6 +596,64 @@ describe('a form whose draft the server keeps', () => {
     sent[0]?.said(failure('it is taken'))
     await later(0)
     expect(draft.value).toEqual({ title: 'First' })
+  })
+  const leave = async () => {
+    isOpen.value = false
+    await later(0)
+  }
+  it('has it once, as its draft, when it was left while it was sent and is refused', async () => {
+    await make('First')
+    await leave()
+    sent[0]?.said(failure('it is taken'))
+    await later(0)
+    expect([draft.value, keptNow()]).toEqual([{ title: 'First' }, '[]'])
+    isOpen.value = true
+    await later(0)
+    expect([title(), text().includes('Not done, and still here')]).toEqual(['First', false])
+  })
+  it('says why in the form that was opened again meanwhile', async () => {
+    await make('First')
+    await leave()
+    isOpen.value = true
+    await later(0)
+    sent[0]?.said(failure('it is taken'))
+    await later(0)
+    expect([title(), document.querySelector('.refused')?.textContent, text().includes('Not done, and still here')]).toEqual(['First', 'it is taken', false])
+  })
+  it('begins the next one with Backspace too, and has the first again when it is refused', async () => {
+    await make('First')
+    await puts('', 'deleteContentBackward')
+    expect(title()).toBe('')
+    sent[0]?.said(failure('it is taken'))
+    await later(0)
+    expect([title(), document.querySelector('.refused')?.textContent]).toEqual(['First', 'it is taken'])
+  })
+  describe('of the text of one thing', () => {
+    beforeEach(async () => {
+      await leave()
+      typesOn.value = isOpen.value = true
+      await later(0)
+    })
+    it('stays for who types on, with that, and goes when nothing was typed since', async () => {
+      await make('First')
+      await letters('!') // its field has the focus, and what is there is not picked
+      expect(title()).toBe('First!')
+      sent[0]?.said(true)
+      await later(0)
+      expect([!!box(), title()]).toEqual([true, 'First!'])
+      await press('Ctrl+Enter')
+      sent[1]?.said(true)
+      await later(0)
+      expect(box()).toBeNull()
+    })
+    it('has it all in its draft when it was left meanwhile and is refused', async () => {
+      await make('First')
+      await letters('!')
+      await leave()
+      sent[0]?.said(failure('it is taken'))
+      await later(0)
+      expect([draft.value, keptNow()]).toEqual([{ title: 'First!' }, '[]'])
+    })
   })
 })
 
@@ -418,5 +703,84 @@ describe('the text of one thing, typed on while it is saved', () => {
     sent[1]?.said(true)
     await later(0)
     expect([box(), unsavedNow.size]).toEqual([null, 0])
+  })
+  const LEFT = 'What you typed for a new thing is kept, and not saved. Open it again to go on.'
+  it('is all there, against what the thing says, when it was left meanwhile and is refused', async () => {
+    await begin()
+    await make('Plan B')
+    await type('about', 'since')
+    await press('Escape')
+    expect(notice.value?.text).toBe(LEFT)
+    sent[0]?.said(failure('it is taken'))
+    await later(0)
+    expect(notice.value?.hint).toContain('What you typed is there when you open the form again.')
+    await begin()
+    expect([values(), document.querySelector('.refused')?.textContent]).toEqual([['Plan B', 'since'], 'it is taken'])
+    expect(text()).not.toContain('was changed since')
+    await later(1000) // a form that is complete as it opens takes no yes at once
+    await press('Ctrl+Enter')
+    expect(sent[1]?.title).toBe('Plan B')
+  })
+  it('is there against what was saved, and only what was typed since, when it was left meanwhile and is done', async () => {
+    await begin()
+    await make('Plan B')
+    await type('about', 'since')
+    await press('Escape')
+    sent[0]?.said(true)
+    await later(0)
+    there.value = 'Plan C' // changed by another since
+    await begin()
+    expect([values(), text().includes('was changed since')]).toEqual([['Plan C', 'since'], false])
+  })
+  it('is there when it was opened again before the answer: refused, it says why there', async () => {
+    await begin()
+    await make('Plan B')
+    await type('about', 'since')
+    await press('Escape')
+    await begin()
+    expect(values()).toEqual(['Plan B', 'since'])
+    hide()
+    sent[0]?.said(failure('it is taken'))
+    await later(0)
+    expect([values(), document.querySelector('.refused')?.textContent, notice.value]).toEqual([['Plan B', 'since'], 'it is taken', null])
+  })
+  it('and done, that is what the rest was typed since', async () => {
+    await begin()
+    await make('Plan B')
+    await type('title', 'Plan B, the long one')
+    await press('Escape')
+    await begin()
+    sent[0]?.said(true)
+    await later(0)
+    expect([values()[0], text().includes('was changed since')]).toEqual(['Plan B, the long one', false])
+    there.value = 'Plan B'
+    await later(0)
+    expect(text()).not.toContain('was changed since')
+    there.value = 'Plan' // an Undo of the save
+    await later(0)
+    expect(text()).toContain('It says now: Plan')
+  })
+  it('stays for who types on, and does not go from under the hand', async () => {
+    await begin()
+    await make('Plan B')
+    await type('title', 'Plan B, the')
+    sent[0]?.said(true)
+    await later(0)
+    expect(box()).not.toBeNull()
+    await type('title', 'Plan B, the long one')
+    expect(text()).not.toContain('was changed since')
+    await press('Escape')
+    expect(notice.value?.text).toBe(LEFT)
+  })
+  it('that is sent and thrown away meanwhile is there when it is refused', async () => {
+    await begin()
+    await make('Plan B')
+    await type('about', 'since')
+    await press('Escape')
+    notice.value?.act?.run()
+    sent[0]?.said(failure('it is taken'))
+    await later(0)
+    await begin()
+    expect(values()).toEqual(['Plan B', ''])
   })
 })

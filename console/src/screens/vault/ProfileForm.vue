@@ -48,7 +48,7 @@ const start = props.was ?? props.like ?? null
 const formOf = (platform: string) => props.forms.platforms.find((one) => one.name === platform)
 const kept = useForm({
   level: props.level, form: props.was ? 'vault.edit' : 'vault.add', of: start?.name ?? '', name: props.was ? `the profile ${called}` : 'a new profile',
-  begins: () => { const from = props.was ?? start; return opened(from, formOf(from?.platform ?? '')) }, hidden: ['secret'], groups: ['settings'], typesOn: !!props.was, close: () => { emit('cancel') },
+  begins: () => { const from = props.was ?? start; return opened(from, formOf(from?.platform ?? '')) }, groups: ['settings'], typesOn: !!props.was, close: () => { emit('cancel') },
 })
 const typed = kept.now
 const form = computed(() => formOf(typed.platform))
@@ -226,7 +226,7 @@ onMounted(() => { if (props.secret) box.value?.querySelector<HTMLElement>('input
           :help="`For this platform it is ${form?.form.secret ?? 'a password, a key or a token'}. Nothing you type shows, and it can’t be read back here.`"
         >
           <HiddenInput
-            :id="field.id" :value="typed.secret" label="secret" :described-by="field.described" :invalid="field.invalid" :kept="hasOne ? 'set, and kept as it is' : undefined"
+            :id="field.id" field="secret" :value="typed.secret" label="secret" :described-by="field.described" :invalid="field.invalid" :kept="hasOne ? 'set, and kept as it is' : undefined"
             :placeholder="hasOne ? 'leave empty to keep the one it has' : 'type or paste it: nothing will show'" @set="typed.secret = $event"
           />
         </FieldBox>
