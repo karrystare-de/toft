@@ -26,10 +26,9 @@ from toft.storage import moves, trash
 from toft.storage.catalog import StorageCatalog
 from toft.testing import ENDED, act_before, folder_link, killed_in_a_move, on_each_move
 
-from .conftest import DATASET, NOTES, as_, err, ok
+from .conftest import DATASET, NOTES, as_, err, ok, on_windows
 
 Cut = Callable[..., Dispatcher]
-on_windows = pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses it")
 
 
 @pytest.fixture

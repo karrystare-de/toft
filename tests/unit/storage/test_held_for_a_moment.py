@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import sys
 
 import pytest
 
@@ -16,11 +15,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 
-from .conftest import err, ok
-
-on_windows = pytest.mark.skipif(
-    sys.platform != "win32", reason="only Windows refuses to move an open file"
-)
+from .conftest import err, ok, on_windows
 
 
 @pytest.fixture
@@ -134,12 +129,26 @@ def test_so_is_what_comes_back_from_the_trash_and_what_is_emptied(d, home, work,
 
 
 @on_windows
-def test_a_read_only_file_too(d, home, work, look, no_time):
-    """Git writes its objects read-only, and Windows deletes those another way."""
+@pytest.mark.parametrize("since", ["before", "between the two ways"])
+def test_a_read_only_file_too(d, home, work, look, no_time, monkeypatch, since):
+    """Git writes its objects read-only: Windows refuses their plain deletion, and toft has
+    another way. A scanner may come before both, or between them."""
     (work / "raw/a.csv").chmod(0o400)
     id_ = ok(d.dispatch("storage.trash", scope="work"))["trash_id"]
     (held,) = (home / "tenants/acme/temp/trash" / id_).rglob("a.csv")
-    no_time.then = look(held)
+    if since == "before":
+        no_time.then = look(held)
+    else:
+        plain = os.unlink
+
+        def comes_then(path, **kw) -> None:
+            try:
+                plain(path, **kw)
+            except PermissionError:
+                no_time.then = look(path)
+                raise
+
+        monkeypatch.setattr(os, "unlink", comes_then)
     assert d.dispatch("storage.gc", older_than="0s").warnings == ()
     assert no_time.waited > 0 and not held.exists()
 

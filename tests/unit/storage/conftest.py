@@ -20,6 +20,7 @@ import errno
 import os
 import shutil
 import stat
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,6 +47,10 @@ from toft.dispatch import (
 )
 from toft.storage import MODULE as STORAGE
 from toft.testing import Made
+
+on_windows = pytest.mark.skipif(
+    sys.platform != "win32", reason="only Windows refuses to move an open file"
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -252,6 +257,6 @@ def scanner(monkeypatch, no_time):
 
         monkeypatch.setattr(os, name, act)
 
-    for name in ("rename", "replace", "unlink", "rmdir"):
+    for name in ("rename", "replace", "unlink", "remove", "rmdir"):
         once_refused(name)
     return looked_at
