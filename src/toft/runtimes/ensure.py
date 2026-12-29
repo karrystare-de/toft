@@ -59,6 +59,7 @@ from toft.runtimes import locks
 from toft.runtimes.catalog import MadeBy, RuntimeCatalog, RuntimeRow
 from toft.runtimes.common import (
     REMOVING,
+    behind,
     install_command,
     not_being_removed,
     not_found,
@@ -693,25 +694,6 @@ def _beyond(held: Iterable[str], needed: Iterable[str]) -> tuple[str, ...]:
     whole = {plugin for plugin, _ in units(held)} - kept
     extras = lacking((text for text in held if split_feature(text)[0] in kept), needed)
     return tuple(sorted((*whole, *extras)))
-
-
-def behind(row: RuntimeRow, status: Mapping[str, Any]) -> tuple[str, str]:
-    """Why a ready runtime, unexpired, must be rebuilt, else why it must be synced ("" for
-    neither), from its row and its `storage.env_status`."""
-    stale = status["stale"]
-    if "source" in stale:
-        return "it was built from another checkout", ""
-    why = []
-    if row.toft_version != (main := toft_version()):
-        why.append(f"it was built for toft {row.toft_version} (main: {main})")
-    files = sorted(k for k in stale if k != "source")  # plugins/<name>/pyproject.toml
-    if changed := [k for k in files if stale[k]["main"] is not None]:
-        why.append(f"{', '.join(changed)} changed")
-    if gone := [k.rpartition("/")[0] for k in files if stale[k]["main"] is None]:
-        why.append(f"{', '.join(gone)} is gone from the checkout, so it is left out from then on")
-    if not status["built"]:
-        why.append("its venv is missing")
-    return "", "; ".join(why)
 
 
 def _missing(

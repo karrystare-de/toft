@@ -647,11 +647,26 @@ def test_list_is_a_table_of_every_runtime(d, storage):
     calls = len(storage.calls)
     rows = ok(d.dispatch("runtimes.list"))["runtimes"]
     # the catalog, and each runtime's size from storage (test_maintenance)
-    assert {op for op, _, _ in storage.calls[calls:]} == {"storage.show"}
+    assert {op for op, _, _ in storage.calls[calls:]} == {"storage.show", "storage.env_status"}
     assert [r["name"] for r in rows] == ["dev", "erp"]
     assert rows[1]["features"] == ["db[oracle]"] and rows[1]["status"] == "ready"
     assert rows[1]["made_by"] == "manual" and rows[1]["built_at"] == BUILT_AT
     assert json.dumps(rows)  # plain values only
+
+
+def test_the_list_says_which_runtimes_are_behind_the_checkout(d, storage):
+    """Such a runtime works, and is brought up to date by its next call: it is `ready` too."""
+    for name in ("dev", "erp", "old"):
+        ok(d.dispatch("runtimes.create", name=name, features=["db"]))
+    storage.stale[DEV] = {"uv.lock": {"runtime": "a" * 12, "main": "b" * 12}}
+    storage.fail["storage.env_reset"] = failure("UV_FAILED", ErrorCategory.EXTERNAL)
+    assert not d.dispatch("runtimes.reset", name="old").ok
+    rows = listed(d)
+    assert [(r["status"], r["stale"]) for r in rows.values()] == [
+        ("ready", True),
+        ("ready", False),
+        ("broken", None),
+    ]
 
 
 def test_show_reads_runtime_toml_and_the_installed_versions(d, storage):

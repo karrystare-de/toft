@@ -35,6 +35,7 @@ from toft.runtimes.common import (
     REMOVING,
     RUNTIME_ARG,
     NameParams,
+    behind,
     checkout_processors,
     failure_code,
     install_command,
@@ -814,6 +815,7 @@ class Download(RuntimeChange):
 class ListRuntimes(CatalogHandler):
     """List runtimes: status, features, packages, size, how and when each was made and used.
 
+    One that is `stale` is behind toft's checkout, which its next call mends first.
     The size is storage's walk of each runtime's folder, which counts a file uv linked from
     its cache once per runtime: what toft storage gc frees may be less."""
 
@@ -823,6 +825,7 @@ class ListRuntimes(CatalogHandler):
         "runtimes": {
             "name": str,
             "status": str,
+            "stale": bool,
             "features": list,
             "packages": list,
             "size": str,
@@ -844,8 +847,17 @@ class ListRuntimes(CatalogHandler):
             warnings += [issue] if issue else []
             got = {**r.to_dict(), "size": None if size is None else human_size(size)}
             got["made_for"] = self.whose(r)
+            got["stale"] = self.is_stale(r)
             rows.append({k: v for k, v in {**got, "bytes": size}.items() if k in columns})
         return Outcome(report={"runtimes": rows}, warnings=tuple(warnings))
+
+    def is_stale(self, row: RuntimeRow) -> bool | None:
+        """Whether a ready runtime is behind the checkout, so that its next call brings it up to
+        date first; None for any other, and for one storage can't read."""
+        if row.status != "ready":
+            return None
+        seen = self.context.dispatch("storage.env_status", check=False, scope=row.scope)
+        return any(behind(row, seen.report)) if seen.ok else None
 
     def size(self, row: RuntimeRow) -> tuple[int | None, Issue | None]:
         """The runtime's bytes on disk, as storage measures its scope (one walk of the

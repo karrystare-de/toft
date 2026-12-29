@@ -27,8 +27,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import DoctorNote, Outcome
 from toft.runtimes import locks
 from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
-from toft.runtimes.common import REMOVING
-from toft.runtimes.ensure import behind
+from toft.runtimes.common import REMOVING, behind
 from toft.runtimes.handlers import CatalogLook
 from toft.runtimes.maintenance import GcRules, RuntimeUse
 from toft.runtimes.names import ARTIFACT_TYPE, STORE

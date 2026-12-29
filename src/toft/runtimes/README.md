@@ -63,7 +63,7 @@ A result shows as a table in a notebook and gives `to_arrow()`.
 | `uninstall NAME [FEATURES...] [--kit K ...] [--package P ...] [--dry-run]` | S1 | Remove them (`storage.env_remove`). Removing the feature `db[oracle]` keeps `db`; removing `db` removes the plugin. |
 | `reset NAME [--dry-run]` | S1 | Rebuild the runtime from its `runtime.toml` (`storage.env_reset`): everything else in its folder is deleted and made again, with newer releases of packages that have no exact version. Its expiry starts again. The dry run lists what would be deleted. |
 | `download [FEATURES...] [--kit K ...] [--package P ...]` | S1 | Fill the package store ahead of time (`storage.env_download`), e.g. before going offline: the wheels the features, kits and packages need, and toft's own. Makes the store if it is missing. When some of them no runtime uses yet, the `note` counts them, says `gc` deletes them `keep_unused_days` after the download, and names the install that keeps them (`toft runtimes install NAME "db[oracle]" ...`). |
-| `list` | S0 | Every runtime from the catalog: status, features and packages (lists in `--json` and `to_arrow()`), how and for whom it was made, when built, when it expires, when last used, the last error's code, and its size on disk (`size`, readable, in the table; `bytes` too in `--json`), from `storage.show --size`. One storage can't measure is a `SIZE_UNKNOWN` warning, whose hint fits why: a half-removed runtime says to finish the remove, a folder that is gone says to remove the runtime. |
+| `list` | S0 | Every runtime from the catalog: status, whether it is `stale` (behind the checkout, which its next call mends first), features and packages (lists in `--json` and `to_arrow()`), how and for whom it was made, when built, when it expires, when last used, the last error's code, and its size on disk (`size`, readable, in the table; `bytes` too in `--json`), from `storage.show --size`. One storage can't measure is a `SIZE_UNKNOWN` warning, whose hint fits why: a half-removed runtime says to finish the remove, a folder that is gone says to remove the runtime. |
 | `show NAME` | S0 | The catalog row, whose it is (`owner`), whether it is the default one (`is_default`), then what storage reads from the runtime: its `runtime.toml` (its text in `definition`), the installed versions, each package `pinned` or `not pinned` by the workspace lock, and what no longer matches the checkout (`RUNTIME_STALE`); then its last 10 runs (`recent_runs`, from `runs.list --where runtime=NAME`). |
 | `doctor [NAME]` | S0 | Without a name: each runtime's first problem and the package store's size, each with the command that fixes it (see "Maintenance"). With a name: the worker's own doctor in that runtime (`storage.env_doctor`), under a use lock. |
 | `overview` | S0, hidden | Every runtime with whose it is, whether it is the default one and what `doctor` finds wrong with it, but for the sizes, which are slow to count: the console's list. `name` gives one alone. It records no run and makes no catalog. |
@@ -323,8 +323,8 @@ A runtime the call (or its pipeline) names is used as it is: one that lacks a fe
 Before a runtime is used it is made current: one past its expiry is marked `expired`, and
 `default` or a pipeline's runtime is rebuilt (`storage.env_reset`), as is a `broken` one
 (then the plan's features are installed again) and one built from another checkout. One
-built for another toft version, with a changed plugin `pyproject.toml`, or with its `.venv`
-missing is synced (`storage.env_sync`). A row still `building` whose builder died is marked
+built for another toft version, with a changed plugin `pyproject.toml`, to which the checkout's
+`uv.lock` gives other versions now, or with its `.venv` missing is synced (`storage.env_sync`). A row still `building` whose builder died is marked
 `broken` (`INTERRUPTED`) and rebuilt.
 
 ### A read of personal
@@ -445,7 +445,7 @@ packages load is what `doctor NAME` tries. It lists each runtime's first problem
 | `RUNTIME_EXPIRED` | Past its expiry, so no call picks it (`default`, pipelines' own and one a pipeline names are rebuilt at their next use instead). | `toft runtimes gc`, or keep it: `toft runtimes reset NAME` |
 | `RUNTIME_UNUSED` | An `auto-*` runtime unused for `keep_unused_days`. | `toft runtimes gc` |
 | `RUNTIME_BROKEN` | Its last change failed, or was stopped or killed part-way. | `toft runtimes reset NAME` |
-| `RUNTIME_STALE` | It no longer matches the checkout (its next use rebuilds or syncs it anyway). | `toft runtimes reset NAME` |
+| `RUNTIME_STALE` | It no longer matches the checkout, or `uv.lock` gives it other versions now (its next use rebuilds or syncs it anyway). | `toft runtimes reset NAME` |
 | `RUNTIME_DAMAGED` | A package that it installed is gone from its venv, or a file of it is gone or cut short (a virus scanner, a clean-up of the disk). | `toft runtimes reset NAME` |
 | `RUNTIME_UNPINNED` | Packages the workspace lock does not pin. | `toft runtimes install NAME --package "NAME==VERSION"` |
 | `STORE_LARGE` | The package store is over 2 GiB. | `toft runtimes gc` |

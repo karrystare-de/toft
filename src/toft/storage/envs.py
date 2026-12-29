@@ -35,7 +35,7 @@ from toft.core.redact import redact
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch.jobs import LOG_FILE
-from toft.storage import halfway, procs, projects, scopes, temp, temp_folders, wheels
+from toft.storage import halfway, lockpins, procs, projects, scopes, temp, temp_folders, wheels
 from toft.storage import uv as uvmod
 from toft.storage.catalog import ScopeRow, StorageCatalog, now, read_catalog
 from toft.storage.envdef import (
@@ -505,6 +505,7 @@ class EnvOps:
                 python=PYTHON,
                 source=str(checkout()),
                 plugin_hashes=plugin_hashes(feats),
+                **lockpins.kept(checkout(), d.features),
             ),
         )
         self.refresh_users(store, rt, build)
@@ -963,7 +964,7 @@ def _stale(got: DoctorAnswer, d: RuntimeDef, ck: Path) -> Drift:
 def _said(stale: Drift) -> str:
     """What is stale, in a message: a checkout's folder with the home folder as `~`."""
     return ", ".join(
-        f"{k} {shown_stale(k, c.runtime)} (main: {shown_stale(k, c.main)})"
+        f"{k} {shown_stale(k, c.runtime) or 'not known'} (main: {shown_stale(k, c.main) or 'gone'})"
         for k, c in sorted(stale.items())
     )
 

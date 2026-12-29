@@ -588,6 +588,26 @@ def test_drift_found_before_the_lock_is_looked_at_again_under_it(d, storage, cap
     assert progress(capsys) == ["runtime default: syncing it, as plugins/db/pyproject.toml changed"]
 
 
+@pytest.mark.parametrize(
+    ("had", "why"),
+    [
+        ("a" * 12, "uv.lock gives it other versions now"),
+        (None, "toft did not keep yet which versions of uv.lock it has"),
+    ],
+)
+def test_a_runtime_whose_versions_an_update_changed_is_synced_at_its_next_call(
+    d, storage, capsys, had, why
+):
+    ensure(d, "db")
+    storage.stale[DEFAULT] = {"uv.lock": {"runtime": had, "main": "b" * 12}}
+    progress(capsys)
+    calls = len(storage.calls)
+    for _ in range(2):
+        ensure(d, "db")
+    assert storage.ops()[calls:].count("storage.env_sync") == 1
+    assert progress(capsys) == [f"runtime default: syncing it, as {why}"]
+
+
 def test_interrupted_build_recovered(make_d, storage, capsys):
     """A change stopped by a crash leaves its row building with nobody holding the lock: the
     next call rebuilds it, and never waits on it forever."""

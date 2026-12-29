@@ -1206,17 +1206,19 @@ ECHO_TOML = "plugins/echo/pyproject.toml"
 
 
 def built_elsewhere(root: Path, how: str) -> None:
-    """Make runtime dev's definition say it was built from another checkout, or with another
-    echo pyproject.toml."""
+    """Make runtime dev's definition say it was built from another checkout, with another
+    echo pyproject.toml, or with other versions of uv.lock."""
     old = runtime_def(root)
     if how == "source":
         drifted = dataclasses.replace(old, source=str(Path("/elsewhere/toft").resolve()))
+    elif how == "uv.lock":
+        drifted = dataclasses.replace(old, lock_file="0" * 64, lock_pins="0" * 64)
     else:
         drifted = dataclasses.replace(old, plugin_hashes={"echo": "0" * 64})
     write_def(root, drifted)
 
 
-@pytest.mark.parametrize("how", ["source", "plugin_hashes"])
+@pytest.mark.parametrize("how", ["source", "plugin_hashes", "uv.lock"])
 def test_env_remove_rebuilds_a_stale_runtime(d, uv, root, how):
     """`uv remove` keeps the old project (the other checkout's paths and pins), so a runtime
     that no longer matches the checkout is rebuilt instead."""
@@ -1228,7 +1230,7 @@ def test_env_remove_rebuilds_a_stale_runtime(d, uv, root, how):
     assert got["rebuilt"] is True
     assert "remove" not in uv.cmds()[calls:] and uv.cmds()[-1] == "sync"
     now = runtime_def(root)
-    assert now.source == str(CHECKOUT) and now.packages == ()
+    assert now.source == str(CHECKOUT) and now.packages == () and envdef.drift(now, CHECKOUT) == {}
     assert now.plugin_hashes["echo"] == wheels.sha256_file(CHECKOUT / ECHO_TOML)
 
 
@@ -1248,7 +1250,7 @@ def test_env_remove_rebuilds_a_runtime_from_before_a_system_update(d, uv, root):
     assert tool["environments"] == [envdef.this_system()]
 
 
-@pytest.mark.parametrize("how", ["source", "plugin_hashes"])
+@pytest.mark.parametrize("how", ["source", "plugin_hashes", "uv.lock"])
 def test_env_test_refuses_a_stale_runtime(d, uv, root, how):
     make_envs(d)
     ok(rt(d, "env_add", scope=DEV, features=["echo"]))
@@ -1277,7 +1279,7 @@ def test_env_doctor_reports_imports_and_versions(d, uv, root, main_python):
     assert res.warnings == ()
 
 
-@pytest.mark.parametrize("how", ["source", "plugin_hashes"])
+@pytest.mark.parametrize("how", ["source", "plugin_hashes", "uv.lock"])
 def test_env_doctor_warns_runtime_stale(d, uv, root, main_python, how):
     make_envs(d)
     ok(rt(d, "env_add", scope=DEV, features=["echo"]))
@@ -1285,7 +1287,7 @@ def test_env_doctor_warns_runtime_stale(d, uv, root, main_python, how):
     res = rt(d, "env_doctor", scope=DEV)
     got = ok(res)
     assert got["ok"] is False
-    key = "source" if how == "source" else ECHO_TOML
+    key = ECHO_TOML if how == "plugin_hashes" else how
     assert list(got["stale"]) == [key]
     assert [w.code for w in res.warnings] == ["RUNTIME_STALE"]
     assert "toft runtimes reset dev" in res.warnings[0].hint

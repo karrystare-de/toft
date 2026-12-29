@@ -1,0 +1,166 @@
+"""What a runtime takes from the checkout's uv.lock (`toft.storage.lockpins`): toft, its plugins and
+all that these need, at the versions of the lock. An update that changes any of it brings the
+runtime up to date, and one that changes another package's leaves it alone."""
+
+from __future__ import annotations
+
+import dataclasses
+import time
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from toft.core.checkout import checkout
+from toft.storage import envdef, lockpins
+from toft.storage.lockpins import digest, taken
+
+LOCK = """version = 1
+revision = 5
+
+[[package]]
+name = "toft"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "pyarrow" },
+    { name = "tzdata", marker = "sys_platform == 'win32'" },
+]
+
+[package.optional-dependencies]
+main = [
+    { name = "requests" },
+]
+
+[[package]]
+name = "toft-db"
+version = "0.1.0"
+source = { editable = "plugins/db" }
+dependencies = [
+    { name = "toft" },
+]
+
+[package.optional-dependencies]
+postgres = [
+    { name = "psycopg", extra = ["binary"] },
+]
+run = [
+    { name = "sqlglot" },
+]
+
+[[package]]
+name = "psycopg"
+version = "3.2.0"
+
+[package.optional-dependencies]
+binary = [
+    { name = "psycopg-binary" },
+]
+
+[[package]]
+name = "psycopg-binary"
+version = "3.2.1"
+
+[[package]]
+name = "pyarrow"
+version = "24.0.0"
+
+[[package]]
+name = "requests"
+version = "2.32.0"
+
+[[package]]
+name = "sqlglot"
+version = "28.0.0"
+
+[[package]]
+name = "tzdata"
+version = "2026.1"
+"""
+BASE = {"pyarrow": ("24.0.0",), "tzdata": ("2026.1",)}
+
+
+def test_a_runtime_takes_toft_its_features_and_what_these_need():
+    assert taken(LOCK, []) == BASE  # not main's own
+    assert taken(LOCK, ["db"]) == BASE | {"sqlglot": ("28.0.0",)}
+    postgres = {"psycopg": ("3.2.0",), "psycopg-binary": ("3.2.1",)}
+    assert taken(LOCK, ["db[postgres]"]) == BASE | {"sqlglot": ("28.0.0",)} | postgres
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "features", "same"),
+    [
+        ('"3.2.1"', '"3.2.2"', ["db[postgres]"], False),  # a driver was mended
+        ('"3.2.1"', '"3.2.2"', ["db"], True),  # it has none
+        ('"2.32.0"', '"2.33.0"', ["db"], True),  # main's alone
+        ('{ name = "pyarrow" }', '{ name = "pyarrow" },\n    { name = "requests" }', [], False),
+        ("revision = 5", "revision = 6", ["db"], True),
+    ],
+    ids=["its driver", "another's driver", "main's own", "toft needs one more", "the file"],
+)
+def test_only_a_change_of_what_it_takes_changes_its_digest(old, new, features, same):
+    assert LOCK.count(old) == 1
+    changed = LOCK.replace(old, new)
+    assert (digest(changed, features) == digest(LOCK, features)) is same
+
+
+def test_it_reads_the_real_lock_as_tomllib_does():
+    root = checkout()
+    assert root is not None
+    text = (root / "uv.lock").read_text(encoding="utf-8")
+    whole = {p["name"]: (p["version"],) for p in tomllib.loads(text)["package"]}
+    every = [p.name for p in (root / "plugins").iterdir() if (p / "pyproject.toml").is_file()]
+    found = taken(text, [*every, "db[oracle,postgres]"])
+    assert {"duckdb", "deltalake", "oracledb", "psycopg-binary"} <= found.keys()
+    assert found.items() <= whole.items() and "ruff" not in found and "toft-db" not in found
+
+
+def test_a_lock_that_can_t_be_read_says_nothing_of_a_runtime():
+    """A pull that stopped on a conflict: every call would sync over it, and fail."""
+    assert digest(LOCK.replace('name = "toft"\n', "<<<<<<< HEAD\n"), []) is None
+    assert digest(LOCK.replace('[\n    { name = "pyarrow" }', "<<<<<<< HEAD\n[\n    {"), []) is None
+
+
+@pytest.fixture
+def ck(tmp_path) -> Path:
+    (tmp_path / "uv.lock").write_text(LOCK, encoding="utf-8")
+    return tmp_path
+
+
+def test_a_runtime_differs_once_its_versions_do(ck):
+    d = envdef.RuntimeDef(source=str(ck), **lockpins.kept(ck, []))
+    assert envdef.drift(d, ck) == {}
+    lock = ck / "uv.lock"
+    lock.write_text(LOCK.replace('"2.32.0"', '"2.33.0"'), encoding="utf-8")
+    assert envdef.drift(d, ck) == {}
+    lock.write_text(LOCK.replace('"24.0.0"', '"24.0.1"'), encoding="utf-8")
+    (changed,) = envdef.drift(d, ck).items()
+    assert changed[0] == "uv.lock" and changed[1].runtime != changed[1].main
+    assert changed[1].runtime == d.lock_pins[:12]
+
+
+def test_one_built_before_toft_kept_them_differs_once(ck):
+    old = envdef.RuntimeDef(source=str(ck))
+    assert envdef.drift(old, ck)["uv.lock"].runtime is None
+    assert envdef.drift(dataclasses.replace(old, **lockpins.kept(ck, [])), ck) == {}
+
+
+def test_the_look_of_each_call_reads_no_package(ck, monkeypatch):
+    """The file as a whole is the first look: parsing it takes 50 ms."""
+    d = envdef.RuntimeDef(source=str(ck), **lockpins.kept(ck, []))
+    monkeypatch.setattr(lockpins, "digest", lambda *_: pytest.fail("it read the packages"))
+    assert envdef.drift(d, ck) == {}
+
+
+def test_a_lock_that_changed_elsewhere_is_looked_through_in_ms():
+    root = checkout()
+    assert root is not None
+    text = (root / "uv.lock").read_text(encoding="utf-8")
+    times = []
+    for _ in range(5):
+        began = time.perf_counter()
+        digest(text, ["db[oracle]", "dataset"])
+        times.append(time.perf_counter() - began)
+    whole = time.perf_counter()
+    tomllib.loads(text)
+    assert min(times) < (time.perf_counter() - whole) / 2

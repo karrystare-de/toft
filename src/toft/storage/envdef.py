@@ -23,6 +23,7 @@ from typing import Any
 
 from toft.core import checkout as source
 from toft.core.checkout import (
+    LOCK,
     PLUGINS,
     PYPROJECT,
     RUN,
@@ -37,7 +38,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import package_name
 from toft.core.paths import shown_home
 from toft.core.scoped_paths import ScopedPath
-from toft.storage import template, wheels
+from toft.storage import lockpins, template, wheels
 from toft.storage.envuv import short
 from toft.storage.scopes import toml_str
 
@@ -82,6 +83,8 @@ class RuntimeDef:
     python: str = PYTHON
     source: str = ""  # the checkout it was built from
     plugin_hashes: Mapping[str, str] = field(default_factory=dict)  # plugin -> sha256
+    lock_file: str = ""  # the sha256 of the checkout's uv.lock, and of what it takes from that
+    lock_pins: str = ""
 
 
 def runtime_toml_text(d: RuntimeDef) -> str:
@@ -95,7 +98,11 @@ def runtime_toml_text(d: RuntimeDef) -> str:
         lines.append(f"expires_after_days = {d.expires_after_days}")
     if d.built_at is not None:
         lines.append(f"built_at = {toml_str(d.built_at)}")
-    lines += [f"python = {toml_str(d.python)}", f"source = {toml_str(d.source)}", ""]
+    lines += [f"python = {toml_str(d.python)}", f"source = {toml_str(d.source)}"]
+    if d.lock_pins:
+        lines.append(f"lock_file = {toml_str(d.lock_file)}")
+        lines.append(f"lock_pins = {toml_str(d.lock_pins)}")
+    lines.append("")
     lines.append("[plugin_hashes]")
     lines += [f"{toml_str(k)} = {toml_str(v)}" for k, v in sorted(d.plugin_hashes.items())]
     return "\n".join(lines) + "\n"
@@ -147,6 +154,8 @@ def runtime_def(data: Mapping[str, Any], path: ScopedPath) -> RuntimeDef:
         python=text("python", PYTHON) or PYTHON,
         source=text("source", "") or "",
         plugin_hashes=dict(hashes),
+        lock_file=text("lock_file", "") or "",
+        lock_pins=text("lock_pins", "") or "",
     )
 
 
@@ -325,10 +334,11 @@ def shown_source(source: str | None) -> str | None:
 
 def drift(d: RuntimeDef, ck: Path) -> Drift:
     """Where runtime `d` no longer matches the checkout `ck`: the checkout it was built from
-    (`source`), and each of its plugins' pyproject.toml (`plugins/<name>/pyproject.toml`: a
-    change may change its dependencies). Hashes are shortened to 12 characters; a plugin
-    gone from the checkout has none. Such a runtime is rebuilt from runtime.toml, never
-    changed in place."""
+    (`source`), each of its plugins' pyproject.toml (`plugins/<name>/pyproject.toml`: a
+    change may change its dependencies), and what it takes from the checkout's lock (`uv.lock`,
+    `lockpins`: toft's own dependencies too). Hashes are shortened to 12 characters; a plugin
+    gone from the checkout has none, nor has the lock of a runtime from before toft kept it. Such
+    a runtime is rebuilt from runtime.toml, never changed in place."""
     stale: Drift = {}
     if d.source and d.source != str(ck):
         stale["source"] = Change(d.source, str(ck))
@@ -338,6 +348,8 @@ def drift(d: RuntimeDef, ck: Path) -> Drift:
         had = d.plugin_hashes.get(plugin)
         if had is None or main is None or had.lower() != main:
             stale[f"plugins/{plugin}/{PYPROJECT}"] = Change(had and had[:12], main and main[:12])
+    if now := lockpins.changed(ck, d.features, d.lock_file, d.lock_pins):
+        stale[LOCK] = Change(d.lock_pins[:12] or None, now[:12])
     return stale
 
 

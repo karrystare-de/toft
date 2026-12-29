@@ -6,13 +6,14 @@ from __future__ import annotations
 
 import difflib
 import sys
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from toft.core.checkout import checkout, not_a_checkout
+from toft.core.checkout import LOCK, checkout, not_a_checkout
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.packages import toft_version
 from toft.core.params import Params
 from toft.core.shell import word
 from toft.runtimes.catalog import RuntimeRow
@@ -126,3 +127,28 @@ def checkout_processors(*, internal: bool = True) -> Processors:
     if root is None:
         raise not_a_checkout()
     return processors_in(root, internal=internal)
+
+
+def behind(row: RuntimeRow, status: Mapping[str, Any]) -> tuple[str, str]:
+    """Why a ready runtime, unexpired, must be rebuilt, else why it must be synced ("" for
+    neither), from its row and its `storage.env_status`."""
+    stale = status["stale"]
+    if "source" in stale:
+        return "it was built from another checkout", ""
+    why = []
+    if row.toft_version != (main := toft_version()):
+        why.append(f"it was built for toft {row.toft_version} (main: {main})")
+    if lock := stale.get(LOCK):
+        why.append(
+            f"{LOCK} gives it other versions now"
+            if lock["runtime"]
+            else f"toft did not keep yet which versions of {LOCK} it has"
+        )
+    files = sorted(k for k in stale if k not in ("source", LOCK))  # plugins/<name>/pyproject.toml
+    if changed := [k for k in files if stale[k]["main"] is not None]:
+        why.append(f"{', '.join(changed)} changed")
+    if gone := [k.rpartition("/")[0] for k in files if stale[k]["main"] is None]:
+        why.append(f"{', '.join(gone)} is gone from the checkout, so it is left out from then on")
+    if not status["built"]:
+        why.append("its venv is missing")
+    return "", "; ".join(why)

@@ -2711,6 +2711,8 @@ A runtime scope holds:
   - `expires_after_days` (none by default) and when it was last built;
   - Python `3.12`, and the toft source it was built from (the checkout), and each plugin's
     `pyproject.toml` hash (`plugin_hashes`);
+  - what it takes from the checkout's `uv.lock` (`lock_pins`, with the hash of the whole file as
+    `lock_file`) *(2026-12-30, ticket 99)*;
 - a generated `pyproject.toml` (`package = false`) and `uv.lock`. It locks for this system
   only (`[tool.uv] environments`: every variable a package's marker may ask, as main's Python
   answers it), because the store holds only this system's wheels: a package only another
@@ -2765,10 +2767,29 @@ its `env_test` logs (see "Settled when it was built (Task 16a)").
 
 A runtime is stale when it was built from another checkout (`source` in `runtime.toml`) or
 when one of its plugins' `pyproject.toml` has another SHA-256 than `plugin_hashes` records (its
-dependencies may have changed). `envdef.drift` is the one check: `env_doctor` reports it (with
+dependencies may have changed), or when the checkout's `uv.lock` gives it other versions than it was
+built with. `envdef.drift` is the one check: `env_doctor` reports it (with
 the toft and plugin versions the doctor run finds), `env_remove` rebuilds a stale runtime
 instead of changing it in place, and `env_test` refuses one. A stale runtime is rebuilt or
 synced before its next use.
+
+**An update that changes only `uv.lock`** *(2026-12-30, ticket 99)*. toft's version stays 0.1.0 between
+updates, so a mended driver, or a package that toft itself needs from now on, never reached a runtime
+that was there: jobs went on with the old one, or crashed at `import`. `runtime.toml` now keeps a digest
+of the names and versions that the lock gives it: those of toft without main's extras, of its features
+with theirs, and of all that these need (`storage.lockpins`). When it differs, the next call syncs the
+runtime and says `uv.lock gives it other versions now`. `runtimes list` (`stale`), `show` and both
+doctors know it. What only main or another feature takes changes nothing here.
+- **A runtime built before this** has no digest, so it is synced once, at its next call.
+- **The cost.** Every runtime call looks. The whole file's hash comes first: 0.8 ms for its 450 KB. Only
+  when that differs are packages read, from toft on (6 ms, once in a process). `tomllib` takes 50 ms for
+  all of them.
+- **What only another system needs counts too,** as the markers are not read: such a change syncs a
+  runtime once for nothing.
+- **A lock that can't be read** (a pull that stopped on a conflict) makes no runtime stale: uv would refuse
+  it, and the runtime works.
+- Rejected: the hash of `uv.lock` alone, as most updates change the lock for something that a given
+  runtime has not; and raising toft's version with each change, which nothing would make sure of.
 
 #### The store's users
 

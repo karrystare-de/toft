@@ -450,6 +450,8 @@ expires_after_days = 7              # left out: it never expires
 built_at = "2026-12-18T10:00:00+00:00"
 python = "3.12"
 source = "/home/you/toft"           # the checkout it was built from
+lock_file = "9b1e..."               # that checkout's uv.lock, and the versions it takes from it
+lock_pins = "c07a..."
 
 [plugin_hashes]                     # each plugin's pyproject.toml when it was built
 "echo" = "3f0c..."
@@ -459,7 +461,8 @@ and the files generated from it: `pyproject.toml` (`package = false`; `toft` wit
 extras and each plugin as editable path installs from the checkout main runs from; the lock's
 versions as `constraint-dependencies`; locked for this system only), `uv.lock` and `.venv/`.
 Main must run from a source checkout (`NOT_A_CHECKOUT` otherwise). A runtime built from
-another checkout, or whose plugins' `pyproject.toml` changed since, is **stale**:
+another checkout, whose plugins' `pyproject.toml` changed since, or that the checkout's `uv.lock`
+gives other versions now (toft's own dependencies too, and never what others take), is **stale**:
 `env_doctor` warns `RUNTIME_STALE`, `env_remove` rebuilds it, `env_test` refuses it (the
 hint is `toft runtimes reset NAME`, with the runtime's name).
 
