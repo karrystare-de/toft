@@ -28,7 +28,7 @@ from typing import IO
 import pytest
 
 from toft.core import catalog as catalog_module
-from toft.core import locks
+from toft.core import locks, paths
 from toft.core.catalog import Catalog, held_catalog, read_only_uri
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import finishes, interruptible
@@ -824,7 +824,11 @@ def test_a_new_catalog_on_a_volume_without_hard_links_is_made_in_its_place(
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="POSIX moves a file that is open")
-def test_a_new_catalog_a_scanner_reads_for_a_moment_is_moved_once_it_is_let_go(path, monkeypatch):
+@pytest.mark.parametrize("bound", [paths.DENIED_S, 0.0], ids=["in a call", "at a start"])
+def test_a_new_catalog_a_scanner_reads_for_a_moment_is_moved_once_it_is_let_go(
+    path, monkeypatch, bound
+):
+    """Also at a session's start, which waits for no other file: it can't go on without this."""
     refused: list[str] = []
 
     def scanned(source: str, target: str) -> None:
@@ -833,7 +837,7 @@ def test_a_new_catalog_a_scanner_reads_for_a_moment_is_moved_once_it_is_let_go(p
             raise held_open()
 
     on_each_move(monkeypatch, scanned)
-    with Probe(path) as cat:
+    with paths.one_wait(bound), Probe(path) as cat:
         assert cat.query("SELECT * FROM a") == []
 
     assert refused == ["probe.sqlite"] * 3
@@ -863,13 +867,14 @@ MOVES = (DELETE, SHARE_ALL)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows' sharing modes")
+@pytest.mark.parametrize("bound", [paths.DENIED_S, 0.0], ids=["in a call", "at a start"])
 @pytest.mark.parametrize("held", [MOVES, (READ, SHARE_READ)], ids=["moves it", "reads it"])
-def test_a_catalog_someone_holds_for_a_moment_can_be_written_once_it_is_open(path, held):
+def test_a_catalog_someone_holds_for_a_moment_can_be_written_once_it_is_open(path, held, bound):
     """Such as one that another process made at the same time. SQLite opens a file it may not write
     just then to read it only, says nothing, and refuses each write to come."""
     with Probe(path):
         pass
-    with held_by_another(path, *held) as let_go:
+    with paths.one_wait(bound), held_by_another(path, *held) as let_go:
         threading.Timer(0.1, let_go).start()
         with Probe(path) as cat, cat.transaction():
             cat.execute("INSERT INTO a (v) VALUES ('x')")
@@ -881,7 +886,7 @@ def test_a_catalog_someone_holds_for_a_moment_can_be_written_once_it_is_open(pat
 def test_a_catalog_nobody_may_write_can_still_be_read(path, monkeypatch):
     with Probe(path) as cat:
         cat.execute("INSERT INTO a (v) VALUES ('x')")
-    monkeypatch.setattr("toft.core.paths.DENIED_S", 0.05)
+    monkeypatch.setattr("toft.core.catalog.DENIED_S", 0.05)
     with held_by_another(path, READ, SHARE_READ), Probe(path) as cat:
         assert cat.query("SELECT v FROM a") == [{"v": "x"}]
         with pytest.raises(HandlerError) as caught:
@@ -970,7 +975,7 @@ def test_a_folder_that_cannot_be_written_is_unavailable_at_once(path):
 
     assert caught.value.code == "CATALOG_UNAVAILABLE"
     assert str(path.parent) in caught.value.hint and names(path.parent) == []
-    assert took < locks.DENIED_S / 2
+    assert took < paths.DENIED_S / 2
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="POSIX opens a file that is held open")
@@ -998,7 +1003,7 @@ def test_a_leftover_that_cannot_be_looked_at_keeps_no_open_waiting(path):
         for handle in alone:
             _winapi.CloseHandle(handle)
 
-    assert took < locks.DENIED_S / 2
+    assert took < paths.DENIED_S / 2
     with Probe(path):  # let go: they are removed now
         pass
     assert names(path.parent) == ["probe.sqlite"]
@@ -1208,6 +1213,16 @@ def test_an_existing_catalog_is_none_until_its_file_is_made_and_is_never_opened(
     found = Probe.existing(acme)
     assert isinstance(found, Probe) and found.path == acme.catalog_path("probe")
     assert found._con is None  # the caller opens it
+
+
+def test_one_in_a_closed_folder_is_closed_not_missing(close):
+    acme = Tenant(home() / "tenants" / "acme")
+    with Probe.for_tenant(acme):
+        pass
+    close(acme.catalog_path("probe").parent)
+    with pytest.raises(HandlerError) as caught:
+        Probe.existing(acme)
+    assert caught.value.code == "FOLDER_CLOSED"
 
 
 def test_a_subclass_without_a_name_has_no_tenant_path():

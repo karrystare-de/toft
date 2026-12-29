@@ -29,7 +29,8 @@ from toft.dispatch.tally import SIZES, Daily, Held, Told
 # why a level, or one module's part of it, could not be read, as far as anybody is told
 CODES = frozenset({
     "CATALOG_BUSY", "CATALOG_CORRUPT", "CATALOG_OUTDATED", "CATALOG_TOO_NEW", "CATALOG_UNAVAILABLE",
-    "ENTRY_DAMAGED", "ENTRY_UNREGISTERED", "FOLDER_UNREADABLE", "LAKE_FOLDER_MISSING",
+    "ENTRY_DAMAGED", "ENTRY_UNREGISTERED", "FOLDER_CLOSED", "FOLDER_UNREADABLE",
+    "LAKE_FOLDER_MISSING",
     "LAKE_UNREADABLE", "LEVEL_BEING_RESTORED", "LEVEL_MISSING", "SCOPE_FOLDER_MISSING",
     "ZONE_UNKNOWN",
 })  # fmt: skip

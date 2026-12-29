@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -11,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from toft.console import address
 from toft.core import paths
 from toft.core.paths import (
     at_rest,
@@ -25,6 +28,7 @@ from toft.core.paths import (
     shown_home,
     write_atomic,
 )
+from toft.dispatch import Dispatcher, NullRunStore
 from toft.testing import act_as_looked_up, held_open
 
 
@@ -218,6 +222,126 @@ def test_a_file_that_is_never_let_go_is_refused_after_a_while(monkeypatch):
     assert len(tries) == 1
 
 
+@pytest.fixture
+def waited(monkeypatch):
+    """What `while_held` waits, by a clock that only it moves."""
+    clock = SimpleNamespace(now=0.0)
+
+    def sleep(seconds: float) -> None:
+        clock.now += seconds
+
+    monkeypatch.setattr(paths, "time", SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep))
+    return clock
+
+
+def test_all_waits_of_a_call_have_one_bound(waited):
+    def never() -> None:
+        raise held_open()
+
+    with paths.one_wait():
+        for _ in range(100):
+            with pytest.raises(PermissionError), paths.one_wait():  # one within another is its own
+                paths.while_held(never)
+        assert 1.9 < waited.now < 2.1
+        paths.while_held(lambda: None)
+        with pytest.raises(PermissionError):  # who says how long has that
+            paths.while_held(never, for_s=0.5)
+        assert 2.4 < waited.now < 2.6
+    with pytest.raises(PermissionError):  # outside one, each has its own
+        paths.while_held(never)
+    assert 4.4 < waited.now < 4.6
+
+
+def test_a_part_of_a_call_may_have_less_of_the_bound_or_none(waited):
+    def never() -> None:
+        raise held_open()
+
+    def refused_after(bound: float | None = None) -> float:
+        before = waited.now
+        with pytest.raises(PermissionError):
+            if bound is None:
+                paths.while_held(never)
+            else:
+                with paths.one_wait(bound):
+                    paths.while_held(never)
+        return waited.now - before
+
+    with paths.one_wait():
+        assert refused_after(0) == 0
+        assert 0.45 < refused_after(0.5) < 0.55
+        assert 1.45 < refused_after() < 1.55  # what that part left
+        assert refused_after(5) == 0  # nobody gets more than the call has
+    with paths.one_wait(0):
+        assert refused_after(2) == 0
+
+
+def test_a_wait_that_ended_well_takes_nothing_from_the_next(waited):
+    """A scanner that looks at each of 4,000 files for 30 ms never uses up a call's patience."""
+
+    def looked_at_for(seconds: float):
+        until = waited.now + seconds
+
+        def do() -> None:
+            if waited.now < until:
+                raise held_open()
+
+        return do
+
+    with paths.one_wait():
+        for _ in range(50):
+            paths.while_held(looked_at_for(1.0))
+    assert waited.now > 49
+
+
+def denied(path, to=None) -> PermissionError:
+    """What Windows says of a move, and of a deletion, that it denies."""
+    exc = PermissionError(13, "Access is denied", str(path), None, None if to is None else str(to))
+    exc.winerror = 5
+    return exc
+
+
+def test_a_move_that_is_denied_is_tried_again_but_where_no_wait_helps(tmp_path, waited):
+    """ "Access denied" is what Windows says when what a move would replace is open, or a file in a
+    folder that moves; and for ever of a file that is read-only, or a folder in the way."""
+    there, shut, folder = tmp_path / "there", tmp_path / "shut", tmp_path / "folder"
+    there.write_bytes(b"")
+    shut.write_bytes(b"")
+    shut.chmod(0o400)
+    folder.mkdir()
+    for to, tried in ((there, True), (tmp_path / "new", True), (shut, False), (folder, False)):
+        refusals, waited.now = [denied(there, to)], 0.0
+
+        def move(refusals=refusals) -> None:
+            if refusals:
+                raise refusals.pop()
+
+        if tried:
+            paths.when_let_go(move)
+        else:
+            with pytest.raises(PermissionError):
+                paths.when_let_go(move)
+        assert (waited.now > 0) is tried, to
+    with pytest.raises(PermissionError):  # of a deletion it says "in use"
+        paths.when_let_go(lambda: (_ for _ in ()).throw(denied(there)))
+    shut.chmod(0o600)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' locks")
+def test_bytes_that_another_program_locked_are_a_held_file(tmp_path):
+    """A read of an open file is refused without a name and without Windows' own number."""
+    import msvcrt
+
+    (tmp_path / "a.db").write_bytes(b"rows")
+    with open(tmp_path / "a.db", "r+b") as theirs, open(tmp_path / "a.db", "rb") as ours:
+        msvcrt.locking(theirs.fileno(), msvcrt.LK_NBLCK, 4)
+        with pytest.raises(PermissionError) as refused:
+            ours.read()
+        assert paths.held_open(refused.value)
+    # toft's own refusals, and one that names a file that nobody holds, are none
+    assert not paths.held_open(PermissionError(13, "it leads somewhere else"))
+    assert not paths.held_open(PermissionError(13, "Permission denied", str(tmp_path / "a.db")))
+
+
 @pytest.mark.parametrize("error", [PermissionError(13, "no"), FileNotFoundError(2, "gone")])
 def test_any_other_refusal_is_told_at_once(error):
     tries: list[int] = []
@@ -354,14 +478,16 @@ def writes(file: Path) -> None:
 @pytest.mark.skipif(sys.platform != "win32", reason="how Windows says it")
 @pytest.mark.parametrize("on", [False, True], ids=["long paths off", "long paths on"])
 @pytest.mark.parametrize(
-    "act", [writes, os.mkdir, os.listdir, lambda file: shutil.copy(__file__, file),
-            lambda file: os.replace(__file__, file)],
+    "act", [writes, os.mkdir, os.listdir, lambda file: shutil.copy(file.parents[1] / "mine", file),
+            lambda file: os.replace(file.parents[1] / "mine", file)],
     ids=["open", "mkdir", "listdir", "copy", "replace"],
 )  # fmt: skip
 def test_a_path_past_the_limit_is_told_from_one_that_is_not_there(tmp_path, monkeypatch, act, on):
     """With long paths off Windows says of it what it says of a folder that is not there, and
     `open` not even that: no error of Windows' at all."""
     monkeypatch.setattr(paths, "_takes_long_paths", lambda: on)
+    # its own: a move holds what it moves, and the next one's copy of that would be refused
+    (tmp_path / "mine").write_bytes(b"")
     for name, long in (("d" * 200, True), ("d", False)):
         with pytest.raises(FileNotFoundError) as refused:
             act(tmp_path / name / ("x" * 60 if long else "x"))
@@ -402,3 +528,170 @@ def test_a_file_s_folder_is_made_when_it_alone_is_missing(tmp_path):
     assert in_private_folder(str(file)) == file and (file.parent / "kept").is_file()
     away = tmp_path / "not" / "there" / "x"  # a level that was deleted is not made again
     assert in_private_folder(str(away)) == away and not (tmp_path / "not").exists()
+
+
+# -- a folder that is closed to its person ---------------------------------------------------------
+
+
+def test_what_is_in_a_closed_folder_lies_where_its_folder_does(home, tmp_path, close):
+    """Nobody can tell whether it is there: whoever reads it says that they may not."""
+    theirs = tmp_path / "theirs"
+    theirs.mkdir()
+    close(home / "tenants/bee")
+    close(theirs)
+    assert locate(home, "acme", theirs / "a.csv").area == "outside"
+    place = locate(home, "acme", home / "tenants/bee/files/x.csv")
+    assert (place.area, place.tenant) == ("tenant", "bee")
+    assert locate(home, "acme", home / "tenants/BEE/files/x.csv").area == "tenant"
+
+
+def test_a_name_longer_than_any_lies_where_its_folder_does(tmp_path):
+    (tmp_path / "home").mkdir()
+    assert locate(tmp_path / "home", "acme", tmp_path / ("x" * 300)).area == "outside"
+
+
+def test_what_is_closed_is_named_with_the_command_that_gives_it_back(tmp_path, close):
+    home = tmp_path / "my home"
+    (home / "tenants/acme").mkdir(parents=True)
+    (home / "tenants.sqlite").touch()
+    close(home)
+    for asked in (home, home / "tenants.sqlite", home / "tenants/acme", home / "none/at/all"):
+        error = paths.folder_closed(asked)
+        assert error is not None and error.code == "FOLDER_CLOSED"
+        assert str(home) in error.message and str(home) in error.hint
+        assert "acme" not in error.hint  # the whole of it, by the folder that is closed
+    if sys.platform == "win32":
+        assert f'takeown /F "{home}" /R' in error.hint and "as administrator" in error.hint
+    else:
+        assert f"chmod -R u+rwX '{home}'" in error.hint  # it is this account's own
+
+
+def test_what_may_be_listed_and_not_looked_into_is_closed_too(tmp_path, monkeypatch):
+    """A folder one may read and not enter: its names are told, and nothing of what they name."""
+    (tmp_path / "home").mkdir()
+    (tmp_path / "home/tenants.sqlite").touch()
+    real = os.stat
+
+    def stat(path, **how):
+        if str(path).endswith("tenants.sqlite"):
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, **how)
+
+    monkeypatch.setattr(os, "stat", stat)
+    error = paths.folder_closed(tmp_path / "home/tenants.sqlite")
+    assert error is not None and "look into" in error.message
+    assert "tenants.sqlite" not in error.message
+    assert paths.folder_closed(tmp_path / "home") is None
+
+
+def test_a_file_that_is_closed_is_named_itself(tmp_path, close):
+    (tmp_path / "runs.sqlite").touch()
+    close(tmp_path / "runs.sqlite")
+    error = paths.folder_closed(tmp_path / "runs.sqlite")
+    assert error is not None and "runs.sqlite" in error.message and " /R" not in error.hint
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows doesn't say whose a closed folder is")
+def test_what_is_another_s_is_said_to_be_theirs(tmp_path, monkeypatch, close):
+    monkeypatch.setattr(os, "geteuid", lambda: os.getuid() + 1)
+    (tmp_path / "home").mkdir()
+    close(tmp_path / "home")
+    error = paths.folder_closed(tmp_path / "home")
+    assert error is not None and "belongs to" in error.message and "sudo chown -R" in error.hint
+
+
+def test_what_is_not_there_or_held_open_is_not_closed(tmp_path):
+    assert paths.folder_closed(tmp_path / "none/at/all") is None
+    (tmp_path / "a.txt").write_bytes(b"x")
+    assert paths.folder_closed(tmp_path / "a.txt") is None
+    if sys.platform == "win32":
+        import _winapi
+
+        handle = _winapi.CreateFile(
+            str(tmp_path / "a.txt"), _winapi.GENERIC_READ, 0, 0, _winapi.OPEN_EXISTING, 0, 0
+        )
+        try:
+            assert paths.folder_closed(tmp_path / "a.txt") is None
+        finally:
+            _winapi.CloseHandle(handle)
+
+
+# -- whose is what toft makes ----------------------------------------------------------------------
+
+ME, ADMINISTRATORS = b"S-1-5-21-me", b"S-1-5-32-544"
+
+
+class Token:
+    """Who a process is to Windows, as a stand-in: an elevated one's `owner` is the group."""
+
+    def __init__(self, owner: bytes, refuses: str = "") -> None:
+        self.given: list[bytes] = []
+        self._owner, self._refuses = owner, refuses
+
+    def user(self) -> bytes:
+        if self._refuses == "to say":
+            raise OSError("no")
+        return ME
+
+    def owner(self) -> bytes:
+        return self._owner
+
+    def give(self, sid: bytes) -> None:
+        if self._refuses == "to give":
+            raise OSError("no")
+        self.given.append(sid)
+
+
+def test_what_an_elevated_toft_makes_is_its_person_s():
+    elevated, usual = Token(ADMINISTRATORS), Token(ME)
+    assert paths.give_to_its_person(elevated) and elevated.given == [ME]
+    assert not paths.give_to_its_person(usual) and usual.given == []
+
+
+@pytest.mark.parametrize("refuses", ["to say", "to give"])
+def test_a_system_that_refuses_it_stops_nothing(refuses):
+    assert not paths.give_to_its_person(Token(ADMINISTRATORS, refuses))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows gives it to a group")
+def test_a_dispatcher_and_a_console_say_so_before_they_make_anything(tmp_path, monkeypatch):
+    """The two that may be the first toft of all, which makes its home."""
+    first, second = Token(ADMINISTRATORS), Token(ADMINISTRATORS)
+    monkeypatch.setattr(paths, "ProcessToken", lambda: first)
+    Dispatcher(None, {}, NullRunStore())
+    assert first.given == [ME]
+    monkeypatch.setattr(paths, "ProcessToken", lambda: second)
+    with contextlib.closing(address.take(tmp_path / "home").socket):
+        assert second.given == [ME]
+
+
+OWNERS = """
+import ctypes, sys
+from pathlib import Path
+from ctypes import wintypes as w
+from toft.core.paths import ProcessToken, make_private_folder
+from toft.dispatch import Dispatcher, NullRunStore
+
+def owner(path):
+    advapi32, sd, sid = ctypes.WinDLL("advapi32"), w.LPVOID(), w.LPVOID()
+    advapi32.GetNamedSecurityInfoW.argtypes = [w.LPCWSTR, ctypes.c_int, w.DWORD, *[w.LPVOID] * 5]
+    found = ctypes.byref(sid), None, None, None, ctypes.byref(sd)
+    assert advapi32.GetNamedSecurityInfoW(str(path), 1, 1, *found) == 0
+    advapi32.GetLengthSid.argtypes = [w.LPVOID]
+    return ctypes.string_at(sid, advapi32.GetLengthSid(sid))
+
+me, folder = ProcessToken().user(), Path(sys.argv[1])
+make_private_folder(folder / "before")
+Dispatcher(None, {}, NullRunStore())
+make_private_folder(folder / "after")
+print("elevated" if owner(folder / "before") != me else "usual", owner(folder / "after") == me)
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows gives it to a group")
+def test_what_a_dispatcher_s_process_makes_is_its_person_s(tmp_path):
+    """Here as it is anyway, and for GitHub's account, an administrator, by toft alone."""
+    said = subprocess.run(
+        [sys.executable, "-c", OWNERS, str(tmp_path)], capture_output=True, text=True, check=False
+    )
+    assert said.stdout.split()[1:] == ["True"], said.stdout + said.stderr

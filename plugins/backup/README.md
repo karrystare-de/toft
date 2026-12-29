@@ -118,7 +118,21 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   restores the rest, and the call is `partial`. `list` calls one not whole too when a part that was
   put into it is in its folder no more, and names it (`gone`): a catalog, `files.jsonl`, `files/`,
   `settings.json` or `secrets.tftvault`. No restore takes that one (`BACKUP_DAMAGED`), but where
-  `secrets.tftvault` alone is gone `--without-secrets` does. `list` does not look for each file. A backup dated later than now is `ahead` there: a clock was wrong.
+  `secrets.tftvault` alone is gone `--without-secrets` does. `list` does not look for each file; a
+  restore and its dry run do, by their names: one that is gone from `files/` (a virus scanner took
+  it, a copy skipped it) is named, and `--incomplete` restores the rest. A file that changed is
+  damage, also with `--incomplete`. A backup dated later than now is `ahead` there: a clock was wrong.
+- **From one system to another.** A backup of Linux or a Mac may hold names that Windows can't
+  (`run_10:28.log`, `what?.txt`), or two that differ by case alone, which Windows and a Mac take
+  for one; and Linux takes no name over 255 bytes. Nothing is wrong with such a backup: the dry
+  run names them, a restore changes nothing (`NAMES_NOT_HELD_HERE`), and with `--incomplete` all
+  else comes back. The messages name the first 20; the report has them all, each with why
+  (`not_restored`), and how many there are (`left_out`), also in a dry run. Of two files whose names
+  are one, the one comes back whose bytes the backup's folder has yet. Of two folders that differ by
+  case only the first comes back, and toft says so. `create` names what some other system can't hold
+  (`NAMES_NOT_HELD_ELSEWHERE`), so it can be renamed before you move. The name of a device
+  (`aux.log`) or one with a dot at the end does come back on Windows, though few programs open it
+  there.
 - **Jobs.** What a job makes is in no backup until it is in place. So a job that has ended while
   its session was gone, and waits for the next one with its environment, is named in
   `BACKUP_LEFT_OUT` too. `toft --tenant acme --environment dev sessions list` is such a session:
@@ -210,8 +224,10 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 | `SETTINGS_UNREADABLE` | A newer toft may have made the backup: update toft here. Nothing was restored. |
 | `LEVEL_BEING_RESTORED`, `RESTORE_RUNNING` | A restore of this level runs. Wait for it to end. |
 | `LEVEL_HALF_RESTORED` | A restore was cut short, and a program has a file of the level open: close it, then run any command. Or a failing disk took both copies of its journal: the hint says which folders to move by hand. |
-| `BACKUP_NOT_WHOLE` | The backup lacks the files it names. Restore a whole one (`toft backup list`), or this one with `--incomplete`. |
-| `BACKUP_DAMAGED` | A file of the backup is not as it was written, or is gone. Nothing was restored: take another backup. When it is `secrets.tftvault`, `--without-secrets` restores the rest. |
+| `BACKUP_NOT_WHOLE` | The backup lacks the files it names, from the start or since. Restore a whole one (`toft backup list`), or this one with `--incomplete`. |
+| `NAMES_NOT_HELD_HERE` | Another system made the backup, and this one can't hold the names it gives. Restore all else with `--incomplete`. To have those files too, rename them where the backup was made and back up again there. |
+| `NAMES_NOT_HELD_ELSEWHERE` | A note of `create`: the backup has these files, and some other system can't hold their names. Rename them before you move there. |
+| `BACKUP_DAMAGED` | A file of the backup is not as it was written, or a catalog, the list of files or `files/` itself is gone. Nothing was restored: take another backup. When it is `secrets.tftvault`, `--without-secrets` restores the rest. |
 | `BACKUP_OF_ANOTHER_LEVEL` | A backup goes back only into the level it was made of. |
 | `TENANT_FOLDER_BLOCKED` | A link to a disk that is not there, or a file, is where the tenant's folder goes, one that it is in, or its `catalogs` or `files`. Connect the disk, or move the link aside, then restore again. |
 | `DISK_FULL` | A restore needs room for the backup beside the level as it is. |

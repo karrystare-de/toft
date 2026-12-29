@@ -11,7 +11,32 @@ import toft
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    words = list(sys.argv[1:] if argv is None else argv)
+    """What `toft` runs, and how it ends where a person did not wait for it: Ctrl-C as it is still
+    read is `interrupted` as any later one is, and a pipe that nobody reads any more (`toft ... |
+    head -1`) ends it quietly, with the code of the call, or 1 where that is not known: what prints
+    otherwise than by `render.say` gets no further then."""
+    words, code = list(sys.argv[1:] if argv is None else argv), 1
+    try:
+        code = _run(words)
+        for stream in (sys.stdout, sys.stderr):
+            if stream is not None:  # none for a program without a console
+                stream.flush()  # here, where it can still be told that nobody takes it
+    except KeyboardInterrupt:
+        print("interrupted", file=sys.stderr)
+        code = 130
+    except OSError as exc:
+        from toft.core.terminal import leads_nowhere
+
+        gone = [leads_nowhere(stream) for stream in (sys.stdout, sys.stderr) if stream is not None]
+        if not any(gone) and not isinstance(exc, BrokenPipeError):
+            raise
+    # A press in a text that was run as code (each dataclass is made of one) makes Python end as if
+    # nobody had caught it, with another exit code. The next such text takes that back.
+    exec("")
+    return code
+
+
+def _run(words: list[str]) -> int:
     if (level := _of_window(words)) is not None:
         return _window(*level)
     if words == ["--version"]:
@@ -19,7 +44,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     from toft.cli.main import main as cli
 
-    return cli(words)
+    try:
+        return cli(words)
+    except SystemExit as ended:  # argparse's, after its help or an error of its own
+        if isinstance(ended.code, int):
+            return ended.code
+        raise
 
 
 def _of_window(words: list[str]) -> tuple[str | None] | None:

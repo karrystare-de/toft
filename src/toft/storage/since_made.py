@@ -60,7 +60,7 @@ class SinceMade(StorageHandler):
             try:
                 report["yours"] = sorted(yours(files, made)) if files.is_dir() else []
             except OSError as exc:
-                raise scopes.unreadable(row.name) from exc
+                raise scopes.unreadable(row.name, exc) from exc
         return Outcome(report=report)
 
 

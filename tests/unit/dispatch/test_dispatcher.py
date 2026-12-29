@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 import re
 import threading
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -15,6 +17,7 @@ from toft.contracts import ErrorCategory, ExecutionResult, Issue, Status
 from toft.core.config import ModuleConfig
 from toft.core.params import MAX_NESTING, Params
 from toft.core.paths import LONG_PATHS_HINT
+from toft.core.tenant import toft_home
 from toft.dispatch import (
     Dispatcher,
     Handler,
@@ -514,6 +517,34 @@ def test_any_other_refusal_of_the_system_is_still_a_bug(tenant, store, refused):
     d = make(tenant, store)
     d.register(ModuleSpec("deep", ModuleConfig, (_raising(refused),)))
     assert err(d.dispatch("deep.write")).code == "UNEXPECTED_ERROR"
+
+
+def test_what_is_closed_in_toft_s_home_is_no_bug_and_elsewhere_no_name_is_said(
+    tenant, store, tmp_path, close
+):
+    inside, outside = toft_home() / "tenants/acme/lab", tmp_path / "elsewhere"
+    d = make(tenant, store)
+    for n, folder in enumerate((inside, outside)):
+        folder.mkdir(parents=True)
+        close(folder)
+        spec = ModuleSpec(f"deep{n}", ModuleConfig, (_reads(folder, f"deep{n}"),))
+        d.register(spec)
+    e = err(d.dispatch("deep0.read"))
+    assert e.code == "FOLDER_CLOSED" and str(inside) in e.message and str(inside) in e.hint
+    res = d.dispatch("deep1.read")
+    assert err(res).code == "UNEXPECTED_ERROR" and "elsewhere" not in everything_said(res)
+
+
+def _reads(folder: Path, module_: str) -> type[Handler]:
+    class Reads(Handler):
+        name = f"{module_}.read"
+        module = module_
+        safety_tier = "S0"
+
+        def on_handle(self, request):
+            os.listdir(folder)
+
+    return Reads
 
 
 def test_a_handler_that_returns_no_outcome_is_a_bug(tenant):

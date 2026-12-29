@@ -5,6 +5,7 @@ how a secret of one line or many is read there (`hidden_lines`)."""
 
 from __future__ import annotations
 
+import codecs
 import getpass
 import os
 import sys
@@ -89,6 +90,74 @@ def _has_winpty() -> bool:
     (mintty), and that of JetBrains' programs."""
     emulator = os.environ.get("TERMINAL_EMULATOR", "")
     return os.environ.get("TERM_PROGRAM") == "mintty" or emulator.startswith("JetBrains")
+
+
+def letters_of_pipe(stream: TextIO) -> str | None:
+    """The encoding for a pipe on Windows: the console's code page, in which `more`, `findstr` and
+    PowerShell read what a program writes, while Python writes in the system's other one. None
+    where Python's own choice stands: a terminal or a file, a person who says one (PYTHONUTF8,
+    PYTHONIOENCODING), any other system, and where a program reads the pipe and nobody sees the
+    console (a kernel's cell, a task that runs hidden), as that reads what Python writes."""
+    if sys.platform != "win32" or sys.flags.utf8_mode or os.environ.get("PYTHONIOENCODING"):
+        return None
+    if _pipe_of(stream) is None or _is_from_a_kernel() or not is_seen():
+        return None
+    import ctypes
+
+    try:
+        return codecs.lookup(f"cp{ctypes.WinDLL('kernel32').GetConsoleOutputCP()}").name
+    except LookupError:  # one that Python does not know
+        return None
+
+
+def _is_from_a_kernel() -> bool:
+    """Whether a cell started this process (`!toft ...`): Jupyter tells a kernel its own process by
+    this variable. The kernel may have the console of the terminal that Jupyter was started in."""
+    return "JPY_PARENT_PID" in os.environ
+
+
+def leads_nowhere(stream: TextIO) -> bool:
+    """Whether the program that read `stream`, a pipe, has gone, as `head -1` has after a line. If
+    so, all that is still written there is dropped: Python would try it again at its end, and
+    complain."""
+    if not _is_unread(stream):
+        return False
+    nowhere = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(nowhere, stream.fileno())
+    os.close(nowhere)
+    return True
+
+
+def _is_unread(stream: TextIO) -> bool:
+    if sys.platform != "win32":
+        try:
+            stream.flush()
+        except BrokenPipeError:
+            return True
+        except (OSError, ValueError):
+            pass
+        return False
+    import _winapi
+
+    if (pipe := _pipe_of(stream)) is None:
+        return False
+    try:  # nothing at all is refused too; Python's own error is one that much else has (EINVAL)
+        _winapi.WriteFile(pipe, b"")
+    except BrokenPipeError:
+        return True
+    return False
+
+
+def _pipe_of(stream: TextIO) -> int | None:
+    """Windows' handle of `stream` if that is a pipe."""
+    import _winapi
+    import msvcrt
+
+    try:
+        handle = msvcrt.get_osfhandle(stream.fileno())
+        return handle if _winapi.GetFileType(handle) == _winapi.FILE_TYPE_PIPE else None
+    except (OSError, ValueError):  # a stand-in, with no handle
+        return None
 
 
 def ask(question: str) -> str:

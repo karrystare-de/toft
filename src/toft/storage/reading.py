@@ -1,7 +1,9 @@
 """Reading across scopes: `storage.search` finds files by name and text in any scope, lakes
 and module scopes included, and `storage.entries` lists a folder's for the shell's Tab. Both
 walk a scope through scoped paths: a folder link or junction is never entered, and a file link
-is read only when it stays in its scope.
+is read only when it stays in its scope. What can't be opened, named or found (a workbook that is
+open in Excel, `run_10:28.log` on Linux, a folder without rights) is left out, counted, and named
+in a warning (`LeftOut`): one bad file breaks only itself.
 
 A search of the whole tenant leaves out runtimes and the store (installed code, not data);
 naming one still searches it. A temp scope is storage's, and never searched."""
@@ -17,9 +19,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from toft.contracts import Issue
 from toft.core.ages import parse_age
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.names import WINDOWS_NAME_RULE
 from toft.core.params import Params
+from toft.core.paths import LONG_PATHS_HINT, held_open, path_too_long
 from toft.core.scoped_paths import ScopedPath, unservable
 from toft.core.search import folded, folded_words, holds_words
 from toft.core.sizes import human_size
@@ -27,13 +32,14 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import Outcome, Request
 from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
-from toft.storage.scopes import Requester, find_scope, refuse_temp, scoped
+from toft.storage.scopes import Requester, find_scope, how_to_open, refuse_temp, scoped
 
 TEXT_MAX_BYTES = 10 * 2**20  # a text search skips bigger files
 LINES_PER_FILE = 5
 LINE_CHARS = 200
 BINARY_PROBE = 8192  # a NUL byte in this much of a file makes it binary
 MAX_ENTRIES = 200  # more is no list to pick from
+NAMED = 3  # how many of the files left out a warning names
 SKIP_DIRS = frozenset({".git", ".venv", "node_modules", "__pycache__"})  # rebuildable, or git's
 
 
@@ -117,19 +123,95 @@ def name_matches(name: str, pattern: str) -> bool:
     return holds_words(name, folded_words(pattern))
 
 
-def walk(folder: ScopedPath) -> Iterator[ScopedPath]:
-    """The files and links under `folder`, by name; a folder link or junction is listed, never
-    entered, and SKIP_DIRS are left out."""
-    with os.scandir(folder.os_path_to_read()) as listing:
-        entries = sorted(
-            (e.name, e.is_dir(follow_symlinks=False) and not e.is_junction()) for e in listing
-        )
-    for name, is_folder in entries:
-        if is_folder:
-            if name not in SKIP_DIRS:
-                yield from walk(folder / name)
+class LeftOut:
+    """The files and folders that a walk could not look into: how many, and of the first few
+    where each is and why. Links that are never followed are counted by themselves."""
+
+    def __init__(self) -> None:
+        self.count = 0
+        self.links = 0  # a link out of the scope, or a hard-linked file
+        self._named: list[str] = []
+        self._fixes: dict[str, None] = {}  # each once, in the order they came
+        self._opens: str | None = None  # the one that opens the first folder that is closed
+
+    def unnamed(self, folder: ScopedPath, name: str, why: str) -> None:
+        """`name`, found in `folder`, is no name toft can open it by."""
+        # as Python writes a text: a space at its end shows, and a byte that is no letter too
+        place = f"{folder.scope}:{f'{folder.relative}/{name}'.lstrip('/')!r}"
+        self._add(place, f"its name {why}",
+                  f"Rename what has such a name: {WINDOWS_NAME_RULE}.")  # fmt: skip
+
+    def refused(self, path: ScopedPath, exc: OSError) -> None:
+        """The system did not let toft look at `path`, or read it. What is gone by now is nothing
+        to tell of."""
+        if path_too_long(exc):
+            why, fix = "its path is longer than the system allows", LONG_PATHS_HINT
+        elif isinstance(exc, FileNotFoundError):
+            return
+        elif held_open(exc):
+            why = "it is open in another program"
+            fix = "Close the program that has the file open (Excel, a database's own)."
+        elif isinstance(exc, PermissionError):
+            why, fix = "you have no right to read it", "Give yourself the right to read it."
+            if not self._opens:  # one command: of a tree that is closed each folder has its own
+                self._opens = how_to_open(exc)
+                fix = self._opens or fix
         else:
-            yield folder / name
+            why = f"the system can't read it ({type(exc).__name__})"
+            fix = "Copy what is there to another disk: this one may fail."
+        self._add(str(path) if path.relative else f"scope {path.scope}", why, fix)
+
+    def _add(self, place: str, why: str, fix: str) -> None:
+        self.count += 1
+        self._fixes[fix] = None
+        if len(self._named) < NAMED:
+            self._named.append(f"{place} ({why})")
+
+    def issues(self) -> tuple[Issue, ...]:
+        if not self.count:
+            return ()
+        more = self.count - len(self._named)
+        what = "1 file or folder was" if self.count == 1 else f"{self.count} files or folders were"
+        named = "; ".join(self._named) + (f"; and {more} more" if more else "")
+        # last, as nothing may stand behind a command that is to be copied
+        fixes = sorted(self._fixes, key=lambda fix: fix == self._opens)
+        fix = " ".join(["The rest was looked through.", *fixes])
+        return (Issue("FILES_LEFT_OUT", f"{what} left out: {named}", fix, ErrorCategory.RESOURCE),)
+
+
+def walk(folder: ScopedPath, out: LeftOut) -> Iterator[ScopedPath]:
+    """The files and links under `folder`, by name; a folder link or junction is listed, never
+    entered, SKIP_DIRS are left out, and so is what can't be listed or named (`out`)."""
+    todo = [_listed(folder, out)]  # its own stack, so no tree is too deep for it
+    while todo:
+        for path, is_folder in todo[-1]:
+            if not is_folder:
+                yield path
+            elif path.name not in SKIP_DIRS:
+                todo.append(_listed(path, out))
+                break
+        else:
+            todo.pop()
+
+
+def _listed(folder: ScopedPath, out: LeftOut) -> Iterator[tuple[ScopedPath, bool]]:
+    """What is right in `folder`, by name, each with whether it is a folder."""
+    try:
+        with os.scandir(folder.os_path_to_read()) as listing:
+            entries = sorted(
+                (e.name, e.is_dir(follow_symlinks=False) and not e.is_junction()) for e in listing
+            )
+    except HandlerError:  # a link was put in its place since its own folder was listed
+        out.links += 1
+        return
+    except OSError as exc:
+        out.refused(folder, exc)
+        return
+    for name, is_folder in entries:
+        if (why := unservable(name)) is not None:
+            out.unnamed(folder, name, why)
+        else:
+            yield folder / name, is_folder
 
 
 def grep(path: ScopedPath, needle: str) -> list[tuple[int, str]] | None:
@@ -160,26 +242,24 @@ def to_search(cat: StorageCatalog | None, scope: str | None, who: Requester) -> 
 
 
 def search(
-    cat: StorageCatalog | None, tenant: TenantContext, p: SearchParams, who: Requester
+    cat: StorageCatalog | None,
+    tenant: TenantContext,
+    p: SearchParams,
+    who: Requester,
+    out: LeftOut,
 ) -> dict[str, Any]:
     limits = window(p)
     needle = folded(p.text) if p.text else None
     matches: list[dict[str, Any]] = []
-    skipped = {"skipped_large": 0, "skipped_binary": 0, "skipped_links": 0}
+    skipped = {"skipped_large": 0, "skipped_binary": 0}
     truncated = False
     for row in to_search(cat, p.scope, who):
         root = scoped(tenant, row, "", writable=False)
         if not root.is_dir():
             continue
-        for path in walk(root):
-            try:
-                found = os.stat(path.os_path_to_read())
-            except HandlerError:  # a link out of the scope, or a hard-linked file
-                skipped["skipped_links"] += 1
-                continue
-            except FileNotFoundError:  # gone meanwhile, or a dangling link
-                continue
-            if not stat.S_ISREG(found.st_mode):  # a folder link: never entered
+        for path in walk(root, out):
+            found = _look(path, out)
+            if found is None or not stat.S_ISREG(found.st_mode):  # a folder link: never entered
                 continue
             if (p.name and not name_matches(path.name, p.name)) or not limits.takes(found):
                 continue
@@ -188,10 +268,19 @@ def search(
                 matches.append({**hit, "bytes": found.st_size})
             elif found.st_size > TEXT_MAX_BYTES:
                 skipped["skipped_large"] += 1
-            elif (lines := grep(path, needle)) is None:
-                skipped["skipped_binary"] += 1
             else:
-                matches += [{**hit, "line": n, "text": t} for n, t in lines]
+                try:
+                    lines = grep(path, needle)
+                except HandlerError:  # a link was put there since it was looked at
+                    out.links += 1
+                    continue
+                except OSError as exc:
+                    out.refused(path, exc)
+                    continue
+                if lines is None:
+                    skipped["skipped_binary"] += 1
+                else:
+                    matches += [{**hit, "line": n, "text": t} for n, t in lines]
             if len(matches) > p.limit:
                 matches, truncated = matches[: p.limit], True
                 break
@@ -204,14 +293,26 @@ def search(
         )
         if skipped["skipped_large"]:
             report["note"] = f"files over {human_size(TEXT_MAX_BYTES)} are not searched for text"
-    report["skipped_links"] = skipped["skipped_links"]
-    return report
+    return {**report, "skipped_links": out.links, "left_out": out.count}
+
+
+def _look(path: ScopedPath, out: LeftOut) -> os.stat_result | None:
+    """What a read of `path` finds; None for what is left out, or gone (a link that leads
+    nowhere too)."""
+    try:
+        return os.stat(path.os_path_to_read())
+    except HandlerError:  # a link out of the scope, or a hard-linked file
+        out.links += 1
+    except OSError as exc:
+        out.refused(path, exc)
+    return None
 
 
 class Search(StorageHandler):
     """Find files by name or text, in one scope or in all of them (lakes and modules' too).
 
-    A text match shows its lines with their numbers."""
+    A text match shows its lines with their numbers. A file that can't be read (open in another
+    program, no right to it) or named is left out, and the first few are named."""
 
     name = "storage.search"
     params_cls = SearchParams
@@ -220,9 +321,10 @@ class Search(StorageHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: SearchParams = request.params
+        out = LeftOut()
         with read_catalog(self.tenant) as cat:
-            report = search(cat, self.tenant, p, self.requester(request))
-        return Outcome(report=report)
+            report = search(cat, self.tenant, p, self.requester(request), out)
+        return Outcome(report=report, warnings=out.issues())
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -242,7 +344,8 @@ class EntriesParams(Params):
 
 class Entries(StorageHandler):
     """The paths in a folder of a scope that start with what is typed so far (for the shell's
-    Tab), at most 200. A folder's path ends in `/`; a link that leaves the scope is left out."""
+    Tab), at most 200. A folder's path ends in `/`; a link that leaves the scope is left out, and
+    so is what toft can't list or open by its name, with a warning."""
 
     name = "storage.entries"
     params_cls = EntriesParams
@@ -259,50 +362,44 @@ class Entries(StorageHandler):
         base = scoped(self.tenant, row, "" if p.dir == "." else p.dir.strip("/"), writable=False)
         folder = base / inside if inside else base
         found: list[dict[str, str]] = []
+        out = LeftOut()
         if folder.is_dir():
-            paths = _files_below(folder, start) if p.deep else _entries(folder, start)
+            paths = _files_below(folder, start, out) if p.deep else _entries(folder, start, out)
             under = f"{base.relative}/" if base.relative else ""
             for path, kind in itertools.islice(paths, MAX_ENTRIES + 1):
                 shown = path.relative.removeprefix(under) + ("/" if kind == "folder" else "")
                 found.append({"path": shown, "name": path.name, "kind": kind})
         return Outcome(
-            report={"entries": found[:MAX_ENTRIES], "truncated": len(found) > MAX_ENTRIES}
+            report={"entries": found[:MAX_ENTRIES], "truncated": len(found) > MAX_ENTRIES},
+            warnings=out.issues(),
         )
 
 
-def _entries(folder: ScopedPath, start: str) -> Iterator[tuple[ScopedPath, str]]:
+def _entries(folder: ScopedPath, start: str, out: LeftOut) -> Iterator[tuple[ScopedPath, str]]:
     """What is right in `folder` with a name that starts with `start`, by name, and whether it
     is a file or a folder; a dotted name only when `start` has its dot."""
-    with os.scandir(folder.os_path_to_read()) as listing:
-        entries = sorted(
-            (e.name, e.is_dir(follow_symlinks=False) and not e.is_junction())
-            for e in listing
-            if e.name.startswith(start) and (start or not e.name.startswith("."))
-        )
-    for name, is_folder in entries:
-        if unservable(name):
+    for path, is_folder in _listed(folder, out):
+        if not path.name.startswith(start) or (not start and path.name.startswith(".")):
             continue
         if is_folder:
-            yield folder / name, "folder"
-        elif _is_file(folder / name):
-            yield folder / name, "file"
-
-
-def _files_below(folder: ScopedPath, start: str) -> Iterator[tuple[ScopedPath, str]]:
-    """The files below `folder`, as a search walks them, whose path in it starts with
-    `start`."""
-    under = len(folder.relative) + 1 if folder.relative else 0
-    for path in walk(folder):
-        if path.relative[under:].startswith(start) and _is_file(path):
+            yield path, "folder"
+        elif _is_file(path, out):
             yield path, "file"
 
 
-def _is_file(path: ScopedPath) -> bool:
+def _files_below(folder: ScopedPath, start: str, out: LeftOut) -> Iterator[tuple[ScopedPath, str]]:
+    """The files below `folder`, as a search walks them, whose path in it starts with
+    `start`."""
+    under = len(folder.relative) + 1 if folder.relative else 0
+    for path in walk(folder, out):
+        if path.relative[under:].startswith(start) and _is_file(path, out):
+            yield path, "file"
+
+
+def _is_file(path: ScopedPath, out: LeftOut) -> bool:
     """Whether a read of `path` finds a file: no pipe, no link out of the scope, not gone."""
-    try:
-        return stat.S_ISREG(os.stat(path.os_path_to_read()).st_mode)
-    except (HandlerError, FileNotFoundError):
-        return False
+    found = _look(path, out)
+    return found is not None and stat.S_ISREG(found.st_mode)
 
 
 HANDLERS = (Search, Entries)

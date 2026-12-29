@@ -20,7 +20,7 @@ from typing import IO, TYPE_CHECKING
 
 from toft.core.ids import new_id
 from toft.core.names import is_segment, validate_segment
-from toft.core.paths import DENIED_S, PRIVATE, while_held
+from toft.core.paths import PRIVATE, while_held
 
 if TYPE_CHECKING:
     from toft.core.tenant import TenantContext
@@ -38,19 +38,19 @@ class NoLocks(OSError):
     """The system can't lock a file there at all: some shares and mounted folders."""
 
 
-def try_lock(path: Path, *, denied_s: float = DENIED_S) -> IO[bytes] | None:
+def try_lock(path: Path, *, denied_s: float | None = None) -> IO[bytes] | None:
     """An exclusive OS lock on `path` (created if missing): the open handle, or None when
     someone else holds it, or when the system locks no file there (`lock_or_say` tells the two
     apart). Release it with `unlock` (or `drop`). A path that can't be opened at all raises its
-    OSError; `denied_s` is how long Windows' refusal is tried again first (0 where another look
-    comes later, or where nobody else knows of the path)."""
+    OSError; `denied_s` is how long Windows' refusal is tried again first (by default as
+    `while_held` does; 0 where another look comes later, or where nobody else knows of the path)."""
     try:
         return lock_or_say(path, denied_s=denied_s)
     except NoLocks:
         return None
 
 
-def lock_or_say(path: Path, *, denied_s: float = DENIED_S) -> IO[bytes] | None:
+def lock_or_say(path: Path, *, denied_s: float | None = None) -> IO[bytes] | None:
     """`try_lock`, for who tries again until it has the lock: NoLocks where no try will ever get
     it, and None only while someone else has the file."""
     fh = _opened(path, denied_s)
@@ -75,7 +75,7 @@ def lock_or_say(path: Path, *, denied_s: float = DENIED_S) -> IO[bytes] | None:
     return fh
 
 
-def _opened(path: Path, denied_s: float) -> IO[bytes]:
+def _opened(path: Path, denied_s: float | None) -> IO[bytes]:
     """`path` open, for its lock. Windows refuses to open a file another process is removing
     just then (`drop`; a PermissionError): it is gone a moment later, so it is tried again,
     for up to `denied_s`. A folder in its place or a read-only file raises at once."""

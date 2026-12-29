@@ -35,7 +35,7 @@ from toft.contracts import Issue
 from toft.core import shell
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.core.paths import is_within, real_path
+from toft.core.paths import is_within, real_path, when_let_go
 from toft.core.programs import AS_SAID
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import ScopedPath
@@ -374,7 +374,7 @@ def link_tool(tool: Path, folder: Path) -> None:
         return
     stage = folder / f".{tool.name}.{os.getpid()}.part"
     with contextlib.suppress(FileNotFoundError):
-        stage.unlink()
+        when_let_go(stage.unlink)
     for make in (os.symlink, os.link):
         try:
             make(tool, stage)
@@ -383,7 +383,7 @@ def link_tool(tool: Path, folder: Path) -> None:
             continue
     else:
         shutil.copy2(tool, stage)
-    os.replace(stage, target)
+    when_let_go(lambda: os.replace(stage, target))
 
 
 def _same_tool(target: Path, tool: Path) -> bool:

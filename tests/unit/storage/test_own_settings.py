@@ -131,7 +131,12 @@ def test_a_part_that_another_file_says_is_left_out_and_said(d, folder, file, tex
 
 @pytest.mark.parametrize(
     ("file", "text"),
-    [("tox.ini", "[tox]\nenvlist = py312\n"), ("setup.cfg", "[flake8]\nignore = E501\n")],
+    [
+        ("tox.ini", "[tox]\nenvlist = py312\n"),
+        ("tox.ini", "# no [pytest] here\n[tox]\ndescription = as [pytest] has it\n"),
+        ("setup.cfg", "[flake8]\nignore = E501\n"),
+        ("setup.cfg", "# see [metadata] elsewhere\n[flake8]\nx = [metadata]\n"),
+    ],
 )
 def test_a_file_that_says_nothing_of_a_tool_leaves_out_nothing(d, folder, file, text):
     for rel, content in (PACKAGE | {file: text}).items():
@@ -142,6 +147,19 @@ def test_a_file_that_says_nothing_of_a_tool_leaves_out_nothing(d, folder, file, 
     # one with a setup.cfg was a project before toft: it is tested as it was
     assert {"ruff settings", "build setting"} <= added
     assert ("pytest settings" in added) is (file == "tox.ini")
+
+
+@pytest.mark.parametrize(
+    ("file", "text"), [("tox.ini", "[pytest]\n"), ("setup.cfg", "[tool:pytest]\n")]
+)
+def test_a_new_project_over_a_folder_whose_tests_are_set_up_gets_no_second_word_on_them(
+    d, folder, file, text
+):
+    """pytest reads one of the two alone, and the folder was no Python project until now."""
+    put(folder / file, text)
+    made(d)
+    tables = tomllib.loads((folder / "pyproject.toml").read_text("utf-8"))["tool"]
+    assert "ruff" in tables and "pytest" not in tables
 
 
 @pytest.mark.parametrize(
