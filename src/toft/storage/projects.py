@@ -1455,6 +1455,7 @@ class Lint(ProjectHandler):
     name = "storage.lint"
     params_cls = ArgsParams
     safety_tier = "S0"
+    changes_with = ("ARGS with --fix",)
     history_keys = ("task", "exit_code")
 
     def on_handle(self, request: Request) -> Outcome:

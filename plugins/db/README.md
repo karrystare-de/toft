@@ -171,7 +171,8 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   with no declared scale is read at `number_scale` places (`UNCONSTRAINED_NUMBER`); a
   value that does not fit fails (`VALUE_DOES_NOT_FIT`), naming the column, never the
   value. SQLite types each column by what it holds (a mix is read as text,
-  `SQLITE_MIXED_TYPES`), so it reads the query twice: for `fetch-one`, `fetch-all
+  `SQLITE_MIXED_TYPES`, and so are fractions beside a whole number past 2^53, which a float would
+  round), so it reads the query twice: for `fetch-one`, `fetch-all
   --max-rows N` and `fetch-many --size N`, only the rows the call reads first (1, N + 1,
   N); for `fetch-all` and a download, every row. A cursor's later row of another type fails
   (`VALUE_DOES_NOT_FIT`, naming the column): cast it in the query (`CAST(v AS TEXT)`).

@@ -219,6 +219,25 @@ def test_sqlite_types_an_unbounded_read_from_every_row(s, local, mixed_db):
     assert warning.code == "SQLITE_MIXED_TYPES" and "v:" in warning.message
 
 
+@pytest.mark.parametrize("far", [2**53 + 1, -(2**53) - 1, 1234567890123456789, -(2**63)])
+def test_whole_numbers_that_a_float_would_round_are_text_beside_fractions(s, local, app_db, far):
+    """Two ids came back as one number, with no word."""
+    with sqlite3.connect(app_db) as conn:
+        conn.execute("CREATE TABLE f (v, w)")
+        conn.executemany(
+            "INSERT INTO f VALUES (?, ?)", [(far, 2**53), (0.5, 0.5), (None, -(2**53))]
+        )
+    conn.close()
+    res = ok(s.dispatch("db.fetch_all", profile=local, sql="SELECT v, w FROM f ORDER BY rowid"))
+    assert res.value.column("v").to_pylist() == [str(far), "0.5", None]
+    assert res.value.column("w").to_pylist() == [2.0**53, 0.5, -(2.0**53)]  # each as it is
+    (warning,) = res.warnings
+    assert warning.code == "SQLITE_MIXED_TYPES"
+    assert warning.message == (
+        "v: holds fractions, and whole numbers that a float would round, so it is read as text"
+    )
+
+
 def test_a_sqlite_cursor_types_from_its_first_batch_and_names_a_later_misfit(s, local, mixed_db):
     cur = s.db.fetch_many(profile=local, sql=MIXED, size=2)
     assert cur.to_arrow().schema.field("v").type == pa.int64()

@@ -352,6 +352,14 @@ def test_binds_are_json_safe():
 # -- json_safe ----------------------------------------------------------------------------
 
 
+def test_a_decimal_is_said_with_its_digits():
+    """`0E-10` is what Python says of a zero with ten places. One of a thousand places stays short:
+    a number of JSON's may have a million."""
+    said = {"0E-10": "0.0000000000", "-1E-10": "-0.0000000001", "1E+2": "100", "NaN": "NaN"}
+    said |= {"1.50": "1.50", "1E+1000000": "1E+1000000", "1E-1000000": "1E-1000000"}
+    assert {one: json_safe(Decimal(one)) for one in said} == said
+
+
 def test_json_safe_converts_decimal_dates_bytes():
     got = json_safe(
         {

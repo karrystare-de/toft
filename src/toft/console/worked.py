@@ -13,7 +13,7 @@ from collections.abc import Callable
 from typing import Any
 
 from toft.console.screens.fields import invalid
-from toft.core.names import TENANT_NAME
+from toft.core.names import is_tenant_name
 
 
 class Worked:
@@ -31,7 +31,7 @@ class Worked:
         clock. False when it could not be written: the page says it again with what is done next.
         It may wait for a moment."""
         level, at = given.get("level"), given.get("at")
-        if not isinstance(level, str) or TENANT_NAME.fullmatch(level) is None:
+        if not isinstance(level, str) or not is_tenant_name(level):
             raise invalid("`level` is no name of a level", "Reload the page.")
         if type(at) is not int:
             raise invalid("`at` is a time in milliseconds", "Reload the page.")

@@ -20,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Literal
 
-from toft.core.arrow import duration_text, holds, length_text, lengths_said, values
+from toft.core.arrow import decimal_text, duration_text, holds, length_text, lengths_said, values
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -132,7 +132,7 @@ def _said(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, Decimal):
-        return format(value, "f")  # never 0E-10
+        return decimal_text(value)
     if isinstance(value, bytes):
         return "0x" + value.hex()
     if isinstance(value, dict | list):

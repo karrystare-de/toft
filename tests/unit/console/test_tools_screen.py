@@ -87,6 +87,7 @@ def test_what_has_no_form_says_where_it_starts(start, operation, where, how):
         ("dataset.doctor", "S0", "changes", ["--repair"]),
         ("artifacts.views", "S0", "changes", ["ACTION other than list"]),
         ("db.fetch_all", "S0", "changes", ["--to"]),
+        ("storage.lint", "S0", "changes", ["ARGS with --fix"]),
     ],
 )
 def test_what_an_operation_does_is_said_by_one_rule(start, operation, tier, does, changes_with):
@@ -103,6 +104,7 @@ def test_what_an_operation_does_is_said_by_one_rule(start, operation, tier, does
 def test_an_operation_that_only_changes_when_asked_says_by_which_param():
     """Its tier says that it reads. Each param that saves, deletes, repairs or writes is named."""
     changing = {"repair", "write", "to"}
+    passed_on = {"storage.lint": ["ARGS"]}  # words that go to the project's own ruff
     for info in operations():
         if not opens(info.handler):
             continue
@@ -111,7 +113,8 @@ def test_an_operation_that_only_changes_when_asked_says_by_which_param():
             assert said == [], info.name  # its tier says it, or nothing does
             continue
         fields = describe(info.params_cls)
-        assert said == [flag(f) for f in fields if f.name in changing or f.asks_first], info.name
+        by = [flag(f) for f in fields if f.name in changing or f.asks_first]
+        assert said == passed_on.get(info.name, by), info.name
 
 
 def test_a_kit_is_an_operation_with_what_it_is_about(start):

@@ -19,6 +19,7 @@ import pytest
 
 from toft.core.errors import ErrorCategory
 from toft_files import archives, listing, showing
+from toft_files.types.parquet import reader as parquet_reader
 
 from .files_helpers import (
     BROKEN_TARS,
@@ -421,10 +422,11 @@ def test_show_in_a_notebook_keeps_the_preview_on_the_result(s):
 # -- a file made to cost more than it holds, or to say what it is not --------------------------
 
 
-def test_a_parquet_file_that_unpacks_far_past_its_size_has_no_preview(s):
+def test_a_parquet_file_that_unpacks_far_past_its_size_has_no_preview(s, monkeypatch):
     """What a read refuses, show does not open either (`types/parquet`'s rule)."""
     import pyarrow.parquet as pq
 
+    monkeypatch.setattr(parquet_reader, "LARGE", 2**24)
     path = put(s, "bomb.parquet", b"")
     table = pa.table({"v": pa.array(["x" * 2**20] * 200)})
     pq.write_table(table, path, use_dictionary=False, compression="zstd")

@@ -8,7 +8,8 @@ Both read a step's file too, however many rows it has and however wide they are,
 of it at a time (`parquet_reader`).
 
 An interval or a duration is said in one form everywhere rows show (`length_text`,
-`lengths_said`), and a value that Python has no type for is a text there (`values`).
+`lengths_said`), a decimal with its digits (`decimal_text`), and a value that Python has no type for
+is a text there (`values`).
 
 Light: pyarrow is imported when it is used."""
 
@@ -18,6 +19,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import timedelta
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any, BinaryIO
 
 if TYPE_CHECKING:
@@ -142,6 +144,54 @@ def lengths_said(value: Any) -> Any:
     if isinstance(value, list | tuple):
         return [lengths_said(inner) for inner in value]
     return value
+
+
+# -- decimals ------------------------------------------------------------------------------------
+
+_PLACES = 100  # more than a decimal of Arrow has: a number of JSON's may have a million
+
+
+def decimal_text(value: Decimal) -> str:
+    """`value` with its digits: `0.0000000000`, where `str` says `0E-10`. An Oracle NUMBER is a
+    decimal of ten places in toft, so this is what every zero in one is."""
+    if not value.is_finite() or abs(int(value.as_tuple().exponent)) > _PLACES:
+        return str(value)
+    return f"{value:f}"
+
+
+def as_text(value: Any) -> str:
+    """`str(value)`, but for a decimal (`decimal_text`): what `json.dumps` takes as `default`."""
+    return decimal_text(value) if isinstance(value, Decimal) else str(value)
+
+
+def has_exponent(column: pa.Array) -> bool:
+    """Whether Arrow writes one of the decimals of `column` with an exponent (`0E-10`), by
+    Python's rule: of a scale below 0 each, and otherwise one with more than six zeros first."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    type_ = column.type
+    if 0 <= type_.scale <= 6:
+        return False
+    if type_.scale < 0:
+        return column.null_count < len(column)
+    least = pa.scalar(Decimal("0.000001"), pa.decimal256(type_.precision + 6, type_.scale))
+    return bool(pc.any(pc.less(pc.abs(column), least)).as_py())
+
+
+def decimal_texts(column: pa.Array) -> pa.Array:
+    """The text of each decimal of `column`, with its digits (`decimal_text`), where Arrow's cast
+    has `0E-10`. One that comes often is worked out once."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    text = pc.cast(column, pa.large_string())
+    if not has_exponent(column):
+        return text
+    short = pc.match_substring(text, "E")
+    found = pc.filter(text, short).dictionary_encode()
+    digits = [decimal_text(Decimal(one)) for one in found.dictionary.to_pylist()]
+    return pc.replace_with_mask(text, short, pa.array(digits, text.type).take(found.indices))
 
 
 def _signed(n: int, like: int) -> int:

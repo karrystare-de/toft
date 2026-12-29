@@ -1,9 +1,11 @@
 """Parquet files into Arrow, a batch at a time (pyarrow.parquet, imported where it is used).
 
 A small file can declare columns that unpack to gigabytes (a value of 1 MiB in 1,600 rows,
-written without a dictionary, zips to 77 KB): a column chunk over 1 MiB that declares more
-than 100 times its packed size is PARQUET_UNSAFE from the metadata, before a page is read
-(the archives' rule, `listing.expands_too_much`). A batch holds `fetch_size` rows at most,
+written without a dictionary, zips to 77 KB), and a page of it is unpacked whole: a column chunk
+over `LARGE` that declares more than 100 times its packed size is PARQUET_UNSAFE from the
+metadata, before a page is read (the archives' rule, `listing.expands_too_much`). Data does pack
+so well, as an API's answers, so a smaller one is read: toft writes none larger
+(`toft.dispatch.row_files`). A batch holds `fetch_size` rows at most,
 and fewer when the row group's rows are large: as many as BATCH_BYTES holds, by the bytes the
 metadata declares a row, so fetch_one never decodes a whole row group.
 """
@@ -27,6 +29,7 @@ if TYPE_CHECKING:
     import pyarrow.parquet as pq
 
 CODE = "PARQUET_UNREADABLE"
+LARGE = 256 << 20  # what a column chunk may declare, however little it holds
 BATCH_BYTES = 64 << 20  # what one batch may declare, at most (a row larger is one batch)
 
 
@@ -96,14 +99,14 @@ def _refuse_unsafe(metadata: pq.FileMetaData, item: Input) -> None:
         for i in range(row_group.num_columns):
             chunk = row_group.column(i)
             size, packed = chunk.total_uncompressed_size, chunk.total_compressed_size
-            if expands_too_much(size, packed):
+            if size > LARGE and expands_too_much(size, packed):
                 raise HandlerError(
                     ErrorCategory.INVALID_INPUT,
                     "PARQUET_UNSAFE",
                     f"{item.label}: its column `{chunk.path_in_schema}` unpacks to "
                     f"{human_size(size)} from {human_size(packed)}, more than {RATIO} times",
                     "The file expands far more than data does: check that it is the file you "
-                    "meant, or write it again with a dictionary (pyarrow's default).",
+                    "meant, or write it again in smaller row groups (pyarrow's row_group_size).",
                 )
 
 

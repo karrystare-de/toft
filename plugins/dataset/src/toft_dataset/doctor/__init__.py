@@ -14,9 +14,10 @@ with no params, stays offline and starts nothing:
   names a table that is not there (CONTRACT_TARGET_GONE), a contract that can't be read
   (CONTRACT_UNREADABLE), one with a rule that is the same for each row, from before a new one was
   refused (CONTRACT_RULE_CONSTANT). Contracts are never repaired: the user sets them.
-- lake_table artifacts: an archived one whose trash item is gone (ARTIFACT_TRASH_GONE), an
-  active one named after an alias no lake has (ALIAS_ORPHAN, or ALIAS_ORPHAN_AMBIGUOUS when
-  two lakes could be its own: never repaired).
+- lake_table artifacts: an archived one whose trash item is gone (ARTIFACT_TRASH_GONE), or whose
+  table is there again without one (ARTIFACT_STILL_ARCHIVED: a restore was cut short), and an
+  active one named after an alias no lake has (ALIAS_ORPHAN, or ALIAS_ORPHAN_AMBIGUOUS when two
+  lakes could be its own: never repaired).
 One bad entry, table or lake is its own finding, and the doctor goes on with the rest. A lake
 that is no longer listed is in the trash while `storage.trash_list` holds its scope id. Its restore
 brings its tables back to what is kept of them, so nothing is wrong, and nothing of it is repaired:
