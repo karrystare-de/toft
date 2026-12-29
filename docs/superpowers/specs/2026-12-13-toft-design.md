@@ -4377,7 +4377,8 @@ and the end-to-end secret path are Task 17b.
   (`PARAM_NAME_RESERVED`). Reports keep the key `environment`. A tag follows the tenant name
   rule; `vault.edit --tag ''` makes a profile untagged. A new tag never lowers the
   classification: it becomes the stricter of the old one and the new tag's default (pass
-  `--classification` to lower it).
+  `--classification` to lower it). A profile whose name or settings say prod, added without a tag, is
+  told in one line what the tag does, and never refused *(2026-12-29, ticket 99)*.
 - **Operations and tiers.** S0: `show`, `list`, `resolve`, `secret`, `secret_env`. S1: `add`,
   `edit`, `archive`. `resolve`, `secret` and `secret_env` are child-only and hidden.
   `add(name, platform, settings={}, secret=None, tag=None, connector={},

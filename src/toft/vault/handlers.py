@@ -520,6 +520,13 @@ class Add(ProfileHandler):
         if p.secret is None and form["secret"] is not None:
             set_it = profiles.set_secret(p.name)
             notes.append(f"no secret: give one with {set_it} if it needs one")
+        if p.tag is None and (says := profiles.says_production(p.name, profile.settings)):
+            tag_it = f"toft vault edit {p.name} --tag prod"
+            notes.append(
+                f"its {says} says prod, and it has no tag: with {tag_it} the console asks before "
+                "it uses it, its data is confidential, and only a session with --environment prod "
+                "uses it"
+            )
         if notes:
             report["note"] = "; ".join(notes)
         return Outcome(report=report, artifacts=(artifact_id,))

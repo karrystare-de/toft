@@ -77,6 +77,20 @@ def set_settings(name: str, settings: Sequence[str]) -> str:
     return f"toft vault edit {name} {given}"
 
 
+# `erp-prod`, `proddb01`, `production`; no `product`, and none that says it is before or beside it
+_PROD = re.compile(
+    r"(?<!pre)(?<!non)(?<!not)(?<!pre[-_. ])(?<!non[-_. ])(?<!not[-_. ])prod(?!u(?!ction))"
+)
+
+
+def says_production(name: str, settings: Mapping[str, Any]) -> str | None:
+    """What of a profile says that it is of production: its `name`, or the setting that does."""
+    told = {"name": name, **settings}
+    return next(
+        (k for k, v in told.items() if isinstance(v, str) and _PROD.search(v.lower())), None
+    )
+
+
 def check_environment_name(environment: str | None) -> str | None:
     """A profile's environment is an environment name (the tenant name rule); '' or None:
     none, so every session uses it. The CLI's flag is `--tag` (`--environment` is the

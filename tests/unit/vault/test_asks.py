@@ -60,6 +60,7 @@ SHOP = ModuleSpec(
 )
 
 type Cli = Callable[..., tuple[int, str, str]]
+FULL = {"host": "db1", "user": "reader"}
 
 
 @pytest.fixture
@@ -241,3 +242,30 @@ def test_an_import_takes_a_profile_with_a_setting_there_is_not_and_says_so(tmp_p
         again = s.dispatch("vault.import", on_conflict="skip", **given)
         assert ok(again) and again.warnings == ()
         ok(s.dispatch("vault.edit", name="wh", settings={"username": None, "user": "sam"}))
+
+
+@pytest.mark.parametrize(
+    ("name", "settings", "says"),
+    [
+        ("erp-prod", FULL, "name"),
+        ("ERPPROD", FULL, "name"),
+        ("erp", {**FULL, "host": "proddb01"}, "host"),
+        ("erp", {"dsn": "10.0.0.7:1521/erp.PRODUCTION"}, "dsn"),
+    ],
+)
+def test_a_profile_that_says_prod_and_has_no_tag_is_told_what_the_tag_does(s, name, settings, says):
+    given = {"platform": "shopdb", "settings": settings, "secret": SECRET}
+    report = ok(s.dispatch("vault.add", name=name, **given))
+    assert report["environment"] is None  # it is added as it was typed
+    assert f"its {says} says prod, and it has no tag" in report["note"]
+    assert f"toft vault edit {name} --tag prod" in report["note"]
+    assert "proddb01" not in report["note"] and "10.0.0.7" not in report["note"]
+    assert "note" not in ok(s.dispatch("vault.add", name="other", tag="test", **given))
+
+
+@pytest.mark.parametrize(
+    "name", ["products", "reproduce", "pre-prod", "nonprod", "not.prod", "erp"]
+)
+def test_a_name_that_only_looks_so_is_told_nothing(s, name):
+    given = {"platform": "shopdb", "settings": FULL, "secret": SECRET}
+    assert "note" not in ok(s.dispatch("vault.add", name=name, **given))

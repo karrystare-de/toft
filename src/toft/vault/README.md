@@ -137,7 +137,9 @@ A profile's environment is the one session environment that may use it. A profil
 works in every session; `--tag prod` works only in a session opened with `--environment prod`
 (or `toft.init(environment="prod")`, or `TOFT_ENVIRONMENT=prod`). Anywhere else the call is
 refused with `PROFILE_WRONG_ENVIRONMENT` while it is planned, before any runtime starts:
-running against prod is a deliberate choice. A new profile's classification follows its
+running against prod is a deliberate choice. `vault add` never guesses it: a profile whose name or
+settings say prod (`erp-prod`, a host `proddb01`) and that has no tag is added as it is, and the
+report's `note` says what `--tag prod` would change. A new profile's classification follows its
 environment (`VaultConfig.classification_by_environment`: `prod` confidential, `uat` and `dev`
 internal, any other internal) unless `--classification` says otherwise; a new environment
 never lowers it.
