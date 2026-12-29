@@ -41,6 +41,7 @@ from toft.core.paths import (
     LAKE_LOCKS,
     Seen,
     held_open,
+    is_full,
     long_form,
     make_private_folder,
     same_path,
@@ -72,8 +73,6 @@ _REFUSED = frozenset(
 )
 REBUILT = frozenset({".venv", "node_modules", "__pycache__"})  # in a project: its tools make them
 _WINDOWS = sys.platform == "win32"
-_FULL = (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC))
-_NO_ROOM = (39, 112)  # Windows' ERROR_HANDLE_DISK_FULL and ERROR_DISK_FULL
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 # what SQLite's test says, or raises, of a search index; and what it says beside that, as a table of
 # one that is gone leaves its pages to nobody
@@ -95,11 +94,6 @@ def disk_full(what: str, where: str) -> HandlerError:
         f"the disk has no room for {what}",
         f"Free space on the disk that holds {where}, then try again.",
     )
-
-
-def is_full(exc: OSError) -> bool:
-    """Whether `exc` is a disk with no room left (or the user's share of it)."""
-    return exc.errno in _FULL or getattr(exc, "winerror", None) in _NO_ROOM
 
 
 @contextlib.contextmanager

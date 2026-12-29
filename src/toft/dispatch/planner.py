@@ -465,14 +465,14 @@ class Planner:
     def _run_hook(self, handler: type[Handler], params: Params) -> None:
         """Run `handler`'s plan hook. A bug in it (any exception but a HandlerError) becomes
         UNEXPECTED_ERROR naming its type only, as the Dispatcher reports a handler's: its
-        message can hold a secret or a bound value. A path past the system's limit is no bug."""
+        message can hold a secret or a bound value. What the computer refuses is no bug."""
         try:
             handler.plan(params, self)
         except HandlerError:
             raise
         except Exception as exc:
-            if long := files.too_long(exc, f"{handler.name} needs a file that can't be used"):
-                raise long from None
+            if told := files.refused(exc, handler.name):
+                raise told from None
             report = f" with run id {self.run_id}" if self.run_id else ""
             raise HandlerError(
                 ErrorCategory.INTERNAL,
