@@ -107,7 +107,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   `--of ID` says which query the text is for: when that one was renamed or archived, and another has
   its name now, the save is `QUERY_REPLACED` and goes into neither. A fetch takes the same as `--id ID`,
   and runs neither. The console always says it, and which revision it shows as the latest (`--seen 3`): that one
-  runs. `toft runs rerun` leaves both out and runs the latest one; `--rev 3` asks for that one, then too.
+  runs. `toft runs rerun` leaves `--seen` out and runs the latest one; `--rev 3` asks for that one, then too. It
+  keeps the id, so it never runs another query that has the name by now.
 
   ```sh
   toft query save orders --file orders.sql --engine postgres --after 3

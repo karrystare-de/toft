@@ -257,7 +257,7 @@ class RunParams(Params):
             "help": "The pipeline's id, as save and load give it: the run is refused when `name` "
             "is another pipeline's by now.",
             "revision_of": "name",
-            "as_seen": True,
+            "is_id": True,
         },
     )
     seen: int | None = _seen()

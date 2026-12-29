@@ -285,7 +285,7 @@ class Shown(Params):
 
     name: str = "nightly"
     seen: int | None = field(default=None, metadata={"as_seen": True})
-    id: str | None = field(default=None, metadata={"as_seen": True})
+    id: str | None = field(default=None, metadata={"revision_of": "name", "is_id": True})
     to_name: str | None = None
     since: str | None = field(default=None, metadata={"day_words": "today"})
     today: str | None = None
@@ -311,6 +311,22 @@ def pair(s, home, monkeypatch) -> Callable[..., bool]:
 def test_what_its_caller_saw_makes_no_other_call(pair, then):
     """A page sends the revision that it shows, a terminal none: one that was mended has another."""
     assert pair({"name": "nightly", "seen": 3, "id": "01"}, {"name": "nightly", **then})
+
+
+@pytest.mark.parametrize(
+    ("first", "then", "same"),
+    [
+        (("nightly", "01"), ("nightly", "02"), False),  # renamed, and another one has the name
+        (("nightly", "01"), ("nightly_old", "01"), True),  # renamed, and run under its new name
+        (("nightly", "01"), ("weekly", None), False),
+        (("nightly", None), ("weekly", "01"), False),
+        (("nightly", None), ("nightly", "01"), True),  # a terminal's, by name alone
+    ],
+)
+def test_the_id_says_which_one_a_call_was_of_and_the_name_where_one_has_none(
+    pair, first, then, same
+):
+    assert pair(*({"name": name, "id": id_} for name, id_ in (first, then))) is same
 
 
 def test_a_call_that_is_another_one_is_so_whatever_its_caller_saw(pair):

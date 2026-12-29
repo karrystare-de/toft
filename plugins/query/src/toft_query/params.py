@@ -382,7 +382,7 @@ class FetchParams(Params):
             "help": "The query's id, as save and show give it: the run is refused when `name` is "
             "another query's by now.",
             "revision_of": "name",
-            "as_seen": True,
+            "is_id": True,
         },
     )
     seen: int | None = _seen()

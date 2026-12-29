@@ -20,6 +20,7 @@ from toft.core.kept import (
     as_seen,
     dates_in,
     holds_back,
+    id_of,
     of_no_day,
     read_back,
     with_words,
@@ -169,15 +170,17 @@ class Shown(Params):
     name: str
     rev: int | None = None
     seen: int | None = field(default=None, metadata={"as_seen": True})
-    id: str | None = field(default=None, metadata={"as_seen": True})
+    id: str | None = field(default=None, metadata={"revision_of": "name", "is_id": True})
 
 
 def test_what_a_caller_saw_is_no_part_of_what_it_asked_for():
-    """So the call is another day's too, once what it saw then is there no more."""
+    """So the call is another day's too, once what it saw then is there no more. The id says which
+    thing was meant, and does not get old: made again, the call is of that one or refused."""
     kept = read_back(Shown, {"name": "orders", "rev": 1, "seen": 3, "id": "01ABC"})
-    assert kept == Kept(params={"name": "orders", "rev": 1})
-    assert read_back(Shown, {"name": "orders", "rev": 1}) == kept
-    assert as_seen(Shown) == ("seen", "id") and as_seen(Call) == ()
+    assert kept == Kept(params={"name": "orders", "rev": 1, "id": "01ABC"})
+    assert read_back(Shown, {"name": "orders", "rev": 1, "id": "01ABC"}) == kept
+    assert as_seen(Shown) == ("seen",) and as_seen(Call) == ()
+    assert id_of(Shown) == ("id", "name") and id_of(Call) is None
 
 
 # -- date words ------------------------------------------------------------------------------------

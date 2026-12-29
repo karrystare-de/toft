@@ -89,6 +89,17 @@ def test_the_revision_its_caller_saw_runs_and_is_no_part_of_the_call(s, local, v
     assert "`rev`" in why.message and "`seen`" in why.message
 
 
+def test_a_fetch_made_again_never_runs_another_query_that_has_the_name_by_now(s, local):
+    """As the page's Re-run: a run of the page says which query it was of."""
+    mine = save(s, sql="SELECT 1 AS n")["id"]
+    first = s.dispatch("query.fetch_all", name="orders", profile=local, id=mine, seen=1)
+    save(s, sql="SELECT 2 AS n")
+    assert s.dispatch("runs.rerun", run_id=first.run_id).value.to_pylist() == [{"n": 2}]
+    ok(s.dispatch("query.rename", name="orders", to="older"))
+    save(s, sql="SELECT 3 AS n")
+    refused(s.dispatch("runs.rerun", run_id=first.run_id), "QUERY_REPLACED")
+
+
 def test_fetch_all_stops_at_max_rows_and_says_what_to_do_with_a_saved_query(s, local):
     save(s)
     got = s.dispatch(

@@ -745,7 +745,8 @@ toft code a module or plugin may import.
     pipeline's document *(2026-12-29, ticket 99)*), `complete` (`"profile"`, `"scope"`, `"operation"`: what the shell completes, and
     `"profile"` is also planned automatically), `offers` (beside `complete`: the type of name that a
     question, Tab and a form list for it, as the call takes only those: what is in the trash, say, or
-    what runs *(2026-12-29, ticket 99)*), `as_seen` (what the caller saw of the thing it names, so that
+    what runs *(2026-12-29, ticket 99)*), `is_id` (the id of the thing that the call names: which one is
+    meant, whatever it is called by now), `as_seen` (what the caller saw of the thing it names, so that
     nothing else runs in its place: no part of what was asked for *(2026-12-29, ticket 99)*), `params_of` (a dict of another operation's
     params) and, in kits, `file`.
   - `parse(cls, raw: Mapping) -> Params` refuses unknown, missing and wrongly typed keys with
@@ -2221,7 +2222,8 @@ after it.
   for good ("Quality of life"). It has the day of the run it repeats, for each date word; a
   record with a word and no day asks for the day, as today's would be a guess *(ticket 128)*. What its caller
   saw of the thing is not taken over (`as_seen`): a pipeline's run made again runs the latest revision of now, unless
-  one was asked for (`rev`) *(2026-12-29, ticket 99)*.
+  one was asked for (`rev`). Which thing it was of is (`is_id`): when another has the name by now, the call is refused
+  *(2026-12-29, ticket 99)*.
   The console's **Change and run again** *(ticket 127)* always opens that form, filled in, and starts
   nothing by itself *(call)*: it stands beside Re-run and at each of an operation's last runs, with no
   key of its own. It can't be pressed where Re-run can't.
@@ -2250,7 +2252,8 @@ after it.
   look since a moment, for Today) *(ticket 60)* and `runs.log_find` (the next line of a log that
   has some words) *(ticket 127)*. A failure ran well since when a later run of the same call did.
   What the callers saw is no part of it (`as_seen`), so a pipeline or a query that was mended and run from its page
-  counts. In another environment it is another call; a relative path may be another file's; a file that is
+  counts. Two calls with the same id are of the same thing, and with two ids of two; where one has none, as in a
+  terminal, the name decides (`is_id`). In another environment it is another call; a relative path may be another file's; a file that is
   named by the day (`{date}`) is another one the next day, unless the call has a day of its own; and a cursor's run is
   the call of the query that handed it its SQL *(2026-12-29, ticket 99)*. Two calls of which history keeps a value back may be two; a field that was given nothing
   (`<0 not recorded>`) keeps nothing back, so a pipeline without variables that went well the next
@@ -8199,8 +8202,8 @@ in the pipeline's own runtime *(owner)*.
   name that is another pipeline's by now is `PIPELINE_RENAMED` and is not run *(ticket 85)*.
 - **`seen`** is the latest revision as the caller saw it, which the console and `p.run()` send: that one
   runs, also when another was saved since. `rev` says which one is asked for, and stands alone. `query.fetch_*` take
-  the same. Neither `id` nor `seen` is a part of the call: `runs.rerun`, a preset and "ran well since" leave them out
-  (`as_seen`). A change has no such param: what it is refused by (`after`, `base`, `expected`) holds when it is made
+  the same. `seen` is no part of the call: `runs.rerun`, a preset and "ran well since" leave it out
+  (`as_seen`). `id` is: it never gets old, so a call made again is refused as this one is. A change has no such param: what it is refused by (`after`, `base`, `expected`) holds when it is made
   again too, as it would undo what came in between *(call, 2026-12-29, ticket 99)*.
 - **A dry run stays S1** *(owner)*: it is a flag on `pipeline.run`, not an operation of its
   own, so an archived tenant refuses it like any run.

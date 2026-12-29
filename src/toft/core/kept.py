@@ -161,6 +161,17 @@ def as_seen(cls: type[Params]) -> tuple[str, ...]:
     return tuple(f.name for f in dataclasses.fields(cls) if f.metadata.get("as_seen"))
 
 
+def id_of(cls: type[Params]) -> tuple[str, str] | None:
+    """The field of `cls` that says by its id which thing the call names (`is_id`), and the field
+    that names it; None: there is none."""
+    of = ((f.name, f.metadata["revision_of"]) for f in dataclasses.fields(cls) if _is_id(f))
+    return next(of, None)
+
+
+def _is_id(f: dataclasses.Field[Any]) -> bool:
+    return bool(f.metadata.get("is_id"))
+
+
 def _is_too_long(record: Mapping[str, Any]) -> bool:
     """Whether it says only how long the params were, as they were too long to be kept."""
     return record.get("truncated") is True and record.keys() == {"truncated", "bytes"}
