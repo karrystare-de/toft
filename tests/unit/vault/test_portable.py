@@ -161,7 +161,7 @@ def test_a_short_or_foreign_blob_is_no_export(fast_kdf):
 def test_without_cryptography_it_says_how_to_install_it(monkeypatch, fast_kdf):
     monkeypatch.setitem(sys.modules, "cryptography.hazmat.primitives.ciphers.aead", None)
     e = refused("NOT_INSTALLED", portable.seal, PLAINTEXT, PASSPHRASE)
-    assert e.hint == "Run: uv sync --extra main"
+    assert e.hint == "In toft's checkout, run: uv sync --all-packages --extra all"
 
 
 # -- the document ------------------------------------------------------------------------------

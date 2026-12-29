@@ -337,7 +337,7 @@ def test_loading_gives_the_document_that_was_saved(s):
 
 def test_an_unknown_name_is_refused_with_the_close_one(s):
     error = refused(load(s), "PIPELINE_NOT_FOUND")  # nothing was ever saved here
-    assert "toft artifacts find --type pipeline" in error.hint
+    assert "toft pipeline list" in error.hint
     save(s, "orders_daily")
     save(s, "customers")
     for operation, more in (("load", {}), ("show", {}), ("diff", {"a": 1, "b": 2})):
@@ -347,16 +347,11 @@ def test_an_unknown_name_is_refused_with_the_close_one(s):
         assert "Did you mean `orders_daily`?" in error.hint and "customers" not in error.hint
 
 
-def test_an_unknown_name_says_how_to_list_the_level_it_was_looked_for_at(s, personal):
+def test_an_unknown_name_says_how_to_list_what_there_is_at_either_level(s, personal):
     save(s)
-    lists = "List them: toft artifacts find --type pipeline"
-    for session, name, hint in (
-        (s, "zzz", lists),
-        (s, "personal:zzz", f"{lists} --name personal:"),
-        (personal, "zzz", lists),
-        (personal, "personal:zzz", lists),  # its own level: the command there needs no prefix
-    ):
-        assert refused(load(session, name), "PIPELINE_NOT_FOUND").hint == hint
+    for session, name in ((s, "zzz"), (s, "personal:zzz"), (personal, "zzz")):
+        error = refused(load(session, name), "PIPELINE_NOT_FOUND")
+        assert error.hint == "List them: toft pipeline list"
 
 
 @pytest.mark.parametrize("rev", [0, -1, 4, 2**70])

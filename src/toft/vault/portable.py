@@ -34,6 +34,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from toft.core.checkout import INSTALL
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.vault.catalog import Profile
@@ -52,7 +53,6 @@ KEY_BYTES = 32  # AES-256
 TAG_BYTES = 16
 MAX_IMPORT_BYTES = 10 * 1024 * 1024  # main's cap on an import
 
-_INSTALL = "Run: uv sync --extra main"
 _READS = (
     f"This toft reads schema {SCHEMA_VERSION} (encrypted, from toft vault export) and "
     f"schema {OLD_SCHEMA_VERSION} (main's old metadata-only export, plain JSON)."
@@ -147,7 +147,7 @@ def _aesgcm() -> Any:
             ErrorCategory.UNSUPPORTED,
             "NOT_INSTALLED",
             "cryptography is not installed, so the vault cannot encrypt or decrypt an export",
-            _INSTALL,
+            INSTALL,
         ) from None
     return AESGCM
 

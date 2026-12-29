@@ -44,8 +44,8 @@ class DoctorParams(Params):
     name: str | None = field(
         default=None,
         metadata={
-            "help": "A runtime to run the worker's doctor in (its imports and versions, under "
-            "a use lock). Default: look over every runtime and the package store.",
+            "help": "A runtime to look into: whether its packages import, and have main's "
+            "versions. Default: look over every runtime and the package store.",
             "positional": True,
             "complete": ARTIFACT_TYPE,
         },

@@ -113,16 +113,13 @@ type Found = tuple[list[NamedArtifact], tuple[Issue, ...]]
 class NamedArtifacts:
     """The artifacts of `type` a handler reaches from its call's level. `code` is the refusal
     of a name that is none (QUERY_NOT_FOUND), and `listing` the command that lists them.
-    `quiet`: finding them leaves no run, for an operation that is not recorded itself.
-    `personal_listing`: the command that lists personal's from a tenant, when `listing` lists the
-    call's own level alone."""
+    `quiet`: finding them leaves no run, for an operation that is not recorded itself."""
 
     context: HandlerContext
     type: str
     code: str
     listing: str
     quiet: bool = False
-    personal_listing: str | None = None
 
     @property
     def from_tenant(self) -> bool:
@@ -287,10 +284,9 @@ class NamedArtifacts:
         else:
             near = did_you_mean(name.shown, [n.shown for n in self._names(personal=name.personal)])
         where = "in personal" if name.personal else "here"
-        listing = (name.personal and self.personal_listing) or self.listing
         return self.not_found(
             f"there is no {self.type} `{name.shown}` {where}",
-            f"{near} List them: {listing}".lstrip(),
+            f"{near} List them: {self.listing}".lstrip(),
         )
 
     def _names(self, *, personal: bool) -> list[LevelName]:

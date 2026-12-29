@@ -10,21 +10,17 @@ A call that takes a profile (`--profile erp`) gets it through the planner: in ma
 planner asks the vault for the profile and its secret and puts both in the call's ticket, so
 the runtime that runs the call has neither a vault nor a keyring.
 
-The examples use `oracle`, which comes with the db plugin, a later ticket: until then no
-installed plugin provides it, and `vault add` refuses it with `PROFILE_PLATFORM_UNOWNED`,
-which lists the platforms there are. The `echo` test plugin provides `echo`.
-
 ```sh
-uv run toft vault add erp --platform oracle --settings host=db1 --settings service=ERP \
+toft vault add erp --platform oracle --settings host=db1 --settings service=ERP \
     --tag prod --secret -          # - types the secret hidden; a terminal asks for it anyway
-uv run toft vault list             # platform, environment, classification, has_secret
-uv run toft vault show erp         # never the secret: only has_secret
-uv run toft vault edit erp --settings host=db2 --settings old_key=null   # null removes one
-uv run toft vault edit erp --secret -                                    # a new secret
-uv run toft --environment prod vault test erp   # its plugin connects, in a prod session
-uv run toft vault copy erp         # its secret on the clipboard for 30 seconds, shown nowhere
-uv run toft vault archive erp      # no call can use it; the name is free again. A terminal says what names it, and asks
-uv run toft vault doctor           # what is wrong, each with the command that fixes it
+toft vault list             # platform, environment, classification, has_secret
+toft vault show erp         # never the secret: only has_secret
+toft vault edit erp --settings host=db2 --settings old_key=null   # null removes one
+toft vault edit erp --secret -                                    # a new secret
+toft --environment prod vault test erp   # its plugin connects, in a prod session
+toft vault copy erp         # its secret on the clipboard for 30 seconds, shown nowhere
+toft vault archive erp      # no call can use it; the name is free again. A terminal says what names it, and asks
+toft vault doctor           # what is wrong, each with the command that fixes it
 ```
 
 In Python: `s.vault.add(name="erp", platform="oracle", settings={"host": "db1"},
@@ -44,7 +40,7 @@ Python keyword). Every command takes `--json`.
 | `copy PROFILE` | S1 | Put its secret on the clipboard for 30 seconds, and show it nowhere (see "Copy without showing"). |
 | `export --path FILE` | S1 | Write the active profiles, with their secrets, to a new file encrypted with a passphrase. |
 | `import --path FILE` | S1 | Read an export back, in this tenant or another. |
-| `doctor` | S0 | Test that the profiles are healthy; `toft doctor` runs it with every module's doctor. |
+| `doctor` | S0 | List what is wrong with the profiles and the secret store; `toft doctor` runs it with every module's doctor. |
 
 `resolve`, `secret`, `secret_env` and `restore_secrets` are hidden and child-only (`CHILD_ONLY` at the top
 level, and through the session's own `session_call` too: only a module's handler asks them),
@@ -134,7 +130,7 @@ nothing reads an archived profile's secret again, so nothing makes that profile,
 archived anyway and the warning `SECRET_NOT_DELETED` names the entry to remove with your
 keyring's tool.
 
-- The keyring comes with main's extra (`uv sync --extra main`); only
+- The keyring comes with toft's install (`uv sync --all-packages --extra all`); only
   `vault/types/keyring/` imports it, when a secret is first read or kept.
 - macOS: Keychain grants access to the Python binary that stored the item. Recreating
   `.venv` changes that binary, so the next read asks for permission once.
@@ -159,7 +155,7 @@ keyring's tool.
 - Any error the keyring raises (a locked keyring, or Credential Manager's own errors) is
   `KEYRING_UNAVAILABLE`, naming the error's type only, and `vault doctor` reports it as one
   finding.
-- Tests never touch the real keychain: the root `conftest.py` points keyring at its fail
+- Tests never touch the real OS keyring: the root `conftest.py` points keyring at its fail
   backend, and `toft.testing.inline_session` gives the vault a `MemorySecrets`
   (`VaultConfig.secret_store`).
 
@@ -232,9 +228,9 @@ a call instead.
 ## Export and import
 
 ```sh
-uv run toft vault export --path ~/acme.tftvault       # asks for a passphrase twice, hidden
-uv run toft --tenant other vault import --path ~/acme.tftvault --dry-run
-uv run toft --tenant other vault import --path ~/acme.tftvault --on-conflict rename
+toft vault export --path ~/acme.tftvault       # asks for a passphrase twice, hidden
+toft --tenant other vault import --path ~/acme.tftvault --dry-run
+toft --tenant other vault import --path ~/acme.tftvault --on-conflict rename
 ```
 
 **Export** writes every active profile, with its secret, to a **new** file: it never replaces

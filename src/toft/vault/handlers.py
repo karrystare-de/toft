@@ -48,11 +48,11 @@ _SECRET_HELP = "Its secret (password, token), kept in the OS keyring, never in a
 # flag, the session's own (the design, "Settled when it was built (Task 17a)")
 _TAG_HELP = (
     "The environment it belongs to, e.g. prod: only a session with that environment "
-    "(--environment prod) uses it. None: every session."
+    "(--environment prod) uses it. Without one, every session does."
 )
 # the refusal a secret in its own field puts right: a form shows it there
 _SECRET_CODES = ("SECRET_IN_SETTINGS",)
-_CLASS_HELP = "Its data level: public, internal, confidential or restricted."
+_CLASS_HELP = "How sensitive its data is: public, internal, confidential or restricted."
 
 
 # -- params -----------------------------------------------------------------------------------
@@ -91,7 +91,8 @@ class AddParams(Params):
     )
     platform: str = field(
         metadata={
-            "help": "Its platform, e.g. oracle: the plugin that provides it tests --connector.",
+            "help": "What it is for: oracle, postgres, sqlite, http, sftp, owa or ews, or a kit "
+            "with settings or a secret, such as pdftools. Tab lists them.",
             "complete": "platform",
         }
     )
@@ -498,8 +499,7 @@ class Add(ProfileHandler):
 
 
 class Edit(ProfileHandler):
-    """Change a profile: its settings, connector values, secret, environment or
-    classification."""
+    """Change a profile's settings, connector values, secret, environment or classification."""
 
     name = "vault.edit"
     asks_first = (
@@ -613,8 +613,7 @@ class Show(ProfileHandler):
 
 
 class ListProfiles(VaultHandler):
-    """List the active profiles: platform, environment, classification and whether each has a
-    secret."""
+    """List the profiles: platform, environment, classification, and whether each has a secret."""
 
     name = "vault.list"
     params_cls = ListParams
@@ -653,8 +652,9 @@ class ListProfiles(VaultHandler):
 
 
 class Archive(ProfileHandler):
-    """Archive a profile: no call can use it, its name is free again, and its secret leaves
-    the OS keyring."""
+    """Archive a profile: no call can use it, and its secret is deleted from the OS keyring.
+
+    Its name is free again."""
 
     name = "vault.archive"
     params_cls = ArchiveParams

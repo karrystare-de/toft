@@ -226,8 +226,8 @@ class RunParams(Params):
     allow_classification: Classification | None = field(
         default=None,
         metadata={
-            "help": "Let this one run write rows of up to this level into a lake that holds less "
-            "strict ones. A saved pipeline can't say it."
+            "help": "Let this one run write rows of up to this classification into a lake that "
+            "holds less strict ones. A saved pipeline can't say it."
         },
     )
     id: str | None = field(

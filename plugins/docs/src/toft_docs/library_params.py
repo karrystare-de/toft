@@ -18,8 +18,7 @@ TITLE_HELP = "Its title: one line, that of no other library file here, but for o
 SOURCE_HELP = "Where it came from: an address, a book, who sent it."
 
 FILE: dict[str, Any] = {
-    "help": "A library file: its title in any case, its id, or @last. From a tenant, "
-    "personal:TITLE is one of personal's, to read.",
+    "help": "A library file: its title in any case, its id, or @last.",
     "positional": True,
     "complete": LIBRARY_FILE,
     "unrecorded": True,
@@ -67,6 +66,14 @@ def _confirm() -> Any:
 @dataclass(frozen=True, kw_only=True)
 class LibraryParams(Params):
     file: str = field(metadata=FILE)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReadLibraryParams(LibraryParams):
+    file: str = field(
+        metadata=FILE
+        | {"help": f"{FILE['help']} From a tenant, personal:TITLE is one of personal's."}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -210,7 +217,8 @@ class LibraryListParams(Params):
 class LibraryRenameParams(LibraryParams):
     to: str = field(
         metadata={
-            "help": f"The new title. {TITLE_HELP}",
+            "help": "The new title: one line, that of no other library file here, but for one in "
+            "the trash.",
             "positional": True,
             "unrecorded": True,
         }

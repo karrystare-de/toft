@@ -271,7 +271,7 @@ const notes = (one: { id: string; document: string | null; on: string | null; se
       <label v-if="inTenant" class="check"><input type="checkbox" :checked="withPersonal" @change="pick({ personal: withPersonal ? 'no' : '' })"><span class="kind-dot is-personals" /><ShapeIcon shape="lock" />Personal’s, read-only</label>
     </div>
     <template v-if="here">
-      <EmptyState v-if="!entries.length && !tasks.length" :title="here.entries.length || here.tasks.length ? `Nothing of ${name}’s own in this ${month ? 'month' : 'week'}.` : `Nothing in this ${month ? 'month' : 'week'} yet.`">
+      <EmptyState v-if="!entries.length && !tasks.length" :title="here.entries.length || here.tasks.length ? `Nothing of ${name}’s own in this ${month ? 'month' : 'week'}` : `Nothing in this ${month ? 'month' : 'week'} yet`">
         <span v-if="!stopped">Add an entry, or bring some in from an <code>.ics</code> file.</span>
       </EmptyState>
       <MonthGrid v-if="month" :level="level" :month="month" :weeks="weeks" :entries="entries" :tasks="tasks" :today="today" @open="openEntry" @week="goTo" />

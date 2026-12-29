@@ -602,8 +602,8 @@ def test_each_verbs_help_starts_with_what_it_does_then_the_sources():
 
     one, many, every = Documented.verbs()
     assert one.__doc__.startswith("Fetch the first row") and "Plain rows." in one.__doc__
-    assert many.__doc__.startswith("Open a cursor")
-    assert every.__doc__.startswith("Fetch every row")
+    assert many.__doc__.startswith("Fetch the rows in batches")
+    assert every.__doc__.startswith("Fetch all rows")
     assert (one.name, many.name, every.name) == (
         "plain.fetch_one",
         "plain.fetch_many",

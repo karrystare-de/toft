@@ -185,6 +185,17 @@ describe('it says', () => {
     expect(right[0]).toContain('Open sessions')
     expect(right[1]).not.toEqual(left[1])
   })
+  it.each(addresses)('no way to a thing that is not there, on a page with nothing in it: $address', async ({ address }) => {
+    const page = await there({ name: address, address, answers: {}, go: () => undefined })
+    const ways = keysNow().filter(({ name }) => name !== 'On every page').flatMap(({ lines }) => lines).filter(({ does }) => /^(To|Into) /.test(does))
+    const nowhere: string[] = []
+    for (const { does, keys } of ways) {
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      await page.press(keys)
+      if (document.activeElement === document.body) nowhere.push(does)
+    }
+    expect(nowhere).toEqual([])
+  })
 
   it.each([...addresses.map((one) => ({ ...one, name: one.address, go: () => undefined })), ...FURTHER])('the key of each button that can be pressed, and of none that can’t, and Ctrl+K has the same: $name', async (state) => {
     const page = await there(state)

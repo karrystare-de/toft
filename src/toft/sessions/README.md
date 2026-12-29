@@ -199,7 +199,7 @@ its kernels to the environment it ran in), else none. Unlike `TOFT_TENANT` it ho
 `toft.use(environment="prod")` changes the environment at any time; the name follows the
 tenant name rule (`INVALID_NAME` otherwise). The session's handlers start again for it, so
 nothing opened for the old environment is used for the new one. A session with no
-environment resolves only untagged profiles (ticket 19).
+environment resolves only profiles that have none.
 
 ## Personal
 
@@ -215,7 +215,7 @@ toft.personal.sessions.list()  # reads personal's sessions catalog
   a handler opens it: SQLite refuses every write (`CATALOG_READ_ONLY`), a catalog personal
   does not have yet is `CATALOG_MISSING`, and one an older toft wrote is `CATALOG_OUTDATED`
   until a personal session opens it. Only `-wal` and `-shm` files may appear beside it.
-  Storage refuses writes into personal's files (ticket 10).
+  Storage refuses writes into personal's files.
 - Its `S1` and `S2` operations are refused with `PERSONAL_READ_ONLY`, a child call's too. The
   hint: change it in a personal session, `toft.init(tenant="personal")` in a new kernel, or
   promote what you wrote (code, a query, a document) from the tenant.

@@ -182,7 +182,7 @@ const LATER = [...FROM, 'close'] // the groups that come after the others
 let moved = 0 // when one of them came to stand where something else was before
 watch([standing, close], () => { moved = performance.now() })
 const groups = computed<Group[]>(() => (close.value.length
-  ? [{ name: 'Called nearly so', picks: close.value.map((hit) => ({ ...artifactPick('close', hit), quiet: true })) }]
+  ? [{ name: 'Similar names', picks: close.value.map((hit) => ({ ...artifactPick('close', hit), quiet: true })) }]
   : there.value))
 /** What is slow, in words: said once the others had their time, or while nothing else is there. */
 const stillIn = computed(() => (!seeking.value || waiting.value || (!isLate.value && shown.value.length) ? '' : inWords(FROM.filter((from) => !deeper.isWhole(from)))))

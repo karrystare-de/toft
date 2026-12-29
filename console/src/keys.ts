@@ -200,10 +200,10 @@ export function useKey(act: () => Act | undefined, run: Run, { enabled = () => t
 }
 type Filter = () => HTMLInputElement | null | undefined
 const filters = shallowReactive(new Set<Filter>())
-/** The key to a page's list filter (`box`), while there is one. The arrows go from it to the rows
- * (`rows.ts`). */
+/** The key to a page's list filter (`box`), while there is one: a page with an empty list has none. The
+ * arrows go from it to the rows (`rows.ts`). */
 export function useFilterKey(box: Filter, when: () => boolean = () => true): void {
-  useKey(() => (when() ? 'filter' : undefined), () => box()?.focus(), { does: () => (focusedNow() === box() ? '' : 'To the filter') })
+  useKey(() => (when() ? 'filter' : undefined), () => box()?.focus(), { does: () => (focusedNow() === box() ? '' : 'To the filter'), enabled: () => !!box() })
   filters.add(box)
   onBeforeUnmount(() => filters.delete(box))
 }

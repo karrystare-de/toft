@@ -195,7 +195,7 @@ describe('looks into more than names', () => {
     const page = await search('slaes', { [`${LEVEL}/search`]: { artifacts: [], more: false }, [`${LEVEL}/search/closest`]: closest })
     await later(1000)
     expect(page.the('.empty', '').textContent).toContain('Nothing at acme contains “slaes”')
-    expect(page.the('.empty', '').textContent).toContain('Called nearly so')
+    expect(page.the('.empty', '').textContent).toContain('Similar names')
     expect(page.the('.empty a', 'sales').getAttribute('href')).toBe('/l/acme/storage/scopes/sales')
   })
   it('back gives all of it at once', async () => {

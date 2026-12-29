@@ -107,7 +107,7 @@ def test_a_first_party_plugin_that_is_not_installed_says_how_to_install_it(unrea
     with pytest.raises(HandlerError) as e:
         modules.MODULES  # noqa: B018 - reading it imports the plugins
     assert e.value.code == "NOT_INSTALLED" and "toft-nosuch" in e.value.message
-    assert "uv sync --extra main" in e.value.hint
+    assert "uv sync --all-packages --extra all" in e.value.hint
     assert e.value.__cause__ is None and e.value.__context__ is None  # nothing chained
 
 

@@ -4,6 +4,7 @@ import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { headsOf, isLong, type Outlined, partAt, readAs } from '../src/editor/heads'
 import { partsOf } from '../src/editor/sections'
+import { keysNow } from '../src/keys'
 import { keepers } from '../src/screens/documents/keeper'
 import { beside } from '../src/tabs'
 import { REAL } from './answers'
@@ -195,6 +196,7 @@ describe('beside a document', () => {
     await other.press('Alt+Q')
     expect(other.the('.document-panel', '').textContent).toContain('A line that begins with # and a space is one')
     expect(other.all('[aria-label="To a heading"]')).toHaveLength(0)
+    expect(JSON.stringify(keysNow())).not.toContain('To a heading') // its key would go nowhere
   })
   it('two of the same words are two, and each goes to its own', async () => {
     const page = await shown('# A\n\n## Why\n\n# B\n\n## Why\n\nEnd.\n')

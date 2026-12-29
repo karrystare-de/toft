@@ -18,6 +18,7 @@ from pathlib import PurePath
 from typing import Any
 
 from toft.contracts import Issue
+from toft.core.checkout import INSTALL
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.redact import redact
 from toft.dispatch.files import disk_full
@@ -181,7 +182,7 @@ def failure(shape: Shape, exc: Any, *, profile: bool, said: bool = True) -> Hand
 def _install(kit: Kit) -> str:
     """How a kit gets its packages back, where it runs."""
     if kit.runs_in == "main":
-        return "Install main's packages again: uv sync --extra main"
+        return INSTALL
     return "Build the runtime it ran in again: toft runtimes reset"
 
 

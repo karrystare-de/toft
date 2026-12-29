@@ -245,7 +245,7 @@ const said = computed(() => {
           </template>
           <EmptyState v-if="isNothing" :title="filtered && everything.length ? 'Nothing matches with these filters' : `Nothing ${isLess ? 'that could be looked into ' : ''}at ${name} contains “${visible(looked)}”`">
             <span>{{ filtered && everything.length ? 'Clear them to see what matches without.' : 'Try part of a name, a tag, a word of a document or of a query’s SQL, or another level.' }}</span>
-            <span v-if="close.length">Called nearly so: <template v-for="(near, at) in close" :key="near.id">{{ at ? ', ' : '' }}<RouterLink :to="placeOfHit(props.level, near)">{{ visible(near.name) }}</RouterLink></template></span>
+            <span v-if="close.length">Similar names: <template v-for="(near, at) in close" :key="near.id">{{ at ? ', ' : '' }}<RouterLink :to="placeOfHit(props.level, near)">{{ visible(near.name) }}</RouterLink></template></span>
           </EmptyState>
           <p v-if="asOf" class="muted small"><TimedWords :text="asOf" /></p>
           <p v-if="isMore && !waiting" class="muted" data-rest>The best {{ shown }} are shown: another word, or a filter, narrows them.</p>

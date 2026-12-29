@@ -11,7 +11,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import Outcome, Request
 from toft_docs.library import WORDS, LibraryFile, LibraryRead, Shelf
-from toft_docs.library_params import LibraryParams
+from toft_docs.library_params import ReadLibraryParams
 from toft_docs.library_types import HEAD, Decoded, FileType, text_in, type_of
 
 SHOWN = 1024 * 1024  # bytes of a text that are read to show it
@@ -41,9 +41,9 @@ class LibraryOpen(_Reading):
     """Give a library file's own file, to read, with what its first bytes say it is."""
 
     name = "docs.library_open"
-    params_cls = LibraryParams
+    params_cls = ReadLibraryParams
 
-    def on_handle(self, request: Request[LibraryParams]) -> Outcome:
+    def on_handle(self, request: Request[ReadLibraryParams]) -> Outcome:
         found, file = self.there(request.params.file)
         type_ = type_of(head_of(file))
         report = {
@@ -60,9 +60,9 @@ class LibraryText(_Reading):
     """Give the start of a library file that is a text, line by line."""
 
     name = "docs.library_text"
-    params_cls = LibraryParams
+    params_cls = ReadLibraryParams
 
-    def on_handle(self, request: Request[LibraryParams]) -> Outcome:
+    def on_handle(self, request: Request[ReadLibraryParams]) -> Outcome:
         _, file = self.there(request.params.file)
         size, data = file.stat().st_size, head_of(file, SHOWN)
         said = decoded(data, type_of(data[:HEAD]))

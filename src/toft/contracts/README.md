@@ -1,5 +1,7 @@
 # contracts: the shapes toft writes down and reads back
 
+For whoever builds toft or a plugin of it; to use toft you need none of this.
+
 `toft.contracts` is one of the three core packages (with `toft.core` and `toft.dispatch`):
 the only toft code a module or plugin may import. It holds the versioned shapes toft writes down
 and reads back: the result each call returns, kept in run history and read by the CLI and the

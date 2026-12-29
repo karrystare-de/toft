@@ -100,7 +100,7 @@ class CopyInParams(Params):
     )
     allow_classification: Classification | None = field(
         default=None,
-        metadata={"help": "Copy data up to this level into a scope that holds less, once."},
+        metadata={"help": "Copy data up to this classification into a laxer scope, once."},
     )
     if_exists: IfExists = field(
         default="fail",

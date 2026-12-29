@@ -1,5 +1,7 @@
 # core: errors, params, configs, catalogs and tenants
 
+For whoever builds toft or a plugin of it; to use toft you need none of this.
+
 `toft.core` is one of the three core packages (with `toft.dispatch` and `toft.contracts`): the
 only toft code a module or plugin may import. This README covers the parts every operation
 uses to take its input and to fail well, the catalog a module keeps its records in, and the
@@ -1069,7 +1071,7 @@ which come next.
 
 ### Arithmetic
 
-`+ - * /` *(owner, 2026-12-23)* bind as they do in Python and in school: `a - (b - c)` and
+`+ - * /` bind as they do in Python and in school: `a - (b - c)` and
 `a - b - c` are two calculations. The types are DuckDB's, and what goes wrong is an error, never
 another number. A call gives what DuckDB gives, so `cast('2026-03-01 11:30 PM', 'timestamp')`
 drops the `PM`, and an offset too: use a pipeline's `cast` step for text like it.

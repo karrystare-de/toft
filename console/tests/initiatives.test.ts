@@ -94,7 +94,7 @@ describe('the list', () => {
     await page.click(page.the('.choice', 'Paused').querySelector('input') as HTMLElement)
     expect(groups(page)).toEqual({ Paused: ['Audit'] })
     await page.click(page.the('.choice', 'Dropped').querySelector('input') as HTMLElement)
-    expect(page.text).toContain('None is dropped.')
+    expect(page.text).toContain('None is dropped')
     await page.press('Alt+X')
     expect(Object.keys(groups(page))).toEqual(['Active', 'Paused'])
     expect(page.of('/initiatives')).toHaveLength(1)

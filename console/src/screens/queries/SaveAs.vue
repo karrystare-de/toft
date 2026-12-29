@@ -19,11 +19,12 @@ const router = useRouter()
 const form = useForm({ level: props.level, form: 'query.save as', of: props.left.id, name: `another name for ${visible(props.left.name)}`, begins: () => ({ name: '' }), close: () => { emit('cancel') } })
 const { now } = form
 
-async function save(): Promise<void> {
+function save(): void {
   const { level, left: { id: draft, engine, keeper, name: before } } = props
   const [its, name] = [keeper.state.text, now.name.trim()]
   if (!its || !name) return
-  const isWaited = await form.send(async () => {
+  const from = router.currentRoute.value.path
+  void form.send(async () => {
     const saved = await keeper.saving(
       (writing) => post<{ id: string; warnings?: Issue[] } & Told>(inLevel(level, 'query', name, 'save'), { sql: its.sql, engine, after: 0, draft, ...writing }),
       () => null, // nothing is typed in it while this is open
@@ -35,9 +36,10 @@ async function save(): Promise<void> {
       if (router.currentRoute.value.path === pageIn(level, 'queries', name)) await router.replace(pageIn(level, 'queries'))
       return `${name} is archived. The ${before} of before has ${isBack ? 'your text as its draft again' : 'the draft that was typed since'}: Queries lists it.`
     }), { warnings: saved.warnings })
+    // this form is gone with the text that it saved
+    if (router.currentRoute.value.path === from) void router.push(pageIn(level, 'queries', name))
     return true
   }, { what: visible(name), done: 'saved' })
-  if (isWaited) await router.push(pageIn(level, 'queries', name))
 }
 </script>
 

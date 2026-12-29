@@ -55,7 +55,7 @@ class ListTemplatesParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class ShowTemplateParams(Params):
-    template: str = _template(" From a tenant, personal:NAME is one of personal's, to read.")
+    template: str = _template(" From a tenant, personal:NAME is one of personal's.")
     from_version: int | None = field(
         default=None, metadata={"help": "Version N of the level's own, whether it is used or not."}
     )
@@ -98,11 +98,11 @@ class SaveTemplateParams(Params):
         "document starts with the first."
     )
     starts: Mapping[str, str] | None = _words(
-        "The choice that a new document starts with, when it is not the first: --starts "
-        "outcome=dropped"
+        "The choice that a new document starts with, when it is not the first "
+        "(--starts outcome=dropped)."
     )
     field_help: Mapping[str, str] | None = _words(
-        'What a field says: --field-help "outcome=How it ended"'
+        'What a field says (--field-help "outcome=How it ended").'
     )
     drop: list[str] | None = _words(
         "Fields of the level's own to take out, by name. A document that has one keeps it."

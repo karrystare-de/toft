@@ -18,28 +18,28 @@ the call's features, or installing them, or building one, first (see "How a call
 make and change runtimes yourself:
 
 ```sh
-uv run toft runtimes plugins                         # the features and kits a runtime can install
-uv run toft runtimes create dev --features "db[oracle]" --features dataset --dry-run
-uv run toft runtimes create dev --features "db[oracle]" --features dataset
-uv run toft runtimes install dev "db[postgres]" --kit fixedwidth --package "requests>=2.31"
-uv run toft runtimes install dev --expires-after 30  # it expires 30 days after its last build
-uv run toft runtimes install dev --package attrs --dry-run   # what it would add; changes nothing
-uv run toft runtimes uninstall dev "db[oracle]" --package requests
-uv run toft runtimes reset dev --dry-run             # what a rebuild would delete
-uv run toft runtimes reset dev                       # rebuild it from its runtime.toml
-uv run toft runtimes download "db[oracle]" --kit fixedwidth   # fill the store before going offline
-uv run toft runtimes list                            # status, features, packages, when built
-uv run toft runtimes show dev                        # what it holds, installed versions, pins
-uv run toft runtimes show @last --json               # the runtime last made or changed
-uv run toft runtimes doctor                          # each runtime's first problem, with its fix
-uv run toft runtimes doctor dev                      # the worker's own doctor, run inside dev
-uv run toft runtimes test dev dataset                # the dataset plugin's tests, run in dev
-uv run toft runtimes remove dev --dry-run            # what removing it would trash
-uv run toft runtimes remove dev                      # trash it; a terminal asks first
-uv run toft storage gc --older-than 0s               # free the disk now: empty the whole trash
-uv run toft runtimes gc --dry-run                    # what gc would remove, and why
-uv run toft runtimes gc                              # a terminal shows the same, and asks
-uv run toft runtimes explain storage.trash work/2026-q3   # what a call would need and be allowed
+toft runtimes plugins                         # the features and kits a runtime can install
+toft runtimes create dev --features "db[oracle]" --features dataset --dry-run
+toft runtimes create dev --features "db[oracle]" --features dataset
+toft runtimes install dev "db[postgres]" --kit fixedwidth --package "requests>=2.31"
+toft runtimes install dev --expires-after 30  # it expires 30 days after its last build
+toft runtimes install dev --package attrs --dry-run   # what it would add; changes nothing
+toft runtimes uninstall dev "db[oracle]" --package requests
+toft runtimes reset dev --dry-run             # what a rebuild would delete
+toft runtimes reset dev                       # rebuild it from its runtime.toml
+toft runtimes download "db[oracle]" --kit fixedwidth   # fill the store before going offline
+toft runtimes list                            # status, features, packages, when built
+toft runtimes show dev                        # what it holds, installed versions, pins
+toft runtimes show @last --json               # the runtime last made or changed
+toft runtimes doctor                          # each runtime's first problem, with its fix
+toft runtimes doctor dev                      # the worker's own doctor, run inside dev
+toft runtimes test dev dataset                # the dataset plugin's tests, run in dev
+toft runtimes remove dev --dry-run            # what removing it would trash
+toft runtimes remove dev                      # trash it; a terminal asks first
+toft storage gc --older-than 0s               # free the disk now: empty the whole trash
+toft runtimes gc --dry-run                    # what gc would remove, and why
+toft runtimes gc                              # a terminal shows the same, and asks
+toft runtimes explain storage.trash work/2026-q3   # what a call would need and be allowed
 ```
 
 Quote a feature with extras (`"db[oracle]"`): zsh reads the brackets as a pattern. A list
@@ -307,8 +307,8 @@ A package the store can't get (`PACKAGES_UNAVAILABLE`) never makes a runtime. Wi
 command to run yourself:
 
 ```sh
-uv run toft runtimes install default "db[oracle]"
-uv run toft runtimes create auto-1a2b3c4d --features "db[oracle]" --features dataset
+toft runtimes install default "db[oracle]"
+toft runtimes create auto-1a2b3c4d --features "db[oracle]" --features dataset
 ```
 
 A runtime the call (or its pipeline) names is used as it is: one that lacks a feature is
@@ -487,9 +487,9 @@ and asks for a missing required one in a terminal. What the operation's own comm
 is refused with the same message and hint:
 
 ```sh
-uv run toft runtimes explain storage.trash work/2026-q3 --dry-run
-uv run toft runtimes explain storage.trash --params scope=work/2026-q3 --params dry_run=true
-uv run toft runtimes explain storage.trash --params '{"scope": "work/2026-q3"}' --json
+toft runtimes explain storage.trash work/2026-q3 --dry-run
+toft runtimes explain storage.trash --params scope=work/2026-q3 --params dry_run=true
+toft runtimes explain storage.trash --params '{"scope": "work/2026-q3"}' --json
 ```
 
 `storage.trash` runs in main, so its explain says only that. No first-party plugin has a

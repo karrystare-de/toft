@@ -88,7 +88,7 @@ def test_without_vs_codes_code_command_open_says_how_to_install_it(d, code, scop
 def test_without_ipykernel_open_says_to_sync_the_notebook_extra(d, code, notebook_machine):
     notebook_machine.missing.add("ipykernel")
     e = err(d.dispatch("notebook.open", vscode=True), "NOT_INSTALLED")
-    assert e.hint == "Run: uv sync --extra main --extra notebook"
+    assert e.hint == "In toft's checkout, run: uv sync --all-packages --extra all"
 
 
 def test_code_that_fails_is_editor_failed(d, code, scope):

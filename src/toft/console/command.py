@@ -21,6 +21,7 @@ from toft.cli.render import EXIT_TERMINATED, json_text, render
 from toft.console.levels import passing, reader
 from toft.console.run_script import refuse_checkout, toft_here
 from toft.contracts import Issue
+from toft.core.checkout import INSTALL
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id
 from toft.core.tenant import default_environment, resolve_tenant, toft_home, worked_in
@@ -95,8 +96,7 @@ def _console(args: argparse.Namespace) -> Console:
             ErrorCategory.UNSUPPORTED,
             "CONSOLE_NOT_INSTALLED",
             "the console's server (tornado) is not installed",
-            "Install main's packages: uv sync --extra main (in a checkout: uv sync "
-            "--all-packages --extra all).",
+            INSTALL,
         ) from None
     from toft.console import address, pages
     from toft.console.tidy import Tidy

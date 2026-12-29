@@ -63,7 +63,7 @@ watch(() => all.value[props.outlined?.now ?? -1]?.key, keepInSight, { flush: 'po
 onMounted(keepInSight)
 
 const focus = () => field.value?.focus()
-useKey(() => 'filter', focus, { does: () => (focusedNow() === field.value ? '' : 'To a heading') })
+useKey(() => 'filter', focus, { does: () => (focusedNow() === field.value ? '' : 'To a heading'), enabled: () => !!field.value })
 usePartKeys({
   name: 'In the outline', at: () => field.value, later: 'Alt+Q goes to its field. The arrows walk the headings from there.',
   lines: () => [['Walk the headings', 'ArrowUp | ArrowDown'], ...(active.value ? [['Go to it', 'Enter'] as const] : [])],

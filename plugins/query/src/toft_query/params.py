@@ -20,10 +20,10 @@ SHOWN_REVISIONS = 20
 Engine = Literal["oracle", "postgres", "sqlite"]  # the platforms db runs SQL on
 Kind = Literal["text", "number", "date", "yes_no"]  # an empty text and null are values themselves
 KINDS_MAX, BIND_MAX = 1000, 200
-NAME_HELP = (
-    "The query's name: lower-case letters, digits, `_`, `.` and `-` (`orders.by-region`). "
-    "From a tenant, personal:NAME is one of personal's, to read."
+OWN_NAME_HELP = (
+    "The query's name: lower-case letters, digits, `_`, `.` and `-` (`orders.by-region`)."
 )
+NAME_HELP = f"{OWN_NAME_HELP} From a tenant, personal:NAME is one of personal's, to read."
 REV_HELP = "Revision N of it (default: the one saved last)."
 
 
@@ -48,7 +48,7 @@ class SaveParams(Writing):
             "drops that draft, and leaves one that was written since then."
         },
     )
-    name: str = _name()
+    name: str = _name(OWN_NAME_HELP)
     sql: str | None = field(
         default=None,
         metadata={
@@ -277,7 +277,7 @@ class BindsParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class RenameParams(Params):
-    name: str = _name()
+    name: str = _name(OWN_NAME_HELP)
     to: str = field(metadata={"help": "Its new name.", "positional": True})
 
 

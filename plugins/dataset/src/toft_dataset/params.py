@@ -187,8 +187,7 @@ class HistoryParams(Params):
 class WriteParams(Params):
     table: str = field(
         metadata={
-            "help": f"{_TABLE}; made by the first write. `created` in the report: this "
-            "write registered the table's artifact (named alias.table).",
+            "help": f"{_TABLE}; made by the first write.",
             "positional": True,
             "complete": LAKE_TABLE,
         }
@@ -210,11 +209,15 @@ class WriteParams(Params):
     )
     dry_run: bool = field(
         default=False,
-        metadata={"help": "Check the table and the columns and count the rows; write nothing."},
+        metadata={
+            "help": "Say whether the rows fit the table, and how many they are; write nothing."
+        },
     )
     allow_classification: Classification | None = field(
         default=None,
-        metadata={"help": "Write rows up to this level into a lake whose level is lower."},
+        metadata={
+            "help": "Write rows up to this classification into a lake that holds less strict ones."
+        },
     )
     classification: Classification | None = field(
         default=None,
@@ -304,14 +307,17 @@ class DropParams(Params):
 class RestoreParams(Params):
     trash_id: str = field(
         metadata={
-            "help": "The trash id dataset drop gave (toft dataset restore completes them).",
+            "help": "The trash id that dataset drop gave: Tab lists them.",
             "positional": True,
             "complete": "dropped_table",
         }
     )
     allow_classification: Classification | None = field(
         default=None,
-        metadata={"help": "Bring rows up to this level back into a lake whose level is lower."},
+        metadata={
+            "help": "Bring rows up to this classification back into a lake that holds less strict "
+            "ones."
+        },
     )
 
 

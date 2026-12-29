@@ -125,7 +125,7 @@ def gathered(
 
 
 class Show(Handler):
-    """Show the day: its schedule, the tasks due or carried over, today's log, jobs and failures.
+    """Show the day: the schedule, tasks that are due, today's log, what runs and what failed.
 
     And what waits in the Inbox, the pipelines whose inputs are newer than what they last read, and
     how old the last backup is. A part that can't be read is named under `not_known`, and one of

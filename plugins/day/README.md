@@ -16,7 +16,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
 |---|---|---|---|
 | `day.needs_runs` | main | S0 | Tell the failures that Today still shows, and the later runs that went well. |
 | `day.seen` | main | S1 | Say that you have seen these failures, so those from before the last three days go. |
-| `day.show` | main | S0 | Show the day: its schedule, the tasks due or carried over, today's log, jobs and failures. |
+| `day.show` | main | S0 | Show the day: the schedule, tasks that are due, today's log, what runs and what failed. |
 | `day.tick` | main | S1 | Tick a line of today's plan, and mark the task that it links to done. |
 | `day.undo` | main | S1 | Undo a `toft day seen`, a `toft day tick` or a `toft day week-finish`, for an hour. |
 | `day.undoable` | main | S0 | The changes that `day.undo` can still take back, the newest first (screens only). |

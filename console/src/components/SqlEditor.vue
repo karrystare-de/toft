@@ -91,7 +91,7 @@ useKey(() => (props.runs ? 'rowsAndBack' : undefined), () => {
   if (isIn()) emit('toRows')
   else if (editor) editor.focus()
   else if (!failure.value) toText('rowsAndBack')
-}, { does: () => (isIn() ? 'To the rows' : 'Into the SQL') })
+}, { does: () => (isIn() ? 'To the rows' : 'Into the SQL'), enabled: () => !failure.value })
 const runsWhat = computed(() => {
   const now = chosen.value
   if (!now) return 'runs the statement at the cursor, or the words you pick'

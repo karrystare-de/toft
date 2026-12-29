@@ -1,8 +1,8 @@
 # artifacts: what each module made, and how it connects
 
-An **artifact** is something a module made and keeps: a scope, a project, a lake, and, as
-the other modules come, a query, a notebook, a document. Each module keeps the artifact
-itself; this module, `artifacts`, keeps one catalog of them per level
+An **artifact** is something a module made and keeps: a scope, a project, a lake, a query, a
+notebook, a document. Each module keeps the artifact itself; this module, `artifacts`, keeps one
+catalog of them per level
 (`TOFT_HOME/tenants/<tenant>/catalogs/artifacts.sqlite`, and personal's own), so you can find,
 tag, describe, search and link them in one place, draw how they connect, and name the last
 one with `@last`.

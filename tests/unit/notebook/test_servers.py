@@ -190,7 +190,10 @@ def test_ctrl_c_in_the_foreground_stops_the_server(d, lab):
 def test_without_jupyterlab_start_is_not_installed(d, lab, scope, notebook_machine):
     notebook_machine.missing.add("jupyterlab")
     e = err(d.dispatch("notebook.start"), "NOT_INSTALLED")
-    assert "JupyterLab" in e.message and e.hint == "Run: uv sync --extra main --extra notebook"
+    assert (
+        "JupyterLab" in e.message
+        and e.hint == "In toft's checkout, run: uv sync --all-packages --extra all"
+    )
     assert lab.starts == [] and not scope.exists()
 
 

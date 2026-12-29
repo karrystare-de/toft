@@ -5,11 +5,16 @@ Status: approved by the owner on 2026-12-14. It was written from the design inte
 earlier implementation of the same goal. toft rebuilds it under a new name, in a new
 repository, from this design.
 
+**Built (2026-12-29).** All of it is built but two things: the later phase, which is the Sources
+catalog and Dictionaries, and the interface of 174 of the 183 kits. The final review (ticket 99) goes
+on. "Left to the builder" says how each open point was settled, and "Later" has everything that is
+not built, in one list.
+
 - **Words.** `GLOSSARY.md` defines the domain language (artifact, level, session, stage, ...).
   "Words used here" adds the technical words this design uses.
 - **Hard-to-reverse choices** are recorded in `docs/adr/`: 0001 local runtimes before Docker,
   0002 the owner's work stays local, 0003 documents in a central store, 0004 dataset runs in
-  main too, 0005 projects are worked on in VS Code.
+  main too, 0005 projects are worked on in VS Code, 0006 files writes Excel in main.
 - **Build.** The plan in `docs/superpowers/plans/` builds everything, in the phases of "Build
   order".
 - **debox is the reference.** "What was built", "changes what was built", "Settled when it was
@@ -25,6 +30,179 @@ Decisions marked *(owner)* were made by the owner, and those marked *(call)* wer
 them. A "Settled when it was built (Task N)" section records what was decided while debox
 built that task. It is binding, and it wins over the text it settles, except where this design
 changes the behaviour on purpose; each such change says so.
+
+## Contents
+
+<!-- contents: begin (TOFT_WRITE_CONTENTS=1 uv run pytest tests/unit/test_design.py writes it) -->
+- [Intent](#intent)
+- [Words used here](#words-used-here)
+- [Goals](#goals)
+- [Non-goals](#non-goals)
+- [Anti-goals](#anti-goals)
+- [Constraints](#constraints)
+- [How it is built](#how-it-is-built)
+- [Layout](#layout)
+  - [`TOFT_HOME`](#toft_home)
+  - [The repository](#the-repository-call)
+- [Core packages and contracts](#core-packages-and-contracts)
+  - [`toft.core`](#toftcore)
+  - [`toft.contracts`](#toftcontracts)
+- [Handlers and the Dispatcher](#handlers-and-the-dispatcher)
+  - [Handlers](#handlers)
+  - [Modules: `ModuleSpec`](#modules-modulespec)
+  - [The Dispatcher](#the-dispatcher)
+  - [What runs where](#what-runs-where)
+- [Import boundary](#import-boundary)
+- [Levels](#levels-owner)
+  - [Personal, tenant and global](#personal-tenant-and-global)
+  - [Promote](#promote)
+  - [The global view](#the-global-view)
+- [Sessions, tenants and the CLI](#sessions-tenants-and-the-cli)
+  - [Sessions](#sessions-owner)
+  - [Tenants](#tenants)
+  - [The CLI](#the-cli)
+- [Storage](#storage)
+  - [Scopes and the storage catalog](#scopes-and-the-storage-catalog)
+  - [Operations](#operations)
+  - [Module scopes](#module-scopes)
+  - [Lakes](#lakes)
+  - [Owner writes, classification and cross-catalog steps](#owner-writes-classification-and-cross-catalog-steps-calls-from-the-builder-check)
+  - [`storage.write_file`](#storagewrite_file)
+  - [`storage.write_files`](#storagewrite_files)
+  - [`storage.write_staged`](#storagewrite_staged)
+  - [Temp scopes](#temp-scopes-owner)
+- [Where work runs](#where-work-runs)
+  - [Project boundary strength](#project-boundary-strength-owner-personal-use-hygiene-level)
+- [Artifacts (module `artifacts`)](#artifacts-module-artifacts)
+- [Runs (module `runs`)](#runs-module-runs)
+  - [Cleaning up run history](#cleaning-up-run-history-ticket-99)
+- [Runtimes](#runtimes)
+  - [Approaches considered (how a runtime gets what it needs)](#approaches-considered-how-a-runtime-gets-what-it-needs)
+  - [Planning a call: features and the ticket](#planning-a-call-features-and-the-ticket)
+  - [Choosing a runtime](#choosing-a-runtime)
+  - [Runtime scopes and the package store](#runtime-scopes-and-the-package-store)
+  - [Environment operations](#environment-operations)
+  - [The worker: running one ticket](#the-worker-running-one-ticket)
+  - [Child calls inside a runtime](#child-calls-inside-a-runtime)
+  - [Results, effects and run history](#results-effects-and-run-history)
+  - [Cursors (`fetch_many`)](#cursors-fetch_many)
+  - [Single use, spelled out](#single-use-spelled-out)
+  - [The `runtimes` module (main)](#the-runtimes-module-main)
+- [Plugins and processors](#plugins-and-processors)
+  - [Who does what](#who-does-what-owner)
+  - [Rules every plugin follows](#rules-every-plugin-follows)
+  - [The plugin catalog](#the-plugin-catalog)
+  - [The plugins at a glance](#the-plugins-at-a-glance)
+- [How data moves](#how-data-moves-owner)
+  - [The flows](#the-flows)
+  - [The fetch verbs work like a DB-API cursor](#the-fetch-verbs-work-like-a-db-api-cursor-owner)
+  - [Files: scope, folder and name](#files-scope-folder-and-name)
+  - [The download verb](#the-download-verb)
+  - [Files from outside toft](#files-from-outside-toft-owner)
+  - [Shortcuts: the flows, combined](#shortcuts-the-flows-combined-owner)
+  - [Shared params and planning (no copies)](#shared-params-and-planning-no-copies-call)
+- [Vault and connectors (module `vault`, main)](#vault-and-connectors-module-vault-main)
+  - [Copy without showing](#copy-without-showing-owner)
+- [Dataset (`toft-dataset`)](#dataset-toft-dataset)
+  - [Config, catalog and lakes](#config-catalog-and-lakes)
+  - [In main](#in-main)
+  - [In a runtime](#in-a-runtime)
+  - [Stats, check and reconcile](#stats-check-and-reconcile)
+  - [Quality rules](#quality-rules)
+  - [Contracts](#contracts)
+  - [SQL](#sql)
+  - [Settled when it was built (Task 18a)](#settled-when-it-was-built-task-18a)
+  - [Settled when it was built (Task 18b)](#settled-when-it-was-built-task-18b)
+  - [Settled when it was built (Task 19)](#settled-when-it-was-built-task-19)
+  - [Settled when it was built (Task 20a)](#settled-when-it-was-built-task-20a)
+  - [Settled when it was built (Task 20b)](#settled-when-it-was-built-task-20b)
+  - [Settled when it was built (Task 20c)](#settled-when-it-was-built-task-20c)
+  - [Settled when it was built (Task 21a)](#settled-when-it-was-built-task-21a)
+  - [Settled when it was built (Task 21b)](#settled-when-it-was-built-task-21b)
+- [Files and fetchers](#files-and-fetchers)
+  - [files (`toft-files`)](#files-toft-files)
+  - [db (`toft-db`)](#db-toft-db)
+  - [query (`toft-query`)](#query-toft-query)
+  - [lookups (`toft-lookups`)](#lookups-toft-lookups)
+  - [httpapi (`toft-httpapi`)](#httpapi-toft-httpapi)
+  - [transfer (`toft-transfer`)](#transfer-toft-transfer)
+  - [mail (`toft-mail`)](#mail-toft-mail)
+- [Toolkit and kits](#toolkit-and-kits-owner)
+  - [What stays](#what-stays)
+  - [What each kit adds: an importable interface, like a module](#what-each-kit-adds-an-importable-interface-like-a-module-owner)
+  - [How toft runs a kit](#how-toft-runs-a-kit-call-on-the-details)
+  - [The main notebook's kits](#the-main-notebooks-kits-owner)
+  - [Special file handling is a kit](#special-file-handling-is-a-kit-owner)
+  - [The toolkit plugin (`toft-toolkit`)](#the-toolkit-plugin-toft-toolkit)
+- [Projects](#projects)
+  - [The project template](#the-project-template-owner)
+  - [Running project tasks](#running-project-tasks)
+  - [Storage as the Makefile](#storage-as-the-makefile-owner)
+  - [Secrets, debugging and VS Code](#secrets-debugging-and-vs-code-owner)
+  - [Project QoL](#project-qol)
+- [Pipeline (`toft-pipeline`)](#pipeline-toft-pipeline)
+  - [What a pipeline is](#what-a-pipeline-is)
+  - [Locality (decided by the owner)](#locality-decided-by-the-owner)
+  - [Approaches considered (what a saved pipeline is)](#approaches-considered-what-a-saved-pipeline-is)
+  - [The pipeline document](#the-pipeline-document)
+  - [Expressions](#expressions)
+  - [Step catalogue](#step-catalogue)
+  - [Execution](#execution)
+  - [Classification, sources and limits](#classification-sources-and-limits-calls-from-the-builder-check)
+  - [Running a pipeline: `pipeline.run`](#running-a-pipeline-pipelinerun)
+  - [Each pipeline's own runtime](#each-pipelines-own-runtime-owner)
+  - [Direct pipeline functions](#direct-pipeline-functions-owner)
+  - [Config, operations and artifacts](#config-operations-and-artifacts)
+  - [Which pipelines are behind](#which-pipelines-are-behind-ticket-129)
+- [Backup (`toft-backup`)](#backup-toft-backup)
+  - [Settled when it was built (ticket 79): what a backup is](#settled-when-it-was-built-ticket-79-what-a-backup-is)
+  - [Settled when it was built (ticket 79): the restore](#settled-when-it-was-built-ticket-79-the-restore)
+  - [Settled when it was built (ticket 79): where the code is](#settled-when-it-was-built-ticket-79-where-the-code-is)
+  - [Settled when it was built (ticket 79): the console's Backups](#settled-when-it-was-built-ticket-79-the-consoles-backups)
+- [Notebooks](#notebooks-owner)
+- [The console](#the-console-owner)
+  - [What it is](#what-it-is)
+  - [Security](#security)
+  - [The console's address](#the-consoles-address-ticket-119)
+  - [A change whose answer is lost](#a-change-whose-answer-is-lost-mend-of-2026-12-27)
+  - [Screens](#screens)
+  - [Console QoL](#console-qol)
+  - [One set of keys](#one-set-of-keys-owner-2026-12-25-ticket-113)
+  - [What the screen review settled](#what-the-screen-review-settled-owner-2026-12-25)
+  - [SQL that is being typed](#sql-that-is-being-typed-ticket-120)
+  - [What is typed for a task or an initiative](#what-is-typed-for-a-task-or-an-initiative-calls-ticket-119)
+  - [The Queries screen's cursor](#the-queries-screens-cursor-ticket-100)
+  - [Names as you type](#names-as-you-type-ticket-125)
+  - [The names of a profile's tables](#the-names-of-a-profiles-tables-ticket-126)
+  - [The Scratch page](#the-scratch-page-ticket-123)
+  - [The Lakes screen](#the-lakes-screen-ticket-69)
+  - [The Pipelines screen](#the-pipelines-screen-ticket-102)
+  - [A new pipeline, from a form to a notebook](#a-new-pipeline-from-a-form-to-a-notebook-owner-ticket-141)
+  - [The Projects and Runtimes screens](#the-projects-and-runtimes-screens-ticket-50)
+- [Knowledge base](#knowledge-base-owner)
+  - [Documents](#documents)
+  - [Library files](#library-files)
+  - [The editor](#the-editor)
+  - [Daily log](#daily-log)
+  - [The graph](#the-graph)
+  - [Review queue](#review-queue)
+- [Design space](#design-space-owner)
+- [Work: tasks, initiatives, the schedule and the day](#work-tasks-initiatives-the-schedule-and-the-day-owner)
+  - [Tasks and initiatives (`work` plugin)](#tasks-and-initiatives-work-plugin)
+  - [The schedule (`schedule` plugin)](#the-schedule-schedule-plugin)
+  - [Capture, the inbox and the day](#capture-the-inbox-and-the-day)
+- [Catalogs](#catalogs-owner)
+- [Quality of life](#quality-of-life)
+- [Doctor](#doctor)
+- [Tests](#tests)
+- [Settled while writing the tickets](#settled-while-writing-the-tickets-owner-2026-12-17)
+- [Build order](#build-order-owner)
+- [Decided by the owner](#decided-by-the-owner)
+- [How long a start takes](#how-long-a-start-takes-measured-in-ticket-99)
+- [How long many small files take](#how-long-many-small-files-take-measured-in-ticket-99)
+- [Left to the builder](#left-to-the-builder)
+- [Later](#later)
+<!-- contents: end -->
 
 ## Intent
 
@@ -4323,7 +4501,7 @@ person using it.
   before it derives a key: a crafted header can't ask for gigabytes (`EXPORT_UNSUPPORTED`). A
   wrong passphrase and a changed header or body are one error, `EXPORT_NOT_DECRYPTED` (hint:
   check the passphrase; the file may be damaged). `cryptography` (main's extra) is imported
-  only when an export is sealed or opened (`NOT_INSTALLED` with `uv sync --extra main`).
+  only when an export is sealed or opened (`NOT_INSTALLED`, with the command that installs toft).
 - **The document** is main's shape at schema version 2: `format = "toft.vault.profiles"`,
   `schema_version`, `exported_at`, `profiles` (each `id`, `name`, `platform`, `environment`
   (the tag), `settings`, `connector`, `classification`, `secret` or null, `needs_secret`).
@@ -4821,7 +4999,8 @@ docs.
   imports only what its ticket names *(ticket 99)*: a managing module by `managing(name)`, any
   plugin, a first-party one too, as `toft_<name>`. `MODULES` is `MANAGING` plus the first-party plugins' `MODULE`s, built on
   its first read (a module `__getattr__`), so reading `MANAGING` imports no plugin. Main
-  without its plugins is `NOT_INSTALLED` (hint: `uv sync --extra main`). `inline_session`
+  without its plugins is `NOT_INSTALLED` (hint: `uv sync --all-packages --extra all`, the one command that
+  installs toft: uv removes what a command leaves out, so a part of it would take the rest away). `inline_session`
   registers once a module `toft.modules` already lists (the same `ModuleSpec`); another
   module with that name is `MODULE_EXISTS`.
 - **The module.** `MODULE = ModuleSpec("dataset", DatasetConfig, ..., owns_scope=False,
@@ -8511,8 +8690,8 @@ whatever ends it.
   is given is tried, so a wrong one is found before the restore. *(Ticket 143)* The command in the hint of a
   refused restore has every word that the call had (`--incomplete`, `--dry-run`): one that drops a word leads
   to the refusal for that word.
-- **Without the passphrase** *(ticket 143, asked for by the owner)*. Only the logins of a backup are
-  encrypted, so a lost passphrase costs those alone: `restore --without-secrets` brings back the rest.
+- **Without the passphrase** *(ticket 143, asked for by the owner)*. Only the secrets of a
+  backup are encrypted, so a lost passphrase costs those alone: `restore --without-secrets` brings back the rest.
   - *(call)* **It is asked for,** never a fallback: whoever mistypes a passphrase is to type it again, not
     to find their logins gone. So a missing or a wrong one still changes nothing, and its hint names this
     way and what it costs. Both together are `INVALID_PARAMS`, a dry run too. The other way was to let one
@@ -9086,6 +9265,8 @@ that opens a third of a second after G. Quick capture has none, as it has a key 
 | Safety and admin | Vault **S V**, Promote **S P**, Tenants and settings **S T**, Storage, Doctor and backups **S D** |
 | Global | Global schedule and metrics **0** |
 
+Sources and Dictionaries are of the later phase: their letters open a page that says it is not built yet.
+
 **What a letter does, and what it never does** *(calls, ticket 115)*. A letter that a person types into
 a field, an editor, a grid or a box is never the way to another screen, and a jump loses nothing typed.
 
@@ -9192,7 +9373,7 @@ marked line says, and who types a name gets what they got before.
 - **A table that toft did not write** has no artifact, so nothing else knows it by its name: it is found among the
   tables by that alone, before those with such a column, says "no artifact" and its first columns, and opens on its
   page under Lakes, as any table does.
-- **Called nearly so** is offered only when nothing at all matches, at most two, and never marked by itself.
+- **Similar names** are offered only when nothing at all matches, at most two, and never marked by itself.
 - **The acts** are one table (`console/src/begins.ts`). Each goes to its page's address and presses that page's own
   button as soon as it can be pressed, so a form is the same from here as from there, and nothing is made by the
   Enter that picked it. Letters typed on the way are for the form; Esc, a click or another key gives it up. Who
@@ -10303,7 +10484,8 @@ package's contents.
   another kind.
 - **Code is a project, not a document.** Components, libraries, prototypes, reference
   implementations, templates, scripts, experiments and benchmarks are projects with a kind;
-  their write-ups are linked documents. Structured reference data goes in dictionaries.
+  their write-ups are linked documents. Structured reference data goes in dictionaries *(later
+  phase)*, and in `lookups` until then.
 - **Versions.** Autosave every few seconds keeps a draft: one row per document, updated in
   place by `docs.draft`, which is not recorded *(call)*; cutting a version (`docs.save`) is. A
   version is kept when the owner pauses for a while (`DocsConfig.version_after_s`, 60 seconds) or
@@ -12093,27 +12275,45 @@ before they would take 285 s.
 
 ## Left to the builder
 
+All of it is settled but one, the order of the kits.
+
 - Exact `Params` field names beyond those named here. For ported operations, follow the old
-  code.
+  code. **Settled:** as each operation has them. `toft MODULE OPERATION --help` lists them, and tests
+  hold each document's examples to them (`tests/unit/test_every_command.py`).
 - Error codes beyond those named here, and which old error codes are kept. New ones follow the
-  `AGENTS.md` rules.
-- The CLI help layout, and the pipeline's CLI flag spelling.
+  `AGENTS.md` rules. **Settled:** as built. Each has a hint that says what to do, and the
+  READMEs explain many of them, not all.
+- The CLI help layout, and the pipeline's CLI flag spelling. **Settled:** both are made from the
+  params, as for every operation (`src/toft/cli/README.md`).
 - Whether facades are generated or thin hand-written wrappers, checked against `Params` by a
-  test.
-- How much of each module's earlier code and tests is reused as a starting point.
+  test. **Settled:** they are generated, and a module may put its own around that
+  (`src/toft/api/README.md`): dataset, files, pipeline and runs do.
+- How much of each module's earlier code and tests is reused as a starting point. **Settled:**
+  toft is built.
 - Which operations of each plugin run in main, following the rule under "What runs where".
-- How `dataset.fetch_*(sql=...)` builds its views over many lakes: as on main.
-- File formats and format options beyond those named.
-- The order in which kits get the interface (the most used first).
+  **Settled:** the table in each plugin's README has a column for it.
+- How `dataset.fetch_*(sql=...)` builds its views over many lakes: as on main. **Settled:** so, see
+  "SQL" under "Dataset".
+- File formats and format options beyond those named. **Settled:** those in
+  `plugins/files/README.md`. A file with decimal commas is under "Later".
+- The order in which kits get the interface (the most used first). **Still open:** 9 of the 183 have
+  it, and the others run on their own only. Each needs its script split into `Config`, `Params` and
+  `process`, so the owner says which are worth it (see "Later").
 - The pipeline's exact allow-list spelling, as long as it covers the groups in "Expressions";
   the report layout; how DuckDB stretches are fused; and whether `Pipeline` steps and direct
-  functions share one implementation (they should).
+  functions share one implementation (they should). **Settled:** `plugins/pipeline/README.md`
+  has the list of functions and the report. Stretches are not fused: each step has a DuckDB of its
+  own. Steps and direct functions run the same code.
 - The project template's exact sample test and its file name, and the version bounds of its
   dev tools at build time (lower bound and a cap on the next major, as every dependency).
+  **Settled:** `src/toft/storage/README.md`, "Projects".
 - The `sessions` catalog's layout, how a kernel names its notebook in JupyterLab and VS Code,
-  and how a worker runs apart from its kernel's process group on each OS.
-- How the architecture checker recognises a path that is not a scoped path.
+  and how a worker runs apart from its kernel's process group on each OS. **Settled:** the READMEs of
+  sessions ("The record and its token") and runtimes ("Jobs outlive their kernel").
+- How the architecture checker recognises a path that is not a scoped path. **Settled:** by where a
+  name got its value, as `scripts/architecture.py` says at its top.
 - The `docs` catalog's layout (versions, the FTS5 index), and the idle time that cuts a version.
+  **Settled:** `plugins/docs/src/toft_docs/catalog.py`, and 60 seconds (`DocsConfig.version_after_s`).
 
 Decided during the build (these were left to the builder, and are now settled):
 - **Whether a warm worker pool is worth it:** no. The numbers and the reasons are under "How long a
@@ -12127,3 +12327,51 @@ Decided during the build (these were left to the builder, and are now settled):
   store" (the wheels keep their own file names; `store.toml` records each one).
 - **The lock that keeps a runtime from changing during a call:** see "Settled when it was
   built (Task 15a)": a gate and one use file per holder, built from exclusive OS locks.
+
+## Later
+
+What toft does not do and might, in one list. Nothing here is begun. What was turned down for good
+stands under "Non-goals" and "Anti-goals", with the reason.
+
+**The later phase *(owner)*:**
+- **Sources**, the catalog of what the systems hold that the owner connects to (see "Catalogs"). Its
+  screen, 20, is grey. Until then db keeps the names of a profile's tables and columns.
+- **Dictionaries**, which `lookups` grows into (see "Catalogs"). Its screen, 23, is grey.
+
+**Not in v1 *(owner)*,** each as "Non-goals" has it: an automation scheduler, reminders and desktop
+notifications; calendar sync; interactive simulators, a freehand drawing board, sets of open tabs;
+semantic search and code-server; milestones, timelines and risk registers; sub-workspaces inside a
+tenant; a mapping editor and more lineage.
+
+**Found in the sweep of ticket 99, for the owner to say yes or no** (PR 250 has what a person does
+today and what each would cost):
+- a failed pipeline goes on from the step that failed (2 to 3 days);
+- a query over lake tables is saved, and its rows go into a lake table from the console (2 days);
+- a CSV file with decimal commas is read as numbers (1 day);
+- a plugin that does not load stops its own commands alone (1 day);
+- `toft doctor` is faster on a large home (1 day);
+- a pipeline's page opens the notebook it was made in (half a day);
+- Today leaves out a failure that a later run mended (half a day);
+- Tab offers the tags of lookups and of kits (2 hours).
+
+**Kits.** The interface for the 174 that have none yet, so that toft can run them: see "Left to the
+builder".
+
+**Smaller wishes:**
+- Oracle's synonyms and PostgreSQL's foreign tables among the names as you type ("The names of a
+  profile's tables", and "db").
+- What a search found in a query's SQL, a task's description or a library file is lit where it opens;
+  two documents are compared by toft; and more lists have ticks than the Knowledge home and Artifacts
+  *(ticket 138)*.
+- A folder that a plugin's job hands to `storage.write_files` has a row for each file in the report, as
+  a download has *(ticket 104)*.
+- SFTP: a pinned RSA key where the server offers another kind first, and a login of two steps, which is
+  `LOGIN_NEEDS_MORE` today *(ticket 75)*.
+- A window of its own for the console, with pywebview ("What it is", under "The console").
+- Network settings for each tenant ("Runtimes").
+
+**Faster, if it is ever needed:** the CLI imports a plugin only when a command names it ("How long a
+start takes"); a download reads several files at once ("How long many small files take"); and each
+screen of the console is loaded with its address, as the main file of its page has all of them.
+
+**Further off:** plugins from outside this repository (entry points), and runtimes in Docker (ADR 0001).

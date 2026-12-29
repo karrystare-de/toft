@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING, Any
 
+from toft.core.checkout import INSTALL
 from toft.core.errors import ErrorCategory, HandlerError
 
 if TYPE_CHECKING:
@@ -88,6 +89,5 @@ def _plugin(name: str) -> ModuleSpec:
         ErrorCategory.UNSUPPORTED,
         "NOT_INSTALLED",
         f"the {name} plugin (toft-{name}) is not installed",
-        "Main installs its first-party plugins with the `main` extra: uv sync --extra main "
-        "(in a checkout: uv sync --all-packages --extra all).",
+        INSTALL,
     )

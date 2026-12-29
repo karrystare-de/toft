@@ -74,8 +74,8 @@ const said = (operation: string) => (report: Record<string, unknown>): string =>
     <div class="row">
       <p v-if="found" class="grow">
         Backups of <b>{{ name }}</b> go to <code>{{ visible(found.dir) }}</code>; prune keeps the last {{ found.keep_last }}.
-        Each holds the level’s catalogs, its files and its logins. Only the logins are encrypted, with a passphrase you choose:
-        whoever can read the folder can read the rest. toft keeps the passphrase nowhere: without it a restore brings back
+        Each holds the level’s catalogs, its files and its logins. Only the passwords and other secrets in it are encrypted,
+        with a passphrase you choose: whoever can read the folder can read the rest. toft keeps the passphrase nowhere: without it a restore brings back
         everything but the logins’ passwords and keys.
       </p>
       <p v-else class="grow muted">Asking for the backups of {{ name }}…</p>

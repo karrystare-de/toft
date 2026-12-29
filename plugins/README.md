@@ -1,5 +1,7 @@
 # Plugins
 
+For whoever builds toft or a plugin of it; to use toft you need none of this.
+
 A plugin is one feature of toft in its own package: `plugins/<name>/`, installed as
 `toft-<name>` and imported as `toft_<name>`. The repository is a uv workspace, so every folder
 under `plugins/` is a member. This page is the guide for writing one. Copy the closest existing
@@ -77,7 +79,7 @@ part with the drivers refused, and fails on a plugin laid out another way; CI ru
     a runtime gets with the plugin's features. A package both name (pyarrow, deltalake,
     duckdb, openpyxl) takes the same bound in both, which the same test checks;
   - run `uv lock`, commit `uv.lock`, then `uv run python scripts/gen_plugin_readmes.py`;
-  - main without the plugin is `NOT_INSTALLED` (hint `uv sync --extra main`), and CI's
+  - main without the plugin is `NOT_INSTALLED` (its hint is the one command that installs toft), and CI's
     `light main` job, which installs every workspace package with no extras, imports it
     with its drivers missing;
   - `tests/unit/core/test_first_party.py` checks all of this for every plugin

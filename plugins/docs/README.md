@@ -35,7 +35,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.design_tick` | main | S1 | Tick a line of a design's review checklist, or take the tick away again. |
 | `docs.diff` | main | S0 | Compare two versions of a document, or its last version with the one before it. |
 | `docs.doctor` | main | S0 | List what is out of step in the level's documents, each with its fix; --repair fixes it. |
-| `docs.draft` | main | S1 | Autosave a document's text as its one draft; docs save keeps it as a version. |
+| `docs.draft` | main | S1 | Keep a document's text as its one draft, so that no crash loses it. |
 | `docs.edit` | main | S1 | Open a document in your own editor ($VISUAL, else $EDITOR); what you save is a version. |
 | `docs.first_lines` | main | S0 | Say what a document begins with, or a section of it. |
 | `docs.gc` | main | S1 | Delete for good the documents and library files in the trash for more than 30 days. |
@@ -706,5 +706,4 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   - in an archived tenant, which takes no change, each of these says to bring it back first;
   - from a tenant, why personal's documents can't be read (`CATALOG_OUTDATED`: its catalog is older
     than this toft).
-- New in toft: debox had no documents.
 <!-- notes: end -->

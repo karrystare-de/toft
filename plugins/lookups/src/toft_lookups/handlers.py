@@ -119,7 +119,7 @@ class LookupHandler(Handler):
 
 
 class Set(LookupHandler):
-    """Keep a JSON value under a name, made, or changed where it differs.
+    """Keep a value under a name: a text, a number, a list or any other JSON.
 
     Tags and the description are kept unless given. `changed` is false when nothing differed,
     and then nothing was written."""
@@ -290,7 +290,7 @@ def around(row: LookupRow, words: list[str]) -> str:
 
 
 class Remove(LookupHandler):
-    """Remove a lookup; its report is what it held, a dry run's what there is of it."""
+    """Delete a lookup for good; the report says what it held."""
 
     name = "lookups.remove"
     asks_first = "The lookup is deleted, and toft keeps no copy of it."

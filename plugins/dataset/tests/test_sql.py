@@ -786,7 +786,10 @@ def test_without_duckdb_the_call_says_how_to_install_it(lakes, monkeypatch):
     e = error(sql(lakes, "SELECT 1"))
     assert (e.code, e.category) == ("NOT_INSTALLED", ErrorCategory.UNSUPPORTED)
     assert "queried with SQL" in e.message
-    assert "uv sync --extra main" in e.hint and "toft runtimes install RUNTIME dataset" in e.hint
+    assert (
+        "uv sync --all-packages --extra all" in e.hint
+        and "toft runtimes install RUNTIME dataset" in e.hint
+    )
     assert ok(read(lakes, "sales.orders")).value.num_rows == 2  # a table read needs none
 
 

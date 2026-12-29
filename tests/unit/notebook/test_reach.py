@@ -58,7 +58,7 @@ def test_reach_says_that_none_runs(d, lab):
 def test_reach_says_what_to_install_when_none_can_run(d, lab, notebook_machine):
     notebook_machine.missing.add("jupyterlab")
     e = err(d.read("notebook.reach"), "NOT_INSTALLED")
-    assert e.hint == "Run: uv sync --extra main --extra notebook"
+    assert e.hint == "In toft's checkout, run: uv sync --all-packages --extra all"
 
 
 def test_reach_is_no_command_and_in_no_facade():

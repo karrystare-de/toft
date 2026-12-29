@@ -133,7 +133,7 @@ function setSize(rows: number): void {
   keep()
 }
 const onBox = useTemplateRef('onBox')
-useKey(() => 'runOn', () => onBox.value?.focus(), { does: () => 'To what it runs on' })
+useKey(() => 'runOn', () => onBox.value?.focus(), { does: () => 'To what it runs on', enabled: () => !!onBox.value })
 
 // -- the yes to production --------------------------------------------------------------------
 

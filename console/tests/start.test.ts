@@ -77,7 +77,7 @@ describe('what a new tenant is told first', () => {
   })
   it('says of a backup what of it is encrypted, and what is not', async () => {
     const said = words(row(await show(EMPTY), 'The first backup'))
-    expect(said).toContain('Only the logins are encrypted, with a passphrase you choose: whoever can read the folder can read the rest.')
+    expect(said).toContain('Only the passwords and other secrets in it are encrypted, with a passphrase you choose: whoever can read the folder can read the rest.')
   })
   it('writes a name that turns the text around it as what it is', async () => {
     const page = await show(but(SOME, 'lake', { names: ['a\u202egnp'] }))

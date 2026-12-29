@@ -166,7 +166,7 @@ const line = computed(() => {
       </div>
     </div>
     <div v-if="fixed" class="personal-note">{{ fixed }}</div>
-    <EmptyState v-if="found && !count()" :title="`Nothing is left lying around in ${name}.`">
+    <EmptyState v-if="found && !count()" :title="`Nothing to review in ${name}`">
       <span>What you capture and do not sort shows here, and so do documents with an open question, and whatever nobody has changed for {{ many(found.days, 'day') }}.</span>
       <PersonalsQueue v-if="level !== 'personal'" />
     </EmptyState>
@@ -180,7 +180,7 @@ const line = computed(() => {
           <span v-if="!fixed" class="row tight"><KeyHint act="remove" said /> archives it</span>
         </div>
       </div>
-      <EmptyState v-if="!rows.length" title="None of this sort is left.">
+      <EmptyState v-if="!rows.length" title="None of this sort is left">
         <KeyButton ref="others" act="clearFilters" @press="clear">Show all {{ count().toLocaleString('en') }}</KeyButton>
       </EmptyState>
       <div ref="list" class="to-review" @keydown="pressed" @focusin="came" @focusout="inQuestion = false">

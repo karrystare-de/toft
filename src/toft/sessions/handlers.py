@@ -473,7 +473,10 @@ class Finish(Handler):
 
 
 class Doctor(Handler):
-    """Finish every expired session whose process is gone, and list each one."""
+    """Finish each session that expired and whose process is gone, and list them.
+
+    It is the one doctor that changes something without being asked: what such a session left is
+    closed, and its temp files go."""
 
     name = "sessions.doctor"
     module = "sessions"

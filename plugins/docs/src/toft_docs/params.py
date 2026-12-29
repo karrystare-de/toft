@@ -23,13 +23,15 @@ LISTED = 100
 PLACE_MAX = 1_000_000_000  # lines, or letters of one: more than any text has
 
 DOC: dict[str, Any] = {
-    "help": "A document: its title in any case, its id, or @last. From a tenant, personal:TITLE "
-    "is one of personal's, to read.",
+    "help": "A document: its title in any case, its id, or @last.",
     "positional": True,
     "complete": DOCUMENT,
     "unrecorded": True,
 }
-TITLE_HELP = "Its title: one line, that of no other document here that is not archived."
+# of an operation that only reads
+READ_DOC = DOC | {"help": f"{DOC['help']} From a tenant, personal:TITLE is one of personal's."}
+_FREE = "one line, that of no other document here, but for one archived or in the trash."
+TITLE_HELP = f"Its title: {_FREE}"
 KIND_HELP = "What kind of document it is (docs kinds lists them); its template starts the text."
 TEXT_HELP = "Its text in Markdown, kept exactly as given."
 BASE_HELP = (
@@ -73,6 +75,11 @@ def _description() -> Any:
 @dataclass(frozen=True, kw_only=True)
 class DocParams(Params):
     doc: str = _doc()
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReadDocParams(DocParams):
+    doc: str = field(metadata=READ_DOC)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -325,7 +332,7 @@ class SearchParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
-class ShowParams(DocParams):
+class ShowParams(ReadDocParams):
     from_version: int | None = field(
         default=None,
         metadata={
@@ -350,7 +357,7 @@ class ShowParams(DocParams):
 
 
 @dataclass(frozen=True, kw_only=True)
-class VersionsParams(DocParams):
+class VersionsParams(ReadDocParams):
     limit: int = field(
         default=LISTED,
         metadata={"help": f"At most this many (default {LISTED})."},
@@ -358,7 +365,7 @@ class VersionsParams(DocParams):
 
 
 @dataclass(frozen=True, kw_only=True)
-class DiffParams(DocParams):
+class DiffParams(ReadDocParams):
     a: int | None = field(
         default=None,
         metadata={
@@ -471,7 +478,7 @@ class NameVersionParams(DocParams):
 
 @dataclass(frozen=True, kw_only=True)
 class RenameParams(DocParams):
-    to: str = _title(help=f"The new title. {TITLE_HELP}")
+    to: str = _title(help=f"The new title: {_FREE}")
     dry_run: bool = field(
         default=False,
         metadata={"help": "List the documents whose text would say the new title; change nothing."},
@@ -521,7 +528,7 @@ class RestoreParams(DocParams):
 @dataclass(frozen=True, kw_only=True)
 class GcParams(Params):
     dry_run: bool = field(
-        default=False, metadata={"help": "Say how many would go, and delete none."}
+        default=False, metadata={"help": "List what would go, by title, and delete none."}
     )
 
 

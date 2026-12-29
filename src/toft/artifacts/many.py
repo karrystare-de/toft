@@ -70,6 +70,17 @@ class TagManyParams(ManyParams):
     )
 
 
+@dataclass(frozen=True, kw_only=True)
+class UntagManyParams(TagManyParams):
+    tags: list[str] = field(
+        metadata={
+            "help": "The tags to take off, in any case: several words, or comma-separated (a,b).",
+            "complete": "tag",
+            "unrecorded": True,
+        }
+    )
+
+
 @dataclass(frozen=True)
 class Left:
     """One that is left as it is, and why. `row`: as it is now, None when it is gone."""
@@ -223,7 +234,7 @@ class UntagMany(SetTags):
     A tag goes by its whole name: those nested below it stay. --dry-run says what would change."""
 
     name = "artifacts.untag_many"
-    params_cls = TagManyParams
+    params_cls = UntagManyParams
 
     def becomes(self, p: TagManyParams, row: ArtifactRow) -> tuple[str, ...]:
         drop = fields.name_keys(p.tags)
