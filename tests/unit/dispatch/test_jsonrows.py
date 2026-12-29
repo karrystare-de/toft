@@ -52,6 +52,53 @@ def test_an_ordinary_number_is_exact_beside_one_no_type_holds():
     assert str(got["amount"]) == "0.1" and got["id"] == 7
 
 
+# as a document writes a number, and as toft does in a text: the same digits
+FRACTIONS = {
+    "1.5": "1.5",
+    "0.10": "0.10",
+    "-0.0": "-0.0",
+    "9.90": "9.90",
+    "0.0000000": "0.0000000",
+    "-0.00000001": "-0.00000001",
+    "1234567890123456789012345.12": "1234567890123456789012345.12",
+    "0.1234567890123456789012345678901234567890": "0.1234567890123456789012345678901234567890",
+    "1e400": "1E+400",
+    "1.5e3": "1.5E+3",
+    "2.50E-3": "0.00250",
+    "1e-400": "1E-400",
+    "1E-999999999": "1E-999999999",
+    "7" * 4301: "7" * 4301,
+}
+
+
+@pytest.mark.parametrize("number", FRACTIONS, ids=lambda number: number[:16])
+@pytest.mark.parametrize("flatten", ["dotted", "none"])
+def test_a_fraction_in_a_list_or_an_object_stays_a_number_with_its_digits(number, flatten):
+    inner = f'[{number}, 2, "{number}", {{"net": {number}, "of": [{number}]}}]'
+    kept = table(f'[{{"n": {inner}}}]', options={"flatten": flatten}).column(0).to_pylist()
+    said = FRACTIONS[number]
+    whole = f'[{said}, 2, "{number}", {{"net": {said}, "of": [{said}]}}]'
+    assert kept == [whole if flatten == "dotted" else f'{{"n": {whole}}}']
+
+
+@pytest.mark.parametrize("escaped", [True, False])
+def test_no_text_beside_a_fraction_is_changed(escaped):
+    """toft marks a number by half a character while it writes the text, which no text may hold."""
+    texts = ["\ud800", "\ud8001.5\ud800", '\ud800"', "0.10", "", "é", "\x00", '"1.5"']
+    raw = json.dumps([texts, "x"], ensure_ascii=escaped)[:-6]
+    warnings: list[Issue] = []
+    kept = table(f'[{{"n": {raw}, 0.10]}}]', warnings).column("n").to_pylist()
+    read = [text.replace("\ud800", "\ufffd") for text in texts]
+    assert json.loads(kept[0], parse_float=str) == [read, "0.10"]
+    assert [one.code for one in warnings] == ["JSON_BROKEN_TEXT"]
+
+
+@pytest.mark.parametrize("number", ["0.0000000", "-0.00000001", "0.10", "1E+400"])
+def test_a_number_read_as_text_has_the_document_s_digits(number):
+    got = table(f'[{{"n": "a"}}, {{"n": {number}}}]').column("n").to_pylist()
+    assert got == ["a", number]
+
+
 # -- values after the sample: read unchanged, or refused ------------------------------------------
 
 

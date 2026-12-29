@@ -5907,7 +5907,9 @@ Excel and XML came with Task 23b (below).
   `JSON_TYPE_WIDENED`. A pattern's columns are the keys of its first file with records; a later
   file with another key, or without one in any record, is `SCHEMA_MISMATCH` (A3); a file of no
   records adds nothing. `dotted` refuses a key `a.b` beside a nested `a: {b}`
-  (`JSON_KEY_COLLISION`); a column of lists or objects is JSON text without a warning;
+  (`JSON_KEY_COLLISION`); a column of lists or objects is JSON text without a warning, and a
+  fraction in it a number with the document's digits *(2026-12-30, ticket 99: it was a text, beside
+  whole numbers that were none)*;
   `struct` takes its columns from every sampled record.
 - **Report and history.** The report has `inputs` (`{path, bytes}` in the scope, or
   `{outside, bytes}`), `input_count`, `format` and the non-default `options`; `history_keys`
@@ -8301,8 +8303,6 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
   - **A run in main is held to its plan as a job is** (`planned_in_main`, see "Planning a call").
     The run goes by the answers its plan heard: the document, the names and the lookups as they
     were then, whatever is saved, renamed or set meanwhile.
-  - **What main can know refuses a real run before its first step:** a table or a lake that is
-    not there (or the version of one, `sales.orders@99`), and rows too strict for their lake. So a
     *(2026-12-30, ticket 99)* And the version of each lake table that several steps read, a
     `slice` with `from_` too: the plan asks for the newest once (`dataset.newest`) and names it in
     each of their calls (`sales.orders@7`), so a write meanwhile gives no run two halves that don't
@@ -8310,6 +8310,8 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
     step reads what it wrote, whose number no plan can know: when two such steps still read two
     versions, the later one says so (`TWO_VERSIONS_READ`). One that is gone by the later step
     (a vacuum) ends the run, and the hint says that a new run takes the newest there is then.
+  - **What main can know refuses a real run before its first step:** a table or a lake that is
+    not there (or the version of one, `sales.orders@99`), and rows too strict for their lake. So a
     step can't read a table that an earlier step of the same run makes, and takes that step's rows
     instead. A dry run is for finding all that is wrong, so there it is that step's finding. As
     a job it can't find it again, as what the step's operation would ask was never planned past the
