@@ -335,7 +335,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
     for (const field of typedHidden) for (const all of [now, sent]) if (all) set(all, field, get(begins(), field))
   }
 
-  let isOver = false // what it shows was sent and done
+  let isOver = false // what it shows was sent and done, and its store has it still
   const sending = useSending<OnItsWay<T>>({
     typed() {
       sent = copy(now)
@@ -353,9 +353,10 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
       if (isTypedOn()) return saved(one)
       const next = place.take() // refused while this one was typed
       if (next) return put(next)
-      if (!store) put(null)
-      store?.sent?.()
-      isOver = true
+      if (store) {
+        store.sent?.()
+        isOver = true
+      } else put(null) // one that stays open is the next one's
       close()
     },
     typesOn,
@@ -365,6 +366,16 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
   watch([() => JSON.stringify(begins()), going], () => { if (!going.value) meets() })
 
   const forget = () => { put(null) }
+  /** What it says goes its own way in parts, as files do that are copied one after the other, and the form is the
+   * next one's. What this gives has what `part` leaves of it back, once that was refused. */
+  function letGo(): (part: (its: Partial<T>) => Partial<T>) => 'here' | 'kept' | 'gone' {
+    const one = bare()
+    forget()
+    return (part) => {
+      const now = one && part(copy(one.now))
+      return now && between(now, one.was).length ? place.back({ ...one, now }) : 'gone'
+    }
+  }
   function startOver(): void {
     forget()
     sending.toFirst()
@@ -389,7 +400,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
       else store.drop()
     }, { deep: true })
   } else watch(isTyped, (is) => { typedNow[is ? 'add' : 'delete'](mine) }, { immediate: true, flush: 'sync' })
-  onMounted(() => { if (last) sending.toEnd() })
+  onMounted(() => { if (last) void nextTick(sending.toEnd) }) // a dialog around it opens later, and has the focus go to its first field
   onBeforeUnmount(() => {
     place.closed(mine)
     const one = leaves()
@@ -400,7 +411,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
     const act = { label: 'Discard', run: () => { if (store) store.drop(); else place.drop(one.id) } }
     if (!notice.value?.failed) tell(`What you typed for ${name} is kept${one.hid === 'gone' ? ', but for what is typed hidden,' : ','} and not saved. Open it again to go on.`, { act })
   })
-  return proxyRefs({ now, was, turn, isTyped, isBack, lacks, newer, settle, forget, forgetHidden, startOver, ...besides(place, leaves, put, sending.toEnd), ...sending })
+  return proxyRefs({ now, was, turn, isTyped, isBack, lacks, newer, settle, forget, forgetHidden, letGo, startOver, ...besides(place, leaves, put, sending.toEnd), ...sending })
 }
 
 /** How a form is sent whose draft the server keeps, of the one `form` that a level has: `text` is what is

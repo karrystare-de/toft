@@ -12,7 +12,7 @@ import KeptHere from '../../components/KeptHere.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
-import { useForm } from '../../forms'
+import { KEPT, useForm } from '../../forms'
 import { labelOf, pageIn } from '../../levels'
 import { attempt } from '../../notices'
 import { humanSize } from '../../size'
@@ -109,8 +109,16 @@ async function add(): Promise<void> {
     asking.value = next.size
     return
   }
-  void addFiles(props.level, adding.files(), details.value, rows.value.length - going.value.length, (made) => router.push(pageIn(props.level, 'library', made)))
-  form.forget()
+  const [files, said, left] = [adding.files(), details.value, rows.value.length - going.value.length]
+  const again = form.letGo()
+  void addFiles(props.level, files, said, {
+    left, open: (made) => router.push(pageIn(props.level, 'library', made)),
+    back(refused) {
+      const its = new Set(refused.map(({ name, bytes, from }) => fileOf({ name, bytes, path: typeof from === 'string' ? from : null })))
+      const where = again((typed) => ({ ...typed, titles: Object.fromEntries(Object.entries(typed.titles ?? {}).filter(([file]) => its.has(file))) }))
+      return where === 'kept' ? KEPT : ''
+    },
+  })
   emit('begun')
 }
 function answer(yes: boolean): void {

@@ -145,15 +145,18 @@ export function queueOf(level: string): Queue {
 }
 askBeforeLosing(() => [...queues.values()].some((queue) => queue.handing))
 
-/** Add files to a level's library and say what came of it, wherever their reader is by then. The
- * form left out `left` others; `open` shows the page of one. */
-export async function addFiles(level: string, files: readonly Coming[], details: Details, left: number, open: (id: string) => unknown): Promise<void> {
+/** What a form does with files of its own once they are on their way: it left out `left` others, `open` shows
+ * the page of one, and `back` has what was typed for those that were refused again, and says where it is. */
+export interface Form { left: number; open: (id: string) => unknown; back: (refused: readonly Coming[]) => string }
+/** Add files to a level's library and say what came of it, wherever their reader is by then. */
+export async function addFiles(level: string, files: readonly Coming[], details: Details, { left, open, back: again }: Form): Promise<void> {
   const queue = queueOf(level)
   const outcomes = await queue.bring(files, details)
   const all = outcomes.flatMap(({ added }) => (added ? [added] : []))
   const made = all.filter(({ added }) => added)
   const [back, there] = [true, false].map((given) => outcomes.flatMap(({ file, added }) => (added && !added.added && !!file.back === given ? [added] : []))) as [(Added & Told)[], Added[]]
   const why = whyNot(outcomes)
+  const kept = why.length ? again(outcomes.flatMap(({ file, failure }) => (failure ? [file] : []))) : ''
   const moved = all.some((one) => one.moved)
   const library = `${labelOf(level)}’s library`
   const isKnown = !outcomes.some(({ failure }) => failure?.unsure)
@@ -165,12 +168,14 @@ export async function addFiles(level: string, files: readonly Coming[], details:
     left ? `${left} ${left === 1 ? 'was' : 'were'} left out.` : '',
     ...outcomes.filter(({ added, failure }) => !added && !failure).map(({ file }) => `Stopped: nothing of ${briefly(file.title)} was kept.`),
     moved ? 'What was moved is gone from where it was.' : '',
+    kept,
   ].filter(Boolean).join(' ')
   const [one] = all
   const act = all.length === 1 && one ? { label: 'Open it', run: () => open(one.id) } : undefined
   // files that were moved have no way back, and one that was missing is not made missing again
   const undo = queue.unadd(made.length ? made : back, `${made.length === 1 ? 'It is' : 'They are'} in the library’s trash for 30 days. What you gave is where it was.`)
-  if (why.length && !all.length && why.length === 1 && outcomes.length === 1) tellFailure(why[0] as Issue)
+  const [first] = why
+  if (first && !all.length && outcomes.length === 1) tellFailure({ ...first, hint: [first.hint, kept].filter(Boolean).join(' ') })
   else if (why.length) partly(text, why, undo)
   else if (made.length || back.length) changed(text, undo, { act })
   else tell(text, { act })

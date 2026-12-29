@@ -606,6 +606,66 @@ describe('adding files', () => {
     expect(page.of('/undo', 'POST')).toHaveLength(1)
   })
 
+  describe('and is refused', () => {
+    const THERE = 'What you typed is there when you open the form again.'
+    const full = refused(400, 'DISK_FULL', 'the disk is full', 'Free some.')
+    /** A server whose disk is too full for these. */
+    const without = (...names: string[]): Answers => {
+      const send = adding()[`POST ${AT}/send`] as (asked: Asked) => object
+      return adding({ [`POST ${AT}/send`]: (asked: Asked) => (names.includes((asked.body as { name: string }).name) ? full : send(asked)) })
+    }
+    async function give(page: ShownPage, given: File[], typed: { titles?: Record<string, string>; source?: string; tags?: string }): Promise<void> {
+      await drop(page, given)
+      for (const [name, title] of Object.entries(typed.titles ?? {})) await page.fill(`Title of ${name}`, title)
+      if (typed.source) await page.fill('Source', typed.source)
+      if (typed.tags) await page.fill('Tags', typed.tags)
+      await later(500)
+      await page.press('Ctrl+Enter')
+      await later(20_000)
+    }
+    const title = (page: ShownPage, name: string) => (page.the('input', `Title of ${name}`) as HTMLInputElement).value
+    const says = (page: ShownPage) => [page.the('input', 'Source') as HTMLInputElement, page.the('input', 'Tags') as HTMLInputElement].map(({ value }) => value)
+
+    it('has its title, its source and its tags once it is given again', async () => {
+      const page = await show(without('a.pdf'))
+      await give(page, [file('a.pdf')], { titles: { 'a.pdf': 'Plan' }, source: 'By mail', tags: 'lake, orders' })
+      expect(notice.value).toMatchObject({ text: '“Plan”: the disk is full', hint: `Free some. ${THERE}`, failed: true })
+      await drop(page, [file('a.pdf')])
+      expect([title(page, 'a.pdf'), ...says(page)]).toEqual(['Plan', 'By mail', 'lake, orders'])
+      expect(textOf(page.the('dialog', 'Add files'))).toContain('Filled in as you left it.')
+    })
+
+    it('has them also when others were added, whose titles are done with', async () => {
+      const page = await show(without('b.pdf'))
+      await give(page, [file('a.pdf'), file('b.pdf')], { titles: { 'a.pdf': 'Plan', 'b.pdf': 'Slides' }, source: 'By mail' })
+      expect(notice.value).toMatchObject({ text: `Added “Plan” to acme’s library. ${THERE}`, warnings: [{ message: '“Slides”: the disk is full' }] })
+      await drop(page, [file('a.pdf'), file('b.pdf')])
+      expect([title(page, 'a.pdf'), title(page, 'b.pdf'), ...says(page)]).toEqual(['a.pdf', 'Slides', 'By mail', ''])
+    })
+
+    it('has them where the form was opened again meanwhile, with nothing in it', async () => {
+      let said: ((answer: object) => void) | undefined
+      const page = await show(adding({ [`POST ${AT}/send`]: () => new Promise((answer) => { said = answer }) }))
+      await give(page, [file('a.pdf')], { titles: { 'a.pdf': 'Plan' }, source: 'By mail' })
+      await drop(page, [file('c.pdf')])
+      expect(says(page)).toEqual(['', ''])
+      said?.(full)
+      await settled()
+      expect(says(page)).toEqual(['By mail', ''])
+      expect(notice.value).toMatchObject({ text: '“Plan”: the disk is full', hint: 'Free some.' })
+      await drop(page, [file('a.pdf')])
+      expect(title(page, 'a.pdf')).toBe('Plan')
+    })
+
+    it('has nothing, and nothing is said of it, when nothing was typed', async () => {
+      const page = await show(without('a.pdf'))
+      await give(page, [file('a.pdf')], {})
+      expect(notice.value).toMatchObject({ text: '“a.pdf”: the disk is full', hint: 'Free some.' })
+      await drop(page, [file('a.pdf')])
+      expect(textOf(page.the('dialog', 'Add files'))).not.toContain('Filled in as you left it')
+    })
+  })
+
   it('says that the file could not be read, or that the answer got lost: then it may be there', async () => {
     const page = await show(adding({ [`POST ${AT}/send`]: () => { throw new Error('lost') } }))
     const moved = file('a.pdf')
@@ -689,6 +749,18 @@ describe('a file at a path', () => {
     expect((document.activeElement as HTMLInputElement).value).toBe(`"${PATH}"`)
     await page.fill('or a path on this computer', '/home/me/x')
     expect(page.text).not.toContain('FILE_NOT_FOUND')
+  })
+
+  it('is there at Esc, also the second one, and goes on at its end', async () => {
+    const page = await take()
+    const SECOND = '/home/me/another one.pdf'
+    await page.fill('or a path on this computer', SECOND)
+    await page.press('Escape')
+    expect(notice.value?.text).toBe('What you typed for a path is kept, and not saved. Open it again to go on.')
+    await later(1000)
+    await page.press('Alt+N')
+    const box = document.activeElement as HTMLInputElement
+    expect([box.value, box.selectionStart, box.selectionEnd]).toEqual([SECOND, SECOND.length, SECOND.length])
   })
 
   it('says why the copy failed', async () => {
