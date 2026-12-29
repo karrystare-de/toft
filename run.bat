@@ -14,7 +14,8 @@ set "TOFT=%~dp0.venv\Scripts\toft.exe"
 if exist "%TOFT%" goto found
 echo error: toft is not installed in "%~dp0">&2
 echo hint: run this there first: uv sync --all-packages --extra all>&2
-exit /b 2
+set "CODE=2"
+goto over
 :found
 set "TOFT_HOME=%CD%"
 set "TOFT_RUN_SCRIPT=%~f0"
@@ -36,17 +37,24 @@ goto more
 :run
 if defined TENANT goto tenant
 "%TOFT%" console%REST%
-exit /b %ERRORLEVEL%
+set "CODE=%ERRORLEVEL%"
+goto over
 :tenant
 "%TOFT%" --tenant "%TENANT%" console%REST%
-exit /b %ERRORLEVEL%
+set "CODE=%ERRORLEVEL%"
+goto over
 :command
-set "REST="
-:words
-shift
-if "%~1"=="" goto do
-set REST=%REST% %1
-goto words
-:do
-"%TOFT%"%REST%
+rem All behind the first --, as it was typed: cmd takes = , ; for blanks as it counts words, and an
+rem empty one for the end of them.
+set REST=%*
+"%TOFT%" %REST:*--=%
 exit /b %ERRORLEVEL%
+:over
+rem A double click on this file gives it a window that closes with it. Explorer starts it with a
+rem blank behind its name, which nobody types. After Ctrl-C (130) there is nothing to read.
+if "%CODE%"=="0" exit /b 0
+if "%CODE%"=="130" exit /b 130
+setlocal EnableDelayedExpansion
+set "HOW=!CMDCMDLINE:"=!"
+if /i "!HOW:~-8!"=="run.bat " pause
+exit /b %CODE%

@@ -3,6 +3,7 @@ who started it with one: a command that works as it is typed there."""
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -132,6 +133,50 @@ def test_the_first_tenant_is_made_with_the_command_it_gives(checkout, tmp_path, 
     typed = subprocess.run(shell, cwd=work, capture_output=True, text=True, timeout=START_S * 2)
     assert typed.returncode == 0, (command, typed.stderr)
     assert (work / "tenants" / "acme").is_dir()
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+@pytest.mark.parametrize("purpose", ["a=b,c;d", "", "50% & more ^ (all) !"])
+def test_each_word_of_a_command_comes_as_it_was_given(checkout, tmp_path, script, purpose):
+    """cmd takes `=`, `,` and `;` for blanks between a script's words, and an empty word for the
+    end of them."""
+    here = checkout("my toft (new)")
+    assert run(here / script, "--", "tenant", "create", "acme", cwd=tmp_path).returncode == 0
+    words = (
+        "--json",
+        "storage",
+        "create",
+        "work",
+        "--purpose",
+        purpose,
+        "--classification",
+        "internal",
+    )
+    done = run(here / script, "--", *words, cwd=tmp_path)
+    assert done.returncode == 0, done.stdout + done.stderr
+    report = json.loads(done.stdout)["report"]
+    assert (report["purpose"] or "", report["classification"]) == (purpose, "internal")
+
+
+@pytest.mark.skipif(not WINDOWS, reason="Windows' own")
+@pytest.mark.parametrize("fails", [True, False])
+def test_a_window_of_its_own_waits_when_something_failed(checkout, tmp_path, fails):
+    """A double click on it: its window would close before anybody could read why. Explorer starts
+    it so, with a blank at the end; what a person typed, or a program started, waits for nobody."""
+    here = checkout("my toft (new)", installed=not fails)
+    say = here / "run.bat"
+    if not fails:  # a console would stay open: a toft that ends well at once
+        text = say.read_text(encoding="utf-8")
+        say.write_text(text.replace('"%TOFT%" console%REST%', '"%TOFT%" --version'), "utf-8")
+    env = {k: v for k, v in os.environ.items() if k != "TOFT_HOME"}
+    how = {"cwd": tmp_path, "env": env, "capture_output": True, "timeout": START_S * 2}
+    quick = {"stdin": subprocess.DEVNULL, "creationflags": subprocess.CREATE_NO_WINDOW}
+    clicked = subprocess.run(f'cmd.exe /c ""{say}" "', **how, **quick)
+    typed = subprocess.run(f'cmd.exe /c ""{say}""', **how, **quick)
+    assert clicked.returncode == typed.returncode == (2 if fails else 0)
+    assert clicked.stderr == typed.stderr
+    asks = clicked.stdout.removeprefix(typed.stdout)  # "Press any key", in Windows' language
+    assert bool(asks.strip()) is fails
 
 
 @pytest.mark.skipif(not WINDOWS, reason="PowerShell is Windows' own")

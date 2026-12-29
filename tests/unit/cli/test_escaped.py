@@ -138,16 +138,17 @@ def test_a_word_that_is_no_escape_is_refused_and_not_shown(words):
 @pytest.mark.parametrize("folder", ["plain", "my toft"])
 @pytest.mark.parametrize("shell", shells())
 def test_a_batch_file_that_hands_its_words_on_gives_them_whole(shell, folder, tmp_path):
-    """run.bat's own loop: cmd reads the words before toft does. In a folder with a space in
+    """run.bat's own lines: cmd reads the words before toft does. In a folder with a space in
     its name, Git Bash gives cmd no word in quotes besides."""
     here = tmp_path / folder
     here.mkdir()
-    loop = Path(__file__).parents[3].joinpath("run.bat").read_text(encoding="utf-8")
+    script = Path(__file__).parents[3].joinpath("run.bat").read_text(encoding="utf-8")
     words = [*AWKWARD, *random_words(5, 60)]
     (here / "dump.py").write_text(DUMP, encoding="utf-8")
-    run_it = f'"{sys.executable}" "%HERE%dump.py"%REST%'
-    handed = loop[loop.index(":words") : loop.index(":do")]
-    batch = f'@echo off\nset "HERE=%~dp0"\nset "REST="\n{handed}:do\n{run_it}\n'
+    handed = script[script.index(":command\n") : script.index(":over\n")]
+    assert '"%TOFT%" ' in handed
+    handed = handed.replace('"%TOFT%" ', f'"{sys.executable}" "%HERE%dump.py" ')
+    batch = f'@echo off\nset "HERE=%~dp0"\n{handed}'
     (here / "hand.bat").write_bytes(batch.replace("\n", "\r\n").encode())
     start = as_typed(f"{here.as_posix()}/hand.bat")
     hard = BATCH + (" " if '"' in start else "")
