@@ -4,19 +4,24 @@ and what a program prints, read without the secrets that toft knows (`Printed`).
 from __future__ import annotations
 
 import codecs
+import ctypes
+import io
 import json
 import os
 import subprocess
 import sys
 import time
+import tracemalloc
 from collections.abc import Sequence
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from toft.core import programs
 from toft.core.processes import CREATE_BREAKAWAY_FROM_JOB
 from toft.core.programs import start_script
+from toft.core.redact import Scrubber
 from toft.storage import procs
 
 TALKS = """
@@ -212,6 +217,52 @@ def test_the_page_that_the_console_has_now_is_one_of_them():
     assert "cp852" not in programs.pages()
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows alone has pages to ask for")
+def test_each_page_that_windows_names_is_one_of_them(monkeypatch):
+    """Its own, for a program with windows; the one of its consoles, for a `cmd` that has none; and
+    that of the console now, which any may write to. Here none is one of the West's."""
+    asked = SimpleNamespace(
+        GetACP=lambda: 1250, GetOEMCP=lambda: 852, GetConsoleOutputCP=lambda: 866
+    )
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name: asked)
+    assert programs.pages()[:3] == ("cp1250", "cp852", "cp866")
+    for secret, page in ((POLISH, "cp1250"), (POLISH, "cp852"), ("Привет-Мир-77", "cp866")):
+        assert (
+            said(written(f"it is {secret} now", page), secrets=[secret]) == "it is <redacted> now"
+        )
+    asked.GetConsoleOutputCP = lambda: 0  # it has no console
+    assert "cp0" not in programs.pages()
+
+
+@pytest.mark.parametrize("page", ["cp852", "cp1250", "cp866"])
+def test_a_page_that_a_script_picks_while_it_runs_is_known_and_so_is_the_one_before(
+    monkeypatch, page: str
+):
+    """`chcp 852` in a script: what it starts then writes in that page, and `cmd` goes on in the one
+    that it began with."""
+    monkeypatch.setattr(programs, "ASKS_EVERY_S", -1.0)
+    now = ["cp1257", *programs.pages()]
+    monkeypatch.setattr(programs, "pages", lambda: tuple(now))
+    secrets = {
+        "cp852": POLISH,
+        "cp1250": POLISH,
+        "cp866": "Привет-Мир-77",
+        "cp1257": "Šešėlis-Ūkas-9",
+    }
+    printed = programs.Printed(lambda: secrets.values())
+    assert printed.feed(b"it begins\n") == "it begins\n"
+    now[0] = page
+    for wrote in (page, "cp1257", page):
+        assert printed.feed(f"{secrets[wrote]}!\n".encode(wrote)) == "<redacted>!\n", wrote
+
+
+@pytest.mark.parametrize("page", ["utf-16-le", "utf-16-be"])
+def test_a_secret_that_is_all_that_is_written_is_known_in_both_kinds_of_utf_16(page: str):
+    """Among other text each kind is found by the other's form, one byte beside."""
+    for secret in ("Hollerbusch-4411", UMLAUTS, "first-Quibblefen\nsecond-Quibblefen"):
+        assert said(secret.encode(page), secrets=[secret]) == "<redacted>"
+
+
 def test_a_secret_in_plain_letters_is_hidden_in_utf_16_too():
     data = written("it is Hollerbusch-4411\r\n", "utf-16")
     assert "Hollerbusch" not in said(data, secrets=["Hollerbusch-4411"])
@@ -232,6 +283,30 @@ def test_what_stands_beside_a_secret_does_not_change_how_it_is_known(secret, pag
     shown = said(data, secrets=[secret])
     assert "<redacted>" in shown and secret[1:-1] not in shown
     assert secret[1:-1].encode(page).decode("latin-1") not in shown
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "page"),
+    [
+        ("Größe-Anfang-Käse", "Käse-Mitte-Süß", "cp437"),
+        ("Größe-Anfang-Käse", "Käse-Mitte-Süß", "utf-16-le"),
+        ("hunter2-abcdZ", "abcdZQQQQQ", "utf-16-le"),
+        ("hunter2-abcdZ", "abcdZQQQQQ", "utf-16-be"),
+    ],
+)
+def test_a_secret_is_whole_where_another_may_begin_in_its_end(one: str, other: str, page: str):
+    """A write that ends there: what may be the other one is held, and the first with it."""
+    shared = 5 if other.startswith("abcdZ") else 4
+    for text, shown in (
+        (f"it is {one}{other[shared:]}, and more", "it is <redacted>, and more"),
+        (
+            f"it is {one}{other[shared:-3]}, and more",
+            f"it is <redacted>{other[shared:-3]}, and more",
+        ),
+    ):
+        data = text.encode(page)
+        for cut in range(len(data) + 1):
+            assert said(data[:cut], data[cut:], secrets=[one, other]) == shown, (cut, text)
 
 
 def test_a_letter_that_python_writes_as_its_number_hides_the_rest_no_less():
@@ -305,6 +380,44 @@ def test_what_is_no_beginning_of_a_secret_is_given_at_once():
     rest = said("Größenw\nmore\n".encode("cp437"), secrets=[])
     assert printed.feed(b"\nmore\n") == rest
     assert printed.finish() == ""
+
+
+@pytest.mark.parametrize("begins", ["\n", "\r\n", " ", "\t", "\n\n    ", "", "\r\nab"])
+@pytest.mark.parametrize("page", ["utf-8", "utf-16-le", "utf-16-be"])
+def test_a_line_is_given_at_once_whatever_a_secret_begins_with(begins: str, page: str):
+    """A key in triple quotes begins with a line end, as the end of every line then does: a server
+    that said where it serves, and nothing more, was not heard."""
+    ends = "" if begins.endswith("ab") else "-----BEGIN PRIVATE KEY-----\nMIIEvQ\n"
+    printed = programs.Printed(lambda: [f"{begins}{ends}"])
+    line = "Serving on http://127.0.0.1:8000\r\n"
+    assert printed.feed(line.encode(page)).replace("\0", "") == line
+    assert "MIIE" not in said(f"it is{begins}{ends}".encode(page), secrets=[f"{begins}{ends}"]) or (
+        page == "utf-8"  # which is for the `Scrubber` that has the text next
+    )
+
+
+def test_a_document_that_was_bound_costs_little_and_a_secret_beside_it_is_known_no_less():
+    """Each value has some 40 looks in other pages, which took 130 bytes for each of a document's
+    characters: 2.6 GB for one of 20 MB. A secret is short, so the shortest are looked for there."""
+    document = "Zeile mit Größe und mehr\n" * 200_000
+    tracemalloc.start()
+    try:
+        assert said(f"it is {UMLAUTS}".encode("cp437"), secrets=[document, UMLAUTS]) == (
+            "it is <redacted>"
+        )
+        scrubber = Scrubber([document, UMLAUTS])
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 300_000_000  # it was 650
+    assert scrubber.scrub(f"it is {UMLAUTS}".encode().decode("cp1252")) == "it is <redacted>"
+    assert scrubber.scrub(f"[{document}]") == "[<redacted>\n]"
+
+
+def test_the_end_of_a_line_that_has_no_other_is_a_line_feed_too():
+    """A program that counts on one line may end there."""
+    printed = programs.Printed(lambda: [UMLAUTS])
+    assert list(printed.lines(io.BytesIO(b"half\r\n100 %\r"))) == ["half\n", "100 %\n"]
 
 
 def test_a_secret_that_is_told_while_the_program_runs_counts_from_then_on():

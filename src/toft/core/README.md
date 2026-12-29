@@ -369,8 +369,32 @@ print(told)
 # login: <redacted>, port 5
 ```
 
-A text that a kit or a plugin read of a program by itself is for `Scrubber`: it knows such a value by
-what is left of it (`K�fer-77-Gr��e`, `K?fer-77-Gr??e`), when 4 characters or more are.
+What a task or a kit read by itself is for `Scrubber`: a file (`open(path)`, `Get-Content`), or a
+program's output (`text=True`, or the bytes that `print(done.stdout)` shows). It knows such a value
+however it was written and read, each page with each:
+
+```python
+from toft.core.redact import Scrubber
+
+scrubber = Scrubber(["Käfer-77-Größe"])
+print(scrubber.scrub("login: KÃ¤fer-77-GrÃ¶ÃŸe"))  # UTF-8 that was read in Windows' own page
+print(scrubber.scrub(r"login: K\x84fer-77-Gr\x94\xe1e"))  # the bytes of a console's program
+print(scrubber.scrub("login: K?fer-77-Gr??e"))  # what is left of it, 4 characters or more
+# login: <redacted>
+# login: <redacted>
+# login: <redacted>
+```
+
+Blanks and line ends about a value tell nothing: it is known without them, and they stay in the text.
+
+- **What stays:** a value that was misread twice, but for UTF-8 that Windows PowerShell read of a file
+  and wrote again; the bytes of UTF-16 as Python shows them (`b'K\x00...'`); a value in base64, in hex
+  or in numbers.
+- **What it costs:** a value with a letter beyond ASCII has some 60 looks, and the time for a log is
+  what one look takes. 100,000 such values take 6 seconds to make ready, and 450 MB. A document that
+  was bound (3 million characters with umlauts, 40 million without) is looked for in UTF-8 alone, or
+  one of 20 MB would take 2.6 GB. What is shorter than it is looked for in every page all the same.
+
 `tests/unit/test_reads_programs.py` lists each place in the source that reads a program.
 
 What keeps text for good refuses a credential in it instead. There are two rules for that:

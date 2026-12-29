@@ -274,6 +274,14 @@ def test_the_bytes_that_other_code_writes_are_read_as_a_programs_are(monkeypatch
     assert second.startswith("GröGr") and second.endswith("enw said")
 
 
+def test_what_ends_as_a_secret_begins_is_there_to_its_last_letter(monkeypatch):
+    """Held until it is known what comes: nothing did."""
+    _, err = streams(monkeypatch)
+    with scrubbed(lambda: ["Größe-1234"]):
+        sys.stdout.buffer.write(b"no line end: G")
+    assert err.getvalue() == "no line end: G"
+
+
 def test_a_thread_that_code_starts_is_its_own_and_another_is_not(monkeypatch):
     out, err = streams(monkeypatch)
     go, done = threading.Event(), threading.Event()

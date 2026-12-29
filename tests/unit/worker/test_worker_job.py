@@ -31,7 +31,7 @@ from toft.dispatch.jobs import (
 from toft.dispatch.runlog import Capture
 from toft.dispatch.values import ticket_temp
 from toft.testing import held_open
-from toft.worker.__main__ import EXIT_NO_TICKET, EXIT_OK, STDIN_GRACE_S, serve
+from toft.worker.__main__ import EXIT_NO_TICKET, EXIT_OK, STDIN_GRACE_S, _LogScrubber, serve
 
 from ..conftest import start_main
 
@@ -207,6 +207,19 @@ def test_a_jobs_log_has_no_secret_in_whatever_page_a_program_wrote_it(worker, ma
     for page in ("cp1252", "cp437", "utf-16-le", "ascii"):
         assert f"{page} <redacted> end" in on_disk, on_disk
     assert "nwahn" not in on_disk and "fer-77" not in on_disk
+
+
+def test_a_jobs_log_ends_with_the_last_letter_that_it_wrote(tmp_path):
+    """One that ends as a secret begins is held until it is known what comes: nothing did."""
+    source, writes = os.pipe()
+    log = tmp_path / "log"
+    sink = os.open(log, os.O_WRONLY | os.O_CREAT)
+    scrubber = _LogScrubber(source, sink, lambda: ["Größe-1234"])
+    scrubber.start()
+    os.write(writes, "Größe-1234 no line end: G".encode("cp437"))
+    os.close(writes)
+    scrubber.drain(30)
+    assert log.read_text(encoding="utf-8") == "<redacted> no line end: G"
 
 
 def test_a_cursor_keeps_no_result_file(worker, make_ticket):

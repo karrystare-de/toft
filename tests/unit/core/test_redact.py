@@ -3,17 +3,19 @@ an error keep (AGENTS.md: no credentials, connection strings or bound values).""
 
 from __future__ import annotations
 
+import codecs
 import json
-import locale
 import random
 import re
 import string
+import sys
 import time
 from typing import Any
 from urllib.parse import quote, quote_plus, unquote, unquote_plus
 
 import pytest
 
+from toft.core import redact as redact_module
 from toft.core.redact import (
     CONNECTION_STRING,
     MAX_SPAN,
@@ -1074,6 +1076,7 @@ def test_the_forms_of_a_value_are_all_there_whatever_is_in_it(value):
     """Most values are written one way, and only those that are not are worked out."""
     wanted = {value, repr(value)[1:-1], json.dumps(value)[1:-1], quote(value, safe="")}
     wanted |= {json.dumps(value, ensure_ascii=False)[1:-1], quote_plus(value)}
+    wanted.add(repr(f'"{value}')[2:-1])  # where the text about it has the other quotes
     assert forms(value) == wanted | {unquote(value), unquote_plus(value)}
 
 
@@ -1135,7 +1138,7 @@ def test_a_long_text_is_a_secret_only_whole():
     """A bound text of a megabyte is no secret of several lines: its lines are not looked for."""
     text = "".join(f"line number {n} of a long text\n" for n in range(40_000))
     assert Scrubber([text]).scrub("line number 7 of a long text") == "line number 7 of a long text"
-    assert Scrubber([text]).scrub(f"a {text}b") == f"a {REDACTED}b"
+    assert Scrubber([text]).scrub(f"a {text}b") == f"a {REDACTED}\nb"  # its end tells nothing
 
 
 # -- a value that a text shows in part ---------------------------------------------------------
@@ -1333,23 +1336,104 @@ def test_a_text_full_of_marks_is_scrubbed_in_time_that_grows_with_its_length(pie
     assert time.perf_counter() - started < 2
 
 
+# -- blanks and line ends at the ends of a secret --------------------------------------------------
+
+ENDS = ["\n{}\n", " {}", "{} ", "\t{}", "\r\n{}", "\n\n  {}\r\n", "{}\n"]
+
+
+@pytest.mark.parametrize("about", ENDS)
+@pytest.mark.parametrize("secret", ["hunter2-4711", "Größenwahn-Käfer-77", KEY.strip()])
+def test_a_secret_is_known_without_the_blanks_and_line_ends_about_it(about: str, secret: str):
+    """A key in triple quotes begins with a line end, a pasted one ends with it, and a program
+    takes them away. They tell nothing, and stay."""
+    assert redact(f"login {secret}, more", [about.format(secret)]) == "login <redacted>, more"
+    shown = redact(about.format(secret), [about.format(secret)])
+    assert shown == about.format("<redacted>")
+    assert redact(repr(about.format(secret)), [about.format(secret)]) == repr(shown)
+
+
+def test_a_value_that_is_all_blanks_but_a_few_letters_is_looked_for_as_it_is():
+    assert redact("a ab b", ["  ab  "]) == "a ab b"
+    assert redact("a[  ab  ]b", ["  ab  "]) == "a[<redacted>]b"
+
+
+@pytest.mark.parametrize("about", ENDS)
+def test_a_line_is_given_by_a_stream_whatever_a_secret_begins_with(about: str):
+    stream = StreamScrubber(lambda: [about.format("hunter2-4711")])
+    stream.feed("Serving on http://127.0.0.1:8000\n")
+    assert stream.idle() == "Serving on http://127.0.0.1:8000\n"
+
+
 # -- a secret that somebody else has read ----------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "secret", ["Größenwahn-Käfer-77", "Pfennigfuchs€991", "Mật-khẩu-của-tôi-77"]
-)
-@pytest.mark.parametrize("page", ["cp1252", "cp437", "cp850", "ascii"])
-@pytest.mark.parametrize("read_as", ["utf-8", "cp1252"])
-def test_a_secret_that_a_kit_read_of_a_program_is_hidden_though_letters_were_lost(
+ODD = ["Größenwahn-Käfer-77", "Pfennigfuchs€991", "Mật-khẩu-của-tôi-77", "Ágnes-Íris-Ýr-77"]
+PAGES = ("utf-8", "latin-1", "cp1252", "cp437", "cp850", "ascii")
+
+
+@pytest.mark.parametrize("secret", ODD)
+@pytest.mark.parametrize("read_as", PAGES)
+@pytest.mark.parametrize("page", PAGES)
+def test_a_secret_is_hidden_in_whatever_page_it_was_written_and_in_whatever_it_was_read(
     secret: str, page: str, read_as: str
 ):
-    """A kit runs a program and reads what it says by itself, as UTF-8 or as Windows' own page: toft
-    has a text of it then, with a mark or another letter for each that is beyond ASCII."""
-    if read_as != "utf-8" and read_as != locale.getencoding():
-        pytest.skip("read as this computer reads")
+    """A task or a kit reads a file, or what a program says, by itself (`text=True`, `open(path)`):
+    toft has a text of it then, with a mark or other letters for each that is beyond ASCII. The
+    most common one is UTF-8 that was read in Windows' own page: `GrÃ¶ÃŸe`."""
     text = f"it said {secret} twice".encode(page, "replace").decode(read_as, "replace")
     assert redact(text, [secret]) == "it said <redacted> twice"
+
+
+@pytest.mark.parametrize("secret", ODD)
+@pytest.mark.parametrize("page", PAGES)
+def test_a_secret_is_hidden_in_the_bytes_that_python_shows(secret: str, page: str):
+    """`print(done.stdout)` with no `text=True`, in a list, a traceback, and in JSON."""
+    for before in ("it said ", "it's ", 'it\'s "so" '):  # each has other quotes about it
+        data = f"{before}{secret} twice\n".encode(page, "replace")
+        for shown in (repr(data), repr([data]), json.dumps({"out": repr(data)}), repr(repr(data))):
+            scrubbed = redact(shown, [secret])
+            assert "<redacted> twice" in scrubbed, shown
+            assert secret[-3:] not in scrubbed
+
+
+@pytest.mark.parametrize("many", [1, 60])
+def test_a_piece_of_one_that_was_misread_goes_beside_what_shortens_it(many: int):
+    """pytest's one line for a test that compared what a program said, cut once more."""
+    secrets = [f"Größenwahn-Käfer-{n}-Straßenfuß" for n in range(many)]
+    read = secrets[0].encode().decode("latin-1")
+    shown = repr(secrets[0].encode())[2:-1]
+    for look in (read, shown):
+        assert redact(f"'{look[:20]}...{look[-20:]}' == 'x'", secrets) == (
+            "'<redacted>...<redacted>' == 'x'"
+        )
+        assert redact(f"'...{look[12:30]}...'", secrets) == "'...<redacted>...'"
+
+
+def test_a_secret_with_quotes_is_hidden_whichever_stand_about_it():
+    for secret in ("it's-4711-über", "it's-4711-plain", "both'-and\"-über", "a\\b'c-über"):
+        for beside in ("", "'", '"', "'\""):
+            text = f"login {secret} {beside}"
+            for shown in (repr(text), repr(text.encode()), repr(text.encode("cp1252"))):
+                assert redact(shown, [secret]).count("<redacted>") == 1, shown
+                assert "4711" not in redact(shown, [secret])
+
+
+@pytest.mark.parametrize("own", ["cp852", "cp1250", "cp866", "cp1258", "cp932"])
+def test_the_pages_of_this_computer_are_among_those(monkeypatch, own: str):
+    """Windows' own and its console's, whichever they are."""
+    monkeypatch.setattr(redact_module, "pages", lambda: (own, "cp1252", "ascii"))
+    for secret in ODD:
+        for page, read_as in ((own, "cp1252"), (own, "utf-8"), ("utf-8", own), ("cp1252", own)):
+            text = f"it said {secret} twice".encode(page, "replace").decode(read_as, "replace")
+            assert Scrubber([secret]).scrub(text) == "it said <redacted> twice", (page, read_as)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' own way to read a page")
+def test_what_windows_reads_of_a_byte_that_the_page_lacks_is_known():
+    """`Á` is C3 81 in UTF-8, and cp1252 has no 81: a mark to Python, U+0081 to .NET."""
+    read = codecs.code_page_decode(1252, "it said Ágnes-Íris-77".encode(), "replace", True)[0]
+    assert "\x81" in read
+    assert redact(read, ["Ágnes-Íris-77"]) == "it said <redacted>"
 
 
 def test_a_short_secret_that_lost_letters_hides_no_word_like_it():

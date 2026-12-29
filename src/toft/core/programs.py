@@ -21,7 +21,7 @@ from typing import IO, Any
 
 from toft.core.paths import WIN_ACCESS_DENIED
 from toft.core.processes import CREATE_BREAKAWAY_FROM_JOB
-from toft.core.redact import WESTERN, BytesScrubber
+from toft.core.redact import BytesScrubber, pages
 
 AS_SAID = "toft.as_said"  # how to decode what a program prints as UTF-8 (`errors=`): `_as_said`
 UNFILLED = re.compile(r"%[^%]+%")  # a variable nothing filled in: `%TOOLS%`
@@ -43,24 +43,10 @@ def _in_own_page(odd: bytes) -> str:
 
 codecs.register_error(AS_SAID, _as_said)
 
-UTF_8 = ("utf-8", "cp65001")
-ASKS_EVERY_S = 1.0  # the console's page, which a script may change: it takes longer than a line
+# A script may change its console's page, and what it starts next writes in that: so it is asked for
+# again whenever something came, but for what comes this close: it takes as long as a hundred lines.
+ASKS_EVERY_S = 0.01
 _CHUNK = 65536
-
-
-def pages() -> tuple[str, ...]:
-    """The pages that a program here may write besides UTF-8 and UTF-16: Windows' own (ANSI), the
-    one of its consoles (OEM), that of this process's console now, which the programs it starts
-    share, and `WESTERN`, which a `chcp` in a script picks, or a program of another system writes.
-    In `ascii` each letter beyond it is a `?` (a program with no locale)."""
-    own = [locale.getencoding()]
-    if sys.platform == "win32":
-        import ctypes
-
-        kernel32 = ctypes.WinDLL("kernel32")
-        asked = (kernel32.GetACP(), kernel32.GetOEMCP(), kernel32.GetConsoleOutputCP())
-        own = [f"cp{page}" for page in asked if page]
-    return tuple(p for p in dict.fromkeys((*own, *WESTERN, "ascii")) if p.lower() not in UTF_8)
 
 
 class Printed:
@@ -107,7 +93,9 @@ class Printed:
 
     def _scrubber(self) -> BytesScrubber:
         if time.monotonic() - self._asked > ASKS_EVERY_S:
-            self._pages, self._asked = pages(), time.monotonic()
+            # one that began in the page before goes on in it (`cmd`, after its own `chcp`)
+            self._pages = tuple(dict.fromkeys((*self._pages, *pages())))
+            self._asked = time.monotonic()
         return _scrubber(frozenset(self._secrets()), self._pages)
 
 

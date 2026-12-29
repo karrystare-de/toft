@@ -7363,7 +7363,18 @@ does. Secrets the project asks for must be approved first (`SECRET_NOT_APPROVED`
   - *Rejected:* to know the secret as it looks once it was written in one page and read in another. In
     the text its first or last letter may be read as one with what stands beside it: in cp1252 a `ß` and
     a closing quote are the two bytes of one UTF-8 letter. That is how it is found all the same in what a
-    kit or a plugin read of a program by itself, for toft has the bytes no more.
+    task, a kit or a plugin read by itself, for toft has the bytes no more. `GrÃ¶ÃŸe` is UTF-8 that was
+    read in Windows' own page, by `open(path)` or `text=True` in a task: the most common one of all, so
+    each page that a program may write is taken with each that it may be read in, and no pair is left out
+    that nobody thought of. Its bytes are known as Python shows them too (`Gr\xc3\xb6\xc3\x9fe`), and what
+    Windows PowerShell reads of a file and writes in its console's page.
+  - A secret is looked for without the blanks and line ends about it, which tell nothing. A key in triple
+    quotes begins with a line end, as the end of every line then did: where a server serves was not said
+    before its next line came. And a key that was kept with a line end behind it was told without that.
+  - The page of the console is asked for again as the program runs, and those that were stay among them:
+    after a `chcp 852`, `cmd` goes on in the page that it began with, and what it starts does not.
+  - A document that was bound (3 million characters with umlauts) is looked for in UTF-8 alone. In every
+    page and every reading, one of 20 MB would take 2.6 GB.
   - A page may lack a letter. Windows then writes the nearest one (`l` for `ł`), and `?` where there is
     none; both are looked for. What is left of a short secret so may be any word's, `du?ng` of `đường`,
     and stays: fewer than 8 characters with nothing but letters in them, or fewer than 4 that are left.
