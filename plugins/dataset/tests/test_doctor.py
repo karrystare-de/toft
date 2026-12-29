@@ -21,7 +21,7 @@ from toft.dispatch._inline import InlineExecutor
 from toft.dispatch.handler import Placement
 from toft.runtimes.executor import RuntimeExecutor
 from toft.tenants import MODULE as TENANTS
-from toft.testing import folder_link, inline_session, run_cli
+from toft.testing import act_before, folder_link, inline_session, run_cli
 from toft_dataset import manage, refs
 from toft_dataset.catalog import DatasetCatalog
 from toft_dataset.doctor.lakes import Finding, ReadLake, Seen, Trash
@@ -965,6 +965,16 @@ def test_an_artifact_is_left_while_its_table_can_t_be_told_or_changes(s, monkeyp
     (did,) = doctor(s, repair=True).report["repaired"]
     assert did["done"] == "left as it is"
     assert artifact_ids(s, "archived") == {"sales.orders": artifact}
+
+
+def test_a_table_that_goes_again_before_the_repair_leaves_its_artifact(s, monkeypatch, tmp_path):
+    ok(write(s, "sales.orders", orders()))
+    cut_short(s, monkeypatch, drop(s))
+    folder = lake_folder(s) / "orders"
+    act_before(monkeypatch, ReadLake, "look_now", lambda: folder.rename(tmp_path / "away"))
+    (did,) = doctor(s, repair=True).report["repaired"]
+    assert (did["code"], did["done"]) == ("ARTIFACT_STILL_ARCHIVED", "left as it is")
+    assert artifact_ids(s) == {}
 
 
 def test_an_artifact_another_drop_still_needs_is_kept(s):

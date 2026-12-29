@@ -47,6 +47,7 @@ from toft.tenants.links import Unlinked, linked_back, links_of, unlinked
             Unlinked("a | b\n- | -\n" r"d \| e | f\|" "\n", links=2),
         ),
         (r"\[[a]] and \\[[b]]", Unlinked(r"\[[a]] and \\b", links=1)),
+        (r"a \| [[c\|d]]", Unlinked(r"a \| c|d", links=1)),  # no cell ends there
         # what another reader takes for code stays as it is
         ("\t[[a]]\n\n    [[b]]\n", Unlinked("\t[[a]]\n\n    [[b]]\n")),
     ],

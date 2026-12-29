@@ -6,6 +6,7 @@ from __future__ import annotations
 import sys
 import types
 from datetime import timedelta
+from decimal import Decimal
 
 import pyarrow as pa
 import pytest
@@ -169,6 +170,15 @@ def test_a_length_of_time_shows_in_words_as_the_console_has_it():
         "1 month 2 days", "-1 day", '["1 month 2 days"]',
     ]  # fmt: skip
     assert "<td>1 month 2 days</td><td>-1 day</td>" in Rows(table.to_pylist())._repr_html_()
+
+
+def test_a_decimal_shows_with_its_digits():
+    """An Oracle NUMBER has ten places here: each 0 of one was `0E-10`."""
+    zero = Decimal("0E-10")
+    table = pa.table({"n": pa.array([zero], pa.decimal128(38, 10)), "l": [[zero]]})
+    row = table_text(table).splitlines()[1]
+    assert row.split() == ["0.0000000000", '["0.0000000000"]']
+    assert "<td>0.0000000000</td>" in Rows(table.to_pylist())._repr_html_()
 
 
 def test_rows_turn_into_arrow():

@@ -188,7 +188,7 @@ def decimal_texts(column: pa.Array) -> pa.Array:
     text = pc.cast(column, pa.large_string())
     if not has_exponent(column):
         return text
-    short = pc.fill_null(pc.match_substring(text, "E"), False)
+    short = pc.match_substring(text, "E")
     found = pc.filter(text, short).dictionary_encode()
     digits = [decimal_text(Decimal(one)) for one in found.dictionary.to_pylist()]
     return pc.replace_with_mask(text, short, pa.array(digits, text.type).take(found.indices))
