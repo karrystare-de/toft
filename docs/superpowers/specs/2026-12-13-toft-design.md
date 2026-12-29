@@ -1704,7 +1704,9 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   `PATH_TOO_LONG` (RESOURCE) with `LONG_PATHS_HINT`, whether making a folder, writing the
   file or moving a staged one in fails (`write_atomic`, final fix round; before, it was
   `UNEXPECTED_ERROR`). So is one that a call meets anywhere else: the Dispatcher says it of an
-  error that no handler expected. No folder made for it stays: `_mkdirs` undoes what it made when one
+  error that no handler expected. It says `DISK_FULL` and `RESOURCE_BUSY` so too *(2026-12-29,
+  ticket 99)*: no room for a new folder, or a scanner that holds a temp file at its rename, was
+  called a bug in toft (`dispatch.files.refused`). No folder made for it stays: `_mkdirs` undoes what it made when one
   fails. Core can't tell whether long paths are on, so a dry run says `would_write`.
 - Its report has `path`, `scope`, `rel_path`, `size`, `sha256` and `action` (`written`,
   `overwritten` or `skipped`). A skipped file reports what is on disk.
@@ -4735,7 +4737,7 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
 
 | Operation | Plans as well | Was |
 |---|---|---|
-| `fetch_*(table=None, sql=None)` | exactly one of `table` or `sql` (`TABLE_OR_SQL`); `table="alias.table@N"` reads version N. `sql` plans a read path for every active lake of the tenant (views over every table, as on main). | `read`, `sql` |
+| `fetch_*(table=None, sql=None)` | exactly one of `table` or `sql` (`TABLE_OR_SQL`); `table="alias.table@N"` reads version N. `sql` plans a read path for every active lake of the tenant (a view for each table that it names). | `read`, `sql` |
 | `write(table, value, mode="append", keys=(), dry_run=False, allow_classification=None)` | the lake's classification (`ask storage.show`); `ask storage.path(..., write=True)` unless `dry_run`; `ask dataset.contract_rules(table, lake_id, stamp)` and each relationship target's read path; refused with `DRY_RUN_CHILD_WRITES` when its parent is a dry run and it is not; for a new table, `defer artifacts.register(type=lake_table, name=table)` | |
 | `stats(table)` | | |
 | `check(table, rules=None, rules_scope=None, rules_file=None)` | the rules (inline, or `ask dataset.read_rules`), and each relationship target's read path; `table="alias.table@N"` reads version N | |
@@ -4946,7 +4948,7 @@ not from its text: a string, a comment, a column and a `WITH` of that name open 
 named ones are opened, so a table's 10,000 versions cost nothing, and they are opened first: one
 that can't be read refuses the query (`TABLE_VERSION_NOT_FOUND`, `TABLE_UNREADABLE`,
 `TABLE_VERSION_INVALID`) at the place that names it, before another table is opened. It is no
-`TABLE_SKIPPED`, which is for the tables that no query named. `sales.orders@3` without its
+`TABLE_SKIPPED`, which is for a table's newest version. `sales.orders@3` without its
 quotes, `"sales.orders@3"` and `AT (...)` are refused, with the name to write in the hint. The
 newest version of a table is looked up once for a query, and the report's `versions` has the
 older ones as `sales.orders@3`. The level is the strictest active lake's, as without a version.
@@ -5291,24 +5293,44 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
   It runs `sandbox_statements(allowed=[], temp=<the call's temp folder>)` first, so its
   only files are its spill files in `<temp>/duckdb` (DuckDB allows its spill folder on its
   own; with the temp folder allowed, a query could list and read it), and no setting changes
-  after them (`lock_configuration`). The runtime lists
-  each lake's table folders and registers each table as a view `"<alias>"."<table>"`
-  (identifiers quoted, a `"` doubled) over the table's latest Arrow dataset, made by
-  deltalake (`types/delta`): DuckDB's own file system never touches a lake.
+  after them (`lock_configuration`). It lists
+  each lake's table folders and registers each table that the statement names as a view
+  `"<alias>"."<table>"` (identifiers quoted, a `"` doubled) over the table's latest Arrow dataset,
+  made by deltalake (`types/delta`): DuckDB's own file system never touches a lake.
+- **Only the tables that the statement names are opened** *(2026-12-29, ticket 99; every table of
+  every active lake before)*. To open one takes 11 ms, so any query on a level with 300 tables took
+  3.2 s. The names come from the statement as DuckDB parses it (`toft.core.sql.reads_only_named`).
+  A statement that may look at other tables opens every one, as before: what lists them
+  (`SHOW TABLES`, `information_schema`, `duckdb_views()`), what reads one by a name in a text
+  (`query_table('sales.orders')`), and anything toft doesn't know, so a function that a new DuckDB
+  brings makes a query slow and not wrong.
+- **Texts are filtered by DuckDB, not by Arrow** *(2026-12-29, ticket 99)*. DuckDB hands a
+  filter on to Arrow, which passes over files and row groups by it. deltalake writes the files of
+  a merge with Arrow's `string_view`, though the column is plain text, and Arrow 26 can't compare
+  the two: every query with `status = 'open'` over a merged table failed, and said that the
+  table's files were damaged. So a view reads each column with texts or bytes in it by an
+  expression that changes nothing (`coalesce(status, NULL)`), which is not handed on; numbers,
+  dates and decimals are, as ever. Measured on 3 million rows: a text that is in no file takes
+  60 ms instead of 2, any other query the same as before. Rejected: to declare the columns as
+  views, after which DuckDB hands on no filter at all (`id = 5`: 133 ms, not 27); to read texts as
+  dictionaries (five times slower for texts that differ); to look into each file first (it takes
+  time for every query, and Arrow's fault is in a few).
+- **A failed scan blames a table only when a row of it can't be read.** The rows are read once
+  more to see. Who puts an older copy over a whole table loses what came since.
 - **The statement test runs where the read runs,** on that connection
   (`toft.core.sql.single_select`): in main for a read from main, in the runtime for a
   job's step. (This changes what was built, where a refused statement cost a runtime
   start.)
 - **Fail-closed classification (C6).** The result's level is the strictest of every active
-  lake the query can see, even for `SELECT 1` and for a lake with no table: telling which
-  tables a query reads would take a parse. It is known while planning from the lake list's
-  `level`, so `planned_classification` and `source_classification` give the same level, and
+  lake the query can see, even for `SELECT 1` and for a lake with no table: which tables a
+  query reads is known only once DuckDB has parsed it, as it runs. The level is known while
+  planning, from the lake list's `level`, so `planned_classification` and `source_classification` give the same level, and
   `fetch_all(sql=..., to=...)` carries it into its `dataset.write` child
   (`CLASSIFICATION_BLOCKED` into a laxer lake unless `allow_classification`). Results are
   over-classified, never under.
 - **A table that cannot be read is skipped,** with a `TABLE_SKIPPED` warning naming the table
-  and the error's code or type (never its message), so one broken table does not break every
-  query; the skipped table is no view. The warning reaches the call through a new fetch hook,
+  and the error's code or type (never its message); the skipped table is no view. A query that
+  neither names the table nor opens every one does not look at it, and says nothing. The warning reaches the call through a new fetch hook,
   `FetchHandler.source_warnings()`, asked once the source is closed (as `source_report`), on
   every verb's result, a failed one's and a cursor's close.
 - **Errors.** `sql_error` maps DuckDB's errors (see "`toft.core`"); a failure while the
@@ -5332,7 +5354,7 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
   sandbox runs DuckDB's built-in functions only; an unknown column points to
   `toft dataset show`. A sandbox refusal is `SQL_SANDBOX_REFUSED`
   (PERMISSION); anything but one `SELECT` is `READ_ONLY_SQL`.
-- **The report** is `versions`: each view's `alias.table` and the version it read. `read` is a short
+- **The report** is `versions`: each opened table's `alias.table` and the version it read. `read` is a short
   text of those the statement names, `sales.orders@2 (the newest then), sales.orders@1`: a level may
   have a thousand tables, and run history keeps short texts only. An open cursor has the report as
   well (`FetchHandler.reports_at_once`). The rows stream from DuckDB's Arrow reader in batches of the module's `fetch_size`; `max_rows`,
@@ -5516,7 +5538,7 @@ Notes and contracts, and the contract every write checks. `dataset.doctor` came 
   review; a `_toft_write.lock` in the table's folder before)*.
 - **A link is no table** *(ticket 34)*. A link or junction in a lake (`TABLE_IS_LINK`, or
   `PATH_OUTSIDE_SCOPE` when it leads out) is refused by every operation that names a table,
-  left out of `tables` and of the SQL views with a `TABLE_SKIPPED` warning, and a finding of
+  left out of `tables` and of a query that names it with a `TABLE_SKIPPED` warning, and a finding of
   the doctor: through one, a write would change another table and never see its contract.
 - **`CONTRACT_FAILED`** is returned with `report = {table, version (the table's, unchanged),
   verdicts, dry_run, mode}`. Its message is `<n> contract rule(s) failed on <table>: rule 2

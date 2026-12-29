@@ -51,7 +51,13 @@ from toft.core.names import (
     name_problem,
 )
 from toft.core.params import Params
-from toft.core.paths import LONG_PATHS_HINT, path_too_long
+from toft.core.paths import (
+    LONG_PATHS_HINT,
+    WIN_ACCESS_DENIED,
+    held_open,
+    is_full,
+    path_too_long,
+)
 from toft.core.scoped_paths import OutsidePath, ScopedPath, relative_parts, scope_path
 from toft.dispatch.values import temp_scope
 
@@ -1122,6 +1128,36 @@ def too_long(exc: BaseException, said: str) -> HandlerError | None:
         "PATH_TOO_LONG",
         f"{said}: its path is longer than the system allows",
         LONG_PATHS_HINT,
+    )
+
+
+def refused(exc: BaseException, operation: str) -> HandlerError | None:
+    """What the computer refused `operation`, when that is no bug of toft's: a path too long, a full
+    disk, a file that another program holds. None for any other error. It names no file: this is
+    said of an error that nobody expected, so what it is about is not known to be safe to keep."""
+    if long := too_long(exc, f"{operation} needs a file that can't be used"):
+        return long
+    if isinstance(exc, OSError) and is_full(exc):
+        return HandlerError(
+            ErrorCategory.RESOURCE,
+            "DISK_FULL",
+            f"{operation} stopped: the disk is full",
+            "Free space on the disk that holds TOFT_HOME, or the one you write to, then try again.",
+        )
+    # Windows says "access denied" of a move, not "in use", when what it would replace is open
+    moving = isinstance(exc, PermissionError) and exc.filename2 is not None
+    if moving and getattr(exc, "winerror", None) == WIN_ACCESS_DENIED:
+        said = "could not move a file: another program has it open, or you may not change it"
+    elif held_open(exc):
+        said = "stopped: another program has a file open that it needs"
+    else:
+        return None
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "RESOURCE_BUSY",
+        f"{operation} {said}",
+        "Close the program that has it open (Excel, an editor, a notebook), then try again. A "
+        "virus scanner lets go of a file by itself.",
     )
 
 

@@ -167,6 +167,34 @@ def test_decimals_at_different_scales_match(s):
     ok(reconcile(s, group_by=["id"], measures=["m"]))
 
 
+@pytest.mark.parametrize(
+    ("one", "other", "kind"),
+    [
+        ("open", "paid", pa.string()),
+        (b"a", b"b", pa.binary()),
+        (dt.date(2026, 12, 1), dt.date(2026, 12, 2), pa.date32()),
+        (dt.datetime(2026, 12, 1), dt.datetime(2026, 12, 2), pa.timestamp("us")),
+        (dt.datetime(2026, 12, 1), dt.datetime(2026, 12, 2), pa.timestamp("us", "UTC")),
+        (Decimal("1.10"), Decimal("1.20"), pa.decimal128(9, 2)),
+        (1.5, 2.5, pa.float64()),
+    ],
+    ids=lambda value: str(value) if isinstance(value, pa.DataType) else "",
+)
+@pytest.mark.parametrize("deep", [1, 2])
+def test_a_list_is_compared_as_a_whole(s, one, other, kind, deep):
+    def table(second: object) -> pa.Table:
+        listed, value = kind, [[one, None], [second], [], None]
+        for _ in range(deep - 1):
+            listed, value = pa.list_(listed), [None if v is None else [v] for v in value]
+        return pa.table({"id": range(4), "v": pa.array(value, pa.list_(listed))})
+
+    two(s, table(one), table(one))
+    assert ok(reconcile(s)).report["mismatches"] == []
+    ok(write(s, "sales.b", table(other), mode="overwrite"))
+    ((key, column, _, _),) = mismatches(reconcile(s))
+    assert (key, column) == (("1",), "v")
+
+
 def test_bad_parameters(s):
     two(s, accounts(["1", "2", "3", "4"]), accounts(["1", "2", "3", "4"]))
     assert error(reconcile(s, keys=["nope"])).code == "UNKNOWN_COLUMNS"

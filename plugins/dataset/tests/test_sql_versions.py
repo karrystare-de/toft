@@ -64,12 +64,13 @@ def test_a_statement_reads_the_version_it_names(lakes):
 def test_the_report_says_which_versions_were_read(lakes):
     res = ok(sql(lakes, 'SELECT id FROM sales."orders@1" EXCEPT SELECT id FROM sales."orders@0"'))
     assert res.value.to_pylist() == [{"id": 2}]
-    newest = {"crm.customer": 0, "sales.orders": 2}
-    assert res.report["versions"] == newest | {"sales.orders@0": 0, "sales.orders@1": 1}
+    assert res.report["versions"] == {"sales.orders@0": 0, "sales.orders@1": 1}
     assert res.report["strictest_lake"] == "crm"  # as strict as without a version
-    assert ok(sql(lakes, "SELECT 1")).report["versions"] == newest
+    newest = {"crm.customer": 0, "sales.orders": 2}
+    assert ok(sql(lakes, "SHOW TABLES")).report["versions"] == newest
+    assert ok(sql(lakes, "SELECT 1")).report["versions"] == {}
     written = ok(sql(lakes, 'SELECT 1 FROM "SALES"."Orders@01"')).report["versions"]
-    assert written == newest | {"sales.orders@1": 1}
+    assert written == {"sales.orders@1": 1}
 
 
 def test_the_report_and_the_run_say_what_the_statement_read(lakes):
@@ -195,10 +196,10 @@ def test_an_older_version_is_read_when_the_newest_is_damaged(lakes):
     for data in _files(lakes, 2):
         data.unlink()
     res = ok(sql(lakes, 'SELECT id FROM sales."orders@0"'))
-    assert [w.code for w in res.warnings] == ["TABLE_SKIPPED"]
-    assert res.report["versions"] == {"crm.customer": 0, "sales.orders@0": 0}
-    e = error(sql(lakes, "SELECT id FROM sales.orders"))
-    assert e.code == "NO_SUCH_TABLE"
+    assert res.warnings == () and res.report["versions"] == {"sales.orders@0": 0}
+    newest = sql(lakes, "SELECT id FROM sales.orders")
+    assert error(newest).code == "NO_SUCH_TABLE"
+    assert [w.code for w in newest.warnings] == ["TABLE_SKIPPED"]
 
 
 @pytest.fixture
@@ -220,22 +221,57 @@ def test_a_version_that_can_not_be_read_is_told_before_any_other_table_is_opened
     assert opened == [("sales.orders", 9)]
 
 
-def test_only_the_versions_that_a_statement_names_are_opened(lakes, opened):
-    newest = [("crm.customer", None), ("sales.orders", None)]
-    for query, more in (
-        ("SELECT id FROM sales.orders", []),
+ORDERS, CUSTOMER = ("sales.orders", None), ("crm.customer", None)
+
+
+@pytest.mark.parametrize(
+    ("query", "read"),
+    [
+        ("SELECT id FROM sales.orders", [ORDERS]),
+        ('SELECT id FROM "SALES".Orders o JOIN crm.customer c USING (id)', [CUSTOMER, ORDERS]),
+        ("SELECT (SELECT count(*) FROM crm.customer) AS n", [CUSTOMER]),
+        ("DESCRIBE sales.orders", [ORDERS]),
+        ("SUMMARIZE SELECT id FROM sales.orders", [ORDERS]),
+        ("PIVOT sales.orders ON id IN (1, 2) USING count(*)", [ORDERS]),
+        ("SELECT 1 AS id", []),
+        ("SELECT * FROM range(3), unnest([1, 2]), generate_series(1, 2)", []),
         ('SELECT \'sales."orders@0"\' AS "orders@0" -- sales."orders@1"', []),
         # one of its own: a query's own names come first, as for any other table
         ('WITH "orders@9" AS (SELECT 1 AS id) SELECT id FROM "orders@9"', []),
+        ("WITH a AS (SELECT 1 AS id), b AS (FROM a) SELECT * FROM b, sales.orders", [ORDERS]),
         ('SELECT sales."orders@9" FROM (SELECT 1 AS "orders@9") sales', []),
         (
             'SELECT a.id FROM sales."orders@1" a, SALES."ORDERS@1" b, sales."orders@01" c',
             [("sales.orders", 1)] * 2,  # by the name it is written with
         ),
-    ):
-        opened.clear()
-        ok(sql(lakes, query))
-        assert sorted(opened, key=str) == sorted(newest + more, key=str), query
+    ],
+)
+def test_only_the_tables_that_a_statement_names_are_opened(lakes, opened, query, read):
+    """A level may have a thousand tables, and each takes some 10 ms to open."""
+    versions = ok(sql(lakes, query)).report["versions"]
+    assert sorted(opened, key=str) == read, query
+    assert set(versions) == {n if at is None else f"{n}@{at}" for n, at in read}, query
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SHOW TABLES",
+        "SHOW ALL TABLES",
+        "SELECT view_name FROM duckdb_views()",
+        "SELECT * FROM duckdb_columns",
+        "SELECT table_name FROM information_schema.tables",
+        "SELECT name FROM sqlite_master",
+        "SELECT count(*) AS n FROM query_table('sales.orders')",
+        "SELECT * FROM query('SELECT count(*) AS n FROM sales.orders')",
+    ],
+)
+def test_what_may_look_at_any_table_opens_every_one(lakes, opened, query):
+    """What DuckDB lists, or reads by a name in a text: toft can't tell which tables it needs."""
+    done = sql(lakes, query)
+    assert sorted(opened) == [CUSTOMER, ORDERS], done
+    if done.status == "success":
+        assert set(done.report["versions"]) == {"crm.customer", "sales.orders"}
 
 
 @pytest.mark.parametrize(

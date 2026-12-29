@@ -391,7 +391,8 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
 - **Bugs.** An unexpected exception in a handler, or in a params class while the params are
   built, becomes `UNEXPECTED_ERROR`, which names the exception's type only: its message can
   hold a connection string or a bound value. So does an `Outcome` that cannot become a
-  result (a status it does not know).
+  result (a status it does not know). What the computer refuses is no bug: `PATH_TOO_LONG`,
+  `DISK_FULL`, or `RESOURCE_BUSY` for a file that another program holds.
 - **Runtime operations.** A `runs_in="runtime"` operation has its params built and its run
   recorded like any call, then goes to the executor instead of to its handler. The one
   module whose spec sets `executor` provides it, built on the first runtime call and closed
@@ -809,7 +810,7 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `PATH_UNDER_NOT_SUPPORTED` | `path_under` was given for an operation other than `storage.write_file`. |
 | `INVALID_PARAMS` | `path_under` is a folder no file could match: `..`, a drive or a leading `/`, read as storage reads a path in a scope (`relative_parts`; or not text). |
 | `INVALID_NAME` | A folder name in `path_under` breaks Windows' name rule (`core.names.WINDOWS_NAME_RULE`: a forbidden character, a dot or a space at the end, a device name, more than 255 bytes). The message names the folder by its place, never by its text. |
-| `UNEXPECTED_ERROR` | A `plan()` hook raised something other than a `HandlerError`. The message names the exception's type and the operation only, never the exception's text, which could hold a secret. |
+| `UNEXPECTED_ERROR` | A `plan()` hook raised something other than a `HandlerError`, and no path too long, full disk or held file. The message names the exception's type and the operation only, never the exception's text, which could hold a secret. |
 | `PATH_TOO_LONG` | A `plan()` hook or a handler met a path longer than the system allows, and said nothing of its own about it: Windows' long paths are off. The hint says how to turn them on. |
 | `TENANT_ARCHIVED` | In an archived tenant, a planned child or deferred write is not S0. |
 | `STAGE_WITHOUT_TEMP` | `stage` was called on a call that has no temp scope (an explain plan, or a planner made without one). |
