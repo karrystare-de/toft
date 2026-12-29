@@ -134,7 +134,7 @@ const level = computed(() => visible(labelOf(props.level)))
     <p v-if="making" class="entry-scope import-adding" role="status">They are being added. You can close this: it goes on, and a notice says when it is done.</p>
     <div ref="box" class="stack" :class="{ 'is-over': over }">
       <p class="muted">Once, by hand. toft keeps no tie to the calendar it came from, and changes nothing there.</p>
-      <GivePlace one :look="takePath" @take="take" />
+      <GivePlace :level="props.level" of="schedule.import" one :look="takePath" @take="take" />
       <ErrorBox v-if="refused" :issue="refused" />
       <p v-if="looking && !said" class="muted" role="status">toft reads the file…</p>
       <template v-if="said && given">

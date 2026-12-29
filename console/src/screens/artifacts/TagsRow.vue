@@ -21,9 +21,9 @@ async function close(): Promise<void> {
   await nextTick()
   tagButton.value?.focus()
 }
-async function tag(text: string): Promise<void> {
+function tag(text: string): Promise<boolean> {
   const name = text.replace(/^#/, '')
-  if (await props.changes.change(['artifacts', props.id, 'tag'], { tags: [name] }, `Tagged #${name} (artifacts.tag).`)) await close()
+  return props.changes.inTurn(['artifacts', props.id, 'tag'], { tags: [name] }, `Tagged #${name} (artifacts.tag).`)
 }
 async function untag(name: string): Promise<void> {
   await props.changes.changeOf(`#${name}`, ['artifacts', props.id, 'untag'], { tags: [name] }, `Removed the tag #${name} (artifacts.untag).`)
@@ -40,7 +40,7 @@ async function untag(name: string): Promise<void> {
       <KeyButton v-if="!fixed" alike look="bare" :label="`Remove the tag ${visible(name)}`" :unavailable="changes.makingOf(`#${name}`)" @press="untag(name)">×</KeyButton>
     </span>
     <span v-if="!tags.length && !tagging" class="muted">none</span>
-    <NameForm v-if="tagging" label="A tag; it may be nested: orders/daily" does="Add tag" :tag-of="level" :had="tags" :maxlength="100" @save="tag" @cancel="close" />
+    <NameForm v-if="tagging" :level="level" form="artifacts.tag" :of="id" called="a tag" label="A tag; it may be nested: orders/daily" does="Add tag" :tag-of="level" :had="tags" :maxlength="100" :save="tag" @cancel="close" />
     <KeyButton v-else ref="tagButton" act="tag" small :unavailable="fixed" @press="tagging = true">Tag</KeyButton>
   </div>
 </template>

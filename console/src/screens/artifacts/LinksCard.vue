@@ -33,9 +33,8 @@ function mine(link: Link): boolean {
 /** Whether one is being added: the page's Add link says so. */
 const adding = defineModel<boolean>('adding', { required: true })
 const box = useTemplateRef('box')
-async function add(type: string, target: { id: string; name: string }): Promise<void> {
-  if (await props.changes.change(['artifacts', props.artifact.id, 'link'], { type, target: target.id }, `Linked ${props.artifact.name} ${type} ${target.name} (artifacts.link).`)) adding.value = false
-}
+const add = (type: string, target: { id: string; name: string }): Promise<boolean> =>
+  props.changes.inTurn(['artifacts', props.artifact.id, 'link'], { type, target: target.id }, `Linked ${props.artifact.name} ${type} ${target.name} (artifacts.link).`)
 async function remove(link: Link): Promise<void> {
   await props.changes.changeOf(link.link_id, ['links', link.link_id, 'unlink'], {}, `Removed the link ${link.type} ${nameOf(link)} (artifacts.unlink).`)
   await nextTick()
@@ -49,7 +48,7 @@ async function remove(link: Link): Promise<void> {
       <h2 class="grow">Links</h2>
       <span class="muted small">types come from one fixed list</span>
     </div>
-    <LinkForm v-if="adding" :level="level" :artifact="artifact" :types="types" @add="add" @cancel="adding = false" />
+    <LinkForm v-if="adding" :level="level" :artifact="artifact" :types="types" :add="add" @cancel="adding = false" />
     <div class="cards">
       <div v-for="side in sides" :key="side.name" class="stack grow links">
         <div class="choices-name bare">{{ side.name }} · {{ side.links.length }}</div>

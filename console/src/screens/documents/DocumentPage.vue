@@ -107,9 +107,6 @@ function renamed(): void {
   renaming.value = false
   void nextTick(() => more.value?.focus())
 }
-async function rename(to: string): Promise<void> {
-  if (await acts.rename(to)) renamed()
-}
 async function copyLink(): Promise<void> {
   const address = window.location.origin + pageOf(props.level, props.id)
   if (await attempt(() => navigator.clipboard.writeText(address))) tell('Copied the link to it.')
@@ -193,11 +190,11 @@ const size = computed(() => {
         <RouterLink class="button" :to="pageOf('personal', document.id.replace(/^personal:/, ''))">Open in Personal</RouterLink>
         <UseHere :level="level" :of="{ ...document, type: 'document', name: document.title }" />
       </div>
-      <TrashNote v-else-if="trashed" ref="trashNote" :title="title" :until="document.restore_by" :unavailable="notActive(level) ?? making" @restore="acts.restore" />
+      <TrashNote v-else-if="trashed" ref="trashNote" :title="title" :until="document.restore_by" :unavailable="notActive(level) ?? making" :level="level" :of="document.id" :restore="acts.restore" />
       <div class="row" data-del>
         <div class="row grow">
           <LevelDot :personal="personal || level === 'personal'" said />
-          <NameForm v-if="renaming" label="Its title" does="Rename" :begin="title" @save="rename" @cancel="renamed" />
+          <NameForm v-if="renaming" :level="level" form="docs.rename" :of="document.id" :called="`another title for “${visible(title)}”`" label="Its title" does="Rename" :begin="title" :save="acts.rename" @cancel="renamed" />
           <h1 v-else>{{ visible(title) }}</h1>
           <StatusPill v-if="document.status !== 'active'" :status="document.status" />
         </div>

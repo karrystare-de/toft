@@ -33,7 +33,7 @@ import RowsAgain from './RowsAgain.vue'
 import RunLog from './RunLog.vue'
 import SavePreset from './SavePreset.vue'
 import StartedFrom from './StartedFrom.vue'
-import type { Command, Run, Saved } from './shapes'
+import type { Command, Run } from './shapes'
 import { usuallyTakes } from './usual'
 
 const props = defineProps<{ level: string; runId: string }>()
@@ -113,10 +113,6 @@ async function undo({ run_id, operation, about, started_at, finished_at }: Run):
 }
 
 const saving = ref(false)
-function saved(preset: Saved): void {
-  saving.value = false
-  saidSaved(preset)
-}
 
 const copying = ref(false)
 async function copy(): Promise<void> {
@@ -159,7 +155,7 @@ async function copy(): Promise<void> {
       <RerunRun v-if="of" :level="level" :run-id="of" :changed="changes" @done="rerunDone" />
       <SavePreset
         v-if="saving" :level="level" title="Save as preset" :called="nameFor(run.operation, run.about)" :operation="run.operation" :params="run.params ?? {}" :asks="run.asks_for" :from="{ run_id: run.run_id }"
-        @saved="saved" @cancel="saving = false"
+        :saved="saidSaved" @cancel="saving = false"
       />
       <CancelBox v-if="asking && running" :of="run.operation" :job="run.job" @keep="asking = false" @act="cancel" />
       <div class="cards">

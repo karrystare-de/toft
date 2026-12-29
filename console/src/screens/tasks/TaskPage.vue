@@ -94,9 +94,8 @@ async function close(which: keyof typeof buttons): Promise<void> {
   await nextTick()
   buttons[which].value?.focus()
 }
-async function rename(to: string): Promise<void> {
-  if (to === title.value || await update({ title: to })) await close('rename')
-}
+const rename = async (to: string) => to === title.value
+  || await inTurn<Updated>(['tasks', task.value?.id ?? props.id, 'update'], { title: to }, (answer) => saidOfUpdate({ title: to }, answer, today.value))
 /** Where its description is typed; personal's in Personal alone. */
 const describing = (of: string) => (props.level !== 'personal' && of.startsWith('personal:')
   ? null : { level: props.level, save: 'work.update', of, name: `the description of ${found.value ? titleOf(found.value) : 'this task'}` })
@@ -150,7 +149,7 @@ const facts = computed(() => {
       <div class="row">
         <div class="row grow">
           <LevelDot :personal="personal || level === 'personal'" said />
-          <NameForm v-if="renaming" label="Title" does="Rename" :begin="title" @save="rename" @cancel="close('rename')" />
+          <NameForm v-if="renaming" :level="level" form="work.update" :of="task.id" :called="`another title for “${visible(title)}”`" label="Title" does="Rename" :begin="title" :save="rename" @cancel="close('rename')" />
           <h1 v-else>{{ title }}</h1>
           <span class="pill is-quiet">{{ task.part_of ? 'subtask' : 'task' }}</span>
           <TaskPill :status="task.status" />

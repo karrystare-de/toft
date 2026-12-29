@@ -2,18 +2,18 @@
 // Add a profile, or change one (`was`): what each platform asks for is in its own words. The secret
 // goes in and never comes back: it is typed hidden, sent with what it is for, and kept nowhere else.
 // A change replaces what the profile has, and toft keeps no copy of that, so it asks first.
-import { computed, nextTick, onMounted, reactive, ref, shallowRef, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { Failure, failureOf, get, post } from '../../api'
-import { useRefused } from '../../changes'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
+import KeptHere from '../../components/KeptHere.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { copyText } from '../../copy'
+import { useForm } from '../../forms'
 import { labelOf } from '../../levels'
 import { tell } from '../../notices'
 import { visible } from '../../text'
-import { askBeforeLosing } from '../../unsaved'
 import HiddenInput from '../search/HiddenInput.vue'
 import FieldBox from './FieldBox.vue'
 import type { Changed, Forms, OneProfile, Profile } from './shapes'
@@ -34,15 +34,21 @@ const props = defineProps<{
   named?: number
   /** Sends it, and says so; what it gives is why it was not done. */
   keep: (given: object, was: Profile | null) => Promise<Changed | Failure>
+  /** Told of one that its reader waited for, once this is gone, and whether it is a new one. */
+  kept: (what: Changed, added: boolean) => unknown
 }>()
-const emit = defineEmits<{ cancel: []; kept: [Changed] }>()
+const emit = defineEmits<{ cancel: [] }>()
 const name = computed(() => visible(labelOf(props.level)))
 const was = props.was ?? null // it may be changed elsewhere meanwhile: this form is of what it was
 const called = visible(was?.name ?? '')
 
 const start = was ?? props.like ?? null
 const formOf = (platform: string) => props.forms.platforms.find((one) => one.name === platform)
-const typed = reactive(opened(start, formOf(start?.platform ?? '')))
+const kept = useForm({
+  level: props.level, form: was ? 'vault.edit' : 'vault.add', of: start?.name ?? '', name: was ? `the profile ${called}` : 'a new profile',
+  begins: () => { const from = props.was ?? start; return opened(from, formOf(from?.platform ?? '')) }, hidden: ['secret'], groups: ['settings'], typesOn: !!was, close: () => { emit('cancel') },
+})
+const typed = kept.now
 const form = computed(() => formOf(typed.platform))
 const platforms = computed(() => [
   ...props.forms.platforms.filter(({ module }) => module !== 'toolkit'), ...props.forms.platforms.filter(({ module }) => module === 'toolkit'),
@@ -62,12 +68,8 @@ const moreHelp = computed(() => {
 })
 const hasOne = computed(() => was?.secret === 'set')
 
-const first = JSON.stringify(typed)
-askBeforeLosing(() => JSON.stringify(typed) !== first)
-
 // -- what is wrong ----------------------------------------------------------------------------
 
-const { refused, refuse } = useRefused()
 const wrong = shallowRef<Wrong | null>(null)
 const box = useTemplateRef('box')
 const wrongAt = (at: Part) => (wrong.value?.at === at ? wrong.value : null)
@@ -76,23 +78,21 @@ async function show(what: Wrong): Promise<void> {
   await nextTick()
   box.value?.querySelector<HTMLElement>('.vault-field.wrong :is(input, select, textarea)')?.focus()
 }
-/** Why it was not done, at the field that it is about, or below them all. */
-function say(failure: Failure, what: string, done: string): void {
-  const at = partOf(failure, form.value)
-  if (at) void show({ at, message: failure.message, hint: failure.hint ?? '' })
-  else refuse(failure, what, done)
-}
+/** Why it was not done shows at the field that it is about, or below them all. */
+const refusedAt = computed(() => (kept.refused ? partOf(kept.refused, form.value) : undefined))
+watch(() => kept.refused, (why) => {
+  if (why && refusedAt.value) void show({ at: refusedAt.value, message: why.message, hint: why.hint ?? '' })
+}, { immediate: true })
 function forget(): void {
   wrong.value = null
-  refused.value = null
+  kept.refused = null
 }
 
 // -- sending it -------------------------------------------------------------------------------
 
-const busy = ref(false)
 const lacks = computed(() => missing(typed, form.value, was))
 const cannot = computed(() => {
-  if (busy.value) return 'It is on its way'
+  if (kept.going) return 'It is on its way'
   if (!typed.name.trim()) return 'Give it a name first'
   if (!typed.platform) return 'Pick its platform first'
   return lacks.value ? `Give its ${lacks.value} first` : null
@@ -112,6 +112,7 @@ async function press(): Promise<void> {
   if (!was) return send(what)
   if (!Object.keys(what).length) {
     tell(`Nothing was changed in ${called}`)
+    kept.forget()
     return emit('cancel')
   }
   asks.value = what
@@ -124,11 +125,14 @@ async function press(): Promise<void> {
 }
 async function send(what: Record<string, unknown>): Promise<void> {
   asks.value = null
-  busy.value = true
-  const said = await props.keep(what, was)
-  busy.value = false
-  if (said instanceof Failure) say(said, was ? called : visible(typed.name.trim()), was ? 'changed' : 'added')
-  else emit('kept', said)
+  let said: Changed | undefined
+  const isWaited = await kept.send(async () => {
+    const answer = await props.keep(what, was)
+    if (answer instanceof Failure) return answer
+    said = answer
+    return true
+  }, { what: was ? called : visible(typed.name.trim()), done: was ? 'changed' : 'added' })
+  if (isWaited && said) props.kept(said, !was)
 }
 
 // -- as a command -----------------------------------------------------------------------------
@@ -158,7 +162,7 @@ async function copy(): Promise<void> {
       ...(secret ? ['It asks for the secret, typed hidden.'] : []),
     ].join(' ') })
   } catch (error) {
-    say(failureOf(error), 'The command', 'made')
+    kept.refused = failureOf(error)
   } finally {
     copying.value = false
   }
@@ -171,6 +175,7 @@ onMounted(() => { if (props.secret) box.value?.querySelector<HTMLElement>('input
   <FormBox class="of-profile" :title="was ? `Edit ${called}` : `Add a profile to ${name}`" @cancel="emit('cancel')">
     <p v-if="prod" class="vault-bar"><b>PRODUCTION</b> {{ was ? 'You are changing a production profile' : 'This will be a production profile' }}</p>
     <p class="muted">{{ was ? 'What you give takes the place of what the profile has now.' : 'Where a system is and who logs in. Nothing is connected to yet: test it after.' }}</p>
+    <KeptHere :form="kept" />
     <div ref="box" class="vault-fields">
       <template v-if="!was">
         <FieldBox v-slot="field" name="name" required help="What you will call it by." :wrong="wrongAt('name')">
@@ -220,7 +225,7 @@ onMounted(() => { if (props.secret) box.value?.querySelector<HTMLElement>('input
         </FieldBox>
       </template>
     </div>
-    <ErrorBox v-if="refused" :issue="refused" />
+    <ErrorBox v-if="kept.refused && !refusedAt" :issue="kept.refused" />
     <div class="command">
       <code class="grow">{{ visible(made?.of === now ? made.command : `toft ${USAGE}`) }}</code>
       <KeyButton act="copyCall" small :unavailable="copying ? 'It is being copied' : null" @press="copy">Copy as command</KeyButton>

@@ -61,26 +61,27 @@ export function useNewTenant(now: () => Promise<unknown>) {
   const adding = ref(0)
   let forms = 0
   let left = false
+  let looked: Promise<unknown> = Promise.resolve() // for what there is since one was made
   onBeforeUnmount(() => { left = true })
-  /** Make it and say so, wherever the reader is by then. Its day opens for one who waited for it at the form: it
-   * says what to do first. Gives why it was not made. */
-  async function make(given: NewNames): Promise<Failure | null> {
-    const form = adding.value
+  /** Make it and say so, wherever the reader is by then. Gives why it was not made. */
+  async function make(given: NewNames): Promise<Failure | true> {
     let made: Changed & Told
     try {
       made = await post<Changed & Told>(ofTenants(), given)
     } catch (error) {
       return failureOf(error)
     }
-    const waited = adding.value === form
-    if (waited) adding.value = 0
     changed(`Made ${made.name}: ${made.colour}, number ${made.number}`, takenBack(made), { hint: opensIt(made.number), act: openRun(router, made.name, made.run_id) })
-    await now()
-    // not to a level that the shell has not heard of: it would say that there is none
-    if (waited && !adding.value && !left && levelNamed(made.name)) await router.push(pageIn(made.name, 'today'))
-    return null
+    looked = now()
+    return true
   }
-  return { adding, add: () => { adding.value = forms += 1 }, make }
+  /** Its day opens for one who waited for it at the form: it says what to do first. */
+  async function opens(name: string): Promise<void> {
+    await looked
+    // not to a level that the shell has not heard of: it would say that there is none
+    if (!adding.value && !left && levelNamed(name)) await router.push(pageIn(name, 'today'))
+  }
+  return { adding, add: () => { adding.value = forms += 1 }, make, opens }
 }
 
 /** Archive a tenant, or bring it back, each the other's Undo, or give it another colour; `then` shows

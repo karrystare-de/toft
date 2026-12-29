@@ -61,9 +61,7 @@ const none = computed(() => (words.value.length
 
 const form = shallowRef<{ was?: Profile; like?: Profile; secret?: boolean } | null>(null)
 const cannotAdd = computed(() => (forms.value ? null : 'Asking what each platform takes'))
-async function kept({ name: called }: Changed): Promise<void> {
-  const added = !form.value?.was
-  form.value = null
+async function kept({ name: called }: Changed, added: boolean): Promise<void> {
   await (added ? router.push(pageIn(props.level, 'vault', called)) : now()) // a new one is tested next: from its page
 }
 </script>
@@ -120,7 +118,7 @@ async function kept({ name: called }: Changed): Promise<void> {
       {{ level() === 'personal' ? 'No tenant can read these profiles, and no tenant’s profiles show here.' : 'A profile belongs to its level: Personal’s never show in a tenant.' }}
       A secret is only ever “set” or “not set” here. Reading this page records no run.
     </p>
-    <ProfileForm v-if="form && forms" :level="level()" :forms="forms" :was="form.was" :like="form.like" :secret="form.secret" :keep="keep" @cancel="form = null" @kept="kept" />
+    <ProfileForm v-if="form && forms" :level="level()" :forms="forms" :was="form.was" :like="form.like" :secret="form.secret" :keep="keep" :kept="kept" @cancel="form = null" />
     <TestBox v-if="asking" :one="asking.one" :asks="asking.asks" @keep="unask" @act="asking && test(asking.one, asking.asks)" />
   </section>
 </template>

@@ -23,7 +23,7 @@ type Body = object | (() => Promise<object>)
 type Asked<Answer> = [path: readonly string[], body: Body, what: Said<Answer>, refused?: (failure: Failure) => void, known?: readonly string[]]
 export type Change = ReturnType<typeof useChanges>['change']
 /** What a list needs whose rows each have a change of their own. */
-export type Changes = Pick<ReturnType<typeof useChanges>, 'change' | 'changeOf' | 'makingOf'>
+export type Changes = Pick<ReturnType<typeof useChanges>, 'change' | 'changeOf' | 'inTurn' | 'makingOf'>
 
 const REST = 400 // ms: the second of two quick presses may come after the first was answered
 const MAKING = 'A change of it is being made'

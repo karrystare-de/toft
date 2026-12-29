@@ -39,7 +39,7 @@ export function useActs({ level, document, keeper, now }: Page) {
     const was = title()
     // what can't be kept now stops no rename: it is sent with the new title in its links
     const sent = () => first().catch(() => {})
-    return to === was || await change<Renamed>(id(), ['rename', { to }], ({ changed }) => ({
+    return to === was || await inTurn<Renamed>(id(), ['rename', { to }], ({ changed }) => ({
       text: `“${was}” is called “${to}” now${changed ? `, in the text of ${changed} document${changed === 1 ? '' : 's'} too` : ''} (docs.rename).`,
     }), { first: sent, rewrites: true })
   }

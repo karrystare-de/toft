@@ -274,7 +274,7 @@ describe('a form that was opened from another page', () => {
     one.dispatchEvent(new Event('input', { bubbles: true }))
     await settled()
   }
-  it.each(FORMED)('%s: who is led back after they typed is told that it is kept, and where, when it is', async (name, path) => {
+  it.each(FORMED)('%s: who is led back after they typed is told that it is kept, and where', async (name, path) => {
     const { page, from } = await begun(name, path, KEPT)
     await typeIn('hunter2')
     await later(15_000)
@@ -283,9 +283,9 @@ describe('a form that was opened from another page', () => {
     await page.press('Escape')
     await arrive()
     expect([at(), window.history.state?.position]).toEqual(['/l/acme/runs', from])
-    if (!(name in HAS_DRAFT)) return expect(page.all('.notice')).toEqual([])
     const [told] = said([page.the('.notice', '')])
-    expect(told).toContain(`What you typed for a ${name.toLowerCase()} is kept, and not saved. “${name}” on the ${HAS_DRAFT[name]} page has it.`)
+    const where = name in HAS_DRAFT ? `“${name}” on the ${HAS_DRAFT[name]} page has it.` : 'Open it again to go on.'
+    expect(told).toContain(`What you typed for a ${name.toLowerCase().replace('add a', 'new')} is kept, and not saved. ${where}`)
     expect(told).not.toContain('hunter2')
   })
   it('tells it at once, and after a click on Close too; but not on its own page, nor of nothing', async () => {

@@ -4,10 +4,10 @@
 import { nextTick, ref, useTemplateRef } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
 import TimeOf from '../../components/TimeOf.vue'
+import { visible } from '../../text'
 import NameForm from '../artifacts/NameForm.vue'
 
-defineProps<{ title: string; until: string | null; unavailable: string | null }>()
-const emit = defineEmits<{ restore: [title?: string] }>()
+defineProps<{ level: string; of: string; title: string; until: string | null; unavailable: string | null; restore: (title?: string) => Promise<boolean> }>()
 const naming = ref(false)
 const button = useTemplateRef('button')
 function close(): void {
@@ -20,9 +20,9 @@ defineExpose({ focus: () => button.value?.focus() })
 <template>
   <div class="warnings row trash-note">
     <span class="grow"><b>In the trash.</b> It can be restored until <TimeOf :at="until" />, with its text and every version.</span>
-    <NameForm v-if="naming" label="Another title for it" does="Restore" :begin="title" @save="(other) => emit('restore', other)" @cancel="close" />
+    <NameForm v-if="naming" :level="level" form="docs.restore" :of="of" :called="`another title for “${visible(title)}”`" label="Another title for it" does="Restore" :begin="title" :save="restore" @cancel="close" />
     <template v-else>
-      <KeyButton ref="button" act="restore" look="main" :unavailable="unavailable" @press="emit('restore')">Restore</KeyButton>
+      <KeyButton ref="button" act="restore" look="main" :unavailable="unavailable" @press="restore()">Restore</KeyButton>
       <KeyButton alike :unavailable="unavailable" @press="naming = true">Restore under another title…</KeyButton>
     </template>
   </div>

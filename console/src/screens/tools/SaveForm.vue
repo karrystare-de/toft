@@ -33,7 +33,6 @@ async function open(): Promise<void> {
 const kept = ({ params, asks }: { params: Record<string, unknown>; asks: string[] }) =>
   Object.fromEntries(Object.entries(params).filter(([name]) => !asks.includes(name)))
 function saved(preset: Saved): void {
-  keeping.value = null
   saidSaved(preset)
   emit('saved')
 }
@@ -43,6 +42,6 @@ function saved(preset: Saved): void {
   <KeyButton act="savePreset" :unavailable="notActive(level) ?? (looking ? 'It is being looked at' : null)" @press="open">Save as preset…</KeyButton>
   <SavePreset
     v-if="keeping" :level="level" title="Save as preset" :called="keeping.called" :operation="operation" :params="kept(keeping)" :asks="keeping.asks.map((field) => ({ field }))" :from="{ operation, params: keeping.params }"
-    @saved="saved" @cancel="keeping = null"
+    :saved="saved" @cancel="keeping = null"
   />
 </template>

@@ -76,13 +76,13 @@ const all = computed(() => `${tasks.value.length > MOST ? 'the first' : 'all'} $
 function askAll(): void {
   if (performance.now() - wentAt < MOMENT) return
   const its = tasks.value.slice(0, MOST) // those there are as it is pressed, not those that come while it asks
-  asked.value = { title: `Give ${all.value} tasks a day`, note: 'Each task that is left to plan or to drop, also those that the list does not show.', give: (day, refused) => props.plan(its, day, refused) }
+  asked.value = { of: 'all', called: `the day of ${all.value} tasks`, title: `Give ${all.value} tasks a day`, note: 'Each task that is left to plan or to drop, also those that the list does not show.', give: (day, refused) => props.plan(its, day, refused) }
 }
 
 // -- one of them
-const asked = shallowRef<{ title: string; note?: string; give: (day: string, refused: (failure: Failure) => void) => Promise<boolean> } | null>(null)
-const askDay = (task: OpenTask) => { asked.value = { title: `Give “${titleOf(task)}” a day`, give: (day, refused) => props.plan([task], day, refused) } }
-const askTaskDay = (one: Capture) => { asked.value = { title: `Make “${visible(one.name)}” a task for a day`, give: (day, refused) => props.file(one, day, refused) } }
+const asked = shallowRef<{ of: string; called: string; title: string; note?: string; give: (day: string, refused: (failure: Failure) => void) => Promise<boolean> } | null>(null)
+const askDay = (task: OpenTask) => { asked.value = { of: task.id, called: `the day of “${titleOf(task)}”`, title: `Give “${titleOf(task)}” a day`, give: (day, refused) => props.plan([task], day, refused) } }
+const askTaskDay = (one: Capture) => { asked.value = { of: one.id, called: `the day of “${visible(one.name)}”`, title: `Make “${visible(one.name)}” a task for a day`, give: (day, refused) => props.file(one, day, refused) } }
 const [giveDay, drop, remove] = [inRow('giveDay'), inRow('drop'), inRow('remove')]
 useKey(() => 'giveDay', giveDay.press, giveDay)
 useKey(() => 'drop', drop.press, drop)
@@ -136,6 +136,6 @@ defineExpose({ box: () => card.value?.box })
     </section>
     <p v-if="part.is?.unlisted" class="small">{{ many(part.is.unlisted, 'task') }} of which a half is lost {{ part.is.unlisted === 1 ? 'counts' : 'count' }} too, and {{ part.is.unlisted === 1 ? 'has' : 'have' }} no row here. This brings {{ part.is.unlisted === 1 ? 'it' : 'them' }} back: <TypedCommand :command="`--tenant ${level} work doctor --repair`" /></p>
     <p v-if="part.is?.to_decide === 0 && isNow && part.whole" class="muted">Nothing is left to plan or to drop.</p>
-    <DayBox v-if="asked" :title="asked.title" :give="asked.give" @close="asked = null"><p v-if="asked.note" class="muted small">{{ asked.note }}</p></DayBox>
+    <DayBox v-if="asked" :level="level" :of="asked.of" :called="asked.called" :title="asked.title" :give="asked.give" @close="asked = null"><p v-if="asked.note" class="muted small">{{ asked.note }}</p></DayBox>
   </PartCard>
 </template>

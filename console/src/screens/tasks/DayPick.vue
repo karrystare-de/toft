@@ -1,7 +1,6 @@
 <script setup lang="ts">
 // A day for many tasks: a press for the days that are meant most, or one that is typed. Each is the
 // word that the server reads, so a day is worked out in one place.
-import { ref } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
 
 const props = defineProps<{
@@ -22,13 +21,14 @@ const emit = defineEmits<{
   enter: [day: string]
 }>()
 const DAYS = [['Today', 'today'], ['Tomorrow', 'tomorrow'], ['Next Monday', 'next week'], ['No date', 'none']] as const
-const typed = ref(DAYS.some(([, day]) => day === props.picked) ? '' : (props.picked ?? '')) // one that was typed shows again
+const typed = defineModel<string>({ default: '' })
+if (!typed.value && !DAYS.some(([, day]) => day === props.picked)) typed.value = props.picked ?? '' // one that was typed shows again
 function press(day: string): void {
   typed.value = ''
   emit('pick', day)
 }
-function enter(): void {
-  const day = typed.value.trim()
+function enter(event: Event): void {
+  const day = (event.target as HTMLInputElement).value.trim()
   if (day && !props.unavailable) emit('enter', day)
 }
 </script>

@@ -491,7 +491,7 @@ describe('the form of a new one', () => {
     await page.fill('secret', '')
     expect(dialog(page)).not.toContain('vault add --platform http')
   })
-  it('asks before a reload would lose what is typed, and no more once it is closed', async () => {
+  it('asks before a reload would lose what is typed, also once it is closed: until it is thrown away', async () => {
     const page = await show('vault', server())
     const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
     await page.press('Alt+N')
@@ -499,6 +499,8 @@ describe('the form of a new one', () => {
     await page.fill('name', 'erp')
     expect(asks()).toBe(true)
     await page.press('Escape')
+    expect(asks()).toBe(true)
+    await page.click(page.button('Discard'))
     expect(asks()).toBe(false)
   })
 })

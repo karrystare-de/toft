@@ -242,7 +242,6 @@ function renamed(name: string, answer: Told): void {
   const [was, level] = [props.name, props.level]
   const at = (which: string) => pageIn(level, 'queries', which)
   const follow = (old: string, next: string) => (router.currentRoute.value.path === at(old) ? router.replace(at(next)) : undefined)
-  renaming.value = false
   changed(`Renamed ${was} to ${name}`, takenBack(answer, undefined, async (undo) => {
     await undo()
     await follow(name, was)
@@ -445,7 +444,7 @@ async function copyEdited(): Promise<void> {
     <KeysWhile v-if="shown" :here="!!gone || !inRevisions">
       <ResultCard v-show="gone || !inRevisions" ref="results" :level="level" :name="name" :now="shown" :whole="whole" @next="next" @end="end()" />
     </KeysWhile>
-    <RenameQuery v-if="renaming" :level="level" :name="name" :live="live" @cancel="renaming = false" @done="renamed" />
+    <RenameQuery v-if="renaming && query" :id="query.id" :level="level" :name="name" :live="live" :done="renamed" @cancel="renaming = false" />
     <ConfirmBox v-if="asks" over :title="asks.said" keep="Don’t run it" does="Run it on production" @keep="asks = null" @act="asks.again()">
       <span>Only what reads can run, and its load is on the database that people work with.</span>
     </ConfirmBox>

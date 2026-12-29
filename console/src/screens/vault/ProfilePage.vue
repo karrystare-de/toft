@@ -107,10 +107,8 @@ const form = shallowRef<{ was?: Profile; like?: Profile; secret?: boolean } | nu
 const archiving = shallowRef(false)
 const box = useTemplateRef('box')
 const start = () => box.value?.querySelector<HTMLElement>('h1')
-async function kept({ name }: Changed): Promise<void> {
-  const again = !!form.value?.like
-  form.value = null
-  await (again ? router.push(pageIn(props.level, 'vault', name)) : now())
+async function kept({ name }: Changed, added: boolean): Promise<void> {
+  await (added ? router.push(pageIn(props.level, 'vault', name)) : now())
 }
 async function putAway(): Promise<void> {
   const was = one.value
@@ -217,7 +215,7 @@ followLost(() => [one.value, form.value], start) // the button that had it may b
     <p v-else-if="!failure" class="muted">Asking for the profile…</p>
     <ProfileForm
       v-if="form && forms" :level="level()" :forms="forms" :was="form.was" :like="form.like" :secret="form.secret" :named="untold.length ? undefined : page?.total"
-      :keep="keep" @cancel="form = null" @kept="kept"
+      :keep="keep" :kept="kept" @cancel="form = null"
     />
     <TestBox v-if="asking" :one="asking.one" :asks="asking.asks" @keep="unask" @act="asking && test(asking.one, asking.asks)" />
   </section>

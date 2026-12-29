@@ -9,7 +9,7 @@ import { changedSince } from '../../undos'
 import FieldForm from './FieldForm.vue'
 import { isSameField, type Own, type Working } from './working'
 
-const props = defineProps<{ working: Working }>()
+const props = defineProps<{ level: string; working: Working }>()
 const builtin = computed(() => props.working.page?.fields.filter(({ own }) => !own) ?? [])
 const own = computed(() => props.working.now.own)
 const isDesign = computed(() => props.working.kind === 'design')
@@ -63,6 +63,6 @@ const takeOut = (field: Own) => have(own.value.filter(({ name }) => name !== fie
     </div>
     <p v-if="isDesign" class="muted small">The five templates of a design share its one field, and take no other: tags say the rest.</p>
     <p v-else-if="!own.length" class="muted small">None of its own. Add one when you keep looking for documents by it, such as how a decision ended.</p>
-    <FieldForm v-if="form" :kind="working.kind" :was="form.was" :taken="names" @cancel="form = null" @kept="kept" />
+    <FieldForm v-if="form" :level="level" :kind="working.kind" :was="form.was" :taken="names" @cancel="form = null" @kept="kept" />
   </section>
 </template>

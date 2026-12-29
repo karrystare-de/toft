@@ -165,7 +165,7 @@ async function useHere(): Promise<void> {
         </div>
         <div class="stack">
           <NewOne :level="level" :kind="page.kind" :text="working.now.text" :fields="[...page.fields.filter(({ own }) => !own), ...working.now.own]" />
-          <TemplateFields :working="working" />
+          <TemplateFields :level="level" :working="working" />
           <TemplateVersions :working="working" />
           <section class="card" aria-label="Details">
             <h2>Details</h2>

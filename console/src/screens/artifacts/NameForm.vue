@@ -1,11 +1,21 @@
 <script setup lang="ts">
-// One line to type, in the page's flow: Enter keeps it, Esc leaves things as they are.
-import { onMounted, ref, useTemplateRef } from 'vue'
+// One line to type, in the page's flow: Enter keeps it, Esc leaves things as they are, and what was typed is
+// there when it is opened again (`forms.ts`).
+import { computed, onMounted, watch } from 'vue'
+import KeptHere from '../../components/KeptHere.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import { useForm } from '../../forms'
 import { useOwnKeys } from '../../keys'
+import { tellFailure } from '../../notices'
+import { visible } from '../../text'
 import TagField from './TagField.vue'
 
 const props = defineProps<{
+  level: string
+  /** Which line it is, and what it is about: `artifacts.tag`. */
+  form: string; of?: string
+  /** How a sentence calls it: `a tag`. */
+  called: string
   label: string; does: string; maxlength?: number
   /** It is a tag of this level: those there are, but for the ones it `had`, are offered while it is typed. */
   tagOf?: string; had?: readonly string[]
@@ -13,24 +23,30 @@ const props = defineProps<{
   begin?: string
   /** Whether it may stay empty. */
   optional?: boolean
+  /** Does what it is for, and says so: whether it was done. The form goes then. */
+  save: (text: string) => Promise<boolean>
 }>()
-const emit = defineEmits<{ save: [text: string]; cancel: [] }>()
+const emit = defineEmits<{ cancel: [] }>()
 useOwnKeys()
-const text = ref(props.begin ?? '')
-const [box, tag] = [useTemplateRef('box'), useTemplateRef('tag')]
-onMounted(() => { (box.value ?? tag.value)?.focus(); box.value?.select() })
+const form = useForm({ ...props, name: props.called, begins: () => ({ text: props.begin ?? '' }), close: () => { emit('cancel') } })
+const { now } = form
+watch(() => form.refused, (why) => { if (why) tellFailure(why) }, { immediate: true })
+onMounted(() => { if (!form.isBack) form.toFirst() })
+const cannot = computed(() => (form.going ? 'It is on its way' : now.text.trim() || props.optional ? null : 'Type it first'))
 const save = () => {
-  if (text.value.trim() || props.optional) emit('save', text.value.trim())
+  const text = now.text.trim()
+  void form.send(() => props.save(text), { what: text ? `“${visible(text)}”` : props.called, done: 'saved' })
 }
 </script>
 
 <template>
   <span class="row tight">
-    <TagField v-if="tagOf" ref="tag" v-model="text" :level="tagOf" :had="had" :label="label" :placeholder="label" :maxlength="maxlength" />
+    <TagField v-if="tagOf" v-model="now.text" :level="tagOf" :had="had" :label="label" :placeholder="label" :maxlength="maxlength" />
     <span v-else class="field short" :class="{ long: begin }">
-      <input ref="box" v-model="text" type="text" :aria-label="props.label" :placeholder="props.label" :maxlength="maxlength ?? 200" autocomplete="one-time-code" form="nowhere">
+      <input v-model="now.text" type="text" :aria-label="props.label" :placeholder="props.label" :maxlength="maxlength ?? 200" autocomplete="one-time-code" form="nowhere">
     </span>
-    <KeyButton act="confirm" look="main" :unavailable="text.trim() || optional ? null : 'Type it first'" @press="save">{{ does }}</KeyButton>
+    <KeyButton act="confirm" look="main" :unavailable="cannot" @press="save">{{ does }}</KeyButton>
     <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
+    <KeptHere :form="form" :names="{ text: 'name' }" />
   </span>
 </template>

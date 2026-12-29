@@ -352,6 +352,39 @@ export function pressSoon(wanted: Wanted, then?: (isLast: () => boolean) => void
   }
 }
 
+// -- while a form is being sent: what its reader does next is of the next one (`forms.ts`)
+/** `act`: what opened the form, whose key opens the next one. `begin` has that ready, and the cursor in it. */
+interface GoesOn { act: Act | null; when: () => boolean; begin: () => void }
+const goers: GoesOn[] = []
+let byAct: Act | null = null // the one that is run now, by its key or its button
+/** That `act` is done: what is opened before the page is drawn again was opened by it. */
+export function doing(act: Act | undefined): void {
+  byAct = act ?? null
+  window.setTimeout(() => { byAct = null })
+}
+/** While `when` says so, what was typed in this component is on its way, and it has the focus. The key that opened it, and the first
+ * letter, `begin` the next one, and a letter goes on into the field that has the cursor by then. */
+export function useGoOn(when: () => boolean, begin: () => void): void {
+  const one: GoesOn = { act: byAct, when, begin }
+  goers.push(one)
+  onBeforeUnmount(() => { goers.splice(goers.indexOf(one), 1) })
+}
+/** Whether a key puts something into a text: a letter, a word that an input method begins, or a paste. */
+function writes(event: KeyboardEvent): boolean {
+  if (matches(event, 'Ctrl+V')) return true
+  const isAltGr = event.getModifierState('AltGraph') && event.ctrlKey === event.altKey
+  if ((event.ctrlKey || event.altKey || event.metaKey) && !isAltGr) return false
+  if (event.key === ' ') return takesLetters(event.composedPath()[0]) // it presses a button
+  return event.keyCode === 229 || [...event.key].length === 1
+}
+/** Whether `event` was the key of the form that is being sent; a letter goes on. */
+function goesOn(event: KeyboardEvent): boolean {
+  const one = goers.findLast(({ when }) => when())
+  const isKey = !!one?.act && matches(event, ACTS[one.act])
+  if (isKey || one && writes(event)) one.begin()
+  return isKey
+}
+
 // -- a letter after a key, as after G
 /** What waits for it: `by` is the key that it came with. */
 interface Next { by: Bound; take: (letter: string) => Taken; end: () => void }
@@ -387,6 +420,7 @@ function heard(event: KeyboardEvent): void {
     event.stopImmediatePropagation()
   }
   if (isSecond(event)) return mine()
+  if (!event.repeat && goesOn(event)) return mine()
   wayOut = event.key === 'Escape'
   if (!event.repeat) typing(event, matches(event, ACTS.keepVersion))
   if (isTyped()) endNext()
@@ -465,6 +499,7 @@ let byKey: Element | null = null // the button that a key presses now
 let presses = 0 // by a key or a click
 function run(one: Bound): void {
   presses += 1
+  doing(one.act)
   byKey = one.button?.() ?? null
   window.setTimeout(() => { byKey = null }) // what it opens is there by then
   one.run()

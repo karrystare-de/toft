@@ -41,6 +41,7 @@ import { forgetCapture } from '../src/screens/inbox/capturing'
 import { forgetUnderWay } from '../src/screens/inbox/underway'
 import { forgetHeld } from '../src/screens/vault/clipboard'
 import { foundIn } from '../src/shell/findings'
+import { forgetForms } from '../src/forms'
 import { forgetUnsent } from '../src/unsent'
 import { DraftServer } from './typing'
 
@@ -557,6 +558,7 @@ export function close(): void {
   forgetSent()
   forgetToft()
   backs.clear()
+  forgetForms()
   forgetUnsent()
   meant()
   forgetCalls()

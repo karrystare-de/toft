@@ -69,35 +69,35 @@ watch(() => props.keeper?.id, () => { letGo(); naming.value = null })
 onBeforeUnmount(letGo)
 useKey(() => (naming.value ? 'keepVersion' : undefined), keepNow, { does: () => 'Save version', inWord: true })
 
-async function save(called: string): Promise<void> {
-  if (!naming.value) return // the second of a double click
-  const { version } = naming.value
+async function save(called: string): Promise<boolean> {
+  const version = naming.value?.version
   if (version !== undefined) return name(version, called)
-  close()
   const saved = await cut(called || undefined)
-  if (!saved) return
+  if (!saved) return false
   if (saved.new) tell(`Kept version ${saved.version}${saved.name ? ` “${saved.name}”` : ''} (docs.save).`, { hint: 'Every version stays: Versions compares them, and brings one back.' })
   else tell(called ? `Version ${saved.version} is called “${called}” now (docs.save).` : nothingNew(saved.version))
   emit('saved')
+  return true
 }
 /** Name a version that is kept: what was typed since is no part of it. */
-async function name(version: number, called: string): Promise<void> {
+async function name(version: number, called: string): Promise<boolean> {
   const { keeper } = props
-  if (!keeper || going) return
+  if (!keeper || going) return false
   going = true
   const isDone = await attempt(() => post(inLevel(keeper.level, 'documents', keeper.id, 'name_version'), { of_version: version, name: called }))
   over()
-  if (!isDone) return // the form has it still
-  close()
+  if (!isDone) return false // the form has it still
   tell(`Version ${version} is called “${called}” now (docs.name_version).`)
   emit('saved')
+  return true
 }
 </script>
 
 <template>
   <NameForm
-    v-if="naming" :label="naming.version ? `Name version ${naming.version}` : 'Name this version, or leave it empty'" does="Save"
-    :optional="!naming.version" :maxlength="LONGEST" @save="save" @cancel="close"
+    v-if="naming && keeper" :key="naming.version" :level="keeper.level" form="docs.save" :of="`${keeper.id} ${naming.version ?? ''}`" called="a version’s name"
+    :label="naming.version ? `Name version ${naming.version}` : 'Name this version, or leave it empty'" does="Save"
+    :optional="!naming.version" :maxlength="LONGEST" :save="save" @cancel="close"
   />
   <KeyButton v-else ref="button" act="keepVersion" :unavailable="fixed" :by-key="keepNow" @press="ask({ from: null })">Save version</KeyButton>
 </template>

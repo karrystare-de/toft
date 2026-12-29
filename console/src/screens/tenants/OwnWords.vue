@@ -83,7 +83,7 @@ async function save(words: string[], base: number): Promise<Failure | null> {
     what you take to Personal, in any case, and inside longer words too.
   </p>
   <p v-if="!settings" class="muted">{{ failure ? 'The words can’t be shown now.' : 'Asking for the words…' }}</p>
-  <WordEditor v-else-if="editing" :level="name" :settings="settings" :save="save" @cancel="close" @same="same" @saved="close" />
+  <WordEditor v-else-if="editing" :level="name" :settings="settings" :save="save" @cancel="close" @same="same" />
   <ul v-else-if="settings.promote_words.length" class="words" aria-label="Words">
     <li v-for="word in settings.promote_words" :key="word" class="chip mono">{{ visible(word) }}</li>
   </ul>

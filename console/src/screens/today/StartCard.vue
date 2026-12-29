@@ -75,10 +75,6 @@ async function made(): Promise<void> {
   emit('made')
   await part.now()
 }
-async function kept(): Promise<void> {
-  box.value = null
-  await made()
-}
 const called = () => { // of a call, wherever its reader is once it ended
   touch()
   return made()
@@ -132,7 +128,7 @@ const dismiss = () => alone(async () => {
     <template v-if="needs">That was the last of the four. Still to do: {{ visible(needs.lacks ?? '') }}. <RouterLink :to="screenOf(needs).at">Open {{ screenOf(needs).called }}</RouterLink></template>
     <template v-else>That was the last of the four: {{ name }} is ready for work.</template>
   </p>
-  <AddProfile v-if="box === 'profile'" :key="opened" :level="level" @cancel="box = null" @kept="kept" />
+  <AddProfile v-if="box === 'profile'" :key="opened" :level="level" :kept="made" @cancel="box = null" />
   <CallBox
     v-if="box === 'lake'" :level="level" operation="storage.create" :title="`Make a lake in ${name}`" does="Make it" :filled="{ kind: 'lake' }" fixed stays :then="called"
     :said="({ name: lake }) => `Made the lake ${visible(String(lake))} (storage.create).`" @done="box = null"
