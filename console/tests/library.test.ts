@@ -680,6 +680,19 @@ describe('adding files', () => {
       }
     })
 
+    it('keeps the title of a file when another of its name and its size is left out', async () => {
+      const page = await show(without('a.pdf'))
+      await drop(page, [file('a.pdf', 'text', 1), file('a.pdf', 'text', 2)])
+      const fields = () => page.all<HTMLInputElement>('.to-add input')
+      for (const [at, typed] of ['One', 'Two'].entries()) {
+        const field = fields()[at] as HTMLInputElement
+        field.value = typed
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      await page.click(page.all('.to-add button').find((one) => one.getAttribute('aria-label') === 'Leave out a.pdf') as HTMLElement)
+      expect(fields().map(({ value }) => value)).toEqual(['Two'])
+    })
+
     it('is asked for where only titles were typed, and other files are in the form', async () => {
       const page = await show(without('a.pdf'))
       await give(page, [file('a.pdf')], { titles: { 'a.pdf': 'Plan' } })
