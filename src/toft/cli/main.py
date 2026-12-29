@@ -71,6 +71,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.kept import given_again
 from toft.core.params import FieldInfo, describe, list_type, pairs_type, parse, parse_part
 from toft.core.tenant import toft_home, worked_in
+from toft.core.terminal import letters_of_pipe
 from toft.dispatch import (
     OperationInfo,
     Returns,
@@ -453,11 +454,11 @@ def _usage(operation: str, hint: str, *, as_json: bool, help_of: argparse.Argume
 
 
 def _escape_what_cannot_be_shown() -> None:
-    """A pipe on Windows takes the locale's code page: a character it lacks is printed as an
+    """A pipe on Windows takes the console's code page: a character it lacks is printed as an
     escape (`\\u2603`), never a crash after the command ran."""
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(errors="backslashreplace")
+            stream.reconfigure(encoding=letters_of_pipe(stream), errors="backslashreplace")
 
 
 def _raise_on_sigterm(signum: int, frame: object) -> NoReturn:
