@@ -257,7 +257,11 @@ class Doctor(Handler):
     def on_handle(self, request: Request) -> Outcome:
         drifted = self.drifted()  # the packages whose version is not the lock's
         findings = tuple(
-            Issue("PACKAGE_DRIFT", f"{name} differs from the lock", "Run: uv sync --extra main")
+            Issue(
+                "PACKAGE_DRIFT",
+                f"{name} differs from the lock",
+                "In toft's checkout, run: uv sync --all-packages --extra all",
+            )
             for name in drifted
         )
         return Outcome(report={"drifted": drifted}, warnings=findings)
@@ -931,7 +935,7 @@ envelope it scrubs every text the job made in it of the secrets the call met
 (`Dispatcher.ticket_secrets`: its secret params, the secret answers it read, what its
 handlers marked): the outcome's report, keys included, every warning's and error's code,
 message and hint, the child runs' results, and what stands in their params and the effects'. A
-code stays a code (`SAID_REDACTED`). Main scrubs what it records again with the call's own secrets.
+code stays a code: `SAID_HUNTER2` is `SAID_REDACTED`. Main scrubs what it records again with the call's own secrets.
 
 **A name is no secret** (`scrubbing.py`). A scrubber goes by the letters alone, and a value may be
 any word: a run given `sales` lost its table `sales.a`, and main refused the write. So four

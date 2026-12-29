@@ -964,7 +964,9 @@ def test_open_warns_when_its_buttons_would_find_no_toft(
     monkeypatch.setattr(lifecycle, "main_toft", lambda: None)  # main runs from `python -m`
     result = d.dispatch("storage.open", scope="p")
     (warning,) = result.warnings
-    assert warning.code == "TOFT_NOT_ON_PATH" and "uv sync" in warning.hint
+    assert (
+        warning.code == "TOFT_NOT_ON_PATH" and "uv sync --all-packages --extra all" in warning.hint
+    )
     assert code.launches  # VS Code still opens: only its buttons need toft
 
 

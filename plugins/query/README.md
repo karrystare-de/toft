@@ -227,6 +227,4 @@ Plugin `toft-query` (import `toft_query`), module `query`.
 - **From another operation or a job's plan:** `query.text` (hidden, for child calls only) gives
   a revision's SQL. A plan's `planner.ask("query.text", name="orders", rev=3)` puts it in the
   job's ticket.
-- Ported from debox `dc3289409f21:src/debox/queries/`, where one operation, `run`, was all
-  three fetches.
 <!-- notes: end -->

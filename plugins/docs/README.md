@@ -706,5 +706,4 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   - in an archived tenant, which takes no change, each of these says to bring it back first;
   - from a tenant, why personal's documents can't be read (`CATALOG_OUTDATED`: its catalog is older
     than this toft).
-- New in toft: debox had no documents.
 <!-- notes: end -->

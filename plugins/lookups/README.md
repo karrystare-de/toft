@@ -125,6 +125,4 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
   ```
 
   A lookup the plan did not ask for is `NOT_GRANTED` in the job.
-- Ported from debox `dc3289409f21:src/debox/registry/` (`lookups.py`, `handlers.py`), where a
-  lookup was a namespace and a key. Its history, diff, export and import are not ported.
 <!-- notes: end -->

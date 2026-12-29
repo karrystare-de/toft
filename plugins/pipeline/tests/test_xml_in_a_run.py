@@ -174,7 +174,10 @@ def test_without_defusedxml_the_step_fails_and_says_how_to_get_it(lakes, monkeyp
         ):
             assert error.code == "DRIVER_MISSING"
             assert "defusedxml is not installed here" in error.message
-            assert "uv sync --extra main" in error.hint and "`pipeline` feature" in error.hint
+            assert (
+                "uv sync --all-packages --extra all" in error.hint
+                and "`pipeline` feature" in error.hint
+            )
         assert res.report["failed"] == "s2"
 
 

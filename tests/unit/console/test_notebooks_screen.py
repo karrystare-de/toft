@@ -68,7 +68,7 @@ def test_one_that_hangs_holds_up_nothing_else_of_the_level(start):
 
 
 def test_without_jupyterlab_it_says_what_to_install(start):
-    hint = "Run: uv sync --extra main --extra notebook"
+    hint = "In toft's checkout, run: uv sync --all-packages --extra all"
     no = failed("notebook.reach", "NOT_INSTALLED", ErrorCategory.UNSUPPORTED, hint=hint)
     reply = start({"notebook.reach": no}).browser.get(f"{ACME}notebooks")
     assert reply.error["code"] == "NOT_INSTALLED" and reply.error["hint"] == hint

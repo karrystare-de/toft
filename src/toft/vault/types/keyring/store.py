@@ -6,6 +6,7 @@ from __future__ import annotations
 from types import ModuleType
 from typing import Any
 
+from toft.core.checkout import INSTALL
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.private_keys import begins
 
@@ -77,7 +78,7 @@ def _keyring() -> tuple[ModuleType, ModuleType]:
             ErrorCategory.UNSUPPORTED,
             "NOT_INSTALLED",
             "keyring is not installed, so the vault cannot keep secrets",
-            "Run: uv sync --extra main",
+            INSTALL,
         ) from None
     return keyring, keyring.errors
 

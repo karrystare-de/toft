@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from toft.core.checkout import INSTALL
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.dispatch import Handler
 from toft_toolkit.kits import MODULE, Kit, Kits, as_now
@@ -40,7 +41,7 @@ def _missing() -> HandlerError:
         ErrorCategory.UNSUPPORTED,
         "TOOLKIT_MISSING",
         "the package that builds and reads bundles, toft-kit, is not installed",
-        "Install it with main's other packages: uv sync --extra main",
+        INSTALL,
     )
 
 

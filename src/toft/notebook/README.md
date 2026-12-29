@@ -2,12 +2,8 @@
 
 Main's notebooks run in main, on main's Python, in JupyterLab or in VS Code. Both work on the
 same files: the tenant's `notebooks` scope (`TOFT_HOME/tenants/<tenant>/files/notebooks/`),
-which this module owns and storage makes the first time it is used. JupyterLab is the
-`notebook` extra:
-
-```sh
-uv sync --extra main --extra notebook
-```
+which this module owns and storage makes the first time it is used. JupyterLab comes with toft's
+install (`uv sync --all-packages --extra all` in toft's checkout).
 
 ## JupyterLab
 
@@ -184,7 +180,7 @@ stops it: stopping changes no data, so it is never refused.
 
 | Code | When | Fix |
 |---|---|---|
-| `NOT_INSTALLED` | JupyterLab, or ipykernel (VS Code's kernel), is not in main; or VS Code's `code` is not on PATH. | `uv sync --extra main --extra notebook`; or install VS Code and its `code` command. |
+| `NOT_INSTALLED` | JupyterLab, or ipykernel (VS Code's kernel), is not in main; or VS Code's `code` is not on PATH. | `uv sync --all-packages --extra all`; or install VS Code and its `code` command. |
 | `NOTEBOOK_FAILED` | JupyterLab stopped while starting (a port taken with `--port`, say). | The hint has the end of its log, the token redacted. |
 | `NOTEBOOK_SLOW` | JupyterLab did not answer within 120 s, or another start goes on for so long. | It may still start: `toft notebook list`. |
 | `NOTEBOOK_OPEN` | `notebook.trash` was asked for a notebook that JupyterLab has open, where cells may not be saved; or JupyterLab gives no answer, so nobody can tell. | Save or close it there, or ask with `while_open`. |

@@ -1158,7 +1158,7 @@ def test_without_deltalake_the_call_says_how_to_install_it(s, monkeypatch):
     for res in (write(s, "sales.orders", orders()), read(s, "sales.orders")):
         e = error(res)
         assert (e.code, e.category) == ("NOT_INSTALLED", ErrorCategory.UNSUPPORTED)
-        assert "uv sync --extra main" in e.hint
+        assert "uv sync --all-packages --extra all" in e.hint
         assert "toft runtimes install RUNTIME dataset" in e.hint
 
 

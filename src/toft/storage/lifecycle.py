@@ -25,6 +25,7 @@ from typing import Any, cast
 
 from toft.contracts import Issue, Status
 from toft.core import jupyter
+from toft.core.checkout import INSTALL
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.programs import find_on_path
@@ -665,8 +666,7 @@ def no_toft(row: ScopeRow) -> Issue:
     return Issue(
         "TOFT_NOT_ON_PATH",
         "VS Code's buttons call toft by name, and its PATH holds no toft command",
-        "Install toft's command into main's venv (uv sync in toft's checkout), then open "
-        f"the project again: toft storage open {row.name}.",
+        f"{INSTALL}. Then open the project again: toft storage open {row.name}.",
     )
 
 

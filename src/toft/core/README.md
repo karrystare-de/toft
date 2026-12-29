@@ -1069,7 +1069,7 @@ which come next.
 
 ### Arithmetic
 
-`+ - * /` *(owner, 2026-12-23)* bind as they do in Python and in school: `a - (b - c)` and
+`+ - * /` bind as they do in Python and in school: `a - (b - c)` and
 `a - b - c` are two calculations. The types are DuckDB's, and what goes wrong is an error, never
 another number. A call gives what DuckDB gives, so `cast('2026-03-01 11:30 PM', 'timestamp')`
 drops the `PM`, and an offset too: use a pipeline's `cast` step for text like it.

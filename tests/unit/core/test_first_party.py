@@ -87,7 +87,9 @@ def test_main_without_the_plugin_says_how_to_install_it(name, monkeypatch):
     with pytest.raises(HandlerError) as e:
         modules.MODULES  # noqa: B018 - reading it imports the plugins
     assert (e.value.code, e.value.category) == ("NOT_INSTALLED", ErrorCategory.UNSUPPORTED)
-    assert f"toft-{name}" in e.value.message and "uv sync --extra main" in e.value.hint
+    assert (
+        f"toft-{name}" in e.value.message and "uv sync --all-packages --extra all" in e.value.hint
+    )
 
 
 def plugins_named(pyproject: dict, plugins: Collection[str]) -> list[str]:

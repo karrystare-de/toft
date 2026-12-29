@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from toft.core.arrow import retyped, structs
+from toft.core.checkout import INSTALL
 from toft.core.dsl import LIST_COLUMN, Compiled, TypeOf
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import needs
@@ -52,9 +53,8 @@ if TYPE_CHECKING:
 # the "…" of `_short`, that the value is cut (`SAMPLE_CHARS` in toft.console.screens.verdicts)
 SAMPLE_CHARS = 200
 IN_MAIN_OR_A_RUNTIME = (
-    "Main gets it with the `main` extra: uv sync --extra main (in a checkout: "
-    "uv sync --all-packages --extra all); a runtime with the `pipeline` feature "
-    "(toft runtimes install RUNTIME pipeline)."
+    f"{INSTALL}. A runtime gets it with the `pipeline` feature: "
+    "toft runtimes install RUNTIME pipeline"
 )
 # A step's file: a row group ends at this many bytes of rows, as its reader holds one at a time
 _AS_PARQUET = "(FORMAT parquet, ROW_GROUP_SIZE_BYTES '16MiB')"

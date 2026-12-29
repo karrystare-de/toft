@@ -73,7 +73,7 @@ def test_a_notebook_not_in_the_folder_is_not_found_with_close_names(
 def test_without_jupyterlab_open_is_not_installed(d, lab, notebook_machine):
     notebook_machine.missing.add("jupyterlab")
     e = err(d.dispatch("notebook.open"), "NOT_INSTALLED")
-    assert e.hint == "Run: uv sync --extra main --extra notebook"
+    assert e.hint == "In toft's checkout, run: uv sync --all-packages --extra all"
     assert notebook_machine.opened == []
 
 

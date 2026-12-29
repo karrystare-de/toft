@@ -202,7 +202,7 @@ describe('opening it', () => {
   })
   it('without JupyterLab says so, with the command that installs it, and starts nothing', async () => {
     const page = await go('/l/acme/notebooks', levels({ more: { [`${at()}/notebooks`]: refused(422, 'NOT_INSTALLED', NOT_INSTALLED.error.message, NOT_INSTALLED.error.hint ?? '') } }))
-    expect(page.the('[role=alert]', '').textContent).toMatch(/NOT_INSTALLED.*uv sync --extra main --extra notebook/s)
+    expect(page.the('[role=alert]', '').textContent).toMatch(/NOT_INSTALLED.*uv sync --all-packages --extra all/s)
     expect(page.all('[role=alert]')).toHaveLength(1)
     expect(starts(page, 'notebook.start')).toEqual([])
     expect(frames(page)).toEqual([])

@@ -138,6 +138,17 @@ toft console
 
 It opens in your browser and answers on this computer only. `Ctrl`+`C` in the terminal stops it.
 
+When you are done with the example, clear it away, and delete `shop.db`:
+
+```sh
+toft storage trash sales
+toft artifacts set-status totals archived
+toft vault archive shop
+```
+
+The lake stays in the trash for seven days, and `toft storage gc` empties it after that. `toft doctor`
+then says how to remove what is left of its two tables.
+
 ## Ask toft
 
 ```sh

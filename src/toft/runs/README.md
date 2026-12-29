@@ -5,16 +5,16 @@ catalog (`TOFT_HOME/tenants/<tenant>/catalogs/runs.sqlite`): what ran, when, for
 it ended and what it wrote to stderr. The session writes it; `toft runs` reads it.
 
 ```sh
-uv run toft --tenant acme runs list                  # the latest calls, newest first
-uv run toft --tenant acme runs list --failed --since 2d
-uv run toft --tenant acme runs show @last-run        # the last call: params, result, child runs
-uv run toft --tenant acme runs log @last-run         # what it wrote to stderr
-uv run toft --tenant acme runs counts --since 7d     # how many runs each filter would leave
-uv run toft --tenant acme runs cancel RUN_ID         # stop a running job
-uv run toft --tenant acme runs rerun @last-run       # make that call again
-uv run toft --tenant acme runs preset_save daily-raw storage.list --kind folder
-uv run toft --tenant acme runs preset_run daily-raw  # that call, whenever you want it
-uv run toft --tenant acme runs gc --dry-run          # which old runs could go, and why others stay
+toft --tenant acme runs list                  # the latest calls, newest first
+toft --tenant acme runs list --failed --since 2d
+toft --tenant acme runs show @last-run        # the last call: params, result, child runs
+toft --tenant acme runs log @last-run         # what it wrote to stderr
+toft --tenant acme runs counts --since 7d     # how many runs each filter would leave
+toft --tenant acme runs cancel RUN_ID         # stop a running job
+toft --tenant acme runs rerun @last-run       # make that call again
+toft --tenant acme runs preset_save daily-raw storage.list --kind folder
+toft --tenant acme runs preset_run daily-raw  # that call, whenever you want it
+toft --tenant acme runs gc --dry-run          # which old runs could go, and why others stay
 ```
 
 ```python
@@ -83,8 +83,8 @@ kept, as a new run of that operation. Its report is the call's own, with `rerun_
 `new_run` beside it.
 
 ```sh
-uv run toft --tenant acme runs rerun @last-run
-uv run toft --tenant acme runs rerun 01JF3 --kind lake    # change a param: the operation's own flags
+toft --tenant acme runs rerun @last-run
+toft --tenant acme runs rerun 01JF3 --kind lake    # change a param: the operation's own flags
 ```
 
 ```python
@@ -132,11 +132,11 @@ was for that call only. After `--`, `--confirm` is a word for the operation's to
 A **preset** is a call kept under a name: an operation and its params.
 
 ```sh
-uv run toft --tenant acme runs preset_save eu-orders db.fetch_all acme-dwh \
+toft --tenant acme runs preset_save eu-orders db.fetch_all acme-dwh \
     "select * from orders where region = :region" --binds region=EU --max-rows 500
-uv run toft --tenant acme runs presets                             # the tenant's, then personal's
-uv run toft --tenant acme runs preset_show eu-orders               # the call, and what it asks for
-uv run toft --tenant acme runs preset_run eu-orders --binds region=EU
+toft --tenant acme runs presets                             # the tenant's, then personal's
+toft --tenant acme runs preset_show eu-orders               # the call, and what it asks for
+toft --tenant acme runs preset_run eu-orders --binds region=EU
 ```
 
 ```python
@@ -258,9 +258,9 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 History keeps every run until you say otherwise. `toft runs gc` deletes old ones for good:
 
 ```sh
-uv run toft --tenant acme runs gc --dry-run          # what would go, and what stays and why
-uv run toft --tenant acme runs gc                    # what ended more than 90 days ago
-uv run toft --tenant acme runs gc --older-than 30d   # at least 1h: an undo uses the last hour
+toft --tenant acme runs gc --dry-run          # what would go, and what stays and why
+toft --tenant acme runs gc                    # what ended more than 90 days ago
+toft --tenant acme runs gc --older-than 30d   # at least 1h: an undo uses the last hour
 ```
 
 It shows what would go and asks before it deletes, at a terminal and in the console. A script is not
@@ -345,8 +345,8 @@ made smaller, when that is worth it.
 
 | Flag | Keeps |
 |---|---|
-| `OPERATION` | Runs of this operation, or of every operation it starts: `storage` or `storage.read`. |
-| `--exact` | Runs of OPERATION itself only: `storage.read --exact` leaves `storage.read_path` out. |
+| `OPERATION` | Runs of this operation, or of every operation it starts: `storage` or `storage.trash`. |
+| `--exact` | Runs of OPERATION itself only: `storage.trash --exact` leaves `storage.trash_list` out. |
 | `--level LEVEL` | Runs at this level: `personal` (made through `s.personal`) or `tenant`. |
 | `--status STATUS` | Runs with this status: `running`, `interrupted`, `success`, `partial`, `failed`, `cancelled`. |
 | `--failed` | `--status failed`. |

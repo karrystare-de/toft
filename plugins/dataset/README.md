@@ -142,7 +142,7 @@ toft dataset restore TRASH_ID
   rows in the table: stderr, which the run's log keeps, then says `version 3 of sales.orders was
   committed before Ctrl-C was answered`. Look for that (or in `toft dataset history`) before you
   run an append again, or its rows are there twice.
-- **Not installed.** Main gets the plugin with its `main` extra (`uv sync --extra main`); a
+- **Not installed.** Main gets the plugin with its `main` extra (`uv sync --all-packages --extra all` installs all of main); a
   runtime gets its drivers with the `dataset` feature (`toft runtimes install RUNTIME dataset`).
 
 ### Writes that meet
@@ -368,7 +368,7 @@ there. PowerShell 7 (`pwsh`) and bash take the line above as it is.
 - **Errors keep no values,** and none of DuckDB's words, which can repeat a value of the query's
   or of a row: an error toft has no sentence for names DuckDB's kind alone (`Binder Error`,
   `Conversion Error`), with the code `SQL_ERROR`. Run history keeps the query, with any token,
-  password or connection string in it hidden (the owner's call, 2026-12-22): a value it
+  password or connection string in it hidden: a value it
   quotes (`WHERE name = 'ACME'`) is kept with it.
 
 ### Stats, check and reconcile

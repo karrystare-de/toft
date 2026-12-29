@@ -24,6 +24,7 @@ from decimal import Decimal
 from typing import IO, TYPE_CHECKING, Any
 
 from toft.contracts import Issue
+from toft.core.checkout import INSTALL
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.files import MAX_COLUMN, MAX_ROW, SHEET_NAME, ExcelOptions
 from toft.dispatch.row_files import (
@@ -185,8 +186,7 @@ def _workbook(sheet: str) -> tuple[dict[str, bytes], dict[str, int]]:
             ErrorCategory.UNSUPPORTED,
             "NOT_INSTALLED",
             "openpyxl is not installed, so no Excel file can be written",
-            "Main gets it with the `main` extra: uv sync --extra main (in a checkout: "
-            "uv sync --all-packages --extra all).",
+            INSTALL,
         ) from None
     book = openpyxl.Workbook()
     page = book.active

@@ -123,6 +123,10 @@ PLUGINS = Path("plugins")  # the checkout's plugins: uv's workspace members (plu
 KITS = (Path("toolkit", "tools"), Path("toolkit", "utils"))  # its kits: tools, then utilities
 KIT_INDEX = Path("toolkit", "kits.json")  # what toft needs of each kit when it starts
 KIT_INDEX_VERSION = 1
+# The one command that installs toft, run in its checkout. uv removes what a command leaves out, so
+# a hint that names a part of it (`--extra main`) would take the rest away.
+SYNC = "uv sync --all-packages --extra all"
+INSTALL = f"In toft's checkout, run: {SYNC}"
 _PLUGIN_TABLE, _KIT_TABLE = "toft", "kit"
 
 
@@ -134,8 +138,7 @@ def not_a_checkout() -> HandlerError:
         "NOT_A_CHECKOUT",
         "toft does not run from a source checkout, which runtimes install toft and its "
         "plugins from",
-        "Clone the repository, run uv sync --all-packages --extra all in it, and start "
-        "toft from that checkout: uv run toft.",
+        f"Clone the repository, run {SYNC} in it, and start toft from that checkout: uv run toft.",
     )
 
 

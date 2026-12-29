@@ -37,6 +37,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from toft.core.checkout import INSTALL
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.files import ReadOptions, safe_name
@@ -123,6 +124,5 @@ def _needs_files(download: str) -> HandlerError:
         "NEEDS_FILES",
         "reading a remote file's rows needs the files plugin",
         f"No installed plugin provides {READ_MODULE}.fetch_all, so the file can't be read "
-        f"here. Main installs it with its `main` extra (uv sync --extra main); without it, "
-        f"{download} still writes the file into a scope.",
+        f"here. {INSTALL}. Without it, {download} still writes the file into a scope.",
     )
