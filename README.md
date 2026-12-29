@@ -182,7 +182,7 @@ toft today
 | **What you write and plan:** documents, designs, tasks, the schedule, the day | [docs](plugins/docs/README.md), [work](plugins/work/README.md), [schedule](plugins/schedule/README.md), [inbox](plugins/inbox/README.md), [day](plugins/day/README.md) |
 | **How things are linked,** and finding them | [artifacts](src/toft/artifacts/README.md) |
 | **What ran,** its log, running it again | [runs](src/toft/runs/README.md) |
-| **The console** and its keys (`F1` lists those of the page you are on) | [console](src/toft/console/README.md) |
+| **The console:** its screens, and the keys for them | [console](src/toft/console/README.md) |
 | **Kits:** some 180 small tools, each also on its own on a server without toft | [toolkit](toolkit/README.md), [as operations](plugins/toolkit/README.md) |
 | **A word** that toft uses | [the glossary](GLOSSARY.md) |
 

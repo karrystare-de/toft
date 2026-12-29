@@ -94,7 +94,8 @@ def test_the_help_says_what_it_shows(cli, capsys):
     with pytest.raises(SystemExit):
         cli("today", "--help")
     out = " ".join(capsys.readouterr().out.split())
-    assert "the tasks due or carried over" in out and "tasks, log, running" in out
+    assert "tasks that are due, today's log, what runs and what failed" in out
+    assert "tasks, log, running" in out
 
 
 def test_the_week_in_a_terminal(cli, clock: Clock):

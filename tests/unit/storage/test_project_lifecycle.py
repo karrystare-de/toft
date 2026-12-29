@@ -1124,9 +1124,9 @@ def test_the_help_of_each_lifecycle_operation_says_what_it_does(cli, capsys):
     assert "waiting on 127.0.0.1 for VS Code to attach" in help_of("debug")
     assert "Show where the project stands" in help_of("project-status")
     assert "Clear the project's caches" in help_of("project-reset")
-    assert "Build the project's distributions" in help_of("build")
+    assert "Build the project's packages into its dist/, offline" in help_of("build")
     command = help_of("command")
-    assert "main's escape hatch" in command and "a path in the project" in command
+    assert "what no other project command does" in command and "a path in the project" in command
     assert "Open the project in VS Code" in help_of("open")
     update = help_of("project-update")
     assert "never changing a line it has" in update and "--dry-run" in update

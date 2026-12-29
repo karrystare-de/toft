@@ -184,7 +184,7 @@ def test_allow_classification_takes_one_level_and_says_it_is_for_the_target_to_w
         main(["echo", "fetch-all", "--help"])
     out = " ".join(capsys.readouterr().out.split())
     line = out[out.rindex("--allow-classification") :][:200]  # its help, not the usage
-    assert "repeat the flag" not in line and "to=" in line
+    assert "repeat the flag" not in line and "Not without `to`" in line
     # given twice, the last one counts, as for any flag that takes one value
     code, _, err = run(
         "echo", "fetch-all", "--n", "3", "--to", "lake.t",
