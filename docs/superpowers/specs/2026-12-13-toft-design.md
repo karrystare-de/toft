@@ -12232,7 +12232,7 @@ All of it is settled but one, the order of the kits.
   params, as for every operation (`src/toft/cli/README.md`).
 - Whether facades are generated or thin hand-written wrappers, checked against `Params` by a
   test. **Settled:** they are generated, and a module may put its own around that
-  (`src/toft/api/README.md`): dataset and pipeline do.
+  (`src/toft/api/README.md`): dataset, files, pipeline and runs do.
 - How much of each module's earlier code and tests is reused as a starting point. **Settled:**
   toft is built.
 - Which operations of each plugin run in main, following the rule under "What runs where".

@@ -1449,6 +1449,10 @@ refused, so that none is kept.
 - *Whoever opens the link before you do*, in any browser of this machine. Yours then says
   `NO_TOKEN`: if a link you never opened was used, stop the console. A link is printed only to a
   terminal, or when the browser was not opened.
+- *The browser's own history.* toft puts nothing in the browser's storage, but the history has the title
+  and the address of each page you opened, and those have names in them: of a document, a query, a table,
+  a profile, a tenant. It has them of all your tenants together, and a browser that syncs its history with
+  an account sends them off this computer. Use a browser profile without sync for toft.
 - *Another program of yours.* It can read the browser's cookies, or toft's catalogs themselves.
   The command line the browser was started with has the link, until the browser has used it.
 - *Another program that listens on `127.0.0.1`.* Cookies ignore ports, so the browser sends it the

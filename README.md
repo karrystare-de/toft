@@ -138,6 +138,10 @@ toft console
 
 It opens in your browser and answers on this computer only. `Ctrl`+`C` in the terminal stops it.
 
+Your browser's history keeps the title and address of each page you open, with the names of your
+documents, queries and tenants in them. If your browser syncs its history with an account, use a browser
+profile without sync for toft.
+
 When you are done with the example, clear it away, and delete `shop.db`:
 
 ```sh

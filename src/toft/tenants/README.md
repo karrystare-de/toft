@@ -34,9 +34,9 @@ wherever it leads, another tenant's folder included. Folders left by a create th
 part way are taken over.
 
 **A backup is an ordinary folder outside all this,** and toft guards it for no level. From another
-tenant the folder of acme is refused (`OTHER_TENANT_PATH`), but a file in a backup of acme is taken as
-any other file of your computer. Whoever can read the backup folder can read all of a backup but its
-secrets.
+tenant the folder of acme is refused (`OTHER_TENANT_PATH`), but a file in a backup of acme, in
+`TOFT_BACKUP_DIR`, is taken as any other file of your computer. Whoever can read the backup folder can
+read all of a backup but its secrets.
 
 ## Create your first tenant
 
