@@ -69,8 +69,8 @@ const shownLine = computed(() => {
   return filtered.value ? `${matching.value} match${matching.value === 1 ? '' : 'es'}.` : ''
 })
 const none = computed(() => {
-  if (filters.value.text) return `Nothing you wrote in ${name} matches “${visible(filters.value.text)}”.`
-  return filters.value.type ? `Nothing of this type in ${name} yet.` : `Nothing you wrote in ${name} yet`
+  if (filters.value.text) return `Nothing you wrote in ${name} matches “${visible(filters.value.text)}”`
+  return filters.value.type ? `Nothing of this type in ${name} yet` : `Nothing you wrote in ${name} yet`
 })
 
 // asked once: what is promoted here goes through this page, which is made anew after it

@@ -133,6 +133,24 @@ class ChangeParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class UninstallParams(ChangeParams):
+    features: tuple[str, ...] = field(
+        default=(),
+        metadata=FEATURE
+        | {
+            "help": "Features to take out, e.g. db[oracle] (toft runtimes show NAME lists them).",
+            "positional": True,
+        },
+    )
+    kit: tuple[str, ...] = field(
+        default=(), metadata=KIT | {"help": "Kits to take out, e.g. fixedwidth."}
+    )
+    package: tuple[str, ...] = field(
+        default=(), metadata={"help": "Plain libraries to take out, by name, e.g. requests."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class InstallParams(ChangeParams):
     expires_after: int | None = field(
         default=None,
@@ -681,10 +699,10 @@ class Uninstall(RuntimeChange):
     """Uninstall features, kits or plain libraries from a runtime."""
 
     name = "runtimes.uninstall"
-    params_cls = ChangeParams
+    params_cls = UninstallParams
     history_keys = ("name", "status", "dry_run")
 
-    def run(self, cat: RuntimeCatalog, p: ChangeParams) -> Outcome:
+    def run(self, cat: RuntimeCatalog, p: UninstallParams) -> Outcome:
         row = not_being_removed(runtime_row(cat, p.name))
         if row.made_by == "pipeline":
             raise of_pipeline(row, "nothing is uninstalled from it by hand")

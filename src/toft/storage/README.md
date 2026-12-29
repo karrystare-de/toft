@@ -161,7 +161,7 @@ The tests come in this order, so a dry run says what the write would:
    `RUNTIME_MANAGED` for every caller, the runtimes module included; a temp scope is
    `TEMP_MANAGED`; a path that leaves the scope (`..`, a link, a junction, an 8.3 short name
    that leads out) is `PATH_OUTSIDE_SCOPE`;
-3. the level: data stricter than the scope is `CLASSIFICATION_BLOCKED`, whose hint has
+3. the classification: data stricter than the scope is `CLASSIFICATION_BLOCKED`, whose hint has
    `--allow-classification LEVEL` and the `toft storage mark` that raises the scope;
    `allow_classification` lets one write through, and its run records the override. Your own
    bytes are `internal`; a module passes its data's level;
@@ -554,9 +554,9 @@ trash too, the hint has the command that restores it first, and when it is there
 now (renamed, or restored with `--as`), the refusal names that one. A lake comes back with its alias, or a
 free one (`sales-2`, and a `note` says so) when another lake took it meanwhile.
 
-A restore takes the gates and the level rule a write there takes: a path comes back into your
+A restore takes the gates and the classification rule a write there takes: a path comes back into your
 scope for you or any module, into a module's scope for that module alone (`SCOPE_OWNED`); data
-stricter than its scope is now (its level is the scope's when it went to the trash) is
+stricter than its scope is now (it is as strict as its scope was when it went to the trash) is
 `CLASSIFICATION_BLOCKED`, and `--allow-classification LEVEL` lets it back once; a lake's
 table comes back for the dataset module alone (`LAKE_READ_ONLY`); a whole runtime or the store for the
 runtimes module alone, at its own shape (`runtimes/NAME`, `runtimes/store`), and a path in one never (`RUNTIME_MANAGED`). A
@@ -1384,7 +1384,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `COMMAND_NOT_FOUND`, `COMMAND_REFUSED` | `command` was given a program not on the run's PATH or in the project, or a path out of the project. |
 | `COMMAND_FAILED` | The program `command` ran exited with an error; its output is above. |
 | `OPEN_FAILED` | VS Code's `code` command could not start, did not end, or failed; open the folder from VS Code. |
-| `TOFT_NOT_ON_PATH` (warning) | `open` found no `toft` for VS Code's buttons: run `uv sync` in toft's checkout. |
+| `TOFT_NOT_ON_PATH` (warning) | `open` found no `toft` for VS Code's buttons: run `uv sync --all-packages --extra all` in toft's checkout, then open the project again. |
 | `NOT_LOCKED` (warning) | `project_status` of a project with no `uv.lock`. |
 | `NOT_A_REPOSITORY` (warning) | `project_status` of a project whose folder has no git repository; `toft storage git SCOPE init` makes one. |
 | `FOLDER_LEFT_OUT` | `project_files` was asked for git's own folder, a venv or a cache, which no page shows; open the project in VS Code. |

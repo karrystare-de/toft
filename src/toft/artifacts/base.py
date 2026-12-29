@@ -27,6 +27,8 @@ ID: dict[str, Any] = {
     "positional": True,
     "complete": "artifact",
 }
+# of an operation that changes it: personal is only read from a tenant
+OWN_ID = ID | {"help": "An artifact: its id, its first characters, its unique name or @last."}
 
 type Report = dict[str, Any]
 

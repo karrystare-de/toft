@@ -48,8 +48,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 ## Notes
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
-**So far** a pipeline has the steps below; its other kinds of step come with the next releases of
-this plugin. It is installed with main, and its operations are in every session.
+It is installed with main, and its operations are in every session.
 
 **Direct functions.** Every op is a function in `toft.pipeline` that takes an Arrow table and
 returns one:
@@ -989,7 +988,7 @@ Names, `--rev` and the variables of `--var` complete on Tab, and every command t
 **Dates as words.** A daily run needs no date typed by hand: a date may be a word, as a variable's or a
 bind's value in the document, as the value a run gives (`--var 'since=@yesterday'`,
 `p.run(since="@yesterday")`, or typed in the console), and so in a preset. A document that you write
-yourself says `"schema_version": 2` for them (below); `toft.pipeline(...)` does so by itself.
+yourself says `"schema_version": 2` for them (below); `toft.pipeline.Pipeline(...)` does so by itself.
 
 | Word | The day it is |
 |---|---|
@@ -1202,7 +1201,7 @@ pipeline's last run. In `toft console`, Pipelines draws the steps of each run an
   killed is `interrupted`, and so is one that still ran when a backup was made and that backup
   was restored since. What a run in main wrote right before it was killed is listed, and linked
   to it, when the next session opens.
-- **One stopped or killed before that** is in run history alone (`toft runs list --operation
+- **One stopped or killed before that** is in run history alone (`toft runs list
   pipeline.run`): toft did not know yet which pipeline it was, and it did nothing. What finishes
   the session of a killed one warns of it (`RUN_NOT_INDEXED`).
 - **A dry run is not there.** Run history has it, with `dry_run` true. Nor is a call with a
@@ -1345,10 +1344,10 @@ of which three are kept, its run gives this report:
   - **It says of a step what a real run says of it,** which is refused before its first step: a
     scope, a profile or a lookup that isn't there, a path out of its scope, an option that is
     misspelt.
-- **Levels.** A step's rows are as strict as the strictest of its inputs and of the slices it reads,
+- **Classification.** A step's rows are as strict as the strictest of its inputs and of the slices it reads,
   and so is the report. A write
   into a lake below them is `CLASSIFICATION_BLOCKED`, before a row is read. Write to a lake that
-  holds that level, or let this one run do it: `--allow-classification restricted`, or
+  is as strict, or let this one run do it: `--allow-classification restricted`, or
   `p.run(allow_classification="restricted")`. No saved pipeline can say so for itself.
 - **When a step fails,** the steps after it don't run. The error starts with the step
   (``step `big` (filter): ...``), and its hint lists what was written before it. Those writes

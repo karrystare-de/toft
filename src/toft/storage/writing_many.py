@@ -80,7 +80,7 @@ class WriteFilesParams(Params):
     if_exists: IfExists = field(default="fail", metadata=IF_EXISTS_FIELD)
     allow_classification: Classification | None = field(
         default=None,
-        metadata={"help": "Write data up to this level into a scope that holds less, once."},
+        metadata={"help": "Write data up to this classification into a laxer scope, once."},
     )
     classification: Classification | None = field(
         default=None, metadata={"help": "The files' level (from their producer).", "internal": True}
@@ -413,7 +413,7 @@ class WriteStagedParams(Params):
     if_exists: IfExists = field(default="fail", metadata=IF_EXISTS_FIELD)
     allow_classification: Classification | None = field(
         default=None,
-        metadata={"help": "Write data up to this level into a scope that holds less, once."},
+        metadata={"help": "Write data up to this classification into a laxer scope, once."},
     )
     classification: Classification | None = field(
         default=None, metadata={"help": "The files' level (from their producer).", "internal": True}

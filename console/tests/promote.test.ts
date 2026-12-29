@@ -134,7 +134,7 @@ describe('what the owner wrote', () => {
     expect(page.text).toContain('1 match.')
     await tick(page, 'loader')
     await page.type('Find what you wrote', 'nothing')
-    expect(page.text).toContain('Nothing you wrote in acme matches “nothing”.')
+    expect(page.text).toContain('Nothing you wrote in acme matches “nothing”')
     await page.press('Alt+X')
     expect(page.the('.pick-bar', '').textContent).toMatch(/2 things picked\s+Order rules, loader/)
     expect(page.all('.written tr.picked')).toHaveLength(2)

@@ -1,5 +1,7 @@
 # worker: one ticket in a runtime
 
+For whoever builds toft or a plugin of it; to use toft you need none of this.
+
 `python -m toft.worker` runs one job inside a runtime. Main starts it with the runtime's own
 Python, sends it one ticket on its stdin, and reads one result back on its stdout. Then the
 worker exits. A `fetch_many` ticket keeps it open as a cursor until main is done with it (see

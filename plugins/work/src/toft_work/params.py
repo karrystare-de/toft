@@ -29,8 +29,7 @@ REPEAT_HELP = (
 WAITING_HELP = "Who or what it waits for, and since when: one line."
 DESCRIPTION_HELP = "What there is to say about it, in Markdown: when it is done, say."
 TASK_FIELD: dict[str, Any] = {
-    "help": "A task: its id, @last, or its title in any case when one task has it. From a "
-    "tenant, personal:TITLE is one of personal's, to read.",
+    "help": "A task: its id, @last, or its title in any case when one task has it.",
     "positional": True,
     "complete": TASK_NAMES,
     "unrecorded": True,
@@ -72,6 +71,14 @@ def _dry_run() -> Any:
 @dataclass(frozen=True, kw_only=True)
 class TaskParams(Params):
     task: str = field(metadata=TASK_FIELD)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ShowParams(TaskParams):
+    task: str = field(
+        metadata=TASK_FIELD
+        | {"help": f"{TASK_FIELD['help']} From a tenant, personal:TITLE is one of personal's."}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

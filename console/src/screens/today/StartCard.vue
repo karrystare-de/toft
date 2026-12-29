@@ -40,7 +40,7 @@ const OF: Record<StartLine['line'], { title: string; about: string }> = {
   profile: { title: 'A profile', about: 'How toft logs in to a source, such as a database. Its password goes to the keyring of this computer.' },
   lake: { title: 'A lake', about: 'Where pipelines and notebooks write their tables.' },
   personal: { title: 'What you bring from Personal', about: `Your own queries, pipelines, presets and templates. ${name.value} gets copies of its own.` },
-  backup: { title: 'The first backup', about: 'Its catalogs, its files and its logins. Only the logins are encrypted, with a passphrase you choose: whoever can read the folder can read the rest.' },
+  backup: { title: 'The first backup', about: 'Its catalogs, its files and its logins. Only the passwords and other secrets in it are encrypted, with a passphrase you choose: whoever can read the folder can read the rest.' },
 }
 const SIGN = { there: 'done', missing: 'not yet', not_known: 'not known' }
 /** The screens that have what comes from Personal, by its type. */

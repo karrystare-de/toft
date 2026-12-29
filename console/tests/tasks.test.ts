@@ -879,9 +879,9 @@ describe('the filters', () => {
   })
   it('that leave none say so', async () => {
     const page = await show([task('a')], {}, '?due=late')
-    expect(page.the('.empty', '').textContent).toBe('Nothing is late.')
+    expect(page.the('.empty', '').textContent).toBe('Nothing is late')
     await page.type('Find a task', 'zz')
-    expect(page.the('.empty', '').textContent).toBe('No task matches these filters.')
+    expect(page.the('.empty', '').textContent).toBe('No task matches these filters')
   })
   it('by a text look at every task there ever was', async () => {
     const page = await show()
@@ -1220,8 +1220,8 @@ describe('the initiatives of tasks', () => {
     expect(inColumn(page, 'Open')).toEqual(['a', 'b', 'sub'])
     expect(window.location.search).toBe('?initiative=I')
     await page.click(page.the('.choice', 'Late').querySelector('input') as HTMLElement)
-    expect(page.text).toContain('No task matches these filters.') // another one may have some that are
-    expect(page.text).not.toContain('Nothing is late.')
+    expect(page.text).toContain('No task matches these filters') // another one may have some that are
+    expect(page.the('.empty', '').textContent).not.toContain('Nothing is late')
     expect(page.of('/tasks').at(-1)?.query).toEqual({ closed: 'all' })
     await page.press('Alt+X')
     expect(inColumn(page, 'Open')).toEqual(['a', 'b', 'c', 'personal:d'])
@@ -1229,7 +1229,7 @@ describe('the initiatives of tasks', () => {
   it('stay picked while no task is in it, and are no filter where there is none', async () => {
     const page = await show([task('a')], {}, '?initiative=GONE')
     expect(options(page)).toEqual(['Any initiative', 'One that has no task here'])
-    expect(page.text).toContain('No task matches these filters.')
+    expect(page.text).toContain('No task matches these filters')
     close()
     const none = await show([task('a')])
     expect(none.all('select[aria-label=Initiative]')).toEqual([])

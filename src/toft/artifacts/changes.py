@@ -8,7 +8,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 from toft.artifacts import fields
-from toft.artifacts.base import ID, WARNINGS, ArtifactsHandler, Report, change, move, writer
+from toft.artifacts.base import (
+    OWN_ID,
+    WARNINGS,
+    ArtifactsHandler,
+    Report,
+    change,
+    move,
+    writer,
+)
 from toft.artifacts.catalog import (
     OWNER,
     ArchivedBecause,
@@ -42,13 +50,21 @@ TAGS = {
 
 @dataclass(frozen=True, kw_only=True)
 class IdParams(Params):
-    id: str = field(metadata=ID)
+    id: str = field(metadata=OWN_ID)
 
 
 @dataclass(frozen=True, kw_only=True)
 class TagParams(Params):
-    id: str = field(metadata=ID)
+    id: str = field(metadata=OWN_ID)
     tags: list[str] = field(metadata=TAGS)
+
+
+@dataclass(frozen=True, kw_only=True)
+class FewerTagsParams(TagParams):
+    tags: list[str] = field(
+        metadata=TAGS
+        | {"help": "The tags to take off, in any case: several words, or comma-separated (a,b)."}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -64,7 +80,7 @@ class MoreTagsParams(TagParams):
 
 @dataclass(frozen=True, kw_only=True)
 class DescribeParams(Params):
-    id: str = field(metadata=ID)
+    id: str = field(metadata=OWN_ID)
     text: str = field(
         metadata={"help": "The description ('' clears it).", "positional": True, "unrecorded": True}
     )
@@ -80,7 +96,7 @@ class DescribeParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class StatusParams(Params):
-    id: str = field(metadata=ID)
+    id: str = field(metadata=OWN_ID)
     status: ArtifactStatus = field(
         metadata={
             "help": "active, archived or superseded (with --superseded-by). Anything but "
@@ -105,7 +121,7 @@ class StatusParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class StageParams(Params):
-    id: str = field(metadata=ID)
+    id: str = field(metadata=OWN_ID)
     stage: Stage = field(
         metadata={
             "help": "captured, researching, designed, building, validated, reusable, in_use or "
@@ -123,7 +139,7 @@ class StageLookedUp(StageParams):
 
 @dataclass(frozen=True, kw_only=True)
 class LinkParams(Params):
-    source: str = field(metadata=ID)
+    source: str = field(metadata=OWN_ID)
     type: LinkType = field(metadata={"help": "How source relates to target.", "positional": True})
     target: str = field(
         metadata={
@@ -188,7 +204,7 @@ class Untag(Change):
     """Remove tags from an artifact (any case)."""
 
     name = "artifacts.untag"
-    params_cls = TagParams
+    params_cls = FewerTagsParams
 
     def run(self, levels: Levels, p: TagParams, r: Request) -> Report:
         row = self.changeable(levels, p.id).row

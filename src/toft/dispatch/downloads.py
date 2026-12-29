@@ -64,7 +64,7 @@ class DownloadInto(files.FileTarget):
     allow_classification: Classification | None = field(
         default=None,
         metadata={
-            "help": "Write into a scope below the files' level, up to this one, for this call."
+            "help": "Write files up to this classification into a laxer scope, for this call."
         },
     )
 

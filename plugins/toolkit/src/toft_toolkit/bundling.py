@@ -99,7 +99,7 @@ class BundleParams(Params):
     if_exists: IfExists = field(default="fail", metadata=IF_EXISTS_FIELD)
     allow_classification: Classification | None = field(
         default=None,
-        metadata={"help": "Write the bundles up to this level into a laxer scope, once."},
+        metadata={"help": "Write the bundles up to this classification into a laxer scope, once."},
     )
     dry_run: bool = field(
         default=False, metadata={"help": "Say which files would be written; build nothing."}

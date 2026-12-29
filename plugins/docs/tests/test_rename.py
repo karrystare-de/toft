@@ -18,6 +18,8 @@ import pytest
 from toft.artifacts.owners import Rename
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.mentions import LONGEST, target_of
+from toft.core.params import describe
+from toft.session import operations
 from toft.testing import act_before, ctrl_c
 from toft_docs import clock, writing
 from toft_docs.catalog import LIBRARY_IN, DocsCatalog
@@ -582,6 +584,18 @@ def test_a_personal_document_is_renamed_in_personals_texts_only(s, personal):
     assert text(personal, mine) == "see [[Sales]] and [[personal:Sales]]"
     assert text(s, ours) == "see [[personal:Orders]]"
     refused(s.dispatch("docs.rename", doc="personal:Sales", to="X"), "PERSONAL_READ_ONLY")
+
+
+@pytest.mark.parametrize("operation", ["docs.new", "docs.rename"])
+@pytest.mark.parametrize("away, word", [("docs.archive", "archived"), ("docs.delete", "trash")])
+def test_the_title_of_one_put_away_is_free_and_the_help_says_so(s, operation, away, word):
+    ok(s.dispatch(away, doc=new(s, "Plan")))
+    renames = operation == "docs.rename"
+    given = {"doc": new(s, "Draft"), "to": "Plan"} if renames else {"title": "Plan"}
+    ok(s.dispatch(operation, **given))
+    info = next(o for o in operations() if o.name == operation)
+    field = "to" if renames else "title"
+    assert word in next(f.help for f in describe(info.params_cls) if f.name == field)
 
 
 def test_the_help_says_first_that_it_writes_in_other_documents(cli, capsys):

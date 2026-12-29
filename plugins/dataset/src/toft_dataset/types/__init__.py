@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+from toft.core.checkout import INSTALL
+
 # how main and a runtime get a driver main runs as well (deltalake, duckdb: ADR 0004)
 IN_MAIN_OR_A_RUNTIME = (
-    "Main gets it with the `main` extra: uv sync --extra main (in a checkout: "
-    "uv sync --all-packages --extra all); a runtime with the `dataset` feature "
-    "(toft runtimes install RUNTIME dataset)."
+    f"{INSTALL}. A runtime gets it with the `dataset` feature: "
+    "toft runtimes install RUNTIME dataset"
 )
 
 

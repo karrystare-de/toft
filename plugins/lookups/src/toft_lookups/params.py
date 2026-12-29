@@ -9,10 +9,7 @@ from typing import Any
 from toft.core.params import Params
 
 LOOKUP = "lookup"  # the `complete` type of a lookup's name: `lookups.list` lists them
-NAME_HELP = (
-    "The lookup's name: lower-case letters, digits, `_`, `.` and `-` (`mappings.currency`). "
-    "From a tenant, personal:NAME is one of personal's."
-)
+NAME_HELP = "The lookup's name: lower-case letters, digits, `_`, `.` and `-` (`mappings.currency`)."
 # What a lookup's value may be: any JSON. The params check takes the JSON types at the top
 # (a params field is never `Any`), any mapping too, and anything inside: the plugin's own
 # check refuses inside what JSON cannot hold, and a mapping key that is no text, at the top
@@ -20,17 +17,18 @@ NAME_HELP = (
 Json = str | int | float | bool | None | Sequence[Any] | Mapping[Any, Any]
 
 
-def _name() -> Any:
-    return field(metadata={"help": NAME_HELP, "positional": True, "complete": LOOKUP})
+def _name(more: str = "") -> Any:
+    return field(metadata={"help": NAME_HELP + more, "positional": True, "complete": LOOKUP})
 
 
 @dataclass(frozen=True, kw_only=True)
 class NameParams(Params):
-    name: str = _name()
+    name: str = _name(" From a tenant, personal:NAME is one of personal's.")
 
 
 @dataclass(frozen=True, kw_only=True)
-class RemoveParams(NameParams):
+class RemoveParams(Params):
+    name: str = _name()
     dry_run: bool = field(
         default=False, metadata={"help": "Only say which lookup would be deleted."}
     )

@@ -27,7 +27,7 @@ from toft_work.base import WorkRead
 from toft_work.belonging import In, gather, initiatives_of
 from toft_work.catalog import CLOSED, PRIORITIES, STATUSES, ListedTask, TaskRow, Wanted
 from toft_work.lateness import OWN, TOLD, late, lateness, to_chase
-from toft_work.params import TASK, CountsParams, ListParams, NamesParams, TaskParams, invalid
+from toft_work.params import TASK, CountsParams, ListParams, NamesParams, ShowParams, invalid
 from toft_work.repeating import rule_of
 from toft_work.tasks import Tasks
 from toft_work.titled import REPAIR, Titled
@@ -293,7 +293,7 @@ class Show(WorkRead):
     """Show a task: what it says, its subtasks, its links both ways, and when it comes back."""
 
     name = "work.show"
-    params_cls = TaskParams
+    params_cls = ShowParams
     tables = {
         "subtasks": {"id": str, "title": str, "status": str, "due": str, "priority": str,
                      "repeats": str},
@@ -301,7 +301,7 @@ class Show(WorkRead):
         "initiatives": {"name": str, "id": str},
     }  # fmt: skip
 
-    def on_handle(self, request: Request[TaskParams]) -> Outcome:
+    def on_handle(self, request: Request[ShowParams]) -> Outcome:
         tasks, today = self.tasks, clock.today()
         found = tasks.named(request.params.task)
         row = found.whole

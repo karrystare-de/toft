@@ -262,7 +262,7 @@ describe('the global week', () => {
       close()
     }
     const page = await show('/global?day=2026-12-29')
-    expect(page.text).toContain('Nothing on this day in any level.')
+    expect(page.text).toContain('Nothing on this day in any level')
     expect(page.text).toContain('Free between 09:00 and 17:00: 09:00 to 10:15, 11:00 to 17:00.')
   })
 

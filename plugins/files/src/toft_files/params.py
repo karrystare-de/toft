@@ -102,7 +102,7 @@ class UnpackParams(OneFileParams):
     )
     allow_classification: Classification | None = field(
         default=None,
-        metadata={"help": "Write the members up to this level into a laxer scope, once."},
+        metadata={"help": "Write the members up to this classification into a laxer scope, once."},
     )
 
 
@@ -138,7 +138,7 @@ class PackParams(FileTarget):
     )
     allow_classification: Classification | None = field(
         default=None,
-        metadata={"help": "Write the zip up to this level into a laxer scope, once."},
+        metadata={"help": "Write the zip up to this classification into a laxer scope, once."},
     )
 
 
@@ -173,5 +173,6 @@ class WriteParams(FileTarget):
         "Excel options (sheet: its name)", '{"sheet": "Orders"}'
     )
     allow_classification: Classification | None = field(
-        default=None, metadata={"help": "Write data up to this level into a laxer scope, once."}
+        default=None,
+        metadata={"help": "Write data up to this classification into a laxer scope, once."},
     )

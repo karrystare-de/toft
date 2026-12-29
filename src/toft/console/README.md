@@ -1241,8 +1241,8 @@ address for good, stop the console and delete `console.json`.
   finding: a lake in the trash, say, with the command that brings it back. A doctor that takes over 15 s shows as running, and the others go on. It never
   runs by itself. What the last look found stands beside the screen in the navigation.
 - **Backups** lists the level's backups with their size and what they hold, and says where they
-  go and how many are kept. Only the logins in one are encrypted: whoever can read the folder can read
-  the rest. One whose folder lost a part says **not whole any more**; when that part is the
+  go and how many are kept. Only the passwords and other secrets in one are encrypted: whoever can
+  read the folder can read the rest. One whose folder lost a part says **not whole any more**; when that part is the
   logins' passwords and keys alone, **Restore…** brings back the rest. **Back up now** (`Alt`+`B`), **Restore…** and **Prune…**
   each show first what they would do; the form below has the passphrase, which goes to that call
   and is kept nowhere. When a backup's passphrase is lost, tick `without_secrets` in the restore's form: the
@@ -1334,7 +1334,8 @@ address for good, stop the console and delete `console.json`.
     it at once.
   - What deletes for good (**Empty the trash…**, **Prune…**), and what is one of many alike, has no key: `Tab`
     goes to it and `Enter` presses it.
-- **Screens in grey are not built yet**, and say what they will be for.
+- **Two screens in grey are not built yet:** Sources and Dictionaries, of a later phase. They say what
+  they will be for.
 
 ## What is recorded
 
@@ -1448,6 +1449,10 @@ refused, so that none is kept.
 - *Whoever opens the link before you do*, in any browser of this machine. Yours then says
   `NO_TOKEN`: if a link you never opened was used, stop the console. A link is printed only to a
   terminal, or when the browser was not opened.
+- *The browser's own history.* toft puts nothing in the browser's storage, but the history has the title
+  and the address of each page you opened, and those have names in them: of a document, a query, a table,
+  a profile, a tenant. It has them of all your tenants together, and a browser that syncs its history with
+  an account sends them off this computer. Use a browser profile without sync for toft.
 - *Another program of yours.* It can read the browser's cookies, or toft's catalogs themselves.
   The command line the browser was started with has the link, until the browser has used it.
 - *Another program that listens on `127.0.0.1`.* Cookies ignore ports, so the browser sends it the

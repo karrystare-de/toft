@@ -11,8 +11,10 @@ zeros), or when the fetch fails; the caller then treats everything as changed. T
 
 ``toolkit-only`` prints ``skip=true`` when every path changed between BASE and HEAD is the
 toolkit's (``TOOLKIT_ONLY``), else ``skip=false``; the main CI then skips its steps, because
-toolkit.yml covers the change. A rename counts as both its old and its new path. When git
-cannot compare the two, or nothing changed, it says ``skip=false``.
+toolkit.yml covers the change. A document about the toolkit is no such path: main's tests read its
+links and commands. A kit's own is one: it is generated, and toolkit.yml looks at it. A rename
+counts as both its old and its new path. When git cannot compare the two, or nothing changed, it
+says ``skip=false``.
 
 ``changed_paths`` is also how ``scripts/affected_tests.py`` reads a change.
 
@@ -39,8 +41,13 @@ TOOLKIT_ONLY = (
 )
 
 
+# a kit's own folder (`*` also matches a `/`)
+KITS = ("toolkit/tools/*/*", "toolkit/utils/*/*")
+
+
 def is_toolkit_only(path: str) -> bool:
-    return any(fnmatch.fnmatchcase(path, pattern) for pattern in TOOLKIT_ONLY)
+    patterns = KITS if path.startswith("toolkit/") and path.endswith(".md") else TOOLKIT_ONLY
+    return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
 
 
 def _git(args: list[str], cwd: Path | None) -> subprocess.CompletedProcess[str]:

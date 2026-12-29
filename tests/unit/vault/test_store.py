@@ -115,7 +115,7 @@ def test_a_missing_keyring_says_how_to_install_it(monkeypatch):
         with pytest.raises(HandlerError) as refused:
             call(KeyringStore())
         assert refused.value.code == "NOT_INSTALLED"
-        assert refused.value.hint == "Run: uv sync --extra main"
+        assert refused.value.hint == "In toft's checkout, run: uv sync --all-packages --extra all"
         assert SECRET not in str(refused.value)
 
 

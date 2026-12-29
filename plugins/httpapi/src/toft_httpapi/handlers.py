@@ -13,6 +13,7 @@ from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue
+from toft.core.checkout import INSTALL
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
@@ -366,8 +367,7 @@ def _planned_request(
                 ErrorCategory.UNSUPPORTED,
                 "NEEDS_LOOKUPS",
                 "the request refers to a lookup, and no installed plugin keeps lookups",
-                "Main installs the lookups plugin with its `main` extra (uv sync --extra main), "
-                "or give the value as a bind: {{name}} and binds={'name': ...}.",
+                f"{INSTALL}. Or give the value as a bind: {{{{name}}}} and binds={{'name': ...}}.",
             )
         return planner.ask(operation, **asked)
 

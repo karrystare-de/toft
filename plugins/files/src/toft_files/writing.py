@@ -47,7 +47,7 @@ ARROW_VALUES = (
 
 
 class Write(Handler):
-    """Write the call's value, an Arrow table or stream, to a file in a scope.
+    """Write rows from Python, an Arrow table or stream, to a file in a scope.
 
     Parquet, CSV, JSON, JSON Lines, XML or Excel, from Python only:
     `s.files.write(table, to_scope="work", to_name="orders.parquet")`. The value is a pyarrow

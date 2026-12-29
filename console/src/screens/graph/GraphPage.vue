@@ -160,7 +160,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 const node = computed(() => nodes.value.find(({ id }) => id === picked.value) ?? null)
 
 const graph = useTemplateRef('graph')
-useKey(() => 'intoGraph', () => graph.value?.focus(), { does: () => 'Into the graph' })
+useKey(() => 'intoGraph', () => graph.value?.focus(), { does: () => 'Into the graph', enabled: () => !!graph.value })
 /** After a button that goes with what it did, the focus is on the graph, once there is one: a move
  * of the router alone would leave it at the start of the page. */
 const page = useTemplateRef('page')

@@ -62,9 +62,7 @@ def test_without_jupyterlab_the_cli_prints_the_sync_command(acme, capsys, notebo
     notebook_machine.missing.add("jupyterlab")
     assert main(["--tenant", "acme", "notebook", "start"]) != 0
     printed = capsys.readouterr()
-    assert "NOT_INSTALLED" in printed.err and "uv sync --extra main --extra notebook" in (
-        printed.err
-    )
+    assert "NOT_INSTALLED" in printed.err and "uv sync --all-packages --extra all" in (printed.err)
 
 
 def test_the_cli_takes_toft_environment_for_the_kernels(acme, lab, capsys, monkeypatch):

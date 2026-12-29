@@ -18,9 +18,9 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
 | `lookups.doctor` | main | S0 | List what is out of step in the level's lookups, each with its fix; --repair fixes it. |
 | `lookups.get` | main | S0 | Get a lookup: its value, tags and description. |
 | `lookups.list` | main | S0 | List the lookups by name: the tenant's, then, from a tenant, personal's (personal:NAME). |
-| `lookups.remove` | main | S1 | Remove a lookup; its report is what it held, a dry run's what there is of it. |
+| `lookups.remove` | main | S1 | Delete a lookup for good; the report says what it held. |
 | `lookups.search` | main | S0 | Search the lookups' names, descriptions, tags and values for words, the best first. |
-| `lookups.set` | main | S1 | Keep a JSON value under a name, made, or changed where it differs. |
+| `lookups.set` | main | S1 | Keep a value under a name: a text, a number, a list or any other JSON. |
 | `lookups.tally` | main | S0 | Count the level's lookups (modules only). |
 
 ## Features
@@ -125,6 +125,4 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
   ```
 
   A lookup the plan did not ask for is `NOT_GRANTED` in the job.
-- Ported from debox `dc3289409f21:src/debox/registry/` (`lookups.py`, `handlers.py`), where a
-  lookup was a namespace and a key. Its history, diff, export and import are not ported.
 <!-- notes: end -->

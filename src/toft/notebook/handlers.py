@@ -18,6 +18,7 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core import jupyter
+from toft.core.checkout import INSTALL, SYNC
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import Params
 from toft.core.paths import same_name_key
@@ -30,7 +31,6 @@ SCOPE = "notebooks"  # the module's scope (MODULE.scope), made on first use
 RUNTIME = "notebook"  # the servers' runtime files, in the tenant's temp/
 CONTENTS = "toft.notebook.types.jupyterlab.contents.InsideContentsManager"
 KERNELS = "toft.notebook.types.jupyterlab.kernels.JobsGoOnKernelManager"
-INSTALL_HINT = "Run: uv sync --extra main --extra notebook"
 CODE_HINT = (
     "Install VS Code (https://code.visualstudio.com) and put its `code` command on PATH: its "
     "installer does on Windows and Linux; on macOS run 'Shell Command: Install code command in "
@@ -107,7 +107,7 @@ def names(tenant: str) -> jupyter.Names:
     )
 
 
-def not_installed(what: str, hint: str = INSTALL_HINT) -> HandlerError:
+def not_installed(what: str, hint: str = INSTALL) -> HandlerError:
     return HandlerError(
         ErrorCategory.UNSUPPORTED, "NOT_INSTALLED", f"{what} is not installed in main", hint
     )
@@ -476,7 +476,7 @@ class Doctor(_OnMachine):
                     code="NOT_A_CHECKOUT",
                     message="main is not installed from toft's checkout, so there is no lock "
                     "to hold its packages to",
-                    hint="Install toft from its repository: clone it and run uv sync in it.",
+                    hint=f"Install toft from its repository: clone it, and run {SYNC} in it.",
                 )
             )
             return [], {"drifted": []}
@@ -545,7 +545,7 @@ class Write(_Notebook):
 
 def _opens_nothing() -> Issue:
     return Issue.from_error(
-        not_installed("JupyterLab", f"{INSTALL_HINT}. VS Code opens it without that.")
+        not_installed("JupyterLab", f"{INSTALL}. VS Code opens it without that.")
     )
 
 

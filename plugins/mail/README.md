@@ -16,9 +16,9 @@ Plugin `toft-mail` (import `toft_mail`), module `mail`.
 |---|---|---|---|
 | `mail.connector_schema` | main | S0 | List a platform's connector fields and settings; test the ones given (vault.add, vault.edit). |
 | `mail.download` | runtime | S1 | Download messages' attachments into a scope. |
-| `mail.fetch_all` | runtime | S0 | Fetch every row as one table, up to `max_rows`. |
-| `mail.fetch_many` | runtime | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
-| `mail.fetch_one` | runtime | S0 | Fetch the first row as a one-row table, then close the source. |
+| `mail.fetch_all` | runtime | S0 | Fetch all rows as one table, up to `max_rows`, or write them to a lake table. |
+| `mail.fetch_many` | runtime | S0 | Fetch the rows in batches of `size`: a cursor gives the next one until it is closed. |
+| `mail.fetch_one` | runtime | S0 | Fetch the first row alone, as a table of one row. |
 | `mail.list` | runtime | S0 | List a folder's messages: when each came, who sent it, its subject and attachments. |
 | `mail.probe` | runtime | S0 | Test a mailbox's profile: sign in, and open its Inbox. |
 

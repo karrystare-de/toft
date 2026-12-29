@@ -30,7 +30,7 @@ const toOf = (one: Entry) => (isMine(one)
 </script>
 
 <template>
-  <EmptyState v-if="!rows.length" title="Nothing on this day in any level." />
+  <EmptyState v-if="!rows.length" title="Nothing on this day in any level" />
   <div v-else class="scroll">
     <table class="every-list">
       <thead><tr><th scope="col">When</th><th scope="col">Length</th><th scope="col">Level</th><th scope="col">What</th><th scope="col">Overlaps with</th></tr></thead>

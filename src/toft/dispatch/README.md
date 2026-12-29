@@ -1,5 +1,7 @@
 # dispatch: how every call runs
 
+For whoever builds toft or a plugin of it; to use toft you need none of this.
+
 `toft.dispatch` is one of the three core packages (with `toft.core` and `toft.contracts`):
 the only toft code a module or plugin may import. Every module and plugin uses it to define
 its operations, and every call goes through it: the CLI, the console, notebooks, scripts and
@@ -17,7 +19,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations, with a cursor's steps; `no_executor`, the refusal where no module provides one. |
 | `handoff.py` | `HandOff`: what a `fetch_many` that runs in main gives instead of a cursor, for the Dispatcher to open one with a call of its own ("Cursors" below). |
 | `asking.py` | What a call made for a person by another name (a run's id, a preset's, a form) needs of its operation first: `operation_named`, what it declares, and `asked_first`, what the call deletes, stops or replaces, a sentence each. |
-| `named.py` | `NamedArtifacts`: what a plugin that keeps things by name (saved queries, saved pipelines) needs of their artifacts. It finds one, or every active one, at the call's level or at personal's, refuses a name that is none with the closest name or what became of an archived one. That refusal names `listing`, the plugin's command that lists them; give `personal_listing` too when `listing` lists the call's own level alone. With `quiet` its reads leave no run, for an operation that is not recorded itself. `for_save` gives the one a save keeps a revision under, registered when there is none, and `describe` says what it is for once the save is kept. `rename` gives one another name: of two renames of it at once, the second finds no such name. `next_rev` gives the number a new revision takes: one more than any the plugin's catalog tells of, in the columns it is given (`RevNumbers`). `ranges` says revision numbers in a few words. |
+| `named.py` | `NamedArtifacts`: what a plugin that keeps things by name (saved queries, saved pipelines) needs of their artifacts. It finds one, or every active one, at the call's level or at personal's, refuses a name that is none with the closest name or what became of an archived one. That refusal names `listing`, the plugin's command that lists them. With `quiet` its reads leave no run, for an operation that is not recorded itself. `for_save` gives the one a save keeps a revision under, registered when there is none, and `describe` says what it is for once the save is kept. `rename` gives one another name: of two renames of it at once, the second finds no such name. `next_rev` gives the number a new revision takes: one more than any the plugin's catalog tells of, in the columns it is given (`RevNumbers`). `ranges` says revision numbers in a few words. |
 | `given_names.py` | What a call's params name (`named_by`: a type, a name and the revision it keeps to), as their fields say it with `complete`, `revision_of`, `makes` and `lookups`, which revisions those are, of a thing with no name too (`kept_to`), and the same params as a level calls its own things (`own_names`); `HOLE` and `lookup_in`, how a text reads a lookup: `{{lookup:NAME}}`. |
 | `fetch.py` | The fetch verbs: `FetchConfig`, `FetchHandler` and the `fetch_one`, `fetch_many`, `fetch_all` it gives a module. |
 | `files.py` | How a file is named: `FileSource` and `FileTarget`, the format option blocks (`CsvOptions`, `ExcelOptions`, `JsonOptions`, `XmlOptions`, `ParquetOptions`; `options_for_writing` gives the one a written file follows), `safe_name`, the name templates (`check_name_template`), the one folder rule (`check_folder`), `planned_dir` / `planned_name` / `planned_path`, `staged_name` / `staged_file` (an outside file main staged), and `download_report` (a call's `files` rows). |
@@ -57,7 +59,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `name` | `<module>.<operation>`, stable once it is out: `hello.greet`. |
 | `module` | The module it belongs to: the first part of `name`. |
 | `params_cls` | Its keyword-only `Params` (see `toft.core.params`). The base `Params` takes none. `LateParams(read)` for params that are slow to load (a kit's script holds them): they are read when the operation is described, planned or run, never when it is registered or listed. |
-| `safety_tier` | `S0` reads only; `S1` changes something; `S2` changes something for good. |
+| `safety_tier` | `S0` reads only; `S1` and `S2` change something, and an archived tenant refuses both. The console asks twice before it runs one of `S2`: `backup.restore`, `runtimes.remove`, `storage.command`. The tier doesn't say whether something is deleted for good: `deletes_for_good` does (below), and `docs.gc` is `S1`. |
 | `runs_in` | `"main"` (the default) or `"runtime"`, for anything that touches a driver or a remote system. A runtime operation may also have a `plan()` hook (see "Planning a runtime call"). |
 | `planned_in_main` | `True`, for an operation in main whose params say which calls it makes (a pipeline's run): main plans the call first, and its handler then makes the calls its plan named and no other. See "A call main plans for itself". Default `False`. |
 | `may_be_job` | With `planned_in_main`: `True` when a call of it may need a runtime, which its plan says (`planner.as_job()`). Such a call is a job; any other runs in main. Default `False`. |
@@ -257,7 +259,11 @@ class Doctor(Handler):
     def on_handle(self, request: Request) -> Outcome:
         drifted = self.drifted()  # the packages whose version is not the lock's
         findings = tuple(
-            Issue("PACKAGE_DRIFT", f"{name} differs from the lock", "Run: uv sync --extra main")
+            Issue(
+                "PACKAGE_DRIFT",
+                f"{name} differs from the lock",
+                "In toft's checkout, run: uv sync --all-packages --extra all",
+            )
             for name in drifted
         )
         return Outcome(report={"drifted": drifted}, warnings=findings)
@@ -932,7 +938,7 @@ envelope it scrubs every text the job made in it of the secrets the call met
 (`Dispatcher.ticket_secrets`: its secret params, the secret answers it read, what its
 handlers marked): the outcome's report, keys included, every warning's and error's code,
 message and hint, the child runs' results, and what stands in their params and the effects'. A
-code stays a code (`SAID_REDACTED`). Main scrubs what it records again with the call's own secrets.
+code stays a code: `SAID_HUNTER2` is `SAID_REDACTED`. Main scrubs what it records again with the call's own secrets.
 
 **A name is no secret** (`scrubbing.py`). A scrubber goes by the letters alone, and a value may be
 any word: a run given `sales` lost its table `sales.a`, and main refused the write. So four

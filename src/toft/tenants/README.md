@@ -33,6 +33,11 @@ junction) or a file where one goes: a link there would let the new tenant read a
 wherever it leads, another tenant's folder included. Folders left by a create that stopped
 part way are taken over.
 
+**A backup is an ordinary folder outside all this,** and toft guards it for no level. From another
+tenant the folder of acme is refused (`OTHER_TENANT_PATH`), but a file in a backup of acme, in
+`TOFT_BACKUP_DIR`, is taken as any other file of your computer. Whoever can read the backup folder can
+read all of a backup but its secrets.
+
 ## Create your first tenant
 
 Pick a short name for the employer: lower-case letters, digits, `_` and `-`, starting with a
@@ -96,7 +101,7 @@ The current tenant in the list is the tenant toft takes when none is named (belo
 The module lists the tenants' names for the CLI (`MODULE.names`): `toft tenant show` lists
 them when asked in a terminal, and Tab completes them; `--tenant` completes the active ones.
 
-The tenant commands (all of these but `promote` and `use_here`) are the only operations without a tenant context:
+The tenant commands (all of these but `promote` and `use_here`) need no tenant context:
 they run on a Dispatcher with no tenant, as the CLI's `toft tenant ...` does. A session in a tenant cannot
 run them (`TENANT_COMMAND_IN_TENANT`), so it cannot see, archive or make another tenant. It
 reaches its own settings alone: the last three commands, with its own name.

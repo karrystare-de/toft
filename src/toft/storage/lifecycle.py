@@ -25,6 +25,7 @@ from typing import Any, cast
 
 from toft.contracts import Issue, Status
 from toft.core import jupyter
+from toft.core.checkout import INSTALL
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.programs import find_on_path
@@ -444,7 +445,7 @@ BUILD_GOES_ON = "the project is being built, and dist/ would be left with a part
 
 
 class Build(PackageHandler):
-    """Build the project's distributions into dist/, offline, without main's index variables.
+    """Build the project's packages into its dist/, offline: an sdist and a wheel.
 
     An sdist and a wheel, with the build backend toft's sync puts in its venv, as the
     project's own code builds there."""
@@ -512,10 +513,10 @@ ON_PATH = (
 
 
 class Command(ProjectHandler):
-    """Run one program in the project's folder with the clean variables: main's escape hatch.
+    """Run any program in a project's folder: what no other project command does.
 
-    None of the project's secrets. The run and its exit code are recorded, its words are
-    not."""
+    It gets the project's clean variables, and none of its secrets. The run and its exit code are
+    recorded, its words are not."""
 
     name = "storage.command"
     asks_first = (
@@ -665,8 +666,7 @@ def no_toft(row: ScopeRow) -> Issue:
     return Issue(
         "TOFT_NOT_ON_PATH",
         "VS Code's buttons call toft by name, and its PATH holds no toft command",
-        "Install toft's command into main's venv (uv sync in toft's checkout), then open "
-        f"the project again: toft storage open {row.name}.",
+        f"{INSTALL}. Then open the project again: toft storage open {row.name}.",
     )
 
 

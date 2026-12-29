@@ -192,7 +192,7 @@ const line = computed(() => {
       <KeyButton v-if="all.length" act="sortAll" :unavailable="cannotAll" @press="file(guessed, FOR_MANY)">Sort all by their suggestions</KeyButton>
     </div>
     <div v-if="fixed" class="personal-note">{{ fixed }}</div>
-    <EmptyState v-if="found && !all.length" :title="`Inbox zero in ${name}`">
+    <EmptyState v-if="found && !all.length" :title="`The inbox of ${name} is empty`">
       <span>Everything you captured here has its place. Keep the next thought with <KeyHint act="capture" />, or with <TypedCommand :command="`--tenant ${level} capture &quot;Call Anna fri&quot;`" />.</span>
       <KeyButton ref="another" alike :unavailable="fixed" @press="capturing = { level }">Capture something</KeyButton>
     </EmptyState>
@@ -207,7 +207,7 @@ const line = computed(() => {
         <ChoiceRow v-model="kind" name="Captured as" act="type" :choices="kinds" chips />
         <KeyButton v-if="filtered" act="clearFilters" @press="clear">Show every capture</KeyButton>
       </div>
-      <EmptyState v-if="!rows.length" title="No capture matches these filters." />
+      <EmptyState v-if="!rows.length" title="No capture matches these filters" />
       <div v-else class="with-aside">
         <div class="stack grow">
           <ul ref="list" class="captures" aria-label="Captures" @focusin="point" @click="point">

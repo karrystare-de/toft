@@ -275,7 +275,7 @@ describe('one that is slow', () => {
     const page = await box({ [`${LEVEL}/search/sql`]: found(), [`${LEVEL}/search/tasks`]: found(), [`${LEVEL}/search/columns`]: looks([[], null], [[], 5], [[], 5], [[], 5], [['a.first'], 2], [['a.first', 'a.last'], 0]) })
     await look(page, 'orders', 500)
     expect(page.the('.palette', '').textContent).toContain('Still looking in the tables’ columns')
-    expect(page.the('.palette', '').textContent).not.toMatch(/Nothing matches|Called nearly so/)
+    expect(page.the('.palette', '').textContent).not.toMatch(/Nothing matches|Similar names/)
     await page.press('Enter') // which waits for the first that comes
     await later(1200)
     expect(at()).toBe('/l/acme/lakes/a.first')
@@ -478,7 +478,7 @@ describe('nothing found', () => {
     const page = await box({ ...NONE, ...CLOSE })
     await look(page, 'slaes')
     expect(page.the('.palette', '').textContent).toContain('Nothing matches “slaes”')
-    expect(groups(page)).toEqual(['Called nearly so'])
+    expect(groups(page)).toEqual(['Similar names'])
     expect(lines(page)).toEqual([expect.stringContaining('sales')])
     expect(marked(page)).toBe('')
     await page.press('Enter')

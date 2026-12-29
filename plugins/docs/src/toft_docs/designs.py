@@ -33,7 +33,7 @@ from toft_docs.design_templates import DESIGN, SYSTEM, Template
 from toft_docs.documents import Document, trashed_error
 from toft_docs.handlers import reading, text_of
 from toft_docs.level_templates import version_in
-from toft_docs.params import DocParams, invalid
+from toft_docs.params import DocParams, ReadDocParams, invalid
 from toft_docs.questions import questions_in
 from toft_docs.starts import BUILT_AS, personal_of, unfinished_start
 from toft_docs.templates import design_template, lines_of
@@ -92,7 +92,7 @@ class Show(DocsRead):
     """Show a design's template, its baseline, its review checklist and its open questions."""
 
     name = "docs.design_show"
-    params_cls = DocParams
+    params_cls = ReadDocParams
     tables = {
         "checklist": LINE,
         "sections": {"title": str, "about": str},
@@ -100,7 +100,7 @@ class Show(DocsRead):
         "personal": {"id": str, "type": str, "title": str, "name": str},
     }
 
-    def on_handle(self, request: Request[DocParams]) -> Outcome:
+    def on_handle(self, request: Request[ReadDocParams]) -> Outcome:
         documents = self.documents
         found = documents.named(request.params.doc)
         refuse_other(found)

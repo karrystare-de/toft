@@ -202,7 +202,7 @@ async function begun(): Promise<void> {
             </tbody>
           </table>
         </div>
-        <EmptyState v-else-if="isTrash && !filters.text && !filters.type && !filters.tags && !filters.level" title="Nothing of the library is in the trash." />
+        <EmptyState v-else-if="isTrash && !filters.text && !filters.type && !filters.tags && !filters.level" title="Nothing of the library is in the trash" />
         <EmptyState v-else-if="!begins" title="No file fits all of this">
           <span>Try part of its title, its own file name, or where it came from.</span>
         </EmptyState>

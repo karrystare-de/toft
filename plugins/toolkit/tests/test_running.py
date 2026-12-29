@@ -374,7 +374,7 @@ def test_a_kits_own_error_keeps_its_code_and_what_is_always_true_of_it(kits, sta
 
 @pytest.mark.parametrize(
     ("needs", "fix"),
-    [([], "uv sync --extra main"), (FAR, "toft runtimes reset")],
+    [([], "uv sync --all-packages --extra all"), (FAR, "toft runtimes reset")],
     ids=["main", "job"],
 )
 @pytest.mark.parametrize("code", ["DRIVER_MISSING", "DRIVER_LOAD_FAILED"])

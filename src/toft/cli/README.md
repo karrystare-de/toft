@@ -111,8 +111,9 @@ command's session (`--tenant`, `--environment`), whose sweep comes first; with n
 chosen they are `skipped`: one line names them, and its hint says how to choose one (in `--json`,
 each is `{"operation", "status": "skipped", "message", "hint"}`: a doctor that never ran has no
 run). When the tenant's folder is gone they are `failed`, and `LEVEL_MISSING` is printed once, under
-the first. Doctors only read: a doctor that can fix what it finds takes a param for it (`toft
-artifacts doctor --repair`).
+the first. A doctor changes nothing unless you ask: one that can fix what it finds takes a flag for
+it (`toft artifacts doctor --repair`). One does so unasked: `sessions` closes each session that
+expired and whose process is gone (`toft sessions doctor --dry-run` only lists them).
 
 The console's Doctor tab runs the same doctors through the same code (`doctor.examine`), so it finds
 what this command finds.

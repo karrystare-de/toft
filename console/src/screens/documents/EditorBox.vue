@@ -221,7 +221,7 @@ function goTo(heading: string): void {
   meant() // no cursor comes
   tell('The document has no section of that name any more.', { hint: 'Its text says what it is called now, or that it is gone.' })
 }
-useKey(() => 'intoText', focus, { does: () => (box.value === document.activeElement ? '' : 'Into the text') })
+useKey(() => 'intoText', focus, { does: () => (box.value === document.activeElement ? '' : 'Into the text'), enabled: () => !failure.value })
 const seen = nothingSeen()
 const { print } = usePrinting({
   keeper: () => props.keeper, title: () => props.title, document: () => props.document, seen,

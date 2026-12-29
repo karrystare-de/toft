@@ -65,8 +65,8 @@ class ListParams(Params):
     schema: str | None = field(
         default=None,
         metadata={
-            "help": "Only this schema's objects (None: every schema the login sees that is "
-            "not the database's own)."
+            "help": "Only this schema's objects (default: those of every schema that the login "
+            "sees, without the database's own)."
         },
     )
     pattern: str | None = field(
@@ -123,7 +123,7 @@ class DownloadParams(SourceParams, DownloadInto):
 
     sql: str | None = field(  # type: ignore[assignment]  # optional: objects need none
         default=None,
-        metadata={"help": "The query whose rows to write (parquet or csv). " + SQL_HELP},
+        metadata={"help": f"{SQL_HELP} Its rows are written as parquet or csv."},
     )
     objects: tuple[str, ...] = field(
         default=(),
