@@ -92,7 +92,7 @@ def test_a_console_that_nobody_sees_is_told_from_a_terminal(monkeypatch, window,
     monkeypatch.setattr(terminal, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(terminal, "_console_window", lambda: window)
     monkeypatch.setattr(terminal, "_is_on_a_screen", lambda: on_a_screen)
-    monkeypatch.setattr(terminal, "_on_this_console", lambda: [])
+    monkeypatch.setattr(terminal, "_opened_by_a_task", lambda: False)
     assert is_seen() is seen
     monkeypatch.setattr(terminal, "is_terminal", lambda _: True)
     monkeypatch.setattr(terminal, "sys", SimpleNamespace(platform="win32", stdin=0, stderr=0))
@@ -117,7 +117,7 @@ def test_the_hidden_console_of_winpty_is_somebodys(monkeypatch, said, window, on
     monkeypatch.setattr(terminal, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(terminal, "_console_window", lambda: window)
     monkeypatch.setattr(terminal, "_is_on_a_screen", lambda: on_a_screen)
-    monkeypatch.setattr(terminal, "_on_this_console", lambda: [])
+    monkeypatch.setattr(terminal, "_opened_by_a_task", lambda: False)
     assert is_seen() is seen
 
 
