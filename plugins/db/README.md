@@ -183,6 +183,9 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   --max-rows N` and `fetch-many --size N`, only the rows the call reads first (1, N + 1,
   N); for `fetch-all` and a download, every row. A cursor's later row of another type fails
   (`VALUE_DOES_NOT_FIT`, naming the column): cast it in the query (`CAST(v AS TEXT)`).
+  An SQLite column with bytes that are no UTF-8, in a text or beside one, is `COLUMN_NOT_UTF8`, by its
+  place and its name *(2026-12-30, ticket 99)*: read it with `CAST(v AS BLOB)` or `hex(v)`. A bind
+  that is a whole number past 64 bits is refused too, as SQLite has none so large.
   Each database fetches no more rows at a time than the call reads first, so `fetch-one`
   fetches one row.
 - **Download files.** `toft db download erp --sql "SELECT * FROM sales.orders" --to-scope

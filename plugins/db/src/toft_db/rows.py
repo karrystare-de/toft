@@ -41,7 +41,7 @@ def refuse_twice(names: Sequence[str], sql: str, platform: str) -> None:
     for place, name in enumerate(names, start=1):
         if first.setdefault(name, place) == place:
             continue
-        said = _may_say(name, sql, platform)
+        said = may_say(name, sql, platform)
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "DUPLICATE_COLUMNS",
@@ -52,7 +52,7 @@ def refuse_twice(names: Sequence[str], sql: str, platform: str) -> None:
         )
 
 
-def _may_say(name: str, sql: str, platform: str) -> bool:
+def may_say(name: str, sql: str, platform: str) -> bool:
     """Whether an error may hold `name`: a plain word that `sql` does not write in quotes, where
     a value may stand. A column with no name of its own has its whole text for one."""
     quoted = (t for t in sql_tokens(sql, platform) if t.kind in ("name", "string"))
