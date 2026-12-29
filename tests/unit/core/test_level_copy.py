@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import itertools
 import json
@@ -37,6 +38,7 @@ from toft.core.level_copy import (
 from .conftest import READ, SHARE_READ, held_by_another, refused_while_mapped, still_mapped
 
 WINDOWS = sys.platform == "win32"
+FOLDS = sys.platform in ("win32", "darwin")  # `A` and `a` are one name there
 NONE = Skips()
 
 
@@ -810,18 +812,91 @@ def test_a_file_changed_in_the_backup_is_refused(level, tmp_path):
     assert refused.value.code == "BACKUP_DAMAGED" and "a.txt" in refused.value.message
 
 
-def test_a_file_gone_from_the_backup_is_refused(level, tmp_path):
-    write(level / "a.txt")
+def test_a_file_gone_from_the_backup_is_given_back_by_its_name(level, tmp_path):
+    write(level / "a.txt"), write(level / "sub/b.txt")
     _, listing = copied(level, tmp_path / "copy")
     (tmp_path / "copy/a.txt").unlink()
+    looked = level_copy.look_through(tmp_path / "copy", listing)
+    short = put_back(tmp_path / "copy", listing, tmp_path / "back")
+    assert short == looked and [one.path for one in short.gone] == ["a.txt"]
+    assert short.unheld == () and (tmp_path / "back/sub/b.txt").exists()
+    assert not (tmp_path / "back/a.txt").exists()
+
+
+def test_a_backup_whose_folder_of_files_is_gone_is_refused(level, tmp_path):
+    write(level / "a.txt")
+    _, listing = copied(level, tmp_path / "copy")
     with pytest.raises(HandlerError) as refused:
-        put_back(tmp_path / "copy", listing, tmp_path / "back")
+        put_back(tmp_path / "nowhere", listing, tmp_path / "back")
     assert refused.value.code == "BACKUP_DAMAGED"
 
 
+@pytest.mark.skipif(not WINDOWS, reason="elsewhere each is the name of a file")
+@pytest.mark.parametrize("path", ["..\\a", "{here}/a", "{here}\\a", "a:b", "a\\..\\..\\a"])
+def test_what_is_a_path_to_windows_alone_is_no_name_here(tmp_path, path):
+    """A listing may come from a system where it is one: nothing is read or made by it."""
+    source, here = tmp_path / "in/copy", tmp_path.as_posix()
+    source.mkdir(parents=True)
+    (tmp_path / "a").write_bytes(b"mine")  # where each of them leads, from one folder or the other
+    (tmp_path / "in/a").write_bytes(b"mine")
+    (tmp_path / "to").mkdir()
+    listing = [
+        Listed(path=path.format(here=here), sha256=hashlib.sha256(b"mine").hexdigest(), bytes=4)
+    ]
+    assert level_copy.look_through(source, listing) == put_back(source, listing, tmp_path / "to/x")
+    (one,) = put_back(source, listing, tmp_path / "to/y").unheld
+    assert "Windows allows no name with" in one.why
+    assert sorted(p.name for p in tmp_path.rglob("*")) == ["a", "a", "copy", "in", "to", "x", "y"]
+
+
+def listed(path: str, data: bytes) -> Listed:
+    return Listed(path=path, sha256=hashlib.sha256(data).hexdigest(), bytes=len(data))
+
+
+@pytest.mark.skipif(not FOLDS, reason="this system tells the two names apart")
+@pytest.mark.parametrize("kept", [b"upper", b"lower"])
+@pytest.mark.parametrize("inside", ["", "in folders that differ too"])
+def test_of_two_names_that_are_one_here_the_one_whose_bytes_are_there_comes_back(
+    tmp_path, kept, inside
+):
+    """A disk that takes them for one kept the file that was copied to it first, or last."""
+    source, back = tmp_path / "copy", tmp_path / "back"
+    source.mkdir()
+    listing = [listed("A.TXT", b"upper"), listed("a.txt", b"lower")]
+    if inside:
+        folders = [Listed(path="IN", folder=True), Listed(path="in", folder=True)]
+        files = [listed("IN/A.TXT", b"upper"), listed("in/a.txt", b"lower")]
+        listing = [folders[0], files[0], folders[1], files[1]]
+    write(source / ("in/a.txt" if inside else "a.txt"), kept)
+    short = put_back(source, listing, back)
+    came = [path.read_bytes() for path in back.rglob("*") if path.is_file()]
+    if inside and kept == b"lower":  # its folder is the one that stays out
+        assert came == [] and {one.path for one in short.unheld} == {"IN/A.TXT", "in"}
+    else:
+        assert came == [kept] and len(short.unheld) == 1
+    write(source / ("in/a.txt" if inside else "a.txt"), b"neither of them")
+    with pytest.raises(HandlerError) as refused:
+        put_back(source, listing, tmp_path / "again")
+    assert refused.value.code == "BACKUP_DAMAGED"
+
+
+def test_a_disk_that_takes_two_names_for_one_though_the_system_does_not(tmp_path, monkeypatch):
+    """A folder of another system's, say: only the disk itself can tell."""
+    source, mkdir = tmp_path / "copy", os.mkdir
+    write(source / "a.txt", b"one"), write(source / "other/c.txt", b"two")
+    folders = [Listed(path=path, folder=True) for path in ("folder", "other")]
+    listing = [listed("a.txt", b"one"), *folders, listed("other/c.txt", b"two")]
+
+    def folds(path, *args, **kwargs) -> None:
+        mkdir(Path(path).parent / "folder" if Path(path).name == "other" else path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "mkdir", folds)
+    short = put_back(source, listing, tmp_path / "back")
+    assert [one.path for one in short.unheld] == ["other"] and short.gone == ()
+    assert "this disk" in short.unheld[0].why and (tmp_path / "back/a.txt").exists()
+
+
 HOSTILE = ["../a", "a/../../b", "/etc/x", "a//b", "", ".", "a\0b"]
-if WINDOWS:
-    HOSTILE += ["..\\a", "C:/x", "a:b", "a\\..\\..\\b"]
 
 
 @pytest.mark.parametrize("path", HOSTILE)

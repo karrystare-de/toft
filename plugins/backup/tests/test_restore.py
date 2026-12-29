@@ -106,10 +106,6 @@ def swap_a_catalog(folder):
         con.execute("UPDATE lookups SET value = '\"USD\"'")
 
 
-def lose_a_file(folder):
-    (folder / "files/raw/one.txt").unlink()
-
-
 def cut_the_list_short(folder):
     path = folder / "files.jsonl"
     path.write_text(path.read_text("ascii").splitlines(True)[0], "ascii")
@@ -127,7 +123,6 @@ def change_the_secrets(folder):
         damage_a_file,
         damage_a_catalog,
         swap_a_catalog,
-        lose_a_file,
         cut_the_list_short,
         change_the_secrets,
     ],

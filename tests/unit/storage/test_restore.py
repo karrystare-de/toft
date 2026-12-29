@@ -16,6 +16,7 @@ import pytest
 
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.cli import main
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
@@ -354,6 +355,34 @@ def test_gc_says_emptied_of_nothing_that_it_left(d, home, work, no_time, monkeyp
     os.close(opened.pop())
     again = d.dispatch("storage.gc", older_than="0s")
     assert ok(again)["emptied"] == [] and again.warnings == () and slots(home) == []
+
+
+def test_gc_that_can_t_go_on_tells_what_it_did_before(d, home, work, monkeypatch):
+    """Also when a part stayed of all that it took out so far."""
+    first, second = trash(d, path="raw/a.csv"), trash(d, path="raw")
+    unlink, find = os.unlink, StorageCatalog.trash_item
+
+    def fail(path, **kw) -> None:
+        if Path(path).name == "data":
+            raise OSError(errno.EIO, "the disk gave up", str(path))
+        unlink(path, **kw)
+
+    def busy(self: StorageCatalog, entry: str):
+        if entry == second:
+            raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "storage.sqlite is busy")
+        return find(self, entry)
+
+    with monkeypatch.context() as last:
+        last.setattr(os, "unlink", fail)
+        last.setattr(StorageCatalog, "trash_item", busy)
+        result = d.dispatch("storage.gc", older_than="0s")
+    assert ok(result)["emptied"] == []
+    stayed, left = result.warnings
+    assert first in stayed.message and "storage.sqlite is busy" in left.message
+    assert [i["trash_id"] for i in ok(d.dispatch("storage.gc", older_than="0s"))["emptied"]] == [
+        second
+    ]
+    assert slots(home) == []
 
 
 def test_gc_says_why_something_stayed_when_no_program_holds_it(d, home, work, monkeypatch):

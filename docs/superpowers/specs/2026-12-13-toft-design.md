@@ -8572,7 +8572,19 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
   A dry run of `create` opens each file and tests each catalog, so it names what the copy would.
   `TOFT_HOME` and `TOFT_BACKUP_DIR` may lie behind a junction, a symbolic link, a mapped or a
   `subst` drive: real paths are compared with real paths. A file that is gone by the time the copy
-  comes to it was deleted, and is no loss. **A job that has ended and waits** for a session of its
+  comes to it was deleted, and is no loss.
+  *(2026-12-29, ticket 99)* **What went from a backup since, and a name that this system can't hold,
+  are no damage either.** A restore looks through the names in `files/` before it asks for anything,
+  its dry run too (`Level.lacks`): a file that is gone is `BACKUP_NOT_WHOLE` as one that was never in
+  it, and one whose name the system can't hold (a backup of Linux with `run_10:28.log`, or two names
+  that Windows takes for one) is `NAMES_NOT_HELD_HERE`. With `incomplete` all else comes back, and
+  both are named. Before, one such log kept every other file of the level out, and was called damage.
+  What *changed* is `BACKUP_DAMAGED` as ever, `incomplete` or not. No path is made of such a name:
+  to Windows it may lead out of the folder. Of two names that are one here the backup's folder has
+  one file, that which its copy kept: the one with its hash comes back. `create` says which names
+  not every system holds (`NAMES_NOT_HELD_ELSEWHERE`), and is no less whole for them. A device's name
+  or a dot at the end is held by Windows' long form, so it comes back.
+  **A job that has ended and waits** for a session of its
   environment is named the same way *(with ticket 94)*: what it made is in its temp scope alone,
   which no backup copies. In an archived tenant all jobs wait; there no backup is made either
   (`TENANT_ARCHIVED`), so once it is back they are finished, or named, before anything is backed up. A full disk stops the backup before it starts,

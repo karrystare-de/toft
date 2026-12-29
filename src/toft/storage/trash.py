@@ -701,7 +701,7 @@ def _remove(holder: ScopedPath, name: str, issues: list[Issue]) -> bool:
     except (OSError, HandlerError) as exc:
         first = ""
         if isinstance(exc, HandlerError):
-            why, first = exc.message, f"{exc.hint} "
+            why, first = exc.message, f"{exc.hint} " if exc.hint else ""
         elif held_open(exc):
             why, first = "open in another program", f"{CLOSE_HINT}. "
         else:
