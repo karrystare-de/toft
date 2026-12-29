@@ -578,7 +578,7 @@ class Package:
 Read = Callable[[str], Mapping[str, Any] | None]  # a TOML file of the project, by its path
 
 
-def own_packages(
+def reached_packages(
     scope: str, pyproject: Mapping[str, Any], folder: Folder, read: Read, index: Mapping[str, str]
 ) -> list[Package]:
     """The project and every package of its own uv reaches from it, however deep: its
@@ -628,7 +628,7 @@ def _in_file(place: str, key: str) -> str:
 
 
 def build_requirements(packages: Sequence[Package]) -> tuple[str, ...]:
-    """What builds the project's own packages (`own_packages`), which a sync puts in the
+    """What builds the project's own packages (`reached_packages`), which a sync puts in the
     venv before it builds them offline: the `[build-system] requires` of each, then
     `editables`; none when nothing names one. Each list is already held to the project."""
     requires = [r for package in packages for r in _build_requires(package.pyproject)]
@@ -742,7 +742,7 @@ def _declares_workspace(path: Path) -> bool:
     """Whether `path` is a `pyproject.toml` with a `[tool.uv.workspace]`. One toft can't read
     is none: uv can't take it as a workspace either."""
     try:
-        meta = tomllib.loads(path.read_text(encoding="utf-8"))
+        meta = tomllib.loads(path.read_text(encoding="utf-8-sig"))  # uv reads past the mark
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         return False
     return "workspace" in _table(_table(meta.get("tool")).get("uv"))

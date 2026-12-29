@@ -124,12 +124,14 @@ COMMANDS = [
     ["_complete", "toolkit", "show", "f"],
     ["_complete", "runtimes", "install", "dev", "--kit", "f"],
 ]
+DOCTORS = {"toolkit doctor", "doctor"}
 # runs each command in one process that notes every kit's script it opens (reading its text
-# included), or runs from a compiled copy
+# included), or runs from a compiled copy, and apart from those the ones it ran
 WATCHED = """
 import json, sys
 
 seen = []
+ran = []
 
 def watch(event, args):
     if event in ("open", "import", "exec"):
@@ -141,6 +143,8 @@ def watch(event, args):
         described = text.endswith("/pyproject.toml") and "/toolkit/" in text
         if script or described and "/plugins/" not in text or text.startswith("toft_kit_"):
             seen.append(text)
+        if script and event == "exec":
+            ran.append(text)
 
 sys.addaudithook(watch)
 from toft.cli import main
@@ -149,14 +153,16 @@ from toft.session import operations
 found = {}
 for argv in json.loads(sys.argv[1]):
     seen.clear()
+    ran.clear()
     try:
         code = main(argv)
     except SystemExit as exc:
         code = exc.code
-    found[" ".join(argv)] = [code, sorted(set(seen))]
+    found[" ".join(argv)] = [code, sorted(set(seen)), sorted(set(ran))]
 seen.clear()
+ran.clear()
 names = [o.name for o in operations()]
-found["operations"] = [0, sorted(set(seen))]
+found["operations"] = [0, sorted(set(seen)), sorted(set(ran))]
 found["names"] = names
 print("RESULT " + json.dumps(found), file=sys.stderr)
 """
@@ -189,25 +195,30 @@ def watched(tmp_path_factory) -> dict[str, Any]:
 
 def test_no_kits_script_is_loaded_until_its_operation_is_used(watched):
     """And no file of a kit's own is read but by what is about the kits, whose hash it needs:
-    a hundred kits cost every other command one file, the index."""
+    a hundred kits cost every other command one file, the index. The doctor reads the scripts of the
+    kits toft can run, to name one that is no Python, and runs none."""
     assert {f"toolkit.{n}" for n in TOMLS} <= set(watched["names"])  # it did list them
     assert "fixedwidth" in watched["stdout"] and "csvdoctor" in watched["stdout"]
     looks = {"toolkit list", "toolkit list --kind utility --json", "toolkit show csvdoctor",
              "toolkit doctor", "doctor", "runtimes plugins"}  # fmt: skip
     for command in [*map(" ".join, COMMANDS), "operations"]:
-        code, read = watched[command]
+        code, read, ran = watched[command]
         assert code in (0, None) or (command == "doctor" and code == 5), command
         scripts = {Path(f).name.partition(".")[0] for f in read if not f.endswith(".toml")}
         # the settings of a kit's platform are in its script: `show` of that one kit loads it
-        assert scripts == ({"csvdoctor"} if command == "toolkit show csvdoctor" else set())
+        loaded = {"csvdoctor"} if command == "toolkit show csvdoctor" else set()
+        assert {Path(f).stem for f in ran} == loaded, command
+        looked = {k.name for k in KITS if k.ready} if command in DOCTORS else set()
+        assert scripts == loaded | looked, command
         assert read == [] or command in looks, command
 
 
 def test_the_watcher_sees_a_script_that_is_loaded(watched):
     """The test above would pass for one that watches nothing: a kit's own help loads its
     script, and compares its pyproject.toml's hash."""
-    _, read = watched["toolkit splitfile --help"]
+    _, read, ran = watched["toolkit splitfile --help"]
     assert {Path(f).name.partition(".")[0] for f in read} == {"splitfile", "pyproject"}
+    assert {Path(f).stem for f in ran} == {"splitfile"}
 
 
 def test_a_kits_name_typed_wrong_says_the_close_one_and_not_all_of_them(cli):

@@ -242,7 +242,9 @@ holds a colon is given as `./x:y`.
 The copy streams each file and is a regular file in the scope: it never makes a
 link. In a copied folder, a link that leads to a file inside the folder is copied as that file,
 and every other link (a folder link, a junction, one that leads out) is left out and listed in
-`skipped_links`; `.git`, `.venv`, `node_modules` and `__pycache__` are left out too. Each
+`skipped_links`; `.git`, `.venv`, `node_modules` and `__pycache__` are left out too, and a repository
+that stayed out is a `REPOSITORY_LEFT_OUT` warning, which names the way to take a project over whole
+(see [Projects](#projects)). Each
 name in the folder is tested as a write's (`INVALID_NAME`, named by its path under the
 target), and so is one another program wrote decomposed (`cafe` and a combining accent):
 toft spells every name composed, so it would copy its composed twin twice or find nothing.
@@ -429,12 +431,12 @@ any other kind of scope with `NOT_A_RUNTIME`; `env_download` takes the store.
 | Operation | What it does |
 |---|---|
 | `env_download(store, features, packages, runtime, refresh)` | The only operation that downloads packages for runtimes. It resolves the features against the checkout's `uv.lock` (`uv export`, then `uv pip compile --generate-hashes`), from the store first (`refresh=True`: the index first), adds the build backend's wheels, downloads only what the store lacks, and keeps a wheel only once it matches its hash. `store.toml` lists each wheel, its users and when a fetch last needed it (`fetched_at`); the report's `unused` names the wheels it needed that no runtime uses yet (what `env_gc_store` deletes later). Every install finds wheels only through the store's `index.html`, written right before it from the wheels whose bytes still match `store.toml`; uv checks each hash again as it installs. |
-| `env_add(scope, features, packages, expires_after_days)` | `uv add` offline from the store, after a child `env_download`. `expires_after_days`: 1 or more sets the expiry, 0 clears it, none keeps it. With nothing new it builds a runtime whose `.venv` is gone. |
+| `env_add(scope, features, packages, expires_after_days)` | `uv add` offline from the store, after a child `env_download`. `expires_after_days`: 1 or more sets the expiry, 0 clears it, none keeps it. With nothing new it builds a runtime whose `.venv` is gone, and puts back a package of what is asked for that lost a file. |
 | `env_remove(scope, features, packages)` | `uv remove` offline. `db[oracle]` removes those extras and keeps the plugin; `db` removes the plugin. Removing a feature with extras (`db[oracle]`), or anything from a stale runtime, writes the project again and syncs. |
 | `env_sync(scope)` | Writes the project from `runtime.toml` and runs `uv sync` offline. |
 | `env_reset(scope, dry_run)` | Checks `runtime.toml` and fetches first, then deletes everything but `runtime.toml` and rebuilds. A failed check or fetch deletes nothing. |
 | `env_doctor(scope)` | Runs the worker's doctor (`python -I -m toft.worker --doctor`) in the runtime: each feature's imports and versions. Its stdout must be exactly one JSON object of the doctor's shape (`toft`, `python`, `packages`, `failed`), whatever its exit code; anything else is `DOCTOR_FAILED`, saying what came instead (no answer, more than one, text after it, another shape). |
-| `env_status(scope)` | Reads the runtime's files only, starting nothing: its definition, whether `.venv` is built, what makes it stale, the versions its lock installs, `not_pinned` and `pin_now`. |
+| `env_status(scope, look_inside)` | Reads the runtime's files only, starting nothing: its definition, whether `.venv` is built, what makes it stale, the versions its lock installs, `not_pinned` and `pin_now`. With `look_inside`, also the packages that are not whole in `.venv` (`damaged`), by the size of each file that their `RECORD` names. |
 | `env_test(scope, plugin)` | Runs the plugin's tests from the checkout in the runtime, with the lock's pytest as a `uv run --with` overlay, never installed. |
 | `env_gc_store(dry_run, gone, keep_days)` | Deletes the store's wheels no runtime that exists uses, and the wheel files `store.toml` does not record (a fetch that died), once their last fetch (for an unrecorded file: its write) is `keep_days` or more days ago (default 30; `toft runtimes gc` passes `keep_unused_days`). The younger ones stay, listed under `kept` with why. A wheel with no recorded fetch time counts as fetched now, and gets that time. It drops their records from `store.toml` and writes `index.html` again without them, under the store's lock. A wheel it can't delete keeps its record (`WHEEL_NOT_REMOVED`). `dry_run` lists `wheels` (`wheel`, `bytes`, `age_days`, `reason`) and their `bytes`; with it, `gone` counts those runtimes as removed already. |
 | `env_spawn(scope, argv, temp, outlives_main=False)` | Starts the runtime's Python, isolated (`-I`), in the call's temp scope, with pipes for stdin, stdout and stderr, outside main's console group (a process group of its own on Windows, a session of its own elsewhere), so a Ctrl+C in main's terminal reaches main alone. On Windows it runs in a job object of its own (`procs`): `kill()` ends what it started. A cursor's (`outlives_main=False`) is held by main alone, so nothing in it outlives main. A job's (`outlives_main=True`) outlives main: its job object is named (`toft-job-<id>`) and held by the process itself, and what the process leaves running ends with it, and its stderr goes to `worker.log` in the temp scope. The report names every process it starts (`pid`, `started`, `job_object`), so a later session tells whether it runs and `toft runs cancel` ends it, and says whether it ends with main (`ends_with_main`: it does not outlive main, or main's own job object let it not break away). Its handle, a `procs.RuntimeProcess`, is the value. |
@@ -460,6 +462,12 @@ Main must run from a source checkout (`NOT_A_CHECKOUT` otherwise). A runtime bui
 another checkout, or whose plugins' `pyproject.toml` changed since, is **stale**:
 `env_doctor` warns `RUNTIME_STALE`, `env_remove` rebuilds it, `env_test` refuses it (the
 hint is `toft runtimes reset NAME`, with the runtime's name).
+
+A change of a runtime needs uv 0.13 or later (`UV_TOO_OLD`, with the version there is and how to update
+it). It makes a runtime's or the store's folder again when it was deleted by hand, leaves out a plugin
+that the checkout has no more (`FEATURE_GONE`, a warning), and installs again each package of the venv
+that is not whole. When it fails, `changed` in its report says whether it had begun to change the
+runtime.
 
 uv reads every plugin's `pyproject.toml` whatever a runtime installs (the checkout is a uv
 workspace, every plugin a member). So a plugin folder whose `pyproject.toml` uv can't read
@@ -752,7 +760,15 @@ a warning whose hint is its fix:
   `toft storage mark`;
 - each project that lacks parts of the template (`PROJECT_TEMPLATE_GAPS`, the report's
   `project_gaps` naming them), fixed by `toft storage project_update SCOPE` (see "A project's
-  life").
+  life");
+- each project whose git has a `.env` file, in a commit or staged for one (`ENV_FILE_IN_GIT`, the
+  report's `env_in_git` naming them): take it out with `git rm --cached`, which keeps the file, and
+  change every secret that was ever committed, as git's history keeps it;
+- each project with a `.env` file that git would take with the next `git add .` (`ENV_FILE_OPEN`,
+  `env_open`). One that a rule of your own lets in (`!.env`) stays let in: it is only said;
+- each project with a wheel or a source archive in `dist/` that holds a `.env` file
+  (`ENV_FILE_IN_BUILD`, `env_in_build`): delete it, and give it to nobody. Only the names in it are
+  read, and a source archive over 20 MB is passed over, as its names can't be read quickly.
 
 A missing VS Code `code` command is `notebook.doctor`'s note (`VSCODE_NOT_INSTALLED`), which
 `toft doctor` shows once and does not count: only `storage.open` and `notebook open --vscode`
@@ -807,7 +823,8 @@ name Python can't import, a standard module's or a dev tool's gets `p_` in front
 - `AGENTS.md`, which points coding agents at the context package (`.toft/docs/`) and the
   project's rules, and `CLAUDE.md`, which imports it;
 - `README.md`, `CHANGELOG.md`, `.editorconfig`, `.python-version` and a `.gitignore` that
-  also ignores `.toft/`;
+  also ignores `.toft/`, and each `.env` and `.env.*` in any folder but the three that show what
+  goes in one (`.env.example`, `.env.sample`, `.env.template`);
 - `.vscode/`: `settings.json` (the `.venv` interpreter, Test Explorer on `tests/`, ruff
   formatting on save, notebooks on the project's venv, caches hidden), `launch.json`
   ("Attach to a debug run toft started", on 127.0.0.1 and the project's own debug port,
@@ -831,8 +848,26 @@ isolation is the runtimes' job.
 
 Creation ends with `git init` (without git's template, so the project has no hooks) and one
 first commit of the files toft wrote, made with hooks and fsmonitor off. A folder already at
-the scope's place keeps its files (the report lists them under `kept`); one that already
-holds a git repository keeps it, and gets no commit. git and uv must be installed
+the scope's place keeps its files (the report lists them under `kept`), so **a project that you have**
+comes in as a clone: `git clone URL` into the tenant's files, then `create` with its folder's name.
+One that is a Python project already (it has a `pyproject.toml`, a `setup.py` or a `setup.cfg`) keeps
+its own package: toft adds no `src/<package>/` and no test of one, as setuptools would then build that
+one alone. Nor does it add `inputs/`, `outputs/` and `notebooks/`: setuptools refuses to build a project
+that has more folders at the top than its package. The report's `note` says where toft found the package (`fxtools/`, `src/fxtools/`), or which
+table of the `pyproject.toml` says it, or that its code is in a place of its own (`setup.py` with
+`lib/`, a single module), or that toft sees none. A folder that holds a `setup.py` and no
+`pyproject.toml` gets one that builds the packages that are there. **Its own settings stay the only
+ones:** toft adds no pytest settings to it, and no ruff settings when it has some, in whatever file
+(`pytest.ini`, `tox.ini`, `setup.cfg`, `ruff.toml`), so the tests that ran before still run. uv
+installs what `[project]` says and nothing else, so for a project that names its packages in a
+`requirements.txt` or for Poetry the `note` has the command that takes them over (`uv add -r
+requirements.txt`, `uvx migrate-to-uv`; run it in the project's folder). A folder that already
+holds a git repository keeps it, and gets no commit: the report's `note` has the command that adds
+the files toft wrote, and those alone. `git add .` is never the advice: it would take a `.env` file
+too. One that git neither has nor ignores is an `ENV_FILE_OPEN` warning, with the lines for
+`.gitignore`, and one that git has already is `ENV_FILE_IN_GIT`; `project_update`, `project_status` and
+a `toft storage git SCOPE add` or `commit` say that too. toft tells such a file by its name,
+and never reads one. git and uv must be installed
 (`NOT_INSTALLED`, with where to get them). A create that fails part-way leaves no scope row,
 no folder and no `.git`.
 
@@ -865,6 +900,20 @@ some sixteen lines of it (it takes the project itself out and puts it in again):
 comes first. As soon as it does anything else, all of uv's words are shown, as they come: a package
 that goes in or out, a new `uv.lock`, a warning. A sync that fails is `SYNC_FAILED`, below all that uv
 said, and no task runs.
+
+A venv belongs to the folder it was made in: `pytest` and its other programs hold that folder's path,
+and don't start anywhere else. So after `storage rename`, `storage move`, `storage restore --as` or a
+renamed tenant, the next sync (`toft storage sync`, or the one before a task) makes the venv again, with
+a line that says so (`the venv of kinds/books was made for another folder: making it again`). The
+rename itself stays quick, and needs no network. When the venv can't be made again (no network, a
+program that holds the old one), the old one stays, and a line says what may not start in it. Until
+that first sync, `uv run pytest` in a terminal of your own fails too.
+
+A git worktree belongs to its repository's folder in the same way (a coding agent makes them, in
+`.claude/worktrees/`): after such a move it is "not a git repository" any more. The rename says which
+ones (`GIT_WORKTREES_LEFT`) and the command that mends them all, for example
+`toft storage git books -- worktree repair .claude/worktrees/fix-a`.
+
 `lint` (S0), `format` (S1; `--check` is passed to the task) and `test` (S0) run their tasks
 the same way: `toft storage test SCOPE -- -k name`. Every word after `--` goes to the task,
 options too, and toft's own flags work anywhere before it:
@@ -1131,7 +1180,7 @@ with its optional locks off.
 
 | Operation | What it gives |
 |---|---|
-| `projects [--brief]` | The level's projects: kind, purpose, Python, how the last lint and test ended, the parts of the template each lacks. The files of four projects are read at a time. One with a file that can't be read has its `problem`, which names the file, and is in the list all the same. `brief`: only what toft keeps of each, and no file of a project is read. |
+| `projects [--brief]` | The level's projects: kind, purpose, Python, how the last lint and test ended, the parts of the template each lacks. The files of four projects are read at a time. One with a file that can't be read, or whose `pyproject.toml` has a value of another type than it should (`[[tool.toft.tasks]]`), has its `problem`, which names the file and the place in it, and is in the list all the same. `brief`: only what toft keeps of each, and no file of a project is read. |
 | `projects_git` | Where git stands in each: the branch, a merge or a rebase that goes on (`doing`), how many files changed, and why the changed files in a submodule are not among them (`unseen`; null when they are). Git is asked of four projects at a time. |
 | `project_look SCOPE` | One project: what `project_status` says, and its tasks, the secrets it asks for (each a variable's prefix, its profile's name and whether it is approved), its debug port, and the first 200,000 bytes of its README. Of the changed files 500 are named, and all counted. |
 | `project_files SCOPE [--dir FOLDER] [--limit N]` | One folder of it, its folders first: 500 entries unless asked for more (5,000 at most), of how many (`total`). `.git`, `.venv`, other folders that can be built again and what git ignores are left out and counted (`left_out`); asking for `.git`, a venv or a cache is `FOLDER_LEFT_OUT`. A link is listed as one, and one that leads out of the project says so and does not open. |
@@ -1173,7 +1222,10 @@ VS Code's Python on the venv holds one; a file it may not delete) and how to fre
 `uv build ROOT --out-dir ROOT/dist --offline --no-build-isolation` on the project's venv
 during toft's sync, while the build backends are in it: the project's own code builds
 without main's index variables. Its report lists the files it wrote. A project with no
-`[build-system]` is `BUILD_SETTING_MISSING`.
+`[build-system]` is `BUILD_SETTING_MISSING`. **No archive with a `.env` file in it is kept**
+(`ENV_FILE_IN_BUILD`): a build backend goes by rules of its own, and what it makes is given to others.
+toft looks at the names in what the build wrote, deletes an archive that holds such a file, and says
+which it was and what keeps it out.
 
 **`command`** is main's escape hatch (S2): one program, found by its name on the run's PATH
 (the clean one: toft's folders are off it, so `toft` is `COMMAND_NOT_FOUND`) or by a path in
@@ -1195,13 +1247,22 @@ give, VS Code still opens, with a `TOFT_NOT_ON_PATH` warning. Without `code` it 
 `NOT_INSTALLED`, with how to put it on PATH; every other operation works without it. A `code`
 that can't start, does not end within 120 seconds, or fails is `OPEN_FAILED`, saying which.
 
-**`project_update`** adds only what is missing: the build setting, the `dev` group, the
+**`project_update`** adds only what is missing: the build setting (naming the project's own package;
+not where toft sees none), the `dev` group, the
 ruff and pytest settings, the default tasks, `tests/` (its first test only when
-`src/<package>/` is there), each missing `.vscode/` file, `AGENTS.md` and `CLAUDE.md`, and the
-`.gitignore` line of a `tasks.json` that names this machine. What it adds is the template's
-own text. It never changes a line the project has: a key goes at the end of its table, a
-table at the end of the file, in the file's own line ends, and a file only where there is
-none. An existing `launch.json` or `tasks.json` gets the template's entries it lacks (the
+`src/<package>/` is there), each missing `.vscode/` file, `AGENTS.md` and `CLAUDE.md`, the
+`.gitignore` line of a `tasks.json` that names this machine, and the lines that keep `.env` files
+out of git (`.env ignore lines`; a project made before 2026-12-29 lacks them). It asks git
+whether another rule covers one already, such as `*.env`, and adds only what is not covered. These
+go to the top of the file, after its first comment: git goes by the last rule that fits, so whatever
+your own lines let in stays let in, and is said by its name (`ENV_FILE_OPEN`).
+**It adds no setting where you have one**, in whatever file it is, and no pytest settings to a project
+that was there before toft: `testpaths` would leave out the tests that lie outside `tests/`, and a
+failing one would no longer show. The report's `left_out` names each such part, and why. A project that
+toft made and that has tests elsewhere by now gets the settings without `testpaths`.
+What it adds is the template's own text. It never changes a line the project has: a key goes at
+the end of its table, a table at the end of the file, in the file's own line ends, and a file only
+where there is none. An existing `launch.json` or `tasks.json` gets the template's entries it lacks (the
 "Attach" configuration, the "toft: debug" button and its `task` input, found by name) after
 its last entry, in its own indentation; your own entries and edits stay as they are. Each
 addition is read back: a part that can't be added without changing a line (its table written
@@ -1295,6 +1356,8 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `STORE_NOT_FOUND`, `STORE_BUSY`, `BAD_STORE_TOML` | The package store is not made yet; another process fills it; its `store.toml` can't be read. |
 | `BAD_RUNTIME_TOML`, `FEATURE_UNKNOWN`, `NOT_IN_RUNTIME`, `PLUGIN_NOT_INSTALLED` | A runtime's definition can't be read; a feature names no plugin or extra in the checkout (the hint has the closest); what `env_remove` or `env_test` names is not in the runtime. |
 | `ENV_CONFLICT`, `PACKAGES_UNAVAILABLE`, `HASH_MISMATCH`, `UV_FAILED` | Features that can't be installed together; packages the store lacks and the index can't give (the hint names `toft runtimes download` and the proxy and index variables uv reads); a download that does not match its hash (none is kept), or a wheel in the store that changed after it was checked (nothing is installed); any other uv failure. |
+| `UV_TOO_OLD` | A change of a runtime with a uv before 0.13, which can't read the store. The message has the version there is, the hint how to update it. Nothing changed. |
+| `FEATURE_GONE` | (warning) A runtime held a plugin, or an extra of one, that the checkout has no more: it was built without it. |
 | `RESOURCE_BUSY`, `RESET_FAILED` | `env_reset` could not delete a file in the runtime: one held open (close the session using it, then reset again), or another reason. |
 | `RUNTIME_NOT_BUILT`, `RUNTIME_STALE`, `DOCTOR_FAILED`, `TESTS_FAILED` | A runtime with no `.venv` yet; one that no longer matches the checkout; a worker doctor that gave no answer; a plugin's tests that failed (the hint says where their output is). |
 | `TEMP_SCOPE_GONE`, `NOT_A_TEMP_SCOPE`, `OTHER_TENANT_TEMP_SCOPE`, `SPAWN_FAILED` | `env_spawn`'s temp scope is gone (run the call again), is no temp scope, or is another tenant's; the runtime's Python can't start (run the call again: the machine may have been out of memory; then rebuild the runtime). |
@@ -1315,6 +1378,8 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `COPY_TOO_LARGE` | The copy is over `StorageConfig.max_copy_bytes`, or grew past it while it was copied. |
 | `COPY_NOT_CONFIRMED` | The size prompt was not answered `y`; nothing was copied. |
 | `COPY_STAGING_LOST`, `COPY_ROLLBACK_INCOMPLETE` | The staged copy changed during the copy; a failed merge could not put every file back (the hint says where the originals are). |
+| `GIT_WORKTREES_LEFT` | (warning) `rename`, `move` or `restore --as` of a project with git worktrees, which don't find it at its new place. The hint has the command that mends them. |
+| `REPOSITORY_LEFT_OUT` | (warning) `copy_in` of a folder left its `.git` out. The hint takes a project over with its history. |
 | `MOVE_NEEDS_OUTSIDE_SOURCE`, `MOVE_INTO_TEMP`, `MOVE_SOURCE_HAS_LINKS` | A move of `SCOPE:PATH`, into a temp scope, or of a link or a folder holding one. |
 | `MOVE_NOT_PERMITTED` | A move's rename was refused, or its source folder can't be read; nothing moved. |
 | `MOVE_VERIFY_FAILED`, `SOURCE_CHANGED` | A move across disks found its copy unlike what it read, or the source changed meanwhile; the original is untouched. |
@@ -1353,7 +1418,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `NOT_A_PROJECT` | A project operation on a scope of another kind, a runtime's included. |
 | `NOT_INSTALLED` | git, uv or (for `open`) VS Code's `code` is not on PATH; the hint says where to get it. |
 | `INVALID_CONFIG` | A `ProjectConfig` breaks a rule: a reserved `env` or `secrets` name, a bad task. |
-| `BAD_PROJECT` | The project's `pyproject.toml` breaks a rule of `[tool.toft]`, its `.python-version` is missing or holds no single version, or (`project_update`) its `launch.json` or `tasks.json` is not plain JSON. |
+| `BAD_PROJECT` | The project's `pyproject.toml` is gone, is no TOML (the message has the line, the hint the table that it is in), has something else where toft reads a table, has over 100 tables or lists in each other (uv reads some 80), begins with a byte order mark that its build can't read, or breaks a rule of `[tool.toft]`; its `.python-version` is missing or holds no single version, or (`project_update`) its `launch.json` or `tasks.json` is not plain JSON. |
 | `TASK_REQUIRED`, `TASK_NOT_FOUND` | No task given, or one the project lacks; the hint names its tasks. |
 | `SYNC_FAILED` | toft's `uv sync` could not make or sync the project's venv; the message has uv's exit code and reason, its full output is above, and no task ran. |
 | `PYTHON_NOT_FOUND` | `python_pin` was given a version no Python answers, installed or to download; nothing changed. `toft storage uv SCOPE -- python list` lists them. |
@@ -1378,9 +1443,10 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `SECRET_ENV_INVALID` | The vault answered with a variable outside the project's prefixes (a bug); nothing ran. |
 | `DEBUG_PORT_BUSY` | Something holds the port `debug` waits on (another debug run?), checked before it starts and read from debugpy's output after; wait on another with `--port`. |
 | `RESET_BLOCKED` | `project_reset` could not remove a cache or move the venv out of the way (a program holds a file in it, or toft may not delete one); the message says which, nothing was synced. |
-| `RESET_RUNNING` | A reset runs on the project, and its venv is not whole yet. Wait for it to end, then run again. |
+| `RESET_RUNNING` | The project's venv is being made again (a reset, or the first call after its folder moved), and is not whole yet. Wait for it to end, then run again. |
 | `OLD_VENV_LEFT` (warning) | The new venv is there, but the old one could not be deleted from the project's temp folder. It is out of the project and only takes room; the next reset deletes it. |
-| `BUILD_SETTING_MISSING` | `build` of a project with no `[build-system]`; `project_update` adds it. |
+| `BUILD_SETTING_MISSING` | `build` of a project with no `[build-system]`; `project_update` adds it, or, where toft can't tell what the package is, the hint has the lines to write yourself. |
+| `ENV_FILE_IN_BUILD` | `build` made an archive with a `.env` file in it, which toft deleted; the hint says what keeps the file out. As a doctor finding: an older archive in `dist/` holds one, and is still there. |
 | `COMMAND_NOT_FOUND`, `COMMAND_REFUSED` | `command` was given a program not on the run's PATH or in the project, or a path out of the project. |
 | `COMMAND_FAILED` | The program `command` ran exited with an error; its output is above. |
 | `OPEN_FAILED` | VS Code's `code` command could not start, did not end, or failed; open the folder from VS Code. |
@@ -1394,5 +1460,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `PERSONAL_NOT_LINKED` | `context --bring` or `--take-out` names something that is not linked, was not brought, or that two have; the hint lists what can be named. |
 | `CONTEXT_PERSONAL_LEFT_OUT`, `CONTEXT_NOT_IGNORED` (warnings) | Personal's documents or tasks are linked and were not picked; git would commit the copies. |
 | `CONTEXT_SECRETS_HIDDEN`, `CONTEXT_CUT`, `CONTEXT_OTHER_FILES` (warnings) | What looks like a secret is hidden in some copies; some of what is linked is not copied; files toft did not write are in the folder, and stayed. |
+| `ENV_FILE_OPEN` | A doctor finding, and a warning of `create` and `project_update`: git neither has nor ignores a `.env` file, so `git add .` would take it. Put the lines it gives into `.gitignore` before you add anything, or, when a rule of your own lets the file in, take that out unless it is meant. |
+| `ENV_FILE_IN_GIT` | A doctor finding, and a warning of `create`, `project_update`, `project_status` and of `git` with `add`, `stage` or `commit`: git has a `.env` file. Take it out (`git rm --cached`), and change a secret that was committed. |
 | `UPDATE_BY_HAND` (warning) | `project_update` could not add a part without changing a line; add it by hand. |
 | `PROJECT_TEMPLATE_GAPS` | A doctor finding: a project lacks parts of the template; `project_update` adds them. |

@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from toft.core import checkout
 from toft.core.errors import CODE_PATTERN, ErrorCategory, HandlerError
 from toft.dispatch import scrubbed
 from toft_toolkit.kits import Kit, usable
@@ -126,11 +127,27 @@ def _module(kit: Kit) -> types.ModuleType:
             spec.loader.exec_module(module)
     except (Exception, SystemExit) as exc:
         del sys.modules[name]
-        raise broken(kit, f"can't be loaded ({type(exc).__name__}{line_of(exc, kit)})") from None
+        raise _not_loaded(kit, exc) from None
     except BaseException:
         del sys.modules[name]
         raise
     return module
+
+
+def _not_loaded(kit: Kit, exc: BaseException) -> HandlerError:
+    return broken(kit, f"can't be loaded ({type(exc).__name__}{line_of(exc, kit)})")
+
+
+def slip(kit: Kit) -> HandlerError | None:
+    """KIT_BROKEN, as the kit's first call would say it, for a script that is gone or that
+    Python can't compile; None for any other. Nothing of the script runs."""
+    if not kit.script.is_file():
+        return broken(kit, "is missing")
+    try:
+        checkout.refuse_unreadable(kit.script)
+    except Exception as exc:
+        return _not_loaded(kit, exc)
+    return None
 
 
 def line_of(exc: BaseException, kit: Kit) -> str:

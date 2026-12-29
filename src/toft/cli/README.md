@@ -197,7 +197,9 @@ hint: See the recent runs: toft --tenant acme runs list (or name the last one: @
 | 130 | Interrupted (Ctrl-C). |
 | 143 | Terminated (SIGTERM). |
 
-Stopped by Ctrl-C or SIGTERM, `toft` prints `interrupted` or `terminated` on stderr; with
+Stopped by Ctrl-C or SIGTERM, `toft` prints `interrupted` or `terminated` on stderr. After a call that
+writes to a lake it also says to look at the table's versions (`toft dataset history TABLE`) before you
+run it again: the rows may be in already, and an append would add them twice. With
 `--json` it prints the result contract of the stopped run instead (its run id, failed with
 `INTERRUPTED`), or of none when nothing had started (Ctrl-C at a prompt).
 

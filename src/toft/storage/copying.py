@@ -18,6 +18,7 @@ import contextlib
 import errno
 import hashlib
 import os
+import re
 import stat
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
@@ -235,6 +236,7 @@ class Listing:
     folders: list[str] = field(default_factory=list)
     stamps: dict[str, Stamp] = field(default_factory=dict)
     skipped_links: list[str] = field(default_factory=list)
+    repositories: list[str] = field(default_factory=list)  # the folders whose .git stays out
     theirs: bool = False  # a file another user owns: a move copies it, never renames it
 
 
@@ -280,6 +282,7 @@ def _walk(src: Source, folder: Guarded, here: str, rel: str, out: Listing, move:
             _link(folder / entry.name, inner, out)
         elif entry.is_dir(follow_symlinks=False):
             if not move and entry.name in SKIP_DIRS:
+                out.repositories += [here] if entry.name == ".git" else []
                 continue
             out.folders.append(inner)
             _walk(src, folder / entry.name, inner, rel, out, move)
@@ -841,10 +844,33 @@ class Copied:
     warnings: tuple[Issue, ...] = ()
 
 
+def left_out(tenant: TenantContext, src: Source, found: Listing) -> tuple[Issue, ...]:
+    """A warning when a copy left a git repository out, with the way that takes one over whole."""
+    if not found.repositories:
+        return ()
+    inside = [inner for inner in found.repositories if inner]
+    whole = len(inside) < len(found.repositories)  # what is copied is a repository itself
+    of = src.label if whole else ", ".join(inside[:3])
+    one = src.name if whole else inside[0].rpartition("/")[2]
+    name = re.sub(r"[^a-z0-9_.-]+", "-", one.lower()).strip("-.") or "NAME"
+    place = shown_home(tenant.files_root / name)
+    start = "To go on with it as a project of toft's, clone it"
+    if not whole and len(inside) > 1:
+        start = f"Each becomes a project of its own. For {inside[0]}, clone it"
+    return (
+        Issue(
+            "REPOSITORY_LEFT_OUT",
+            f"the git repository of {of} was left out: a copy takes the files, and no history",
+            f"{start} (or move it) to {place}, then: toft storage create {name} --kind project",
+        ),
+    )
+
+
 class CopyIn(StorageHandler):
     """Copy a file or folder into a scope, from outside or from SCOPE:PATH; or move one in.
 
-    A move (--mode move) takes only an outside source. A copy never makes a link."""
+    A move (--mode move) takes only an outside source. A copy never makes a link, and leaves a
+    git repository, a venv and caches out."""
 
     name = "storage.copy_in"
     params_cls = CopyInParams
@@ -854,21 +880,24 @@ class CopyIn(StorageHandler):
         p: CopyInParams = request.params
         if p.path is not None:
             check_names(p.path)
-        copied = self.copy_in(p, request)
+        src, dest, found = self.gate(p, request)
+        copied = self.copy_in(p, request, src, dest, found)
+        warnings = (*copied.warnings, *left_out(self.tenant, src, found))
         if copied.kept is not None:
             return Outcome(
                 status=Status.PARTIAL,
                 report=copied.report,
                 errors=(copied.kept,),
-                warnings=copied.warnings,
+                warnings=warnings,
             )
-        return Outcome(report=copied.report, warnings=copied.warnings)
+        return Outcome(report=copied.report, warnings=warnings)
 
-    def copy_in(self, p: CopyInParams, request: Request) -> Copied:
+    def copy_in(
+        self, p: CopyInParams, request: Request, src: Source, dest: Target, found: Listing
+    ) -> Copied:
         """Every test first (a dry run stops after them), then the copy, or the move."""
         config: StorageConfig = self.context.config  # type: ignore[assignment]
         move = p.mode == "move"
-        src, dest, found = self.gate(p, request)
         override = level_check(dest.row, src.level, p.allow_classification)
         taken, kept = what_goes(src, dest, found, p.if_exists, move=move)
         total = sum(e.size for e in taken.files)

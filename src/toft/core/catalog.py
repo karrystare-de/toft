@@ -569,7 +569,8 @@ class Catalog:
                 "CATALOG_TOO_NEW",
                 f"{self.path.name} is at schema version {version}; "
                 f"this toft knows {len(self.MIGRATIONS)}",
-                "A newer toft migrated it: upgrade toft to open it.",
+                "A newer toft migrated it: upgrade toft to open it. If you did so just now, what "
+                "runs since before is the older toft still: start this console or kernel again.",
             )
         return version
 

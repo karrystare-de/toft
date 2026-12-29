@@ -1873,7 +1873,7 @@
       "name": "storage.create",
       "usage": "toft storage create SCOPE",
       "help": "Create a scope: a folder (the default), a project or a lake, under the tenant's files.",
-      "about": "A project gets the connected project template and a first git commit.",
+      "about": "A project gets the connected project template and a first git commit.\n\nA folder that is there already is taken over with what it holds. So to go on with a project that\nyou have, clone it into the tenant's files (`toft storage create NAME --kind project --dry-run`\nsays where, as `path`), then create a scope of its name with --kind project: it keeps its files,\nits history and its own package.",
       "tier": "S1",
       "does": "changes",
       "changes_with": [],
@@ -18692,8 +18692,8 @@
           "missing": null,
           "problem": {
             "code": "BAD_PROJECT",
-            "message": "the project's pyproject.toml: is not valid TOML",
-            "hint": "Fix its pyproject.toml, then retry.",
+            "message": "the project's pyproject.toml: is not valid TOML at its end: a bracket or a quote is never closed",
+            "hint": "Look at its end. Fix it in the project's pyproject.toml. Then retry.",
             "category": "INVALID_INPUT"
           },
           "stage": null
@@ -18758,7 +18758,7 @@
       "name": "storage.create",
       "usage": "toft storage create SCOPE",
       "help": "Create a scope: a folder (the default), a project or a lake, under the tenant's files.",
-      "about": "A project gets the connected project template and a first git commit.",
+      "about": "A project gets the connected project template and a first git commit.\n\nA folder that is there already is taken over with what it holds. So to go on with a project that\nyou have, clone it into the tenant's files (`toft storage create NAME --kind project --dry-run`\nsays where, as `path`), then create a scope of its name with --kind project: it keeps its files,\nits history and its own package.",
       "tier": "S1",
       "does": "changes",
       "changes_with": [],
@@ -19167,8 +19167,8 @@
         },
         {
           "code": "BAD_PROJECT",
-          "message": "the project's pyproject.toml: is not valid TOML",
-          "hint": "Fix [tool.toft] in the project's pyproject.toml, then retry."
+          "message": "the project's pyproject.toml: is not valid TOML at its end: a bracket or a quote is never closed",
+          "hint": "Look at its end. Fix it in the project's pyproject.toml. Then retry."
         }
       ]
     },
@@ -19243,7 +19243,7 @@
         {
           "name": ".gitignore",
           "kind": "file",
-          "bytes": 451,
+          "bytes": 584,
           "entries": null,
           "modified": "2026-12-22T14:00:00.000+00:00",
           "why": null
@@ -19259,7 +19259,7 @@
         {
           "name": "AGENTS.md",
           "kind": "file",
-          "bytes": 1217,
+          "bytes": 1256,
           "entries": null,
           "modified": "2026-12-22T14:00:00.000+00:00",
           "why": null
@@ -19486,7 +19486,8 @@
             "part": "VS Code",
             "file": ".vscode/tasks.json"
           }
-        ]
+        ],
+        "left_out": []
       },
       "cut": {},
       "broken": [],

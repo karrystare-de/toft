@@ -564,7 +564,7 @@ def test_a_reset_that_is_ended_part_way_brings_the_old_venv_back(d, project, fak
     with pytest.raises(KeyboardInterrupt):
         d.dispatch("storage.project_reset", scope="p")
     assert (project / ".venv/kept.txt").is_file() and not (project / ".venv/half.txt").exists()
-    assert "the venv of p is as it was before the reset" in capsys.readouterr().err
+    assert "the venv of p is the one it had before" in capsys.readouterr().err
 
 
 def test_a_reset_that_died_is_made_good_by_the_next_call(d, project, fake, monkeypatch):
@@ -595,7 +595,7 @@ def test_a_call_on_a_project_that_is_being_reset_waits_for_nothing_and_says_so(d
     fake.does["sync"] = lambda call: said.append(d.dispatch("storage.lint", scope="p"))
     ok(d.dispatch("storage.project_reset", scope="p"))
     e = err(said[0], "RESET_RUNNING")
-    assert "being reset" in e.message and "run this again" in e.hint
+    assert "being made again" in e.message and "run this again" in e.hint
 
 
 def test_a_venv_in_use_stops_the_reset_with_the_venv_whole(d, project, fake, monkeypatch):

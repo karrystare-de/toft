@@ -9,6 +9,7 @@ from toft.dispatch import ModuleSpec, NameSource, Staged
 from toft.storage import (
     begun,
     browsing,
+    committing,
     context,
     copying,
     envhandlers,
@@ -37,6 +38,7 @@ HANDLERS = (
     + browsing.HANDLERS
     + copying.HANDLERS
     + projects.HANDLERS
+    + committing.HANDLERS
     + packages.HANDLERS
     + envhandlers.HANDLERS
     + lifecycle.HANDLERS

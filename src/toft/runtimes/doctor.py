@@ -24,7 +24,7 @@ from toft.core.params import Params
 from toft.core.shell import quoted
 from toft.core.sizes import human_size
 from toft.core.tenant import TenantContext
-from toft.dispatch import Outcome
+from toft.dispatch import DoctorNote, Outcome
 from toft.runtimes import locks
 from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
 from toft.runtimes.common import REMOVING
@@ -36,6 +36,11 @@ from toft.runtimes.select import expired
 
 # past this the package store is a finding: gc frees the wheels no runtime uses
 STORE_LARGE_BYTES = 2 * 1024**3
+NOT_LOADED = DoctorNote(
+    code="RUNTIMES_NOT_STARTED",
+    message="it looked at the runtimes' files, and loaded none of their packages",
+    hint="Load them in one runtime: toft runtimes doctor NAME",
+)
 GC = "See what it removes: toft runtimes gc --dry-run; then: toft runtimes gc"
 
 
@@ -72,6 +77,9 @@ class Findings(GcRules):
     """What is wrong with a runtime, as a call of it, a gc or a page meets it."""
 
     tenant: TenantContext
+    inside = (
+        False  # whether to look for the files of a ready runtime's packages, which takes longer
+    )
 
     def looked_at(self, cat: RuntimeCatalog, row: RuntimeRow, now: datetime) -> list[Finding]:
         """`findings`, and one that says why when it can't be told."""
@@ -120,7 +128,7 @@ class Findings(GcRules):
         """A ready runtime, against its files: what storage could not read, stale, or
         packages no lock pins."""
         name = row.name
-        seen = self.context.dispatch("storage.env_status", scope=row.scope)
+        seen = self.context.dispatch("storage.env_status", scope=row.scope, look_inside=self.inside)
         status = seen.report
         out = [Finding(name, w.code, w.message, w.hint or "") for w in seen.warnings]
         rebuild, sync = behind(row, status)
@@ -128,6 +136,10 @@ class Findings(GcRules):
             then = "rebuilds" if rebuild else "syncs"
             fix = f"Rebuild it: toft runtimes reset {name} (its next use {then} it first anyway)"
             out.append(Finding(name, "RUNTIME_STALE", rebuild or sync, fix))
+        elif lost := status["damaged"]:
+            why = f"{', '.join(lost)}: installed there once, and now gone or not whole"
+            fix = f"Make the runtime again: toft runtimes reset {name}"
+            out.append(Finding(name, "RUNTIME_DAMAGED", why, fix))
         # unread pins make every package look loose: storage's warning says what to fix
         if status["pins_read"] and (loose := list(status["not_pinned"])):
             out.append(Finding(name, "RUNTIME_UNPINNED", *_unpinned(name, loose, status)))
@@ -137,14 +149,16 @@ class Findings(GcRules):
 class Doctor(Findings, RuntimeUse):
     """Look over the runtimes and the package store, each problem with the command that fixes it.
 
-    Half-removed, expired, unused, broken or stale runtimes, packages no lock pins, and the
-    store's size; it changes nothing. With NAME, run the worker's doctor in that runtime."""
+    Half-removed, expired, unused, broken, damaged or stale runtimes, packages no lock pins, and the
+    store's size; it changes nothing. With NAME, run the worker's doctor in that runtime, which
+    also loads its packages."""
 
     name = "runtimes.doctor"
     params_cls = DoctorParams
     safety_tier = "S0"
     history_keys = ("name", "ok", "runtimes", "found")
     tables = {"findings": {"runtime": str, "code": str, "why": str, "fix": str}}
+    inside = True
 
     def run(self, cat: RuntimeCatalog, p: DoctorParams) -> Outcome:
         if p.name is not None:
@@ -161,6 +175,8 @@ class Doctor(Findings, RuntimeUse):
             "store_bytes": size,
             "store_size": None if size is None else human_size(size),
         }
+        if every:
+            report["notes"] = [NOT_LOADED]
         return Outcome(report=report, warnings=tuple(f.issue() for f in found))
 
     def store(self) -> tuple[int | None, list[Finding]]:

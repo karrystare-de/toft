@@ -20,7 +20,7 @@ from toft.dispatch import DoctorNote, Handler, Outcome, Request
 from toft_toolkit.bundling import Bundle, Cache, Verify
 from toft_toolkit.kits import MODULE, Kit, Kits
 from toft_toolkit.package import KIT_FIELD, CatalogHandler, toft_kit
-from toft_toolkit.script import script_of
+from toft_toolkit.script import script_of, slip
 
 
 def _about(kit: Kit) -> dict[str, Any]:
@@ -145,8 +145,8 @@ class DoctorParams(Params):
 class Doctor(CatalogHandler):
     """Look over the kits, each problem with its fix. It changes nothing.
 
-    It finds a kit whose file can't be used, one whose name can be no operation's, and one no
-    runtime could install."""
+    It finds a kit whose file can't be used, one whose name can be no operation's, one no
+    runtime could install, and of the kits toft can run the scripts that aren't Python."""
 
     name = "toolkit.doctor"
     params_cls = DoctorParams
@@ -154,7 +154,8 @@ class Doctor(CatalogHandler):
     def on_handle(self, request: Request) -> Outcome:
         p: DoctorParams = request.params
         now, stale = self.kits.as_they_are()
-        found = [Issue.from_error(e) for e in (*now.problems(), *stale)]
+        slips = [e for kit in now if kit.ready and (e := slip(kit)) is not None]
+        found = [Issue.from_error(e) for e in (*now.problems(), *stale, *slips)]
         found += self._stale_extras()
         notes: list[DoctorNote] = []
         try:
@@ -181,10 +182,9 @@ class Doctor(CatalogHandler):
                     hint="Install git: https://git-scm.com/downloads",
                 )
             )
-        ready = sum(kit.ready for kit in self.kits)
         report: Mapping[str, Any] = {
             "kits": len(self.kits.by_name),
-            "ready": ready,
+            "ready": sum(kit.ready for kit in now) - len(slips),
             "network": reached,
             "notes": notes,
         }

@@ -214,6 +214,10 @@ def test_the_console_s_front_end_has_checks_of_its_own_and_its_built_page_the_se
     assert _affected("run.sh") == _affected("run.bat") == ["tests/unit/console", *install]
 
 
+def test_what_the_install_lays_beside_the_kernels_selects_the_notebooks_tests():
+    assert _affected("etc/ipython/ipython_kernel_config.py") == ["tests/unit/notebook"]
+
+
 def test_the_stored_test_times_select_the_tests_of_the_ci_split():
     assert _affected("tests/durations.json") == ["tests/unit/core/test_ci_split.py"]
 

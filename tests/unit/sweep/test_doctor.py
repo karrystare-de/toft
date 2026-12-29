@@ -637,6 +637,8 @@ NOT_TYPED = {
     "query": {"DRAFT_LEFT": (NOTE, "plugins/query/tests/test_doctor.py")},
     "runs": {"RUN_GOES_ON": (NOTE, "tests/unit/runs/test_doctor.py")},
     "runtimes": {
+        "RUNTIMES_NOT_STARTED": (NOTE, "tests/unit/runtimes/test_doctor.py"),
+        "RUNTIME_DAMAGED": ("a venv with its packages", "tests/unit/runtimes/test_doctor.py"),
         "RUNTIME_UNPINNED": ("a package from the network", "tests/unit/runtimes/test_doctor.py"),
         "STORE_LARGE": ("2 GiB of packages", "tests/unit/runtimes/test_doctor.py"),
         "UNEXPECTED_ERROR": (NO_FINDING, None),
@@ -645,6 +647,8 @@ NOT_TYPED = {
     "sessions": dict.fromkeys(("SESSION_FINISHED", "SESSION_IDLE", "SESSION_WOULD_FINISH"),
                               (NOTE, "tests/unit/sessions/test_finish.py")),
     "storage": {
+        "ENV_FILE_IN_GIT": ("git's own words, which no form takes, then a secret to change",
+                            "tests/unit/storage/test_env_files.py"),
         "TEMP_BACKLOG": (BY_ITSELF, STORAGE),
         "LAKE_FOLDER_MOVED": ("a folder to move back: " + BY_HAND, STORAGE),
         **dict.fromkeys(("LAKE_TOML_LINKED", "TEMP_LINKED", "PATH_OUTSIDE_SCOPE"),

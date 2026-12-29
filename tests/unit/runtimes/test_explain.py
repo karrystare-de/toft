@@ -312,7 +312,9 @@ def test_explain_says_which_runtime_and_what_it_would_install(make_x, storage):
     add_runtime(storage, "default")
     into = ok(explain(x, "fakedb.query", QUERY))
     assert into["would"] == f"install {NEEDED} into runtime default"
-    storage.stale["runtimes/default"] = {"plugins/fakedb/pyproject.toml": {"runtime": "a"}}
+    storage.stale["runtimes/default"] = {
+        "plugins/fakedb/pyproject.toml": {"runtime": "a", "main": "b"}
+    }
     synced = ok(explain(x, "fakedb.query", QUERY))
     assert synced["would"] == (
         "sync runtime default first, as plugins/fakedb/pyproject.toml changed; "

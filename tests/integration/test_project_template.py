@@ -69,6 +69,18 @@ def test_the_venv_runs_the_python_the_project_asks_for(d, python):
     passes(d.dispatch("storage.run", scope="new", task="version"))
 
 
+def test_a_renamed_project_passes_its_own_checks(d, capsys):
+    """uv's programs in a venv hold the venv's folder: the next task makes it again, once."""
+    passes(d.dispatch("storage.create", scope="new", kind="project"))
+    passes(d.dispatch("storage.test", scope="new"))
+    passes(d.dispatch("storage.rename", scope="new", new="other"))
+    capsys.readouterr()
+    passes(d.dispatch("storage.test", scope="other"))
+    assert "the venv of other was made for another folder" in capsys.readouterr().err
+    passes(d.dispatch("storage.test", scope="other"))
+    assert "another folder" not in capsys.readouterr().err
+
+
 def test_a_task_in_the_project_cannot_import_toft(d):
     tasks = {"reach": 'python -c "import toft"', "near": 'python -c "import new"'}
     passes(d.dispatch("storage.create", scope="new", kind="project", project={"tasks": tasks}))

@@ -97,6 +97,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.interrupts import finishes, interruptible, stopped_by, unbroken
+from toft.core.packages import damaged
 from toft.core.params import (
     Params,
     bind_outside_paths,
@@ -2325,9 +2326,10 @@ def unexpected_error(run_id: str, operation: str, exc: BaseException) -> Issue:
     """A bug's error, safe to keep: the exception's type only (a driver's message can hold a
     connection string or a bound value). Where it happened goes to stderr when debugging.
     The worker gives one too, for what escapes a call or the worker itself. What the computer
-    refuses is no bug, wherever the call met it: a path too long, a full disk, a held file."""
+    refuses is no bug, wherever the call met it: a path too long, a full disk, a held file; nor is
+    an installed package that lost a file."""
     print_where(exc, f"{operation} (run {run_id})")
-    if told := files.refused(exc, operation):
+    if told := files.refused(exc, operation) or damaged(exc):
         return Issue.from_error(told)
     return Issue(
         "UNEXPECTED_ERROR",

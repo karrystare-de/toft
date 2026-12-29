@@ -32,7 +32,7 @@ describe('the list', () => {
     expect(page.text).toContain('3 projects in acme · 1 failing its tests · 1 missing template parts')
     const [extract, torn, rates] = rowsOf(page)
     expect(extract).toMatch(/^scn-extract Tables by SCN, <b>only new<\/b> rows lacks agent files, VS Code library – passed today \d\d:\d\d failed today \d\d:\d\d main · 5 changed 3\.12 ?1 outdated$/)
-    expect(torn).toMatch(/^torn the project's pyproject\.toml: is not valid TOML – – not run not run main · 1 changed/)
+    expect(torn).toMatch(/^torn the project's pyproject\.toml: is not valid TOML at its end: a bracket or a quote is never closed – – not run not run main · 1 changed/)
     expect(rates).toMatch(/^work\/rates experiment – not run not run main · clean 3\.12$/)
     expect(page.link('work/rates').getAttribute('href')).toBe('/l/acme/projects/work%2Frates')
     expect(page.shown).not.toMatch(/\bnull\b|undefined|NaN/)

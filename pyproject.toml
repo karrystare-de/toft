@@ -71,6 +71,8 @@ all = [
 ]
 
 [tool.uv]
+# an earlier uv can't install a runtime (`storage/envuv.py`, NEEDED), and says this by itself
+required-version = ">=0.13"
 # kit conflicts: begin (scripts/gen_kit_extras.py writes these; do not edit)
 conflicts = []
 # kit conflicts: end
@@ -113,6 +115,10 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/toft"]
+
+# read by each kernel that main's Python starts, VS Code's too (toft.core.jupyter)
+[tool.hatch.build.targets.wheel.shared-data]
+"etc/ipython/ipython_kernel_config.py" = "etc/ipython/ipython_kernel_config.py"
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "plugins"]

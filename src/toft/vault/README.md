@@ -26,8 +26,10 @@ toft vault doctor           # what is wrong, each with the command that fixes it
 ```
 
 In Python: `s.vault.add(name="erp", platform="oracle", settings={"host": "db1"},
-secret=..., tag="prod")`, and so on. `vault import` is `s.vault.import_(...)` (`import` is a
-Python keyword). Every command takes `--json`.
+secret=getpass.getpass(), tag="prod")`, and so on. `getpass` asks for the secret in a box: one typed in
+the cell itself stays in the notebook's file and in IPython's history
+([what you type in a cell is kept](../notebook/README.md#what-you-type-in-a-cell-is-kept)).
+`vault import` is `s.vault.import_(...)` (`import` is a Python keyword). Every command takes `--json`.
 
 ## Operations
 

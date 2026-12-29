@@ -20,7 +20,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import name_problem, same_name_key
 from toft.core.scoped_paths import relative_parts
 from toft.dispatch import Outcome, Request
-from toft.storage import scopes
+from toft.storage import env_files, scopes
 from toft.storage.projects import (
     GIT_READS,
     GIT_SAFE,
@@ -32,6 +32,7 @@ from toft.storage.projects import (
     git_variables,
     refuse_config_commands,
 )
+from toft.storage.template import ENV_FILE
 
 FILE_MAX = 5_000_000  # bytes of one file; one that a person wrote has far fewer
 TOTAL_MAX = 20_000_000
@@ -42,7 +43,6 @@ GIT_FOLDER = ".git"
 
 _ENTRY = re.compile(r"(?P<mode>\d+) (?P<type>\w+) (?P<oid>[0-9a-f]+) +(?P<size>\d+|-|BAD)\t")
 _LFS = "version https://git-lfs.github.com/spec/"
-_ENV = re.compile(r"\.env(?:\.(?!example\Z|sample\Z|template\Z).*)?", re.IGNORECASE)
 
 
 PROGRAM = "100755"  # the mode of a file git marks as executable
@@ -68,7 +68,7 @@ class Entry:
             return "a link"
         if rest and top in DATA and name != KEEP:
             return f"data: the project's {top}/ stays"
-        if _ENV.fullmatch(name):
+        if ENV_FILE.fullmatch(name):
             return "it holds this machine's settings and secrets"
         why = next(filter(None, map(name_problem, self.path.split("/"))), None)
         if why is not None:
@@ -91,16 +91,20 @@ class ReadSource(ProjectHandler):
         row = self.project(p.scope)
         git = git_command()
         root = scopes.checked_folder(self.tenant, row.name)
+        if not root.is_dir():
+            raise scopes.folder_missing(row.name)
         env = git_variables(self.tenant, row, root)
         # it reads objects and enters no submodule, so what those name can't run
         refuse_config_commands(git, root, env, row.name, submodules=False)
         commit = (git_output(git, root, env, "rev-parse", "--verify", "-q", "HEAD") or "").strip()
         if not commit:
+            found, _ = env_files.asked(self.tenant, row)
             raise HandlerError(
                 ErrorCategory.CONFLICT,
                 "NO_COMMIT",
                 "the project has no commit, and only what is committed is its source",
-                f"Commit it first: toft storage git {row.name} add . , then toft storage git "
+                f"{env_files.before_adding(row, found)}Add the files that belong to it, by name: "
+                f"toft storage git {row.name} add FILE , then commit them: toft storage git "
                 f'{row.name} -- commit -m "..."',
             )
         entries = list(_entries(git, root, env, commit))

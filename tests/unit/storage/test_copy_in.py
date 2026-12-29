@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shutil
 import stat
 import sys
 from collections.abc import Iterator
@@ -666,3 +667,49 @@ def test_a_source_under_the_home_folder_is_named_with_the_home_folder_hidden(
     monkeypatch.setattr(os, "open", held)
     e = err(copy(d, drop / "a.csv"), "RESOURCE_BUSY")
     assert "ann" not in e.message and str(Path("~") / "Downloads" / "a.csv") in e.message
+
+
+# -- a repository, which a copy leaves out ---------------------------------------------------------
+
+
+def test_a_copy_says_that_it_left_a_repository_out_and_names_the_way_to_take_it_over(
+    d, work, outside
+):
+    for given in ({"dry_run": True}, {}):
+        result = copy(d, outside, **given)
+        (left,) = result.warnings
+        assert left.code == "REPOSITORY_LEFT_OUT" and "drop" in left.message
+        assert "toft storage create drop --kind project" in left.hint
+        assert "clone" in left.hint and "tenants/acme/files/drop" in left.hint.replace("\\", "/")
+    assert ok(result)["files"] == 3 and not (work / "drop/.git").exists()
+
+
+def test_a_repository_deeper_in_the_folder_is_named_too(d, work, outside):
+    (outside / ".git").rename(outside / "raw/.git")
+    (left,) = copy(d, outside).warnings
+    assert "raw" in left.message
+    # it is the repository, and not the folder around it, that can be cloned
+    assert "toft storage create raw --kind project" in left.hint and "acme/files/raw" in (
+        left.hint.replace("\\", "/")
+    )
+
+
+def test_of_several_repositories_in_a_folder_one_shows_the_way(d, work, outside):
+    (outside / ".git").rename(outside / "raw/.git")
+    shutil.copytree(outside / "raw", outside / "Second One")
+    (left,) = copy(d, outside).warnings
+    assert "raw" in left.message and "Second One" in left.message
+    assert "Each" in left.hint and "For Second One, clone it" in left.hint
+    assert "toft storage create second-one --kind project" in left.hint
+
+
+def test_a_copy_without_a_repository_and_a_move_with_one_say_nothing_of_it(d, work, outside):
+    assert not copy(d, outside / "raw").warnings
+    result = copy(d, outside, path="moved", mode="move")
+    assert "REPOSITORY_LEFT_OUT" not in {w.code for w in result.warnings}
+    assert (work / "moved/.git/HEAD").is_file()
+
+
+def test_the_help_of_create_says_how_to_go_on_with_a_project_that_exists():
+    (create,) = [h for h in STORAGE.handlers if h.name == "storage.create"]
+    assert "clone" in create.__doc__ and "--kind project" in create.__doc__

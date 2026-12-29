@@ -393,7 +393,9 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   built, becomes `UNEXPECTED_ERROR`, which names the exception's type only: its message can
   hold a connection string or a bound value. So does an `Outcome` that cannot become a
   result (a status it does not know). What the computer refuses is no bug: `PATH_TOO_LONG`,
-  `DISK_FULL`, or `RESOURCE_BUSY` for a file that another program holds.
+  `DISK_FULL`, or `RESOURCE_BUSY` for a file that another program holds. Nor is a package that
+  is installed and does not load, as a file of it is gone: `PACKAGE_DAMAGED`, with the command that
+  puts it back.
 - **Runtime operations.** A `runs_in="runtime"` operation has its params built and its run
   recorded like any call, then goes to the executor instead of to its handler. The one
   module whose spec sets `executor` provides it, built on the first runtime call and closed
