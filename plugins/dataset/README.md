@@ -132,8 +132,8 @@ toft dataset restore TRASH_ID
 - **Levels.** A table has its lake's level. Rows stricter than the lake are
   `CLASSIFICATION_BLOCKED` unless the call passes `allow_classification`, recorded in the
   report as `classification_override`.
-- **Links.** A link or junction in a lake is no table (`TABLE_IS_LINK`): `tables` and SQL
-  leave it out with a `TABLE_SKIPPED` warning, and the doctor names it.
+- **Links.** A link or junction in a lake is no table (`TABLE_IS_LINK`): `tables`, and SQL that
+  names it, leave it out with a `TABLE_SKIPPED` warning, and the doctor names it.
 - **Errors.** deltalake's own messages never reach a result, as they can hold values. A failed
   write is `TABLE_NOT_WRITTEN`, naming the exception's type, or what refused it: a rule that
   another tool gave the table (a CHECK), or its property `delta.appendOnly`. A table whose files
@@ -209,8 +209,8 @@ toft dataset fetch-all sales.orders@2        # an older one may still be whole
 - **What goes on.** An overwrite reads no data file, and nor does an append to a table with no
   contract, so they still go through; and so do `show`, `history`, `annotate` and other tables. A
   read needs only its own version's files.
-- **With `sql=`,** a table with a file missing, or of another size, is left out with a
-  `TABLE_SKIPPED` warning. Any other damage fails the query that reads the file, not one that
+- **With `sql=`,** a table that the query names, with a file missing or of another size, is left
+  out with a `TABLE_SKIPPED` warning. Any other damage fails the query that reads the file, not one that
   reads other tables or whose filter leaves the file out.
 - **What is not seen.** A file changed in place, its size kept, is found out only by a read of the
   changed part: a check of `not_null` can pass, as Delta's log answers it. Values
@@ -347,11 +347,14 @@ there. PowerShell 7 (`pwsh`) and bash take the line above as it is.
   before the query runs, so nothing in it can change them (`toft.core.sql`).
 - **The level is the strictest lake's.** A query can read every active lake, so its rows are
   as strict as the strictest one, even for `SELECT 1`; the report names that lake
-  (`strictest_lake`) and each view's table and the version it read (`versions`). Writing
+  (`strictest_lake`) and the version read of each table that the query names (`versions`). Writing
   them into a laxer lake (`--to`) is `CLASSIFICATION_BLOCKED` unless the call passes
   `allow_classification`; as a job's step, it is refused while the job is planned.
-- **A table that cannot be read** is left out of the views with a `TABLE_SKIPPED` warning
-  naming it and its error's code or type.
+- **Only the tables that a query names are opened,** some 10 ms each, however many the lakes
+  hold. A query that lists the tables (`SHOW TABLES`, `information_schema`, `duckdb_views()`), or
+  names one in a text (`query_table('sales.orders')`), opens every one: 3 s for 300 tables.
+- **A table that cannot be read** is no view: a query that names it says `NO_SUCH_TABLE`, with a
+  `TABLE_SKIPPED` warning that has its error's code or type. Other queries don't look at it.
 - **What `SHOW TABLES` lists.** Each view reads the table's Arrow data, which DuckDB keeps
   under a name of its own in its `temp` catalog (`__lake_0`, `__lake_1`, ...): `SHOW TABLES`
   and `information_schema.tables` list those names, and the views under their lakes'

@@ -211,7 +211,8 @@ def test_what_the_read_warns_of_is_told_and_so_is_a_temp_scope_that_stays(t, out
 
     with monkeypatch.context() as m:
         m.setattr(ScopedPath, "rmdir", busy)
-        done = ok(download(t, None, sql="SELECT count(*) AS n FROM sales.orders"))
+        views = "(SELECT count(*) AS views FROM duckdb_views())"  # for which every table is opened
+        done = ok(download(t, None, sql=f"SELECT count(*) AS n FROM sales.orders, {views}"))
     codes = [warning.code for warning in done.warnings]
     assert codes == ["TABLE_SKIPPED", "TEMP_NOT_REMOVED", "TEMP_NOT_REMOVED"]
     assert pq.read_table(out / "orders.parquet").to_pylist() == [{"n": 2}]
