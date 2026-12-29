@@ -159,24 +159,27 @@ def test_each_word_of_a_command_comes_as_it_was_given(checkout, tmp_path, script
 
 
 @pytest.mark.skipif(not WINDOWS, reason="Windows' own")
-@pytest.mark.parametrize("fails", [True, False])
-def test_a_window_of_its_own_waits_when_something_failed(checkout, tmp_path, fails):
+@pytest.mark.parametrize("ends", [2, 0, 130], ids=["no toft", "well", "by Ctrl-C"])
+def test_a_window_of_its_own_waits_when_something_failed(checkout, tmp_path, ends):
     """A double click on it: its window would close before anybody could read why. Explorer starts
-    it so, with a blank at the end; what a person typed, or a program started, waits for nobody."""
-    here = checkout("my toft (new)", installed=not fails)
+    it so, with a blank at the end; what a person typed, or a program started, waits for nobody. Who
+    pressed Ctrl-C wants it to close."""
+    here = checkout("my toft (new)", installed=ends != 2)
     say = here / "run.bat"
-    if not fails:  # a console would stay open: a toft that ends well at once
+    if ends != 2:  # a console would stay open: one that ends so at once
         text = say.read_text(encoding="utf-8")
-        say.write_text(text.replace('"%TOFT%" console%REST%', '"%TOFT%" --version'), "utf-8")
+        assert '"%TOFT%" console%REST%' in text
+        console = '"%TOFT%" --version' if ends == 0 else f"cmd /d /c exit {ends}"
+        say.write_text(text.replace('"%TOFT%" console%REST%', console), "utf-8")
     env = {k: v for k, v in os.environ.items() if k != "TOFT_HOME"}
     how = {"cwd": tmp_path, "env": env, "capture_output": True, "timeout": START_S * 2}
     quick = {"stdin": subprocess.DEVNULL, "creationflags": subprocess.CREATE_NO_WINDOW}
     clicked = subprocess.run(f'cmd.exe /c ""{say}" "', **how, **quick)
     typed = subprocess.run(f'cmd.exe /c ""{say}""', **how, **quick)
-    assert clicked.returncode == typed.returncode == (2 if fails else 0)
+    assert clicked.returncode == typed.returncode == ends
     assert clicked.stderr == typed.stderr
     asks = clicked.stdout.removeprefix(typed.stdout)  # "Press any key", in Windows' language
-    assert bool(asks.strip()) is fails
+    assert bool(asks.strip()) is (ends == 2)
 
 
 @pytest.mark.skipif(not WINDOWS, reason="PowerShell is Windows' own")

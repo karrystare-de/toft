@@ -679,6 +679,18 @@ def test_a_note_that_can_not_be_kept_stops_the_move(d, work, monkeypatch):
 
 
 @on_windows
+@pytest.mark.parametrize("operation", ["storage.rename", "storage.trash"])
+def test_a_move_takes_its_own_note_away_though_a_scanner_looks_at_it(
+    d, work, request, no_time, operation
+):
+    """Each new file is looked at, and nobody else is to find a note of what is over."""
+    looked_at = request.getfixturevalue("scanner")
+    ok(d.dispatch(operation, scope="lk", **({"new": "l2"} if "rename" in operation else {})))
+    assert notes() == [] and no_time.waited > 0
+    assert any(name == "unlink" and "moves" in Path(at).parts for name, at in looked_at)
+
+
+@on_windows
 @pytest.mark.parametrize("its_scope_is_there", [False, True])
 def test_an_open_note_of_a_killed_move_holds_up_no_session(
     create, monkeypatch, no_time, its_scope_is_there

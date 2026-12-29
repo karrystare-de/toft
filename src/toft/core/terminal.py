@@ -92,11 +92,8 @@ def letters_of_pipe(stream: TextIO) -> str | None:
         return None
     import ctypes
 
-    page = ctypes.WinDLL("kernel32").GetConsoleOutputCP()
-    if not page:  # there is no console
-        return None
     try:
-        return codecs.lookup("utf-8" if page == 65001 else f"cp{page}").name
+        return codecs.lookup(f"cp{ctypes.WinDLL('kernel32').GetConsoleOutputCP()}").name
     except LookupError:  # one that Python does not know
         return None
 
