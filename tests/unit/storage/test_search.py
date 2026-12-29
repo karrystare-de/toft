@@ -1,14 +1,20 @@
 """storage.search and reading: any scope reads, lakes and module scopes included; a search finds
 files by name or text, shows matched lines with their numbers, skips files above the size cap
-and never follows a link out of a scope."""
+and never follows a link out of a scope. What can't be opened, named or found is left out and
+named: it ends no search."""
 
 from __future__ import annotations
 
+import errno
 import os
+import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 
+from toft.contracts import Status
+from toft.core.paths import long_form
 from toft.storage import reading
 
 from .conftest import as_, err, ok
@@ -191,3 +197,147 @@ def test_search_skips_rebuildable_folders(d, tree):
         (tree / "work" / skip).mkdir()
         (tree / "work" / skip / "widget.txt").write_bytes(b"widget")
     assert search(d, name="widget")["matches"] == []
+
+
+# -- what can't be opened, named or found ---------------------------------------------------
+
+
+@pytest.fixture
+def held():
+    """Files held open as another program holds them on Windows: `held(path)` shares nothing
+    (Excel's), `held(path, "bytes")` locks what is in it (a database's)."""
+    if sys.platform != "win32":
+        pytest.skip("another system lets everybody read an open file")
+    import _winapi
+    import msvcrt
+
+    let_go = []
+
+    def hold(path, how="file"):
+        if how == "file":
+            handle = _winapi.CreateFile(str(path), _winapi.GENERIC_READ, 0, 0, 3, 0, 0)
+            let_go.append(lambda: _winapi.CloseHandle(handle))
+        else:
+            file = open(path, "r+b")  # noqa: SIM115 - held until the test ends
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 8)
+            let_go.append(file.close)
+
+    yield hold
+    for close in let_go:
+        close()
+
+
+def left(result):
+    """The one warning of a search that went through, and its report."""
+    assert result.status is Status.SUCCESS, result.errors
+    (warning,) = result.warnings
+    assert warning.code == "FILES_LEFT_OUT" and warning.hint
+    return dict(result.report), warning
+
+
+@pytest.mark.parametrize("how", ["file", "bytes"])
+def test_a_file_open_in_another_program_ends_no_search(d, tree, held, how):
+    (tree / "work/a.csv").write_bytes(b"widget, held\n")
+    held(tree / "work/a.csv", how)
+    for scope in ("work", None):
+        report, warning = left(d.dispatch("storage.search", text="widget", scope=scope))
+        assert {m["path"] for m in report["matches"]} == {"raw/Orders.CSV"}
+        assert report["left_out"] == 1
+        assert "work:a.csv (it is open in another program)" in warning.message
+        assert "Close the program" in warning.hint
+    # its name and its size are known all the same
+    assert [m["path"] for m in search(d, name="a.csv")["matches"]] == ["a.csv"]
+
+
+def odd_name(folder, name, *, is_folder=False):
+    """`name` in `folder` as this system keeps it: on Windows by the long form, which changes
+    no name."""
+    place = os.path.join(long_form(folder), name)
+    if is_folder:
+        os.mkdir(place)
+        place = os.path.join(place, "in.txt")
+    with open(place, "wb") as file:
+        file.write(b"widget")
+
+
+@pytest.mark.parametrize(
+    ("name", "is_folder", "why"),
+    [
+        ("run.", False, "ends in a dot"),
+        ("run ", True, "ends in a dot or a space"),
+        ("con", False, "reserved"),
+        ("e\u0301", True, "composed form"),
+        pytest.param(
+            "run_10:28.log", False, "holds a character",
+            marks=pytest.mark.skipif(os.name == "nt", reason="Windows makes no such name"),
+        ),
+    ],
+)  # fmt: skip
+def test_a_name_toft_cant_open_ends_no_search(d, tree, name, is_folder, why):
+    odd_name(tree / "work", name, is_folder=is_folder)
+    for args in ({"text": "widget"}, {"text": "widget", "scope": "work"}, {"name": "*"}):
+        report, warning = left(d.dispatch("storage.search", **args))
+        assert "raw/Orders.CSV" in {m["path"] for m in report["matches"]}
+        assert report["left_out"] == 1
+        assert f"work:{name!r} (its name " in warning.message and why in warning.message
+    result = d.dispatch("storage.entries", scope="work", deep=True)
+    report, warning = left(result)
+    assert [e["path"] for e in report["entries"]] == ["blob.bin", "notes.txt", "raw/Orders.CSV"]
+    assert f"work:{name!r}" in warning.message
+
+
+def test_a_path_past_the_systems_limit_ends_no_search(d, tree, monkeypatch):
+    """Windows' default (long paths off): what lies past 260 letters is `not there`."""
+    (tree / "work/raw/deep.txt").write_bytes(b"widget")
+    look = os.stat
+
+    def stat(path, *args, **kw):
+        if os.fspath(path).endswith("deep.txt"):
+            exc = OSError(errno.ENAMETOOLONG, "File name too long", os.fspath(path))
+            raise exc
+        return look(path, *args, **kw)
+
+    with monkeypatch.context() as m:
+        m.setattr(reading, "os", SimpleNamespace(**{**vars(os), "stat": stat}))
+        report, warning = left(d.dispatch("storage.search", name="*", scope="work"))
+        entries = ok(d.dispatch("storage.entries", scope="work", deep=True))["entries"]
+    assert [m["path"] for m in report["matches"]] == ["blob.bin", "notes.txt", "raw/Orders.CSV"]
+    assert "work:raw/deep.txt (its path is longer than the system allows)" in warning.message
+    assert "260" in warning.hint
+    assert [e["path"] for e in entries] == ["blob.bin", "notes.txt", "raw/Orders.CSV"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a mode shuts nobody out on Windows")
+@pytest.mark.parametrize("place", ["work/raw", "work/notes.txt", "erp"])
+def test_what_nobody_may_read_ends_no_search(d, tree, place):
+    if os.geteuid() == 0:
+        pytest.skip("root may read everything")
+    (tree / place).chmod(0)
+    try:
+        report, warning = left(d.dispatch("storage.search", text="widget"))
+    finally:
+        (tree / place).chmod(0o700)
+    assert "you have no right to read it" in warning.message
+    assert report["left_out"] == 1
+    assert bool(report["matches"]) == (place != "work/raw")
+
+
+def test_a_warning_counts_all_that_was_left_out_and_names_the_first_few(d, tree):
+    for n in range(5):
+        odd_name(tree / "work", f"{n}.")
+    report, warning = left(d.dispatch("storage.search", name="*", scope="work"))
+    assert report["left_out"] == 5
+    assert warning.message.startswith("5 files or folders were left out: work:'0.' (its name")
+    assert "work:'2.'" in warning.message and "work:'3.'" not in warning.message
+    assert warning.message.endswith("and 2 more")
+    assert warning.hint.count("Rename what has such a name") == 1  # said once for all
+
+
+def test_a_deep_tree_is_searched_to_its_end(d, tree):
+    folder = tree / "work"
+    for _ in range(40):
+        folder = folder / "d"
+        folder.mkdir()
+    (folder / "end.txt").write_bytes(b"widget")
+    (found,) = search(d, name="end.txt")["matches"]
+    assert found["path"] == "d/" * 40 + "end.txt"

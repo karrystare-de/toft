@@ -323,14 +323,17 @@ finds `Đối soát`). It shows up to 5 lines of each file, with their numbers; 
 searched for text (`skipped_large`), nor a binary one (`skipped_binary`). `--newer-than`,
 `--older-than`, `--min-bytes` and `--max-bytes` narrow it; `--limit` (200) caps the matches
 and `truncated` says when it did. A search never enters a folder link or junction, and reads
-a file link only when it stays in its scope (`skipped_links` counts the rest). It skips
+a file link only when it stays in its scope (`skipped_links` counts the rest). A file or folder
+that can't be opened ends no search: one that is open in Excel, `run_10:28.log` on Linux, one you
+have no right to, or whose path is longer than the system allows. It is left out (`left_out`), and
+the warning `FILES_LEFT_OUT` names the first three with why. It skips
 `.git`, `.venv`, `node_modules` and `__pycache__`. A search of every scope leaves out
 runtimes and the store; naming one searches it. A temp scope is `TEMP_MANAGED`.
 
 `storage.entries` is hidden: the shell's Tab asks it for the paths in one folder of a scope
 that start with what is typed, 200 at most (`truncated` says when there are more). A folder's
 path ends in `/`. A link that leaves the scope is left out, and so is a dotted name until its
-dot is typed.
+dot is typed. What can't be opened by its name is left out with the same warning as in a search.
 
 ## Looking through a scope
 

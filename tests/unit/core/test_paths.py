@@ -217,6 +217,22 @@ def test_a_file_that_is_never_let_go_is_refused_after_a_while(monkeypatch):
     assert len(tries) == 1
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' locks")
+def test_bytes_that_another_program_locked_are_a_held_file(tmp_path):
+    """A read of an open file is refused without a name and without Windows' own number."""
+    import msvcrt
+
+    (tmp_path / "a.db").write_bytes(b"rows")
+    with open(tmp_path / "a.db", "r+b") as theirs, open(tmp_path / "a.db", "rb") as ours:
+        msvcrt.locking(theirs.fileno(), msvcrt.LK_NBLCK, 4)
+        with pytest.raises(PermissionError) as refused:
+            ours.read()
+        assert paths.held_open(refused.value)
+    # toft's own refusals, and one that names a file that nobody holds, are none
+    assert not paths.held_open(PermissionError(13, "it leads somewhere else"))
+    assert not paths.held_open(PermissionError(13, "Permission denied", str(tmp_path / "a.db")))
+
+
 @pytest.mark.parametrize("error", [PermissionError(13, "no"), FileNotFoundError(2, "gone")])
 def test_any_other_refusal_is_told_at_once(error):
     tries: list[int] = []

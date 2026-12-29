@@ -129,12 +129,17 @@ def held_open(exc: BaseException) -> bool:
     """Whether `exc` is Windows refusing a file another program holds open: a sharing or a
     lock violation (Excel holds a file it shows with no sharing). Python's open() reports
     those as errno 13 alone, as it reports access denied, so a PermissionError without its
-    Windows error that names a file asks Windows again, opening the file for reading."""
+    Windows error that names a file asks Windows again, opening the file for reading. One in the
+    system's own words that names none is of a file that is open already: Windows refuses to read
+    or write there only what another program has locked (a database its bytes)."""
     if not isinstance(exc, PermissionError):
         return False
     winerror = getattr(exc, "winerror", None)
-    if winerror is None and sys.platform == "win32" and isinstance(exc.filename, str):
-        winerror = _open_error(exc.filename)
+    if winerror is None and sys.platform == "win32":
+        if exc.filename is None:
+            return exc.args == (errno.EACCES, os.strerror(errno.EACCES))
+        if isinstance(exc.filename, str | os.PathLike):
+            winerror = _open_error(os.fspath(exc.filename))
     return winerror in WIN_HELD_OPEN
 
 

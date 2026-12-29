@@ -1583,7 +1583,9 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
 - `write_staged` (hidden, for main: a part of the files a job staged; see
   "`storage.write_staged`");
 - `path` (resolve for reading; `write=True` only for the owner: a module for its own scope,
-  the user for every scope no module owns), `search`;
+  the user for every scope no module owns), `search`. A file or folder that can't be opened,
+  named or found ends no search and no list of `entries`: it is left out, counted (`left_out`)
+  and named, the first three of them, with why (`FILES_LEFT_OUT`) *(2026-12-29, ticket 99)*;
 - `copy_in` (from another scope or an outside path into a scope; see "Files from outside
   toft");
 - `approve_secrets`, `run`, `uv` and the Makefile operations (see "Projects");
