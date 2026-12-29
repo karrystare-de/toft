@@ -1126,6 +1126,13 @@ with a child run for each read and write (`toft runs show`).
   The run may make those calls and no other (`NOT_GRANTED`). What is saved, renamed or set
   meanwhile changes nothing it does. When a source's rows turn out at another level than the
   plan had, they are not written (`LEVEL_NOT_PLANNED`): run it again.
+- **It reads one version of each table** *(2026-12-30, ticket 99)*. When several steps read a lake
+  table, a `slice(from_=...)` among them, each reads the version that was the newest as the run
+  began, whoever writes to it meanwhile; `read` in the report's `steps` says which. Two exceptions:
+  a step that names a version (`sales.orders@3`) reads that, and one after a write of this run's own
+  reads what was written. If somebody else writes to the table then, two such steps can read
+  two versions, and the later one warns (`TWO_VERSIONS_READ`). A version that a vacuum took before
+  the last step read it ends the run: run it again.
 - **`toft runtimes explain pipeline.run`** shows that plan, by names and never values, and runs
   nothing.
 - **What main can know is refused before the first step,** so nothing is written: a lake, a table

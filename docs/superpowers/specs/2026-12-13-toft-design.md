@@ -8303,6 +8303,13 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
     were then, whatever is saved, renamed or set meanwhile.
   - **What main can know refuses a real run before its first step:** a table or a lake that is
     not there (or the version of one, `sales.orders@99`), and rows too strict for their lake. So a
+    *(2026-12-30, ticket 99)* And the version of each lake table that several steps read, a
+    `slice` with `from_` too: the plan asks for the newest once (`dataset.newest`) and names it in
+    each of their calls (`sales.orders@7`), so a write meanwhile gives no run two halves that don't
+    fit. A step that names a version has that one. After a write of the run's own to the table a
+    step reads what it wrote, whose number no plan can know: when two such steps still read two
+    versions, the later one says so (`TWO_VERSIONS_READ`). One that is gone by the later step
+    (a vacuum) ends the run, and the hint says that a new run takes the newest there is then.
     step can't read a table that an earlier step of the same run makes, and takes that step's rows
     instead. A dry run is for finding all that is wrong, so there it is that step's finding. As
     a job it can't find it again, as what the step's operation would ask was never planned past the
