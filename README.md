@@ -150,8 +150,8 @@ toft today
 
 - **Help.** `toft` alone lists all there is. In a notebook, `s.db.fetch_all?` shows the same help.
 - **An error** has a code, such as `TABLE_NOT_FOUND`, and says what to do in its line `hint:`.
-- **`@last`** is the last thing you made or looked at, and `@last-run` the last run. In PowerShell
-  put them in quotes: `'@last'`.
+- **`@last`** is the last thing you made or looked at, and `@last-run` the last run. PowerShell needs
+  the quotes in `'@last'`: it reads the word without them as something of its own.
 - **For a script,** `--json` prints the whole result, and the exit code says what kind of error it
   was ([the command line](src/toft/cli/README.md)).
 
