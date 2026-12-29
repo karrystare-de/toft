@@ -286,6 +286,29 @@ def test_a_planted_secret_reaches_the_task_and_nothing_else(s, home, project, re
     assert MARKER.encode() not in every_byte(home)  # the project's files and toft's catalogs
 
 
+def test_a_key_that_a_task_or_a_failed_test_prints_is_kept_nowhere(
+    s, home, project, real_tasks, capsys
+):
+    """It has several lines, and they are shown one by one, some behind a mark of the program's."""
+    lines = [f"MIIEvQIB{n}ADANBgkqhkiG9w0Kq3" for n in range(4)]
+    key = "\n".join(["-----BEGIN PRIVATE KEY-----", *lines, "-----END PRIVATE KEY-----"])
+    ok(s.dispatch("vault.edit", name="erp", secret=f"{key}\nüberall-Größe-77\n"))
+    approve(s)
+    code = "import os\nkey = os.environ['API_SECRET']\nprint(key)\n"
+    code += "for line in key.splitlines():\n    print('E    |', line)\nraise SystemExit(key)\n"
+    (project / "probe.py").write_text(code, encoding="utf-8")
+    capsys.readouterr()
+    failed = s.dispatch("storage.run", scope="s", task="probe")
+    err(failed, "TASK_FAILED")
+    shown = capsys.readouterr()
+    assert "E    | <redacted>" in shown.err
+    everything = shown.out + shown.err + text_of(failed) + run_rows(s)
+    s.close()
+    kept = every_byte(home)
+    for part in (*lines, "überall", "berall-Gr", "e-77"):
+        assert part not in everything and part.encode() not in kept, part
+
+
 def test_without_the_vault_a_task_asking_for_secrets_is_not_available(home, project, spawned):
     with Dispatcher(TenantContext.at(home, "acme"), {}, NullRunStore()) as d:
         d.register(STORAGE)

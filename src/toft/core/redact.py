@@ -7,8 +7,10 @@ history or logs).
 - **Values the call was given** (`secrets`: its secret fields' and bind values, and what a
   handler marked secret), as typed and in their URL forms (`%40`, `+`) and decoded forms. A
   value of `REDACT_MIN` characters or more goes wherever it is; a shorter one (an id bound as
-  `7`) only as a whole token, so `7` in `777` stays. The piece of a value goes too that a text
-  shows beside what it left out (`Qz7Kp2mV9xRb...`), as pytest's one line for a failure does.
+  `7`) only as a whole token, so `7` in `777` stays. Each line of a secret
+  that has several is one too, and so is each password in one that is a JSON object (`parts`). The
+  piece of a value goes too that a text shows beside what it left out (`Qz7Kp2mV9xRb...`), as
+  pytest's one line for a failure does.
 - **The value after a secret's name** (`is_secret_name`): `password=x`, `DB_PASSWORD: x`,
   `"client_secret": "x"`, `**Password:** x`, `?sig=x`, `Authorization: Bearer x`, and a bearer
   or basic credential anywhere; to the end of the line when its quote is never closed
@@ -59,6 +61,8 @@ CONNECTION_STRING = "<connection string>"
 # A value shorter than this is redacted only as a whole token: inside longer text it is in
 # every line (an id bound as 7 is in 777).
 REDACT_MIN = 4
+PART_MIN = 8  # a line of a secret that is shorter is any text's (`parts`)
+PARTS_MAX = 65_536  # a longer text is a bound value, and no secret with parts
 MAX_SPAN = 8192  # the most text one pattern takes: what a cut must keep away from
 
 # A secret's name, in any case: these words with anything before them (PGPASSWORD,
@@ -795,13 +799,53 @@ def forms(value: str) -> set[str]:
     return {f for f in found if f}
 
 
+def parts(secret: str) -> set[str]:
+    """What tells `secret` in a text that shows it a part at a time: each line of one that has
+    several (a private key, in a program's output or behind a log's time), and of a JSON object
+    each password, token and key in it, which a program takes out before it prints one. A line
+    shorter than `PART_MIN` (`{`, `yes`, a key's last few letters) may be any text's. None of a
+    text longer than `PARTS_MAX`: that is a bound value, looked for whole."""
+    if len(secret) > PARTS_MAX or _ONE_FORM.fullmatch(secret):
+        return set()
+    lines = [line.strip() for line in secret.splitlines()]
+    found = {line for line in lines if len(line) >= PART_MIN} if len(lines) > 1 else set()
+    for value in _json_secrets(secret):
+        found |= {value, *parts(value)}
+    return found
+
+
+def _json_secrets(text: str) -> Iterator[str]:
+    """The texts in a JSON object or list that their name, or their look, says are secrets."""
+    if text.lstrip()[:1] not in ("{", "["):
+        return
+    try:
+        left = [("", json.loads(text))]
+    except (ValueError, RecursionError):  # it only begins like JSON
+        return
+    while left:
+        name, value = left.pop()
+        if isinstance(value, dict):
+            left += value.items()
+        elif isinstance(value, list):
+            left += [("", one) for one in value]
+        elif not isinstance(value, str) or is_placeholder(value):
+            continue
+        elif is_secret_name(name) or _is_jumble(value):
+            yield value
+
+
+def _all_forms(secrets: Iterable[str]) -> set[str]:
+    """Every text that tells one of `secrets`: its forms, and those of its parts."""
+    return {f for s in secrets if s for told in (s, *parts(s)) for f in forms(told)}
+
+
 class Scrubber:
     """Takes `secrets` (and what looks like one) out of text; built once for a set of values.
     `reach` is how far a replacement can run: text cut anywhere keeps no part of a secret
     once that much on each side of the cut is dropped."""
 
     def __init__(self, secrets: Iterable[str] = ()) -> None:
-        values = {f for s in secrets if s for f in forms(s)}
+        values = _all_forms(secrets)
         self._long = frozenset(v for v in values if len(v) >= REDACT_MIN)
         short = [v for v in values if len(v) < REDACT_MIN]
         self._short_words = frozenset(v for v in short if _WORD.fullmatch(v))
@@ -819,7 +863,7 @@ class Scrubber:
     @staticmethod
     def reach_of(secrets: Iterable[str]) -> int:
         """The `reach` of a scrubber for `secrets`, without building one."""
-        return max([MAX_SPAN, *(len(f) for s in secrets if s for f in forms(s))])
+        return max([MAX_SPAN, *map(len, _all_forms(secrets))])
 
     def scrub(self, text: str, own: tuple[int, int] | None = None) -> str:
         """`text` with every secret replaced. `own`: where a number of toft's own stands in it (the
