@@ -13,7 +13,7 @@ export const SHOWN = ['type', 'kind', 'stage', 'status', 'classification', 'tags
 /** The filters of the list, `artifacts.find`'s params: those typed, and those picked. */
 export const TYPED = ['text', 'name'] as const
 export const PICKED = [
-  'type', 'kind', 'tags', 'level', 'stage', 'status', 'since', 'before', 'date', 'exact', 'unsorted', 'broken',
+  'type', 'kind', 'without_kind', 'tags', 'level', 'stage', 'status', 'since', 'before', 'date', 'exact', 'unsorted', 'broken',
 ] as const
 export const FILTERS = [...TYPED, ...PICKED]
 export type Filters = Record<(typeof FILTERS)[number] | 'sort' | 'columns', string>

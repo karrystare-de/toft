@@ -6,11 +6,13 @@ import type { View } from '../artifacts/shapes'
 import { placeOfView } from '../artifacts/views'
 
 /** The filters of the Knowledge home. */
-export const PICKED = ['kind', 'stage', 'level', 'status', 'tags'] as const
+export const PICKED = ['kind', 'without_kind', 'stage', 'level', 'status', 'tags'] as const
 export const FILTERS = ['title', ...PICKED] as const
 export type Filters = Record<(typeof FILTERS)[number] | 'sort', string>
 
-const ONE = ['kind', 'stage', 'status', 'level'] // of these the list takes one at a time
+/** The kind that one press leaves out: one is made each day. */
+export const DAILY = 'daily log'
+const ONE = ['kind', 'without_kind', 'stage', 'status', 'level'] // of these the list takes one at a time
 const KNOWN = new Set(['type', 'name', 'tags', ...ONE])
 const textOf = (value: unknown): string => (Array.isArray(value) ? value.join(',') : value === null || value === undefined ? '' : String(value))
 
@@ -19,11 +21,12 @@ const textOf = (value: unknown): string => (Array.isArray(value) ? value.join(',
 export function filtersOf({ filter, sort }: Pick<View, 'filter' | 'sort'>, level: string): Filters | null {
   const said = Object.fromEntries(Object.entries(filter).map(([name, value]) => [name, textOf(value)]).filter(([, value]) => value)) as Record<string, string>
   if (said.type !== 'document' || Object.keys(said).some((name) => !KNOWN.has(name)) || ONE.some((name) => said[name]?.includes(','))) return null
+  if (said.without_kind && said.without_kind !== DAILY) return null
   if (sort && sort !== 'name' && sort !== '-updated_at') return null
   // the list reads every level it can when none is picked; a view that names none reads its own
   const of = said.level === 'all' || level === 'personal' ? '' : said.level ?? 'tenant'
   return {
-    title: said.name ?? '', kind: said.kind ?? '', stage: said.stage ?? '', level: of,
+    title: said.name ?? '', kind: said.kind ?? '', without_kind: said.without_kind ?? '', stage: said.stage ?? '', level: of,
     status: said.status === 'active' ? '' : said.status ?? '', tags: said.tags ?? '', sort: sort === 'name' ? 'title' : '',
   }
 }

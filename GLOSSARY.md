@@ -207,8 +207,8 @@ A value, or a list of values, that a pipeline's expressions and SQL read by its 
 _Avoid_: parameter, placeholder
 
 **Date word**:
-A word that stands for a day in a pipeline: `@today`, `@yesterday`, `@today-7`, `@month`,
-`@last-month`. All those of a run count from one day, the day of the run, which run history keeps.
+A word that stands for a day in a pipeline, or as the value of a query's bind: `@today`, `@yesterday`,
+`@today-7`, `@month`, `@last-month`. All those of a run count from one day, the day of the run, which run history keeps.
 With one `@` more (`@@today`) it is that text.
 `@last` and `@last-run` are other words: they stand for a name.
 _Avoid_: macro, date placeholder, relative date, dynamic date
@@ -313,7 +313,7 @@ that day.
 _Avoid_: follow-up, reminder, nudge
 
 **Seen**:
-What the owner says of failures from before the last three days, so that Today stops showing them.
+What the owner says of a failure, so that Today stops showing and counting it. Run history keeps it.
 _Avoid_: acknowledged, dismissed, resolved (the failure may still be there)
 
 **Draft**:

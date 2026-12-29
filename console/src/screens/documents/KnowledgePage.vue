@@ -40,7 +40,7 @@ import KnowledgeTexts from './KnowledgeTexts.vue'
 import NewDocument from './NewDocument.vue'
 import { type Found, type Line, titleOf } from './shapes'
 import UsedCard from './UsedCard.vue'
-import { FILTERS, filtersOf, PICKED, shows, viewOf, whyNoView } from './views'
+import { DAILY, FILTERS, filtersOf, PICKED, shows, viewOf, whyNoView } from './views'
 import { useDocumentWords } from './words'
 
 const props = defineProps<{ level: string }>()
@@ -48,7 +48,10 @@ const name = computed(() => visible(labelOf(props.level)))
 const inTenant = computed(() => props.level !== 'personal')
 const words = useDocumentWords(props.level)
 
-const { filters, pick, clear, one, typing } = useFilters([...PICKED, 'sort'] as const, ['title'])
+const { filters: picked, pick, clear, one, typing } = useFilters([...PICKED, 'sort'] as const, ['title'])
+/** A kind that is picked is the one that shows, whether it is left out of the others or not. */
+const filters = computed(() => ({ ...picked.value, without_kind: picked.value.kind ? '' : picked.value.without_kind }))
+const toggleDaily = () => void pick(filters.value.without_kind ? { without_kind: '' } : { kind: '', without_kind: DAILY })
 const filtered = computed(() => FILTERS.some((filter) => filters.value[filter]))
 const narrowed = computed(() => FILTERS.some((filter) => filter !== 'level' && filters.value[filter]))
 const isTrash = computed(() => filters.value.status === 'trashed')
@@ -79,7 +82,7 @@ useKept('whole', whole)
 const DOCUMENTS = { type: 'document', level: 'all' }
 /** What the counts can answer: those of the trash, and of a title, are not theirs. */
 const counted = computed(() => !filters.value.status && !filters.value.title)
-const narrow = computed(() => ({ ...DOCUMENTS, kind: filters.value.kind, stage: filters.value.stage, tags: filters.value.tags, level: filters.value.level || 'all' }))
+const narrow = computed(() => ({ ...DOCUMENTS, kind: filters.value.kind, without_kind: filters.value.without_kind, stage: filters.value.stage, tags: filters.value.tags, level: filters.value.level || 'all' }))
 usePoll({
   ask: async (signal) => (counted.value ? await askCounts(props.level, narrow.value, signal) : []),
   got: (answer) => { counts.value = answer },
@@ -148,8 +151,9 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
       :view-now="() => viewOf(filters)" :why-not="whyNoView(filters)" @pick="(view) => pick(filtersOf(view, level) ?? {})"
     />
     <div class="with-aside">
-      <PageFilters :on="[filters.kind, filters.stage, filters.level, filters.tags]">
+      <PageFilters :on="[filters.kind, filters.without_kind, filters.stage, filters.level, filters.tags]">
         <ChoiceRow v-model="kind" name="Kind" act="kind" :choices="kinds" />
+        <div><KeyButton alike look="chip" small :on="!!filters.without_kind" @press="toggleDaily">Without daily logs</KeyButton></div>
         <ChoiceRow v-model="stage" name="Stage" act="stage" :choices="stages" />
         <ChoiceRow v-if="inTenant" v-model="ofLevel" name="Level" act="level" :choices="levels" />
         <TagChips :tags="tags" />

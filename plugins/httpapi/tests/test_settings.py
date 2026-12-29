@@ -5,16 +5,17 @@ from __future__ import annotations
 
 import pytest
 
-from toft.testing import failed, ok
+from toft.testing import failed, ok, older_settings
 from toft.testing import http_answer as answer
 
-from .conftest import SECRET, add_http
+from .conftest import BASE, SECRET, add_http
 
 HTTPS = "https://api.test/base"
 
 
 def refused(s, server, settings: dict, secret: str | None = None, code="SETTINGS_INVALID"):
-    add_http(s, "api", secret=secret, **settings)
+    add_http(s, "api", secret=secret)
+    older_settings(s, "api", {"base_url": BASE, **settings})
     error = failed(s.dispatch("httpapi.fetch_all", profile="api", path="/o"), code)
     assert "toft vault edit api " in error.hint and server.sent == []
     failed(s.dispatch("httpapi.probe", profile="api"), code)

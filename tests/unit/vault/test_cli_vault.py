@@ -138,9 +138,9 @@ def test_platform_and_profile_names_complete_with_last(secrets, monkeypatch, run
     ops = complete("vault", "")
     every = [
         *("add", "archive", "copy", "doctor", "edit"),
-        *("export", "import", "list", "show", "test"),
+        *("export", "import", "list", "platforms", "show", "test"),
     ]
-    assert ops == every  # the answers and vault.platforms are hidden
+    assert ops == every  # the answers are hidden
     code, out, err = run("vault", "show", "@last", "--json")
     assert code == 0, out + err
     assert json.loads(out)["report"]["name"] == "warehouse"

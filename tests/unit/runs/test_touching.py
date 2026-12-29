@@ -265,7 +265,7 @@ def older(home, s) -> Iterator[Session]:
     with closing(sqlite3.connect(home / "tenants/acme/catalogs/runs.sqlite")) as con:
         con.executescript(
             "DROP TRIGGER runs_touched_new; DROP TRIGGER runs_touched_ended; "
-            "DROP TABLE touched; PRAGMA user_version = 7;"
+            "DROP TABLE touched; ALTER TABLE runs DROP COLUMN typed; PRAGMA user_version = 7;"
         )
     with Session("acme") as again:
         yield again

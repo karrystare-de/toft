@@ -12,7 +12,7 @@ afterwards."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Self
@@ -21,12 +21,15 @@ from toft.core.ages import stamp
 from toft.core.catalog import Catalog
 from toft_day import clock
 
-SPAN = timedelta(days=3)  # failures of so long always show
+SPAN = timedelta(days=3)  # failures of so long show, until they were seen
 MARGIN = timedelta(minutes=1)  # one that ended as the list was read may have been written after it
 SEEN_KEPT = timedelta(days=365)
 # what these refuse is told where it is asked for, and changes nothing: no failure to look at. The
 # columns of a table are asked for by a page itself, at its first dot, and the list says why not
 OWN = ["day.seen", "day.tick", "day.undo", "day.week_finish", "db.load_columns"]
+# what `runs.failures` leaves out for the day and for a week: that, and what a person typed and was
+# refused before anything ran
+NO_FAILURE: dict[str, Any] = {"but_refused": OWN, "refusals": False}
 
 MIGRATIONS = (
     """
@@ -124,18 +127,17 @@ class Window:
 
     def asks(self) -> dict[str, Any]:
         """What `runs.failures` is asked with for them."""
-        return {"since": self.since, "but": list(self.but), "but_refused": OWN}
+        return {"since": self.since, "but": list(self.but), **NO_FAILURE}
 
 
-def window(looked: Looked | None, seen: Mapping[str, str], now: datetime) -> Window:
-    """`seen`: the runs that were seen, each with when it ended."""
+def window(looked: Looked | None, seen: tuple[str, ...], now: datetime) -> Window:
+    """`seen`: the runs that were seen."""
     early = stamp(now - SPAN)
     back = looked and (looked.back_to or looked.at)
     if not back or back >= early:
         back = None
     since = early if back is None else stamp(datetime.fromisoformat(back) - MARGIN)
-    but = tuple(run_id for run_id, ended in seen.items() if ended < early)
-    return Window(since=since, early=early, back_to=back, but=but)
+    return Window(since=since, early=early, back_to=back, but=seen)
 
 
 class DayCatalog(Catalog):
@@ -153,8 +155,8 @@ class DayCatalog(Catalog):
         return self.one("SELECT at, back_to FROM looked", row=Looked)
 
     def window(self, now: datetime) -> Window:
-        rows = self.query("SELECT run_id, ended_at FROM seen")
-        return window(self.looked(), {row["run_id"]: row["ended_at"] for row in rows}, now)
+        rows = self.query("SELECT run_id FROM seen")
+        return window(self.looked(), tuple(row["run_id"] for row in rows), now)
 
     def look(self, at: str, back_to: str | None) -> None:
         """Keep that the owner looked then: never an earlier moment than the last one."""
@@ -192,12 +194,13 @@ class DayCatalog(Catalog):
 
     def unsee(self, change: ChangeRow) -> None:
         """Put back what `change` replaced. A look since then stays, and the window goes back as
-        far as either says."""
+        far as either says: to the look before a time away, when `change` ended one."""
         self.execute("DELETE FROM seen WHERE by_run = ?", (change.run_id,))
         self.execute("DELETE FROM changes WHERE run_id = ?", (change.run_id,))
         looked = self.looked()
         back = [one for one in (change.back_to, looked and looked.back_to) if one]
-        if change.at is not None and not back:
+        away = stamp(datetime.fromisoformat(change.made_at) - SPAN)
+        if change.at is not None and change.at < away and not back:
             back = [change.at]
         self.execute("UPDATE looked SET back_to = ?", (min(back, default=None),))
 

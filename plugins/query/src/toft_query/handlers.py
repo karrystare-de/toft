@@ -17,8 +17,10 @@ from collections.abc import Iterator
 from typing import Any, ClassVar
 
 from toft.contracts import Issue
+from toft.core.days import DATE_NAMES, DATES
 from toft.core.diff import TextDiff, text_diff
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import has_date_word
 from toft.core.personal import LevelName, from_tenant
 from toft.core.search import INDEX_STALE, check_limit, search_words
 from toft.core.sql_text import bind_names, match_binds, refuse_other_platform
@@ -326,6 +328,8 @@ class QueryFetch(QueryHandler):
 
     params_cls = FetchParams
     history_keys = ("query", "id", "rev", "engine")
+    tables = {"dates": DATES}
+    result_names = DATE_NAMES
     operation: ClassVar[str]  # db's verb
     verb: ClassVar[type[FetchOne] | type[FetchMany] | type[FetchAll]]
 
@@ -346,6 +350,8 @@ class QueryFetch(QueryHandler):
             bind_names(sql, engine), p.binds, platform=engine, of=f"the query `{name}`"
         )
         options = {option: getattr(p, option) for option, *_ in cls.verb.own_fields()}
+        if has_date_word(p.binds):  # db works it out, and says so in its report
+            options["today"] = p.today
         return {"profile": p.profile, "sql": sql, "binds": binds, **options}
 
     def call(self, request: Request) -> tuple[QueryAt, dict[str, Any]]:

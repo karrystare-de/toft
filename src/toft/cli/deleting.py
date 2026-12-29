@@ -5,9 +5,11 @@ about, and `--confirm` says yes beforehand. The operation says that it deletes
 Its dry run comes first. What that refuses is refused, with no question; what it would delete is
 shown; and it runs once more after the yes, so that what goes is what the person was shown.
 
-Who has a terminal is asked, and that is also a script that a person starts in one (`run.bat`) and
-a CI step or a tmux that has one of its own: those say `--confirm`. Nobody else is: a pipe, and a
-command that runs where nobody sees its console (Task Scheduler gives it one, where a question
+Who has a terminal is asked, and that is also a script that a person starts in one (`run.bat`), a
+CI step or a tmux that has one of its own, and a task whose window Task Scheduler shows on the
+desktop: those say `--confirm`. Such a window may be a person's shell, and without the question it
+would just delete; a script waits there, and loses nothing. Nobody else is asked: a pipe, and a
+command that runs where nobody sees its console (a task that runs hidden has one, where a question
 would wait for ever). Nor is Python, a job or the console, which make their calls without the
 command line."""
 

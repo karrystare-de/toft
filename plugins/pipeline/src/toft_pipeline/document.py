@@ -24,6 +24,7 @@ import hashlib
 import heapq
 import json
 import math
+import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -36,7 +37,8 @@ from toft.core.config import fix_hint, matches_type, mismatch
 from toft.core.dsl import VariableKind
 from toft.core.errors import HandlerError, did_you_mean
 from toft.core.names import is_reserved
-from toft.core.params import MAX_NESTING, Params, nested_too_deep
+from toft.core.params import MAX_NESTING, Params, nested_too_deep, sanitize
+from toft.core.redact import redact
 from toft.dispatch.given_names import GivenName, named_by
 from toft_pipeline._common import (
     MAX_DOCUMENT_BYTES,
@@ -58,6 +60,9 @@ PIPELINE_SCHEMA_VERSION = 2  # the newest that this toft reads: with dates as wo
 _WITHOUT_DATES = 1  # any other document is of this one, so it stays the one an older toft reads
 MAX_DIGITS = 38  # a whole number's: DuckDB's widest decimal, so no column holds more
 _SHOWN_STEPS = 5  # of a cycle, in a message
+_LONGEST = 200  # characters of an arg, in a pipeline's text
+_CUT = "…"
+_HIDDEN = re.compile(r'"(?:<redacted>|<\d+ (?:values?|not recorded)>)"')  # `sanitize`'s marks
 _SHAPE = (
     f"A pipeline document is an object with schema_version ({PIPELINE_SCHEMA_VERSION}), name "
     "and steps, and may have description, vars and runtime. Each step has an op, and may have "
@@ -160,6 +165,18 @@ class Step(_AsJson):
         """The kind of the variable it makes, by its name; nothing in it for one that makes none.
         A constant that no variable may hold is refused."""
         return kinds_made(self)
+
+    def told(self) -> str:
+        """Its args as a person reads them: `expr="amount > 5"`. What a bind, a `var` or a rule
+        holds, or an API is sent, is an ellipsis (of its `params` the names show), and so is what
+        looks like a secret; a long text is cut."""
+        try:
+            kept = sanitize(self.read, redact) if self.op in OPS else None
+        except HandlerError:
+            kept = None
+        if kept is None:  # a step of another toft: which args it has is told, and nothing of them
+            return ", ".join(f"{name}={_CUT}" for name in self.args)
+        return ", ".join(f"{name}={_in_short(kept[name])}" for name in self.args)
 
     @property
     def output(self) -> str | None:
@@ -438,12 +455,18 @@ class PipelineDocument(_AsJson):
 
     def graph(self) -> list[str]:
         """Each step in a line, as they run, with the name it keeps something under and the steps
-        whose rows it takes. No other arg is in it: it may hold a value."""
-        return [
-            f"{step.id}: {step.op}{'' if step.made is None else f' {step.made.name}'}"
-            f"{f' <- {", ".join(step.inputs)}' if step.inputs else ''}"
-            for step in self.shown_order()
-        ]
+        whose rows it takes. No other arg is in it: a list of pipelines has no room for them."""
+        kept = {step.id: f" {step.made.name}" for step in self.steps if step.made is not None}
+        return [self._line(step, kept.get(step.id, "")) for step in self.shown_order()]
+
+    def told(self) -> list[str]:
+        """`graph`, with each step's args (`Step.told`)."""
+        return [self._line(step, f"({step.told()})") for step in self.shown_order()]
+
+    @staticmethod
+    def _line(step: Step, said: str) -> str:
+        takes = f" <- {', '.join(step.inputs)}" if step.inputs else ""
+        return f"{step.id}: {step.op}{said}{takes}"
 
     # -- whether it may be saved or run ------------------------------------------------------
 
@@ -451,6 +474,14 @@ class PipelineDocument(_AsJson):
         """Refuse a document that may not be saved or run, with INVALID_PIPELINE: see
         `toft_pipeline.validation`."""
         validate(self)
+
+
+def _in_short(value: Any) -> str:
+    """A value that `sanitize` kept, as JSON on one line, with an ellipsis for what it hid. A
+    character that shows as nothing, or turns the text around, is told by its number."""
+    text = _HIDDEN.sub(_CUT, json.dumps(json_value(value), ensure_ascii=False))
+    text = text if len(text) <= _LONGEST else f"{text[:_LONGEST]}{_CUT}"
+    return "".join(char if char.isprintable() else json.dumps(char)[1:-1] for char in text)
 
 
 # a step's fields and a document's, as their JSON names them

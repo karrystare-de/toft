@@ -13,7 +13,7 @@ from toft.core.params import describe as params_of
 RUNS = 10  # runs an artifact's page shows
 MANY = ("ids", "seen", "dry_run")  # what each change to many takes
 FILTERS = (
-    *("type", "kind", "tags", "level", "stage", "since", "before", "date"),
+    *("type", "kind", "without_kind", "tags", "level", "stage", "since", "before", "date"),
     *("name", "exact", "text", "status", "unsorted", "broken"),
 )
 

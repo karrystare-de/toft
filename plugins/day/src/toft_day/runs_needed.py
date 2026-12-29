@@ -22,7 +22,7 @@ class NeedsRunsOfToday(NeedsRuns):
     def needed(self) -> Iterator[str]:
         catalog = DayCatalog.existing(cast(TenantContext, self.context.tenant))
         if catalog is None:
-            shows = window(None, {}, clock.now())
+            shows = window(None, (), clock.now())
         else:
             with catalog:
                 shows = catalog.window(clock.now())

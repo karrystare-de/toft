@@ -156,3 +156,15 @@ def test_a_draft_is_listed_read_and_thrown_away(cli, orders):
     assert code != 0 and f"query typed {made}" in out + err and "--base 1" in out + err
     assert report(cli, "query", "draft", made, "--discard", "--base", "1")["draft"] is False
     assert report(cli, "query", "drafts")["drafts"] == []
+
+
+def test_a_terminal_says_once_which_day_a_date_word_was(cli, orders, local):
+    """A fetch's report shows nowhere, so its days go below the table; a preset's shows."""
+    call = ("orders", "local", "--binds", "region=@today")
+    code, out, err = cli("runs", "preset-save", "day", "query.fetch_all", *call)
+    assert code == 0, out + err
+    for argv in (("query", "fetch-all", *call), ("runs", "preset-run", "day")):
+        code, out, err = cli(*argv)
+        assert code == 0, err
+        said = out + err
+        assert said.count("@today") == 1 and "region" in said, said

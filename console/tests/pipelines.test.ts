@@ -571,6 +571,11 @@ describe('the runs and the revisions', () => {
     expect(page.all('.chip').map((chip) => chip.hasAttribute('aria-current'))).toEqual([false, false, true])
     expect(stepsOf(page)).toHaveLength(3)
   })
+  it('says which id a step had, where one put in before it gave it another', async () => {
+    const taken = { step: 's3', what: 'inputs', before: '["s1"]', after: '["s2"]', was: 's2' }
+    const page = await show(REGIONS, { [pathOf('by_region', 'diff')]: { a: 1, b: 2, changes: [taken, { ...taken, step: 'big', was: null }] } }, '?tab=revisions')
+    expect(page.all('.rev-change-what').map(textOf)).toEqual(['s3 (s2 before) inputs', 'big inputs'])
+  })
   it('says what changed only of the two that are picked: not of those before them, nor an answer that comes late', async () => {
     const three = { ...REGIONS, rev: 3, latest: 3, count: 3 }
     const tell = new Map<string, (diff: object) => void>()

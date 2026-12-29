@@ -162,7 +162,8 @@ class VarArgs(Params):
     value: str | int | float | bool | tuple[str | int | float | bool | None, ...] | None = field(
         metadata={
             "help": "Text, a number, true or false, or a list of those; null for one that each run "
-            "gives."
+            "gives.",
+            "unrecorded": True,  # nor is it in the pipeline's text
         }
     )
 

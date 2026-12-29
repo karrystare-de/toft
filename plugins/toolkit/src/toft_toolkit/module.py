@@ -8,11 +8,12 @@ from pathlib import Path
 from typing import ClassVar
 
 from toft.core.checkout import checkout, indexed_plugin_extras
-from toft.core.config import ConnectorConfig, ModuleConfig
+from toft.core.config import ConnectorConfig, ModuleConfig, ProfileForm, ProfileSetting
 from toft.dispatch import ModuleSpec, connector_schema_handler
 from toft_toolkit.catalog import catalog_of
 from toft_toolkit.kits import MODULE as NAME
 from toft_toolkit.kits import Kit, kits_of
+from toft_toolkit.params import optional
 from toft_toolkit.running import operations_of
 from toft_toolkit.script import script_of
 
@@ -32,6 +33,17 @@ class KitConnectorConfig(ConnectorConfig):
     @classmethod
     def profile_settings(cls) -> Mapping[str, str]:
         return {n: f.metadata.get("help", "") for n, f in script_of(cls.kit).settings.items()}
+
+    @classmethod
+    def profile_form(cls) -> ProfileForm:
+        script = script_of(cls.kit)
+        kinds = {n: optional(script.config_types[f.name]) for n, f in script.settings.items()}
+        return ProfileForm(
+            settings=tuple(
+                ProfileSetting(n, said, number={int: True, str: False}.get(kinds[n]))
+                for n, said in cls.profile_settings().items()
+            )
+        )
 
 
 def module_of(root: Path | None) -> ModuleSpec:

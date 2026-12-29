@@ -242,3 +242,37 @@ def test_a_list_of_records_in_a_dict_column_is_json_text_in_arrow_too():
     runs = wrap(result(given), declared)
     assert runs.to_arrow().column("steps").to_pylist() == ['[{"id":"s1","rows":3}]', "[]"]
     assert runs[0]["steps"] == [{"id": "s1", "rows": 3}]
+
+
+def test_a_plain_table_cuts_a_snippet_around_its_hit():
+    """At its beginning the reader saw which document, and not what it says."""
+    text = (
+        "handover - 14:36 reviewed Bo's change of the backfill - 10:52 Mr **Ito** (Finance) asked"
+    )
+    shown = repr(Rows([{"title": "2026-12-22", "snippet": text, "description": text}]))
+    row = shown.splitlines()[1]
+    assert "…fill - 10:52 Mr **Ito** (Finance) asked" in row
+    assert "handover - 14:36 reviewed Bo's change o…" in row  # a text that is no snippet
+    none = repr(Rows([{"snippet": None}, {"snippet": ""}, {"snippet": "no mark " * 9}]))
+    assert none.splitlines()[1:] == ["-", "", ("no mark " * 9)[:39] + "…"]
+
+
+def test_what_a_snippet_holds_never_hides_its_hit_as_it_is_escaped():
+    text = "\u200b" * 30 + " **Ito** " + "\u200b" * 30
+    assert "**Ito**" in repr(Rows([{"snippet": text}]))
+
+
+@pytest.mark.parametrize("before", range(12))
+def test_a_snippet_is_never_cut_within_what_an_escape_writes_out(before):
+    """A joiner (of a family, say) is written out as `\\u200d`: a cell began with `200d` alone."""
+    family = "\U0001f469\u200d\U0001f469\u200d\U0001f466"
+    text = f"{family * 3}{'a' * before} **zebra** {family * 3}{'a' * before}"
+    cell = repr(Rows([{"snippet": text}])).splitlines()[1]
+    assert "**zebra**" in cell and len(cell) <= 40
+    left = cell.replace("\\u200d", "")
+    assert not set(left) - set(f"{family}a…*zebra "), cell
+
+
+def test_a_fetched_column_called_snippet_is_a_column():
+    text = "a" * 60 + " **b** c"
+    assert table_text(pa.table({"snippet": [text]})).splitlines()[1] == "a" * 39 + "…"

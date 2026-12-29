@@ -6,7 +6,7 @@ its catalogs is a warning, and the tenant's own list stands."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from toft.contracts import Issue
@@ -15,7 +15,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PREFIX, from_tenant, own_part
 from toft_docs.catalog import DocumentRow
 from toft_docs.documents import REPAIR, Documents, left_halfway, restore_by
-from toft_docs.kinds import kind_named, kind_of
+from toft_docs.kinds import kind_asked, kind_of
 from toft_docs.params import DOCUMENT, ListParams, invalid
 
 LINE = {
@@ -45,7 +45,8 @@ class Listing:
 
 def listed(documents: Documents, p: ListParams) -> Listing:
     """The documents `p` asks for, over the levels the call reads."""
-    kind = kind_named(p.kind).name if p.kind is not None else None
+    kind = kind_asked(p.kind)
+    p = replace(p, without_kind=kind_asked(p.without_kind))
     found = Listing([], [])
     for personal in levels_read(from_tenant(documents.tenant), p.level):
         try:
@@ -137,6 +138,7 @@ def artifacts(
         "artifacts.find",
         type=DOCUMENT,
         kind=kind,
+        without_kind=p.without_kind,
         name=(PREFIX if personal else "") + own_part(p.title) if p.title else None,
         tags=p.tags or [],
         stage=p.stage,

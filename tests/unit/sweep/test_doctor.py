@@ -347,10 +347,24 @@ PLANTS: dict[str, tuple[Plant, ...]] = {
         Plant("PROFILE_CONNECTOR_INVALID", refused_value,
               ("toft vault edit app --connector KEY=VALUE",), ("KEY=VALUE", "greting=null")),
     ),
+    "vault: its settings": (
+        Plant("SETTINGS_INVALID",
+              rows("vault", "UPDATE profiles SET settings = json_set(settings, '$.usr', 'x', "
+                            "'$.zone', 7) WHERE name = 'app'"),
+              ("toft vault edit app --settings usr=null --settings zone=null",)),
+    ),
+    "vault: a setting of another kind": (
+        Plant("SETTINGS_INVALID",
+              rows("vault", "UPDATE profiles SET settings = json_set(settings, '$.path', 2026) "
+                            "WHERE name = 'app'"),
+              ("toft vault edit app --settings path=VALUE",), ("VALUE", "C:/data/app.db")),
+    ),
     "vault: its artifact": (
         Plant("PROFILE_ARTIFACT_MISSING",
               rows("artifacts", "DELETE FROM artifacts WHERE name = 'app'"),
               ("toft vault archive app", "toft vault add app --platform sqlite"),
+              # a terminal asks for the file then (`tests/unit/vault/test_asks.py`)
+              instead=("--platform sqlite", "--platform sqlite --settings path=C:/data/app.db"),
               then=("NAMES_LEFT",)),
     ),
     "work: initiatives": (

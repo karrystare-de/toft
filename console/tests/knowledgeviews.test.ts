@@ -48,7 +48,7 @@ describe('the views of the Knowledge home', () => {
   it('are those that this list can show whole, and no other', async () => {
     const others = [
       view('scopes', { filter: { type: 'scope', level: 'all' } }), view('of all', { filter: { level: 'all' } }), ofDocuments('by text', { text: 'q3' }), ofDocuments('of a week', { since: '7d' }),
-      ofDocuments('unsorted', { unsorted: 'true' }), ofDocuments('from a later toft', { mood: 'blue' }), ofDocuments('two kinds', { kind: 'note,idea' }), ofDocuments('oldest', {}, { sort: 'created_at' }),
+      ofDocuments('unsorted', { unsorted: 'true' }), ofDocuments('from a later toft', { mood: 'blue' }), ofDocuments('two kinds', { kind: 'note,idea' }), ofDocuments('no notes', { without_kind: 'note' }), ofDocuments('oldest', {}, { sort: 'created_at' }),
     ]
     const page = await home(keeping([...others, ofDocuments('ideas', { kind: ['idea'] }), ofDocuments('newest', {}, { sort: '-updated_at', columns: ['name', 'stage'] })]).answers)
     expect(chips(page)).toEqual(['ideas', 'newest'])
@@ -111,7 +111,7 @@ describe('the views of the Knowledge home', () => {
 })
 
 describe('a view and the filters', () => {
-  const none: Filters = { title: '', kind: '', stage: '', level: '', status: '', tags: '', sort: '' }
+  const none: Filters = { title: '', kind: '', without_kind: '', stage: '', level: '', status: '', tags: '', sort: '' }
   const back = (filters: Partial<Filters>, level = 'acme') => filtersOf(viewOf({ ...none, ...filters }), level)
   it('say the same both ways', () => {
     for (const some of [{ kind: 'idea' }, { title: 'a b', sort: 'title' }, { level: 'tenant' }, { level: 'personal' }, { status: 'superseded', tags: 'a,b/c' }]) expect(back(some)).toEqual({ ...none, ...some })

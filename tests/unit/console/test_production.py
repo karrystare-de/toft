@@ -78,7 +78,7 @@ def test_a_profile_of_no_production_is_used_in_its_environment_at_once(page, pro
 def touch(name: str) -> None:
     """Make a profile the one that `@last` names."""
     with session("acme") as s:
-        s.dispatch("vault.edit", name=name, settings={"note": "x"}).raise_for_error()
+        s.dispatch("vault.edit", name=name, settings={}).raise_for_error()
 
 
 def taking_a_profile() -> dict[str, dict[str, str]]:

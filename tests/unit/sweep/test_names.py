@@ -96,6 +96,7 @@ NO_SHORTCUT = {
     "pipeline_revision": "the latest is taken when none is given",
     "pipeline_variable": "NAME=VALUE",
     "session": "toft.init takes `@last` as a token of its own",
+    "setting": "KEY=VALUE, a platform's own word",
     "waiting": "the Inbox gives each its id",
 }
 # what isn't there exits 3; these say something else of the name, and exit as that does

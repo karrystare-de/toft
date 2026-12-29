@@ -139,13 +139,14 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
     </div>
     <SavedViews :level="level" :saved="saved" :ready="ready" :shows="(view) => shows(filters, view, level)" :view-now="() => viewOf(filters)" @pick="(view) => pick(filtersOf(view, level))" />
     <div class="with-aside">
-      <PageFilters :on="[...FACETS.map(({ filter }) => filters[filter]), filters.tags, filters.since, filters.unsorted, filters.broken]">
+      <PageFilters :on="[...FACETS.map(({ filter }) => filters[filter]), filters.tags, filters.since, filters.without_kind, filters.unsorted, filters.broken]">
         <ChoiceRow
           v-for="{ filter, name: called, act } in FACETS" :key="filter" v-model="chosen[filter]!.value"
           :name="called" :act="act" :choices="choicesOf(filter, filters[filter], counts, words.stages, name)"
         />
         <ChoiceRow v-if="isNarrow" v-model="since" name="Updated" act="when" :choices="DATES" />
         <TagChips :tags="tags" />
+        <div v-if="filters.without_kind"><KeyButton alike look="chip" small on @press="pick({ without_kind: '' })">Without kind {{ visible(filters.without_kind) }}</KeyButton></div>
         <div><KeyButton alike look="chip" small :on="!!filters.unsorted" @press="toggleUnsorted">Unsorted</KeyButton></div>
         <div><KeyButton act="broken" look="chip" small :on="!!filters.broken" @press="toggleBroken">With a broken link</KeyButton></div>
       </PageFilters>

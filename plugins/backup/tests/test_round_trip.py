@@ -308,7 +308,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     links say which revision they mean (ticket 98), and one that the owner made is there afterwards
     all the same. Nor does it say how the console's screens were left (ticket 135). And its search
     indexes have the words as they were written (ticket 117). It has no templates of its own
-    either (ticket 61)."""
+    either (ticket 61). And its runs don't say whether a person typed them (ticket 99)."""
     orders = new(filled, "Orders")
     a = new(filled, "A", "alpha, see [[Orders]]")
     query = {"name": "orders", "engine": "sqlite"}
@@ -319,6 +319,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     ok(filled.dispatch("query.save", sql="SELECT 2", **query))
     older = {
         "runs": [
+            "ALTER TABLE runs DROP COLUMN typed",
             "DROP TRIGGER runs_touched_new",
             "DROP TRIGGER runs_touched_ended",
             "DROP TABLE touched",
@@ -369,7 +370,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
         ],
     }
     # how many the steps take back, where it is not one
-    migrations = {"runs": 3, "docs": 8, "artifacts": 5, "query": 3}
+    migrations = {"runs": 4, "docs": 8, "artifacts": 5, "query": 3}
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
     for catalog in manifest["catalogs"]:

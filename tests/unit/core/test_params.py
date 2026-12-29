@@ -30,12 +30,14 @@ from toft.core.params import (
     is_option_block,
     list_type,
     nested_too_deep,
+    on_day,
     pairs_type,
     parse,
     problems_in,
     sanitize,
     secret_values,
     too_deep,
+    unused_days,
 )
 from toft.core.scoped_paths import OutsidePath
 
@@ -868,6 +870,40 @@ def test_cli_mapping_takes_key_value_words():
     assert parse(Pairs, {"settings": [" host =db3"]}, from_cli=True).settings == {"host": "db3"}
 
 
+@dataclass(frozen=True, kw_only=True)
+class Ruled(Params):
+    rules: tuple[dict[str, Any], ...] | None = None
+    more: list[dict[str, Any]] = field(default_factory=list, metadata={"positional": True})
+
+
+def test_a_list_of_objects_is_hinted_as_json():
+    e = err({"rules": ["not_null"]}, Ruled, from_cli=True)
+    assert """or as one JSON list, e.g. --rules '[{"k": 1}]'.""" in e.hint
+    e = err({"more": ["not_null"]}, Ruled, from_cli=True)
+    assert """or as one JSON list, e.g. '[{"k": 1}]'.""" in e.hint
+    (rule,) = parse(Ruled, {"rules": ['[{"k": 1}]']}, from_cli=True).rules
+    assert rule == {"k": 1}
+
+
+@pytest.mark.parametrize(
+    ("cls", "raw", "said"),
+    [
+        (Pairs, {"settings": ["{path: D:/x.db}"]}, """--settings '{\\"host\\": \\"db1\\"}'"""),
+        (Pairs, {"settings": "{path: D:/x.db}"}, """--settings '{\\"host\\": \\"db1\\"}'"""),
+        (Ruled, {"rules": ["[{type: not_null, column: id}]"]}, """--rules '[{\\"k\\": 1}]'"""),
+    ],
+)
+def test_json_whose_quotes_a_shell_took_out_is_told_so_wherever_the_hint_names_json(
+    cls, raw, said, monkeypatch
+):
+    """The hint else names the very form that was typed."""
+    monkeypatch.setattr("toft.core.shell.sys.platform", "win32")
+    hint = err(raw, cls, from_cli=True).hint
+    assert "Windows PowerShell 5.1" in hint and f"there write {said}" in hint
+    monkeypatch.setattr("toft.core.shell.sys.platform", "linux")
+    assert "PowerShell" not in err(raw, cls, from_cli=True).hint
+
+
 def test_cli_mapping_keeps_the_text_of_a_value_json_would_change():
     """A VALUE is read as JSON only when it reads back the same: `3.10` (a version), `1e3`,
     `01`, `-0` and `True` stay text, so nothing is changed without a word."""
@@ -1235,3 +1271,48 @@ def test_each_problem_is_told_by_its_field_in_the_words_parse_uses():
     for p in found.values():
         assert p.message in e.value.message and p.fix in e.value.hint
     assert problems_in(P, {"name": "x", "size": "2"}, from_cli=True) == []
+
+
+@dataclass(frozen=True, kw_only=True)
+class Counted(Params):
+    """A call whose values may be date words, which count from its `on`."""
+
+    values: Mapping[str, Any] = field(default_factory=dict, metadata={"day_words": "on"})
+    on: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class CountedAnyway(Counted):
+    on: str | None = field(default=None, metadata={"day_always": True})
+
+
+THAT_DAY = date(2026, 12, 29)
+
+
+@pytest.mark.parametrize("given", [None, "@today", " @Today "])
+@pytest.mark.parametrize(
+    "values", [{"a": "@month"}, {"a": [1, "@today-7"]}, {"no name!": "@yesterday"}]
+)
+def test_a_call_with_a_date_word_has_the_day_it_is_made_on(values, given):
+    params, days = on_day(Counted(values=values, on=given), THAT_DAY)
+    assert params.on == "2026-12-29" and days == {"on"} and unused_days(params) == []
+
+
+@pytest.mark.parametrize("given", [None, "@today"])
+@pytest.mark.parametrize("values", [{}, {"a": "x", "b": "@@today", "c": 7}, {"@today": "x"}])
+def test_a_call_without_one_has_no_day_and_is_the_same_call_tomorrow(values, given):
+    params, days = on_day(Counted(values=values, on=given), THAT_DAY)
+    assert params == Counted(values=values) and not days and unused_days(params) == []
+
+
+def test_a_day_that_was_given_stays_and_is_told_when_nothing_counts_from_it():
+    params, days = on_day(Counted(values={"a": "x"}, on="2026-02-02"), THAT_DAY)
+    assert params.on == "2026-02-02" and not days and unused_days(params) == ["on"]
+    assert unused_days(Counted(values={"a": "@today"}, on="2026-02-02")) == []
+
+
+def test_what_a_call_names_may_have_words_of_its_own():
+    """A pipeline's document: only its handler can tell, so the call has its day until then."""
+    params, days = on_day(CountedAnyway(values={"a": "x"}), THAT_DAY)
+    assert params.on == "2026-12-29" and days == {"on"}
+    assert unused_days(CountedAnyway(values={}, on="2026-02-02")) == []

@@ -360,13 +360,37 @@ def test_ctrl_c_at_the_question_stops_the_command_and_nothing_ran(place, person,
 
 @pytest.fixture
 def unseen(monkeypatch) -> None:
-    """The console that Task Scheduler gives a command: a question there would wait for ever."""
+    """The console of a task that runs hidden: a question there would wait for ever."""
     monkeypatch.setattr("toft.core.terminal.is_seen", lambda: False)
     monkeypatch.setattr("toft.cli.prompts.is_seen", lambda: False)
 
 
 def test_where_nobody_sees_the_console_nobody_is_asked(place, person, unseen):
     assert person.types(place("storage.gc"), *GC).code == 0 and person.asked == 0
+
+
+class OnWindows:
+    platform = "win32"
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(sys, name)
+
+
+def test_a_window_that_task_scheduler_opened_is_asked_as_any_other(place, person, monkeypatch):
+    """A person may have their shell from it, and nobody to ask is no yes. A script of a task that
+    shows its window waits there, and nothing is lost."""
+    monkeypatch.setattr(terminal, "sys", OnWindows())
+    monkeypatch.setattr(terminal, "_console_window", lambda: ("ConsoleWindowClass", True))
+    monkeypatch.setattr(terminal, "_is_on_a_screen", lambda: True)
+    monkeypatch.setattr(terminal, "_opened_by_a_task", lambda: True)
+    archive = next(o for o in DELETES if o.name == "vault.archive")
+    at, words = ready(place, archive)
+    before, kept = contents(), dict(at.secrets.entries)
+    typed = person.types(at, *words, says="\n")
+    assert (typed.code, person.asked) == (4, 1), typed.err
+    assert typed.result.errors[0].code == "NOT_CONFIRMED"
+    assert not changed(before) and at.secrets.entries == kept
+    assert not terminal.is_read()  # nobody typed it, for all that toft can tell
 
 
 def test_a_question_that_a_pipe_is_refused_is_refused_there_too(place, person, unseen):

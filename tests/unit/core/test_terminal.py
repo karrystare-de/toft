@@ -3,6 +3,7 @@ and only a console is a terminal. hidden_lines: what is typed or pasted there, s
 
 from __future__ import annotations
 
+import ctypes
 import getpass
 import io
 import os
@@ -13,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from toft.core import terminal
-from toft.core.terminal import hidden_lines, interactive, is_seen, is_terminal
+from toft.core.terminal import hidden_lines, interactive, is_read, is_seen, is_terminal
 
 
 def test_a_stream_with_no_handle_is_a_terminal_when_it_says_so(monkeypatch):
@@ -119,21 +120,93 @@ def test_the_hidden_console_of_winpty_is_somebodys(monkeypatch, said, window, on
     assert is_seen() is seen
 
 
+SCHEDULER, EXPLORER, SHELL, TOFT = 3000, 40, 71, 72
+
+
+@pytest.mark.parametrize(
+    ("on_the_console", "started_by", "scheduler", "read"),
+    [
+        ([TOFT], {TOFT: SCHEDULER}, SCHEDULER, False),  # a task that is `toft ...`
+        ([TOFT, SHELL], {TOFT: SHELL, SHELL: SCHEDULER}, SCHEDULER, False),  # one that is a script
+        ([TOFT, SHELL], {TOFT: SHELL, SHELL: EXPLORER}, SCHEDULER, True),
+        # what can't be told is taken for typed: the service doesn't answer, or a program is gone
+        ([TOFT], {TOFT: 0}, 0, True),
+        ([TOFT, SHELL], {TOFT: SHELL, SHELL: 0}, SCHEDULER, True),
+        ([], {}, SCHEDULER, True),
+    ],
+)
+@pytest.mark.parametrize("kind", ["ConsoleWindowClass", "PseudoConsoleWindow"])
+def test_a_window_that_task_scheduler_opened_can_be_asked_in_and_is_read_by_nobody(
+    monkeypatch, kind, on_the_console, started_by, scheduler, read
+):
+    """Its usual kind of task opens a window on the desktop, at two in the morning too. It may also
+    be a person's shell, so a question comes there: without one, a deletion would just run."""
+    monkeypatch.setattr(terminal, "is_terminal", lambda _: True)
+    monkeypatch.setattr(terminal, "sys", SimpleNamespace(platform="win32", stdin=0, stderr=0))
+    monkeypatch.setattr(terminal, "_console_window", lambda: (kind, True))
+    monkeypatch.setattr(terminal, "_is_on_a_screen", lambda: True)
+    monkeypatch.setattr(terminal, "_on_this_console", lambda: on_the_console)
+    monkeypatch.setattr(terminal, "_starter_of", started_by.__getitem__)
+    monkeypatch.setattr(terminal, "_process_of_service", lambda name: scheduler)
+    assert (is_seen(), interactive(), is_read()) == (True, True, read)
+
+
+@pytest.mark.parametrize(("count", "found"), [(2, [71, 72]), (64, [71, 72, *[0] * 62]), (65, [])])
+def test_a_console_with_more_programs_than_are_looked_at_tells_none(monkeypatch, count, found):
+    """Windows says how many there are then, and names none: no pid is made up of that."""
+
+    def listed(into: ctypes.Array, size: int) -> int:
+        if count <= size:
+            into[0], into[1] = 71, 72
+        return count
+
+    kernel32 = SimpleNamespace(GetConsoleProcessList=listed)
+    monkeypatch.setattr(ctypes, "WinDLL", {"kernel32": kernel32}.__getitem__, raising=False)
+    assert terminal._on_this_console() == found
+
+
+def test_what_opened_a_terminal_is_asked_of_windows_alone(monkeypatch):
+    monkeypatch.setattr(terminal, "is_terminal", lambda _: True)
+    monkeypatch.setattr(terminal, "sys", SimpleNamespace(platform="linux", stdin=0, stderr=0))
+    monkeypatch.setattr(terminal, "_opened_by_a_task", lambda: pytest.fail("asked of Windows"))
+    assert (is_seen(), interactive(), is_read()) == (True, True, True)
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows' consoles")
-def test_a_command_that_windows_starts_without_a_window_is_seen_by_nobody(tmp_path):
+def test_windows_says_what_is_on_a_console_what_started_it_and_where_a_service_runs(tmp_path):
+    assert terminal._starter_of(os.getpid()) == os.getppid()
+    assert terminal._starter_of(0) == 0  # one that can't be looked at
+    assert terminal._process_of_service("Schedule") > 0
+    assert terminal._process_of_service("no-such-service") == 0
     said = tmp_path / "said"
     code = (
-        "import pathlib, sys\n"
-        "from toft.core.terminal import interactive, is_seen, is_terminal\n"
-        "assert is_terminal(sys.stdin) and is_terminal(sys.stderr)\n"
-        "pathlib.Path(sys.argv[1]).write_text(f'{interactive()} {is_seen()}')"
+        "import os, pathlib, sys\n"
+        "from toft.core import terminal\n"
+        "pathlib.Path(sys.argv[1]).write_text(str(os.getpid() in terminal._on_this_console()))"
     )
     subprocess.run(
         [sys.executable, "-c", code, str(said)],
         creationflags=subprocess.CREATE_NO_WINDOW,
         check=True,
     )
-    assert said.read_text() == "False False"
+    assert said.read_text() == "True"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' consoles")
+def test_a_command_that_windows_starts_without_a_window_is_seen_by_nobody(tmp_path):
+    said = tmp_path / "said"
+    code = (
+        "import pathlib, sys\n"
+        "from toft.core.terminal import interactive, is_read, is_seen, is_terminal\n"
+        "assert is_terminal(sys.stdin) and is_terminal(sys.stderr)\n"
+        "pathlib.Path(sys.argv[1]).write_text(f'{interactive()} {is_seen()} {is_read()}')"
+    )
+    subprocess.run(
+        [sys.executable, "-c", code, str(said)],
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        check=True,
+    )
+    assert said.read_text() == "False False False"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="not Windows' consoles")

@@ -116,6 +116,7 @@ class RowsParams(Params):
             "database, and timestamps come back in UTC. The result is as strict as the "
             "strictest active lake. Not with table. Run history keeps it, with any token, "
             "password or connection string in it hidden.",
+            "piped": True,
         },
     )
 

@@ -30,7 +30,7 @@ class FakeOracle(ConnectorConfig):
     def profile_form(cls):
         return ProfileForm(
             settings=(ProfileSetting("dsn", "Where it is.", example="db1/ORCL", required=True),),
-            more=(ProfileSetting("host", "Instead of dsn."),),
+            more=(ProfileSetting("host", "Instead of dsn.", stands_for=("dsn",)),),
             secret="the password",
         )
 
@@ -245,12 +245,10 @@ def test_a_form_asks_for_what_the_platform_says_its_profiles_take():
     # the console's forms are made from it; `profile_settings` alone refuses a setting
     form = schema(platform="oracle").report["form"]
     assert form["secret"] == "the password"
-    assert form["settings"] == [
-        {"name": "dsn", "help": "Where it is.", "example": "db1/ORCL", "required": True}
-    ]
-    assert form["more"] == [
-        {"name": "host", "help": "Instead of dsn.", "example": "", "required": False}
-    ]
+    dsn = {"name": "dsn", "help": "Where it is.", "example": "db1/ORCL", "required": True}
+    host = {"name": "host", "help": "Instead of dsn.", "example": "", "required": False}
+    assert form["settings"] == [dsn | {"stands_for": [], "number": False}]
+    assert form["more"] == [host | {"stands_for": ["dsn"], "number": False}]
 
 
 def test_a_platform_that_only_names_its_settings_has_a_form_of_them():
@@ -260,4 +258,5 @@ def test_a_platform_that_only_names_its_settings_has_a_form_of_them():
         ("user", ""),
     ]
     assert form["secret"] == "a password, a key or a token" and form["more"] == []
+    assert {s["number"] for s in form["settings"]} == {None}  # it doesn't say what each one is
     assert schema(platform="key").report["form"]["settings"] == []

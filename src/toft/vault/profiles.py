@@ -4,8 +4,9 @@ gets from it."""
 
 from __future__ import annotations
 
+import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -15,10 +16,12 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import validate_tenant_name
 from toft.core.personal import own_part
 from toft.core.redact import holds_credential, is_secret_name
+from toft.core.shell import quoted, word
 from toft.vault.catalog import ProfileRow, VaultCatalog
 
 PROFILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 SETTING_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")  # a project's <PREFIX>_<SETTING>
+_DIGITS = re.compile(r"[0-9]{1,18}")
 SCALARS = (str, int, float, bool)
 DEFAULT_CLASSIFICATION = Classification.INTERNAL
 ADD_HINT = "toft vault add NAME --platform PLATFORM"
@@ -69,6 +72,36 @@ def check_profile_name(name: str) -> str:
 def set_secret(name: str) -> str:
     """The command that sets profile `name`'s secret, typed hidden."""
     return f"toft vault edit {name} --secret -"
+
+
+def set_settings(name: str, settings: Sequence[str]) -> str:
+    """The command that gives profile `name` each of `settings`."""
+    given = " ".join(f"--settings {one}=VALUE" for one in settings)
+    return f"toft vault edit {name} {given}"
+
+
+def without_settings(name: str, settings: Sequence[str]) -> str:
+    """The command that takes each of `settings` away from profile `name`."""
+    each = [f"{one}=null" if word(one) == one else quoted(f"{one}=null") for one in settings]
+    return " ".join([f"toft vault edit {name}", *(f"--settings {one}" for one in each)])
+
+
+# `erp-prod`, `proddb01`, `production`, and `prd` as a word (`erp-prd`, `prd01`); no `product`, and
+# none that says it is before or beside it (`preprod`, `sub-prod`). `no`, `sub` and `re` end other
+# words too (`storeprod`, `pubsub-prod`), so they count as words alone
+_BESIDE = ("pre", "non", "not", "(?<![a-z])no", "(?<![a-z])sub", "(?<![a-z])re")
+_PROD = re.compile(
+    "".join(f"(?<!{one})(?<!{one}[-_. ])" for one in _BESIDE)
+    + r"(?:prod(?!u(?!ction))|(?<![a-z])prd(?![a-z]))"
+)
+
+
+def says_production(name: str, settings: Mapping[str, Any]) -> str | None:
+    """What of a profile says that it is of production: its `name`, or the setting that does."""
+    told = {"name": name, **settings}
+    return next(
+        (k for k, v in told.items() if isinstance(v, str) and _PROD.search(v.lower())), None
+    )
 
 
 def check_environment_name(environment: str | None) -> str | None:
@@ -140,6 +173,77 @@ def check_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
             "Give each setting one value, e.g. --settings host=db1 --settings port=1521.",
         )
     return dict(settings)
+
+
+def lacking(form: Mapping[str, Any], settings: Mapping[str, Any]) -> list[str]:
+    """The settings that a platform's form needs and `settings` has not. Those that stand for one do
+    so together (`host` and `service` for `dsn`): with one of them given, the rest of them is
+    missing. The console's form goes by the same rule: `lacks.json` holds what both say."""
+    found: list[str] = []
+    for one in form["settings"]:
+        if not one["required"] or _is_given(settings, one["name"]):
+            continue
+        for_it = [other["name"] for other in form["more"] if one["name"] in other["stands_for"]]
+        left = [name for name in for_it if not _is_given(settings, name)]
+        found += [one["name"]] if left == for_it else left
+    return list(dict.fromkeys(found))
+
+
+def by_form(form: Mapping[str, Any], settings: Mapping[str, Any]) -> dict[str, Any]:
+    """`settings`, each as its platform's form says that it is: a text (`user=1234` is the login
+    "1234"), or a whole number, also one that came as text. One that the form doesn't name, or
+    doesn't say it of, is as it was given, and so is what can be no number."""
+    out: dict[str, Any] = {}
+    for name, value in settings.items():
+        number = _is_number(form, name)
+        if number is False and isinstance(value, bool | int | float):
+            value = json.dumps(value)  # as it was typed: `true`, 1234, 2.5
+        elif number and isinstance(value, str) and _DIGITS.fullmatch(value.strip()):
+            value = int(value)
+        out[name] = value
+    return out
+
+
+def checked_by_form(form: Mapping[str, Any], settings: Mapping[str, Any]) -> dict[str, Any]:
+    """`settings` as `by_form` has them, or SETTINGS_INVALID for those that can be no number where
+    the platform says that they are one. `vault.test` says which numbers do."""
+    out = by_form(form, settings)
+    if not (wrong := of_another_kind(form, out)):
+        return out
+    are = "is a whole number" if len(wrong) == 1 else "are whole numbers"
+    help_of = {one["name"]: one["help"] for one in (*form["settings"], *form["more"])}
+    about = " ".join(f"`{name}`: {help_of[name]}" for name in wrong if help_of.get(name))
+    given = " ".join(f"--settings {name}=VALUE" for name in wrong)
+    raise _invalid(
+        "SETTINGS_INVALID",
+        f"{', '.join(f'`{name}`' for name in wrong)} {are}, 0 or more, and what was given is not",
+        f"Give digits alone: {given}. {about}".rstrip(),
+    )
+
+
+def of_another_kind(form: Mapping[str, Any], settings: Mapping[str, Any]) -> dict[str, str]:
+    """The `settings` whose value is of another kind than the platform's form says, each with the
+    kind that it says, in words."""
+    found: dict[str, str] = {}
+    for name, value in settings.items():
+        number = _is_number(form, name)
+        if number and (type(value) is not int or value < 0):  # a bool is an int as well
+            found[name] = "a whole number, 0 or more"
+        elif number is False and not isinstance(value, str):
+            found[name] = "a text"
+    return found
+
+
+def _is_number(form: Mapping[str, Any], name: str) -> bool | None:
+    """Whether the form says of setting `name` that it is a whole number, and not a text; None when
+    it doesn't say."""
+    known = {one["name"]: one["number"] for one in (*form["settings"], *form["more"])}
+    said = known.get(name, known.get(f"{name.partition('_')[0]}_NAME"))
+    return None if said is None else bool(said)
+
+
+def _is_given(settings: Mapping[str, Any], name: str) -> bool:
+    return settings.get(name) not in (None, "")
 
 
 def merged(old: Mapping[str, Any], changes: Mapping[str, Any]) -> dict[str, Any]:

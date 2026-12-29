@@ -53,10 +53,25 @@ export function settingsOf(typed: Typed, form: PlatformForm | undefined): { sett
   return { settings }
 }
 
-/** Which of the settings that a platform asks for is missing: none when others are given in its
- * place, as a platform may take one or another, nor one that the profile never had. */
-export const missing = (typed: Typed, form: PlatformForm | undefined, was: Profile | null): string | undefined =>
-  typed.more.trim() ? undefined : asked(form).find(({ name, required }) => required && !typed.settings[name]?.trim() && (!was || name in was.settings))?.name
+/** The settings that a platform needs and `settings` has not. Those that stand for one do so together
+ * (`host` and `service` for `dsn`): with one of them given, the rest of them is missing. The server's
+ * rule (`profiles.lacking`): `lacks.json` holds what both say. */
+export function lacking(form: PlatformForm | undefined, settings: Record<string, string>): string[] {
+  const without = asked(form).filter(({ name, required }) => required && !settings[name]).flatMap(({ name }) => {
+    const forIt = (form?.form.more ?? []).filter((one) => one.stands_for.includes(name)).map((one) => one.name)
+    const left = forIt.filter((one) => !settings[one])
+    return left.length === forIt.length ? [name] : left
+  })
+  return [...new Set(without)]
+}
+
+/** The first setting to give before it is sent: not one that the profile lacked before, nor any while
+ * a line is no setting, which is said when it is sent. */
+export function missing(typed: Typed, form: PlatformForm | undefined, was: Profile | null): string | undefined {
+  const { settings, wrong } = settingsOf(typed, form)
+  const before = was ? lacking(form, saidOf(was.settings)) : []
+  return wrong ? undefined : lacking(form, settings).find((name) => !before.includes(name))
+}
 
 /** What is sent: of a change only what changes, where null takes a setting away. */
 export function given(typed: Typed, settings: Record<string, string>, was: Profile | null, form: PlatformForm | undefined): Record<string, unknown> {
@@ -82,7 +97,7 @@ export function given(typed: Typed, settings: Record<string, string>, was: Profi
 }
 
 const ABOUT: Record<string, Part> = {
-  INVALID_NAME: 'name', PROFILE_EXISTS: 'name', PROFILE_PLATFORM_UNOWNED: 'platform', SECRET_IN_SETTINGS: 'more', SETTING_NAME_CLASH: 'more',
+  INVALID_NAME: 'name', PROFILE_EXISTS: 'name', PROFILE_PLATFORM_UNOWNED: 'platform', SECRET_IN_SETTINGS: 'more', SETTING_NAME_CLASH: 'more', SETTINGS_INVALID: 'more',
 }
 /** The field that a refusal is about, by its code; of the settings the one it names, when that has
  * a field of its own. */

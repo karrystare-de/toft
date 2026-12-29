@@ -89,6 +89,10 @@ class Search(Read):
     name = "artifacts.search"
     params_cls = SearchParams
     tables = {"artifacts": dict.fromkeys(("id", "type", "name", "level", "status", "snippet"), str)}
+    none_found = (
+        "This looks in names, descriptions and tags. What the documents say: toft docs search "
+        "WORDS; the SQL of the saved queries: toft query search WORDS."
+    )
 
     def run(self, levels: Levels, p: SearchParams, r: Request) -> Report:
         query, words = fts_query(p.text, part=p.part), search.search_words(p.text, EXAMPLE)

@@ -9,6 +9,7 @@ from toft.core.search.snippets import (
     MATCH_CHARS,
     NEAR_CHARS,
     highlighted,
+    narrowed,
     snippet_of,
 )
 from toft.core.search.words import (
@@ -42,6 +43,7 @@ __all__ = [
     "highlighted",
     "holds_words",
     "index_text",
+    "narrowed",
     "phrase",
     "search_words",
     "snippet_of",

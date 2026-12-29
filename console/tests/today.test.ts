@@ -61,8 +61,8 @@ function served(more: Answers = {}): Answers {
     [`POST ${AT}/today/seen`]: ({ body }: Asked) => {
       const { runs } = body as { runs: string[] }
       const now = day.failures.failures
-      day.failures.failures = { ...now, runs: now.runs.filter(({ run_id }) => !runs.includes(run_id)), total: now.total - runs.length, older: 0 }
-      return { ...REAL.today.seen, seen: runs.length, ...undoneBy() }
+      day.failures.failures = { ...now, runs: now.runs.filter(({ run_id }) => !runs.includes(run_id)), total: now.total - runs.length, to_look_at: now.to_look_at - runs.length, older: 0 }
+      return { ...REAL.today.seen, seen: runs.length, ...undoneBy(() => { day.failures.failures = now; return {} }) }
     },
     ...more,
   }
@@ -123,6 +123,21 @@ describe('what the day holds', () => {
     expect(said(page, 'Recent failures')).toContain('Nothing failed in the last 3 days.')
     expect(said(page, 'Inbox')).toContain('Nothing waits to be sorted. Capture a thought')
     expect(said(page, 'Pipelines to run again')).toContain('No table is known to be newer')
+  })
+  it('says how many calls were refused as they were typed, whether something failed or not', async () => {
+    for (const [refused, words] of [[1, '1 call was refused as it was typed'], [1200, '1,200 calls were refused as they were typed']] as const) {
+      for (const from of [EMPTY, WHOLE]) {
+        day = copy(from)
+        day.failures.failures.refused = refused
+        const page = await show()
+        expect(said(page, 'Recent failures')).toContain(`${words}: among the failed runs.`)
+        expect(said(page, 'Recent failures').includes('Nothing failed')).toBe(from === EMPTY)
+        expect(page.the('a', 'failed runs').getAttribute('href')).toBe('/l/acme/runs?status=failed')
+        close()
+      }
+    }
+    day = copy(EMPTY)
+    expect(said(await show(), 'Recent failures')).not.toContain('refused')
   })
   it('says where the first pipeline is made', async () => {
     day.pipelines.pipelines = { ...copy(EMPTY).pipelines.pipelines, total: 0 }
@@ -889,15 +904,27 @@ describe('what failed', () => {
     expect(rows(page, 'Recent failures')[1]).toMatch(/Ran well since, \w/)
     expect(rows(page, 'Recent failures')).toHaveLength(3)
   })
-  it('goes by “Seen” only for those that stood there, and never for one that came meanwhile', async () => {
+  it('goes by “All seen” only for those that stood there, and never for one that came meanwhile', async () => {
     const page = await show()
     const late: Failed = { ...nth(dated(), 2), run_id: 'LATE' }
     day.failures.failures = { ...day.failures.failures, runs: [...dated(), late], total: 4, older: 2 } // the page has not asked since
-    await page.click(page.button('Seen'))
+    await page.click(page.button('All seen'))
     expect(posted(page, '/today/seen')).toEqual([{ runs: [nth(RUNS, 2).run_id] }])
     expect(page.text).toContain('Marked 1 failure as seen (day.seen).')
     expect(rows(page, 'Recent failures')).toHaveLength(3)
     expect(page.all('[data-row=LATE]')).toHaveLength(1)
+  })
+  it('goes one by one too, one of today as well, with an Undo that brings it back', async () => {
+    const page = await show()
+    const { run_id: id, operation, about } = nth(RUNS)
+    expect(page.text).toContain('2 failures to look at')
+    await page.click(page.button(`Seen: ${operation}${about ? ` ${about}` : ''}`))
+    expect(posted(page, '/today/seen')).toEqual([{ runs: [id] }])
+    expect(page.text).toContain('Marked 1 failure as seen (day.seen).')
+    expect(page.text).toContain('1 failure to look at')
+    expect(page.all(`[data-row=${id}]`)).toHaveLength(0)
+    await page.press('Ctrl+Z')
+    expect(page.all(`[data-row=${id}]`)).toHaveLength(1)
   })
   it('says that some from a time away are behind “Show more”, where nobody sees them yet', async () => {
     const [last, old] = [nth(dated()), nth(dated(), 2)]
@@ -905,17 +932,17 @@ describe('what failed', () => {
     day.failures.failures = { ...day.failures.failures, runs: [...news, old], total: 80, older: 1 }
     const page = await show()
     expect(said(page, 'Recent failures')).toContain('1 failure from before the last 3 days is further down.')
-    expect(page.all('button').some((button) => button.textContent?.trim() === 'Seen')).toBe(false)
+    expect(page.all('button').some((button) => button.textContent?.trim() === 'All seen')).toBe(false)
     await page.click(page.button('Show 1 more'))
     expect(said(page, 'Recent failures')).not.toContain('further down')
-    await page.click(page.button('Seen'))
+    await page.click(page.button('All seen'))
     expect(posted(page, '/today/seen')).toEqual([{ runs: [old.run_id] }])
   })
   it('marks none as seen that is behind “Show more”', async () => {
     const old = nth(dated(), 2)
     day.failures.failures = { ...day.failures.failures, runs: Array.from({ length: 9 }, (_, at) => ({ ...old, run_id: `R${at}` })), total: 9, older: 9 }
     const page = await show()
-    await page.click(page.button('Seen'))
+    await page.click(page.button('All seen'))
     expect(posted(page, '/today/seen')).toEqual([{ runs: [0, 1, 2, 3, 4, 5].map((at) => `R${at}`) }])
   })
   it('counts as looked at when the page opens or is used, and not while it is only open', async () => {
@@ -934,7 +961,7 @@ describe('what failed', () => {
   })
   it('can’t be said to be seen in an archived tenant', async () => {
     const page = await show({ '/api/start': { ...START, levels: [nth(START.levels), level('acme', 2, 'blue', { status: 'archived', archived_at: '2026-12-01T00:00:00+00:00' })] } })
-    expect(page.button('Seen').getAttribute('aria-disabled')).toBe('true')
+    expect(page.button('All seen').getAttribute('aria-disabled')).toBe('true')
   })
   it('is no visit while nobody sees the page, and one as its reader is back', async () => {
     let hidden = true

@@ -11,8 +11,10 @@ planner asks the vault for the profile and its secret and puts both in the call'
 the runtime that runs the call has neither a vault nor a keyring.
 
 ```sh
+toft vault add erp          # a terminal asks for the platform, then for what it needs, and the secret, hidden
 toft vault add erp --platform oracle --settings host=db1 --settings service=ERP \
-    --tag prod --secret -          # - types the secret hidden; a terminal asks for it anyway
+    --settings user=reader --tag prod --secret -          # or give it; - types the secret hidden
+toft vault platforms oracle # the settings a profile takes there, and which it needs
 toft vault list             # platform, environment, classification, has_secret
 toft vault show erp         # never the secret: only has_secret
 toft vault edit erp --settings host=db2 --settings old_key=null   # null removes one
@@ -42,6 +44,7 @@ the cell itself stays in the notebook's file and in IPython's history
 | `copy PROFILE` | S1 | Put its secret on the clipboard for 30 seconds, and show it nowhere (see "Copy without showing"). |
 | `export --path FILE` | S1 | Write the active profiles, with their secrets, to a new file encrypted with a passphrase. |
 | `import --path FILE` | S1 | Read an export back, in this tenant or another. |
+| `platforms [PLATFORM]` | S0 | List the platforms a profile may be on, with the settings that each needs and takes; or one's, each with what it is. |
 | `doctor` | S0 | List what is wrong with the profiles and the secret store; `toft doctor` runs it with every module's doctor. |
 
 `resolve`, `secret`, `secret_env` and `restore_secrets` are hidden and child-only (`CHILD_ONLY` at the top
@@ -52,8 +55,9 @@ gives a profile's platform, settings, connector values, classification, environm
 needs one before any runtime starts (db's `NO_SECRET`). A tenant's runs and jobs use only its own
 profiles: one named as personal's, `personal:erp`, is `PERSONAL_NOT_COPIED`, whether or not
 personal has it, and the hint has the two ways to one here: add it, or bring in an export.
-`platforms` is hidden too: it lists the registered platforms, for `--platform`'s completion. So is
-`copied`, which tells the console what became of the last secret this process copied at this level:
+Two more are hidden. `asks` says what a terminal still asks for a new profile, by its platform and what is
+given: the settings that it needs, those that are optional, and the secret, if it has one there. What
+`add` would refuse of it is refused then, before anything is typed. `copied` tells the console what became of the last secret this process copied at this level:
 `on` the clipboard, with the seconds left, `cleared`, `changed` or `unknown`.
 
 Four more hidden reads are what the console's screen 30 is made of. Each changes nothing, leaves no
@@ -102,6 +106,33 @@ The error names the key, never the value, and the hint says to give the credenti
 each setting as `<PREFIX>_<SETTING>` and the secret as `<PREFIX>_SECRET`: its report names
 the variables only, and the values are the call's value, which no run keeps.
 
+**A setting must be one of its platform's.** `add` and `edit` refuse another at once, with the near name
+(`SETTINGS_INVALID`: "`username` is no setting of a profile on postgres. Did you mean `user`?"). Tab after
+`--settings` completes them once the platform is typed. One that is needed may be left out: `add` says
+which (`lacks`), and the profile can't be used until it is given. In a terminal `add` asks for each:
+
+```
+> toft vault add wh3 --platform postgres
+  it may have --settings dsn=VALUE (host:port/database, instead of the three)
+host (The server. E.g. db2.example): db7
+database (The database on it. E.g. shop): sales
+user (Best a login that may only read. E.g. toft_reader): reader
+port (5432 when left out. E.g. 5432) [Enter for none]:
+secret (the password) [Enter for none]:
+```
+
+With some of them given as `--settings`, it asks only for those that are still needed. On oracle `host` and
+`service` together stand for `dsn`, on postgres `dsn` for `host` and `database`: with `host=db1` alone an
+oracle profile still lacks its `service` and its `user`. The console's form goes by the same rule. A pipe, a
+script and `--json` are asked nothing.
+
+What you type at a question is text, just as it is: a user `1234` or a database `2026` is a name. Only what
+the platform says is a number (`port`) is one, a whole number from 0 up, and anything else is asked for again
+there. So is what no setting may hold, such as a URL with a login in it: the other answers stay. After
+`--settings` it is the same, for `add` as for `edit`, and in the console's form: `--settings user=1234` is the
+user "1234", and `--settings port=5433x` is refused (`SETTINGS_INVALID`), naming the setting and not what was
+typed. Whether there is such a port is for `toft vault test` to say.
+
 **Connector values** are tested by the plugin that provides the platform
 (`<module>.connector_schema`): a wrong key is `INVALID_CONFIG`, with the close field when
 there is one and every field, never repeating the key (it may be a value typed in the wrong
@@ -117,7 +148,9 @@ A profile's environment is the one session environment that may use it. A profil
 works in every session; `--tag prod` works only in a session opened with `--environment prod`
 (or `toft.init(environment="prod")`, or `TOFT_ENVIRONMENT=prod`). Anywhere else the call is
 refused with `PROFILE_WRONG_ENVIRONMENT` while it is planned, before any runtime starts:
-running against prod is a deliberate choice. A new profile's classification follows its
+running against prod is a deliberate choice. `vault add` never guesses it: a profile whose name or
+settings say prod (`erp-prod`, `erp-prd`, a host `proddb01`) and that has no tag is added as it is, and the
+report's `note` says what `--tag prod` would change. A new profile's classification follows its
 environment (`VaultConfig.classification_by_environment`: `prod` confidential, `uat` and `dev`
 internal, any other internal) unless `--classification` says otherwise; a new environment
 never lowers it.
@@ -255,6 +288,9 @@ file`) is read once.
 
 **Import** checks every profile, with `vault add`'s rules, before it writes any:
 
+- A setting that its platform has not, or a `port` that is no number, is a warning (`SETTINGS_INVALID`), not a
+  refusal: toft took any until 2026-12-29. The profile comes in with its secret, and the warning says how to
+  mend it. A login that was kept as the number 1234 comes in as the text "1234", as `add` keeps it.
 - A profile the vault would refuse (a bad name, environment, setting or classification, connector
   values its plugin refuses, a platform no plugin provides) is refused on its own, and the
   call is PARTIAL; the rest import. The report's `refused` lists each name and code, and
@@ -327,6 +363,8 @@ imported only when a file is sealed or opened.
 | `SECRET_UNAVAILABLE` | A profile has a secret, and the keyring has no entry for it. | `toft vault edit NAME --secret -` |
 | `PROFILE_PLATFORM_UNOWNED` | No installed plugin provides the profile's platform. | Install the plugin that provides it, or `toft vault archive NAME`. |
 | `PROFILE_CONNECTOR_INVALID` | The plugin refuses the profile's connector values now (an upgrade). | `toft vault edit NAME --connector KEY=VALUE` (`KEY=null` removes one). |
+| `SETTINGS_INVALID` | The profile has settings that its platform has not, all of them named: any were taken until 2026-12-29, and no call can use it as it is. | `toft vault edit NAME --settings KEY=null` for each, or the one that was meant. |
+| `SETTINGS_INVALID` | It has settings of another kind than its platform says: a login kept as the number 1234, or a `port` that is no whole number. A call that uses it may fail. | `toft vault edit NAME --settings KEY=VALUE` for each, as it was meant: `user=1234` is kept as a text now. |
 | `PROFILE_ARTIFACT_MISSING` | The profile has no artifact, so `@last` and completion miss it. | `toft artifacts doctor` |
 
 A profile that has no secret, on a platform whose form asks for one, is a note (`NO_SECRET`) and no

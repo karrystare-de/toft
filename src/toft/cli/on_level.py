@@ -64,6 +64,8 @@ class OnLevel:
 
     def text(self, text: str) -> str:
         """`text` with the level in each command of it that takes one and has none."""
+        if self.level is None:
+            return text
         out, end = "", len(text)
         for m in reversed([*_COMMAND.finditer(text)]):  # each ends where the next one begins
             words = text[m.start(1) : end]

@@ -5,7 +5,8 @@ document or given for a run, and `{date}` in the path of a file it reads.
 bound to, what its sources are asked, the file it reads. It is its param `today`: the day the call
 gives, or else the day it was made on, which the Dispatcher puts there before anything else is done
 (`toft.core.params.on_day`), so its plan, its job and run history all have it. Nothing here reads a
-clock.
+clock. What a word is, and which day it stands for, is core's (`toft.core.days`), as it is for a
+query's binds.
 
 **What is a word.** A document has no type for a date: one is a text, `"2026-12-24"`. So a word in
 the document stands for a day, as no other text there does (`own_days`). A variable whose own value
@@ -26,19 +27,23 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
 from toft.core.days import (
+    IT_SELF,
     TODAY,
-    YEARS,
+    Dated,
     almost_date_word,
     date_word,
     date_words,
-    day_of_word,
+    dated,
+    day_given,
+    no_word,
+    says_text,
     wrong_word,
 )
+from toft.core.days import own_text as without_its_at
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import SHORTCUT_WORDS
 from toft_pipeline._common import refused
@@ -51,51 +56,9 @@ IN_PATH = "{date}"  # as `to_dir` and `to_name` have it, for the day of the run
 _BRACES = re.compile(r"\{(date|time|run_id)\}")  # what the name of a file that is written may have
 # the same in the path of one that is read: with braces of its own around it, it is those letters
 _IN_PATH = re.compile(rf"\{{{_BRACES.pattern}\}}|{_BRACES.pattern}")
-_OWN_AT = re.compile(r"(\s*)@(?=@)")
-_IT_SELF = "For that very text, write it with one more @ before it, as in @@name."
+_CODE = "INVALID_VARIABLE"  # of a value given for a run
 _DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _MOMENT = re.compile(rf"{_DAY.pattern}[T ][0-9]{{2}}:.*", re.DOTALL)
-
-
-@dataclass(frozen=True, order=True)
-class Dated:
-    """A date word of a run, and its day there: of the variable or the bind `name`, or, as
-    `{date}`, of the file that the step `name` reads."""
-
-    name: str
-    word: str
-    day: str
-
-    def to_dict(self) -> dict[str, str]:
-        return {"name": self.name, "word": self.word, "day": self.day}
-
-
-# -- the day of a run ------------------------------------------------------------------------
-
-
-def run_day(today: str | None) -> date:
-    """The day of a run, of its param `today`."""
-    assert today is not None  # the Dispatcher gives each call its day
-    return date.fromisoformat(today)
-
-
-def refuse_today(today: str | None) -> None:
-    """Refuse a `today` that is no day."""
-    if today is None or date_word(today) == TODAY:
-        return
-    if _DAY.fullmatch(today):
-        try:
-            if date.fromisoformat(today).year in YEARS:
-                return
-        except ValueError:  # 2026-02-30
-            pass
-    raise HandlerError(
-        ErrorCategory.INVALID_INPUT,
-        "INVALID_PARAMS",
-        "`today` is no day",
-        "Write it as 2026-12-24. Leave it out for the day this computer has as the run is called.",
-        param="today",
-    )
 
 
 # -- words in a document ---------------------------------------------------------------------
@@ -111,7 +74,7 @@ def own_text(value: Any) -> Any:
     (`@@today`). A date word is one still."""
     if isinstance(value, list | tuple):
         return [own_text(one) for one in value]
-    return _OWN_AT.sub(r"\1", value, count=1) if _says_text(value) else value
+    return without_its_at(value) if says_text(value) else value
 
 
 def is_date(value: Any) -> bool:
@@ -128,7 +91,7 @@ def refuse_slip(value: Any, what: str, who: str = "") -> None:
         if isinstance(text, str) and almost_date_word(text):
             raise refused(
                 f"{what} is one slip away from a date word, and is none",
-                f"The date words are {date_words(text)}. {_IT_SELF}",
+                f"The date words are {date_words(text)}. {IT_SELF}",
                 who,
             )
 
@@ -153,8 +116,8 @@ def own_days(name: str, value: Any, today: date) -> tuple[Any, list[Dated]]:
     word = own_word(value)
     if word is None:
         return own_text(value), []
-    dated = _dated(name, word, today)
-    return dated.day, [dated]
+    found = dated(name, word, today, f"`{name}`", _CODE)
+    return found.day, [found]
 
 
 def file_days(steps: Iterable[Step], today: date) -> list[Dated]:
@@ -247,15 +210,9 @@ def _as_texts(value: Any) -> Any:
     """`value`, or each one in it, so written that a document of version 2 has the text itself."""
     if isinstance(value, list | tuple):
         return type(value)(_as_texts(one) for one in value)
-    if isinstance(value, str) and (
-        date_word(value) or almost_date_word(value) or _says_text(value)
-    ):
+    if isinstance(value, str) and (date_word(value) or almost_date_word(value) or says_text(value)):
         return value.replace("@", "@@", 1)
     return value
-
-
-def _says_text(value: Any) -> bool:
-    return isinstance(value, str) and _OWN_AT.match(value) is not None
 
 
 def _each(value: Any) -> Iterable[Any]:
@@ -297,15 +254,11 @@ def given_days(
             f"the {what} `{name}` is a moment in the document",
             "A date word is a whole day. Give the moment itself, such as 2026-12-24 06:00.",
         )
-    elif word is None:
-        if _says_text(value):
-            return own_text(value), []
-        if not cut or almost_date_word(value):
-            raise _no_word(name, value, what, unsure=True)
-    if word is None:
+    elif cut and word is None and not says_text(value) and not almost_date_word(value):
         return value, []
-    dated = _dated(name, word, today)
-    return dated.day, [dated]
+    who = f"the {what} `{name}`"
+    out, found = day_given(name, value, today, who=who, code=_CODE, names=SHORTCUT_WORDS)
+    return out, [found] if found else []
 
 
 def _is_day(value: Any) -> bool:
@@ -323,38 +276,17 @@ def _a_day(value: Any) -> bool:
         return False
 
 
-def _dated(name: str, word: str, today: date) -> Dated:
-    day = day_of_word(word, today)
-    if day is None:
-        raise _refused(
-            f"the date word of `{name}` goes back to before {YEARS.start}",
-            "Give fewer days, as in @today-7, or the day itself, such as 2026-12-24.",
-        )
-    return Dated(name, word, day.isoformat())
-
-
 def _no_day(name: str, given: Any, what: str) -> HandlerError:
     """The refusal of what is no day for a date: a run would compare it with one, find no row and
     say nothing, or empty the table it writes."""
     if isinstance(given, str) and given.lstrip().startswith("@"):
-        return _no_word(name, given, what, unsure=False)
+        takes = f"the {what} `{name}` is a date"
+        return no_word(given, takes, _CODE, SHORTCUT_WORDS, unsure=False)
     near = f"@{given.strip()}" if isinstance(given, str) else ""
     return _refused(
         f"the {what} `{name}` is a date, and was given what is no day",
         f"Give a day as 2026-12-24, or a date word: {date_words(near)}.",
     )
-
-
-def _no_word(name: str, given: str, what: str, *, unsure: bool) -> HandlerError:
-    """The refusal of a text with an @ that is no date word, with the ones there are: the nearest
-    first. It never says what was given, but for a word of toft's own."""
-    takes = f"the {what} `{name}` " + ("takes a date word" if unsure else "is a date")
-    hint = f"The date words are {date_words(given)}; or give the day itself, such as 2026-12-24."
-    if unsure:
-        hint += f" {_IT_SELF}"
-    if (word := _known(given)) is not None:
-        return wrong_word(word, takes, hint)
-    return _refused(f"{takes}, and was given a text with an @ that is no date word", hint)
 
 
 def _known(given: str) -> str | None:
@@ -363,4 +295,4 @@ def _known(given: str) -> str | None:
 
 
 def _refused(message: str, hint: str) -> HandlerError:
-    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_VARIABLE", message, hint)
+    return HandlerError(ErrorCategory.INVALID_INPUT, _CODE, message, hint)

@@ -344,15 +344,20 @@ class Counts(Finding):
             "status": None if p.status == "all" else p.status,
             "level": None if p.level in (None, "all") else p.level,
         }
+        without = None if p.without_kind is None else fields.name_key(p.without_kind)
         every = p if p.level is None else replace(p, level="all")
         for at, narrowed in self.looked_in(levels, every):
             assert at.catalog is not None  # only those there are
             narrowed = replace(narrowed, trash=p.trash)
-            apart = replace(narrowed, type=None, kind=None, stage=None, status=None)
+            apart = replace(
+                narrowed, type=None, kind=None, without_kind=None, stage=None, status=None
+            )
             level = self.level(levels, at)
             for group in at.catalog.told_apart(apart):
                 has = {**group, "level": level}
                 missed = [n for n, want in wanted.items() if want not in (None, folded(n, has[n]))]
+                if without is not None and folded("kind", has["kind"]) == without:
+                    missed = [*(n for n in missed if n != "kind"), "kind"]
                 if not missed:
                     total += group["artifacts"]
                 # what a filter's other value shows: all that only this filter leaves out too

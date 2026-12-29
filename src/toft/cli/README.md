@@ -46,7 +46,9 @@ toft --help                    # every command group and its operations
   repeated flag (`--kit a --kit b`), or one JSON list (`--kit '["a", "b"]'`). A mapping
   field with text keys takes `--settings KEY=VALUE` once per key, each VALUE read as JSON
   only when it reads back the same (`1521`, `true` and `[1,2]` do; `3.10`, `01` and `True`
-  stay text), or one JSON object (`--settings '{"host": "db1"}'`). Explain's `--params` is
+  stay text), or one JSON object (`--settings '{"host": "db1"}'`). Windows PowerShell 5.1 takes plain
+  double quotes out, so there JSON is typed `--csv '{\"delimiter\": \";\"}'`, and a refusal says so.
+  Keep the blank after a colon: without it, a value with a blank in it arrives as two words. Explain's `--params` is
   such a field: its KEY=VALUE flags merge, before and after OPERATION
   (`src/toft/runtimes/README.md`, "Explain").
 - **A file** (an operation that takes `FileSource`) is one `DIR/NAME` word, split at its
@@ -129,7 +131,8 @@ it holds every command. `--no-browser` prints the link instead, and `--json` pri
 ## Output and exit codes
 
 Plain output is a short table (a report that is one list of records) or `key: value` lines,
-never a raw dict: `None` is `-`, a bool is `yes`/`no`, a long cell is cut, and text of
+never a raw dict: `None` is `-`, a bool is `yes`/`no`, a long cell is cut (a search's `snippet`
+around its hit, which stands between `**`), and text of
 several lines (a run's log) is `key:` with its lines indented below, as is a value that holds
 a list of records (a contract's rules in `dataset show`), which shows as a table. A table whose every row
 has a readable `size` leaves out its `bytes`, which `--json` keeps, as one with a readable `inputs`
@@ -215,19 +218,25 @@ hint: Did you mean `--display-name`? Run: toft tenant create --help
 
 When stdin and stdout are a terminal and `--json` is not given, `toft` asks for what follows.
 On Windows a terminal is a console that somebody sees: `< NUL` is none, though Python calls it a tty, nor
-is the hidden one that Task Scheduler gives a command, where a question would wait for ever. In Git Bash's own
+is a hidden one, as a task of Task Scheduler has that runs whether you are logged on or not: a question
+would wait for ever there. In Git Bash's own
 window (mintty) a program gets pipes and no console, so toft asks nothing there: type `winpty toft ...`.
 
 A script that a person starts in a terminal (`run.bat`, `run.sh`) has that terminal, so it is asked too, and so
-is a CI step or a `tmux` that has one of its own. Give such a command all that it needs, and `--confirm` where it
+is a CI step or a `tmux` that has one of its own, and a task whose window Task Scheduler shows on your desktop:
+it may be a shell that you type in. Give such a command all that it needs, and `--confirm` where it
 deletes for good.
 
 - each required param left out. A `Literal`'s choices and the known names of a field's
   `complete` type (`toft tenant show` lists the tenants) are numbered, a profile with its environment
   beside it (`2) erp (prod)`): type the number or
-  the value. A wrong answer is asked again. Enter leaves it out, and the operation says
-  what is missing;
+  the value. A param that is a list takes several numbers, `1 3` or `1, 3`. A wrong answer is asked again.
+  Enter leaves it out, and the operation says what is missing;
 - each optional field marked `ask`; Enter leaves it out;
+- what a value typed before it calls for (`asked_by`), or what there is now: `toft day seen` asks which of the
+  failures that show, and nothing when none does; `toft vault add` asks for the settings that the
+  profile's platform needs, each with what it is, and says which others it may have. A call that is
+  refused as it stands, for a setting that there is not say, is refused before anything is asked;
 - a field a call was refused for leaving out, when only the call could tell (the field's
   `ask_after` metadata names the refusal's code): `toft files fetch-all raw x/export` is
   `FORMAT_REQUIRED`, as the file's name
@@ -265,8 +274,9 @@ and asks again. Of a long list the first 20 stand there, and how many more there
 delete, or toft refuses the command anyway, nobody is asked. All of it is on stderr, so `--json` on stdout stays
 the result alone.
 `--confirm` leaves the question out, and `--dry-run` asks nothing. Who isn't at a terminal is not asked: a pipe,
-most CI, Task Scheduler, a notebook, and Git Bash's own window without `winpty`. A script that runs in a terminal
-is, whoever wrote it: put `--confirm` there.
+most CI, a hidden task of Task Scheduler, a notebook, and Git Bash's own window without `winpty`. A script that
+runs in a terminal is, whoever wrote it, also in the window that Task Scheduler shows for a task: it waits
+there, and nothing is deleted. Put `--confirm` there.
 
 These ask: `storage gc`, `docs gc`, `runs gc`, `runtimes gc`, `runtimes remove`, `backup prune`, `backup delete`,
 `backup take-secret` when it replaces a secret that is there, `lookups remove`, `vault archive` and
@@ -287,9 +297,9 @@ as UTF-8 whatever the console's code page (a UTF-8 BOM is dropped); bytes that a
 are `STDIN_NOT_UTF8`, never shown. Pass a secret that way, never as its value: a value on the
 command line stays in the shell's history.
 
-A text field marked `piped` (a document's text) takes `-` too: all of stdin, as UTF-8 and exactly,
+A text field marked `piped` (a document's text, the SQL of a query or a fetch) takes `-` too: all of stdin, as UTF-8 and exactly,
 its line ends and its last line as they are (`toft docs save Plan --text - < plan.md`); a UTF-8
-BOM is dropped, and nothing on stdin is an empty text. More than 100 MB is `STDIN_TOO_LONG`.
+BOM is dropped, and nothing on stdin is an empty text, which is said on stderr. More than 100 MB is `STDIN_TOO_LONG`.
 
 ## `@last`
 

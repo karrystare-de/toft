@@ -39,6 +39,7 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.paths import home_hidden
 from toft.core.redact import REDACTED, is_secret_name, redact
 from toft.core.scoped_paths import Outside, OutsidePath, OutsidePlacement, scope_path
+from toft.core.shell import quotes_lost
 
 # CLI numbers are ASCII: int() and float() would also take `١`, `1_000` and spaces.
 _INT_TEXT = re.compile(r"[+-]?[0-9]+")
@@ -79,7 +80,9 @@ class Params:
     or a list under each, bound into what the call runs, so what each holds is redacted wherever
     a run writes it, and a date, a time or a decimal crosses to a runtime as one), day_words (beside
     bound: a value may be a date word, `@yesterday`, which is no secret, so it is kept; it names the
-    field that has the day such words count from, which a call that is given none gets, `on_day`),
+    field that has the day such words count from, which a call with a word that is given none gets,
+    `on_day`), day_always (of that field: a call without a word gets it too, as what it names may
+    have some: a pipeline's document; its handler says when none had, `Planner.day_unused`),
     complete (what the shell completes: "profile", "scope", "operation"), internal (child dispatch
     only), positional, ask (the CLI asks for the optional field in a terminal when it is not given,
     hidden when it is secret; Enter leaves it out), confirm (a terminal asks for the value twice and
@@ -102,6 +105,8 @@ class Params:
     console asks before it runs a call that gives one (`Handler.asks_first`). deletes_for_good names
     those of them that delete for good: the command line asks a person too. piped: a text the
     CLI reads from stdin, all of it and exactly, when it is given as `-` (a document's).
+    asked_by: the read that says what a terminal asks for the field, by what is typed already
+    (`AskedBy`: a new profile's settings, by its platform).
     revision_of names the field whose thing this one gives a revision of (`rev` of `name`), or
     another mark that only one level's has (its id), and
     lookups says that a text in the field may read a lookup, as `{{lookup:NAME}}`, and makes that
@@ -121,6 +126,22 @@ class Params:
         kept = sanitize(self)
         shown = ", ".join(f"{f.name}={kept[f.name]!r}" for f in dataclasses.fields(self) if f.repr)
         return f"{type(self).__qualname__}({shown})"
+
+
+@dataclass(frozen=True)
+class AskedBy:
+    """The hidden read that says what a terminal asks for a field (metadata `asked_by`), by what is
+    typed so far of the params in `given`: what a new profile needs, say, by its platform.
+
+    Its report has `asks`, by field: None (nothing), what the terminal says it is (`help`, and
+    `required` when an optional one is needed by what there is now), or, for a field of KEY=VALUE,
+    each key (`name`, `help`, `required`, and `number`: whether it is a whole number or a text;
+    None: what is typed is read as after the flag); and `also`, by field, the keys that are named
+    and not asked for. When it is refused nothing more is asked, as the call is refused too; when
+    that comes with an answer, the answer is asked for again."""
+
+    operation: str
+    given: tuple[str, ...]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -168,6 +189,7 @@ class FieldInfo:
     revision_of: str | None = None  # the field whose thing it gives a revision or the id of
     lookups: bool = False  # a text in it may read a lookup, as `{{lookup:NAME}}`
     makes: bool = False  # the call makes what it names, when there is none
+    asked_by: AskedBy | None = None
 
     @property
     def cli_name(self) -> str:
@@ -212,6 +234,7 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 revision_of=f.metadata.get("revision_of"),
                 lookups=bool(f.metadata.get("lookups")),
                 makes=bool(f.metadata.get("makes")),
+                asked_by=f.metadata.get("asked_by"),
             )
         )
     return out
@@ -514,26 +537,33 @@ def cli_mismatch(text: str, annotation: Any) -> str | None:
     return None if matches_type(value, annotation) else f"expected {type_text(annotation)}"
 
 
-def _cli_hint(field: dataclasses.Field[Any], annotation: Any) -> str:
+def _cli_hint(field: dataclasses.Field[Any], annotation: Any, given: Any) -> str:
     """The hint for CLI text that is not the field's type, when the CLI spells it its own
     way or an example helps (a whole number: the field's default, when it is one); ""
     otherwise. A positional field has no flag to name: the word itself is given."""
     key, default = field.name, field.default
     flag = "" if field.metadata.get("positional") else f"--{key.replace('_', '-')} "
+    one = given[0] if isinstance(given, list) and len(given) == 1 else given
     if (many := list_type(annotation)) is not None:
         item = item_type(many)
         each = f" (each {type_text(item)})" if item is not None else ""
         again = "repeat the flag, or list the words" if flag else "list the words"
-        return f"Give `{key}` once per value{each}: {again}."
+        said = f"Give `{key}` once per value{each}: {again}"
+        if item is None or not any(_is_container(a, Mapping) for a in union_members(item)):
+            return f"{said}."
+        example = f"{flag}'[{{\"k\": 1}}]'"
+        return f"{said}, or as one JSON list, e.g. {example}.{quotes_lost(one, example)}"
     if pairs_type(annotation) is not None:
         again = " (repeat the flag)" if flag else ""
+        example = f'{flag}\'{{"host": "db1"}}\''
         return (
             f"Give `{key}` once per key: {flag}KEY=VALUE{again}, e.g. {flag}host=db1; or as one "
-            f'JSON object, e.g. {flag}\'{{"host": "db1"}}\'.'
+            f"JSON object, e.g. {example}.{quotes_lost(one, example)}"
         )
     candidates = union_members(annotation)
     if any(_is_container(a, Mapping) for a in candidates):
-        return f"Pass `{key}` as JSON, e.g. {flag}'{{\"k\": 1}}'."
+        example = f"{flag}'{{\"k\": 1}}'"
+        return f"Pass `{key}` as JSON, e.g. {example}.{quotes_lost(one, example)}"
     if bool in candidates:
         return f"Set `{key}` to one of: true/false/yes/no/1/0."
     if float in candidates:
@@ -668,7 +698,7 @@ def _read(
             if matches_type(value, hints[key]):
                 values[key] = value
             else:
-                cli = _cli_hint(fields[key], hints[key]) if from_cli else ""
+                cli = _cli_hint(fields[key], hints[key], raw[key]) if from_cli else ""
                 refuse(
                     key,
                     Wrong.TYPE,
@@ -766,12 +796,39 @@ def on_day[P: Params](params: P, day: date) -> tuple[P, frozenset[str]]:
     """`params` with `day` for their date words to count from (the field that `day_words` names),
     when they say none or `@today`; and the names of the fields that have it from here. The
     Dispatcher does so before anything else is done for a call, so all of it has one day, and run
-    history keeps that day with the words."""
+    history keeps that day with the words. A call without a date word gets none, as nothing in it
+    counts from a day: made again tomorrow it is the same call."""
     given = {name: getattr(params, name) for name in day_fields(type(params)).values()}
     said = {n for n, v in given.items() if v is None or (type(v) is str and date_word(v) == TODAY)}
-    if not said:
+    counted = said - _without_words(params)
+    days = {name: day.isoformat() if name in counted else None for name in said}
+    if all(given[name] == value for name, value in days.items()):
         return params, frozenset()
-    return dataclasses.replace(params, **dict.fromkeys(said, day.isoformat())), frozenset(said)
+    return dataclasses.replace(params, **days), frozenset(counted)
+
+
+def unused_days(params: Params) -> list[str]:
+    """The days that `params` give and that change nothing, as no value of theirs is a date word."""
+    idle = _without_words(params)
+    return [name for name in sorted(idle) if getattr(params, name) is not None]
+
+
+def _without_words(params: Params) -> set[str]:
+    """The fields for a day that nothing in `params` counts from. What a call names may have date
+    words of its own, as a pipeline's document has: then the field says so (`day_always`)."""
+    always = {f.name for f in dataclasses.fields(params) if f.metadata.get("day_always")}
+    days = day_fields(type(params))
+    used = {day for name, day in days.items() if has_date_word(getattr(params, name))}
+    return set(days.values()) - used - always
+
+
+def has_date_word(value: Any) -> bool:
+    """Whether `value`, or one in it, is a date word, under whatever name it is."""
+    if isinstance(value, Mapping):
+        return any(map(has_date_word, value.values()))
+    if isinstance(value, list | tuple):
+        return any(map(has_date_word, value))
+    return isinstance(value, str) and date_word(value) is not None
 
 
 def day_fields(cls: type[Params]) -> dict[str, str]:

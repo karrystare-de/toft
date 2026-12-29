@@ -8,6 +8,8 @@ from typing import Any
 
 import pytest
 
+from toft.testing import answer_prompts
+
 from .conftest import Clock, damage
 
 
@@ -88,6 +90,40 @@ def test_what_was_seen_is_said_by_id_and_taken_back(cli):
     out = run(cli, "day", "seen", run_id)
     assert "seen: 1" in out and "undo: " in out
     assert "undone: day.seen" in run(cli, "day", "undo", "@last-run")
+
+
+def test_a_seen_asks_with_the_failures_that_show_and_what_each_is(cli, monkeypatch):
+    assert cli("docs", "archive", "no such document")[0] == 3
+    run(cli, "docs", "new", "Runbook")  # the last run: it went well
+    report = json.loads(run(cli, "today", "--json"))["report"]
+    run_id = report["failures"]["runs"][0]["run_id"]
+    assert cli("_complete", "day", "seen", "")[1].split() == [run_id, "@last-run"]
+    asked = answer_prompts(monkeypatch, "1")
+    code, out, err = cli("day", "seen", tty=True)
+    assert code == 0 and len(asked) == 1, out + err
+    assert f"1) {run_id} (docs.archive)" in out and "2)" not in out
+    assert "seen: 1" in out
+
+
+def test_several_are_seen_by_their_numbers_and_with_none_nothing_is_asked(cli, monkeypatch):
+    for n in range(3):
+        assert cli("docs", "archive", f"no such document {n}")[0] == 3
+    asked = answer_prompts(monkeypatch, "1, 3")
+    code, out, err = cli("day", "seen", tty=True)
+    assert code == 0 and len(asked) == 1, out + err
+    assert "seen: 2" in out and "left: 1" in out
+    asked = answer_prompts(monkeypatch, "")
+    code, out, err = cli("day", "seen", tty=True)
+    assert code == 2 and "no run is named" in err and "today failures" in err, out + err
+    assert len(asked) == 1 and "Enter for none" not in asked[0]
+    answer_prompts(monkeypatch, "1")
+    assert cli("day", "seen", tty=True)[0] == 0
+    asked = answer_prompts(monkeypatch, "1")
+    code, out, err = cli("day", "seen", tty=True)
+    assert (code, asked) == (0, []), out + err
+    assert "Nothing failed since 20" in out and "undo" not in out
+    code, out, err = cli("day", "seen")  # nor is a script told that it did something wrong
+    assert code == 0 and "Nothing failed since 20" in out, err
 
 
 def test_the_help_says_what_it_shows(cli, capsys):

@@ -20,11 +20,13 @@ import pytest
 from toft import modules
 from toft.cli import main
 from toft.cli.render import plain
+from toft.core import terminal
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
+from toft.core.tenant import toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, Shortcut
 
-from .conftest import fill_shortcut
+from .conftest import DEMO, fill_shortcut
 
 # -- commands generated from params -------------------------------------------------------------
 
@@ -514,6 +516,26 @@ def interrupted(monkeypatch):
 
     monkeypatch.setattr(Dispatcher, "close", close)
     return closed
+
+
+def test_history_knows_whether_anybody_saw_what_a_command_answered(acme, run, monkeypatch):
+    """Whether its stdin or its stdout is a terminal says nothing of that: errors go to stderr."""
+    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, DEMO), raising=False)
+    history = toft_home() / "tenants" / "acme" / "catalogs" / "runs.sqlite"
+
+    def typed() -> list[int | None]:
+        run("demo", "say", "hi", "--color", "red")
+        run("tenant", "archive", "acme"), run("tenant", "unarchive", "acme")
+        with closing(sqlite3.connect(history)) as con:
+            return [one for (one,) in con.execute("SELECT typed FROM runs ORDER BY rowid")][-3:]
+
+    assert typed() == [0, 0, 0]  # a pipe: cron, a build, a program that runs toft
+    monkeypatch.setattr(terminal, "is_terminal", lambda stream: stream is sys.stderr)
+    monkeypatch.setattr(terminal, "is_seen", lambda: True)
+    monkeypatch.setattr(terminal, "_opened_by_a_task", lambda: False)
+    assert typed() == [1, 1, 1]
+    monkeypatch.setattr(terminal, "is_seen", lambda: False)
+    assert typed() == [0, 0, 0]  # the console of a task that runs hidden
 
 
 def test_ctrl_c_while_a_call_runs_closes_the_session_and_exits_130(acme, run, interrupted):

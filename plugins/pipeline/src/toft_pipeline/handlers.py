@@ -23,6 +23,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from toft.contracts import Issue, Status, json_value
+from toft.core.days import run_day
 from toft.core.errors import HandlerError
 from toft.core.interrupts import unbroken
 from toft.core.params import date_words_in
@@ -34,7 +35,6 @@ from toft.dispatch.progress import write_progress
 from toft_pipeline import report
 from toft_pipeline.catalog import INTERRUPTED, RUNNING, PipelineCatalog, RevisionRow, RunRow
 from toft_pipeline.configs import PipelineConfig
-from toft_pipeline.dates import run_day
 from toft_pipeline.document import PipelineDocument, digest, read_json
 from toft_pipeline.new import New, NewLook
 from toft_pipeline.ops import OPS

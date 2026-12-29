@@ -59,6 +59,10 @@ def test_each_filter_narrows_the_list(s):
     assert titles(s.dispatch("docs.list", stage="captured")) == ["Orders idea"]
     assert titles(s.dispatch("docs.list", title="nothing")) == []
     refused(s.dispatch("docs.list", kind="runbok"), "KIND_UNKNOWN")
+    assert titles(s.dispatch("docs.list", without_kind="Runbook")) == ["Straße", "Orders idea"]
+    assert titles(s.dispatch("docs.list", without_kind="note", limit=1)) == ["Orders idea"]
+    e = refused(s.dispatch("docs.list", without_kind="dayly log"), "KIND_UNKNOWN")
+    assert "daily log" in str(e.hint)
     refused(s.dispatch("docs.list", stage="done"), "INVALID_PARAMS")
     refused(s.dispatch("docs.list", limit=0), "INVALID_PARAMS")
 

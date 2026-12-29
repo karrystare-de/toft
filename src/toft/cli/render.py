@@ -198,12 +198,14 @@ def render(
     value: pyarrow.Table | None = None,
     preview: bool = False,
     on_level: ToLevel | None = None,
+    none_found: str = "",
 ) -> int:
     """Print a result, its warnings and its errors; its exit code. With `as_json` stdout gets
     the result contract and nothing else. Params errors name the CLI's flags either way.
     `value` is a fetched table: plain output shows it instead of the report, or after it when
     it is a `preview`, and JSON adds its rows as `value` (readers ignore a field they do not
-    know), a length of time in the words that plain output has."""
+    know), a length of time in the words that plain output has. `none_found` is what a plain
+    listing that is empty says besides (`Handler.none_found`)."""
     result = as_cli(result, fields, on_level)
     if as_json:
         data = result.to_dict()
@@ -216,9 +218,21 @@ def render(
         report = shape = {k: v for k, v in shape.items() if k not in CURSOR_KEYS}
     if report and (value is None or preview):
         print(plain(report, shape))
+        if none_found and result.ok and is_table(shape) and not any(shape.values()):
+            print(f"hint: {none_found}", file=sys.stderr)
     if value is not None:
         print(("\n" if preview else "") + table_text(value))
+        if not preview and (days := _days(report)):  # stdout has the table alone, maybe no row
+            print("\n".join(days), file=sys.stderr)
     return issues(result)
+
+
+def _days(report: Mapping[str, Any]) -> list[str]:
+    """What each date word of a fetch's binds became, a line each: its report shows nowhere else."""
+    dates = report.get("dates")
+    if not isinstance(dates, list) or not is_records(dates):
+        return []
+    return [f"{cell(d.get('name'))}: {cell(d.get('word'))} is {cell(d.get('day'))}" for d in dates]
 
 
 def issues(result: ExecutionResult) -> int:

@@ -86,6 +86,8 @@ export interface Failures {
   back_to: string | null
   /** How many of them ended before the last three days. */
   older: number
+  /** Calls that were refused as they were typed, which are no failures; left out when there are none. */
+  refused?: number
   hint?: string
 }
 export interface Waiting { total: number; captures: { id: string; type: string; name: string; kind: string; captured: string }[]; hint?: string }

@@ -8,6 +8,7 @@ class default < the profile's `connector` < the call's (`platforms.layered`).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from toft.core.config import (
@@ -66,6 +67,10 @@ class OracleConfig(ConnectorConfig):
     )
 
     @classmethod
+    def profile_settings(cls) -> Mapping[str, str]:
+        return cls.profile_form().helps()
+
+    @classmethod
     def profile_form(cls) -> ProfileForm:
         return ProfileForm(
             settings=(
@@ -78,9 +83,13 @@ class OracleConfig(ConnectorConfig):
                 ProfileSetting("user", _READER, "toft_reader", required=True),
             ),
             more=(
-                ProfileSetting("host", "The server, with `service`, instead of dsn."),
-                ProfileSetting("port", "1521 when left out."),
-                ProfileSetting("service", "The database's service name, with `host`."),
+                ProfileSetting(
+                    "host", "The server, with `service`, instead of dsn.", stands_for=("dsn",)
+                ),
+                ProfileSetting("port", "1521 when left out.", number=True),
+                ProfileSetting(
+                    "service", "The database's service name, with `host`.", stands_for=("dsn",)
+                ),
             ),
             secret="the password",
         )
@@ -116,15 +125,25 @@ class PostgresConfig(ConnectorConfig):
     )
 
     @classmethod
+    def profile_settings(cls) -> Mapping[str, str]:
+        return cls.profile_form().helps()
+
+    @classmethod
     def profile_form(cls) -> ProfileForm:
         return ProfileForm(
             settings=(
                 ProfileSetting("host", "The server.", "db2.example", required=True),
                 ProfileSetting("database", "The database on it.", "shop", required=True),
                 ProfileSetting("user", _READER, "toft_reader", required=True),
-                ProfileSetting("port", "5432 when left out.", "5432"),
+                ProfileSetting("port", "5432 when left out.", "5432", number=True),
             ),
-            more=(ProfileSetting("dsn", "host:port/database, instead of the three."),),
+            more=(
+                ProfileSetting(
+                    "dsn",
+                    "host:port/database, instead of the three.",
+                    stands_for=("host", "database"),
+                ),
+            ),
             secret="the password",
         )
 
@@ -138,6 +157,10 @@ class PostgresConfig(ConnectorConfig):
 @dataclass(frozen=True, kw_only=True)
 class SqliteConfig(ConnectorConfig):
     """The `sqlite` platform has no knobs: its file is the profile's `path` setting."""
+
+    @classmethod
+    def profile_settings(cls) -> Mapping[str, str]:
+        return cls.profile_form().helps()
 
     @classmethod
     def profile_form(cls) -> ProfileForm:

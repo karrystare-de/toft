@@ -22,6 +22,7 @@ a text shows beyond doubt and `screen_sql` leaves to the server, which refuses e
 that inserts, updates, deletes or merges, in a part of it or as its statement; `SELECT ... INTO`;
 `FOR UPDATE` and `FOR SHARE`, which lock rows; and a second statement after a `;`.
 
+`with_days` puts the day of each date word in a call's binds (`@last-month`), as a pipeline does.
 `validate_binds` keeps a call's binds to values a ticket can carry: each named like an
 identifier, with text, a number, true/false or null. A message names a bind by its name when
 run history would keep that name, else by its place (`bind 2`): a key typed wrong can be a
@@ -30,9 +31,11 @@ value.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Protocol, cast
 
+from toft.core.days import Dated, day_given, run_day
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sql_text import (
     BIND_NAME,
@@ -47,6 +50,7 @@ from toft.core.sql_text import (
     sql_tokens,
     sql_words,
 )
+from toft.dispatch import SHORTCUT_WORDS
 from toft_db.errors import read_only_sql
 
 # the words a query may start with, by platform (SQLite's are the default)
@@ -201,6 +205,28 @@ def validate_binds(binds: Mapping[str, Any], *, sql: str | None, platform: str) 
             )
     if platform == POSTGRES and binds and sql is not None and has_stray_percent(sql):
         raise _invalid(*STRAY_PERCENT)
+
+
+class _Dated(Protocol):
+    """A call with binds, and the day that their date words count from."""
+
+    @property
+    def binds(self) -> Mapping[str, Any]: ...
+
+    @property
+    def today(self) -> str | None: ...
+
+
+def with_days[P: _Dated](p: P) -> tuple[P, list[Dated]]:
+    """`p`, whose binds are checked (`validate_binds`), with the day of each date word in them, and
+    what became of each: the same in the plan and in the job, as both have the call's day."""
+    today = None if p.today is None else run_day(p.today)  # none for a call without a word
+    binds, dates = {}, []
+    for place, (name, value) in enumerate(p.binds.items(), start=1):
+        who = f"the {bind_label(name, place)}"
+        binds[name], found = day_given(name, value, today, who=who, names=SHORTCUT_WORDS)
+        dates += [found] if found else []
+    return cast(P, dataclasses.replace(cast(Any, p), binds=binds)), dates
 
 
 def _refuse_first(code: list[SqlToken], sql: str, platform: str) -> None:

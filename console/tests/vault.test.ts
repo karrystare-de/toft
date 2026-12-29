@@ -4,8 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { changed } from '../src/notices'
 import { inPage } from '../src/undos'
 import type { ClipState, Profile } from '../src/screens/vault/shapes'
+import { lacking } from '../src/screens/vault/typed'
 import { aboutOf, groupsOf, lineOf, namedSaid, needsALook, verdictOf } from '../src/screens/vault/words'
 import { REAL, VAULT } from './answers'
+import LACKS from './lacks.json'
 import { type Answers, type Asked, close, focused, later, open, refused, settled, type ShownPage, START } from './page'
 
 afterEach(() => {
@@ -422,9 +424,41 @@ describe('the form of a new one', () => {
     expect(why()).toContain('Give its dsn first')
     await page.press('Ctrl+Enter')
     expect(sent(page)).toEqual([])
-    await page.fill('settings', 'host=db1\nservice=ORCL') // a platform may take others in its place
+    await page.fill('settings', 'port=1521') // it stands for nothing
+    expect(why()).toContain('Give its dsn first')
+    await page.fill('settings', 'host=db1')
+    expect(why()).toContain('Give its service first')
+    await page.fill('settings', 'host=db1\nservice=ORCL') // these two take its place
     await page.press('Ctrl+Enter')
     expect((sent(page)[0]?.body as { settings: object }).settings).toEqual({ user: 'x', host: 'db1', service: 'ORCL' })
+  })
+  it('says that a line is no setting when it is sent, and not that it lacks one', async () => {
+    const page = await show('vault', server())
+    await page.press('Alt+N')
+    await page.fill('name', 'erp')
+    await page.fill('platform', 'oracle')
+    await page.fill('user', 'x')
+    await page.fill('settings', 'host db1') // the dsn may be meant by it
+    expect(page.button('Add it').textContent).not.toContain('first')
+    await page.press('Ctrl+Enter')
+    expect(page.the('.vault-field.wrong', '').textContent).toContain('A line here is no NAME=VALUE')
+    expect(sent(page)).toEqual([])
+  })
+  it('changes one that lacks a setting, as it did before, and none that would lack one by it', async () => {
+    const old = like('partner', { platform: 'oracle', environment: 'dev', settings: { host: 'db1', user: 'x' } })
+    const page = await show('vault/partner', server([old]))
+    await page.press('Alt+E')
+    await page.fill('user', '')
+    expect(dialog(page)).toContain('Give its user first')
+    await page.fill('user', 'reader')
+    expect(dialog(page)).not.toContain('Give its')
+    await page.press('Ctrl+Enter')
+    await later(600)
+    await page.press('Enter', page.the('dialog[role=alertdialog]', ''))
+    expect(sent(page)[0]?.body).toEqual({ settings: { user: 'reader' } })
+  })
+  it.each(LACKS as [string, Record<string, string>, string[]][])('says what a profile on %s with %j lacks, as the server does', (platform, settings, lacks) => {
+    expect(lacking(VAULT.forms.platforms.find(({ name }) => name === platform), settings)).toEqual(lacks)
   })
   it('does not send a secret that a platform without one was given before', async () => {
     const page = await show('vault', server())
@@ -446,6 +480,14 @@ describe('the form of a new one', () => {
     expect((document.activeElement as HTMLInputElement).value).toBe('erp-prod')
     expect(secretField(page).value).toBe(SECRET)
     expect(everywhere(page)).not.toContain(SECRET)
+  })
+  it('says at the field of a setting that it takes a number', async () => {
+    const wrong = refused(400, 'SETTINGS_INVALID', '`user` is a whole number, 0 or more, and what was given is not', 'Give digits alone: --settings user=VALUE.')
+    const page = await show('vault', server(), { [`POST ${LEVEL}/vault`]: wrong })
+    await filled(page)
+    await page.press('Ctrl+Enter')
+    expect(page.the('.vault-field.wrong', '').textContent).toContain('is a whole number, 0 or more')
+    expect((document.activeElement as HTMLInputElement).value).toBe('toft_reader')
   })
   it('says one that is about no field below them all', async () => {
     const page = await show('vault', server(), { [`POST ${LEVEL}/vault`]: refused(503, 'LEVEL_BUSY', 'another call still runs', 'Wait for it.') })

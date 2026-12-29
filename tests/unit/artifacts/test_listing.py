@@ -66,6 +66,21 @@ def test_a_filter_finds_words_without_their_marks_in_any_order(s, typed):
     assert names(s, name=" ") == names(s)
 
 
+def test_one_kind_can_be_left_out(s):
+    """What has no kind stays, and the kinds' own counts still say how many the one left out has."""
+    assert names(s, level="all", without_kind="DESIGN") == ["A", "personal:Later"]
+    assert names(s, without_kind="note", status="all") == ["A", "b"]
+    assert names(s, without_kind="nothing") == ["A", "b"]
+    left = counts(s, level="all", without_kind="design")
+    assert left["total"] == {None: 2} and left["type"] == {"note": 2}
+    assert left["kind"] == counts(s, level="all")["kind"] == {"Design": 1, "design": 1}
+    assert left["tag"] == {"ops": 1, "ops/daily": 1, "q3": 1}
+    both = counts(s, level="all", without_kind="design", kind="note")
+    assert both["total"] == {None: 0} and both["kind"] == {"Design": 1, "design": 1}
+    found = ok(s.read("artifacts.search", text="ops", without_kind="design"))["artifacts"]
+    assert [one["name"] for one in found] == ["A"]
+
+
 def test_both_levels_are_listed_together_when_asked(s):
     assert names(s) == ["A", "b"]
     assert names(s, level="tenant") == ["A", "b"]

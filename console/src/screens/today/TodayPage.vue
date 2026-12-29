@@ -144,8 +144,8 @@ function started(id: string): void {
 }
 const { of: rerun, busy, start: again, done: rerunDone } = useRerun()
 const wentAgain = () => void ask('running', 'failures')
-const { change: say, making: saying } = useChanges(() => level, () => ask('failures'))
-const seen = (runs: string[]) => say<{ seen: number }>(['today', 'seen'], { runs }, ({ seen: n }) => `Marked ${many(n, 'failure')} as seen (day.seen).`)
+const { changeOf: say, makingOf: saying } = useChanges(() => level, () => ask('failures'))
+const seen = (runs: string[], one: string) => say<{ seen: number }>(one, ['today', 'seen'], { runs }, ({ seen: n }) => `Marked ${many(n, 'failure')} as seen (day.seen).`)
 
 // three lists have something to run in their rows: one key for all, as it is one thing on a page
 const run = inRow('run')

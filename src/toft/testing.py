@@ -1284,6 +1284,16 @@ def add_profile(
     )
 
 
+def older_settings(session: Session, name: str, settings: Mapping[str, Any]) -> None:
+    """Give profile `name` just `settings`, as `vault.add` took them until 2026-12-29: also one that
+    its platform has not, which a call that uses the profile refuses."""
+    kept = json.dumps({k: v for k, v in settings.items() if v is not None})
+    path = session.context.catalog_path("vault")
+    with contextlib.closing(sqlite3.connect(path)) as con, con:
+        given = (kept, name)
+        assert con.execute("UPDATE profiles SET settings = ? WHERE name = ?", given).rowcount == 1
+
+
 # -- a plugin with files somewhere else --------------------------------------------------------
 
 

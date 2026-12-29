@@ -234,6 +234,7 @@ def test_each_filter_leaves_what_it_says(s, personal):
 
     assert left() == {"A", "B", "personal:Mine"}
     assert left(kind="design") == left(kind="DESIGN") == {"A"}
+    assert left(without_kind="Note") == {"A", "personal:Mine"}
     assert left(tags=["oracle"]) == {"A"} and left(tags=["oracle", "q3"]) == set()
     assert left(level="tenant") == {"A", "B"} and left(level="personal") == {"personal:Mine"}
     assert left(stage="building") == {"A"}
@@ -241,6 +242,7 @@ def test_each_filter_leaves_what_it_says(s, personal):
     assert left(since="1d") == {"A", "personal:Mine"} and left(before="2021-01-01") == {"B"}
     assert left(since="1d", date="created", level="tenant") == {"A", "B"}
     refused(s.dispatch("docs.search", text="orders", kind="nothing"), "KIND_UNKNOWN")
+    refused(s.dispatch("docs.search", text="orders", without_kind="nothing"), "KIND_UNKNOWN")
     refused(s.dispatch("docs.search", text="orders", since="soon"), "INVALID_PARAMS")
     refused(s.dispatch("docs.search", text="orders", limit=0), "INVALID_PARAMS")
     e = refused(s.dispatch("docs.search", text=" \t"), "INVALID_PARAMS")
@@ -504,6 +506,15 @@ def test_the_command_shows_the_same_matches_as_json(cli):
     assert (one["title"], one["snippet"]) == ("One", "the **orders** of a day")
     _, shown, _ = cli("docs", "search", "orders", tty=True)
     assert "One" in shown and "**orders**" in shown
+
+
+def test_a_terminal_shows_the_word_that_was_found_and_what_is_said_of_it(cli):
+    """The reader of a day saw `…er - 14:36 reviewed Bo's change of the…` for `Ito`, three of three
+    times, and opened each."""
+    said = "14:36 reviewed Bo's change of the backfill - 10:52 Mr Ito (Finance) asked for the churn"
+    cli("docs", "new", "2026-12-22", "--text", said)
+    _, shown, _ = cli("docs", "search", "Ito", tty=True)
+    assert "**Ito** (Finance) ask" in shown.splitlines()[1]
 
 
 def test_a_search_of_a_large_text_is_quick(s):

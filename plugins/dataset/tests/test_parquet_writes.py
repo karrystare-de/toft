@@ -159,6 +159,8 @@ def test_the_file_s_rows_are_written(m, operation):
         "mode": "append",
         "created": False,
         "dry_run": False,
+        "rows_before": 2,
+        "rows_after": 5,
     }
     assert ids(m) == [0, 1, 5, 6, 7] and res.warnings == ()
     new = ok(m.dispatch(operation, table="sales.lines", mode="overwrite"))

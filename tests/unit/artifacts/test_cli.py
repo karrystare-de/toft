@@ -39,6 +39,19 @@ def test_the_commands_a_person_runs():
     ]  # fmt: skip
 
 
+def test_a_search_that_finds_nothing_says_where_else_to_look(made, capsys):
+    """Two documents had the words in their text, and nothing led to the search of those."""
+    assert main(["--tenant", "acme", "artifacts", "search", "ORA-01555"]) == 0
+    out, err = capsys.readouterr()
+    assert out == "(no artifacts)\n"
+    assert err.startswith("hint: ") and "toft docs search WORDS" in err
+    assert main(["--tenant", "acme", "artifacts", "search", "ORA-01555", "--json"]) == 0
+    out, err = capsys.readouterr()
+    assert json.loads(out)["report"] == {"artifacts": []} and err == ""
+    assert main(["--tenant", "acme", "artifacts", "search", "report"]) == 0
+    assert "hint" not in "".join(capsys.readouterr())
+
+
 def test_every_artifacts_command_takes_json(made, capsys):
     a, link = made["a"], made["link"]
     with Session("acme") as s:

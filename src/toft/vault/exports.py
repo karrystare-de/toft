@@ -277,11 +277,18 @@ class Import(VaultHandler):
                 self.context.mark_secret(e.secret)
         refused = dict(doc.refused)  # a profile the file itself can't give
         ready: list[portable.Entry] = []
+        odd: dict[str, list[Issue]] = {}
         for entry in doc.entries:  # every profile is checked before any is written
             try:
-                ready.append(self.check(entry))
+                checked = self.check(entry)
+                told = self.odd_settings(entry.name, entry.platform, checked.settings)
             except HandlerError as exc:
                 refused[entry.name] = exc
+                continue
+            ready.append(checked)
+            odd[entry.name] = [
+                replace(one, message=f"profile {entry.name}: {one.message}") for one in told
+            ]
         with VaultCatalog.for_tenant(self.tenant) as cat:
             taken = {n.lower() for n in cat.names()}  # names are compared without case
             conflicts = [e.name for e in ready if e.name.lower() in taken]
@@ -298,12 +305,16 @@ class Import(VaultHandler):
             )
             if not p.dry_run:
                 self.apply(cat, imported)
+            taken_in = (s.entry.name for s in imported.steps if s.action is not _Action.SKIP)
+            imported.notes.extend(one for name in taken_in for one in odd[name])
         return _outcome(imported)
 
     def check(self, entry: portable.Entry) -> portable.Entry:
         """`entry` as the vault would add it (its environment and settings checked), or the
         error that refuses it: `vault.add`'s checks (`check_new`), after an import's own
-        (an old export's archived profile)."""
+        (an old export's archived profile). A setting that its platform has not, or that can be
+        no number where it says that it is one, is no reason to leave the profile and its secret
+        behind (`odd_settings`)."""
         if entry.archived:
             raise HandlerError(
                 ErrorCategory.NOT_FOUND,
@@ -312,12 +323,14 @@ class Import(VaultHandler):
                 "An archived profile is not imported; to use it, add it again: toft vault "
                 f"add {entry.name} --platform {entry.platform}",
             )
-        return self.check_new(
+        checked, _ = self.check_new(
             entry,
             secret=entry.secret,
             empty_secret_hint="Export it again with its secret, or set it here after: "
             + profiles.set_secret(entry.name),
+            known=False,
         )
+        return checked
 
     def carrying(self, cat: VaultCatalog, step: _Step) -> _Step:
         """`step`, marked `carries` when it replaces a profile that has a secret with an entry

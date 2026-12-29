@@ -3826,7 +3826,7 @@
         },
         {
           "name": "day.seen",
-          "help": "Say that you have seen these failures, so those from before the last three days go.",
+          "help": "Say that you have seen these failures, so they go from Today.",
           "tier": "S1",
           "does": "changes",
           "changes_with": [],
@@ -6128,7 +6128,23 @@
           "kind": "pairs",
           "required": false,
           "default": null,
-          "help": "The query's bind values by name, e.g. region=EU: text, numbers, true/false or null. They reach only the database: run history, logs and errors never keep them.",
+          "help": "The query's bind values by name, e.g. region=EU: text, numbers, true/false or null. A day may be a date word, in quotes (a bare @ is PowerShell's): 'first=@last-month'. There are @today, @yesterday, @today-7 (that many days ago), @month (the first of this month), @last-month (the first of last month). A text that begins with @ takes one more: '@@bob'. Run history, logs and errors never keep a value; of a date word they keep the word and its day.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false,
+          "stood_in_by": []
+        },
+        {
+          "name": "today",
+          "flag": "--today",
+          "kind": "text",
+          "required": false,
+          "default": null,
+          "help": "The day that @today is, and that the other date words count from: 2026-12-24, for a day that was missed (default: this computer's, as the call is made).",
           "choices": [],
           "secret": false,
           "confirm": false,
@@ -14986,37 +15002,43 @@
           "step": null,
           "what": "vars.since",
           "before": null,
-          "after": "null"
+          "after": "null",
+          "was": null
         },
         {
           "step": "store",
           "what": "args.mode",
           "before": null,
-          "after": "overwrite"
+          "after": "overwrite",
+          "was": null
         },
         {
           "step": "store",
           "what": "args.table",
           "before": "sales.big",
-          "after": "sales.by_region"
+          "after": "sales.by_region",
+          "was": null
         },
         {
           "step": "store",
           "what": "inputs",
           "before": "[\"big\"]",
-          "after": "[\"regions\"]"
+          "after": "[\"regions\"]",
+          "was": null
         },
         {
           "step": "sane",
           "what": "step",
           "before": null,
-          "after": "{\"args\":{\"rules\":[{\"column\":\"status\",\"level\":\"warn\",\"type\":\"not_null\"}]},\"inputs\":[\"big\"],\"op\":\"check\"}"
+          "after": "{\"args\":{\"rules\":[{\"column\":\"status\",\"level\":\"warn\",\"type\":\"not_null\"}]},\"inputs\":[\"big\"],\"op\":\"check\"}",
+          "was": null
         },
         {
           "step": "regions",
           "what": "step",
           "before": null,
-          "after": "{\"args\":{\"query\":\"select region, count(*) as orders\\nfrom sane group by region order by region\"},\"inputs\":[\"sane\"],\"op\":\"sql\"}"
+          "after": "{\"args\":{\"query\":\"select region, count(*) as orders\\nfrom sane group by region order by region\"},\"inputs\":[\"sane\"],\"op\":\"sql\"}",
+          "was": null
         }
       ],
       "changed": 6,
@@ -16541,13 +16563,17 @@
                 "name": "fallback",
                 "help": "",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "show",
                 "help": "",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [],
+                "number": true
               }
             ],
             "more": [],
@@ -16564,19 +16590,25 @@
                 "name": "mailbox",
                 "help": "The mailbox's address.",
                 "example": "reports@shop.example",
-                "required": true
+                "required": true,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "server",
                 "help": "Your own Exchange server.",
                 "example": "mail.example",
-                "required": true
+                "required": true,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "user",
                 "help": "Who logs in, DOMAIN\\USER.",
                 "example": "SHOP\\reports",
-                "required": true
+                "required": true,
+                "stands_for": [],
+                "number": false
               }
             ],
             "more": [],
@@ -16610,13 +16642,17 @@
                 "name": "base_url",
                 "help": "What every call's path is added to.",
                 "example": "https://api.example/v2",
-                "required": true
+                "required": true,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "login",
                 "help": "How the secret is sent: none, bearer, basic, api_key_header or oauth_client.",
                 "example": "bearer",
-                "required": false
+                "required": false,
+                "stands_for": [],
+                "number": false
               }
             ],
             "more": [
@@ -16624,37 +16660,49 @@
                 "name": "user",
                 "help": "Who logs in, for login basic.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "login_header",
                 "help": "The key's header, for login api_key_header.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "client_id",
                 "help": "The app, for login oauth_client.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "login_url",
                 "help": "Where it asks for a token, for login oauth_client.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "scope",
                 "help": "What it asks for, for login oauth_client.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "header_NAME",
                 "help": "One more header for each request, NAME its name.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [],
+                "number": false
               }
             ],
             "secret": "the key, token or password"
@@ -16689,7 +16737,9 @@
                 "name": "timeout",
                 "help": "",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [],
+                "number": null
               }
             ],
             "more": [],
@@ -16706,13 +16756,17 @@
                 "name": "dsn",
                 "help": "host:port/service, or a TNS alias. It never holds a login.",
                 "example": "db1.example:1521/ORCL",
-                "required": true
+                "required": true,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "user",
                 "help": "Best a login that may only read.",
                 "example": "toft_reader",
-                "required": true
+                "required": true,
+                "stands_for": [],
+                "number": false
               }
             ],
             "more": [
@@ -16720,19 +16774,29 @@
                 "name": "host",
                 "help": "The server, with `service`, instead of dsn.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [
+                  "dsn"
+                ],
+                "number": false
               },
               {
                 "name": "port",
                 "help": "1521 when left out.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [],
+                "number": true
               },
               {
                 "name": "service",
                 "help": "The database's service name, with `host`.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [
+                  "dsn"
+                ],
+                "number": false
               }
             ],
             "secret": "the password"
@@ -16779,25 +16843,33 @@
                 "name": "mailbox",
                 "help": "The mailbox's address.",
                 "example": "reports@shop.example",
-                "required": true
+                "required": true,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "tenant_id",
                 "help": "The organisation's directory: its id, or its domain.",
                 "example": "shop.example",
-                "required": true
+                "required": true,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "client_id",
                 "help": "The app registered in it.",
                 "example": "",
-                "required": true
+                "required": true,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "login",
                 "help": "oauth_client when left out, or oauth_device.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [],
+                "number": false
               }
             ],
             "more": [
@@ -16805,13 +16877,17 @@
                 "name": "login_url",
                 "help": "Where one signs in, in another Microsoft cloud.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "graph_url",
                 "help": "Where Graph is, in another Microsoft cloud.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [],
+                "number": false
               }
             ],
             "secret": "the app's client secret"
@@ -16850,25 +16926,33 @@
                 "name": "host",
                 "help": "The server.",
                 "example": "db2.example",
-                "required": true
+                "required": true,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "database",
                 "help": "The database on it.",
                 "example": "shop",
-                "required": true
+                "required": true,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "user",
                 "help": "Best a login that may only read.",
                 "example": "toft_reader",
-                "required": true
+                "required": true,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "port",
                 "help": "5432 when left out.",
                 "example": "5432",
-                "required": false
+                "required": false,
+                "stands_for": [],
+                "number": true
               }
             ],
             "more": [
@@ -16876,7 +16960,12 @@
                 "name": "dsn",
                 "help": "host:port/database, instead of the three.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [
+                  "host",
+                  "database"
+                ],
+                "number": false
               }
             ],
             "secret": "the password"
@@ -16911,25 +17000,33 @@
                 "name": "host",
                 "help": "The server.",
                 "example": "sftp.example",
-                "required": true
+                "required": true,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "user",
                 "help": "Who logs in.",
                 "example": "reports",
-                "required": true
+                "required": true,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "fingerprint",
                 "help": "The server's key. Leave it out: the first test shows it, to compare and set.",
                 "example": "SHA256:…",
-                "required": false
+                "required": false,
+                "stands_for": [],
+                "number": false
               },
               {
                 "name": "port",
                 "help": "22 when left out.",
                 "example": "22",
-                "required": false
+                "required": false,
+                "stands_for": [],
+                "number": true
               }
             ],
             "more": [
@@ -16937,7 +17034,9 @@
                 "name": "base_dir",
                 "help": "The folder paths start from, if not the login's own.",
                 "example": "",
-                "required": false
+                "required": false,
+                "stands_for": [],
+                "number": false
               }
             ],
             "secret": "the password or a private key"
@@ -16960,7 +17059,9 @@
                 "name": "path",
                 "help": "The full path of the file. It has no user and no password.",
                 "example": "C:/data/app.db",
-                "required": true
+                "required": true,
+                "stands_for": [],
+                "number": false
               }
             ],
             "more": [],
@@ -27350,7 +27451,7 @@
           "since": "2026-12-22T14:00:00.000+00:00",
           "back_to": "2026-12-22T14:00:00.000+00:00",
           "older": 1,
-          "hint": "1 ended more than three days ago, while you were away. Once you have seen them: toft day seen RUN_ID"
+          "hint": "1 ended more than three days ago, while you were away. Once you have seen one: toft day seen RUN_ID"
         },
         "warnings": []
       },
@@ -27530,7 +27631,7 @@
     },
     "seen": {
       "seen": 1,
-      "left": 0,
+      "left": 2,
       "since": "2026-12-22T14:00:00.000+00:00",
       "undo": "01K00000000000000000000410",
       "runs_made": [
@@ -27599,7 +27700,7 @@
         "since": "2026-12-22T14:00:00.000+00:00",
         "back_to": null,
         "older": 0,
-        "hint": "What happened: toft runs show RUN_ID, and toft runs log RUN_ID"
+        "hint": "What happened: toft runs show RUN_ID, and toft runs log RUN_ID. Once you have seen one: toft day seen RUN_ID"
       },
       "warnings": []
     },

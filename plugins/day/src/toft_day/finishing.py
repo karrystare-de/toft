@@ -180,7 +180,7 @@ class FinishWeek(DayHandler):
 def _held(asked: Asked, week: Week) -> Held:
     """What the week held, once nothing of it is left to decide."""
     try:
-        left = still_open(asked)
+        left = still_open(asked, week)
         if left.to_decide:
             raise _not_decided(week, left)
         held = Held(
