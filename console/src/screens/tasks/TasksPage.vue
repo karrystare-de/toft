@@ -192,7 +192,7 @@ const added = (report: Record<string, unknown>) => saidOfNew(report as unknown a
           <label v-if="inTenant" class="check"><input type="checkbox" :checked="withPersonal" @change="pick({ personal: withPersonal ? 'no' : '' })"><LevelSquare :of="{ name: 'personal', colour: null }" plain />Personal’s</label>
           <KeyButton v-if="filtered" act="clearFilters" @press="clear">Show every task</KeyButton>
         </div>
-        <EmptyState v-if="filtered && !seen.length" :title="due === 'late' && !text.trim() && !priority && !initiative ? 'Nothing is late.' : 'No task matches these filters.'" />
+        <EmptyState v-if="filtered && !seen.length" :title="due === 'late' && !text.trim() && !priority && !initiative ? 'Nothing is late' : 'No task matches these filters'" />
         <TaskTable
           v-else-if="asList" :level="level" :tasks="listed" :today="today" :older="older" :fixed="fixed" :making="making" :give="give" :dry="dry"
           @older="showOlder('done', 'dropped')"

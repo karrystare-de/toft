@@ -115,7 +115,7 @@ function goesBy({ fact, judged }: Line): string {
       <div class="muted">{{ says }}</div>
     </div>
     <EmptyState v-if="found && !own.length && !filtered" :title="`No lakes in ${name} yet`">
-      <span v-if="fixed">{{ fixed }}</span>
+      <span v-if="fixed">{{ fixed }}.</span>
       <span v-else>A lake is a scope whose tables dataset writes: each write is a version, and an earlier one can be read again. Make one with
         <TypedCommand :command="`--tenant ${level} storage create NAME --kind lake`" />.</span>
     </EmptyState>

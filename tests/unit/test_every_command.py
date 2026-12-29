@@ -1,6 +1,6 @@
-"""Every `toft ...` that a README, the design, a help or a hint shows is a command that there is,
-with flags that it takes. Nothing is run here: `toft`'s own parser says what it knows. That the
-examples do what their README says is each README's own test."""
+"""Every `toft ...` that a README, the design, a help, a hint or a page of the console shows is a
+command that there is, with flags that it takes. Nothing is run here: `toft`'s own parser says what
+it knows. That the examples do what their README says is each README's own test."""
 
 from __future__ import annotations
 
@@ -158,6 +158,29 @@ def test_a_command_that_a_help_or_a_hint_names_is_one_that_there_is():
                     if "no command" not in why or text[:at].endswith("`")  # else a sentence
                 ]
     assert said == []
+
+
+def page_commands(source: str) -> Iterator[tuple[int, str]]:
+    """The commands in a page's source, with an X for what is filled in: those of `TypedCommand`,
+    which writes the `toft` before them itself, and those in a `<code>`."""
+    for m in re.finditer(
+        r'<TypedCommand[^>]*? :command="`([^"]*)`"|<code>(toft [^<]*)</code>', source
+    ):
+        shown = f"toft {m[1]}" if m[1] else m[2]
+        shown = re.sub(r"\$\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}|\{\{.*?\}\}", "X", shown)
+        yield source.count("\n", 0, m.start()) + 1, shown.replace("&quot;", '"')
+
+
+def test_a_command_that_a_page_of_the_console_shows_is_one_that_there_is():
+    said, seen = [], 0
+    for file in sorted((ROOT / "console/src").rglob("*.vue")):
+        for line, shown in page_commands(file.read_text("utf-8")):
+            seen += 1
+            name = file.relative_to(ROOT).as_posix()
+            assert COMMAND.match(shown), f"{name}:{line}: not read as a command: {shown}"
+            said += [f"{name}:{line}: {why}: {shown}" for _, _, why in wrong(shown)]
+    assert said == []
+    assert seen > 30, "the pages' commands are no longer written as this test reads them"
 
 
 def python_blocks(text: str) -> Iterator[str]:

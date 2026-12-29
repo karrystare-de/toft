@@ -68,7 +68,7 @@ const groups = computed(() => {
   return [...seen, ...(withOld.value ? [old] : [])].filter((group) => group.rows.length)
 })
 /** Why nothing shows, when a filter is it. */
-const none = computed(() => (NAMES[status.value as Status] ? `None is ${NAMES[status.value as Status].toLowerCase()}.` : 'None matches.'))
+const none = computed(() => (NAMES[status.value as Status] ? `None is ${NAMES[status.value as Status].toLowerCase()}` : 'None matches'))
 const empty = computed(() => !!found.value && !live.value.length && !status.value)
 
 const line = computed(() => {

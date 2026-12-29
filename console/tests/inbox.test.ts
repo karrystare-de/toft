@@ -73,7 +73,7 @@ describe('the list', () => {
   })
   it('says how to begin when nothing waits, and opens the box from there', async () => {
     const page = await show(server([]))
-    expect(page.text).toContain('Inbox zero in acme')
+    expect(page.text).toContain('The inbox of acme is empty')
     await page.click(page.button('Capture something'))
     expect(page.all('dialog.capture-box').map((one) => one.textContent)).toEqual([expect.stringContaining('Quick capture to acme’s Inbox')])
   })
@@ -201,7 +201,7 @@ describe('one of them', () => {
     if (field) await page.fill(field, 'Mend it')
     await page.press(key)
     await settled()
-    expect(page.text).toContain('Inbox zero in acme')
+    expect(page.text).toContain('The inbox of acme is empty')
     expect(document.activeElement).toBe(page.button('Capture something'))
   })
   it('that was the last one a filter shows has the focus in the filter', async () => {
@@ -210,7 +210,7 @@ describe('one of them', () => {
     await page.fill('Tags', 'dwh')
     await page.press('Alt+S')
     await settled()
-    expect(page.text).toContain('No capture matches these filters.')
+    expect(page.text).toContain('No capture matches these filters')
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Find a capture')
   })
   it('that an Undo brings back is as it is suggested again, and no more what it was filed as', async () => {

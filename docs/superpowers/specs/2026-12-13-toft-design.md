@@ -9204,11 +9204,13 @@ that opens a third of a second after G. Quick capture has none, as it has a key 
 | Work | Tasks **K**, Schedule **C**, Initiatives **V** |
 | Knowledge base | Knowledge home **H**, Document page **E**, Daily log **Y**, Library **B**, Knowledge graph **G**, Templates **M**, Review queue **X** |
 | Design space | Design library **D L**, New design **D N**, Design page **D P** |
-| Data | Lakes **L**, Sources **D S** *(later phase)*, Queries **Q**, Pipelines **P**, Dictionaries **D I** *(later phase)* |
+| Data | Lakes **L**, Sources **D S**, Queries **Q**, Pipelines **P**, Dictionaries **D I** |
 | Build | Projects **J**, Notebooks **N**, Tools **O**, Runtimes **U** |
 | Operations | Runs and jobs **R**, Artifacts **A** |
 | Safety and admin | Vault **S V**, Promote **S P**, Tenants and settings **S T**, Storage, Doctor and backups **S D** |
 | Global | Global schedule and metrics **0** |
+
+Sources and Dictionaries are of the later phase: their letters open a page that says it is not built yet.
 
 **What a letter does, and what it never does** *(calls, ticket 115)*. A letter that a person types into
 a field, an editor, a grid or a box is never the way to another screen, and a jump loses nothing typed.
@@ -9316,7 +9318,7 @@ marked line says, and who types a name gets what they got before.
 - **A table that toft did not write** has no artifact, so nothing else knows it by its name: it is found among the
   tables by that alone, before those with such a column, says "no artifact" and its first columns, and opens on its
   page under Lakes, as any table does.
-- **Called nearly so** is offered only when nothing at all matches, at most two, and never marked by itself.
+- **Similar names** are offered only when nothing at all matches, at most two, and never marked by itself.
 - **The acts** are one table (`console/src/begins.ts`). Each goes to its page's address and presses that page's own
   button as soon as it can be pressed, so a form is the same from here as from there, and nothing is made by the
   Enter that picked it. Letters typed on the way are for the form; Esc, a click or another key gives it up. Who

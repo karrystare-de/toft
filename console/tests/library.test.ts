@@ -216,7 +216,7 @@ describe('the trash of the list', () => {
 
   it('says that it is empty', async () => {
     const page = await show({ [LIST]: { files: [SLIDES], uses: {}, more: false } }, TRASH)
-    expect(page.text).toContain('Nothing of the library is in the trash.')
+    expect(page.text).toContain('Nothing of the library is in the trash')
   })
 })
 

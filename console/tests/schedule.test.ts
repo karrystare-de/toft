@@ -112,13 +112,13 @@ describe('the week', () => {
   })
   it('with nothing on says that, with what to do about it; one with only Personal’s says whose', async () => {
     const page = await open('/l/acme/schedule?when=2026-12-07', SCHEDULED)
-    expect(page.text).toContain('Nothing in this week yet.')
+    expect(page.text).toContain('Nothing in this week yet')
     const [dentist] = week.entries
     page.answers[AT] = () => ({ ...week, entries: [dentist], tasks: [] })
     await page.click(page.button('This week'))
     await page.click(page.the('label.check', 'Personal’s'))
     expect(at()).toBe('/l/acme/schedule?personal=no')
-    expect(page.text).toContain('Nothing of acme’s own in this week.')
+    expect(page.text).toContain('Nothing of acme’s own in this week')
   })
 
   it('is the one that was asked for last, whichever answer comes last', async () => {

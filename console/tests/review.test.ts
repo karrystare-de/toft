@@ -110,7 +110,7 @@ describe('the list', () => {
     expect([links(page), location.search]).toEqual([['Old S'], '?why=stale'])
     await later(600) // the list gave the focus on: a key is for the next one once that could be seen
     await page.press(' ')
-    expect(page.text).toContain('None of this sort is left.')
+    expect(page.text).toContain('None of this sort is left')
     expect(document.activeElement?.textContent).toContain('Show all 4')
     await page.click(document.activeElement as HTMLElement)
     expect(links(page)).toHaveLength(4)
@@ -121,7 +121,7 @@ describe('the list', () => {
     expect(page.text).toContain('735 artifacts in acme to put in order.')
     await close()
     const empty = await show(server({ unsorted: [], questions: [], stale: [] }))
-    expect(empty.text).toContain('Nothing is left lying around in acme.')
+    expect(empty.text).toContain('Nothing to review in acme')
     expect(empty.text).toContain('whatever nobody has changed for 90 days')
   })
   it('says before the first answer that it asks, and never that nothing waits', async () => {
@@ -400,7 +400,7 @@ describe('archiving', () => {
   it('of the last one leaves the focus on the page', async () => {
     const page = await show(server({ unsorted: [], questions: [], stale: [old('S')] }))
     await page.press('Delete')
-    expect(page.text).toContain('Nothing is left lying around in acme.')
+    expect(page.text).toContain('Nothing to review in acme')
     expect(document.activeElement).not.toBe(document.body)
   })
 })
