@@ -136,7 +136,7 @@ watch(() => small?.turn, () => { // it shows another one
 })
 const again = ref<Record<string, string>>({})
 const opened = before() // what there is may change under the form: that is not its reader's doing
-const its = () => (props.edits ? edited(fields.value, opened, values.value) : given(fields.value, values.value))
+const its = () => (props.edits ? edited(fields.value, small?.was ?? opened, values.value) : given(fields.value, values.value))
 const typedNow = () => (made.value ? changes(made.value, values.value) : its())
 const params = () => ({ ...(props.sends?.(typedNow()) ?? typedNow()), ...props.sent })
 /** What the names of a field may depend on: they are asked for by an address, so nothing that is
@@ -312,7 +312,8 @@ let ran: string | null = null
 function forgetSecrets(): void {
   const secret = fields.value.filter((field) => field.secret)
   if (!secret.length) return
-  values.value = { ...values.value, ...Object.fromEntries(secret.map((field) => [field.name, nothing(field)])) }
+  if (small) small.forgetHidden()
+  else values.value = { ...values.value, ...Object.fromEntries(secret.map((field) => [field.name, nothing(field)])) }
   again.value = {}
 }
 const busy = computed(() => {

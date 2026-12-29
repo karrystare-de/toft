@@ -269,6 +269,12 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
     sent = null
   }
 
+  /** What is typed hidden did what it was for, as a call that has it began: it is in the page no longer. */
+  function forgetHidden(): void {
+    lacks.value = isHid()
+    for (const field of typedHidden) for (const all of [now, sent]) if (all) set(all, field, get(begins(), field))
+  }
+
   let isOver = false // what it shows was sent and done
   const sending = useSending<OnItsWay<T>>({
     typed() {
@@ -347,7 +353,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
     const act = { label: 'Discard', run: () => { if (store) store.drop(); else place.drop(one.id) } }
     if (!notice.value?.failed) tell(`What you typed for ${name} is kept${one.hid === 'gone' ? ', but for what is typed hidden,' : ','} and not saved. Open it again to go on.`, { act })
   })
-  return proxyRefs({ now, was, turn, isTyped, isBack, lacks, newer, settle, forget, startOver, asides: place.all, takeUp, throwAway: (one: Kept<T>) => place.drop(one.id), ...sending })
+  return proxyRefs({ now, was, turn, isTyped, isBack, lacks, newer, settle, forget, forgetHidden, startOver, asides: place.all, takeUp, throwAway: (one: Kept<T>) => place.drop(one.id), ...sending })
 }
 
 /** How a form is sent whose draft the server keeps, of the one `form` that a level has: `text` is what is

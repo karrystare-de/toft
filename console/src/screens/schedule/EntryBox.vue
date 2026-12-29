@@ -255,6 +255,7 @@ function save(): void {
       void saves?.over(true)
       changed(of ? saidOfChange(saved) : saidOfNew(saved), keeper && sent ? savedUndo(keeper, sent, saved, then) : undefined)
       await then()
+      if (of && draft.text && one.isHere()) await look() // it was typed on: the next save is of what the entry is now
       return true
     } catch (error) {
       const why = failureOf(error)

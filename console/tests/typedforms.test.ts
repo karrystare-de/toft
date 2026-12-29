@@ -38,7 +38,7 @@ const Form = defineComponent({
       h(KeptHere, { form }), field('title'), field('about'),
       h('select', { 'aria-label': 'kind', value: now.kind, onChange: (event: Event) => { now.kind = (event.target as HTMLSelectElement).value } }, ['note', 'plan'].map((one) => h('option', one))),
       h(HiddenInput, { id: 'secret', field: 'secret', value: now.secret, label: 'secret', describedBy: '', invalid: false, onSet: (text: string) => { now.secret = text } }),
-      h(KeyButton, { alike: true, onPress: () => { now.about = 'a guess' } }, () => 'Guess'), form.refused && h('p', { class: 'refused' }, form.refused.message),
+      h(KeyButton, { alike: true, onPress: () => { now.about = 'a guess' } }, () => 'Guess'), h(KeyButton, { alike: true, onPress: () => { form.forgetHidden() } }, () => 'Used'), form.refused && h('p', { class: 'refused' }, form.refused.message),
       h(KeyButton, { act: 'cancel', onPress: () => { emit('close') } }, () => 'Cancel'),
       h(KeyButton, { act: 'doIt', unavailable: form.going ? 'It is on its way' : null, onPress: press }, () => 'Make it'),
     ])
@@ -481,6 +481,19 @@ describe('what is typed hidden is in nothing that is kept', () => {
     expect([values(), field('secret').value, text().includes('typed hidden')]).toEqual([['Mine', 'since'], '', false])
     await press('Ctrl+Enter')
     expect(sent.map(({ secret }) => secret)).toEqual([SECRET, ''])
+  })
+  it('and goes as soon as it did what it was for: that begins no next one', async () => {
+    await begin()
+    await fill()
+    await press('Ctrl+Enter')
+    await click('Used')
+    expect([values()[0], field('secret').value]).toEqual(['Mine', ''])
+    sent[0]?.said(no)
+    await later(0)
+    expect([values()[0], document.querySelector('.refused')?.textContent]).toEqual(['Mine', 'no'])
+    await press('Escape')
+    await begin()
+    expect(text()).toContain('but for what is typed hidden: type that again')
   })
   it('but stays when it was typed since', async () => {
     typesOn.value = true

@@ -84,7 +84,7 @@ const which = ref(0) // a text that was typed elsewhere has a form of its own
 let mine: Typing | null = props.draft?.text ?? null // what the form shows
 const keeping: Left | undefined = props.draft ? {
   isDraft: true,
-  now: () => ({ ...(mine?.texts as Values | undefined) }),
+  now: () => ({ ...(props.draft?.text?.texts as Values | undefined) }), // also once this is gone, by which time it may be another
   keep(values) {
     const [was, fields] = [mine?.was ?? {}, form.value?.fields ?? []]
     const other = Object.entries(values).flatMap(([name, value]) => {
@@ -104,6 +104,15 @@ const keeping: Left | undefined = props.draft ? {
     return save && { ...save, over: (isWell) => (isWell === null ? unsure(save) : save.over(isWell)) }
   },
 } : props.keeps
+/** It was typed on while it was saved: that is of what there is by now. */
+async function goesOn(): Promise<void> {
+  await nextTick() // the page says it
+  if (left || !props.draft || !mine) return
+  opened.value = { ...props.filled }
+  const { texts } = mine
+  mine = null
+  keeping?.keep({ ...opened.value, ...(texts as Values) })
+}
 watch(() => props.draft?.text ?? null, async (now) => {
   if (!props.draft || now === mine) return
   mine = now
@@ -156,14 +165,15 @@ async function starts(id: string, save: Saving | null, one: Sent): Promise<Goes>
       } }
     }
     const why = failureIn(now)
-    return { came: !why, after() {
+    return { came: !why, async after() {
       void save?.over(!why)
       if (!why) over?.()
       // what was refused is said where it can be put right
       if (why && stays && one.where === 'here' && !left) refused.value = now.errors?.length ? now.errors : [{ ...why, message: why.message, field: null }]
       else say(now, { level, operation, then, said, more: one.where === 'kept' ? KEPT : '', undo: !why && save && keeper ? savedUndo(keeper, save.text, now, () => then?.()) : undefined })
       see?.(null)
-      return then?.(now)
+      await then?.(now)
+      if (!why) await goesOn()
     } }
   }
   if (stays) return await goes()

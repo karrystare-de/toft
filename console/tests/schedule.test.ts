@@ -556,6 +556,28 @@ describe('the form of an entry', () => {
     const looked = page.asked.slice(before).filter(({ method }) => method === 'GET').map(({ path }) => path)
     expect(looked).toContain(AT)
   })
+  it('stays for who types on while it is saved, and the next press saves that of the entry as it is by then', async () => {
+    const day = entryOf('day')
+    let now = day
+    const page = await open(ENTRY, { ...SCHEDULED, [`${AT}/${REVIEW}`]: () => now, [`POST ${AT}/${REVIEW}/update`]: async () => {
+      await new Promise((done) => setTimeout(done, 500))
+      now = now === day ? { ...day, at: '15:00', edit: 'NEW' } : now
+      return { ...REAL.schedule.moved, ...undoneBy() }
+    } })
+    await page.fill('At', '15:00')
+    await later(200)
+    await page.press('Ctrl+Enter')
+    await page.fill('What', 'Grants review, and')
+    await later(600)
+    expect([page.all('dialog').length, field(page, 'What'), field(page, 'At')]).toEqual([1, 'Grants review, and', '15:00'])
+    await page.fill('What', 'Grants review, and the rest')
+    await later(200)
+    await page.press('Ctrl+Enter')
+    await later(600)
+    expect(bodies(page, '/update')).toMatchObject([{ at: '15:00', seen: day.edit }, { title: 'Grants review, and the rest', seen: 'NEW' }])
+    expect(bodies(page, '/update')[1]).not.toHaveProperty('at')
+    expect(page.all('dialog')).toEqual([])
+  })
   it('sends a field that was emptied as it is, so that nobody takes it for unchanged', async () => {
     const page = await open(ENTRY, { ...SCHEDULED, [`POST ${AT}/${REVIEW}/update`]: refused(400, 'INVALID_PARAMS', '`at` is empty', 'Say when it begins.') })
     await page.fill('At', '')
