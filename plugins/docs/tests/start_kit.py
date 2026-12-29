@@ -185,10 +185,12 @@ def session_in(monkeypatch: pytest.MonkeyPatch, home: Path) -> Iterator[Session]
 
 
 def repaired(s: Session, design: str) -> tuple[Any, ...]:
-    """The state once `toft docs doctor --repair` ran, after which no module finds anything."""
+    """The state once `toft docs doctor --repair` ran, after which no module finds anything. `s` is
+    in a copy of the home (`Kills`), which its project's buttons do not call, and that is said."""
     s.dispatch("docs.doctor", repair=True)
     for module in ("artifacts", "docs", "storage", "work"):
-        ok(s.dispatch(f"{module}.doctor"))  # which has a warning for each
+        found = s.dispatch(f"{module}.doctor")  # which has a warning for each
+        assert found.ok and {w.code for w in found.warnings} <= {"PROJECT_BUTTONS_ELSEWHERE"}, found
     return state(s, design)
 
 

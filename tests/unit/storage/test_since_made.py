@@ -107,6 +107,13 @@ def test_it_is_known_by_its_id_whatever_it_is_called_by_now(d, project, id_):
     assert (found["name"], found["yours"]) == ("mine", [])
 
 
+def test_a_rename_makes_no_button_toft_s_that_the_owner_changed(d, project, id_):
+    tasks = project / ".vscode/tasks.json"
+    tasks.write_text(tasks.read_text("utf-8").replace("toft: lint", "Lint it"), "utf-8")
+    ok(d.dispatch("storage.rename", scope="orders", new="mine"))
+    assert yours(d, id_) == [".vscode/tasks.json"]
+
+
 def test_one_that_is_gone_or_in_the_trash_says_so(d, project, id_):
     trashed = ok(d.dispatch("storage.trash", scope="orders"))
     ok(d.dispatch("storage.create", scope="orders"))

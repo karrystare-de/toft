@@ -529,6 +529,7 @@ class ProjectUpdate(ProjectHandler):
     --dry-run lists what it would do."""
 
     name = "storage.project_update"
+    full_help = True
     params_cls = UpdateParams
     history_keys = ("added", "by_hand", "buttons", "dry_run")
 

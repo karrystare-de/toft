@@ -26,7 +26,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext, employers, read_tenants, toft_home
 from toft.storage import scopes, template
-from toft.storage.catalog import ScopeRow
+from toft.storage.catalog import ScopeRow, StorageCatalog
 
 LEFT = "BUTTONS_LEFT"
 ELSEWHERE = "PROJECT_BUTTONS_ELSEWHERE"
@@ -179,8 +179,8 @@ def renamed(
     AGENTS.md calls it by the old name in a command of toft's; those are the owner's text."""
     if row.kind != "project":
         return {}, ()
-    files = scopes.scoped(tenant, row, writable=not dry_run)
-    labels, left = _set(files, names_of(tenant, new), dry_run)
+    labels, left = _set(tenant, row, names_of(tenant, new), dry_run)
+    files = scopes.scoped(tenant, row, writable=False)
     report: dict[str, Any] = {"buttons": list(labels)}
     still = [name for name in SAY_ITS_NAME if _calls(files / name, old)]
     if still:
@@ -193,16 +193,20 @@ def renamed(
 
 
 def _set(
-    files: ScopedPath, names: Names, dry_run: bool
+    tenant: TenantContext, row: ScopeRow, names: Names, dry_run: bool
 ) -> tuple[tuple[str, ...], tuple[Issue, ...]]:
-    path = files / template.TASKS_FILE
+    path = scopes.scoped(tenant, row, writable=not dry_run) / template.TASKS_FILE
     try:
         if not path.lexists():
             return (), ()
-        found = with_names(path.read_text(), names)
+        before = path.read_bytes()
+        found = with_names(before.decode("utf-8"), names)
         if found is not None:
             if found.labels and not dry_run:
-                path.write_bytes(found.text.encode("utf-8"))
+                now = found.text.encode("utf-8")
+                path.write_bytes(now)
+                with StorageCatalog.for_tenant(tenant) as cat, cat.transaction():
+                    cat.keep_as_made(row.id, template.TASKS_FILE, before, now)
             return found.labels, ()
         why = "it is not plain JSON"
     except UnicodeDecodeError:

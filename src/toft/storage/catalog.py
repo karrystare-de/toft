@@ -4,6 +4,7 @@ statement on its tables is a method here."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
@@ -515,6 +516,14 @@ class StorageCatalog(Catalog):
 
     def forget_made_files(self, scope_id: str) -> None:
         self.execute("DELETE FROM project_made WHERE scope_id = ?", (scope_id,))
+
+    def keep_as_made(self, scope_id: str, path: str, before: bytes, now: bytes) -> None:
+        """Toft itself made `now` of a file that held `before`: it stays one that toft made, if it
+        was that until then."""
+        self.execute(
+            "UPDATE project_made SET sha256 = ? WHERE scope_id = ? AND path = ? AND sha256 = ?",
+            (hashlib.sha256(now).hexdigest(), scope_id, path, hashlib.sha256(before).hexdigest()),
+        )
 
     def keep_made_files(self, scope_id: str, made: Mapping[str, str]) -> None:
         for path, sha256 in made.items():
