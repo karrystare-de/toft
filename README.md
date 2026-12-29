@@ -31,16 +31,25 @@ $env:PATH = "$PWD\.venv\Scripts;$env:PATH"
 toft --version
 ```
 
-The `PATH` line holds for this window, where `toft` and `python` are now this toft's. For every new
-one, put the line in your PowerShell profile (`notepad $PROFILE`) with the folder written out.
-[Tab completion](src/toft/cli/README.md#shell-completion) goes there too.
+The `PATH` line holds for this window, where `toft` and `python` are now this toft's. These two write it
+into your PowerShell profile, for every new one:
+
+```powershell
+mkdir -Force (Split-Path $PROFILE)
+Add-Content $PROFILE "`$env:PATH = '$PWD\.venv\Scripts;' + `$env:PATH"
+```
+
+PowerShell 7 loads the profile as it is. PowerShell 5.1, which comes with Windows, may say `running
+scripts is disabled`: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` lets it run scripts made on
+this computer, and downloaded ones only when signed.
+[Tab completion](src/toft/cli/README.md#shell-completion) goes in the profile too.
 
 - **Linux and macOS:** the same, but install uv as its page says, and type
   `source .venv/bin/activate` in place of the `PATH` line.
 - **Git Bash:** `source .venv/Scripts/activate`. In its own window a program can't ask you
   anything, so where toft has to (a password, or whether to delete) type `winpty toft ...`.
-- **A newer toft:** `git pull`, then the same `uv sync` again. Start the console and your notebooks'
-  kernels again after it.
+- **A newer toft:** stop the console, then `git pull` and `uv sync --all-packages --extra all`. After
+  it, start the console and your notebooks' kernels again.
 
 ## Start
 
@@ -136,11 +145,9 @@ jobs has everything that ran:
 toft console
 ```
 
-It opens in your browser and answers on this computer only. `Ctrl`+`C` in the terminal stops it.
-
-Your browser's history keeps the title and address of each page you open, with the names of your
-documents, queries and tenants in them. If your browser syncs its history with an account, use a browser
-profile without sync for toft.
+It opens in your browser and answers on this computer only. `Ctrl`+`C` in the terminal stops it. Your
+browser's history keeps the title and address of each page, with the names of your documents, queries
+and tenants. If it syncs with an account, use a browser profile without sync for toft.
 
 When you are done with the example, clear it away, and delete `shop.db`:
 
@@ -156,7 +163,6 @@ then says how to remove what is left of its two tables.
 ## Ask toft
 
 ```sh
-toft db --help
 toft db fetch-all --help
 toft runs list --failed
 toft runs show @last-run
@@ -211,10 +217,19 @@ are in the keyring of your system.
 **Backups** are not in it either: `toft backup create` copies one level to `.toft-backups` in your
 user folder, or to where `TOFT_BACKUP_DIR` says. Of a backup only the secrets are encrypted, so
 whoever can read its folder can read the rest. It leaves out what can be made again (runtimes, a
-project's `.venv`), and the trash. [How to restore one](plugins/backup/README.md).
+project's `.venv`), and the folders, files and lake tables in the trash. A document in the trash is in
+it, with its text, and a restore brings it back there. [How to restore one](plugins/backup/README.md).
 
 **The trash.** A folder, a file, a lake table or a document that you delete goes to the trash first.
 A command that deletes for good shows what would go and asks; in a script, `--confirm` is the yes.
+
+**To take toft away,** first copy out of `TOFT_HOME` what you want to keep: your documents, notebooks,
+projects and tables go with it. Then:
+
+1. If you made the shortcut for quick capture, run `toft capture --shortcut remove`.
+2. Stop the console, JupyterLab and your kernels. Delete `TOFT_HOME`, the backups and toft's folder.
+3. Delete the entries with `toft/` in their name from your system's keyring (Windows: Credential Manager).
+4. Take toft's lines out of your PowerShell profile, and the variables that you set for it.
 
 ## What toft does not do
 

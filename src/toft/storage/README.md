@@ -1374,7 +1374,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `COMMAND_NOT_FOUND`, `COMMAND_REFUSED` | `command` was given a program not on the run's PATH or in the project, or a path out of the project. |
 | `COMMAND_FAILED` | The program `command` ran exited with an error; its output is above. |
 | `OPEN_FAILED` | VS Code's `code` command could not start, did not end, or failed; open the folder from VS Code. |
-| `TOFT_NOT_ON_PATH` (warning) | `open` found no `toft` for VS Code's buttons: run `uv sync` in toft's checkout. |
+| `TOFT_NOT_ON_PATH` (warning) | `open` found no `toft` for VS Code's buttons: run `uv sync --all-packages --extra all` in toft's checkout, then open the project again. |
 | `NOT_LOCKED` (warning) | `project_status` of a project with no `uv.lock`. |
 | `NOT_A_REPOSITORY` (warning) | `project_status` of a project whose folder has no git repository; `toft storage git SCOPE init` makes one. |
 | `FOLDER_LEFT_OUT` | `project_files` was asked for git's own folder, a venv or a cache, which no page shows; open the project in VS Code. |

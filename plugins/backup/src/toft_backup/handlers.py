@@ -35,7 +35,8 @@ class Create(BackupHandler):
     can read the rest: the files, each query's SQL, and the hosts and users of the profiles.
     Its settings (the promote word list) are in it too. What toft or a project's own tools make
     again is skipped: runtimes (but for their runtime.toml), the package store, temp scopes,
-    .venv, node_modules and __pycache__. What is in the trash is left out too."""
+    .venv, node_modules and __pycache__. So are the folders, files and lake tables in the trash; a
+    document in the trash is in the backup, with its text."""
 
     name = "backup.create"
     params_cls = CreateParams

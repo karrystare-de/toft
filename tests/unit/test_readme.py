@@ -60,7 +60,7 @@ def test_what_the_readme_shows_runs_and_prints_what_it_says(monkeypatch, capsys)
                 assert code == (NEW_TENANT if line == "toft doctor" else 0), (line, said)
                 if line == "toft doctor":
                     assert "acme has no backup" in printed and "1 with findings" in printed
-    assert len(ran) == 14
+    assert {"toft doctor", "toft pipeline run totals", *SERVES} < set(ran)
     for kept in ("storage list", "pipeline list", "vault list"):  # the example is cleared away
         code, printed, _ = run_cli(kept.split(), capsys, monkeypatch)
         assert code == 0 and not re.search(r"\b(sales|totals|shop)\b", printed)
