@@ -44,7 +44,8 @@ MODULE = ModuleSpec(
         ARTIFACT_TYPE: NameSource("runs.presets", key="presets"),
         **IN_RUNS,
     },
-    shortcuts={"@last-run": Shortcut({"run"}, last_run)},
+    # `failed_run`: a run too, of a list that a plugin has of those that failed (the day's)
+    shortcuts={"@last-run": Shortcut({"run", "failed_run"}, last_run)},
     facade=RunsFacade,  # s.runs.rerun(RUN_ID, name="x")
 )
 

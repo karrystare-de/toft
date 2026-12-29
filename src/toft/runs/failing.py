@@ -12,9 +12,9 @@ finished, and it is told until then, however old it is.
 **A refusal is told only to who wants it** (`refusals`): a call that a person typed and that toft
 refused before anything ran, as a name was wrong or taken, or a value (`_REFUSED`). They read why
 at once, and typed it again. What ran is none, whatever it failed at: a job, a call that has
-something to tell in its report, one that took `AT_ONCE_S` or longer. Nor is a pipeline or a kit,
-as what stands in one was not typed with the call; nor a call that nobody typed, or of which that is
-not known (`runs.typed`).
+something to tell in its report, one that took `AT_ONCE_S` or longer. Nor is a pipeline, a kit or
+the call of a preset, as what stands in one was not typed with the call; nor a call that nobody
+typed, or of which that is not known (`runs.typed`).
 
 **Nothing is left out in silence**: `total` says how many there are, `left_out` how many of those
 that the caller named (`but`, what its reader has seen) there were beside them, `refused` how many
@@ -163,7 +163,7 @@ def _works(dispatcher: Dispatcher) -> list[str]:
 # A call that a person typed and that was refused before anything ran: it has no runtime and nothing
 # to tell, it was over at once, and its error says that what was typed is wrong. NULL, for a result
 # that history does not hold whole, is no.
-_REFUSED = """coalesce(status = 'failed' AND typed = 1 AND runtime IS NULL
+_REFUSED = """coalesce(status = 'failed' AND typed = 1 AND runtime IS NULL AND preset IS NULL
     AND operation NOT IN (SELECT value FROM json_each(?))
     AND (julianday(finished_at) - julianday(started_at)) * 86400 < ?
     AND CASE WHEN json_valid(result_json) THEN result_json -> '$.report' = '{}'

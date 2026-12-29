@@ -8,6 +8,8 @@ from typing import Any
 
 import pytest
 
+from toft.testing import answer_prompts
+
 from .conftest import Clock, damage
 
 
@@ -88,6 +90,19 @@ def test_what_was_seen_is_said_by_id_and_taken_back(cli):
     out = run(cli, "day", "seen", run_id)
     assert "seen: 1" in out and "undo: " in out
     assert "undone: day.seen" in run(cli, "day", "undo", "@last-run")
+
+
+def test_a_seen_asks_with_the_failures_that_show_and_what_each_is(cli, monkeypatch):
+    assert cli("docs", "archive", "no such document")[0] == 3
+    run(cli, "docs", "new", "Runbook")  # the last run: it went well
+    report = json.loads(run(cli, "today", "--json"))["report"]
+    run_id = report["failures"]["runs"][0]["run_id"]
+    assert cli("_complete", "day", "seen", "")[1].split() == [run_id, "@last-run"]
+    asked = answer_prompts(monkeypatch, "1")
+    code, out, err = cli("day", "seen", tty=True)
+    assert code == 0 and len(asked) == 1, out + err
+    assert f"1) {run_id} (docs.archive)" in out and "2)" not in out
+    assert "seen: 1" in out
 
 
 def test_the_help_says_what_it_shows(cli, capsys):

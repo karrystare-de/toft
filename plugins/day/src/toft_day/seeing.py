@@ -18,13 +18,18 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from toft.contracts import Issue
 from toft.core.ages import parse_moment, stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import HandlerContext, Outcome, Request
 from toft_day import clock
 from toft_day.base import DayHandler
-from toft_day.catalog import DayCatalog, Window
+from toft_day.catalog import DayCatalog, Window, window
+
+FAILED_RUN = "failed_run"  # what the ids of the failures that show complete as
+OFFERED = 50  # failures that a question or Tab names
+NAMED = 5  # ids that one message names
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -34,7 +39,7 @@ class SeenParams(Params):
             "help": "The failed runs you have seen, each by its whole id, as toft today lists "
             "them.",
             "positional": True,
-            "complete": "run",
+            "complete": FAILED_RUN,
         }
     )
 
@@ -53,12 +58,14 @@ class Seen(DayHandler):
         ids = list(dict.fromkeys(one.strip().upper() for one in request.params.runs))
         seen = self.window(now)
         runs = self.ended(seen, ids)
+        failed = {run_id for run_id, _ in runs}
+        others = self.others([one for one in ids if one not in failed])
         if not runs:
             raise HandlerError(
                 ErrorCategory.NOT_FOUND,
                 "FAILURE_NOT_FOUND",
-                "none of those runs is among the failures that show",
-                "See them, with their ids: toft today failures",
+                "; ".join(one.message for one in others) or "no run is named",
+                " ".join(one.hint or "" for one in others) or _SHOWN,
             )
         with DayCatalog.for_tenant(self.tenant) as catalog:
             with catalog.transaction():
@@ -74,7 +81,25 @@ class Seen(DayHandler):
         report: dict[str, Any] = {"seen": len(runs), "left": left, "since": seen.since}
         if request.caller is None:
             report["undo"] = request.run_id
-        return Outcome(report=report)
+        return Outcome(report=report, warnings=others)
+
+    def others(self, ids: Sequence[str]) -> tuple[Issue, ...]:
+        """What to say of these runs, none of which is a failure that shows: that they are none, or
+        that this level has no such run, as it may be another level's, which keeps its own."""
+        here, there = [], []
+        for one in ids:
+            found = self.context.read("runs.show", check=False, run_id=one) if one else None
+            (there if found is None or not found.ok else here).append(one)
+        said = []
+        if here:
+            are = "is" if len(here) == 1 else "are"
+            what = f"{_named(here)} {are} not among the failures that show"
+            said.append(Issue("FAILURE_NOT_FOUND", what, _SHOWN))
+        if there:
+            are = "is no run" if len(there) == 1 else "are no runs"
+            what = f"{_named(there)} {are} of this level"
+            said.append(Issue("FAILURE_NOT_FOUND", what, _ELSEWHERE))
+        return tuple(said)
 
     def ended(self, seen: Window, ids: Sequence[str]) -> list[tuple[str, str]]:
         """Which of these runs are failures that show, each with when it ended."""
@@ -86,6 +111,55 @@ class Seen(DayHandler):
             limit=max(len(ids), 1),
         ).report["failures"]
         return [(one["run_id"], one["ended_at"] or one["started_at"]) for one in found]
+
+
+_SHOWN = "See them, with their whole ids: toft today failures."
+_ELSEWHERE = (
+    "One of Personal's is seen there, and one of another tenant in that: "
+    "toft --tenant personal day seen RUN_ID."
+)
+
+
+def _named(ids: Sequence[str]) -> str:
+    more = f" and {len(ids) - NAMED} more" if len(ids) > NAMED else ""
+    return ", ".join(one or "an empty id" for one in ids[:NAMED]) + more
+
+
+@dataclass(frozen=True, kw_only=True)
+class UnseenParams(Params):
+    pass
+
+
+class Unseen(DayHandler):
+    """List the failures that show, each with what it is, for a question that asks for one."""
+
+    name = "day.unseen"
+    params_cls = UnseenParams
+    safety_tier = "S0"
+    hidden = True
+    recorded = False
+    reads_only = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        catalog = DayCatalog.existing(self.tenant)  # a Tab press makes none
+        now = clock.now()
+        if catalog is None:
+            seen = window(None, (), now)
+        else:
+            with catalog:
+                seen = catalog.window(now)
+        said = self.context.read("runs.failures", **seen.asks(), well=False, limit=OFFERED)
+        return Outcome(
+            report={
+                "failures": [
+                    {
+                        "run_id": one["run_id"],
+                        "what": " ".join(filter(None, (one["operation"], one["about"]))),
+                    }
+                    for one in said.report["failures"]
+                ]
+            }
+        )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -131,4 +205,4 @@ def unseen(
     return int(said.report["total"]) if said.ok else None
 
 
-HANDLERS = (Seen, Visit)
+HANDLERS = (Seen, Unseen, Visit)

@@ -20,6 +20,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
 | `day.tick` | main | S1 | Tick a line of today's plan, and mark the task that it links to done. |
 | `day.undo` | main | S1 | Undo a `toft day seen`, a `toft day tick` or a `toft day week-finish`, for an hour. |
 | `day.undoable` | main | S0 | The changes that `day.undo` can still take back, the newest first (screens only). |
+| `day.unseen` | main | S0 | List the failures that show, each with what it is, for a question that asks for one. |
 | `day.visit` | main | S0 | Keep when the owner looked at the day (screens only). |
 | `day.week` | main | S0 | Show a week: what got done, what is still open, what was written and what failed. |
 | `day.week_finish` | main | S1 | Finish the review of a week, and keep it as a document: your notes, and what the week held. |
@@ -79,7 +80,9 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   says so (`ran_well`). When you were away for longer, they go back to the visit before that (`back_to`),
   and stay until each of those older ones was seen. One that you have seen goes at once, from the list and
   from its counts, however new it is: `toft day seen RUN_ID`, or "Seen" on the page, which means
-  the failures that stood there as you pressed it, and no other. Run history keeps them. Only opening or using the console's Today
+  the failures that stood there as you pressed it, and no other. Without an id the command asks, with the
+  failures that show and what each was. Of several ids it marks those that show and names the others; a
+  run of Personal's or of another tenant is seen at its own level. Run history keeps them. Only opening or using the console's Today
   counts as a look; a page left open does not, nor does `toft today`. A long list shows the last 50, and
   50 of those from the time away in any case. `to_look_at` is how many there are without those that show
   and ran well since: Global and the line under Today's title both say that number. A run that you
@@ -87,8 +90,8 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   could not read at its first dot (`OWN` in `catalog.py`): that was told where it was asked for.
 - **What you typed and toft refused at once is no failure**, neither here nor in a week: a wrong name, one
   that is taken, a value that won't do. You read why there and then. `refused` says how many there were,
-  in both, and so do the pages; `toft runs list --status failed` has them. What a job, a pipeline, a kit, a script or a notebook's
-  cell was refused is one, whatever the error; so is what worked for 3 seconds or longer before it
+  in both, and so do the pages; `toft runs list --status failed` has them. What a job, a pipeline, a kit, a preset, a script or a
+  notebook's cell was refused is one, whatever the error; so is what worked for 3 seconds or longer before it
   failed, such as a download whose last row is no number: you may have turned to something else by then.
   And so is a refusal that nobody saw, such as that of a command which Task Scheduler runs, also in the
   window that it opens on your desktop.

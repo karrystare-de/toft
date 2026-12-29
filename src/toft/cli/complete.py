@@ -125,8 +125,13 @@ class NameFinder:
             return None
 
     def beside(self, kind: str | None) -> dict[str, str]:
-        """What a question says beside a name of type `kind`: of a profile its environment, as the
-        call may read production with it."""
+        """What a question says beside a name of type `kind`: what its list has for that
+        (`NameSource.beside`), and of a profile its environment, as the call may read production
+        with it."""
+        source = self._sources.get(kind) if kind else None
+        if source is not None and source.beside is not None:
+            rows = self._records(source.operation, source.params, source.key)
+            return {str(r[source.field]): str(r[source.beside]) for r in rows}
         if kind != "profile":
             return {}
         rows = self._records("vault.list", {}, "profiles")

@@ -43,6 +43,26 @@ def test_what_the_page_itself_refused_was_told_there_and_is_none(s, clock):
     assert ids(s) == []
 
 
+def test_a_seen_names_what_is_no_failure_and_what_is_no_run_of_this_level(s, clock):
+    failed, old = ran(s, clock, hours=2), ran(s, clock, days=9)
+    well = ran(s, clock, hours=1)
+    rows("runs", "UPDATE runs SET status = 'success' WHERE id = ?", well)
+    with Session("personal") as other:
+        theirs = ran(other, clock, hours=1)
+    done = s.dispatch("day.seen", runs=[failed.lower(), well, theirs, old])
+    assert done.report["seen"] == 1  # what the page sends may have gone meanwhile: the rest is done
+    here, there = done.warnings
+    assert here.code == there.code == "FAILURE_NOT_FOUND"
+    assert here.message == f"{well}, {old} are not among the failures that show"
+    assert "toft today failures" in here.hint
+    assert there.message == f"{theirs} is no run of this level"
+    assert "toft --tenant personal day seen" in there.hint
+    error = refused(s.dispatch("day.seen", runs=[theirs]), "FAILURE_NOT_FOUND")
+    assert theirs in error.message and "toft --tenant personal day seen" in error.hint
+    error = refused(s.dispatch("day.seen", runs=[well]), "FAILURE_NOT_FOUND")
+    assert well in error.message and "toft today failures" in error.hint
+
+
 def test_what_a_person_typed_and_was_refused_is_none_and_the_card_says_how_many(s, clock):
     """17 of the first 23 were such: a name, a field, a value that was mended at once."""
     with Session("t", opened_by="console") as typed:

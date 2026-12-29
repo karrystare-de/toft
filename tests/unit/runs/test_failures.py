@@ -177,6 +177,19 @@ def test_what_worked_for_a_while_before_it_failed_is_no_refusal(s, home, typed):
     assert ids(report) == [late] and report["refused"] == 1
 
 
+def test_the_call_of_a_preset_that_was_refused_is_a_failure(s, typed):
+    """What stands in it was not typed with the call: its query was renamed since, say. A wrong
+    name for a preset leaves no run."""
+    ok(typed.dispatch("runs.preset_save", name="monthly", operation="probe.fail", params={}))
+    by_hand = typed.dispatch("probe.fail").run_id
+    assert not typed.dispatch("runs.preset_run", name="monthly").ok
+    assert not typed.dispatch("runs.preset_run", name="monthyl").ok
+    stale, other = ids(failures(s))
+    assert other == by_hand
+    report = failures(s, refusals=False)
+    assert ids(report) == [stale] and report["refused"] == 1
+
+
 def test_a_refusal_whose_result_was_too_long_to_keep_is_told(s, home, typed):
     run = typed.dispatch("probe.fail").run_id
     for kept in ('{"too_long": true}', "{}", None):

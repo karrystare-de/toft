@@ -222,7 +222,7 @@ def render(
             print(f"hint: {none_found}", file=sys.stderr)
     if value is not None:
         print(("\n" if preview else "") + table_text(value))
-        if days := _days(report):  # the table alone goes to stdout, and it may have no rows
+        if not preview and (days := _days(report)):  # stdout has the table alone, maybe no row
             print("\n".join(days), file=sys.stderr)
     return issues(result)
 

@@ -11822,13 +11822,14 @@ starts that time again *(owner, ticket 56)*.
     When that was and what was seen is in the level's `day` catalog, in no run, and goes with a backup;
     a level that lost it shows too much, never too little. Those from a time away show beside the last 50,
     however many are newer: nobody could say "Seen" to them else. What Today itself refused, such as a tick of
-    a line that changed, was told as it was pressed, so it is none.
+    a line that changed, was told as it was pressed, so it is none. `toft day seen` asks with the failures
+    that show, and names each id that is none of them, or no run of this level *(2026-12-29, ticket 99)*.
   - **What a person typed and toft refused before anything ran is no failure** *(2026-12-29, ticket 99)*:
     a wrong name, one that is taken, a value that won't do. They read why at once, in a terminal or on the
     page. Neither Today nor a week lists or counts it as one: each says how many such calls there were, in a
     line that leads to the failed runs, and Runs keeps them. The error's category says which
     those are (INVALID_INPUT, NOT_FOUND, and a code that ends in EXISTS). A failure is none the less what a
-    job, a pipeline, a kit, a script or a notebook's cell was refused; what took 3 seconds or longer, as a
+    job, a pipeline, a kit, a preset, a script or a notebook's cell was refused; what took 3 seconds or longer, as a
     query of the lake or a download runs in main, may fail at its last row with an error that says the input
     is wrong, and whoever waited has turned away by then; and what nobody typed: run history
     keeps whether anybody could see what a command said (`typed`), so a load that Task Scheduler runs at

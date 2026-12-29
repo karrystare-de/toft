@@ -82,6 +82,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "db.needs_runs": {},
     "day.show": {"wide": True, "parts": [*day.PARTS, *day.NAMED]},
     "day.undoable": {},
+    "day.unseen": {},
     "day.week": {"wide": True},
     "db.connector_schema": {"platform": "oracle"},
     "db.names": {"profile": "app"},
