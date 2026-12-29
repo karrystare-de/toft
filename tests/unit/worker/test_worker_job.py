@@ -8,7 +8,10 @@ from __future__ import annotations
 import importlib
 import io
 import os
+import subprocess
+import sys
 import time
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,6 +19,7 @@ import pytest
 
 from toft.contracts import BatchMessage, Call, DeferredGrant, RuntimeResult, Status, Ticket
 from toft.core import paths
+from toft.core.interrupts import pressed_again
 from toft.dispatch.channel import read_frame, write_frame
 from toft.dispatch.jobs import (
     LOG_FILE,
@@ -31,6 +35,7 @@ from toft.dispatch.jobs import (
 from toft.dispatch.runlog import Capture
 from toft.dispatch.values import ticket_temp
 from toft.testing import held_open
+from toft.worker import __main__ as worker_main
 from toft.worker.__main__ import EXIT_NO_TICKET, EXIT_OK, STDIN_GRACE_S, _LogScrubber, serve
 
 from ..conftest import start_main
@@ -277,6 +282,146 @@ def test_a_job_told_to_stop_in_code_whose_errors_python_drops_is_interrupted(
     ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
     (error,) = served(ticket).outcome.errors
     assert asked == ["asked"] and "KeyboardInterrupt" in error.message
+
+
+def test_a_job_whose_press_was_lost_is_told_again(probe_here, make_ticket, monkeypatch, tmp_path):
+    """C code may drop a press and tell nobody, as Python does for a file that nobody holds any
+    more. A person would press once more; the worker does it for them, before it is ended."""
+    probe = importlib.import_module("toft_probe")
+
+    def loses(*warned: object, **more: object) -> None:
+        asked.append(time.monotonic())  # first: the press may come as soon as it is
+        ask_to_stop(ticket.temp)
+        ends = time.monotonic() + 5
+        while time.monotonic() < ends:
+            time.sleep(0.001)
+        lost.append("nothing: no press came here")
+
+    def drops(seconds: float) -> None:
+        if not asked:
+            with warnings.catch_warnings():
+                warnings.simplefilter("always", ResourceWarning)
+                monkeypatch.setattr(warnings, "showwarning", loses)
+                open(tmp_path / "a.txt", "wb")  # noqa: SIM115 - nobody holds it
+        time.sleep(seconds)
+
+    asked: list[float] = []
+    lost: list[str] = []
+    monkeypatch.setattr(probe, "time", SimpleNamespace(sleep=drops, monotonic=time.monotonic))
+    monkeypatch.setattr(probe, "WAIT_S", 10.0)  # it fails with PROBE_NO_GO when it goes on
+    monkeypatch.setattr(worker_main, "PRESS_AGAIN_S", 0.5)
+    ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
+    (error,) = served(ticket).outcome.errors
+    assert lost == [] and "KeyboardInterrupt" in error.message
+
+
+def test_a_job_that_cleans_up_after_its_press_is_not_pressed_again(
+    probe_here, make_ticket, monkeypatch
+):
+    """A clean-up that waits for something cuts that short when somebody presses again."""
+    probe = importlib.import_module("toft_probe")
+    asked: list[bool] = []
+
+    def cleans_up(seconds: float) -> None:
+        ask_to_stop(ticket.temp)
+        try:
+            while True:
+                time.sleep(0.01)
+        finally:
+            ends = time.monotonic() + 0.5
+            while time.monotonic() < ends:
+                time.sleep(0.01)
+                asked.append(pressed_again())
+
+    monkeypatch.setattr(probe, "time", SimpleNamespace(sleep=cleans_up, monotonic=time.monotonic))
+    monkeypatch.setattr(worker_main, "PRESS_AGAIN_S", 0.1)
+    ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
+    (error,) = served(ticket).outcome.errors
+    assert "KeyboardInterrupt" in error.message
+    assert asked and not any(asked)
+
+
+def test_a_job_in_a_long_query_cleans_up_whole(probe_here, make_ticket, monkeypatch):
+    """DuckDB hears the press, and ends the work at hand first. One that came again meanwhile would
+    be raised at the first step of the clean-up."""
+    import duckdb
+
+    probe = importlib.import_module("toft_probe")
+    done: list[str] = []
+
+    def works(seconds: float) -> None:
+        con = duckdb.connect()
+        con.execute("SET threads = 2")
+        try:  # told as it begins: it takes half a second here, and less on a fast computer
+            ask_to_stop(ticket.temp)
+            con.execute(LONG_QUERY).fetchall()
+        finally:
+            ends = time.monotonic() + 0.5
+            while time.monotonic() < ends:
+                time.sleep(0.01)
+            done.append("whole")
+
+    monkeypatch.setattr(probe, "time", SimpleNamespace(sleep=works, monotonic=time.monotonic))
+    monkeypatch.setattr(worker_main, "STOP_POLL_S", 0.02)
+    monkeypatch.setattr(worker_main, "PRESS_AGAIN_S", 0.1)
+    ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
+    (error,) = served(ticket).outcome.errors
+    assert done == ["whole"], error.message
+
+
+# a few parts, and DuckDB says that it heard a press once those at hand are done
+LONG_QUERY = """SELECT count(*) FROM (
+    SELECT a.range r FROM range(60000) a, range(800) b WHERE (a.range * b.range) % 7 = 3
+) WHERE r % 11 = 3"""
+
+
+def test_a_job_that_goes_on_after_its_press_is_pressed_again(probe_here, make_ticket, monkeypatch):
+    """Its loop took the press for one file's error, and went on with the next one at the same
+    line."""
+    probe = importlib.import_module("toft_probe")
+    presses: list[float] = []
+
+    def takes_two(seconds: float) -> None:
+        ask_to_stop(ticket.temp)
+        ends = time.monotonic() + 5
+        while len(presses) < 2 and time.monotonic() < ends:
+            try:
+                time.sleep(0.01)
+            except KeyboardInterrupt:
+                presses.append(time.monotonic())
+        (Path(ticket.temp) / "go").touch()  # what the probe waits for
+
+    monkeypatch.setattr(probe, "time", SimpleNamespace(sleep=takes_two, monotonic=time.monotonic))
+    monkeypatch.setattr(worker_main, "STOP_POLL_S", 0.02)
+    monkeypatch.setattr(worker_main, "PRESS_AGAIN_S", 0.3)
+    ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
+    assert served(ticket).outcome.errors == ()
+    assert len(presses) == 2 and presses[1] - presses[0] > 0.25
+
+
+def test_a_job_that_answered_is_not_pressed_as_its_log_drains(
+    probe_here, make_ticket, monkeypatch, process_watch
+):
+    """The call caught its press and gave a result. A program that it started has the log open for
+    longer than the worker takes to press again."""
+    probe = importlib.import_module("toft_probe")
+
+    def answers(seconds: float) -> None:
+        ask_to_stop(ticket.temp)
+        try:
+            while True:
+                time.sleep(0.01)
+        except KeyboardInterrupt:
+            goes_on = "import time; time.sleep(60)"
+            process_watch(subprocess.Popen([sys.executable, "-c", goes_on]).pid)
+            (Path(ticket.temp) / "go").touch()  # what the probe waits for
+
+    monkeypatch.setattr(probe, "time", SimpleNamespace(sleep=answers, monotonic=time.monotonic))
+    monkeypatch.setattr(worker_main, "PRESS_AGAIN_S", 0.1)
+    monkeypatch.setattr(worker_main, "LOG_DRAIN_S", 1.0)
+    ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
+    outcome = served(ticket).outcome
+    assert outcome.errors == () and outcome.status is Status.SUCCESS
 
 
 def test_a_job_that_ends_with_main_keeps_no_result_file(start_worker, make_ticket):

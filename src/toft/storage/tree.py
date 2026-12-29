@@ -4,6 +4,10 @@ never follows a link. A link or junction is removed as itself, never what it lea
 one swapped in for a folder while it is emptied is refused at its use. Temp scopes use it,
 and so does `gc`, which empties the trash.
 
+On Windows what lies in the folder is asked for by the long form of its path, whatever the
+system's setting: what is trashed lies some 40 letters deeper than it did in its scope, so with
+long paths off a file that could be made there can't be named here in the plain way.
+
 A `Deadline` stops it between two deletions (`OutOfTime`): what is left stays as it is, for
 the next try."""
 
@@ -17,8 +21,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from toft.core.paths import path_too_long
-from toft.core.scoped_paths import ScopedPath, as_named
+from toft.core.paths import long_form, path_too_long, same_path
+from toft.core.scoped_paths import ScopedPath
 
 
 class ReadOnlyLink(PermissionError):
@@ -74,11 +78,10 @@ def remove_tree(holder: ScopedPath, name: str, deadline: Deadline = NO_LIMIT) ->
 def _rooted(scope: str, place: Path) -> ScopedPath | None:
     """Folder `place` as a path whose own folder it is: a link swapped in for any folder in it
     that leads out of it is refused at its use, never followed. None when a link was swapped in
-    for `place` itself."""
-    place = as_named(place)
+    for `place` itself. All in it is asked for by the long form of its path."""
+    place = long_form(place)
     inside = ScopedPath(scope=scope, folder=place, writable=True)
-    same = os.path.normcase(inside.os_path_to_read()) == os.path.normcase(place)
-    return inside if same else None
+    return inside if same_path(inside.os_path_to_read(), place) else None
 
 
 def _empty(folder: ScopedPath, deadline: Deadline) -> None:

@@ -203,9 +203,10 @@ QoL as a finding.**
 - **What a real database answers, only the workflow `Databases` sees**
   (`.github/workflows/databases.yml`: the db plugin's integration tests on Oracle and PostgreSQL),
   **and what the real uv and the package index do, only the workflow `uv`**
-  (`.github/workflows/uv.yml`: `tests/integration`, for projects and runtimes). Each runs when what
-  its tests stand on changes, and is no required check: read its result before you say that a change
-  of the db plugin, of `storage` or of `runtimes` is done.
+  (`.github/workflows/uv.yml`: `tests/integration`, for projects and runtimes, on Linux; on Windows
+  a renamed project and a call in a real runtime). Each runs when what its tests stand on changes,
+  and is no required check: read its result before you say that a change of the db plugin, of
+  `storage` or of `runtimes` is done.
 - **Locally, run what CI can't:** the console in a real browser, your own code broken on purpose
   to see that a test fails, races, large data, times and memory.
 - With no pull request yet, `uv run python scripts/affected_tests.py` prints the tests a change

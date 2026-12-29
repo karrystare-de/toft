@@ -14,6 +14,7 @@ storage to bring a scope's artifact in step again (`storage.sync_artifact`)."""
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 from typing import Any
 
@@ -173,7 +174,8 @@ def caught_up(context: HandlerContext) -> tuple[Issue, ...]:
             issues += restored(context, row)
         else:
             issues += changed(context, row, {"name": row.name})
-        note.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):  # it is held: once more at the next sweep
+            note.unlink(missing_ok=True)
     return tuple(issues)
 
 

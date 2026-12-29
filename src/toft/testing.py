@@ -29,7 +29,7 @@ writes files, and `finish_dead_sessions` ends the sessions of the processes a te
 memory; `ctrl_c` presses Ctrl-C while one runs, and `ctrl_c_at` at each step of one that a test
 asks for. `SlowDisk` makes each flush of a catalog take long, and counts those one lock is held
 for; `wait_for_all` lets a test's processes start at once. `read_all` reads every
-file of a folder that others work in.
+file of a folder that others work in. `start_kernel` starts a real kernel.
 `FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with `http_answer`s, and
 keeps what was sent; a server a test really runs on 127.0.0.1 takes its certificate from
 `server_certificate`. `Made` makes a home once for a test worker and gives each test a copy, for
@@ -50,6 +50,7 @@ import shutil
 import signal
 import sqlite3
 import ssl
+import subprocess
 import sys
 import tempfile
 import threading
@@ -62,7 +63,7 @@ from datetime import UTC, datetime, timedelta
 from fnmatch import fnmatchcase
 from pathlib import Path
 from types import CodeType, ModuleType
-from typing import Any, ClassVar, Literal, Protocol, Self
+from typing import IO, TYPE_CHECKING, Any, ClassVar, Literal, Protocol, Self
 from urllib.parse import parse_qsl
 
 from toft import modules as known_modules
@@ -107,6 +108,10 @@ from toft.dispatch.http import Failure, Sent, TransportFailed
 from toft.dispatch.jobs import grants_for, write_result
 from toft.session import Session, TenantCommands, reset_process
 from toft.tenants import MODULE as TENANTS
+
+if TYPE_CHECKING:
+    from jupyter_client.blocking import BlockingKernelClient
+    from jupyter_client.manager import KernelManager
 
 EXECUTOR_MODULE = "runtimes"
 VAULT_MODULE = "vault"
@@ -902,6 +907,34 @@ def held_open() -> PermissionError:
     return exc
 
 
+@contextlib.contextmanager
+def closed(path: Path) -> Iterator[bool]:
+    """`path` as one that is another account's: this one may not read it, nor what is in it. Gives
+    whether that is so: root, and some of GitHub's own accounts on Windows, may read anything."""
+    may_list = "(OI)(CI)" if path.is_dir() else ""
+
+    def rights(*words: str) -> None:
+        subprocess.run(["icacls", str(path), *words], check=True, capture_output=True)
+
+    if sys.platform == "win32":
+        rights("/deny", f"*S-1-1-0:{may_list}(RD,RA)")
+    else:
+        before = path.stat().st_mode
+        path.chmod(0)
+    try:
+        yield not _readable(path)
+    finally:
+        rights("/remove:d", "*S-1-1-0") if sys.platform == "win32" else path.chmod(before)
+
+
+def _readable(path: Path) -> bool:
+    try:
+        os.listdir(path) if path.is_dir() else path.open("rb").close()
+    except PermissionError:
+        return False
+    return True
+
+
 def row_ids(out: str) -> list[int]:
     """The ids of the rows a plain table printed, read from its first column (the `id`
     header line left out)."""
@@ -1506,6 +1539,66 @@ class FakeServer:
 
     def headers(self, index: int = -1) -> dict[str, str]:
         return {name.lower(): value for name, value in self.sent[index].headers}
+
+
+KERNEL_S = 60.0  # how long a real kernel has to answer
+
+
+class _PortTaken(RuntimeError):
+    """A kernel did not get a port that was picked for it."""
+
+
+def start_kernel(**how: Any) -> tuple[KernelManager, BlockingKernelClient]:
+    """A real kernel that answers, as `start_new_kernel` of jupyter_client gives one (`how`: its
+    `cwd`, its `env`). That picks the ports before the kernel has them. Where another program took
+    one meanwhile the kernel says so, and ends, or hangs, or lacks a part: then, and only then, it
+    is started once more, with other ports."""
+    try:
+        return _kernel(how)
+    except _PortTaken:
+        return _kernel(how)
+
+
+def _kernel(how: Mapping[str, Any]) -> tuple[KernelManager, BlockingKernelClient]:
+    from jupyter_client.manager import KernelManager
+
+    manager = KernelManager()
+    manager.start_kernel(stderr=subprocess.PIPE, **how)
+    client, said = manager.client(), []
+    hears = threading.Thread(
+        target=_hear, args=(manager.provisioner.process.stderr, said), daemon=True
+    )
+    hears.start()
+    client.start_channels()
+    ends = time.monotonic() + KERNEL_S
+    while silent := _is_silent(client):
+        if _port_taken(said) or not manager.is_alive() or time.monotonic() > ends:
+            break
+    if not silent and not _port_taken(said):
+        return manager, client
+    client.stop_channels()
+    manager.shutdown_kernel(now=True)
+    hears.join(5)  # to its last word
+    why = _PortTaken if _port_taken(said) else RuntimeError
+    raise why(f"the kernel {'did not answer' if silent else 'lacks a port'}:\n{''.join(said)}")
+
+
+def _is_silent(client: BlockingKernelClient) -> bool:
+    try:
+        client.wait_for_ready(timeout=3)
+    except RuntimeError:
+        return True
+    return False
+
+
+def _port_taken(said: Sequence[str]) -> bool:
+    return any("ZMQError: Address" in line and "in use" in line for line in said)
+
+
+def _hear(stream: IO[bytes], said: list[str]) -> None:
+    with stream:
+        for line in stream:
+            said.append(line.decode("utf-8", errors="replace"))
 
 
 def server_certificate(folder: Path, name: str, ip: str) -> tuple[Path, ssl.SSLContext]:

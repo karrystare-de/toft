@@ -62,6 +62,7 @@ from toft.cli.render import (
     exit_code,
     issues,
     render,
+    say,
 )
 from toft.cli.runners import Runner, runner_for
 from toft.cli.scripts import unix_lines
@@ -71,6 +72,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.kept import given_again
 from toft.core.params import FieldInfo, describe, list_type, pairs_type, parse, parse_part
 from toft.core.tenant import toft_home, worked_in
+from toft.core.terminal import letters_of_pipe
 from toft.dispatch import (
     OperationInfo,
     Returns,
@@ -453,11 +455,11 @@ def _usage(operation: str, hint: str, *, as_json: bool, help_of: argparse.Argume
 
 
 def _escape_what_cannot_be_shown() -> None:
-    """A pipe on Windows takes the locale's code page: a character it lacks is printed as an
+    """A pipe on Windows takes the console's code page: a character it lacks is printed as an
     escape (`\\u2603`), never a crash after the command ran."""
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(errors="backslashreplace")
+            stream.reconfigure(encoding=letters_of_pipe(stream), errors="backslashreplace")
 
 
 def _raise_on_sigterm(signum: int, frame: object) -> NoReturn:
@@ -988,7 +990,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return render(failed_result("toft", error), as_json=as_json)
         as_json = args.json
         if args.version:
-            print(f"toft {toft.__version__}")
+            say(f"toft {toft.__version__}")
             return 0
         if args.command is None:
             if as_json:
@@ -1018,7 +1020,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 if as_json:
                     return render(result, as_json=True)
                 if said:
-                    print(said)
+                    say(said)
                 return 0
         info = meant(info, bool(_under(args, PREFIX)), ops)
         operation, typed = info.name, _Typed(info, args, ops)

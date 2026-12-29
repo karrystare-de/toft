@@ -74,8 +74,8 @@ class RestoreParams(Params):
     incomplete: bool = field(
         default=False,
         metadata={
-            "help": "Restore a backup that lacks files too: a dry run says which. What the level "
-            "has of them now is kept with it."
+            "help": "Restore a backup that lacks files too, or has names that this system can't "
+            "hold: a dry run says which. What the level has of them now is kept with it."
         },
     )
     dry_run: bool = _dry_run("restore")

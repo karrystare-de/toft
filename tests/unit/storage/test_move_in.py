@@ -17,7 +17,7 @@ from toft.core import ids
 from toft.core.paths import home_hidden
 from toft.storage import copying
 
-from .conftest import as_, err, ok
+from .conftest import as_, err, ok, on_windows
 
 
 @pytest.fixture
@@ -168,6 +168,17 @@ def test_a_file_held_open_is_resource_busy_and_a_refused_rename_move_not_permitt
     e = err(move(d, drop / "a.csv"), "MOVE_NOT_PERMITTED")
     assert "copy-in SCOPE SOURCE" in e.hint
     assert (drop / "a.csv").exists() and os.listdir(work) == []
+
+
+@on_windows
+def test_a_folder_with_an_open_file_in_it_is_told_of_as_one(d, work, drop, no_time):
+    """Windows says "access denied" of it, as where a right is missing: which of the two it is,
+    toft can't tell."""
+    with (drop / "raw/b.csv").open("rb"):
+        e = err(move(d, drop), "MOVE_NOT_PERMITTED")
+    assert "a program has a file in it open, or" in e.message and "no permission" in e.message
+    assert e.hint.startswith("Close any program that has a file in it open")
+    assert (drop / "raw/b.csv").exists() and os.listdir(work) == [] and no_time.waited > 1.9
 
 
 # -- across disks ------------------------------------------------------------------------------

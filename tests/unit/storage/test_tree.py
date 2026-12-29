@@ -69,6 +69,25 @@ def test_what_lies_past_the_limit_is_not_taken_for_gone(tmp_path, monkeypatch, a
     assert refused.value.errno == errno.ENAMETOOLONG
 
 
+@pytest.mark.parametrize("letters", [240, 255, 258, 259, 260, 300])
+def test_a_tree_goes_however_deep_it_lies(tmp_path, short_paths, letters):
+    """What lies in a folder of that many letters: a scope's files lie deeper in the trash than
+    they lay in the scope, so some that could be made there can't be named here in the plain way."""
+    deep = tmp_path / "work"
+    while len(str(deep)) < letters - 60:
+        deep /= "d" * 40
+    deep /= "e" * (letters - len(str(deep)) - 1)
+    assert len(str(deep)) == letters
+    os.makedirs(exactly(deep / "below"))
+    for file, mode in ((deep / "f.txt", 0o600), (deep / "below/read-only.txt", 0o400)):
+        with open(exactly(file), "w", encoding="utf-8") as made:
+            made.write("x")
+        os.chmod(exactly(file), mode)
+
+    remove_tree(holder(tmp_path), "work")
+    assert os.listdir(tmp_path) == []
+
+
 @pytest.mark.parametrize("beside", ["folder", "link"])
 def test_what_has_the_name_without_its_space_is_not_taken_for_it(tmp_path, beside):
     """To Windows `x ` is `x`, which may be another folder, or lead out of the tree."""

@@ -17,6 +17,7 @@ import pytest
 
 from toft import modules
 from toft.console import run_script
+from toft.console.screens import again
 from toft.console.screens.again import not_here
 from toft.core.tenant import toft_home
 from toft.session import Session, TenantCommands, operations
@@ -505,7 +506,8 @@ def test_a_run_that_cannot_be_made_again_here_has_its_command_all_the_same(brows
 
 def test_a_console_that_a_script_started_names_the_script(browser, s, monkeypatch):
     monkeypatch.setenv(run_script.RUN_SCRIPT, "D:\\my toft\\run.bat")
-    monkeypatch.setattr(run_script.sys, "platform", "win32")
+    for asks in (run_script, again):  # these two alone: the rest runs on the system that it is on
+        monkeypatch.setattr(asks, "sys", SimpleNamespace(platform="win32"))
     answer = got(browser, f"runs/{ordered(s, note='50% off')}/command")
     assert answer["folder"] is True
     start, _, words = answer["command"].partition(" -- ")

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import socket
 import sqlite3
 import subprocess
@@ -31,7 +32,7 @@ from toft.storage import MODULE as STORAGE
 from toft.storage import lifecycle, projects, rebuilding, template
 from toft.storage.catalog import StorageCatalog
 
-from .conftest import Store, err, ok
+from .conftest import Store, err, ok, on_windows
 from .test_project_runs import Recorder, add_runtime_row, task_words
 from .test_project_uv import OUTDATED, FakeUv, venv_python
 from .test_project_uv import sync as uv_sync
@@ -587,6 +588,41 @@ def test_a_reset_that_died_is_made_good_by_the_next_call(d, project, fake, monke
     fake.does.clear()
     ok(d.dispatch("storage.lint", scope="p"))
     assert (project / ".venv/kept.txt").is_file() and not (project / ".venv/half.txt").exists()
+
+
+@on_windows
+@pytest.mark.parametrize("makes_it", [True, False])
+def test_a_reset_that_is_killed_in_any_wait_leaves_the_old_venv_or_the_new(
+    d, project, fake, home, scanner, no_time, tmp_path, monkeypatch, makes_it
+):
+    """A scanner holds each file and folder that it moves or deletes, once."""
+    synced(project)
+    put(project / ".venv/kept.txt", "old")
+    fake.does["sync"] = lambda call: put(project / ".venv/made.txt", "new")
+    fake.exits["sync"] = 0 if makes_it else 2
+    left: list[Path] = []
+
+    def leave() -> None:
+        left.append(tmp_path / f"killed-{len(left)}")
+        unread = shutil.ignore_patterns("*.sqlite-shm", "*.lock", "lock")
+        shutil.copytree(home, left[-1], ignore=unread)
+
+    no_time.then = leave
+    assert d.dispatch("storage.project_reset", scope="p").ok is makes_it
+    no_time.then = lambda: None
+    fake.does.clear()
+    fake.exits.clear()
+    found = []
+    for at in left:
+        monkeypatch.setenv("TOFT_HOME", str(at))
+        with Dispatcher(TenantContext.at(at, "acme"), {}, NullRunStore()) as after:
+            after.register(STORAGE)
+            after.register(ARTIFACTS)
+            ok(after.dispatch("storage.lint", scope="p"))
+        venv = at / project.relative_to(home) / ".venv"
+        found.append([name for name in ("kept.txt", "made.txt") if (venv / name).is_file()])
+    assert found[0] == ["kept.txt"] and found[-1] == ["made.txt" if makes_it else "kept.txt"]
+    assert all(len(one) == 1 for one in found), found
 
 
 def test_a_call_on_a_project_that_is_being_reset_waits_for_nothing_and_says_so(d, project, fake):
