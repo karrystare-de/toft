@@ -242,7 +242,9 @@ holds a colon is given as `./x:y`.
 The copy streams each file and is a regular file in the scope: it never makes a
 link. In a copied folder, a link that leads to a file inside the folder is copied as that file,
 and every other link (a folder link, a junction, one that leads out) is left out and listed in
-`skipped_links`; `.git`, `.venv`, `node_modules` and `__pycache__` are left out too. Each
+`skipped_links`; `.git`, `.venv`, `node_modules` and `__pycache__` are left out too, and a repository
+that stayed out is a `REPOSITORY_LEFT_OUT` warning, which names the way to take a project over whole
+(see [Projects](#projects)). Each
 name in the folder is tested as a write's (`INVALID_NAME`, named by its path under the
 target), and so is one another program wrote decomposed (`cafe` and a combining accent):
 toft spells every name composed, so it would copy its composed twin twice or find nothing.
@@ -840,7 +842,14 @@ isolation is the runtimes' job.
 
 Creation ends with `git init` (without git's template, so the project has no hooks) and one
 first commit of the files toft wrote, made with hooks and fsmonitor off. A folder already at
-the scope's place keeps its files (the report lists them under `kept`); one that already
+the scope's place keeps its files (the report lists them under `kept`), so **a project that you have**
+comes in as a clone: `git clone URL` into the tenant's files, then `create` with its folder's name.
+One that is a Python project already (it has a `pyproject.toml`, a `setup.py` or a `setup.cfg`) keeps
+its own package: toft adds no `src/<package>/` and no test of one, as setuptools would then build that
+one alone. Nor does it add `inputs/`, `outputs/` and `notebooks/`: setuptools refuses to build a project
+that has more folders at the top than its package. The report's `note` says where toft found the package (`fxtools/`, `src/fxtools/`), or which
+table of the `pyproject.toml` says it, or that toft can't tell. A folder that holds a `setup.py` and no
+`pyproject.toml` gets one that builds the packages that are there. A folder that already
 holds a git repository keeps it, and gets no commit: the report's `note` has the command that adds
 the files toft wrote, and those alone. `git add .` is never the advice: it would take a `.env` file
 too. One that git neither has nor ignores is an `ENV_FILE_OPEN` warning, with the lines for
@@ -1153,7 +1162,7 @@ with its optional locks off.
 
 | Operation | What it gives |
 |---|---|
-| `projects [--brief]` | The level's projects: kind, purpose, Python, how the last lint and test ended, the parts of the template each lacks. The files of four projects are read at a time. One with a file that can't be read has its `problem`, which names the file, and is in the list all the same. `brief`: only what toft keeps of each, and no file of a project is read. |
+| `projects [--brief]` | The level's projects: kind, purpose, Python, how the last lint and test ended, the parts of the template each lacks. The files of four projects are read at a time. One with a file that can't be read, or whose `pyproject.toml` has a value of another type than it should (`[[tool.toft.tasks]]`), has its `problem`, which names the file and the place in it, and is in the list all the same. `brief`: only what toft keeps of each, and no file of a project is read. |
 | `projects_git` | Where git stands in each: the branch, a merge or a rebase that goes on (`doing`), how many files changed, and why the changed files in a submodule are not among them (`unseen`; null when they are). Git is asked of four projects at a time. |
 | `project_look SCOPE` | One project: what `project_status` says, and its tasks, the secrets it asks for (each a variable's prefix, its profile's name and whether it is approved), its debug port, and the first 200,000 bytes of its README. Of the changed files 500 are named, and all counted. |
 | `project_files SCOPE [--dir FOLDER] [--limit N]` | One folder of it, its folders first: 500 entries unless asked for more (5,000 at most), of how many (`total`). `.git`, `.venv`, other folders that can be built again and what git ignores are left out and counted (`left_out`); asking for `.git`, a venv or a cache is `FOLDER_LEFT_OUT`. A link is listed as one, and one that leads out of the project says so and does not open. |
@@ -1217,7 +1226,8 @@ give, VS Code still opens, with a `TOFT_NOT_ON_PATH` warning. Without `code` it 
 `NOT_INSTALLED`, with how to put it on PATH; every other operation works without it. A `code`
 that can't start, does not end within 120 seconds, or fails is `OPEN_FAILED`, saying which.
 
-**`project_update`** adds only what is missing: the build setting, the `dev` group, the
+**`project_update`** adds only what is missing: the build setting (naming the project's own package;
+not where toft sees none), the `dev` group, the
 ruff and pytest settings, the default tasks, `tests/` (its first test only when
 `src/<package>/` is there), each missing `.vscode/` file, `AGENTS.md` and `CLAUDE.md`, the
 `.gitignore` line of a `tasks.json` that names this machine, and the lines that keep `.env` files
@@ -1341,6 +1351,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `COPY_TOO_LARGE` | The copy is over `StorageConfig.max_copy_bytes`, or grew past it while it was copied. |
 | `COPY_NOT_CONFIRMED` | The size prompt was not answered `y`; nothing was copied. |
 | `COPY_STAGING_LOST`, `COPY_ROLLBACK_INCOMPLETE` | The staged copy changed during the copy; a failed merge could not put every file back (the hint says where the originals are). |
+| `REPOSITORY_LEFT_OUT` | (warning) `copy_in` of a folder left its `.git` out. The hint takes a project over with its history. |
 | `MOVE_NEEDS_OUTSIDE_SOURCE`, `MOVE_INTO_TEMP`, `MOVE_SOURCE_HAS_LINKS` | A move of `SCOPE:PATH`, into a temp scope, or of a link or a folder holding one. |
 | `MOVE_NOT_PERMITTED` | A move's rename was refused, or its source folder can't be read; nothing moved. |
 | `MOVE_VERIFY_FAILED`, `SOURCE_CHANGED` | A move across disks found its copy unlike what it read, or the source changed meanwhile; the original is untouched. |
@@ -1379,7 +1390,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `NOT_A_PROJECT` | A project operation on a scope of another kind, a runtime's included. |
 | `NOT_INSTALLED` | git, uv or (for `open`) VS Code's `code` is not on PATH; the hint says where to get it. |
 | `INVALID_CONFIG` | A `ProjectConfig` breaks a rule: a reserved `env` or `secrets` name, a bad task. |
-| `BAD_PROJECT` | The project's `pyproject.toml` breaks a rule of `[tool.toft]`, its `.python-version` is missing or holds no single version, or (`project_update`) its `launch.json` or `tasks.json` is not plain JSON. |
+| `BAD_PROJECT` | The project's `pyproject.toml` is gone, is no TOML (the message has the line, the hint the table that it is in), has something else where toft reads a table, begins with a byte order mark that its build can't read, or breaks a rule of `[tool.toft]`; its `.python-version` is missing or holds no single version, or (`project_update`) its `launch.json` or `tasks.json` is not plain JSON. |
 | `TASK_REQUIRED`, `TASK_NOT_FOUND` | No task given, or one the project lacks; the hint names its tasks. |
 | `SYNC_FAILED` | toft's `uv sync` could not make or sync the project's venv; the message has uv's exit code and reason, its full output is above, and no task ran. |
 | `PYTHON_NOT_FOUND` | `python_pin` was given a version no Python answers, installed or to download; nothing changed. `toft storage uv SCOPE -- python list` lists them. |

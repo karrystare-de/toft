@@ -742,7 +742,7 @@ def _declares_workspace(path: Path) -> bool:
     """Whether `path` is a `pyproject.toml` with a `[tool.uv.workspace]`. One toft can't read
     is none: uv can't take it as a workspace either."""
     try:
-        meta = tomllib.loads(path.read_text(encoding="utf-8"))
+        meta = tomllib.loads(path.read_text(encoding="utf-8-sig"))  # uv reads past the mark
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         return False
     return "workspace" in _table(_table(meta.get("tool")).get("uv"))

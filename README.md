@@ -8,21 +8,17 @@ moves with you from job to job, is in the level **personal**. You work in a note
 or in the **console**, toft's web app: all three run the same operations, and toft records each run,
 so you can look up later what ran and run it again.
 
-toft has no account, and nothing of it runs on another computer. What it keeps is files and SQLite
-databases on your disk.
+toft has no account. All of it runs on your computer, and keeps files and SQLite databases there.
 
 ## Install
 
-toft runs from its own folder. You need Git and [uv](https://docs.astral.sh/uv/) 0.13 or later, which
-brings Python 3.12. On Windows, in PowerShell:
+You need Git and [uv](https://docs.astral.sh/uv/) 0.13 or later, which brings Python 3.12 (an older uv:
+`winget upgrade --id astral-sh.uv -e`, or `uv self update`). On Windows, in PowerShell:
 
 ```powershell
 winget install --id Git.Git -e
 winget install --id astral-sh.uv -e
 ```
-
-An earlier uv (`uv --version`) becomes a later one with `winget upgrade --id astral-sh.uv -e`, or with
-`uv self update` when its own script installed it.
 
 Open a new window, so that it finds both, and go to the folder where toft's folder is to be:
 
@@ -192,6 +188,7 @@ toft today
 | **Queries and pipelines** that you save | [query](plugins/query/README.md), [pipeline](plugins/pipeline/README.md), [lookups](plugins/lookups/README.md) |
 | **Logins** and where their secrets are | [vault](src/toft/vault/README.md) |
 | **Folders, projects** and the trash | [storage](src/toft/storage/README.md) |
+| **Your own code:** a project that you have goes on in toft with its history. Clone it into `tenants/acme/files/NAME`, then `toft storage create NAME --kind project` | [projects](src/toft/storage/README.md#projects) |
 | **What you write and plan:** documents, designs, tasks, the schedule, the day | [docs](plugins/docs/README.md), [work](plugins/work/README.md), [schedule](plugins/schedule/README.md), [inbox](plugins/inbox/README.md), [day](plugins/day/README.md) |
 | **How things are linked,** and finding them | [artifacts](src/toft/artifacts/README.md) |
 | **What ran,** its log, running it again | [runs](src/toft/runs/README.md) |
@@ -245,8 +242,8 @@ projects and tables go with it. Then:
 
 ## Change toft
 
-[AGENTS.md](AGENTS.md) has the rules, for people and for coding agents.
+[AGENTS.md](AGENTS.md) has the rules, for people and for coding agents, and
 [docs/developing.md](docs/developing.md) says how to lint and test, and what CI runs.
 [The design](docs/superpowers/specs/2026-12-13-toft-design.md) says why toft is as it is, and
-[the decision records](docs/adr/) have the choices that are hard to undo. A new feature is a plugin:
-[plugins/README.md](plugins/README.md).
+[the decision records](docs/adr/) have the choices that are hard to undo. A new feature is a
+[plugin](plugins/README.md).

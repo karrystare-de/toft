@@ -255,7 +255,12 @@ class PathParams(ReadPathParams):
 
 class Create(StorageHandler):
     """Create a scope: a folder (the default), a project or a lake, under the tenant's files.
-    A project gets the connected project template and a first git commit."""
+    A project gets the connected project template and a first git commit.
+
+    A folder that is there already is taken over with what it holds. So to go on with a project that
+    you have, clone it into the tenant's files (`toft storage create NAME --kind project --dry-run`
+    says where, as `path`), then create a scope of its name with --kind project: it keeps its files,
+    its history and its own package."""
 
     # as its value, from a program: the files a project is made of, each path to its text, in
     # place of the template's (promote's copy of one). History keeps none of them

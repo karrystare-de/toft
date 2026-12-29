@@ -28,14 +28,12 @@ from toft.dispatch import Outcome, Request
 from toft.storage import scopes, temp_folders, template, uv
 from toft.storage.browsing import listed_in, place_of, shown_entry
 from toft.storage.catalog import OutdatedThen, ScopeRow, TaskResult, read_catalog
-from toft.storage.configs import ProjectKind
 from toft.storage.projects import (
     GIT_READS,
     GIT_SAFE,
     GIT_TIMEOUT,
     KEPT_TASKS,
     PROJECT_FIELD,
-    PYPROJECT,
     ProjectHandler,
     ScopeParams,
     Settings,
@@ -45,6 +43,8 @@ from toft.storage.projects import (
     git_output,
     known_debug_port,
     may_hold_submodules,
+    project_kind,
+    pyproject_of,
     read_toml,
     refuse_config_commands,
 )
@@ -134,7 +134,8 @@ class Standing(ProjectHandler):
         found = None
         with the_rest_shows(row, problems):
             lock = scopes.scoped(self.tenant, row, LOCK, writable=False)
-            found = read_toml(lock, f"Lock it again: toft storage lock {row.name}")
+            again = f"Lock it again: toft storage lock {row.name}"
+            found = read_toml(lock, again, by_hand=False)
         if len(problems) > before:
             return None
         if found is None:
@@ -428,7 +429,7 @@ class Projects(LevelLook):
             _refuse_missing(self.tenant, row)
             with the_rest_shows(row, problems):
                 python = self.python(row)
-            kind = project_kind(_pyproject(self.tenant, row))
+            kind = project_kind(pyproject_of(self.tenant, row))
             missing = template_gaps(self.tenant, row, kept.ports.get(row.id))
         return {
             "kind": kind,
@@ -469,19 +470,6 @@ def about(row: ScopeRow) -> dict[str, Any]:
     }
 
 
-def project_kind(meta: Mapping[str, Any]) -> str | None:
-    """The kind of project its `pyproject.toml` says it is; None when it says none toft knows."""
-    tool = meta.get("tool")
-    toft = tool.get("toft") if isinstance(tool, Mapping) else None
-    kind = toft.get("kind") if isinstance(toft, Mapping) else None
-    return kind if kind in set(ProjectKind) else None
-
-
-def _pyproject(tenant: TenantContext, row: ScopeRow) -> dict[str, Any]:
-    path = scopes.scoped(tenant, row, PYPROJECT, writable=False)
-    return read_toml(path, f"Fix its {PYPROJECT}, then retry.") or {}
-
-
 def _refuse_missing(tenant: TenantContext, row: ScopeRow) -> None:
     if not scopes.checked_folder(tenant, row.name).is_dir():
         raise scopes.folder_missing(row.name)
@@ -514,7 +502,7 @@ class ProjectLook(Standing):
         with the_rest_shows(row, problems):
             settings = self.settings(row)
         with the_rest_shows(row, problems):
-            kind = project_kind(_pyproject(self.tenant, row))
+            kind = project_kind(pyproject_of(self.tenant, row))
         with the_rest_shows(row, problems):
             state = git_state(self.tenant, row)
             problems += [state.unseen] if state.unseen else []

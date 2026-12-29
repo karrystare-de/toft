@@ -64,7 +64,7 @@ def _besides(
     data: bytes, names: Collection[str], indexes: Collection[str]
 ) -> tuple[Any, list[str]]:
     """What a `pyproject.toml` says besides those packages and indexes, and its comments."""
-    text = data.decode("utf-8")
+    text = data.decode("utf-8-sig")
     meta = tomllib.loads(text)
     for listed in uv.requirement_lists(meta).values():
         if isinstance(listed, list):

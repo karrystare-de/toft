@@ -284,7 +284,11 @@ def _no_browser(monkeypatch) -> None:
 _NAMED = re.compile(r"(?<![\w./-])toft (?:--tenant \S+ )?([a-z]+) ([a-z][a-z_-]*)")
 # ENGINE stands for one of a few words, so no form can be filled in with it; git's own words are
 # several, and nobody can tell where they end and the sentence goes on
-_NOT_OPENED = {"REVISION_NOT_LISTED": "query.save", "ENV_FILE_IN_GIT": "storage.git"}
+_NOT_OPENED = {
+    "REVISION_NOT_LISTED": "query.save",
+    "ENV_FILE_IN_GIT": "storage.git",
+    "BAD_PROJECT": "storage.git",
+}
 
 
 def not_opened(code: str, hint: str) -> list[str]:

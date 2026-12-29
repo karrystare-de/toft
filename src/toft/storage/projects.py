@@ -27,7 +27,7 @@ import sys
 import tomllib
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import IO, Any
 
@@ -68,10 +68,12 @@ from toft.storage.configs import (
     PYTHON_VERSION,
     TASK_NAME,
     ProjectConfig,
+    ProjectKind,
     check_env_names,
     check_task,
     split_command,
 )
+from toft.storage.own_package import OwnPackages, own_packages
 from toft.storage.template import Template
 
 TEMP_VARIABLES = ("TEMP", "TMP", "TMPDIR")
@@ -728,11 +730,12 @@ def refuse_filled(row: ScopeRow, root: Path) -> None:
 @dataclass(frozen=True)
 class ToWrite:
     """What a project is made of: its debug port, each file's path with its text, and those of them
-    that git is not to keep."""
+    that git is not to keep. `own`: the packages that its folder had, when toft adds none."""
 
     port: int
     files: dict[str, str]
     local: frozenset[str]
+    own: OwnPackages | None = None
 
 
 def to_write(
@@ -743,8 +746,23 @@ def to_write(
     source: dict[str, str] | None,
 ) -> ToWrite:
     made = buttons_template(tenant, row, config, port)
+    own = None if source is not None else packages_there(tenant, row)
+    if own is not None:
+        made = replace(made, places=own.places)
     files = template.project_files(made) if source is None else template.files_of(made, source)
-    return ToWrite(port, files, frozenset(template.ignored_files(made) - set(source or ())))
+    return ToWrite(port, files, frozenset(template.ignored_files(made) - set(source or ())), own)
+
+
+def packages_there(tenant: TenantContext, row: ScopeRow) -> OwnPackages | None:
+    """The packages of its own that project `row` has in its folder (`own_packages`)."""
+    files = scopes.scoped(tenant, row, writable=False)
+    if not files.is_dir():
+        return None
+    try:
+        meta = read_pyproject(files / PYPROJECT)
+    except HandlerError:  # its next look or run says so; it is a Python project all the same
+        meta = {}
+    return own_packages(files, template.package_name(row.name), meta)
 
 
 def scaffold(
@@ -802,9 +820,10 @@ def scaffold(
                 folders.append(folder)
             path.write_text(text)
             written.append(path)
+        notes = [what.own.note(row.name, template.package_name(row.name))] if what.own else []
         report: dict[str, Any] = {
             "project_kind": config.kind.value if source is None else None,
-            "package": template.package_name(row.name) if source is None else None,
+            "package": _package_of(row, what) if source is None else None,
             "files": [p.relative for p in written],
             "kept": kept,
             "first_commit": None,
@@ -812,25 +831,36 @@ def scaffold(
         if os.path.lexists(repo):
             env = git_variables(tenant, row, root)
             new = _to_add(found.git, root, env, [f for f in report["files"] if f not in what.local])
-            report["note"] = "the folder already holds a git repository, so toft made no commit"
+            notes.append("the folder already holds a git repository, so toft made no commit")
             if new:
                 files = " ".join(map(shell.word, new))
-                report["note"] += (
+                notes[-1] += (
                     f". Add the files toft wrote: toft storage git {row.name} add {files} , then "
                     f'commit them: toft storage git {row.name} -- commit -m "..."'
                 )
         elif not written:
-            report["note"] = "the folder already held every file of the template: no git init"
+            notes.append("the folder already held every file of the template: no git init")
         else:
             made_repo = True
             env = git_variables(tenant, row, root)
             kept_by_git = [p for p in report["files"] if p not in what.local]
             message = FIRST_COMMIT if source is None else FIRST_OF_SOURCE
             report["first_commit"] = first_commit(found.git, root, env, kept_by_git, message)
+        if notes:
+            report["note"] = "; ".join(notes)
     except BaseException:
         undo()
         raise
     return scopes.Filled(report, undo)
+
+
+def _package_of(row: ScopeRow, what: ToWrite) -> str | None:
+    """The package of the new project: the template's, or the one that it had; None when it had
+    several, or none that toft sees."""
+    if what.own is None:
+        return template.package_name(row.name)
+    places = what.own.places
+    return places[0].rsplit("/", 1)[-1] if len(places) == 1 else None
 
 
 def _to_add(git: str, root: Path, env: Mapping[str, str], files: Sequence[str]) -> list[str]:
@@ -940,21 +970,14 @@ class Settings:
     secrets: dict[str, str] = field(default_factory=dict)
 
 
-def read_settings(pyproject: ScopedPath) -> Settings:
-    """`[tool.toft]` of a project's `pyproject.toml`, checked again at each run: the file is
-    the project's own code, so it may have changed since the template wrote it. A missing
-    file has no tasks."""
-    meta = read_toml(pyproject, f"Fix [tool.toft] in the project's {PYPROJECT}, then retry.")
-    if meta is None:
-        return Settings()
-    tool = meta.get("tool", {})
-    toft = tool.get("toft", {}) if isinstance(tool, dict) else None
-    if not isinstance(toft, dict):
-        raise _bad_project("[tool.toft] must be a table")
+def read_settings(meta: Mapping[str, Any]) -> Settings:
+    """`[tool.toft]` of a project's `pyproject.toml` (`read_pyproject`), checked again at each run:
+    the file is the project's own code, so it may have changed since the template wrote it."""
+    toft = meta.get("tool", {}).get("toft", {})
     tables: dict[str, dict[str, str]] = {}
     for key in ("tasks", "env", "secrets"):
         table = toft.get(key, {})
-        if not isinstance(table, dict) or not all(isinstance(v, str) for v in table.values()):
+        if not all(isinstance(v, str) for v in table.values()):
             raise _bad_project(f"[tool.toft.{key}] must be a table of text values")
         pattern = TASK_NAME if key == "tasks" else ENV_NAME
         if not all(pattern.fullmatch(k) for k in table):
@@ -969,13 +992,61 @@ def read_settings(pyproject: ScopedPath) -> Settings:
     return Settings(**tables)
 
 
-def _bad_project(why: str) -> HandlerError:
+def _bad_project(why: str, fix: str = "") -> HandlerError:
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "BAD_PROJECT",
         f"the project's {PYPROJECT}: {why}",
-        f"Fix [tool.toft] in the project's {PYPROJECT}, then retry.",
+        fix or f"Fix [tool.toft] in the project's {PYPROJECT}, then retry.",
     )
+
+
+# what toft reads of a `pyproject.toml`, and uv takes for a table only; each after the one it is in
+TABLES = (
+    "project",
+    "build-system",
+    "dependency-groups",
+    "tool",
+    "tool.uv",
+    "tool.toft",
+    "tool.toft.tasks",
+    "tool.toft.env",
+    "tool.toft.secrets",
+)
+
+
+MARK = "\ufeff"  # a byte order mark
+
+
+def read_pyproject(path: ScopedPath, then: str = "Then retry.") -> dict[str, Any] | None:
+    """The project's `pyproject.toml` at `path`, each table that toft reads in it a table, or None
+    when there is none. BAD_PROJECT otherwise, which names the place in it; its hint ends in
+    `then`."""
+    meta = read_toml(path, f"Fix it in the project's {PYPROJECT}. {then}")
+    for name in TABLES if meta is not None else ():
+        *above, last = name.split(".")
+        table: Any = functools.reduce(lambda at, key: at.get(key, {}), above, meta)
+        if not isinstance(table.get(last, {}), dict):
+            raise _bad_project(
+                f"[{name}] must be a table",
+                f"Write [{name}] in the project's {PYPROJECT} with one pair of brackets, and "
+                f"what it holds on the lines below it. {then}",
+            )
+    if meta is not None and _built_by_python(meta) and (read_text(path) or "").startswith(MARK):
+        raise _bad_project(
+            "begins with a byte order mark, which uv reads past, and the project's build not",
+            f"Save the {PYPROJECT} again as UTF-8 without one (in VS Code: Save with Encoding, "
+            f"then UTF-8). Windows PowerShell 5 writes one with `-Encoding utf8`. {then}",
+        )
+    return meta
+
+
+def _built_by_python(meta: Mapping[str, Any]) -> bool:
+    """Whether a build backend in Python reads the project's `pyproject.toml` when uv syncs: each
+    but uv's own, setuptools when none is named."""
+    if "build-system" not in meta or meta.get("tool", {}).get("uv", {}).get("package") is False:
+        return False
+    return meta["build-system"].get("build-backend") != "uv_build"
 
 
 def read_text(path: ScopedPath) -> str | None:
@@ -1001,22 +1072,74 @@ def read_text(path: ScopedPath) -> str | None:
     )
 
 
-def read_toml(path: ScopedPath, hint: str) -> dict[str, Any] | None:
-    """A TOML file of the project (`pyproject.toml`, `uv.toml`), read again at each run, or
-    None when there is none: BAD_PROJECT, with `hint`, when it is not valid TOML (`read_text`
-    when it is no text)."""
+def no_pyproject(scope: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "BAD_PROJECT",
+        f"{scope} has no {PYPROJECT}",
+        f"Put it back from git (toft storage git {scope} -- restore {PYPROJECT}), then retry.",
+    )
+
+
+def pyproject_of(tenant: TenantContext, row: ScopeRow) -> dict[str, Any]:
+    """The `pyproject.toml` of project `row` (`read_pyproject`), without which nothing of it runs:
+    SCOPE_FOLDER_MISSING or BAD_PROJECT when its folder or the file is gone."""
+    meta = read_pyproject(scopes.scoped(tenant, row, PYPROJECT, writable=False))
+    if meta is not None:
+        return meta
+    if not scopes.checked_folder(tenant, row.name).is_dir():
+        raise scopes.folder_missing(row.name)
+    raise no_pyproject(row.name)
+
+
+def project_kind(meta: Mapping[str, Any]) -> str | None:
+    """The kind of project its `pyproject.toml` (`read_pyproject`) says it is; None when it says
+    none that toft knows."""
+    kind = meta.get("tool", {}).get("toft", {}).get("kind")
+    return kind if isinstance(kind, str) and kind in set(ProjectKind) else None
+
+
+# of a table, or of one in a list; also one whose bracket is never closed
+TABLE_HEAD = re.compile(r"""^\s*\[\[?\s*([A-Za-z_][\w."' -]*?)\s*(?:\]|$)""")
+
+
+def read_toml(path: ScopedPath, hint: str, *, by_hand: bool = True) -> dict[str, Any] | None:
+    """A TOML file of the project (`uv.toml`, `uv.lock`; `read_pyproject` for its own), read again
+    at each run, or None when there is none: BAD_PROJECT, with `hint`, when it is not valid TOML
+    (`read_text` when it is no text). `by_hand`: a person writes it, so the hint begins with where
+    the mistake is."""
     text = read_text(path)
     if text is None:
         return None
+    text = without_mark(text)
     try:
         return tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
+    except tomllib.TOMLDecodeError as exc:
+        line, table = _mistake(text, exc)
+        where = f"line {line}" if line else "its end: a bracket or a quote is never closed"
+        under = f", in [{table}]" if table else ""
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "BAD_PROJECT",
-            f"the project's {path.relative}: is not valid TOML",
-            hint,
+            f"the project's {path.relative}: is not valid TOML at {where}",
+            f"Look at {f'line {line}' if line else 'its end'}{under}. {hint}" if by_hand else hint,
         ) from None
+
+
+def without_mark(text: str) -> str:
+    """`text` of a TOML file without the byte order mark that some programs begin one with (Windows
+    PowerShell 5: `Set-Content -Encoding utf8`): uv reads past it too."""
+    return text.removeprefix(MARK)
+
+
+def _mistake(text: str, exc: tomllib.TOMLDecodeError) -> tuple[int | None, str]:
+    """The line of the first mistake in a TOML `text`, None at its end, and the table that the
+    line is in ("": none). What `exc` says beside it may hold a value of the file."""
+    found = re.search(r"\(at line (\d+), column \d+\)$", str(exc))
+    line = int(found[1]) if found else None
+    above = text.splitlines()[:line]
+    tables = [head[1] for row in above if (head := TABLE_HEAD.match(row))]
+    return line, tables[-1].strip() if tables else ""
 
 
 def read_python(version: ScopedPath) -> str:
@@ -1188,7 +1311,7 @@ class ProjectHandler(StorageHandler):
                 puts_back(row.name, scopes.scoped(self.tenant, row, writable=True), kept)
 
     def settings(self, row: ScopeRow) -> Settings:
-        return read_settings(scopes.scoped(self.tenant, row, PYPROJECT, writable=False))
+        return read_settings(pyproject_of(self.tenant, row))
 
     def python(self, row: ScopeRow) -> str:
         """The project's Python, from its `.python-version` (BAD_PROJECT when it holds none)."""
@@ -1202,22 +1325,19 @@ class ProjectHandler(StorageHandler):
         starts: its Python, uv (NOT_INSTALLED without it), UV_CONFIG_REFUSED when what uv
         reads there would take it beyond the project, then the clean variables, with uv and
         git on PATH."""
+        pyproject = pyproject_of(self.tenant, row)
         python = self.python(row)
         uv_found = uv_command()
-        pyproject = read_toml(
-            scopes.scoped(self.tenant, row, PYPROJECT, writable=False),
-            f"Fix the project's {PYPROJECT}, then retry.",
-        )
         uv_toml = read_toml(
             scopes.scoped(self.tenant, row, UV_TOML, writable=False),
             f"Fix the project's {UV_TOML}, or delete it: toft's uv reads no config file.",
         )
         folder = self.folder(row, root)
         index = uv.index_variables()
-        uv.refuse_reaching_settings(row.name, pyproject or {}, uv_toml, folder, index)
-        uv.refuse_outer_workspace(row.name, pyproject or {}, root)
+        uv.refuse_reaching_settings(row.name, pyproject, uv_toml, folder, index)
+        uv.refuse_outer_workspace(row.name, pyproject, root)
         read = functools.partial(self.project_toml, row)
-        packages = uv.own_packages(row.name, pyproject or {}, folder, read, index)
+        packages = uv.own_packages(row.name, pyproject, folder, read, index)
         backends = uv.build_requirements(packages)
         variables = run_variables(self.tenant, row, [uv_found, *filter(None, [find_git()])])
         files = scopes.scoped(self.tenant, row, writable=True)

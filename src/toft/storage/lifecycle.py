@@ -56,7 +56,7 @@ from toft.storage.projects import (
     path_key,
     port_taken,
     project_debug_port,
-    read_toml,
+    pyproject_of,
     reset_folder,
     rest_field,
     run_variables,
@@ -455,8 +455,7 @@ class Build(PackageHandler):
     history_keys = ("built", "exit_code")
 
     def before(self, p: ScopeParams, row: ScopeRow, folder: ProjectFolder) -> None:
-        pyproject = folder.top / PYPROJECT
-        if "build-system" not in (read_toml(pyproject, f"Fix its {PYPROJECT}.") or {}):
+        if "build-system" not in pyproject_of(self.tenant, row):
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
                 "BUILD_SETTING_MISSING",

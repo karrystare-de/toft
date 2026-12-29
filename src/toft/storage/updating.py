@@ -17,7 +17,7 @@ import json
 import re
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any
 
@@ -39,9 +39,13 @@ from toft.storage.projects import (
     ProjectHandler,
     buttons_template,
     known_debug_port,
+    no_pyproject,
+    packages_there,
     project_debug_port,
+    project_kind,
+    read_pyproject,
     read_text,
-    read_toml,
+    without_mark,
 )
 
 
@@ -115,11 +119,13 @@ def plan_update(
     files = scopes.scoped(tenant, row, writable=False)
     port = debug_port or known_debug_port(tenant, row) or DEBUG_PORTS.start
     t = buttons_template(tenant, row, _config(files, row.name), port)
-    made = template.project_files(t)
     package = template.package_name(row.name)
     has_package = (files / f"src/{package}/__init__.py").is_file()
+    if own := packages_there(tenant, row):
+        t = replace(t, places=own.places)
+    made = template.project_files(t)
     plan = Plan()
-    _pyproject(plan, files / PYPROJECT, row.name, made[PYPROJECT], has_package)
+    _pyproject(plan, files / PYPROJECT, row.name, made[PYPROJECT], bool(t.code))
     if not (files / TESTS).lexists():
         tests = ["tests/conftest.py"] + ([f"tests/test_{package}.py"] if has_package else [])
         _add_files(plan, files, Part.TESTS, tests, made)
@@ -155,20 +161,20 @@ def template_gaps(tenant: TenantContext, row: ScopeRow, debug_port: int | None =
 def _config(files: ScopedPath, scope: str) -> ProjectConfig:
     """What the project's template parts are made from: its kind and Python, as its files
     say (`ProjectConfig`'s defaults where they say nothing a template could use)."""
-    meta = read_toml(files / PYPROJECT, _fix_toml(scope)) or {}
-    kind = _table(_table(meta, "tool"), "toft").get("kind")
+    meta = read_pyproject(files / PYPROJECT, _then(scope)) or {}
+    kind = project_kind(meta)
     python = (read_text(files / PYTHON_FILE) or "").strip()
     try:
         return ProjectConfig(
-            kind=ProjectKind(kind) if kind in set(ProjectKind) else ProjectKind.LIBRARY,
+            kind=ProjectKind(kind) if kind else ProjectKind.LIBRARY,
             **({"python": python} if python else {}),
         )
     except HandlerError:  # a .python-version a config refuses: the parts don't name it
         return ProjectConfig()
 
 
-def _fix_toml(scope: str) -> str:
-    return f"Fix it, then retry: toft storage project_update {scope} --dry-run."
+def _then(scope: str) -> str:
+    return f"Then retry: toft storage project_update {scope} --dry-run."
 
 
 def _add_files(
@@ -200,16 +206,11 @@ def _ignore(plan: Plan, part: Part, text: str, lines: Sequence[tuple[str | None,
 
 def _pyproject(plan: Plan, path: ScopedPath, scope: str, made: str, has_package: bool) -> None:
     """The parts of the template's `pyproject.toml` (`made`) the project's lacks."""
-    meta = read_toml(path, _fix_toml(scope))
+    meta = read_pyproject(path, _then(scope))
     text = read_text(path)
     if meta is None or text is None:
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "BAD_PROJECT",
-            f"{scope} has no {PYPROJECT}",
-            f"Put it back from git (toft storage git {scope} -- restore {PYPROJECT}), then retry.",
-        )
-    before = text
+        raise no_pyproject(scope)
+    text = before = without_mark(text)
     for part, additions in _pyproject_parts(meta, template_tables(made), has_package):
         changed = _added(text, additions)
         if changed is None:
@@ -217,7 +218,7 @@ def _pyproject(plan: Plan, path: ScopedPath, scope: str, made: str, has_package:
         else:
             text = changed
             plan.added.append(Addition(part, PYPROJECT))
-    if text != before:
+    if text != before:  # without a byte order mark, which the build that it now has can't read
         plan.texts[PYPROJECT] = text
 
 
@@ -251,20 +252,20 @@ def _pyproject_parts(
 
     tool = _table(meta, "tool")
     parts: list[tuple[Part, list[Table]]] = []
-    groups = meta.get("dependency-groups")
-    dev = groups.get("dev") if isinstance(groups, dict) else None
+    groups = _table(meta, "dependency-groups")
+    dev = groups.get("dev")
     if dev is None:
         parts.append((Part.DEV_GROUP, [lines(("dependency-groups",))]))
-    if "build-system" not in meta:
+    if "build-system" not in meta and has_package:  # hatchling refuses to build one without
         build = [lines(("build-system",))]
-        if "hatch" not in tool and has_package:
+        if "hatch" not in tool:
             build.append(lines(WHEEL))
         parts.append((Part.BUILD, build))
     if "ruff" not in tool:
         parts.append((Part.RUFF, [lines(("tool", "ruff")), lines(("tool", "ruff", "lint"))]))
     if "pytest" not in tool:
-        dev_group = template.DEV_GROUP if dev is None else dev
-        covered = has_package and any(str(r).lower().startswith(COVERAGE) for r in dev_group or ())
+        dev_group = template.DEV_GROUP if dev is None else dev if isinstance(dev, list) else ()
+        covered = has_package and any(str(r).lower().startswith(COVERAGE) for r in dev_group)
         parts.append(
             (Part.PYTEST, [lines(PYTEST_OPTIONS, lambda key: covered or key != "addopts")])
         )

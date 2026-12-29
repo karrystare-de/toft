@@ -4171,6 +4171,9 @@ mode="copy", confirm=False, dry_run=False)`.
   again, for what changes meanwhile). `StorageConfig.max_unpack_bytes` is renamed
   `max_copy_bytes` (10 GiB), the name of what it caps; the files plugin's unpack limit is its
   own. A move on one disk copies nothing, so the cap counts only bytes copied.
+- **A repository stays out, and that is said** *(2026-12-29, ticket 99)*: `REPOSITORY_LEFT_OUT`, a
+  warning of the dry run too, whose hint names the clone and the `storage.create` that take a project
+  over with its history. A move takes everything, so it says nothing.
 - **What a move takes.** Only an outside source: a scope's files leave through the trash, so
   `mode="move"` of `SCOPE:PATH` (or a path into this tenant's `files/`) is
   `MOVE_NEEDS_OUTSIDE_SOURCE`, with the hint to copy, then trash. Never into a temp scope
@@ -7228,6 +7231,22 @@ then runs `git init` with one first commit. Without git installed it fails with
   names the files toft wrote to add, never `add .`, and warns of a `.env` that git neither has nor
   ignores; the doctor names one that git has, with the way out. toft tells them by their names, as
   promote does, and reads none.
+- **A Python project that is there already keeps its own package** *(2026-12-29, ticket 99)*. A create
+  over a folder with a `pyproject.toml`, a `setup.py` or a `setup.cfg` adds no `src/<package>/` and no
+  test of one: beside a package of the owner's, setuptools finds `src/` and leaves his out. Nor
+  does it add the folders for data and notebooks: a package at the top beside other folders is one that
+  setuptools refuses to build ("Multiple top-level packages discovered", seen). toft names
+  what it saw in the `note` (`toft.storage.own_package`: a folder with an `__init__.py` at the top or in
+  `src/`, but `tests`, `docs` and the like, or the build backend's table), or says that it can't tell.
+  What else it writes (agent files, README, notebook) speaks of that package; `project_update` adds the
+  build setting for it, and none where it sees no package, as hatchling then refuses to build.
+- **A project's own `pyproject.toml` is anybody's text** *(2026-12-29, ticket 99)*. One reader
+  (`projects.read_pyproject`) reads it, past a byte order mark as uv does,
+  but where a build backend in Python reads the file next: hatchling and setuptools fail on the mark, so
+  toft names it. It says each table that is no
+  table, the line of a mistake in the TOML and the table that the line is in, never what is on the line:
+  `BAD_PROJECT`, of that project alone. A file that is gone is said the same way by every operation that
+  needs it.
 - **No git hooks.** toft runs git with hooks off (see `storage.git`), so the template adds
   none; lint and test run as project tasks.
 - **Extras per kind:**
