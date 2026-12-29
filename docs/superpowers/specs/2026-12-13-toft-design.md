@@ -9198,8 +9198,13 @@ whatever ends it.
   (`TOFT_IPYTHON_HISTORY`, beside the others that a kernel gets), and a setting that toft's install puts
   in `.venv/etc/ipython/` reads it (it lies in the checkout's `etc/`, as only IPython can run it, so it
   is no module); every other kernel of main's Python is left as it is. A file that can't be opened, or a
-  `temp/` that is not there, stops no kernel. (A damaged file does on Windows, where IPython can't
-  rename what it has open; the README says to delete it.) The notebook's file still holds what was
+  `temp/` that is not there, stops no kernel. Nor does one that is damaged, or that another program
+  holds *(2026-12-30, ticket 99)*. IPython goes to move such a file away, which on Windows ended each
+  kernel of the level, as IPython itself has it open. So the setting looks first: it begins a write
+  and reads the last row of each table, which takes some ms however large the file is, and waits 2 s
+  for another kernel that writes. A damaged file is put aside by a name with the day; a held one is
+  left, and that kernel keeps its history in memory. An update brings the setting, which `uv sync`
+  copies: `cache-keys` in `pyproject.toml` names it, as uv would else see no change of it. The notebook's file still holds what was
   typed, and the README says how a cell asks for a secret (`getpass`).
 - **Jobs.** A cell that calls a runtime operation starts a job. JupyterLab's sidebar in the
   console lists the session's jobs live; in VS Code the cell shows a job line that updates

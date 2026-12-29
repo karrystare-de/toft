@@ -9,8 +9,11 @@ import json
 import os
 import shutil
 import sqlite3
+import time
 from collections.abc import Callable, Iterator
+from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -19,6 +22,15 @@ from toft.testing import start_kernel
 from .conftest import ok
 
 SECRET = "hunter2-quibble"
+CONFIG = Path(__file__).parents[3] / "etc/ipython/ipython_kernel_config.py"
+AT_START = """
+    CREATE TABLE sessions (session integer primary key autoincrement, start timestamp,
+        end timestamp, num_cmds integer, remark text);
+    CREATE TABLE history (session integer, line integer, source text, source_raw text,
+        PRIMARY KEY (session, line));
+    CREATE TABLE output_history (session integer, line integer, output text,
+        PRIMARY KEY (session, line));
+"""  # as IPython makes it
 
 
 @pytest.fixture
@@ -137,3 +149,121 @@ def test_a_history_that_cannot_be_opened_stops_no_kernel(own, home, d, lab, code
     shutil.rmtree(at.parent)
     at.parent.write_bytes(b"")  # nor can its folder be made
     assert "1" in typed(["x = 1", "print(x)"], variables)
+
+
+# -- a history that is damaged, or that another program holds --------------------------------------
+
+
+def with_cells(file: Path, cells: int) -> Path:
+    """A history of some sessions, as IPython leaves it."""
+    file.parent.mkdir(parents=True, exist_ok=True)
+    with contextlib.closing(sqlite3.connect(file)) as con, con:
+        con.executescript(AT_START)
+        rows = [(n // 50 + 1, n % 50, f"cell {n}" * 9) for n in range(cells)]
+        con.executemany("INSERT INTO history VALUES (?, ?, '', ?)", rows)
+        con.executemany(
+            "INSERT INTO sessions VALUES (?, '', '', 50, '')", {(one,) for one, *_ in rows}
+        )
+    return file
+
+
+def written_over(file: Path) -> None:
+    file.write_bytes(b"not a database" * 1000)
+
+
+def cut(file: Path) -> None:
+    """The end is gone, where the last rows are: its first page is as it was."""
+    os.truncate(file, file.stat().st_size // 2)
+
+
+def last_pages_lost(file: Path) -> None:
+    """As a disk leaves it that lost what was written last: as long as it was, and zeros."""
+    size = file.stat().st_size
+    with file.open("r+b") as out:
+        out.seek(4096)
+        out.write(b"\0" * (size - 4096))
+
+
+DAMAGED = f"ipython-damaged-{date.today()}.sqlite"
+
+
+@pytest.fixture
+def looked(monkeypatch, capfd) -> Callable[[Path], tuple[object, str]]:
+    """What a kernel that is given `file` keeps its cells in, as its config says, and what it
+    said."""
+
+    def look(file: Path) -> tuple[object, str]:
+        monkeypatch.setenv("TOFT_IPYTHON_HISTORY", str(file))
+        told = SimpleNamespace(HistoryManager=SimpleNamespace())
+        exec(compile(CONFIG.read_text("utf-8"), CONFIG, "exec"), {"get_config": lambda: told})
+        return told.HistoryManager.hist_file, capfd.readouterr().err
+
+    return look
+
+
+@pytest.mark.parametrize("damage", [written_over, cut, last_pages_lost])
+def test_a_damaged_history_is_put_aside_and_a_new_one_begun(
+    own, home, d, lab, code, scope, damage, looked
+):
+    variables = jupyterlabs(d, lab, scope) | {"IPYTHONDIR": str(own)}
+    history = with_cells(home / "tenants/acme/temp/ipython.sqlite", 2000)
+    damage(history)
+    was = history.read_bytes()
+    if damage is written_over:
+        assert "1" in typed(["x = 1", "print(x)"], variables)
+        assert kept(history) == ["x = 1", "print(x)"]
+    else:  # the same, but for the kernel
+        said = looked(history)[1]
+        assert "is damaged" in said and DAMAGED in said and not history.exists()
+    assert (history.parent / DAMAGED).read_bytes() == was
+    history.unlink(missing_ok=True)
+    damage(with_cells(history, 2000))
+    looked(history)
+    assert (history.parent / DAMAGED.replace(".sqlite", "-2.sqlite")).exists()
+
+
+def test_a_kernel_goes_on_without_a_history_that_another_program_holds(
+    own, home, d, lab, code, scope
+):
+    variables = jupyterlabs(d, lab, scope) | {"IPYTHONDIR": str(own)}
+    history = with_cells(home / "tenants/acme/temp/ipython.sqlite", 3)
+    with contextlib.closing(sqlite3.connect(history, isolation_level=None)) as con:
+        con.execute("BEGIN EXCLUSIVE")
+        began = time.monotonic()
+        assert "1" in typed(["x = 1", "print(x)"], variables)
+        assert time.monotonic() - began < 30  # it took 60 s, and the kernel ended
+    assert len(kept(history)) == 3 and not list(history.parent.glob("ipython-damaged*"))
+
+
+def test_one_that_is_only_written_to_just_then_is_waited_for_and_then_said(home, looked):
+    history = with_cells(home / "tenants/acme/temp/ipython.sqlite", 3)
+    with contextlib.closing(sqlite3.connect(history, isolation_level=None)) as con:
+        con.execute("BEGIN IMMEDIATE")
+        used, said = looked(history)
+    assert used == ":memory:" and "this kernel keeps" in said and "database is locked" in said
+    assert looked(history) == (history, "")
+
+
+def test_a_damaged_history_that_another_kernel_has_open_is_left_there(home, looked, monkeypatch):
+    """Windows moves no file that a program has open."""
+    history = home / "tenants/acme/temp/ipython.sqlite"
+    history.parent.mkdir(parents=True, exist_ok=True)
+    written_over(history)
+
+    def held(self: Path, target: Path) -> None:
+        raise PermissionError(13, "in use")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "rename", held)
+        used, said = looked(history)
+    assert used == ":memory:" and "is damaged" in said and history.exists()
+
+
+def test_a_good_history_costs_a_kernel_some_ms(home, looked):
+    history = with_cells(home / "tenants/acme/temp/ipython.sqlite", 200_000)
+    took = []
+    for _ in range(5):
+        began = time.perf_counter()
+        assert looked(history) == (history, "")
+        took.append(time.perf_counter() - began)
+    assert min(took) < 0.05, took
