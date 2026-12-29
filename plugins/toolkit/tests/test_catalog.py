@@ -180,6 +180,27 @@ def test_one_kit_that_fails_keeps_the_others(kits, start, monkeypatch):
         assert res.status is Status.FAILED and temp_scopes(s) == []
 
 
+@pytest.mark.parametrize("page", ["utf-8", "cp437"])
+def test_what_a_program_said_of_a_bundle_is_in_the_report_alone(kits, start, monkeypatch, page):
+    """`toft_kit` runs uv in toft's own process and quotes its last lines. They may hold anything,
+    in any page, and the call knows no secret to look for: so no error and no run quotes them."""
+    from toft_kit import api, downloads
+
+    said = "print it: Krähe-4711".encode(page)
+    program = f"import os; os.write(2, {said!r}); raise SystemExit(3)"
+
+    def bundle_kit(name, **options):
+        downloads.run_checked([sys.executable, "-c", program])
+
+    monkeypatch.setattr(api, "bundle_kit", bundle_kit)
+    with inline_session() as s:
+        res = s.dispatch("toolkit.bundle", names=["mysql"])
+        assert "he-4711" in res.report["failed"][0]["said"]
+        (e,) = res.errors
+        assert e.code == "COMMAND_FAILED" and "4711" not in f"{e.message}{e.hint}"
+        assert "4711" not in history(s)
+
+
 def test_what_verify_finds_is_a_partial_result(s, tmp_path):
     bad = tmp_path / "bad.zip"
     with zipfile.ZipFile(bad, "w") as archive:

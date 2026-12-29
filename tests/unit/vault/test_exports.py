@@ -213,6 +213,8 @@ def test_a_profile_whose_secret_is_gone_is_exported_as_needs_secret(tmp_path):
         assert ok(res)["needs_secret"] == ["erp"]
         (w,) = res.warnings
         assert w.code == "NEEDS_SECRET" and "toft vault edit erp --secret -" in w.hint
+        # run history kept "Set each one's secret: <redacted> vault edit erp ..."
+        assert w.hint in run_rows(s)
     (erp,) = portable.read((tmp_path / "v").read_bytes(), PASSPHRASE).entries
     assert (erp.secret, erp.needs_secret) == (None, True)
 

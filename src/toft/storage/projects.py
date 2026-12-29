@@ -36,7 +36,7 @@ from toft.core import shell
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.paths import is_within, real_path, when_let_go
-from toft.core.programs import AS_SAID
+from toft.core.programs import Printed
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import (
@@ -453,8 +453,9 @@ def spawn(
     exit code. Its output, stdout and stderr together, is copied to toft's stderr line by
     line, each text in `hide` shown as `<redacted>`, so it reaches the terminal and the run's
     log, and `--json` keeps stdout for the result. Nothing is read from stdin. Each line goes
-    through core's `Scrubber` first: every text in `hide` (in its encoded forms, and by its
-    lines too) and whatever looks like a secret is replaced. `tail` keeps the last lines shown,
+    through core's `Printed` and `Scrubber` first: every text in `hide` (in its encoded forms, by
+    its lines too, and in whatever page the program wrote it) and whatever looks like a secret is
+    replaced. `tail` keeps the last lines shown,
     for an error to quote; with `stdout` (a file), the program's stdout goes there instead, as
     data for toft to read, and only its stderr is shown. `show` has each line in the terminal's
     place, to show it or not. `waits_for`: told how to end the program while it runs
@@ -464,6 +465,7 @@ def spawn(
     into a pipe it would write Windows' own encoding, and end with an error at a letter that this
     lacks. What another program writes in that encoding is read as that."""
     scrubber, program, say = Scrubber(hide), procs.Together(), show or sys.stderr.write
+    printed = Printed(lambda: hide)
     with waits_for(program.end):
         try:
             process = program.start(
@@ -473,9 +475,6 @@ def spawn(
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE if stdout is None else stdout,
                 stderr=subprocess.STDOUT if stdout is None else subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors=AS_SAID,
             )
         except FileNotFoundError:
             hint = "Check that it is still installed, then retry."
@@ -484,7 +483,7 @@ def spawn(
             shown = process.stdout if stdout is None else process.stderr
             assert shown is not None
             try:
-                for raw in shown:
+                for raw in printed.lines(shown):
                     line = scrubber.scrub(raw)
                     say(line)
                     if tail is not None:

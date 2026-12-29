@@ -287,7 +287,9 @@ def test_a_profile_the_vault_would_refuse_is_refused_on_its_own(tmp_path):
         }
         assert all(w.hint for w in res.warnings)
         (empty,) = [w for w in res.warnings if "'empty-secret'" in w.message]
-        assert "toft vault edit empty-secret --secret -" in empty.hint
+        # it is not here: `vault edit` would find none, or change another of its name
+        assert "toft vault add empty-secret --platform echo --secret -" in empty.hint
+        assert "vault edit" not in empty.hint
         assert [p["name"] for p in ok(s.dispatch("vault.list"))["profiles"]] == ["good"]
         no_leak(res, s)
 

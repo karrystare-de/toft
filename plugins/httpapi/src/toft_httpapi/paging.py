@@ -131,7 +131,7 @@ class Pages:
             if number > self._config.max_pages:
                 raise errors.outside(
                     "TOO_MANY_PAGES",
-                    f"profile {self._client.profile!r}: the answer has more than "
+                    f"with profile {self._client.profile!r}, the answer has more than "
                     f"{self._config.max_pages:_} pages",
                     "Ask for less (a filter in params) or for larger pages (paginate's limit), "
                     "or raise the httpapi config's `max_pages`.",
@@ -244,7 +244,7 @@ class Pages:
         )
 
     def _label(self, place: str) -> str:
-        return f"profile {self._client.profile!r}: {place}"
+        return f"with profile {self._client.profile!r}, {place}"
 
     def _cursor(self, document: Any, path: str, number: int) -> str | None:
         """The next page's cursor in this one, None at the end."""
@@ -309,7 +309,7 @@ class Pages:
         if counted.total is not None and counted.short_of_total:
             self._warn(
                 "FEWER_THAN_TOTAL",
-                f"profile {self._client.profile!r}: the API says it has {counted.total:_} "
+                f"with profile {self._client.profile!r}, the API says it has {counted.total:_} "
                 f"records, and its pages ended after {counted.given:_}",
                 "The login may not see every record the API counts. If it should, check "
                 "`paginate` (its `param`, and `start`: 0 or 1) against the API's documentation.",
@@ -343,8 +343,8 @@ class Pages:
     def _loop(self, number: int) -> HandlerError:
         return errors.outside(
             "PAGE_LOOP",
-            f"profile {self._client.profile!r}: the API gave as page {number} an address it was "
-            "asked before",
+            f"with profile {self._client.profile!r}, the API gave as page {number} an address it "
+            "was asked before",
             "Its next page leads back to one already read, so the answer never ends: check "
             "`paginate` against the API's documentation.",
         )

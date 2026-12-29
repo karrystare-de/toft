@@ -42,16 +42,23 @@ once a text shows only a piece of it.
 
 `StreamScrubber(secrets)` scrubs text that comes in pieces (a job's log, read from its process
 as it is written): it gives text back only where no secret can still run across the cut, and
-keeps `reach` characters before it to see the next piece in context."""
+keeps `reach` characters before it to see the next piece in context.
+
+`BytesScrubber(secrets, pages)` takes the values alone out of bytes that nobody has read as text
+yet, in whatever page they were written (what a program prints: `toft.core.programs.Printed`)."""
 
 from __future__ import annotations
 
+import codecs
+import contextlib
 import functools
 import itertools
 import json
+import locale
 import re
+import sys
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from enum import Enum, auto
 from typing import NamedTuple
 from urllib.parse import quote, quote_plus, unquote, unquote_plus
@@ -63,6 +70,9 @@ CONNECTION_STRING = "<connection string>"
 REDACT_MIN = 4
 PART_MIN = 8  # a line of a secret that is shorter is any text's (`parts`)
 PARTS_MAX = 65_536  # a longer text is a bound value, and no secret with parts
+# Bytes that the looks of all values in other pages than UTF-8 may take: some 40 for each with a
+# letter beyond ASCII. The shortest come first: a secret is short, a document that was bound is not.
+ELSEWHERE_MAX = 200_000_000
 MAX_SPAN = 8192  # the most text one pattern takes: what a cut must keep away from
 
 # A secret's name, in any case: these words with anything before them (PGPASSWORD,
@@ -363,6 +373,13 @@ _OTHER = re.compile(
 _ONE_FORM = re.compile(r"[A-Za-z0-9_.~-]+")
 _SAME_IN_CODE = re.compile(r"[ !#-&(-\[\]-~]+")
 _WORD = re.compile(r"\w+")
+# Letters alone, of a value or of what is left of one: a `?` and a mark were letters, and so may
+# any byte beyond ASCII be.
+_LETTERS = re.compile(r"(?:[^\W\d_]|[?\ufffd\x80-\xff])+")
+# Pages that programs write in the West, whatever the computer's own: Windows' and its consoles'.
+WESTERN = ("cp1252", "cp437", "cp850")
+UTF_8 = ("utf-8", "cp65001")
+_TWO_IN_UTF_16 = re.compile(r"[\U00010000-\U0010ffff]")
 # What a text has where it leaves out the middle or the end of something long: `...`, `…`, and what
 # Python's own unittest writes there. Each holds one of these.
 _MARKS = ("...", "…", " chars]")
@@ -796,7 +813,13 @@ def forms(value: str) -> set[str]:
     if not _SAME_IN_CODE.fullmatch(value):
         found |= {repr(value)[1:-1], json.dumps(value)[1:-1]}
         found.add(json.dumps(value, ensure_ascii=False)[1:-1])
+        found.add(_escaped(value))
     return {f for f in found if f}
+
+
+def _escaped(value: str | bytes) -> str:
+    """As Python shows it where both quotes stand in the text: each `'` is `\\'` then."""
+    return repr('"' + value)[2:-1] if isinstance(value, str) else repr(b'"' + value)[3:-1]
 
 
 def parts(secret: str) -> set[str]:
@@ -834,9 +857,37 @@ def _json_secrets(text: str) -> Iterator[str]:
             yield value
 
 
-def _all_forms(secrets: Iterable[str]) -> set[str]:
+def _all_forms(secrets: Iterable[str]) -> frozenset[str]:
     """Every text that tells one of `secrets`: its forms, and those of its parts."""
-    return {f for s in secrets if s for told in (s, *parts(s)) for f in forms(told)}
+    return _forms_of(frozenset(secrets))
+
+
+@functools.lru_cache(maxsize=8)  # a stream is looked through for the same ones twice
+def _forms_of(secrets: frozenset[str]) -> frozenset[str]:
+    told = (part for s in secrets if s for part in (s, *parts(s)))
+    return frozenset(_trimmed(form) for one in told for form in forms(_trimmed(one)))
+
+
+def _shortest(values: Collection[str]) -> Collection[str]:
+    """Of `values` the shortest, those whose looks elsewhere `ELSEWHERE_MAX` has room for: all of
+    them, but where a document was bound."""
+    if sum(map(_size_elsewhere, values)) <= ELSEWHERE_MAX:
+        return values
+    ordered = sorted(values, key=_size_elsewhere)
+    sizes = itertools.accumulate(map(_size_elsewhere, ordered))
+    return ordered[: bisect_right(list(sizes), ELSEWHERE_MAX)]
+
+
+def _size_elsewhere(value: str) -> int:
+    return len(value) * (5 if value.isascii() else 60)  # UTF-16 alone has another look for ASCII
+
+
+def _trimmed(value: str) -> str:
+    """`value` without the blanks and line ends about it, unless few characters are left. They tell
+    nothing, a program takes them away, and any line would be the beginning of a key in triple
+    quotes, which begins with a line end."""
+    left = value.strip()
+    return left if len(left) >= REDACT_MIN else value
 
 
 class Scrubber:
@@ -846,7 +897,8 @@ class Scrubber:
 
     def __init__(self, secrets: Iterable[str] = ()) -> None:
         values = _all_forms(secrets)
-        self._long = frozenset(v for v in values if len(v) >= REDACT_MIN)
+        self._long = _Values(v for v in values if len(v) >= REDACT_MIN)
+        self._misread, self._shown = (_Values(looks, of=values) for looks in _astray(values))
         short = [v for v in values if len(v) < REDACT_MIN]
         self._short_words = frozenset(v for v in short if _WORD.fullmatch(v))
         others = sorted((v for v in short if not _WORD.fullmatch(v)), key=len, reverse=True)
@@ -855,15 +907,12 @@ class Scrubber:
             if others
             else None
         )
-        self._by_head: dict[str, list[str]] = {}
-        for v in self._long:
-            self._by_head.setdefault(v[:REDACT_MIN], []).append(v)
-        self.reach = max([MAX_SPAN, *(len(v) for v in values)])
+        self.reach = _reach(values)
 
     @staticmethod
     def reach_of(secrets: Iterable[str]) -> int:
         """The `reach` of a scrubber for `secrets`, without building one."""
-        return max([MAX_SPAN, *map(len, _all_forms(secrets))])
+        return _reach(_all_forms(secrets))
 
     def scrub(self, text: str, own: tuple[int, int] | None = None) -> str:
         """`text` with every secret replaced. `own`: where a number of toft's own stands in it (the
@@ -918,24 +967,26 @@ class Scrubber:
         if own is not None:
             values = (value for value in values if value[0] < own[0] or value[1] > own[1])
         found += values
-        if self._long and any(mark in text for mark in _MARKS):
+        if self._long.all and any(mark in text for mark in _MARKS):
             found += self._pieces.of(text, grams)
-        found.sort(key=lambda r: (r[0], -r[1]))
-        merged: list[tuple[int, int, str]] = []
-        for start, end, replacement in found:
-            if merged and start < merged[-1][1]:
-                last_start, last_end, last = merged[-1]
-                if end <= last_end:
-                    continue  # inside what is replaced already
-                kind = CONNECTION_STRING if CONNECTION_STRING in (last, replacement) else REDACTED
-                merged[-1] = (last_start, end, kind)
-            else:
-                merged.append((start, end, replacement))
-        return merged
+        return _joined(found)
+
+    @functools.cached_property
+    def _pieces(self) -> _Pieces:
+        return _Pieces(self._long.all | self._misread.all | self._shown.all)
+
+    def _looked_for(self, text: str) -> Iterator[_Values]:
+        """The values that `text` may hold: hardly any text shows bytes (`\\x94`)."""
+        if self._long.all:
+            yield self._long
+        if self._misread.all:
+            yield self._misread
+        if self._shown.all and "\\x" in text:
+            yield self._shown
 
     def _values(self, text: str, grams: _TextGrams) -> Iterable[tuple[int, int, str]]:
-        if self._long:
-            yield from self._long_values(text, grams)
+        for some in self._looked_for(text):
+            yield from some.of(text, grams, _FEW if some is self._long else _SOME)
         if self._short_words:
             for m in _WORD.finditer(text):
                 if m[0] in self._short_words:
@@ -944,19 +995,64 @@ class Scrubber:
             for m in self._short_others.finditer(text):
                 yield m.start(), m.end(), REDACTED
 
-    def _long_values(self, text: str, grams: _TextGrams) -> Iterable[tuple[int, int, str]]:
-        """Each long value wherever it is. A few values are each looked for. Of many, only
+
+def _joined(found: list[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
+    """The replacements in order, those that overlap as one."""
+    found.sort(key=lambda r: (r[0], -r[1]))
+    merged: list[tuple[int, int, str]] = []
+    for start, end, replacement in found:
+        if merged and start < merged[-1][1]:
+            last_start, last_end, last = merged[-1]
+            if end <= last_end:
+                continue  # inside what is replaced already
+            kind = CONNECTION_STRING if CONNECTION_STRING in (last, replacement) else REDACTED
+            merged[-1] = (last_start, end, kind)
+        else:
+            merged.append((start, end, replacement))
+    return merged
+
+
+class _Values:
+    """Finds each of `values`, `REDACT_MIN` characters or more each, wherever a text has it. They
+    may be the looks of others (`of`), some 40 for each."""
+
+    def __init__(self, values: Iterable[str], of: Collection[str] = ()) -> None:
+        self.all = frozenset(values)
+        self._of = of
+
+    @functools.cached_property
+    def _by_mark(self) -> dict[str, list[str]]:
+        """The values by what each has in any look, the longest run of plain letters: a text without
+        `enwahn-K` has no look of `Größenwahn-Käfer`, which is one thing to look for and not 40."""
+        runs = (_SAME_IN_CODE.findall(v) for v in self._of if not v.isascii())
+        marks = sorted({max(some, key=len) for some in runs if some}, key=len, reverse=True)
+        found: dict[str, list[str]] = {}
+        for v in self.all:
+            found.setdefault(next((mark for mark in marks if mark in v), ""), []).append(v)
+        return found
+
+    @functools.cached_property
+    def _by_head(self) -> dict[str, list[str]]:
+        found: dict[str, list[str]] = {}
+        for v in self.all:
+            found.setdefault(v[:REDACT_MIN], []).append(v)
+        return found
+
+    def of(self, text: str, grams: _TextGrams, few: int = _FEW) -> Iterable[tuple[int, int, str]]:
+        """Each value wherever it is. Up to `few` values are each looked for. Of more, only
         those whose first `REDACT_MIN` characters the text holds are; when many of those
         are left, each position's first characters say how long a value there may be."""
-        values: Iterable[str] = self._long
-        if len(self._long) > _FEW:
+        if len(self.all) <= few:
+            values = [v for mark, some in self._by_mark.items() if mark in text for v in some]
+        else:
             held = self._by_head.keys() & grams()
             if sum(len(self._by_head[head]) for head in held) > _SOME:
                 yield from self._at_each_position(text)
                 return
             values = [v for head in held for v in self._by_head[head]]
+        plain = text.isascii()
         for value in values:
-            at = text.find(value)
+            at = -1 if plain and not value.isascii() else text.find(value)
             while at >= 0:
                 yield at, at + len(value), REDACTED
                 at = text.find(value, at + 1)  # overlapping ones too: joined, never cut
@@ -965,7 +1061,7 @@ class Scrubber:
         lengths = self._lengths
         for at, gram in enumerate(_grams(text)):
             for length in lengths.get(gram, ()):
-                if at + length <= len(text) and text[at : at + length] in self._long:
+                if at + length <= len(text) and text[at : at + length] in self.all:
                     yield at, at + length, REDACTED
                     break
 
@@ -979,10 +1075,6 @@ class Scrubber:
             for head, values in self._by_head.items()
         }
 
-    @functools.cached_property
-    def _pieces(self) -> _Pieces:
-        return _Pieces(self._long)
-
 
 class _Pieces:
     """Finds the pieces of `values` that a text shows shortened, as pytest's one line for a failure
@@ -995,15 +1087,21 @@ class _Pieces:
         self._values = values
         self._longest = max(map(len, values))
         self._ordered = sorted(values)
-        self._backwards = sorted(v[::-1] for v in values)
         self._heads = frozenset(v[:REDACT_MIN] for v in values)
-        self._tails = frozenset(v[-REDACT_MIN:] for v in values)
+
+    @functools.cached_property
+    def _backwards(self) -> list[str]:
+        return sorted(v[::-1] for v in self._values)
+
+    @functools.cached_property
+    def _tails(self) -> frozenset[str]:
+        return frozenset(v[-REDACT_MIN:] for v in self._values)
 
     @functools.cached_property
     def _inside(self) -> frozenset[str]:
         """What stands anywhere in the values, `REDACT_MIN` characters each; nothing when they are
         too many or too long to look through."""
-        if len(self._values) > _SOME or sum(map(len, self._values)) > _INSIDE_MAX:
+        if len(self._values) > 8 * _SOME or sum(map(len, self._values)) > _INSIDE_MAX:
             return frozenset()
         return frozenset(gram for v in self._values for gram in _grams(v))
 
@@ -1033,6 +1131,19 @@ class _Pieces:
                 head = text[start : start + REDACT_MIN]
                 if head in inside and self._in_one(text, start, end, effort):
                     yield start, end, REDACTED
+
+    def begun(self, text: str) -> int:
+        """Where the longest beginning of a value begins that ends with the text, or the whole of
+        one; the text's length when it ends with none. What comes next may go on with it."""
+        size = len(text)
+        first = max(0, size - self._longest)
+        near = text[first:]
+        begins = [at for at in _places(near, self._heads, _listed(near)) if at + REDACT_MIN <= size]
+        at = self._beginning(near, begins, len(near), _Effort(len(near)))
+        if at is not None:
+            return first + at
+        few = range(max(0, size - REDACT_MIN + 1), size)
+        return next((at for at in few if _begins_one(text[at:], self._ordered)), size)
 
     def _beginning(self, text: str, begins: list[int], mark: int, effort: _Effort) -> int | None:
         """Where the longest beginning of a value begins that ends at `mark`."""
@@ -1189,6 +1300,204 @@ class StreamScrubber:
         keep = max(0, at - scrubber.reach)
         self._held, self._given = self._held[keep:], at - keep
         return "".join(out)
+
+
+class BytesScrubber:
+    """Takes `secrets` out of bytes that are text in a page nobody names: UTF-16, or one of `pages`
+    (`cp437`), which are those that a program here may write. For what is UTF-8 there is `Scrubber`,
+    once the bytes are read. Only the values are looked for, and none that is shorter than
+    `REDACT_MIN`.
+
+    In bytes, and not in the text that they are read as: there a secret's first or last letter
+    may be read as one with what stands beside it (in cp1252 `ß` and a closing quote are the two
+    bytes of one UTF-8 letter), and what is known of it is no longer there.
+
+    The bytes come and go as text of one letter for each (`latin-1`), which is looked through as
+    any text is."""
+
+    def __init__(self, secrets: Iterable[str], pages: Iterable[str]) -> None:
+        # a few letters after a line end are none: with every line a value would begin
+        told = [v for v in _shortest(_all_forms(secrets)) if len(v.strip()) >= REDACT_MIN]
+        found = _written([*told, *_taken_for_own(told)], pages)
+        # what was read in the page that it is written in again is UTF-8 once more
+        found -= {v.encode("utf-8", "surrogatepass").decode("latin-1") for v in _beyond_ascii(told)}
+        # with a zero in it a value is UTF-16: no other text has one, so few are looked through
+        self._wide = _Values(v for v in found if "\0" in v)
+        self._others = _Values((v for v in found if "\0" not in v), of=told)
+        self._ends = _Pieces(found) if found else None
+
+    def scrub(self, data: str) -> tuple[str, str]:
+        """What `data` is without the values, and its end that is to be given again with what comes
+        next, as a value may go on there."""
+        if self._ends is None:
+            return data, ""
+        regions, cut = self._regions(data), self._ends.begun(data)
+        for start, end, _ in regions:
+            if start < cut < end:
+                cut = start
+        return _replaced(data[:cut], (r for r in regions if r[1] <= cut)), data[cut:]
+
+    def scrub_all(self, data: str) -> str:
+        """`data` without the values: nothing comes after it."""
+        return _replaced(data, self._regions(data))
+
+    def _regions(self, data: str) -> list[tuple[int, int, str]]:
+        grams, found = _listed(data), []
+        if self._others.all:
+            found += self._others.of(data, grams, _SOME)
+        if self._wide.all and "\0" in data:
+            found += self._wide.of(data, grams, _SOME)
+        return _joined(found)
+
+
+def _replaced(text: str, regions: Iterable[tuple[int, int, str]]) -> str:
+    out, pos = [], 0
+    for start, end, replacement in regions:
+        out += [text[pos:start], replacement]
+        pos = end
+    return "".join((*out, text[pos:]))
+
+
+def _written(values: Iterable[str], pages: Iterable[str]) -> frozenset[str]:
+    """What a program may write for each of `values` where it writes no UTF-8, a letter for each
+    byte. All are encoded at once where they can be: a call may be given 100,000 ids."""
+    values = list(values)
+    plain = "\n".join(v for v in values if v.isascii() and "\n" not in v)
+    found = set(plain.encode("utf-16-le").decode("latin-1").split("\n\0"))
+    found.update(plain.encode("utf-16-be").decode("latin-1").split("\0\n"))
+    for value in values:
+        if not value.isascii() or "\n" in value:
+            found.add(value.encode("utf-16-le", "surrogatepass").decode("latin-1"))
+            found.add(value.encode("utf-16-be", "surrogatepass").decode("latin-1"))
+    odd = _beyond_ascii(values)  # any other is the same in every page
+    for page in pages if odd else ():
+        found.update(data.decode("latin-1") for _, data in _in_page(odd, page))
+    return frozenset(found - {""})
+
+
+def _reach(values: frozenset[str]) -> int:
+    return max([MAX_SPAN, *(len(v) for some in (values, *_astray(values)) for v in some)])
+
+
+def _astray(values: Collection[str]) -> tuple[frozenset[str], frozenset[str]]:
+    """What a text has of `values` (`_misread`) where toft did not read it itself: a task or a kit
+    read a file, or what a program says, and got its page wrong or no text at all. What toft reads
+    of a program comes through `BytesScrubber`."""
+    odd = frozenset(_beyond_ascii(v for v in _shortest(values) if len(v) >= REDACT_MIN))
+    return _misread(odd, pages()) if odd else (frozenset(), frozenset())
+
+
+@functools.lru_cache(maxsize=8)
+def _misread(
+    values: frozenset[str], pages: tuple[str, ...]
+) -> tuple[frozenset[str], frozenset[str]]:
+    """Each of `values` as it is once it was written in any page and read in any other: another
+    letter or two for each beyond ASCII (`GrÃ¶ÃŸe`), a mark, a `?`. And its bytes as Python shows
+    them (`Gr\\xc3\\xb6\\xc3\\x9fe`), also in a text that is shown once more, or in JSON."""
+    every, read, shown = ("utf-8", "latin-1", *pages), set[str](), set[str]()
+    listed = [*values, *_taken_for_own(values)]
+    for page in every:
+        told, written = list[str](), list[bytes]()
+        for value, data in _in_page(listed, page):
+            told.append(value)
+            written.append(data)
+            if "\\x" in (bytes_ := _escaped(data)):
+                shown |= {bytes_, bytes_.replace("\\'", "'"), bytes_.replace("\\", "\\\\")}
+        for read_as in every:
+            read.update(_as_read(told, written, read_as))
+    read -= values
+    return frozenset(v for v in read if len(v) >= REDACT_MIN), frozenset(shown)
+
+
+def _taken_for_own(values: Collection[str]) -> list[str]:
+    """Each of `values` with a letter beyond ASCII as it is when its UTF-8 is read in Windows' own
+    page. Windows PowerShell reads any file so, and a Python that names no encoding, and what they
+    read they write in one page more. A file holds secrets, and no 10,000 ids that were bound."""
+    odd, own = _beyond_ascii(values), locale.getencoding()
+    if own.lower() in UTF_8 or len(odd) > 10_000:
+        return []
+    return list(set(_as_read(odd, [v.encode("utf-8", "surrogatepass") for v in odd], own)))
+
+
+def _as_read(values: Sequence[str], written: Sequence[bytes], page: str) -> Iterator[str]:
+    """What each of `values`, which is `written`, is in `page`, where that still tells it: as Python
+    reads it, and as Windows does, which has a letter for a byte that the page lacks, and Python a
+    mark. All at once: they may be 100,000."""
+    ways = [lambda data: data.decode(page, "replace")]
+    if sys.platform == "win32" and page.startswith("cp"):
+        ways.append(lambda data: codecs.code_page_decode(int(page[2:]), data, "replace", True)[0])
+    for way in ways:
+        try:
+            texts = way(b"\0".join(written)).split("\0")
+        except (LookupError, OSError):  # a page that this one has not
+            continue
+        if len(texts) != len(written):
+            texts = [way(data) for data in written]
+        for value, text in zip(values, texts, strict=True):
+            if "\ufffd" not in text or _still_tells(value, text):
+                yield text
+
+
+def pages() -> tuple[str, ...]:
+    """The pages that a program here may write besides UTF-8 and UTF-16: Windows' own (ANSI), the
+    one of its consoles (OEM), that of this process's console now, which the programs it starts
+    share, and `WESTERN`, which a `chcp` in a script picks, or a program of another system writes.
+    In `ascii` each letter beyond it is a `?` (a program with no locale)."""
+    own = [locale.getencoding()]
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32")
+        asked = (kernel32.GetACP(), kernel32.GetOEMCP(), kernel32.GetConsoleOutputCP())
+        own = [f"cp{page}" for page in asked if page]
+    return tuple(p for p in dict.fromkeys((*own, *WESTERN, "ascii")) if p.lower() not in UTF_8)
+
+
+def _beyond_ascii(values: Iterable[str]) -> list[str]:
+    return [v for v in values if not v.isascii() and "\0" not in v]
+
+
+def _in_page(values: Sequence[str], page: str) -> Iterator[tuple[str, bytes]]:
+    """Each of `values` with what it is in `page`. A letter that the page lacks is a `?` there, the
+    letter that is nearest to it where Windows itself writes it (`l` for `ł`), and its number where
+    Python writes to stderr. An emoji is `??` where Windows or .NET writes it: they count in UTF-16,
+    where it is two."""
+    joined = "\0".join(values)
+    try:
+        exact = _encoded(joined, page, "strict").split(b"\0")
+    except UnicodeError:
+        numbered = _encoded(joined, page, "backslashreplace").split(b"\0")
+    except OSError:  # Windows writes nothing in such a page (UTF-7, one that shifts)
+        return
+    else:
+        yield from zip(values, exact, strict=True)
+        return
+    marked = []
+    for text in dict.fromkeys((joined, _TWO_IN_UTF_16.sub("??", joined))):
+        marked.append(_encoded(text, page, "replace").split(b"\0"))
+        with contextlib.suppress(LookupError):  # a page that Windows has and Python has not
+            marked.append(text.encode(page, "replace").split(b"\0"))
+    for value, whole, *lacking in zip(values, numbered, *marked, strict=True):
+        yield value, whole
+        for left in set(lacking) - {whole}:
+            if _still_tells(value, left.decode("latin-1")):
+                yield value, left
+
+
+def _still_tells(value: str, left: str) -> bool:
+    """Whether what is `left` of `value`, which lost letters, tells it. Not when few are left, nor
+    when it may be another word: `đường` is `du?ng`, and so are others."""
+    lost = left.count("?") + left.count("\ufffd") - value.count("?")
+    if len(value) < PART_MIN and _LETTERS.fullmatch(left):
+        return False
+    return len(left) - lost >= REDACT_MIN
+
+
+def _encoded(value: str, page: str, errors: str) -> bytes:
+    """As Windows itself does it, where that is here: its programs write what it gives them."""
+    if sys.platform == "win32" and page.startswith("cp"):
+        return codecs.code_page_encode(int(page[2:]), value, errors)[0]
+    return value.encode(page, errors)
 
 
 @functools.lru_cache(maxsize=64)

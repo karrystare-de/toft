@@ -204,7 +204,7 @@ def read(blob: bytes, passphrase: str | None) -> Document:
                 "PASSPHRASE_REQUIRED",
                 "the export is encrypted, and no passphrase was given",
                 "Give the passphrase it was exported with: --passphrase - (typed hidden), or "
-                "answer the prompt in a terminal (in Python: passphrase=...).",
+                "answer the prompt in a terminal (in Python, the parameter `passphrase`).",
             )
         return _document(_json(unseal(blob, passphrase)), encrypted=True)
     return _document(_json(blob), encrypted=False)

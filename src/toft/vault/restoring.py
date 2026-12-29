@@ -215,7 +215,13 @@ class RestoreSecrets(StoreHandler):
                     if there == entry.secret:
                         had.append(row.name)
                 except HandlerError as exc:
-                    errors.append(Issue(exc.code, f"{row.name}: {exc.message}", exc.hint))
+                    errors.append(
+                        Issue(
+                            exc.code,
+                            f"profile {row.name} was not restored: {exc.message}",
+                            exc.hint,
+                        )
+                    )
                     continue
                 if not row.has_secret and not dry_run:
                     cat.update(row.id, has_secret=True)
@@ -357,7 +363,7 @@ def _warnings(no_profile: list[str], left: list[str]) -> tuple[Issue, ...]:
             Issue(
                 "NEEDS_SECRET",
                 f"{len(left)} profile(s) are left without the secret they need: {', '.join(left)}",
-                f"Set each one's secret: {fixes}" + (" (and so on)" if len(left) > 3 else ""),
+                f"Set the secret of each: {fixes}" + (" (and so on)" if len(left) > 3 else ""),
             )
         )
     return tuple(found)

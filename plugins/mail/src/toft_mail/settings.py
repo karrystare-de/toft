@@ -119,8 +119,8 @@ def ews_settings(profile: str, settings: Mapping[str, Any]) -> EwsSettings:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "SETTINGS_INVALID",
-            f"profile {profile!r}: its `server` is Exchange Online's, where Microsoft is turning "
-            "Exchange Web Services off; toft reads it on platform owa",
+            f"with profile {profile!r}, its `server` is Exchange Online's, where Microsoft is "
+            "turning Exchange Web Services off; toft reads it on platform owa",
             "Make a profile on owa for it: toft vault add NAME --platform owa --settings "
             "mailbox=NAME@EXAMPLE.COM --settings tenant_id=TENANT_ID --settings "
             f"client_id=CLIENT_ID --secret -; then toft vault archive {word(profile)}",

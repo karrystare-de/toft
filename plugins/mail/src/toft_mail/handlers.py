@@ -361,7 +361,7 @@ def _no_message(params: MessageParams, wanted: Wanted, search: Search) -> Handle
     if wanted.since is not None:
         tries.append("Try an earlier --since; a time without a zone is local time.")
     tries.append("Another folder is named by its path: --folder Inbox/Invoices.")
-    what = f"profile {params.profile!r}: there is no message {_asked(params, wanted)}"
+    what = f"with profile {params.profile!r}, there is no message {_asked(params, wanted)}"
     return errors.nothing_matches(what, tries)
 
 
@@ -383,7 +383,7 @@ def _no_attachment(
     if got.others:
         tries.append(f"Not files: {listed(got.others)}.")
     tries.append(f"See them: toft mail list {' '.join(_as_typed(params))}.")
-    message = f"profile {params.profile!r}: none of {got.found} message(s) {what}"
+    message = f"with profile {params.profile!r}, none of {got.found} message(s) {what}"
     return errors.nothing_matches(message, [t for t in tries if t])
 
 
@@ -399,7 +399,7 @@ def _unsure(params: MessageParams, search: Search) -> Iterator[Issue]:
     if search.unsure:
         yield Issue(
             "MESSAGES_NOT_KNOWN",
-            f"profile {params.profile!r}: the server could not give message(s) "
+            f"with profile {params.profile!r}, the server could not give message(s) "
             f"{listed(search.unsure)} whole: the query does not match what is known of them, and "
             "may match the rest",
             "Run it again. If they stay, see what each is: toft mail list "
@@ -408,10 +408,10 @@ def _unsure(params: MessageParams, search: Search) -> Iterator[Issue]:
 
 
 def _not_listed(params: MessageParams, unknown: Sequence[HandlerError]) -> Issue:
-    why = [exc.message.removeprefix(f"profile {params.profile!r}: ") for exc in unknown]
+    why = [exc.message.removeprefix(f"with profile {params.profile!r}, ") for exc in unknown]
     return Issue(
         "ATTACHMENTS_NOT_KNOWN",
-        f"profile {params.profile!r}: {len(unknown)} message(s) are shown without their "
+        f"with profile {params.profile!r}, {len(unknown)} message(s) are shown without their "
         f"attachments: {'; '.join(why)}",
         "A message moved or deleted meanwhile is gone when you run it again. Open any other in "
         "Outlook.",
@@ -422,7 +422,7 @@ def _left_out(params: AttachmentParams, got: Gathered) -> Iterator[Issue]:
     if got.others:
         yield Issue(
             "ATTACHMENTS_LEFT_OUT",
-            f"profile {params.profile!r}: {got.no_files} attachment(s) are no files: "
+            f"with profile {params.profile!r}, {got.no_files} attachment(s) are no files: "
             f"{listed(got.others)}",
             "toft downloads files only: open the message in Outlook to save one attached to it, "
             "or to follow a link.",
@@ -430,8 +430,8 @@ def _left_out(params: AttachmentParams, got: Gathered) -> Iterator[Issue]:
     if got.pictures:
         yield Issue(
             "PICTURES_LEFT_OUT",
-            f"profile {params.profile!r}: {got.pictures} picture(s) shown in the messages' text "
-            "are left out",
+            f"with profile {params.profile!r}, {got.pictures} picture(s) shown in the messages' "
+            "text are left out",
             "Bring them too with a pattern: --attachment '*'.",
         )
 

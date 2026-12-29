@@ -4521,7 +4521,8 @@ and the end-to-end secret path are Task 17b.
   rule; `vault.edit --tag ''` makes a profile untagged. A new tag never lowers the
   classification: it becomes the stricter of the old one and the new tag's default (pass
   `--classification` to lower it). A profile whose name or settings say prod, added without a tag, is
-  told in one line what the tag does, and never refused *(2026-12-29, ticket 99)*.
+  told in one line what the tag does, and never refused *(2026-12-29, ticket 99)*. A tag that looks
+  like a token is `SECRET_IN_TEXT`, in the words that a name is refused in *(2026-12-29, ticket 99)*.
 - **Operations and tiers.** S0: `show`, `list`, `resolve`, `secret`, `secret_env`. S1: `add`,
   `edit`, `archive`. `resolve`, `secret` and `secret_env` are child-only and hidden.
   `add(name, platform, settings={}, secret=None, tag=None, connector={},
@@ -4704,7 +4705,10 @@ person using it.
   PARTIAL; the rest import. A name an active profile has is a conflict: without
   `on_conflict` the call writes nothing and fails `PROFILE_EXISTS`, listing the names (hint
   `--on-conflict skip|rename|replace`). `skip` keeps the one here; `rename` takes the first
-  `<name>-N` (N from 2) that no profile here, no entry of the file and no other rename has;
+  `<name>-N` (N from 2) that no profile here, no entry of the file and no other rename has, and
+  each warning, with its command, is of that name: the file's is another profile's here, the good
+  one *(2026-12-29, ticket 99)*. A dry run without `on_conflict` says nothing of such an entry's
+  settings, for the same reason;
   `replace` archives the one here and its artifact first (the new artifact takes its name),
   then adds the new one; if that fails, the old profile and its artifact are active again.
   *(Ruled in the final review:)* when the incoming entry needs a secret it lacks
@@ -7475,6 +7479,37 @@ does. Secrets the project asks for must be approved first (`SECRET_NOT_APPROVED`
   something before each. Of a JSON secret each password in it is one, by its name or its look. A
   line of fewer than 8 characters stays: it may be any text's. So it is wherever toft hides a
   secret: `toft.core.redact`, `parts`.
+- **A secret is hidden in whatever page the program wrote it** *(2026-12-29, ticket 99)*. `cmd`, a
+  `.bat`, Windows PowerShell 5.1 and many command-line programs write the console's page into a pipe,
+  and `Größenwahn-Käfer-77` stood on the terminal and in the log but for its three umlauts. So the
+  secret is looked for in the bytes, before they are read as text: in UTF-16, in Windows' own page, in
+  the console's (the system's OEM page, and the one that the console has now), and in cp1252, cp437 and
+  cp850 on every system, also where a write cut it in two.
+  - *Rejected:* to know the secret as it looks once it was written in one page and read in another. In
+    the text its first or last letter may be read as one with what stands beside it: in cp1252 a `ß` and
+    a closing quote are the two bytes of one UTF-8 letter. That is how it is found all the same in what a
+    task, a kit or a plugin read by itself, for toft has the bytes no more. `GrÃ¶ÃŸe` is UTF-8 that was
+    read in Windows' own page, by `open(path)` or `text=True` in a task: the most common one of all, so
+    each page that a program may write is taken with each that it may be read in, and no pair is left out
+    that nobody thought of. Its bytes are known as Python shows them too (`Gr\xc3\xb6\xc3\x9fe`), and what
+    Windows PowerShell reads of a file and writes in its console's page.
+  - A secret is looked for without the blanks and line ends about it, which tell nothing. A key in triple
+    quotes begins with a line end, as the end of every line then did: where a server serves was not said
+    before its next line came. And a key that was kept with a line end behind it was told without that.
+  - The page of the console is asked for again as the program runs, and those that were stay among them:
+    after a `chcp 852`, `cmd` goes on in the page that it began with, and what it starts does not.
+  - A document that was bound (3 million characters with umlauts) is looked for in UTF-8 alone. In every
+    page and every reading, one of 20 MB would take 2.6 GB.
+  - A page may lack a letter. Windows then writes the nearest one (`l` for `ł`), and `?` where there is
+    none; both are looked for. What is left of a short secret so may be any word's, `du?ng` of `đường`,
+    and stays: fewer than 8 characters with nothing but letters in them, or fewer than 4 that are left.
+    A secret of fewer than 4 characters is known in UTF-8 alone, as a whole word.
+  - **Whatever reads a program's output reads it with `toft.core.programs.Printed`**: `storage.run`, git,
+    uv and a project's own commands (`storage.projects.spawn`), a job's log, with what the job's
+    children write past Python into it, and the bytes that a module's code writes to `sys.stdout.buffer`.
+    `tests/unit/test_reads_programs.py` finds each place in the source that starts one and reads it.
+  - Not covered: `!dir` in a notebook's cell. IPython starts that program and JupyterLab shows what it
+    says; nothing of toft is between them, as with a `print` in a cell.
 
 ### Storage as the Makefile *(owner)*
 

@@ -32,16 +32,16 @@ class ApiErrors(HttpErrors):
 
     def status_refused(self, place: str, status: int, *, login: bool) -> HandlerError:
         """The error for an answer that is no success. `login`: the profile sends a secret."""
-        said = f"profile {self.profile!r}: the API answered {place} with {status_text(status)}"
+        said = f"with profile {self.profile!r}, the API answered {place} with {status_text(status)}"
         name = word(self.profile)
         if status in (401, 403):
             fix = (
-                f"Check how it logs in (toft vault show {name}: `login`), then give its secret "
+                f"Check how it logs in (its `login`: toft vault show {name}), then give its secret "
                 f"again: toft vault edit {name} --secret -. A 403 can also mean this login may not "
                 "read that path."
                 if login
                 else "The profile logs in with nothing. Say how it does: toft vault edit "
-                f"{name} --settings login=bearer --secret -"
+                f"{name} --secret - --settings login=bearer"
             )
             return HandlerError(ErrorCategory.PERMISSION, "ACCESS_DENIED", said, fix)
         if status in (404, 410):

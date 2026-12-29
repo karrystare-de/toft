@@ -264,7 +264,7 @@ def _left_out(profile: str, others: Sequence[Entry]) -> Iterator[Issue]:
     if others:
         yield Issue(
             "LINKS_LEFT_OUT",
-            f"profile {profile!r}: {len(others)} link(s), device(s) or pipe(s) are left out: "
+            f"with profile {profile!r}, {len(others)} link(s), device(s) or pipe(s) are left out: "
             f"{listed([e.name for e in others])}",
             "Links are not followed: name the file a link leads to.",
         )
