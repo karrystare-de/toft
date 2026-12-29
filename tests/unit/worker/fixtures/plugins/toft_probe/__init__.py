@@ -179,6 +179,11 @@ def _leak(token: str) -> None:
     code = "import os; print('child-write', os.environ['PROBE_TOKEN'], flush=True)"
     env = {**os.environ, "PROBE_TOKEN": token}
     subprocess.run([sys.executable, "-c", code], env=env, check=True)
+    for page in ("cp1252", "cp437", "utf-16-le", "ascii"):  # as programs that write no UTF-8 do
+        data = f"{page} {token} end\n".encode(page, "replace")
+        os.write(1, data[: len(data) // 2])
+        time.sleep(0.05)
+        os.write(2, data[len(data) // 2 :])
 
 
 class NotArrow(_Runtime):

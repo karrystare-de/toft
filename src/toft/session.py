@@ -1423,7 +1423,7 @@ def refuse_no_token(text: str, tenants: Sequence[str]) -> None:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "NOT_A_TOKEN",
-            f"{text!r} is a tenant, not a session's token: toft.init's first argument is the "
+            f"{text!r} is a tenant, not a session's token, and toft.init's first argument is the "
             "token of a session to carry on from",
             f'To open a session in {text}: toft.init(tenant="{text}")',
         )

@@ -133,7 +133,7 @@ def as_typed(p: RestoreParams, **changed: Any) -> str:
 def without_them(p: RestoreParams) -> str:
     """The way to restore the backup for who lost its passphrase, and what it costs."""
     return (
-        "To restore everything but the logins' passwords and keys, without a passphrase: "
+        "Without a passphrase, this restores everything but the logins' passwords and keys: "
         f"{as_typed(p, passphrase=None, without_secrets=True)}. A login whose secret is not in "
         "this computer's keyring then needs it set again."
     )
@@ -147,7 +147,7 @@ def needed(passphrase: str | None, command: str) -> str:
         ErrorCategory.INVALID_INPUT,
         "PASSPHRASE_REQUIRED",
         "a backup's secrets are encrypted with a passphrase, and none was given",
-        f"Give it: {command} asks for it, typed hidden (in Python: passphrase=...).",
+        f"Give it: {command} asks for it, typed hidden (in Python, the parameter `passphrase`).",
     )
 
 

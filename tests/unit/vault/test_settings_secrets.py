@@ -12,7 +12,7 @@ import pytest
 from toft.testing import add_profile
 
 from .conftest import PASSPHRASE, SECRET, failed, ok, run_rows, session, under_home
-from .test_imports import entry, export
+from .test_imports import entry, export, import_
 
 pytestmark = pytest.mark.usefixtures("fast_kdf")
 
@@ -103,3 +103,42 @@ def test_names_and_values_that_hold_no_credential_are_settings(s):
         ok(s.dispatch("vault.add", name="api", platform="echo", settings=settings))["settings"]
         == settings
     )
+
+
+# -- a tag --------------------------------------------------------------------------------------
+
+SMALL = TOKEN.lower()  # one that follows the rule of a tag's name
+
+
+@pytest.mark.parametrize("tag", [SMALL, TOKEN], ids=["small-letters", "any-letters"])
+@pytest.mark.parametrize("route", ROUTES)
+def test_a_tag_that_looks_like_a_token_is_refused_as_a_name_is(tmp_path, route, tag):
+    """It was kept in the clear, listed and shown, where the same as a name is refused."""
+    with session() as s:
+        name = failed(s.dispatch("vault.add", name=tag, platform="echo"), "SECRET_IN_TEXT")
+        if route == "import":
+            res = import_(s, export(tmp_path, entry("erp", environment=tag)))
+            (e,) = res.warnings
+            assert res.report["refused"] == [{"name": "erp", "code": "SECRET_IN_TEXT"}]
+        else:
+            if route == "edit":
+                add_profile(s, "erp", "echo", environment="dev")
+            given = {"platform": "echo"} if route == "add" else {}
+            res = s.dispatch(f"vault.{route}", name="erp", tag=tag, **given)
+            e = failed(res, "SECRET_IN_TEXT")
+        assert name.message.replace("`name`", "`tag`") in e.message
+        if route == "import":  # nobody typed it here: it is mended where it came from
+            assert 'toft vault edit erp --tag ""' in e.hint and "export it again" in e.hint
+        else:
+            assert e.hint == name.hint
+        shown = json.dumps(res.to_dict(), default=str) + repr(res) + run_rows(s)
+        assert tag not in shown
+        there = {p["name"]: p["environment"] for p in ok(s.dispatch("vault.list"))["profiles"]}
+        assert there == ({"erp": "dev"} if route == "edit" else {})
+    assert tag.encode() not in under_home()  # the name neither: it was in a row for a moment
+
+
+@pytest.mark.parametrize("tag", ["prod", "dev-token", "staging_2026", "secret-eu"])
+def test_a_tag_that_only_speaks_of_a_token_is_taken(tag):
+    with session() as s:
+        assert add_profile(s, "erp", "echo", environment=tag)["environment"] == tag

@@ -888,7 +888,7 @@ class Window:
         if self._box.unkept is not None and self.thought.text.strip():
             return f"Not kept yet, only in this window: {self._box.unkept.message}"
         if not self._box.whole:
-            return "A line looks as if it holds a password: it is in this window only."
+            return "A line looks as if it holds a password, so it is in this window only."
         if self._box.was_taken:
             return (
                 "What you typed before was captured or discarded in the console. This is a new one."

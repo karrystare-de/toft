@@ -2267,7 +2267,7 @@
           "kind": "flag",
           "required": false,
           "default": "no",
-          "help": "Restore everything but the logins' passwords and keys, and ask for no passphrase: for a backup whose passphrase is lost. A login whose secret is in this computer's keyring keeps that one, and works if its user is still the backup's (toft vault test NAME); each of the others needs its secret set again.",
+          "help": "Restore everything but the logins' passwords and keys, and ask for no passphrase, for a backup whose passphrase is lost. A login whose secret is in this computer's keyring keeps that one, and works if its user is still the backup's (toft vault test NAME); each of the others needs its secret set again.",
           "choices": [],
           "secret": false,
           "confirm": false,
@@ -17261,7 +17261,7 @@
       "error": {
         "code": "SECRET_IN_SETTINGS",
         "message": "settings never hold a secret, and `token` names one",
-        "hint": "Give the credential with --secret - (typed hidden; in Python: secret=...), which the vault keeps in the OS keyring, and keep only its plain parts in the settings: --settings host=db1 --settings user=app."
+        "hint": "Give the credential with --secret - (typed hidden; in Python, the parameter `secret`), which the vault keeps in the OS keyring, and keep only its plain parts in the settings: --settings host=db1 --settings user=app."
       }
     },
     "command": {

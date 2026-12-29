@@ -12,6 +12,7 @@ from typing import Any
 
 from toft.core.ages import stamp
 from toft.core.classification import Classification, strictest
+from toft.core.descriptions import refuse_secret
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import validate_tenant_name
 from toft.core.personal import own_part
@@ -47,8 +48,8 @@ def _secret_in_settings(message: str) -> HandlerError:
     return _invalid(
         "SECRET_IN_SETTINGS",
         message,
-        "Give the credential with --secret - (typed hidden; in Python: secret=...), which the "
-        "vault keeps in the OS keyring, and keep only its plain parts in the settings: "
+        "Give the credential with --secret - (typed hidden; in Python, the parameter `secret`), "
+        "which the vault keeps in the OS keyring, and keep only its plain parts in the settings: "
         "--settings host=db1 --settings user=app.",
     )
 
@@ -58,7 +59,9 @@ def _count(items: list[str], what: str) -> str:
 
 
 def check_profile_name(name: str) -> str:
-    """A profile's name, or INVALID_NAME stating the rule (never repeating what was typed)."""
+    """A profile's name, or INVALID_NAME stating the rule (never repeating what was typed). One
+    that looks like a token is SECRET_IN_TEXT here, before a row has it: its artifact's register
+    refuses it too, and by then the catalog's file holds it."""
     if not PROFILE_NAME.fullmatch(name):
         raise _invalid(
             "INVALID_NAME",
@@ -66,6 +69,7 @@ def check_profile_name(name: str) -> str:
             "A profile's name is 1-64 letters, digits, '_', '.' or '-', starting with a letter "
             "or digit, e.g. erp-prod.",
         )
+    refuse_secret(name, "name")
     return name
 
 
@@ -107,9 +111,11 @@ def says_production(name: str, settings: Mapping[str, Any]) -> str | None:
 def check_environment_name(environment: str | None) -> str | None:
     """A profile's environment is an environment name (the tenant name rule); '' or None:
     none, so every session uses it. The CLI's flag is `--tag` (`--environment` is the
-    session's own)."""
+    session's own). One that looks like a token is refused as a name is (SECRET_IN_TEXT): it is
+    listed and shown."""
     if not environment:
         return None
+    refuse_secret(environment, "tag")
     return validate_tenant_name(environment, "the tag (an environment name)")
 
 
@@ -318,8 +324,8 @@ def not_copied(name: str) -> HandlerError:
         "PERSONAL_NOT_COPIED",
         f"a tenant's runs and jobs use only its own profiles, and `{name}` is personal's",
         f"Add it here and use that: toft vault add {theirs} --platform PLATFORM. Or bring in all "
-        "of personal's, with their secrets: toft --tenant personal vault export --path FILE, then "
-        "toft vault import --path FILE --on-conflict skip.",
+        "of personal's and their secrets at once: toft --tenant personal vault export --path "
+        "FILE, then toft vault import --path FILE --on-conflict skip.",
     )
 
 

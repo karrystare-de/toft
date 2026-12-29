@@ -83,7 +83,7 @@ artifacts compare theirs: with `erp` active, `vault add Erp` is `PROFILE_EXISTS`
 
 The flag for a profile's environment is `--tag` (`tag=` in Python), because `--environment`
 is the session's own; everywhere else (`vault show`, `vault list`, the export) it is
-`environment`.
+`environment`. A tag or a name that looks like a token is `SECRET_IN_TEXT`: both are listed and shown.
 
 **Settings are never secrets.** Credentials live only in the profile's secret. A setting
 name is letters, digits and `_`, with one text, number or true/false; a name that breaks the
@@ -297,7 +297,8 @@ file`) is read once.
   each refusal is a warning with its fix.
 - A name that exists here is a conflict. Without `--on-conflict` nothing is written and the
   call fails with `PROFILE_EXISTS`, listing the names. `skip` keeps the profile here;
-  `rename` imports it as `NAME-2` (`-3`, ... when that is taken); `replace` archives the one
+  `rename` imports it as `NAME-2` (`-3`, ... when that is taken), and what a warning says of it
+  names it so; `replace` archives the one
   here and adds the imported one, then deletes the old one's secret from the keyring, as an
   archive does. When the imported one needs a secret the file does not hold, it keeps the
   working secret of the one it replaces; one exported without a secret on purpose replaces
