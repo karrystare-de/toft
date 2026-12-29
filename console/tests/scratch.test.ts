@@ -351,24 +351,6 @@ describe('a run', () => {
     expect(page.all('dialog')[0]?.textContent).toContain('Runs on erp-prod')
     expect(ends(page)).toEqual([])
   })
-  it('what is typed for the file of one text is not in the form of another’s', async () => {
-    const server = new Server()
-    server.answers[`${AT}/commands/db.download`] = QUERIES.save_form
-    const page = await show(server)
-    const file = async (sql: string) => {
-      await write(page, sql)
-      await run(page)
-      await page.press('Alt+S')
-      await later(600)
-      return page.the('dialog .param', 'to_name').querySelector('input') as HTMLInputElement
-    }
-    const begins = (await file('select 1')).value
-    await page.fill('to_name', 'ones.parquet')
-    await page.press('Escape')
-    expect((await file('select 2')).value).toBe(begins)
-    await page.press('Escape')
-    expect((await file('select 1')).value).toBe('ones.parquet')
-  })
 })
 
 describe('what it runs on', () => {

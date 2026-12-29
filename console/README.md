@@ -511,8 +511,9 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   - *A form that is opened in two ways is two forms.* What was typed in one is found by its address alone
     (`addressOf`): the level, `form` and `of`, or where its store keeps it (`at`). "Re-run" and "Change and run
     again" have each what was typed there before. Where that is shown no sentence says that it is the run's, the
-    file's or the preset's. `twoways.test.ts` has such pairs; `pressed.test.ts` opens every small form there is, and
-    finds two that share an address.
+    file's or the preset's. `twoways.test.ts` has such pairs; `pressed.test.ts` opens every small form there is, also
+    one behind a menu (a state in `FURTHER` shows it), and finds two that share an address, and one of two pages
+    that says no `of`.
   - *What goes its way in parts*, as files that are copied one after the other, has what was typed for the refused ones
     again (`letGo`): their titles, the source and the tags. The files are given again. A form that has something in
     it beside its fields says what (`holds`): what was typed for other files goes in only when its reader puts it
