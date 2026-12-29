@@ -159,6 +159,10 @@ class Lists:
         self.rows = rows
 
     def dispatch(self, operation: str, **params: Any) -> SimpleNamespace:
+        if operation == "artifacts.named":
+            names = {"T1": "Task 03"}
+            told = [{"id": one, "name": names.get(one)} for one in params["ids"]]
+            return SimpleNamespace(ok=True, report={"artifacts": told})
         return SimpleNamespace(ok=self.rows is not None, report={"rows": self.rows})
 
 
@@ -199,6 +203,14 @@ def test_what_a_call_changes_is_offered_from_the_level_s_own_alone():
 def test_an_id_that_tab_offers_has_beside_it_what_it_is_of():
     rows = [{"name": "01AB", "of": "docs.save"}, {"name": "01AA", "of": "docs.new"}]
     assert finder(rows, beside="of").at_tab("note") == {"01AA": "docs.new", "01AB": "docs.save"}
+
+
+def test_a_change_that_can_be_undone_says_what_it_did_and_to_what():
+    changes = [("R3", "work.create", "T1"), ("R2", "work.update", "gone"), ("R1", "day.seen", None)]
+    rows = [{"run_id": r, "operation": op, "artifact": a} for r, op, a in changes]
+    of = {"R1": "day.seen", "R2": "work.update", "R3": "work.create: Task 03"}
+    its = finder(rows, field="run_id", beside="operation", of="artifact")
+    assert its.beside("note") == its.at_tab("note") == of
 
 
 def test_a_bug_in_completion_is_one_quiet_line_never_a_traceback(run, monkeypatch):

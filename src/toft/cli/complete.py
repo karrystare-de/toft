@@ -103,8 +103,7 @@ class NameFinder:
         source = self._sources.get(kind) if kind else None
         if source is None or source.beside is None:
             return dict.fromkeys(self.names(kind, known, typed), "")
-        rows = self._rows(source, known or {}, typed) or []
-        beside = {str(r[source.field]): str(r[source.beside]) for r in rows}
+        beside = self._beside(source, self._rows(source, known or {}, typed) or [])
         if source.titled is not None and beside:
             have = Counter(title.casefold() for title in beside.values())
             have.update(name.casefold() for one in source.titled for name in self.names(one))
@@ -175,12 +174,24 @@ class NameFinder:
         with it."""
         source = self._sources.get(kind) if kind else None
         if source is not None and source.beside is not None:
-            rows = self._records(source.operation, source.params, source.key) or []
-            return {str(r[source.field]): str(r[source.beside]) for r in rows}
+            return self._beside(source, self._records(source.operation, source.params, source.key))
         if kind != "profile":
             return {}
         rows = self._records("vault.list", {}, "profiles") or []
         return {row["name"]: row["environment"] for row in rows if row.get("environment")}
+
+    def _beside(self, source: NameSource, rows: list[Mapping[str, Any]] | None) -> dict[str, str]:
+        """What stands beside the name of each of `rows`: what `source` has for that, and what the
+        artifact is called that it was done to."""
+        ids = [one for r in rows or () if source.of and (one := r.get(source.of))]
+        named = self._records("artifacts.named", {"ids": ids}, "artifacts") if ids else None
+        names = {one["id"]: one["name"] for one in named or () if one["name"]}
+
+        def said(row: Mapping[str, Any]) -> str:
+            name = names.get(row.get(source.of or ""))
+            return f"{row[source.beside or '']}" + (f": {name}" if name else "")
+
+        return {str(r[source.field]): said(r) for r in rows or ()}
 
     def operation_of(self, f: FieldInfo, named: str) -> str | None:
         """The operation of the call that `named` (a run, a preset) kept, for the params of a

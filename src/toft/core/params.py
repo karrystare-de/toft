@@ -548,12 +548,17 @@ def cli_value(value: str | Sequence[Any], annotation: Any) -> Any:
 
 def cli_mismatch(text: str, annotation: Any) -> str | None:
     """None when CLI text is a value of `annotation`, else what was expected
-    (`expected int`) or that it is nested too deep: a terminal asks again."""
+    (`expected int`) or that it is nested too deep: a terminal asks again, whose reader may never
+    have seen Python's word for a mapping."""
     try:
         value = as_declared(_taken(text, annotation, from_cli=True), annotation)
     except _TooDeep:
         return _TOO_DEEP
-    return None if matches_type(value, annotation) else f"expected {type_text(annotation)}"
+    if matches_type(value, annotation):
+        return None
+    if pairs_type(annotation) is not None and _pairs([text]) is None:
+        return "expected KEY=VALUE, such as host=db1, or one JSON object"
+    return f"expected {type_text(annotation)}"
 
 
 def _cli_hint(field: dataclasses.Field[Any], annotation: Any, given: Any) -> str:

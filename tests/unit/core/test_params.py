@@ -1047,6 +1047,9 @@ def test_cli_value_and_cli_mismatch_read_words_as_the_cli_does():
     assert cli_mismatch("7", int) is None
     assert cli_mismatch("seven", int) == "expected int"
     assert cli_mismatch("a=1", Mapping[str, int]) is None
+    pairs = "expected KEY=VALUE, such as host=db1, or one JSON object"
+    assert cli_mismatch("D:/q.db", Mapping[str, Any] | None) == pairs
+    assert cli_mismatch("a=x", Mapping[str, int]) != pairs  # that is one
 
 
 def test_a_value_that_is_no_text_is_taken_as_it_is_among_cli_words():

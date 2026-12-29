@@ -231,7 +231,9 @@ deletes for good.
   `complete` type (`toft tenant show` lists the tenants) are numbered, a profile with its environment
   beside it (`2) erp (prod)`): type the number or
   the value. Only what the call can take is listed: `toft docs restore` lists what is in the trash,
-  `toft runs cancel` what runs, `toft work undo` the changes it can still take back. When there is none,
+  `toft runs cancel` what runs, `toft work undo` the changes it still keeps, each with what
+  it did and to what (`work.create: Reply to Ana`): one whose thing was changed again since is refused, as
+  `CHANGED_SINCE`. When there is none,
   the question says so (`there is no document in the trash here`). A param that is a list takes several numbers, `1 3` or `1, 3`, or several names with a
   comma between: `red blue` is one name, as a name may have a space. A number that is the place of one and
   the name of another (a query called `3`) is asked again, and says which is which: `3)` is always the
