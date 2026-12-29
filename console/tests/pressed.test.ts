@@ -13,7 +13,7 @@ import { meant } from '../src/letters'
 import { onTop } from '../src/modal'
 import { addresses } from './addresses'
 import { formOf, REAL } from './answers'
-import { filesWith, registered, saysOf, wordsKey, written } from './buttons'
+import { filesWith, registered, saysOf, SOURCES, wordsKey, written } from './buttons'
 import { type Answers, later, open, settled, type ShownPage, undoneBy } from './page'
 import { FURTHER, leave, type State } from './states'
 import { forms, live, seen } from './watched'
@@ -117,6 +117,9 @@ const drawn = new Set<string>()
 /** The small forms that were there, each by where it keeps what is typed in it: what its reader reads over it,
  * or on its button when it has no head, and the files that have one. */
 const readOn = new Map<string, Set<string>>()
+/** A line of a page that doesn't say what it is `of`, and the screens that it was on. */
+const ofNothing = new Map<string, Set<string>>()
+const formNames = new Set<string>()
 const formFiles = new Set<string>()
 /** What a button says, or a key with no button: the keys that say so. */
 const keysOf = new Map<string, Set<string>>()
@@ -142,11 +145,14 @@ it.each(STATES)('$name: a key that ends or replaces something asks, or leaves an
   const lookAtForms = () => {
     for (const { file, address, at } of forms) {
       formFiles.add(file)
+      const [, name, of] = JSON.parse(address) as [unknown, unknown, unknown]
+      formNames.add(String(name))
       const head = at()?.closest('dialog')?.getAttribute('aria-label')?.replace(/\d+/g, 'N').replace(/^Dry run/, 'Run') // the run after a dry one has what was typed for that
       const does = [...at()?.querySelectorAll<HTMLButtonElement>('button.main') ?? []].map(saysOf).join()
       // a line of a page says only on its button what it is for: whatever it is about, that is one thing
       const its = head ? address : JSON.stringify((JSON.parse(address) as unknown[]).slice(0, 2))
       readOn.set(its, (readOn.get(its) ?? new Set()).add(head ?? does))
+      if (!head && !of) ofNothing.set(its, (ofNothing.get(its) ?? new Set()).add(location.pathname.split('/')[3] ?? ''))
     }
   }
   look(null)
@@ -196,7 +202,12 @@ it('two small forms, or one that is opened in two ways, keep what is typed at tw
   expect(been.size, 'the tests above').toBe(STATES.length)
   expect([...readOn].filter(([, says]) => says.size > 1).map(([at, says]) => [at, ...says])).toEqual([])
   expect([...readOn.values()].flatMap((says) => [...says])).toEqual(expect.arrayContaining(['Re-run artifacts.describe', 'Change and run artifacts.describe again', 'New scope', 'New project in acme', 'Rename', 'Restore', 'Restore as this']))
-  expect(filesWith(/\buseForm(<\w+>)?\(/).filter((file) => !formFiles.has(file)), 'nobody saw it: a state in FURTHER shows it').toEqual([])
+  expect([...ofNothing].filter(([, screens]) => screens.size > 1).map(([at, screens]) => [at, ...screens]), 'it says what it is `of`').toEqual([])
+  const NOT_SEEN = 'nobody saw it: a state in FURTHER shows it, also one that is behind a menu'
+  expect(filesWith(/\buseForm(<\w+>)?\(/).filter((file) => !formFiles.has(file)), NOT_SEEN).toEqual([])
+  const named = Object.values(SOURCES).filter((source) => !/\buseDrafted\b/.test(source)).flatMap((source) => [...source.matchAll(/\bform(?:=|: )["']([a-z]\w*[. ][\w .]+)["']/g)].map(([, name = '']) => name))
+  expect(named.length).toBeGreaterThan(15)
+  expect(named.filter((name) => !formNames.has(name)), NOT_SEEN).toEqual([])
 })
 
 /** Every README, but those of what is installed: the page's own, the one for who builds a screen, and the

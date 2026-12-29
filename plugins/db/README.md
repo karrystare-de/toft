@@ -112,7 +112,7 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   the bind's name, never its value. A day may be a date word, in quotes: `--binds
   'first=@last-month'` is the first of last month, as text (`2026-11-01`). `@today`, `@yesterday`,
   `@today-7` and `@month` are the others, and `--today` is another day for them to count from. The
-  report says which day each became (`dates`), and run history keeps the word. A text that begins
+  report says which day each became (`dates`; `fetch_many`'s with its first rows), and run history keeps the word. A text that begins
   with `@` takes one more: `@@bob`.
 - **A query only reads.** `sql` is one SELECT (or `WITH ... SELECT`; VALUES and TABLE on
   PostgreSQL). Main refuses anything else as `READ_ONLY_SQL` before a runtime starts, and
@@ -191,7 +191,11 @@ Plugin `toft-db` (import `toft_db`), module `db`.
 - **Download files.** `toft db download erp --sql "SELECT * FROM sales.orders" --to-scope
   exports --to-name "orders_{date}.parquet"` writes the rows as Parquet (`--format csv`
   for CSV, with options as JSON: `--csv '{"delimiter": ";", "encoding": "cp1252"}'`;
-  `--parquet '{"compression": "snappy"}'`). The first of `null_values` is written for a
+  `--parquet '{"compression": "snappy"}'`). `{date}` is the day that the date words in `--binds` count
+  from. So the call made again tomorrow has the same name for the same rows, and one with `--today
+  2026-12-20`, for a day that was missed, has that day's. With no date word and no `--today` it is the day
+  the call is made, and `toft runs rerun` makes the file of that day too. The report says which day it is
+  (`dates`). The first of `null_values` is written for a
   null (`--csv '{"null_values": ["NA"]}'`; an empty field without it). A CSV option that says
   how a file is read (`skip_rows`, `types`, a quote other than `"`) and a codec Parquet lacks
   are `INVALID_CONFIG`; so is a delimiter that a number, a date or a line end may hold (a

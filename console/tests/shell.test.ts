@@ -173,7 +173,7 @@ it('the navigation says how many runs are running, beside the screen that has th
 
 describe('every button', () => {
   it('shows it in the button also when it can’t be pressed', async () => {
-    const page = await open('/l/acme/runs/A', { '/api/levels/acme/runs/A': { operation: 'x.y', status: 'success', params: {}, children: [], artifacts: [], asks_for: [] } })
+    const page = await open('/l/acme/runs/A', { '/api/levels/acme/runs/A': { operation: 'x.y', status: 'success', params: {}, children: [], artifacts: [], asks_for: [], dates: [] } })
     for (const [name, keys] of [['Search and commands', 'CtrlK'], ['Copy as command', 'AltG']] as const) {
       expect(page.button(name).querySelector(':scope > .keys')?.textContent).toBe(keys)
     }

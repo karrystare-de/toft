@@ -216,6 +216,25 @@ def test_main_says_the_day_of_a_date_word_that_a_real_worker_bound(
     assert done.report["dates"] == [{"name": "day", "word": "@last-month", "day": "2026-11-01"}]
 
 
+def test_a_real_worker_says_the_day_of_a_date_word_with_its_first_batch(s, tmp_path, orders):
+    """And it is no secret there either, though it is a bind's value."""
+    add_profile(s, "local", "sqlite", settings={"path": str(orders)})
+    sql = "SELECT id FROM orders WHERE id >= 0 AND :day IS NOT NULL ORDER BY id"
+    params = {"profile": "local", "sql": sql, "binds": {"day": "@last-month"}, "size": 10}
+    ticket = _cursor_ticket(s, tmp_path, **params, today="2026-12-29")
+    with _worker(tmp_path, ticket) as (proc, channel):
+        first = channel.receive()
+        assert _ids(ticket, first) == list(range(10)) and not first.done
+        day = {"name": "day", "word": "@last-month", "day": "2026-11-01"}
+        assert first.report["dates"] == [day]
+        channel.request(BatchRequest(size=5))
+        second = channel.receive()
+        assert _ids(ticket, second) == list(range(10, 15)) and second.report == {}
+        channel.request(BatchRequest(close=True))
+        assert channel.receive().outcome.report["dates"] == [day]
+        assert proc.wait(timeout=TIMEOUT_S) == 0
+
+
 def test_a_real_worker_whose_main_goes_away_closes_its_cursor_and_exits(s, tmp_path, orders):
     add_profile(s, "local", "sqlite", settings={"path": str(orders)})
     params = {"profile": "local", "sql": BY_ID, "binds": {"least": 0}, "size": 10}

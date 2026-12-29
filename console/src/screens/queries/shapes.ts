@@ -1,6 +1,7 @@
 // What the server says of saved queries and of the rows they give (src/toft/console/screens/
 // queries.py and cursors.py).
 import type { Issue } from '../../api'
+import type { DayOfWord } from '../../components/DayWords.vue'
 import type { LakeTable, ProfileTable } from '../../editor/names'
 
 export interface LastRun {
@@ -149,6 +150,8 @@ export interface Told {
   run_id: string | null
   /** The lake tables that the statement names, each with the version that was read. */
   read: string | null
+  /** Which day each date word of its values is. */
+  dates: DayOfWord[]
   batches: number
   rows: number
   batch: { number: number; columns: Column[]; rows: Cell[][] } | null

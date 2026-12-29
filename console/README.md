@@ -367,8 +367,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   `Remove <span class="hidden">{{ visible(name) }}</span>`. A space inside, before the `{{`, Vue drops.
   `tests/hiddenwords.test.ts` finds one that runs into the word beside it.
 - **`Del` is the page's only where the page's own thing has the focus**, or nothing has: the element with
-  that thing's title and buttons is marked `data-del`. In a list, a card, a panel, a text, on a tab and on
-  a link it does nothing, as a person who presses it there means another thing. `tests/inside.test.ts`
+  that thing's title and buttons is marked `data-del`. In a list, a card, a panel, a text, on a tab, on
+  a link and in a small form there (`data-del="off"`) it does nothing, as a person who presses it there means another thing. `tests/inside.test.ts`
   sends the focus through every page that has it: a new page gets its line in `HEADS` there.
 - **F1 shows what works now, made of what registered**, so nothing writes that list: a button's line is
   its own words, and a key that no button shows says what it `does` (`useKey`). What a part of the page
@@ -511,12 +511,14 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   - *A form that is opened in two ways is two forms.* What was typed in one is found by its address alone
     (`addressOf`): the level, `form` and `of`, or where its store keeps it (`at`). "Re-run" and "Change and run
     again" have each what was typed there before. Where that is shown no sentence says that it is the run's, the
-    file's or the preset's. `twoways.test.ts` has such pairs; `pressed.test.ts` opens every small form there is, and
-    finds two that share an address.
+    file's or the preset's. `twoways.test.ts` has such pairs; `pressed.test.ts` opens every small form there is, also
+    one behind a menu (a state in `FURTHER` shows it), and finds two that share an address, and one of two pages
+    that says no `of`.
   - *What goes its way in parts*, as files that are copied one after the other, has what was typed for the refused ones
     again (`letGo`): their titles, the source and the tags. The files are given again. A form that has something in
-    it beside its fields says what (`holds`): what was typed for other files goes in only when its reader puts it
-    there, and waits beside until then. A form that stays open once what it was sent for is done keeps what is typed
+    it beside its fields says what (`holds`, and `isOne` which two are the same): what was typed for other files goes in
+    only when its reader puts it there, and waits beside until then. A title of a file that was not given again yet
+    waits too when the others go. A form that stays open once what it was sent for is done keeps what is typed
     next as any other.
   - *A thing that was picked* is called by its name of now when the form is opened again (`useNameNow`), there and in the
     notice.
@@ -540,7 +542,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   asks for its form first calls `useOpener`. `begins.test.ts`, `typedforms.test.ts` and `typedpages.test.ts` hold the
   forms to it.
 - **What was typed in a run form and not run is there for who comes back to it** by any way: by level and
-  form, in the page's memory only, and never what is typed hidden. On a page of its own by
+  form, in the page's memory only, and never what is typed hidden or what run history does not keep (`butFor` says
+  which it was). On a page of its own by
   `screens/search/left.ts`, over a page by the rule above. A run that ended well drops it.
 - **A refusal is shown at its field** when the error names the param (`HandlerError.param`, set by
   `about(param)` in the operation): the answer's error has it as `field`. A page never looks for one in

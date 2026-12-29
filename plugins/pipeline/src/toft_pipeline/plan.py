@@ -256,7 +256,7 @@ def asked(
     if p.document is not None:
         document = PipelineDocument.from_dict(p.document, strict=True)
     else:
-        saved = ask("pipeline.load", name=p.name, rev=p.rev)
+        saved = ask("pipeline.load", name=p.name, rev=p.revision)
         if p.id is not None and p.id != saved["id"]:
             raise _renamed(saved["name"])
         document = PipelineDocument.from_dict(saved["document"])

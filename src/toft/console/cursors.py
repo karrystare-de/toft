@@ -109,6 +109,7 @@ class Cursor:
         self._warnings: tuple[Issue, ...] = ()
         self._run_id: str | None = None
         self._read_from: str | None = None  # the lake tables that a query named, as its report says
+        self._dates: list[dict[str, str]] = []  # the day of each date word, as it says too
         self._batches = self._rows = 0
         self._batch: Page | None = None  # the last one, until the page says that it has it
         self._whole: dict[tuple[int, int, int], str] = {}  # by batch, row and column, in order
@@ -149,6 +150,7 @@ class Cursor:
                 "warnings": self._warnings,
                 "run_id": self._run_id,
                 "read": self._read_from,
+                "dates": self._dates,
                 "batches": self._batches,
                 "rows": self._rows,
                 "batch": None
@@ -337,6 +339,7 @@ class Cursor:
         with self._changed:
             self._run_id = result.run_id
             self._read_from = self._read_from or result.report.get("read")
+            self._dates = self._dates or result.report.get("dates") or []
             self._warnings = (*self._warnings, *result.warnings)
             self._batches += 1
             self._rows += len(page.rows)

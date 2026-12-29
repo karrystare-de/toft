@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, BinaryIO
@@ -19,7 +20,15 @@ from toft.cli.flags import flag
 from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.kept import Why
-from toft.core.params import AskedBy, FieldInfo, cli_mismatch, cli_value, list_type
+from toft.core.params import (
+    AskedBy,
+    FieldInfo,
+    cli_mismatch,
+    cli_value,
+    list_type,
+    pairs_type,
+    union_members,
+)
 from toft.core.private_keys import begins, ends, ends_private_key
 from toft.core.terminal import hidden_lines, is_seen, is_terminal
 from toft.dispatch import OPERATION_NAMES
@@ -29,6 +38,9 @@ MAX_KEY_BYTES = 64 * 1024
 MAX_TEXT_BYTES = 100_000_000  # of a `piped` field: more than any operation takes
 PIECE = 1024 * 1024  # read at once: a Windows console refuses more than 32 MiB, whatever is typed
 CONFIRM_TRIES = 3  # pairs a `confirm` field may be typed in before the command gives up
+
+
+_NUMBER = re.compile(r"[0-9]+\)?")  # of one in a list, with its bracket or without
 
 
 def interactive() -> bool:
@@ -74,9 +86,13 @@ def ask_missing(raw: dict[str, Any], fields: list[FieldInfo], finder: NameFinder
                 raw[f.name] = answer
 
 
-def _typed_so_far(by: AskedBy, fields: list[FieldInfo], raw: Mapping[str, Any]) -> dict[str, Any]:
+def _typed_so_far(
+    by: AskedBy, fields: list[FieldInfo], raw: Mapping[str, Any], known: Mapping[str, Any] = {}
+) -> dict[str, Any]:
+    """What the read `by` is told: what is typed by then, and else what is `known` of the call."""
     types = {f.name: f.type for f in fields}
-    return {name: cli_value(raw[name], types[name]) for name in by.given if name in raw}
+    typed = {name: cli_value(raw[name], types[name]) for name in by.given if name in raw}
+    return {name: known[name] for name in by.given if name in known} | typed
 
 
 def _say_also(f: FieldInfo, also: Sequence[Mapping[str, Any]]) -> None:
@@ -92,6 +108,7 @@ def _ask_each(
     fields: list[FieldInfo],
     raw: dict[str, Any],
     finder: NameFinder,
+    known: Mapping[str, Any] = {},
 ) -> None:
     """Ask for each of `keys` that a KEY=VALUE field takes. What was given stays. An answer is the
     text that was typed, or a number where the key is one; after each, the read that asks for them
@@ -113,7 +130,7 @@ def _ask_each(
             typed = answer if one["number"] is None else json.dumps(cli_value(answer, kind))
             so_far = {**raw, f.name: [*words, f"{one['name']}={typed}"]}
             assert f.asked_by is not None  # what asks for the keys
-            found = finder.asked(f.asked_by, _typed_so_far(f.asked_by, fields, so_far))
+            found = finder.asked(f.asked_by, _typed_so_far(f.asked_by, fields, so_far, known))
             if found is None or found.ok:
                 words = so_far[f.name]
                 break
@@ -122,24 +139,45 @@ def _ask_each(
         raw[f.name] = words
 
 
+def _asked_again(
+    f: FieldInfo, names: Sequence[str], told: Mapping[str, Any]
+) -> list[Mapping[str, Any]]:
+    """A question for each of `names`, the keys that a kept call gave `f`: what the read that asks
+    for them says of it, if anything, and in its order."""
+    said = {one["name"]: one for one in (*told["asks"][f.name], *told["also"][f.name])}
+    plain = {"help": "", "required": False, "number": None}
+    ordered = [*(name for name in said if name in names), *(n for n in names if n not in said)]
+    return [{**plain, "name": name, **said.get(name, {})} for name in ordered]
+
+
 def ask_again(
     raw: dict[str, Any],
     fields: list[FieldInfo],
-    asks_for: Sequence[Mapping[str, Any]],
+    of_call: Mapping[str, Any],
     finder: NameFinder,
 ) -> dict[str, Any]:
-    """Ask for each param that a kept call dropped (`runs.kept`'s `asks_for`) and that is not
-    given, saying why and what is left of it. What held a secret is typed hidden, whatever its
-    field. Returns the default of each optional one the person gave nothing for."""
+    """Ask for each param that a kept call dropped (the `asks_for` of `of_call`, which `runs.kept`
+    gives) and that is not given, saying why and what is left of it. What held a secret is typed
+    hidden, whatever its field. Of settings that are `asked_by` a read, each that is left by its
+    name is a question of its own, as when the call was made. Returns the default of each optional
+    one the person gave nothing for."""
     left_out: dict[str, Any] = {}
-    known = {f.name: f for f in fields}
-    for asked in asks_for:
-        f = known.get(asked["field"])
+    params, by_name = of_call["params"], {f.name: f for f in fields}
+    for asked in of_call["asks_for"]:
+        f = by_name.get(asked["field"])
         if f is None or f.name in raw:
             continue
         kept = asked["kept"]
         left = f". Left of it: {kept if isinstance(kept, str) else json.dumps(kept)}"
         print(f"{f.name}: {asked['why']}{left if kept else ''}", file=sys.stderr)
+        if (by := f.asked_by) is not None and asked["why"] == Why.NAMES:
+            told = finder.asked(by, _typed_so_far(by, fields, raw, params))
+            if told is not None:
+                told.raise_for_error()  # it refuses what the call refuses: nothing is asked for it
+                _ask_each(f, _asked_again(f, kept, told.report), fields, raw, finder, params)
+                if f.name not in raw:
+                    left_out[f.name] = f.default
+                continue
         hidden = f.secret or asked["why"] == Why.SECRET
         answer = _prompt(dataclasses.replace(f, secret=hidden), finder, raw)
         if answer is not None:
@@ -170,17 +208,25 @@ type Answer = str | list[str]  # several, for a field that takes a list
 
 def _prompt(f: FieldInfo, finder: NameFinder, given: dict[str, Any]) -> Answer | None:
     """Ask for one missing value until it fits (twice for a `confirm` field); choices and
-    known names are numbered, and a field that takes a list takes several numbers (`1 3`). Enter
+    known names are numbered, and a field that takes a list takes several numbers (`1 3`). A number
+    that is the place of one and the name of another is asked for again: `3)` is the place. Enter
     (or end of input) skips: the operation then reports a required value missing, and an optional
     one (`ask`) is left out. A secret is typed hidden and never shown back."""
     # a project's tasks need the project given before; every operation is too long a list
     options = values(f, finder, given) if f.complete != OPERATION_NAMES else []
-    beside = finder.beside(f.complete) if options else {}
+    beside = finder.beside(f.listed) if options else {}
+    if not options and not f.makes and (none := finder.none_of(f.listed, given)) is not None:
+        print(f"  there is no {none} here")
     for i, o in enumerate(options, 1):
         print(f"  {i}) {o}{f' ({beside[o]})' if o in beside else ''}")
-    is_many = len(options) > 1 and list_type(f.type) is not None
+    is_list = f.listed is not None and list_type(f.type) is not None
+    is_many = len(options) > 1 and is_list
     label = f.name + (f" ({f.help.rstrip('.')})" if f.help else "")
-    label += " [several: 1 2]" if is_many else ""
+    if is_list:  # a name may have a space, so none parts them
+        which = "1 2, or names with a comma between" if is_many else "with a comma between"
+        label += f" [several: {which}]"
+    elif pairs_type(f.type) is not None and str not in union_members(f.type):
+        label += " [KEY=VALUE, or one JSON object for several]"
     label += ("" if f.required else " [Enter for none]") + ": "
 
     def ask() -> Answer | None:
@@ -191,13 +237,14 @@ def _prompt(f: FieldInfo, finder: NameFinder, given: dict[str, Any]) -> Answer |
                 return None
             if not answer:
                 return None
-            if options and answer.isdecimal() and 1 <= int(answer) <= len(options):
-                return options[int(answer) - 1]
-            if is_many and len(numbers := _numbers(answer)) > 1:
-                if all(1 <= n <= len(options) for n in numbers):
-                    return [options[n - 1] for n in dict.fromkeys(numbers)]
-                print(f"  pick from 1 to {len(options)}; try again")
+            parts = _parts(answer, options) if is_list else None
+            if why := _unclear(parts or [answer], options):
+                print(f"  {why}")
                 continue
+            if parts is not None:
+                return list(dict.fromkeys(_meant(one, options) for one in parts))
+            if (one := _meant(answer, options)) != answer:
+                return one
             if f.choices and answer not in options:
                 print(f"  pick 1-{len(options)} or one of: {', '.join(options)}")
                 continue
@@ -209,10 +256,57 @@ def _prompt(f: FieldInfo, finder: NameFinder, given: dict[str, Any]) -> Answer |
     return _confirmed(f, ask)
 
 
-def _numbers(answer: str) -> list[int]:
-    """The numbers of `1 3` or `1, 3`; none when a word of it is no number, as in a name."""
+def _parts(answer: str, options: list[str]) -> list[str] | None:
+    """The parts of an answer that gives several: the numbers of `1 3`, `1, 3` or `1) 3)`, or what
+    stands between commas, a number or a name each; None for one, as a name may have a space, and
+    one of `options` a comma."""
     words = answer.replace(",", " ").split()
-    return [int(word) for word in words] if all(map(str.isdecimal, words)) else []
+    if len(options) > 1 and len(words) > 1 and _all_numbers(words):
+        return words
+    is_one = answer.casefold() in map(str.casefold, options)
+    if "," not in answer or is_one or answer.startswith("["):  # a JSON list
+        return None
+    return [one for part in answer.split(",") if (one := part.strip())]
+
+
+def _all_numbers(words: list[str]) -> bool:
+    return all(_NUMBER.fullmatch(word) for word in words)
+
+
+def _meant(word: str, options: list[str]) -> str:
+    """The one of `options` whose place `word` is, or else `word`, a name."""
+    if not _NUMBER.fullmatch(word) or not 1 <= (at := int(word.rstrip(")"))) <= len(options):
+        return word
+    return options[at - 1]
+
+
+def _unclear(words: list[str], options: list[str]) -> str | None:
+    """Why one of `words` is asked for again: a number that is a place and another's name, or the
+    place of none (`9)`, or `9` among numbers alone)."""
+    if not options:
+        return None
+    if two := next((w for w in words if _NUMBER.fullmatch(w) and _is_two(w, options)), None):
+        return _both(two, options)
+    are_places = len(words) > 1 and _all_numbers(words)
+    places = [w for w in words if _NUMBER.fullmatch(w) and (are_places or w.endswith(")"))]
+    if all(1 <= int(w.rstrip(")")) <= len(options) for w in places):
+        return None
+    return f"pick from 1 to {len(options)}; try again"
+
+
+def _is_two(number: str, options: list[str]) -> bool:
+    """Whether `number` is the place of one of `options` and the name of another."""
+    if number not in options or number.endswith(")"):
+        return False
+    return 1 <= int(number) <= len(options) and options[int(number) - 1] != number
+
+
+def _both(number: str, options: list[str]) -> str:
+    named = options.index(number) + 1
+    return (
+        f"{number} is two of them: {number}) is {options[int(number) - 1]}, and {named}) is called "
+        f"{number}. Type {number}) or {named})."
+    )
 
 
 def _read(f: FieldInfo, label: str) -> str:

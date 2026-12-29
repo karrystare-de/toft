@@ -40,12 +40,13 @@ from toft.core.config import (
     required,
     union_members,
 )
-from toft.core.days import TODAY
+from toft.core.days import IN_PATH, TODAY, Dated, date_word, day_of_word, run_day
 from toft.core.params import (
     BIND_FIELDS,
     Params,
     date_words_in,
     day_fields,
+    named_by_day,
     sanitize,
     secret_values,
 )
@@ -121,6 +122,8 @@ def read_back(cls: type[Params], record: Mapping[str, Any]) -> Kept | None:
         if f.metadata.get("internal"):
             if name in record and record[name] != _default(cls, f):
                 inner.append(name)
+        elif f.metadata.get("as_seen"):
+            continue  # what is there now, its caller has not seen
         elif name == CONFIRM and hints[name] is bool:
             continue
         elif name not in record:
@@ -141,11 +144,35 @@ def read_back(cls: type[Params], record: Mapping[str, Any]) -> Kept | None:
 
 
 def holds_back(cls: type[Params], record: Mapping[str, Any]) -> bool:
-    """Whether `record`, history's params of a call of `cls`, lacks a value that the call had:
-    another call may have the same one then. A field that was given nothing (`<0 not recorded>`)
-    lacks none."""
+    """Whether `record`, history's params of a call of `cls`, lacks a value that the call had, or
+    the folder of a relative path: another call may have the same one then. A field that was given
+    nothing (`<0 not recorded>`) lacks none."""
     given = {name: value for name, value in record.items() if value not in _SAID_NOTHING}
-    return _is_too_long(record) or bool(marks(cls, given))
+    return _is_too_long(record) or bool(marks(cls, given)) or _is_of_a_folder(cls, given)
+
+
+def _is_of_a_folder(cls: type[Params], given: Mapping[str, Any]) -> bool:
+    hints = field_types(cls)
+    paths = [f for f in dataclasses.fields(cls) if f.name in given and _is_path(hints[f.name])]
+    return any(_is_relative(text, f) for f in paths for text in _texts(given[f.name]))
+
+
+def no_part(cls: type[Params]) -> tuple[str, ...]:
+    """The fields of `cls` that are no part of what a call asks for: what its caller saw
+    (`as_seen`), and how it is given what it asked for (`only_how`)."""
+    marked = ("as_seen", "only_how")
+    return tuple(f.name for f in dataclasses.fields(cls) if any(map(f.metadata.get, marked)))
+
+
+def id_of(cls: type[Params]) -> tuple[str, str] | None:
+    """The field of `cls` that says by its id which thing the call names (`is_id`), and the field
+    that names it; None: there is none."""
+    of = ((f.name, f.metadata["revision_of"]) for f in dataclasses.fields(cls) if _is_id(f))
+    return next(of, None)
+
+
+def _is_id(f: dataclasses.Field[Any]) -> bool:
+    return bool(f.metadata.get("is_id"))
 
 
 def _is_too_long(record: Mapping[str, Any]) -> bool:
@@ -165,6 +192,24 @@ def with_words(
         if isinstance(value, Mapping) and (words := date_words_in(held.get(name))):
             out[name] = {**words, **value}
     return out
+
+
+def dates_in(cls: type[Params], record: Mapping[str, Any]) -> list[Dated]:
+    """Each date word that `record`, history's params of a call of `cls`, has, and the day that it
+    was there, and so for `{date}` in the name of its file; none of a record that does not have the
+    day of its call."""
+    found = []
+    for name, day in day_fields(cls).items():
+        try:
+            today = run_day(record.get(day) or "")
+        except (TypeError, ValueError):  # an older toft kept none, or it is marked
+            continue
+        for key, words in date_words_in(record.get(name)).items():
+            for word in map(date_word, [words] if isinstance(words, str) else words):
+                if word is not None and (its := day_of_word(word, today)) is not None:
+                    found.append(Dated(key, word, its.isoformat()))
+        found += [Dated(one, IN_PATH, today.isoformat()) for one in named_by_day(record)]
+    return found
 
 
 def of_no_day(

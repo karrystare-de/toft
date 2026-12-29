@@ -17,6 +17,9 @@ from toft.dispatch.writing import Writing
 from toft_docs.kinds import NOTE, StageName
 
 DOCUMENT = "document"  # the `complete` type of a document: `artifacts.names` lists the titles
+# those that a call to bring one back takes, by their ids: a title may be another document's by now
+TRASHED_DOCUMENT = "trashed_document"
+ARCHIVED_DOCUMENT = "archived_document"
 KIND = "document_kind"  # and of a kind: `docs.kinds` lists them
 WITHOUT_KIND = {"help": "Every kind but this one ('daily log').", "complete": KIND}
 TEMPLATE = "document_template"  # and of a template: `docs.templates` does
@@ -521,11 +524,22 @@ class FieldsParams(DocParams):
 
 @dataclass(frozen=True, kw_only=True)
 class RestoreParams(DocParams):
-    doc: str = field(metadata={**DOC, "help": "A document in the trash: its id or its title."})
+    doc: str = field(
+        metadata={
+            **DOC,
+            "help": "A document in the trash: its id or its title.",
+            "offers": TRASHED_DOCUMENT,
+        }
+    )
     as_: str | None = field(
         default=None,
         metadata={"help": "Bring it back under this title.", "unrecorded": True},
     )
+
+
+@dataclass(frozen=True, kw_only=True)
+class UnarchiveParams(DocParams):
+    doc: str = field(metadata={**DOC, "offers": ARCHIVED_DOCUMENT})
 
 
 @dataclass(frozen=True, kw_only=True)

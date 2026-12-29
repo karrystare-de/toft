@@ -50,7 +50,7 @@ from toft.core.names import (
     WINDOWS_NAME_RULE,
     name_problem,
 )
-from toft.core.params import Params
+from toft.core.params import Params, day_of_call
 from toft.core.paths import (
     LONG_PATHS_HINT,
     WIN_ACCESS_DENIED,
@@ -933,6 +933,16 @@ def _when(now: datetime, run_id: str) -> dict[str, str]:
     return {"date": now.strftime("%Y-%m-%d"), "time": now.strftime("%H%M%S"), "run_id": run_id}
 
 
+def named_at(params: Params, at: datetime) -> datetime:
+    """The time that the files of a call are named by, which was planned `at` that time. Its day is
+    the one that the call's date words count from (`toft.core.params.day_of_call`), when it has
+    one: so the call made again another day has the same name for the same rows, and one for a day
+    that was missed has that day's. A pipeline's `{date}` is that day too. `{time}` is always the
+    plan's."""
+    day = day_of_call(params)
+    return at if day is None else datetime.combine(day, at.timetz())
+
+
 def fill_dir_template(to_dir: str, *, run_id: str, now: datetime) -> str:
     """`to_dir` with `{date}` (YYYY-MM-DD), `{time}` (HHMMSS) and `{run_id}` filled in."""
     return _fill(to_dir, _when(now, run_id), "to_dir")
@@ -1020,14 +1030,16 @@ def planned_dir(params: FileTarget, request: Request) -> str:
     """The folder `Planner.download_targets` granted this call: `to_dir` filled with the
     plan's run id and time, exactly as main filled it. Write every file under it."""
     planned = _planned(request)
-    return fill_dir_template(params.to_dir, run_id=planned.run_id, now=planned.at)
+    now = named_at(params, planned.at)
+    return fill_dir_template(params.to_dir, run_id=planned.run_id, now=now)
 
 
 def planned_name(params: FileTarget, request: Request, source_name: str) -> str:
     """The name to write the file `source_name` as, filled as `planned_dir` fills the folder
     (`target_name`)."""
     planned = _planned(request)
-    return target_name(params, source_name, run_id=planned.run_id, now=planned.at)
+    now = named_at(params, planned.at)
+    return target_name(params, source_name, run_id=planned.run_id, now=now)
 
 
 def target_name(
@@ -1320,6 +1332,7 @@ __all__ = [
     "format_of",
     "is_pattern",
     "options_for_writing",
+    "named_at",
     "own_name",
     "path_in_folder",
     "planned_dir",

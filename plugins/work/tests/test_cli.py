@@ -22,6 +22,14 @@ def test_a_missing_title_is_asked_for_in_a_terminal(cli, monkeypatch):
     assert [one["title"] for one in json.loads(out)["report"]["tasks"]] == ["Reply to the DBA team"]
 
 
+def test_undo_asks_for_a_change_by_what_it_did_and_to_what(cli, monkeypatch):
+    cli("work", "create", "Reply to Ana")
+    answer_prompts(monkeypatch, "1")
+    code, out, err = cli("work", "undo", tty=True)
+    assert code == 0, err
+    assert "(work.create: Reply to Ana)" in out
+
+
 def test_a_missing_title_is_refused_out_of_a_terminal(cli):
     code, _, err = cli("work", "create")
     assert code != 0 and "TITLE" in err

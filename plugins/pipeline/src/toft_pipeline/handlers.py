@@ -331,7 +331,7 @@ class Dates(PipelineHandler):
             document = PipelineDocument.from_dict(p.document, strict=True)
         else:
             assert p.name is not None  # its params say so
-            document = self.saved.load(p.name, p.rev).document
+            document = self.saved.load(p.name, p.revision).document
         today = run_day(p.today)
         dates, wrong = dates_of(document, p.vars, today)
         says = {

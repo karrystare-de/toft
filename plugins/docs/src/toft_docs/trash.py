@@ -36,7 +36,7 @@ from toft_docs.documents import (
 )
 from toft_docs.library_catalog import LibraryRow
 from toft_docs.linking import linked_to
-from toft_docs.params import DocParams, GcParams, RestoreParams
+from toft_docs.params import DocParams, GcParams, RestoreParams, UnarchiveParams
 from toft_docs.titles import activate, first_stage, put_away, rename
 
 AT_ONCE = 200  # documents `docs.gc` deletes in one transaction
@@ -142,7 +142,7 @@ class Unarchive(DocsChange):
     """Show an archived document in lists again."""
 
     name = "docs.unarchive"
-    params_cls = DocParams
+    params_cls = UnarchiveParams
     history_keys = ("id", "status")
 
     def change(self, request: Request[DocParams]) -> Outcome:

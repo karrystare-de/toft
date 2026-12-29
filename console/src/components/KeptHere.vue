@@ -3,14 +3,14 @@
 // it since, and what was sent from it and refused while the next one was typed.
 import { visible } from '../text'
 import type { Failure } from '../api'
-import type { Hid } from '../keptforms'
+import { butFor, type Lost } from '../keptforms'
 import KeyButton from './KeyButton.vue'
 import SaidWords from './SaidWords.vue'
 
 interface Aside { now: object; was: object; why: Failure | null }
 defineProps<{
   form: {
-    isTyped?: boolean; isBack?: boolean; lacks?: Hid
+    isTyped?: boolean; isBack?: boolean; lacks?: Lost
     newer?: readonly { field: string; there: unknown }[]
     asides: readonly Aside[]
     settle?: (field: string, takes: boolean) => void
@@ -44,7 +44,7 @@ function words({ now, was }: Aside): string {
 <template>
   <span v-if="form.isBack && form.isTyped" class="row tight small kept-here">
     <span v-if="told">{{ told }}</span>
-    <span v-else>Filled in as you left it{{ form.lacks ? ', but for what is typed hidden: type that again' : '' }}.</span>
+    <span v-else>Filled in as you left it{{ butFor(form.lacks?.what) }}{{ form.lacks ? ': type that again' : '' }}.</span>
     <KeyButton v-if="!drafted" alike small @press="form.startOver?.()">Start over</KeyButton>
   </span>
   <span v-for="{ field, there } in knows ? [] : form.newer ?? []" :key="field" class="row tight small changed-since" role="alert">

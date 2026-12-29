@@ -155,6 +155,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "query.search": {"text": "raw", "part": True, "wide": True},
     "query.show": {"name": "orders"},
     "query.typed": {"of": "{query}"},
+    "runs.cancellable": {},
     "runs.counts": {"all": True},
     "runs.kept": {"run_id": "{run}"},
     "runs.latest": {"operations": ["query.save"], "key": "id"},

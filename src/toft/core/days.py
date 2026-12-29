@@ -51,6 +51,7 @@ _WORDS_SAID = {
 }
 DATE_WORDS = tuple(_WORDS_SAID)
 TODAY = DATE_WORDS[0]
+IN_PATH = "{date}"  # in the name of a file or a folder: the day of the call
 _STEMS = ("@today", "@yesterday", "@month", "@last-month")
 _AGO = re.compile(r"@today-([0-9]{1,6})")
 _WORD_MAX = 30  # no date word takes more to type, blanks and all
@@ -230,7 +231,7 @@ def day_of_word(word: str, today: date) -> date | None:
 @dataclass(frozen=True, order=True)
 class Dated:
     """A date word of a run, and its day there: of the variable or the bind `name`, or, as
-    `{date}`, of the file that the step `name` reads."""
+    `{date}`, of the file that the step `name` reads or that the param `name` names."""
 
     name: str
     word: str

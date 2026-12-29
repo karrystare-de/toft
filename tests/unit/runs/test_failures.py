@@ -5,11 +5,15 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import UTC, datetime, timedelta
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
 from toft.core.ages import stamp
+from toft.core.params import Params
+from toft.core.scoped_paths import Outside, OutsidePath
 from toft.dispatch.handler import LateParams
 from toft.runs import failing
 from toft.runs.catalog import RunCatalog
@@ -273,6 +277,153 @@ def test_two_calls_of_which_history_keeps_only_the_names_of_what_they_gave_may_b
     for run_id in (first, second):
         change(home, run_id, params_json=json.dumps(record | {"params": []}))
     assert failures(s)["failures"][0]["ran_well"]["run_id"] == second
+
+
+@dataclass(frozen=True, kw_only=True)
+class Shown(Params):
+    """Those of a call that says what its caller saw, and that names a file."""
+
+    name: str = "nightly"
+    seen: int | None = field(default=None, metadata={"as_seen": True})
+    size: int | None = field(default=None, metadata={"only_how": True})
+    id: str | None = field(default=None, metadata={"revision_of": "name", "is_id": True})
+    to_name: str | None = None
+    since: str | None = field(default=None, metadata={"day_words": "today"})
+    today: str | None = None
+    file: OutsidePath | None = field(default=None, metadata={"outside": Outside()})
+
+
+@pytest.fixture
+def pair(s, home, monkeypatch) -> Callable[..., bool]:
+    """Whether a call that failed is told as one that ran well since, once the next one did."""
+    monkeypatch.setattr(Fail, "params_cls", Shown)
+
+    def told(first: dict, then: dict, **columns: tuple) -> bool:
+        for at, (operation, record) in enumerate((("probe.fail", first), ("probe.ok", then))):
+            run_id = s.dispatch(operation).run_id
+            its = {name: both[at] for name, both in columns.items()}
+            change(home, run_id, operation="probe.fail", params_json=json.dumps(record), **its)
+        return failures(s)["failures"][0]["ran_well"] is not None
+
+    return told
+
+
+@pytest.mark.parametrize("then", [{}, {"seen": None, "id": None}, {"id": "01", "seen": 4}])
+def test_what_its_caller_saw_makes_no_other_call(pair, then):
+    """A page sends the revision that it shows, a terminal none: one that was mended has another."""
+    assert pair({"name": "nightly", "seen": 3, "id": "01"}, {"name": "nightly", **then})
+
+
+def test_how_many_rows_come_at_a_time_makes_no_other_call(pair):
+    assert pair({"name": "nightly", "size": 200}, {"name": "nightly", "size": 50})
+
+
+@pytest.mark.parametrize(
+    ("first", "then", "same"),
+    [
+        (("nightly", "01"), ("nightly", "02"), False),  # renamed, and another one has the name
+        (("nightly", "01"), ("nightly_old", "01"), True),  # renamed, and run under its new name
+        (("nightly", "01"), ("weekly", None), False),
+        (("nightly", None), ("weekly", "01"), False),
+        (("nightly", None), ("nightly", "01"), True),  # a terminal's, by name alone
+    ],
+)
+def test_the_id_says_which_one_a_call_was_of_and_the_name_where_one_has_none(
+    pair, first, then, same
+):
+    assert pair(*({"name": name, "id": id_} for name, id_ in (first, then))) is same
+
+
+def test_a_call_that_is_another_one_is_so_whatever_its_caller_saw(pair):
+    assert not pair({"name": "nightly", "seen": 3}, {"name": "weekly", "seen": 3})
+
+
+def test_another_environment_makes_another_call(pair):
+    """What failed in prod is not well because it ran well in dev."""
+    call = {"name": "nightly"}
+    assert not pair(call, call, environment=("prod", "dev"))
+
+
+@pytest.mark.parametrize("both", ["prod", None])
+def test_the_same_environment_makes_the_same_call(pair, both):
+    assert pair({"name": "nightly"}, {"name": "nightly"}, environment=(both, both))
+
+
+def test_a_file_that_is_named_by_the_day_makes_another_day_s_call_another_one(pair):
+    call = {"name": "nightly", "to_name": "orders_{date}.csv"}
+    noon = datetime.now().astimezone().replace(hour=12, minute=0, second=0, microsecond=0)
+    days = tuple(stamp(noon - timedelta(days=n)) for n in (2, 1))
+    assert not pair(call, call, started_at=days)
+    assert pair(call, call, started_at=(days[0], stamp(noon - timedelta(days=2, hours=-3))))
+
+
+def test_a_call_that_has_a_day_of_its_own_names_its_file_by_that_whenever_it_runs(pair):
+    """One for a day that was missed, say, which fails and is run for that day again."""
+    day = {"to_name": "orders_{date}.csv", "since": "@yesterday", "today": "2026-12-01"}
+    days = (ago(days=2), ago(days=1))
+    assert pair(day, day, started_at=days)
+    assert not pair(day, {**day, "today": "2026-12-02"}, started_at=days)
+
+
+@pytest.mark.parametrize("target", [{"to_name": "orders_{date}.csv"}, {"to_dir": "in/{date}"}])
+@pytest.mark.parametrize(
+    ("day", "same"),
+    [
+        (lambda ran: ran.date(), True),  # for the day that was missed, as `--today` says it
+        (lambda ran: (ran + timedelta(days=1)).date(), False),
+        (lambda ran: None, False),  # none: of the day it ran on
+    ],
+)
+def test_the_day_of_a_file_is_what_the_call_says_or_else_the_day_here_it_began(
+    pair, target, day, same
+):
+    """History of before kept no day of a call without a date word."""
+    ran = datetime.now().astimezone() - timedelta(days=2)
+    given = day(ran) and day(ran).isoformat()
+    days = (stamp(ran), ago(days=1))
+    assert pair(target, {**target, "today": given}, started_at=days) is same
+
+
+def test_that_day_is_the_one_here_and_not_utc_s(pair, monkeypatch):
+    """At half past midnight east of Greenwich, UTC has the day before."""
+
+    class Here(datetime):
+        def astimezone(self, tz=None):
+            return super().astimezone(tz or timezone(timedelta(hours=7)))
+
+    monkeypatch.setattr(failing, "parse_moment", lambda *_: Here.fromisoformat(_[0]))
+    call = {"to_name": "orders_{date}.csv"}
+    early, late, before = (f"2026-12-{at}:00+00:00" for at in ("28T17:30", "29T16:30", "28T16:30"))
+    assert pair(call, call, started_at=(early, late))
+    assert not pair(call, call, started_at=(before, early))
+
+
+def test_a_run_made_again_another_day_that_names_its_file_by_that_day_did_not_do_the_first(
+    s, home, monkeypatch
+):
+    """One of an operation that has no day of its own to take along."""
+    monkeypatch.setattr(Fail, "params_cls", Shown)
+    named, plain = {"to_name": "orders_{date}.csv"}, {"to_name": "orders.csv"}
+    for record, then, well in ((named, 2, True), (named, 1, False), (plain, 1, True)):
+        first, again = (s.dispatch(name).run_id for name in ("probe.fail", "probe.ok"))
+        kept = {"operation": "probe.fail", "params_json": json.dumps(record)}
+        change(home, first, **kept, started_at=ago(days=2))
+        change(home, again, **kept, started_at=ago(days=then), rerun_of=first)
+        assert (failures(s)["failures"][0]["ran_well"] is not None) is well
+
+
+def test_a_file_whose_name_has_no_day_makes_the_same_call_the_next_day(pair):
+    call = {"name": "nightly", "to_name": "orders.csv"}
+    assert pair(call, call, started_at=(ago(days=2), ago(days=1)))
+
+
+def test_a_relative_path_may_be_another_file_the_next_time(pair, tmp_path):
+    assert not pair({"file": "orders.csv"}, {"file": "orders.csv"})
+
+
+def test_a_whole_path_is_the_same_file(pair, tmp_path):
+    whole = {"file": str(tmp_path / "orders.csv")}
+    assert pair(whole, whole)
 
 
 def test_no_kit_is_loaded_to_tell_whether_its_run_went_well_since(s, home, monkeypatch):

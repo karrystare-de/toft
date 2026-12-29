@@ -402,7 +402,7 @@ onBeforeUnmount(() => {
       <div v-if="binds.length" class="stack scratch-values">
         <b class="small">Values of {{ called }}</b>
         <div class="run-fields"><BindFields ref="fields" :level="level" :query="SCRATCH" :engine="engine" :binds="binds" :problems="problems" @kind="keep" /></div>
-        <p class="muted small">The values reach only the database: no run, error or log keeps them. They stay in this page until you leave it.</p>
+        <p class="muted small">The values reach only the database: no run, error or log keeps them, but for a date word such as <code>@yesterday</code>, which the run keeps with the day it was. They stay in this page until you leave it.</p>
       </div>
     </section>
     <p v-else-if="!unasked" class="muted">Asking what there is to run on…</p>

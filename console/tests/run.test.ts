@@ -10,7 +10,7 @@ const run = (more = {}) => ({
   started_at: '2026-12-22T14:00:00.000+00:00', finished_at: '2026-12-22T14:00:07.000+00:00',
   duration: '7s', params: { table: 'sales.orders', columns: ['id', 'amount'] },
   result: { report: { rows: 1200, runtime: 'spark' }, warnings: [], errors: [], metrics: {} },
-  artifacts: [], children: [], warnings: [], asks_for: [], ...more,
+  artifacts: [], children: [], warnings: [], asks_for: [], dates: [], ...more,
 })
 const log = (text: string | null, more = {}) => ({
   run_id: 'R', operation: 'dataset.load', live: false, log: text, start: 0, end: text?.length ?? 0,
@@ -43,6 +43,14 @@ describe('a run’s page', () => {
     expect(personal).toMatch(/daily.*Personal read-only here/s)
     expect(shownLog(page)).toContain('reading orders.csv')
     expect(document.title).toBe('dataset.load · acme · toft')
+  })
+  it('says which day each date word of its params was', async () => {
+    const params = () => page.the('section.card', 'Params').textContent
+    let page = await show({ params: { binds: { d: '@yesterday' }, today: '2026-12-22' }, dates: [{ name: 'd', word: '@yesterday', day: '2026-12-21' }] })
+    expect(params()).toContain('Its date words: @yesterday is 21 Dec 2026.')
+    await close()
+    page = await show({})
+    expect(params()).not.toContain('date words')
   })
   it('sums it up: module, tenant, where it ran and what started it', async () => {
     const said = (page: Awaited<ReturnType<typeof show>>) => Object.fromEntries(

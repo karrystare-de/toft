@@ -14,7 +14,7 @@ import KeptHere from '../../components/KeptHere.vue'
 import type { Saving } from '../../drafts'
 import { focusFrom } from '../../focus'
 import { calledBy, type Sent, useForm } from '../../forms'
-import { placeOf } from '../../keptforms'
+import { butFor, isSame, placeOf, type Unkept } from '../../keptforms'
 import { atOnce, saw, turn, useClaim } from '../../following'
 import { notActive } from '../../levels'
 import { usePoll } from '../../poll'
@@ -101,10 +101,11 @@ const others = computed(() => changeable.value.filter((field) => !shows(field)))
 // what is typed; what is typed hidden, or not kept by run history, is not kept for a reader who comes back
 const before = () => ({ ...emptyValues(props.form.fields), ...props.filled, ...made.value?.values })
 const asKept = (all: Values) => keepable(fields.value, all, dropped.value)
+const unkept = (): Record<string, Unkept> => Object.fromEntries(fields.value.filter((field) => field.secret || droppedOf(field)).map(({ secret, name }) => [name, secret ? 'hidden' : 'history']))
 /** In a dialog, a form as every other. */
 const small = props.inBox ? useForm<Values>({
   level: props.level, form: JSON.stringify(props.at), of: JSON.stringify([props.filled ?? {}, props.sent ?? {}, props.way ?? '']), name: calledBy(props.title ?? operation.value),
-  begins: before, hidden: () => fields.value.map(({ name }) => name).filter((name) => !(name in asKept({}))),
+  begins: before, unkept,
   store: props.keeps && { ...props.keeps, keep: (now) => { props.keeps?.keep(asKept(now)) } }, typesOn: props.edits, close: () => { emit('cancel') },
   first: () => box.value?.querySelector<HTMLElement>('.param :is(input:not([type=checkbox], [type=radio]), textarea)'),
 }) : null
@@ -112,7 +113,7 @@ const small = props.inBox ? useForm<Values>({
 const left = small ? null : useLeft(props.level, props.at, made.value?.saved_at)
 const kept = shallowRef<Values>(left?.now() ?? {})
 const place = left && placeOf(left.at)
-const lacks = place?.lacks() // something was typed hidden when it was left
+const lacks = place?.lacks() ?? [] // what was typed when it was left, and is not kept
 if (!small) useKept(`form ${made.value?.saved_at ?? ''}`, kept) // this visit's own: a form may be open twice
 const onPage = ref<Values>({ ...before(), ...kept.value })
 const values = small ? computed<Values>({ get: () => small.now, set: (now) => { Object.assign(small.now, now) } }) : onPage
@@ -213,7 +214,7 @@ const resting = ref(false)
 let rest: number | undefined
 onBeforeUnmount(() => {
   clearTimeout(rest)
-  place?.left(fields.value.some(({ secret, name }) => secret && values.value[name]))
+  place?.left([...new Set(Object.entries(unkept()).filter(([name]) => !isSame(values.value[name], opened[name])).map(([, why]) => why))])
 })
 /** The key of the call that is asked for: a press after an answer that got lost asks for the same
  * one, and other params, or other days of its date words, for another. */
@@ -373,7 +374,7 @@ const { failure: lost } = usePoll<Started | null>({
       <h2 v-if="!inBox">Params</h2>
       <KeptHere v-if="small" :form="small" :names="namesOf" :drafted="keeps?.isDraft" />
       <p v-if="asLeft" class="small">
-        Filled in as you left it{{ lacks ? ', but for what is typed hidden' : '' }}.
+        Filled in as you left it{{ butFor(lacks) }}{{ lacks.length ? ': type that again' : '' }}.
         <KeyButton alike small @press="startOver">{{ made ? 'As it was saved' : Object.keys(filled ?? {}).length ? 'Start over' : 'Empty the form' }}</KeyButton>
       </p>
       <p v-if="made?.added.length" class="muted small">

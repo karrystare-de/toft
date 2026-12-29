@@ -54,6 +54,7 @@ from toft.runs.log_finding import LogFind
 from toft.runs.logs import Log
 from toft.runs.makers import RunMakers
 from toft.runs.reading import (
+    CancelParams,
     Read,
     Report,
     RunParams,
@@ -180,6 +181,28 @@ class Recent(Read):
         )
 
 
+class Cancellable(Read):
+    """The runs that `runs.cancel` can stop, the newest first (what a terminal offers for it)."""
+
+    name = "runs.cancellable"
+    params_cls = Params
+    hidden = True
+
+    def run(self, cat: RunCatalog | None, p: Params) -> Report:
+        if cat is None:
+            return self.found([])
+        rows = cat.query(
+            "SELECT * FROM runs WHERE status = ? ORDER BY id DESC", (RUNNING,), row=RunRow
+        )
+        return self.found(
+            [
+                {"run_id": row.id, "operation": row.operation, "started_at": row.started_at}
+                for row in rows
+                if running_job(self.context, row) is not None or programs.waiting(row.id)
+            ]
+        )
+
+
 @dataclass(frozen=True, kw_only=True)
 class SessionFinishedParams(Params):
     session: str = field(metadata={"help": "The token of the session that was finished."})
@@ -207,10 +230,10 @@ class Cancel(TellsEnds):
     )
     module = "runs"
     safety_tier = "S1"  # it stops a call's work part way
-    params_cls = RunParams
+    params_cls = CancelParams
 
     def on_handle(self, request: Request) -> Outcome:
-        p: RunParams = request.params
+        p: CancelParams = request.params
         tenant = self.context.tenant
         if tenant.read_only:
             raise personal_read_only(tenant.name, self.name)
@@ -466,6 +489,6 @@ def _not_cancelled(row: RunRow, refused: Issue) -> HandlerError:
 
 HANDLERS: tuple[type[Handler], ...] = (
     ListRuns, CountRuns, LatestRuns, RunMakers, Touching, NamedRuns, EndedRuns, Failures, Show,
-    Recent, Log, LogFind, Cancel, Rerun, *presets.HANDLERS, SessionFinished, JobRunning,
-    JobUnbegun, JobCancelled, Gc, Doctor,
+    Recent, Cancellable, Log, LogFind, Cancel, Rerun, *presets.HANDLERS, SessionFinished,
+    JobRunning, JobUnbegun, JobCancelled, Gc, Doctor,
 )  # fmt: skip
