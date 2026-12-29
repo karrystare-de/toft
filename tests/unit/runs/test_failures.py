@@ -7,7 +7,7 @@ import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -358,6 +358,53 @@ def test_a_call_that_has_a_day_of_its_own_names_its_file_by_that_whenever_it_run
     days = (ago(days=2), ago(days=1))
     assert pair(day, day, started_at=days)
     assert not pair(day, {**day, "today": "2026-12-02"}, started_at=days)
+
+
+@pytest.mark.parametrize("target", [{"to_name": "orders_{date}.csv"}, {"to_dir": "in/{date}"}])
+@pytest.mark.parametrize(
+    ("day", "same"),
+    [
+        (lambda ran: ran.date(), True),  # for the day that was missed, as `--today` says it
+        (lambda ran: (ran + timedelta(days=1)).date(), False),
+        (lambda ran: None, False),  # none: of the day it ran on
+    ],
+)
+def test_the_day_of_a_file_is_what_the_call_says_or_else_the_day_here_it_began(
+    pair, target, day, same
+):
+    """History of before kept no day of a call without a date word."""
+    ran = datetime.now().astimezone() - timedelta(days=2)
+    given = day(ran) and day(ran).isoformat()
+    days = (stamp(ran), ago(days=1))
+    assert pair(target, {**target, "today": given}, started_at=days) is same
+
+
+def test_that_day_is_the_one_here_and_not_utc_s(pair, monkeypatch):
+    """At half past midnight east of Greenwich, UTC has the day before."""
+
+    class Here(datetime):
+        def astimezone(self, tz=None):
+            return super().astimezone(tz or timezone(timedelta(hours=7)))
+
+    monkeypatch.setattr(failing, "parse_moment", lambda *_: Here.fromisoformat(_[0]))
+    call = {"to_name": "orders_{date}.csv"}
+    early, late, before = (f"2026-12-{at}:00+00:00" for at in ("28T17:30", "29T16:30", "28T16:30"))
+    assert pair(call, call, started_at=(early, late))
+    assert not pair(call, call, started_at=(before, early))
+
+
+def test_a_run_made_again_another_day_that_names_its_file_by_that_day_did_not_do_the_first(
+    s, home, monkeypatch
+):
+    """One of an operation that has no day of its own to take along."""
+    monkeypatch.setattr(Fail, "params_cls", Shown)
+    named, plain = {"to_name": "orders_{date}.csv"}, {"to_name": "orders.csv"}
+    for record, then, well in ((named, 2, True), (named, 1, False), (plain, 1, True)):
+        first, again = (s.dispatch(name).run_id for name in ("probe.fail", "probe.ok"))
+        kept = {"operation": "probe.fail", "params_json": json.dumps(record)}
+        change(home, first, **kept, started_at=ago(days=2))
+        change(home, again, **kept, started_at=ago(days=then), rerun_of=first)
+        assert (failures(s)["failures"][0]["ran_well"] is not None) is well
 
 
 def test_a_file_whose_name_has_no_day_makes_the_same_call_the_next_day(pair):

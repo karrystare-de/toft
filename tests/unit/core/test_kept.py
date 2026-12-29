@@ -266,6 +266,21 @@ def test_a_record_says_which_day_each_of_its_date_words_was():
     ]
 
 
+def test_a_record_says_the_day_that_its_file_is_named_by():
+    @dataclass(frozen=True, kw_only=True)
+    class Written(Dated):
+        to_dir: str | None = None
+        to_name: str | None = None
+
+    record = dated() | {"to_dir": "in", "to_name": "o_{date}.csv", "on": "2026-12-24"}
+    assert [one.to_dict() for one in dates_in(Written, record)] == [
+        {"name": "to_name", "word": "{date}", "day": "2026-12-24"}
+    ]
+    assert dates_in(Written, record | {"on": None}) == []
+    assert of_no_day(Written, record)["on"] is None  # a preset's is named by the day of each run
+    assert "on" not in read_back(Written, record | {"on": None}).dropped
+
+
 @pytest.mark.parametrize(
     "more",
     [

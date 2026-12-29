@@ -2255,7 +2255,8 @@ after it.
   What the callers saw is no part of it (`as_seen`), so a pipeline or a query that was mended and run from its page
   counts. Two calls with the same id are of the same thing, and with two ids of two; where one has none, as in a
   terminal, the name decides (`is_id`). In another environment it is another call; a relative path may be another file's; a file that is
-  named by the day (`{date}`) is another one the next day, unless the call has a day of its own; and a cursor's run is
+  named by the day (`{date}`) is another one the next day, by the day that the call has, or else the one here that
+  it began on, for a re-run too; and a cursor's run is
   the call of the query that handed it its SQL *(2026-12-29, ticket 99)*. Two calls of which history keeps a value back may be two; a field that was given nothing
   (`<0 not recorded>`) keeps nothing back, so a pipeline without variables that went well the next
   day counts as mended *(2026-12-29, ticket 99)*. `runs.show` says of a run that goes on how long it
@@ -4097,7 +4098,8 @@ in `toft.dispatch` hold them *(call on the names)*.
     planned, so the grant names one exact folder: `to_dir="orders/{date}"`. The plan has one
     time, main's local time when planning started; the ticket carries it (`planned_at`), and
     the runtime fills the same folder with `planned_dir`, however long after midnight it
-    runs. `{date}` is the day that the call's date words count from, when it has one *(2026-12-29,
+    runs. `{date}` is the day that the call's date words count from, or the day of the call, and an operation
+    with a `today` keeps that day: made again another day, it makes the file of the first one *(2026-12-30,
     ticket 99)*.
   - `to_name` may also use the source file's `{name}`, `{stem}` and `{ext}`, known only at run
     time: `to_name="{stem}_{date}{ext}"`.
@@ -4361,9 +4363,10 @@ also be called on its own.
   set the level), a level the scope does not take is `CLASSIFICATION_BLOCKED` in the plan too
   *(ticket 74)*. `{time}` takes the
   plan's time (`planner.planned_at`; a test patches `planner._local_now`), and so does `{date}` of a
-  call that has no day of its own. Of one that has (its date words count from it, or its caller gave
-  `today`), `{date}` is that day: the call made again another day has the same name for the same
-  rows, and one for a missed day has that day's *(2026-12-29, ticket 99)*. One place says so, `files.named_at`. In the
+  call that has no day of its own. Of an operation with a `today`, `{date}` is that day: the one its date words
+  count from, that its caller gave, or that it was called on, which history keeps. So the call made again another
+  day has the same name for the same rows, and one for a missed day has that day's; the report and the run's page
+  say which day it is (`dates`) *(2026-12-30, ticket 99)*. One place says so, `files.named_at`. In the
   runtime, `planned_dir(params, request)` fills `to_dir` with the plan's run id and time
   (`request.planned`, from the ticket), so the handler writes under the granted folder,
   never one filled with the runtime's clock; `planned_name(params, request, source_name)`
@@ -6733,7 +6736,7 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   text with an `@` that is no word is refused, with the words there are, and `@@bob` is the text `@bob`. The
   report says which day each became (`dates`), a terminal on stderr beside the table; run history keeps the
   words and the day they count from (`today`), and no other value. A call without a word has no `today`:
-  one that failed yesterday and ran well today is told as the same call, unless `{date}` names its file.
+  one that failed yesterday and ran well today is told as the same call. One whose file `{date}` names has it.
 - **Binds** are what the SQL declares as its engine reads it (`toft.core.sql_text`, which db's
   screen reads with too): outside strings, comments and quoted names, `:name` on Oracle (in
   any case) and SQLite, `%(name)s` on PostgreSQL.

@@ -25,14 +25,13 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime
+from datetime import datetime
 from functools import cache
 
 from toft.core.ages import parse_moment, stamp
 from toft.core.kept import as_seen, holds_back, id_of
-from toft.core.params import Params, day_fields
+from toft.core.params import Params, day_fields, named_by_day
 from toft.dispatch import Dispatcher
-from toft.dispatch.files import names_day
 from toft.dispatch.handler import has_late_params
 from toft.runs.catalog import (
     RUNNING,
@@ -243,10 +242,12 @@ class _Asked:
     asks: str
     params: str
 
-    @property
-    def day(self) -> date:
-        """The day here that a file is named by, of a run that began then."""
-        return parse_moment(self.started_at, "started_at").astimezone().date()
+    def day(self, days: Sequence[str]) -> str:
+        """The day that a file of it is named by: the one it has, in one of the params `days`, or
+        else the one here that it began on (an older toft kept no other)."""
+        given = json.loads(self.params)
+        began = parse_moment(self.started_at, "started_at").astimezone().date()
+        return next((given[name] for name in days if given.get(name)), began.isoformat())
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -254,20 +255,23 @@ class _Bad:
     """A run that failed, as far as another one may be the same call. `seen`: the params that say
     what its caller saw (`as_seen`), and `id_of`, the one that says by its id which thing the call
     names, and the one with that name. `is_whole`: history has all that it was asked for; another
-    call may have the same params otherwise. `by_day`: its file is named by the day that it began
-    on, as its params say no other."""
+    call may have the same params otherwise. `by_day`: its file is named by its day, which is in one
+    of the params `days` (`_Asked.day`)."""
 
     run: _Asked
     seen: tuple[str, ...]
     id_of: tuple[str, str] | None
     is_whole: bool
     by_day: bool
+    days: tuple[str, ...]
 
     def is_done_by(self, good: _Asked) -> bool:
         """Whether `good` did what this one was to do: a re-run of it, or the same call, in the
-        same environment, and on the same day where that names its file."""
+        same environment; and either of the same day, where that names its file."""
         bad = self.run
         if good.operation != bad.operation or good.id <= bad.id:
+            return False
+        if self.by_day and good.day(self.days) != bad.day(self.days):
             return False
         if good.rerun_of == bad.id:
             return True
@@ -275,14 +279,14 @@ class _Bad:
             self.is_whole
             and (good.asks, good.environment) == (bad.asks, bad.environment)
             and self._is_given_as(good)
-            and (not self.by_day or good.day == bad.day)
         )
 
     def _is_given_as(self, good: _Asked) -> bool:
-        """Whether both have the same params, but for what their callers saw. With an id in both,
-        that says whether they are of the same thing; else its name does, as a terminal gives."""
+        """Whether both have the same params, but for what their callers saw, and a day that was
+        compared by itself. With an id in both, that says whether they are of the same thing; else
+        its name does, as a terminal gives."""
         mine, its = (json.loads(run.params) for run in (self.run, good))
-        apart = list(self.seen)
+        apart = [*self.seen, *self.days]
         if self.id_of is not None:
             id_, name = self.id_of
             has_both = None not in (mine.get(id_), its.get(id_))
@@ -310,9 +314,15 @@ def _calls(cat: RunCatalog, dispatcher: Dispatcher, ids: Sequence[str]) -> list[
         # for this, the marks in the record say it alone
         cls = classes.get(run.asks, Params)
         given = json.loads(run.params)
-        by_day = names_day(given) and not any(given.get(day) for day in day_fields(cls).values())
-        is_whole = not holds_back(cls, given)
-        return _Bad(run=run, seen=as_seen(cls), id_of=id_of(cls), is_whole=is_whole, by_day=by_day)
+        by_day = bool(named_by_day(given))
+        return _Bad(
+            run=run,
+            seen=as_seen(cls),
+            id_of=id_of(cls),
+            is_whole=not holds_back(cls, given),
+            by_day=by_day,
+            days=tuple(dict.fromkeys(day_fields(cls).values())) if by_day else (),
+        )
 
     return [call(run) for run in runs]
 
@@ -340,8 +350,8 @@ def _ran_well(cat: RunCatalog, calls: Sequence[_Bad]) -> dict[str, Report]:
 
 
 GOOD = 500  # runs read at once
-# `{given}`: a run's params without those that say what its caller saw, or an id; `{its_id}`: that
-# id (`_given`). What it finds is looked at once more (`_Bad.is_done_by`).
+# `{given}`: a run's params without what its caller saw, an id, and the day of its file; `{its_id}`:
+# that id (`_by_operation`). What it finds is looked at once more (`_Bad.is_done_by`).
 _GOOD = f"""
     WITH asked AS ({_ASKED}), bad AS MATERIALIZED (
         SELECT id, operation, asks, coalesce(environment, '') AS environment,
@@ -363,7 +373,11 @@ _GOOD = f"""
 def _good(cat: RunCatalog, calls: Sequence[_Bad], after: str) -> list[_Asked]:
     """The next good runs that may be what one of `calls` was to do."""
     ids = {call.run.asks: (call.id_of[0],) for call in calls if call.id_of is not None}
-    apart = {call.run.asks: (*call.seen, *ids.get(call.run.asks, ())) for call in calls}
+    days = {call.run.asks: call.days for call in calls if call.days}
+    apart = {
+        call.run.asks: (*call.seen, *ids.get(call.run.asks, ()), *days.get(call.run.asks, ()))
+        for call in calls
+    }
     given, names = _by_operation("json_remove(params{})", apart, "params")
     its_id, id_names = _by_operation("json_extract(params{})", ids, "NULL")
     of = json.dumps([[call.run.id, call.is_whole] for call in calls])

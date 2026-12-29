@@ -34,7 +34,7 @@ from toft.core.config import (
     type_text,
     union_members,
 )
-from toft.core.days import TODAY, date_word, run_day
+from toft.core.days import IN_PATH, TODAY, date_word, run_day
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.paths import home_hidden
 from toft.core.redact import REDACTED, is_secret_name, redact
@@ -814,7 +814,8 @@ def on_day[P: Params](params: P, day: date) -> tuple[P, frozenset[str]]:
     when they say none or `@today`; and the names of the fields that have it from here. The
     Dispatcher does so before anything else is done for a call, so all of it has one day, and run
     history keeps that day with the words. A call without a date word gets none, as nothing in it
-    counts from a day: made again tomorrow it is the same call."""
+    counts from a day: made again tomorrow it is the same call. But for one whose file is named by
+    the day (`named_by_day`): made again, it makes the file of the day that it was of."""
     given = {name: getattr(params, name) for name in day_fields(type(params)).values()}
     said = {n for n, v in given.items() if v is None or (type(v) is str and date_word(v) == TODAY)}
     counted = said - _without_words(params)
@@ -832,7 +833,8 @@ def day_of_call(params: Params) -> date | None:
 
 
 def unused_days(params: Params) -> list[str]:
-    """The days that `params` give and that change nothing, as no value of theirs is a date word."""
+    """The days that `params` give and that change nothing, as no value of theirs is a date word and
+    no file is named by the day."""
     idle = _without_words(params)
     return [name for name in sorted(idle) if getattr(params, name) is not None]
 
@@ -840,10 +842,20 @@ def unused_days(params: Params) -> list[str]:
 def _without_words(params: Params) -> set[str]:
     """The fields for a day that nothing in `params` counts from. What a call names may have date
     words of its own, as a pipeline's document has: then the field says so (`day_always`)."""
+    if named_by_day(params):
+        return set()
     always = {f.name for f in dataclasses.fields(params) if f.metadata.get("day_always")}
     days = day_fields(type(params))
     used = {day for name, day in days.items() if has_date_word(getattr(params, name))}
     return set(days.values()) - used - always
+
+
+def named_by_day(params: Params | Mapping[str, Any]) -> list[str]:
+    """Which of the names of a file and its folder that `params` give, or those that history kept of
+    a call, have its day in them (`toft.dispatch.files.named_at`)."""
+    given = params if isinstance(params, Mapping) else vars(params)
+    names = {name: given.get(name) for name in ("to_dir", "to_name")}
+    return [name for name, one in names.items() if isinstance(one, str) and IN_PATH in one]
 
 
 def has_date_word(value: Any) -> bool:

@@ -40,12 +40,13 @@ from toft.core.config import (
     required,
     union_members,
 )
-from toft.core.days import TODAY, Dated, date_word, day_of_word, run_day
+from toft.core.days import IN_PATH, TODAY, Dated, date_word, day_of_word, run_day
 from toft.core.params import (
     BIND_FIELDS,
     Params,
     date_words_in,
     day_fields,
+    named_by_day,
     sanitize,
     secret_values,
 )
@@ -193,7 +194,8 @@ def with_words(
 
 def dates_in(cls: type[Params], record: Mapping[str, Any]) -> list[Dated]:
     """Each date word that `record`, history's params of a call of `cls`, has, and the day that it
-    was there; none of a record that does not have the day of its call."""
+    was there, and so for `{date}` in the name of its file; none of a record that does not have the
+    day of its call."""
     found = []
     for name, day in day_fields(cls).items():
         try:
@@ -204,6 +206,7 @@ def dates_in(cls: type[Params], record: Mapping[str, Any]) -> list[Dated]:
             for word in map(date_word, [words] if isinstance(words, str) else words):
                 if word is not None and (its := day_of_word(word, today)) is not None:
                     found.append(Dated(key, word, its.isoformat()))
+        found += [Dated(one, IN_PATH, today.isoformat()) for one in named_by_day(record)]
     return found
 
 

@@ -939,14 +939,6 @@ def named_at(params: Params, at: datetime) -> datetime:
     return at if day is None else datetime.combine(day, at.timetz())
 
 
-def names_day(params: Params | Mapping[str, Any]) -> bool:
-    """Whether a file or a folder of a call with `params`, or with those that history kept of it, is
-    named by its day (`named_at`)."""
-    given = params if isinstance(params, Mapping) else vars(params)
-    templates = (given.get(name) for name in ("to_dir", "to_name"))
-    return any(isinstance(one, str) and "{date}" in one for one in templates)
-
-
 def fill_dir_template(to_dir: str, *, run_id: str, now: datetime) -> str:
     """`to_dir` with `{date}` (YYYY-MM-DD), `{time}` (HHMMSS) and `{run_id}` filled in."""
     return _fill(to_dir, _when(now, run_id), "to_dir")
@@ -1330,7 +1322,6 @@ __all__ = [
     "is_pattern",
     "options_for_writing",
     "named_at",
-    "names_day",
     "own_name",
     "path_in_folder",
     "planned_dir",

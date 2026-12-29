@@ -533,7 +533,7 @@ OF_NOW = {"sql": "SELECT 'x' AS day"}  # no date word: its rows are those of now
         (OF_DAY, None, ["2026-12-31", "2026-12-31"], "2026-12-30"),
         (OF_DAY, "2026-12-20", ["2026-12-20", "2026-12-20"], "2026-12-19"),
         (OF_NOW, "2026-12-20", ["2026-12-20", "2026-12-20"], "x"),  # the name alone uses the day
-        (OF_NOW, None, ["2026-12-31", "2027-01-01"], "x"),
+        (OF_NOW, None, ["2026-12-31", "2026-12-31"], "x"),  # so the day that was missed has its own
     ],
 )
 @pytest.mark.parametrize("target", [{"to_name": "o_{date}.csv"},
@@ -548,10 +548,34 @@ def test_a_file_is_named_by_the_day_of_the_call(
     into = str(PurePosixPath(target.get("to_dir", ""), target["to_name"]))
     for res, day in zip((done, again), names, strict=True):
         assert [w.code for w in ok(res).warnings] == []
+        (said,) = [one for one in res.report["dates"] if one["word"] == "{date}"]
+        assert said == {"name": next(iter(target)), "word": "{date}", "day": day}
         path = into.format(date=day, time="120304")
         (row,) = res.report["files"]
         assert str(PurePosixPath(row["to_dir"], row["to_name"])) == path
         assert (exports() / path).read_text("utf-8").split() == ['"day"', f'"{says}"']
+
+
+def test_a_failure_of_a_day_s_file_is_mended_by_that_day_s_and_no_other(s, local, out, on, app_db):
+    given = {"profile": local, "to_scope": out, "sql": "SELECT id FROM later", **DAILY}
+    given["to_name"] = "o_{date}.csv"
+
+    def mended() -> list[str | None]:
+        said = s.read("runs.failures", since="2020-01-01T00:00:00+00:00").report["failures"]
+        return [one["ran_well"] and one["ran_well"]["run_id"] for one in said]
+
+    first = download(s, **given)
+    assert not first.ok
+    with sqlite3.connect(app_db) as conn:
+        conn.execute("CREATE TABLE later (id INTEGER)")
+    conn.close()
+    on(date(2027, 1, 1))
+    ok(download(s, **given))  # the file of now
+    assert mended() == [None]
+    by_day = ok(download(s, **given, today="2026-12-31"))
+    assert mended() == [by_day.run_id]
+    again = ok(s.dispatch("runs.rerun", run_id=first.run_id, confirm=True))
+    assert [f["to_name"] for f in again.report["files"]] == ["o_2026-12-31.csv"]
 
 
 def test_a_day_that_neither_a_word_nor_the_file_s_name_uses_is_said(s, local, out, on):

@@ -1324,9 +1324,9 @@ a ticket.
 id and time (`planned_at`, main's local time): in the runtime, `planned_dir(params,
 request)`, `planned_name(params, request, source_name)` and `planned_path(...)` fill them the
 same way from `request.planned`, so a folder planned just before midnight is the one written
-after it. Of a call that has a day of its own, which its date words count from (`day_words`), or which
-its caller gave, `{date}` is that day (`files.named_at`): made again another day it names the same
-file, as it reads the same rows. An operation that fills a template itself asks `named_at` too. Outside a planned call they are `NOT_PLANNED`.
+after it. Of an operation that has a param for its day (`day_words`), `{date}` is that day (`files.named_at`):
+the one its date words count from, that its caller gave, or that it was called on. History keeps it, so the
+call made again another day names the same file. An operation that fills a template itself asks `named_at` too. Outside a planned call they are `NOT_PLANNED`.
 
 **Names from a source** (a remote file's, an attachment's) are untrusted: `safe_name(raw)`
 keeps the last segment and replaces what Windows forbids with `_` (`../../etc/passwd` gives

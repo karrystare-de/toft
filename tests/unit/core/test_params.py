@@ -29,6 +29,7 @@ from toft.core.params import (
     global_flag_clashes,
     is_option_block,
     list_type,
+    named_by_day,
     nested_too_deep,
     on_day,
     pairs_type,
@@ -1303,6 +1304,25 @@ def test_a_call_with_a_date_word_has_the_day_it_is_made_on(values, given):
 def test_a_call_without_one_has_no_day_and_is_the_same_call_tomorrow(values, given):
     params, days = on_day(Counted(values=values, on=given), THAT_DAY)
     assert params == Counted(values=values) and not days and unused_days(params) == []
+
+
+@dataclass(frozen=True, kw_only=True)
+class Written(Counted):
+    """Such a call that writes a file."""
+
+    to_dir: str | None = None
+    to_name: str | None = None
+
+
+@pytest.mark.parametrize("target", [{"to_name": "o_{date}.csv"}, {"to_dir": "in/{date}"}])
+def test_a_call_whose_file_is_named_by_the_day_has_one_and_uses_it(target):
+    """So the call made again another day makes that day's file and not another one."""
+    params, days = on_day(Written(**target), THAT_DAY)
+    assert params.on == "2026-12-29" and days == {"on"}
+    assert unused_days(Written(on="2026-02-02", **target)) == []
+    assert named_by_day(params) == named_by_day(target) == list(target)
+    plain = Written(to_dir="in", to_name="o_{time}.csv")
+    assert on_day(plain, THAT_DAY)[0].on is None and named_by_day(plain) == []
 
 
 def test_a_day_that_was_given_stays_and_is_told_when_nothing_counts_from_it():

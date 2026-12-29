@@ -31,6 +31,7 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
 from toft.core.days import (
+    IN_PATH,
     IT_SELF,
     TODAY,
     Dated,
@@ -52,7 +53,6 @@ from toft_pipeline.ops import OPS, Op
 if TYPE_CHECKING:
     from toft_pipeline.document import PipelineDocument, Step
 
-IN_PATH = "{date}"  # as `to_dir` and `to_name` have it, for the day of the run
 _BRACES = re.compile(r"\{(date|time|run_id)\}")  # what the name of a file that is written may have
 # the same in the path of one that is read: with braces of its own around it, it is those letters
 _IN_PATH = re.compile(rf"\{{{_BRACES.pattern}\}}|{_BRACES.pattern}")

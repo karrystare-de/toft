@@ -445,6 +445,23 @@ def test_a_runs_page_says_which_day_a_date_word_of_its_binds_was(page, clock, tm
     assert page.get(f"{ACME}runs/{done.run_id}").json()["dates"] == []
 
 
+def test_a_runs_page_says_the_day_that_its_file_is_named_by(page, clock, tmp_path):
+    """Made again another day, it makes that day's file: so its page says whose it is."""
+    path = tmp_path / "erp.db"
+    sqlite3.connect(path).close()
+    with inline_session("acme") as s:
+        add_profile(s, "erp", "sqlite", settings={"path": str(path)})
+        ok(s.dispatch("storage.create", scope="raw"))
+        into = {"to_scope": "raw", "to_name": "o_{date}.csv", "format": "csv"}
+        done = ok(s.dispatch("db.download", profile="erp", sql="SELECT 1 AS n", **into))
+    clock(6)
+    said = page.get(f"{ACME}runs/{done.run_id}").json()
+    assert said["dates"] == [{"name": "to_name", "word": "{date}", "day": day(3)}]
+    begun = page.post(f"{ACME}runs/{done.run_id}/rerun", {"once": new_id(), "params": {}})
+    again = ended(page, begun.json()["started"])
+    assert page.get(f"{ACME}runs/{again['run_id']}").json()["dates"] == said["dates"]
+
+
 def test_a_pipelines_run_says_the_day_of_a_word_it_was_given(page, clock):
     run = first(page, vars=["day=@yesterday"])
     clock(6)
