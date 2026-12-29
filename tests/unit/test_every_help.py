@@ -46,13 +46,20 @@ def test_a_thing_of_personals_is_offered_only_where_it_is_not_changed():
     assert {one for one in offered if one[0] not in reads} == set(TAKES_PERSONALS)
 
 
+def written(value: object) -> set[str]:
+    """How a help may write a param's default."""
+    if isinstance(value, bool):
+        return {str(value), str(value).lower(), "yes" if value else "no"}
+    return {str(value), f"{value:,}"} if isinstance(value, int) else {str(value)}
+
+
 def test_a_default_that_a_help_names_is_the_params_own():
     said = [
         f"{name}.{f.name}: {f.help}"
         for name, f in texts()
         if f.default not in (None, "", (), {})
         for value in re.findall(r"\(default:? (\S+?)\)", f.help)
-        if value != str(f.default)
+        if value.strip("`") not in written(f.default)
     ]
     assert said == []
 
