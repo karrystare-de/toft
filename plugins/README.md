@@ -464,7 +464,8 @@ def list_files(profile, secret, context, transport):
   commands on a tenant, as a person types them), `answer_prompts`, `refused_imports` (a missing
   driver), `RemoteBox` (a plugin with files to download), `FakeServer` (what a plugin's HTTP
   requests reach, with no network), `killed_mid_job` with `finish_left_jobs` (a job that
-  outlives its kernel, for an operation whose job writes files), and `Made` (a home that takes
+  outlives its kernel, for an operation whose job writes files), `start_kernel` (a real kernel, once
+  more when another program took its port), and `Made` (a home that takes
   long to make, made once for the test worker and copied for each test: `lakes_home` in
   `plugins/pipeline/tests/conftest.py` is an example).
 - Run one plugin's tests with `uv run pytest plugins/<name>`. Set up the workspace first with

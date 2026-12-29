@@ -13,7 +13,8 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from jupyter_client.manager import KernelManager, start_new_kernel
+
+from toft.testing import start_kernel
 
 from .conftest import ok
 
@@ -41,8 +42,7 @@ def typed(cells: list[str], variables: dict[str, str], answer: str = "") -> str:
     def shows(message: dict) -> None:
         said.append(message["content"].get("text", ""))
 
-    manager: KernelManager
-    manager, client = start_new_kernel(env={**os.environ, **variables})
+    manager, client = start_kernel(env={**os.environ, **variables})
 
     def answers(question: dict) -> None:
         client.input(answer)

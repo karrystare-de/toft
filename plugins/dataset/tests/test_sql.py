@@ -27,7 +27,6 @@ from typing import Any
 import deltalake
 import pyarrow as pa
 import pytest
-from jupyter_client.manager import start_new_kernel
 
 import toft_dataset
 from toft.contracts import Status
@@ -37,7 +36,7 @@ from toft.core.sql import sandbox_statements
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import FetchConfig, Handler, ModuleSpec, Outcome, Planner, Request, Returns
 from toft.dispatch.values import temp_scope
-from toft.testing import folder_link, inline_session, plan_of
+from toft.testing import folder_link, inline_session, plan_of, start_kernel
 from toft_dataset import handlers
 
 from .conftest import (
@@ -701,7 +700,7 @@ def test_a_cell_of_a_notebook_reads_the_lakes_and_draws_nothing(main, tmp_path, 
         f"rows = s.dataset.fetch_all(sql={bar!r}).to_pylist()",
         "assert rows == [{'bar': False, 'n': 2}], rows",
     ]
-    manager, client = start_new_kernel(cwd=str(tmp_path))
+    manager, client = start_kernel(cwd=str(tmp_path))
     try:
         for cell in cells:
             said = client.execute_interactive(cell, timeout=60, output_hook=lambda _: None)

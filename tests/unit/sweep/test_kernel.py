@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from jupyter_client.manager import start_new_kernel
+
+from toft.testing import start_kernel
 
 from .calls import PASSPHRASE, shown
 from .in_a_kernel import MORE
@@ -32,7 +33,7 @@ def cell(level, tmp_path, monkeypatch) -> Iterator[Cell]:
         monkeypatch.setenv(name, str(tmp_path / name.lower()))
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join([str(ROOT), os.environ.get("PYTHONPATH", "")]))
     (tmp_path / "level").write_bytes(pickle.dumps(level))
-    manager, client = start_new_kernel(cwd=str(tmp_path))
+    manager, client = start_kernel(cwd=str(tmp_path))
 
     def run(source: str) -> dict[str, Any]:
         seen: dict[str, Any] = {"said": ""}
