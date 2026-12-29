@@ -19,7 +19,11 @@ import { askBeforeLosing } from './unsaved'
 export interface Sent {
   /** Whether the form still shows it: neither left, nor gone on to the next one. */
   isHere: () => boolean
+  /** Once it is answered, where what was typed is when it was not done. */
+  where?: 'here' | 'kept' | 'gone'
 }
+/** What a refusal says of a form that was left: `where` is `kept`. */
+export const KEPT = 'What you typed is there when you open the form again.'
 /** How a notice says that it was not done, once the form shows something else: `“Plan”` was not `added`. */
 export interface NotDone { what: string; done: string; not?: string }
 /** What came of one: whether it was done, or why not. False: a notice says why already. */
@@ -88,19 +92,25 @@ export function useSending<Typed>({ typed, empty, back, done, typesOn, first }: 
     const [one, was, at] = [Symbol(), typed(), document.activeElement]
     going.value = one
     refused.value = null
+    const picked = at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement ? [at.selectionStart, at.selectionEnd] as const : null
     const isHere = () => !left && going.value === one
+    const told: Sent = { isHere }
     const field = toNext()
-    const came = await inTurn(() => work({ isHere })).catch(failureOf)
+    const came = await inTurn(() => work(told)).catch(failureOf)
     const why = typeof came === 'boolean' ? null : came
     if (isHere()) {
       going.value = null
       if (came === true) return done(was)
       refused.value = why
+      told.where = 'here'
       await nextTick()
-      if (field && document.activeElement === field && at instanceof HTMLElement && at.isConnected) at.focus()
+      if (why && field && document.activeElement === field && at instanceof HTMLElement && at.isConnected) {
+        at.focus()
+        if (picked && picked[0] !== null) (at as HTMLInputElement).setSelectionRange(...picked)
+      }
     } else if (came !== true) {
-      const where = back(was, why)
-      const again = where === 'kept' ? 'What you typed is there when you open the form again.' : ''
+      const where = told.where = back(was, why)
+      const again = where === 'kept' ? KEPT : ''
       if (why && where !== 'here') tellNotDone({ ...why, message: why.message, hint: [why.hint, again].filter(Boolean).join(' ') }, what, did, not)
     }
     return false
@@ -110,6 +120,17 @@ export function useSending<Typed>({ typed, empty, back, done, typesOn, first }: 
 
 // -- what is typed, for who comes back -------------------------------------------------------------------
 
+/** Where a form keeps what is typed in it as it is typed, when that is not here. */
+export interface Store<T = Record<string, unknown>> {
+  now: () => Partial<T>
+  keep: (values: T) => void
+  drop: () => void
+  /** It is a draft on the server: closing the form keeps it, and only Discard throws it away, with Undo. */
+  isDraft?: boolean
+  /** What is typed was started: run history has it. It stays for who comes back, until what this gives is
+   * called, once it ended well. */
+  sent?: () => () => void
+}
 export interface FormOf<T extends object> {
   /** The level it is of, and which form it is: `documents.new`. */
   level: string | null
@@ -121,11 +142,12 @@ export interface FormOf<T extends object> {
   /** What its fields say while nothing is typed: of a change, what there is now. */
   begins: () => T
   /** Those that are typed hidden. */
-  hidden?: readonly (keyof T & string)[]
+  hidden?: readonly string[] | (() => readonly string[])
   /** Those that are fields by their names themselves, as the settings of a profile. */
   groups?: readonly (keyof T & string)[]
   /** It changes the text of one thing: what is typed while it is sent goes on from that. */
   typesOn?: boolean
+  store?: Store<T>
   /** It can go: what it was sent for is done. */
   close: () => void
   first?: () => HTMLElement | null | undefined
@@ -150,7 +172,7 @@ function set(key: string, { kept, aside }: Place): void {
 
 export type Form<T extends object = Record<string, unknown>> = ReturnType<typeof useForm<T>>
 /** The fields of a form, with what was typed in them when it was left (above). */
-export function useForm<T extends object>({ level, form, of, name, begins, hidden = [], groups = [], typesOn, close, first }: FormOf<T>) {
+export function useForm<T extends object>({ level, form, of, name, begins, hidden: isHid = [], groups = [], typesOn, store, close, first }: FormOf<T>) {
   const key = JSON.stringify([level, form, of])
   const at = () => places.get(key) ?? NOTHING
   const was = shallowRef<T>(copy(begins()))
@@ -169,6 +191,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
     const its = isGroup(group) ? (all as Fields)[group] as Fields : all as Fields
     its[isGroup(group) ? part : field] = copy(value ?? '')
   }
+  const hidden = () => (typeof isHid === 'function' ? isHid() : isHid)
   const isTouched = (field: string) => !isSame(valueIn(now, field), valueIn(was.value, field))
   const isTyped = computed(() => namesIn(now, was.value).some(isTouched))
   const isBack = ref(false) // it shows what was typed before it was opened
@@ -179,7 +202,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
   const sending = useSending<Kept<T>>({
     typed() {
       sent = { now: copy(now), there: copy(begins()) }
-      return { now: copy(now), was: copy(was.value), why: null, hid: hidden.some(isTouched) }
+      return { now: copy(now), was: copy(was.value), why: null, hid: hidden().some(isTouched) }
     },
     empty: () => put(null),
     back(one, why) {
@@ -187,19 +210,23 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
       if (!again) return 'gone'
       if (typesOn && at().kept) return 'kept' // it was typed on before it was left: that has this too
       const free = open.get(key)?.findLast((other) => other.isFree())
+      const isAlone = !open.get(key)?.length && !at().kept && !Object.keys(store?.now() ?? {}).length
       if (free) free.put(again)
-      else if (!open.get(key)?.length && !at().kept) set(key, { ...at(), kept: again })
-      else set(key, { ...at(), aside: [...at().aside, again] })
+      else if (!isAlone) set(key, { ...at(), aside: [...at().aside, again] })
+      else if (store) store.keep(again.now)
+      else set(key, { ...at(), kept: again })
       return free ? 'here' : 'kept'
     },
     done(one) {
-      if (typesOn && !isSame(now, one.now)) {
+      if (typesOn && !store && !isSame(now, one.now)) {
         was.value = isSame(begins(), sent?.there) ? one.now : copy(begins()) // it is saved: the page may say so already
         return false
       }
-      put(null)
       const [next, ...others] = at().aside
       if (!next) {
+        if (!store) put(null)
+        store?.sent?.()
+        isOver = true
         close()
         return true
       }
@@ -211,10 +238,11 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
     first,
   })
   const { refused, going } = sending
+  let isOver = false // what it shows was sent and done
 
   /** `one` without what is hidden; null when that was all. */
   function shown(one: Kept<T>): Kept<T> | null {
-    const bare = { ...one, now: { ...one.now, ...Object.fromEntries(hidden.map((field) => [field, one.was[field]])) } }
+    const bare = { ...one, now: { ...one.now, ...Object.fromEntries(hidden().map((field) => [field, (one.was as Fields)[field]])) } }
     return isSame(bare.now, bare.was) ? null : bare
   }
   /** Have the form say `one`, or what it begins with. */
@@ -271,29 +299,80 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
   // -- opened, and left
   const mine: Open = { isFree: () => !isTyped.value && !going.value, put: (one) => { put(one as Kept<T>) } }
   open.set(key, [...open.get(key) ?? [], mine])
-  const { kept, aside } = at()
+  const stored = store?.now() ?? {}
+  if (store && Object.keys(stored).length) put({ now: { ...begins(), ...stored }, was: begins(), why: null, hid: hidden().length > 0 })
+  if (store) {
+    watch(now, () => {
+      isOver = false
+      if (isTyped.value) store.keep(shown({ now: copy(now), was: was.value, why: null, hid: false })?.now ?? copy(was.value))
+      else store.drop()
+    }, { deep: true })
+  }
+  const { kept, aside } = isBack.value ? NOTHING : at()
   const [last, ...others] = kept ? [kept, ...aside] : aside
   if (last) {
     set(key, { kept: null, aside: others }) // it is in one place at a time: here, until this is left
     put(last as Kept<T>)
   }
-  watch(isTyped, (is) => { typedNow[is ? 'add' : 'delete'](mine) }, { immediate: true, flush: 'sync' })
+  if (!store) watch(isTyped, (is) => { typedNow[is ? 'add' : 'delete'](mine) }, { immediate: true, flush: 'sync' })
   onMounted(() => { if (last) sending.toFirst() })
   onBeforeUnmount(() => {
     open.set(key, (open.get(key) ?? []).filter((one) => one !== mine))
     typedNow.delete(mine)
     const isOn = going.value && !isSame(now, sent?.now)
-    if (!isTyped.value || (going.value && !isOn)) return // one that is on its way is back here when it is refused
-    const hid = hidden.some(isTouched)
+    if (!isTyped.value || isOver || store?.isDraft || (going.value && !isOn)) return // one that is on its way is back here when it is refused
+    const hid = hidden().some(isTouched)
     const one = shown({ now: copy(now), was: isOn && sent ? sent.now : was.value, why: refused.value, hid })
     if (!one) return tell(`What you typed hidden for ${name} is not kept.`)
     const there = at()
-    set(key, there.kept ? { ...there, aside: [...there.aside, one] } : { ...there, kept: one }) // it was open twice
-    const act = { label: 'Discard', run: () => { set(key, { ...at(), kept: at().kept === one ? null : at().kept }) } }
+    if (!store) set(key, there.kept ? { ...there, aside: [...there.aside, one] } : { ...there, kept: one }) // it was open twice
+    const act = { label: 'Discard', run: () => { if (store) store.drop(); else set(key, { ...at(), kept: at().kept === one ? null : at().kept }) } }
     if (!notice.value?.failed) tell(`What you typed for ${name} is kept, and not saved. Open it again to go on.`, { act })
   })
   return proxyRefs({ now, was, turn, isTyped, isBack, lacks, newer, settle, forget, startOver, asides, takeUp, throwAway, ...sending })
 }
+/** How a form is sent whose draft the server keeps, of the one `form` that a level has: `text` is what is
+ * typed (null: nothing) and `type` has it say something else. */
+export function useDrafted<T extends object>({ level, form, text, type, typesOn, close, first }: Pick<FormOf<T>, 'level' | 'form' | 'typesOn' | 'close' | 'first'> & { text: () => T | null; type: (text: T | null) => void }) {
+  const key = JSON.stringify([level, form])
+  const at = () => places.get(key) ?? NOTHING
+  const asides = computed(() => at().aside as Kept<T>[])
+  const sending = useSending<T | null>({
+    typed: () => copy(text()), typesOn, first,
+    empty: () => type(null),
+    back(sent, why) {
+      if (!sent) return 'gone'
+      const one: Kept<T> = { now: sent, was: {} as T, why, hid: false }
+      const its = open.get(key)?.at(-1)
+      if (its?.isFree()) its.put(one)
+      else if (text()) set(key, { ...at(), aside: [...at().aside, one] }) // the next one is the draft by now
+      else type(sent)
+      return its?.isFree() ? 'here' : 'kept'
+    },
+    done() {
+      const [next] = asides.value
+      if (next) takeUp(next)
+      else close()
+      return !next
+    },
+  })
+  const mine: Open = { isFree: () => !text() && !sending.going.value, put(one) {
+    type(one.now as T)
+    sending.refused.value = one.why
+  } }
+  open.set(key, [...open.get(key) ?? [], mine])
+  onBeforeUnmount(() => { open.set(key, (open.get(key) ?? []).filter((one) => one !== mine)) })
+  function takeUp(one: Kept<T>): void {
+    const now = copy(text())
+    set(key, { ...at(), aside: at().aside.flatMap((other) => (other !== one ? [other] : now ? [{ now, was: {}, why: sending.refused.value, hid: false }] : [])) })
+    mine.put(one)
+    sending.toFirst()
+  }
+  const throwAway = (one: Kept<T>): void => set(key, { ...at(), aside: at().aside.filter((other) => other !== one) })
+  return proxyRefs({ ...sending, asides, takeUp, throwAway })
+}
+/** How a sentence calls the form that says `title`. */
+export const calledBy = (title: string): string => (/^New\b/.test(title) ? `a ${title.charAt(0).toLowerCase()}${title.slice(1)}` : `“${title}”`)
 
 /** For a test: a page that starts anew has none. */
 export function forgetForms(): void {

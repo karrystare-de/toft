@@ -11,6 +11,7 @@ defineProps<{ tags: ReturnType<typeof useTags> }>()
     <div class="choices-name">Tags</div>
     <div class="row tight">
       <KeyButton v-for="tag in tags.chips.value" :key="tag" alike look="chip" small :on="tags.on.value.includes(tag)" @press="tags.toggle(tag)">#{{ visible(tag) }}</KeyButton>
+      <KeyButton v-if="tags.more.value > 0" alike small :on="tags.whole.value" @press="tags.turn">{{ tags.whole.value ? 'Fewer tags' : `${tags.more.value.toLocaleString('en')} more` }}<span v-if="!tags.whole.value" class="hidden"> tags</span></KeyButton>
     </div>
   </div>
 </template>

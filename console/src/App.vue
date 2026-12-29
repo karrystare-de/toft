@@ -26,7 +26,7 @@ import CaptureBox from './screens/inbox/CaptureBox.vue'
 import { boxOf, capturing, type Capturing, goesOn, readTyped } from './screens/inbox/capturing'
 import { labs } from './screens/notebooks/frames'
 import { LabFrames } from './screens/notebooks/load'
-import { LEFT } from './screens/search/left'
+import { keepsLeft, LEFT } from './screens/search/left'
 import AsLeft from './shell/AsLeft.vue'
 import GoTo from './shell/GoTo.vue'
 import KeysHelp from './shell/KeysHelp.vue'
@@ -56,7 +56,7 @@ const main = useTemplateRef('main')
 const mainRows = useTemplateRef('mainRows')
 const side = useTemplateRef('side')
 const help = useTemplateRef('help')
-provide(LEFT, new Map())
+provide(LEFT, keepsLeft())
 guardDrops()
 useOneLines()
 useTips()

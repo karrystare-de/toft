@@ -91,7 +91,9 @@ const kept: Left = {
   now: () => Object.fromEntries(Object.entries(ofForm(true)).filter(([name]) => !(name in filled.value))),
   keep: (values) => all.keep({ ...all.now(), ...typedOnly(values) }),
   drop: () => all.keep(ofForm(false)),
+  sent: all.sent,
 }
+const starts = (id: string) => { emit('started', id, rev.value); return { came: true } }
 const dryRun = () => ({ ...(day.value ? { today: day.value } : {}), ...(props.dry ? { dry_run: true } : {}) })
 /** By its id the server refuses to run another pipeline that has the name by now. */
 const sends = (typed: Record<string, unknown>) =>
@@ -115,7 +117,7 @@ const asCommand = (typed: Record<string, unknown>) =>
     <p v-if="going && !dry" class="small" role="alert"><b>A run of it goes on now.</b> This one would write beside it.</p>
     <RunForm
       v-if="pipeline && form && day !== undefined" :level="level" :form="form" :at="['commands', 'pipeline.run', 'start']" :keeps="kept" :filled="filled" :shown="names" :sends="sends"
-      :wrong-in="(typed) => (pipeline ? wrongIn(pipeline, typed) : [])" :placed="placed" :does="dry ? 'Start the dry run' : 'Run'" in-box @started="emit('started', $event, rev)" @cancel="emit('cancel')"
+      :wrong-in="(typed) => (pipeline ? wrongIn(pipeline, typed) : [])" :placed="placed" :does="dry ? 'Start the dry run' : 'Run'" in-box :title="title" :starts="starts" @cancel="emit('cancel')"
     >
       <template #command="{ typed, show }">
         <p class="muted small">{{ form.fields.length ? 'A field left empty has the document’s own value. ' : '' }}Values are used and never recorded: neither run history nor a log has one, but for a date word and its day.</p>

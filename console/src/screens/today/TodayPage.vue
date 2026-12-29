@@ -140,7 +140,6 @@ const about = shallowRef<{ type: About['type']; name: string; task?: Task } | nu
 const isGoing = (name: string) => !!parts.running.is?.runs.some((run) => run.operation === 'pipeline.run' && run.about === name)
 function started(id: string): void {
   const of = about.value
-  about.value = null
   if (of) void sayEnd(level, id, of, { router, finish: finishLater, went: () => void ask('running', 'tasks', 'pipelines', 'failures') })
 }
 const { of: rerun, busy, start: again, done: rerunDone } = useRerun()

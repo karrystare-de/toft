@@ -58,7 +58,7 @@ const making = ref(false)
     <StorageHead :level="level" :storage="storage" :doctor="doctor">
       <KeyButton act="add" look="main" :unavailable="notActive(level)" @press="making = true"><ShapeIcon shape="plus" />New scope</KeyButton>
     </StorageHead>
-    <CallBox v-if="making" :level="level" operation="storage.create" :filled="{}" stays :then="touch" @done="making = false" />
+    <CallBox v-if="making" :level="level" operation="storage.create" title="New scope" :filled="{}" stays :then="touch" @done="making = false" />
     <div class="row">
       <label class="field grow">
         <ShapeIcon shape="search" />

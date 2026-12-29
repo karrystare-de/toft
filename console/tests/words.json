@@ -71,6 +71,12 @@
   ["a b", "-", false],
   ["a - b", "- –", false],
   ["🚀 launch", "🚀", true],
-  ["launch", "\u0301", true]
+  ["launch", "\u0301", true],
+  ["orders lake", "#lake", true],
+  ["orders #lake", "lake #orders", true],
+  ["orders", "#lake", false],
+  ["c# notes", "C#", true],
+  ["c notes", "C#", false],
+  ["orders", "#", false]
  ]
 }

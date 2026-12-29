@@ -4,7 +4,9 @@
 import { onBeforeUnmount, ref, shallowRef, useId } from 'vue'
 import type { Failure } from '../../api'
 import SaidWords from '../../components/SaidWords.vue'
-import { tellFailure } from '../../notices'
+import { tellNotDone } from '../../notices'
+import { visible } from '../../text'
+import { askBeforeLosing } from '../../unsaved'
 
 const props = defineProps<{
   label: string; value: string; placeholder: string; fixed: string | null; short?: boolean; maxlength?: number
@@ -12,6 +14,7 @@ const props = defineProps<{
   keep: (text: string, refused: (failure: Failure) => void) => Promise<boolean>
 }>()
 const typed = ref<string | null>(null) // null: it shows what there is
+askBeforeLosing(() => typed.value !== null && typed.value.trim() !== props.value)
 const why = shallowRef<Failure | null>(null)
 const id = useId()
 let asked: string | null = null // it is being kept, or was refused: not to be asked for again
@@ -31,7 +34,7 @@ async function send(): Promise<void> {
   if (text.trim() === props.value) return putBack()
   asked = text
   const done = await props.keep(text.trim(), (failure) => {
-    if (left) tellFailure(failure) // nobody sees the field any more
+    if (left) tellNotDone(failure, `“${visible(text)}”`, 'kept') // nobody sees the field any more
     else if (typed.value === text) why.value = failure
   })
   if (done && typed.value === text) putBack()

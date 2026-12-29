@@ -195,7 +195,6 @@ const rowsRead = computed(() => {
 })
 function started(id: string, rev: number): void {
   const dry = form.value === 'dry'
-  form.value = null
   begin(id, dry, rev)
   tell(`Started ${dry ? 'a dry run' : 'a run'} of ${props.name}.`)
   void pick({ tab: '', run: '', rev: '', step: '' })

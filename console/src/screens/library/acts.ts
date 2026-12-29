@@ -2,6 +2,7 @@
 import { computed, ref, shallowRef } from 'vue'
 import { type Failure, inLevel, post } from '../../api'
 import { useChanges } from '../../changes'
+import { askBeforeLosing } from '../../unsaved'
 import { useDocumentChanges } from '../documents/changes'
 import { bareOf, briefly, counted, type LibraryFile, type Plan, type PlacedUse } from './shapes'
 
@@ -80,6 +81,7 @@ export function useLeft(was: () => string, keep: (text: string) => Promise<boole
   const typed = ref<string | null>(null)
   const text = computed({ get: () => typed.value ?? was(), set: (now) => { typed.value = now } })
   const dirty = computed(() => typed.value !== null && typed.value.trim() !== was())
+  askBeforeLosing(() => dirty.value)
   async function leave(): Promise<void> {
     const now = typed.value?.trim()
     if (now !== undefined && now !== was() && !await keep(now)) return

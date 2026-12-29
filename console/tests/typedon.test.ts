@@ -176,6 +176,12 @@ describe('a field that is gone', () => {
     if (when === 'before its form closes') await page.press('A', box())
     await later(3000)
     await saved.come()
+    if (when === 'before its form closes') { // it is the next one's
+      await vi.waitFor(async () => { await settled(); expect(page.the('.notice', '').textContent).toContain('Saved trip as rev 1') })
+      expect([at(), page.all<HTMLInputElement>('dialog input')[0]?.value, page.all('dialog').length]).toEqual(['/l/acme/queries', '', 1])
+      expect(document.activeElement).toBe(page.all('dialog input')[0])
+      return
+    }
     await vi.waitFor(async () => { await settled(); expect(page.all('dialog')).toEqual([]) })
     await goesNowhere(page, at())
     await thenGoes(page)

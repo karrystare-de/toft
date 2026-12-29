@@ -9,16 +9,18 @@ import SaidWords from './SaidWords.vue'
 interface Aside { now: object; was: object; why: Failure | null }
 defineProps<{
   form: {
-    isTyped: boolean; isBack: boolean; lacks: boolean
-    newer: readonly { field: string; there: unknown }[]
+    isTyped?: boolean; isBack?: boolean; lacks?: boolean
+    newer?: readonly { field: string; there: unknown }[]
     asides: readonly Aside[]
-    settle: (field: string, takes: boolean) => void
-    startOver: () => void
+    settle?: (field: string, takes: boolean) => void
+    startOver?: () => void
     takeUp: (one: never) => void
     throwAway: (one: never) => void
   }
   /** What each field is called in a sentence: `title`. None: as it is called in the form. */
   names?: Record<string, string>
+  /** What it is of is a draft on the server, which has a line of its own (`DraftLine.vue`). */
+  drafted?: boolean
   /** The form says itself what was changed under it. */
   knows?: boolean
 }>()
@@ -34,12 +36,12 @@ function words({ now, was }: Aside): string {
 <template>
   <span v-if="form.isBack && form.isTyped" class="row tight small kept-here">
     <span>Filled in as you left it{{ form.lacks ? ', but for what is typed hidden: type that again' : '' }}.</span>
-    <KeyButton alike small @press="form.startOver">Start over</KeyButton>
+    <KeyButton v-if="!drafted" alike small @press="form.startOver?.()">Start over</KeyButton>
   </span>
-  <span v-for="{ field, there } in knows ? [] : form.newer" :key="field" class="row tight small changed-since" role="alert">
+  <span v-for="{ field, there } in knows ? [] : form.newer ?? []" :key="field" class="row tight small changed-since" role="alert">
     <span><b>The {{ names?.[field] ?? field.replace('settings.', '') }} was changed since you began.</b> {{ said(there) ? `It says now: ${said(there)}` : 'It is empty now.' }}</span>
-    <KeyButton alike small @press="form.settle(field, true)">Take that</KeyButton>
-    <KeyButton alike small @press="form.settle(field, false)">Go on with mine</KeyButton>
+    <KeyButton alike small @press="form.settle?.(field, true)">Take that</KeyButton>
+    <KeyButton alike small @press="form.settle?.(field, false)">Go on with mine</KeyButton>
   </span>
   <span v-for="(one, at) in form.asides" :key="at" class="row tight small kept-here">
     <span><b>Not done, and still here:</b> “{{ words(one) }}”.<template v-if="one.why"><span class="hidden"> </span> <SaidWords :text="one.why.message" />.</template></span>

@@ -77,7 +77,7 @@ const copy = () => void attempt(() => copyCommand(whole(command.value ?? '')))
 
 function drop(row: Row): void {
   const at = rows.value.indexOf(row)
-  delete now.titles[fileOf(row)]
+  now.titles = Object.fromEntries(Object.entries(now.titles).filter(([file]) => file !== fileOf(row)))
   adding.drop(row)
   const next = rows.value[at] ?? rows.value[at - 1]
   void nextTick(() => ((next && titleOf(next)) ?? place.value)?.focus())

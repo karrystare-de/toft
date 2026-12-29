@@ -3,7 +3,7 @@
 // a form for what history dropped. One with date words has a form too: the days they are stand there
 // before it starts. To run it with something `changed` the form opens in any case, and nothing starts
 // before its reader says so. What it deletes or replaces is asked about first.
-import { onMounted, shallowRef } from 'vue'
+import { computed, onMounted, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { failureOf, get, inLevel, post } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
@@ -30,6 +30,7 @@ const at = ['runs', props.runId, 'rerun']
 const once = onceFor(props.level, props.runId)
 
 const form = shallowRef<Made | null>(null)
+const title = computed(() => (props.changed ? `Change and run ${visible(form.value?.name ?? '')} again` : `Re-run ${visible(form.value?.name ?? '')}`))
 const found = shallowRef<Problem[]>([])
 const inForm = shallowRef(false)
 const asks = shallowRef<string[] | null>(null)
@@ -51,7 +52,10 @@ async function start(confirmed?: string[]): Promise<void> {
     const begun = await post<Begun>(inLevel(props.level, ...at), { params: {}, once, confirmed })
     found.value = begun.problems
     if (begun.problems.length || begun.days) inForm.value = true
-    else if (begun.started) started(begun.started)
+    else if (begun.started) {
+      emit('done')
+      started(begun.started)
+    }
     else {
       more.value = !!confirmed
       asks.value = begun.asks
@@ -68,7 +72,6 @@ function started(id: string): void {
   wasStarted(props.level, props.runId)
   const dry = !inForm.value && isDry(form.value) // in the form it may have been made a real one
   const { went, takes } = props
-  emit('done')
   if (takes) return takes(id)
   void sayRun(props.level, id, form.value?.name ?? '', router, dry).then(() => went?.())
 }
@@ -79,7 +82,7 @@ function started(id: string): void {
     <span v-for="sentence in asks" :key="sentence">{{ visible(sentence) }}</span>
     <ValueTable v-if="Object.keys(form.values).length" :values="form.values" />
   </ConfirmBox>
-  <FormBox v-else-if="form && inForm" :title="changed ? `Change and run ${visible(form.name)} again` : `Re-run ${visible(form.name)}`" @cancel="emit('done')">
+  <FormBox v-else-if="form && inForm" :title="title" @cancel="emit('done')">
     <p class="muted">
       <template v-if="changed">What it ran with is filled in: change what you like. Nothing starts before you run it.</template>
       <template v-else>The saved params are filled in.</template>{{ ' ' }}
@@ -87,6 +90,6 @@ function started(id: string): void {
       <template v-else-if="!changed && !found.length">Its date words are the days they were in that run, as it says below.</template>
       <template v-else-if="!changed">The operation takes something else now than it did then: put right what is marked.</template>
     </p>
-    <RunForm :level="level" :form="form" :at="at" :found="found" in-box @started="started" @cancel="emit('done')" />
+    <RunForm :level="level" :form="form" :at="at" :found="found" :title="title" :starts="(id) => ({ came: true, after: () => started(id) })" in-box @cancel="emit('done')" />
   </FormBox>
 </template>

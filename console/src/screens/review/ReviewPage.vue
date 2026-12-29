@@ -21,7 +21,7 @@ import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import type { Capture, Sorted } from '../inbox/shapes'
 import SortCard from '../inbox/SortCard.vue'
-import { asked, filed, many, type Pick, pickOf } from '../inbox/sorting'
+import { asked, filed, many, type Pick, pickOf, usePicks } from '../inbox/sorting'
 import UsedFirst from '../pipelines/UsedFirst.vue'
 import { useUnlessUsed } from '../pipelines/uses'
 import { useBeside } from './beside'
@@ -119,7 +119,7 @@ watch(rows, (after, before) => {
 // -- the form that files a capture
 const sorting = ref<string | null>(null)
 /** What was picked for each, until it is filed: also while another one's form is open. */
-const picks = shallowRef(new Map<string, Pick>())
+const picks = usePicks(props.level)
 watch(rows, () => { if (sorting.value && !rowNamed(sorting.value)) sorting.value = null })
 const pickFor = (one: Capture): Pick => picks.value.get(one.id) ?? pickOf(one)
 const pick = (one: Capture, picked: Pick) => { picks.value = new Map(picks.value).set(one.id, picked) }

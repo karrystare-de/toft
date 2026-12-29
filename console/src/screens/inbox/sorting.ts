@@ -1,6 +1,9 @@
 // What the Inbox (screen 2) files a capture as: what the server suggests for it, until its reader
 // picks something else; and what is said of it.
+import { computed, onBeforeUnmount, shallowReactive } from 'vue'
+import { notice, tell } from '../../notices'
 import { visible } from '../../text'
+import { askBeforeLosing } from '../../unsaved'
 import type { Capture, Sorted } from './shapes'
 
 export const AT_ONCE = 100 // captures that one change takes: the server's own limit
@@ -27,6 +30,21 @@ export const pickOf = (one: Capture): Pick => ({
 })
 export const FOR_MANY: Pick = { as: SUGGESTED, initiative: null, about: null }
 
+/** What was picked for each capture of a level, until it is filed: also while its reader is at another, or on
+ * another page. It is in this page's memory alone, so the browser asks before it goes with words in it. */
+const picked = shallowReactive(new Map<string, Map<string, Pick>>())
+const hasWords = ({ title, due, tags }: Pick) => title !== undefined || due !== undefined || tags !== undefined
+askBeforeLosing(() => [...picked.values()].some((all) => [...all.values()].some(hasWords)))
+export function usePicks(level: string) {
+  const its = () => picked.get(level) ?? new Map<string, Pick>()
+  onBeforeUnmount(() => {
+    if (notice.value?.failed || ![...its().values()].some(hasWords)) return
+    tell('What you typed in the Inbox is kept, and not filed. It is there when you come back.', { act: { label: 'Discard', run: () => { picked.delete(level) } } })
+  })
+  return computed({ get: its, set: (all) => { picked.set(level, all) } })
+}
+/** For a test: a page that starts anew has none. */
+export const forgetPicks = (): void => picked.clear()
 /** What a pick asks of `inbox.sort`. */
 export function asked({ as, initiative, about, title, due, tags }: Pick): Record<string, unknown> {
   return {

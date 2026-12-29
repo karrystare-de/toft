@@ -30,7 +30,7 @@ import { openIn } from '../artifacts/address'
 import { capturing } from './capturing'
 import type { Capture, Found, Sorted } from './shapes'
 import SortCard from './SortCard.vue'
-import { a, asked, AT_ONCE, deleted, filed, FOR_MANY, many, type Pick, pickOf } from './sorting'
+import { a, asked, AT_ONCE, deleted, filed, FOR_MANY, many, type Pick, pickOf, usePicks } from './sorting'
 
 const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
@@ -102,8 +102,7 @@ function point(event: Event): void {
   const id = (event.target as Element | null)?.closest<HTMLElement>('[data-row]')?.dataset.row
   if (id) at.value = id
 }
-/** What was picked for one, until it is filed: also while its reader is at another. */
-const picks = shallowRef(new Map<string, Pick>())
+const picks = usePicks(props.level)
 const pick = computed({
   get: () => (several.value ? forMany.value : current.value ? picks.value.get(current.value.id) ?? pickOf(current.value) : FOR_MANY),
   set: (picked) => {

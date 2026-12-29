@@ -85,9 +85,7 @@ const form = ref<keyof typeof FORMS | null>(null)
 const keeps = computed(() => useLeft(props.level, ['runtimes', form.value ? FORMS[form.value].keys : '']))
 function started(id: string): void {
   if (!form.value) return
-  const kept = keeps.value
-  calls.follow(id, form.value, FORMS[form.value].says, () => kept.drop())
-  form.value = null
+  calls.follow(id, form.value, FORMS[form.value].says, keeps.value.sent())
 }
 const would = shallowRef<Would | null>(null)
 const fixing = shallowRef<Fix | null>(null)

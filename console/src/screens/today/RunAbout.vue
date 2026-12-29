@@ -19,6 +19,7 @@ const props = defineProps<{
   going: boolean
 }>()
 const emit = defineEmits<{ started: [id: string]; cancel: [] }>()
+const starts = (id: string) => { emit('started', id); return { came: true } }
 const pipeline = shallowRef<Pipeline | null>(null)
 const form = shallowRef<Made | null>(null)
 const title = computed(() => `Run the ${props.type} ${visible(props.name)}`)
@@ -41,7 +42,7 @@ const { failure, now: ask } = usePoll<{ pipeline: Pipeline } | { form: Made }>({
     @started="emit('started', $event)" @cancel="emit('cancel')"
   />
   <FormBox v-else :title="title" @cancel="emit('cancel')">
-    <RunForm v-if="form" :level="level" :form="form" :at="['presets', name, 'run']" in-box @started="emit('started', $event)" @cancel="emit('cancel')" />
+    <RunForm v-if="form" :level="level" :form="form" :at="['presets', name, 'run']" :title="title" :starts="starts" in-box @cancel="emit('cancel')" />
     <template v-else>
       <ErrorBox v-if="failure" :issue="failure"><KeyButton v-if="failure.passing" act="tryAgain" small @press="ask">Try again</KeyButton></ErrorBox>
       <p v-else class="muted">Asking for its form…</p>

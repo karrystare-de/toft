@@ -33,7 +33,7 @@ const initiatives = useTaking(() => props.level)
 async function make(): Promise<void> {
   const [{ level }, { kind }, title] = [props, now, now.title.trim()]
   const into = initiatives.value.find(({ id }) => id === now.initiative)
-  let say = (_isOpen: boolean): void => undefined
+  let say: (isOpen: boolean) => void = () => undefined
   let page = ''
   const isWaited = await form.send(async ({ isHere }: Sent) => {
     const made = await post<{ id: string; title: string } & Told>(inLevel(level, 'documents', 'new'), { title, kind, ...(into ? { initiative: into.id } : {}) })

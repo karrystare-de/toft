@@ -15,6 +15,7 @@ import KeptLine from '../../components/KeptLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { type Draft, savedUndo, type Saving, type Typing } from '../../drafts'
 import { focusIfLost } from '../../focus'
+import { KEPT, type Sent } from '../../forms'
 import { pageIn } from '../../levels'
 import { changed, tell, tellFailure } from '../../notices'
 import { visible } from '../../text'
@@ -22,7 +23,7 @@ import { takenBack, type Undo } from '../../undos'
 import { type Form, nothing, type Problem, type Started, type Values } from './form'
 import type { Left } from './left'
 import RunForm from './RunForm.vue'
-import { failureIn, follow } from './started'
+import { failureIn, follow, type Goes } from './started'
 
 const props = defineProps<{
   level: string; operation: string; filled: Values; then?: (ended?: Started) => unknown
@@ -115,7 +116,6 @@ async function discard(): Promise<void> {
   if (await props.draft?.discard()) emit('done')
 }
 
-const going = ref(false) // the call of a box that stays
 const refused = shallowRef<Started['errors']>([])
 let left = false
 onBeforeUnmount(() => { left = true })
@@ -135,43 +135,50 @@ async function unsure(save: Saving): Promise<boolean> {
   return true
 }
 const ended = ({ ended: over }: Started) => over
-async function started(id: string, save: Saving | null): Promise<void> {
+/** The call of `id` goes on, whatever the box does: one that stays waits for its end. */
+async function starts(id: string, save: Saving | null, one: Sent): Promise<Goes> {
   const { level, operation, then, said, see, stays } = props // the box is gone when it ends
   const keeper = props.draft?.keeper ?? null
+  const over = props.keeps?.sent?.()
   emit('begun')
-  if (stays) {
-    going.value = true
-    refused.value = []
-  } else {
-    emit('done')
-    tell(`Started ${operation}.`)
-  }
-  let now: Started | undefined
-  see?.({ operation, ended: false, run_id: null, warnings: [] })
-  try {
-    now = await follow(level, id, ended, see)
-    const why = failureIn(now)
-    if (stays && !left && why) refused.value = now.errors?.length ? now.errors : [{ ...why, message: why.message, field: null }]
-    if (!refused.value?.length) {
-      if (stays) emit('done')
-      if (!why) void save?.over(true)
-      say(now, { level, operation, then, said, undo: !why && save && keeper ? savedUndo(keeper, save.text, now, () => then?.()) : undefined })
+  if (one.isHere()) refused.value = []
+  const goes = async (): Promise<Goes> => {
+    see?.({ operation, ended: false, run_id: null, warnings: [] })
+    let now: Started
+    try {
+      now = await follow(level, id, ended, see)
+    } catch (error) {
+      return { came: false, after() {
+        tellFailure(failureOf(error))
+        void save?.over(null)
+        see?.(null)
+        return then?.()
+      } }
     }
-    if (why) void save?.over(false)
-  } catch (error) {
-    tellFailure(failureOf(error))
-    void save?.over(null)
+    const why = failureIn(now)
+    return { came: !why, after() {
+      void save?.over(!why)
+      if (!why) over?.()
+      // what was refused is said where it can be put right
+      if (why && stays && one.where === 'here' && !left) refused.value = now.errors?.length ? now.errors : [{ ...why, message: why.message, field: null }]
+      else say(now, { level, operation, then, said, more: one.where === 'kept' ? KEPT : '', undo: !why && save && keeper ? savedUndo(keeper, save.text, now, () => then?.()) : undefined })
+      see?.(null)
+      return then?.(now)
+    } }
   }
-  going.value = false
-  see?.(null)
-  await then?.(now)
+  if (stays) return await goes()
+  return { came: true, async after() {
+    tell(`Started ${operation}.`)
+    const { after } = await goes()
+    await after?.()
+  } }
 }
-type Of = Pick<typeof props, 'level' | 'operation' | 'then' | 'said'> & { undo?: Undo }
-function say(now: Started, { level, operation, then, said, undo = takenBack(now, () => { void then?.() }) }: Of): void {
+type Of = Pick<typeof props, 'level' | 'operation' | 'then' | 'said'> & { undo?: Undo; more?: string }
+function say(now: Started, { level, operation, then, said, more: again, undo = takenBack(now, () => { void then?.() }) }: Of): void {
   const { run_id: run, report } = now
   const act = run ? { label: 'Open its run', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
   const error = failureIn(now)
-  if (error) return tellFailure({ code: error.code, hint: error.hint, message: error.code === 'CALL_STOPPED' ? error.message : `${operation} failed: ${error.message}` }, act)
+  if (error) return tellFailure({ code: error.code, hint: [error.hint, again].filter(Boolean).join(' ') || null, message: error.code === 'CALL_STOPPED' ? error.message : `${operation} failed: ${error.message}` }, act)
   const well = report && said ? said(report) : `${operation} ended well.`
   if (undo.undoable) return changed(operation === 'storage.trash' ? `Moved it to the trash (${operation}).` : well, undo, { act, warnings: now.warnings })
   const [warning, ...more] = now.warnings
@@ -188,8 +195,8 @@ function say(now: Started, { level, operation, then, said, undo = takenBack(now,
     <div v-if="waits" class="row ends"><KeyButton act="cancel" @press="emit('done')">Cancel</KeyButton></div>
     <div v-else ref="box">
       <RunForm
-        :key="which" :level="level" :form="form" :at="['commands', operation, 'start']" :filled="draft ? opened : filled" :sent="sent" :undone="undone" :shown="shown" :does="does" :fixed="fixed" :edits="edits" :follows="follows" :keeps="keeping" :wrong="wrong" in-box :waits="going"
-        @started="started" @cancel="emit('done')" @typed="typed = $event"
+        :key="which" :level="level" :form="form" :at="['commands', operation, 'start']" :filled="draft ? opened : filled" :sent="sent" :undone="undone" :shown="shown" :does="does" :fixed="fixed" :edits="edits" :follows="follows" :keeps="keeping" :wrong="wrong" in-box :title="title ?? form.name" :starts="starts"
+        @cancel="emit('done')" @typed="typed = $event"
       >
         <template v-if="$slots.typed" #command="{ typed: now }"><slot name="typed" :typed="now()" /></template>
       </RunForm>

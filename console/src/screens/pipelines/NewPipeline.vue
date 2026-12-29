@@ -2,25 +2,28 @@
 // New pipeline: its name, what it reads and the table it writes, which toft makes a notebook of. It
 // saves no pipeline and starts nothing. What is typed is the draft of the level's new pipeline
 // (`drafts.ts`), so Esc loses nothing; what is wrong with it is told as it is typed, at its field.
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { type Failure, failureOf, type Issue } from '../../api'
-import { useOneAtATime } from '../../changes'
+import { Failure, failureOf, type Issue } from '../../api'
 import DraftLine from '../../components/DraftLine.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
+import KeptHere from '../../components/KeptHere.vue'
 import KeptLine from '../../components/KeptLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { copyText } from '../../copy'
 import { type Draft, savedUndo } from '../../drafts'
+import { type Sent, useDrafted } from '../../forms'
 import { labelOf, pageIn } from '../../levels'
-import { changed, tell, tellNotDone } from '../../notices'
+import { changed, tell } from '../../notices'
 import { isNotRun } from '../../sending'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
+import { takenBack, type Undo } from '../../undos'
 import { many } from '../lakes/words'
 import { show } from '../notebooks/frames'
 import AnswerField from './AnswerField.vue'
+import type { Started } from '../search/form'
 import { failureIn } from '../search/started'
 import { ANSWERS, FROM, type Given, type Made, makeIt, openNext, type Param, type Problem, type Source, useLook } from './newone'
 
@@ -53,7 +56,7 @@ function readFrom(now: Source): void {
 /** The table's field was emptied: it stays so until the name changes. */
 const isEmptied = ref(false)
 function set(param: Param, text: string): void {
-  refused.value = null
+  refused.value = send.refused = null
   if (param === 'name') isEmptied.value = false
   if (param === 'table') isEmptied.value = !text.trim()
   // none is one that follows, so an empty one is not kept
@@ -94,10 +97,16 @@ const files = computed(() => (typed('file').trim() ? [] : (names.value.file ?? [
 // -- making it -----------------------------------------------------------------------------------
 const box = useTemplateRef('box')
 const fieldOf = (param: Param) => box.value?.querySelector<HTMLInputElement>(`input[data-param=${param}]`)
-const { alone, making } = useOneAtATime()
+/** The next one begins empty while this is made. */
+const send = useDrafted<Given>({
+  level: props.level, form: 'a new pipeline', first: () => fieldOf('name'), close: () => undefined,
+  text: () => props.draft.text?.texts ?? null, type(now) {
+    isSent.value = isEmptied.value = false
+    write(now ?? {})
+  },
+})
+const making = computed(() => (send.going ? 'It is being made' : null))
 const refused = shallowRef<Issue | null>(null)
-let left = false
-onBeforeUnmount(() => { left = true })
 /** The answers that were sent and nobody said what came of, and the key that they were sent with: the
  * same ones find it by that. */
 let unsure: { of: string; once: string } | null = null
@@ -107,47 +116,74 @@ async function toWrong(): Promise<void> {
   await nextTick()
   box.value?.querySelector<HTMLInputElement>('input[aria-invalid=true]')?.focus()
 }
-const make = () => alone(async () => {
-  const { level, draft } = props
+async function make(): Promise<void> {
+  if (send.going) return
   refused.value = null
   isSent.value = true
+  const its = asks()
+  let isWrong = false
+  let made: Made | undefined
+  const isWaited = await send.send(async (one) => {
+    const now = one.isHere() ? await makes(its, one) : await makesLater(its)
+    if (now instanceof Failure || !now) return now || new Failure({ code: 'NOT_SENT', message: 'it was not sent', hint: 'Make it again.' })
+    if ('notebook' in now) made = now
+    else if (one.isHere()) isWrong = true
+    else return new Failure({ ...now, hint: now.hint ?? '' })
+    return !isWrong
+  }, { what: 'The notebook', done: 'made', not: 'No notebook was made' })
+  if (isWrong) await toWrong()
+  if (isWaited && made) emit('made', made)
+}
+const saidOf = (notebook: string) => `Made notebooks/${notebook}. No pipeline is saved, and nothing ran.`
+type Came = Made | Problem | Failure | null
+/** Make what the form says. A problem is one of its fields'. */
+async function makes(its: Given, one: Sent): Promise<Came> {
+  const { level, draft } = props
   if (!isUnsure()) { // else the name may be taken by the one that these made
-    try {
-      const now = await look()
-      if (now.problems.length || isEmptied.value) return await toWrong()
-    } catch (error) {
-      refused.value = failureOf(error)
-      return
-    }
-    unsure = { of: JSON.stringify([level, asks()]), once: crypto.randomUUID() }
+    const now = await look().catch(failureOf)
+    if (now instanceof Failure) return now
+    const [first] = isEmptied.value && one.isHere() ? [NO_TABLE.value] : now.problems
+    if (first) return first
+    unsure = { of: JSON.stringify([level, its]), once: crypto.randomUUID() }
   }
-  const [keeper, sent, saves, once] = [draft.keeper, draft.text, draft.saves(), unsure?.once]
-  if (!keeper || !sent || !saves || !once) return
+  const [keeper, sent, saves, once] = one.isHere() ? [draft.keeper, draft.text, draft.saves(), unsure?.once] : []
+  if (!keeper || !sent || !saves || !once) return one.isHere() ? null : makesLater(its)
   try {
-    const said = await makeIt(level, { ...asks(), once, draft: saves.draft }, (why) => { refused.value = why })
+    const said = await makeIt(level, { ...its, once, draft: saves.draft }, (why) => { if (one.isHere()) refused.value = why })
     unsure = null
     const failure = failureIn(said)
     if (failure) throw failure
-    const made = said.report as unknown as Made
     void saves.over(true)
-    const undo = savedUndo(keeper, sent, said, () => undefined)
-    show(level, made.notebook)
-    changed(saidOf(made.notebook), { ...undo, back: async (step) => {
-      const more = await undo.back(step)
-      if (router.currentRoute.value.path === pageIn(level, 'notebooks')) {
-        openNext(level)
-        await router.push(pageIn(level, 'pipelines'))
-      }
-      return more
-    } }, { warnings: said.warnings })
-    emit('made', made) // which nobody hears any more when its reader left the form
+    return shows(said, savedUndo(keeper, sent, said, () => undefined))
   } catch (error) {
-    await notMade(failureOf(error), saves)
+    return notMade(failureOf(error), saves, its, one)
   }
-})
-const saidOf = (notebook: string) => `Made notebooks/${notebook}. No pipeline is saved, and nothing ran.`
+}
+/** One that waited for the one before, while its reader typed the one after it: that is the draft. */
+async function makesLater(its: Given): Promise<Came> {
+  try {
+    const said = await makeIt(props.level, { ...its, once: crypto.randomUUID() }, () => undefined)
+    return failureIn(said) ?? shows(said, takenBack(said))
+  } catch (error) {
+    return failureOf(error)
+  }
+}
+function shows(said: Started, undo: Undo): Made {
+  const { level } = props
+  const made = said.report as unknown as Made
+  show(level, made.notebook)
+  changed(saidOf(made.notebook), { ...undo, back: async (step) => {
+    const more = await undo.back(step)
+    if (router.currentRoute.value.path === pageIn(level, 'notebooks')) {
+      openNext(level)
+      await router.push(pageIn(level, 'pipelines'))
+    }
+    return more
+  } }, { warnings: said.warnings })
+  return made
+}
 /** It was refused; or its answer alone was lost, and the draft says that it was made. */
-async function notMade(why: Failure, saves: NonNullable<ReturnType<Draft['saves']>>): Promise<void> {
+async function notMade(why: Failure, saves: NonNullable<ReturnType<Draft['saves']>>, its: Given, one: Sent): Promise<Came> {
   const isForgotten = why.code === 'STARTED_NOT_FOUND' // the console was started again: its key says nothing now
   if (isForgotten || !isNotRun(why)) unsure = null
   if (await saves.over(isForgotten || isNotRun(why) ? null : false)) {
@@ -155,13 +191,10 @@ async function notMade(why: Failure, saves: NonNullable<ReturnType<Draft['saves'
     const notebook = `${name}.ipynb`
     show(props.level, notebook)
     tell(saidOf(notebook))
-    emit('made', { name, notebook, table: table.value.trim() })
-    return
+    return { name, notebook, table: its.table ?? '' } as Made
   }
-  if (left) return tellNotDone(why, 'The notebook', 'made', 'No notebook was made')
-  const now = await look().catch(() => null) // what is wrong now is said at its field
-  if (now?.problems.length) await toWrong()
-  else refused.value = why
+  const now = one.isHere() ? await look().catch(() => null) : null // what is wrong now is said at its field
+  return now?.problems[0] ?? why
 }
 async function discard(): Promise<void> {
   if (await props.draft.discard()) emit('cancel')
@@ -180,6 +213,7 @@ async function copy(): Promise<void> {
   <FormBox title="New pipeline" @cancel="emit('cancel')">
     <p class="muted">toft makes a notebook with these steps in it. It saves no pipeline and runs nothing: you do that in the notebook.</p>
     <DraftLine :draft="draft" opens="" open alone @gone="fieldOf('name')?.focus()" />
+    <KeptHere :form="send" />
     <div ref="box" class="new-pipeline">
       <AnswerField :model-value="typed('name')" :level="level" param="name" such="for example orders_month" :problem="wrongIn('name')" @update:model-value="set('name', $event)">
         <template #name><span class="muted small">required</span></template>
@@ -225,7 +259,7 @@ async function copy(): Promise<void> {
       </AnswerField>
     </div>
     <ErrorBox v-if="unread" :issue="unread">What there is can’t be asked for now. It is asked again as you type.</ErrorBox>
-    <ErrorBox v-if="refused" :issue="refused" />
+    <ErrorBox v-if="send.refused ?? refused" :issue="(send.refused ?? refused)!" />
     <div v-if="said" class="command">
       <code class="grow">{{ said.command ? visible(said.command) : 'No command has these words: make it here.' }}</code>
       <KeyButton act="copyCall" small :unavailable="said.command ? null : 'No command has these words'" @press="copy">Copy as command</KeyButton>
