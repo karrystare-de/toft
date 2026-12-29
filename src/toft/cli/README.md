@@ -129,7 +129,8 @@ it holds every command. `--no-browser` prints the link instead, and `--json` pri
 ## Output and exit codes
 
 Plain output is a short table (a report that is one list of records) or `key: value` lines,
-never a raw dict: `None` is `-`, a bool is `yes`/`no`, a long cell is cut, and text of
+never a raw dict: `None` is `-`, a bool is `yes`/`no`, a long cell is cut (a search's `snippet`
+around its hit, which stands between `**`), and text of
 several lines (a run's log) is `key:` with its lines indented below, as is a value that holds
 a list of records (a contract's rules in `dataset show`), which shows as a table. A table whose every row
 has a readable `size` leaves out its `bytes`, which `--json` keeps, as one with a readable `inputs`

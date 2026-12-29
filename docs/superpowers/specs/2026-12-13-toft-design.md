@@ -10633,7 +10633,9 @@ text; the document opens at that very line, and never says it is there when it i
   such places the one where they stand the closest, and of those the first. So `the partition of the orders table`
   shows the line that says that, and not a `the` in the paragraph before. This holds for every search that shows a
   line (`toft.core.search.snippet_of`): of texts, queries, tasks, lookups and descriptions. It looks at the first
-  5,000 matches of a text, and the page counts as many.
+  5,000 matches of a text, and the page counts as many. A table in a terminal has 40 letters for it and cuts
+  it around the hit, never at its beginning alone, with the hit between `**`: `…fill - 10:52 Mr **Ito** (Finance)
+  asked…` *(2026-12-29, ticket 99)*.
 - **A word may stand in the title and another in the text.** `kafka retention` finds the note "Kafka topics" whose text
   says "Retention is seven days". Such a one stands behind all whose text has every word, and shows the line of its
   text (`docs.search`, and so the Search page, Ctrl+K and the Knowledge home).

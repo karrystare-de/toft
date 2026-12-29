@@ -1,5 +1,6 @@
 """What a hit shows: a text cut to a few words around its matches (`snippet_of`), or a name whole
-(`highlighted`), each matched word between `HIGHLIGHT`s."""
+(`highlighted`), each matched word between `HIGHLIGHT`s; and a snippet cut to the room that a table
+has for it (`narrowed`)."""
 
 from __future__ import annotations
 
@@ -52,6 +53,40 @@ def highlighted(text: str, words: Iterable[str], *, starts: bool = False) -> str
     if not found:
         return None
     return HIGHLIGHT.join(_one_line(part) for part in _parted(text, found, 0, len(text))).strip()
+
+
+def narrowed(snippet: str, width: int) -> str:
+    """`snippet` in at most `width` letters (12 or more), cut around its first match: that always
+    shows, whole when it fits. Of the room that is left a quarter is for what stands before it, and
+    more when what follows needs less. Every mark that is opened is closed."""
+    if len(snippet) <= width:
+        return snippet
+    before, *rest = snippet.split(HIGHLIGHT)
+    if len(rest) < 2:  # nothing is marked
+        return _head(snippet, width)
+    needs = len(HIGHLIGHT.join(rest[1:]))
+    room = width - 2 * len(HIGHLIGHT)
+    word = _head(rest[0], room - bool(before) - bool(needs))  # a letter for each cut
+    room -= len(word)
+    after = rest[1:]
+    if word != rest[0]:  # nothing follows what is cut itself
+        after, needs = [""], 0
+    lead = _tail(before, max(room // 4, room - needs, 1)) if before else ""
+    return lead + HIGHLIGHT + word + HIGHLIGHT + _begins(after, room - len(lead))
+
+
+def _begins(parts: Sequence[str], room: int) -> str:
+    """The beginning of what follows a match, in turn a text and a match, in at most `room` letters:
+    another match is there whole or not at all."""
+    if len(whole := HIGHLIGHT.join(parts)) <= room:
+        return whole
+    said = ""
+    for i, part in enumerate(parts):
+        marked = HIGHLIGHT + part + HIGHLIGHT if i % 2 else part
+        if len(said) + len(marked) >= room:  # and a letter for the cut
+            return said + ("" if i % 2 else part[: room - len(said) - 1]) + CUT
+        said += marked
+    return said
 
 
 type _Match = tuple[int, int, int | None]  # where it starts and ends, and which of the words it is
@@ -153,7 +188,7 @@ def _head(text: str, size: int) -> str:
 
 
 def _tail(text: str, size: int) -> str:
-    return text if len(text) <= size else CUT + text[-(size - 1) :]
+    return text if len(text) <= size else CUT + text[len(text) - size + 1 :]
 
 
 def _middle(text: str, size: int) -> str:

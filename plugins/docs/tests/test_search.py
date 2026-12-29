@@ -506,6 +506,15 @@ def test_the_command_shows_the_same_matches_as_json(cli):
     assert "One" in shown and "**orders**" in shown
 
 
+def test_a_terminal_shows_the_word_that_was_found_and_what_is_said_of_it(cli):
+    """The reader of a day saw `…er - 14:36 reviewed Bo's change of the…` for `Ito`, three of three
+    times, and opened each."""
+    said = "14:36 reviewed Bo's change of the backfill - 10:52 Mr Ito (Finance) asked for the churn"
+    cli("docs", "new", "2026-12-22", "--text", said)
+    _, shown, _ = cli("docs", "search", "Ito", tty=True)
+    assert "**Ito** (Finance) ask" in shown.splitlines()[1]
+
+
 def test_a_search_of_a_large_text_is_quick(s):
     new(s, "Large", "ngày hôm nay có đơn hàng\n" * 40_000 + "zebra")
     began = time.perf_counter()

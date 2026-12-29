@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 HTML_ROWS = 50  # a notebook shows at most this many rows, and says how many more there are
 TEXT_WIDTH = 40  # a plain table cuts a longer cell
+SNIPPET = "snippet"  # what every search calls the text around its hit
 HTML_WIDTH = 200  # ... and so does a notebook's table of fetched rows, which has more room
 # a declared column's Python type, as Arrow types it (`Handler.tables`); a list is of strings,
 # and a dict (keyed by names a call chooses, so with no fixed fields) is compact JSON text, as a
@@ -70,6 +71,14 @@ def _short(value: Any, width: int = TEXT_WIDTH) -> str:
     return _clip(cell(value[: width + 1] if isinstance(value, str | bytes) else value), width)
 
 
+def _around_hit(value: Any) -> str:
+    """The snippet of a search as `_short` gives a value, cut around its hit: at its beginning
+    alone nobody sees what was found. Escaped first, as that makes it longer."""
+    from toft.core.search import narrowed  # searches alone have one
+
+    return narrowed(visible(value), TEXT_WIDTH) if isinstance(value, str) else _short(value)
+
+
 def columns(rows: Sequence[Mapping[str, Any]]) -> list[str]:
     """Every key of the records, in the order they first appear."""
     return list(dict.fromkeys(k for r in rows for k in r))
@@ -82,11 +91,13 @@ def heading(name: Any) -> str:
 
 
 def text_table(rows: Sequence[Mapping[str, Any]], header: Sequence[str] | None = None) -> str:
-    """An aligned plain-text table; wide cells are cut with '…'. `header` names the columns
-    (default: the records' keys), so a table with no rows still shows them."""
+    """An aligned plain-text table; wide cells are cut with '…', and the snippet of a search
+    around its hit. `header` names the columns of fetched rows (default: the records' keys, as an
+    operation gives them), so a table with no rows still shows them."""
     cols = list(header) if header is not None else columns(rows)
     names = [_clip(heading(c)) for c in cols]
-    body = [[_short(r.get(c)) for c in cols] for r in rows]
+    texts = {c: _around_hit if c == SNIPPET and header is None else _short for c in cols}
+    body = [[texts[c](r.get(c)) for c in cols] for r in rows]
     widths = [max([len(n), *(len(b[i]) for b in body)]) for i, n in enumerate(names)]
     return "\n".join(
         "  ".join(v.ljust(w) for v, w in zip(line, widths, strict=True)).rstrip()
