@@ -8634,7 +8634,9 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
   both are named. Before, one such log kept every other file of the level out, and was called damage.
   What *changed* is `BACKUP_DAMAGED` as ever, `incomplete` or not. No path is made of such a name:
   to Windows it may lead out of the folder. Of two names that are one here the backup's folder has
-  one file, that which its copy kept: the one with its hash comes back. `create` says which names
+  one file, that which its copy kept: the one with its hash comes back. Of two folders that differ by
+  case only the first does. The report has each thing that stays out, with why (`not_restored`), and
+  is not `whole` then; the messages name 20, and the run keeps the counts alone. `create` says which names
   not every system holds (`NAMES_NOT_HELD_ELSEWHERE`), and is no less whole for them. A device's name
   or a dot at the end is held by Windows' long form, so it comes back.
   **A job that has ended and waits** for a session of its

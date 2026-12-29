@@ -80,7 +80,7 @@ class Restore(BackupHandler):
     level_may_be_gone = True
     history_keys = (
         "name", "replaced", "replaced_level", "catalogs", "files", "secrets", "without_secrets",
-        "size", "dry_run",
+        "size", "whole", "left_out", "dry_run",
     )  # fmt: skip
 
     def on_handle(self, request: Request[RestoreParams]) -> Outcome:
@@ -193,7 +193,6 @@ class Restore(BackupHandler):
         with level.restoring() as swap, level.using(backup):
             if unchecked:
                 backup = level.seal(backup)
-                refuse_short(backup, Shortfall(), request.params)  # only now it is known
             short = level.stage(swap, backup, classes, progress.add)
             refuse_short(backup, short, request.params)  # what went since, or this disk alone says
             swap.close(backup.name, secrets=brings)

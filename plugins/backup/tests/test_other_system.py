@@ -91,6 +91,29 @@ def test_a_name_that_can_t_be_here_is_named_and_the_rest_comes_back(filled, name
     assert tree(level() / "files") == RESTORED
 
 
+def test_the_report_has_each_name_that_stayed_out(filled, name):
+    """The message names the first 20 of them; what reads the report acts on them all."""
+    kind = FOREIGN[-1].removesuffix(".txt")
+    odd = [f"{kind}{n:02}.txt" for n in range(30)]
+    as_made_elsewhere(name, *map(listed, odd), listed("raw/lost.txt"))
+    dry, back = restore(filled, name, dry_run=True), restore(filled, name, incomplete=True)
+    for result in (dry, back):
+        report = result.report
+        assert (report["whole"], report["left_out"]) == (False, 31)
+        out = {one["path"]: one["why"] for one in report["not_restored"]}
+        assert set(out) == {*(p.encode("utf-8", "replace").decode() for p in odd), "raw/lost.txt"}
+        assert "no longer in the backup" in out["raw/lost.txt"] and all(out.values())
+        (said,) = [w for w in result.warnings if w.code == HERE]
+        assert said.message.endswith("and 10 more")
+    run = ok(filled.dispatch("runs.show", run_id=back.run_id))["result"]["report"]
+    assert (run["whole"], run["left_out"]) == (False, 31) and "not_restored" not in run
+
+
+def test_a_restore_of_all_that_was_there_says_so(filled, name):
+    report = ok(restore(filled, name))
+    assert (report["whole"], report["left_out"], report["not_restored"]) == (True, 0, [])
+
+
 def test_a_folder_that_can_t_be_here_is_named_once_for_all_that_is_in_it(filled, name):
     inside = [listed(f"{FOREIGN_FOLDER}/{n}.txt") for n in range(3)]
     deeper = [listed(f"{FOREIGN_FOLDER}/deep", None), listed(f"{FOREIGN_FOLDER}/deep/1.txt")]

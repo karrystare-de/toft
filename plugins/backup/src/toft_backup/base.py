@@ -255,11 +255,17 @@ def refuse_short(backup: Backup, short: Shortfall, p: RestoreParams) -> None:
 
 
 def with_short(report: dict[str, Any], backup: Backup, short: Shortfall) -> dict[str, Any]:
-    """A backup's `line` that says what files of it are gone too, which `list` does not look for."""
-    if not short.gone:
-        return report
+    """A backup's `line` as a restore says it: with what files of it are gone too, which `list` does
+    not look for, and with each thing that stays out and why (a backup names the first `NAMED` that
+    it lacks from the start), as the messages name the first `SHOWN` alone."""
+    out = (*backup.manifest.left_out, *short.gone, *short.unheld)
     gone = [*backup.gone, *(f"{FILES}/{one.path}" for one in short.gone)]
-    return report | {"whole": False, "gone": shortened(gone, len(gone), between=", ")}
+    return report | {
+        "whole": backup.whole and short == Shortfall(),
+        "left_out": backup.manifest.left_out_count + len(short.gone) + len(short.unheld),
+        "gone": shortened(gone, len(gone), between=", ") or None,
+        "not_restored": [{"path": as_text(one.path), "why": as_text(one.why)} for one in out],
+    }
 
 
 def _named(left: Sequence[LeftOut], count: int, most: int = SHOWN) -> str:

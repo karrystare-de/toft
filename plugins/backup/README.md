@@ -126,10 +126,13 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   (`run_10:28.log`, `what?.txt`), or two that differ by case alone, which Windows and a Mac take
   for one; and Linux takes no name over 255 bytes. Nothing is wrong with such a backup: the dry
   run names them, a restore changes nothing (`NAMES_NOT_HELD_HERE`), and with `--incomplete` all
-  else comes back. Of two names that are one, the file comes back whose bytes the backup's folder
-  has yet. `create` names what some other system can't hold (`NAMES_NOT_HELD_ELSEWHERE`), so it can
-  be renamed before you move. The name of a device (`aux.log`) or one with a dot at the end does
-  come back on Windows, though few programs open it there.
+  else comes back. The messages name the first 20; the report has them all, each with why
+  (`not_restored`), and how many there are (`left_out`), also in a dry run. Of two files whose names
+  are one, the one comes back whose bytes the backup's folder has yet. Of two folders that differ by
+  case only the first comes back, and toft says so. `create` names what some other system can't hold
+  (`NAMES_NOT_HELD_ELSEWHERE`), so it can be renamed before you move. The name of a device
+  (`aux.log`) or one with a dot at the end does come back on Windows, though few programs open it
+  there.
 - **Jobs.** What a job makes is in no backup until it is in place. So a job that has ended while
   its session was gone, and waits for the next one with its environment, is named in
   `BACKUP_LEFT_OUT` too. `toft --tenant acme --environment dev sessions list` is such a session:
