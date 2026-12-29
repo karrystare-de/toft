@@ -43,6 +43,7 @@ from toft.dispatch import (
 from toft.storage import (
     begun,
     doctor,
+    env_files,
     envgc,
     projects,
     registration,
@@ -50,9 +51,10 @@ from toft.storage import (
     temp,
     temp_locks,
     temp_sweep,
+    worktrees,
 )
 from toft.storage.base import SCOPE_FIELD, StorageHandler
-from toft.storage.catalog import Kind, Status, StorageCatalog, TempRow, read_catalog
+from toft.storage.catalog import Kind, ScopeRow, Status, StorageCatalog, TempRow, read_catalog
 from toft.storage.configs import ProjectConfig
 from toft.storage.source import checked_source
 from toft.storage.temp_folders import check_session
@@ -254,7 +256,12 @@ class PathParams(ReadPathParams):
 
 class Create(StorageHandler):
     """Create a scope: a folder (the default), a project or a lake, under the tenant's files.
-    A project gets the connected project template and a first git commit."""
+    A project gets the connected project template and a first git commit.
+
+    A folder that is there already is taken over with what it holds. So to go on with a project that
+    you have, clone it into the tenant's files (`toft storage create NAME --kind project --dry-run`
+    says where, as `path`), then create a scope of its name with --kind project: it keeps its files,
+    its history and its own package."""
 
     # as its value, from a program: the files a project is made of, each path to its text, in
     # place of the template's (promote's copy of one). History keeps none of them
@@ -316,6 +323,9 @@ class Create(StorageHandler):
             row = scopes.find_scope(cat, report["name"])
             warnings = registration.created(self.context, cat, self.tenant, row, made)
         made_one = row.artifact_type is not None and not warnings
+        if config is not None:  # a folder taken over may hold a .env that git would take
+            there, unsaid = env_files.asked(self.tenant, row)
+            warnings = (*warnings, *env_files.issues(row, there), *unsaid)
         return Outcome(report=report, warnings=warnings, artifacts=(row.id,) if made_one else ())
 
     def with_id(self, id_: str) -> Outcome | None:
@@ -435,6 +445,11 @@ def _changes(p: MarkParams) -> Mapping[str, Any]:
     return changes
 
 
+def _moved(done: Outcome, tenant: TenantContext, row: ScopeRow | None) -> Outcome:
+    """`done`, the outcome of a change that gave `row` another folder, with what that left."""
+    return replace(done, warnings=(*done.warnings, *worktrees.left_behind(tenant, row)))
+
+
 class Rename(StorageHandler):
     """Rename a scope's last segment: its folder moves with it."""
 
@@ -454,7 +469,7 @@ class Rename(StorageHandler):
             if p.dry_run:
                 return Outcome(report=report)
             row = scopes.find_scope(cat, new)
-        return self.synced(report, row, {"name": new})
+        return _moved(self.synced(report, row, {"name": new}), self.tenant, row)
 
 
 class Move(StorageHandler):
@@ -476,7 +491,7 @@ class Move(StorageHandler):
             if p.dry_run:
                 return Outcome(report=report)
             row = scopes.find_scope(cat, new)
-        return self.synced(report, row, {"name": new})
+        return _moved(self.synced(report, row, {"name": new}), self.tenant, row)
 
 
 class Trash(StorageHandler):
@@ -531,9 +546,10 @@ class Restore(StorageHandler):
                 cat, self.tenant, p.trash_id, p.as_, who=who, allow=p.allow_classification
             )
         if row is None or row.artifact_type is None:
-            return Outcome(report=report)
+            return _moved(Outcome(report=report), self.tenant, row if p.as_ else None)
         warnings = registration.restored(self.context, row)
-        return Outcome(report=report, warnings=warnings, artifacts=(row.id,))
+        done = Outcome(report=report, warnings=warnings, artifacts=(row.id,))
+        return _moved(done, self.tenant, row if p.as_ else None)
 
 
 class Gc(StorageHandler):
@@ -1037,7 +1053,9 @@ class TempHeld(_Temp):
 
 
 class Doctor(StorageHandler):
-    """List temp scopes that stayed, and lakes and projects that are out of step, with the fix."""
+    """List temp scopes that stayed, and lakes and projects that are out of step, with the fix.
+
+    A project whose git has a .env file is ENV_FILE_IN_GIT."""
 
     name = "storage.doctor"
     safety_tier = "S0"

@@ -1734,7 +1734,8 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   `UNEXPECTED_ERROR`). So is one that a call meets anywhere else: the Dispatcher says it of an
   error that no handler expected. It says `DISK_FULL` and `RESOURCE_BUSY` so too *(2026-12-29,
   ticket 99)*: no room for a new folder, or a scanner that holds a temp file at its rename, was
-  called a bug in toft (`dispatch.files.refused`). No folder made for it stays: `_mkdirs` undoes what it made when one
+  called a bug in toft (`dispatch.files.refused`). Nor is an installed package that lost a file:
+  `PACKAGE_DAMAGED` (`core.packages.damaged`). No folder made for it stays: `_mkdirs` undoes what it made when one
   fails. Core can't tell whether long paths are on, so a dry run says `would_write`.
 - Its report has `path`, `scope`, `rel_path`, `size`, `sha256` and `action` (`written`,
   `overwritten` or `skipped`). A skipped file reports what is on disk.
@@ -2709,11 +2710,11 @@ exception: storage itself may call `env_download`, as the child run its own `env
 | Operation | What it does |
 |---|---|
 | `storage.env_download(store, features, packages=(), runtime=None, refresh=False)` | **The only operation that downloads packages for runtimes.** It resolves the features against the pins (see "Pins") with `uv pip compile --generate-hashes`, and downloads the wheels into the store. It resolves from the store first, so a store that holds everything needs no network; `refresh=True` asks the index first, for newer releases of packages without an exact `==` version (`env_reset` sets it, and so does `env_add` when it adds such a package). That includes the build backend's wheels (hatchling, and `editables`, which hatchling's editable builds ask for), which offline editable installs need. It ports `toft_kit/runtimes.py`'s wheel fetch. It does not import the toolkit. With `runtime`, `store.toml` lists that runtime as a user of what it fetched. Operations still reach their own external systems (a database, an API, an SFTP server) from a runtime: that is what they are for. |
-| `storage.env_add(scope, features=(), packages=(), expires_after_days=None)` / `env_remove(scope, features=(), packages=())` | `uv add` / `uv remove` offline (`--no-index --find-links <store>/index.html`). It fetches what's missing first through `env_download`, as a child call. A plugin is one requirement with all its extras, as uv merges them; removing some of its extras rewrites the project and syncs, and so does removing anything from a stale runtime (see "Stale runtimes"), since `uv remove` would keep the old checkout's project. `env_add` with nothing new builds a runtime whose venv is gone (a reset that failed mid-sync). `expires_after_days` sets the expiry (1 or more days), `0` clears it and `None` (the default) keeps it; a negative one is `INVALID_PARAMS`. A package is a plain requirement: a path, a URL or an option (a token starting with `-`) is `INVALID_PARAMS`. |
+| `storage.env_add(scope, features=(), packages=(), expires_after_days=None)` / `env_remove(scope, features=(), packages=())` | `uv add` / `uv remove` offline (`--no-index --find-links <store>/index.html`). It fetches what's missing first through `env_download`, as a child call. A plugin is one requirement with all its extras, as uv merges them; removing some of its extras rewrites the project and syncs, and so does removing anything from a stale runtime (see "Stale runtimes"), since `uv remove` would keep the old checkout's project. `env_add` with nothing new builds a runtime whose venv is gone (a reset that failed mid-sync), and looks for each file of what is asked for and of what that needs (its `RECORD`, the sizes alone): a package that is not whole is installed again, and named in the `note` *(2026-12-29, ticket 99)*. `expires_after_days` sets the expiry (1 or more days), `0` clears it and `None` (the default) keeps it; a negative one is `INVALID_PARAMS`. A package is a plain requirement: a path, a URL or an option (a token starting with `-`) is `INVALID_PARAMS`. |
 | `storage.env_sync(scope)` | `uv sync` offline from the store. |
 | `storage.env_reset(scope, dry_run=False)` | Checks `runtime.toml` and fetches what it needs first, then deletes `.venv`, `pyproject.toml` and `uv.lock` and rebuilds from `runtime.toml`. A failed check or fetch deletes nothing. A file it can't delete leaves the runtime half-deleted until a reset succeeds: a busy one (`RESOURCE_BUSY`) says to close the session using the runtime, then reset it again; anything else is `RESET_FAILED`. |
 | `storage.env_doctor(scope)` | The worker's own doctor run in that runtime. Every installed feature's drivers import, and the versions match main. A doctor whose stdout is not exactly one JSON object (an import called `os._exit`) has failed, whatever its exit code. It reports what is stale (see "Stale runtimes") with a `RUNTIME_STALE` warning. A Python whose path is too long to start is `PATH_TOO_LONG`. |
-| `storage.env_status(scope)` | What `runtimes show` reads, from the runtime's files alone (no process starts): `runtime.toml`'s definition, whether the venv is built, what makes it stale (`envdef.drift`), the versions its `uv.lock` installs (without the runtime's own project), `not_pinned`: the packages added by hand that the generated project's `constraint-dependencies` (the workspace lock's pins) don't name and that name no one exact version (`requests==2.32.3` is pinned), and `pin_now`: each of those as the exact spec of the version installed now, extras and marker kept (`envdef.pin_at`), which `runtimes doctor` offers as its fix. A lock it can't read warns `LOCK_UNREADABLE` (the hint names `toft runtimes reset NAME`). |
+| `storage.env_status(scope)` | What `runtimes show` reads, from the runtime's files alone (no process starts): `runtime.toml`'s definition, whether the venv is built, what makes it stale (`envdef.drift`), the versions its `uv.lock` installs (without the runtime's own project), `not_pinned`: the packages added by hand that the generated project's `constraint-dependencies` (the workspace lock's pins) don't name and that name no one exact version (`requests==2.32.3` is pinned), and `pin_now`: each of those as the exact spec of the version installed now, extras and marker kept (`envdef.pin_at`), which `runtimes doctor` offers as its fix. A lock it can't read warns `LOCK_UNREADABLE` (the hint names `toft runtimes reset NAME`). `look_inside=True` adds `damaged`, the packages of the lock that the venv lacks or has not whole (40 ms for 1,600 files); without it `damaged` is None *(2026-12-29, ticket 99)*. |
 | `storage.env_test(scope, plugin)` | Runs that plugin's tests from the checkout inside the runtime (`pytest -m "not integration"`), with the lock's pytest in a `uv run --with` overlay, so pytest is never installed in the runtime. A stale runtime is refused (`RUNTIME_STALE`, the hint names `toft runtimes reset NAME`). When the store lacks pytest and it can't be fetched, the hint says to run the tests once while online, which fetches it. On a failure, `TESTS_FAILED` says where pytest's output is: above, in a terminal; otherwise (a notebook) its redacted end is kept in the tenant's `temp/envs/` and named in the hint. |
 | `storage.env_gc_store(dry_run=False, gone=(), keep_days=30)` | Deletes the store's wheels that no runtime that exists uses (`store.toml`'s users are read against the runtime scopes there are), and wheel files `store.toml` does not record (a fetch that died), once they were fetched `keep_days` or more days ago (`runtimes gc` passes `keep_unused_days`). The age counts from `store.toml`'s `fetched_at`, the last fetch that needed the wheel; a file it does not record counts from the file's time; a record with no time (written before it was kept) counts as fetched now, and a real run records now for it. The report lists what goes (`wheels`: size, `age_days`, reason) and what stays (`kept`, with why); `gone`, for a dry run only, counts runtime scopes as removed already (what `runtimes gc --dry-run` would remove first). A wheel that can't be deleted keeps its record (`WHEEL_NOT_REMOVED`). `runtimes gc` calls it. |
 | `storage.env_spawn(scope, argv, temp)` | Starts the runtime's Python, isolated (`-I`: nothing in the temp folder shadows the venv's modules), with a clean environment, and returns its handle as the in-process value. `temp` is the call's temp scope, made for the runtimes module in this session; if its folder is gone the call fails with `TEMP_SCOPE_GONE` (run it again), not as a broken runtime. |
@@ -3219,10 +3220,10 @@ The `runtimes` module's catalog, config, plugin catalog and runtimes made by han
   instead of failing with `SCOPE_EXISTS`. A runtime left with no artifact (its `create` failed
   to register one) gets it at its next change; when that fails too, `ARTIFACT_MISSING` warns.
 - **Status.** A runtime is `building` while storage changes it, and its row is read back from
-  `storage.env_status` after each change. When storage refuses before it changes anything
-  (`ENV_CONFLICT`, `PACKAGES_UNAVAILABLE`, `INVALID_PARAMS`, `FEATURE_UNKNOWN`,
-  `NOT_IN_RUNTIME`, `BAD_PROCESSOR`), a runtime keeps its status; any other failure marks it
-  `broken`, a run stopped outright (Ctrl-C) too. Either way `last_error_code` records the code: the error's,
+  `storage.env_status` after each change. When storage says that it changed nothing (`changed` in
+  the failed operation's report, *(2026-12-29, ticket 99)*; without a report the code tells:
+  `INVALID_PARAMS`, `FEATURE_UNKNOWN`, `NOT_IN_RUNTIME`, `BAD_PROCESSOR` and the like), a runtime
+  keeps its status; any other failure marks it `broken`, a run stopped outright (Ctrl-C) too. Either way `last_error_code` records the code: the error's,
   `UNEXPECTED_ERROR` for a bug (as its run records it) or `INTERRUPTED`. When the change worked
   but the read-back failed, the runtime is `ready` with the features and packages the change
   reported, and a `RUNTIME_UNREAD` warning says why. A failed `create` keeps the runtime
@@ -3249,6 +3250,23 @@ The `runtimes` module's catalog, config, plugin catalog and runtimes made by han
   runtime's own name where it is known. uv names files by their whole path: where its text
   reaches an error or run history, storage writes the home folder as `~`
   (`toft.core.paths.home_hidden`), and `env_status` reports `source` that way too.
+- **What something outside toft took away comes back** *(2026-12-29, ticket 99)*. A runtime's folder
+  deleted by hand is a runtime that is not built, and the store's an empty store: every operation that
+  changes a runtime makes the folder again, so the next call, `install` and `reset` build it. Plain
+  packages added by hand go with `runtime.toml`: the catalog's row still names them, and a
+  `PACKAGES_GONE` warning gives the command that adds them. A plugin, an extra or a kit that the
+  checkout has no more is left out of the next build with a `FEATURE_GONE` warning; a call that needs it
+  is refused as before, and the hint for a runtime that holds it is `runtimes uninstall`. Before each
+  `uv` install, what says of a package that it is installed goes when a file of it is gone or cut short
+  (`halfway.drop_half_installed`, as for a project), as uv goes by that alone. In a call, a package that
+  is there and does not load is `PACKAGE_DAMAGED`, and one that is not there `NOT_INSTALLED`, both with
+  `runtimes reset NAME`: a call runs in a runtime that got what it needs, so neither is a bug in toft
+  (`toft.core.packages.damaged` tells the two apart by the package whose file asked for the import).
+- **uv 0.13 or later** *(2026-12-29, ticket 99)*. An earlier one (0.12.0 and before) can't read a page of links as
+  `--find-links`, which each install of a runtime needs. Measured: 0.13.0 is the earliest that
+  all of toft's uv tests pass with; with 0.12.1 one fails. `[tool.uv] required-version` in toft's `pyproject.toml` makes an earlier uv say so
+  at `uv sync`, and a change of a runtime asks `uv --version` first, once for each uv: `UV_TOO_OLD`,
+  with nothing changed and the runtime as `ready` as it was.
 - **`show`** reads `storage.env_status` (no process starts). When storage can't answer, it
   shows the catalog row as a `PARTIAL` result with storage's error as the warning.
 
@@ -3760,7 +3778,9 @@ Maintenance operations, list size, recent runs, completion.
   --dry-run`, then `gc`, or `reset NAME` to keep it); unused (what `gc` would remove, with its
   reason: `gc`); broken (`reset NAME`); then, for a ready runtime, its `env_status`: stale
   (`reset NAME`; its next use syncs or rebuilds it first anyway, as there is no `runtimes
-  sync`) and unpinned packages. A `building` row is no finding while someone holds the runtime's
+  sync`), or else damaged (`RUNTIME_DAMAGED`: a package not whole in its venv, `reset NAME`), and
+  unpinned packages. It loads none of them and says so in a note (`RUNTIMES_NOT_STARTED`, which
+  names `runtimes doctor NAME`), *(2026-12-29, ticket 99)*. A `building` row is no finding while someone holds the runtime's
   change lock: a change runs. With nobody there its process was killed, and it is a broken one
   *(ticket 92)*. gc's rules are one class (`GcRules`) and the stale reasons one
   function (`ensure.behind`), so doctor says what gc and a call would do in the same words.
@@ -4151,6 +4171,9 @@ mode="copy", confirm=False, dry_run=False)`.
   again, for what changes meanwhile). `StorageConfig.max_unpack_bytes` is renamed
   `max_copy_bytes` (10 GiB), the name of what it caps; the files plugin's unpack limit is its
   own. A move on one disk copies nothing, so the cap counts only bytes copied.
+- **A repository stays out, and that is said** *(2026-12-29, ticket 99)*: `REPOSITORY_LEFT_OUT`, a
+  warning of the dry run too, whose hint names the clone and the `storage.create` that take a project
+  over with its history. A move takes everything, so it says nothing.
 - **What a move takes.** Only an outside source: a scope's files leave through the trash, so
   `mode="move"` of `SCOPE:PATH` (or a path into this tenant's `files/`) is
   `MOVE_NEEDS_OUTSIDE_SOURCE`, with the hint to copy, then trash. Never into a temp scope
@@ -7068,6 +7091,8 @@ netpath, pdftools, regextest, splitfile, xmltable).
 - **One bad kit breaks only itself.** A `[tool.kit]` that can't be read leaves its kit out, with
   a warning `toolkit.list` and `toft doctor` show. A script that can't be loaded is
   `KIT_BROKEN` when its operation is described or run, naming the exception's type and the line.
+  `toolkit.doctor` says the same before that of a script that Python can't compile, and runs none;
+  it looks at the kits toft can run, as all 183 scripts take 7 s *(2026-12-29, ticket 99)*.
 - **One index, `toolkit/kits.json`**, holds what toft needs of each kit's `pyproject.toml`,
   and what each plugin's extras are. `scripts/gen_kit_extras.py` writes it, and its `--check` in
   CI refuses an old one. Every toft command starts from this one file: reading the kits'
@@ -7202,6 +7227,39 @@ then runs `git init` with one first commit. Without git installed it fails with
   at the context package and the project's rules, a `CLAUDE.md` that imports it, `README.md`,
   `CHANGELOG.md`, `.editorconfig`, `.python-version` and `.gitignore` (which also ignores
   `.toft/`).
+- **A `.env` file never gets into git by toft's advice** *(2026-12-29, ticket 99)*. The template's
+  `.gitignore` leaves out `.env` and `.env.*`, but the three that hold no secret (`.env.example`,
+  `.env.sample`, `.env.template`); `project_update` adds the lines to a project that lacks them, unless
+  git says that another rule covers one. They go before the owner's own: git goes by the last rule that
+  fits, so what the owner lets in stays let in. A create over a repository names the files toft wrote to
+  add, never `add .`. What git has, and what the next `git add .` would take, is said by name, by a
+  create, an update, the status, the doctor and after a `storage git` that adds or commits: a warning,
+  as it is the owner's repository. A build is refused one: the archive is what others get, and each
+  backend goes by rules of its own (hatchling by `.gitignore`, setuptools and uv_build by neither), so
+  toft looks at the names in what came out and keeps no archive with such a file
+  (`ENV_FILE_IN_BUILD`). toft tells them by their names, as promote does, and reads none.
+- **A Python project that is there already keeps its own package** *(2026-12-29, ticket 99)*. A create
+  over a folder with a `pyproject.toml`, a `setup.py` or a `setup.cfg` adds no `src/<package>/` and no
+  test of one: beside a package of the owner's, setuptools finds `src/` and leaves his out. Nor
+  does it add the folders for data and notebooks: a package at the top beside other folders is one that
+  setuptools refuses to build ("Multiple top-level packages discovered", seen). toft names
+  what it saw in the `note` (`toft.storage.own_package`: a folder with an `__init__.py` at the top or in
+  `src/`, but `tests`, `docs` and the like, or the build backend's table), or says that it can't tell.
+  What else it writes (agent files, README, notebook) speaks of that package; `project_update` adds the
+  build setting for it, and none where it sees no package, as hatchling then refuses to build.
+- **toft switches off no setting that a project has** *(2026-12-29, ticket 99)*. pytest and ruff read
+  one file and no other, and a `testpaths` leaves out every test that lies elsewhere: seen, five kinds of
+  project whose failing test no longer ran after an update, so that `storage test` was green.
+  So a pytest, ruff or build setting is added only where none of the project's files says something of it
+  (`toft.storage.own_settings`), and `testpaths` never to a project that was there before toft or has
+  tests outside `tests/`. The update's report says what it left out, and why.
+- **A project's own `pyproject.toml` is anybody's text** *(2026-12-29, ticket 99)*. One reader
+  (`projects.read_pyproject`) reads it, past a byte order mark as uv does,
+  but where a build backend in Python reads the file next: hatchling and setuptools fail on the mark, so
+  toft names it. It says each table that is no
+  table, the line of a mistake in the TOML and the table that the line is in, never what is on the line:
+  `BAD_PROJECT`, of that project alone. A file that is gone is said the same way by every operation that
+  needs it.
 - **No git hooks.** toft runs git with hooks off (see `storage.git`), so the template adds
   none; lint and test run as project tasks.
 - **Extras per kind:**
@@ -7286,6 +7344,18 @@ project's venv and variables.
 - **Status reads the project's own files** (the lock, `pyproject.toml`, git), so it stays
   right when the owner adds a package in VS Code's terminal. The last lint and test results
   are those of runs toft started.
+- **A venv is made again after its project moved** *(2026-12-29, ticket 99)*. The programs in a venv
+  (pytest among them) hold the path of the folder it was made in, and don't start in another. So each
+  of toft's syncs reads what the venv's `activate` says of it: when that names another folder (after
+  `rename`, `move`, `restore --as`, a renamed tenant), the venv is made anew, with a line of notice.
+  The move itself does nothing about it: it stays quick, and works without a network. The old venv
+  stays when a new one can't be made. Status and `storage doctor` say nothing of it.
+- **Git worktrees after such a move** *(2026-12-29, ticket 99)*. Git writes the repository's whole path
+  into each worktree and each worktree's into the repository, so a moved project and its worktrees (a
+  coding agent's `.claude/worktrees/x`) lose each other. `rename`, `move` and `restore --as` say so
+  (`GIT_WORKTREES_LEFT`) with the one command that mends them, `git worktree repair` with the new path
+  of each that moved along: without the path git mends only those outside the project. toft doesn't run
+  it: a worktree is the person's folder.
 - **A missing task** (a project made before the template) fails with `TASK_NOT_FOUND`. The
   hint shows the line to add, and names `toft storage project_update SCOPE`.
 - **Every one of them refuses a scope that is not a project** (`NOT_A_PROJECT`), a runtime
@@ -7304,9 +7374,11 @@ project's venv and variables.
     stores no git credentials.
   - Without git installed, it fails with `NOT_INSTALLED` and a hint, as project creation does.
 - **`storage.project_update`** adds only what is missing: the build setting, the `dev` group,
-  the ruff and pytest settings, the default tasks, `tests/`, `.vscode/` and the agent files.
-  It never changes a line the project already has, and `--dry-run` lists what it would add.
-  It commits nothing; the owner reviews the change with `storage.git SCOPE diff`.
+  the ruff and pytest settings, the default tasks, `tests/`, `.vscode/`, the agent files and the
+  lines that keep `.env` files out of git *(2026-12-29, ticket 99)*, but no setting where the project
+  has its own (`left_out`). It never changes a line the
+  project already has, and `--dry-run` lists what it would add. It commits nothing; the owner
+  reviews the change with `storage.git SCOPE diff`.
 - **`storage.open`** needs VS Code's `code` command. Without it, it fails with `NOT_INSTALLED`
   and a hint, and every other project operation still works.
 - **Removed:** `storage.notebook`. Project notebooks run in VS Code on the project's venv.
@@ -8887,6 +8959,18 @@ whatever ends it.
   manager of toft's: a kernel whose job runs is ended at once, as a killed one is, and the job goes on.
   An open cursor is no job, as it ends with its kernel: that one is ended as JupyterLab does.
   "Interrupt Kernel" cancels it still *(call, ticket 48)*.
+- **What is typed in a cell stays in the level** *(2026-12-29, ticket 99)*. IPython keeps every cell of
+  every kernel in one file of the person's, `~/.ipython/profile_default/history.sqlite`: seen, `%history
+  -g` in one tenant's notebook gave a cell of the other's, a `vault.add(secret=...)` too. A level's
+  kernels keep it in `temp/ipython.sqlite`, which no backup has and which goes with the level. The
+  person's own profile and startup files stay in use, so it is `HistoryManager.hist_file` and no other
+  `IPYTHONDIR`. VS Code writes its kernels' command lines itself, so a variable names the file
+  (`TOFT_IPYTHON_HISTORY`, beside the others that a kernel gets), and a setting that toft's install puts
+  in `.venv/etc/ipython/` reads it (it lies in the checkout's `etc/`, as only IPython can run it, so it
+  is no module); every other kernel of main's Python is left as it is. A file that can't be opened, or a
+  `temp/` that is not there, stops no kernel. (A damaged file does on Windows, where IPython can't
+  rename what it has open; the README says to delete it.) The notebook's file still holds what was
+  typed, and the README says how a cell asks for a secret (`getpass`).
 - **Jobs.** A cell that calls a runtime operation starts a job. JupyterLab's sidebar in the
   console lists the session's jobs live; in VS Code the cell shows a job line that updates
   while the job runs. The Runs and jobs screen lists every job.
@@ -11995,7 +12079,8 @@ time, and the others go on without it.
   history, some seven for each pipeline, as those of a run are.
 - **`runtimes.doctor`:** each runtime's first problem (half-removed, expired, unused, broken,
   stale, unpinned packages) and the store's size (see "Settled when it was built (Task 16b)").
-- **Projects** whose template is missing parts, with the `project_update` command.
+- **Projects** whose template is missing parts, with the `project_update` command, and those whose
+  git has a `.env` file or would take one, or whose `dist/` has one in an archive.
 - **Main:** packages that differ from what toft installed, and a missing VS Code `code`
   command (only a note: every project operation but `storage.open` works without it).
 - **Sessions:** expired sessions, which Doctor finishes (see "Sessions").

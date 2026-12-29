@@ -80,6 +80,7 @@ from toft.dispatch import (
     moved_hint,
     value_required_error,
 )
+from toft.dispatch.fetch import LAKE_TABLE
 from toft.dispatch.files import split_dir_name
 from toft.session import Session, operations
 
@@ -476,27 +477,70 @@ def _wants_json(argv: Sequence[str]) -> bool:
         return False
 
 
-def _stopped(exc: KeyboardInterrupt | Terminated, operation: str, *, as_json: bool) -> int:
-    """Ctrl-C (exit 130) or SIGTERM (exit 143): `interrupted` or `terminated` on stderr, or
+# what may write to a lake table that its own words don't name
+_WRITES_SOMEWHERE = frozenset({"pipeline.run", "runs.preset_run", "runs.rerun"})
+
+
+@dataclass(frozen=True)
+class _Typed:
+    """The command that was read, for what toft says when it is stopped."""
+
+    info: OperationInfo
+    args: argparse.Namespace
+    ops: list[OperationInfo]
+
+    def on_level(self, answer: ExecutionResult) -> ExecutionResult:
+        # read by then, as the words after an operation may name the tenant too. The tenant ones
+        # take none: their answers are about the tenant that they name
+        return OnLevel(self.args.tenant if self.info.needs_tenant else None, self.ops)(answer)
+
+    def writes_to(self) -> str | None:
+        """The lake table that the call writes to (TABLE: its words don't say which), or None."""
+        given = _under(self.args, PREFIX)
+        if given.get("dry_run"):
+            return None
+        if self.info.name in _WRITES_SOMEWHERE:
+            return "TABLE"
+        fields = describe(self.info.params_cls)
+        made = (given.get(f.name) for f in fields if f.makes and f.complete == LAKE_TABLE)
+        return next((str(table) for table in made if table), None)
+
+
+def _stopped(
+    exc: KeyboardInterrupt | Terminated, operation: str, typed: _Typed | None, *, as_json: bool
+) -> int:
+    """Ctrl-C (exit 130) or SIGTERM (exit 143): `interrupted` or `terminated` on stderr, with a hint
+    when the call may have written to a lake by then (deltalake answers once its write is done), or
     with --json the result contract of the run it stopped (or of none: a prompt, say)."""
     terminated = isinstance(exc, Terminated)
-    code = EXIT_TERMINATED if terminated else EXIT_INTERRUPTED
-    if not as_json:
-        print("terminated" if terminated else "interrupted", file=sys.stderr)
-        return code
     run_id = cancelled_run(exc)
+    table = typed.writes_to() if typed is not None and run_id else None
+    if not run_id:
+        hint = "Nothing ran: run the command again."
+    else:
+        hint = "The run was cancelled part way, and what it had done by then stays done. "
+        hint += (
+            f"Look first whether its rows are in the lake (the table's versions: toft dataset "
+            f"history {table}): only if they are not, run the command again."
+            if table
+            else "If it writes, look first whether it went through (a lake table's versions: toft "
+            "dataset history TABLE), then run the command again."
+        )
     error = HandlerError(
         ErrorCategory.EXTERNAL,
         "INTERRUPTED",
         f"stopped by {'SIGTERM' if terminated else 'Ctrl-C'} before it finished",
-        "The run was cancelled part way, and what it had done by then stays done. If it writes, "
-        "look first whether it went through (a lake table's versions: toft dataset history "
-        "TABLE), then run the command again."
-        if run_id
-        else "Nothing ran: run the command again.",
+        hint,
     )
-    render(failed_result(operation, error, run_id=run_id), as_json=True)
-    return code
+    result = failed_result(operation, error, run_id=run_id)
+    result = result if typed is None else typed.on_level(result)
+    if as_json:
+        render(result, as_json=True)
+    else:
+        print("terminated" if terminated else "interrupted", file=sys.stderr)
+        if table:
+            print(f"hint: {result.errors[0].hint}", file=sys.stderr)
+    return EXIT_TERMINATED if terminated else EXIT_INTERRUPTED
 
 
 def _flags_ignored(args: argparse.Namespace) -> Issue | None:
@@ -512,7 +556,8 @@ def _flags_ignored(args: argparse.Namespace) -> Issue | None:
     )
 
 
-def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]) -> int:
+def _run(typed: _Typed) -> int:
+    args, info, ops, on_level = typed.args, typed.info, typed.ops, typed.on_level
     fields = describe(info.params_cls)
     raw = _under(args, PREFIX)
     runner: Runner | None = None
@@ -520,11 +565,6 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
     if info.value_required:  # the CLI never has a value: refused before a prompt or a session
         refused = value_required_error(info.name, info.value_required)
         return render(failed_result(info.name, refused), as_json=args.json, fields=fields)
-
-    def on_level(answer: ExecutionResult) -> ExecutionResult:
-        # read by then, as the words after an operation may name the tenant too. The tenant commands
-        # take none: their answers are about the tenant that they name
-        return OnLevel(args.tenant if info.needs_tenant else None, ops)(answer)
 
     nested: _Nested | None = None
     said = fields  # what an error names by flag: none for one phrased for the CLI already
@@ -922,6 +962,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         except HandlerError as exc:
             return render(failed_result("toft", exc), as_json=JSON.spelled in argv)
     as_json, operation = _wants_json(argv), "toft"
+    typed: _Typed | None = None
     on_main = threading.current_thread() is threading.main_thread()  # signal needs it
     previous = signal.signal(signal.SIGTERM, _raise_on_sigterm) if on_main else None
     try:
@@ -976,10 +1017,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     print(said)
                 return 0
         info = meant(info, bool(_under(args, PREFIX)), ops)
-        operation = info.name
-        return _run(args, info, ops)
+        operation, typed = info.name, _Typed(info, args, ops)
+        return _run(typed)
     except (KeyboardInterrupt, Terminated) as exc:
-        return _stopped(exc, operation, as_json=as_json)
+        return _stopped(exc, operation, typed, as_json=as_json)
     finally:
         if on_main:
             signal.signal(signal.SIGTERM, previous)

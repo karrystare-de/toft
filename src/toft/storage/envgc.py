@@ -135,10 +135,10 @@ def gc_store(
     time counts as fetched now, and a real run records now for it, so it ages from then. A
     wheel that can't be deleted keeps its record, with a warning."""
     warnings: list[Issue] = []
-    if dry_run:
+    if dry_run or not store.is_dir():  # one deleted by hand holds nothing, and is made when needed
         _, unused = _unused(store, set(live) - set(gone), now)
         doomed, kept = _split(unused, keep_days)
-        return _gc_report(doomed, kept, keep_days, dry_run=True), warnings
+        return _gc_report(doomed, kept, keep_days, dry_run=dry_run), warnings
     with wheels.store_lock(store):
         records, unused = _unused(store, set(live), now)
         doomed, kept = _split(unused, keep_days)

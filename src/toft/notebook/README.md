@@ -63,7 +63,8 @@ private `temp/notebook/` folder, and passes nothing secret on its command line:
 - its kernels get `TOFT_HOME`, `TOFT_TENANT` and the environment `start` ran in
   (`TOFT_ENVIRONMENT`, when it has one), and the tenant's `temp/` as `TEMP`, `TMP` and
   `TMPDIR`, through the kernel spec toft writes in its data folder: main's Python with
-  ipykernel, found before any other `python3` spec;
+  ipykernel, found before any other `python3` spec. What is typed in their cells stays in the
+  tenant (below);
 - a job goes on when its kernel is started again or shut down, and when JupyterLab is stopped.
   JupyterLab interrupts a kernel before it ends it, which would cancel the job the cell waits
   for; toft's kernel manager ends such a kernel at once instead, and the notebook's next
@@ -86,11 +87,40 @@ PATH) and reports that folder, as `start` does. It writes two files into the fol
   or trailing commas, toft leaves it as it is and warns `VSCODE_SETTINGS_KEPT` with the two
   settings to add.
 - `toft.env`: what JupyterLab's kernels get (`TOFT_HOME`, `TOFT_TENANT`, the environment,
-  the tenant's `temp/`), so VS Code's kernels get it too.
+  the tenant's `temp/` and the file for IPython's history), so VS Code's kernels get it too. A folder
+  that an older toft opened gets that last one with the next `open --vscode`.
 
 VS Code needs the Python and Jupyter extensions; pick main's Python as the kernel if VS Code
 asks. A notebook outside these folders runs on whatever Python VS Code picks: a project's
 notebooks run on the project's venv and can't reach toft.
+
+## What you type in a cell is kept
+
+A cell is kept in two places, with whatever was typed in it, **a password too**:
+
+- **the notebook's file** (`.ipynb`), as soon as it is saved. A backup of the tenant has it, and it may
+  be in git;
+- **IPython's history,** which `%history -g` and a console's arrow keys read. IPython has one such file for all
+  that you do, in your user folder. The kernels of a tenant's notebooks, in JupyterLab and VS Code, keep
+  theirs in the tenant instead: `temp/ipython.sqlite`. So no other tenant's notebook reads it, no backup
+  has it, and it goes with the tenant's folder. To clear it, stop the kernels and delete the file. **If no
+  kernel starts and its log names this file,** it is damaged (on Windows that ends a kernel): delete it, and
+  start again. Your own
+  IPython profile and its startup files stay in use, and what your profile says of the history counts.
+
+To give toft a secret without a trace, run `toft vault add NAME --platform PLATFORM` in a terminal, which
+asks for it and shows nothing, or let the cell ask:
+
+```python
+import getpass
+
+s.vault.add(name="erp", platform="oracle", settings={"host": "db1"}, secret=getpass.getpass())
+```
+
+A secret that you typed in a cell already: change it where it is used, then `toft vault edit NAME
+--secret -`. Until December 2026 toft left the history of its notebooks in your user folder, where it
+still is: `.ipython/profile_default/history.sqlite`. A project's own notebooks run on the project's
+Python, not on toft's, and keep theirs there now too. So does `%store`, which is IPython's own.
 
 ## `toft.init()` in a notebook
 

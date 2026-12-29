@@ -202,6 +202,8 @@ def affected(changed: Sequence[str], checkout: Checkout) -> list[str]:
             picked |= {*DOCUMENT_TESTS, *checkout.tests_naming(path)}
         elif parts[:1] in {("scripts",), (".github",)}:
             picked.add(CORE_TESTS)
+        elif parts[:1] == ("etc",):  # what toft's install puts into its venv for the kernels
+            picked.add(f"{UNIT}/notebook")
         elif path in RUN_SCRIPTS:
             picked |= {
                 f"{UNIT}/console",

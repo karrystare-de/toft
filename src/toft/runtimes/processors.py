@@ -6,6 +6,7 @@ feature is `toolkit[<kit>]`."""
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -25,6 +26,8 @@ from toft.core.checkout import (
 )
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import NAME
+from toft.core.shell import word
+from toft.runtimes.catalog import RuntimeRow
 
 TOOLKIT = "toolkit"  # the plugin that runs kits
 KIT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
@@ -190,6 +193,35 @@ def wanted(catalog: Processors, features: Iterable[str], kits: Iterable[str]) ->
         _toolkit_ready(named, plugins, catalog)
     out += [kit_feature(k) for k in named]
     return list(dict.fromkeys(out))
+
+
+@contextlib.contextmanager
+def taken_out_of(row: RuntimeRow, catalog: Processors, asked: Iterable[str]) -> Iterator[None]:
+    """A FEATURE_UNKNOWN raised in the body, of one of the plugins `asked` that runtime `row` still
+    has from when the checkout had it, says how to take it out."""
+    try:
+        yield
+    except HandlerError as exc:
+        plugins = {split_feature(text)[0] for text in asked}
+        held = [text for text in row.features if split_feature(text)[0] in plugins]
+        if exc.code == "FEATURE_UNKNOWN" and (gone := no_more(catalog, held)):
+            exc.hint = (
+                f"Runtime {row.name} still names {', '.join(gone)}, which the checkout has no more "
+                f"(take {'it' if len(gone) == 1 else 'them'} out: "
+                f"toft runtimes uninstall {row.name} {' '.join(map(word, gone))}). {exc.hint or ''}"
+            ).rstrip()
+        raise
+
+
+def no_more(catalog: Processors, features: Iterable[str]) -> list[str]:
+    """Those of `features`, a runtime's, that the checkout has no more."""
+    gone = []
+    for text in features:
+        try:
+            wanted(catalog, (text,), ())
+        except HandlerError as exc:
+            gone += [text] if exc.code == "FEATURE_UNKNOWN" else []
+    return gone
 
 
 def known_plugin(catalog: Processors, name: str) -> None:

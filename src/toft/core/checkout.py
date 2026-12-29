@@ -11,6 +11,7 @@ import json
 import os
 import re
 import tomllib
+import warnings
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -320,3 +321,11 @@ def _usable_project(project: object) -> bool:
     return isinstance(project.get("version"), str) or (
         isinstance(dynamic, list) and "version" in dynamic
     )
+
+
+def refuse_unreadable(script: Path) -> None:
+    """Raise what Python raises for a `script` of the checkout that it can't read or compile (a
+    SyntaxError, say). Nothing of the script runs, and nothing is written beside it."""
+    with warnings.catch_warnings():  # what Python advises about a script is no fault of it
+        warnings.simplefilter("ignore")
+        compile(script.read_bytes(), str(script), "exec", dont_inherit=True)

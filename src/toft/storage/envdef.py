@@ -208,6 +208,26 @@ def features_of(ck: Path, texts: Iterable[str]) -> dict[str, Feature]:
     return {p: _feature(ck, p, extras) for p, extras in sorted(wanted.items())}
 
 
+def known_features(ck: Path, texts: Iterable[str]) -> tuple[tuple[str, ...], list[str]]:
+    """The features of `texts` that the checkout still has, each without the extras it has no
+    more; and what is gone (`mine`, `db[mssql]`). A plugin whose pyproject.toml can't be read is
+    not gone: `buildable` says what is wrong with it."""
+    kept, gone = [], []
+    for text in texts:
+        plugin, extras = split_feature(text)
+        found = plugin_project(ck, plugin)
+        if found is None:
+            gone.append(feature_text(plugin, extras))
+            continue
+        declared = found.project.get("optional-dependencies")
+        lost = extras - set(declared) if isinstance(declared, dict) else set(extras)
+        if found.stops_uv:
+            lost = set()
+        kept.append(feature_text(plugin, extras - lost))
+        gone += [feature_text(plugin, lost)] if lost else []
+    return tuple(kept), gone
+
+
 def _feature(ck: Path, plugin: str, extras: set[str]) -> Feature:
     found = plugin_project(ck, plugin)
     project = found.project if found is not None else {}

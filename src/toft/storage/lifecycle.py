@@ -35,10 +35,11 @@ from toft.core.terminal import ask, interactive
 from toft.dispatch import Outcome, Request
 from toft.dispatch.needed_runs import NeedsRuns
 from toft.dispatch.profiles import NamesProfile, Naming
-from toft.storage import rebuilding, scopes, template, tree, uv
+from toft.storage import built, env_files, rebuilding, scopes, template, tree, uv
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
 from toft.storage.configs import split_command
 from toft.storage.looking import Standing, git_state, issue_of, the_rest_shows
+from toft.storage.own_settings import build_system
 from toft.storage.packages import PackageHandler
 from toft.storage.projects import (
     APPROVE,
@@ -56,10 +57,11 @@ from toft.storage.projects import (
     path_key,
     port_taken,
     project_debug_port,
-    read_toml,
+    pyproject_of,
     reset_folder,
     rest_field,
     run_variables,
+    what_is_there,
     without_own_venv,
 )
 from toft.storage.uv import DIST, VENV
@@ -335,6 +337,7 @@ class ProjectStatus(Standing):
             "git": self.git_state(row, problems),
             "last": self.last_results(row),
         }
+        problems += env_files.now_held(self.tenant, row)
         return Outcome(report=report, warnings=tuple(problems))
 
     def outdated(self, row: ScopeRow, problems: list[Issue]) -> list[dict[str, Any]] | None:
@@ -342,7 +345,9 @@ class ProjectStatus(Standing):
         result = self.context.dispatch("storage.outdated", scope=row.name, check=False)
         if result.status is Status.SUCCESS:
             return list(result.report["packages"])
-        problems.extend(result.errors)
+        problems.extend(
+            one for one in result.errors if one not in problems
+        )  # said by a look before
         return None
 
     def git_state(self, row: ScopeRow, problems: list[Issue]) -> dict[str, Any] | None:
@@ -448,23 +453,30 @@ class Build(PackageHandler):
     """Build the project's packages into its dist/, offline: an sdist and a wheel.
 
     An sdist and a wheel, with the build backend toft's sync puts in its venv, as the
-    project's own code builds there."""
+    project's own code builds there. One that holds a .env file is not kept."""
 
     name = "storage.build"
     params_cls = ScopeParams
     history_keys = ("built", "exit_code")
 
     def before(self, p: ScopeParams, row: ScopeRow, folder: ProjectFolder) -> None:
-        pyproject = folder.top / PYPROJECT
-        if "build-system" not in (read_toml(pyproject, f"Fix its {PYPROJECT}.") or {}):
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "BUILD_SETTING_MISSING",
-                f"{row.name} says nothing of how it is built: its {PYPROJECT} has no "
-                "[build-system]",
-                f"Add the template's: toft storage project_update {row.name} (see what it "
-                "adds first with --dry-run).",
+        if "build-system" in pyproject_of(self.tenant, row):
+            return
+        there = what_is_there(self.tenant, row)
+        if there is not None and there.update_adds_build:
+            fix = (
+                f"Add the template's: toft storage project_update {row.name} (see what it adds "
+                "first with --dry-run)."
             )
+        else:  # toft would switch off what its own backend is told, or can't say where its code is
+            said = None if there is None else there.settings.build
+            fix = f"Write it in {PYPROJECT}, then retry: {build_system(said)}."
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "BUILD_SETTING_MISSING",
+            f"{row.name} says nothing of how it is built: its {PYPROJECT} has no [build-system]",
+            fix,
+        )
 
     def act(self, p: ScopeParams, project: uv.Project, first: None) -> dict[str, Any]:
         failed = partial(uv.uv_failed, project.scope, "build")
@@ -477,18 +489,21 @@ class Build(PackageHandler):
             ]  # fmt: skip
             return uv.run_uv(self, project, words, failed, index=False, keeps=BUILD_GOES_ON)
 
-        was = written(project.files / DIST)
-        code = uv.sync(self, project, with_backends=build)
-        now = written(project.files / DIST)
-        built = sorted(f"{DIST}/{name}" for name, at in now.items() if was.get(name) != at)
-        return {"built": built, "exit_code": code}
-
-
-def written(folder: ScopedPath) -> dict[str, int]:
-    """When each file in `folder` was last written, by name (none when it is missing)."""
-    if not folder.is_dir() or folder.is_link():
-        return {}
-    return {f.name: f.stat().st_mtime_ns for f in folder.iterdir() if f.is_file()}
+        dist = project.files / DIST
+        was = built.written(dist)
+        try:
+            code = self.sync(project, with_backends=build)
+        except uv.UvFailed:  # the sdist may be there, and no wheel
+            if held := built.drop(dist, built.since(dist, was)):
+                raise built.refused(project.row, held) from None
+            raise
+        except BaseException:  # it was ended part way
+            built.drop(dist, built.since(dist, was))
+            raise
+        if held := built.drop(dist, built.since(dist, was)):
+            raise built.refused(project.row, held)
+        names = [f"{DIST}/{name}" for name in built.since(dist, was)]
+        return {"built": names, "exit_code": code}
 
 
 # -- command -------------------------------------------------------------------------------------

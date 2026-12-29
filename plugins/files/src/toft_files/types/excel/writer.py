@@ -26,6 +26,7 @@ from typing import IO, TYPE_CHECKING, Any
 from toft.contracts import Issue
 from toft.core.checkout import INSTALL
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.packages import not_installed
 from toft.dispatch.files import MAX_COLUMN, MAX_ROW, SHEET_NAME, ExcelOptions
 from toft.dispatch.row_files import (
     RowFormat,
@@ -182,12 +183,7 @@ def _workbook(sheet: str) -> tuple[dict[str, bytes], dict[str, int]]:
     except ModuleNotFoundError as exc:
         if exc.name != "openpyxl":
             raise
-        raise HandlerError(
-            ErrorCategory.UNSUPPORTED,
-            "NOT_INSTALLED",
-            "openpyxl is not installed, so no Excel file can be written",
-            INSTALL,
-        ) from None
+        raise not_installed("openpyxl", "no Excel file can be written", INSTALL) from None
     book = openpyxl.Workbook()
     page = book.active
     page.title = sheet

@@ -27,13 +27,13 @@ import sys
 import tomllib
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import IO, Any
 
 from toft.contracts import Issue
+from toft.core import shell
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.interrupts import unbroken
 from toft.core.params import Params
 from toft.core.paths import is_within, real_path
 from toft.core.programs import AS_SAID
@@ -48,7 +48,6 @@ from toft.core.tenant import (
 )
 from toft.dispatch import HandlerContext, Outcome, Request
 from toft.storage import (
-    halfway,
     procs,
     putback,
     rebuilding,
@@ -67,10 +66,18 @@ from toft.storage.configs import (
     PYTHON_VERSION,
     TASK_NAME,
     ProjectConfig,
+    ProjectKind,
     check_env_names,
     check_task,
     split_command,
 )
+from toft.storage.own_package import (
+    OwnPackages,
+    dependencies_note,
+    older_file,
+    own_packages,
+)
+from toft.storage.own_settings import OwnSettings, has_table, has_test_elsewhere, own_settings
 from toft.storage.template import Template
 
 TEMP_VARIABLES = ("TEMP", "TMP", "TMPDIR")
@@ -549,6 +556,15 @@ def _refuse_commands(
         git, root, env, *given, "config", "--list", "--null", "--includes", "--show-scope"
     )
     if listed is None or git_output(git, root, env, *given, "rev-parse", "--git-dir") is None:
+        if submodule is None and folder.parent.name == "worktrees" and not folder.is_dir():
+            raise HandlerError(
+                ErrorCategory.EXTERNAL,
+                "GIT_FAILED",
+                f"{scope} is a git worktree, and its repository is not where it was",
+                "In the repository's folder, wherever it is now, run: git worktree repair (with "
+                "this project's folder after it, if that was moved too: "
+                f"toft storage show {scope} gives it).",
+            )
         raise HandlerError(
             ErrorCategory.EXTERNAL,
             "GIT_FAILED",
@@ -727,11 +743,14 @@ def refuse_filled(row: ScopeRow, root: Path) -> None:
 @dataclass(frozen=True)
 class ToWrite:
     """What a project is made of: its debug port, each file's path with its text, and those of them
-    that git is not to keep."""
+    that git is not to keep. `own`: the packages that its folder had, when toft adds none.
+    `dependencies`: what is said of those that uv would not install."""
 
     port: int
     files: dict[str, str]
     local: frozenset[str]
+    own: OwnPackages | None = None
+    dependencies: str | None = None
 
 
 def to_write(
@@ -742,8 +761,79 @@ def to_write(
     source: dict[str, str] | None,
 ) -> ToWrite:
     made = buttons_template(tenant, row, config, port)
-    files = template.project_files(made) if source is None else template.files_of(made, source)
-    return ToWrite(port, files, frozenset(template.ignored_files(made) - set(source or ())))
+    if source is not None:
+        files = template.files_of(made, source)
+        return ToWrite(port, files, frozenset(template.ignored_files(made) - set(source)))
+    there = what_is_there(tenant, row)
+    if there is None:
+        return ToWrite(port, template.project_files(made), _local(made))
+    made = there.fitted(made)
+    files = template.project_files(made)
+    return ToWrite(port, files, _local(made), there.own, there.dependencies(row.name))
+
+
+def _local(made: Template) -> frozenset[str]:
+    return frozenset(template.ignored_files(made))
+
+
+@dataclass(frozen=True)
+class There:
+    """What project `row`'s folder holds, as far as the template goes by it: its `pyproject.toml`
+    (`meta`; None when there is none, `{}` when it can't be read, which the project's next look or
+    run says), and the packages of its own (`own_packages`)."""
+
+    files: ScopedPath
+    meta: Mapping[str, Any] | None
+    own: OwnPackages | None
+
+    @property
+    def taken_over(self) -> bool:
+        """Whether it was a Python project before toft came: its code isn't the template's, or its
+        `pyproject.toml` isn't (each that toft writes says a kind), or it has a `setup.py` too."""
+        if self.own is not None or older_file(self.files) is not None:
+            return True
+        return self.meta is not None and project_kind(self.meta) is None
+
+    def fitted(self, made: Template) -> Template:
+        """The template for this folder: it switches off nothing that is there."""
+        return replace(
+            made,
+            places=None if self.own is None else self.own.places,
+            settings=self.settings,
+            taken_over=self.taken_over,
+            tests_elsewhere=self._tests_elsewhere(),
+        )
+
+    def _tests_elsewhere(self) -> bool:
+        """Looked for only where toft would say where the tests are."""
+        said = has_table(self.meta or {}, "tool.pytest")
+        return not self.taken_over and not said and has_test_elsewhere(self.files)
+
+    @property
+    def update_adds_build(self) -> bool:
+        """Whether `storage.project_update` adds the build setting that it lacks: toft sees its
+        packages, or its backend was told, and nothing says that another one builds it."""
+        said = self.settings
+        return said.hatch or (said.build is None and (self.own is None or bool(self.own.places)))
+
+    @property
+    def settings(self) -> OwnSettings:
+        return own_settings(self.files, self.meta or {})
+
+    def dependencies(self, scope: str) -> str | None:
+        return dependencies_note(self.files, scope, self.meta)
+
+
+def what_is_there(tenant: TenantContext, row: ScopeRow) -> There | None:
+    """What project `row`'s folder holds; None when there is no folder."""
+    files = scopes.scoped(tenant, row, writable=False)
+    if not files.is_dir():
+        return None
+    try:
+        meta = read_pyproject(files / PYPROJECT)
+    except HandlerError:  # its next look or run says so; it is a Python project all the same
+        meta = {}
+    return There(files, meta, own_packages(files, template.package_name(row.name), meta))
 
 
 def scaffold(
@@ -801,30 +891,55 @@ def scaffold(
                 folders.append(folder)
             path.write_text(text)
             written.append(path)
+        notes = [what.own.note(row.name, template.package_name(row.name))] if what.own else []
+        notes += [what.dependencies] if what.dependencies else []
         report: dict[str, Any] = {
             "project_kind": config.kind.value if source is None else None,
-            "package": template.package_name(row.name) if source is None else None,
+            "package": _package_of(row, what) if source is None else None,
             "files": [p.relative for p in written],
             "kept": kept,
             "first_commit": None,
         }
         if os.path.lexists(repo):
-            report["note"] = (
-                "the folder already holds a git repository, so toft made no commit: add "
-                f"and commit the new files with toft storage git {row.name} add ."
-            )
+            env = git_variables(tenant, row, root)
+            new = _to_add(found.git, root, env, [f for f in report["files"] if f not in what.local])
+            notes.append("the folder already holds a git repository, so toft made no commit")
+            if new:
+                files = " ".join(map(shell.word, new))
+                notes[-1] += (
+                    f". Add the files toft wrote: toft storage git {row.name} add {files} , then "
+                    f'commit them: toft storage git {row.name} -- commit -m "..."'
+                )
         elif not written:
-            report["note"] = "the folder already held every file of the template: no git init"
+            notes.append("the folder already held every file of the template: no git init")
         else:
             made_repo = True
             env = git_variables(tenant, row, root)
             kept_by_git = [p for p in report["files"] if p not in what.local]
             message = FIRST_COMMIT if source is None else FIRST_OF_SOURCE
             report["first_commit"] = first_commit(found.git, root, env, kept_by_git, message)
+        if notes:
+            report["note"] = "; ".join(notes)
     except BaseException:
         undo()
         raise
     return scopes.Filled(report, undo)
+
+
+def _package_of(row: ScopeRow, what: ToWrite) -> str | None:
+    """The package of the new project: the template's, or the one that it had; None when it had
+    several, or none that toft sees."""
+    if what.own is None:
+        return template.package_name(row.name)
+    places = what.own.places
+    return places[0].rsplit("/", 1)[-1] if len(places) == 1 else None
+
+
+def _to_add(git: str, root: Path, env: Mapping[str, str], files: Sequence[str]) -> list[str]:
+    """Those of `files` that `git add` takes: it stops at one that the repository ignores."""
+    asks = ("-c", "core.quotePath=false", "check-ignore", "--", *files)
+    ignored = set((git_output(git, root, env, *asks) or "").splitlines()) if files else set()
+    return [name for name in files if name not in ignored]
 
 
 def digest(data: bytes) -> str:
@@ -850,7 +965,7 @@ def first_commit(
     add = ("--literal-pathspecs", *FIRST_COMMIT_SETTINGS, "add", "--force", "--")
     steps: list[tuple[str, ...]] = [
         ("init", "-q", "--template="),
-        *((*add, *some) for some in _that_fit(files)),
+        *((*add, *some) for some in that_fit(files)),
         (*FIRST_COMMIT_SETTINGS, "commit", "-q", "--no-verify", "-m", message),
     ]
     for step in steps:
@@ -865,7 +980,7 @@ def first_commit(
     return (git_output(git, root, env, "rev-parse", "HEAD") or "").strip()
 
 
-def _that_fit(names: Sequence[str]) -> Iterator[list[str]]:
+def that_fit(names: Sequence[str]) -> Iterator[list[str]]:
     """`names` in groups that each fit in one command line."""
     group: list[str] = []
     length = 0
@@ -927,21 +1042,14 @@ class Settings:
     secrets: dict[str, str] = field(default_factory=dict)
 
 
-def read_settings(pyproject: ScopedPath) -> Settings:
-    """`[tool.toft]` of a project's `pyproject.toml`, checked again at each run: the file is
-    the project's own code, so it may have changed since the template wrote it. A missing
-    file has no tasks."""
-    meta = read_toml(pyproject, f"Fix [tool.toft] in the project's {PYPROJECT}, then retry.")
-    if meta is None:
-        return Settings()
-    tool = meta.get("tool", {})
-    toft = tool.get("toft", {}) if isinstance(tool, dict) else None
-    if not isinstance(toft, dict):
-        raise _bad_project("[tool.toft] must be a table")
+def read_settings(meta: Mapping[str, Any]) -> Settings:
+    """`[tool.toft]` of a project's `pyproject.toml` (`read_pyproject`), checked again at each run:
+    the file is the project's own code, so it may have changed since the template wrote it."""
+    toft = meta.get("tool", {}).get("toft", {})
     tables: dict[str, dict[str, str]] = {}
     for key in ("tasks", "env", "secrets"):
         table = toft.get(key, {})
-        if not isinstance(table, dict) or not all(isinstance(v, str) for v in table.values()):
+        if not all(isinstance(v, str) for v in table.values()):
             raise _bad_project(f"[tool.toft.{key}] must be a table of text values")
         pattern = TASK_NAME if key == "tasks" else ENV_NAME
         if not all(pattern.fullmatch(k) for k in table):
@@ -956,13 +1064,61 @@ def read_settings(pyproject: ScopedPath) -> Settings:
     return Settings(**tables)
 
 
-def _bad_project(why: str) -> HandlerError:
+def _bad_project(why: str, fix: str = "") -> HandlerError:
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "BAD_PROJECT",
         f"the project's {PYPROJECT}: {why}",
-        f"Fix [tool.toft] in the project's {PYPROJECT}, then retry.",
+        fix or f"Fix [tool.toft] in the project's {PYPROJECT}, then retry.",
     )
+
+
+# what toft reads of a `pyproject.toml`, and uv takes for a table only; each after the one it is in
+TABLES = (
+    "project",
+    "build-system",
+    "dependency-groups",
+    "tool",
+    "tool.uv",
+    "tool.toft",
+    "tool.toft.tasks",
+    "tool.toft.env",
+    "tool.toft.secrets",
+)
+
+
+MARK = "\ufeff"  # a byte order mark
+
+
+def read_pyproject(path: ScopedPath, then: str = "Then retry.") -> dict[str, Any] | None:
+    """The project's `pyproject.toml` at `path`, each table that toft reads in it a table, or None
+    when there is none. BAD_PROJECT otherwise, which names the place in it; its hint ends in
+    `then`."""
+    meta = read_toml(path, f"Fix it in the project's {PYPROJECT}. {then}")
+    for name in TABLES if meta is not None else ():
+        *above, last = name.split(".")
+        table: Any = functools.reduce(lambda at, key: at.get(key, {}), above, meta)
+        if not isinstance(table.get(last, {}), dict):
+            raise _bad_project(
+                f"[{name}] must be a table",
+                f"Write [{name}] in the project's {PYPROJECT} with one pair of brackets, and "
+                f"what it holds on the lines below it. {then}",
+            )
+    if meta is not None and _built_by_python(meta) and (read_text(path) or "").startswith(MARK):
+        raise _bad_project(
+            "begins with a byte order mark, which uv reads past, and the project's build not",
+            f"Save the {PYPROJECT} again as UTF-8 without one (in VS Code: Save with Encoding, "
+            f"then UTF-8). Windows PowerShell 5 writes one with `-Encoding utf8`. {then}",
+        )
+    return meta
+
+
+def _built_by_python(meta: Mapping[str, Any]) -> bool:
+    """Whether a build backend in Python reads the project's `pyproject.toml` as uv installs it:
+    each but uv's own, setuptools when none is named."""
+    if "build-system" not in meta or meta.get("tool", {}).get("uv", {}).get("package") is False:
+        return False
+    return meta["build-system"].get("build-backend") != "uv_build"
 
 
 def read_text(path: ScopedPath) -> str | None:
@@ -988,22 +1144,98 @@ def read_text(path: ScopedPath) -> str | None:
     )
 
 
-def read_toml(path: ScopedPath, hint: str) -> dict[str, Any] | None:
-    """A TOML file of the project (`pyproject.toml`, `uv.toml`), read again at each run, or
-    None when there is none: BAD_PROJECT, with `hint`, when it is not valid TOML (`read_text`
-    when it is no text)."""
+def no_pyproject(scope: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "BAD_PROJECT",
+        f"{scope} has no {PYPROJECT}",
+        f"Put it back from git (toft storage git {scope} -- restore {PYPROJECT}), then retry.",
+    )
+
+
+def pyproject_of(tenant: TenantContext, row: ScopeRow) -> dict[str, Any]:
+    """The `pyproject.toml` of project `row` (`read_pyproject`), without which nothing of it runs:
+    SCOPE_FOLDER_MISSING or BAD_PROJECT when its folder or the file is gone."""
+    meta = read_pyproject(scopes.scoped(tenant, row, PYPROJECT, writable=False))
+    if meta is not None:
+        return meta
+    if not scopes.checked_folder(tenant, row.name).is_dir():
+        raise scopes.folder_missing(row.name)
+    raise no_pyproject(row.name)
+
+
+def project_kind(meta: Mapping[str, Any]) -> str | None:
+    """The kind of project its `pyproject.toml` (`read_pyproject`) says it is; None when it says
+    none that toft knows."""
+    kind = meta.get("tool", {}).get("toft", {}).get("kind")
+    return kind if isinstance(kind, str) and kind in set(ProjectKind) else None
+
+
+DEEPEST = (
+    100  # tables in each other in a project's TOML: uv reads some 80, and no person writes ten
+)
+# of a table, or of one in a list; also one whose bracket is never closed
+TABLE_HEAD = re.compile(r"""^\s*\[\[?\s*([A-Za-z_][\w."' -]*?)\s*(?:\]|$)""")
+
+
+def read_toml(path: ScopedPath, hint: str, *, by_hand: bool = True) -> dict[str, Any] | None:
+    """A TOML file of the project (`uv.toml`, `uv.lock`; `read_pyproject` for its own), read again
+    at each run, or None when there is none: BAD_PROJECT, with `hint`, when it is not valid TOML
+    (`read_text` when it is no text). `by_hand`: a person writes it, so the hint begins with where
+    the mistake is."""
     text = read_text(path)
     if text is None:
         return None
+    text = without_mark(text)
     try:
-        return tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
+        meta = tomllib.loads(text)
+        if _deeper_than(DEEPEST, meta):  # what Python reads differs from one 3.12 to the next
+            raise RecursionError
+        return meta
+    except tomllib.TOMLDecodeError as exc:
+        line, table = _mistake(text, exc)
+        where = f"line {line}" if line else "its end: a bracket or a quote is never closed"
+        under = f", in [{table}]" if table else ""
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "BAD_PROJECT",
-            f"the project's {path.relative}: is not valid TOML",
+            f"the project's {path.relative}: is not valid TOML at {where}",
+            f"Look at {f'line {line}' if line else 'its end'}{under}. {hint}" if by_hand else hint,
+        ) from None
+    except RecursionError:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "BAD_PROJECT",
+            f"the project's {path.relative}: is nested too deeply to be read",
             hint,
         ) from None
+
+
+def _deeper_than(levels: int, table: dict[str, Any]) -> bool:
+    """Whether more than `levels` tables and lists lie in each other in `table`."""
+    inside: list[Any] = [table]
+    for _ in range(levels):
+        within = (one.values() if isinstance(one, dict) else one for one in inside)
+        inside = [i for one in within for i in one if isinstance(i, dict | list)]
+        if not inside:
+            return False
+    return True
+
+
+def without_mark(text: str) -> str:
+    """`text` of a TOML file without the byte order mark that some programs begin one with (Windows
+    PowerShell 5: `Set-Content -Encoding utf8`): uv reads past it too."""
+    return text.removeprefix(MARK)
+
+
+def _mistake(text: str, exc: tomllib.TOMLDecodeError) -> tuple[int | None, str]:
+    """The line of the first mistake in a TOML `text`, None at its end, and the table that the
+    line is in ("": none). What `exc` says beside it may hold a value of the file."""
+    found = re.search(r"\(at line (\d+), column \d+\)$", str(exc))
+    line = int(found[1]) if found else None
+    above = text.splitlines()[:line]
+    tables = [head[1] for row in above if (head := TABLE_HEAD.match(row))]
+    return line, tables[-1].strip() if tables else ""
 
 
 def read_python(version: ScopedPath) -> str:
@@ -1071,14 +1303,6 @@ class FormatParams(Params):
     check_: bool = field(
         default=False,
         metadata={"help": "Only report what would change (passes --check to the task)."},
-    )
-
-
-@dataclass(frozen=True, kw_only=True)
-class GitParams(Params):
-    scope: str = field(metadata=PROJECT_FIELD)
-    args: tuple[str, ...] = field(
-        default=(), metadata=rest_field("A git command and its words, e.g. status, or -- log -3.")
     )
 
 
@@ -1175,7 +1399,7 @@ class ProjectHandler(StorageHandler):
                 puts_back(row.name, scopes.scoped(self.tenant, row, writable=True), kept)
 
     def settings(self, row: ScopeRow) -> Settings:
-        return read_settings(scopes.scoped(self.tenant, row, PYPROJECT, writable=False))
+        return read_settings(pyproject_of(self.tenant, row))
 
     def python(self, row: ScopeRow) -> str:
         """The project's Python, from its `.python-version` (BAD_PROJECT when it holds none)."""
@@ -1189,28 +1413,54 @@ class ProjectHandler(StorageHandler):
         starts: its Python, uv (NOT_INSTALLED without it), UV_CONFIG_REFUSED when what uv
         reads there would take it beyond the project, then the clean variables, with uv and
         git on PATH."""
+        pyproject = pyproject_of(self.tenant, row)
         python = self.python(row)
         uv_found = uv_command()
-        pyproject = read_toml(
-            scopes.scoped(self.tenant, row, PYPROJECT, writable=False),
-            f"Fix the project's {PYPROJECT}, then retry.",
-        )
         uv_toml = read_toml(
             scopes.scoped(self.tenant, row, UV_TOML, writable=False),
             f"Fix the project's {UV_TOML}, or delete it: toft's uv reads no config file.",
         )
         folder = self.folder(row, root)
         index = uv.index_variables()
-        uv.refuse_reaching_settings(row.name, pyproject or {}, uv_toml, folder, index)
-        uv.refuse_outer_workspace(row.name, pyproject or {}, root)
+        uv.refuse_reaching_settings(row.name, pyproject, uv_toml, folder, index)
+        uv.refuse_outer_workspace(row.name, pyproject, root)
         read = functools.partial(self.project_toml, row)
-        packages = uv.own_packages(row.name, pyproject or {}, folder, read, index)
+        packages = uv.reached_packages(row.name, pyproject, folder, read, index)
         backends = uv.build_requirements(packages)
         variables = run_variables(self.tenant, row, [uv_found, *filter(None, [find_git()])])
         files = scopes.scoped(self.tenant, row, writable=True)
         return uv.Project(
             row, root, files, python, uv_found, variables.env, backends, variables.warnings
         )
+
+    def sync(
+        self,
+        project: uv.Project,
+        *,
+        with_backends: Callable[[], object] | None = None,
+        quiet: bool = False,
+    ) -> int:
+        """toft's own sync of the project's venv (`uv.sync`), which makes one again that was made
+        for another folder (`rebuilding.made_elsewhere`). Where that can't be done (no network, a
+        program that holds the old one), the old one is synced as ever, with a line that says what
+        won't start."""
+        if rebuilding.made_elsewhere(project.files):
+            said = rebuilding.MAKING_IT_AGAIN.format(scope=project.scope)
+            print(said, file=sys.stderr)
+            kept, left = reset_folder(self.tenant, project.row), list[Issue]()
+            try:
+                with rebuilding.venv_anew(project.scope, project.files, kept, left):
+                    code = uv.sync(self, project, quiet=quiet)
+            except HandlerError as e:
+                if e.code == rebuilding.RUNNING:
+                    raise
+                print(rebuilding.old_one_stays(project.scope, e), file=sys.stderr)
+            else:
+                for issue in left:
+                    print(f"toft: {issue.message}. {issue.hint}", file=sys.stderr)
+                if with_backends is None:
+                    return code
+        return uv.sync(self, project, with_backends=with_backends, quiet=quiet)
 
     def project_toml(self, row: ScopeRow, path: str) -> dict[str, Any] | None:
         """A TOML file of a package of the project's own (a workspace member's, a path
@@ -1313,7 +1563,7 @@ class ProjectHandler(StorageHandler):
             cat.task_ran(row.id, result)
 
     def ready_task(self, row: ScopeRow, task: str | None) -> ReadyTask:
-        """What a run of project task `task` needs, once its venv is synced (`uv.sync`).
+        """What a run of project task `task` needs, once its venv is synced (`sync`).
         Refused before anything starts: TASK_REQUIRED, TASK_NOT_FOUND, SECRET_NOT_APPROVED,
         and the vault's refusal of a profile (PROFILE_NOT_FOUND, PROFILE_WRONG_ENVIRONMENT)."""
         self.refuse_changes()
@@ -1324,7 +1574,7 @@ class ProjectHandler(StorageHandler):
         # before a sync
         secrets = self.secret_variables(wanted)
         project = self.prepare(row, scopes.checked_folder(self.tenant, row.name))
-        uv.sync(self, project, quiet=True)
+        self.sync(project, quiet=True)
         env = {**project.env, **settings.env, **secrets}
         return ReadyTask(command, project, env, hidden_secrets(secrets, wanted))
 
@@ -1339,7 +1589,7 @@ class ProjectHandler(StorageHandler):
     ) -> Outcome:
         """Run project task `task` with `args` after its own words, in the project's folder
         and venv, with the clean variables, the project's own and its approved secrets: first
-        toft's own sync (`uv.sync`), then `uv run --no-sync`. Its report (with `extra`), or
+        toft's own sync (`sync`), then `uv run --no-sync`. Its report (with `extra`), or
         SYNC_FAILED, or TASK_FAILED. How lint and test ended is kept for status. `keeps`: why
         the task can't be cancelled, once the sync is done."""
         ready = self.ready_task(row, task)
@@ -1494,73 +1744,6 @@ class Test(ProjectHandler):
         return self.run_task(self.project(p.scope), "test", p.args, request)
 
 
-class Git(ProjectHandler):
-    """Run the machine's git in the project's folder, with its hooks and fsmonitor off."""
-
-    name = "storage.git"
-    asks_first = "git can drop commits and changes, and toft can't bring them back."
-    params_cls = GitParams
-    history_keys = ("command", "exit_code")
-
-    def on_handle(self, request: Request) -> Outcome:
-        p: GitParams = request.params
-        row = self.project(p.scope)
-        if not p.args or p.args[0].startswith("-"):
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_PARAMS",
-                "the first word must be a git command, not an option"
-                if p.args
-                else "no git command given",
-                f"Name the command first, its options after it: toft storage git {row.name} -- "
-                "status --short. An option before the command (-c, -C) is refused, so "
-                "nothing can switch the hooks back on.",
-            )
-        self.refuse_changes()
-        git = git_command()
-        root = scopes.checked_folder(self.tenant, row.name)
-        env = git_variables(self.tenant, row, root)
-        refuse_config_commands(git, root, env, row.name)
-        variables = run_variables(self.tenant, row, [git, *filter(None, [find_uv()])])
-        env.update(variables.env)
-        env.update({k: v for k, v in os.environ.items() if k.upper() in GIT_PASS})
-        args = list(p.args)
-        if args[0] in DIFFING:  # a diff driver or textconv the attributes name runs nothing
-            args[1:1] = NO_DIFF_COMMANDS
-        files = scopes.scoped(self.tenant, row, writable=True)
-        locks = halfway.GitLocks(files, root, git_folder(root))
-        keeps = None if args[0] in halfway.STOPPABLE else halfway.GIT_GOES_ON
-        try:
-            code = self.spawn_in(root, [git, "-C", str(root), *GIT_SAFE, *args], env, keeps=keeps)
-        except Exception:
-            raise
-        except BaseException:  # it was ended part way
-            unbroken(locks.drop)(args[0])
-            raise
-        if code != 0:
-            raise git_failed(row.name, p.args[0], code, locks.in_the_way())
-        report = {"scope": row.name, "command": p.args[0], "exit_code": code}
-        return Outcome(report=report, warnings=variables.warnings)
-
-
-def git_failed(scope: str, command: str, code: int, locks: Sequence[str]) -> HandlerError:
-    """GIT_FAILED; with `locks`, files that say another git is at work, which one and what to do."""
-    said, hint = "", "git's own message is above; fix what it says, then run it again."
-    if locks:
-        said = f": {' and '.join(locks)} was there already"
-        hint = (
-            "Another git at work in the project makes that file (VS Code's, a terminal's): wait "
-            "for it to end, then run this again. With none at work, one that was ended left it: "
-            f"delete it in the project's folder (toft storage show {scope} gives it)."
-        )
-    return HandlerError(
-        ErrorCategory.EXTERNAL,
-        "GIT_FAILED",
-        f"git {command} exited with code {code} in {scope}{said}",
-        hint,
-    )
-
-
 class Tasks(ProjectHandler):
     """List a project's tasks: what a task name completes from in the shell."""
 
@@ -1580,4 +1763,4 @@ class Tasks(ProjectHandler):
         return Outcome(report={"scope": row.name, "tasks": tasks})
 
 
-HANDLERS = (Run, Lint, Format, Test, Git, Tasks)
+HANDLERS = (Run, Lint, Format, Test, Tasks)

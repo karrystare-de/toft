@@ -13,7 +13,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any, ClassVar
 
+from toft.contracts import Issue, Status
 from toft.core.checkout import split_feature
+from toft.core.errors import HandlerError
 from toft.core.packages import plain_packages
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
@@ -99,6 +101,14 @@ class EnvRemoveParams(_WithPackages):
 @dataclass(frozen=True, kw_only=True)
 class EnvScopeParams(Params):
     scope: str = field(metadata=_RUNTIME)
+
+
+@dataclass(frozen=True, kw_only=True)
+class EnvStatusParams(EnvScopeParams):
+    look_inside: bool = field(
+        default=False,
+        metadata={"help": "Look for each file of the packages that its lock installs."},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -195,7 +205,14 @@ class EnvHandler[P: Params](StorageHandler):
             self.context.dispatcher.session_id,
             self.context.mark_secret,
         )
-        report, value = self.env(ops, request.params, request)
+        try:
+            report, value = self.env(ops, request.params, request)
+        except HandlerError as exc:
+            # whether the runtime is as it was is a fact of this call's, which its code can't say
+            error = Issue(exc.code, exc.message, exc.hint, exc.category)
+            return Outcome(
+                Status.FAILED, {"changed": ops.changed}, tuple(ops.warnings), errors=(error,)
+            )
         return Outcome(report=report, warnings=tuple(ops.warnings), value=value)
 
     def env(self, ops: envs.EnvOps, p: P, request: Request) -> Done:
@@ -278,17 +295,18 @@ class EnvReset(EnvHandler[EnvResetParams]):
         return ops.reset(p.scope, p.dry_run), None
 
 
-class EnvStatus(EnvHandler[EnvScopeParams]):
+class EnvStatus(EnvHandler[EnvStatusParams]):
     """What a runtime is, from its files alone: definition, staleness, the versions its lock
     installs and the hand-added packages the workspace lock does not pin. Starts nothing."""
 
     name = "storage.env_status"
+    params_cls = EnvStatusParams
     safety_tier = "S0"
     reads_only = True
     history_keys = ("scope", "built")
 
-    def env(self, ops: envs.EnvOps, p: EnvScopeParams, request: Request) -> Done:
-        return ops.status(p.scope), None
+    def env(self, ops: envs.EnvOps, p: EnvStatusParams, request: Request) -> Done:
+        return ops.status(p.scope, p.look_inside), None
 
 
 class EnvDoctor(EnvHandler[EnvScopeParams]):

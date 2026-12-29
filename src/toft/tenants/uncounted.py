@@ -18,7 +18,8 @@ _WAYS = {
     "it: toft tenant show {level} says where it goes, and how.",
     "LEVEL_BEING_RESTORED": "Look again when the restore has ended. One that was cut short, the "
     f"next command there ends: {_DOCTOR}",
-    "CATALOG_TOO_NEW": "A newer toft wrote it: upgrade toft to read it.",
+    "CATALOG_TOO_NEW": "A newer toft wrote it: upgrade toft to read it. If you did so just now, "
+    "start this console or kernel again.",
     "CATALOG_BUSY": "Another program holds it now: look again in a moment.",
     # pipelines have no doctor: the list opens their catalog
     "CATALOG_OUTDATED": "An older toft wrote it. These two bring it up to date: "

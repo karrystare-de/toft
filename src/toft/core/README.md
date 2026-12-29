@@ -578,7 +578,7 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
 
 | Code | Category | When | Hint |
 |---|---|---|---|
-| `CATALOG_TOO_NEW` | `UNSUPPORTED` | A newer toft migrated the file. | Upgrade toft. |
+| `CATALOG_TOO_NEW` | `UNSUPPORTED` | A newer toft migrated the file. | Upgrade toft; after an upgrade, start the console or the kernel again that runs since before. |
 | `CATALOG_WAL_UNAVAILABLE` | `UNSUPPORTED` | SQLite cannot use WAL mode on this file system. | Keep `TOFT_HOME` on a local disk. |
 | `CATALOG_MIGRATION_FAILED` | `INTERNAL` | A migration failed; it was rolled back and the file kept its version (a new one was not made). | Report the bug. |
 | `CATALOG_BUSY` | `RESOURCE` | Another process held the lock past the busy timeout. | Try again in a moment. |

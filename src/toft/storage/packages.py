@@ -161,7 +161,7 @@ class PackageHandler(ProjectHandler):
             changes = putback.dry_run(self, project, words, failed, kept, asked)
             return {**report, "dry_run": True, "changes": changes, "exit_code": 0}
         uv.run_uv(self, project, words, failed)
-        return {**report, "exit_code": uv.sync(self, project)}
+        return {**report, "exit_code": self.sync(project)}
 
     def uv_json(self, project: uv.Project, words: list[str], failed: uv.Failed) -> Any:
         """uv `words`, whose answer on stdout is JSON: the answer, None when it is not."""
@@ -242,7 +242,7 @@ class Uv(PackageHandler):
         keeps = VERSION_GOES_ON if command.name == "version" else None
         code = uv.run_uv(self, project, words, failed, keeps=keeps)
         if command.name in ("add", "remove") and not {"--no-sync", "--frozen"} & command.options:
-            uv.sync(self, project)
+            self.sync(project)
         return {"command": command.name, "exit_code": code}
 
 
@@ -290,7 +290,7 @@ class Sync(PackageHandler):
     history_keys = ("python", "exit_code")
 
     def act(self, p: ScopeParams, project: uv.Project, first: None) -> dict[str, Any]:
-        return {"python": project.python, "exit_code": uv.sync(self, project)}
+        return {"python": project.python, "exit_code": self.sync(project)}
 
 
 class Lock(PackageHandler):
@@ -386,7 +386,7 @@ class PythonPin(PackageHandler):
         uv.run_uv(self, project, ["python", "pin", p.python], failed)
         pinned = dataclasses.replace(project, python=self.python(project.row))  # uv's own
         try:
-            code = uv.sync(self, pinned)
+            code = self.sync(pinned)
         except uv.UvFailed as e:  # the pin goes back: the project is left as it was
             before.put_back()
             hint = f"toft put {PYTHON_FILE} back to {project.python}. {e.hint}"

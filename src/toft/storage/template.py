@@ -14,12 +14,15 @@ import keyword
 import re
 import sys
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
 from toft.storage.configs import ProjectConfig, ProjectKind
+from toft.storage.own_settings import BUILD_BACKEND, OwnSettings
 from toft.storage.scopes import toml_str
 
 # what every project's venv gets: a lower bound and a cap on the next major (0.x: the next
@@ -31,7 +34,6 @@ DEV_GROUP = (
     "pytest-cov>=7,<8",
     "ruff>=0.17,<0.18",
 )
-BUILD_BACKEND = "hatchling>=1.27,<2"
 DEFAULT_TASKS = {"lint": "ruff check .", "format": "ruff format .", "test": "pytest"}
 RUFF_RULES = ("E", "F", "I", "B", "UP", "SIM")
 EXTENSIONS = (
@@ -78,6 +80,12 @@ MAX_PACKAGE = 60  # so each generated line that names the package fits in 100 ch
 GITIGNORE = """\
 # the context package toft writes for coding agents, refreshed on request
 .toft/
+# settings and secrets: git never has them, but an example with no value in it
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
 # data exchanged with toft: the folders stay, their files don't
 inputs/*
 !inputs/.gitkeep
@@ -95,6 +103,11 @@ dist/
 build/
 *.egg-info/
 """
+# those lines, for a project that lacks them; the examples go with the one before them
+KEPT_EXAMPLES = ("!.env.example", "!.env.sample", "!.env.template")
+ENV_LINES = (".env", ".env.*", *KEPT_EXAMPLES)
+# the name of a file of settings and secrets: git, `storage.source` and promote leave it out
+ENV_FILE = re.compile(r"\.env(?:\.(?!example\Z|sample\Z|template\Z).*)?", re.IGNORECASE)
 EDITORCONFIG = """\
 root = true
 
@@ -115,7 +128,11 @@ indent_size = 2
 class Template:
     """What a new project's files are made from: its scope's name and config, for the
     platform the project is made on; and the tenant and `toft_home` VS Code's buttons must
-    name, when toft would not take them by default (None otherwise)."""
+    name, when toft would not take them by default (None otherwise). `places`: the folders of the
+    packages that it has already, none when toft can't tell; None when it gets the template's.
+    `settings`: what it says of its tools in files of its own: the template never switches it off.
+    `taken_over`: it was a project before toft came. `tests_elsewhere`: it has a test outside
+    `tests/`, which `testpaths` would hide."""
 
     scope: str
     config: ProjectConfig
@@ -124,6 +141,24 @@ class Template:
     toft_home: Path | None = None
     platform: str = sys.platform
     today: date = field(default_factory=date.today)
+    places: tuple[str, ...] | None = None
+    settings: OwnSettings = OwnSettings()
+    taken_over: bool = False
+    tests_elsewhere: bool = False
+
+    @property
+    def package(self) -> str:
+        """The package that what the template writes imports: the first of its own."""
+        return package_name(self.scope) if not self.places else self.packages[0]
+
+    @property
+    def packages(self) -> tuple[str, ...]:
+        return tuple(place.rsplit("/", 1)[-1] for place in self.code)
+
+    @property
+    def code(self) -> tuple[str, ...]:
+        """The folders of its packages."""
+        return (f"src/{package_name(self.scope)}",) if self.places is None else self.places
 
     @property
     def names_this_machine(self) -> bool:
@@ -196,33 +231,55 @@ def local_files(t: Template) -> set[str]:
 
 
 def project_files(t: Template) -> dict[str, str]:
-    """The files of a new project, relative path -> text."""
-    package = package_name(t.scope)
+    """The files of a new project, relative path -> text. One that is a Python project already
+    (`places`) gets no package, no test of one, and none of the folders for data and notebooks:
+    setuptools refuses to build a project that has folders beside its package at the top."""
+    package = t.package
     ignored = "".join(
         f"# this machine's own: it names the tenant or TOFT_HOME\n{rel}\n"
         for rel in sorted(local_files(t))
     )
+    own = {
+        f"src/{package}/__init__.py": f'"""The {package} package."""\n',
+        f"tests/test_{package}.py": _first_test(package),
+    }
     files = {
         "pyproject.toml": _pyproject(t, package),
         ".python-version": t.config.python + "\n",
         ".gitignore": GITIGNORE + ignored,
-        ".editorconfig": EDITORCONFIG,
-        "README.md": _readme(t, package),
-        "CHANGELOG.md": _changelog(t, package),
-        "AGENTS.md": _agents(t, package),
+        # in a taken-over project it would have the editor write each file in toft's way
+        **({} if t.taken_over else {".editorconfig": EDITORCONFIG}),
+        "README.md": _readme(t),
+        "CHANGELOG.md": _changelog(t),
+        "AGENTS.md": _agents(t),
         "CLAUDE.md": "@AGENTS.md\n",
         CONTEXT_README: _context_readme(t.scope),
-        f"src/{package}/__init__.py": f'"""The {package} package."""\n',
+        **(own if t.places is None else {}),
         "tests/conftest.py": '"""What the tests share: fixtures used by several test files."""\n',
-        f"tests/test_{package}.py": _first_test(package),
         ".vscode/settings.json": _json(_settings(t)),
         LAUNCH_FILE: _json(_launch(t)),
         TASKS_FILE: _json(_tasks(t)),
         ".vscode/extensions.json": _json({"recommendations": list(EXTENSIONS)}),
-        **{f"{folder}/.gitkeep": "" for folder in KEEP_DIRS},
+        **({f"{folder}/.gitkeep": "" for folder in KEEP_DIRS} if t.places is None else {}),
     }
-    files.update(_kind_files(t.config, package))
-    return files
+    kind = _kind_files(t.config, package) if t.code else {}
+    if t.places is not None:
+        kind = {rel: text for rel, text in kind.items() if rel == BENCH_FILE}
+    return files | kind
+
+
+def ignored_by(text: str, names: Iterable[str]) -> set[str]:
+    """Those of `names`, files at the top of a project, that `text`, its `.gitignore`, leaves out:
+    the last rule that fits one says it, as git reads it, for a caller that asks no git."""
+    rules = [line.strip() for line in text.removeprefix("\ufeff").splitlines()]
+    out: set[str] = set()
+    for rule in rules:
+        if not rule or rule.startswith("#"):
+            continue
+        pattern = rule.removeprefix("!").removeprefix("**/").removeprefix("/")
+        fits = {name for name in names if fnmatchcase(name, pattern)}
+        out = out - fits if rule.startswith("!") else out | fits
+    return out
 
 
 def files_of(t: Template, source: dict[str, str]) -> dict[str, str]:
@@ -245,9 +302,13 @@ def files_of(t: Template, source: dict[str, str]) -> dict[str, str]:
 # -- pyproject.toml ----------------------------------------------------------------------------
 
 
+def _dist(t: Template) -> str:
+    return package_name(t.scope).replace("_", "-")
+
+
 def _pyproject(t: Template, package: str) -> str:
     config = t.config
-    dist = package.replace("_", "-")
+    dist = _dist(t)
     lines = [
         "[project]",
         f"name = {toml_str(dist)}",
@@ -257,38 +318,34 @@ def _pyproject(t: Template, package: str) -> str:
         f"requires-python = {toml_str('>=' + config.python)}",
         "dependencies = [" + ", ".join(toml_str(d) for d in config.dependencies) + "]",
     ]
-    if config.kind is ProjectKind.SCRIPT:
+    if config.kind is ProjectKind.SCRIPT and t.places is None:
         lines += ["", "[project.scripts]", f'{dist} = "{package}.__main__:main"']
     lines += ["", "[dependency-groups]", "dev = ["]
     lines += [f"    {toml_str(requirement)}," for requirement in DEV_GROUP]
+    lines += ["]", ""]
+    if t.code or t.settings.hatch:  # hatchling refuses to build a project without a package
+        lines += [
+            "[build-system]",
+            f"requires = [{toml_str(BUILD_BACKEND)}]",
+            'build-backend = "hatchling.build"',
+            "",
+        ]
+        if not t.settings.hatch:
+            lines += ["[tool.hatch.build.targets.wheel]"]
+            lines += [f"packages = [{', '.join(map(toml_str, t.code))}]", ""]
     lines += [
-        "]",
-        "",
-        "[build-system]",
-        f"requires = [{toml_str(BUILD_BACKEND)}]",
-        'build-backend = "hatchling.build"',
-        "",
-        "[tool.hatch.build.targets.wheel]",
-        f'packages = ["src/{package}"]',
-        "",
         # the project is its own workspace's root, so uv never takes a pyproject.toml above
         # it as one, and writes its venv and uv.lock nowhere else (uv 0.13.1)
         "[tool.uv.workspace]",
         "members = []",
         "",
-        "[tool.ruff]",
-        "line-length = 100",
-        "",
-        "[tool.ruff.lint]",
-        "select = [" + ", ".join(toml_str(r) for r in RUFF_RULES) + "]",
-        "",
-        "[tool.pytest.ini_options]",
-        'testpaths = ["tests"]',
-        f'addopts = "--cov={package} --cov-report=term-missing"',
-        "",
-        "[tool.toft]",
-        f"kind = {toml_str(config.kind.value)}",
     ]
+    if t.settings.ruff is None:
+        lines += ["[tool.ruff]", "line-length = 100", "", "[tool.ruff.lint]"]
+        lines += ["select = [" + ", ".join(toml_str(r) for r in RUFF_RULES) + "]", ""]
+    if options := pytest_options(t):
+        lines += ["[tool.pytest.ini_options]", *options, ""]
+    lines += ["[tool.toft]", f"kind = {toml_str(config.kind.value)}"]
     tables = (("tasks", project_tasks(config)), ("env", config.env), ("secrets", config.secrets))
     for table, values in tables:
         if values:
@@ -297,6 +354,18 @@ def _pyproject(t: Template, package: str) -> str:
     text = "\n".join(lines) + "\n"
     tomllib.loads(text)  # every value was escaped: this never fails
     return text
+
+
+def pytest_options(t: Template) -> list[str]:
+    """The lines of `[tool.pytest.ini_options]`: none for a project that was tested before toft
+    came, or says in another file how it is (pytest would then read one of the two alone)."""
+    if t.taken_over or t.settings.pytest is not None:
+        return []
+    lines = [] if t.tests_elsewhere else ['testpaths = ["tests"]']
+    if t.code and t.settings.coverage is None:  # `--cov=NAME` goes before what those files say
+        covered = " ".join(f"--cov={name}" for name in t.packages)
+        lines.append(f'addopts = "{covered} --cov-report=term-missing"')
+    return lines
 
 
 def _one_line(text: str | None) -> str:
@@ -416,13 +485,13 @@ def _json(value: Any) -> str:
 
 def _settings(t: Template) -> dict[str, Any]:
     """The project's own settings. uv, which its terminal uses, is on the owner's own PATH,
-    where toft found it: no path of the machine is written here."""
-    return {
-        "python.defaultInterpreterPath": "${workspaceFolder}/.venv/" + venv_python(t.platform),
-        "python.terminal.activateEnvironment": True,
+    where toft found it: no path of the machine is written here. A project that was one before toft
+    came is tested and formatted as it was: these settings would go before its owner's own."""
+    in_tests = {} if t.tests_elsewhere else {"python.testing.pytestArgs": ["tests"]}
+    ours: dict[str, Any] = {
         "python.testing.pytestEnabled": True,
         "python.testing.unittestEnabled": False,
-        "python.testing.pytestArgs": ["tests"],
+        **in_tests,
         "[python]": {
             "editor.defaultFormatter": "charliermarsh.ruff",
             "editor.formatOnSave": True,
@@ -430,6 +499,11 @@ def _settings(t: Template) -> dict[str, Any]:
         },
         "notebook.defaultFormatter": "charliermarsh.ruff",
         "notebook.formatOnSave.enabled": True,
+    }
+    return {
+        "python.defaultInterpreterPath": "${workspaceFolder}/.venv/" + venv_python(t.platform),
+        "python.terminal.activateEnvironment": True,
+        **({} if t.taken_over else ours),
         "ruff.importStrategy": "fromEnvironment",  # the venv's ruff: the one `lint` runs
         "jupyter.notebookFileRoot": "${workspaceFolder}",
         "files.exclude": {
@@ -497,8 +571,16 @@ def _tasks(t: Template) -> dict[str, Any]:
 # -- the agent files and the docs --------------------------------------------------------------
 
 
-def _readme(t: Template, package: str) -> str:
+def _readme(t: Template) -> str:
     scope = t.scope
+    code = "".join(
+        f"| `{place}/` | The package, installed in editable mode in `.venv`. |\n"
+        for place in t.code
+    )
+    data = ("" if t.places is not None else """\
+| `notebooks/` | Notebooks, run on the project's venv. |
+| `inputs/`, `outputs/` | Data exchanged with toft; their files stay out of git. |
+""")  # fmt: skip
     return f"""\
 # {scope}
 
@@ -518,18 +600,15 @@ toft storage sync {scope}
 
 | Folder | What it holds |
 |---|---|
-| `src/{package}/` | The package, installed in editable mode in `.venv`. |
-| `tests/` | The tests, run by pytest. |
-| `notebooks/` | Notebooks, run on the project's venv. |
-| `inputs/`, `outputs/` | Data exchanged with toft; their files stay out of git. |
-
+{code}| `tests/` | The tests, run by pytest. |
+{data}
 The tasks are in `pyproject.toml`, under `[tool.toft.tasks]`.
 """
 
 
-def _changelog(t: Template, package: str) -> str:
-    dist = package.replace("_", "-")
-    if t.config.kind is not ProjectKind.LIBRARY:
+def _changelog(t: Template) -> str:
+    dist = _dist(t)
+    if t.config.kind is not ProjectKind.LIBRARY or t.places is not None:
         return f"""\
 # Changelog
 
@@ -554,12 +633,19 @@ set `version` in `pyproject.toml` and give the release its own section here.
 
 ### Added
 
-- The `{package}` package, its first test and the project template.
+- The `{t.package}` package, its first test and the project template.
 """
 
 
-def _agents(t: Template, package: str) -> str:
+def _agents(t: Template) -> str:
     scope = t.scope
+    code = " and ".join(f"`{place}/`" for place in t.code)
+    where = f"Code lives in {code}, tests in `tests/`." if code else "Tests live in `tests/`."
+    data = "- Data comes in through `inputs/` and results go to `outputs/`; both stay out of git.\n"
+    data = data if t.places is None else ""
+    ruff = "Ruff is the law: line length 100, rules `E F I B UP SIM`."
+    if t.taken_over or t.settings.ruff is not None:
+        ruff = "Ruff checks and formats the code, with the project's own settings where it has any."
     return f"""\
 # AGENTS.md: rules for coding agents in {scope}
 
@@ -572,15 +658,14 @@ def _agents(t: Template, package: str) -> str:
 
 ## Rules
 
-- Code lives in `src/{package}/`, tests in `tests/`. Write the failing test first.
-- Ruff is the law: line length 100, rules `E F I B UP SIM`.
+- {where} Write the failing test first.
+- {ruff}
 - Run lint, format and tests through toft, from main: `toft storage lint {scope}`,
   `toft storage format {scope} --check` and `toft storage test {scope}`.
 - Add, remove and upgrade packages through toft too (`toft storage add {scope} polars`,
   `toft storage remove`, `toft storage upgrade`): uv takes them from the package index, and
   `pyproject.toml` and `uv.lock` record them.
 - Nothing in this project imports or calls toft: toft is not installed in `.venv`.
-- Data comes in through `inputs/` and results go to `outputs/`; both stay out of git.
-- Never write a secret into a file of this project (no `.env`): a run toft starts gets the
-  secrets it needs as variables.
+{data}- Never write a secret into a file of this project: a run toft starts gets the secrets it
+  needs as variables. Git ignores `.env` files here: never force one in.
 """

@@ -86,7 +86,9 @@ A result shows as a table in a notebook and gives `to_arrow()`.
   exact version: `show` marks it `not pinned`. A URL, a path, an option or a part of toft is
   refused (`INVALID_PARAMS`, by position: `--package #2`), and never written anywhere.
 
-An unknown feature or kit is `FEATURE_UNKNOWN` with the closest names. A plugin or kit whose
+An unknown feature or kit is `FEATURE_UNKNOWN` with the closest names. When the runtime holds it, from
+when the checkout had it, the hint names `toft runtimes uninstall NAME FEATURE`. A call that doesn't
+need it goes on: the runtime's next build leaves it out, with a warning (`FEATURE_GONE`). A plugin or kit whose
 `pyproject.toml` can't be used is left out of the catalog with a `BAD_PROCESSOR` warning that
 names the file and how to restore it.
 
@@ -110,10 +112,9 @@ names the file and how to restore it.
 | `expired` | Past its expiry: never chosen for a call. A call that sees one marks it; `default` and pipeline runtimes are rebuilt instead. |
 
 A change first marks the runtime `building`, runs storage's operation, then reads the runtime
-back (`storage.env_status`) into the catalog. When storage refuses before changing anything
-(`ENV_CONFLICT`, `PACKAGES_UNAVAILABLE`, `INVALID_PARAMS`, `FEATURE_UNKNOWN`,
-`NOT_IN_RUNTIME`, `BAD_PROCESSOR`), the runtime keeps its status; any other failure marks it
-`broken`. The code goes into `last_error_code` either way. A create that fails keeps the
+back (`storage.env_status`) into the catalog. When storage says that it changed nothing
+(`ENV_CONFLICT`, `PACKAGES_UNAVAILABLE`, `UV_TOO_OLD`, a wheel of the store that is not what it was),
+the runtime keeps its status; any other failure marks it `broken`. The code goes into `last_error_code` either way. A create that fails keeps the
 runtime, broken, and its hint is the `toft runtimes install` command that finishes it. When
 storage refused that create, the runtime's folder holds no `runtime.toml` yet: `reset` then
 builds it with toft alone, ready to install into.
@@ -430,8 +431,9 @@ use lock, as a call does, so no change runs meanwhile. One that does not pass is
 with storage's warnings (`doctor NAME` adds `RUNTIME_DOCTOR_FAILED` when storage gave none,
 whose hint is the reset and the test to run).
 
-`toft runtimes doctor` with no name looks at the catalog and the store, never inside a
-runtime, so it is quick. It lists each runtime's first problem, one finding each:
+`toft runtimes doctor` with no name looks at the catalog, the store and the files of each ready
+runtime. It starts none, so it is quick, and says so (`RUNTIMES_NOT_STARTED`, a note): whether the
+packages load is what `doctor NAME` tries. It lists each runtime's first problem, one finding each:
 
 | Code | Problem | Fix |
 |---|---|---|
@@ -440,8 +442,15 @@ runtime, so it is quick. It lists each runtime's first problem, one finding each
 | `RUNTIME_UNUSED` | An `auto-*` runtime unused for `keep_unused_days`. | `toft runtimes gc` |
 | `RUNTIME_BROKEN` | Its last change failed, or was stopped or killed part-way. | `toft runtimes reset NAME` |
 | `RUNTIME_STALE` | It no longer matches the checkout (its next use rebuilds or syncs it anyway). | `toft runtimes reset NAME` |
+| `RUNTIME_DAMAGED` | A package that it installed is gone from its venv, or a file of it is gone or cut short (a virus scanner, a clean-up of the disk). | `toft runtimes reset NAME` |
 | `RUNTIME_UNPINNED` | Packages the workspace lock does not pin. | `toft runtimes install NAME --package "NAME==VERSION"` |
 | `STORE_LARGE` | The package store is over 2 GiB. | `toft runtimes gc` |
+
+**What you delete by hand comes back.** A runtime whose folder is gone is one that is not built yet, and
+a store whose folder is gone is an empty one: the next call, `install` or `reset` builds and fetches
+again. What a call needs comes by itself; the plain packages that you had added are named in a warning
+(`PACKAGES_GONE`), with the command that adds them. `install` of what the runtime has already says
+"nothing to add", unless a file of it is gone: then it puts that package back, and says so.
 
 A ready runtime's own warnings from storage (`storage.env_status`) are findings too, with
 storage's fix, and so is a runtime it could not look at. Each fix line is quoted to
@@ -547,6 +556,9 @@ with the range in the hint.
 | `KIT_NOT_READY` | A kit, while the checkout has no toolkit plugin. |
 | `BAD_PROCESSOR` | A plugin's or kit's `pyproject.toml` is missing, can't be read, or lacks `[project]` or its `[tool.toft]` / `[tool.kit]` table. A warning in `plugins`; an error when you install it, and for every change while uv can't read a plugin's (see "Features, kits and packages"). |
 | `NOT_A_CHECKOUT` | main does not run from a source checkout, which runtimes install from. |
+| `FEATURE_GONE` | (warning) The runtime held a plugin or kit that the checkout has no more, and was built without it. |
+| `PACKAGES_GONE` | (warning) The runtime was built without a package that it had: its folder, with its `runtime.toml`, was deleted by hand. |
+| `PACKAGE_DAMAGED`, `NOT_INSTALLED` | A call met a package that does not load, or is not there, though its runtime had it: `toft runtimes reset NAME` makes it again. |
 | `NOT_IN_RUNTIME` | `uninstall` (or its dry run) of something the runtime does not hold. |
 | `INVALID_PARAMS` | Nothing to uninstall, a package spec that is no plain requirement, a negative expiry. |
 | `FEATURES_NOT_REMOVED` | (warning) A pipeline's own runtime still holds features its pipeline no longer needs, as taking them away failed. The run goes on, and the next one tries again. |
@@ -575,7 +587,7 @@ with the range in the hint.
 | `SIZE_UNKNOWN` | (warning, `list`) A runtime's folder was not measured: a remove of it stopped part-way, its folder is gone, or storage could not measure it. |
 | `STORE_LARGE`, `RUNTIME_*` findings | (`doctor`) See "Maintenance". |
 
-Storage's own codes (`ENV_CONFLICT`, `PACKAGES_UNAVAILABLE`, `UV_FAILED`, ...) pass through
+Storage's own codes (`ENV_CONFLICT`, `PACKAGES_UNAVAILABLE`, `UV_TOO_OLD`, ...) pass through
 with storage's hint; see the storage README.
 
 ## Where things are

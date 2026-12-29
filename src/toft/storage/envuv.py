@@ -14,7 +14,7 @@ import os
 import re
 import sys
 from collections import deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import IO
@@ -48,6 +48,39 @@ PIP_FROM_UV = (
     ("PIP_CERT", ("SSL_CERT_FILE",)),
 )
 EXTRA_FROM_UV = ("UV_INDEX", "UV_EXTRA_INDEX_URL")
+
+
+# The oldest uv that builds a runtime: 0.12.0 reads no page of links (the store's index.html), and
+# what a later 0.12 says of a failure toft reads wrongly. `[tool.uv] required-version` in toft's own
+# pyproject.toml says the same to uv itself.
+NEEDED = (0, 13)
+VERSION = re.compile(r"^uv (\d+)\.(\d+)\S*")
+# what uv refuses while it works out what goes in, before it touches the venv
+UNTOUCHED = frozenset({"ENV_CONFLICT", "HASH_MISMATCH", "PACKAGES_UNAVAILABLE"})
+_new_enough: set[tuple[str, int, int]] = set()  # the uv programs asked: each path, time and size
+
+
+def refuse_an_old_uv(program: str, ask: Callable[[], str]) -> None:
+    """UV_TOO_OLD when uv `program` can't build a runtime, by what it says of its version (`ask`,
+    once for each program). One that doesn't say it goes on: what it does then is told."""
+    try:
+        found = os.stat(program)
+    except OSError:
+        return
+    seen = (program, found.st_mtime_ns, found.st_size)
+    if seen in _new_enough:
+        return
+    version = VERSION.match(ask())
+    if version is not None and (int(version[1]), int(version[2])) < NEEDED:
+        needed = ".".join(map(str, NEEDED))
+        raise HandlerError(
+            ErrorCategory.UNSUPPORTED,
+            "UV_TOO_OLD",
+            f"{version[0]} is too old to build a runtime: toft needs uv {needed} or newer",
+            "Update it: uv self update. Or, when a package manager installed it, with that one: "
+            "winget upgrade --id astral-sh.uv, brew upgrade uv, pipx upgrade uv.",
+        )
+    _new_enough.add(seen)
 
 
 def short(scope: str) -> str:

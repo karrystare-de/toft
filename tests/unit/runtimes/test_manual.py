@@ -7,6 +7,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import shutil
 import subprocess
 import threading
 from dataclasses import dataclass, field
@@ -350,6 +351,56 @@ def test_a_failed_change_keeps_or_breaks_the_runtime(d, storage, before, code, a
     storage.fail["storage.env_add"] = failure(code, ErrorCategory.CONFLICT)
     err(d.dispatch("runtimes.install", name="dev", package=["requests"]), code)
     assert (row("dev").status, row("dev").last_error_code) == (after, code)
+
+
+@pytest.mark.parametrize("op", ["env_add", "env_remove", "env_reset"])
+@pytest.mark.parametrize(
+    ("code", "changed", "after"),
+    [
+        ("UV_TOO_OLD", False, "ready"),
+        ("NOT_INSTALLED", False, "ready"),
+        ("HASH_MISMATCH", False, "ready"),
+        ("UV_FAILED", False, "ready"),
+        ("HASH_MISMATCH", True, "broken"),
+        ("ENV_CONFLICT", True, "broken"),  # a reset had deleted the venv by then
+        ("UV_FAILED", True, "broken"),
+    ],
+)
+def test_what_storage_says_it_changed_decides_and_not_the_code(
+    d, storage, op, code, changed, after
+):
+    ok(
+        d.dispatch(
+            "runtimes.create",
+            name="dev",
+            features=["db"],
+        )
+    )
+    storage.fail[f"storage.{op}"] = failure(code)
+    storage.changed[f"storage.{op}"] = changed
+    ask, given = {
+        "env_add": ("install", {"package": ["requests"]}),
+        "env_remove": ("uninstall", {"features": ["db"]}),
+        "env_reset": ("reset", {}),
+    }[op]
+    e = err(d.dispatch(f"runtimes.{ask}", name="dev", **given), code)
+    assert e.hint.startswith(f"fix {code}") and "child run" in e.hint
+    assert (row("dev").status, row("dev").last_error_code) == (after, code)
+
+
+def test_a_feature_the_checkout_has_no_more_is_taken_out_by_the_command_the_hint_names(
+    d, storage, checkout
+):
+    ok(d.dispatch("runtimes.create", name="dev", features=["db[oracle]", "dataset"]))
+    shutil.rmtree(checkout / "plugins/dataset")
+    e = err(d.dispatch("runtimes.install", name="dev", features=["dataset"]), "FEATURE_UNKNOWN")
+    assert "toft runtimes uninstall dev dataset" in e.hint
+    e = err(d.dispatch("runtimes.test", name="dev", plugin="dataset"), "FEATURE_UNKNOWN")
+    assert "toft runtimes uninstall dev dataset" in e.hint
+    e = err(d.dispatch("runtimes.install", name="dev", features=["nope"]), "FEATURE_UNKNOWN")
+    assert "uninstall" not in e.hint  # it never had that one
+    ok(d.dispatch("runtimes.uninstall", name="dev", features=["dataset"]))
+    assert row("dev").features == ("db[oracle]",)
 
 
 def test_an_interrupted_change_never_leaves_a_runtime_building(d, storage, monkeypatch):
@@ -875,8 +926,9 @@ def test_the_fake_env_status_answers_like_the_real_one(tenant, storage):
     assert {k: type(v) for k, v in fake.items() if v is not None and real[k] is not None} == {
         k: type(v) for k, v in real.items() if v is not None and fake[k] is not None
     }
-    assert {k for k, v in real.items() if v is None} == {"built_at", "expires_after_days"}
-    assert {k for k, v in fake.items() if v is None} == {"built_at", "expires_after_days"}
+    unset = {"built_at", "expires_after_days", "damaged"}
+    assert {k for k, v in real.items() if v is None} == unset
+    assert {k for k, v in fake.items() if v is None} == unset
 
 
 @pytest.mark.parametrize("op", ["runtimes.install", "runtimes.uninstall"])
@@ -998,3 +1050,16 @@ def test_an_unknown_runtime_leaves_no_lock_folder(d, tenant):
     err(d.dispatch("runtimes.reset", name="nope"), "RUNTIME_NOT_FOUND")
     err(d.dispatch("runtimes.install", name="nope", package=["requests"]), "RUNTIME_NOT_FOUND")
     assert not locks.folder(tenant, "nope").path.exists()
+
+
+def test_a_runtime_whose_folder_was_deleted_names_the_packages_it_had(d, storage):
+    ok(d.dispatch("runtimes.create", name="dev", features=["dataset"]))
+    ok(d.dispatch("runtimes.install", name="dev", package=["attrs>=25", "requests"]))
+    held = storage.defs["runtimes/dev"]
+    held.packages = ["requests"]  # as if its runtime.toml was deleted and written anew
+    result = d.dispatch("runtimes.reset", name="dev")
+    (gone,) = [w for w in result.warnings if w.code == "PACKAGES_GONE"]
+    assert "attrs>=25" in gone.message and "requests" not in gone.message
+    assert 'toft runtimes install dev --package "attrs>=25"' in gone.hint
+    assert not d.dispatch("runtimes.reset", name="dev").warnings  # said once
+    assert not d.dispatch("runtimes.uninstall", name="dev", package=["requests"]).warnings

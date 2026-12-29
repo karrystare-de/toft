@@ -6,6 +6,7 @@ as the kernel and the tenant set: `.vscode/settings.json` names main's Python an
 from __future__ import annotations
 
 import json
+import os
 import sys
 
 from .conftest import err, ok
@@ -47,6 +48,7 @@ def test_main_python_is_the_interpreter_and_the_kernels_get_the_tenant(d, code, 
         "TEMP": temp,
         "TMP": temp,
         "TMPDIR": temp,
+        "TOFT_IPYTHON_HISTORY": os.path.join(temp, "ipython.sqlite"),
     }
 
 
