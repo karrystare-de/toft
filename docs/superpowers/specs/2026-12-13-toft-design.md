@@ -1348,7 +1348,11 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   inside its scope (see `toft.core.scoped_paths`). A scope belongs to one module, the only one
   that may change what is inside it. Storage never makes a scope's folder again once it was
   deleted or moved by hand: a write is refused with `SCOPE_FOLDER_MISSING` *(ticket 104's
-  review)*.
+  review)*, and so are a path to write in it and a new name for it *(2026-12-29, ticket 99)*. Only a
+  module's own scope is made again, by the module's next write. `storage.doctor` names each scope
+  whose folder is gone. Of a lake `dataset.doctor` says so (`LAKE_FOLDER_MISSING`); storage's adds
+  where the folder lies now (`LAKE_FOLDER_MOVED`), when a folder in `files/` that is no scope's holds
+  the `lake.toml` of that lake.
 
 ### Scopes and the storage catalog
 
@@ -1473,6 +1477,30 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   - A name that was taken meanwhile is `RESTORE_CONFLICT`, which says what is there now, a free name in
     its hint. An entry whose scope is in the trash too gets the command that restores the scope first; one
     whose scope is there under another name is told that name, and no other scope of the old one.
+- **What a killed process began to move** *(2026-12-29, ticket 99)*. A trash, a drop, a restore and
+  a scope's new name are one rename and the rows that go with it. A process that is killed between
+  the rename and the commit (or a power cut) left the thing moved and the rows as they were: it was
+  in no list, and nothing brought it back but a move by hand. Now the next call finishes it, or it
+  was never begun; no doctor is asked.
+  - Each of the four is made in one place, `storage.moves.moving`: one write transaction, which first
+    settles what others left, runs the call's checks again, keeps a note, `temp/moves/<id>.json`,
+    with all the rows need, writes the rows, renames, and commits. Then the note goes.
+  - Whoever opens the storage catalog and finds a note takes the write lock, and then knows that the
+    note's process is gone: a live one has committed by then. What lies where says whether the rename
+    was made. If so, the rows are written from the note; if not, the note goes. Nothing is moved, and
+    no link is followed. So a trashed thing is in the trash and its `restore` works, a restored one
+    is back, and a scope has its new name.
+  - Nothing is finished into a name or an alias that another scope has by now, nor for a scope that
+    is there again by a level's restore: the thing stays in the trash, listed.
+  - It stops no read. A catalog that is locked is read as it is after a second, a level that is only
+    read is left alone, and so is a note that toft can't read.
+  - A whole scope's artifact follows when the next session opens or closes (`registration.caught_up`).
+    What `dataset` does after storage's own part, in a drop or a restore of a table, its doctor
+    finds, as before.
+  - *Why a note and no table of the catalog (call):* a table needs a commit of its own before the
+    rename, so another process may meet the row of a move that is still under way, and would have to
+    tell a live process from one that is gone. It is also a one-way version of the catalog. The note
+    is written under the lock that the move holds anyway.
 - **Classification is enforced, not just stored.**
   - **Carrying it:** `Outcome.classification` carries the strictest level of the data a call
     returns: the profile's level for a fetch from a source (part of the `vault.resolve`
@@ -5390,7 +5418,9 @@ Notes and contracts, and the contract every write checks. `dataset.doctor` came 
     the table is there before and after it takes its lock, and one that went is `TABLE_GONE`.
     So is a table removed by hand while its checked write ran: a write would make a new
     table, without what the contract tested. A folder removed by hand before a write begins
-    keeps its live entry, and the new table its contract. A lock file that cannot be made or
+    keeps its live entry, and the new table its contract. A write to a lake whose own folder is
+    gone is `LAKE_FOLDER_MISSING`, a dry run too: it would begin a new lake over the one that
+    lies elsewhere *(2026-12-29, ticket 99)*. A lock file that cannot be made or
     opened is `TABLE_LOCK_FAILED`. A dry-run drop takes no lock.
   - *A contract that cannot be read.* `DatasetCatalog` reads stored rules once, in `_read`:
     rules that are not JSON, JSON `null`, or rules `core.rules.load_rules` refuses are

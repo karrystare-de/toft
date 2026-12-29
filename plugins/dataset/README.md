@@ -225,6 +225,9 @@ toft dataset fetch-all sales.orders@2        # an older one may still be whole
   `TABLE_NOT_FOUND` and says so, and the next write makes the table, at version 0. A contract the
   table has holds for that write. If the table had rows, put its folder back from a backup before
   you write to it.
+- **A lake whose own folder is gone** (moved or deleted by hand) takes no write, merge, drop or
+  restore, a dry run neither: `LAKE_FOLDER_MISSING`. A write would begin a new lake where the old
+  one was. Put the folder back; `toft storage doctor` says where it lies, if it is in `files/` yet.
 - **A feature toft can't read** (deletion vectors, column mapping), which another tool turned on,
   is `TABLE_UNREADABLE` too, and says so.
 
