@@ -351,6 +351,8 @@ PLANTS: dict[str, tuple[Plant, ...]] = {
         Plant("PROFILE_ARTIFACT_MISSING",
               rows("artifacts", "DELETE FROM artifacts WHERE name = 'app'"),
               ("toft vault archive app", "toft vault add app --platform sqlite"),
+              # a terminal asks for the file then (`tests/unit/vault/test_asks.py`)
+              instead=("--platform sqlite", "--platform sqlite --settings path=C:/data/app.db"),
               then=("NAMES_LEFT",)),
     ),
     "work: initiatives": (

@@ -66,6 +66,7 @@ OTHERS = {
     "mail.fetch_one.query", "mail.list.query", "transfer.list.name",
     "inbox.read.text",  # what is typed to be captured
     "docs.template_show.title",  # of a document that is not made yet
+    "vault.asks.name",  # of a profile that is not made yet
 }  # fmt: skip
 WORDS = {"text", "title", "find", "typed", "words", "query", "pattern"}
 

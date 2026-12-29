@@ -33,7 +33,8 @@ def test_what_is_missing_is_asked_for_in_a_terminal_and_refused_elsewhere(
         if other := RUNS_ANOTHER.get(o.name):
             assert at.typed(*name, capsys=capsys, tty=True).result.operation == other
             continue
-        needs = [f for f in describe(o.params_cls) if f.required or f.ask]
+        # what another operation says is asked for comes after these (`vault/test_asks.py`)
+        needs = [f for f in describe(o.params_cls) if (f.required or f.ask) and not f.asked_by]
         with monkeypatch.context() as patched:
             asked = answer_prompts(patched)
             patched.setattr("toft.cli.prompts._hidden", input)

@@ -43,6 +43,7 @@ NO_THING = {
     "runtime_in_runs": "a filter over the history of its level alone",
     "scope_path": "a file, in the scope that is named beside it",
     "session": "a session is of its level alone",
+    "setting": "a platform's own word",
     "tag": "a word, which a level needn't have to take it",
     "task": "a project's, in the scope that is named beside it",
     "tenant": "a level itself",

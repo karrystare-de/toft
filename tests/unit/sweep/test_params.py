@@ -115,6 +115,7 @@ NOT_COMPLETED = {
     "transfer.fetch_one.dir": SERVER, "transfer.fetch_one.name": SERVER,
     "transfer.list.dir": SERVER, "transfer.list.name": SERVER,
     "vault.add.name": NAMES_IT, "vault.archive.id": WHOLE_ID,
+    "vault.edit.settings": "the line has no platform; toft vault platforms names them",
     "work.initiative_create.name": NAMES_IT, "work.initiative_update.name": NAMES_IT,
     "work.initiatives.name": SEARCHED, "work.search.ids": WHOLE_ID,
 }  # fmt: skip

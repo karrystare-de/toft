@@ -333,8 +333,9 @@ class Import(VaultHandler):
             self.check_connector(entry.name, entry.platform, {}, entry.settings)
         except HandlerError as exc:
             what = f"profile {entry.name}: {exc.message}, so no call can use it as it is"
-            fix = f"Take it away, or give the one meant: toft vault edit {entry.name} --settings "
-            return {entry.name: Issue(exc.code, what, f"{fix}KEY=null. {exc.hint}")}
+            fix = f"toft vault edit {entry.name} --settings KEY=null"
+            hint = f"Take it away, or give the one meant: {fix}. {exc.hint}"
+            return {entry.name: Issue(exc.code, what, hint)}
         return {}
 
     def carrying(self, cat: VaultCatalog, step: _Step) -> _Step:
