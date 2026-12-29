@@ -25,13 +25,14 @@ KEY = "\n".join(
     ]
 )
 SECRETS = {
+    "an emoji": "Fuchs-🦊-Größe-77",
     "umlauts": "Größenwahn-Käfer-77",
     "a sign": "Pfennigfuchs€991",
     "Vietnamese": "Mật-khẩu-của-tôi-77",
     "a key": KEY,
     "two lines": "first-Quibblefen 6\nsecond-Quibblefen 7",
 }
-TOLD = ("wahn", "fer-77", "fuchs", "991", "của", "tôi", "MIIE", "BAQE", "Quibble")
+TOLD = ("wahn", "fer-77", "fuchs", "991", "Fuchs-", "của", "tôi", "MIIE", "BAQE", "Quibble")
 PRINTS = {
     "printed": "print('it is', secret)",
     "by its lines": "[print('  |', line) for line in secret.splitlines()]",
@@ -58,7 +59,7 @@ def test_no_line_of_a_secret_is_shown(tmp_path, secret):
         assert [part for part in TOLD if part in said] == [], how
 
 
-@pytest.mark.parametrize("name", ["umlauts", "a sign", "Vietnamese"])
+@pytest.mark.parametrize("name", ["umlauts", "a sign", "Vietnamese", "an emoji"])
 @pytest.mark.parametrize("page", sorted({locale.getencoding(), "cp1252", "cp437", "utf-16-le"}))
 def test_nor_is_one_that_a_program_writes_in_a_page_of_its_own(tmp_path, name, page):
     """What is no Python writes as Windows does, or its console, whatever toft would like."""
@@ -84,7 +85,7 @@ READS_BY_ITSELF = {
 }
 
 
-@pytest.mark.parametrize("name", ["umlauts", "a sign", "Vietnamese", "a key"])
+@pytest.mark.parametrize("name", ["umlauts", "a sign", "Vietnamese", "an emoji", "a key"])
 @pytest.mark.parametrize("how", READS_BY_ITSELF.values(), ids=READS_BY_ITSELF.keys())
 def test_nor_is_one_that_a_task_read_by_itself(tmp_path, monkeypatch, name, how):
     """And names no encoding: Python reads UTF-8 in Windows' own page then (`GrÃ¶ÃŸe`), and bytes
@@ -98,7 +99,7 @@ def test_nor_is_one_that_a_task_read_by_itself(tmp_path, monkeypatch, name, how)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell")
-@pytest.mark.parametrize("name", ["umlauts", "a sign", "Vietnamese"])
+@pytest.mark.parametrize("name", ["umlauts", "a sign", "Vietnamese", "an emoji"])
 def test_nor_is_one_that_windows_powershell_reads_of_a_file(tmp_path, name):
     """`Get-Content .env` in a task: it reads UTF-8 in Windows' own page and writes what it read in
     its console's, so `ö` is `A` and a mark by then."""

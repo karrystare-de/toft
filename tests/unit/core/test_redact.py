@@ -1369,6 +1369,7 @@ def test_a_line_is_given_by_a_stream_whatever_a_secret_begins_with(about: str):
 
 
 ODD = ["Größenwahn-Käfer-77", "Pfennigfuchs€991", "Mật-khẩu-của-tôi-77", "Ágnes-Íris-Ýr-77"]
+ODD += ["Fuchs-🦊-Größe-77"]
 PAGES = ("utf-8", "latin-1", "cp1252", "cp437", "cp850", "ascii")
 
 

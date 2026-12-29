@@ -162,6 +162,7 @@ def test_one_that_nothing_holds_does_not_end_with_who_started_it(monkeypatch):
 
 UMLAUTS, SIGN, VIETNAMESE = "Größenwahn-Käfer-77", "Pfennigfuchs€991", "Mật-khẩu-của-tôi-77"
 POLISH = "Zażółć-gęślą-99"  # a Python writes `?` where Windows writes the nearest letter, `z`
+FOX = "Fuchs-🦊-Größe-77"  # one letter, and two in UTF-16
 PAGES = ("utf-8", "cp1252", "cp437", "cp850", "utf-16-le", "utf-16-be", "ascii")
 
 
@@ -178,7 +179,9 @@ def said(*writes: bytes, secrets: Sequence[str]) -> str:
 
 @pytest.mark.parametrize("page", PAGES[1:])  # UTF-8 is read as it is, and hidden as text
 @pytest.mark.parametrize(
-    "secret", [UMLAUTS, SIGN, VIETNAMESE, POLISH], ids=["umlauts", "sign", "vi", "polish"]
+    "secret",
+    [UMLAUTS, SIGN, VIETNAMESE, POLISH, FOX],
+    ids=["umlauts", "sign", "vi", "polish", "emoji"],
 )
 def test_a_secret_is_hidden_in_whatever_page_a_program_writes_it_and_wherever_a_write_ends(
     secret: str, page: str
@@ -317,8 +320,18 @@ def test_a_letter_that_python_writes_as_its_number_hides_the_rest_no_less():
         assert said(data, secrets=[VIETNAMESE]) == "login <redacted> failed"
 
 
+@pytest.mark.parametrize("page", ["cp437", "cp1252", "ascii"])
+def test_an_emoji_is_two_marks_to_windows_and_one_to_python(page: str):
+    """Windows and .NET count in UTF-16, where it is two."""
+    assert FOX.count("🦊") == 1
+    for marks in ("?", "??"):
+        data = f"it is {FOX.replace('🦊', marks)}!".encode(page, "replace")
+        assert said(data, secrets=[FOX]) == "it is <redacted>!"
+        assert Scrubber([FOX]).scrub(data.decode(page)) == "it is <redacted>!"
+
+
 @pytest.mark.skipif(os.name != "nt", reason="only Windows writes the letter that is nearest")
-@pytest.mark.parametrize("secret", [SIGN, VIETNAMESE, "Łódź-Żółw-„77“", "K€fer-7"])
+@pytest.mark.parametrize("secret", [SIGN, VIETNAMESE, "Łódź-Żółw-„77“", "K€fer-7", FOX, "a🦊b🦊c1"])
 def test_what_windows_own_programs_write_is_known(secret: str):
     """`cmd` and Windows PowerShell: a real one, into a pipe. They write `ł` as `l`."""
     env = {**os.environ, "API_SECRET": secret}

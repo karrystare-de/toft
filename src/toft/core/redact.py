@@ -50,6 +50,7 @@ yet, in whatever page they were written (what a program prints: `toft.core.progr
 from __future__ import annotations
 
 import codecs
+import contextlib
 import functools
 import itertools
 import json
@@ -378,6 +379,7 @@ _LETTERS = re.compile(r"(?:[^\W\d_]|[?\ufffd\x80-\xff])+")
 # Pages that programs write in the West, whatever the computer's own: Windows' and its consoles'.
 WESTERN = ("cp1252", "cp437", "cp850")
 UTF_8 = ("utf-8", "cp65001")
+_TWO_IN_UTF_16 = re.compile(r"[\U00010000-\U0010ffff]")
 # What a text has where it leaves out the middle or the end of something long: `...`, `…`, and what
 # Python's own unittest writes there. Each holds one of these.
 _MARKS = ("...", "…", " chars]")
@@ -1458,23 +1460,24 @@ def _beyond_ascii(values: Iterable[str]) -> list[str]:
 def _in_page(values: Sequence[str], page: str) -> Iterator[tuple[str, bytes]]:
     """Each of `values` with what it is in `page`. A letter that the page lacks is a `?` there, the
     letter that is nearest to it where Windows itself writes it (`l` for `ł`), and its number where
-    Python writes to stderr."""
+    Python writes to stderr. An emoji is `??` where Windows or .NET writes it: they count in UTF-16,
+    where it is two."""
     joined = "\0".join(values)
     try:
         exact = _encoded(joined, page, "strict").split(b"\0")
     except UnicodeError:
         numbered = _encoded(joined, page, "backslashreplace").split(b"\0")
-        nearest = _encoded(joined, page, "replace").split(b"\0")
     except OSError:  # Windows writes nothing in such a page (UTF-7, one that shifts)
         return
     else:
         yield from zip(values, exact, strict=True)
         return
-    try:
-        marked = joined.encode(page, "replace").split(b"\0")
-    except LookupError:  # a page that Windows has and Python has not
-        marked = nearest
-    for value, whole, *lacking in zip(values, numbered, nearest, marked, strict=True):
+    marked = []
+    for text in dict.fromkeys((joined, _TWO_IN_UTF_16.sub("??", joined))):
+        marked.append(_encoded(text, page, "replace").split(b"\0"))
+        with contextlib.suppress(LookupError):  # a page that Windows has and Python has not
+            marked.append(text.encode(page, "replace").split(b"\0"))
+    for value, whole, *lacking in zip(values, numbered, *marked, strict=True):
         yield value, whole
         for left in set(lacking) - {whole}:
             if _still_tells(value, left.decode("latin-1")):
