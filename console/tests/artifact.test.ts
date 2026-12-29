@@ -306,17 +306,20 @@ describe('a change', () => {
       expect(did(page)).toMatchObject([[`artifacts/${ID}/${verb}`, { [verb === 'link' ? 'target' : 'superseded_by']: OTHER.id }]])
       expect(notice(page)).toContain(says)
     })
-    it('is not taken before its name of now is there, and is as it was when that can not be read', async () => {
+    it.each([
+      ['supersedes it', 'Alt+S', 'What supersedes it', 'status', { status: 'superseded', superseded_by: OTHER.id }],
+      ['is linked to', 'Alt+L', 'Link target', 'link', { type: 'related_to', target: OTHER.id }],
+    ])('is not taken before its name of now is there, and is as it was when that can not be read: what %s', async (_, key, label, verb, body) => {
       let say: ((answer: object) => void) | undefined
-      const page = await show({ ...changes(`artifacts/${ID}/status`), [`${LEVEL}/artifacts/${OTHER.id}`]: () => new Promise((answer) => { say = answer }) })
-      await pickAndLeave(page, 'Alt+S', 'What supersedes it')
+      const page = await show({ ...changes(`artifacts/${ID}/${verb}`), [`${LEVEL}/artifacts/${OTHER.id}`]: () => new Promise((answer) => { say = answer }) })
+      await pickAndLeave(page, key, label)
       await page.press('Enter')
       expect(did(page)).toEqual([])
       say?.(refused(404, 'ARTIFACT_NOT_FOUND', 'there is none', 'Look.'))
       await settled()
-      expect(field(page, 'What supersedes it').value).toBe(OTHER.name)
+      expect(field(page, label).value).toBe(OTHER.name)
       await page.press('Enter')
-      expect(did(page)).toEqual([[`artifacts/${ID}/status`, { status: 'superseded', superseded_by: OTHER.id }]])
+      expect(did(page)).toEqual([[`artifacts/${ID}/${verb}`, body]])
     })
     it('is picked no more once its field was emptied', async () => {
       const page = await show(changes(`artifacts/${ID}/status`))
