@@ -12124,7 +12124,10 @@ was built (Task 21b)").
 - **The tests of projects and runtimes with the real uv** and the package index
   (`tests/integration/`, marked `uv`) run the same way in `.github/workflows/uv.yml`, when `storage`,
   `runtimes` or what they stand on changes. It is no required check either: an index that is away for
-  a minute would hold up every merge.
+  a minute would hold up every merge. They run on Linux; on Windows two run beside them *(2026-12-29,
+  ticket 99)*: a project that is renamed and then runs its tests, as uv's programs hold their venv's
+  folder there, and the end-to-end call in a real runtime, whose worker runs in a job object. A fault
+  of the first kind stood unseen while everything real ran on Linux alone.
 - **Unit tests need no network, no database and no driver:** they inject fake adapters or fake
   drivers and use a temporary `TOFT_HOME` (the root `conftest.py` gives every test one).
 - **Plugins.** A plugin's unit tests run in-process through an **inline executor**: the same
@@ -12134,7 +12137,7 @@ was built (Task 21b)").
 - **One end-to-end test** builds a real runtime with uv, offline, from a test plugin with no
   outside dependencies. It runs a call, and checks the result, the run history, the effects
   and that no `TOFT_*` variable reached the worker. It runs in CI (see "Settled when it was
-  built (Task 16b)").
+  built (Task 16b)"), on Linux with every other end-to-end test, on Windows in the workflow `uv`.
 - **Failure paths:**
   - a child call not in the ticket gives `NOT_GRANTED`;
   - a second envelope for a ticket is refused;

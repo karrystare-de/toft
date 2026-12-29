@@ -69,8 +69,13 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   (`.github/workflows/databases.yml`), on a real Oracle and PostgreSQL that it starts: when the db
   plugin or what it stands on changes, or by hand.
 - The `uv` integration tests do too (`.github/workflows/uv.yml`): projects and runtimes with the real
-  uv and the package index, when `storage`, `runtimes` or what they stand on changes, or by hand. On
-  your computer: `uv run pytest -m "integration and uv" tests/integration`.
+  uv and the package index, when `storage`, `runtimes` or what they stand on changes, or by hand. All
+  of them run on Linux. On Windows two do: a project that is renamed and then runs its tests, and a
+  call in a real runtime and worker (`tests/e2e/test_runtime_e2e.py`). On your computer:
+  `uv run pytest -m "integration and uv" tests/integration`.
+- The end-to-end tests (`tests/e2e/`: a real runtime, worker, JupyterLab, debugger) run on Linux, in
+  the check `e2e`. So what toft does with real programs is seen on Linux, but for those two and for
+  what the unit tests start themselves; on Windows and macOS try it by hand.
 - Neither of the two is a required check, so look at them. A test there that skips itself, for want of
   its server or of uv, fails its workflow. An integration test that no workflow runs fails
   `tests/unit/core/test_ci_integration.py`.
