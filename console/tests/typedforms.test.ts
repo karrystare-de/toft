@@ -6,8 +6,9 @@ import { Failure } from '../src/api'
 import FormBox from '../src/components/FormBox.vue'
 import KeptHere from '../src/components/KeptHere.vue'
 import KeyButton from '../src/components/KeyButton.vue'
-import { type Came, forgetForms, useForm } from '../src/forms'
+import { type Came, forgetForms, useDrafted, useForm } from '../src/forms'
 import { hide, notice } from '../src/notices'
+import { useLeft } from '../src/screens/search/left'
 import { unsavedNow } from '../src/unsaved'
 import { later } from './page'
 
@@ -16,12 +17,14 @@ let app: ReturnType<typeof createApp> | undefined
 const sent: { title: string; said: Answer }[] = []
 const there = ref('Plan') // what the thing says that the form changes
 const of = ref('one')
+const level = ref('acme')
+const typesOn = ref(false) // it changes the text of one thing
 const Form = defineComponent({
   props: { open: Boolean },
   emits: ['close'],
   setup(_, { emit }) {
     const form = useForm({
-      level: 'acme', form: 'a.form', of: of.value, name: 'a new thing', hidden: ['secret'],
+      level: level.value, form: 'a.form', of: of.value, typesOn: typesOn.value, name: 'a new thing', hidden: ['secret'],
       begins: () => ({ title: there.value, about: '', secret: '' }), close: () => { emit('close') },
     })
     const { now } = form
@@ -52,6 +55,8 @@ afterEach(() => {
   sent.length = 0
   there.value = 'Plan'
   of.value = 'one'
+  typesOn.value = false
+  level.value = 'acme'
   document.body.replaceChildren()
   vi.useRealTimers()
 })
@@ -105,6 +110,11 @@ describe('what is typed and not sent', () => {
     expect(values()).toEqual(['Plan', ''])
     await press('Escape')
     of.value = 'one'
+    level.value = 'personal'
+    await begin()
+    expect(values()).toEqual(['Plan', ''])
+    await press('Escape')
+    level.value = 'acme'
     await begin()
     expect(values()).toEqual(['Mine', 'words'])
     expect(text()).toContain('Filled in as you left it.')
@@ -121,6 +131,24 @@ describe('what is typed and not sent', () => {
     notice.value?.act?.run()
     await begin()
     expect(values()).toEqual(['Plan', ''])
+  })
+  it('is there from both when it was open twice, as beside, and a notice throws away its own alone', async () => {
+    const shows = ref([true, true])
+    const two = createApp({ setup: () => () => shows.value.map((is, at) => is && h(Form, { key: at })) })
+    two.mount(document.body.appendChild(document.createElement('div')))
+    for (const [at, title] of ['One', 'Two'].entries()) {
+      const its = document.querySelectorAll<HTMLInputElement>('dialog [aria-label=title]')[at] as HTMLInputElement
+      its.value = title
+      its.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    shows.value = [false, true]
+    await later(0)
+    shows.value = [false, false]
+    await later(0)
+    notice.value?.act?.run()
+    two.unmount()
+    await begin()
+    expect([values()[0], text().includes('Two')]).toEqual(['One', false])
   })
   it('has the browser ask before it goes, in the form and after it, and for nothing else', async () => {
     expect(unsavedNow.size).toBe(0)
@@ -200,6 +228,15 @@ describe('what is sent', () => {
     await begin()
     expect(document.querySelector('.refused')?.textContent).toBe('it is taken')
   })
+  it('takes no cursor back when it is refused, once its reader is in another field', async () => {
+    await begin()
+    await type('about', 'words')
+    await press('Ctrl+Enter')
+    field('secret').focus()
+    sent[0]?.said(failure('it is taken'))
+    await later(0)
+    expect(document.activeElement).toBe(field('secret'))
+  })
   it('is there again when it is refused after its form was left', async () => {
     await begin()
     await make('Mine')
@@ -268,6 +305,14 @@ describe('the next one, while the last is on its way', () => {
     await later(0)
     expect([values()[0], document.querySelector('.refused')?.textContent]).toEqual(['First', 'it is taken'])
   })
+  it('is not begun by what is typed elsewhere', async () => {
+    await begin()
+    await make('First')
+    const beneath = document.querySelector<HTMLInputElement>('[aria-label=beneath]') as HTMLInputElement
+    beneath.focus()
+    await letters('S')
+    expect([values()[0], beneath.value]).toEqual(['First', 'S'])
+  })
   it('is begun by no key that types nothing', async () => {
     await begin()
     await make('First')
@@ -279,5 +324,99 @@ describe('the next one, while the last is on its way', () => {
     sent[0]?.said(true)
     await later(0)
     expect(box()).toBeNull()
+  })
+})
+
+describe('a form whose draft the server keeps', () => {
+  const draft = ref<{ title: string } | null>(null)
+  const Drafted = defineComponent({
+    emits: ['close'],
+    setup(_, { emit }) {
+      const form = useDrafted({ level: 'acme', form: 'a.draft', text: () => draft.value, type: (now) => { draft.value = now }, close: () => { emit('close') } })
+      const press = () => void form.send(() => new Promise<Came>((said) => { sent.push({ title: draft.value?.title ?? '', said }) }), { what: 'it', done: 'made' })
+      return () => h(FormBox, { title: 'A form', onCancel: () => { emit('close') } }, () => [
+        h(KeptHere, { form, drafted: true }), h('input', { 'aria-label': 'title', value: draft.value?.title ?? '', onInput: (event: Event) => { draft.value = { title: (event.target as HTMLInputElement).value } } }),
+        form.refused && h('p', { class: 'refused' }, form.refused.message), h(KeyButton, { act: 'doIt', onPress: press }, () => 'Make it'),
+      ])
+    },
+  })
+  const isOpen = ref(true)
+  let its: ReturnType<typeof createApp> | undefined
+  beforeEach(() => {
+    [draft.value, isOpen.value] = [null, true]
+    its = createApp({ setup: () => () => isOpen.value && h(Drafted, { onClose: () => { isOpen.value = false } }) })
+    its.mount(document.body.appendChild(document.createElement('div')))
+  })
+  afterEach(() => { its?.unmount() })
+  const title = () => field('title').value
+  it('is empty for the next one, and has both when the first is refused', async () => {
+    await make('First')
+    await letters('Second')
+    expect([draft.value, sent.length]).toEqual([{ title: 'Second' }, 1])
+    sent[0]?.said(failure('it is taken'))
+    await later(0)
+    expect([title(), text().includes('Not done, and still here: “First”. it is taken')]).toEqual(['Second', true])
+    await click('Put it in the form')
+    expect([title(), document.querySelector('.refused')?.textContent, text().includes('“Second”')]).toEqual(['First', 'it is taken', true])
+  })
+  it('is the draft again when it is refused after its form was left', async () => {
+    await make('First')
+    await letters('S')
+    await type('title', '')
+    draft.value = null
+    isOpen.value = false
+    await later(0)
+    sent[0]?.said(failure('it is taken'))
+    await later(0)
+    expect(draft.value).toEqual({ title: 'First' })
+  })
+})
+
+it('what a run form was started with stays until the run ended well, and what was typed since stays after it', () => {
+  let left: ReturnType<typeof useLeft> | undefined
+  const one = createApp({ setup() { left = useLeft('acme', ['projects', 'new']); return () => null } })
+  one.mount(document.createElement('div'))
+  left?.keep({ name: 'orders' })
+  const first = left?.sent()
+  expect(left?.now()).toEqual({ name: 'orders' })
+  left?.keep({ name: 'returns' })
+  first?.()
+  expect(left?.now()).toEqual({ name: 'returns' })
+  left?.sent()()
+  expect(left?.now()).toEqual({})
+  one.unmount()
+})
+
+describe('the text of one thing, typed on while it is saved', () => {
+  beforeEach(() => { typesOn.value = true })
+  it('stays with what was typed since, which is sent by the next press', async () => {
+    await begin()
+    await make('Plan B')
+    await type('title', 'Plan B, the long one')
+    there.value = 'Plan B' // the page says it already
+    sent[0]?.said(true)
+    await later(0)
+    expect([values()[0], unsavedNow.size]).toEqual(['Plan B, the long one', 1])
+    expect(text()).not.toContain('was changed since')
+    await press('Ctrl+Enter')
+    sent[1]?.said(true)
+    await later(0)
+    expect([sent.map(({ title }) => title), box(), unsavedNow.size]).toEqual([['Plan B', 'Plan B, the long one'], null, 0])
+  })
+  it('is there again when it was left meanwhile, and goes when nothing was typed since', async () => {
+    await begin()
+    await make('Plan B')
+    await type('title', 'Plan B, the long one')
+    await press('Escape')
+    there.value = 'Plan B'
+    sent[0]?.said(true)
+    await later(0)
+    await begin()
+    expect(values()[0]).toBe('Plan B, the long one')
+    await click('Start over')
+    await make('Plan C')
+    sent[1]?.said(true)
+    await later(0)
+    expect([box(), unsavedNow.size]).toEqual([null, 0])
   })
 })

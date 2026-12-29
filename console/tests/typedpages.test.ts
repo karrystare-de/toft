@@ -102,6 +102,30 @@ describe('an operation’s form over a page', () => {
   })
 })
 
+describe('an operation’s form on a page of its own', () => {
+  it('is asked about until it is started, as run history has it then; and what is typed since is again', async () => {
+    let isOver = false
+    const page = await open('/l/acme/commands/storage.create', {
+      ...SAMPLES['commands/:operation']?.answers, [`${LEVEL}/commands/storage.create`]: { ...formOf('storage.create'), dry_run: false }, [START]: { problems: [], asks: [], started: 'S1' },
+      [`${LEVEL}/started/S1`]: () => ({ operation: 'storage.create', ended: isOver, run_id: 'R1', ...(isOver ? { status: 'success', report: {}, errors: [] } : {}), warnings: [] }),
+    })
+    const scope = () => page.the('.param', 'scope').querySelector('input')?.value
+    await page.fill('scope', 'orders')
+    expect(asks()).toBe(true)
+    await page.press('Ctrl+Enter')
+    await later(500)
+    expect([page.of('/start', 'POST').length, asks()]).toEqual([1, false])
+    await page.fill('scope', 'returns')
+    expect(asks()).toBe(true)
+    isOver = true
+    await later(3000)
+    await goTo('/l/acme/runs')
+    await goTo('/l/acme/commands/storage.create')
+    await later(500)
+    expect([scope(), asks()]).toEqual(['returns', true])
+  })
+})
+
 describe('a run made again with a value changed', () => {
   it('has the value again after Esc, for that run and no other', async () => {
     const run = REAL.run.succeeded
