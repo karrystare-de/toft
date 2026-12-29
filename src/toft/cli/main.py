@@ -524,7 +524,10 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
     def on_level(answer: ExecutionResult) -> ExecutionResult:
         # read by then, as the words after an operation may name the tenant too. The tenant commands
         # take none: their answers are about the tenant that they name
-        return OnLevel(args.tenant if info.needs_tenant else None, ops)(answer)
+        return at_level()(answer)
+
+    def at_level() -> OnLevel:
+        return OnLevel(args.tenant if info.needs_tenant else None, ops)
 
     nested: _Nested | None = None
     said = fields  # what an error names by flag: none for one phrased for the CLI already
@@ -575,7 +578,8 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
         value = result.value if info.returns is not Returns.REPORT else None
         preview = info.returns is Returns.PREVIEW
         how = {"fields": shown, "value": value, "preview": preview, "on_level": on_level}
-        return render(result, as_json=args.json, **how)
+        none_found = info.none_found and at_level().text(info.none_found)
+        return render(result, as_json=args.json, none_found=none_found, **how)
     finally:
         if finder is not None:
             finder.close()

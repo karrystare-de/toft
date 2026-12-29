@@ -161,7 +161,8 @@ description. Every word must match, in any order, in any case and with or withou
 `Đối tác` before `Doi tac` and `đồi`. Each result has its id, type, name, level, status and a
 **snippet**: the part
 of the description (or else the tags, or else the name) that holds the words, each matched
-word between `**`, cut with `…` around them.
+word between `**`, cut with `…` around them. A search that finds nothing says where else to look:
+`docs search` reads what the documents say, and `query search` the SQL of the saved queries.
 
 ```sh
 toft --tenant acme artifacts search "q3 numbers"

@@ -1998,7 +1998,9 @@ after it.
 - **Search.** An FTS5 index over names, descriptions and tags. `artifacts.search` returns
   ranked matches with highlighted snippets and filters (type, kind, tag, level, stage, date), by
   the one rule for finding words (see "What the screen review settled").
-  Document text has its own index in `docs` (see "Knowledge base"); the console merges both.
+  Document text has its own index in `docs` (see "Knowledge base"); the console merges both. In a
+  terminal a search with no hit names `docs search` and `query search` (`Handler.none_found`)
+  *(2026-12-29, ticket 99)*.
   - **What is in the trash is restored by its module, and by nothing else** *(call, 2026-12-26)*.
     The artifact of a scope, a lake table, a document or a library file stays while its thing is in
     the trash, archived. Making it active there gave an artifact of nothing: its page said "active",

@@ -99,6 +99,13 @@ def test_without_a_level_that_was_typed_a_command_stays_as_it_is(place, capsys):
     assert "toft runs list" in err
 
 
+def test_an_empty_listing_names_another_search_of_its_level(place, capsys):
+    at, words = place("artifacts.search"), ("artifacts", "search", "nothing-is-called-so")
+    code, out, err = at.toft("--tenant", "acme", *words, capsys=capsys)
+    assert (code, out) == (0, "(no artifacts)\n") and "toft --tenant acme docs search WORDS" in err
+    assert ": toft docs search WORDS;" in at.toft(*words, capsys=capsys)[2]
+
+
 def test_what_a_person_wrote_is_shown_as_they_wrote_it(place, capsys):
     at, note = place("dataset.show"), "Made by toft pipeline run daily"
     words = ("--json", "--tenant", "acme", "dataset")
