@@ -36,6 +36,12 @@ DOCUMENTS = [
     "tests/unit/test_every_word.py",
     "tests/unit/test_readme.py",
 ]
+SOURCES = [  # the tests that read each help and hint
+    "tests/unit/test_every_command.py",
+    "tests/unit/test_every_help.py",
+    "tests/unit/test_every_install.py",
+    "tests/unit/test_every_word.py",
+]
 INLINE = ["plugins/echo/tests/test_echo.py"]  # a plugin's tests run through toft.testing
 
 
@@ -55,6 +61,9 @@ class FakeCheckout:
     def inline_tests(self) -> list[str]:
         return INLINE
 
+    def tests_naming(self, document: str) -> list[str]:
+        return ["tests/unit/core/test_ci.py"] if document == "docs/developing.md" else []
+
 
 def _affected(*changed: str, exists=ANY) -> list[str]:
     return mod.affected(list(changed), FakeCheckout(exists))
@@ -68,21 +77,23 @@ def _affected(*changed: str, exists=ANY) -> list[str]:
     ["src/toft/storage/x.py", "src/toft/storage/types/local/e.py", "tests/unit/storage/test_a.py"],
 )
 def test_a_modules_source_or_unit_tests_select_its_test_folder(changed):
-    expected = ["tests/unit/storage"]
-    if changed.startswith("src/"):
-        expected = ["tests/e2e", *expected]  # storage: the end-to-end test too
-    assert _affected(changed) == expected
-    assert _affected(changed.replace("storage", "notebook")) == ["tests/unit/notebook"]
+    is_source = changed.startswith("src/")
+    read = SOURCES if is_source else []
+    e2e = ["tests/e2e"] if is_source else []  # storage: the end-to-end test too
+    assert _affected(changed) == [*e2e, "tests/unit/storage", *read]
+    assert _affected(changed.replace("storage", "notebook")) == ["tests/unit/notebook", *read]
 
 
 @pytest.mark.parametrize("changed", ["plugins/db/src/toft_db/x.py", "plugins/db/pyproject.toml"])
 def test_a_plugins_files_select_its_tests_and_the_tests_that_import_every_plugin(changed):
-    assert _affected(changed) == ["plugins/db/tests", *INLINE, *PLUGIN_IMPORTERS]
+    read = SOURCES if changed.endswith(".py") else []
+    expected = ["plugins/db/tests", *INLINE, *sorted([*PLUGIN_IMPORTERS, *read])]
+    assert _affected(changed) == expected
 
 
 def test_a_plugins_own_inline_tests_run_with_its_folder():
     changed = "plugins/echo/src/toft_echo/x.py"
-    assert _affected(changed) == ["plugins/echo/tests", *PLUGIN_IMPORTERS]
+    assert _affected(changed) == ["plugins/echo/tests", *sorted([*PLUGIN_IMPORTERS, *SOURCES])]
 
 
 def test_a_plugins_tests_select_themselves():
@@ -102,6 +113,7 @@ def test_a_path_inside_another_selected_folder_is_left_out():
         *INLINE,
         "tests/unit/core",
         "tests/unit/dispatch/test_inline.py",
+        *SOURCES,
         "tests/unit/test_modules.py",
     ]
 
@@ -127,7 +139,7 @@ def test_a_core_change_selects_every_unit_test_and_every_plugins_tests(changed):
 
 @pytest.mark.parametrize("module", ["runtimes", "storage"])
 def test_a_runtimes_or_storage_change_selects_the_end_to_end_tests_too(module):
-    assert _affected(f"src/toft/{module}/x.py") == ["tests/e2e", f"tests/unit/{module}"]
+    assert _affected(f"src/toft/{module}/x.py") == ["tests/e2e", f"tests/unit/{module}", *SOURCES]
     with_core = _affected(f"src/toft/{module}/x.py", "src/toft/core/ids.py")
     assert with_core == [*PLUGINS, "tests/e2e", "tests/unit"]
 
@@ -150,6 +162,36 @@ def test_docs_only_select_the_tests_that_read_them(changed):
     assert _affected(*changed) == DOCUMENTS
 
 
+def test_a_document_selects_the_tests_that_name_it_too():
+    assert _affected("docs/developing.md") == ["tests/unit/core/test_ci.py", *DOCUMENTS]
+
+
+@pytest.mark.parametrize(
+    ("document", "tests"),
+    [
+        ("docs/developing.md", ["tests/unit/core/test_ci.py"]),  # by its path
+        ("AGENTS.md", ["tests/unit/core/test_ci.py"]),
+        ("console/README.md", ["tests/unit/core/test_ci.py"]),
+        ("src/toft/core/README.md", ["tests/unit/core/test_dsl.py"]),  # ROOT / "src" / "toft" / ...
+        ("plugins/README.md", ["tests/unit/dispatch/test_http.py"]),
+        (
+            "src/toft/runtimes/README.md",
+            ["tests/unit/runtimes/test_executor.py"],
+        ),  # beside a module
+        ("plugins/dataset/README.md", ["plugins/dataset/tests/test_constant_rules.py"]),
+        ("plugins/httpapi/README.md", ["plugins/mail/tests/test_readme.py"]),  # of another plugin
+    ],
+)
+def test_the_tests_that_name_a_document_are_found_in_this_checkout(document, tests):
+    found = mod.CheckoutFolder().tests_naming(document)
+    assert set(tests) <= set(found)
+    assert len(found) < 9, "so many can't all read it"
+
+
+def test_the_root_readme_is_no_readme_of_a_project_that_a_test_makes():
+    assert mod.CheckoutFolder().tests_naming("README.md") == ["tests/unit/test_readme.py"]
+
+
 def test_a_kit_selects_nothing_as_the_toolkits_own_tests_run_from_its_folder():
     assert _affected("toolkit/tools/oracle/oracle.py") == []
 
@@ -162,10 +204,14 @@ def test_the_scripts_and_ci_select_the_core_tests_that_cover_them():
 
 def test_the_console_s_front_end_has_checks_of_its_own_and_its_built_page_the_server_s():
     """`npm run check` in console/ is no pytest run."""
-    assert _affected("console/src/App.vue", "console/package-lock.json") == []
+    assert _affected("console/package-lock.json", "console/tests/page.ts") == []
+    # but a command that a page shows is held to toft's own
+    pages = ["tests/unit/test_every_command.py", "tests/unit/test_every_install.py"]
+    assert _affected("console/src/App.vue") == pages
     assert _affected("src/toft/console/web/index.html") == ["tests/unit/console"]
     # the scripts that start it are tested with its command
-    assert _affected("run.sh") == _affected("run.bat") == ["tests/unit/console"]
+    install = ["tests/unit/test_every_install.py", "tests/unit/test_readme.py"]
+    assert _affected("run.sh") == _affected("run.bat") == ["tests/unit/console", *install]
 
 
 def test_the_stored_test_times_select_the_tests_of_the_ci_split():
@@ -199,7 +245,8 @@ def test_the_unit_and_plugin_tests_are_read_from_this_checkout():
     checkout = mod.CheckoutFolder()
     assert "plugins/echo/tests" in checkout.plugin_tests()
     assert mod.unit_and_plugin_tests(checkout) == sorted(["tests/unit", *checkout.plugin_tests()])
-    assert all(checkout.exists(p) for p in PLUGIN_IMPORTERS)  # the names are right
+    named = [*PLUGIN_IMPORTERS, *DOCUMENTS, *SOURCES]
+    assert all(checkout.exists(p) for p in named)  # the names are right
     assert "plugins/echo/tests/test_echo.py" in checkout.inline_tests()
 
 

@@ -209,10 +209,11 @@ QoL as a finding.**
   to see that a test fails, races, large data, times and memory.
 - With no pull request yet, `uv run python scripts/affected_tests.py` prints the tests a change
   can affect (see Checks). A change inside one module selects that module's tests; inside a
-  plugin, that plugin's tests and the tests that import every plugin; to a core package, every
-  unit test and every plugin's tests; to `runtimes` or `storage`, the end-to-end tests too; to
-  `pyproject.toml`, `uv.lock` or the root `conftest.py`, everything; to tests only, the tests you
-  changed; to docs only, the tests that read them.
+  plugin, that plugin's tests and the tests that import every plugin; of either, also those that
+  read each help and hint; to a core package, every unit test and every plugin's tests; to
+  `runtimes` or `storage`, the end-to-end tests too; to `pyproject.toml`, `uv.lock` or the root
+  `conftest.py`, everything; to tests only, the tests you changed; to docs only, the tests that
+  read them.
 - Larger runs go in parallel with pytest-xdist: `-n logical --dist worksteal`. Each test has
   its own `tmp_path` and `TOFT_HOME`, so a test must not rely on another test's files or on a
   fixed port.

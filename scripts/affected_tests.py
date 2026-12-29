@@ -6,25 +6,27 @@
 
 The change is everything that differs from where this branch left main (`git merge-base HEAD
 origin/main`, else `main`): commits, edits not yet committed and untracked files. A moved file
-counts in its old place and its new one. It prints nothing when no test is affected (docs only),
-and every unit test and every plugin's tests when there is no main to compare with.
+counts in its old place and its new one. It prints nothing when no test is affected, and every
+unit test and every plugin's tests when there is no main to compare with.
 
 - `src/toft/<module>/...` or `tests/unit/<module>/...`: `tests/unit/<module>`; a module
   with no tests of its own yet selects every unit test.
 - `plugins/<name>/tests/...`: `plugins/<name>/tests`. Any other file of the plugin also selects
   the tests that import every plugin: `PLUGIN_IMPORTERS`, and each plugin's test file that
-  runs through `toft.testing` (its inline session loads every plugin). Its README selects
-  only the test that keeps the README current.
+  runs through `toft.testing` (its inline session loads every plugin). Its README is a document
+  (below), and also selects the tests that keep it current.
 - `src/toft/{core,dispatch,contracts}/...` (the core packages), the `toft` package's own files
   (`src/toft/modules.py`) and `tests/unit/conftest.py`: every unit test and every plugin's.
 - `src/toft/{runtimes,storage}/...`: the end-to-end tests too.
 - `pyproject.toml`, `uv.lock` or the root `conftest.py`: all of the above.
 - `scripts/...` and `.github/...`: `tests/unit/core`, which tests them.
-- `run.sh` and `run.bat`: the console's tests, which run them.
-- `console/...`, the console's front end: nothing. Its checks are `npm run check` there; the
-  page it builds is under `src/toft/console/`.
+- `run.sh` and `run.bat`: the console's tests, which run them, and the two that read them.
+- Any Python file of toft or a plugin: also `SOURCE_TESTS`, which read each help and hint.
+- `console/src/...`, the console's front end: `PAGE_TESTS`, which read the commands in it. Its own
+  checks are `npm run check` there; the page it builds is under `src/toft/console/`.
 - `tests/durations.json`, the stored times the CI split deals by: the split's own tests.
-- Any other Markdown file (docs, a module's README): nothing.
+- A document (any Markdown file): `DOCUMENT_TESTS`, which read every one, and each test file that
+  names it.
 
 Only paths that exist are printed: pytest refuses the others.
 """
@@ -33,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import re
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -71,6 +74,17 @@ DOCUMENT_TESTS = (
     "tests/unit/test_every_word.py",
     "tests/unit/test_readme.py",
 )
+# the tests that read each help, hint and message in the source of toft and its plugins
+SOURCE_TESTS = (
+    "tests/unit/test_every_command.py",
+    "tests/unit/test_every_help.py",
+    "tests/unit/test_every_install.py",
+    "tests/unit/test_every_word.py",
+)
+PAGE_TESTS = ("tests/unit/test_every_command.py", "tests/unit/test_every_install.py")
+JOINED = re.compile(r'"\s*/\s*"')  # "docs" / "developing.md": one path
+# a README that stands beside the module that a test is of, or above the test's own folder
+OWN_README = re.compile(r'__file__\)\.parent(?:s\[1\])? / "README\.md"')
 # the stored times `pytest --part` deals test files by (the root conftest.py), and their tests
 DURATIONS, SPLIT_TEST = "tests/durations.json", "tests/unit/core/test_ci_split.py"
 # the tests that import every plugin, which a change to any plugin can break (the inline
@@ -98,6 +112,10 @@ class Checkout(Protocol):
         """The plugins' test files that run through `toft.testing`."""
         ...
 
+    def tests_naming(self, document: str) -> list[str]:
+        """The test files that read `document`, by its path in them."""
+        ...
+
 
 @dataclass(frozen=True)
 class CheckoutFolder:
@@ -120,6 +138,39 @@ class CheckoutFolder:
                     found.append(file.relative_to(self.root).as_posix())
         return found
 
+    def tests_naming(self, document: str) -> list[str]:
+        *folders, name = PurePosixPath(document).parts
+        its_own = _own_tests(tuple(folders)) if name == "README.md" else None
+        found = []
+        for folder in (UNIT, *self.plugin_tests()):
+            for file in sorted((self.root / folder).rglob("*.py")):
+                path = file.relative_to(self.root).as_posix()
+                source = file.read_text(encoding="utf-8", errors="replace")
+                if (its_own and path.startswith(its_own) and OWN_README.search(source)) or (
+                    name in source and _names(JOINED.sub("/", source), folders, name)
+                ):
+                    found.append(path)
+        return found
+
+
+def _own_tests(folders: tuple[str, ...]) -> str | None:
+    """The folder of the tests of the module or plugin that is in `folders`."""
+    if len(folders) == 3 and folders[:2] == ("src", architecture.TOP):
+        return f"{UNIT}/{folders[2]}/"
+    if len(folders) == 2 and folders[0] == "plugins":
+        return f"plugins/{folders[1]}/tests/"
+    return None
+
+
+def _names(source: str, folders: list[str], name: str) -> bool:
+    """Whether a test has the path of a document in it. The name of one at the root is also that of
+    a file in a project that a test makes: only a test that knows where the root is reads it."""
+    if folders:
+        whole = "/".join([*folders, name])
+        return f'"{whole}"' in source or f'"{folders[-1]}/{name}"' in source
+    said = f'ROOT / "{name}"' if name == "README.md" else f'"{name}"'
+    return said in source and "parents[" in source
+
 
 def unit_and_plugin_tests(checkout: Checkout) -> list[str]:
     """What a change to a core package selects: every unit test and every plugin's tests."""
@@ -129,10 +180,12 @@ def unit_and_plugin_tests(checkout: Checkout) -> list[str]:
 def _plugin_change(parts: tuple[str, ...], checkout: Checkout) -> set[str]:
     """What a change to `plugins/<name>/<rest>` selects."""
     if parts[2:] == ("README.md",):
-        return {README_TEST, *DOCUMENT_TESTS, f"plugins/{parts[1]}/tests/test_readme.py"}
+        own = f"plugins/{parts[1]}/tests/test_readme.py"
+        return {README_TEST, *DOCUMENT_TESTS, own, *checkout.tests_naming("/".join(parts))}
     if parts[2] == "tests":
         return {f"plugins/{parts[1]}/tests"}
-    return {f"plugins/{parts[1]}/tests", *PLUGIN_IMPORTERS, *checkout.inline_tests()}
+    read = SOURCE_TESTS if parts[-1].endswith(".py") else ()
+    return {f"plugins/{parts[1]}/tests", *PLUGIN_IMPORTERS, *checkout.inline_tests(), *read}
 
 
 def affected(changed: Sequence[str], checkout: Checkout) -> list[str]:
@@ -146,11 +199,17 @@ def affected(changed: Sequence[str], checkout: Checkout) -> list[str]:
         elif parts[:1] == ("plugins",) and len(parts) > 2:
             picked |= _plugin_change(parts, checkout)
         elif path.endswith(".md"):
-            picked |= set(DOCUMENT_TESTS)
+            picked |= {*DOCUMENT_TESTS, *checkout.tests_naming(path)}
         elif parts[:1] in {("scripts",), (".github",)}:
             picked.add(CORE_TESTS)
         elif path in RUN_SCRIPTS:
-            picked.add(f"{UNIT}/console")
+            picked |= {
+                f"{UNIT}/console",
+                "tests/unit/test_every_install.py",
+                "tests/unit/test_readme.py",
+            }
+        elif parts[:2] == ("console", "src"):
+            picked |= set(PAGE_TESTS)
         elif path == DURATIONS:
             picked.add(SPLIT_TEST)
         elif parts[:2] == ("src", architecture.TOP) and len(parts) > 2:
@@ -163,6 +222,7 @@ def affected(changed: Sequence[str], checkout: Checkout) -> list[str]:
                 every_unit = True
             else:
                 picked.add(f"{UNIT}/{module}")
+                picked |= set(SOURCE_TESTS if path.endswith(".py") else ())
             e2e = e2e or (len(parts) > 3 and module in E2E_MODULES)
         elif parts[:2] == ("tests", "unit") and len(parts) == 3:
             if parts[2].startswith("test_") and parts[2].endswith(".py"):

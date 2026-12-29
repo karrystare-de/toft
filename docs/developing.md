@@ -25,9 +25,9 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
 ```
 
 - `scripts/affected_tests.py` compares your branch, with its uncommitted and untracked files,
-  with where it left `main`, and prints the test folders to run: a module's own tests, a
-  plugin's tests and the tests that import every plugin, every test for a change to a core
-  package, and for a change to a document only the tests that read them.
+  with where it left `main`, and prints the tests to run: a module's own, a plugin's and those
+  that import every plugin, with those that read each help and hint; every test for a change to a
+  core package; and for a change to a document only the tests that read it.
 - `scripts/architecture.py` prints one line for each import that breaks the boundary, and
   each file or folder a module or plugin opens from a path it did not get from storage,
   with its fix.
@@ -60,8 +60,8 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   (on Linux the `sftp` and `ews` integration tests too, whose servers run in the test itself),
   and a `light main` job that installs main with no extras at all and imports every plugin
   with the drivers refused, and a `console front end` check of the console's page
-  ([console/README.md](../console/README.md)) and that the committed build is its own. For a change that touches only the toolkit, those steps
-  skip
+  ([console/README.md](../console/README.md)) and that the committed build is its own. For a change
+  that touches only the toolkit, and no document but a kit's own, those steps skip
   (`.github/scripts/ci_changes.py` decides); the toolkit's own workflow
   (`.github/workflows/toolkit.yml`) lints, tests and bundles it on Linux and Windows. The
   toolkit's checks: [toolkit/README.md](../toolkit/README.md).

@@ -464,7 +464,8 @@ def _skip(repo: Path, base: str, tmp_path: Path) -> str:
 
 def test_a_toolkit_only_change_skips(repo, tmp_path):
     base = _git(repo, "rev-parse", "HEAD")
-    _commit(repo, {"toolkit/tools/demo/demo.py": "print('demo 2')\n", "toolkit/NEW.md": "x\n"})
+    own = "toolkit/tools/demo/README.md"
+    _commit(repo, {"toolkit/tools/demo/demo.py": "print('demo 2')\n", own: "x\n"})
     _commit(repo, {".github/workflows/toolkit-live.yml": "name: live 2\n"})
     assert _skip(repo, base, tmp_path) == "skip=true"
 
@@ -472,7 +473,7 @@ def test_a_toolkit_only_change_skips(repo, tmp_path):
 def test_a_base_read_back_on_windows_still_compares(repo, tmp_path):
     """On Windows, `base=$(python ... base)` keeps the \\r of Python's \\r\\n."""
     base = _git(repo, "rev-parse", "HEAD")
-    _commit(repo, {"toolkit/README.md": "# toolkit 2\n"})
+    _commit(repo, {"toolkit/tools/demo/demo.py": "print('demo 2')\n"})
     assert _skip(repo, base + "\r", tmp_path) == "skip=true"
     assert b"\r" not in (tmp_path / f"github_output_{base[:8]}").read_bytes()
 
@@ -530,12 +531,19 @@ def test_no_change_or_an_unknown_base_runs_everything(repo, tmp_path):
     assert _skip(repo, "f" * 64, tmp_path) == "skip=false"
 
 
+def test_a_document_about_the_toolkit_runs_the_main_ci_whose_tests_read_it(repo, tmp_path):
+    base = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, {"toolkit/README.md": "[Gone](nowhere.md)\n"})
+    assert _skip(repo, base, tmp_path) == "skip=false"
+
+
 @pytest.mark.parametrize(
     "path",
     [
-        "toolkit/README.md",
         "toolkit/src/toft_kit/cli.py",
         "toolkit/tools/oracle/oracle.py",
+        "toolkit/tools/oracle/README.md",
+        "toolkit/utils/fixedwidth/README.md",
         ".github/workflows/toolkit.yml",
         ".github/workflows/toolkit-live.yml",
     ],
@@ -555,6 +563,10 @@ def test_toolkit_paths_count_as_toolkit_only(path):
         ".github/workflows/ci.yml",
         ".github/scripts/ci_changes.py",
         "tests/toolkit/test_x.py",
+        "toolkit/README.md",
+        "toolkit/tools/README.md",
+        "toolkit/utils/README.md",
+        "toolkit/template/README.md",
         "plugins/toolkit/pyproject.toml",
         ".github/workflows/toolkit.yml.bak",
         "toolkitx/a.py",
