@@ -199,8 +199,10 @@ AFTER_ITS_COMMIT = ("writing", "finished", "run_went_on", "_link")
 
 
 @pytest.mark.parametrize("within", AFTER_ITS_COMMIT)
-def test_a_write_committed_as_ctrl_c_arrives_is_the_run_s_and_linked_to_it(lakes, within):
-    ok(run(lakes, LAKE, write("sales.a")))
+@pytest.mark.parametrize("more", [(), (LAKE,)], ids=["its last step", "a step to come"])
+def test_a_write_committed_as_ctrl_c_arrives_is_the_run_s_and_linked_to_it(lakes, within, more):
+    """A run with nothing left to do ends as it would have, and one with a step to come stops."""
+    ok(run(lakes, LAKE, write("sales.a"), *more))
     log = Path("a", "_delta_log", f"{0:020}.json")
     (first,) = [f for f in map(Path, lake_files(lakes)) if f.match(str(log))]
     second, once = first.with_name(f"{1:020}.json"), itertools.count()
@@ -215,9 +217,12 @@ def test_a_write_committed_as_ctrl_c_arrives_is_the_run_s_and_linked_to_it(lakes
         lakes.dispatch("pipeline.run", name="p")
     assert got.pressed and got.stopped
     newest, _ = past(lakes)
-    assert newest["status"] == "cancelled" and newest["finished_at"]
+    assert newest["status"] == ("cancelled" if more else "success") and newest["finished_at"]
     assert newest["writes"] == [{"step": "s2", "table": "sales.a", "version": 1, "rows": 6}]
-    assert [(step["id"], step["error"]) for step in newest["steps"]] == [("s1", None), ("s2", None)]
+    assert [(step["id"], step["error"]) for step in newest["steps"]][:2] == [
+        ("s1", None),
+        ("s2", None),
+    ]
     assert f"run:{newest['run_id']}" in linked(lakes, "sales.a")
     assert nothing_left(lakes)
 

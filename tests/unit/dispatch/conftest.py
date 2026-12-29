@@ -65,7 +65,13 @@ class RecordingStore:
         self.events.append(("finished", result.run_id, result.status))
 
     def cancelled(
-        self, run_id: str, reason: str, *, log: RunLog | None = None, at: datetime | None = None
+        self,
+        run_id: str,
+        reason: str,
+        *,
+        log: RunLog | None = None,
+        at: datetime | None = None,
+        **_,
     ) -> None:
         self.logs[run_id] = log
         self.events.append(("cancelled", run_id, reason))

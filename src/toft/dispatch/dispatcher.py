@@ -182,6 +182,7 @@ RUNS_IN: tuple[str, ...] = get_args(RunsIn)
 RUNNING = "running"  # the status of a call that has not ended, for the operation it ends with
 _TOLD = frozenset(("run", "status"))  # what the operation a call ends with is told, always
 SESSION_CALLER = "session"  # the caller of what a session runs for itself (its temp sweep)
+CANCELLED_JOB = "cancelled with toft runs cancel"  # why the run of a cancelled job is
 SESSIONS_MODULE = "sessions"  # the module that records sessions, and finishes the gone ones
 RUNS_MODULE = "runs"  # the module that makes a call again, as whoever asked for it
 # toft's own commands beside the modules' command groups (`toft completion`, `toft doctor`), and
@@ -272,6 +273,7 @@ class RunStore(Protocol):
         *,
         log: RunLog | None = None,
         at: datetime | None = None,
+        report: Mapping[str, Any] | None = None,
         warnings: Sequence[Issue] = (),
     ) -> None: ...
 
@@ -297,6 +299,7 @@ class NullRunStore:
         *,
         log: RunLog | None = None,
         at: datetime | None = None,
+        report: Mapping[str, Any] | None = None,
         warnings: Sequence[Issue] = (),
     ) -> None:
         pass
@@ -319,10 +322,11 @@ def runs_told(tell: Callable[[RunStart], None]) -> Iterator[None]:
 @dataclass
 class _Telling:
     """How telling of a call's end goes: `whole` until something that keeps how it ended could not
-    be told (its run's history, the operation it ends with); `after`: what the executor does then
-    (`RuntimeCall.after_end`)."""
+    be told (its run's history, the operation it ends with); `cancelled`: it was a job, and its
+    run is no failed one; `after`: what the executor does then (`RuntimeCall.after_end`)."""
 
     whole: bool = True
+    cancelled: bool = False
     after: list[AfterEnd] = field(default_factory=list)
 
 
@@ -991,7 +995,8 @@ class Dispatcher:
     ) -> Issue | None:
         """Finish the run of `result` in history, with its log: both scrubbed of every
         secret the call met. A problem recording it, as a warning to add."""
-        failed = self._finish(_for_history(result, keys, frame.scrub, names), frame.log())
+        kept = _for_history(result, keys, frame.scrub, names)
+        failed = self._finish(kept, frame.log(), cancelled=frame.telling.cancelled)
         frame.telling.whole &= failed is None
         return failed
 
@@ -1469,6 +1474,7 @@ class Dispatcher:
         if notes:
             result = dataclasses.replace(result, warnings=(*result.warnings, *notes))
         result = _of_the_call(result, cls)
+        frame.telling.cancelled = ending.cancelled
         return _noted(result, *self._end(cls, request, ending, result))
 
     def _begin(
@@ -1600,7 +1606,8 @@ class Dispatcher:
         if cls.runs_in == "runtime" and not self._rules.in_runtime:
             self._refuse_interrupted()
             after = self._left_for_the_end()
-            call = RuntimeCall(request, cls, dict(self._configs), after_end=after)
+            configs = dict(self._configs)
+            call = RuntimeCall(request, cls, configs, ending=ending, after_end=after)
             outcome = self._executor_for_call(cls).execute(call)
             opened = cls.returns is Returns.CURSOR
             return _cursor_outcome(outcome, request.run_id) if opened else outcome
@@ -1953,11 +1960,22 @@ class Dispatcher:
         keys, names = (cls.history_keys, cls.result_names) if cls else ((), ())
         return _ImportedRun(start, _for_history(result, keys, scrub, names), "", finished_at)
 
-    def _finish(self, result: ExecutionResult, log: RunLog | None) -> Issue | None:
-        failed = self._record("finished", lambda: self._store.finished(result, log=log))
-        if failed:  # once more: a short lock should not leave the run `running`
-            failed = self._record("finished", lambda: self._store.finished(result, log=log))
-        return failed
+    def _finish(
+        self, result: ExecutionResult, log: RunLog | None, *, cancelled: bool = False
+    ) -> Issue | None:
+        """Record the end of the run of `result`; `cancelled`: that of a job that was, which whoever
+        cancelled it may be gone too soon to tell."""
+
+        def write() -> None:
+            if cancelled:
+                more = {"report": result.to_dict()["report"], "warnings": result.warnings}
+                self._store.cancelled(result.run_id, CANCELLED_JOB, log=log, **more)
+            else:
+                self._store.finished(result, log=log)
+
+        event = "cancelled" if cancelled else "finished"
+        # once more: a short lock should not leave the run `running`
+        return self._record(event, write) and self._record(event, write)
 
     def ticket_secrets(self) -> frozenset[str]:
         """Inside a runtime, every secret the ticket's own call has met: its secret params and

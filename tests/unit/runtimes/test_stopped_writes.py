@@ -184,6 +184,21 @@ def test_a_worker_that_dies_with_its_rows_committed_leaves_word_of_them(shop, pr
         assert rows(s) == 6
 
 
+def test_a_stopped_job_whose_canceller_alone_is_gone_is_a_cancelled_run(shop):
+    """Its kernel takes the job's end, and nobody else tells history of it."""
+    box: list[ExecutionResult] = []
+    with session(worker=BEFORE) as s:
+        call = threading.Thread(target=lambda: box.append(s.dispatch("db.fetch_all", **LOAD)))
+        call.start()
+        job = until(lambda: at("writes"), "the job never got there")
+        assert ask_to_stop(job.temp_folder)
+        call.join(WAIT_S)
+        assert [e.code for e in box[0].errors] == ["JOB_CANCELLED"]
+        run = ok(s.dispatch("runs.show", run_id=job.run_id)).report
+        assert run["status"] == "cancelled" and run["result"]["report"]["runtime"] == "default"
+        assert "told to stop" in ok(s.dispatch("runs.log", run_id=job.run_id)).report["log"]
+
+
 def test_a_stopped_job_whose_canceller_and_kernel_are_gone_is_told_as_cancelled(
     shop, process_watch
 ):

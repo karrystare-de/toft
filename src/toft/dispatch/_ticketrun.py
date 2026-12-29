@@ -138,6 +138,7 @@ class BufferedRunStore:
         *,
         log: RunLog | None = None,
         at: datetime | None = None,
+        report: Mapping[str, Any] | None = None,
         warnings: Sequence[Issue] = (),
     ) -> None:
         record = self._runs[run_id]

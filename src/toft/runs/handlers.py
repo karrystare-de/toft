@@ -28,6 +28,7 @@ from toft.dispatch import (
     refuse_unless_caller,
     refuse_unless_sessions_module,
 )
+from toft.dispatch.dispatcher import CANCELLED_JOB
 from toft.dispatch.jobs import JobReport
 from toft.dispatch.progress import read_progress
 from toft.dispatch.writes import LEFT, LakeWrite, left_in_tables
@@ -240,7 +241,7 @@ class Cancel(TellsEnds):
         if job.status != CANCELLED:
             return self._too_late(row, stopped.report, writes)
         left = tuple(write.left() for write in writes)
-        told = self._tell_cancelled(job, "cancelled with toft runs cancel", left)
+        told = self._tell_cancelled(job, CANCELLED_JOB, left)
         # else a session tells it all again, once its worker and its main are gone too
         if told.whole and not stopped.report["still_runs"]:
             self.context.dispatch("sessions.job_told", check=False, ticket_id=job.ticket_id)

@@ -39,9 +39,10 @@ class RuntimeCall:
     configs main was given (the executor sends a runtime those it needs). `planner`: what main's
     own plan of it had heard when it said the call is a job (`Planner.as_job`); `ending`: what
     the operation it ends with is told, to which the executor adds how far the job got
-    (`toft.dispatch.calls.keep_progress`). `after_end`: what the executor leaves the Dispatcher to
-    do once it has told of the call's end, with whether all that keeps it has it (run history, the
-    operation the call ends with); a problem doing so is a warning of the call."""
+    (`toft.dispatch.calls.keep_progress`), and, for any job, whether it was cancelled. `after_end`:
+    what the executor leaves the Dispatcher to do once it has told of the call's end, with whether
+    all that keeps it has it (run history, the operation the call ends with); a problem doing so is
+    a warning of the call."""
 
     request: Request
     handler: type[Handler]
