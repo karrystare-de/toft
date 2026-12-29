@@ -1406,7 +1406,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `FILE_EXISTS` | `write_file`, `mkdir` or `copy_in` onto a file that exists (`--if-exists fail`); the hint has free names. |
 | `NOT_A_FOLDER` | A file sits where a folder of the path must be; the message names it. Or `browse` of a file. |
 | `NOT_STAGED` | `staged` is not a file in one of the session's temp scopes (its own, or a finished job's it took over). |
-| `PATH_TOO_LONG` | The system finds the path too long; the hint says how to turn on long paths. No folder is left behind. |
+| `PATH_TOO_LONG` | The system finds the path too long; the hint says how to turn on long paths. No folder is left behind. Of a program that can't start (uv, a runtime's Python) it names a shorter `TOFT_HOME` alone, as Windows starts none from such a path, whatever its setting *(2026-12-30, ticket 99)*. |
 | `CLASSIFICATION_BLOCKED` | Data stricter than the scope; pass `--allow-classification LEVEL` or raise the scope. |
 | `NOT_A_FILE` | `copy_in` of a pipe or a device, or a folder holding one. |
 | `SOURCE_NOT_READABLE` | `copy_in` could not read a source file: no permission. |

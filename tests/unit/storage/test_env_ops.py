@@ -82,6 +82,10 @@ LONG_PATH = """error: Failed to install: pyarrow-26.0.1-cp312-cp312-win_amd64.wh
 `C:\\very\\deep\\.venv\\Lib\\site-packages\\pyarrow\\include`: \
 The filename or extension is too long. (os error 206)
 """
+LONG_PROGRAM = """error: Failed to query Python interpreter at `C:\\very\\deep\\python.exe`
+  Caused by: failed to spawn Python child process
+  Caused by: The filename or extension is too long. (os error 206)
+"""
 NO_VERSIONS = """error: No solution found when resolving dependencies
   cause: Because there are no versions of tzdata and toft depends on tzdata, we can conclude \
 that your requirements are unsatisfiable.
@@ -1055,16 +1059,18 @@ def test_no_network_or_a_missing_wheel_is_packages_unavailable(d, uv, root, cmd,
     assert not any(m in e.message for m in MARKERS)
 
 
-@pytest.mark.parametrize("how", ["uv says so", "uv can't start"])
+@pytest.mark.parametrize("how", ["uv says so", "uv can't start Python", "uv can't start"])
 def test_a_path_too_long_is_path_too_long(d, uv, how, monkeypatch):
+    """Windows starts no program whose own path is too long, whatever its setting says of files:
+    long paths may be on already, and the way out is a shorter home alone."""
     make_envs(d)
-    if how == "uv says so":
-        uv.fail["add"] = (1, LONG_PATH)
-    else:
+    if how == "uv can't start":
         too_long = OSError(errno.ENAMETOOLONG, "File name too long")
         uv.hooks["add"] = lambda call: (_ for _ in ()).throw(too_long)
+    else:
+        uv.fail["add"] = (1, LONG_PATH if how == "uv says so" else LONG_PROGRAM)
     e = err(rt(d, "env_add", scope=DEV, features=["echo"]), "PATH_TOO_LONG")
-    assert "long paths" in e.hint and "TOFT_HOME" in e.hint
+    assert "TOFT_HOME" in e.hint and ("LongPathsEnabled" in e.hint) is (how == "uv says so")
 
 
 # -- env_remove and env_sync ------------------------------------------------------------------
@@ -1682,7 +1688,7 @@ def test_env_spawn_needs_a_python_that_starts(d, uv, root, monkeypatch):
 
     monkeypatch.setattr(procs, "start", too_long)
     e = err(rt(d, "env_spawn", scope=DEV, argv=["-c", "pass"], temp=temp), "PATH_TOO_LONG")
-    assert "TOFT_HOME" in e.hint
+    assert "TOFT_HOME" in e.hint and "LongPathsEnabled" not in e.hint
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows: job objects")
