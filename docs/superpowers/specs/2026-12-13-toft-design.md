@@ -1709,8 +1709,9 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   - It stops no read. A catalog that is locked is read as it is after a second, a level that is only
     read is left alone, and so is a note that toft can't read.
   - A whole scope's artifact follows when the next session opens or closes (`registration.caught_up`),
-    also where the rows were committed and the note was there yet: a scanner may hold the note, and
-    toft be ended as it waits for that.
+    also where the rows were committed: the note stays until the call itself asked the artifact to
+    follow *(2026-12-30, ticket 99: it went at the commit, so a Ctrl-C or a kill between the two
+    left the old name or status for good)*.
     What `dataset` does after storage's own part, in a drop or a restore of a table, its doctor
     finds, as before.
   - *Why a note and no table of the catalog (call):* a table needs a commit of its own before the

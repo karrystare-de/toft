@@ -527,7 +527,8 @@ the scope goes as the link, never what it leads to.
 
 A trash, a restore, a `rename` or a `move` that was cut short (toft was killed, or the power went) is
 finished by your next command, or it was never begun: nothing is lost between the two, and you have
-nothing to repair. A scope's artifact follows when the next session opens or closes.
+nothing to repair. A scope's artifact follows when the next session opens or closes, also after a
+Ctrl-C *(2026-12-30, ticket 99: one that was stopped right after the move kept its old name)*.
 
 ```sh
 toft storage trash work/q3 raw/a.csv   # reports trash_id and "restore": "toft storage restore <id>"

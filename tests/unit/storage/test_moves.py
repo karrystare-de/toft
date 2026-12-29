@@ -6,6 +6,7 @@ ends a real one."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import subprocess
@@ -20,7 +21,7 @@ import pytest
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Dispatcher, NullRunStore
+from toft.dispatch import Dispatcher, HandlerContext, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import moves, trash
 from toft.storage.catalog import StorageCatalog
@@ -609,6 +610,72 @@ def test_and_makes_it_active_again_after_a_restore(d, cut, work):
     after = cut("storage.restore", trash_id=tid, as_="lk-2")
     sweep(after)
     assert artifact(after, ids["lk"]) == ("lk-2", "active") and notes() == []
+
+
+# a whole scope's moves: what is called, and the name and status that its artifact has then
+WHOLE = {
+    "rename": ("storage.rename", {"scope": "lk", "new": "lake2"}, ("lake2", "active")),
+    "trash": ("storage.trash", {"scope": "lk"}, ("lk", "archived")),
+    "restore": ("storage.restore", {"as_": "lk-2"}, ("lk-2", "active")),
+}
+each_whole = pytest.mark.parametrize(("operation", "args", "after"), WHOLE.values(), ids=WHOLE)
+
+
+def stopped_before_its_artifact(d, monkeypatch, operation: str, args: dict[str, str]) -> None:
+    """The rows are committed, and Ctrl-C is pressed before the artifact is asked to follow."""
+
+    def pressed() -> None:
+        raise KeyboardInterrupt
+
+    if operation == "storage.restore":
+        args = {**args, "trash_id": ok(d.dispatch("storage.trash", scope="lk"))["trash_id"]}
+    act_before(monkeypatch, HandlerContext, "dispatch", pressed)
+    with contextlib.suppress(KeyboardInterrupt):
+        assert not d.dispatch(operation, **args).ok
+
+
+@each_whole
+def test_a_stop_after_the_commit_leaves_the_artifact_to_the_next_session(
+    d, work, monkeypatch, operation, args, after
+):
+    """Its note went at the commit, and only `toft artifacts doctor --repair` mended it."""
+    ids = {s["name"]: s["id"] for s in ok(d.dispatch("storage.list"))["scopes"]}
+    stopped_before_its_artifact(d, monkeypatch, operation, args)
+    assert artifact(d, ids["lk"]) != after
+    assert listed(d) and len(notes()) == 1  # no look takes it away
+    sweep(d)
+    assert artifact(d, ids["lk"]) == after and notes() == []
+    assert ok(d.dispatch("artifacts.doctor"))["findings"] == []
+
+
+@each_whole
+def test_what_was_done_to_it_since_is_what_its_artifact_says(
+    d, work, monkeypatch, operation, args, after
+):
+    """The one that was stopped is caught up last, and is of what was once so."""
+    ids = {s["name"]: s["id"] for s in ok(d.dispatch("storage.list"))["scopes"]}
+    stopped_before_its_artifact(d, monkeypatch, operation, args)
+    name, status = after
+    if status == "archived":
+        ok(d.dispatch("storage.restore", trash_id=trash_id(d), as_="last"))
+    else:
+        ok(d.dispatch("storage.rename", scope=name, new="last"))
+    sweep(d)
+    assert artifact(d, ids["lk"]) == ("last", "active") and notes() == []
+    assert ok(d.dispatch("artifacts.doctor"))["findings"] == []
+
+
+def test_the_session_it_was_stopped_in_brings_it_in_step_as_it_closes(create, monkeypatch):
+    create("acme")
+    with inline_session("acme") as s:
+        s.dispatch("storage.create", scope="work").raise_for_error()
+        id_ = s.dispatch("storage.show", scope="work").raise_for_error().report["id"]
+        with monkeypatch.context() as patched:
+            stopped_before_its_artifact(s, patched, "storage.rename", {"scope": "work", "new": "q"})
+        assert s.dispatch("artifacts.get", id=id_).report["name"] == "work" and len(notes()) == 1
+    assert notes() == []
+    with inline_session("acme") as s:
+        assert s.dispatch("artifacts.get", id=id_).report["name"] == "q"
 
 
 def test_an_archived_tenant_s_artifacts_wait(d, cut, work):

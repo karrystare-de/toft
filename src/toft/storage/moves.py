@@ -12,9 +12,10 @@ next, or it was never begun.
   was begun. It moves nothing, and it follows no link.
 - `StorageCatalog.for_tenant` settles, so each call sees what is there. With no note that is one
   look at an empty folder, and nothing that goes wrong in it stops a call.
-- A whole scope is an artifact too, which follows once its rows are committed. So a note that is
-  there yet by then, or whose move was finished here, stays as `<id>.done.json`, until the next
-  session that opens or closes brings its artifact in step (`registration.caught_up`)."""
+- A whole scope is an artifact too, which follows once its rows are committed. So its note stays
+  until then, as `<id>.done.json`: the call that moved it takes it away (`followed`), or, where that
+  one was stopped or killed before, the next session that opens or closes brings the artifact in
+  step (`registration.caught_up`)."""
 
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ import re
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -89,6 +91,11 @@ class Move:
         if came is None:
             return False
         return left is None or (self.thing is not None and _number(came) == self.thing)
+
+    @property
+    def has_artifact(self) -> bool:
+        """Whether it is of a whole scope that is an artifact, which has to follow."""
+        return self.scope is not None and self.scope.artifact_type is not None
 
     def written(self, cat: StorageCatalog) -> bool:
         """Whether its rows are committed, or what they were of is gone."""
@@ -209,8 +216,14 @@ class Mover:
             raise _stranded(move) from exc
 
     def over(self) -> None:
-        if self._move is not None:
+        """The rows are committed: the note goes, or waits for the artifact of a whole scope."""
+        if self._move is None:
+            return
+        if not self._move.has_artifact:
             self._drop_note()
+            return
+        with contextlib.suppress(OSError):  # as it is, the next call finds that its rows are there
+            when_let_go(lambda: _wait_for_artifact(self._note))
 
     def _drop_note(self) -> None:
         with contextlib.suppress(OSError):  # one that stays: the next call takes it away
@@ -269,7 +282,7 @@ class _Settled:
             if self.move.entry is not None:
                 _drop_slot(tenant, self.move.entry.id)
             if self.scope:
-                os.replace(self.note, self.note.with_name(self.note.stem + _DONE))
+                _wait_for_artifact(self.note)
             else:
                 self.note.unlink(missing_ok=True)
 
@@ -328,8 +341,7 @@ def _settle_in(cat: StorageCatalog, tenant: TenantContext) -> list[_Settled]:
             if _on_a_link(tenant, move):
                 continue
             made = move.written(cat) or (move.made(tenant) and _finish(cat, tenant, move))
-            scope = made and move.scope is not None and move.scope.artifact_type is not None
-            settled.append(_Settled(note, move, scope))
+            settled.append(_Settled(note, move, made and move.has_artifact))
     return settled
 
 
@@ -395,9 +407,21 @@ def _drop_slot(tenant: TenantContext, trash_id: str) -> None:
 # -- its artifact -----------------------------------------------------------------------------
 
 
+def _wait_for_artifact(note: Path) -> None:
+    os.replace(note, note.with_name(note.stem + _DONE))
+
+
+def followed(tenant: TenantContext, what: What, scope_id: str) -> None:
+    """The artifact of a whole scope was asked to follow this move of it: its note goes."""
+    for note, move in finished(tenant):
+        if move.what is what and move.scope is not None and move.scope.id == scope_id:
+            with contextlib.suppress(OSError):  # one that stays: once more at the next sweep
+                when_let_go(partial(note.unlink, missing_ok=True))
+
+
 def finished(tenant: TenantContext) -> list[tuple[Path, Move]]:
-    """The moves of whole scopes that were finished for a process that is gone, with their notes:
-    the artifact of each has yet to follow."""
+    """The moves of whole scopes whose rows are committed, with their notes: the artifact of each
+    has yet to follow."""
     folder = tenant.temp / MOVES
     try:
         names = sorted(name for name in os.listdir(folder) if name.endswith(_DONE))
