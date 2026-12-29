@@ -11818,7 +11818,8 @@ starts that time again *(owner, ticket 56)*.
     a line that changed, was told as it was pressed, so it is none.
   - **What a person typed and toft refused before anything ran is no failure** *(2026-12-29, ticket 99)*:
     a wrong name, one that is taken, a value that won't do. They read why at once, in a terminal or on the
-    page. Neither Today nor a week lists or counts it, and Runs keeps it. The error's category says which
+    page. Neither Today nor a week lists or counts it as one: each says how many such calls there were, in a
+    line that leads to the failed runs, and Runs keeps them. The error's category says which
     those are (INVALID_INPUT, NOT_FOUND, and a code that ends in EXISTS). A failure is none the less what a
     job, a pipeline, a kit, a script or a notebook's cell was refused; what took 3 seconds or longer, as a
     query of the lake or a download runs in main, may fail at its last row with an error that says the input

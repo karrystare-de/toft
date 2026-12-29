@@ -15,6 +15,7 @@ import { many, number, visible } from '../../text'
 import { timed } from '../../time'
 import { useKept } from '../../visits'
 import PartCard from './PartCard.vue'
+import RefusedLine from './RefusedLine.vue'
 import type { Part } from './parts'
 import type { Failed } from './shapes'
 
@@ -64,6 +65,7 @@ const noted = (run: Failed) => `${run.operation}${run.about ? ` ${run.about}` : 
     <div v-if="runs.length > FIRST" :data-rest="all ? undefined : ''"><KeyButton alike small @press="all = !all">{{ all ? 'Show fewer' : `Show ${runs.length - FIRST} more` }}</KeyButton></div>
     <p v-if="cut > 0" class="small" :data-rest="runs.length > FIRST ? undefined : ''">And {{ number(cut) }} more among the runs that <RouterLink :to="among('failed')">failed</RouterLink>, <RouterLink :to="among('interrupted')">were interrupted</RouterLink>, or <RouterLink :to="among('partial')">did a part of it</RouterLink>.</p>
     <p v-if="!runs.length && part.whole" class="muted">Nothing failed in the last 3 days. <RouterLink :to="asItIs(pageIn(level, 'runs'))">Every run</RouterLink> is in Runs and jobs.</p>
+    <RefusedLine :level="level" :calls="part.is?.refused" />
     <div v-if="older.length" class="row tight">
       <span class="muted small grow">{{ many(older.length, 'failure') }} here from before the last 3 days.</span>
       <KeyButton alike small :unavailable="notActive(level) ?? making('older')" @press="emit('seen', older, 'older')">All seen</KeyButton>

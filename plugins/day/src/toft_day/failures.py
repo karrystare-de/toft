@@ -45,10 +45,7 @@ def failures(asked: Asked) -> Report:
     if refused := said["refused"]:
         report["refused"] = refused
     if not total and refused:
-        calls = "1 call was" if refused == 1 else f"{refused} calls were"
-        report["hint"] = asked.none(
-            f"Nothing failed since then. {calls} refused as typed: toft runs list --status failed"
-        )
+        report["hint"] = asked.none(f"Nothing failed since then. {said_refused(refused)}")
     elif not total:
         report["hint"] = asked.none("Nothing failed since then. Every run: toft runs list")
     elif older:
@@ -56,6 +53,12 @@ def failures(asked: Asked) -> Report:
     else:
         report["hint"] = f"What happened: toft runs show RUN_ID, and toft runs log RUN_ID. {_SEEN}"
     return report
+
+
+def said_refused(calls: int) -> str:
+    """Where the calls are that toft refused as they were typed, which nothing here lists."""
+    many = "1 call was" if calls == 1 else f"{calls} calls were"
+    return f"{many} refused as typed: toft runs list --status failed"
 
 
 def _is_older(run: Mapping[str, Any], seen: Window) -> bool:

@@ -8,6 +8,7 @@ import TimeOf from '../../components/TimeOf.vue'
 import { pageIn, withQuery } from '../../levels'
 import { number, visible } from '../../text'
 import PartCard from '../today/PartCard.vue'
+import RefusedLine from '../today/RefusedLine.vue'
 import type { Part } from './week'
 import WeekRows from './WeekRows.vue'
 
@@ -38,5 +39,6 @@ defineExpose({ box: () => card.value?.box })
     </WeekRows>
     <p v-if="part.is?.deleted" class="muted"><SaidWords :text="part.is.deleted" /></p>
     <p v-else-if="!part.is?.total && part.whole" class="muted">Nothing failed in this week.</p>
+    <RefusedLine :level="level" :calls="part.is?.refused" />
   </PartCard>
 </template>

@@ -134,6 +134,13 @@ describe('what a week holds', () => {
     expect(said(page, 'What was written')).toContain('No document was made or changed in this week.')
     expect(said(page, 'What failed')).toContain('Nothing failed in this week.')
   })
+  it('says how many calls were refused as they were typed', async () => {
+    week = copy(WEEKS.empty)
+    week.failed.failed.refused = 2
+    const page = await show()
+    expect(said(page, 'What failed')).toContain('Nothing failed in this week.2 calls were refused as they were typed: among the failed runs.')
+    expect(page.the('a', 'failed runs').getAttribute('href')).toBe('/l/acme/runs?status=failed')
+  })
   it('says that runs of it were deleted, and never that nothing failed then', async () => {
     const deleted = 'The runs from before 2026-12-23 14:03:00 were deleted on 2026-12-28 15:20:00 (toft runs gc).'
     week = copy(WEEKS.empty)

@@ -461,7 +461,11 @@ def test_what_a_person_typed_and_was_refused_did_not_fail_in_the_week_either(s, 
     at(clock, "2026-12-21T09:00")
     failed = week(s, "failed", week="last")["failed"]
     assert [one["run_id"] for one in failed["runs"]] == [worked]
-    assert (failed["total"], failed["still"]) == (1, 1)
+    assert (failed["total"], failed["still"], failed["refused"]) == (1, 1, 1)
+    assert "refused" not in week(s, "failed")["failed"]  # this week had none
+    rows("runs", "DELETE FROM runs WHERE id = ?", worked)
+    hint = week(s, "failed", week="last")["failed"]["hint"]
+    assert "Nothing failed. 1 call was refused as typed: toft runs list --status failed" in hint
 
 
 def test_one_that_was_interrupted_is_told_in_the_week_it_began(s, clock):

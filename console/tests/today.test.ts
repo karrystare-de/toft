@@ -124,6 +124,21 @@ describe('what the day holds', () => {
     expect(said(page, 'Inbox')).toContain('Nothing waits to be sorted. Capture a thought')
     expect(said(page, 'Pipelines to run again')).toContain('No table is known to be newer')
   })
+  it('says how many calls were refused as they were typed, whether something failed or not', async () => {
+    for (const [refused, words] of [[1, '1 call was refused as it was typed'], [1200, '1,200 calls were refused as they were typed']] as const) {
+      for (const from of [EMPTY, WHOLE]) {
+        day = copy(from)
+        day.failures.failures.refused = refused
+        const page = await show()
+        expect(said(page, 'Recent failures')).toContain(`${words}: among the failed runs.`)
+        expect(said(page, 'Recent failures').includes('Nothing failed')).toBe(from === EMPTY)
+        expect(page.the('a', 'failed runs').getAttribute('href')).toBe('/l/acme/runs?status=failed')
+        close()
+      }
+    }
+    day = copy(EMPTY)
+    expect(said(await show(), 'Recent failures')).not.toContain('refused')
+  })
   it('says where the first pipeline is made', async () => {
     day.pipelines.pipelines = { ...copy(EMPTY).pipelines.pipelines, total: 0 }
     expect(said(await show(), 'Pipelines to run again')).toContain('There are no pipelines here. Make the first in Pipelines.')

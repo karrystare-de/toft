@@ -23,6 +23,7 @@ from toft_day.asked import Asked, Report, local_time
 from toft_day.catalog import NO_FAILURE
 from toft_day.closed import closed
 from toft_day.deciding import EVERY, Open, still_open
+from toft_day.failures import said_refused
 from toft_day.finished import reviews, told
 from toft_day.left_behind import rests
 from toft_day.show import gathered, parts_wanted
@@ -173,10 +174,13 @@ def failed(asked: Asked, week: Week) -> Report:
     }
     if read["deleted"] is not None:  # runs of the week, so nobody knows whether more failed
         report["deleted"] = read["deleted"]
+    if refused := read["refused"]:
+        report["refused"] = refused
     if found:
         report["hint"] = "What happened: toft runs show RUN_ID, and toft runs log RUN_ID"
     elif "deleted" not in report:
-        report["hint"] = asked.none("Nothing failed. Every run: toft runs list")
+        more = said_refused(refused) if refused else "Every run: toft runs list"
+        report["hint"] = asked.none(f"Nothing failed. {more}")
     return report
 
 

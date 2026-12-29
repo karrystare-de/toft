@@ -31,9 +31,10 @@ export interface Written {
   logs: { day: string; id: string }[]
   hint?: string
 }
-/** `still`: how many of them no later run made good. */
+/** `still`: how many of them no later run made good. `refused`: calls that were refused as they were
+ * typed, which are none of them; left out when there are none. */
 /** `deleted`: that runs of the week were deleted, and when; nobody knows whether more of it failed. */
-export interface Failed { runs: Omit<FailedRun, 'older'>[]; total: number; still: number; hint?: string; deleted?: string }
+export interface Failed { runs: Omit<FailedRun, 'older'>[]; total: number; still: number; hint?: string; deleted?: string; refused?: number }
 
 export interface Parts { done: Done; open: Open; written: Written; failed: Failed }
 export type Name = keyof Parts
