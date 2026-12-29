@@ -391,12 +391,17 @@ class _Request(Params):
         default_factory=dict,
         metadata={
             "help": "The query's parameters, such as {'since': '{{since}}'}.",
+            "names_only": True,  # as history keeps those of `httpapi.fetch_all`
             "lookups": True,
         },
     )
     body: Mapping[str, Any] | tuple[Any, ...] | None = field(
         default=None,
-        metadata={"help": "The body of a POST: a JSON object or a list.", "lookups": True},
+        metadata={
+            "help": "The body of a POST: a JSON object or a list.",
+            "unrecorded": True,
+            "lookups": True,
+        },
     )
     binds: Mapping[str, Any] = _binds("the request")
     repeat_post: bool = field(

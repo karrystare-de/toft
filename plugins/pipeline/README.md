@@ -777,9 +777,10 @@ again = toft.pipeline.load("big_orders")  # in another notebook, or with rev=1
   refused (`PIPELINE_RENAMED`).
 - **`print(p)`** shows its steps, each with its args and what it takes:
   `s2: filter(expr="amount > 5") <- s1`. A notebook shows the same as a table when `p`, or a chain, is
-  the last line of a cell. An ellipsis stands for what a bind, a `var` or a rule holds, for a password
-  in a text, and for the rest of a long arg: a notebook is a file, and keeps what its cells show. What
-  you write into an expression or a query shows, as it is the step; `p.document.to_dict()` has it all.
+  the last line of a cell. An ellipsis stands for what a bind, a `var` or a rule holds, for the body that
+  an API is sent (of its `params` you see the names), for a password in a text, and for the rest of a long
+  arg: a notebook is a file, and keeps what its cells show. What you write into an expression, a query, a
+  `fill_null` or a mapping shows, as it is the step; `p.document.to_dict()` has it all.
 
 **The document.** A saved pipeline is one JSON document, `PipelineDocument`:
 

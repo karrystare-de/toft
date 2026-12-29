@@ -7411,8 +7411,9 @@ project's venv and variables.
   a draft too: a pipeline with unsaved changes is passed as `document` (see "Running a
   pipeline: `pipeline.run`").
 - **`print(p)`** shows each step with its args *(2026-12-29, ticket 99; only their ops until then)*,
-  and never what a bind, a constant or a rule holds, nor what looks like a secret: a notebook keeps
-  what a cell shows.
+  and never what a bind, a `var`, a rule holds or an API is sent, nor what looks like a secret: a
+  notebook keeps what a cell shows. What an operation of its own hides from run history is hidden
+  here too; what `fill_null` puts in and the mapping of a `lookup` show, as they are what the step does.
 - **`p.save()`** stores the pipeline in the catalog as an immutable revision.
   `pipeline.load(name, rev=None)` returns it. `p.run(**vars)` executes it; a draft is refused
   with the hint `p.save()`. The CLI is `toft pipeline run NAME [--var k=v] [--rev N] [--dry-run

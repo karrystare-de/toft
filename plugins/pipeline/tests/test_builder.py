@@ -1142,6 +1142,19 @@ def test_what_a_bind_a_constant_or_a_rule_holds_is_in_no_text_of_a_pipeline(pl):
     assert "column_29" not in shown and max(map(len, shown.splitlines())) < 400  # it is cut
 
 
+def test_what_an_api_is_sent_is_in_no_text_of_a_pipeline_as_history_has_none_of_it(pl):
+    p = pl.Pipeline("x")
+    rows = p.api("fx", "v1/rates", method="POST", params={"q": SECRET, "n": [77_123]},
+                 body={"x": SECRET, "deep": [{"y": 77_123}]})  # fmt: skip
+    p.api("fx", "v1/more", method="POST", body=[SECRET])
+    end = rows.fill_null({"note": "none"}).lookup("code", mapping={"HN": "Hanoi"})
+    for text in (repr(p), repr(end), p._repr_html_(), end._repr_html_()):
+        assert SECRET not in text and "77123" not in text and "77,123" not in text, text
+    shown = repr(p)
+    assert 'params=["n", "q"], body=…' in shown and shown.count("body=…") == 2, shown
+    assert '{"note": "none"}' in shown and '{"HN": "Hanoi"}' in shown  # part of what a step does
+
+
 def test_an_arg_is_one_line_whatever_it_holds(pl):
     p = pl.Pipeline("x")
     p.source("erp", "select 1\nfrom \u202edual\x9b2J -- ghi ch\u00fa")

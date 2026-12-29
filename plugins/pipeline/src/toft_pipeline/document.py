@@ -167,8 +167,9 @@ class Step(_AsJson):
         return kinds_made(self)
 
     def told(self) -> str:
-        """Its args as a person reads them: `expr="amount > 5"`. What a bind, a constant or a rule
-        holds is an ellipsis, and so is what looks like a secret; a long text is cut."""
+        """Its args as a person reads them: `expr="amount > 5"`. What a bind, a `var` or a rule
+        holds, or an API is sent, is an ellipsis (of its `params` the names show), and so is what
+        looks like a secret; a long text is cut."""
         try:
             kept = sanitize(self.read, redact) if self.op in OPS else None
         except HandlerError:
