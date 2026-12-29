@@ -12,7 +12,7 @@ import dataclasses
 import json
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import Any, BinaryIO
 
 from toft.cli.complete import NameFinder, values
 from toft.cli.flags import flag
@@ -27,6 +27,7 @@ from toft.dispatch import OPERATION_NAMES
 MAX_KEY_LINES = 400  # an RSA key of 16,384 bits has some 200
 MAX_KEY_BYTES = 64 * 1024
 MAX_TEXT_BYTES = 100_000_000  # of a `piped` field: more than any operation takes
+PIECE = 1024 * 1024  # read at once: a Windows console refuses more than 32 MiB, whatever is typed
 CONFIRM_TRIES = 3  # pairs a `confirm` field may be typed in before the command gives up
 
 
@@ -266,7 +267,9 @@ def _stdin_text(f: FieldInfo) -> str:
     buffer = getattr(sys.stdin, "buffer", None)
     if buffer is None:  # a text stream with no bytes under it (io.StringIO)
         return sys.stdin.read()
-    data = buffer.read(MAX_TEXT_BYTES + 1)
+    data = _all_of(buffer, MAX_TEXT_BYTES + 1)
+    if not data:  # it may be what was meant, or the program before the pipe said nothing
+        print(f"`{flag(f)}`: nothing came on stdin", file=sys.stderr)
     if len(data) > MAX_TEXT_BYTES:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
@@ -283,6 +286,19 @@ def _stdin_text(f: FieldInfo) -> str:
             f"`{flag(f)}`: stdin is not UTF-8 text",
             "Save the text as UTF-8, then pipe it in again.",
         ) from None
+
+
+def _all_of(stream: BinaryIO, most: int) -> bytes:
+    """What `stream` has to its end, or its first `most` bytes. A piece that is not whole is the
+    last: a console goes on after its end of input, so to read once more would wait for a second."""
+    pieces = []
+    while most > 0:
+        size = min(PIECE, most)
+        pieces.append(stream.read(size))
+        if len(pieces[-1]) < size:
+            break
+        most -= size
+    return b"".join(pieces)
 
 
 def _stdin_secret(f: FieldInfo) -> str:

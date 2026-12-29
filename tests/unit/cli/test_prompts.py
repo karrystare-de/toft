@@ -211,14 +211,56 @@ class TextParams(Params):
     name: str | None = field(default=None, metadata={"help": "N."})
 
 
-def test_a_text_marked_piped_is_all_of_stdin_exactly(monkeypatch):
+def test_a_text_marked_piped_is_all_of_stdin_exactly(monkeypatch, capsys):
     fields = describe(TextParams)
     text = "a\u00e9\U0001f600\r\n\ttab  \n\n\0no end"
     for data in (text.encode(), b"\xef\xbb\xbf" + text.encode()):
         monkeypatch.setattr(sys, "stdin", piped(data))
         assert read_stdin({"text": "-", "name": "-"}, fields) == {"text": text, "name": "-"}
+    assert capsys.readouterr().err == ""
     monkeypatch.setattr(sys, "stdin", piped(b""))
     assert read_stdin({"text": "-"}, fields) == {"text": ""}  # an empty text is one
+    assert "`--text`: nothing came on stdin" in capsys.readouterr().err
+
+
+class Console(io.RawIOBase):
+    """A Windows console: it gives what was typed a line at a time and ends at a Ctrl-Z of its own
+    line, more may be typed after that, and one read of more than 32 MiB is an error."""
+
+    def __init__(self, *lines: bytes) -> None:
+        self.lines = list(lines)
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, into) -> int:
+        if len(into) > 32 * 1024 * 1024:
+            raise ValueError("cannot read more than 33554432 bytes")
+        line = self.lines.pop(0)
+        assert len(line) <= len(into)
+        into[: len(line)] = line
+        return len(line)
+
+
+def test_a_text_is_typed_at_a_windows_console_to_its_first_end(monkeypatch):
+    """The end of input is no end of the console: to read on there waits for more to be typed."""
+    typed = io.TextIOWrapper(io.BufferedReader(Console(b"SELECT 1\r\n", b"FROM t\r\n", b"", b"?")))
+    monkeypatch.setattr(sys, "stdin", typed)
+    text = read_stdin({"text": "-"}, describe(TextParams))["text"]
+    assert text == "SELECT 1\r\nFROM t\r\n"
+
+
+def test_a_long_text_is_read_whole_and_not_a_byte_more_than_may_be(monkeypatch):
+    monkeypatch.setattr("toft.cli.prompts.PIECE", 4)
+    monkeypatch.setattr("toft.cli.prompts.MAX_TEXT_BYTES", 10)
+    for size in (3, 4, 5, 8, 10):
+        monkeypatch.setattr(sys, "stdin", piped(b"x" * size))
+        assert read_stdin({"text": "-"}, describe(TextParams)) == {"text": "x" * size}
+    stdin = piped(b"x" * 50)
+    monkeypatch.setattr(sys, "stdin", stdin)
+    with pytest.raises(HandlerError) as refused:
+        read_stdin({"text": "-"}, describe(TextParams))
+    assert refused.value.code == "STDIN_TOO_LONG" and stdin.buffer.tell() == 11
 
 
 @pytest.mark.parametrize(
