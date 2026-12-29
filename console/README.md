@@ -520,8 +520,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
     notice.
   - *A dialog hears its own `cancel` alone* (`@cancel.self`): a file picker that is closed with nothing picked says it
     too, and it goes up to the dialog. `cancels.test.ts` finds one that hears any.
-  - *A secret is not kept*, and the form says so: type it in a `HiddenInput`, whose `field` says which one it is.
-    The other fields stay. One that is on its way goes from the page with its answer.
+  - *A secret is not kept*, and the form says so when one was typed, and only then: type it in a `HiddenInput`, whose
+    `field` says which one it is. The other fields stay. One that is on its way goes from the page with its answer.
   - *A form that changes something* keeps with each field what the thing had when its reader began (`was`), and never
     what was sent. When the thing says something else by now the form shows that beside it (`newer`), and the
     fields that nobody typed in follow.

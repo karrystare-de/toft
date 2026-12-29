@@ -389,7 +389,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
   }
   place.opened(mine)
   const stored = store?.now() ?? {}
-  if (Object.keys(stored).length) put({ id, now: { ...begins(), ...stored }, was: begins(), why: null, hid: hidden().length ? 'gone' : null })
+  if (Object.keys(stored).length) put({ id, now: { ...begins(), ...stored }, was: begins(), why: null, hid: place.lacks() ?? hidden().length > 0 ? 'gone' : null })
   const last = isBack.value ? undefined : place.take() // it is in one place at a time: here, until this is left
   if (last) put(last)
   if (store) {
@@ -403,6 +403,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
   onMounted(() => { if (last) void nextTick(sending.toEnd) }) // a dialog around it opens later, and has the focus go to its first field
   onBeforeUnmount(() => {
     place.closed(mine)
+    if (store) place.left(!!isHid())
     const one = leaves()
     for (const field of hidden()) set(now, field, '')
     sent = null

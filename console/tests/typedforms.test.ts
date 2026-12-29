@@ -603,6 +603,25 @@ describe('a form that keeps what is typed elsewhere, as an operation’s own', (
     await type('title', 'Mine')
     expect(there).toEqual({ title: 'Mine', about: '', kind: 'note' })
   })
+  it.each([[true, 'S3CRET'], [false, '']])('says that something hidden is missing: %s, when “%s” was typed there', async (isSaid, secret) => {
+    await begin()
+    await type('title', 'Mine')
+    await type('secret', secret)
+    for (const time of ['once', 'twice']) {
+      await press('Escape')
+      expect(notice.value?.text.includes('but for what is typed hidden'), time).toBe(isSaid)
+      await begin()
+      expect(text(), time).toContain('Filled in as you left it')
+      expect(text().includes('but for what is typed hidden: type that again'), time).toBe(isSaid)
+    }
+    await type('secret', 'another')
+    await press('Ctrl+Enter')
+    sent[0]?.said(failure('no'))
+    await later(0)
+    await press('Escape')
+    await begin()
+    expect(text()).toContain('type that again') // it went with what was refused
+  })
   it('goes once it is done, with no word of what was typed: that was started', async () => {
     await begin()
     await make('Mine')

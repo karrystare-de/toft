@@ -35,6 +35,8 @@ export interface Open {
 
 const places = shallowReactive(new Map<string, readonly Kept[]>())
 const open = new Map<string, readonly Open[]>()
+/** Of each form that was left and whose text is somewhere else, whether something was typed hidden beside that. */
+const lacking = new Map<string, boolean>()
 /** The forms that are open with something typed that nothing else keeps. */
 export const typedNow = shallowReactive(new Set<Open>())
 askBeforeLosing(() => typedNow.size > 0 || places.size > 0)
@@ -102,6 +104,9 @@ export function placeOf<T extends object>(key: string, stored?: Stored<T> & { ha
       set(places, key, others)
       return one
     },
+    /** Whether what was left elsewhere lacks something that was typed hidden; undefined: no form of this page left it. */
+    lacks: () => lacking.get(key),
+    left: (isHid: boolean) => { lacking.set(key, isHid) },
     /** What its reader left, which the form opens with. */
     leave: (one: Kept<T>) => { set(places, key, [one, ...all()]) },
     opened: (mine: Open) => { set(open, key, [...forms(), mine]) },
@@ -138,6 +143,7 @@ export function placeOf<T extends object>(key: string, stored?: Stored<T> & { ha
 export function forgetForms(): void {
   places.clear()
   open.clear()
+  lacking.clear()
   typedNow.clear()
 }
 /** For a test: all that is kept, as one text. */
