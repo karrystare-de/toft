@@ -9308,7 +9308,8 @@ criteria come from this text and its mockup.
   before, and "Start over" what the run had. No sentence over kept words says that they are the run's, the
   preset's or the file's own. Files that the server refuses have their titles, the source and the tags again once
   they are given again. Those never go by themselves into a form that has other files in it: they wait beside it,
-  until its reader puts them in. What was picked is called by its name of now. A form speaks of something hidden only when something was typed hidden. Closing the
+  until its reader puts them in. What was picked is called by its name of now. A form speaks of something hidden only when something was typed hidden; of what run history does
+  not keep it says that, on a preset's page too. Closing the
   browser's file picker leaves the form as it is
   *(2026-12-29, ticket 99, second pass)*.
   A form that changes something shows beside a field what another page or a terminal gave it since.

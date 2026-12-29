@@ -541,7 +541,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   asks for its form first calls `useOpener`. `begins.test.ts`, `typedforms.test.ts` and `typedpages.test.ts` hold the
   forms to it.
 - **What was typed in a run form and not run is there for who comes back to it** by any way: by level and
-  form, in the page's memory only, and never what is typed hidden. On a page of its own by
+  form, in the page's memory only, and never what is typed hidden or what run history does not keep (`butFor` says
+  which it was). On a page of its own by
   `screens/search/left.ts`, over a page by the rule above. A run that ended well drops it.
 - **A refusal is shown at its field** when the error names the param (`HandlerError.param`, set by
   `about(param)` in the operation): the answer's error has it as `field`. A page never looks for one in

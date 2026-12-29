@@ -196,7 +196,8 @@ address for good, stop the console and delete `console.json`.
   anything. What you typed and did not run is there when you come to the form again; the browser asks
   before a reload loses it, and **Empty the form** or **Start over** clears it. **Options** are open when something is filled in under them; closed,
   they say what they hold. What is typed hidden goes to the call and nowhere else: a preset
-  or a command asks for it each time.
+  or a command asks for it each time. So does what run history does not keep, and a form that you come back to
+  says which of the two to type again.
 - **An operation without a form** says where it starts instead: one that takes rows or bytes, or gives rows
   (`dataset.fetch_all`), in a notebook, one that opens your editor in a terminal. So does a kit that
   toft can't call yet: its page has the command that runs it by itself, and the kits on the same

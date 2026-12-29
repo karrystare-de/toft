@@ -1,8 +1,8 @@
 // What is kept of the small forms (`forms.ts`) that show it no more, in the memory of the page that is open,
 // and which of them are open: one that was refused goes back to where its reader is by then.
 //
-// Nothing that is typed hidden is ever in it: a form makes what is kept in one place (`bare`), by leaving the
-// hidden fields out of both sides.
+// Nothing that is typed hidden is ever in it, nor what run history does not keep: a form makes what is kept in
+// one place (`bare`), by leaving those fields out of both sides.
 import { computed, shallowReactive } from 'vue'
 import type { Failure } from './api'
 import { askBeforeLosing } from './unsaved'
@@ -15,13 +15,18 @@ export interface Kept<T extends object = object> {
   /** What the thing had as its reader began: never what was sent. */
   was: Partial<T>
   why: Failure | null
-  hid: Hid
+  lost: Lost
   /** What it went with that is no field of it, as the files that were refused: it goes by itself into no form
    * that has anything else in it. */
   with?: readonly string[]
 }
-/** Whether something was typed hidden too, which is not in it: it went with what was `sent`, or it is `gone`. */
-export type Hid = 'sent' | 'gone' | null
+const UNKEPT = { hidden: 'what is typed hidden', history: 'what run history does not keep' }
+/** Why nothing of a field is ever kept. */
+export type Unkept = keyof typeof UNKEPT
+/** What was typed too, and is not in it: it went with what was `sent`, or it is `gone`. */
+export type Lost = { how: 'sent' | 'gone'; what: readonly Unkept[] } | null
+/** The same in a sentence, after what is there. */
+export const butFor = (what: readonly Unkept[] = []): string => (what.length ? `, but for ${what.map((one) => UNKEPT[one]).join(' and ')}` : '')
 /** One that was sent. `there`: what the page said of the thing then. */
 export interface OnItsWay<T extends object = object> { id: symbol; one: Kept<T> | null; there: Partial<T> }
 /** A form that is open. */
@@ -39,8 +44,8 @@ export interface Open {
 
 const places = shallowReactive(new Map<string, readonly Kept[]>())
 const open = new Map<string, readonly Open[]>()
-/** Of each form that was left and whose text is somewhere else, whether something was typed hidden beside that. */
-const lacking = new Map<string, boolean>()
+/** Of each form that was left and whose text is somewhere else, what was typed beside that and is not kept. */
+const lacking = new Map<string, readonly Unkept[]>()
 /** The forms that are open with something typed that nothing else keeps. */
 export const typedNow = shallowReactive(new Set<Open>())
 askBeforeLosing(() => typedNow.size > 0 || places.size > 0)
@@ -108,9 +113,9 @@ export function placeOf<T extends object>(key: string, stored?: Stored<T> & { ha
       set(places, key, others)
       return one
     },
-    /** Whether what was left elsewhere lacks something that was typed hidden; undefined: no form of this page left it. */
+    /** What is lacking in what was left elsewhere; undefined: no form of this page left it. */
     lacks: () => lacking.get(key),
-    left: (isHid: boolean) => { lacking.set(key, isHid) },
+    left: (what: readonly Unkept[]) => { lacking.set(key, what) },
     /** What its reader left, which the form opens with. */
     leave: (one: Kept<T>) => { set(places, key, [one, ...all()]) },
     opened: (mine: Open) => { set(open, key, [...forms(), mine]) },
@@ -124,7 +129,7 @@ export function placeOf<T extends object>(key: string, stored?: Stored<T> & { ha
       const its = forms().findLast((other) => other.id() === one.id || other.shows(one as Kept))
       its?.refuse(one.why)
       if (its) return 'here'
-      if (amend(one.id, (kept) => ({ ...kept, why: one.why, hid: kept.hid && 'gone' }))) return 'kept'
+      if (amend(one.id, (kept) => ({ ...kept, why: one.why, lost: kept.lost && { ...kept.lost, how: 'gone' } }))) return 'kept'
       const free = forms().findLast((other) => other.isFree(one as Kept))
       free?.put(one as Kept)
       if (free) return 'here'
@@ -137,7 +142,7 @@ export function placeOf<T extends object>(key: string, stored?: Stored<T> & { ha
       forms().findLast((other) => other.id() === sent.id)?.saved(sent as OnItsWay)
       amend(sent.id, (one) => {
         const was = sent.one?.now ?? one.was
-        return isTyped(one.now, was) ? { ...one, was, hid: one.hid === 'sent' ? null : one.hid } : null
+        return isTyped(one.now, was) ? { ...one, was, lost: one.lost?.how === 'sent' ? null : one.lost } : null
       })
     },
   }
