@@ -331,7 +331,10 @@ def _job(run: TicketRun, temp: ScopedPath) -> RuntimeResult:
     _watch_stop(temp, ended)
     try:
         with _scrubbed_log(lambda: run.marked):
-            result = run.result()
+            try:
+                result = run.result()
+            finally:
+                ended.set()  # before the log drains, which a press would end with the result
     except (HandlerError, SystemExit):  # refused before the call ran (`_answer` says why), or
         raise  # a plugin ended the process: main sees RUNTIME_CRASHED (the design)
     except BaseException as exc:  # not an Exception, so nothing caught it: effects still go

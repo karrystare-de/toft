@@ -2228,7 +2228,8 @@ after it.
   its log, though its kernel is gone. The console's Runs and jobs screen has the button.
   Code in C can lose that one press and tell nobody (see the accepted gaps of Ctrl-C), and nobody is
   there to press again: so the worker is interrupted again after 2 s, unless the call is on its way
-  out by then *(2026-12-29, ticket 99)*.
+  out by then (`answers_a_press`; DuckDB's own error for a press says so as well as Python's), or has
+  given its result, though its log is still read *(2026-12-29, ticket 99)*.
   A call that runs in main and waits for a program, a project's tests say, can be cancelled too, from
   another session of its own process, as the console's are: the program ends, with what it started,
   and the call fails with `CALL_CANCELLED` *(call, ticket 50)*. A cancel holds for the whole call, so

@@ -8,6 +8,8 @@ from __future__ import annotations
 import importlib
 import io
 import os
+import subprocess
+import sys
 import time
 import warnings
 from pathlib import Path
@@ -308,6 +310,31 @@ def test_a_job_that_cleans_up_after_its_press_is_not_pressed_again(
     (error,) = served(ticket).outcome.errors
     assert "KeyboardInterrupt" in error.message
     assert asked and not any(asked)
+
+
+def test_a_job_that_answered_is_not_pressed_as_its_log_drains(
+    probe_here, make_ticket, monkeypatch, process_watch
+):
+    """The call caught its press and gave a result. A program that it started has the log open for
+    longer than the worker takes to press again."""
+    probe = importlib.import_module("toft_probe")
+
+    def answers(seconds: float) -> None:
+        ask_to_stop(ticket.temp)
+        try:
+            while True:
+                time.sleep(0.01)
+        except KeyboardInterrupt:
+            goes_on = "import time; time.sleep(60)"
+            process_watch(subprocess.Popen([sys.executable, "-c", goes_on]).pid)
+            (Path(ticket.temp) / "go").touch()  # what the probe waits for
+
+    monkeypatch.setattr(probe, "time", SimpleNamespace(sleep=answers, monotonic=time.monotonic))
+    monkeypatch.setattr(worker_main, "PRESS_AGAIN_S", 0.1)
+    monkeypatch.setattr(worker_main, "LOG_DRAIN_S", 1.0)
+    ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
+    outcome = served(ticket).outcome
+    assert outcome.errors == () and outcome.status is Status.SUCCESS
 
 
 def test_a_job_that_ends_with_main_keeps_no_result_file(start_worker, make_ticket):

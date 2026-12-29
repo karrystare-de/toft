@@ -19,7 +19,7 @@ import threading
 import time
 import weakref
 from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from functools import partial
 
 import pytest
@@ -1725,6 +1725,45 @@ def test_another_thread_sees_that_a_press_is_answered():
     except OSError:
         assert not seen()
     assert not seen()
+
+
+def test_duckdb_answers_a_press_with_an_error_of_its_own():
+    """A plugin's own connection does; one of toft's raises KeyboardInterrupt (`Stoppable`)."""
+    import duckdb
+
+    con = duckdb.connect()
+    con.execute("SET threads = 1")  # with more, this one only waits for them and hears no press
+    press = threading.Timer(0.3, _thread.interrupt_main)
+    press.start()
+    try:
+        with pytest.raises(RuntimeError) as stopped:
+            con.execute("SELECT sum(range % 7) FROM range(100_000_000_000)").fetchall()
+    finally:
+        press.join()
+        con.close()
+    with ThreadPoolExecutor(1) as other:
+        try:
+            raise stopped.value
+        except RuntimeError:
+            assert other.submit(answers_a_press).result()
+        assert not other.submit(answers_a_press).result()  # it was swallowed, and the call goes on
+        try:
+            raise RuntimeError("another")
+        except RuntimeError:
+            assert not other.submit(answers_a_press).result()
+
+
+def test_errors_that_a_program_tied_into_a_ring_hold_up_nobody():
+    first, second = OSError("first"), OSError("second")
+    first.__context__, second.__context__ = second, first
+    asked: Future[bool] = Future()
+    asks = threading.Thread(target=lambda: asked.set_result(answers_a_press()), daemon=True)
+    try:
+        raise first
+    except OSError as raised:
+        assert raised.__context__ is second and second.__context__ is first
+        asks.start()
+        assert asked.result(timeout=30) is False
 
 
 @pytest.mark.parametrize("again", [None, 1, 7, 40])

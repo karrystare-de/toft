@@ -183,11 +183,19 @@ def answers_a_press() -> bool:
     exc = sys._current_exceptions().get(threading.main_thread().ident or 0)
     seen: set[int] = set()  # a program may tie them into a ring
     while exc is not None and id(exc) not in seen:
-        if isinstance(exc, KeyboardInterrupt):
+        if _is_a_press(exc):
             return True
         seen.add(id(exc))
         exc = exc.__context__
     return False
+
+
+def _is_a_press(exc: BaseException) -> bool:
+    """Whether `exc` is what a press raised: DuckDB takes one in a query, and has this error of its
+    own for it, with no KeyboardInterrupt behind it."""
+    return isinstance(exc, KeyboardInterrupt) or (
+        type(exc) is RuntimeError and str(exc) == "Query interrupted"
+    )
 
 
 def pressed_again() -> bool:
