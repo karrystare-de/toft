@@ -10,12 +10,13 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from toft.core.ages import stamp
+from toft.dispatch.handler import LateParams
 from toft.runs import failing
 from toft.runs.catalog import RunCatalog
 from toft.session import Session
 
 from ..conftest import is_done_in
-from .conftest import err, ok
+from .conftest import Fail, err, ok
 from .test_latest import filled
 
 LONG_AGO = "2020-01-01T00:00:00+00:00"
@@ -272,6 +273,18 @@ def test_two_calls_of_which_history_keeps_only_the_names_of_what_they_gave_may_b
     for run_id in (first, second):
         change(home, run_id, params_json=json.dumps(record | {"params": []}))
     assert failures(s)["failures"][0]["ran_well"]["run_id"] == second
+
+
+def test_no_kit_is_loaded_to_tell_whether_its_run_went_well_since(s, home, monkeypatch):
+    failed, well = (s.dispatch(name, text="orders").run_id for name in ("probe.fail", "probe.ok"))
+    change(home, well, operation="probe.fail")
+
+    def load():
+        raise AssertionError("a look at Today ran a kit's script")
+
+    monkeypatch.setattr(Fail, "params_cls", LateParams(load))
+    (said,) = failures(s)["failures"]
+    assert (said["run_id"], said["ran_well"]["run_id"]) == (failed, well)
 
 
 def test_two_calls_whose_params_were_too_long_to_keep_may_be_two(s, home):
