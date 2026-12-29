@@ -232,7 +232,11 @@ def write_action(path: ScopedPath, if_exists: IfExists, *, one_of_many: bool = F
         return "written"
     if kind is not None or if_exists == "fail":
         raise exists_error(path, kind, one_of_many=one_of_many)
-    return on_existing(path, os.lstat(path.os_path_itself()), if_exists, one_of_many=one_of_many)
+    try:
+        found = os.lstat(path.os_path_itself())
+    except FileNotFoundError:  # it went a moment ago
+        return "written"
+    return on_existing(path, found, if_exists, one_of_many=one_of_many)
 
 
 def on_existing(

@@ -17,6 +17,7 @@ import pytest
 import toft
 from toft.core.names import WINDOWS_NAME_RULE
 from toft.core.paths import LONG_PATHS_HINT
+from toft.core.scoped_paths import ScopedPath
 from toft.testing import act_as_looked_up, held_open, on_each_move
 
 from .conftest import as_, err, ok
@@ -100,6 +101,22 @@ def test_a_read_only_file_is_called_so_and_not_open_in_a_program(d, work, dry_ru
         assert old.read_bytes() == b"mine" and not os.access(old, os.W_OK)
     finally:
         old.chmod(0o600)
+
+
+def test_a_file_that_goes_as_it_is_looked_at_is_written_anew(d, work, monkeypatch):
+    """Another program deletes it a moment after toft saw it."""
+    (work / "a.csv").write_bytes(b"old")
+    real = ScopedPath.exists
+
+    def exists(path: ScopedPath) -> bool:
+        there = real(path)
+        if path.name == "a.csv":
+            (work / "a.csv").unlink(missing_ok=True)
+        return there
+
+    monkeypatch.setattr(ScopedPath, "exists", exists)
+    assert ok(write(d, path="a.csv", if_exists="overwrite"))["action"] == "written"
+    assert (work / "a.csv").read_bytes() == b"hello"
 
 
 def test_if_exists_fail_overwrite_and_skip(d, work):
