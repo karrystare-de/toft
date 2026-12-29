@@ -50,6 +50,7 @@ const given = (type: string, more: object = {}): Answers => ({
   [`${LEVEL}/artifacts/${ID}`]: { ...linked, artifact: { ...linked.artifact, type, tags: ['one', 'two'] }, links }, [`${LEVEL}/artifacts/words`]: REAL.words,
   [`POST ${LEVEL}/artifacts/${ID}/visit`]: {}, [`${LEVEL}/initiatives/of/${ID}`]: { id: ID, initiatives: its }, ...more,
 })
+const failed = ['one', 'other'].map((about) => ({ ...REAL.today.whole.failures.failures?.runs[0], operation: 'query.run', about, run_id: about }))
 const theTasks = (body: object) => (body as { tasks: string[] }).tasks[0]
 const theThings = (body: object) => (body as { things: string[] }).things[0]
 const lost = REAL.documents.broken.places.find(({ why }) => why === 'trash')
@@ -120,6 +121,10 @@ const LISTS: List[] = [
   {
     name: 'the tenants that are archived', at: 'tenants', answers: sample('tenants'), says: ['Bring back old', 'Bring back Gamma Sons'], sends: ['/api/tenants/old/unarchive', '/api/tenants/gamma/unarchive'],
     told: { already: false, run_id: 'R' },
+  },
+  {
+    name: 'the failures of the day', at: 'today', answers: { ...sample('today'), [`${LEVEL}/today/failures`]: { ...REAL.today.whole.failures, failures: { ...REAL.today.whole.failures.failures, runs: failed } } },
+    says: ['Seen: query.run one', 'Seen: query.run other'], sends: [`${LEVEL}/today/seen`, `${LEVEL}/today/seen`], of: (body) => (body as { runs: string[] }).runs[0], told: REAL.today.seen,
   },
   {
     name: 'the open tasks of the week', at: 'review', answers: openIs({ tasks: chores }), says: ['Drop Ask for leave', 'Drop Ask for keys'],

@@ -53,6 +53,12 @@ def interactive() -> bool:
     return is_terminal(sys.stdin) and is_terminal(sys.stderr) and is_seen()
 
 
+def is_read() -> bool:
+    """Whether a person reads what a command says of its errors: stderr is a terminal, and somebody
+    can see it (`is_seen`). Its stdin may be a pipe, and its stdout a file."""
+    return is_terminal(sys.stderr) and is_seen()
+
+
 def is_seen() -> bool:
     """Whether somebody can see the terminal that `is_terminal` found. Windows gives a program a
     console also where nobody looks: for Task Scheduler, a service, or one that was started

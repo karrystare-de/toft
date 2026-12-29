@@ -15,7 +15,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
 | `day.needs_runs` | main | S0 | Tell the failures that Today still shows, and the later runs that went well. |
-| `day.seen` | main | S1 | Say that you have seen these failures, so those from before the last three days go. |
+| `day.seen` | main | S1 | Say that you have seen these failures, so they go from Today. |
 | `day.show` | main | S0 | Show the day: the schedule, tasks that are due, today's log, what runs and what failed. |
 | `day.tick` | main | S1 | Tick a line of today's plan, and mark the task that it links to done. |
 | `day.undo` | main | S1 | Undo a `toft day seen`, a `toft day tick` or a `toft day week-finish`, for an hour. |
@@ -61,7 +61,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   | `tasks` | the tasks due today and those carried over (due before, still to do), the latest first; with `Chase: WHO` for one that waits for somebody and whose day has come, and how the pipeline or preset that a task links to ran last | `work` |
   | `log` | today's daily log: its plan, line by line, with what is ticked and the state of each task a line links to, and its last entries; before there is one, how many lines the last one left | `docs` |
   | `running` | what runs now | `runs` |
-  | `failures` | what failed in the last three days, and, after a longer time away, since the visit before it until you have seen it | `runs`, and this plugin |
+  | `failures` | what failed in the last three days, and, after a longer time away, since the visit before it, until you have seen it | `runs`, and this plugin |
   | `inbox` | how many captures wait, and the last three | `inbox` |
   | `review` | the weekly review that waits to be finished, and how many entries of it are left to plan or to drop | this plugin |
   | `pipelines` | those that read a table with a newer version than their last good run read | `pipeline` |
@@ -75,15 +75,21 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   what to do next. What a part cuts it counts (`total`, `plan_after`).
 - **It makes nothing and leaves no run.** Today's log is made when you ask for it (`toft docs daily`).
   The day is this computer's, and one for all parts, also at midnight.
-- **Failures.** Those of the last three days always show, also one that was run again well since, which
+- **Failures.** Those of the last three days show, also one that was run again well since, which
   says so (`ran_well`). When you were away for longer, they go back to the visit before that (`back_to`),
-  and stay until each of those older ones was seen: `toft day seen`, or "Seen" on the page, which means
-  the failures that stood there as you pressed it, and no other. Only opening or using the console's Today
+  and stay until each of those older ones was seen. One that you have seen goes at once, from the list and
+  from its counts, however new it is: `toft day seen RUN_ID`, or "Seen" on the page, which means
+  the failures that stood there as you pressed it, and no other. Run history keeps them. Only opening or using the console's Today
   counts as a look; a page left open does not, nor does `toft today`. A long list shows the last 50, and
   50 of those from the time away in any case. `to_look_at` is how many there are without those that show
   and ran well since: Global and the line under Today's title both say that number. A run that you
   cancelled is no failure, nor is what `day` itself refused, nor the columns of a table that a SQL box
   could not read at its first dot (`OWN` in `catalog.py`): that was told where it was asked for.
+- **What you typed and toft refused at once is no failure**, neither here nor in a week: a wrong name, one
+  that is taken, a value that won't do. You read why there and then. `refused` says how many there were,
+  and `toft runs list --status failed` has them. What a job, a pipeline, a kit, a script or a notebook's
+  cell was refused is one, whatever the error; and so is a refusal that nobody saw, such as that of a
+  command which Task Scheduler or cron runs.
 - **A tick in the plan** (`toft day tick`, or the box on the page) marks the task that the line links to
   done, both or neither, and one undo takes both back. It closes a task only when the line links to that
   one alone, it is still to do, and it is the level's own: a line that links to two is ticked by itself.

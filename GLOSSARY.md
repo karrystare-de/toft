@@ -313,7 +313,7 @@ that day.
 _Avoid_: follow-up, reminder, nudge
 
 **Seen**:
-What the owner says of failures from before the last three days, so that Today stops showing them.
+What the owner says of a failure, so that Today stops showing and counting it. Run history keeps it.
 _Avoid_: acknowledged, dismissed, resolved (the failure may still be there)
 
 **Draft**:

@@ -533,7 +533,7 @@ def _timed(session: Session, read: str, **params: Any) -> float:
     return time.perf_counter() - began
 
 
-LATER_COLUMNS = ("rerun_of", "other_types_json", "process_started", "preset")
+LATER_COLUMNS = ("rerun_of", "other_types_json", "process_started", "preset", "typed")
 
 
 def test_history_kept_before_toft_said_where_a_run_ran_is_read_from_its_result(home, reader):

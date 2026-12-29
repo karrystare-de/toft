@@ -177,6 +177,9 @@ MIGRATIONS = (
     {_TOUCHED_BY["runs_touched_new"]};
     {_TOUCHED_BY["runs_touched_ended"]}
     """,
+    # whether a person asked for the run and read its answer at once, in a terminal or on a page
+    # (0: a script, a notebook, or a command that nobody sees; NULL: a run kept before this)
+    "ALTER TABLE runs ADD COLUMN typed INTEGER",
 )
 
 
@@ -246,6 +249,7 @@ class RunRow:
     other_types_json: str | None
     process_started: str | None
     preset: str | None
+    typed: int | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -533,8 +537,8 @@ class RunHistory:
                 "INSERT INTO runs (id, operation, module, safety_tier, tenant, level, "
                 "environment, parent_run_id, caller, session_id, status, pid, started_at, "
                 "params_json, opened_by, notebook, handed_by, rerun_of, other_types_json, "
-                "process_started, preset) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "process_started, preset, typed) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (id) DO NOTHING",  # a runtime's run, imported before a crash
                 (
                     run.run_id,
@@ -558,6 +562,7 @@ class RunHistory:
                     json.dumps(other) if (other := other_types(run.params)) else None,
                     own_start(),
                     making.preset if making is not None else None,
+                    int(opener.typed) if opener else None,
                 ),
             )
         if making is not None:

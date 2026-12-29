@@ -19,7 +19,7 @@ from toft.core.params import Params
 from toft.dispatch import Handler, Outcome, Request
 from toft_day import clock
 from toft_day.asked import Asked, Report, local_time
-from toft_day.catalog import OWN
+from toft_day.catalog import NO_FAILURE
 from toft_day.closed import closed
 from toft_day.deciding import EVERY, Open, still_open
 from toft_day.finished import reviews, told
@@ -160,7 +160,7 @@ def failed(asked: Asked, week: Week) -> Report:
     begins = stamp(week.begins)
     read = asked.read(
         "runs.failures", since=stamp(week.begins - JUST_BEFORE), until=stamp(week.ends),
-        but_refused=OWN, limit=EVERY,
+        limit=EVERY, **NO_FAILURE,
     )  # fmt: skip
     found = [one for one in read["failures"] if (one["ended_at"] or one["started_at"]) >= begins]
     report: Report = {

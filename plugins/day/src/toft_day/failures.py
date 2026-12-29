@@ -1,5 +1,8 @@
 """The failures the owner has not seen: those of the last three days, and, after a longer time away,
-every one since they last looked, until they say that they have seen them (`toft_day.seeing`)."""
+every one since they last looked. Each goes as they say that they have seen it (`toft_day.seeing`).
+
+What a person typed and toft refused before anything ran is no failure: they read why at once. The
+card says how many such there were (`refused`)."""
 
 from __future__ import annotations
 
@@ -13,6 +16,7 @@ from toft_day.asked import Asked, Report, local_time
 from toft_day.catalog import DayCatalog, Window, window
 
 SHOWN = 50  # runs, and as many from before the last three days; `total` counts the rest
+_SEEN = "Once you have seen one: toft day seen RUN_ID"
 TOLD = ("operation", "about", "status", "ended", "error", "ran_well", "run_id")
 
 
@@ -38,15 +42,19 @@ def failures(asked: Asked) -> Report:
         "back_to": seen.back_to,
         "older": older,
     }
-    if not total:
+    if refused := said["refused"]:
+        report["refused"] = refused
+    if not total and refused:
+        calls = "1 call was" if refused == 1 else f"{refused} calls were"
+        report["hint"] = asked.none(
+            f"Nothing failed since then. {calls} refused as typed: toft runs list --status failed"
+        )
+    elif not total:
         report["hint"] = asked.none("Nothing failed since then. Every run: toft runs list")
     elif older:
-        report["hint"] = (
-            f"{older} ended more than three days ago, while you were away. Once you have seen "
-            "them: toft day seen RUN_ID"
-        )
+        report["hint"] = f"{older} ended more than three days ago, while you were away. {_SEEN}"
     else:
-        report["hint"] = "What happened: toft runs show RUN_ID, and toft runs log RUN_ID"
+        report["hint"] = f"What happened: toft runs show RUN_ID, and toft runs log RUN_ID. {_SEEN}"
     return report
 
 
@@ -61,7 +69,7 @@ def _window(asked: Asked) -> Window:
     try:
         catalog = DayCatalog.existing(cast(TenantContext, asked.context.tenant))
         if catalog is None:
-            return window(None, {}, asked.at)
+            return window(None, (), asked.at)
         with catalog:
             return catalog.window(asked.at)
     except HandlerError as exc:
@@ -71,7 +79,7 @@ def _window(asked: Asked) -> Window:
             f"looked: {issue.message}"
         )
         asked.lacks(Issue(issue.code, message, issue.hint, issue.category))
-        return window(None, {}, asked.at)
+        return window(None, (), asked.at)
 
 
 def _line(run: Mapping[str, Any]) -> Report:

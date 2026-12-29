@@ -262,7 +262,9 @@ address for good, stop the console and delete `console.json`.
     it. The log is edited on its own page.
   - *A running job* shows the end of its log as it is written; `Alt`+`C` cancels it, after a question.
   - *Failures* are those of the last three days. When you were away for longer, they go back to your last
-    visit, until you press **Seen**: that is for the older ones that stand there, and no other.
+    visit. **Seen** takes one away, from the counts too, and **All seen** the older ones that stand there,
+    and no other. What you typed and
+    toft refused at once, such as a wrong name, is none: Runs has it.
     `Alt`+`R` runs one again, and **Note in log** begins a line about it.
   - *What it shows may be a little old:* a task or an entry 30 seconds, the pipelines 5 minutes, the backup 10. A part
     that could not be read, or not all of it, is asked for again after 15 seconds. What

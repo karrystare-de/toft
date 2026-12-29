@@ -9,6 +9,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import toft_home
 from toft.runs import failing
 from toft.runs.failing import Failures
+from toft.session import Session
 
 from .conftest import clean_up, ok, ran, refused, rows, runs, show
 
@@ -40,6 +41,44 @@ def test_what_the_page_itself_refused_was_told_there_and_is_none(s, clock):
     refused(s.dispatch("day.seen", runs=["01J000000000000000000000AA"]), "FAILURE_NOT_FOUND")
     refused(s.dispatch("day.tick", line=1, closes=""), "LINE_NOT_FOUND")
     assert ids(s) == []
+
+
+def test_what_a_person_typed_and_was_refused_is_none_and_the_card_says_how_many(s, clock):
+    """17 of the first 23 were such: a name, a field, a value that was mended at once."""
+    with Session("t", opened_by="console") as typed:
+        ran(typed, clock, hours=2), ran(typed, clock, hours=1)
+    worked = ran(s, clock, hours=3)  # nobody typed it: a script's
+    said = failures(s)
+    assert ids(s) == [worked] and (said["total"], said["to_look_at"]) == (1, 1)
+    assert said["refused"] == 2
+    ok(s.dispatch("day.seen", runs=[worked]))
+    said = failures(s)
+    assert (said["total"], said["refused"]) == (0, 2)
+    assert "2 calls" in said["hint"] and "toft runs list --status failed" in said["hint"]
+    assert failures(s, wide=True)["refused"] == 2
+
+
+@pytest.mark.parametrize("operation", ["pipeline.run", "toolkit.csvdoctor"])
+def test_a_pipeline_and_a_kit_that_were_refused_are_failures(s, clock, operation):
+    """What stands in a pipeline was not typed with the call: a table that is gone is NOT_FOUND."""
+    with Session("t", opened_by="console") as typed:
+        run = ran(typed, clock, hours=1)
+    assert ids(s) == []
+    rows("runs", "UPDATE runs SET operation = ? WHERE id = ?", operation, run)
+    assert ids(s) == [run]
+
+
+def test_a_seen_that_was_taken_back_keeps_nothing_longer_than_the_days(s, clock):
+    visit(s, clock)
+    run = ran(s, clock, minutes=-1)
+    clock.later(minutes=5)
+    undo = ok(s.dispatch("day.seen", runs=[run]))["undo"]
+    ok(s.dispatch("day.undo", run_id=undo))
+    assert ids(s) == [run]
+    for _ in range(4):
+        clock.later(days=1)
+        visit(s, clock)
+    assert ids(s) == [] and failures(s)["back_to"] is None
 
 
 def test_a_refused_tick_from_before_is_not_left_when_the_rest_was_seen(s, clock):
@@ -140,18 +179,34 @@ def test_seen_is_only_of_what_stood_on_the_page(s, clock):
     first, second, third = (ran(s, clock, days=days) for days in (8, 7, 5))
     new = ran(s, clock, hours=1)
     done = ok(s.dispatch("day.seen", runs=[first, third]))
-    assert (done["seen"], done["left"]) == (2, 1)
+    assert (done["seen"], done["left"]) == (2, 2)
     assert ids(s) == [new, second] and failures(s)["back_to"] == looked
     ok(s.dispatch("day.seen", runs=[second]))
-    assert ids(s) == [new]  # what failed in the last three days shows in any case
-
-
-def test_one_of_the_last_three_days_shows_though_it_was_seen(s, clock):
-    new = ran(s, clock, hours=1)
-    ok(s.dispatch("day.seen", runs=[new]))
     assert ids(s) == [new]
-    clock.later(days=4)
-    assert ids(s) == []
+
+
+def test_one_of_today_goes_as_it_is_seen_with_its_counts_and_comes_back_with_its_undo(s, clock):
+    first, second, third = (ran(s, clock, hours=hours) for hours in (3, 2, 1))
+    done = ok(s.dispatch("day.seen", runs=[first, third]))
+    assert (done["seen"], done["left"]) == (2, 1)
+    said = failures(s)
+    assert (ids(s), said["total"], said["to_look_at"], said["older"]) == ([second], 1, 1, 0)
+    ok(s.dispatch("day.seen", runs=[second]))
+    said = failures(s)
+    assert (said["runs"], said["total"], said["to_look_at"]) == ([], 0, 0) and said["hint"]
+    assert len(ok(s.dispatch("runs.list", operation="docs.archive"))["runs"]) == 3  # kept
+    ok(s.dispatch("day.undo", run_id=done["undo"]))
+    assert ids(s) == [third, first]
+
+
+def test_one_that_was_seen_stays_away_after_a_time_away(s, clock):
+    """The days go back to the visit before; what was seen since then does not come again."""
+    visit(s, clock)
+    seen, new = ran(s, clock, minutes=-5), ran(s, clock, minutes=-9)
+    clock.later(minutes=10)
+    ok(s.dispatch("day.seen", runs=[seen]))
+    clock.later(days=5)
+    assert ids(s) == [new]
 
 
 def test_what_failed_after_the_page_was_read_is_not_taken_for_seen_by_a_later_look(s, clock):
@@ -274,7 +329,7 @@ def test_those_from_a_time_away_show_beside_a_long_list_of_new_ones(s, clock, mo
     said = failures(s, wide=True)
     assert [one["run_id"] for one in said["runs"]] == [new[2], new[1], old[2], old[1]]
     assert (said["total"], said["older"]) == (6, 3)
-    assert ok(s.dispatch("day.seen", runs=old[1:]))["left"] == 1
+    assert ok(s.dispatch("day.seen", runs=old[1:]))["left"] == 4
     assert ids(s) == [new[2], new[1], old[0]]
 
 

@@ -202,10 +202,13 @@ OpenedBy = Literal["notebook", "script", "cli", "console"]
 @dataclass(frozen=True, kw_only=True)
 class Opener:
     """What opened the session a Dispatcher runs for, as its runs keep it: `notebook` is the
-    notebook's file name (never the folders above it), for a notebook's."""
+    notebook's file name (never the folders above it), for a notebook's. `typed`: a person asks for
+    each call and reads its answer at once, in a terminal or on a page. A command that Task
+    Scheduler or cron runs is none."""
 
     kind: OpenedBy
     notebook: str | None = None
+    typed: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)

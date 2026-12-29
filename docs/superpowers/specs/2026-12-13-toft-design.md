@@ -11755,15 +11755,24 @@ starts that time again *(owner, ticket 56)*.
     and what a tick closes are always the same task.
   - **A task that repeats** goes to its next day, as anywhere, and its line in the plan stays ticked and
     shows as done. The line of the next day is about the next one.
-  - **Failures** are those of the last three days, always: also one that was run again well since, which
+  - **Failures** are those of the last three days: also one that was run again well since, which
     says so. After a longer time away they go back to the visit before it, and the card says of which day that
-    was. Those older ones stay until "Seen", which means the ones that stood there as it was pressed. When
+    was. Each goes from the list and from every count once it was "Seen", however new it is
+    *(2026-12-29, ticket 99; until then only one from before the three days did)*; that means the ones
+    that stood there as it was pressed. Older ones stay until then. When
     there are none, the next visit ends the time away. A visit is the
     page being opened, come back to or used: never a page that was left open, a poll or `toft today`.
     When that was and what was seen is in the level's `day` catalog, in no run, and goes with a backup;
     a level that lost it shows too much, never too little. Those from a time away show beside the last 50,
     however many are newer: nobody could say "Seen" to them else. What Today itself refused, such as a tick of
     a line that changed, was told as it was pressed, so it is none.
+  - **What a person typed and toft refused before anything ran is no failure** *(2026-12-29, ticket 99)*:
+    a wrong name, one that is taken, a value that won't do. They read why at once, in a terminal or on the
+    page. Neither Today nor a week lists or counts it, and Runs keeps it. The error's category says which
+    those are (INVALID_INPUT, NOT_FOUND, and a code that ends in EXISTS). A failure is none the less what a
+    job, a pipeline, a kit, a script or a notebook's cell was refused, and what nobody typed: run history
+    keeps whether anybody could see what a command said (`typed`), so a load that Task Scheduler runs at
+    night is told when its table is gone.
   - **A task about a pipeline or a preset** shows how that ran last, and Run opens its form. When the run
     ended well, its notice asks whether the task is done, also after the page was left. Nothing is
     ticked by that alone. It goes by what is then: a task that was closed meanwhile is not asked about,

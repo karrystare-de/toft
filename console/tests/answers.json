@@ -3826,7 +3826,7 @@
         },
         {
           "name": "day.seen",
-          "help": "Say that you have seen these failures, so those from before the last three days go.",
+          "help": "Say that you have seen these failures, so they go from Today.",
           "tier": "S1",
           "does": "changes",
           "changes_with": [],
@@ -27346,7 +27346,7 @@
           "since": "2026-12-22T14:00:00.000+00:00",
           "back_to": "2026-12-22T14:00:00.000+00:00",
           "older": 1,
-          "hint": "1 ended more than three days ago, while you were away. Once you have seen them: toft day seen RUN_ID"
+          "hint": "1 ended more than three days ago, while you were away. Once you have seen one: toft day seen RUN_ID"
         },
         "warnings": []
       },
@@ -27526,7 +27526,7 @@
     },
     "seen": {
       "seen": 1,
-      "left": 0,
+      "left": 2,
       "since": "2026-12-22T14:00:00.000+00:00",
       "undo": "01K00000000000000000000410",
       "runs_made": [
@@ -27595,7 +27595,7 @@
         "since": "2026-12-22T14:00:00.000+00:00",
         "back_to": null,
         "older": 0,
-        "hint": "What happened: toft runs show RUN_ID, and toft runs log RUN_ID"
+        "hint": "What happened: toft runs show RUN_ID, and toft runs log RUN_ID. Once you have seen one: toft day seen RUN_ID"
       },
       "warnings": []
     },

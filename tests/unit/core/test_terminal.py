@@ -124,16 +124,16 @@ def test_a_command_that_windows_starts_without_a_window_is_seen_by_nobody(tmp_pa
     said = tmp_path / "said"
     code = (
         "import pathlib, sys\n"
-        "from toft.core.terminal import interactive, is_seen, is_terminal\n"
+        "from toft.core.terminal import interactive, is_read, is_seen, is_terminal\n"
         "assert is_terminal(sys.stdin) and is_terminal(sys.stderr)\n"
-        "pathlib.Path(sys.argv[1]).write_text(f'{interactive()} {is_seen()}')"
+        "pathlib.Path(sys.argv[1]).write_text(f'{interactive()} {is_seen()} {is_read()}')"
     )
     subprocess.run(
         [sys.executable, "-c", code, str(said)],
         creationflags=subprocess.CREATE_NO_WINDOW,
         check=True,
     )
-    assert said.read_text() == "False False"
+    assert said.read_text() == "False False False"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="not Windows' consoles")

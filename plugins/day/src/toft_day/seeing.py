@@ -5,6 +5,9 @@ was pressed, so one that failed meanwhile, or that a long list had not shown yet
 of the moment that the list was read, not of when the page says so, and only a page that is looked
 at says it: the console says when.
 
+**One that was seen goes**, from the list and from every count of it, however new it is; run history
+keeps it.
+
 **After more than three days away**, the failures go back to the last visit, and stay so until each
 that ended before the last three days was seen: only then is what lies behind those days done with.
 When none did, the next visit lets go of it: there is nothing to say "Seen" to."""
@@ -37,9 +40,9 @@ class SeenParams(Params):
 
 
 class Seen(DayHandler):
-    """Say that you have seen these failures, so those from before the last three days go.
+    """Say that you have seen these failures, so they go from Today.
 
-    What failed in the last three days shows in any case."""
+    Run history keeps them: toft runs list --status failed."""
 
     name = "day.seen"
     params_cls = SeenParams
@@ -61,12 +64,12 @@ class Seen(DayHandler):
             with catalog.transaction():
                 catalog.see(request.run_id, runs, now)
                 seen = catalog.window(now)
-            left = unseen(self.context, seen)
-            if not left:
+            if not unseen(self.context, seen):
                 # nothing that ended before the last three days is unseen, so they go from here
                 with catalog.transaction():
                     catalog.look(seen.early, None)
                     seen = catalog.window(now)
+        left = unseen(self.context, seen, older=False)
         report: dict[str, Any] = {"seen": len(runs), "left": left, "since": seen.since}
         if request.caller is None:
             report["undo"] = request.run_id
@@ -117,9 +120,12 @@ class Visit(DayHandler):
         return Outcome(report={"kept": True})
 
 
-def unseen(context: HandlerContext, seen: Window, *, check: bool = True) -> int | None:
-    """How many failures show that ended before the last three days; None when it isn't known."""
-    asks = {**seen.asks(), "until": seen.early, "well": False, "limit": 1}
+def unseen(
+    context: HandlerContext, seen: Window, *, older: bool = True, check: bool = True
+) -> int | None:
+    """How many failures show, those alone that ended before the last three days when `older`; None
+    when it isn't known."""
+    asks = {**seen.asks(), "well": False, "limit": 1} | ({"until": seen.early} if older else {})
     said = context.read("runs.failures", check=check, **asks)
     return int(said.report["total"]) if said.ok else None
 

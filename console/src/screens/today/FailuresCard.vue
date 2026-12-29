@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // What failed in the last three days, and, after more than three away, since the visit before that. One
-// that was run again well since says so, and stays. Those from before the three days stay until "Seen"
-// is pressed, which means those that stand here then and no other.
+// that was run again well since says so, and stays. One goes as its reader has seen it. Those from before
+// the three days stay until then, and go in one press too: those that stand here then and no other.
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
@@ -20,13 +20,15 @@ import type { Part } from './parts'
 import type { Failed } from './shapes'
 
 const props = defineProps<{
-  level: string; part: Part<'failures'>; making: string | null
+  level: string; part: Part<'failures'>
+  /** Why one of them, or `older` ones in one press, can't be said to be seen now. */
+  making: (one: string) => string | null
   /** Why none can be run again now. */
   busy: string | null
   /** Why nothing can be noted in the log. */
   noLog: string | null
 }>()
-const emit = defineEmits<{ again: [run: string]; note: [text: string]; seen: [runs: string[]] }>()
+const emit = defineEmits<{ again: [run: string]; note: [text: string]; seen: [runs: string[], one: string] }>()
 const FIRST = 6
 const all = ref(false)
 useKept('the day: all failures', all)
@@ -56,6 +58,7 @@ const noted = (run: Failed) => `${run.operation}${run.about ? ` ${run.about}` : 
       <div class="row tight">
         <KeyButton in-row="run" small :unavailable="busy" @press="emit('again', run.run_id)">Re-run<span class="hidden">: {{ called(run) }}</span></KeyButton>
         <KeyButton alike small :unavailable="noLog" @press="emit('note', noted(run))">Note in log<span class="hidden">: {{ called(run) }}</span></KeyButton>
+        <KeyButton alike small :unavailable="notActive(level) ?? making(run.run_id)" @press="emit('seen', [run.run_id], run.run_id)">Seen<span class="hidden">: {{ called(run) }}</span></KeyButton>
       </div>
     </div>
     <p v-if="hidden" class="muted small">{{ many(hidden, 'failure') }} from before the last 3 days {{ hidden === 1 ? 'is' : 'are' }} further down.</p>
@@ -64,7 +67,7 @@ const noted = (run: Failed) => `${run.operation}${run.about ? ` ${run.about}` : 
     <p v-if="!runs.length && part.whole" class="muted">Nothing failed in the last 3 days. <RouterLink :to="asItIs(pageIn(level, 'runs'))">Every run</RouterLink> is in Runs and jobs.</p>
     <div v-if="older.length" class="row tight">
       <span class="muted small grow">{{ many(older.length, 'failure') }} here from before the last 3 days.</span>
-      <KeyButton alike small :unavailable="notActive(level) ?? making" @press="emit('seen', older)">Seen</KeyButton>
+      <KeyButton alike small :unavailable="notActive(level) ?? making('older')" @press="emit('seen', older, 'older')">All seen</KeyButton>
     </div>
   </PartCard>
 </template>
