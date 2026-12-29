@@ -432,6 +432,13 @@ def test_a_confirm_field_read_from_a_pipe_is_read_once(acme, run, no_tty, monkey
     assert asked == [] and "length: 10" in out
 
 
+def listing(*names: str, none: str | None = None) -> SimpleNamespace:
+    """A finder that has these names for everything."""
+    return SimpleNamespace(
+        names=lambda *_: list(names), beside=lambda _: {}, none_of=lambda *_: none
+    )
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class SeveralParams(Params):
     tenants: list[str] = dataclasses.field(metadata={"help": "Which.", "complete": "tenant"})
@@ -446,18 +453,89 @@ class SeveralParams(Params):
         (["2"], ["beta"]),
         (["beta"], ["beta"]),  # a name, as it is
         (["the 2 of them"], ["the 2 of them"]),  # and one that has a space
+        (["beta, the 2 of them"], ["beta", "the 2 of them"]),  # so a comma parts them
+        (["Gamma, delta"], ["Gamma, delta"]),  # but not one of the list, in any case
         (['["beta", "1"]'], ["beta", "1"]),
-        (["1 4", "0 1", "1"], ["acme"]),  # one that is none of them is asked for again
+        (["1 5", "0 1", "1"], ["acme"]),  # one that is none of them is asked for again
     ],
 )
 def test_several_of_a_list_are_picked_by_their_numbers(monkeypatch, capsys, typed, given):
-    names = SimpleNamespace(names=lambda *_: ["acme", "beta", "gamma"], beside=lambda _: {})
     asked, raw = answers(monkeypatch, *typed), {}
     (f,) = describe(SeveralParams)
-    ask_missing(raw, [f], names)
+    ask_missing(raw, [f], listing("acme", "beta", "gamma", "gamma, delta"))
     assert cli_value(raw["tenants"], f.type) == given
-    assert len(asked) == len(typed) and asked[0][1] == "tenants (Which) [several: 1 2]: "
-    assert ("pick from 1 to 3" in capsys.readouterr().out) is (len(typed) > 1)
+    says = "tenants (Which) [several: 1 2, or names with a comma between]: "
+    assert len(asked) == len(typed) and asked[0][1] == says
+    assert ("pick from 1 to 4" in capsys.readouterr().out) is (len(typed) > 1)
+
+
+def test_a_list_of_no_names_is_typed_as_before(monkeypatch):
+    """A package's versions have commas: `httpx>=0.27,<1`."""
+
+    @dataclasses.dataclass(frozen=True, kw_only=True)
+    class Packages(Params):
+        packages: tuple[str, ...] = dataclasses.field(metadata={"help": "Which."})
+
+    asked, raw = answers(monkeypatch, "httpx>=0.27,<1"), {}
+    ask_missing(raw, describe(Packages), listing())
+    assert raw == {"packages": "httpx>=0.27,<1"} and asked[0][1] == "packages (Which): "
+
+
+def test_several_are_parted_by_a_comma_where_there_is_no_list_too(monkeypatch):
+    asked, raw = answers(monkeypatch, "red, dark blue"), {}
+    (f,) = describe(SeveralParams)
+    ask_missing(raw, [f], listing())
+    assert cli_value(raw["tenants"], f.type) == ["red", "dark blue"]
+    assert asked[0][1] == "tenants (Which) [several: with a comma between]: "
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class OneParams(Params):
+    query: str = dataclasses.field(metadata={"help": "Which.", "complete": "query"})
+
+
+NUMBERED = ("1", "1e5", "2", "200", "3")  # the third is called 2, and the fifth is called 3
+
+
+@pytest.mark.parametrize("cls", [OneParams, SeveralParams])
+@pytest.mark.parametrize(
+    ("typed", "given"),
+    [
+        (["3", "3)"], "2"),
+        (["3", "5)"], "3"),
+        (["3", "2e5"], "2e5"),  # a name, as it is
+        (["2", "2)"], "1e5"),
+        (["1"], "1"),  # the first is called that
+        (["5"], "3"),  # none is called 5
+        (["200"], "200"),
+        (["4)"], "200"),
+        (["9)", "4)"], "200"),
+    ],
+)
+def test_a_number_that_is_the_place_of_one_and_the_name_of_another_is_asked_again(
+    monkeypatch, capsys, cls, typed, given
+):
+    asked, raw = answers(monkeypatch, *typed), {}
+    (f,) = describe(cls)
+    ask_missing(raw, [f], listing(*NUMBERED))
+    assert raw[f.name] == given and len(asked) == len(typed)
+    says = "3 is two of them: 3) is 2, and 5) is called 3. Type 3) or 5)."
+    assert (says in capsys.readouterr().out) is (typed[0] == "3")
+
+
+def test_so_is_one_of_several_numbers(monkeypatch, capsys):
+    asked, raw = answers(monkeypatch, "1 3", "1 9", "1) 3)"), {}
+    (f,) = describe(SeveralParams)
+    ask_missing(raw, [f], listing(*NUMBERED))
+    assert raw["tenants"] == ["1", "2"] and len(asked) == 3
+    assert "Type 3) or 5)." in capsys.readouterr().out
+
+
+def test_a_question_with_nothing_to_offer_says_so_and_is_asked(monkeypatch, capsys):
+    asked, raw = answers(monkeypatch, "x"), {}
+    ask_missing(raw, describe(OneParams), listing(none="document in the trash"))
+    assert capsys.readouterr().out == "  there is no document in the trash here\n"
+    assert raw == {"query": "x"} and len(asked) == 1
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)

@@ -112,7 +112,9 @@ class NameFinder:
             for r in records
             if r.get(source.field) is not None and all(r.get(k) == v for k, v in wanted)
         }
-        return sorted(one for one in names if not source.own or not one.startswith(PREFIX))
+        found = [one for one in names if not source.own or not one.startswith(PREFIX)]
+        # revision 10 comes after 9, so that each is at its own place in a question
+        return sorted(found, key=int if all(map(str.isdecimal, found)) else None)
 
     def _records(
         self, operation: str, params: Mapping[str, Any], key: str

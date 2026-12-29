@@ -1500,7 +1500,9 @@ to one tenant, an environment, and the jobs it started.
   (each VALUE read as JSON when it is JSON and reads back the same, else as text) or one JSON
   object (see "Settled when it was built (Task 17a)").
 - **Asked for in a terminal.** A required param left out is asked for; so is an optional one
-  whose field is marked `ask` (Enter leaves it out; a secret one is typed hidden).
+  whose field is marked `ask` (Enter leaves it out; a secret one is typed hidden). It lists the names
+  that the call can take, and says when there is none; a number that is the place of one and the
+  name of another is asked again *(2026-12-29, ticket 99)*.
 - **Files** can be given as one `dir/name` argument (see "Files: scope, folder and name").
 - **Shortcuts for daily work:** `toft capture "text"` (to the current level's inbox),
   `toft log "text"` (a line in today's daily log), `toft console` (starts the console and opens
@@ -2208,7 +2210,8 @@ after it.
   the owner's own and a module's stays that module's: the Dispatcher takes the caller from the
   call in progress, for the runs module alone (`RUNS_MODULE_ONLY`). Anything the record dropped or changed (secret fields, bind
   values, unrecorded items, a text a secret was taken out of, a relative path) is asked for
-  again: prompted in a terminal, a form in the console, `MISSING_PARAMS` with the names
+  again: prompted in a terminal (the settings of a `vault.add` one by one, by the read that asked for
+  them first *(2026-12-29, ticket 99)*), a form in the console, `MISSING_PARAMS` with the names
   elsewhere. What would not be the same call is refused with what to do instead: a child run, a
   cursor, a run of another level or environment, a param the operation lost. A call that
   deletes, stops or replaces something asks first (`asks_first`), whoever makes it again, and a
@@ -11929,8 +11932,8 @@ starts that time again *(owner, ticket 56)*.
     a level that lost it shows too much, never too little. Those from a time away show beside the last 50,
     however many are newer: nobody could say "Seen" to them else. What Today itself refused, such as a tick of
     a line that changed, was told as it was pressed, so it is none. `toft day seen` asks with the failures
-    that show, of which several are picked by their numbers (`1 3`), as at each question for a list. When none
-    shows it asks nothing and says since when nothing failed. It names each id that is none of them, or no run
+    that show, of which several are picked by their numbers (`1 3`), as at each question for a list, or
+    typed with a comma between. When none shows it asks nothing and says since when nothing failed. It names each id that is none of them, or no run
     of this level *(2026-12-29, ticket 99)*.
   - **What a person typed and toft refused before anything ran is no failure** *(2026-12-29, ticket 99)*:
     a wrong name, one that is taken, a value that won't do. They read why at once, in a terminal or on the

@@ -98,8 +98,9 @@ It is your own call, as if you had typed it: what it changes can be undone, and 
 your own calls may. A module that asks for a re-run gets a call of that module's.
 
 **What history did not keep, you give again.** A terminal asks for each such param, a secret
-typed hidden; the console has a form for them; anywhere else the call is `MISSING_PARAMS`, which
-names each one and says why. Nothing is guessed, and nothing runs without it:
+typed hidden, and each setting of a profile (`vault add`) by itself, as when it was added; the
+console has a form for them; anywhere else the call is `MISSING_PARAMS`, which names each one and says
+why. Nothing is guessed, and nothing runs without it:
 
 | Asked for | Why |
 |---|---|

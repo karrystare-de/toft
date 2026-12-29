@@ -596,7 +596,7 @@ def _run(typed: _Typed) -> int:
                     nested = _nested(args, raw, fields, ops, runner)
             if nested is not None:
                 said = describe(nested.info.params_cls)  # its fields, by its own flags
-                if nested.asks_for is not None:
+                if nested.kept is not None:
                     said = by_flags(said)
                 raw[nested.field.name] = _typed(nested, finder, ask=ask)
         except HandlerError as exc:
@@ -655,7 +655,7 @@ class _Nested:
     field: FieldInfo  # the field that holds them
     info: OperationInfo  # the operation they are for
     raw: dict[str, Any]  # its fields, as its own command line gave them
-    asks_for: list[Mapping[str, Any]] | None = None  # of a kept call: what to give again
+    kept: Mapping[str, Any] | None = None  # of a kept call: its params, and which to give again
 
 
 def _of_kept(fields: list[FieldInfo]) -> bool:
@@ -665,18 +665,19 @@ def _of_kept(fields: list[FieldInfo]) -> bool:
 
 def _kept(
     runner: Runner, f: FieldInfo, raw: dict[str, Any], ops: list[OperationInfo]
-) -> tuple[OperationInfo | None, list[Mapping[str, Any]] | None]:
-    """The operation of the kept call that a `kept_by` field's params are for, and which of
-    them have to be given again. What was named by a shortcut or the start of an id is `raw`'s
-    whole name from here on, and a preset is the one saved then (`SEEN_AT`): another run may
-    start meanwhile, and a preset be saved again, while a terminal asks for a secret."""
+) -> tuple[OperationInfo | None, Mapping[str, Any] | None]:
+    """The operation of the kept call that a `kept_by` field's params are for, and what its read
+    says of them: those that are kept, and which have to be given again. What was named by a
+    shortcut or the start of an id is `raw`'s whole name from here on, and a preset is the one
+    saved then (`SEEN_AT`): another run may start meanwhile, and a preset be saved again, while a
+    terminal asks for a secret."""
     named = f.params_of or ""
     if named not in raw:
         return None, None
     given = {k: raw[k] for k in (named, SEEN_AT) if k in raw}
     found = runner.dispatch(f.kept_by or "", **given).raise_for_error()
     raw.update({k: found.report[k] for k in (named, SEEN_AT) if k in found.report})
-    return _operation(ops, found.report["operation"]), list(found.report["asks_for"])
+    return _operation(ops, found.report["operation"]), found.report
 
 
 def _take_globals(args: argparse.Namespace, fields: list[FieldInfo]) -> None:
@@ -710,9 +711,9 @@ def _nested(
     with the same message and hint, as its own INVALID_PARAMS: the hint names the help of
     its own command, which lists the same flags."""
     f = next((g for g in fields if g.params_of), None)
-    asks_for = None
+    kept = None
     if f is not None and f.kept_by and runner is not None:
-        target, asks_for = _kept(runner, f, raw, ops)
+        target, kept = _kept(runner, f, raw, ops)
     else:
         target = None if f is None else _operation(ops, raw.get(f.params_of or ""))
     if f is None or target is None:
@@ -757,7 +758,7 @@ def _nested(
         _refuse_misplaced(args, extra, fields)
         valid = operation_flags(target, by_flags(own) if f.kept_by else own)
         raise _refused(*_unrecognized(extra, target, command, valid))
-    return _Nested(f, target, given, asks_for)
+    return _Nested(f, target, given, kept)
 
 
 def _add_own(
@@ -814,8 +815,8 @@ def _typed(nested: _Nested, finder: NameFinder, *, ask: bool) -> dict[str, Any]:
     cls = nested.info.params_cls
     fields = describe(cls)
     raw = _split_file_name(read_stdin(dict(nested.raw), fields), fields)
-    if nested.asks_for is not None:
-        left_out = ask_again(raw, fields, nested.asks_for, finder) if ask else {}
+    if nested.kept is not None:
+        left_out = ask_again(raw, fields, nested.kept, finder) if ask else {}
         parsed = parse_part(cls, raw, {f.name for f in fields}, from_cli=True)
         return {k: getattr(parsed, k) for k in raw} | left_out
     later = given_again(cls) if nested.field.for_later else {}
