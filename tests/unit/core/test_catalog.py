@@ -1210,6 +1210,16 @@ def test_an_existing_catalog_is_none_until_its_file_is_made_and_is_never_opened(
     assert found._con is None  # the caller opens it
 
 
+def test_one_in_a_closed_folder_is_closed_not_missing(close):
+    acme = Tenant(home() / "tenants" / "acme")
+    with Probe.for_tenant(acme):
+        pass
+    close(acme.catalog_path("probe").parent)
+    with pytest.raises(HandlerError) as caught:
+        Probe.existing(acme)
+    assert caught.value.code == "FOLDER_CLOSED"
+
+
 def test_a_subclass_without_a_name_has_no_tenant_path():
     class Nameless(Catalog):
         MIGRATIONS = ("CREATE TABLE t (id INTEGER)",)

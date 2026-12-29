@@ -115,7 +115,9 @@ def test_a_folder_that_cannot_be_listed_is_refused_and_nothing_moves(
     locked(work / "raw")
     given = {"scope": "work/q3", "path": path, "dry_run": dry_run}
     e = err(d.dispatch("storage.trash", **given), "FOLDER_UNREADABLE")
-    assert "toft storage show work/q3" in e.hint and "elsewhere" not in str(e)
+    # the command that opens it, and nothing that the system said
+    assert ("takeown" if sys.platform == "win32" else "chmod") in e.hint and "raw" in e.hint
+    assert "elsewhere" not in str(e)
     assert (work / "raw/a.csv").exists() and trash_rows(home) == [] and slots(home) == []
 
 

@@ -28,6 +28,7 @@ from toft.core.paths import (
     WIN_ACCESS_DENIED,
     WIN_HELD_OPEN,
     case_insensitive,
+    folder_closed,
     held_open,
     locate,
     long_form,
@@ -639,16 +640,25 @@ def folder_missing(scope: str) -> HandlerError:
     )
 
 
-def unreadable(scope: str) -> HandlerError:
+def unreadable(scope: str, why: OSError | None = None) -> HandlerError:
     """FOLDER_UNREADABLE: the system does not let toft list a folder. Its own words, which may
-    name a path anywhere, are left out."""
+    name a path anywhere, are left out; for a folder that is closed (`why`) the hint is what opens
+    it."""
     return HandlerError(
         ErrorCategory.PERMISSION,
         "FOLDER_UNREADABLE",
         f"the system does not let toft list a folder of scope {scope!r}",
-        f"Give yourself the right to read it (toft storage show {scope} says where the scope "
+        (None if why is None else how_to_open(why))
+        or f"Give yourself the right to read it (toft storage show {scope} says where the scope "
         "is), then try again.",
     )
+
+
+def how_to_open(why: OSError) -> str | None:
+    """The hint of `folder_closed` for what the system refused with `why`, if that is it."""
+    refused = isinstance(why, PermissionError) and isinstance(why.filename, str)
+    closed = folder_closed(why.filename) if refused else None
+    return None if closed is None else closed.hint
 
 
 def file_not_found(folder: os.PathLike[str], name: str, scope: str) -> HandlerError:
@@ -914,7 +924,7 @@ def sized(tenant: TenantContext, row: ScopeRow) -> tuple[dict[str, int], tuple[I
         "SIZE_INCOMPLETE",
         f"{len(unread)} folder(s) of scope {row.name!r} could not be read, so its size is what "
         "the rest takes",
-        unreadable(row.name).hint,
+        unreadable(row.name, unread[0]).hint,
     )
     return {"bytes": size, "unread": len(unread)}, (said,)
 

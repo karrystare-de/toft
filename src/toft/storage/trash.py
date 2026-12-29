@@ -92,8 +92,8 @@ def trash(
     row, src, report = _to_go(cat, tenant, scope, relative, who)
     try:
         report["bytes"] = tree_size(src)
-    except OSError:  # no right to a folder in it, or the disk fails: gc could not empty it either
-        raise unreadable(scope) from None
+    except OSError as exc:  # no right to a folder in it, or the disk fails: nor could gc empty it
+        raise unreadable(scope, exc) from None
     if dry_run:
         return {**report, "dry_run": True}
     trash_id = new_id()

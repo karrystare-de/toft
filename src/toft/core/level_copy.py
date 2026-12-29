@@ -41,6 +41,7 @@ from toft.core.names import MAX_NAME_BYTES, is_segment, name_problem, same_name_
 from toft.core.paths import (
     LAKE_LOCKS,
     Seen,
+    folder_closed,
     held_open,
     is_full,
     long_form,
@@ -512,7 +513,10 @@ def _entries(
     except FileNotFoundError:
         return  # deleted since its own folder was listed
     except OSError as exc:
-        yield LeftOut(prefix.rstrip("/"), f"its folder can't be read ({type(exc).__name__})")
+        why = f"its folder can't be read ({type(exc).__name__})"
+        if folder_closed(at) is not None:
+            why = "you may not look into its folder (toft storage doctor says how to open it)"
+        yield LeftOut(prefix.rstrip("/"), why)
         return
     locks = {f"{lake}/{LAKE_LOCKS}" for lake in skips.lakes}
     for entry in entries:

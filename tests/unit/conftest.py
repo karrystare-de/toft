@@ -53,7 +53,7 @@ from toft.notebook import machine
 from toft.runs.catalog import RunCatalog, RunHistory, RunsConfig, job_running
 from toft.session import Session
 from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
-from toft.testing import folder_link
+from toft.testing import closed, folder_link
 
 # Windows has junctions as well as symlinks; a planted link of either kind must be caught.
 LINK_KINDS = ("symlink", "junction") if sys.platform == "win32" else ("symlink",)
@@ -658,3 +658,15 @@ def is_done_in(work: Callable[[], object], seconds: float) -> bool:
     tried on: on a machine that is four times as slow at reading a text, four times as many. A
     bound by the clock breaks there with nothing wrong, and one wide enough for it sees less."""
     return is_quicker(work, seconds / _NAMED_S, lambda: _NAMED.findall(_LINE))
+
+
+@pytest.fixture
+def close() -> Iterator[Callable[[Path], None]]:
+    """`close(path)`: until the test ends this account may not read `path`, nor what is in it."""
+    with contextlib.ExitStack() as stack:
+
+        def shut(path: Path) -> None:
+            if not stack.enter_context(closed(path)):
+                pytest.skip("this account may read what is closed to others")
+
+        yield shut

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -11,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from toft.console import address
 from toft.core import paths
 from toft.core.paths import (
     at_rest,
@@ -24,6 +27,7 @@ from toft.core.paths import (
     shown_home,
     write_atomic,
 )
+from toft.dispatch import Dispatcher, NullRunStore
 from toft.testing import act_as_looked_up, held_open
 
 
@@ -489,3 +493,153 @@ def test_a_file_that_goes_as_toft_looks_is_still_whose_it_was(home, monkeypatch,
     file.write_bytes(b"x")
     act_as_looked_up(monkeypatch, file, file.unlink, after=after)
     assert locate(home, "acme", file) == paths.Place("tenant", "bee", "files/x.csv")
+
+
+# -- a folder that is closed to its person ---------------------------------------------------------
+
+
+def test_what_is_closed_is_named_with_the_command_that_gives_it_back(tmp_path, close):
+    home = tmp_path / "my home"
+    (home / "tenants/acme").mkdir(parents=True)
+    (home / "tenants.sqlite").touch()
+    close(home)
+    for asked in (home, home / "tenants.sqlite", home / "tenants/acme", home / "none/at/all"):
+        error = paths.folder_closed(asked)
+        assert error is not None and error.code == "FOLDER_CLOSED"
+        assert str(home) in error.message and str(home) in error.hint
+        assert "acme" not in error.hint  # the whole of it, by the folder that is closed
+    if sys.platform == "win32":
+        assert f'takeown /F "{home}" /R' in error.hint and "as administrator" in error.hint
+    else:
+        assert f"chmod -R u+rwX '{home}'" in error.hint  # it is this account's own
+
+
+def test_what_may_be_listed_and_not_looked_into_is_closed_too(tmp_path, monkeypatch):
+    """A folder one may read and not enter: its names are told, and nothing of what they name."""
+    (tmp_path / "home").mkdir()
+    (tmp_path / "home/tenants.sqlite").touch()
+    real = os.stat
+
+    def stat(path, **how):
+        if str(path).endswith("tenants.sqlite"):
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, **how)
+
+    monkeypatch.setattr(os, "stat", stat)
+    error = paths.folder_closed(tmp_path / "home/tenants.sqlite")
+    assert error is not None and "look into" in error.message
+    assert "tenants.sqlite" not in error.message
+    assert paths.folder_closed(tmp_path / "home") is None
+
+
+def test_a_file_that_is_closed_is_named_itself(tmp_path, close):
+    (tmp_path / "runs.sqlite").touch()
+    close(tmp_path / "runs.sqlite")
+    error = paths.folder_closed(tmp_path / "runs.sqlite")
+    assert error is not None and "runs.sqlite" in error.message and " /R" not in error.hint
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows doesn't say whose a closed folder is")
+def test_what_is_another_s_is_said_to_be_theirs(tmp_path, monkeypatch, close):
+    monkeypatch.setattr(os, "geteuid", lambda: os.getuid() + 1)
+    (tmp_path / "home").mkdir()
+    close(tmp_path / "home")
+    error = paths.folder_closed(tmp_path / "home")
+    assert error is not None and "belongs to" in error.message and "sudo chown -R" in error.hint
+
+
+def test_what_is_not_there_or_held_open_is_not_closed(tmp_path):
+    assert paths.folder_closed(tmp_path / "none/at/all") is None
+    (tmp_path / "a.txt").write_bytes(b"x")
+    assert paths.folder_closed(tmp_path / "a.txt") is None
+    if sys.platform == "win32":
+        import _winapi
+
+        handle = _winapi.CreateFile(
+            str(tmp_path / "a.txt"), _winapi.GENERIC_READ, 0, 0, _winapi.OPEN_EXISTING, 0, 0
+        )
+        try:
+            assert paths.folder_closed(tmp_path / "a.txt") is None
+        finally:
+            _winapi.CloseHandle(handle)
+
+
+# -- whose is what toft makes ----------------------------------------------------------------------
+
+ME, ADMINISTRATORS = b"S-1-5-21-me", b"S-1-5-32-544"
+
+
+class Token:
+    """Who a process is to Windows, as a stand-in: an elevated one's `owner` is the group."""
+
+    def __init__(self, owner: bytes, refuses: str = "") -> None:
+        self.given: list[bytes] = []
+        self._owner, self._refuses = owner, refuses
+
+    def user(self) -> bytes:
+        if self._refuses == "to say":
+            raise OSError("no")
+        return ME
+
+    def owner(self) -> bytes:
+        return self._owner
+
+    def give(self, sid: bytes) -> None:
+        if self._refuses == "to give":
+            raise OSError("no")
+        self.given.append(sid)
+
+
+def test_what_an_elevated_toft_makes_is_its_person_s():
+    elevated, usual = Token(ADMINISTRATORS), Token(ME)
+    assert paths.give_to_its_person(elevated) and elevated.given == [ME]
+    assert not paths.give_to_its_person(usual) and usual.given == []
+
+
+@pytest.mark.parametrize("refuses", ["to say", "to give"])
+def test_a_system_that_refuses_it_stops_nothing(refuses):
+    assert not paths.give_to_its_person(Token(ADMINISTRATORS, refuses))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows gives it to a group")
+def test_a_dispatcher_and_a_console_say_so_before_they_make_anything(tmp_path, monkeypatch):
+    """The two that may be the first toft of all, which makes its home."""
+    first, second = Token(ADMINISTRATORS), Token(ADMINISTRATORS)
+    monkeypatch.setattr(paths, "ProcessToken", lambda: first)
+    Dispatcher(None, {}, NullRunStore())
+    assert first.given == [ME]
+    monkeypatch.setattr(paths, "ProcessToken", lambda: second)
+    with contextlib.closing(address.take(tmp_path / "home").socket):
+        assert second.given == [ME]
+
+
+OWNERS = """
+import ctypes, sys
+from pathlib import Path
+from ctypes import wintypes as w
+from toft.core.paths import ProcessToken, make_private_folder
+from toft.dispatch import Dispatcher, NullRunStore
+
+def owner(path):
+    advapi32, sd, sid = ctypes.WinDLL("advapi32"), w.LPVOID(), w.LPVOID()
+    advapi32.GetNamedSecurityInfoW.argtypes = [w.LPCWSTR, ctypes.c_int, w.DWORD, *[w.LPVOID] * 5]
+    found = ctypes.byref(sid), None, None, None, ctypes.byref(sd)
+    assert advapi32.GetNamedSecurityInfoW(str(path), 1, 1, *found) == 0
+    advapi32.GetLengthSid.argtypes = [w.LPVOID]
+    return ctypes.string_at(sid, advapi32.GetLengthSid(sid))
+
+me, folder = ProcessToken().user(), Path(sys.argv[1])
+make_private_folder(folder / "before")
+Dispatcher(None, {}, NullRunStore())
+make_private_folder(folder / "after")
+print("elevated" if owner(folder / "before") != me else "usual", owner(folder / "after") == me)
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows gives it to a group")
+def test_what_a_dispatcher_s_process_makes_is_its_person_s(tmp_path):
+    """Here as it is anyway, and for GitHub's account, an administrator, by toft alone."""
+    said = subprocess.run(
+        [sys.executable, "-c", OWNERS, str(tmp_path)], capture_output=True, text=True, check=False
+    )
+    assert said.stdout.split()[1:] == ["True"], said.stdout + said.stderr

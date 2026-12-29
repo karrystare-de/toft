@@ -32,7 +32,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import Outcome, Request
 from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
-from toft.storage.scopes import Requester, find_scope, refuse_temp, scoped
+from toft.storage.scopes import Requester, find_scope, how_to_open, refuse_temp, scoped
 
 TEXT_MAX_BYTES = 10 * 2**20  # a text search skips bigger files
 LINES_PER_FILE = 5
@@ -132,6 +132,7 @@ class LeftOut:
         self.links = 0  # a link out of the scope, or a hard-linked file
         self._named: list[str] = []
         self._fixes: dict[str, None] = {}  # each once, in the order they came
+        self._opens: str | None = None  # the one that opens the first folder that is closed
 
     def unnamed(self, folder: ScopedPath, name: str, why: str) -> None:
         """`name`, found in `folder`, is no name toft can open it by."""
@@ -152,6 +153,9 @@ class LeftOut:
             fix = "Close the program that has the file open (Excel, a database's own)."
         elif isinstance(exc, PermissionError):
             why, fix = "you have no right to read it", "Give yourself the right to read it."
+            if not self._opens:  # one command: of a tree that is closed each folder has its own
+                self._opens = how_to_open(exc)
+                fix = self._opens or fix
         else:
             why = f"the system can't read it ({type(exc).__name__})"
             fix = "Copy what is there to another disk: this one may fail."
@@ -169,7 +173,9 @@ class LeftOut:
         more = self.count - len(self._named)
         what = "1 file or folder was" if self.count == 1 else f"{self.count} files or folders were"
         named = "; ".join(self._named) + (f"; and {more} more" if more else "")
-        fix = " ".join([*self._fixes, "The rest was looked through."])
+        # last, as nothing may stand behind a command that is to be copied
+        fixes = sorted(self._fixes, key=lambda fix: fix == self._opens)
+        fix = " ".join(["The rest was looked through.", *fixes])
         return (Issue("FILES_LEFT_OUT", f"{what} left out: {named}", fix, ErrorCategory.RESOURCE),)
 
 

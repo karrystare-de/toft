@@ -235,6 +235,16 @@ def left(result):
     return dict(result.report), warning
 
 
+def test_the_command_that_opens_a_closed_folder_is_the_last_that_is_said(d, tree, held, locked):
+    """To be copied whole, with nothing behind it."""
+    (tree / "work/a").mkdir()
+    (tree / "work/z.csv").write_bytes(b"widget, held\n")
+    locked(tree / "work/a")
+    held(tree / "work/z.csv")
+    _, warning = left(d.dispatch("storage.search", text="widget"))
+    assert "Close" in warning.hint and warning.hint.endswith('a" /R')
+
+
 @pytest.mark.parametrize("how", ["file", "bytes"])
 def test_a_file_open_in_another_program_ends_no_search(d, tree, held, how):
     (tree / "work/a.csv").write_bytes(b"widget, held\n")

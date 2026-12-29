@@ -20,6 +20,7 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
+from toft.core.paths import folder_closed
 from toft.core.tenant import TenantContext
 from toft.storage import env_files, temp_locks, temp_problems, updating
 from toft.storage.catalog import ScopeRow, StorageCatalog
@@ -59,6 +60,7 @@ def examine(
     drifted = [row for row, state in lakes if state == DRIFT]
     led_out = [row for row, state in lakes if state == LINKED]
     missing, gone = folders_missing(cat, tenant)
+    closed = [folder_closed(named_folder(tenant.files_root, row.name)) for row in cat.scopes()]
     without = {row["scope"] for row in missing}
     projects = [row for row in cat.scopes(kind="project") if row.name not in without]
     gaps, in_git, lacking = project_gaps(tenant, projects)
@@ -68,6 +70,7 @@ def examine(
         *leftover,
         *backlog,
         *gone,
+        *(Issue.from_error(one) for one in closed if one is not None),
         *(
             Issue(
                 DRIFT,

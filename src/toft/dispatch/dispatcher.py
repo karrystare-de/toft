@@ -107,7 +107,7 @@ from toft.core.params import (
     secret_values,
     texts_of,
 )
-from toft.core.paths import one_wait
+from toft.core.paths import give_to_its_person, one_wait
 from toft.core.personal import MISSING, PERSONAL, personal_read_only
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import OutsidePlacement, ScopedPath
@@ -468,6 +468,7 @@ class Dispatcher:
         gateway: TenantGateway | None = None,
         home: Dispatcher | None = None,
     ) -> None:
+        give_to_its_person()  # before anything is made: a home, a level, a catalog
         self.tenant = tenant
         self._gateway = gateway  # the way into another level, for the tenants module
         # reading personal from a tenant's session: that session's own Dispatcher, in its tenant,

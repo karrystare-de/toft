@@ -50,6 +50,7 @@ import shutil
 import signal
 import sqlite3
 import ssl
+import subprocess
 import sys
 import tempfile
 import threading
@@ -900,6 +901,34 @@ def held_open() -> PermissionError:
     exc = PermissionError(13, "in use")
     exc.winerror = 32  # type: ignore[attr-defined]
     return exc
+
+
+@contextlib.contextmanager
+def closed(path: Path) -> Iterator[bool]:
+    """`path` as one that is another account's: this one may not read it, nor what is in it. Gives
+    whether that is so: root, and some of GitHub's own accounts on Windows, may read anything."""
+    may_list = "(OI)(CI)" if path.is_dir() else ""
+
+    def rights(*words: str) -> None:
+        subprocess.run(["icacls", str(path), *words], check=True, capture_output=True)
+
+    if sys.platform == "win32":
+        rights("/deny", f"*S-1-1-0:{may_list}(RD,RA)")
+    else:
+        before = path.stat().st_mode
+        path.chmod(0)
+    try:
+        yield not _readable(path)
+    finally:
+        rights("/remove:d", "*S-1-1-0") if sys.platform == "win32" else path.chmod(before)
+
+
+def _readable(path: Path) -> bool:
+    try:
+        os.listdir(path) if path.is_dir() else path.open("rb").close()
+    except PermissionError:
+        return False
+    return True
 
 
 def row_ids(out: str) -> list[int]:

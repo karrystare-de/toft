@@ -640,6 +640,19 @@ TOFT_HOME/
 ```
 - Tenant names match `^[a-z0-9][a-z0-9_-]{0,99}$`.
 - Catalog files are created at mode 0600 in folders at mode 0700.
+- *(2026-12-29, ticket 99)* **What toft makes belongs to the person who runs it.** On Windows 0700
+  lets in SYSTEM, the administrators and the owner alone, and what a process in a terminal opened "as
+  administrator" makes belongs to the group of the administrators, which counts for nothing in an
+  ordinary terminal: one such start shut a person out of their own home. So the first thing that a
+  Dispatcher does is to have what its process makes, and what that starts makes, belong to its own
+  account (`core.paths.give_to_its_person`; a Windows that refuses it stops nothing).
+- *(2026-12-29, ticket 99)* **A closed folder is said to be one.** `FOLDER_CLOSED` (PERMISSION) names
+  the topmost folder of `TOFT_HOME` that this person may not look into, and the command that gives it
+  back: `takeown` in a terminal opened "as administrator", `sudo chown` or `chmod` elsewhere
+  (`core.paths.folder_closed`). A catalog says it, the tenant list, and the Dispatcher of an error
+  that no handler expected; storage's doctor of each scope. Before, `today` and `doctor` ended in a
+  traceback, and other commands called it a bug in toft or a full disk. Windows does not tell whose
+  a closed folder is, so there the words don't either.
 - A keyring entry is service `toft/<tenant>`, user the profile's id (see "Settled when it
   was built (Task 17a)").
 - Git holds fresh source only. State lives under `TOFT_HOME`, never in the repository.

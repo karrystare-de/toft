@@ -17,6 +17,7 @@ import errno
 import functools
 import os
 import re
+import shlex
 import stat
 import sys
 import time
@@ -25,7 +26,7 @@ from collections.abc import Callable, Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, NamedTuple
+from typing import Any, Literal, NamedTuple, Protocol
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
@@ -687,6 +688,169 @@ def refuse_other_tenant(
             f"one works in {own!r}.",
         )
     return place
+
+
+# -- a folder that is closed to its person ---------------------------------------------------------
+
+
+def is_there(path: Path) -> bool:
+    """Whether `path` is there; FOLDER_CLOSED when this person may not look (`folder_closed`)."""
+    try:
+        return path.exists()
+    except PermissionError as exc:
+        refused = folder_closed(path) or exc
+    raise refused
+
+
+def folder_closed(path: str | os.PathLike[str]) -> HandlerError | None:
+    """FOLDER_CLOSED when this person may not read `path`, or look into a folder that it is in:
+    which one that is, and the command that gives it back. What toft makes lets in its owner alone,
+    and on Windows one toft in a terminal opened "as administrator" made it the administrators'
+    (`give_to_its_person`). None for what is gone, or held open by another program."""
+    asked, refused = Path(plain_spelling(os.fspath(path))), False
+    for at in (asked, *asked.parents):
+        try:
+            found = long_form(at).stat()
+        except PermissionError:
+            refused = True  # what it is in does not let anybody look
+        except OSError:
+            continue
+        else:
+            return _closed(at, found) if refused or not _may_read(long_form(at), found) else None
+    return None
+
+
+def _may_read(path: Path, found: os.stat_result) -> bool:
+    try:
+        with os.scandir(path) if stat.S_ISDIR(found.st_mode) else path.open("rb"):
+            return True
+    except PermissionError as exc:
+        return held_open(exc)
+    except OSError:
+        return True
+
+
+def _closed(at: Path, found: os.stat_result) -> HandlerError:
+    whole = stat.S_ISDIR(found.st_mode)
+    what = f"you may not {'look into' if whole else 'read'} {at}"
+    if sys.platform == "win32":  # which does not tell whose it is
+        what += ": Windows gives your account no right to it"
+        hint = (
+            'A toft that ran in a terminal opened "as administrator" may have made it. In such a '
+            f'terminal, take it back: takeown /F "{at}"{" /R" if whole else ""}'
+        )
+    elif found.st_uid == os.geteuid():
+        hint = f"Give yourself the right to it: chmod -R u+rwX {shlex.quote(str(at))}"
+    else:
+        what += f": it belongs to {_name_of(found.st_uid)}"
+        hint = (
+            "A toft that ran with sudo may have made it. Take it back: sudo chown -R "
+            f'"$(id -un)" {shlex.quote(str(at))}'
+        )
+    return HandlerError(ErrorCategory.PERMISSION, "FOLDER_CLOSED", what, hint)
+
+
+def _name_of(uid: int) -> str:
+    import pwd
+
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return f"user {uid}"
+
+
+class Token(Protocol):
+    """Who this process is to Windows. Each may raise an OSError."""
+
+    def user(self) -> bytes:
+        """The account that runs it (a SID)."""
+
+    def owner(self) -> bytes:
+        """Whose what it makes is: that account, or for an elevated process the group of the
+        administrators."""
+
+    def give(self, sid: bytes) -> None:
+        """Have what it makes from now on, and what it starts makes, belong to `sid`."""
+
+
+def give_to_its_person(token: Token | None = None) -> bool:
+    """Have what this process makes belong to the person who runs it, and whether that had to be
+    said. Windows gives what an elevated process makes to the group of the administrators, which
+    counts for nothing in an ordinary terminal: toft's folders, which let in their owner alone,
+    would be closed to the very person who made them. A Windows that refuses it stops nothing."""
+    if token is None:
+        if sys.platform != "win32":
+            return False
+        token = ProcessToken()
+    try:
+        person = token.user()
+        if token.owner() == person:
+            return False
+        token.give(person)
+    except OSError:
+        return False
+    return True
+
+
+class ProcessToken:
+    """This process's `Token`, as Windows has it."""
+
+    _USER, _OWNER = 1, 4  # TokenUser, TokenOwner
+
+    def user(self) -> bytes:
+        return self._sid(self._USER)
+
+    def owner(self) -> bytes:
+        return self._sid(self._OWNER)
+
+    def give(self, sid: bytes) -> None:
+        import ctypes
+
+        held = ctypes.create_string_buffer(sid, len(sid))
+        owner = ctypes.c_void_p(ctypes.addressof(held))  # a TOKEN_OWNER
+        with self._open(0x0080) as (advapi32, token):  # TOKEN_ADJUST_DEFAULT
+            size = ctypes.sizeof(owner)
+            if not advapi32.SetTokenInformation(token, self._OWNER, ctypes.byref(owner), size):
+                raise ctypes.WinError(ctypes.get_last_error())
+
+    def _sid(self, which: int) -> bytes:
+        import ctypes
+        from ctypes import wintypes
+
+        with self._open(0x0008) as (advapi32, token):  # TOKEN_QUERY
+            size = wintypes.DWORD()
+            advapi32.GetTokenInformation(token, which, None, 0, ctypes.byref(size))
+            told = ctypes.create_string_buffer(size.value)
+            if not advapi32.GetTokenInformation(token, which, told, size, ctypes.byref(size)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            at = ctypes.c_void_p.from_buffer(told)  # each begins with where its SID is
+            return ctypes.string_at(at, advapi32.GetLengthSid(at))
+
+    @contextlib.contextmanager
+    def _open(self, access: int) -> Iterator[tuple[Any, Any]]:
+        import ctypes
+        from ctypes import wintypes
+
+        advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        where = ctypes.c_void_p
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, where]
+        advapi32.GetTokenInformation.argtypes = [
+            wintypes.HANDLE, ctypes.c_int, where, wintypes.DWORD, where,
+        ]  # fmt: skip
+        advapi32.SetTokenInformation.argtypes = [
+            wintypes.HANDLE, ctypes.c_int, where, wintypes.DWORD,
+        ]  # fmt: skip
+        advapi32.GetLengthSid.argtypes = [where]
+        token, me = wintypes.HANDLE(), kernel32.GetCurrentProcess()
+        if not advapi32.OpenProcessToken(me, access, ctypes.byref(token)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            yield advapi32, token
+        finally:
+            kernel32.CloseHandle(token)
 
 
 def make_private_folder(path: str | os.PathLike[str], *, dir_fd: int | None = None) -> None:
