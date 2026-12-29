@@ -931,7 +931,7 @@ class Planner:
 
         In a shortcut (`to_scope` is the call's own temp scope) the job keeps its file there
         (`downloads.Delivery`): the names are checked, nothing is asked or granted."""
-        when = {"run_id": self.run_id, "now": self.planned_at}
+        when = {"run_id": self.run_id, "now": files.named_at(params, self.planned_at)}
         to_dir = files.fill_dir_template(params.to_dir, **when)
         if params.to_name is not None:
             files.check_name_template(params.to_name, **when)

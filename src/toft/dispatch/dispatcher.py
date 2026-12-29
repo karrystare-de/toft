@@ -831,7 +831,8 @@ class Dispatcher:
             )
         days = days.union(kept_days)
         # told to who gave them: no child's caller typed one, and main told what a runtime's says
-        idle = unused_days(params) if caller is None and not rules.in_runtime else []
+        tells = caller is None and not rules.in_runtime and not files.names_day(params)
+        idle = unused_days(params) if tells else []
         notes = [day_unused(name) for name in idle if name not in days]
         request = Request(run_id, operation, params, value, caller, parent_run_id, rules.planned)
         recorded = outer.recorded if outer else ()

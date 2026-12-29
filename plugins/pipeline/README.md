@@ -1010,8 +1010,9 @@ yourself says `"schema_version": 2` for them (below); `toft.pipeline.Pipeline(..
   count from it. A run that has neither says that it did nothing (`DAY_NOT_USED`).
 - **The path of a `file` step takes `{date}`,** the day of the run: `path="in/orders_{date}.csv"`. It
   is the day that `@today` is. `{time}` and `{run_id}` are refused there: no file that is read has them
-  in its name. For a name with these very letters, write two braces: `{{date}}`. In the `to_dir` and `to_name` of an operation that writes a file, `{date}` is the day
-  that operation was planned.
+  in its name. For a name with these very letters, write two braces: `{{date}}`. In the `to_dir` and
+  `to_name` of an operation that writes a file, `{date}` is the day that its own date words count from,
+  and the day it was called when it has none.
 - **The console says above Run what each is** ("`@yesterday` is 24 Dec"), asks again while the form is
   open, and starts nothing when it is another day by the time you press, nor before a day stood there.
 - **In quotes on the command line:** a bare `@` is PowerShell's own. Capitals and blanks do not matter

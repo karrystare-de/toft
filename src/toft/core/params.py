@@ -34,7 +34,7 @@ from toft.core.config import (
     type_text,
     union_members,
 )
-from toft.core.days import TODAY, date_word
+from toft.core.days import TODAY, date_word, run_day
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.paths import home_hidden
 from toft.core.redact import REDACTED, is_secret_name, redact
@@ -805,6 +805,13 @@ def on_day[P: Params](params: P, day: date) -> tuple[P, frozenset[str]]:
     if all(given[name] == value for name, value in days.items()):
         return params, frozenset()
     return dataclasses.replace(params, **days), frozenset(counted)
+
+
+def day_of_call(params: Params) -> date | None:
+    """The day that a call with `params` counts from, once `on_day` was asked; None when nothing in
+    it counts from one."""
+    given = (getattr(params, name) for name in day_fields(type(params)).values())
+    return next((run_day(day) for day in given if day is not None), None)
 
 
 def unused_days(params: Params) -> list[str]:

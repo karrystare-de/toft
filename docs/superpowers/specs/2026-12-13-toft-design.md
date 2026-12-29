@@ -4080,7 +4080,8 @@ in `toft.dispatch` hold them *(call on the names)*.
     planned, so the grant names one exact folder: `to_dir="orders/{date}"`. The plan has one
     time, main's local time when planning started; the ticket carries it (`planned_at`), and
     the runtime fills the same folder with `planned_dir`, however long after midnight it
-    runs.
+    runs. `{date}` is the day that the call's date words count from, when it has one *(2026-12-29,
+    ticket 99)*.
   - `to_name` may also use the source file's `{name}`, `{stem}` and `{ext}`, known only at run
     time: `to_name="{stem}_{date}{ext}"`.
 - **Names from outside are untrusted.** A remote file name, an attachment name or a
@@ -4341,8 +4342,11 @@ also be called on its own.
   `INVALID_PARAMS`, and under `if_exists="fail"` every one already there is `FILE_EXISTS`,
   listed together, before any runtime starts *(ticket 71's review)*. With `level_from` (what
   set the level), a level the scope does not take is `CLASSIFICATION_BLOCKED` in the plan too
-  *(ticket 74)*. `{date}` and `{time}` take the
-  plan's time (`planner.planned_at`; a test patches `planner._local_now`). In the
+  *(ticket 74)*. `{time}` takes the
+  plan's time (`planner.planned_at`; a test patches `planner._local_now`), and so does `{date}` of a
+  call that has no day of its own. Of one that has (its date words count from it, or its caller gave
+  `today`), `{date}` is that day: the call made again another day has the same name for the same
+  rows, and one for a missed day has that day's *(2026-12-29, ticket 99)*. One place says so, `files.named_at`. In the
   runtime, `planned_dir(params, request)` fills `to_dir` with the plan's run id and time
   (`request.planned`, from the ticket), so the handler writes under the granted folder,
   never one filled with the runtime's clock; `planned_name(params, request, source_name)`
