@@ -358,9 +358,7 @@ def planned_days[P: SourceParams](params: P, planner: Planner, platform: Platfor
     Nothing keeps the day of a call without one."""
     validate_binds(params.binds, sql=params.sql, platform=platform.name)
     params, dates = with_days(params)
-    if dates:
-        planner.mark_open(*(one.day for one in dates))
-    else:
+    if not dates:
         planner.day_unused("today")
     return params
 

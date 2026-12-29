@@ -83,6 +83,13 @@ describe('the list', () => {
     await page.press('Alt+Y')
     expect((document.activeElement as HTMLInputElement).value).toBe('scope')
   })
+  it('shows the kind that a view leaves out, and takes it back by a press', async () => {
+    const page = await list('?without_kind=daily+log')
+    expect(page.of('/artifacts').at(-1)?.query).toMatchObject({ without_kind: 'daily log' })
+    await page.click(page.the('button', 'Without kind daily log'))
+    expect(window.location.search).toBe('')
+    expect(page.all('button').some((one) => one.textContent?.startsWith('Without kind'))).toBe(false)
+  })
   it('sorts by a column, the other way the second time, and says so to a reader', async () => {
     const page = await list()
     expect(page.the('th', 'Updated').getAttribute('aria-sort')).toBe('descending')

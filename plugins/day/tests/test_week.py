@@ -10,6 +10,7 @@ from datetime import datetime
 import pytest
 
 from toft.contracts import Issue, Status
+from toft.session import Session
 from toft_day.asked import Asked
 
 from .conftest import after_a_look, clean_up, damage, new, ok, ran, refused, rows, runs, time_block
@@ -186,6 +187,10 @@ def test_of_a_week_long_ago_only_what_was_made_by_then_is_to_decide(s, clock):
     for waits in ("this", "last"):  # their reviews are the ones that wait: to plan them is one work
         now = still_open(s, week=waits)
         assert now["to_decide"] == 5 and "later" not in now
+    new(s, "made this morning")
+    made_on("2027-02-01")
+    now = still_open(s, week="last")
+    assert now["to_decide"] == 6 and "later" not in now
     ok(s.dispatch("work.set_due", due="2027-02-10", tasks=["made in time"]))
     ok(s.dispatch("inbox.delete", captures=["A thought of then"]))
     assert still_open(s, week=THIS)["to_decide"] == 0
@@ -446,6 +451,17 @@ def test_what_failed_and_what_ran_well_since(s, clock):
         rows("runs", same, run_id)
     failed = week(s, "failed", week="last")["failed"]
     assert (failed["total"], failed["still"]) == (2, 0) and failed["runs"][0]["ran_well"]
+
+
+def test_what_a_person_typed_and_was_refused_did_not_fail_in_the_week_either(s, clock):
+    at(clock, "2026-12-15T10:00")
+    worked = ran(s, clock)
+    with Session("t", opened_by="console") as typed:
+        ran(typed, clock)
+    at(clock, "2026-12-21T09:00")
+    failed = week(s, "failed", week="last")["failed"]
+    assert [one["run_id"] for one in failed["runs"]] == [worked]
+    assert (failed["total"], failed["still"]) == (1, 1)
 
 
 def test_one_that_was_interrupted_is_told_in_the_week_it_began(s, clock):

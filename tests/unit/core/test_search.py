@@ -862,6 +862,7 @@ def test_a_snippet_that_is_cut_uses_the_room_and_keeps_more_of_what_follows():
     assert len(cut) == 40 and len(after) > 2 * len(before) > 8
     short = narrowed("a " * 40 + "**Ito** asked", 40)
     assert short.endswith("**Ito** asked") and len(short) == 40  # what follows needs no more
+    assert narrowed(f"**{LONG}** after", 30) == f"**{'w' * 24}{CUT}**"  # one cut says it
 
 
 def test_a_snippet_marks_the_start_of_a_word_while_it_is_typed():

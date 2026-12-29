@@ -25,7 +25,7 @@ from toft.core.errors import HandlerError
 from toft.core.tenant import toft_home
 from toft.dispatch.channel import WorkerChannel
 from toft.dispatch.values import read_value, ticket_temp
-from toft.testing import add_profile, plan_of
+from toft.testing import add_profile, ok, plan_of
 
 TIMEOUT_S = 120  # a hung worker is killed, so the test fails instead of hanging
 
@@ -199,6 +199,21 @@ def test_a_real_worker_serves_a_cursor_from_one_open_file_until_it_is_closed(s, 
         assert result.outcome.status is Status.SUCCESS, result.outcome.errors
         assert result.outcome.metrics["rows"] == 15
         assert proc.wait(timeout=TIMEOUT_S) == 0
+
+
+def test_main_says_the_day_of_a_date_word_that_a_real_worker_bound(
+    s, tmp_path, orders, monkeypatch
+):
+    """The day is a bind's value, and those are hidden in what a call tells: but not this one."""
+
+    def send(self, ticket: Ticket, value: object) -> tuple[RuntimeResult, None]:
+        return _run_worker(tmp_path, ticket), None
+
+    monkeypatch.setattr("toft.dispatch._inline.InlineExecutor.send", send)
+    add_profile(s, "local", "sqlite", settings={"path": str(orders)})
+    fetch = {"profile": "local", "sql": "SELECT id FROM orders WHERE note = :day"}
+    done = ok(s.dispatch("db.fetch_all", binds={"day": "@last-month"}, today="2026-12-29", **fetch))
+    assert done.report["dates"] == [{"name": "day", "word": "@last-month", "day": "2026-11-01"}]
 
 
 def test_a_real_worker_whose_main_goes_away_closes_its_cursor_and_exits(s, tmp_path, orders):

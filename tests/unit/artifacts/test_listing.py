@@ -75,7 +75,8 @@ def test_one_kind_can_be_left_out(s):
     assert left["total"] == {None: 2} and left["type"] == {"note": 2}
     assert left["kind"] == counts(s, level="all")["kind"] == {"Design": 1, "design": 1}
     assert left["tag"] == {"ops": 1, "ops/daily": 1, "q3": 1}
-    assert counts(s, without_kind="design", kind="design")["total"] == {None: 0}
+    both = counts(s, level="all", without_kind="design", kind="note")
+    assert both["total"] == {None: 0} and both["kind"] == {"Design": 1, "design": 1}
     found = ok(s.read("artifacts.search", text="ops", without_kind="design"))["artifacts"]
     assert [one["name"] for one in found] == ["A"]
 
