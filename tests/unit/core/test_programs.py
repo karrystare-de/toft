@@ -169,18 +169,44 @@ def said(*writes: bytes, secrets: Sequence[str]) -> str:
     return "".join([*map(printed.feed, writes), printed.finish()]).replace("\0", "")
 
 
-@pytest.mark.parametrize("page", PAGES)
+@pytest.mark.parametrize("page", PAGES[1:])  # UTF-8 is read as it is, and hidden as text
 @pytest.mark.parametrize("secret", [UMLAUTS, SIGN, VIETNAMESE], ids=["umlauts", "sign", "vi"])
 def test_a_secret_is_hidden_in_whatever_page_a_program_writes_it_and_wherever_a_write_ends(
     secret: str, page: str
 ):
-    if page == "utf-8":
-        pytest.skip("read as it is, and hidden as text")
     data = written(f"it is {secret}, and more\n", page)
     for cut in range(len(data) + 1):
         assert said(data[:cut], data[cut:], secrets=[secret]) == "it is <redacted>, and more\n", cut
     one_by_one = [data[at : at + 1] for at in range(len(data))]
     assert said(*one_by_one, secrets=[secret]) == "it is <redacted>, and more\n"
+
+
+def test_a_script_that_picks_a_page_of_its_own_is_read_in_it():
+    """`chcp 850`, `chcp 1252`; and what a program of another system writes."""
+    for page in ("cp1252", "cp437", "cp850"):
+        assert page in programs.pages()
+    # `ø` and `Ã` are in cp850, and not in cp437
+    assert said("it is Søvnløs-São-77".encode("cp850"), secrets=["Søvnløs-São-77"]) == (
+        "it is <redacted>"
+    )
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a console has a page on Windows alone")
+def test_the_page_that_the_console_has_now_is_one_of_them():
+    """A console of its own, with no window, whose page is the one of Central Europe."""
+    code = (
+        "import ctypes; from toft.core.programs import pages; "
+        "ctypes.windll.kernel32.SetConsoleOutputCP(852); print(*pages())"
+    )
+    told = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    assert "cp852" in told.stdout.split(), told.stderr
+    assert "cp852" not in programs.pages()
 
 
 def test_a_secret_in_plain_letters_is_hidden_in_utf_16_too():
@@ -273,9 +299,8 @@ def test_what_is_no_beginning_of_a_secret_is_given_at_once():
     assert printed.feed(b"50 %\r") == "50 %\r"
     assert printed.feed("Größe".encode()) == "Größe"
     assert printed.feed("half: Größenw".encode("cp437")) == "half: "
-    assert (
-        printed.feed(b"\nmore\n") == "".join(["Gr\u201d\u00e1enw", "\nmore\n"]) or os.name != "nt"
-    )
+    rest = said("Größenw\nmore\n".encode("cp437"), secrets=[])
+    assert printed.feed(b"\nmore\n") == rest
     assert printed.finish() == ""
 
 
