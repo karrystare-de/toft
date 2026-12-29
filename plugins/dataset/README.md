@@ -141,7 +141,7 @@ toft dataset restore TRASH_ID
 - **Ctrl-C.** deltalake answers it once its write is done. So the run can be `cancelled` and its
   rows in the table: stderr, which the run's log keeps, then says `version 3 of sales.orders was
   committed before Ctrl-C was answered`. Look for that (or in `toft dataset history`) before you
-  run an append again, or its rows are there twice.
+  run an append again, or its rows are there twice. A command in a terminal says so when it is stopped.
 - **Not installed.** Main gets the plugin with its `main` extra (`uv sync --all-packages --extra all` installs all of main); a
   runtime gets its drivers with the `dataset` feature (`toft runtimes install RUNTIME dataset`).
 

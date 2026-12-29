@@ -15,7 +15,7 @@ import pyarrow as pa
 import pytest
 
 import toft_echo
-from toft import modules
+from toft import artifacts, modules
 from toft.cli.main import main
 from toft.core.params import Params
 from toft.dispatch import FetchConfig, FetchHandler, HandlerContext, ModuleSpec
@@ -222,3 +222,76 @@ def test_ctrl_c_at_the_prompt_closes_the_cursor_as_closing_early_does(
     (cursor,) = runs("echo.fetch_many")
     assert cursor["status"] == "success"
     assert len(runs.children(cursor["id"], "artifacts.register")) == 1
+
+
+# -- a call that was stopped as it wrote to a lake -------------------------------------------------
+
+
+@pytest.fixture
+def lakes(monkeypatch, run) -> None:
+    """The dataset and pipeline modules beside the others, and the lake `sales`."""
+    import toft_dataset
+    import toft_pipeline
+
+    more = (artifacts.MODULE, toft_dataset.MODULE, toft_pipeline.MODULE)
+    monkeypatch.setattr(modules, "MODULES", (*OTHERS, *more, PROBE, INLINE_RUNTIMES))
+    code, _, err = run("storage", "create", "sales", "--kind", "lake")
+    assert code == 0, err
+
+
+def stopped(monkeypatch, words: list[str]) -> None:
+    """Ctrl-C comes while the command of `words` runs: as a pipeline's run loads it, in a child."""
+    operation = f"{words[0]}.{words[1].replace('-', '_')}".replace("pipeline.run", "pipeline.load")
+
+    def ctrl_c(self, request) -> None:
+        raise KeyboardInterrupt
+
+    (handler,) = [h for m in modules.MODULES for h in m.handlers if h.name == operation]
+    monkeypatch.setattr(handler, "on_handle", ctrl_c)
+
+
+@pytest.mark.parametrize(
+    ("words", "table"),
+    [
+        (["dataset", "fetch-all", "sales.orders", "--to", "sales.copy"], "sales.copy"),
+        (["probe", "fetch-all", "--to", "sales.copy", "--mode", "append"], "sales.copy"),
+        (["pipeline", "run", "daily"], "TABLE"),
+    ],
+)
+def test_ctrl_c_on_a_call_that_writes_to_a_lake_says_to_look_before_it_is_run_again(
+    run: Run, lakes, monkeypatch, words, table
+):
+    """deltalake answers Ctrl-C once its write is done: an append run again adds its rows twice."""
+    stopped(monkeypatch, words)
+    code, out, err = run(*words)
+    assert code == 130, err
+    first, said = err.strip().splitlines()[-2:]
+    assert first == "interrupted" and out == ""
+    assert said.startswith("hint: ") and f"toft dataset history {table}" in said
+    assert said.index("dataset history") < said.index("again")
+    code, out, _ = run(*words, "--json")
+    assert f"toft dataset history {table}" in json.loads(out)["errors"][0]["hint"]
+
+
+def test_the_command_to_look_with_has_the_tenant_that_was_typed(run: Run, lakes, monkeypatch):
+    words = ["probe", "fetch-all", "--to", "sales.copy"]
+    stopped(monkeypatch, words)
+    said = run("--tenant", "acme", *words)[2]
+    assert "toft --tenant acme dataset history sales.copy" in said
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        ["dataset", "fetch-all", "sales.orders"],
+        ["dataset", "history", "sales.orders"],
+        ["pipeline", "run", "daily", "--dry-run"],
+        ["storage", "list"],
+    ],
+)
+def test_ctrl_c_on_a_call_that_writes_to_no_lake_says_that_alone(
+    run: Run, lakes, monkeypatch, words
+):
+    stopped(monkeypatch, words)
+    code, out, err = run(*words)
+    assert code == 130 and err.strip().splitlines()[-1] == "interrupted" and "hint" not in err
