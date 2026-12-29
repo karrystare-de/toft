@@ -10,20 +10,31 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import pyarrow as pa
 import pytest
 
 from toft import modules
 from toft.contracts import ExecutionResult
-from toft.core.config import ModuleConfig
 from toft.core.ids import new_id
 from toft.core.locks import try_lock
 from toft.core.params import Params
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
-from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
+from toft.dispatch import (
+    Dispatcher,
+    FetchConfig,
+    FetchHandler,
+    Handler,
+    HandlerContext,
+    ModuleSpec,
+    NullRunStore,
+    Outcome,
+    Request,
+)
 from toft.session import Session
 from toft.storage import MODULE as STORAGE
 from toft.storage import handlers
@@ -82,8 +93,26 @@ class Hold(Handler):
         return Outcome(report={**made.report, "discarded": gone.report["discarded"]})
 
 
+class Rows(FetchHandler):
+    """Rows read in main out of a temp scope, which goes when their cursor is closed."""
+
+    module = "scratch"
+    source_cls = Params
+    runs_in = "main"
+
+    def batches(self, params: Params, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        session = context.dispatcher.session_id
+        made = context.dispatch("storage.temp_create", purpose="rows", session=session)
+        (made.value / "part-0.arrow").write_bytes(b"ARROW1")
+        try:
+            for n in range(9):
+                yield pa.record_batch({"id": pa.array([n], pa.int64())})
+        finally:
+            context.dispatch("storage.temp_discard", scope=made.report["scope"], check=False)
+
+
 HELD: dict[str, threading.Event] = {}
-SCRATCH = ModuleSpec("scratch", ModuleConfig, (Scratch, Hold))
+SCRATCH = ModuleSpec("scratch", FetchConfig, (Scratch, Hold, *Rows.verbs()))
 
 
 @pytest.fixture(autouse=True)
@@ -205,6 +234,26 @@ def test_a_session_that_ends_with_its_last_call_has_the_same_bound(home, opened,
     HELD["go"].set()
     call.join(30)
     assert 1.9 < no_time.waited < 2.1 and len(scopes_in(home)) == 3
+
+
+@on_windows
+@pytest.mark.parametrize("ends", ["as it is closed", "with its last call"])
+def test_its_open_cursors_have_the_same_bound(home, opened, no_time, ends):
+    """Each gives back a temp scope that is held, and the sweep comes to them all once more."""
+    with Session("acme") as s:
+        for _ in range(2):
+            assert not s.dispatch("scratch.fetch_many", size=1).raise_for_error().report["done"]
+        for scope in scopes_in(home):
+            opened(scope)
+        call = threading.Thread(target=s.dispatch, args=("scratch.hold",))
+        if ends == "with its last call":
+            call.start()
+            assert HELD["started"].wait(30)
+    if ends == "with its last call":
+        assert no_time.waited == 0
+        HELD["go"].set()
+        call.join(30)
+    assert 1.9 < no_time.waited < 2.1 and len(scopes_in(home)) == 2
 
 
 @on_windows
