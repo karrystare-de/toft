@@ -36,7 +36,7 @@ NOT_TOFTS = {
     (CLI, 'toft tenant create acme --dispay-name "Acme Corp"'): "a word mistyped on purpose",
 }
 # the kits' READMEs are generated from the kits, and name no command of toft's
-KITS = ("toolkit/tools/", "toolkit/utils/")
+KIT = re.compile(r"toolkit/(?:tools|utils)/[^/]+/")  # the folder of one, whose README is generated
 PLANS = "docs/superpowers/plans/"  # what was to be built, as it was said then
 # how a sentence goes on after the name, in a drawing or a message
 PROSE = "(?:only|command|can|main|reads|wrote|to|runs (?:on|in|from))"
@@ -170,7 +170,7 @@ def code(text: str) -> Iterator[tuple[int, str]]:
 
 
 def documents() -> list[str]:
-    return [f for f in files("*.md") if not f.startswith((PLANS, *KITS))]
+    return [f for f in files("*.md") if not f.startswith(PLANS) and not KIT.match(f)]
 
 
 @pytest.mark.parametrize("document", documents())

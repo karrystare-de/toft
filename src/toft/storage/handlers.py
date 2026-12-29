@@ -199,7 +199,9 @@ class RestoreParams(Params):
     )
     allow_classification: Classification | None = field(
         default=None,
-        metadata={"help": "Restore data up to this level into a scope that holds less now, once."},
+        metadata={
+            "help": "Restore data up to this classification into a scope that is laxer now, once."
+        },
     )
 
 

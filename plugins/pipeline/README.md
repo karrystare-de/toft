@@ -1344,10 +1344,10 @@ of which three are kept, its run gives this report:
   - **It says of a step what a real run says of it,** which is refused before its first step: a
     scope, a profile or a lookup that isn't there, a path out of its scope, an option that is
     misspelt.
-- **Levels.** A step's rows are as strict as the strictest of its inputs and of the slices it reads,
+- **Classification.** A step's rows are as strict as the strictest of its inputs and of the slices it reads,
   and so is the report. A write
   into a lake below them is `CLASSIFICATION_BLOCKED`, before a row is read. Write to a lake that
-  holds that level, or let this one run do it: `--allow-classification restricted`, or
+  is as strict, or let this one run do it: `--allow-classification restricted`, or
   `p.run(allow_classification="restricted")`. No saved pipeline can say so for itself.
 - **When a step fails,** the steps after it don't run. The error starts with the step
   (``step `big` (filter): ...``), and its hint lists what was written before it. Those writes

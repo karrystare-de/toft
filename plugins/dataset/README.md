@@ -129,7 +129,7 @@ toft dataset restore TRASH_ID
   makes none). Delta has no empty text for a column a table is partitioned by: it is null
   there, for a contract and a merge's keys too. A partition column of bytes is refused
   (`BINARY_PARTITION`), as other bytes would be read back.
-- **Levels.** A table has its lake's level. Rows stricter than the lake are
+- **Classification.** A table is as strict as its lake. Rows stricter than the lake are
   `CLASSIFICATION_BLOCKED` unless the call passes `allow_classification`, recorded in the
   report as `classification_override`.
 - **Links.** A link or junction in a lake is no table (`TABLE_IS_LINK`): `tables`, and SQL that
@@ -348,8 +348,8 @@ there. PowerShell 7 (`pwsh`) and bash take the line above as it is.
   call's temp scope (in a job, the job's; from main, one storage makes for the call and
   removes when its rows are read or its cursor closes). The sandbox locks every setting
   before the query runs, so nothing in it can change them (`toft.core.sql`).
-- **The level is the strictest lake's.** A query can read every active lake, so its rows are
-  as strict as the strictest one, even for `SELECT 1`; the report names that lake
+- **The rows of a query are as strict as the strictest lake.** It can read every active lake, so
+  this is so even for `SELECT 1`; the report names that lake
   (`strictest_lake`) and the version read of each table that the query names (`versions`). Writing
   them into a laxer lake (`--to`) is `CLASSIFICATION_BLOCKED` unless the call passes
   `allow_classification`; as a job's step, it is refused while the job is planned.
@@ -531,7 +531,7 @@ except toft.OperationError as e:  # CONTRACT_FAILED: nothing was written
   checks too. An append or overwrite of a table with no contract needs none of this: no scan,
   no DuckDB, no wait for another write.
 - **Every write is checked**, wherever it runs (main or a job): `write`, and any module's
-  `fetch-all --to`. The rows' level is refused first (`CLASSIFICATION_BLOCKED`), then their
+  `fetch-all --to`. Rows too strict for the lake are refused first (`CLASSIFICATION_BLOCKED`), then their
   columns (`SCHEMA_MISMATCH`), then the contract.
 - **A rule from before.** An older toft took an `expect` rule that names no column (see "Quality
   rules"). A contract that has one keeps it, and it means what it meant, so its writes go on as

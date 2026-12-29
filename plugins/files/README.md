@@ -92,8 +92,8 @@ required; `to_dir`, `if_exists` and `dry_run` are as for every file toft writes.
 - **CSV has no such guard.** Excel runs a CSV's text that starts with `=` as a formula when
   it opens the file. Write rows from people you don't trust as `xlsx`.
 - **XML has no null**: a null and an empty text are both an empty element.
-- The table's level is internal: toft can't tell where its rows came from. Write rows from a
-  stricter source into a scope of that level yourself.
+- The table counts as internal: toft can't tell where its rows came from. Write rows from a
+  stricter source into a scope that is as strict yourself.
 - A full disk is `DISK_FULL`, a stream that fails part way `VALUE_STREAM_FAILED`. The file is
   made in a temp scope and moved into place whole, so neither leaves half a file.
 
@@ -165,7 +165,7 @@ In Python: `s.files.fetch_all(scope="landing", dir="2026/12", name="orders.csv")
 
 - The report has `inputs` (each file's path and bytes), `input_count`, `format` and
   `options`, the format options that differ from their defaults.
-- The rows take the level of the scope that holds the file (`storage.path` says it, as
+- The rows are as strict as the scope that holds the file (`storage.path` says it, as
   `level`): a restricted scope's file reads as restricted, an unclassified scope's as
   internal.
 - Without an extension, pass `--format`; a terminal asks for it (`FORMAT_REQUIRED`).

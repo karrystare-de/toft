@@ -30,7 +30,8 @@ DOC: dict[str, Any] = {
 }
 # of an operation that only reads
 READ_DOC = DOC | {"help": f"{DOC['help']} From a tenant, personal:TITLE is one of personal's."}
-TITLE_HELP = "Its title: one line, that of no other document here that is not archived."
+_FREE = "one line, that of no other document here, but for one archived or in the trash."
+TITLE_HELP = f"Its title: {_FREE}"
 KIND_HELP = "What kind of document it is (docs kinds lists them); its template starts the text."
 TEXT_HELP = "Its text in Markdown, kept exactly as given."
 BASE_HELP = (
@@ -477,9 +478,7 @@ class NameVersionParams(DocParams):
 
 @dataclass(frozen=True, kw_only=True)
 class RenameParams(DocParams):
-    to: str = _title(
-        help="The new title: one line, that of no other document here that is not archived."
-    )
+    to: str = _title(help=f"The new title: {_FREE}")
     dry_run: bool = field(
         default=False,
         metadata={"help": "List the documents whose text would say the new title; change nothing."},

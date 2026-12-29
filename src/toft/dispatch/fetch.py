@@ -764,7 +764,9 @@ def _allow_classification_field(help: str) -> tuple[str, Any, Any]:
 
 
 # fetch_one and fetch_many write nothing: they take the param to say so, and refuse any value
-_NOT_HERE = "Only for fetch_all with `to`. Leave it out: rows are returned at any level."
+_NOT_HERE = (
+    "Only for fetch_all with `to`. Leave it out: rows are returned whatever their classification."
+)
 
 
 def _no_target_level(params: Any, module: str) -> None:
@@ -774,10 +776,10 @@ def _no_target_level(params: Any, module: str) -> None:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "INVALID_PARAMS",
-            "`allow_classification` lets the target `to=` writes take data of a higher level, "
+            "`allow_classification` lets the target `to=` writes take stricter data, "
             "and no `to` is given",
-            f"Leave out allow_classification: a fetch returns its rows at any level. Pass it "
-            f"with {module}.fetch_all(..., to=<lake table>) to write them.",
+            f"Leave out allow_classification: a fetch returns its rows whatever their "
+            f"classification. Pass it with {module}.fetch_all(..., to=<lake table>) to write them.",
         )
 
 
@@ -864,8 +866,8 @@ class FetchAll(_Verb):
             ("mode", WriteMode, meta("append", "How `to` is written (merge: by `keys`).")),
             ("keys", tuple[str, ...], meta((), "The key columns of a merge into `to`.")),
             _allow_classification_field(
-                "Let the lake table of `to` take data up to this level, for this call. Not "
-                "without `to`."
+                "Let the lake table of `to` take data up to this classification, for "
+                "this call. Not without `to`."
             ),
             (TO_PARQUET, str | None, field(default=None, metadata={"internal": True})),
         ]

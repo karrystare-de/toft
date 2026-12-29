@@ -10,7 +10,7 @@ import pytest
 
 from toft.core.checkout import SYNC
 
-from .test_every_command import KITS, PLANS, ROOT, files
+from .test_every_command import KIT, PLANS, ROOT, files
 
 SAID = re.compile(r"\buv sync(?: --?[a-z-]+(?: [a-z]+)?)*")
 STORAGE = "src/toft/storage/README.md"
@@ -43,8 +43,12 @@ RIGHT = {
 def texts() -> list[str]:
     """What a person or an agent reads of toft, but its tests, the design and its plans."""
     kinds = ("*.py", "*.md", "*.vue", "*.ts", "*.bat", "*.sh")
-    left = ("tests/", "docs/superpowers/", "docs/adr/", "console/tests/", PLANS, *KITS)
-    return [f for f in files(*kinds) if not f.startswith(left) and "/tests/" not in f]
+    left = ("tests/", "docs/superpowers/", "docs/adr/", "console/tests/", PLANS)
+    return [
+        f
+        for f in files(*kinds)
+        if not f.startswith(left) and "/tests/" not in f and not KIT.match(f)
+    ]
 
 
 @pytest.mark.parametrize(

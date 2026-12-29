@@ -64,6 +64,13 @@ def test_a_default_that_a_help_names_is_the_params_own():
     assert said == []
 
 
+def test_a_help_on_a_classification_calls_it_no_level():
+    """A level is personal or a tenant (GLOSSARY.md)."""
+    of = [(name, f) for name, f in texts() if "classification" in f.name]
+    assert len(of) > 30
+    assert [f"{name}.{f.name}: {f.help}" for name, f in of if re.search(r"\blevel", f.help)] == []
+
+
 def test_a_help_is_a_sentence_and_says_nothing_twice():
     said = []
     for name, f in texts():

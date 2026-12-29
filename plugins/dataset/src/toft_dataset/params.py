@@ -215,7 +215,9 @@ class WriteParams(Params):
     )
     allow_classification: Classification | None = field(
         default=None,
-        metadata={"help": "Write rows up to this level into a lake whose level is lower."},
+        metadata={
+            "help": "Write rows up to this classification into a lake that holds less strict ones."
+        },
     )
     classification: Classification | None = field(
         default=None,
@@ -312,7 +314,10 @@ class RestoreParams(Params):
     )
     allow_classification: Classification | None = field(
         default=None,
-        metadata={"help": "Bring rows up to this level back into a lake whose level is lower."},
+        metadata={
+            "help": "Bring rows up to this classification back into a lake that holds less strict "
+            "ones."
+        },
     )
 
 

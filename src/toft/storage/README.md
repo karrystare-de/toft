@@ -161,7 +161,7 @@ The tests come in this order, so a dry run says what the write would:
    `RUNTIME_MANAGED` for every caller, the runtimes module included; a temp scope is
    `TEMP_MANAGED`; a path that leaves the scope (`..`, a link, a junction, an 8.3 short name
    that leads out) is `PATH_OUTSIDE_SCOPE`;
-3. the level: data stricter than the scope is `CLASSIFICATION_BLOCKED`, whose hint has
+3. the classification: data stricter than the scope is `CLASSIFICATION_BLOCKED`, whose hint has
    `--allow-classification LEVEL` and the `toft storage mark` that raises the scope;
    `allow_classification` lets one write through, and its run records the override. Your own
    bytes are `internal`; a module passes its data's level;
@@ -554,9 +554,9 @@ trash too, the hint has the command that restores it first, and when it is there
 now (renamed, or restored with `--as`), the refusal names that one. A lake comes back with its alias, or a
 free one (`sales-2`, and a `note` says so) when another lake took it meanwhile.
 
-A restore takes the gates and the level rule a write there takes: a path comes back into your
+A restore takes the gates and the classification rule a write there takes: a path comes back into your
 scope for you or any module, into a module's scope for that module alone (`SCOPE_OWNED`); data
-stricter than its scope is now (its level is the scope's when it went to the trash) is
+stricter than its scope is now (it is as strict as its scope was when it went to the trash) is
 `CLASSIFICATION_BLOCKED`, and `--allow-classification LEVEL` lets it back once; a lake's
 table comes back for the dataset module alone (`LAKE_READ_ONLY`); a whole runtime or the store for the
 runtimes module alone, at its own shape (`runtimes/NAME`, `runtimes/store`), and a path in one never (`RUNTIME_MANAGED`). A

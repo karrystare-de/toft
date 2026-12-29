@@ -201,8 +201,8 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   is staged in the call's temp scope and moved into place by storage, and the report's
   `files` lists each one (its `size`, `sha256` and `action`). `--if-exists fail` (the
   default) refuses, before anything is read, listing every file already there;
-  `overwrite` replaces them; `skip` keeps them (`skipped`). A scope below the profile's
-  level is `CLASSIFICATION_BLOCKED` before anything is read (`--allow-classification
+  `overwrite` replaces them; `skip` keeps them (`skipped`). A scope less strict than the
+  profile is `CLASSIFICATION_BLOCKED` before anything is read (`--allow-classification
   LEVEL` lets it take them, as storage would). Two objects written to one file (`"a.b"`
   and `a.b`; `orders` and `ORDERS` on Windows and macOS), or an object no file can be
   named after (`"a/b"`), are refused while planning: give each a `--to-name` of its own.

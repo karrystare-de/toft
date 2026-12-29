@@ -52,7 +52,7 @@ _TAG_HELP = (
 )
 # the refusal a secret in its own field puts right: a form shows it there
 _SECRET_CODES = ("SECRET_IN_SETTINGS",)
-_CLASS_HELP = "Its data level: public, internal, confidential or restricted."
+_CLASS_HELP = "How sensitive its data is: public, internal, confidential or restricted."
 
 
 # -- params -----------------------------------------------------------------------------------

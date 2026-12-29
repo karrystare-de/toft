@@ -9,7 +9,7 @@ import re
 from collections.abc import Iterator
 from functools import cache
 
-from .test_every_command import KITS, PLANS, ROOT, documents, texts
+from .test_every_command import PLANS, ROOT, documents, texts
 
 # avoided in one sense of theirs, and right in another one
 EVERYDAY = """
@@ -62,7 +62,7 @@ def told() -> Iterator[tuple[str, int, str]]:
             for line, text in texts(ast.parse(file.read_text("utf-8"))):
                 yield file.relative_to(ROOT).as_posix(), line, text
     for document in documents():
-        if document.endswith("README.md") and not document.startswith((*KITS, PLANS, "toolkit/")):
+        if document.endswith("README.md") and not document.startswith((PLANS, "toolkit/")):
             for line, text in enumerate((ROOT / document).read_text("utf-8").splitlines(), start=1):
                 yield document, line, text
 
