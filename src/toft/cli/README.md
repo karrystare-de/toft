@@ -138,7 +138,10 @@ characters in a value show as escapes, so a value cannot break the table or reco
 terminal; a character the output's code page lacks (a Windows pipe) shows as its escape:
 `☃` as `\u2603`. On Windows a pipe gets the console's code page (`chcp`), in which `more`, `findstr`
 and PowerShell (`$x = toft docs list`) read it, and a file (`> list.txt` in cmd) the system's.
-For a program, take `--json`, which is ASCII, or set `PYTHONUTF8=1` for UTF-8 everywhere.
+A pipe in a notebook (`!toft docs list`), or in a command that nobody sees (Task Scheduler), gets the
+system's too, which is what Python reads. So a Python program that you start in a terminal, and that
+reads toft's output, takes `--json`, which is ASCII, or says `encoding="oem"`
+(`subprocess.run([...], capture_output=True, encoding="oem")`); `PYTHONUTF8=1` gives UTF-8 everywhere.
 
 What reads the output may leave early (`toft runs list | head -1`, `| less` that you quit): `toft`
 ends without a word, and its exit code says how the command went.

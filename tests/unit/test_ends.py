@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from toft.core.tenant import toft_home
-from toft.testing import run_cli
+from toft.testing import KERNEL_S, run_cli, start_kernel
 
 WINDOWS = sys.platform == "win32"
 only_windows = pytest.mark.skipif(not WINDOWS, reason="only Windows has consoles")
@@ -168,7 +168,9 @@ def test_nothing_is_asked_where_nobody_sees_the_question(start, many, words, sai
 SAYS = """
 import ctypes
 ctypes.windll.kernel32.SetConsoleOutputCP({page})  # of its own hidden console alone
-import toft.cli.main
+import toft.cli.main, toft.core.terminal
+if {seen}:
+    toft.core.terminal.is_seen = lambda: True  # as if that were a person's terminal
 cli = sys.modules["toft.cli.main"]  # the package has a function of that name
 def say(words, real=cli.main):
     code = real(["--version"])
@@ -177,8 +179,8 @@ def say(words, real=cli.main):
 cli.main = say"""
 
 
-def letters(start, page: int, **how) -> bytes:
-    ran = start(SAYS.format(page=page), "greet", **how)
+def letters(start, page: int, seen: bool = True, **how) -> bytes:
+    ran = start(SAYS.format(page=page, seen=seen), "greet", **how)
     out = ran.communicate(timeout=SOON)[0] or b""
     assert ran.returncode == 0
     return out
@@ -199,12 +201,50 @@ def test_a_pipe_gets_the_letters_of_the_console(start, page, read_as, text):
 
 
 @only_windows
+def test_a_program_reads_the_letters_that_python_writes(start, monkeypatch):
+    """Task Scheduler's or a service's console, which nobody sees; a kernel's, which it may share
+    with the terminal that Jupyter was started in; one whose code page Python does not know."""
+    of_python = "Gr\u00fc\u00dfe".encode(locale.getencoding())
+    assert of_python in letters(start, 437, seen=False)
+    assert of_python in letters(start, 20127)
+    monkeypatch.setenv("JPY_PARENT_PID", "1")
+    assert of_python in letters(start, 437)
+
+
+def test_a_cell_reads_toft_s_letters(capsys, monkeypatch):
+    """`!toft ...` in a real kernel, and a program that a cell starts."""
+    name = "Gr\u00fc\u00dfe \u2013 5 \u20ac.txt"  # the console's own code page lacks two of them
+    for words in (("tenant", "create", "acme"), ("storage", "create", "heads")):
+        assert run_cli(words, capsys, monkeypatch, tty=False)[0] == 0
+    (toft_home() / "tenants/acme/files/heads" / name).touch()
+    toft = [sys.executable, "-m", "toft", "--tenant", "acme", "storage", "search", "--name", "5"]
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
+    manager, client = start_kernel(env=env)
+    said: list[str] = []
+
+    def hear(message) -> None:
+        said.append(str(message["content"]))
+
+    try:
+        for cell in (
+            "!" + subprocess.list2cmdline(toft),
+            f"import subprocess\nsubprocess.run({toft}, capture_output=True, text=True).stdout",
+        ):
+            said.clear()
+            client.execute_interactive(cell, timeout=KERNEL_S, output_hook=hear)
+            assert name in "".join(said)
+    finally:
+        client.stop_channels()
+        manager.shutdown_kernel(now=True)
+
+
+@only_windows
 def test_a_file_and_a_said_encoding_stay_as_they_were(start, tmp_path):
     with (tmp_path / "out.txt").open("wb") as file:
         letters(start, 437, stdout=file)
     assert "Gr\u00fc\u00dfe" in (tmp_path / "out.txt").read_bytes().decode(locale.getencoding())
     env = {k: v for k, v in os.environ.items() if k != "PYTHONUTF8"}
-    code = f"import sys\nfrom toft.__main__ import main\n{SAYS.format(page=437)}\nmain()"
+    code = f"import sys\nfrom toft.__main__ import main\n{SAYS.format(page=437, seen=True)}\nmain()"
     for said in ({"PYTHONIOENCODING": "utf-8"}, {"PYTHONUTF8": "1"}):
         ran = subprocess.run(
             [sys.executable, "-c", code, "greet"], env=env | said, creationflags=UNSEEN,

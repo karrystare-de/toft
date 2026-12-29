@@ -83,11 +83,12 @@ def _has_winpty() -> bool:
 def letters_of_pipe(stream: TextIO) -> str | None:
     """The encoding for a pipe on Windows: the console's code page, in which `more`, `findstr` and
     PowerShell read what a program writes, while Python writes in the system's other one. None
-    where Python's own choice stands: a terminal or a file, a process without a console, a person
-    who says one (PYTHONUTF8, PYTHONIOENCODING), and any other system."""
+    where Python's own choice stands: a terminal or a file, a person who says one (PYTHONUTF8,
+    PYTHONIOENCODING), any other system, and where a program reads the pipe and nobody sees the
+    console (a kernel's cell, Task Scheduler), as that reads what Python writes."""
     if sys.platform != "win32" or sys.flags.utf8_mode or os.environ.get("PYTHONIOENCODING"):
         return None
-    if _pipe_of(stream) is None:
+    if _pipe_of(stream) is None or _is_from_a_kernel() or not is_seen():
         return None
     import ctypes
 
@@ -98,6 +99,12 @@ def letters_of_pipe(stream: TextIO) -> str | None:
         return codecs.lookup("utf-8" if page == 65001 else f"cp{page}").name
     except LookupError:  # one that Python does not know
         return None
+
+
+def _is_from_a_kernel() -> bool:
+    """Whether a cell started this process (`!toft ...`): Jupyter tells a kernel its own process by
+    this variable. The kernel may have the console of the terminal that Jupyter was started in."""
+    return "JPY_PARENT_PID" in os.environ
 
 
 def leads_nowhere(stream: TextIO) -> bool:
