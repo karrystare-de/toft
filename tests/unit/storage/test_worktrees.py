@@ -13,7 +13,7 @@ import pytest
 from toft.contracts import ExecutionResult, Issue
 from toft.storage import projects
 
-from .conftest import ok, remove_git
+from .conftest import err, ok, remove_git
 
 CODE = "GIT_WORKTREES_LEFT"
 INSIDE = ".claude/worktrees/fix a"
@@ -76,6 +76,19 @@ def test_what_the_line_names_mends_each_worktree(d, files, elsewhere, change):
     ok(d.dispatch("storage.git", scope=scope, args=args))
     assert git(inside, "status", "--short") == git(elsewhere, "status", "--short") == ""
     assert git(files / name, "worktree", "list").count("prunable") == 0
+
+
+def test_a_worktree_that_is_a_project_is_told_what_is_wrong_and_not_to_look_at_a_config(
+    d, project, files
+):
+    git(project, "worktree", "add", "-q", str(files / "g/w"))
+    ok(d.dispatch("storage.create", scope="g/w", kind="project"))
+    renamed(d)
+    e = err(d.dispatch("storage.git", scope="g/w", args=("status",)), "GIT_FAILED")
+    assert "a git worktree" in e.message and ".git/config" not in e.hint
+    assert "git worktree repair" in e.hint
+    git(project.parent / "q", "worktree", "repair")  # what the hint says, in the repository
+    ok(d.dispatch("storage.git", scope="g/w", args=("status",)))
 
 
 def test_a_worktree_outside_needs_no_path(d, project, tmp_path):

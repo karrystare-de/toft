@@ -140,6 +140,7 @@ def test_no_value_of_another_type_is_called_a_bug(d, project, fake, keys):
         ('[project]\nname = "p"\n[[tool.uv.index]]\nurl = \n', "line 4", "[tool.uv.index]"),
         ('[project]\n[project]\n', "line 2", "[project]"),
         ('name = = 5\n', "line 1", None),
+        ('[project]\nname = "p\n\n[tool.ruff]\nline-length = 9\n', "line 2", "[project]"),
         ('[project]\n\n[tool.toft\nkind = "script"\n', "line 3", "[tool.toft]"),
         ('[project]\nx = [\n  [77],\n  y\n]\n', "line 4", "[project]"),
         ('[project]\ndependencies = [\n  "requests",\n', "end", "[project]"),

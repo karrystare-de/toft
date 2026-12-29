@@ -552,6 +552,15 @@ def _refuse_commands(
         git, root, env, *given, "config", "--list", "--null", "--includes", "--show-scope"
     )
     if listed is None or git_output(git, root, env, *given, "rev-parse", "--git-dir") is None:
+        if submodule is None and folder.parent.name == "worktrees" and not folder.is_dir():
+            raise HandlerError(
+                ErrorCategory.EXTERNAL,
+                "GIT_FAILED",
+                f"{scope} is a git worktree, and its repository is not where it was",
+                "In the repository's folder, wherever it is now, run: git worktree repair (with "
+                "this project's folder after it, if that was moved too: "
+                f"toft storage show {scope} gives it).",
+            )
         raise HandlerError(
             ErrorCategory.EXTERNAL,
             "GIT_FAILED",
