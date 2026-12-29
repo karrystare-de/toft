@@ -988,7 +988,7 @@ Names, `--rev` and the variables of `--var` complete on Tab, and every command t
 **Dates as words.** A daily run needs no date typed by hand: a date may be a word, as a variable's or a
 bind's value in the document, as the value a run gives (`--var 'since=@yesterday'`,
 `p.run(since="@yesterday")`, or typed in the console), and so in a preset. A document that you write
-yourself says `"schema_version": 2` for them (below); `toft.pipeline(...)` does so by itself.
+yourself says `"schema_version": 2` for them (below); `toft.pipeline.Pipeline(...)` does so by itself.
 
 | Word | The day it is |
 |---|---|

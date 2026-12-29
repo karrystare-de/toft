@@ -59,7 +59,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `name` | `<module>.<operation>`, stable once it is out: `hello.greet`. |
 | `module` | The module it belongs to: the first part of `name`. |
 | `params_cls` | Its keyword-only `Params` (see `toft.core.params`). The base `Params` takes none. `LateParams(read)` for params that are slow to load (a kit's script holds them): they are read when the operation is described, planned or run, never when it is registered or listed. |
-| `safety_tier` | `S0` reads only; `S1` changes something; `S2` changes something for good. |
+| `safety_tier` | `S0` reads only; `S1` and `S2` change something, and an archived tenant refuses both. The console asks twice before it runs one of `S2`: `backup.restore`, `runtimes.remove`, `storage.command`. The tier doesn't say whether something is deleted for good: `deletes_for_good` does (below), and `docs.gc` is `S1`. |
 | `runs_in` | `"main"` (the default) or `"runtime"`, for anything that touches a driver or a remote system. A runtime operation may also have a `plan()` hook (see "Planning a runtime call"). |
 | `planned_in_main` | `True`, for an operation in main whose params say which calls it makes (a pipeline's run): main plans the call first, and its handler then makes the calls its plan named and no other. See "A call main plans for itself". Default `False`. |
 | `may_be_job` | With `planned_in_main`: `True` when a call of it may need a runtime, which its plan says (`planner.as_job()`). Such a call is a job; any other runs in main. Default `False`. |
