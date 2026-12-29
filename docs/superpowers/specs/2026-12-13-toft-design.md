@@ -652,7 +652,8 @@ TOFT_HOME/
   (`core.paths.folder_closed`). A catalog says it, the tenant list, and the Dispatcher of an error
   that no handler expected; storage's doctor of each scope. Before, `today` and `doctor` ended in a
   traceback, and other commands called it a bug in toft or a full disk. Windows does not tell whose
-  a closed folder is, so there the words don't either.
+  a closed folder is, so there the words don't either. A path outside toft in such a folder is
+  `FOLDER_CLOSED` as the Dispatcher takes it (`OutsidePath.bound`), so no operation calls it missing.
 - A keyring entry is service `toft/<tenant>`, user the profile's id (see "Settled when it
   was built (Task 17a)").
 - Git holds fresh source only. State lives under `TOFT_HOME`, never in the repository.
@@ -1523,7 +1524,19 @@ to one tenant, an environment, and the jobs it started.
   `TOFT_TENANT`, so the console's tenant switcher keeps working. They keep using
   main's environment (the checkout's `.venv` from `uv sync`); runtimes never use it.
   `run.sh -- COMMAND` runs any other toft command with that home, so the first tenant of a new
-  folder can be made in it; the console's first-run hints name it *(ticket 46)*.
+  folder can be made in it; the console's first-run hints name it *(ticket 46)*. `run.bat` hands
+  the words of COMMAND on as they were typed (`key=value`, `a,b`, `""`), and when a double click
+  started it and it failed, its window waits for a key *(2026-12-29, ticket 99)*.
+- **How a command ends in a terminal** *(2026-12-29, ticket 99)*, in one place, `toft.__main__`:
+  - Ctrl-C is `interrupted` and exit code 130 from the first moment, also while toft is still being
+    read. Python gives another code when the press came in a text that it ran as code, as each
+    dataclass is made of one, even if the press was caught: that is taken back.
+  - A pipe that nobody reads any more (`toft ... | head -1`) ends it without a word, with the exit
+    code of the call.
+  - A pipe on Windows gets the console's code page, which `more`, `findstr` and PowerShell read it
+    in, not Python's choice, the system's. A file keeps that one, and PYTHONUTF8 or
+    PYTHONIOENCODING is obeyed.
+  - `-` for a secret or a text is refused in a console that nobody sees (`NOBODY_TO_ASK`).
 
 ## Storage
 
@@ -2203,6 +2216,9 @@ after it.
 - **Cancel *(owner)*.** `runs.cancel(run_id)` stops a running job (its worker is told to stop,
   then ended, and gone when the cancel is done) and records it as `cancelled`, as Ctrl-C does. What its worker wrote is kept as
   its log, though its kernel is gone. The console's Runs and jobs screen has the button.
+  Code in C can lose that one press and tell nobody (see the accepted gaps of Ctrl-C), and nobody is
+  there to press again: so the worker is interrupted again after 2 s, unless the call is on its way
+  out by then *(2026-12-29, ticket 99)*.
   A call that runs in main and waits for a program, a project's tests say, can be cancelled too, from
   another session of its own process, as the console's are: the program ends, with what it started,
   and the call fails with `CALL_CANCELLED` *(call, ticket 50)*. A cancel holds for the whole call, so

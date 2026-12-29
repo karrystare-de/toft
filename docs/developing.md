@@ -123,6 +123,10 @@ Look for the cause before you refresh the times or add a part:
 - The estimates are rough, and tests get slower, so in time the parts drift apart: refresh the
   times when the same part is the slowest run after run, or many test files are new.
 
+Each part names at the end of its log what it skipped, and why (`SKIPPED [6] ...`). Look there after
+you wrote a skip: a rule that no runner can test, for want of a volume with 8.3 names or of an
+account that is no administrator, is green everywhere and held nowhere.
+
 Each part says how long its files took, the slowest first, at the end of its log ("Time of each
 test file"). To refresh the stored times from what CI's last five green runs on `main` took, run
 this and commit `tests/durations.json`:
