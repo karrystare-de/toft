@@ -9427,7 +9427,8 @@ criteria come from this text and its mockup.
   A form that is opened in two ways is two forms: "Re-run" and "Change and run again" have each what was typed there
   before, and "Start over" what the run had. No sentence over kept words says that they are the run's, the
   preset's or the file's own. Files that the server refuses have their titles, the source and the tags again once
-  they are given again, one by one or together, by a path or picked: the name and the size tell which it is. Those
+  they are given again, one by one or together, by a path or picked: the name and the size tell which it is. The source and
+  the tags were typed for all of them, so they stay until the last one is given *(2026-12-30, ticket 99)*. Those
   never go by themselves into a form that has other files in it: they wait beside it, until its reader puts them in.
   What was picked is called by its name of now. A form speaks of something hidden only when something was typed
   hidden; of what run history does not keep it says that, on a preset's page too. Closing the
