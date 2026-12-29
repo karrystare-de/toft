@@ -19,6 +19,11 @@ class TypedLine:
     quote: str  # the one it is in: `'`, `"` or none
     kept: int  # how much of the last word stays: what is typed after it is replaced
 
+    def takes(self, name: str) -> bool:
+        """Whether `name` can take the place of the last part: an id that is offered by the start of
+        a title can't, where bash cut the word."""
+        return not self.kept or name.startswith(self.words[-1])
+
     def goes_on(self, name: str) -> str:
         """`name`, which begins with the last word, as what takes the place of its last part."""
         rest = name[self.kept :]

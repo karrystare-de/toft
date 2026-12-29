@@ -141,22 +141,23 @@ def _told(cat: RunCatalog, found: Sequence[tuple[str, str]], tell: Sequence[str]
         row=LatestRow,
     )
     runs = cache(process_runs)
-    ended = last_to_end(rows, beginnings(cat, [row.id for row in rows]))
-    in_order = [(status_of(row, runs), row) for row in ended]
+    began = beginnings(cat, [row.id for row in rows])
+    in_order = [(status_of(row, runs), row) for row in last_to_end(rows, began)]
     in_order.sort(key=lambda one: one[0] != RUNNING)  # those that run come first
     newest: dict[str, Report] = {}
     for status, row in in_order:
         if row.value not in newest:
-            newest[row.value] = _run(row, status, tell)
+            newest[row.value] = _run(row, status, began[row.id].came, tell)
     return list(newest.values())
 
 
-def _run(row: LatestRow, status: str, tell: Sequence[str]) -> Report:
+def _run(row: LatestRow, status: str, came: int, tell: Sequence[str]) -> Report:
     result: Mapping[str, Any] = json.loads(row.result_json or "{}")
     report = result.get("report") or {}
     return {
         "value": row.value,
         "run_id": row.id,
+        "came": came,
         "operation": row.operation,
         "status": status,
         "started_at": row.started_at,

@@ -336,7 +336,7 @@ class QueryFetch(QueryHandler):
     @classmethod
     def runtime_call(cls, params: FetchParams, planner: Planner) -> tuple[str, dict[str, Any]]:
         """Db's call, for an explain, which refuses what `call` does."""
-        query = planner.ask("query.text", name=params.name, rev=params.rev)
+        query = planner.ask("query.text", name=params.name, rev=params.revision)
         refuse_another(query["name"], query["id"], params.id)
         profile = planner.ask("vault.resolve", name=params.profile)
         refuse_other_platform(query["name"], query["engine"], params.profile, profile["platform"])
@@ -362,7 +362,7 @@ class QueryFetch(QueryHandler):
         p, saved = request.params, self.saved
         name = saved.name(p.name)
         self.refuse_personal(name)
-        at = saved.at(name, p.rev)
+        at = saved.at(name, p.revision)
         refuse_another(name.shown, at.artifact.id, p.id)
         platform = self.context.dispatch("vault.resolve", name=p.profile).report["platform"]
         refuse_other_platform(name.shown, at.query.engine, p.profile, platform)

@@ -814,7 +814,11 @@ class FetchMany(_Verb):
     @classmethod
     def own_fields(cls) -> list[tuple[str, Any, Any]]:
         size = field(
-            default=None, metadata={"help": "Rows per batch (default: the module's fetch_size)."}
+            default=None,
+            metadata={
+                "help": "Rows per batch (default: the module's fetch_size).",
+                "only_how": True,
+            },
         )
         return [("size", int | None, size), _allow_classification_field(_NOT_HERE)]
 

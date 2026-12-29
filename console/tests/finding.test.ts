@@ -72,7 +72,7 @@ it('a line of a run’s log, which the server finds and the page marks', async (
   const run = '/api/levels/acme/runs/R'
   const part = (log: string, start: number, end: number) => ({ run_id: 'R', live: false, log, start, end, size: 30, warnings: [] })
   const page = await open('/l/acme/runs/R', {
-    [run]: { ...row('R'), params: {}, result: null, artifacts: [], children: [], warnings: [], asks_for: [] },
+    [run]: { ...row('R'), params: {}, result: null, artifacts: [], children: [], warnings: [], asks_for: [], dates: [] },
     [`${run}/log`]: ({ query }: Asked) => (query.after === '4' ? part(`${SAID}\n`, 4, 30) : query.before ? part('kho\n', 0, 4) : part(`kho\n${SAID}\n`, 0, 30)),
     [`POST ${run}/log/find`]: { live: false, size: 30, found: { at: 4, end: 30, line: 2, lines: 2 }, reached: 30, done: false, warnings: [] },
   })

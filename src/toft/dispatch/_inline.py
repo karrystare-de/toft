@@ -142,7 +142,7 @@ class InlineExecutor:
         if message.done:
             return dataclasses.replace(self._finish(ticket, run), value=first)
         self._cursors[ticket.run_id] = _InlineCursor(ticket, run, temp)
-        return Outcome(value=first, cursor=ticket.run_id)
+        return Outcome(report=message.report, value=first, cursor=ticket.run_id)
 
     def _serve(self, cursor_id: str, request: BatchRequest) -> Outcome:
         """One request to an open cursor, read as a worker reads it."""

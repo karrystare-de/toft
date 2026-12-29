@@ -774,7 +774,9 @@ again = toft.pipeline.load("big_orders")  # in another notebook, or with rev=1
 - **`p.run()` runs a saved revision, never a draft.** After a change it is refused until
   `p.save()`. `p.dry_run()` takes the draft as it is. It runs the revision `p` was saved or
   loaded as, whatever was saved since, and when the name is another pipeline's by now it is
-  refused (`PIPELINE_RENAMED`).
+  refused (`PIPELINE_RENAMED`). In a script those are `seen=3` and `id=ID`. `toft runs rerun` leaves
+  `seen` out and runs the latest one; `rev=3` asks for that revision, then too. It keeps the id, so it never runs
+  another pipeline that has the name by now.
 - **`print(p)`** shows its steps, each with its args and what it takes:
   `s2: filter(expr="amount > 5") <- s1`. A notebook shows the same as a table when `p`, or a chain, is
   the last line of a cell. An ellipsis stands for what a bind, a `var` or a rule holds, for the body that
@@ -1010,8 +1012,9 @@ yourself says `"schema_version": 2` for them (below); `toft.pipeline.Pipeline(..
   count from it. A run that has neither says that it did nothing (`DAY_NOT_USED`).
 - **The path of a `file` step takes `{date}`,** the day of the run: `path="in/orders_{date}.csv"`. It
   is the day that `@today` is. `{time}` and `{run_id}` are refused there: no file that is read has them
-  in its name. For a name with these very letters, write two braces: `{{date}}`. In the `to_dir` and `to_name` of an operation that writes a file, `{date}` is the day
-  that operation was planned.
+  in its name. For a name with these very letters, write two braces: `{{date}}`. In the `to_dir` and
+  `to_name` of an operation that writes a file, `{date}` is the day that its own date words count from,
+  or the day it was called.
 - **The console says above Run what each is** ("`@yesterday` is 24 Dec"), asks again while the form is
   open, and starts nothing when it is another day by the time you press, nor before a day stood there.
 - **In quotes on the command line:** a bare `@` is PowerShell's own. Capitals and blanks do not matter

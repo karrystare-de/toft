@@ -34,7 +34,7 @@ from toft.core.config import (
     type_text,
     union_members,
 )
-from toft.core.days import TODAY, date_word
+from toft.core.days import IN_PATH, TODAY, date_word, run_day
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.paths import home_hidden
 from toft.core.redact import REDACTED, is_secret_name, redact
@@ -83,7 +83,9 @@ class Params:
     field that has the day such words count from, which a call with a word that is given none gets,
     `on_day`), day_always (of that field: a call without a word gets it too, as what it names may
     have some: a pipeline's document; its handler says when none had, `Planner.day_unused`),
-    complete (what the shell completes: "profile", "scope", "operation"), internal (child dispatch
+    complete (what the shell completes: "profile", "scope", "operation"), offers (beside complete:
+    the type that has only those the call can take, as the documents in the trash are what one that
+    brings a document back takes), internal (child dispatch
     only), positional, ask (the CLI asks for the optional field in a terminal when it is not given,
     hidden when it is secret; Enter leaves it out), confirm (a terminal asks for the value twice and
     compares, as for a passphrase whose typo can't be undone), names_only (a mapping whose names run
@@ -108,7 +110,16 @@ class Params:
     asked_by: the read that says what a terminal asks for the field, by what is typed already
     (`AskedBy`: a new profile's settings, by its platform).
     revision_of names the field whose thing this one gives a revision of (`rev` of `name`), or
-    another mark that only one level's has (its id), and
+    another mark that only one level's has, and is_id, beside it, that this one is the thing's id:
+    it says which one is meant, whatever that is called by now, and never gets old. So a call made
+    again keeps it, and is refused when another thing has the name; and two calls are of the same
+    thing when they have the same one, and of two when they have two (`toft.core.kept.id_of`).
+    as_seen marks one that says only what its caller saw, so that nothing else runs in its place
+    (a pipeline's latest revision): it is no part of what was asked for, so the same call may have
+    another one the next time, and a call made again has none (`toft.core.kept`). Not one that a
+    change is refused by: made again, it would undo what came in between. only_how marks one that
+    says only how the caller is given what it asked for (how many rows at a time): with another one
+    it is the same call, and one made again keeps it. And
     lookups says that a text in the field may read a lookup, as `{{lookup:NAME}}`, and makes that
     the call makes the thing it names when there is none (a lake table that rows are written to):
     with `complete`, they say what a call names (`toft.dispatch.given_names`).
@@ -189,12 +200,19 @@ class FieldInfo:
     revision_of: str | None = None  # the field whose thing it gives a revision or the id of
     lookups: bool = False  # a text in it may read a lookup, as `{{lookup:NAME}}`
     makes: bool = False  # the call makes what it names, when there is none
+    # which of them are listed for it, when the call can't take each: those in the trash, say
+    offers: str | None = None
     asked_by: AskedBy | None = None
 
     @property
     def cli_name(self) -> str:
         """What the CLI calls it, before it is spelled as a flag: `as_` is a Python keyword."""
         return self.flag or self.name.rstrip("_")
+
+    @property
+    def listed(self) -> str | None:
+        """The type whose names a terminal, Tab and a form list for it."""
+        return self.offers or self.complete
 
 
 def describe(cls: type[Params]) -> list[FieldInfo]:
@@ -234,6 +252,7 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 revision_of=f.metadata.get("revision_of"),
                 lookups=bool(f.metadata.get("lookups")),
                 makes=bool(f.metadata.get("makes")),
+                offers=f.metadata.get("offers"),
                 asked_by=f.metadata.get("asked_by"),
             )
         )
@@ -529,12 +548,17 @@ def cli_value(value: str | Sequence[Any], annotation: Any) -> Any:
 
 def cli_mismatch(text: str, annotation: Any) -> str | None:
     """None when CLI text is a value of `annotation`, else what was expected
-    (`expected int`) or that it is nested too deep: a terminal asks again."""
+    (`expected int`) or that it is nested too deep: a terminal asks again, whose reader may never
+    have seen Python's word for a mapping."""
     try:
         value = as_declared(_taken(text, annotation, from_cli=True), annotation)
     except _TooDeep:
         return _TOO_DEEP
-    return None if matches_type(value, annotation) else f"expected {type_text(annotation)}"
+    if matches_type(value, annotation):
+        return None
+    if pairs_type(annotation) is not None and _pairs([text]) is None:
+        return "expected KEY=VALUE, such as host=db1, or one JSON object"
+    return f"expected {type_text(annotation)}"
 
 
 def _cli_hint(field: dataclasses.Field[Any], annotation: Any, given: Any) -> str:
@@ -797,7 +821,8 @@ def on_day[P: Params](params: P, day: date) -> tuple[P, frozenset[str]]:
     when they say none or `@today`; and the names of the fields that have it from here. The
     Dispatcher does so before anything else is done for a call, so all of it has one day, and run
     history keeps that day with the words. A call without a date word gets none, as nothing in it
-    counts from a day: made again tomorrow it is the same call."""
+    counts from a day: made again tomorrow it is the same call. But for one whose file is named by
+    the day (`named_by_day`): made again, it makes the file of the day that it was of."""
     given = {name: getattr(params, name) for name in day_fields(type(params)).values()}
     said = {n for n, v in given.items() if v is None or (type(v) is str and date_word(v) == TODAY)}
     counted = said - _without_words(params)
@@ -807,8 +832,16 @@ def on_day[P: Params](params: P, day: date) -> tuple[P, frozenset[str]]:
     return dataclasses.replace(params, **days), frozenset(counted)
 
 
+def day_of_call(params: Params) -> date | None:
+    """The day that a call with `params` counts from, once `on_day` was asked; None when nothing in
+    it counts from one."""
+    given = (getattr(params, name) for name in day_fields(type(params)).values())
+    return next((run_day(day) for day in given if day is not None), None)
+
+
 def unused_days(params: Params) -> list[str]:
-    """The days that `params` give and that change nothing, as no value of theirs is a date word."""
+    """The days that `params` give and that change nothing, as no value of theirs is a date word and
+    no file is named by the day."""
     idle = _without_words(params)
     return [name for name in sorted(idle) if getattr(params, name) is not None]
 
@@ -816,10 +849,20 @@ def unused_days(params: Params) -> list[str]:
 def _without_words(params: Params) -> set[str]:
     """The fields for a day that nothing in `params` counts from. What a call names may have date
     words of its own, as a pipeline's document has: then the field says so (`day_always`)."""
+    if named_by_day(params):
+        return set()
     always = {f.name for f in dataclasses.fields(params) if f.metadata.get("day_always")}
     days = day_fields(type(params))
     used = {day for name, day in days.items() if has_date_word(getattr(params, name))}
     return set(days.values()) - used - always
+
+
+def named_by_day(params: Params | Mapping[str, Any]) -> list[str]:
+    """Which of the names of a file and its folder that `params` give, or those that history kept of
+    a call, have its day in them (`toft.dispatch.files.named_at`)."""
+    given = params if isinstance(params, Mapping) else vars(params)
+    names = {name: given.get(name) for name in ("to_dir", "to_name")}
+    return [name for name, one in names.items() if isinstance(one, str) and IN_PATH in one]
 
 
 def has_date_word(value: Any) -> bool:

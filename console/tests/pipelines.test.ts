@@ -691,7 +691,7 @@ describe('running it', () => {
     await page.fill('since', '2026-12-01')
     const visited = history.length
     await page.press('Ctrl+Enter')
-    expect(starts(page)).toEqual([{ name: 'by_region', id: REGIONS.id, rev: '2', vars: ['since=2026-12-01'] }])
+    expect(starts(page)).toEqual([{ name: 'by_region', id: REGIONS.id, seen: '2', vars: ['since=2026-12-01'] }])
     expect(page.all('dialog')).toEqual([])
     expect(notice.value?.text).toContain('Started a run of by_region.')
     expect(location.search).toBe('?run=NEW')
@@ -746,7 +746,7 @@ describe('running it', () => {
     expect(fieldsOf(page)).toEqual(['rows'])
     await later(500)
     await page.press('Ctrl+Enter')
-    expect(starts(page)).toEqual([expect.objectContaining({ vars: ['rows=7'], rows: '50' }), { name: 'by_region', id: REGIONS.id, rev: '2', vars: ['rows=7'] }])
+    expect(starts(page)).toEqual([expect.objectContaining({ vars: ['rows=7'], rows: '50' }), { name: 'by_region', id: REGIONS.id, seen: '2', vars: ['rows=7'] }])
   })
   it('has a field of its own for a variable, whatever the variable is called', async () => {
     const [low] = REGIONS.variables
@@ -764,7 +764,7 @@ describe('running it', () => {
       }
       await page.press('Ctrl+Enter')
       const started = starts(page).at(-1)
-      expect(started).toEqual({ name: 'by_region', id: REGIONS.id, rev: '2', ...own, vars: CALLED.map((name) => `${name}="of ${name}"`) })
+      expect(started).toEqual({ name: 'by_region', id: REGIONS.id, seen: '2', ...own, vars: CALLED.map((name) => `${name}="of ${name}"`) })
       // what the server says of a param of the call is not of the variable that is called the same
       expect(page.all('dialog .param.wrong')).toEqual([])
       expect(page.the('dialog .error', 'of the call')).toBeTruthy()
@@ -833,7 +833,7 @@ describe('running it', () => {
     expect(fieldsOf(page)).toEqual(['rows'])
     await page.fill('rows', '500')
     await page.press('Ctrl+Enter')
-    expect(starts(page)).toEqual([{ name: 'nightly', id: NIGHTLY.id, rev: '1', dry_run: true, rows: '500' }])
+    expect(starts(page)).toEqual([{ name: 'nightly', id: NIGHTLY.id, seen: '1', dry_run: true, rows: '500' }])
     expect(toldOf(page)).toContain('running')
     expect(page.of('/started/S1/left', 'POST')).toEqual([])
     page.answers[ANSWER] = said.dry.failed
@@ -1044,7 +1044,7 @@ describe('running it', () => {
       expect(fieldsOf(page)).toEqual(['since', 'top'])
       expect(page.all<HTMLInputElement>('dialog .param input').map(({ value }) => value)).toEqual(['2026-12-01', ''])
       await page.press('Ctrl+Enter')
-      expect(starts(page)).toEqual([{ name: 'by_region', id: REGIONS.id, rev: '3', vars: ['since=2026-12-01'] }])
+      expect(starts(page)).toEqual([{ name: 'by_region', id: REGIONS.id, seen: '3', vars: ['since=2026-12-01'] }])
     })
     it('and runs that, when nobody takes the new one', async () => {
       const page = await typedIn(rev3)
@@ -1073,7 +1073,7 @@ describe('running it', () => {
       expect(dialog(page)).toContain('Rev 2. Writes sales.by_region.')
       expect(page.all('dialog button').map(textOf).join()).not.toMatch(/Take rev/)
       await page.press('Ctrl+Enter')
-      expect(starts(page)).toEqual([{ name: 'by_region', id: REGIONS.id, rev: '2', vars: ['since=2026-12-01'] }])
+      expect(starts(page)).toEqual([{ name: 'by_region', id: REGIONS.id, seen: '2', vars: ['since=2026-12-01'] }])
       expect(dialog(page)).toContain('PIPELINE_RENAMED')
       expect(page.all<HTMLInputElement>('dialog .param input')[1]?.value).toBe('2026-12-01')
     })
@@ -1178,7 +1178,7 @@ describe('running it', () => {
     expect(rows()?.value).toBe('5000')
     await later(500)
     await page.press('Ctrl+Enter')
-    expect(starts(page)).toEqual([{ name: 'nightly', id: NIGHTLY.id, rev: '1', dry_run: true, rows: '5000' }])
+    expect(starts(page)).toEqual([{ name: 'nightly', id: NIGHTLY.id, seen: '1', dry_run: true, rows: '5000' }])
     close()
     // nor is it there the next time as if it was typed, when something else was
     const other = await show({ ...NIGHTLY, variables: REGIONS.variables.slice(0, 1) }, more, `?run=${id}`)

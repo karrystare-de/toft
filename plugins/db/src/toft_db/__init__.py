@@ -20,7 +20,12 @@ MODULE = ModuleSpec(
     connector_configs=dict(CONNECTORS),
     catalog=NamesCatalog,
     loads=tuple(f"toft_db.types.{name}" for name in CONNECTORS),
-    names={OBJECT: NameSource("db.object_names", key="objects", given=("profile",), typed="typed")},
+    names={
+        # nothing is said when it has none: it has the names that were read, and may lack some
+        OBJECT: NameSource(
+            "db.object_names", key="objects", given=("profile",), typed="typed", said=None
+        ),
+    },
 )
 
 __all__ = ["MODULE"]

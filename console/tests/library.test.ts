@@ -639,6 +639,84 @@ describe('adding files', () => {
       expect([title(page, 'a.pdf'), ...says(page)]).toEqual(['a.pdf', '', ''])
     })
 
+    it('is added under a title that toft may number once its reader has taken the typed one back', async () => {
+      const page = await show(without('a.pdf'))
+      await give(page, [file('a.pdf')], { titles: { 'a.pdf': 'Plan' } })
+      await drop(page, [file('a.pdf')])
+      await page.click(page.the('dialog button', 'Start over'))
+      await later(500)
+      await page.press('Ctrl+Enter')
+      await later(500)
+      const last = (path: string) => bodies(page, path).at(-1) as object
+      // a title that is given is refused when another file has it; one that is not, numbered
+      expect([last('/library/plan'), last('/library/send')]).toEqual([{ files: [expect.not.objectContaining({ title: expect.anything() })] }, expect.not.objectContaining({ title: expect.anything() })])
+    })
+
+    it('has what was typed for each while they are given again one by one', async () => {
+      const page = await show(without('a.pdf', 'b.pdf'))
+      await give(page, [file('a.pdf'), file('b.pdf')], { titles: { 'a.pdf': 'Plan', 'b.pdf': 'Slides' }, source: 'By mail' })
+      page.answers[`POST ${AT}/send`] = adding()[`POST ${AT}/send`] as object
+      await give(page, [file('b.pdf')], {})
+      expect(bodies(page, `${AT}/send`).at(-1)).toMatchObject({ name: 'b.pdf', title: 'Slides', source: 'By mail' })
+      await page.click(page.button('Add files'))
+      expect(form(page)).toContain('Give the files again')
+      await drop(page, [file('a.pdf')])
+      expect([title(page, 'a.pdf'), ...says(page)]).toEqual(['Plan', 'By mail', '']) // what was typed for all is for this one too
+      await later(500)
+      await page.press('Ctrl+Enter')
+      await later(20_000)
+      await page.click(page.button('Add files'))
+      expect(form(page)).not.toMatch(/Give the files again|still here/)
+    })
+
+    it('has the source and the tags that were typed for all, also where no title was, until the last is given', async () => {
+      const page = await show(without('a.pdf', 'b.pdf', 'c.pdf'))
+      await give(page, ['a.pdf', 'b.pdf', 'c.pdf'].map((name) => file(name)), { source: 'By mail', tags: 'lake' })
+      page.answers[`POST ${AT}/send`] = adding()[`POST ${AT}/send`] as object
+      for (const name of ['c.pdf', 'a.pdf']) await give(page, [file(name)], {})
+      await give(page, [file('b.pdf')], { source: 'From Minh' }) // the last one's own
+      expect(bodies(page, `${AT}/send`).slice(-3)).toEqual([['c.pdf', 'By mail'], ['a.pdf', 'By mail'], ['b.pdf', 'From Minh']].map(([name, source]) => expect.objectContaining({ name, source, tags: ['lake'] }) as object))
+      await page.click(page.button('Add files'))
+      expect(form(page)).not.toMatch(/Give the files again|still here/)
+      expect(asksToStay()).toBe(false)
+    })
+
+    it('has what was typed for each also when the one that was given again is refused once more', async () => {
+      const page = await show(without('a.pdf', 'b.pdf'))
+      await give(page, [file('a.pdf'), file('b.pdf')], { titles: { 'a.pdf': 'Plan', 'b.pdf': 'Slides' }, source: 'By mail' })
+      await give(page, [file('b.pdf')], {})
+      for (const [name, is] of [['b.pdf', 'Slides'], ['a.pdf', 'Plan'], ['b.pdf', 'Slides']] as const) {
+        await drop(page, [file(name)])
+        expect(title(page, name)).toBe(is)
+        await page.press('Escape')
+      }
+    })
+
+    it('keeps the title of a file when another of its name and its size is left out', async () => {
+      const page = await show(without('a.pdf'))
+      await drop(page, [file('a.pdf', 'text', 1), file('a.pdf', 'text', 2)])
+      const fields = () => page.all<HTMLInputElement>('.to-add input')
+      for (const [at, typed] of ['One', 'Two'].entries()) {
+        const field = fields()[at] as HTMLInputElement
+        field.value = typed
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      await page.click(page.all('.to-add button').find((one) => one.getAttribute('aria-label') === 'Leave out a.pdf') as HTMLElement)
+      expect(fields().map(({ value }) => value)).toEqual(['Two'])
+    })
+
+    it('is asked for where only titles were typed, and other files are in the form', async () => {
+      const page = await show(without('a.pdf'))
+      await give(page, [file('a.pdf')], { titles: { 'a.pdf': 'Plan' } })
+      await drop(page, [file('c.pdf')])
+      await page.click(page.the('dialog button', 'Put it in the form'))
+      expect(form(page)).toContain('Give the files again: what you typed for them is filled in then.')
+      expect(form(page)).not.toContain('Filled in as you left it')
+      await drop(page, [file('a.pdf')])
+      expect(title(page, 'a.pdf')).toBe('Plan')
+      expect(form(page)).toContain('Filled in as you left it.')
+    })
+
     it('has them also when others were added, whose titles are done with', async () => {
       const page = await show(without('b.pdf'))
       await give(page, [file('a.pdf'), file('b.pdf')], { titles: { 'a.pdf': 'Plan', 'b.pdf': 'Slides' }, source: 'By mail' })
@@ -882,6 +960,62 @@ describe('a file at a path', () => {
     await page.fill('or a path on this computer', '~/dba answers.pdf') // the server says which file that is
     await page.press('Enter')
     expect([`Title of ${said.looked.name}`, 'Source'].map((name) => (page.the('input', name) as HTMLInputElement).value)).toEqual(['Plan', 'By mail'])
+  })
+
+  it('has its title also when it is picked in place of that, and the other way round, by its name and its size', async () => {
+    const ended = started({ ended: true, errors: [{ code: 'DISK_FULL', message: 'the disk is full', hint: null }] })
+    const page = await take({ '/api/levels/acme/started/S': ended, [`POST ${AT}/send`]: refused(400, 'DISK_FULL', 'the disk is full', 'Free some.') })
+    const { name, bytes } = said.looked
+    const title = () => (page.the('input', `Title of ${name}`) as HTMLInputElement).value
+    const add = async () => {
+      await later(500)
+      await page.press('Ctrl+Enter')
+      await later(1000)
+      await page.press('Alt+N')
+    }
+    await page.fill(`Title of ${name}`, 'Plan')
+    await add()
+    await pick(page, file(name, 'x'.repeat(bytes + 1)))
+    expect(title()).toBe(name) // another one
+    await page.press('Escape')
+    await page.press('Alt+N')
+    await pick(page, file(name, 'x'.repeat(bytes)))
+    expect(title()).toBe('Plan')
+    await page.fill(`Title of ${name}`, 'Plan B')
+    await add()
+    await page.press('Alt+E')
+    await page.fill('or a path on this computer', PATH)
+    await page.press('Enter')
+    expect(title()).toBe('Plan B')
+    await page.click(page.the('dialog button', `Leave out ${name}`))
+    await pick(page, file(name, 'x'.repeat(bytes)))
+    expect(title()).toBe(name) // what was typed for it went with it
+  })
+
+  it('keeps its typed title when it is in the form twice, and one of the two is left out', async () => {
+    const ended = started({ ended: true, errors: [{ code: 'DISK_FULL', message: 'the disk is full', hint: null }] })
+    const page = await take({ '/api/levels/acme/started/S': ended })
+    const { name, bytes } = said.looked
+    const titles = () => page.all<HTMLInputElement>('.to-add input').map(({ value }) => value)
+    const leaveOut = () => page.click(page.all('.to-add button').find((one) => one.getAttribute('aria-label') === `Leave out ${name}`) as HTMLElement) // the first
+    await page.fill(`Title of ${name}`, 'Plan')
+    await later(500)
+    await page.press('Ctrl+Enter')
+    await later(1000)
+    await page.press('Alt+N')
+    await pick(page, file(name, 'x'.repeat(bytes)))
+    await page.press('Alt+E')
+    await page.fill('or a path on this computer', PATH)
+    await page.press('Enter')
+    expect(titles()).toEqual(['Plan', 'Plan'])
+    await leaveOut()
+    expect(titles()).toEqual(['Plan'])
+    await pick(page, file(name, 'x'.repeat(bytes)))
+    await leaveOut() // now the one at the path, by which the title is kept
+    expect(titles()).toEqual(['Plan'])
+    await leaveOut()
+    await pick(page, file(name, 'x'.repeat(bytes)))
+    expect(titles()).toEqual([name])
   })
 
   it('is moved when that is picked, which no Undo brings back', async () => {

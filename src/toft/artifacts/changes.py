@@ -210,6 +210,9 @@ class Untag(Change):
         row = self.changeable(levels, p.id).row
         drop = {t.casefold() for t in checked_tags(p.tags)}
         tags = [t for t in row.tags if t.casefold() not in drop]
+        if len(tags) == len(row.tags):
+            note = "it has none of these tags; nothing changed"
+            return {"id": row.id, "tags": tags, "note": note}
         change(self.catalog(levels), row, tags=tags)
         return {"id": row.id, "tags": tags}
 

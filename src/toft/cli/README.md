@@ -238,7 +238,14 @@ deletes for good.
 - each required param left out. A `Literal`'s choices and the known names of a field's
   `complete` type (`toft tenant show` lists the tenants) are numbered, a profile with its environment
   beside it (`2) erp (prod)`): type the number or
-  the value. A param that is a list takes several numbers, `1 3` or `1, 3`. A wrong answer is asked again.
+  the value. Only what the call can take is listed: `toft docs restore` lists what is in the trash,
+  `toft runs cancel` what runs, `toft work undo` the changes it still keeps, each with what
+  it did and to what (`work.create: Reply to Ana`): one whose thing was changed again since is refused, as
+  `CHANGED_SINCE`. When there is none,
+  the question says so (`there is no document in the trash here`). A param that is a list takes several numbers, `1 3` or `1, 3`, or several names with a
+  comma between: `red blue` is one name, as a name may have a space. A number that is the place of one and
+  the name of another (a query called `3`) is asked again, and says which is which: `3)` is always the
+  place. Between commas each goes by the same rule: `3), new` is the third and one called `new`. A KEY=VALUE param takes one pair, or a JSON object for several. A wrong answer is asked again.
   Enter leaves it out, and the operation says what is missing;
 - each optional field marked `ask`; Enter leaves it out;
 - what a value typed before it calls for (`asked_by`), or what there is now: `toft day seen` asks which of the
@@ -339,8 +346,11 @@ toft completion powershell | Out-String | Invoke-Expression   # in $PROFILE
 ```
 
 Tab completes command groups, operations, flags, a `Literal`'s choices and the known names
-of each field's `complete` type (`--tenant` offers the active tenants), and offers `@last`
-where it is filled. A module lists the names of a type with `ModuleSpec.names`
+of each field's `complete` type, or those of its `offers` type, when it has one: the ones that the call
+can take (`--tenant` offers the active tenants). What is put away is offered by its title, which the call
+takes (`toft docs restore Note<Tab>`), and by its id only where two have the title, or something else has it by
+now. An id is offered by the start of what it is of too, and PowerShell shows that beside it (`toft runs
+cancel <Tab>`). It offers `@last` where it is filled. A module lists the names of a type with `ModuleSpec.names`
 (`NameSource("tenant.list", key="tenants")`, see the dispatch README); completion dispatches
 that operation in a session that records no run and nothing of itself, and opens one only
 when a name list needs a tenant. A name list that cannot run (no tenant yet, say) offers no
@@ -358,7 +368,7 @@ A name with spaces or a character the shell reads (`$`, a quote, `#`) is written
 backslashes it needs, so `toft work show Rep<Tab>` gives toft the one title; a quote you began is
 kept in bash and zsh, and PowerShell gets a single-quoted name. Nothing in the line is run. bash cuts
 a word at each `:`, `=` and `@`, so its script hands toft the line, which answers with what takes the
-place of the last piece. After a name that a value follows (`since=`) there is no space, but in
+place of the last piece. PowerShell gets what an id is of after a tab. After a name that a value follows (`since=`) there is no space, but in
 bash 3.2, which macOS has: delete it there.
 
 Completion never prints a traceback: a bug is one line on stderr, `toft _complete:

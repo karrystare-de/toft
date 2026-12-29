@@ -14,7 +14,17 @@ from typing import Any
 import pytest
 
 from toft.core.config import Config
-from toft.core.kept import Why, holds_back, of_no_day, read_back, with_words
+from toft.core.kept import (
+    Kept,
+    Why,
+    dates_in,
+    holds_back,
+    id_of,
+    no_part,
+    of_no_day,
+    read_back,
+    with_words,
+)
 from toft.core.params import Params, parse, sanitize, secret_values
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import Outside, OutsidePath
@@ -153,6 +163,31 @@ def test_params_that_changed_since_are_told_apart():
     assert kept.params == {"name": "orders"}
 
 
+@dataclass(frozen=True, kw_only=True)
+class Shown(Params):
+    """A call that says what its caller saw of the thing it names."""
+
+    name: str
+    rev: int | None = None
+    seen: int | None = field(default=None, metadata={"as_seen": True})
+    size: int | None = field(default=None, metadata={"only_how": True})
+    id: str | None = field(default=None, metadata={"revision_of": "name", "is_id": True})
+
+
+def test_what_a_caller_saw_is_no_part_of_what_it_asked_for():
+    """So the call is another day's too, once what it saw then is there no more. The id says which
+    thing was meant, and does not get old: made again, the call is of that one or refused."""
+    kept = read_back(Shown, {"name": "orders", "rev": 1, "seen": 3, "id": "01ABC"})
+    assert kept == Kept(params={"name": "orders", "rev": 1, "id": "01ABC"}, added=("size",))
+    assert read_back(Shown, {"name": "orders", "rev": 1, "id": "01ABC"}) == kept
+    # how many rows come at a time was not asked for either, but it is kept: it never gets old
+    assert read_back(Shown, {"name": "orders", "size": 50}) == Kept(
+        params={"name": "orders", "size": 50}, added=("rev", "id")
+    )
+    assert no_part(Shown) == ("seen", "size") and no_part(Call) == ()
+    assert id_of(Shown) == ("id", "name") and id_of(Call) is None
+
+
 # -- date words ------------------------------------------------------------------------------------
 
 
@@ -227,6 +262,45 @@ def test_a_call_that_is_kept_for_another_day_has_none_of_its_own():
     assert of_no_day(Dated, dated(day="2026-12-20") | {"on": "2026-12-24"})["on"] is None
 
 
+def test_a_record_says_which_day_each_of_its_date_words_was():
+    record = dated(day=" @Yesterday", days=["@month", "@today-7"], other="S3CRET")
+    assert [one.to_dict() for one in dates_in(Dated, record | {"on": "2026-12-24"})] == [
+        {"name": "day", "word": "@yesterday", "day": "2026-12-23"},
+        {"name": "days", "word": "@month", "day": "2026-12-01"},
+        {"name": "days", "word": "@today-7", "day": "2026-12-17"},
+    ]
+
+
+def test_a_record_says_the_day_that_its_file_is_named_by():
+    @dataclass(frozen=True, kw_only=True)
+    class Written(Dated):
+        to_dir: str | None = None
+        to_name: str | None = None
+
+    record = dated() | {"to_dir": "in", "to_name": "o_{date}.csv", "on": "2026-12-24"}
+    assert [one.to_dict() for one in dates_in(Written, record)] == [
+        {"name": "to_name", "word": "{date}", "day": "2026-12-24"}
+    ]
+    assert dates_in(Written, record | {"on": None}) == []
+    assert of_no_day(Written, record)["on"] is None  # a preset's is named by the day of each run
+    assert "on" not in read_back(Written, record | {"on": None}).dropped
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"on": None},
+        {"on": "@today"},
+        {"on": "<str>"},
+        {"on": "1900-01-01"},
+        {"values": "<1 value>"},
+    ],
+)
+def test_a_record_that_does_not_have_the_day_says_none(more):
+    assert dates_in(Dated, dated(day="@yesterday") | {"on": "2026-12-24"} | more) == []
+    assert dates_in(Dated, {"truncated": True, "bytes": 70000}) == []
+
+
 @pytest.mark.parametrize("on", [{}, {"on": None}])
 def test_a_word_whose_day_was_not_kept_has_to_be_given_one(on):
     """Never today's by a guess: it was another day's rows."""
@@ -249,6 +323,11 @@ def test_a_word_whose_day_was_not_kept_has_to_be_given_one(on):
         ({"tags": ("a",)}, True),
         ({"settings": {"host": "db"}}, True),
         ({"rules": [{"type": "x", "values": [1]}]}, True),
+        ({"file": "orders.csv"}, True),  # of the folder it was typed in, which is not kept
+        ({"files": ("/data/a.csv", "b.csv")}, True),
+        ({"files": tuple(str(Path(one).absolute()) for one in ("/data/a", "/data/b"))}, False),
+        ({"file": str(Path("/data/orders.csv").absolute())}, False),
+        ({"near": "raw:orders.csv"}, False),
     ],
 )
 def test_a_record_says_whether_it_lacks_a_value_that_the_call_had(given, is_held_back):

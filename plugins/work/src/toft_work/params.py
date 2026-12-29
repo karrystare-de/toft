@@ -302,6 +302,7 @@ class UndoParams(Params):
             "change's report).",
             "positional": True,
             "complete": "run",
+            "offers": "work_change",
         }
     )
 

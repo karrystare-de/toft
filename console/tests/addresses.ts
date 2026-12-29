@@ -135,7 +135,7 @@ export const SAMPLES: Record<string, { at: string; typed?: Record<string, string
   'runs/:runId': {
     at: 'runs/A',
     answers: {
-      [`${RUNS}/A`]: { run_id: 'A', operation: 'x.y', status: 'running', job: true, params: {}, children: [], artifacts: [], asks_for: [] },
+      [`${RUNS}/A`]: { run_id: 'A', operation: 'x.y', status: 'running', job: true, params: {}, children: [], artifacts: [], asks_for: [], dates: [] },
       [`${RUNS}/A/log`]: { log: 'one\n', start: 5, end: 9, size: 9, live: true },
     },
   },

@@ -169,6 +169,9 @@ def test_a_description_that_somebody_changed_meanwhile_is_not_written_over(s):
     ok(s.dispatch("artifacts.describe", id=a, text="four", was=""))
 
 
+NOT_ITS = "it has none of these tags; nothing changed"
+
+
 def test_tag_untag_and_describe_are_open_to_everyone(s):
     a = reg(s, "q3")
     ok(s.dispatch("artifacts.tag", id=a, tags=["Finance, q4"]))  # a tag holding commas: several
@@ -177,7 +180,14 @@ def test_tag_untag_and_describe_are_open_to_everyone(s):
     got = ok(s.dispatch("artifacts.get", id=a))
     assert got["tags"] == ["Finance", "q4", "q5"] and got["description"] == "Quarterly numbers"
     ok(s.dispatch("artifacts.untag", id=a, tags=["finance"]))  # any case
-    assert ok(s.dispatch("artifacts.get", id=a))["tags"] == ["q4", "q5"]
+    left = ok(s.dispatch("artifacts.get", id=a))
+    assert left["tags"] == ["q4", "q5"]
+    took = s.dispatch("artifacts.untag", id=a, tags=["q4 q5"])  # one tag, and not of it
+    assert ok(took) == {"id": a, "tags": ["q4", "q5"], "note": NOT_ITS}
+    assert ok(s.dispatch("artifacts.get", id=a))["updated_at"] == left["updated_at"]
+    changes = ok(s.dispatch("artifacts.undoable"))["changes"]
+    assert took.run_id not in [one["run_id"] for one in changes]
+    assert "note" not in ok(s.dispatch("artifacts.untag", id=a, tags=["q5", "q9"]))
     ok(s.dispatch("artifacts.describe", id=a, text=""))
     assert ok(s.dispatch("artifacts.get", id=a))["description"] is None
     for bad in ([], [""], ["x" * 101], ["a\nb"]):

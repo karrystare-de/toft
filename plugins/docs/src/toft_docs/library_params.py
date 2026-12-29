@@ -13,6 +13,8 @@ from toft.core.scoped_paths import Outside, OutsidePath
 from toft_docs.params import LISTED
 
 LIBRARY_FILE = "library_file"  # the artifact type, and the `complete` type: the titles
+TRASHED_FILE = "trashed_library_file"  # those that are to be brought back, by their ids
+MISSING_FILE = "missing_library_file"  # and those whose file is gone
 SOURCE_MAX = 1000
 TITLE_HELP = "Its title: one line, that of no other library file here, but for one in the trash."
 SOURCE_HELP = "Where it came from: an address, a book, who sent it."
@@ -123,6 +125,7 @@ class LibraryAddParams(DetailsParams):
 
 @dataclass(frozen=True, kw_only=True)
 class LibraryPutBackParams(LibraryParams):
+    file: str = field(metadata=FILE | {"offers": MISSING_FILE})
     path: OutsidePath = field(
         metadata={
             "help": "The same file, outside toft: a copy, under any name. It stays where it is, "
@@ -243,6 +246,7 @@ class LibrarySourceParams(LibraryParams):
 
 @dataclass(frozen=True, kw_only=True)
 class LibraryRestoreParams(LibraryParams):
+    file: str = field(metadata=FILE | {"offers": TRASHED_FILE})
     as_: str | None = field(
         default=None,
         metadata={

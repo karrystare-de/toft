@@ -336,6 +336,13 @@ export const FURTHER: State[] = [
   { name: 'a calendar file that was looked at', address: WEEK, answers: SCHEDULED, go: async (page) => { await click(page, 'Import .ics…'); await page.fill('or a path on this computer', 'D:/invitation.ics'); await page.press('Enter'); await later(500) } },
   { name: 'a day that is none', address: WEEK, answers: { ...SCHEDULED, [`POST ${AT}/schedule/read`]: SCHEDULES.read.wrong }, go: async (page) => { await page.fill('Go to a day', 'x'); await page.press('Enter') } },
   { name: 'a tenant that is archived', address: '/l/acme/tenants/dunmore', answers: { '/api/tenants': { tenants: REAL.tenants.tenants.map((one, at) => (at ? one : { ...one, name: 'dunmore', status: 'archived', personal: false, colour: 'teal' })), next: REAL.tenants.next }, '/api/start': { ...REAL.start, levels: [...REAL.start.levels, level('dunmore', 4, 'teal', { status: 'archived' })] } }, go: () => undefined },
+  {
+    name: 'another title for a document', address: DOC_AT, answers: oneDocument(),
+    async go(page) {
+      await page.click(page.the('main button', 'More'))
+      await page.click(page.the('.menu button', 'Rename'))
+    },
+  },
   { name: 'the archived tenants under More', address: '/l/acme/runs', answers: { '/api/start': REAL.start }, go: (page) => page.click(page.the('header button', 'More')) },
   { name: 'every tenant archived', address: '/l/personal/runs', answers: { '/api/start': { ...START, levels: [...START.levels.slice(0, 1), ...[2, 3, 4, 5, 6, 7, 8, 9].map((at) => level(`t${at}`, at, 'teal', { status: 'archived' }))] } }, go: () => undefined },
   { name: 'the colours of a tenant', address: '/l/acme/tenants', answers: { '/api/tenants': REAL.tenants }, go: (page) => page.click(page.the('button', 'Colour of acme')) },

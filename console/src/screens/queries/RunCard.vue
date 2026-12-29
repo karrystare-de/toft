@@ -99,7 +99,7 @@ async function run(): Promise<void> {
       {{ visible(profile.name) }} has no secret. If it needs one: <TypedCommand :command="`--tenant ${level} vault edit ${profile.name} --secret -`" />.
     </p>
     <p class="muted small">
-      <template v-if="binds.length">The values reach only the database, and stay on this page until you reload it: no run, error or log keeps them. </template>
+      <template v-if="binds.length">The values reach only the database, and stay on this page until you reload it: no run, error or log keeps them, but for a date word such as <code>@yesterday</code>, which the run keeps with the day it was. </template>
       <template v-if="edited">The text runs as it is, saved or not, and Runs and jobs keeps it with the run: put values in binds, which are not kept.</template>
       <template v-else>Only what reads runs: the database refuses the rest.</template>
     </p>

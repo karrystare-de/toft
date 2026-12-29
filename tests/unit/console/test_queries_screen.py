@@ -22,7 +22,7 @@ from toft.core.tenant import toft_home
 from toft.runtimes import explain
 from toft.runtimes.ensure import Foreseen
 from toft.session import Session
-from toft.testing import add_profile, inline_session
+from toft.testing import add_profile, inline_session, ok
 
 from .conftest import Browser, failed, make_tenants, over_own_sessions
 from .test_backups_screen import PASSPHRASE, back_up, call
@@ -56,10 +56,10 @@ def test_the_library_is_read_with_recording_off(start):
     assert said["tags"] == [{"tag": "x", "queries": 2}, {"tag": "y", "queries": 1}]
 
 
-def ran(value: str, run_id: str, status: str = "success") -> dict[str, Any]:
+def ran(value: str, run_id: str, status: str = "success", came: int = 0) -> dict[str, Any]:
     return {"value": value, "run_id": run_id, "operation": "query.fetch_many", "status": status,
             "started_at": "2026-12-22T09:00:00+00:00", "opened_by": "console",
-            "parent_operation": None}  # fmt: skip
+            "parent_operation": None, "came": came}  # fmt: skip
 
 
 def test_the_last_run_of_a_query_is_the_newest_that_has_its_id_or_only_its_name(start):
@@ -70,9 +70,10 @@ def test_the_last_run_of_a_query_is_the_newest_that_has_its_id_or_only_its_name(
     answers = {
         "query.list": {"queries": listed},
         "runs.latest": {
-            "latest": [ran("Q2-a", "R1"), ran("Q2-b", "R3")],
-            "by_param": [
-                ran("a", "R2", "cancelled"), ran("b", "R2"), ran("c", "P9"), ran("d", "R9"),
+            "latest": [ran("Q2-a", "R3", came=1), ran("Q2-b", "R1", came=3)],
+            "by_param": [  # an id has the time in front, and the clock may have been put back
+                ran("a", "R2", "cancelled", came=2), ran("b", "R2", came=2),
+                ran("c", "P9", came=4), ran("d", "R9", came=5),
             ],
             "since": "2026-12-01T00:00:00+00:00",
         },
@@ -81,7 +82,7 @@ def test_the_last_run_of_a_query_is_the_newest_that_has_its_id_or_only_its_name(
     said = up.browser.get(ACME + "queries/last").json()
     assert {how for how, *_ in up.calls} == {"read"}
     found = {query: (run["run_id"], run["status"]) for query, run in said["last"].items()}
-    assert found == {"Q2-a": ("R2", "cancelled"), "Q2-b": ("R3", "success")}
+    assert found == {"Q2-a": ("R2", "cancelled"), "Q2-b": ("R1", "success")}
     assert said["since"] == "2026-12-01T00:00:00+00:00"
 
 
@@ -386,6 +387,15 @@ def test_the_rows_of_a_query_come_batch_by_batch_to_the_last_digit(page):
     assert page.post(f"{ACME}cursors/{cursor}/next", {"after": 1}).status == 200
     now = when(page, cursor, "ended", have=1)
     assert (now["rows"], now["how"], len(now["batch"]["rows"])) == (300, "done", 100)
+
+
+def test_the_first_rows_say_which_day_a_date_word_is(page):
+    save(page, sql=ORDERS.replace("WHERE", "WHERE :day IS NOT NULL AND"))
+    cursor = run(page, values=[*EU, ["day", "text", "@yesterday"]], size=200)["started"]
+    now = when(page, cursor, "open")
+    assert [(one["name"], one["word"]) for one in now["dates"]] == [("day", "@yesterday")]
+    assert page.post(f"{ACME}cursors/{cursor}/next", {"after": 1}).status == 200
+    assert when(page, cursor, "ended", have=1)["dates"] == now["dates"]
 
 
 def test_the_library_says_how_the_last_run_of_a_query_went(page):
@@ -786,6 +796,26 @@ def test_a_name_that_is_another_query_s_by_now_runs_nothing_of_it(page):
     begun = page.post(ACME + "query/orders/rows", body).json()["started"]
     now = when(page, begun, "ended")
     assert (now["how"], now["error"]["code"]) == ("failed", "QUERY_REPLACED")
+
+
+def test_a_run_of_the_latest_text_is_the_same_call_once_it_was_mended(page):
+    """The page says which one it shows (`seen`): that runs, and is no part of what was asked."""
+    id_ = save(page, sql="SELECT nothing FROM orders").json()["id"]
+    body = {"profile": "local", "size": 50, "binds": [], "of": id_}
+    bad = when(
+        page,
+        page.post(f"{ACME}query/orders/rows", {**body, "once": "1", "seen": 1}).json()["started"],
+        "ended",
+    )
+    assert bad["how"] == "failed"
+    save(page, sql="SELECT 1 AS id", after=1, of=id_)
+    old = page.post(f"{ACME}query/orders/rows", {**body, "once": "2", "seen": 1}).json()["started"]
+    assert when(page, old, "ended")["how"] == "failed"  # what it showed ran, and no other
+    good = page.post(f"{ACME}query/orders/rows", {**body, "once": "3", "seen": 2}).json()["started"]
+    assert when(page, good, "ended")["how"] == "done"
+    with inline_session("acme") as s:
+        said = ok(s.read("runs.failures", since="2020-01-01T00:00:00+00:00")).report["failures"]
+        assert len(said) == 4 and all(one["ran_well"] for one in said)  # two of each press
 
 
 def test_too_many_cursors_say_how_to_go_on(page, monkeypatch):

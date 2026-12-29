@@ -26,9 +26,9 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from toft.contracts import Issue
 from toft.core.classification import Classification
-from toft.core.days import DATE_NAMES, DATES, Dated
+from toft.core.days import DATE_NAMES, DATES, IN_PATH, Dated
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.params import Params
+from toft.core.params import Params, named_by_day
 from toft.core.shell import word
 from toft.core.sql_text import SQLITE
 from toft.dispatch import (
@@ -298,6 +298,7 @@ class DbFetch(FetchHandler):
     source_cls = SourceParams
     tables = {"dates": DATES}
     result_names = DATE_NAMES
+    reports_at_once = True
 
     def __init__(self) -> None:
         super().__init__()
@@ -447,6 +448,8 @@ class Download(Handler):
 
     def on_handle(self, request: Request) -> Outcome:
         p, dates = with_days(request.params)
+        if p.today is not None:
+            dates += [Dated(name, IN_PATH, p.today) for name in named_by_day(p)]
         days = told_days(self.context, dates)
         files = downloads.planned_files(p)
         if p.dry_run:  # main checked the scope, the folder and every name: nothing is read

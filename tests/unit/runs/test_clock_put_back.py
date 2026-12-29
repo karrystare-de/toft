@@ -12,6 +12,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from toft.core.ages import stamp
+from toft.dispatch.needed_runs import last_texts
+from toft.runs import handlers
 from toft.runs import latest as latest_module
 from toft.session import Session
 
@@ -152,6 +154,30 @@ def test_a_failure_is_mended_by_the_good_run_after_it(s, home, ahead):
         one["run_id"]: one["ran_well"] for one in ok(s.read("runs.failures", **since))["failures"]
     }
     assert told[failed] is not None
+
+
+def test_who_picks_the_newer_of_two_values_runs_is_told_which_came_in_later(s, ahead):
+    """One that a report kept, and one of a run that failed: a query's, by its id and its name."""
+    s.dispatch("probe.ok", text="a")
+    ahead()
+    s.dispatch("probe.fail", text="a")
+    told = ok(
+        s.read("runs.latest", operations=["probe.ok", "probe.fail"], key="text", param="text")
+    )
+    ((good,), (bad,)) = told["latest"], told["by_param"]
+    assert good["run_id"] > bad["run_id"] and good["came"] < bad["came"]
+    assert last_texts({"by_param": [good, bad]}) == [bad, good]
+
+
+def test_what_can_be_cancelled_is_offered_the_newest_first(s, home, ahead, monkeypatch):
+    first = s.dispatch("probe.ok", text="a").run_id
+    (first,) = ahead()
+    last = s.dispatch("probe.ok", text="b").run_id
+    with closing(sqlite3.connect(home / "tenants/acme/catalogs/runs.sqlite")) as con, con:
+        con.execute("UPDATE runs SET status = 'running', finished_at = NULL")
+    monkeypatch.setattr(handlers, "running_job", lambda context, row: row)
+    offered = ok(s.read("runs.cancellable"))["runs"]
+    assert [run["run_id"] for run in offered] == [last, first]
 
 
 def test_the_last_run_of_a_preset_is_the_one_that_came_in_last(s, reader, ahead):

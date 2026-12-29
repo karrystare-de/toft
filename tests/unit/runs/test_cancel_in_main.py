@@ -107,6 +107,8 @@ def running(operation: str = "main.program") -> Iterator[tuple[Session, str, lis
 def test_the_program_ends_and_the_run_is_recorded_cancelled(operation):
     with running(operation) as (other, run_id, ended):
         assert show(other, run_id)["can_cancel"] is True
+        offered = ok(other.read("runs.cancellable"))["runs"]  # by a terminal, for `runs cancel`
+        assert [(r["run_id"], r["operation"]) for r in offered] == [(run_id, operation)]
         got = ok(other.dispatch("runs.cancel", run_id=run_id))
         assert (got["run_id"], got["status"], got["ticket_id"]) == (run_id, "cancelled", None)
     assert ended == ["interrupted"] and Program.went_on == []

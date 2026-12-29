@@ -44,7 +44,7 @@ const save = () => {
 </script>
 
 <template>
-  <span class="row tight">
+  <span class="row tight" data-del="off">
     <TagField v-if="tagOf" v-model="now.text" :level="tagOf" :had="had" :label="label" :placeholder="label" :maxlength="maxlength" />
     <span v-else class="field short" :class="{ long: begin }">
       <input v-model="now.text" type="text" :aria-label="props.label" :placeholder="props.label" :maxlength="maxlength ?? 200" autocomplete="one-time-code" form="nowhere">

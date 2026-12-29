@@ -23,6 +23,7 @@ const level = ref('acme')
 const typesOn = ref(false) // it changes the text of one thing
 const stays = ref(false) // it is open still when what it was sent for is done
 const hides = ref('') // what the thing itself says in the field that is typed hidden
+const unkept = ref<Record<string, 'hidden' | 'history'>>({}) // the fields that are not kept beside that one
 interface Says { title: string; about: string; kind: string; secret: string }
 let store: Store<Says> | undefined // where the form keeps it, when that is not with the others
 let says: Says | undefined // the values of the form that was opened last, also once it is gone
@@ -32,7 +33,7 @@ const Form = defineComponent({
   setup(_, { emit }) {
     const form = useForm({
       level: level.value, form: 'a.form', of: of.value, typesOn: typesOn.value, store, name: 'a new thing',
-      begins: () => ({ title: there.value, about: '', kind: 'note', secret: hides.value }), close: () => { if (!stays.value) emit('close') },
+      begins: () => ({ title: there.value, about: '', kind: 'note', secret: hides.value }), close: () => { if (!stays.value) emit('close') }, unkept: () => unkept.value,
     })
     const { now } = form
     says = now
@@ -61,6 +62,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   hides.value = ''
+  unkept.value = {}
   app?.unmount()
   forgetForms()
   hide()
@@ -541,6 +543,35 @@ describe('what is typed hidden is in nothing that is kept', () => {
     await click('Put it in the form')
     expect(values()[0]).toBe('Mine')
     expect(text()).toContain('but for what is typed hidden: type that again')
+  })
+  it('and is told as lost only once it is: not while it is on its way, but when that is refused', async () => {
+    typesOn.value = true
+    await begin()
+    await fill()
+    await press('Ctrl+Enter')
+    await type('about', 'since')
+    await press('Escape')
+    expect(notice.value?.text).toBe('What you typed for a new thing is kept, and not saved. Open it again to go on.')
+    await answer(no)
+    hide()
+    await begin()
+    expect(text()).toContain('but for what is typed hidden: type that again')
+    await type('about', 'and more')
+    await press('Escape')
+    expect(notice.value?.text).toContain('is kept, but for what is typed hidden, and not saved.')
+  })
+  it('and stays told as lost when something else is lost after it', async () => {
+    unkept.value = { about: 'history' }
+    await begin()
+    await fill()
+    await press('Escape')
+    expect(notice.value?.text).toContain('is kept, but for what is typed hidden, and not saved.')
+    await begin()
+    await type('about', 'a reason')
+    await press('Escape')
+    expect(notice.value?.text).toContain('is kept, but for what is typed hidden and what run history does not keep, and not saved.')
+    await begin()
+    expect(text()).toContain('but for what is typed hidden and what run history does not keep: type that again')
   })
   it('and is sent once: its field is empty after a save that was typed on', async () => {
     typesOn.value = true

@@ -1052,7 +1052,7 @@ it('an edit is compared with the latest text before it is saved, with no run', a
 // -- its rows -----------------------------------------------------------------------------------
 
 const CURSOR = `${AT}/cursors/C`
-const told = (state: string, more: Partial<Told> = {}): Told => ({ state, how: null, idle_s: 480, error: null, run_id: null, read: null, batches: 0, rows: 0, batch: null, ...more })
+const told = (state: string, more: Partial<Told> = {}): Told => ({ state, how: null, idle_s: 480, error: null, run_id: null, read: null, dates: [], batches: 0, rows: 0, batch: null, ...more })
 /** A cursor on the server: what it says next is `now`. */
 function served(first: Told | Told[]) {
   const answers = Array.isArray(first) ? first : [first]
@@ -1090,10 +1090,18 @@ it('the library beside a query asks for the last runs again once a run of this p
 it('a run takes a profile, a value for each bind and a size, and shows the first batch', async () => {
   const { page } = await runs()
   const [{ body }] = page.of('/rows', 'POST') as [Asked]
-  expect(body).toEqual({ profile: 'app', size: 200, binds: [{ name: 'region', kind: 'text', value: 'EU' }], rev: 2, of: ID, once: expect.any(String) })
+  expect(body).toEqual({ profile: 'app', size: 200, binds: [{ name: 'region', kind: 'text', value: 'EU' }], seen: 2, of: ID, once: expect.any(String) })
   expect(cells(page)[1]?.[0]).toBe('9007199254740993')
   expect(page.text).toContain('The first 3 rows')
   expect(page.text).toContain('There are more. The cursor stays open while you are on this page')
+})
+it('a run of an earlier revision asks for that one, and one of the latest says that it was the latest', async () => {
+  const { answers } = served(said.rows.opened)
+  const page = await edit(answers, '/l/acme/queries/orders?rev=1')
+  await page.fill(':region', 'EU')
+  await page.press('Ctrl+Enter')
+  const body = () => page.of('/rows', 'POST').at(-1)?.body as Record<string, unknown>
+  expect([body().rev, body().seen]).toEqual([1, undefined])
 })
 const REMEMBER = `/queries/${ID}/remember`
 it('the profile, the rows at a time and how each value is typed are kept with the query, and no value is', async () => {
@@ -1292,13 +1300,21 @@ async function questioned(now: object) {
   await later(11_000)
   return page
 }
+it('a revision that was the latest as it was run is asked for as that, whatever is saved before the answer', async () => {
+  const { query: was } = said.query.orders
+  const page = await questioned({ ...said.query.orders, query: { ...was, latest: 3 } }) // it shows rev 2 still
+  await page.press('Enter')
+  await later(500)
+  const [first, second] = page.of('/rows', 'POST').map(({ body }) => body as { seen?: number; rev?: number })
+  expect([first?.seen, second?.seen, second?.rev]).toEqual([2, 2, undefined])
+})
 it('a revision that is saved elsewhere while production is asked about is not the one that is saved whole', async () => {
   const { query: was } = said.query.orders
   const page = await questioned({ ...said.query.orders, query: { ...was, rev: 3, latest: 3, sql: 'SELECT 3 AS other WHERE 1 = :region', binds: ['region'] } })
   expect(await sqlIn(page)).toContain('SELECT 3')
   await page.press('Enter')
   await later(500)
-  expect(page.of('/rows', 'POST').map(({ body }) => (body as { rev: number }).rev)).toEqual([2, 2])
+  expect(page.of('/rows', 'POST').map(({ body }) => (body as { seen: number }).seen)).toEqual([2, 2])
   expect(page.the('section[aria-label=Rows]', '').textContent).toContain('app, rev 2')
   await page.press('Alt+S')
   expect(page.the('dialog', 'Save all rows of orders').querySelector('pre')?.textContent).toBe(was.sql)
@@ -1507,6 +1523,21 @@ it('the rows in sight and the picked one stay where they are as the first rows g
   expect(isIn(page)).toBe(picked)
   expect(top - grid.scrollTop).toBe(500 * ROW)
 })
+it.each([['no row', []], ['a row', [['1']]]] as [string, string[][]][])('says which day each date word of its values was, also with %s', async (_, rows) => {
+  const dates = [{ name: 'from', word: '@yesterday', day: '2026-12-23' }, { name: 'to', word: '@yesterday', day: '2026-12-23' }, { name: 'since', word: '@month-1', day: '2025-11-01' }]
+  const batch = { number: 1, columns: [{ name: 'a', type: 'int64', kind: 'number' as const }], rows }
+  const { page } = await runs([told('open', { run_id: 'R', dates, batches: 1, rows: rows.length, batch }), told('ended', { run_id: 'R', how: 'done', dates, batches: 1, rows: rows.length })])
+  const said = () => page.the('[aria-label=Rows]', '').textContent
+  expect(said()).toContain('@yesterday is 23 Dec 2026, @month-1 is 1 Nov 2025.')
+  expect(said()?.match(/@yesterday/g)).toHaveLength(1)
+})
+
+it('values with no date word say nothing of one, and Run says what is kept of one', async () => {
+  const { page } = await runs()
+  expect(page.the('[aria-label=Rows]', '').textContent).not.toContain('@')
+  expect(page.text).toContain('no run, error or log keeps them, but for a date word such as @yesterday, which the run keeps with the day it was.')
+})
+
 it('a cut text is asked for by the batch it came in, also once the first rows went', async () => {
   const cutted = (number: number, first: number, rows: number) => {
     const batch = numbered(number, first, rows)
@@ -1751,7 +1782,7 @@ it('a run says which query it means, and the page shows the one that has the nam
   await page.fill('Profile', 'app')
   await page.fill(':region', 'EU')
   await page.press('Ctrl+Enter')
-  expect(page.of('/rows', 'POST').map(({ body }) => body)).toEqual([expect.objectContaining({ rev: 2, of: ID })])
+  expect(page.of('/rows', 'POST').map(({ body }) => body)).toEqual([expect.objectContaining({ seen: 2, of: ID })])
   expect(page.text).toContain('is another query’s by now')
   expect(await sqlIn(page)).toBe("SELECT 'theirs'")
 })
@@ -1768,7 +1799,7 @@ it('what was asked about is what runs, though another revision is saved while th
   await later(11_000)
   expect(await sqlIn(page)).toBe('SELECT 3')
   await page.press('Enter')
-  expect(page.of('/rows', 'POST').map(({ body }) => (body as { rev: number }).rev)).toEqual([2, 2])
+  expect(page.of('/rows', 'POST').map(({ body }) => (body as { seen: number }).seen)).toEqual([2, 2])
 })
 it('an edited text runs as it is, with the binds it names, and says that its run keeps it', async () => {
   const page = await edit(served(said.rows.opened).answers)
@@ -1830,7 +1861,7 @@ async function saveAndRun() {
   await page.press('Ctrl+Enter')
   return { page, let_ }
 }
-const ranAs = (page: ShownPage) => page.of('/rows', 'POST').map(({ body }) => { const { sql, rev } = body as { sql?: string; rev?: number }; return sql ?? rev })
+const ranAs = (page: ShownPage) => page.of('/rows', 'POST').map(({ body }) => { const { sql, rev, seen } = body as { sql?: string; rev?: number; seen?: number }; return sql ?? seen ?? rev })
 it('a text that is saved while its run asks for the binds runs, as the revision it became', async () => {
   const { page, let_ } = await saveAndRun()
   expect(ranAs(page)).toEqual([])

@@ -15,6 +15,7 @@ import pytest
 from toft.console.screens import notebooks
 from toft.core import paths as paths_module
 from toft.core.errors import ErrorCategory
+from toft.core.ids import new_id
 from toft.core.jupyter import Server
 from toft.core.paths import same_name_key
 from toft.core.tenant import toft_home
@@ -217,6 +218,17 @@ def test_one_that_was_stopped_since_the_console_began_is_said_to_be(
     assert stopped() is True and real.get("/api/levels/beta/notebooks").json()["stopped"] is False
     with over_own_sessions() as another:  # a console that was started since
         assert another.get(f"{ACME}notebooks").json()["stopped"] is False
+
+
+def test_it_is_stopped_though_the_clock_was_put_back_since_it_started(
+    real, notebook_machine, monkeypatch, home
+):
+    with Session("acme") as terminal:
+        with monkeypatch.context() as patched:  # a run's id has the time in front
+            patched.setattr("toft.dispatch.dispatcher.new_id", lambda: "7" + new_id()[1:])
+            assert terminal.dispatch("notebook.start").ok
+        assert terminal.dispatch("notebook.stop").ok
+    assert real.get(f"{ACME}notebooks").json()["stopped"] is True
 
 
 def test_a_job_that_ended_stays_with_how_it_ended(real, opens, start_job):

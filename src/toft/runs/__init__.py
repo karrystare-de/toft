@@ -12,7 +12,7 @@ from toft.runs.facade import RunsFacade
 from toft.runs.handlers import HANDLERS
 from toft.runs.listing import IN_RUNS
 from toft.runs.presets import ARTIFACT_TYPE
-from toft.runs.reading import no_runs
+from toft.runs.reading import RUNNING_JOB, no_runs
 from toft.runs.tally import TALLIED, TallyRuns
 
 
@@ -40,6 +40,7 @@ MODULE = ModuleSpec(
     run_store=RunHistory.for_session,
     names={
         "run": NameSource("runs.recent", key="runs", field="run_id"),
+        RUNNING_JOB: NameSource("runs.cancellable", key="runs", field="run_id", beside="operation"),
         # a tenant's own: it runs none of personal's, but reads them by their whole name
         ARTIFACT_TYPE: NameSource("runs.presets", key="presets"),
         **IN_RUNS,

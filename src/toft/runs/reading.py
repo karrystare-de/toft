@@ -40,6 +40,21 @@ class RunParams(Params):
     )
 
 
+RUNNING_JOB = "running_job"
+
+
+@dataclass(frozen=True, kw_only=True)
+class CancelParams(RunParams):
+    run_id: str = field(
+        metadata={
+            "help": "A run's id, the first part of one, or @last-run.",
+            "positional": True,
+            "complete": "run",
+            "offers": RUNNING_JOB,
+        }
+    )
+
+
 def limit_field(default: int) -> Any:
     return field(default=default, metadata={"help": f"At most this many (default {default})."})
 

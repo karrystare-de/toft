@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from operator import itemgetter
 
 from toft.dispatch.needed_runs import NeedsRuns
 
@@ -24,11 +25,11 @@ class NeedsRunsOfTables(NeedsRuns):
         checks = self.latest(
             operations=["dataset.check"], key="checked_as", tell=["table", "version"]
         )["latest"]
-        by_table: dict[str, list[tuple[int, str]]] = {}
+        by_table: dict[str, list[tuple[int, int, str]]] = {}
         for run in checks:  # one for each version that was checked
             of = by_table.setdefault(run["report"]["table"], [])
-            of.append((run["report"]["version"], run["run_id"]))
+            of.append((run["report"]["version"], run["came"], run["run_id"]))
         for of in by_table.values():
-            # the page shows that of the version the table has now. The newest one too: a table
+            # the page shows that of the version the table has now. The last one too: a table
             # that was dropped and made again counts its versions from the start
-            yield from {max(of)[1], max(run_id for _, run_id in of)}
+            yield from {max(of)[-1], max(of, key=itemgetter(1))[-1]}

@@ -87,6 +87,7 @@ from toft.dispatch.module import (
     Where,
     Whereabouts,
     WhereaboutsParams,
+    to_undo,
 )
 from toft.dispatch.planner import Plan, Planner, call_of, ticket_params
 from toft.dispatch.runlog import RunLog, scrubbed
@@ -198,6 +199,7 @@ __all__ = [
     "safe_name",
     "scrubbed",
     "ticket_params",
+    "to_undo",
     "may_delete",
     "moved_hint",
     "operation_named",

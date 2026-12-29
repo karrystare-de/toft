@@ -97,9 +97,10 @@ const kept: Left = {
 }
 const starts = (id: string) => { emit('started', id, rev.value); return { came: true } }
 const dryRun = () => ({ ...(day.value ? { today: day.value } : {}), ...(props.dry ? { dry_run: true } : {}) })
-/** By its id the server refuses to run another pipeline that has the name by now. */
+/** By its id the server refuses to run another pipeline that has the name by now. The latest revision is
+ * said as the one that its reader saw (`seen`): that one runs, and once it was mended the next is the same call. */
 const sends = (typed: Record<string, unknown>) =>
-  ({ name, id, rev: String(rev.value), ...(pipeline.value ? varsOf(pipeline.value, typed) : {}), ...dryRun() })
+  ({ name, id, [isLatest.value ? 'seen' : 'rev']: String(rev.value), ...(pipeline.value ? varsOf(pipeline.value, typed) : {}), ...dryRun() })
 const asCommand = (typed: Record<string, unknown>) =>
   ({ name, ...(isLatest.value ? {} : { rev: String(rev.value) }), ...(pipeline.value ? varsOf(pipeline.value, typed) : {}), ...dryRun() })
 </script>

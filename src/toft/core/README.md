@@ -196,7 +196,11 @@ Field metadata says more about a field; the CLI, the facade and run history read
 | `bound` | With `unrecorded`, a mapping of values under names the caller chose (a pipeline's variables): each value is also taken out of every other text run history keeps, as a `binds` value is. |
 | `names_only` | A mapping: run history keeps its names, sorted, never its values, and `<redacted>` for a key no name looks like (a profile's settings and connector values, where a person may type a secret by mistake). |
 | `complete` | What the shell completes for it: `profile`, `scope`, `file` (a file of the scope given before it, by its path in the scope, or in the `dir` given before it), `scope_path` (the same for any path, a folder at a time), `dir_entry` (the name of a file or folder right in `dir`) or `operation`. |
-| `revision_of` | It gives a revision of what the named field holds (`rev`, of `name`), or another mark only one level has (its id). A copy in another level goes without it, as the number means another text there (`toft.dispatch.given_names`). |
+| `revision_of` | It gives a revision of what the named field holds (`rev`, of `name`), or another mark only one level has (its id: `is_id`). A copy in another level goes without it, as the number means another text there (`toft.dispatch.given_names`). |
+| `is_id` | With `revision_of`: it is the thing's own id, which says which one is meant whatever it is called by now. `runs rerun` keeps it, and is refused when another thing has the name; for `runs.failures` two calls with two ids are two, and with the same one they are of the same thing. |
+| `as_seen` | It says what the caller saw of the thing it names (a pipeline's latest revision), so that nothing else runs in its place. It is no part of what was asked for: `runs rerun`, a preset and `runs.failures` leave it out. Not for what a change is refused by (`after`, `base`): made again, that would undo what came in between. |
+| `only_how` | It says only how the caller is given what it asked for (`size`, the rows at a time). For `runs.failures` two calls with two of them are the same; `runs rerun` keeps it. |
+| `offers` | Beside `complete`: the type of name whose list a question, Tab and a form show for it, as the call takes only those. `docs.restore` names a `document`, and offers each `trashed_document`. `@last`, and what a kept call named, go by `complete` as ever. |
 | `makes` | The call makes the thing it names (`complete`) when there is none, as a write does its lake table: a copy in another level doesn't miss it. |
 | `lookups` | A text in it may read a lookup, as `{{lookup:NAME}}` (what an API is asked): a copy in another level names its own. |
 | `internal` | Only a child call may set it. A top-level caller gets `INVALID_PARAMS`. |
@@ -229,7 +233,7 @@ print(parse(WriteParams, raw, caller="storage").classification)  # internal
 
 `describe(cls)` gives each public field (internal ones are hidden) as a `FieldInfo`: its
 `name`, `type`, `required`, `default`, `help`, `choices` (a `Literal`'s values), `secret`,
-`complete`, `revision_of`, `lookups`, `makes`, `ask`, `confirm`, `positional`, `params_of`, `rest`, `ask_after`, `asked_by`, `mends`,
+`complete`, `offers`, `revision_of`, `lookups`, `makes`, `ask`, `confirm`, `positional`, `params_of`, `rest`, `ask_after`, `asked_by`, `mends`,
 `asks_first` and `deletes_for_good`, for the CLI, the facade, completion and the console's forms to build on.
 `problems_in(cls, raw, from_cli=False)` lists what `parse` would refuse, a `Problem` each (its
 `field`, `kind`, `message` and `fix`), so a form shows each where it is. `message` and `fix` are

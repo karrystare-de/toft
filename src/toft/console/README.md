@@ -199,7 +199,8 @@ address for good, stop the console and delete `console.json`.
   anything. What you typed and did not run is there when you come to the form again; the browser asks
   before a reload loses it, and **Empty the form** or **Start over** clears it. **Options** are open when something is filled in under them; closed,
   they say what they hold. What is typed hidden goes to the call and nowhere else: a preset
-  or a command asks for it each time.
+  or a command asks for it each time. So does what run history does not keep, and a form that you come back to
+  says which of the two to type again.
 - **An operation without a form** says where it starts instead: one that takes rows or bytes, or gives rows
   (`dataset.fetch_all`), in a notebook, one that opens your editor in a terminal. So does a kit that
   toft can't call yet: its page has the command that runs it by itself, and the kits on the same
@@ -348,7 +349,9 @@ address for good, stop the console and delete `console.json`.
   - *Somebody else changed the same meanwhile:* the form shows what it says now beside yours. A title, a day, a
     source and a profile are saved over it, and the notice says what was there.
   - *Files that toft refused* are given again: **Add files** then has the titles, the source and the tags that you
-    typed for them. They never go to other files by themselves. When the form has another file in it, they
+    typed for them. You can give them one by one: the source and the tags
+    stay for those that are still to come. And you can pick a file that you named by its path before: toft knows it by
+    its name and size. They never go to other files by themselves. When the form has another file in it, they
     wait beside it as "Not done, and still here", until you press **Put it in the form** or **Discard**.
 - **What you type is kept as a draft too,** where it is a task's description, a new task or initiative,
   an initiative's goal and days, an artifact's description or a table's note: as a draft, two seconds
@@ -516,8 +519,10 @@ address for good, stop the console and delete `console.json`.
   It starts at once when run history kept all of it, and otherwise shows the operation's form with
   what was kept filled in and what was dropped to give again: a secret, bind values. What deletes or
   replaces something asks first, each time. When the answer to it is lost, pressing it again asks for
-  the same call, and starts no second one. A date word (`@yesterday`) is the day it was in that run: such
-  a run opens the form, which says the day, and asks for it when history has none.
+  the same call, and starts no second one. A pipeline's run, made again, is of its latest revision, unless
+  another one was picked for it. A date word (`@yesterday`) is the day it was in that run: such
+  a run opens the form, which says the day, and asks for it when history has none. The run's page says
+  under its params which day each was.
   **Re-run last failed** does it for the newest run of the
   level that failed. An operation the console never runs says so, with the command to type.
 - **Change and run again**, beside it, always opens that form, with what the run was given filled in,
@@ -1051,7 +1056,8 @@ address for good, stop the console and delete `console.json`.
   The profile, the rows at a time and how each value is typed (a date, say) come back with the query,
   the next day too. When that profile was archived or renamed the page says so, and picks no other.
   The values are in the page's memory only: there when you come back from another screen, and gone
-  with a reload. A date offers **Today** and **Yesterday**.
+  with a reload. A date offers **Today** and **Yesterday**. A value may be a date word (`@yesterday`,
+  `@last-month`): a line over the rows says which day it is, also when no row came.
 
   The rows come from a cursor, which stays open at the database while there may be more. It closes
   when they run out, when you press **Close the cursor** (`Alt`+`C`) or leave the page, and after 8
@@ -1090,7 +1096,7 @@ address for good, stop the console and delete `console.json`.
   you typed since. Say which scope. It runs anew, so the file has every row, and they may differ from
   those on the page; on a profile of `prod` it asks first. The file is as strict as its data: a scope
   that holds less refuses it. The values are in the page's memory with the rows, and in no run's
-  history. After a reload both are gone: run it again, which asks for them. Excel runs a text such as
+  history. A date word goes along as the word: on another day it is another day's rows. After a reload both are gone: run it again, which asks for them. Excel runs a text such as
   `=1+1` when it opens a CSV file, and the form says so when you pick CSV: use Parquet, or copy the
   cells, for rows from people you don't trust.
 
@@ -1449,7 +1455,8 @@ browsing data**: **Autofill form data** and **Browsing history**. A copied comma
 may keep a history of it: it holds what run history shows, and never what history dropped.
 
 A query's rows and the values of its binds are in the page's memory and the console's, and stay
-nowhere else: in no run, address, log or error, nor in the browser's storage. A batch of rows passes
+nowhere else: in no run, address, log or error, nor in the browser's storage. Only a date word
+(`@yesterday`) is kept with its run, and the day it was. A batch of rows passes
 through a file in the level's temp folder, on its way from the process that reads the database: the
 console removes it as it reads it, before the page shows the batch, and one that a killed console had
 not read goes as a session next opens in that level. The SQL that ran is in
@@ -1716,7 +1723,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/promote/calls/ID`, `POST …/promote/calls/ID/left` | How that call goes, and what it found or made: its answer once; the page goes before it came |
 | `GET /api/levels/LEVEL/runs` | `runs.list`, 50 runs; `before=RUN_ID` for older ones |
 | `GET …/runs/counts` | `runs.counts` |
-| `GET …/runs/RUN_ID` | `runs.show`, `artifacts.named`; whether it can be undone (`undo`), by what `…/changes` asks |
+| `GET …/runs/RUN_ID` | `runs.show`, `artifacts.named`; whether it can be undone (`undo`), by what `…/changes` asks; which day each date word was (`dates`) |
 | `GET …/runs/RUN_ID/log` | `runs.log`, its end; `after=` or `before=` a byte |
 | `POST …/runs/RUN_ID/log/find` | `runs.log_find` of the words in `text`; `after` or `before` a byte. A POST, so that they are in no address; it records no run |
 | `POST …/runs/RUN_ID/cancel` | `runs.cancel` |
@@ -1865,14 +1872,14 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/queries/ID/remember` | `query.remember`: the profile, the rows at a time and the kind of each value, never a value. No run |
 | `POST …/queries/binds`, `…/query/NAME/compare` | `query.binds`, `query.compare`: of an edited text, which only a body can hold. They read, and are no runs |
 | `POST …/query/NAME/save`, `…/query/NAME/rename` | `query.save`, `query.rename` |
-| `POST …/query/NAME/rows` | `query.fetch_many`, or `db.fetch_many` for an edited text, in a session and a thread of its own |
+| `POST …/query/NAME/rows` | `query.fetch_many`, or `db.fetch_many` for an edited text, in a session and a thread of its own. It says the latest revision that the page shows (`seen`), or the one that was picked (`rev`) |
 | `GET …/scratch`, `POST …/scratch` | `vault.list`: the profiles the Scratch page can run on. A page that has a `yes` posts it, and hears for how long it holds. No run |
 | `GET …/scratch/ran` | `runs.latest`, `runs.show`: the last texts that ran and have no name |
 | `GET …/scratch/names` | `dataset.tables`, `dataset.columns`, `storage.list`: the lake tables with their columns, all in one answer, or that they are the `same` as those of the `mark` it is given. `left` says how many are still to be read. No run |
 | `POST …/scratch/binds` | `db.screen`, which refuses what does more than read, then `query.binds`. No run |
 | `POST …/scratch/rows` | `db.fetch_many`, or `dataset.fetch_many` with no `profile`: the first rows, or the question about production with the id that the yes to it names; and the profile as it is now |
 | `POST …/scratch/ask_again` | none: the console ends the `yes` that it holds |
-| `GET …/cursors/ID`, `POST …/cursors/ID/next`, `…/end`, `…/cells` | none: how those rows go, the next batch, its end, and the whole texts of cells that were cut. They are no runs |
+| `GET …/cursors/ID`, `POST …/cursors/ID/next`, `…/end`, `…/cells` | none: how those rows go and which day each date word is (`dates`), the next batch, its end, and the whole texts of cells that were cut. They are no runs |
 
 It is for the console's own page, which is built with it, and changes with it.
 

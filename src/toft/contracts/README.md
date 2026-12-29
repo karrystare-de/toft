@@ -242,7 +242,8 @@ that already read the ticket, so both run the same toft. `BatchRequest` asks for
 batch (`size`, None for the cursor's own) or to `close`, never both, and nothing else. A request read
 from bytes drops any other field, so it can never grant anything: children, answers and
 deferred writes are only ever the ticket's. `BatchMessage` answers each request with the
-batch's `rows`, the Arrow `value_file` that holds them, and `done` when the source ran out.
+batch's `rows`, the Arrow `value_file` that holds them, and `done` when the source ran out. The first
+one has the `report` too, as far as the call can give it by then.
 
 Every runtime contract is frozen all the way down: what it is given is copied when it is
 made, every mapping read-only and every list a tuple. So nothing the caller still holds can

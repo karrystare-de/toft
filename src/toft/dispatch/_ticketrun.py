@@ -377,7 +377,9 @@ class TicketRun:
         if isinstance(res.value, SourceCursor):
             self._cursor = res.value
             self.value = res.value.first
-            return BatchMessage(self.value.num_rows, None, res.value.done)
+            self._secrets = dispatcher.ticket_secrets()  # its report is scrubbed of them
+            report = self._envelope(res, ()).outcome.report
+            return BatchMessage(self.value.num_rows, None, res.value.done, report)
         self.value = None  # it failed before the source opened
         return BatchMessage(0, None, True)
 

@@ -140,6 +140,17 @@ def test_a_fetch_takes_its_binds_as_flags_and_pages_in_a_terminal(cli, orders, l
     assert [r["id"] for r in json.loads(out)["value"]] == [0, 1, 2], out + err
 
 
+def test_pages_in_a_terminal_say_a_day_once_with_the_first(cli, orders, local, monkeypatch):
+    sql = "SELECT id FROM orders WHERE :day IS NOT NULL ORDER BY id"
+    assert cli("query", "save", "daily", sql, "--engine", "sqlite")[0] == 0
+    argv = ("query", "fetch-many", "daily", "local", "--binds", "day=@today", "--size")
+    for size, answers in (("500", ("y", "n")), ("1000", ("y",))):  # closed, and to the last row
+        asked = answer_prompts(monkeypatch, *answers)
+        code, out, err = cli(*argv, size, tty=True)
+        assert code == 0 and len(asked) == len(answers), out + err
+        assert (out + err).count("@today") == 1, err
+
+
 def test_text_is_no_command(cli, orders):
     code, out, err = cli("query", "text", "orders")
     assert code != 0 and "SELECT" not in out

@@ -165,6 +165,15 @@ def test_a_call_that_failed_yesterday_and_ran_well_today_is_the_same_call(
     assert codes(told) == ["DAY_NOT_USED"]  # once, also of one that a runtime runs
 
 
+@pytest.mark.parametrize("call", [{"name": "paid"}, {"sql": PAID}])
+def test_the_first_rows_say_the_days_while_there_are_more(s, paid, on, call):
+    verb = "query.fetch_many" if "name" in call else "db.fetch_many"
+    first = s.dispatch(verb, profile="erp", binds=NOVEMBER, size=1, **call)
+    assert ok(first)["done"] is False and first.value.num_rows == 1
+    assert [one["day"] for one in first.report["dates"]] == ["2026-11-01", "2026-12-01"]
+    assert s.close_cursor(first.report["cursor"]).report["dates"] == first.report["dates"]
+
+
 def test_every_way_to_read_rows_takes_one(s, paid, on):
     many = s.dispatch("query.fetch_many", name="paid", profile="erp", binds=NOVEMBER, size=9)
     assert ok(many)["dates"][0]["day"] == "2026-11-01" and many.value.num_rows == 2
