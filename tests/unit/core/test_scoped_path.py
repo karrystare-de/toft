@@ -22,6 +22,7 @@ import pytest
 from toft.core import scoped_paths
 from toft.core.errors import HandlerError
 from toft.core.level_copy import open_plain
+from toft.core.paths import one_wait
 from toft.core.scoped_paths import (
     Outside,
     OutsidePath,
@@ -31,6 +32,8 @@ from toft.core.scoped_paths import (
     relative_parts,
 )
 from toft.testing import act_as_looked_up, ctrl_c_at
+
+on_windows = pytest.mark.skipif(sys.platform != "win32", reason="how Windows replaces a file")
 
 
 @pytest.fixture
@@ -484,6 +487,93 @@ def test_unlink_read_only_too_deletes_a_read_only_file_as_it_is(work, outside):
     with pytest.raises(PermissionError):  # unlink deletes no folder, as pathlib's does not
         scoped(work, "empty").unlink(read_only_too=True)
     assert (work / "empty").is_dir()
+
+
+@on_windows
+@pytest.mark.parametrize("disk", ["NTFS", "a memory card"])
+def test_replace_from_read_only_too_goes_over_a_read_only_file(
+    work, outside, tmp_path, monkeypatch, disk
+):
+    """Its other name stays read-only, where the disk can do that in one step. A folder stays."""
+    if disk != "NTFS":
+        monkeypatch.setattr(scoped_paths, "rename_over", cant)
+    staged, target = tmp_path / "staged.csv", work / "raw/a.csv"
+    staged.write_bytes(b"new")
+    os.link(target, outside / "other.csv")
+    target.chmod(stat.S_IREAD)
+    with pytest.raises(PermissionError):
+        scoped(work, "raw/a.csv").replace_from(staged)
+    scoped(work, "raw/a.csv").replace_from(staged, read_only_too=True)
+    assert target.read_bytes() == b"new" and os.stat(target).st_mode & stat.S_IWRITE
+    assert (outside / "other.csv").read_bytes() == b"id\n1\n" and not staged.exists()
+    is_read_only = not os.stat(outside / "other.csv").st_mode & stat.S_IWRITE
+    assert is_read_only is (disk == "NTFS")
+
+    staged.write_bytes(b"newer")
+    with pytest.raises(PermissionError) as refused:
+        scoped(work, "raw").replace_from(staged, read_only_too=True)
+    assert refused.value.winerror == 5 and staged.exists() and target.exists()
+
+
+@on_windows
+@pytest.mark.parametrize("disk", ["NTFS", "a memory card"])
+def test_what_nobody_may_replace_stays_as_it_was(work, tmp_path, monkeypatch, disk):
+    if disk != "NTFS":
+        monkeypatch.setattr(scoped_paths, "rename_over", cant)
+    staged, target = tmp_path / "staged.csv", work / "raw/a.csv"
+    staged.write_bytes(b"new")
+    target.chmod(stat.S_IREAD)
+    file = scoped(work, "raw/a.csv")
+    # Python's own `open` lets nobody delete it meanwhile
+    with open(target, "rb"), one_wait(0), pytest.raises(PermissionError) as refused:
+        file.replace_from(staged, read_only_too=True)
+    assert refused.value.winerror == 32 or disk != "NTFS"
+    assert Path(refused.value.filename2 or refused.value.filename).name in ("a.csv", "staged.csv")
+    assert not os.stat(target).st_mode & stat.S_IWRITE and staged.read_bytes() == b"new"
+    target.chmod(stat.S_IWRITE)
+
+
+@on_windows
+@pytest.mark.parametrize("done", [True, False])
+def test_a_press_as_a_read_only_file_is_replaced_leaves_no_mark_wrong(
+    work, tmp_path, monkeypatch, done
+):
+    """On a disk where that takes three steps: the old file is read-only again, or the new one is
+    there and is not."""
+    staged, target, replace = tmp_path / "staged.csv", work / "raw/a.csv", os.replace
+    staged.write_bytes(b"new")
+    target.chmod(stat.S_IREAD)
+
+    def pressed(source, to) -> None:
+        if done or not os.stat(to).st_mode & stat.S_IWRITE:
+            replace(source, to)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(scoped_paths, "rename_over", cant)
+    monkeypatch.setattr(os, "replace", lambda source, to, **_: pressed(source, to))
+    with pytest.raises(KeyboardInterrupt):
+        scoped(work, "raw/a.csv").replace_from(staged, read_only_too=True)
+    assert bool(os.stat(target).st_mode & stat.S_IWRITE) is done
+    assert target.read_bytes() == (b"new" if done else b"id\n1\n") and staged.exists() is not done
+    target.chmod(stat.S_IWRITE)
+
+
+@on_windows
+def test_a_staged_link_goes_in_as_the_link(work, outside, tmp_path):
+    """As `os.replace` moves one: never what it points at."""
+    try:
+        os.symlink(outside / "secret.txt", tmp_path / "link")
+    except OSError:
+        pytest.skip("this account may make no links to files")
+    target = work / "raw/a.csv"
+    target.chmod(stat.S_IREAD)
+    scoped_paths.rename_over(tmp_path / "link", target)
+    assert target.is_symlink() and not os.path.lexists(tmp_path / "link")
+
+
+def cant(source, to) -> None:
+    """`rename_over` on a disk that has no such rename."""
+    raise OSError(errno.EINVAL, "never", os.fspath(source), 87, os.fspath(to))
 
 
 def test_a_file_past_the_limit_of_a_path_is_not_taken_for_gone(work, monkeypatch):

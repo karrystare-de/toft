@@ -115,10 +115,10 @@ class _Raised(NamedTuple):
 
     at: float
     steps: Mapping[int, int]  # where the main thread was then: `_steps`
-    mark: weakref.ref[_Mark]
+    mark: Callable[[], _Mark | None]  # a weak reference
 
 
-_raised: _Raised | None = None
+_raised = _Raised(0.0, {}, lambda: None)
 _answers: dict[int, _Answer] = {}  # what a signal does when nothing is finishing
 _waiting: dict[int, BaseException | None] = {}  # the signals that came meanwhile: `raises`
 _dropped: dict[int, _Dropped] = {}
@@ -199,7 +199,7 @@ def lost_a_press(since: float) -> bool:
     raised is gone; or a program keeps that, and the main thread has gone on to another step. While
     DuckDB, say, first ends the work at hand, neither is so. Nor is anything on its way out."""
     last = _raised
-    if last is None or last.at < since or answers_a_press():
+    if last.at < since or answers_a_press():
         return False
     frame = sys._current_frames().get(threading.main_thread().ident or 0)
     goes_on = frame is not None and last.steps.get(id(frame)) != frame.f_lasti

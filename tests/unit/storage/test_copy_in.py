@@ -375,8 +375,7 @@ def test_the_scope_has_the_old_file_or_the_new_one_at_every_step(
 
 DISKS = {  # what a disk can't do, and the system's error for it
     "all": {},
-    "no second names": {"link": 1},
-    "an old Windows": {"rename_over": 87},
+    **({"an old Windows": {"rename_over": 87}} if WINDOWS else {}),
     "a memory card": {"link": 1, "rename_over": 87},
 }
 ASKS = {  # what a merge asks of the system
@@ -386,7 +385,7 @@ ASKS = {  # what a merge asks of the system
 }
 
 
-@pytest.mark.parametrize("disk", list(DISKS) if WINDOWS else list(DISKS)[:2])
+@pytest.mark.parametrize("disk", list(DISKS))
 @pytest.mark.parametrize(
     ("end", "after"), [(KeyboardInterrupt, True), (OSError, False), (OSError, True)]
 )
@@ -399,6 +398,7 @@ def test_a_merge_that_ends_at_any_step_leaves_all_as_it_was(
     old = {over: 0o400, work / "drop/raw/b.csv": 0o600}
     new = work / "drop/raw/deep/c.csv"
     real, merge, calls = {name: getattr(of, name) for name, of in ASKS.items()}, copying.merge, []
+    names: list[int] = []  # how many each old file has as the merge ends
 
     def held() -> dict[str, tuple[bytes, int, int, int]]:
         files = [path for path in (*old, new) if path.exists()]
@@ -421,7 +421,10 @@ def test_a_merge_that_ends_at_any_step_leaves_all_as_it_was(
         with monkeypatch.context() as patched:
             for name, of in ASKS.items():
                 patched.setattr(of, name, partial(asked, name, last))
-            return merge(*args)
+            try:
+                return merge(*args)
+            finally:
+                names.extend(path.stat().st_nlink for path in old)
 
     for last in itertools.count(1):
         for path, mode in old.items():
@@ -443,11 +446,12 @@ def test_a_merge_that_ends_at_any_step_leaves_all_as_it_was(
             assert {name: (found[0], found[3]) for name, found in now.items()} == NEW_ONES, where
         else:
             assert now == before, where
-            assert came is None or came.errors[0].code != "COPY_ROLLBACK_INCOMPLETE", where
+            if came is not None:  # the disk's error, and none of the way back
+                assert came.errors[0].code in ("UNEXPECTED_ERROR", "HARD_LINKED_FILE"), where
         over.chmod(0o600)
         if len(calls) < last:  # it went through them all
             break
-    assert last > 8 and came.ok
+    assert last > 8 and came.ok and set(names) == {1}
 
 
 KILLED = """

@@ -391,31 +391,25 @@ def rename_over(source: str | os.PathLike[str], to: str | os.PathLike[str]) -> N
 
 
 def _replace_as_it_is(source: str | os.PathLike[str], to: str | Path) -> None:
-    """`os.replace`, and `rename_over` where Windows refuses that. A disk that can't do it has a
-    read-only file made writable for as long as it takes."""
-    try:
+    """`os.replace`, and `rename_over` where Windows refuses that. A disk that can't do it has the
+    file made writable for as long as it takes."""
+    with contextlib.suppress(PermissionError):
         os.replace(source, to)
         return
-    except PermissionError as exc:
-        if getattr(exc, "winerror", None) != 5:  # ERROR_ACCESS_DENIED
-            raise
-        refused = exc
     try:
         rename_over(source, to)
+        return
     except OSError as exc:
-        code = getattr(exc, "winerror", None)
-        mode = os.lstat(to).st_mode
-        if code == 5 or (code in _UNSUPPORTED and mode & stat.S_IWRITE):
-            raise refused from None
-        if code not in _UNSUPPORTED:
+        if getattr(exc, "winerror", None) not in _UNSUPPORTED:
             raise
-        try:
-            os.chmod(to, mode | stat.S_IWRITE)
-            os.replace(source, to)
-        except BaseException:
-            if os.path.lexists(source):  # it was not replaced
-                os.chmod(to, mode)
-            raise
+    mode = os.lstat(to).st_mode
+    try:
+        os.chmod(to, mode | stat.S_IWRITE)
+        os.replace(source, to)
+    except BaseException:
+        if os.path.lexists(source):  # it was not replaced
+            os.chmod(to, mode)
+        raise
 
 
 # a folder passed through on the way, opened only to go on from (Linux: no read right needed);

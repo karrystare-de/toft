@@ -130,6 +130,8 @@ def test_an_overwriting_copy_waits_with_the_old_file_in_its_place(
         old.chmod(0o400)
     if "Windows" in held:
         monkeypatch.setattr(scoped_paths, "rename_over", never)
+    links, link = [], os.link
+    monkeypatch.setattr(os, "link", lambda *names: (links.append(names), link(*names)))
 
     def merging(staged, *rest, **kw):
         path = (staged / "a.csv").os_path_to_read() if held == "the new one" else old
@@ -147,6 +149,8 @@ def test_an_overwriting_copy_waits_with_the_old_file_in_its_place(
     params = {"scope": "work", "source": str(tmp_path / "in"), "path": "raw"}
     ok(d.dispatch("storage.copy_in", **params, if_exists="overwrite"))
     assert at_the_wait == [(b"12345", 1)] * 3
+    # not one name, or on some disks a whole copy, for each try where Windows can tell before
+    assert len(links) == (4 if "Windows" in held else 1)
     assert old.read_bytes() == b"new" and old.stat().st_nlink == 1
 
 
@@ -173,6 +177,32 @@ def test_an_overwriting_copy_goes_over_an_open_file_that_may_be_deleted(
     assert no_time.waited == 0
     assert old.read_bytes() == b"new" and old.stat().st_nlink == 1
     assert not list((d.tenant.temp / "scopes").rglob("*.csv"))
+
+
+@on_windows
+def test_a_copy_that_fails_goes_back_over_a_new_file_that_is_looked_at(
+    d, work, look, no_time, tmp_path, monkeypatch
+):
+    """A scanner reads each new one, and lets others delete it. The old one keeps a name of its
+    own elsewhere."""
+    (tmp_path / "in").mkdir()
+    for name in ("a.csv", "b.csv"):
+        (tmp_path / "in" / name).write_bytes(b"new")
+    os.link(work / "raw/a.csv", tmp_path / "other.csv")
+    replace_ = copying._replace
+
+    def fails_at_b(into, source) -> None:
+        if into.name == "b.csv":
+            look(work / "raw/a.csv", moves=True)
+            raise OSError(errno.EIO, "the disk failed")
+        replace_(into, source)
+
+    monkeypatch.setattr(copying, "_replace", fails_at_b)
+    params = {"scope": "work", "source": str(tmp_path / "in"), "path": "raw"}
+    err(d.dispatch("storage.copy_in", **params, if_exists="overwrite"), "UNEXPECTED_ERROR")
+    assert [p.name for p in (work / "raw").iterdir()] == ["a.csv"]
+    assert (work / "raw/a.csv").samefile(tmp_path / "other.csv")
+    assert (work / "raw/a.csv").read_bytes() == b"12345" and no_time.waited == 0
 
 
 @on_windows
