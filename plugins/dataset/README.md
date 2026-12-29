@@ -479,7 +479,7 @@ except toft.OperationError as e:
 
 **Reconcile** matches rows by `keys` and compares the other columns in a canonical form:
 NULL is not `''`, decimals compare at the wider scale, timestamps as UTC, text in NFC, floats
-within `float_tolerance` (1e-9). `--group-by` with `--measures` also compares each measure's
+within `float_tolerance` (1e-9), a list as a whole and as it is written. `--group-by` with `--measures` also compares each measure's
 exact sum per group. `--exclude` skips columns that differ by design; a name that is no column
 is an `EXCLUDE_NOT_FOUND` warning. The report holds `matched`, `summary` (exact counts),
 `duplicate_keys`, `mismatches` and `groups`, each list capped at `sample_rows`; from Python,

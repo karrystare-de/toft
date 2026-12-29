@@ -5116,6 +5116,19 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
   each lake's table folders and registers each table as a view `"<alias>"."<table>"`
   (identifiers quoted, a `"` doubled) over the table's latest Arrow dataset, made by
   deltalake (`types/delta`): DuckDB's own file system never touches a lake.
+- **Texts are filtered by DuckDB, not by Arrow** *(2026-12-29, ticket 99)*. DuckDB hands a
+  filter on to Arrow, which passes over files and row groups by it. deltalake writes the files of
+  a merge with Arrow's `string_view`, though the column is plain text, and Arrow 26 can't compare
+  the two: every query with `status = 'open'` over a merged table failed, and said that the
+  table's files were damaged. So a view reads each column with texts or bytes in it by an
+  expression that changes nothing (`coalesce(status, NULL)`), which is not handed on; numbers,
+  dates and decimals are, as ever. Measured on 3 million rows: a text that is in no file takes
+  60 ms instead of 2, any other query the same as before. Rejected: to declare the columns as
+  views, after which DuckDB hands on no filter at all (`id = 5`: 133 ms, not 27); to read texts as
+  dictionaries (five times slower for texts that differ); to look into each file first (a query
+  opens every table of a level).
+- **A failed scan blames a table only when a row of it can't be read.** The rows are read once
+  more to see. Who puts an older copy over a whole table loses what came since.
 - **The statement test runs where the read runs,** on that connection
   (`toft.core.sql.single_select`): in main for a read from main, in the runtime for a
   job's step. (This changes what was built, where a refused statement cost a runtime

@@ -415,6 +415,8 @@ def _canonical(column: Column, scale: int | None) -> str:
     upper = column.type.upper()
     if scale is not None:
         return f"CAST(CAST({ref} AS DECIMAL(38,{scale})) AS VARCHAR)"
+    if upper.endswith("]"):  # a list, of texts or dates too: as DuckDB writes it
+        return f"CAST({ref} AS VARCHAR)"
     if upper.startswith("TIMESTAMP WITH TIME ZONE"):
         return f"strftime({ref} AT TIME ZONE 'UTC', '%Y-%m-%dT%H:%M:%S.%fZ')"
     if upper.startswith(("TIMESTAMP", "DATE")):
