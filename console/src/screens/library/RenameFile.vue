@@ -12,7 +12,10 @@ import { visible } from '../../text'
 import type { Taken } from './acts'
 
 const props = defineProps<{
-  level: string; of: string; begin: string; does: string; making: string | null; taken: Taken | null
+  level: string
+  /** Which title it is, another one or the one that it comes back under, and of which file. */
+  form: 'library.title' | 'library.restore'; of: string
+  begin: string; does: string; making: string | null; taken: Taken | null
   /** Gives it the title, and says so: whether it was done. `anyway`: with one that was refused, as the documents
    * that show another file by it are to show this one. `refused` is told why it was not done. */
   save: (title: string, anyway: boolean | undefined, refused: (why: Failure) => void) => Promise<boolean>
@@ -20,7 +23,7 @@ const props = defineProps<{
 const emit = defineEmits<{ cancel: []; typed: [] }>()
 useOwnKeys()
 const form = useForm({
-  level: props.level, form: 'library.title', of: props.of, typesOn: true, name: `another title for “${visible(props.begin)}”`, begins: () => ({ title: props.begin }), close: () => { emit('cancel') },
+  level: props.level, form: props.form, of: props.of, typesOn: true, name: `another title for “${visible(props.begin)}”`, begins: () => ({ title: props.begin }), close: () => { emit('cancel') },
 })
 const { now } = form
 const id = useId()

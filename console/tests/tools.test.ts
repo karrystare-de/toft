@@ -711,6 +711,14 @@ describe('what is typed in a form', () => {
     expect(page.all<HTMLInputElement>('input[type=password]').map((field) => field.value)).toEqual(['', ''])
     expect(page.text).toContain('but for what is typed hidden')
   })
+  it('hidden is not spoken of when nothing was', async () => {
+    const page = await show('vault.export')
+    await page.fill('path', '~/v')
+    page.answers[`${LEVEL}/tools`] = { operations: [tool('vault.export')] }
+    await leaveAndComeBack(page, 'vault.export')
+    expect(input(page, '--path').value).toBe('~/v')
+    expect(page.text).toContain('Filled in as you left it.')
+  })
 })
 
 describe('a form', () => {

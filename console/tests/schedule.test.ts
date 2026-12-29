@@ -877,6 +877,16 @@ describe('a calendar file', () => {
     await page.press('Enter')
     await later(100)
   }
+  it('goes on at the end of a path that was left', async () => {
+    const page = await open(WEEK, SCHEDULED)
+    await page.press('Alt+S')
+    await page.fill(PATH, 'D:/invit')
+    await page.press('Escape')
+    await later(1000)
+    await page.press('Alt+S')
+    const box = document.activeElement as HTMLInputElement
+    expect([box.value, box.selectionStart, box.selectionEnd]).toEqual(['D:/invit', 8, 8])
+  })
   it('shows what it would add, what is here and what is left out, and adds nothing', async () => {
     const page = await open(WEEK, SCHEDULED)
     await look(page)

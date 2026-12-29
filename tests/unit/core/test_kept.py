@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from toft.core.config import Config
-from toft.core.kept import Why, of_no_day, read_back, with_words
+from toft.core.kept import Why, holds_back, of_no_day, read_back, with_words
 from toft.core.params import Params, parse, sanitize, secret_values
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import Outside, OutsidePath
@@ -238,6 +238,23 @@ def test_a_word_whose_day_was_not_kept_has_to_be_given_one(on):
     of_presets = of_no_day(Dated, dated(day="@today"))
     for whole in (dated(day="@today") | {"on": "2026-12-24"}, of_presets, dated()):
         assert read_back(Dated, whole).dropped == {}
+
+
+@pytest.mark.parametrize(
+    ("given", "is_held_back"),
+    [
+        ({}, False),
+        ({"token": "S3CRET"}, True),
+        ({"binds": {"day": "2026-12-24"}}, True),
+        ({"tags": ("a",)}, True),
+        ({"settings": {"host": "db"}}, True),
+        ({"rules": [{"type": "x", "values": [1]}]}, True),
+    ],
+)
+def test_a_record_says_whether_it_lacks_a_value_that_the_call_had(given, is_held_back):
+    """Nothing given to a field that is counted is `<0 not recorded>`, and lacks nothing."""
+    assert "<0 not recorded>" in record().values()
+    assert holds_back(Call, record(**given)) is is_held_back
 
 
 def test_a_record_that_was_too_long_is_no_record_of_the_params():

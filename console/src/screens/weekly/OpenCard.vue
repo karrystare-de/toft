@@ -30,7 +30,7 @@ import type { Part } from './week'
 import WeekRows from './WeekRows.vue'
 
 const props = defineProps<{
-  level: string; part: Part<'open'>; today: string; making: string | null; makingOf: (id: string) => string | null
+  level: string; week: string; part: Part<'open'>; today: string; making: string | null; makingOf: (id: string) => string | null
   /** Give them a day; what the server refused of one goes to `refused`. */
   plan: (tasks: OpenTask[], day: string, refused?: (failure: Failure) => void) => Promise<boolean>
   /** Make a capture a task of that day. */
@@ -76,7 +76,7 @@ const all = computed(() => `${tasks.value.length > MOST ? 'the first' : 'all'} $
 function askAll(): void {
   if (performance.now() - wentAt < MOMENT) return
   const its = tasks.value.slice(0, MOST) // those there are as it is pressed, not those that come while it asks
-  asked.value = { of: 'all', called: `the day of ${all.value} tasks`, title: `Give ${all.value} tasks a day`, note: 'Each task that is left to plan or to drop, also those that the list does not show.', give: (day, refused) => props.plan(its, day, refused) }
+  asked.value = { of: `all of ${props.week}`, called: `the day of ${all.value} tasks`, title: `Give ${all.value} tasks a day`, note: 'Each task that is left to plan or to drop, also those that the list does not show.', give: (day, refused) => props.plan(its, day, refused) }
 }
 
 // -- one of them

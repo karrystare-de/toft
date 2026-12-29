@@ -6,18 +6,20 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { type Act, ACTS, HARMS } from '../src/acts'
+import type * as Forms from '../src/forms'
 import type * as Keys from '../src/keys'
 import { shownKeys } from '../src/keys'
 import { meant } from '../src/letters'
 import { onTop } from '../src/modal'
 import { addresses } from './addresses'
 import { formOf, REAL } from './answers'
-import { registered, saysOf, wordsKey, written } from './buttons'
+import { filesWith, registered, saysOf, wordsKey, written } from './buttons'
 import { type Answers, later, open, settled, type ShownPage, undoneBy } from './page'
 import { FURTHER, leave, type State } from './states'
-import { live, seen } from './watched'
+import { forms, live, seen } from './watched'
 
 vi.mock('../src/keys', async (original) => (await import('./watched')).watching(await original<typeof Keys>()))
+vi.mock('../src/forms', async (original) => (await import('./watched')).watchingForms(await original<typeof Forms>()))
 
 const STATES: State[] = [...addresses.map((one) => ({ ...one, name: one.address, go: () => undefined })), ...FURTHER]
 /** Those that start or write something at one press, with no question and no Undo: why each may. By
@@ -53,6 +55,7 @@ const SAYS: [asked: RegExp, answer: Answers[string]][] = [
   [/^\/api\/.*\/started\/(Z|undefined)?$/, () => ({ ended: true, run_id: 'RZ', status: 'success', report: { cleared: true }, errors: [], warnings: [], ...undoneBy() })],
   [/^\/api\/levels\/acme\/commands\/[\w.]+$/, formOf('storage.trash')],
   [/^POST .*\/commands\/[\w.]+\/command$/, REAL.command],
+  [/^\/api\/.*\/projects\/form$/, REAL.projects.form],
   [/^POST .*\/(start|rerun|run)\/days$/, { today: '2026-12-22', now: '2026-12-22', dates: [{ name: 'day', word: '@yesterday', day: '2026-12-21' }] }],
   [/^POST .*\/queries\/.*\/draft$/, REAL.queries.typed.drafted],
   [/^POST .*\/daily\/carry$/, () => ({ ...REAL.daily.carried, ...undoneBy() })],
@@ -111,6 +114,10 @@ const been = new Set<State>()
 const came = new Map<string, Set<string>>()
 /** Each button that was drawn: its key, and what it says. */
 const drawn = new Set<string>()
+/** The small forms that were there, each by where it keeps what is typed in it: what its reader reads over it,
+ * or on its button when it has no head, and the files that have one. */
+const readOn = new Map<string, Set<string>>()
+const formFiles = new Set<string>()
 /** What a button says, or a key with no button: the keys that say so. */
 const keysOf = new Map<string, Set<string>>()
 
@@ -132,7 +139,18 @@ it.each(STATES)('$name: a key that ends or replaces something asks, or leaves an
       if (isHarm(act) && can() && !harms.has(`${file} ${act}`)) harms.set(`${file} ${act}`, by)
     }
   }
+  const lookAtForms = () => {
+    for (const { file, address, at } of forms) {
+      formFiles.add(file)
+      const head = at()?.closest('dialog')?.getAttribute('aria-label')?.replace(/\d+/g, 'N').replace(/^Dry run/, 'Run') // the run after a dry one has what was typed for that
+      const does = [...at()?.querySelectorAll<HTMLButtonElement>('button.main') ?? []].map(saysOf).join()
+      // a line of a page says only on its button what it is for: whatever it is about, that is one thing
+      const its = head ? address : JSON.stringify((JSON.parse(address) as unknown[]).slice(0, 2))
+      readOn.set(its, (readOn.get(its) ?? new Set()).add(head ?? does))
+    }
+  }
   look(null)
+  lookAtForms()
   const at = location.pathname + location.search
   for (const says of new Set(buttonsOf(page).map(saysOf))) {
     const button = buttonsOf(page).find((one) => saysOf(one) === says)
@@ -142,6 +160,7 @@ it.each(STATES)('$name: a key that ends or replaces something asks, or leaves an
     expect(page.threw(), says).toBeNull()
     if (act && how === 'at once' && !ANSWERS.includes(act) && !AT_ONCE[`${file} ${act}`]) wrong.push(`“${says}” (${file} ${act}) sends at once: ${taken.join()}`)
     look(says)
+    lookAtForms()
     if (location.pathname + location.search !== at) page = await there(state)
     else if (onTop.value || page.all('.menu').length) await page.press('Escape')
   }
@@ -171,6 +190,13 @@ it('each button and each key of the sources was there, and each that ends someth
   expect(Object.keys(ACTS).filter((act) => ![...seen].some((one) => one.endsWith(` ${act}`)))).toEqual([])
   const did = (one: string) => came.get(one)?.has('asks') || came.get(one)?.has('undo')
   expect([...wants].filter((one) => isHarm(one.split(' ')[1] as Act) && !did(one))).toEqual([])
+})
+
+it('two small forms, or one that is opened in two ways, keep what is typed at two addresses', () => {
+  expect(been.size, 'the tests above').toBe(STATES.length)
+  expect([...readOn].filter(([, says]) => says.size > 1).map(([at, says]) => [at, ...says])).toEqual([])
+  expect([...readOn.values()].flatMap((says) => [...says])).toEqual(expect.arrayContaining(['Re-run artifacts.describe', 'Change and run artifacts.describe again', 'New scope', 'New project in acme', 'Rename', 'Restore', 'Restore as this']))
+  expect(filesWith(/\buseForm(<\w+>)?\(/).filter((file) => !formFiles.has(file)), 'nobody saw it: a state in FURTHER shows it').toEqual([])
 })
 
 /** Every README, but those of what is installed: the page's own, the one for who builds a screen, and the

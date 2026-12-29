@@ -23,13 +23,13 @@ refusals, and `deleted` that runs of then were deleted (`runs.gc`), so there may
 from __future__ import annotations
 
 import json
-import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import cache
 
 from toft.core.ages import parse_moment, stamp
+from toft.core.kept import holds_back
 from toft.core.params import Params
 from toft.dispatch import Dispatcher
 from toft.dispatch.handler import has_late_params
@@ -54,8 +54,6 @@ from toft.runs.reading import (
 # seconds: who waits longer for a call may have turned away from it, and what it did until then was
 # work (a query of the lake runs in main, and may fail at its last row)
 AT_ONCE_S = 3
-# what `toft.core.params.sanitize` writes in place of a value: such a call may be another one
-_NOT_KEPT = re.compile(r"<redacted>|<\d+ not recorded>")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -131,7 +129,7 @@ class Failures(Read):
         left = [run_id for run_id in found if run_id not in but]
         in_runtime = runtime_operations(self.context.dispatcher)
         rows = _rows(cat, left[: p.limit])
-        well = _ran_well(cat, rows) if p.well else {}
+        well = _ran_well(cat, rows, _calls(self.context.dispatcher, rows)) if p.well else {}
         return {
             "failures": [
                 {
@@ -222,15 +220,36 @@ def _rows(cat: RunCatalog, ids: list[str]) -> list[ListedRow]:
     return sorted(rows, key=lambda row: place[row.id])
 
 
-def _ran_well(cat: RunCatalog, rows: Sequence[ListedRow]) -> dict[str, Report]:
+def _calls(dispatcher: Dispatcher, rows: Sequence[ListedRow]) -> dict[str, str | None]:
+    """By the id of each of these runs its params, when history holds them whole; None for one
+    that lacks a value the call had: another call may have the same params then."""
+    asked = {row.operation for row in rows}
+    classes = {
+        handler.name: handler.params_cls
+        for module in dispatcher.modules()
+        for handler in module.handlers
+        if handler.name in asked and not has_late_params(handler)
+    }
+    # of an operation that is no longer there, and of a kit, whose script is not to be loaded for
+    # this, the marks in the record say it alone
+    lacking = {
+        row.id
+        for row in rows
+        if holds_back(classes.get(row.operation, Params), json.loads(row.params_json))
+    }
+    return {row.id: None if row.id in lacking else row.params_json for row in rows}
+
+
+def _ran_well(
+    cat: RunCatalog, rows: Sequence[ListedRow], calls: Mapping[str, str | None]
+) -> dict[str, Report]:
     """By the id of each of these runs, the first run after it that did well what it was to do: a
-    re-run of it, or the same call. None there is, for one whose params history does not hold
-    whole, unless it was re-run.
+    re-run of it, or the same call (`calls`: `_calls`). None there is, for one whose params history
+    does not hold whole, unless it was re-run.
 
     One pass through the later good runs of their operations, for all of them: there may be a
     hundred thousand. It ends once each has its own."""
     left = {row.id: row for row in rows}
-    calls = {row.id: _call(row) for row in rows}
     found: dict[str, Report] = {}
     after = min(left, default="")
     while left:
@@ -265,11 +284,6 @@ class _Good:
     params_json: str
     rerun_of: str | None
     finished_at: str
-
-
-def _call(row: ListedRow) -> str | None:
-    """Its params, when history holds them whole."""
-    return row.params_json if _NOT_KEPT.search(row.params_json) is None else None
 
 
 def _is_it(good: _Good, bad: ListedRow, call: str | None) -> bool:

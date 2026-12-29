@@ -89,6 +89,7 @@ const ofForm = (own: boolean) => Object.fromEntries(Object.entries(all.now()).fi
 const filled = computed((): Values => (props.seeks && props.read ? { rows: String(props.read) } : {}))
 const typedOnly = (values: Values) => Object.fromEntries(Object.entries(values).filter(([name, value]) => filled.value[name] !== value))
 const kept: Left = {
+  at: all.at,
   now: () => Object.fromEntries(Object.entries(ofForm(true)).filter(([name]) => !(name in filled.value))),
   keep: (values) => all.keep({ ...all.now(), ...typedOnly(values) }),
   drop: () => all.keep(ofForm(false)),

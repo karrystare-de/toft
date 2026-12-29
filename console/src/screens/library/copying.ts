@@ -5,6 +5,7 @@ import { shallowReactive, shallowRef } from 'vue'
 import { Failure, failureOf, inLevel, type Issue, post } from '../../api'
 import { askBeforeLosing } from '../../unsaved'
 import { labelOf } from '../../levels'
+import { KEPT, keptFor } from '../../forms'
 import { changed, partly, tell, tellFailure } from '../../notices'
 import { many as counted } from '../../text'
 import { takenBack, type Told, type Undo } from '../../undos'
@@ -145,15 +146,20 @@ export function queueOf(level: string): Queue {
 }
 askBeforeLosing(() => [...queues.values()].some((queue) => queue.handing))
 
-/** Add files to a level's library and say what came of it, wherever their reader is by then. The
- * form left out `left` others; `open` shows the page of one. */
-export async function addFiles(level: string, files: readonly Coming[], details: Details, left: number, open: (id: string) => unknown): Promise<void> {
+/** What a form does with files of its own once they are on their way: it left out `left` others, `open` shows
+ * the page of one, and `back` has what was typed for those that were refused again: whether their reader has to open the
+ * form for it. */
+export interface Form { left: number; open: (id: string) => unknown; back: (refused: readonly Coming[]) => boolean }
+/** Add files to a level's library and say what came of it, wherever their reader is by then. */
+export async function addFiles(level: string, files: readonly Coming[], details: Details, { left, open, back: again }: Form): Promise<void> {
   const queue = queueOf(level)
   const outcomes = await queue.bring(files, details)
   const all = outcomes.flatMap(({ added }) => (added ? [added] : []))
   const made = all.filter(({ added }) => added)
   const [back, there] = [true, false].map((given) => outcomes.flatMap(({ file, added }) => (added && !added.added && !!file.back === given ? [added] : []))) as [(Added & Told)[], Added[]]
   const why = whyNot(outcomes)
+  const others = outcomes.flatMap(({ file, failure }) => (failure ? [file] : []))
+  const kept = others.length && again(others) ? keptFor(named(others.map(({ title }) => briefly(title)))) : ''
   const moved = all.some((one) => one.moved)
   const library = `${labelOf(level)}’s library`
   const isKnown = !outcomes.some(({ failure }) => failure?.unsure)
@@ -165,16 +171,21 @@ export async function addFiles(level: string, files: readonly Coming[], details:
     left ? `${left} ${left === 1 ? 'was' : 'were'} left out.` : '',
     ...outcomes.filter(({ added, failure }) => !added && !failure).map(({ file }) => `Stopped: nothing of ${briefly(file.title)} was kept.`),
     moved ? 'What was moved is gone from where it was.' : '',
+    kept,
   ].filter(Boolean).join(' ')
   const [one] = all
   const act = all.length === 1 && one ? { label: 'Open it', run: () => open(one.id) } : undefined
   // files that were moved have no way back, and one that was missing is not made missing again
   const undo = queue.unadd(made.length ? made : back, `${made.length === 1 ? 'It is' : 'They are'} in the library’s trash for 30 days. What you gave is where it was.`)
-  if (why.length && !all.length && why.length === 1 && outcomes.length === 1) tellFailure(why[0] as Issue)
+  const [first] = why
+  if (first && !all.length && outcomes.length === 1) tellFailure({ ...first, hint: [first.hint, kept && KEPT].filter(Boolean).join(' ') })
   else if (why.length) partly(text, why, undo)
   else if (made.length || back.length) changed(text, undo, { act })
   else tell(text, { act })
 }
+
+/** Some by their titles, of many the first three. */
+const named = (titles: readonly string[]): string => `${titles.slice(0, 3).join(', ')}${titles.length > 3 ? ` and ${titles.length - 3} more` : ''}`
 
 /** Why some were not added, each with its title: the same reason of several is said once. */
 export function whyNot(outcomes: readonly Outcome[]): Issue[] {
@@ -185,8 +196,5 @@ export function whyNot(outcomes: readonly Outcome[]): Issue[] {
     by.set(`${failure.code} ${failure.message}`, same)
     same.titles.push(briefly(file.title))
   }
-  return [...by.values()].map(({ failure: { code, message, hint, unsure }, titles }) => {
-    const more = titles.length > 3 ? ` and ${titles.length - 3} more` : ''
-    return { code, message: `${titles.slice(0, 3).join(', ')}${more}: ${message}`, hint, unsure }
-  })
+  return [...by.values()].map(({ failure: { code, message, hint, unsure }, titles }) => ({ code, message: `${named(titles)}: ${message}`, hint, unsure }))
 }

@@ -28,6 +28,7 @@ export const typedOf = (level: string, table: string): Typed | undefined => type
 export function keepTyped(level: string, table: string, was: string): Left {
   const key = keyOf(level, table)
   return {
+    at: JSON.stringify([level, 'contract', table]),
     now: () => typed.get(key)?.values ?? {},
     keep: (values) => { typed.set(key, { values, was: typed.get(key)?.was ?? was }) },
     drop: () => { typed.delete(key) },

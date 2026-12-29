@@ -2238,7 +2238,10 @@ after it.
   `runs.named` (what some runs were) *(ticket 64)*, and `runs.ended` (those that ended well since a
   moment, for what an undo would go back past) *(ticket 118)*, `runs.failures` (those that need a
   look since a moment, for Today) *(ticket 60)* and `runs.log_find` (the next line of a log that
-  has some words) *(ticket 127)*. `runs.show` says of a run that goes on how long it
+  has some words) *(ticket 127)*. A failure ran well since when a later run of the same call did, and
+  two calls of which history keeps a value back may be two; a field that was given nothing
+  (`<0 not recorded>`) keeps nothing back, so a pipeline without variables that went well the next
+  day counts as mended *(2026-12-29, ticket 99)*. `runs.show` says of a run that goes on how long it
   usually takes: the middle of the last ten of its operation about the same thing, from the third on,
   and nothing when more than a third of them took under half or over twice that *(call, ticket 118)*.
   `runs.list --where KEY=VALUE` filters on a key run history keeps, compared as text; `true` or
@@ -9303,6 +9306,13 @@ criteria come from this text and its mockup.
   on the server *(ticket 119)*. Every other form keeps to the same *(2026-12-29, ticket 99)*: what was typed is
   there when it is opened again for the same thing, the browser asks before a reload loses it, and a notice
   says that it is kept, with **Discard**. A secret and a passphrase go when the form closes, and the form says so.
+  A form that is opened in two ways is two forms: "Re-run" and "Change and run again" have each what was typed there
+  before, and "Start over" what the run had. No sentence over kept words says that they are the run's, the
+  preset's or the file's own. Files that the server refuses have their titles, the source and the tags again once
+  they are given again. Those never go by themselves into a form that has other files in it: they wait beside it,
+  until its reader puts them in. What was picked is called by its name of now. A form speaks of something hidden only when something was typed hidden. Closing the
+  browser's file picker leaves the form as it is
+  *(2026-12-29, ticket 99, second pass)*.
   A form that changes something shows beside a field what another page or a terminal gave it since.
 - **The next one begins while the last is being saved** *(2026-12-29, ticket 99)*, in quick capture and in every form
   that closes once its call has ended: the key that opened it, or the first change of what it says, whatever made
