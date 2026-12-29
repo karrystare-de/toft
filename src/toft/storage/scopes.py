@@ -995,6 +995,48 @@ def relocate(
 ) -> dict[str, Any]:
     """Rename or move scope `name` to `new`: its row and folder together, or neither. `under`
     is set for `move` (its hint), None for `rename`."""
+    from toft.storage import moves  # it imports this module
+
+    row, src, dst = _relocation(cat, tenant, name, new, under, who)
+    report: dict[str, Any] = {"from": name, "to": new, "path": str(dst)}
+    if row.is_lake:
+        report["note"] = (
+            f"the lake keeps its alias {row.alias!r}; change it with: toft storage mark {new} "
+            "--alias NAME"
+        )
+    if dry_run:
+        return {**report, "dry_run": True}
+    made: list[Path] = []
+
+    def go() -> None:
+        try:
+            os.rename(src, dst)
+        except OSError as exc:
+            raise move_error(exc, f"scope {name!r}") from exc
+
+    try:
+        with moves.moving(cat, tenant) as mover:
+            row, src, dst = _relocation(cat, tenant, name, new, under, who)  # nobody moves it now
+            files = tenant.files_root
+            made = make_folders(files, dst.parent) if dst.parent != files else []
+            mover.make(moves.Move(moves.What.RENAME, scope=row, to=new), go)
+    except BaseException:
+        undo_folders(made)
+        raise
+    return report
+
+
+def _relocation(
+    cat: StorageCatalog,
+    tenant: TenantContext,
+    name: str,
+    new: str,
+    under: str | None,
+    who: Requester,
+) -> tuple[ScopeRow, Path, Path]:
+    """Scope `name`'s row, where its folder is, and where it goes as `new`. All that is refused
+    about it is refused here: a folder that is gone too, as another in its place would hide where
+    it went."""
     row = find_scope(cat, validate_scope_name(name))
     refuse_temp(row, "renaming or moving")
     validate_scope_name(new)
@@ -1012,33 +1054,9 @@ def relocate(
         raise _relocate_exists(cat, files, name, new, who, row, under)
     src = folder_to_change(tenant, name, who, "moving a scope")
     dst = folder_to_change(tenant, new, who, "moving a scope")
-    report: dict[str, Any] = {"from": name, "to": new, "path": str(dst)}
-    if row.is_lake:
-        report["note"] = (
-            f"the lake keeps its alias {row.alias!r}; change it with: toft storage mark {new} "
-            "--alias NAME"
-        )
-    if dry_run:
-        return {**report, "dry_run": True}
-    moved, made = False, []
-    try:
-        with cat.transaction():
-            cat.changed(name, {"name": new})
-            made = make_folders(files, dst.parent) if dst.parent != files else []
-            if os.path.lexists(src):
-                try:
-                    os.rename(src, dst)
-                except OSError as exc:
-                    raise move_error(exc, f"scope {name!r}") from exc
-                moved = True
-            else:
-                made += make_folders(files, dst)
-    except BaseException:
-        if moved:
-            os.rename(dst, src)
-        undo_folders(made)
-        raise
-    return report
+    if not src.is_dir():
+        raise folder_missing(name)
+    return row, src, dst
 
 
 def _relocate_exists(

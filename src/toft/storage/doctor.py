@@ -1,7 +1,8 @@
 """Storage's doctor: what stays wrong in a tenant's storage until someone fixes it. Temp
 scopes whose discard failed (the next sweep tries again; a busy one needs its session closed
 first), folders of `temp/` that are links leading elsewhere (remove the link), lock files
-no session can use (remove them; a job may wait behind one), and lakes
+no session can use (remove them; a job may wait behind one), scopes whose folder is gone
+(moved or deleted by hand), and lakes
 whose `lake.toml` is missing or out of step with the lake's scope (`toft storage mark`
 rewrites it) or leads out of the lake through a link; projects that lack parts of the
 template (`toft storage project_update` adds them). A missing VS Code `code` command is a
@@ -9,8 +10,12 @@ note, not a finding: only `storage.open` needs it. It only reads."""
 
 from __future__ import annotations
 
+import contextlib
 import os
 import tomllib
+from collections import deque
+from collections.abc import Collection, Mapping
+from pathlib import Path
 from typing import Any
 
 from toft.contracts import Issue
@@ -18,11 +23,19 @@ from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext
 from toft.storage import temp_locks, temp_problems, updating
 from toft.storage.catalog import ScopeRow, StorageCatalog
-from toft.storage.scopes import LAKE_TOML, checked_folder, named_folder, scoped
+from toft.storage.scopes import (
+    LAKE_TOML,
+    checked_folder,
+    folder_missing,
+    named_folder,
+    scoped,
+)
 
 DRIFT = "LAKE_TOML_DRIFT"
 GAPS = "PROJECT_TEMPLATE_GAPS"
 LINKED = "LAKE_TOML_LINKED"
+MOVED = "LAKE_FOLDER_MOVED"
+MOST_FOLDERS = 1000  # that no scope has, looked into for a lake's
 MIRRORED = ("alias", "classification", "purpose")  # what lake.toml says of its lake
 
 
@@ -37,20 +50,24 @@ def examine(
     if cat is None:
         empty = ("temp_kept", "temp_leftovers", "lake_toml_drift", "lake_toml_linked")
         report = {**{key: [] for key in empty}, "temp_linked": linked, "temp_backlog": None}
-        return {**report, "temp_locks": [str(p) for p, _ in locks], "project_gaps": []}, findings
+        report |= {"temp_locks": [str(p) for p, _ in locks], "project_gaps": []}
+        return {**report, "folders_missing": []}, findings
     kept, found = temp_problems.kept(cat, tenant)
     left, leftover = temp_problems.leftovers(cat, tenant)
     behind, backlog = temp_problems.backlog(tenant)
     lakes = [(row, _lake_toml(tenant, row)) for row in cat.scopes(kind="lake")]
     drifted = [row for row, state in lakes if state == DRIFT]
     led_out = [row for row, state in lakes if state == LINKED]
-    projects = cat.scopes(kind="project")
+    missing, gone = folders_missing(cat, tenant)
+    without = {row["scope"] for row in missing}
+    projects = [row for row in cat.scopes(kind="project") if row.name not in without]
     gaps, lacking = project_gaps(tenant, projects)
     findings = [
         *found,
         *findings,
         *leftover,
         *backlog,
+        *gone,
         *(
             Issue(
                 DRIFT,
@@ -71,8 +88,91 @@ def examine(
         "lake_toml_drift": [{"scope": row.name, "alias": row.alias} for row in drifted],
         "lake_toml_linked": [{"scope": row.name, "alias": row.alias} for row in led_out],
         "project_gaps": gaps,
+        "folders_missing": missing,
     }
     return report, findings
+
+
+def folders_missing(
+    cat: StorageCatalog, tenant: TenantContext
+) -> tuple[list[dict[str, Any]], list[Issue]]:
+    """The scopes whose folder is gone, but a runtime (`runtimes.doctor`), and a finding for each.
+    Of a lake `dataset.doctor` says that it is missing, so here it is one only when its folder is
+    found somewhere else: `toft doctor` runs both."""
+    gone = [row for row in cat.scopes() if not row.is_sealed and _is_gone(tenant, row.name)]
+    aliases = {row.alias for row in gone if row.alias is not None}
+    lakes = _lakes_elsewhere(tenant, cat.names(), aliases) if aliases else {}
+    missing = [
+        {"scope": row.name, "kind": row.kind, "at": lakes.get(row.alias or "")} for row in gone
+    ]
+    findings = [_gone(row) for row in gone if not row.is_lake]
+    return missing, findings + [
+        _moved(tenant, row, lakes[row.alias]) for row in gone if row.alias in lakes
+    ]
+
+
+def _is_gone(tenant: TenantContext, name: str) -> bool:
+    return not os.path.lexists(named_folder(tenant.files_root, name))
+
+
+def _gone(row: ScopeRow) -> Issue:
+    found = Issue.from_error(folder_missing(row.name))
+    if row.owner is None:
+        return found
+    hint = (
+        f"Put it back where it was (toft storage show {row.name} says where). If it is gone for "
+        f"good, the {row.owner} module makes an empty one with its next write."
+    )
+    return Issue(found.code, found.message, hint, found.category)
+
+
+def _moved(tenant: TenantContext, row: ScopeRow, at: str) -> Issue:
+    files = tenant.files_root
+    return Issue(
+        MOVED,
+        f"the folder of lake {row.alias} ({row.name}) lies at {at!r} now, which is no scope",
+        f"Move it back: {named_folder(files, at)} to {named_folder(files, row.name)}. Then the "
+        "lake has its tables again.",
+    )
+
+
+def _lakes_elsewhere(
+    tenant: TenantContext, scopes: Collection[str], aliases: Collection[str]
+) -> Mapping[str, str]:
+    """Where in `files/` a folder that no scope has holds the `lake.toml` of a lake in `aliases`, by
+    alias: the nearest one. It looks into no scope and through no link, and into at most
+    MOST_FOLDERS folders."""
+    taken = {name.casefold() for name in scopes}
+    found: dict[str, str] = {}
+    todo = deque([("", tenant.files_root)])
+    for _ in range(MOST_FOLDERS):
+        if not todo:
+            break
+        group, folder = todo.popleft()
+        alias = _alias_in(folder)
+        if alias in aliases:
+            found.setdefault(alias, group)
+            continue
+        with contextlib.suppress(OSError), os.scandir(folder) as entries:
+            for entry in sorted(entries, key=lambda e: e.name):
+                name = f"{group}/{entry.name}".lstrip("/")
+                own = entry.is_dir(follow_symlinks=False) and not entry.is_junction()
+                if own and name.casefold() not in taken:
+                    todo.append((name, folder / entry.name))
+    return found
+
+
+def _alias_in(folder: Path) -> str:
+    """The alias that the `lake.toml` in `folder` says; none for a folder without one, and for one
+    that is a link or can't be read."""
+    path = folder / LAKE_TOML
+    try:
+        if os.path.islink(path):
+            return ""
+        alias = tomllib.loads(path.read_bytes().decode("utf-8")).get("alias")
+    except (OSError, ValueError):  # ValueError: not UTF-8, or not TOML
+        return ""
+    return alias if isinstance(alias, str) else ""
 
 
 def project_gaps(

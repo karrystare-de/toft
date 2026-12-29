@@ -1,7 +1,8 @@
 """The trash: a whole scope, or a path in one, moved to the tenant's `temp/trash/<id>/data`
-with a row in the trash table, and `origin.json` beside it saying where it came from, so an
-item with no row is still found. The scope's row goes with it (`snapshot`): a whole scope
-comes back with it, and a path's level is read from it.
+with a row in the trash table, and `origin.json` beside it saying where it came from, for who
+looks there by hand. The scope's row goes with it (`snapshot`): a whole scope comes back with it,
+and a path's level is read from it. The row and the move are made both or neither, also when the
+process is killed between the two (`moves`).
 
 The trash folder is reached through `temp_folders`, checked, and a slot, its `data` or its
 `origin.json` that is a link toft did not put there (a trashed link is the one) is never
@@ -14,7 +15,6 @@ removed all at once is never restored half, and the next gc finishes it."""
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import difflib
 import json
@@ -37,8 +37,9 @@ from toft.core.scoped_paths import ScopedPath, relative_parts
 from toft.core.sizes import human_size
 from toft.core.tenant import TenantContext
 from toft.dispatch import Where, Whereabouts
-from toft.storage import temp_folders
+from toft.storage import moves, temp_folders
 from toft.storage.catalog import ScopeRow, StorageCatalog, TrashKind, TrashRow, now
+from toft.storage.moves import DATA, ORIGIN, TRASH
 from toft.storage.scopes import (
     LAKE_OWNER,
     Requester,
@@ -75,10 +76,6 @@ from toft.storage.writing import (
     written,
 )
 
-ORIGIN = "origin.json"
-TRASH = "trash"  # temp/trash/: one slot per item
-DATA = "data"  # in a slot: what went, as it was
-
 
 def trash(
     cat: StorageCatalog,
@@ -91,35 +88,7 @@ def trash(
 ) -> dict[str, Any]:
     """Move scope `scope`, or `relative` in it, to the trash; with `dry_run` only say what
     would go. The move is one rename: all of it goes, or nothing does."""
-    row = find_scope(cat, validate_scope_name(scope))
-    refuse_temp(row, "trashing")
-    if relative is None:
-        refuse_whole(row, who, "trash")
-        src = folder_to_change(tenant, scope, who, "trashing a scope")
-        report: dict[str, Any] = {"scope": scope, "kind": TrashKind.SCOPE, "path": None}
-    else:
-        refuse_non_owner(row, who, "trashing a path")
-        parts = relative_parts(relative)
-        if not parts:
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_PARAMS",
-                "the path is the scope's own folder",
-                f"Leave out the path to trash the whole scope: toft storage trash {scope}",
-            )
-        # the folder holding it is resolved and checked; the entry itself is not followed:
-        # a link at its name goes, never what it leads to. In the runtimes folder only the
-        # runtimes module gets a path to write (`runtimes remove`), whoever got past above.
-        holder = scoped(
-            tenant, row, "/".join(parts[:-1]), writable=True, runtime_writer=who
-        ).os_path_to_write()
-        src = holder / parts[-1]
-        if not os.path.lexists(src):
-            raise file_not_found(holder, parts[-1], scope)
-        kind = _kind(src)
-        report = {"scope": scope, "kind": kind, "path": "/".join(parts)}
-    # only the dataset module trashes inside a lake, and what it trashes there is a table
-    lake_table = int(relative is not None and row.is_lake)
+    row, src, report = _to_go(cat, tenant, scope, relative, who)
     try:
         report["bytes"] = tree_size(src)
     except OSError:  # no right to a folder in it, or the disk fails: gc could not empty it either
@@ -132,39 +101,69 @@ def trash(
     origin = {k: report[k] for k in ("scope", "path", "kind")}
     place = slot.os_path_to_write()
     write_atomic(place / ORIGIN, json.dumps(origin).encode())
-    data = place / DATA
-    moved = False
+
+    def go() -> None:
+        try:
+            os.rename(src, place / DATA)
+        except OSError as exc:
+            what = f"scope {scope!r}" if relative is None else "the path"
+            raise move_error(exc, what) from exc
+
     try:
-        with cat.transaction():
-            cat.trashed(
-                TrashRow(
-                    id=trash_id,
-                    scope=scope,
-                    relative_path=report["path"],
-                    kind=report["kind"],
-                    lake_table=lake_table,
-                    deleted_at=now(),
-                    bytes=report["bytes"],
-                    snapshot=json.dumps(row.report()),
-                )  # fmt: skip
+        with moves.moving(cat, tenant) as mover:
+            row, src, _ = _to_go(cat, tenant, scope, relative, who)  # nobody moves it from here on
+            entry = TrashRow(
+                id=trash_id,
+                scope=scope,
+                relative_path=report["path"],
+                kind=report["kind"],
+                # only the dataset module trashes inside a lake, and that is a table
+                lake_table=int(relative is not None and row.is_lake),
+                deleted_at=now(),
+                bytes=report["bytes"],
+                snapshot=json.dumps(row.report()),
             )
-            if relative is None:
-                cat.removed(scope)
+            move = moves.Move(moves.What.TRASH, entry, row if relative is None else None)
             if os.path.lexists(src):
-                try:
-                    os.rename(src, data)  # last: a refused move rolls the rows back
-                except OSError as exc:
-                    what = f"scope {scope!r}" if relative is None else "the path"
-                    raise move_error(exc, what) from exc
-                moved = True
-    except BaseException as exc:
-        if moved:  # moved, then the rows failed: put it back
-            _move_back(data, src, exc)
-        (slot / ORIGIN).unlink(missing_ok=True)
-        with contextlib.suppress(OSError, HandlerError):
-            slot.rmdir()
+                mover.make(move, go)
+            else:  # a scope whose folder is gone: its row goes
+                move.write(cat)
+    except BaseException:
+        moves.tidy(tenant, trash_id)
         raise
     return {"trash_id": trash_id, **report, "restore": f"toft storage restore {trash_id}"}
+
+
+def _to_go(
+    cat: StorageCatalog, tenant: TenantContext, scope: str, relative: str | None, who: Requester
+) -> tuple[ScopeRow, Path, dict[str, Any]]:
+    """What goes to the trash: its scope's row, where it is, and what the report says of it. All
+    that is refused about it is refused here."""
+    row = find_scope(cat, validate_scope_name(scope))
+    refuse_temp(row, "trashing")
+    if relative is None:
+        refuse_whole(row, who, "trash")
+        src = folder_to_change(tenant, scope, who, "trashing a scope")
+        return row, src, {"scope": scope, "kind": TrashKind.SCOPE, "path": None}
+    refuse_non_owner(row, who, "trashing a path")
+    parts = relative_parts(relative)
+    if not parts:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            "the path is the scope's own folder",
+            f"Leave out the path to trash the whole scope: toft storage trash {scope}",
+        )
+    # the folder holding it is resolved and checked; the entry itself is not followed: a link at
+    # its name goes, never what it leads to. In the runtimes folder only the runtimes module gets
+    # a path to write (`runtimes remove`), whoever got past above.
+    holder = scoped(
+        tenant, row, "/".join(parts[:-1]), writable=True, runtime_writer=who
+    ).os_path_to_write()
+    src = holder / parts[-1]
+    if not os.path.lexists(src):
+        raise file_not_found(holder, parts[-1], scope)
+    return row, src, {"scope": scope, "kind": _kind(src), "path": "/".join(parts)}
 
 
 def _kind(path: os.PathLike[str]) -> TrashKind:
@@ -172,18 +171,6 @@ def _kind(path: os.PathLike[str]) -> TrashKind:
     if os.path.islink(path) or os.path.isjunction(path):
         return TrashKind.LINK
     return TrashKind.FOLDER if os.path.isdir(path) else TrashKind.FILE
-
-
-def _move_back(data: os.PathLike[str], src: os.PathLike[str], exc: BaseException) -> None:
-    try:
-        os.rename(data, src)
-    except OSError:
-        raise HandlerError(
-            ErrorCategory.RESOURCE,
-            "TRASH_STRANDED",
-            f"it was moved to {data}, and moving it back failed",
-            f"Move {data} back to {src} by hand.",
-        ) from exc
 
 
 # -- restore ---------------------------------------------------------------------------------
@@ -208,16 +195,14 @@ def restore(
     item = _item(cat, tenant, trash_id)
     if as_ is not None:
         _check_as(as_)
-    slot, data = _slot(tenant, item)
+    data = _data(tenant, item)
     row: ScopeRow | None = None
     if item.kind == TrashKind.SCOPE:
         report = _restore_scope(cat, tenant, item, data, as_, who)
         row = find_scope(cat, report["scope"])
     else:
         report = _restore_path(cat, tenant, item, data, as_, who, allow)
-    (slot / ORIGIN).unlink(missing_ok=True)
-    with contextlib.suppress(OSError, HandlerError):
-        slot.rmdir()
+    moves.tidy(tenant, item.id)
     return {"trash_id": item.id, "kind": str(item.kind), **report}, row
 
 
@@ -249,8 +234,8 @@ def not_in_trash(near: list[str] | None = None) -> HandlerError:
     )
 
 
-def _slot(tenant: TenantContext, item: TrashRow) -> tuple[ScopedPath, ScopedPath]:
-    """Trash item `item`'s slot and its data, through the checked trash folder: a trash
+def _data(tenant: TenantContext, item: TrashRow) -> ScopedPath:
+    """Where trash item `item` lies, through the checked trash folder: a trash
     folder that leads elsewhere is PATH_OUTSIDE_SCOPE; a slot, its data or its origin that is
     a link is TRASH_LINKED, but for the data of a trashed link, which is the link."""
     holder = temp_folders.folder(tenant, TRASH)
@@ -264,7 +249,7 @@ def _slot(tenant: TenantContext, item: TrashRow) -> tuple[ScopedPath, ScopedPath
     data = slot / DATA
     if (slot / ORIGIN).is_link() or (data.is_link() and item.kind != TrashKind.LINK):
         raise _linked(item.id, data if data.is_link() else slot / ORIGIN)
-    return slot, data
+    return data
 
 
 def _linked(trash_id: str, where: ScopedPath) -> HandlerError:
@@ -399,32 +384,31 @@ def _restore_scope(
     """A whole scope back, its row first, then its folder, or neither."""
     files = tenant.files_root
     made: list[Path] = []
-    moved: Path | None = None
+
+    def go() -> None:
+        try:
+            os.rename(Path(data.os_path_itself()), dst)
+        except OSError as exc:
+            if os.path.lexists(dst):  # another program made it a moment ago
+                there = _standing(dst)
+                raise _scope_conflict(cat, tenant, item, row.name, who, there) from exc
+            raise move_error(exc, f"scope {row.name!r}") from exc
+
     try:
-        with cat.transaction():  # no other restore, and no new scope, until it is in its place
+        with moves.moving(cat, tenant) as mover:  # no other restore, and no new scope, until then
             _item(cat, tenant, item.id)
             row, note = _place_of_scope(cat, tenant, item, as_, who)
             dst = folder_to_change(tenant, row.name, who, "restoring a scope")
-            cat.untrashed(item.id)
-            cat.add(row)
             made = make_folders(files, dst.parent) if dst.parent != files else []
+            move = moves.Move(moves.What.RESTORE, item, row)
             if data.lexists():
-                moved = Path(data.os_path_itself())
-                try:
-                    os.rename(moved, dst)
-                except OSError as exc:
-                    moved = None
-                    if os.path.lexists(dst):  # another program made it a moment ago
-                        there = _standing(dst)
-                        raise _scope_conflict(cat, tenant, item, row.name, who, there) from exc
-                    raise move_error(exc, f"scope {row.name!r}") from exc
+                mover.make(move, go)
             else:  # it had no folder when it was trashed
+                move.write(cat)
                 made += make_folders(files, dst)
             if row.is_lake:
                 write_lake_toml(tenant, row)
-    except BaseException as exc:
-        if moved is not None:
-            _move_back(dst, moved, exc)
+    except BaseException:
         undo_folders(made)
         raise
     report: dict[str, Any] = {"scope": row.name, "path": None}
@@ -486,15 +470,15 @@ def _restore_path(
         there = _standing(path.os_path_itself())
         return _conflict(item.id, f"{path.scope}:{path.relative}", there, free_beside(path, 1))
 
-    with cat.transaction():  # no other restore until it is in its place; refused, it stays here
+    with moves.moving(cat, tenant) as mover:  # no other restore until it is in its place
         _item(cat, tenant, item.id)
         path, override = _place_of_path(cat, tenant, item, as_, who, allow)
         if not data.lexists():
             raise _no_data(item.id)
         refuse_file_on_the_way(path)
-        cat.untrashed(item.id)
+        move = moves.Move(moves.What.RESTORE, item, to=path.relative)
         try:
-            written(path, lambda p: p.create_from(data.os_path_itself()))
+            mover.make(move, lambda: written(path, lambda p: p.create_from(data.os_path_itself())))
         except OSError as exc:
             raise move_error(exc, "the item") from exc
         except HandlerError as exc:

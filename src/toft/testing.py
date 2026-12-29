@@ -21,8 +21,9 @@ the smallest example of one. `refused_imports` makes packages missing for a bloc
 without a plugin's driver has them. `on_each_move` acts just before each file is moved into
 place, to fail a move or to make what came meanwhile, and `act_before` just before a method is
 called, as another process may; `act_as_looked_up` acts as Windows is asked where a path
-really is. `killed_mid_job` and `finish_left_jobs` are the two halves of a job that outlives its
-kernel, for a call whose job writes files, and `finish_dead_sessions` ends the sessions of the
+really is. `killed_in_a_move` is TOFT_HOME as a process leaves it that is killed while storage
+moves something. `killed_mid_job` and `finish_left_jobs` are the two halves of a job that outlives
+its kernel, for a call whose job writes files, and `finish_dead_sessions` ends the sessions of the
 processes a test killed. `ArrowHeld` says how much Arrow held while a block ran, for a test that
 rows are never all in memory; `ctrl_c` presses Ctrl-C
 while one runs, and `ctrl_c_at` at each step of one that a test asks for. `SlowDisk` makes each
@@ -372,12 +373,17 @@ def answer_prompts(monkeypatch: Any, *typed: str) -> list[str]:
     return asked
 
 
-def on_each_move(monkeypatch: Any, act: Callable[[str, str], None]) -> None:
+def on_each_move(
+    monkeypatch: Any,
+    act: Callable[[str, str], None],
+    calls: Sequence[str] = ("replace", "rename", "link"),
+) -> None:
     """Run `act(source, target)`, their names, just before each file or folder is moved into
     place, whichever call of the system moves it: `os.replace`, or for a move that never
     replaces what is there `os.rename` on Windows and `os.link` elsewhere. What `act` raises
-    fails that move; what it makes at the target is what came at the last moment."""
-    for call in ("replace", "rename", "link"):
+    fails that move; what it makes at the target is what came at the last moment. `calls`: of
+    these alone."""
+    for call in calls:
         real = getattr(os, call)
 
         def move(source: Any, target: Any, *args: Any, _real: Any = real, **kwargs: Any) -> None:
@@ -385,6 +391,43 @@ def on_each_move(monkeypatch: Any, act: Callable[[str, str], None]) -> None:
             _real(source, target, *args, **kwargs)
 
         monkeypatch.setattr(os, call, move)
+
+
+@contextlib.contextmanager
+def killed_in_a_move(monkeypatch: Any, *, before: Literal["rename", "commit"]) -> Iterator[Path]:
+    """Gives the folder that has TOFT_HOME, when the block is over, as a process leaves it that
+    is killed while storage moves something: right before the block's first rename, or right before
+    the storage catalog commits the rows that go with it. The block's own call goes on and ends
+    in TOFT_HOME as it is."""
+    from toft.core import catalog
+
+    home = toft_home()
+    left = Path(tempfile.mkdtemp(prefix="killed-", dir=home.parent)) / "toft_home"
+    moves: list[str] = []
+
+    def leave(at: str) -> None:
+        if at == before and not left.exists():
+            # what a process has locked can't be read on Windows: SQLite makes the first again,
+            # and nobody holds the other once the process is gone
+            unread = shutil.ignore_patterns("*.sqlite-shm", "*.lock")
+            shutil.copytree(home, left, symlinks=True, ignore=unread)
+
+    def moving(_source: str, _target: str) -> None:
+        moves.append("rename")
+        leave("rename")
+
+    real = catalog._Transaction._run
+
+    def run(self: Any, statement: str) -> None:
+        if statement == "COMMIT" and self._catalog.NAME == "storage" and moves:
+            leave("commit")
+        real(self, statement)
+
+    with monkeypatch.context() as patched:
+        on_each_move(patched, moving, calls=("rename", "link"))
+        patched.setattr(catalog._Transaction, "_run", run)
+        yield left
+    assert left.exists(), f"nothing was moved: {moves}"
 
 
 def act_before(monkeypatch: Any, cls: type, method: str, act: Callable[[], Any]) -> None:

@@ -184,3 +184,24 @@ def test_an_archived_tenant_makes_no_module_scope(home):
         err(old.dispatch("notes.read"), "SCOPE_NOT_FOUND")
     assert not (home / "tenants/acme/files/notes").exists()
     assert not (home / "tenants/acme/catalogs/storage.sqlite").exists()
+
+
+def test_no_path_to_write_where_the_scope_s_folder_is_gone(d, work, files, tmp_path):
+    """Made again, an empty folder would hide where the scope's went (moved by hand)."""
+    ok(d.dispatch("storage.create", scope="lk", kind="lake"))
+    for scope, by in (("work", ""), ("lk", "dataset")):
+        (files / scope).rename(tmp_path / scope)
+        args = {"scope": scope, "relative": "x", "write": True}
+        res = as_(d, by, "storage.path", **args) if by else d.dispatch("storage.path", **args)
+        e = err(res, "SCOPE_FOLDER_MISSING")
+        assert f"toft storage show {scope}" in e.hint and not (files / scope).exists()
+        ok(d.dispatch("storage.path", scope=scope, relative="x"))  # a read says what is there
+        (tmp_path / scope).rename(files / scope)
+        ok(as_(d, by, "storage.path", **args) if by else d.dispatch("storage.path", **args))
+
+
+def test_a_module_s_own_scope_is_made_again(d, files):
+    ok(d.dispatch("notes.write", scope="notes", relative="a.txt"))
+    (files / "notes").rename(files / "away")
+    ok(d.dispatch("notes.write", scope="notes", relative="b.txt"))
+    assert (files / "notes/b.txt").exists()

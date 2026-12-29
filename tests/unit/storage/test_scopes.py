@@ -350,6 +350,21 @@ def test_a_move_that_fails_puts_the_row_back(d, files, monkeypatch):
     assert (files / "work").is_dir() and not (files / "play").exists()
 
 
+@pytest.mark.parametrize(
+    ("operation", "args"), [("storage.rename", {"new": "play"}), ("storage.move", {"under": "big"})]
+)
+def test_a_scope_whose_folder_is_gone_gets_no_new_name(d, files, tmp_path, operation, args):
+    """An empty folder under the new one would hide where it went."""
+    ok(d.dispatch("storage.create", scope="work"))
+    (files / "work").rename(tmp_path / "work")
+    for dry_run in (True, False):
+        err(d.dispatch(operation, scope="work", dry_run=dry_run, **args), "SCOPE_FOLDER_MISSING")
+    assert os.listdir(files) == [] and ok(d.dispatch("storage.show", scope="work"))
+    tid = ok(d.dispatch("storage.trash", scope="work"))["trash_id"]  # as the hint says
+    ok(d.dispatch("storage.restore", trash_id=tid))
+    assert (files / "work").is_dir()  # it had none as it went
+
+
 def test_a_scope_whose_folder_leads_elsewhere_is_refused(d, files, home, link, link_kind):
     ok(d.dispatch("storage.create", scope="work"))
     os.rmdir(files / "work")
