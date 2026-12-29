@@ -1774,7 +1774,9 @@ def test_a_press_that_duckdb_has_heard_is_not_lost():
         since = time.perf_counter()
         _thread.interrupt_main()
         while not over.wait(0.01):
-            looked.append(lost_a_press(since))
+            lost = lost_a_press(since)
+            if not over.is_set():  # else the call may have been over as this looked
+                looked.append(lost)
 
     query = """SELECT count(*) FROM (
         SELECT a.range r FROM range(60000) a, range(800) b WHERE (a.range * b.range) % 7 = 3
