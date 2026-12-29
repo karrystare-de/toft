@@ -1,22 +1,27 @@
 """Which file a program's name stands for, a script of toft's own started as a program
-(`start_script`), and how what a program prints is read (`AS_SAID`). A name is never looked up
+(`start_script`), and how what a program prints is read (`Printed`). A name is never looked up
 with `shutil.which`: on Windows that looks in main's own current folder first, and a folder from
 elsewhere may hold a `git.exe` or a `code.cmd`."""
 
 from __future__ import annotations
 
 import codecs
+import functools
+import io
 import locale
 import os
 import re
 import subprocess
 import sys
+import time
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import PureWindowsPath
-from typing import Any
+from typing import IO, Any
 
 from toft.core.paths import WIN_ACCESS_DENIED
 from toft.core.processes import CREATE_BREAKAWAY_FROM_JOB
+from toft.core.redact import WESTERN, BytesScrubber
 
 AS_SAID = "toft.as_said"  # how to decode what a program prints as UTF-8 (`errors=`): `_as_said`
 UNFILLED = re.compile(r"%[^%]+%")  # a variable nothing filled in: `%TOOLS%`
@@ -28,11 +33,87 @@ def _as_said(error: UnicodeError) -> tuple[str, int]:
     for one. Elsewhere that encoding is UTF-8 too, and it is the mark."""
     if not isinstance(error, UnicodeDecodeError):
         raise error
-    odd = error.object[error.start : error.end]
-    return odd.decode(locale.getencoding(), "replace"), error.end
+    return _in_own_page(error.object[error.start : error.end]), error.end
+
+
+@functools.lru_cache(maxsize=4096)  # a program that writes so does it in every other word
+def _in_own_page(odd: bytes) -> str:
+    return odd.decode(locale.getencoding(), "replace")
 
 
 codecs.register_error(AS_SAID, _as_said)
+
+UTF_8 = ("utf-8", "cp65001")
+ASKS_EVERY_S = 1.0  # the console's page, which a script may change: it takes longer than a line
+_CHUNK = 65536
+
+
+def pages() -> tuple[str, ...]:
+    """The pages that a program here may write besides UTF-8 and UTF-16: Windows' own (ANSI), the
+    one of its consoles (OEM), that of this process's console now, which the programs it starts
+    share, and `WESTERN`, which a `chcp` in a script picks, or a program of another system writes.
+    In `ascii` each letter beyond it is a `?` (a program with no locale)."""
+    own = [locale.getencoding()]
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32")
+        asked = (kernel32.GetACP(), kernel32.GetOEMCP(), kernel32.GetConsoleOutputCP())
+        own = [f"cp{page}" for page in asked if page]
+    return tuple(p for p in dict.fromkeys((*own, *WESTERN, "ascii")) if p.lower() not in UTF_8)
+
+
+class Printed:
+    """What a program prints, as text, without what it has of `secrets()` (read again for each
+    piece): whatever page it wrote them in, and wherever one write ended and the next began. All
+    else is read as UTF-8, and what is none as Windows has it (`AS_SAID`).
+
+    **Whatever reads a program's output reads it with this.** A secret that is written in UTF-8, or
+    that only looks like one, is for the `Scrubber` that has the text next."""
+
+    def __init__(self, secrets: Callable[[], Iterable[str]]) -> None:
+        self._secrets = secrets
+        self._held = ""  # the end of what came, when it may be the beginning of a secret
+        self._pages, self._asked = pages(), time.monotonic()
+        self._decode = codecs.getincrementaldecoder("utf-8")(errors=AS_SAID).decode
+
+    def feed(self, data: bytes) -> str:
+        """Take what the program wrote; give back what is told of it by now."""
+        given, self._held = self._scrubber().scrub(self._held + data.decode("latin-1"))
+        return self._decode(given.encode("latin-1"))
+
+    def finish(self) -> str:
+        """Give back what is held; what comes next starts afresh."""
+        rest, self._held = self._held, ""
+        return self._decode(self._scrubber().scrub_all(rest).encode("latin-1"), final=True)
+
+    def lines(self, stream: IO[bytes]) -> Iterator[str]:
+        """The lines of `stream` until its end, each as soon as it is whole; every line's end
+        (`\r\n`, and the `\r` of a program that counts on one line) is a `\n`."""
+        ends = io.IncrementalNewlineDecoder(None, translate=True)
+        begun: list[str] = []  # of the line that has no end yet
+        while data := stream.read1(_CHUNK):  # type: ignore[attr-defined]
+            *whole, rest = ends.decode(self.feed(data)).split("\n")
+            for line in whole:
+                yield "".join((*begun, line, "\n"))
+                begun.clear()
+            begun.append(rest)
+        *whole, rest = ends.decode(self.finish(), final=True).split("\n")
+        for line in whole:
+            yield "".join((*begun, line, "\n"))
+            begun.clear()
+        if last := "".join((*begun, rest)):
+            yield last
+
+    def _scrubber(self) -> BytesScrubber:
+        if time.monotonic() - self._asked > ASKS_EVERY_S:
+            self._pages, self._asked = pages(), time.monotonic()
+        return _scrubber(frozenset(self._secrets()), self._pages)
+
+
+@functools.lru_cache(maxsize=16)
+def _scrubber(secrets: frozenset[str], written_in: tuple[str, ...]) -> BytesScrubber:
+    return BytesScrubber(secrets, written_in)
 
 
 def find_on_path(name: str, path: str) -> str | None:

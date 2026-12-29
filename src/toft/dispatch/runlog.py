@@ -42,6 +42,7 @@ from contextvars import ContextVar, copy_context
 from dataclasses import dataclass
 from typing import Any, TextIO
 
+from toft.core.programs import Printed
 from toft.core.redact import Scrubber, StreamScrubber
 
 # Memory keeps at least this much beyond the cap, so what is dropped with the front of a
@@ -271,6 +272,7 @@ class _Output:
     (`sink`) and to the logs its call keeps."""
 
     def __init__(self, secrets: Callable[[], Iterable[str]], sink: TextIO | None) -> None:
+        self._printed = Printed(secrets)
         self._stream = StreamScrubber(secrets)
         self._sink = sink
         self._lock = threading.RLock()
@@ -282,11 +284,16 @@ class _Output:
 
     def write(self, text: str) -> None:
         with self._lock:
-            self._give(self._stream.feed(text))
+            self._give(self._stream.feed(self._printed.finish() + text))
+
+    def write_bytes(self, data: bytes) -> None:
+        """What a program printed, for all that is known: it may have passed that on."""
+        with self._lock:
+            self._give(self._stream.feed(self._printed.feed(data)))
 
     def finish(self) -> None:
         with self._lock:
-            self._give(self._stream.finish())
+            self._give(self._stream.feed(self._printed.finish()) + self._stream.finish())
 
     def _give(self, text: str) -> None:
         if not text or self._sink is None:
@@ -315,7 +322,7 @@ def _output_of_writer() -> _Output | None:
 
 
 class _Bytes(io.RawIOBase):
-    """The `buffer` of a stream while such code writes to it: its bytes, as text."""
+    """The `buffer` of a stream while such code writes to it: its bytes, read as a program's."""
 
     def __init__(self, output: _Output) -> None:
         self._output = output
@@ -325,7 +332,7 @@ class _Bytes(io.RawIOBase):
 
     def write(self, data: Any) -> int:
         given = bytes(data)
-        self._output.write(given.decode("utf-8", "replace"))
+        self._output.write_bytes(given)
         return len(given)
 
 

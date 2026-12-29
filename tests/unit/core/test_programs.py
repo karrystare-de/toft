@@ -1,12 +1,15 @@
-"""`toft.core.programs.start_script`: a script of toft's own that goes on when toft has ended."""
+"""`toft.core.programs`: a script of toft's own that goes on when toft has ended (`start_script`),
+and what a program prints, read without the secrets that toft knows (`Printed`)."""
 
 from __future__ import annotations
 
+import codecs
 import json
 import os
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -147,3 +150,138 @@ def test_one_that_nothing_holds_does_not_end_with_who_started_it(monkeypatch):
         assert how["creationflags"] & CREATE_BREAKAWAY_FROM_JOB
     else:
         assert how["start_new_session"] is True
+
+
+# -- what a program prints -----------------------------------------------------------------------
+
+UMLAUTS, SIGN, VIETNAMESE = "Größenwahn-Käfer-77", "Pfennigfuchs€991", "Mật-khẩu-của-tôi-77"
+PAGES = ("utf-8", "cp1252", "cp437", "cp850", "utf-16-le", "utf-16-be", "ascii")
+
+
+def written(text: str, page: str) -> bytes:
+    """As a program writes it: a letter that the page lacks is a `?`."""
+    return text.encode(page, "replace")
+
+
+def said(*writes: bytes, secrets: Sequence[str]) -> str:
+    """What toft makes of a program's writes, without what UTF-16 has between the letters."""
+    printed = programs.Printed(lambda: secrets)
+    return "".join([*map(printed.feed, writes), printed.finish()]).replace("\0", "")
+
+
+@pytest.mark.parametrize("page", PAGES)
+@pytest.mark.parametrize("secret", [UMLAUTS, SIGN, VIETNAMESE], ids=["umlauts", "sign", "vi"])
+def test_a_secret_is_hidden_in_whatever_page_a_program_writes_it_and_wherever_a_write_ends(
+    secret: str, page: str
+):
+    if page == "utf-8":
+        pytest.skip("read as it is, and hidden as text")
+    data = written(f"it is {secret}, and more\n", page)
+    for cut in range(len(data) + 1):
+        assert said(data[:cut], data[cut:], secrets=[secret]) == "it is <redacted>, and more\n", cut
+    one_by_one = [data[at : at + 1] for at in range(len(data))]
+    assert said(*one_by_one, secrets=[secret]) == "it is <redacted>, and more\n"
+
+
+def test_a_secret_in_plain_letters_is_hidden_in_utf_16_too():
+    data = written("it is Hollerbusch-4411\r\n", "utf-16")
+    assert "Hollerbusch" not in said(data, secrets=["Hollerbusch-4411"])
+    assert said(b"Hollerbusch-4411", secrets=["Hollerbusch-4411"]) == "Hollerbusch-4411"  # a text
+
+
+@pytest.mark.parametrize(
+    ("secret", "page", "before", "behind"),
+    [
+        ("Geheimnisß", "cp1252", "\u201e", "\u201c"),  # `ß“` is one letter of UTF-8
+        ("Straßenfuß", "cp437", "", "öä"),
+        ("Königsweg-é", "cp1252", "", "»«"),
+        ("©Königsweg", "cp1252", "Ã", ""),
+    ],
+)
+def test_what_stands_beside_a_secret_does_not_change_how_it_is_known(secret, page, before, behind):
+    data = f"{before}{secret}{behind}\n".encode(page)
+    shown = said(data, secrets=[secret])
+    assert "<redacted>" in shown and secret[1:-1] not in shown
+    assert secret[1:-1].encode(page).decode("latin-1") not in shown
+
+
+def test_a_letter_that_python_writes_as_its_number_hides_the_rest_no_less():
+    """What Python does on its stderr with a letter that the page lacks."""
+    for page in ("ascii", "cp1252", "cp437"):
+        data = f"login {VIETNAMESE} failed".encode(page, "backslashreplace")
+        assert said(data, secrets=[VIETNAMESE]) == "login <redacted> failed"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows writes the letter that is nearest")
+@pytest.mark.parametrize("secret", [SIGN, VIETNAMESE, "Łódź-Żółw-„77“", "K€fer-7"])
+def test_what_windows_own_programs_write_is_known(secret: str):
+    """`cmd` and Windows PowerShell: a real one, into a pipe. They write `ł` as `l`."""
+    env = {**os.environ, "API_SECRET": secret}
+    powershell = [
+        "powershell",
+        "-NoProfile",
+        "-Command",
+        "Write-Output ('it is ' + $env:API_SECRET)",
+    ]
+    for argv in (
+        "cmd /d /c echo it is %API_SECRET%",
+        "cmd /d /u /c echo it is %API_SECRET%",
+        powershell,
+    ):
+        flags = subprocess.CREATE_NO_WINDOW
+        done = subprocess.run(argv, env=env, capture_output=True, creationflags=flags, check=True)
+        assert said(done.stdout, secrets=[secret]).strip() == "it is <redacted>", argv
+
+
+GERMAN = "Die Größe der Straße ändert nichts: Käfer mögen süße Früchte, dafür gäbe es Gründe genug."
+PLAIN_VIETNAMESE = (
+    "Con đường này rất dài, tôi dưỡng sức và đăng một bức ảnh của trường học ở Đà Nẵng."
+)
+
+
+@pytest.mark.parametrize("page", ["utf-8", "cp1252", "cp437", "cp850", "cp1258", "ascii"])
+@pytest.mark.parametrize("text", [GERMAN, PLAIN_VIETNAMESE], ids=["German", "Vietnamese"])
+def test_no_other_word_goes_with_a_secret(text: str, page: str):
+    """Not one that looks like what is left of a short secret, nor one that has its bytes in another
+    page."""
+    data = written(text, page) if os.name != "nt" or page == "ascii" else _by_windows(text, page)
+    near = [
+        "dang",
+        "đương",
+        "đượng",
+        "đẳng",
+        "Grüße",
+        "Gräte",
+        "Käfig",
+        "ể",
+        "ö",
+        "Đà",
+        "für",
+        "tối",
+    ]
+    assert said(data, secrets=near) == said(data, secrets=[])
+
+
+def _by_windows(text: str, page: str) -> bytes:
+    if page == "utf-8":
+        return text.encode()
+    return codecs.code_page_encode(int(page[2:]), text, "replace")[0]
+
+
+def test_what_is_no_beginning_of_a_secret_is_given_at_once():
+    printed = programs.Printed(lambda: [UMLAUTS, "Hollerbusch-4411"])
+    assert printed.feed(b"50 %\r") == "50 %\r"
+    assert printed.feed("Größe".encode()) == "Größe"
+    assert printed.feed("half: Größenw".encode("cp437")) == "half: "
+    assert (
+        printed.feed(b"\nmore\n") == "".join(["Gr\u201d\u00e1enw", "\nmore\n"]) or os.name != "nt"
+    )
+    assert printed.finish() == ""
+
+
+def test_a_secret_that_is_told_while_the_program_runs_counts_from_then_on():
+    known: list[str] = []
+    printed = programs.Printed(lambda: known)
+    assert "nwahn" in printed.feed(UMLAUTS.encode("cp437") + b"\n")
+    known.append(UMLAUTS)
+    assert printed.feed(UMLAUTS.encode("cp437") + b"\n") == "<redacted>\n"

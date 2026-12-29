@@ -4,6 +4,7 @@ an error keep (AGENTS.md: no credentials, connection strings or bound values).""
 from __future__ import annotations
 
 import json
+import locale
 import random
 import re
 import string
@@ -1330,3 +1331,28 @@ def test_a_text_full_of_marks_is_scrubbed_in_time_that_grows_with_its_length(pie
     started = time.perf_counter()
     redact(text)
     assert time.perf_counter() - started < 2
+
+
+# -- a secret that somebody else has read ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "secret", ["Größenwahn-Käfer-77", "Pfennigfuchs€991", "Mật-khẩu-của-tôi-77"]
+)
+@pytest.mark.parametrize("page", ["cp1252", "cp437", "cp850", "ascii"])
+@pytest.mark.parametrize("read_as", ["utf-8", "cp1252"])
+def test_a_secret_that_a_kit_read_of_a_program_is_hidden_though_letters_were_lost(
+    secret: str, page: str, read_as: str
+):
+    """A kit runs a program and reads what it says by itself, as UTF-8 or as Windows' own page: toft
+    has a text of it then, with a mark or another letter for each that is beyond ASCII."""
+    if read_as != "utf-8" and read_as != locale.getencoding():
+        pytest.skip("read as this computer reads")
+    text = f"it said {secret} twice".encode(page, "replace").decode(read_as, "replace")
+    assert redact(text, [secret]) == "it said <redacted> twice"
+
+
+def test_a_short_secret_that_lost_letters_hides_no_word_like_it():
+    text = "Gr\ufffd\ufffde Gr??e du?ng d\ufffd\ufffdng K\ufffdfer K?fer Grosse dang"
+    assert redact(text, ["Größe", "đường", "Käfer", "đăng"]) == text
+    assert redact("K\ufffdfer-7 K?fer-7", ["Käfer-7"]) == "<redacted> <redacted>"

@@ -194,6 +194,21 @@ def test_what_a_job_writes_past_python_is_scrubbed_before_its_log(worker, make_t
     assert marker.encode() not in (Path(ticket.temp) / RESULT_FILE).read_bytes()
 
 
+def test_a_jobs_log_has_no_secret_in_whatever_page_a_program_wrote_it(worker, make_ticket):
+    """A secret with letters beyond ASCII, from a program that writes Windows' own page, its
+    console's, UTF-16, or a `?` for each such letter: the rest of it stood there plain."""
+    marker = "Größenwahn-Käfer-77"
+    params = {"wait": False, "token": marker, "leak": True}
+    ticket = make_ticket("probe.job", params, deferred=(DeferredGrant(KEEP),))
+    result = worker.run(ticket)
+    assert result.outcome.status is Status.SUCCESS, result.outcome.errors
+    assert worker.exit_code() == 0
+    on_disk = worker.err_path.read_bytes().decode("utf-8").replace("\0", "")
+    for page in ("cp1252", "cp437", "utf-16-le", "ascii"):
+        assert f"{page} <redacted> end" in on_disk, on_disk
+    assert "nwahn" not in on_disk and "fer-77" not in on_disk
+
+
 def test_a_cursor_keeps_no_result_file(worker, make_ticket):
     """A cursor is not a job: its result goes over the channel only."""
     ticket = make_ticket("echo.fetch_many", {"n": 1, "size": 5})

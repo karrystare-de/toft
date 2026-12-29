@@ -257,6 +257,23 @@ def test_what_other_code_writes_is_a_jobs_log_scrubbed_and_off_stdout(monkeypatc
     assert sys.stdout is out and sys.stderr is err  # both as they were
 
 
+def test_the_bytes_that_other_code_writes_are_read_as_a_programs_are(monkeypatch):
+    """Of what a program printed, say, which it hands on as it came, in pieces."""
+    _, err = streams(monkeypatch)
+    secret = "Größenwahn-Käfer-77"
+    data = f"it is {secret} end\n".encode("cp437")
+    with scrubbed(lambda: [secret]):
+        for at in range(len(data)):
+            sys.stdout.buffer.write(data[at : at + 1])
+        sys.stdout.buffer.write("Grö".encode()[:-1])
+        sys.stdout.buffer.write("Grö".encode()[-1:])
+        sys.stdout.buffer.write("Größenw".encode("cp437"))  # it may go on, and does not
+        print(" said")
+    first, second = err.getvalue().splitlines()
+    assert first == "it is <redacted> end"
+    assert second.startswith("GröGr") and second.endswith("enw said")
+
+
 def test_a_thread_that_code_starts_is_its_own_and_another_is_not(monkeypatch):
     out, err = streams(monkeypatch)
     go, done = threading.Event(), threading.Event()
