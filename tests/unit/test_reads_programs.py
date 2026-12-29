@@ -10,14 +10,18 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-CODE = [ROOT / "src/toft", *sorted((ROOT / "plugins").glob("*/src"))]
+# `toft_kit` too: the toolkit's own operations run it in toft's process
+CODE = [ROOT / "src/toft", *sorted((ROOT / "plugins").glob("*/src")), ROOT / "toolkit/src"]
 
 # what gives a program's words to whoever started it, as a name or as a keyword that is not None
 GIVES = {"PIPE", "check_output", "getoutput", "getstatusoutput", "openpty"}
-GIVES |= {"create_subprocess_exec", "create_subprocess_shell"}
+GIVES |= {"create_subprocess_exec", "create_subprocess_shell", "exec_command"}
+NOTHING = {"DEVNULL", "STDOUT"}  # as `stdout=` or `stderr=`, these give nothing more
 PRINTED = "it is read by `Printed`"
 FACTS = "git's answer to one question of toft's, in UTF-8: paths, a commit, its settings' names"
 OWN = "a script of toft's own: each word that it says is one of a few"
+HANDED_ON = "it hands on what its caller gave, who stands here too"
+VERSION = "uv's answer to `uv --version`"
 READS = {
     "storage/projects.py spawn": PRINTED,
     "worker/__main__.py _scrubbed_log": PRINTED,
@@ -29,11 +33,48 @@ READS = {
     "core/programs.py start_script": OWN,
     "vault/types/clipboard/holder.py osascript": "what a script of toft's own says, a number",
     "core/jupyter.py popen": "JupyterLab's log, a file: its end is shown when it does not start",
+    "storage/procs.py Together.start": HANDED_ON,
+    "storage/envhandlers.py EnvHandler.spawn_in": HANDED_ON,
+    "storage/envuv.py _Kept.spawn_in": HANDED_ON,
+    "storage/uv.py run_uv": HANDED_ON,
+    "storage/packages.py PackageHandler.uv_json": "uv's list of packages, as JSON or not at all",
+    "storage/envs.py EnvOps.asked": VERSION,
+    "storage/envs.py EnvOps.doctor": "a worker's doctor: one JSON object of its shape, or nothing",
+    "toft_kit/api.py doctor": VERSION,
+    "toft_kit/bundle.py git_state": "a commit, and whether git names a changed file",
+    "toft_kit/downloads.py run_checked": "it ends in the report alone, for who asked: no error and "
+    "no run in history has it (`test_what_a_program_said_of_a_bundle_is_in_the_report_alone`)",
 }
 
 
-def gives(node: ast.AST) -> bool:
-    """Whether what a program prints comes to the code here."""
+def starts(tree: ast.Module) -> set[str]:
+    """What `tree` calls to start a program: `subprocess.run`, or the name that it imports it as."""
+    names = {"subprocess." + name for name in ("run", "call", "check_call", "Popen")}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names |= {
+                f"{one.asname}.{name}"
+                for one in node.names
+                if one.name == "subprocess" and one.asname
+                for name in ("run", "call", "check_call", "Popen")
+            }
+        elif isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+            names |= {one.asname or one.name for one in node.names}
+    return names
+
+
+def nothing(out: ast.expr) -> bool:
+    match out:
+        case ast.Constant(value=None):
+            return True
+        case ast.Attribute(attr=name) | ast.Name(id=name):
+            return name in NOTHING
+    return False
+
+
+def gives(node: ast.AST, starting: set[str]) -> bool:
+    """Whether what a program prints comes to the code here, to a file too: `stdout=` anything, by
+    whatever name the program is started, or `**options` that nobody can look into."""
     match node:
         case ast.Attribute(attr=name) | ast.Name(id=name) if name in GIVES:
             return True
@@ -41,19 +82,21 @@ def gives(node: ast.AST) -> bool:
             return True
         case ast.keyword(arg="capture_output", value=ast.Constant(value=True)):
             return True
-        case ast.Call(func=ast.Attribute(value=ast.Name(id="subprocess")), keywords=given):
+        case ast.Call(func=func, keywords=given):
             outs = [k.value for k in given if k.arg in ("stdout", "stderr")]
-            return any(isinstance(out, ast.Name) for out in outs)
+            hidden = ast.unparse(func) in starting and any(k.arg is None for k in given)
+            return hidden or not all(nothing(out) for out in outs)
     return False
 
 
 def readers(tree: ast.Module) -> Iterator[str]:
     """The functions in `tree` that do, each with its class."""
+    starting = starts(tree)
 
     def walk(node: ast.AST, inside: tuple[str, ...]) -> Iterator[str]:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
             inside = (*inside, node.name)
-        if gives(node):
+        if gives(node, starting):
             yield ".".join(inside)
         for child in ast.iter_child_nodes(node):
             yield from walk(child, inside)
@@ -89,9 +132,33 @@ def test_each_that_reads_a_programs_output_takes_the_secrets_out_or_says_why_not
         "os.popen('dir')",
         "r, w = os.pipe()",
         "subprocess.run(argv, stdout=log)",
+        "subprocess.run(argv, stdout=path.open('wb'))",
+        "subprocess.run(argv, stderr=self.log)",
+        "subprocess.Popen(argv, stdout=-1)",
+        "Popen(argv, stdout=log)",
+        "own_start(argv, stdout=log if kept else subprocess.DEVNULL)",
+        "subprocess.run(argv, **options)",
+        "start(argv, **options)",
+        "sp.Popen(argv, **options)",
+        "client.exec_command(line)",
         "await asyncio.create_subprocess_exec(*argv)",
     ],
 )
 def test_a_new_one_is_seen(code: str):
-    tree = ast.parse(f"class A:\n    async def f():\n        {code}\n")
+    imports = "import subprocess, subprocess as sp\nfrom subprocess import Popen as start\n"
+    tree = ast.parse(f"{imports}class A:\n    async def f():\n        {code}\n")
     assert list(readers(tree)) == ["A.f"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "subprocess.run(argv)",
+        "subprocess.run(argv, stdout=subprocess.DEVNULL, stderr=DEVNULL)",
+        "subprocess.Popen(argv, stderr=subprocess.STDOUT, stdout=None)",
+        "context.run(work, **options)",
+        "say(text, file=sys.stderr)",
+    ],
+)
+def test_one_that_reads_nothing_is_none(code: str):
+    assert list(readers(ast.parse(f"def f():\n    {code}\n"))) == []
