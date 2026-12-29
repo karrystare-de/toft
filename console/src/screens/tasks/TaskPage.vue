@@ -94,8 +94,8 @@ async function close(which: keyof typeof buttons): Promise<void> {
   await nextTick()
   buttons[which].value?.focus()
 }
-const rename = async (to: string, began: string) => to === title.value
-  || await inTurn<Updated>(['tasks', task.value?.id ?? props.id, 'update'], { title: to }, (answer) => saidOfUpdate({ title: to }, answer, today.value, began))
+const rename = async (to: string, began: string, refused: (why: Failure) => void) => to === title.value
+  || await inTurn<Updated>(['tasks', task.value?.id ?? props.id, 'update'], { title: to }, (answer) => saidOfUpdate({ title: to }, answer, today.value, began), refused)
 /** Where its description is typed; personal's in Personal alone. */
 const describing = (of: string) => (props.level !== 'personal' && of.startsWith('personal:')
   ? null : { level: props.level, save: 'work.update', of, name: `the description of ${found.value ? titleOf(found.value) : 'this task'}` })

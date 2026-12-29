@@ -31,6 +31,12 @@ export const KEPT = 'What you typed is there when you open the form again.'
 export interface NotDone { what: string; done: string; not?: string }
 /** What came of one: whether it was done, or why not. False: a notice says why already. */
 export type Came = boolean | Failure
+/** What is sent, for a `change` that says itself what it did, and tells `refused` why it did not: the form says that,
+ * as it knows whether its reader is there still. */
+export const orWhy = (change: (refused: (why: Failure) => void) => Promise<boolean>) => async (): Promise<Came> => {
+  let why: Failure | undefined
+  return await change((failure) => { why = failure }) || (why ?? false)
+}
 interface Sending<Typed> {
   /** What is typed, to have it again. */
   typed: () => Typed
@@ -66,16 +72,23 @@ export function useSending<Typed>({ typed, empty, since, back, stays, done, save
     return its instanceof HTMLElement ? its : its?.parentElement
   }
   const find = () => first?.() ?? root()?.querySelector<HTMLElement>(TEXT) ?? null
-  function pick(field: HTMLElement | null): void {
+  /** `goesOn`: the next letter goes on at the end of what is there; else it takes the place of that. */
+  function pick(field: HTMLElement | null, goesOn = false): void {
     field?.focus()
-    if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.select() // the next letter takes its place
+    if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return
+    if (!goesOn) field.select()
+    else if (field.selectionStart !== null) field.setSelectionRange(field.value.length, field.value.length)
   }
-  function toFirst(): HTMLElement | null {
+  function go(goesOn: boolean): HTMLElement | null {
     const field = find()
-    pick(field)
-    void nextTick(() => { if ([field, document.body].includes(document.activeElement as HTMLElement)) pick(find()) }) // it shows what there is now
+    pick(field, goesOn)
+    void nextTick(() => { if ([field, document.body].includes(document.activeElement as HTMLElement)) pick(find(), goesOn) }) // it shows what there is now
     return field
   }
+  /** To the first field, for another text than the one that is there: that was sent, or nobody typed it. */
+  const toFirst = () => go(false)
+  /** To the end of what its reader typed there. */
+  const toEnd = () => go(true)
   /** What was sent goes its own way, and the form is the next one's. */
   function next(): void {
     going.value = refused.value = null
@@ -142,7 +155,7 @@ export function useSending<Typed>({ typed, empty, since, back, stays, done, save
     }
     return false
   }
-  return { going, refused, send, toFirst }
+  return { going, refused, send, toFirst, toEnd }
 }
 
 // -- what is typed, for who comes back -------------------------------------------------------------------
@@ -235,7 +248,7 @@ function useFields<T extends object>(begins: () => T, { get, put: set, between, 
 }
 /** What a form does with one that was refused while it showed something else, and that waits beside it. `leaves`:
  * what is typed in the form, as it may be kept. */
-function besides<T extends object>(place: ReturnType<typeof placeOf<T>>, leaves: () => Kept<T> | null, put: (one: Kept<T>) => void, toFirst: () => unknown) {
+function besides<T extends object>(place: ReturnType<typeof placeOf<T>>, leaves: () => Kept<T> | null, put: (one: Kept<T>) => void, toEnd: () => unknown) {
   return {
     asides: place.all,
     /** Have it in the form, and what is typed there in its place. */
@@ -243,7 +256,7 @@ function besides<T extends object>(place: ReturnType<typeof placeOf<T>>, leaves:
       const mine = leaves()
       place.amend(one.id, () => mine)
       put(one)
-      toFirst()
+      toEnd()
     },
     throwAway: (one: Kept<T>) => place.drop(one.id),
   }
@@ -371,7 +384,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
       else store.drop()
     }, { deep: true })
   } else watch(isTyped, (is) => { typedNow[is ? 'add' : 'delete'](mine) }, { immediate: true, flush: 'sync' })
-  onMounted(() => { if (last) sending.toFirst() })
+  onMounted(() => { if (last) sending.toEnd() })
   onBeforeUnmount(() => {
     place.closed(mine)
     const one = leaves()
@@ -382,7 +395,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
     const act = { label: 'Discard', run: () => { if (store) store.drop(); else place.drop(one.id) } }
     if (!notice.value?.failed) tell(`What you typed for ${name} is kept${one.hid === 'gone' ? ', but for what is typed hidden,' : ','} and not saved. Open it again to go on.`, { act })
   })
-  return proxyRefs({ now, was, turn, isTyped, isBack, lacks, newer, settle, forget, forgetHidden, startOver, ...besides(place, leaves, put, sending.toFirst), ...sending })
+  return proxyRefs({ now, was, turn, isTyped, isBack, lacks, newer, settle, forget, forgetHidden, startOver, ...besides(place, leaves, put, sending.toEnd), ...sending })
 }
 
 /** How a form is sent whose draft the server keeps, of the one `form` that a level has: `text` is what is
@@ -437,7 +450,7 @@ export function useDrafted<T extends object>({ level, form, text, type, typesOn,
     const now = sending.going.value && isSame(text(), sent) ? null : text()
     return now && kept(now)
   }
-  const its = besides(place, leaves, (one) => { mine.put(one as Kept) }, sending.toFirst)
+  const its = besides(place, leaves, (one) => { mine.put(one as Kept) }, sending.toEnd)
   return proxyRefs({ ...sending, ...its })
 }
 /** Say to the form around that `field` of it is typed hidden, so that it is not kept. */

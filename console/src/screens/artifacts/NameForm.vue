@@ -2,9 +2,10 @@
 // One line to type, in the page's flow: Enter keeps it, Esc leaves things as they are, and what was typed is
 // there when it is opened again (`forms.ts`).
 import { computed, onMounted, watch } from 'vue'
+import type { Failure } from '../../api'
 import KeptHere from '../../components/KeptHere.vue'
 import KeyButton from '../../components/KeyButton.vue'
-import { useForm } from '../../forms'
+import { orWhy, useForm } from '../../forms'
 import { useOwnKeys } from '../../keys'
 import { tellFailure } from '../../notices'
 import { visible } from '../../text'
@@ -26,8 +27,8 @@ const props = defineProps<{
   /** It is the title of one thing: what is typed while it is saved goes on in it. */
   typesOn?: boolean
   /** Does what it is for, and says so: whether it was done. The form goes then. `began`: what it said as its
-   * reader began to type. */
-  save: (text: string, began: string) => Promise<boolean>
+   * reader began to type. `refused` is told why it was not done, which this says then, wherever its reader is. */
+  save: (text: string, began: string, refused: (why: Failure) => void) => Promise<boolean>
 }>()
 const emit = defineEmits<{ cancel: [] }>()
 useOwnKeys()
@@ -38,7 +39,7 @@ onMounted(() => { if (!form.isBack) form.toFirst() })
 const cannot = computed(() => (form.going ? 'It is on its way' : now.text.trim() || props.optional ? null : 'Type it first'))
 const save = () => {
   const [text, began] = [now.text.trim(), form.was.text]
-  void form.send(() => props.save(text, began), { what: text ? `“${visible(text)}”` : props.called, done: 'saved' })
+  void form.send(orWhy((refused) => props.save(text, began, refused)), { what: text ? `“${visible(text)}”` : props.called, done: 'saved' })
 }
 </script>
 

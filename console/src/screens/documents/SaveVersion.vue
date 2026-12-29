@@ -2,7 +2,7 @@
 // Keep the text as a version. Its key does so at once, and the cursor stays where it is: the notice
 // offers a name for that version then. The button asks for a name first.
 import { nextTick, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
-import { inLevel, post } from '../../api'
+import { type Failure, inLevel, post } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import { focusedNow, useKey } from '../../keys'
 import { attempt, type Notice, tell, withdraw } from '../../notices'
@@ -28,12 +28,12 @@ function close(): void {
 let going = false // one at a time, also for a key that is pressed again at once
 let sent: string | undefined // the text of the one before
 let wanted: Keeper | null = null // whose key was pressed while one was on its way
-async function cut(name?: string): Promise<Saved | undefined> {
+async function cut(name?: string, refused?: (why: Failure) => void): Promise<Saved | undefined> {
   if (going) return undefined
   going = true
   let saved: Saved | undefined
   sent = props.keeper?.text()
-  await attempt(async () => (saved = await props.keeper?.keepVersion(name)))
+  await attempt(async () => (saved = await props.keeper?.keepVersion(name)), refused)
   over()
   return saved
 }
@@ -69,10 +69,10 @@ watch(() => props.keeper?.id, () => { letGo(); naming.value = null })
 onBeforeUnmount(letGo)
 useKey(() => (naming.value ? 'keepVersion' : undefined), keepNow, { does: () => 'Save version', inWord: true })
 
-async function save(called: string): Promise<boolean> {
+async function save(called: string, _: string, refused: (why: Failure) => void): Promise<boolean> {
   const version = naming.value?.version
-  if (version !== undefined) return name(version, called)
-  const saved = await cut(called || undefined)
+  if (version !== undefined) return name(version, called, refused)
+  const saved = await cut(called || undefined, refused)
   if (!saved) return false
   if (saved.new) tell(`Kept version ${saved.version}${saved.name ? ` “${saved.name}”` : ''} (docs.save).`, { hint: 'Every version stays: Versions compares them, and brings one back.' })
   else tell(called ? `Version ${saved.version} is called “${called}” now (docs.save).` : nothingNew(saved.version))
@@ -80,11 +80,11 @@ async function save(called: string): Promise<boolean> {
   return true
 }
 /** Name a version that is kept: what was typed since is no part of it. */
-async function name(version: number, called: string): Promise<boolean> {
+async function name(version: number, called: string, refused: (why: Failure) => void): Promise<boolean> {
   const { keeper } = props
   if (!keeper || going) return false
   going = true
-  const isDone = await attempt(() => post(inLevel(keeper.level, 'documents', keeper.id, 'name_version'), { of_version: version, name: called }))
+  const isDone = await attempt(() => post(inLevel(keeper.level, 'documents', keeper.id, 'name_version'), { of_version: version, name: called }), refused)
   over()
   if (!isDone) return false // the form has it still
   tell(`Version ${version} is called “${called}” now (docs.name_version).`)

@@ -505,7 +505,9 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 - **One rule for every form** *(2026-12-29, ticket 99)*, held by `src/forms.ts` and by no form itself:
   - *What is typed outlives the form.* After `Esc`, Back, another page or another level it is there when the
     form is opened again for the same thing, until it was sent or thrown away. It is in the page's memory only,
-    so the browser asks before a reload. A notice says that it is kept, with **Discard**.
+    so the browser asks before a reload. A notice says that it is kept, with **Discard**. The cursor is at its
+    end then, and at the end of a refused one that is put in the form, so the next letter goes on in it. Only a
+    text that was sent, or that nobody typed, is picked for the next letter to take its place.
   - *A secret is not kept*, and the form says so: type it in a `HiddenInput`, whose `field` says which one it is.
     The other fields stay. One that is on its way goes from the page with its answer.
   - *A form that changes something* keeps with each field what the thing had when its reader began (`was`), and never
@@ -519,7 +521,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   A new form calls `useForm`, sends by its `send`, shows `KeptHere`, and is closed by `close` alone. `of` says what
   it is about, all of it: a name for one statement is none for another. `typesOn` is for the text of one thing, as a
   title or an edit: it has no next one, and what is typed while it is saved goes on from what was saved. What was done
-  is said inside of `send`, with the way there unless the form `goes()` with it. A box that asks for its form first
+  is said inside of `send`, with the way there unless the form `goes()` with it. Why it was not done is given to
+  `send` and said by it (`orWhy` for a change that says the rest itself), as the form may be gone by then. A box that asks for its form first
   calls `useOpener`. `begins.test.ts`, `typedforms.test.ts` and `typedpages.test.ts` hold the forms to it.
 - **What was typed in a run form and not run is there for who comes back to it** by any way: by level and
   form, in the page's memory only, and never what is typed hidden. On a page of its own by

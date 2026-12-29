@@ -2,12 +2,13 @@
 // A document in the trash: until when it can be brought back, and the way back, under its own
 // title or another when one took that meanwhile.
 import { nextTick, ref, useTemplateRef } from 'vue'
+import type { Failure } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { visible } from '../../text'
 import NameForm from '../artifacts/NameForm.vue'
 
-defineProps<{ level: string; of: string; title: string; until: string | null; unavailable: string | null; restore: (title?: string) => Promise<boolean> }>()
+defineProps<{ level: string; of: string; title: string; until: string | null; unavailable: string | null; restore: (title?: string, began?: string, refused?: (why: Failure) => void) => Promise<boolean> }>()
 const naming = ref(false)
 const button = useTemplateRef('button')
 function close(): void {

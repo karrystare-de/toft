@@ -35,6 +35,11 @@ export function useActs({ level, file, now }: { level: () => string; file: () =>
     const plan = await post<Plan>(inLevel(level(), 'library', 'plan'), { files }).catch(() => null)
     if (mine === tries && taken.value) taken.value = { failure, free: plan?.files[0]?.free ?? null, anyway }
   }
+  /** The form that asked for it hears why too: its reader may have left it. */
+  const heard = (asked: string, refused?: (why: Failure) => void) => (failure: Failure): void => {
+    refused?.(failure)
+    void refuse(failure, asked)
+  }
   function forgive(): void {
     tries += 1
     taken.value = null
@@ -42,13 +47,13 @@ export function useActs({ level, file, now }: { level: () => string; file: () =>
 
   /** One that took its title over (`takeOver`) has no Undo: under its old title it would leave the
    * documents that showed another file with this one. */
-  async function rename(to: string, takeOver = false): Promise<boolean> {
+  async function rename(to: string, takeOver = false, refused?: (why: Failure) => void): Promise<boolean> {
     const was = title()
     forgive()
     return to === was || await change<Renamed>(id(), ['rename', { to, ...(takeOver && { take_over: true }) }], ({ changed }) => {
       const text = `${briefly(was)} is called ${briefly(to)} now${changed ? `, in the text of ${counted(changed, 'document')} too` : ''} (docs.library_rename).`
       return { text }
-    }, { refused: (failure) => void refuse(failure, to) })
+    }, { refused: heard(to, refused) })
   }
   /** After what is being changed: it was typed, and is not to be lost. */
   const setSource = (source: string, began?: string) => inTurn<{ changed: boolean; was: string | null }>(id(), ['source', { source }], ({ changed, was }) => ({
@@ -66,11 +71,11 @@ export function useActs({ level, file, now }: { level: () => string; file: () =>
       text: `Moved ${briefly(title())} to the trash: it can be restored for 30 days.${place} (docs.library_delete)`,
     }))
   }
-  function restore(as_?: string, takeOver = false): Promise<boolean> {
+  function restore(as_?: string, takeOver = false, refused?: (why: Failure) => void): Promise<boolean> {
     const to = as_ ?? title()
     forgive()
     return change(id(), ['restore', { ...(as_ && { as_ }), ...(takeOver && { take_over: true }) }], () => ({ text: `${briefly(to)} is back (docs.library_restore).` }), {
-      refused: (failure) => void refuse(failure, to),
+      refused: heard(to, refused),
     })
   }
   return { making, taken, forgive, rename, setSource, toggleArchive, trash, restore, artifact }

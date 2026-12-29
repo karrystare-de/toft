@@ -248,6 +248,43 @@ describe('the title of one thing', () => {
   })
 })
 
+describe('a line that is refused after it was left', () => {
+  const LINES: [of: string, screen: string, key: string, path: string, field: string][] = [
+    ['a document’s title', 'documents/:id', 'F2', 'rename', 'Its title'],
+    ['a task’s title', 'tasks/:id', 'F2', 'update', 'Title'],
+    ['a file’s title', 'library/:id', 'F2', 'rename', 'Title'],
+    ['a tag', 'tasks/:id', 'Alt+G', 'tag', 'A tag; it may be nested: orders/daily'],
+    ['a view’s name', 'artifacts', 'Alt+E', 'views/save', 'The view’s name'],
+  ]
+  it.each(LINES)('says what it was and that the words are there: %s', async (_, screen, key, path, field) => {
+    const sample = SAMPLES[screen]
+    const at = sample?.at ?? ''
+    const [of = ''] = at.split('?')
+    const to = path === 'tag' ? of.replace('tasks/', 'artifacts/') : of
+    const no = async () => { await new Promise((ok) => setTimeout(ok, 500)); return refused(409, 'TAKEN', 'it is taken', 'Pick another.') }
+    const page = await open(`/l/acme/${at}`, { ...sample?.answers, [`POST ${LEVEL}/${path.includes('/') ? path : `${to}/${path}`}`]: no })
+    await page.press(key)
+    await later(100)
+    await page.fill(field, 'sales')
+    await page.press('Enter')
+    await page.press('Escape')
+    await later(600)
+    expect(notice(page)).toMatch(/“sales” was not saved: it is taken.*Pick another\. What you typed is there when you open the form again\./)
+    await page.press(key)
+    await later(100)
+    expect((document.activeElement as HTMLInputElement).value).toBe('sales')
+  })
+  it('and says it once where its reader still is', async () => {
+    const sample = SAMPLES['documents/:id']
+    const page = await open(`/l/acme/${sample?.at ?? ''}`, { ...sample?.answers, [`POST ${LEVEL}/${sample?.at.split('?')[0]}/rename`]: refused(409, 'TAKEN', 'it is taken', 'Pick another.') })
+    await page.press('F2')
+    await page.fill('Its title', 'sales')
+    await page.press('Enter')
+    expect([page.all('.notice').length, notice(page).includes('it is taken'), notice(page).includes('What you typed is there')]).toEqual([1, true, false])
+    expect((document.activeElement as HTMLInputElement).value).toBe('sales')
+  })
+})
+
 describe('an operation’s form on a page of its own', () => {
   it('is asked about until it is started, as run history has it then; and what is typed since is again', async () => {
     let isOver = false

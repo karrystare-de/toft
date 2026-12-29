@@ -3,7 +3,7 @@
 // what the list shows now, pin one for Ctrl+K, or delete it. Artifacts has them all, and the Knowledge home
 // those of documents.
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
-import { inLevel, post } from '../../api'
+import { type Failure, inLevel, post } from '../../api'
 import { useOneAtATime } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
@@ -38,9 +38,9 @@ const views = computed(() => all.value.filter(takes))
 const open = computed(() => views.value.find((view) => props.shows(view)))
 
 /** Do a change of a view, and say it: true when it was done. */
-async function change(what: string, body: object, said: string): Promise<boolean> {
+async function change(what: string, body: object, said: string, refused?: (why: Failure) => void): Promise<boolean> {
   let answer: Told = {}
-  if (!await attempt(async () => (answer = await post<Told>(inLevel(props.level, 'views', what), body)))) return false
+  if (!await attempt(async () => (answer = await post<Told>(inLevel(props.level, 'views', what), body)), refused)) return false
   changed(`${said} (artifacts.views).`, takenBack(answer, now))
   return true
 }
@@ -55,7 +55,7 @@ async function done(): Promise<void> {
   await nextTick()
   saveButton.value?.focus()
 }
-async function saveNow(name: string): Promise<boolean> {
+async function saveNow(name: string, _: string, refused: (why: Failure) => void): Promise<boolean> {
   const its = name.normalize('NFC').trim() // as the level writes it
   const before = (await ask().then(({ views: there }) => there).catch(() => all.value)).find((view) => view.name === its)
   // its reader can't see here what would be lost
@@ -63,7 +63,7 @@ async function saveNow(name: string): Promise<boolean> {
     tell(`Nothing was saved: Artifacts has a view ${its} already, of other things. Take another name.`)
     return false
   }
-  if (!await change('save', { name, ...props.viewNow() }, `Saved the view ${name}${before ? ' again' : ''}`)) return false
+  if (!await change('save', { name, ...props.viewNow() }, `Saved the view ${name}${before ? ' again' : ''}`, refused)) return false
   void now()
   return true
 }

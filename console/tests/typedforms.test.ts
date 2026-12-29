@@ -24,6 +24,7 @@ const typesOn = ref(false) // it changes the text of one thing
 const hides = ref('') // what the thing itself says in the field that is typed hidden
 interface Says { title: string; about: string; kind: string; secret: string }
 let store: Store<Says> | undefined // where the form keeps it, when that is not with the others
+let says: Says | undefined // the values of the form that was opened last, also once it is gone
 const Form = defineComponent({
   props: { open: Boolean },
   emits: ['close'],
@@ -33,6 +34,7 @@ const Form = defineComponent({
       begins: () => ({ title: there.value, about: '', kind: 'note', secret: hides.value }), close: () => { emit('close') },
     })
     const { now } = form
+    says = now
     const press = () => void form.send(() => new Promise<Came>((said) => { sent.push({ title: now.title, secret: now.secret, said }) }), { what: `“${now.title}”`, done: 'made' })
     const field = (name: 'title' | 'about') => h('input', { 'aria-label': name, value: now[name], onInput: (event: Event) => { now[name] = (event.target as HTMLInputElement).value } })
     return () => h(FormBox, { title: 'A form', onCancel: () => { emit('close') } }, () => [
@@ -119,6 +121,25 @@ async function make(title: string): Promise<void> {
 }
 
 describe('what is typed and not sent', () => {
+  it('goes on at its end when the form is opened again', async () => {
+    await begin()
+    await type('title', 'Mine')
+    await press('Escape')
+    await begin()
+    expect(document.activeElement).toBe(field('title'))
+    await letters('s!')
+    expect(values()).toEqual(['Mines!', ''])
+  })
+  it('goes on at its end when a refused one is put in the form again', async () => {
+    await begin()
+    await make('First')
+    await letters('Second')
+    sent[0]?.said(failure('it is taken'))
+    await later(0)
+    await click('Put it in the form')
+    await letters('s!')
+    expect(values()[0]).toBe('Firsts!')
+  })
   it('is there when the form is opened again for the same thing, with a word of it, and not for another', async () => {
     await begin()
     await type('title', 'Mine')
@@ -382,6 +403,16 @@ describe('the next one begins with the first change of the form', () => {
     await later(0)
     expect([says(), !!box()]).toEqual([is, true])
   })
+  it('by the key that opened it only from the form, or from nowhere', async () => {
+    await begin()
+    await make('First')
+    ;(document.querySelector('[aria-label=beneath]') as HTMLElement).focus()
+    await press('Alt+N')
+    expect(values()[0]).toBe('First')
+    ;(document.activeElement as HTMLElement).blur()
+    await press('Alt+N')
+    expect(values()[0]).toBe('Plan')
+  })
   it.each(CHANGES)('by %s: both are there when the first is refused', async (_, go, is) => {
     await begin()
     await type('about', 'words')
@@ -464,6 +495,15 @@ describe('what is typed hidden is in nothing that is kept', () => {
     if (keeps) expect(keptNow()).toContain(keeps)
     else expect(keptNow()).toBe('[]')
     expect(notice.value?.text ?? '').not.toContain(SECRET)
+  })
+  it.each(['Esc', 'Esc while it is sent'])('and the form itself has it no longer once it is gone, by %s', async (how) => {
+    await begin()
+    await type('title', 'Mine')
+    await type('secret', SECRET)
+    expect(says?.secret).toBe(SECRET)
+    if (how !== 'Esc') await press('Ctrl+Enter')
+    await press('Escape')
+    expect([box(), says?.title, says?.secret]).toEqual([null, 'Mine', ''])
   })
   it.each(['Esc', 'Esc, refused'])('nor what the thing itself says there, by %s', async (how) => {
     hides.value = SECRET
@@ -615,6 +655,8 @@ describe('a form whose draft the server keeps', () => {
     expect([title(), text().includes('Not done, and still here: “First”. it is taken')]).toEqual(['Second', true])
     await click('Put it in the form')
     expect([title(), document.querySelector('.refused')?.textContent, text().includes('“Second”')]).toEqual(['First', 'it is taken', true])
+    await letters('s!')
+    expect(title()).toBe('Firsts!') // at its end, and not in its place
   })
   it('is the draft again when it is refused after its form was left', async () => {
     await make('First')

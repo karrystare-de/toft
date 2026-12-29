@@ -2,6 +2,7 @@
 // The tags of an artifact, on one line: each can be taken off, and one more put on.
 import { nextTick, ref, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
+import type { Failure } from '../../api'
 import type { Changes } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
 import { focusIfLost } from '../../focus'
@@ -21,9 +22,9 @@ async function close(): Promise<void> {
   await nextTick()
   tagButton.value?.focus()
 }
-function tag(text: string): Promise<boolean> {
+function tag(text: string, _: string, refused: (why: Failure) => void): Promise<boolean> {
   const name = text.replace(/^#/, '')
-  return props.changes.inTurn(['artifacts', props.id, 'tag'], { tags: [name] }, `Tagged #${name} (artifacts.tag).`)
+  return props.changes.inTurn(['artifacts', props.id, 'tag'], { tags: [name] }, `Tagged #${name} (artifacts.tag).`, refused)
 }
 async function untag(name: string): Promise<void> {
   await props.changes.changeOf(`#${name}`, ['artifacts', props.id, 'untag'], { tags: [name] }, `Removed the tag #${name} (artifacts.untag).`)
