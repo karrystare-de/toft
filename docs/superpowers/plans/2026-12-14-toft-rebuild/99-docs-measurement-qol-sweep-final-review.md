@@ -17,12 +17,12 @@ builder", "Anti-goals"
 
 ## Acceptance criteria
 
-- [ ] `README.md` is rewritten around the levels (personal, tenants, global), where work runs
+- [x] `README.md` is rewritten around the levels (personal, tenants, global), where work runs
       (main, projects, runtimes), plugins and kits, the data flows and the console, with one
       end-to-end example that really runs: create a tenant, a lake and a profile;
       `db.fetch_all(..., to=...)`; `dataset.check`; save a pipeline and run it by hand; open
       the console.
-- [ ] Every package area, plugin and toolkit folder has a README for the person using it;
+- [x] Every package area, plugin and toolkit folder has a README for the person using it;
       `uv run python scripts/gen_plugin_readmes.py --check` and the toolkit's
       `uv run python template/gen_readmes.py --check` pass, and the help text matches what
       each operation does.
@@ -36,7 +36,7 @@ builder", "Anti-goals"
 - [x] `toft doctor` on a fresh `TOFT_HOME` exits 0; with one finding of each doctor planted,
       it lists each with the command that fixes it and exits 5, and the console's Doctor
       screen shows the same findings.
-- [ ] The docs and help text use `GLOSSARY.md`'s terms, and none of the words its _Avoid_
+- [x] The docs and help text use `GLOSSARY.md`'s terms, and none of the words its _Avoid_
       lists name.
 - [ ] The full suite, the end-to-end job, ruff, `uv run python scripts/architecture.py`, the
       console's own tests and the toolkit's tests pass in CI on Linux, macOS and Windows.
@@ -44,7 +44,7 @@ builder", "Anti-goals"
       tickets, no secrets anywhere (the console and the clipboard included), runtimes and
       projects kept apart, sealed tenants and promote, Windows, and missing QoL; every finding
       is fixed and the review repeated until a full pass finds nothing.
-- [ ] Sources and Dictionaries stay out: they are the design's later phase.
+- [x] Sources and Dictionaries stay out: they are the design's later phase.
 - [ ] The design's status is updated, every ticket is `Status: done`, and the final
       PR has the owner's OK.
 
@@ -71,3 +71,13 @@ builder", "Anti-goals"
     `test_doctor.py`, or the reason why not.
   - What it found is listed in PR 250. Every small gap is mended there. Eight are features of
     their own: each stands there with what it would do and cost, for the owner to say yes or no.
+- 2026-12-29, 99c (the words):
+  - The root README's blocks run as they stand there, in order, on a home of their own
+    (`tests/unit/test_readme.py`). What the documents, the help and the console's pages name is held
+    by `tests/unit/test_every_{command,help,install,link,word}.py`, and the design's contents by
+    `tests/unit/test_design.py`. A new README is read by them from its first commit.
+  - One command installs toft, `uv sync --all-packages --extra all`, and each hint names it: uv
+    removes what a command leaves out, so the older hints took JupyterLab and the plugins away.
+  - The design's status is updated and says that this review goes on. For 99d: take that sentence out,
+    set this ticket to `done`, and tick the last criterion with the owner's OK.
+  - Only 9 of the 183 kits run inside toft. The README says so, and "Later" in the design has it.

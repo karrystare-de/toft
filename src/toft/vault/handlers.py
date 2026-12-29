@@ -91,7 +91,8 @@ class AddParams(Params):
     )
     platform: str = field(
         metadata={
-            "help": "What it logs in to: oracle, postgres, sqlite, http, sftp, owa or ews.",
+            "help": "What it is for: oracle, postgres, sqlite, http, sftp, owa or ews, or a kit "
+            "with settings or a secret, such as pdftools. Tab lists them.",
             "complete": "platform",
         }
     )

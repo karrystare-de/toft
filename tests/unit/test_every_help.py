@@ -8,6 +8,7 @@ import re
 
 import pytest
 
+from toft import modules
 from toft.core.params import FieldInfo, describe
 from toft.dispatch import OperationInfo
 from toft.session import operations
@@ -64,3 +65,12 @@ def test_a_help_is_a_sentence_and_says_nothing_twice():
         if twice or not re.search(r"[.)?]$", f.help):
             said.append(f"{name}.{f.name}: {f.help}")
     assert said == []
+
+
+def test_the_platforms_that_a_help_names_are_those_that_there_are():
+    of = {spec.name: set(spec.connector_configs) for spec in modules.MODULES}
+    kits = of.pop("toolkit")
+    help = next(f.help for name, f in texts() if (name, f.name) == ("vault.add", "platform"))
+    named = set(re.findall(r"[a-z]+", help))
+    assert set().union(*of.values()) <= named
+    assert "pdftools" in kits & named
