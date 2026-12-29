@@ -385,7 +385,7 @@ def test_those_from_a_time_away_show_beside_a_long_list_of_new_ones(s, clock, mo
 def test_how_many_are_to_be_looked_at_leaves_out_what_ran_well_since(s, clock, monkeypatch):
     first, _ = ran(s, clock, hours=3), ran(s, clock, hours=2)
     well = {"run_id": "01J000000000000000000000AA", "at": clock.ago(hours=1)}
-    monkeypatch.setattr(failing, "_ran_well", lambda cat, rows: {first: well})
+    monkeypatch.setattr(failing, "_ran_well", lambda *_: {first: well})
     said = failures(s)
     assert (said["total"], said["to_look_at"]) == (2, 1)
 

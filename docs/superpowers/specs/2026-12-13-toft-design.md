@@ -2238,7 +2238,10 @@ after it.
   `runs.named` (what some runs were) *(ticket 64)*, and `runs.ended` (those that ended well since a
   moment, for what an undo would go back past) *(ticket 118)*, `runs.failures` (those that need a
   look since a moment, for Today) *(ticket 60)* and `runs.log_find` (the next line of a log that
-  has some words) *(ticket 127)*. `runs.show` says of a run that goes on how long it
+  has some words) *(ticket 127)*. A failure ran well since when a later run of the same call did, and
+  two calls of which history keeps a value back may be two; a field that was given nothing
+  (`<0 not recorded>`) keeps nothing back, so a pipeline without variables that went well the next
+  day counts as mended *(2026-12-29, ticket 99)*. `runs.show` says of a run that goes on how long it
   usually takes: the middle of the last ten of its operation about the same thing, from the third on,
   and nothing when more than a third of them took under half or over twice that *(call, ticket 118)*.
   `runs.list --where KEY=VALUE` filters on a key run history keeps, compared as text; `true` or

@@ -433,7 +433,8 @@ def test_what_was_written_with_the_days_that_have_a_log(s, clock):
     assert week(s, "written")["written"]["total"] == 0
 
 
-def test_what_failed_and_what_ran_well_since(s, clock):
+@pytest.mark.parametrize("params", ["{}", '{"name": "nightly", "vars": "<0 not recorded>"}'])
+def test_what_failed_and_what_ran_well_since(s, clock, params):
     gone = "2026-12-14T00:00", "2026-12-20T23:59"
     inside = []
     for moment in ("2026-12-13T23:59", *gone, "2026-12-21T00:00"):
@@ -446,9 +447,9 @@ def test_what_failed_and_what_ran_well_since(s, clock):
     assert failed["runs"][0]["ended"] == "2026-12-20 23:59:00"
     # each was run again, and that ended well
     again = s.dispatch("docs.new", title="x", text="x\n").run_id
-    same = "UPDATE runs SET operation = 'docs.new', params_json = '{}' WHERE id = ?"
+    same = "UPDATE runs SET operation = 'docs.new', params_json = ? WHERE id = ?"
     for run_id in (*inside[1:3], again):
-        rows("runs", same, run_id)
+        rows("runs", same, params, run_id)
     failed = week(s, "failed", week="last")["failed"]
     assert (failed["total"], failed["still"]) == (2, 0) and failed["runs"][0]["ran_well"]
 
