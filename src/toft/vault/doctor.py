@@ -1,7 +1,8 @@
 """`vault doctor`: what is wrong with the tenant's profiles, each with the command that fixes it,
 for `toft doctor`. It reads, never writes, and never shows a secret: it asks the secret store
 whether it can keep secrets and whether each profile's entry is there, each platform's plugin
-whether the connector values still pass (`connector_schema`), and the artifacts catalog whether
+whether the connector values and the names of the settings still pass (`connector_schema`), and the
+artifacts catalog whether
 each profile's artifact is there."""
 
 from __future__ import annotations
@@ -129,7 +130,8 @@ class Doctor(ProfileHandler):
     def platform_findings(self, row: ProfileRow) -> list[Finding]:
         """PROFILE_PLATFORM_UNOWNED (PLATFORM_REMOVED for the old `local`): no installed plugin
         provides its platform (one was removed). PROFILE_CONNECTOR_INVALID: its plugin refuses
-        its connector values now (a plugin upgrade)."""
+        its connector values now (a plugin upgrade). SETTINGS_INVALID: it has settings that its
+        platform has not, from the time when any was taken."""
         dispatcher = self.context.dispatcher
         try:
             platform_owner(dispatcher.modules(), row.platform, row.name)
@@ -148,7 +150,8 @@ class Doctor(ProfileHandler):
             # operation) is the plugin's, and keeps its own code
             code = "PROFILE_CONNECTOR_INVALID" if exc.code == "INVALID_CONFIG" else exc.code
             return [Finding(row.name, code, exc.message, fix)]
-        return []
+        odd = self.odd_settings(row.name, row.platform, row.settings)
+        return [] if odd is None else [Finding(row.name, odd.code, odd.message, odd.hint or "")]
 
     def artifact_findings(self, row: ProfileRow) -> list[Finding]:
         """PROFILE_ARTIFACT_MISSING: the profile has no artifact, so `@last` and completion

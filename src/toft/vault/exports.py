@@ -281,7 +281,8 @@ class Import(VaultHandler):
         for entry in doc.entries:  # every profile is checked before any is written
             try:
                 ready.append(self.check(entry))
-                odd |= self.odd_settings(ready[-1])
+                if told := self.odd_settings(entry.name, entry.platform, ready[-1].settings):
+                    odd[entry.name] = replace(told, message=f"profile {entry.name}: {told.message}")
             except HandlerError as exc:
                 refused[entry.name] = exc
         with VaultCatalog.for_tenant(self.tenant) as cat:
@@ -325,18 +326,6 @@ class Import(VaultHandler):
             known=False,
         )
         return checked
-
-    def odd_settings(self, entry: portable.Entry) -> dict[str, Issue]:
-        """By the profile's name, the warning that its platform has no such setting: `vault.add`
-        took any until 2026-12-29, and a call that uses the profile refuses it."""
-        try:
-            self.check_connector(entry.name, entry.platform, {}, entry.settings)
-        except HandlerError as exc:
-            what = f"profile {entry.name}: {exc.message}, so no call can use it as it is"
-            fix = f"toft vault edit {entry.name} --settings KEY=null"
-            hint = f"Take it away, or give the one meant: {fix}. {exc.hint}"
-            return {entry.name: Issue(exc.code, what, hint)}
-        return {}
 
     def carrying(self, cat: VaultCatalog, step: _Step) -> _Step:
         """`step`, marked `carries` when it replaces a profile that has a secret with an entry

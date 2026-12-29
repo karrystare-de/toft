@@ -145,7 +145,7 @@ works in every session; `--tag prod` works only in a session opened with `--envi
 (or `toft.init(environment="prod")`, or `TOFT_ENVIRONMENT=prod`). Anywhere else the call is
 refused with `PROFILE_WRONG_ENVIRONMENT` while it is planned, before any runtime starts:
 running against prod is a deliberate choice. `vault add` never guesses it: a profile whose name or
-settings say prod (`erp-prod`, a host `proddb01`) and that has no tag is added as it is, and the
+settings say prod (`erp-prod`, `erp-prd`, a host `proddb01`) and that has no tag is added as it is, and the
 report's `note` says what `--tag prod` would change. A new profile's classification follows its
 environment (`VaultConfig.classification_by_environment`: `prod` confidential, `uat` and `dev`
 internal, any other internal) unless `--classification` says otherwise; a new environment
@@ -358,6 +358,7 @@ imported only when a file is sealed or opened.
 | `SECRET_UNAVAILABLE` | A profile has a secret, and the keyring has no entry for it. | `toft vault edit NAME --secret -` |
 | `PROFILE_PLATFORM_UNOWNED` | No installed plugin provides the profile's platform. | Install the plugin that provides it, or `toft vault archive NAME`. |
 | `PROFILE_CONNECTOR_INVALID` | The plugin refuses the profile's connector values now (an upgrade). | `toft vault edit NAME --connector KEY=VALUE` (`KEY=null` removes one). |
+| `SETTINGS_INVALID` | The profile has settings that its platform has not, all of them named: any were taken until 2026-12-29, and no call can use it as it is. | `toft vault edit NAME --settings KEY=null` for each, or the one that was meant. |
 | `PROFILE_ARTIFACT_MISSING` | The profile has no artifact, so `@last` and completion miss it. | `toft artifacts doctor` |
 
 A profile that has no secret, on a platform whose form asks for one, is a note (`NO_SECRET`) and no

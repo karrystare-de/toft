@@ -7121,8 +7121,9 @@ netpath, pdftools, regextest, splitfile, xmltable).
 - **A `.env` setting's range is the setting's alone.** Through toft, as on the kit's own
   command line, it does not bind the argument the setting is the default of.
 - **A kit's platform names its settings**, so `vault.add` and `edit` refuse a setting
-  the kit has not (`SETTINGS_INVALID`). `vault.import` brings such a profile in, with a warning, as toft
-  took any setting of the other platforms until then *(2026-12-29, ticket 99)*. A connector's config says which settings its profiles
+  the kit has not (`SETTINGS_INVALID`). `vault.import` brings such a profile in, with a warning that
+  names all of them, as toft took any setting of the other platforms until then, and `vault doctor` finds it
+  *(2026-12-29, ticket 99)*. A connector's config says which settings its profiles
   take with `ConnectorConfig.profile_settings()`; None leaves it to the plugin that uses one.
 - **A job defers a `storage.write_file` for each file.** One deferred `storage.write_files` can't take
   their place: only the kit knows its files' names, and a grant for a folder allows

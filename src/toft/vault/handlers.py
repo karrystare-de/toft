@@ -26,6 +26,7 @@ from typing import Any, Literal, TypeVar, cast
 
 from toft.contracts import Issue
 from toft.core.classification import Classification
+from toft.core.config import is_setting
 from toft.core.errors import ErrorCategory, HandlerError, add_hint
 from toft.core.ids import new_id
 from toft.core.params import AskedBy, Params
@@ -277,7 +278,7 @@ class VaultHandler(Handler):
 
     def check_connector(
         self,
-        name: str,
+        name: str | None,
         platform: str,
         values: Mapping[str, Any],
         settings: Mapping[str, Any] | None = None,
@@ -285,13 +286,35 @@ class VaultHandler(Handler):
         """Connector values, and the names of `settings`, tested by the module that owns
         `platform` (its `connector_schema`, which `Dispatcher.register` makes sure it has;
         child dispatch): its INVALID_CONFIG and SETTINGS_INVALID name a close one. An unowned
-        platform is PROFILE_PLATFORM_UNOWNED (the old `local`: PLATFORM_REMOVED). Returns what a
-        form asks for there."""
-        owner = platform_owner(self.context.dispatcher.modules(), platform, name)
-        op = f"{owner.name}.connector_schema"
+        platform is PROFILE_PLATFORM_UNOWNED (the old `local`: PLATFORM_REMOVED), said of no
+        profile without a `name`. Returns what a form asks for there."""
+        op = self._schema_of(name, platform)
         given = {} if settings is None else {"settings": dict(settings)}
         found = self.context.dispatch(op, platform=platform, values=dict(values), **given)
         return cast(Mapping[str, Any], found.report["form"])
+
+    def _schema_of(self, name: str | None, platform: str) -> str:
+        owner = platform_owner(self.context.dispatcher.modules(), platform, name)
+        return f"{owner.name}.connector_schema"
+
+    def odd_settings(self, name: str, platform: str, settings: Mapping[str, Any]) -> Issue | None:
+        """What is wrong with a profile that has settings which its platform has not, and the
+        command that takes all of them away; None for one that has none such. `vault.add` took any
+        until 2026-12-29, and a call that uses the profile refuses them."""
+        op = self._schema_of(name, platform)
+        found = self.context.read(op, check=False, platform=platform, settings=dict(settings))
+        if found.ok:
+            return None
+        error = found.errors[0]
+        schema = self.context.read(op, platform=platform).report
+        known = {one["name"] for one in schema.get("settings", ())}
+        odd = [key for key in settings if not is_setting(key, known)]
+        return Issue(
+            error.code,
+            f"{error.message}, so no call can use it as it is",
+            f"Take that away, or give what was meant: {profiles.without_settings(name, odd)}. "
+            f"{error.hint or ''}".rstrip(),
+        )
 
     def secret_of(self, row: ProfileRow) -> str | None:
         """The profile's secret: None when it never had one; SECRET_UNAVAILABLE when its
@@ -860,10 +883,10 @@ class Platforms(VaultHandler):
     def on_handle(self, request: Request[PlatformsParams]) -> Outcome:
         p = request.params
         if p.platform is not None:
-            form = self.check_connector("new", p.platform, {})
+            form = self.check_connector(None, p.platform, {})
             rows = [
-                {"name": one["name"], "needed": one["required"], "help": one["help"]}
-                | {"example": one["example"]}
+                {"name": one["name"], "needed": one["required"], "example": one["example"]}
+                | {"help": one["help"]}
                 for one in (*form["settings"], *form["more"])
             ]
             return Outcome(
@@ -881,7 +904,7 @@ class Platforms(VaultHandler):
         return Outcome(report={"platforms": found})
 
     def names_of(self, platform: str) -> dict[str, Any]:
-        form = self.check_connector("new", platform, {})
+        form = self.check_connector(None, platform, {})
         needs = [one["name"] for one in form["settings"] if one["required"]]
         takes = [one["name"] for one in (*form["settings"], *form["more"])]
         return {

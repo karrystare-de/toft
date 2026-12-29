@@ -16,6 +16,7 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import validate_tenant_name
 from toft.core.personal import own_part
 from toft.core.redact import holds_credential, is_secret_name
+from toft.core.shell import quoted, word
 from toft.vault.catalog import ProfileRow, VaultCatalog
 
 PROFILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
@@ -79,9 +80,19 @@ def set_settings(name: str, settings: Sequence[str]) -> str:
     return f"toft vault edit {name} {given}"
 
 
-# `erp-prod`, `proddb01`, `production`; no `product`, and none that says it is before or beside it
+def without_settings(name: str, settings: Sequence[str]) -> str:
+    """The command that takes each of `settings` away from profile `name`."""
+    each = [f"{one}=null" if word(one) == one else quoted(f"{one}=null") for one in settings]
+    return " ".join([f"toft vault edit {name}", *(f"--settings {one}" for one in each)])
+
+
+# `erp-prod`, `proddb01`, `production`, and `prd` as a word (`erp-prd`, `prd01`); no `product`, and
+# none that says it is before or beside it (`preprod`, `sub-prod`). `no`, `sub` and `re` end other
+# words too (`storeprod`, `pubsub-prod`), so they count as words alone
+_BESIDE = ("pre", "non", "not", "(?<![a-z])no", "(?<![a-z])sub", "(?<![a-z])re")
 _PROD = re.compile(
-    r"(?<!pre)(?<!non)(?<!not)(?<!pre[-_. ])(?<!non[-_. ])(?<!not[-_. ])prod(?!u(?!ction))"
+    "".join(f"(?<!{one})(?<!{one}[-_. ])" for one in _BESIDE)
+    + r"(?:prod(?!u(?!ction))|(?<![a-z])prd(?![a-z]))"
 )
 
 

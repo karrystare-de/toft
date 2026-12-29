@@ -21,6 +21,8 @@ from toft.vault.handlers import AddParams
 
 from .conftest import PASSPHRASE, SECRET, failed, ok, run_rows, session
 
+WORDY = "How the secret is sent: none, bearer, basic, a header of its own, or in the address."
+
 
 @dataclass(frozen=True, kw_only=True)
 class ShopConfig(ConnectorConfig):
@@ -39,6 +41,7 @@ class ShopConfig(ConnectorConfig):
             more=(
                 ProfileSetting("dsn", "host:port/database, instead of host.", stands_for=("host",)),
                 ProfileSetting("header_NAME", "One more header."),
+                ProfileSetting("login", WORDY),
             ),
             secret="the password",
         )
@@ -260,12 +263,18 @@ def test_platforms_names_what_each_takes_and_one_says_what_each_setting_is(cli):
     assert code == 0, err
     by = {one["name"]: one for one in json.loads(out)["report"]["platforms"]}
     assert by["shopdb"]["needs"] == "host, user"
-    assert by["shopdb"]["takes_too"] == "port, dsn, header_NAME"
+    assert by["shopdb"]["takes_too"] == "port, dsn, header_NAME, login"
     assert (by["shopdb"]["secret"], by["onefile"]["secret"]) == ("the password", None)
     code, out, err = cli("vault", "platforms", "shopdb")
     assert code == 0 and "instead of host" in out and "db2.example" in out, err
-    code, out, err = cli("vault", "platforms", "shop")
-    assert code != 0 and "Did you mean `shopdb`?" in err
+    assert WORDY in out  # what a setting may be is what one asks for: it is never cut
+    for wrong, near in (
+        ("shop", "Did you mean `shopdb`?"),
+        ("local", "Local files need no profile"),
+    ):
+        code, out, err = cli("vault", "platforms", wrong)
+        assert code != 0 and near in err
+        assert "profile '" not in err and f"platform '{wrong}'" in err  # nobody named one
     (settings,) = [f for f in describe(AddParams) if f.name == "settings"]
     assert "`toft vault platforms PLATFORM`" in settings.help
 
@@ -274,7 +283,7 @@ def test_tab_offers_the_platforms_and_the_settings_of_the_one_given(cli):
     add = ("_complete", "vault", "add", "x", "--platform")
     assert cli(*add, "")[1].split() == ["onefile", "shopdb"]
     offered = cli(*add, "shopdb", "--settings", "")[1].split()
-    assert offered == ["dsn=", "header_NAME=", "host=", "port=", "user="]
+    assert offered == ["dsn=", "header_NAME=", "host=", "login=", "port=", "user="]
     assert cli("_complete", "vault", "add", "x", "--settings", "")[1].split() == []
 
 
@@ -305,6 +314,32 @@ def test_an_import_takes_a_profile_with_a_setting_there_is_not_and_says_so(tmp_p
         ok(s.dispatch("vault.edit", name="wh", settings={"username": None, "user": "sam"}))
 
 
+def test_every_setting_that_the_platform_has_not_is_named_at_once(s, tmp_path, fast_kdf):
+    """The import named one, and after it was mended the next; `vault doctor` said nothing."""
+    given = {"platform": "shopdb", "secret": SECRET}
+    ok(s.dispatch("vault.add", name="wh", settings={"host": "db1", "user": "sam"}, **given))
+    assert ok(s.dispatch("vault.doctor"))["found"] == 0
+    odd = {"host": "db1", "header_x": "1", "username": "sam", "zone": 7}
+    older_settings(s, "wh", odd)
+    done = s.dispatch("vault.doctor")
+    (found,) = done.report["findings"]
+    assert (found["profile"], found["code"]) == ("wh", "SETTINGS_INVALID")
+    assert "`username`, `zone` are no settings of a profile on shopdb" in found["why"]
+    fix = "toft vault edit wh --settings username=null --settings zone=null"
+    assert fix in found["fix"] and "Did you mean `user`?" in found["fix"]
+    assert "sam" not in str(done.report) and "7" not in found["why"] + found["fix"]
+    path = tmp_path / "v.tftvault"
+    ok(s.dispatch("vault.export", path=path, passphrase=PASSPHRASE))
+    how = {"path": path, "passphrase": PASSPHRASE, "on_conflict": "replace"}
+    (warning,) = s.dispatch("vault.import", dry_run=True, **how).warnings
+    assert "`username`, `zone` are no settings" in warning.message
+    assert "Did you mean `user`?" in warning.hint and fix in warning.hint
+    error = failed(s.dispatch("vault.add", name="new", settings=odd, **given), "SETTINGS_INVALID")
+    assert "`username`, `zone` are no settings" in error.message
+    ok(s.dispatch("vault.edit", name="wh", settings={"username": None, "zone": None}))
+    assert ok(s.dispatch("vault.doctor"))["found"] == 0
+
+
 @pytest.mark.parametrize(
     ("name", "settings", "says"),
     [
@@ -312,6 +347,12 @@ def test_an_import_takes_a_profile_with_a_setting_there_is_not_and_says_so(tmp_p
         ("ERPPROD", FULL, "name"),
         ("erp", {**FULL, "host": "proddb01"}, "host"),
         ("erp", {"dsn": "10.0.0.7:1521/erp.PRODUCTION", "user": "reader"}, "dsn"),
+        ("erp-prd", FULL, "name"),
+        ("PRD_erp", FULL, "name"),
+        ("erp", {**FULL, "host": "db1.prd01.example"}, "host"),
+        ("storeprod", FULL, "name"),  # ends as `re` does, and is no `reprod`
+        ("pubsub-prod", FULL, "name"),
+        ("casino.prod", FULL, "name"),
     ],
 )
 def test_a_profile_that_says_prod_and_has_no_tag_is_told_what_the_tag_does(s, name, settings, says):
@@ -325,8 +366,10 @@ def test_a_profile_that_says_prod_and_has_no_tag_is_told_what_the_tag_does(s, na
 
 
 @pytest.mark.parametrize(
-    "name", ["products", "reproduce", "pre-prod", "nonprod", "not.prod", "erp"]
-)
+    "name",
+    ["products", "reproduce", "pre-prod", "nonprod", "not.prod", "erp", "noprod", "erp_no-prod",
+     "subprod", "erp-reprod", "erp-pre-prd", "nonprd", "prdata", "erpprdx"],
+)  # fmt: skip
 def test_a_name_that_only_looks_so_is_told_nothing(s, name):
     given = {"platform": "shopdb", "settings": FULL, "secret": SECRET}
     assert "note" not in ok(s.dispatch("vault.add", name=name, **given))
