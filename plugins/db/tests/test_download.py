@@ -9,7 +9,7 @@ import hashlib
 import io
 import re
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
 
@@ -507,6 +507,91 @@ def test_the_rows_of_a_day_go_into_that_day_s_file(s, local, out, target):
     path, _ = the_file(res)
     assert path in [str(PurePosixPath(target.get("to_dir", ""), target["to_name"])).format(date=day)
                     for day in days.values()]  # fmt: skip
+
+
+@pytest.fixture
+def on(monkeypatch):
+    """`on(day)`: calls are made on that day, at noon by this computer's clock."""
+
+    def move(day: date) -> None:
+        moment = datetime.combine(day, time(12, 3, 4)).astimezone(UTC).astimezone()
+        monkeypatch.setattr("toft.dispatch.planner._local_now", lambda: moment)
+
+    move(date(2026, 12, 31))
+    return move
+
+
+DAILY = {"format": "csv", "if_exists": "overwrite"}
+OF_DAY = {"sql": "SELECT :day AS day", "binds": {"day": "@yesterday"}}
+OF_NOW = {"sql": "SELECT 'x' AS day"}  # no date word: its rows are those of now
+
+
+@pytest.mark.parametrize(
+    ("rows", "today", "names", "says"),
+    [
+        # as its rows, of the day that its date words count from: also made again the next day
+        (OF_DAY, None, ["2026-12-31", "2026-12-31"], "2026-12-30"),
+        (OF_DAY, "2026-12-20", ["2026-12-20", "2026-12-20"], "2026-12-19"),
+        (OF_NOW, "2026-12-20", ["2026-12-20", "2026-12-20"], "x"),  # the name alone uses the day
+        (OF_NOW, None, ["2026-12-31", "2026-12-31"], "x"),  # so the day that was missed has its own
+    ],
+)
+@pytest.mark.parametrize("target", [{"to_name": "o_{date}.csv"},
+                                    {"to_dir": "{date}", "to_name": "o_{time}.csv"}])  # fmt: skip
+def test_a_file_is_named_by_the_day_of_the_call(
+    s, local, out, on, target, rows, today, names, says
+):
+    given = {"profile": local, "to_scope": out, **rows, **DAILY, **target}
+    done = download(s, **given, today=today)
+    on(date(2027, 1, 1))
+    again = s.dispatch("runs.rerun", run_id=done.run_id, confirm=True)
+    into = str(PurePosixPath(target.get("to_dir", ""), target["to_name"]))
+    for res, day in zip((done, again), names, strict=True):
+        assert [w.code for w in ok(res).warnings] == []
+        (said,) = [one for one in res.report["dates"] if one["word"] == "{date}"]
+        assert said == {"name": next(iter(target)), "word": "{date}", "day": day}
+        path = into.format(date=day, time="120304")
+        (row,) = res.report["files"]
+        assert str(PurePosixPath(row["to_dir"], row["to_name"])) == path
+        assert (exports() / path).read_text("utf-8").split() == ['"day"', f'"{says}"']
+
+
+def test_a_failure_of_a_day_s_file_is_mended_by_that_day_s_and_no_other(s, local, out, on, app_db):
+    given = {"profile": local, "to_scope": out, "sql": "SELECT id FROM later", **DAILY}
+    given["to_name"] = "o_{date}.csv"
+
+    def mended() -> list[str | None]:
+        said = s.read("runs.failures", since="2020-01-01T00:00:00+00:00").report["failures"]
+        return [one["ran_well"] and one["ran_well"]["run_id"] for one in said]
+
+    first = download(s, **given)
+    assert not first.ok
+    with sqlite3.connect(app_db) as conn:
+        conn.execute("CREATE TABLE later (id INTEGER)")
+    conn.close()
+    on(date(2027, 1, 1))
+    ok(download(s, **given))  # the file of now
+    assert mended() == [None]
+    by_day = ok(download(s, **given, today="2026-12-31"))
+    assert mended() == [by_day.run_id]
+    again = ok(s.dispatch("runs.rerun", run_id=first.run_id, confirm=True))
+    assert [f["to_name"] for f in again.report["files"]] == ["o_2026-12-31.csv"]
+
+
+def test_a_day_that_neither_a_word_nor_the_file_s_name_uses_is_said(s, local, out, on):
+    given = {"profile": local, "to_scope": out, **OF_NOW, **DAILY}
+    done = download(s, **given, to_name="o_{time}.csv", today="2026-12-20")
+    assert done.ok and [w.code for w in done.warnings] == ["DAY_NOT_USED"]
+
+
+def test_a_missed_day_s_file_that_is_there_stops_its_download_alone(s, local, out, on):
+    given = {"profile": local, "to_scope": out, **OF_DAY, "format": "csv",
+             "to_name": "o_{date}.csv"}  # fmt: skip
+    ok(download(s, **given))
+    ok(download(s, **given, today="2026-12-20"))
+    failed(download(s, **given, today="2026-12-20"), "FILE_EXISTS")
+    on(date(2027, 1, 1))
+    ok(download(s, **given))
 
 
 # -- fetch_all(to=) --------------------------------------------------------------------------

@@ -28,7 +28,7 @@ from toft.artifacts.whereabouts import HANDLERS as _WHEREABOUTS
 from toft.contracts import ExecutionResult
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch import ModuleSpec, NameSource, Shortcut
+from toft.dispatch import ModuleSpec, NameSource, Shortcut, to_undo
 from toft.dispatch.fetch import LAKE_TABLE
 
 HANDLERS = (
@@ -77,6 +77,7 @@ MODULE = ModuleSpec(
     catalog=ArtifactCatalog,
     names={
         "artifact": NameSource("artifacts.names", key="artifacts"),
+        "artifacts_change": to_undo("artifacts"),
         "artifact_type": NameSource("artifacts.types", key="types", field="type"),
         "artifact_kind": NameSource("artifacts.graph_filters", key="kinds", field="kind"),
         "tag": NameSource("artifacts.graph_filters", key="tags", field="tag"),

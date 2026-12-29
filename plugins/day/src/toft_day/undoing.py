@@ -24,6 +24,7 @@ class UndoParams(Params):
             "help": "The run that did it (`undo` in what it printed), or @last-run.",
             "positional": True,
             "complete": "run",
+            "offers": "day_change",
         }
     )
 

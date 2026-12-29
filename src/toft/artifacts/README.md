@@ -420,7 +420,8 @@ toft --tenant acme artifacts archive_many work/q3 work/q4
   `Oracle/new` becomes `oracle/new`; the report's `tags` says what was put on. Of two spellings that are
   there from before, the one you typed stays, else the one that more things have. `artifacts tag` keeps
   what you type, as a script may count on it; `--as-known` has it do the same, as the console does.
-- A tag is taken off by its whole name: `untag_many --tags oracle` leaves `oracle/performance`.
+- A tag is taken off by its whole name: `untag_many --tags oracle` leaves `oracle/performance`. An `untag`
+  that takes none off says so (`note`), and is no change.
 - The kind of many documents is their module's to change: `toft docs set-kind-many`.
 
 ## Undo

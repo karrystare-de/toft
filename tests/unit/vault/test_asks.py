@@ -206,6 +206,47 @@ def test_enter_leaves_one_out_and_the_answer_says_what_it_still_needs(cli, monke
     assert shown(cli, "wh3")["settings"] == {"host": "db1"}
 
 
+def added(cli: Cli, name: str, *settings: str) -> str:
+    """The run that added a profile, which is gone again."""
+    each = [word for one in settings for word in ("--settings", one)]
+    code, out, err = cli("vault", "add", name, "--platform", "shopdb", *each)
+    assert code == 0, out + err
+    runs = json.loads(cli("runs", "list", "--json")[1])["report"]["runs"]
+    assert cli("vault", "archive", name, "--confirm")[0] == 0
+    return next(one["run_id"] for one in runs if one["operation"] == "vault.add")
+
+
+def test_a_profile_that_is_added_again_is_asked_each_setting_that_it_had(cli, monkeypatch, hidden):
+    run = added(cli, "wh", "host=db1", "user=sam", "header_x=a")
+    planted = "postgres://sam:pl4nted-7Kq@db1/x"
+    asked = answer_prompts(monkeypatch, "db2", planted, "2026", "a, b=c")
+    code, out, err = cli("runs", "rerun", run, tty=True)
+    assert code == 0, out + err
+    assert (
+        asked
+        == [
+            "host (The server. E.g. db2.example): ",
+            *["user (Who logs in): "] * 2,
+            "header_x [Enter for none]: ",
+        ]
+        and hidden == []
+    )
+    assert "the value of `user` holds a credential" in out and "pl4nted-7Kq" not in out + err
+    assert shown(cli, "wh")["settings"] == {"host": "db2", "user": "2026", "header_x": "a, b=c"}
+
+
+def test_one_that_is_there_again_is_refused_before_a_setting_is_asked_for(cli, monkeypatch, hidden):
+    run = added(cli, "wh", "host=db1", "user=sam")
+    assert cli("vault", "add", "wh", "--platform", "onefile")[0] == 0
+    asked = answer_prompts(monkeypatch, "db2", "sam")
+    code, out, err = cli("runs", "rerun", run, tty=True)
+    assert code != 0 and "PROFILE_EXISTS" in err and asked == [], out + err
+    asked = answer_prompts(monkeypatch, "db2", "sam")  # under a name of its own it is asked
+    code, out, err = cli("runs", "rerun", run, "wh2", tty=True)
+    assert code == 0 and len(asked) == 2, out + err
+    assert shown(cli, "wh2")["settings"] == {"host": "db2", "user": "sam"}
+
+
 # -- a pipe, --json and a script -----------------------------------------------------------------
 
 

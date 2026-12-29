@@ -5,7 +5,7 @@ and for an hour what a tick did."""
 from __future__ import annotations
 
 from toft.core.config import ModuleConfig
-from toft.dispatch import ModuleSpec, NameSource
+from toft.dispatch import ModuleSpec, NameSource, to_undo
 from toft_day.catalog import DayCatalog
 from toft_day.finishing import HANDLERS as FINISHING
 from toft_day.runs_needed import HANDLERS as RUNS_NEEDED
@@ -22,7 +22,10 @@ MODULE = ModuleSpec(
     ModuleConfig,
     HANDLERS,
     catalog=DayCatalog,
-    names={FAILED_RUN: NameSource("day.unseen", key="failures", field="run_id", beside="what")},
+    names={
+        FAILED_RUN: NameSource("day.unseen", key="failures", field="run_id", beside="what"),
+        "day_change": to_undo("day"),
+    },
 )
 
 __all__ = ["MODULE"]

@@ -67,8 +67,10 @@ Register-ArgumentCompleter -Native -CommandName toft -ScriptBlock {
     # puts one after a word with spaces, where a last `\\` would take it away
     $drops = $PSVersionTable.PSVersion -lt [version]'7.3' -or
         "$PSNativeCommandArgumentPassing" -eq 'Legacy'
-    foreach ($name in $names) {
-        if (-not $name) { continue }
+    foreach ($line in $names) {
+        if (-not $line) { continue }
+        $name, $of = $line -split "`t", 2  # what an id is of comes after a tab
+        $shown = if ($of) { "$of ($name)" } else { $name }
         $typed = $name
         if ($typed -notmatch '^(--)?[A-Za-z0-9_][A-Za-z0-9_./:=-]*$') {
             if ($drops) { $typed = $typed -replace '(\\\\*)"', '$1$1\\"' }
@@ -77,7 +79,7 @@ Register-ArgumentCompleter -Native -CommandName toft -ScriptBlock {
             $typed = "'" + ($typed -replace "(['\\u2018-\\u201b])", '$1$1') + "'"
         }
         [System.Management.Automation.CompletionResult]::new(
-            $typed, $name, 'ParameterValue', $name)
+            $typed, $shown, 'ParameterValue', $(if ($of) { $of } else { $name }))
     }
 }
 """,

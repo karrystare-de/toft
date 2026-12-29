@@ -2,7 +2,9 @@
 // the other, and no sentence says of what was typed before that it is the run's or the file's own.
 // `pressed.test.ts` holds every small form of the console to the same, by what its reader reads on it.
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createApp } from 'vue'
 import type { Pipeline } from '../src/screens/pipelines/shapes'
+import RunForm from '../src/screens/search/RunForm.vue'
 import { unsavedNow } from '../src/unsaved'
 import { SAMPLES } from './addresses'
 import { formOf, madeOf, REAL } from './answers'
@@ -81,6 +83,24 @@ describe('a run made again, as it was and with a value changed', () => {
 })
 
 describe('two forms of one operation', () => {
+  it('a dialog has none of what was typed for a call that goes with something else', () => {
+    /** What the form of a call says first, once `types` is typed there. */
+    const says = (sent: Record<string, string>, types?: string) => {
+      const at = document.body.appendChild(document.createElement('div'))
+      const form = createApp(RunForm, { level: 'acme', form: formOf('storage.create'), at: ['commands', 'storage.create', 'start'], inBox: true, sent })
+      form.mount(at)
+      const first = at.querySelector('input[type=text]') as HTMLInputElement
+      const { value } = first
+      if (types) {
+        first.value = types
+        first.dispatchEvent(new Event('input'))
+      }
+      form.unmount()
+      at.remove()
+      return value
+    }
+    expect([says({ kind: 'lake' }, 'sales'), says({ kind: 'plain' }), says({ kind: 'lake' })]).toEqual(['', '', 'sales'])
+  })
   it('New scope and New project have each its own', async () => {
     const page = await open('/l/acme/storage', { ...SAMPLES.storage?.answers, ...SAMPLES.projects?.answers, [`${LEVEL}/commands/storage.create`]: { ...formOf('storage.create'), dry_run: false }, [`${LEVEL}/projects/form`]: REAL.projects.form })
     await page.press('Alt+N')

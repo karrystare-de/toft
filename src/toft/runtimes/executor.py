@@ -374,7 +374,7 @@ class RuntimeExecutor:
             worker.stop()
             raise
         self._cursors[cursor_id] = record
-        return Outcome(value=table, cursor=cursor_id)
+        return Outcome(report=got.report, value=table, cursor=cursor_id)
 
     def _step(self, cursor_id: str, request: BatchRequest) -> Outcome:
         """One request to an open cursor: its next batch, or its close."""

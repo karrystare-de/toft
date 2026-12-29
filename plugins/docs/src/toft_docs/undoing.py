@@ -52,6 +52,7 @@ class UndoParams(Params):
             "runs list).",
             "positional": True,
             "complete": "run",
+            "offers": "docs_change",
         }
     )
 

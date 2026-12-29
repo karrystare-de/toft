@@ -750,7 +750,7 @@ def test_what_a_dry_run_runs(pl):
     p.run(since="2026-01-01")
     p.filter("id > 1")
     p.dry_run()
-    revision, last = {"name": "x", "rev": 7, "id": "01ID"}, p.document.to_dict()
+    revision, last = {"name": "x", "seen": 7, "id": "01ID"}, p.document.to_dict()
     allow = {"allow_classification": None}
     assert ops.made == [
         ("run", {"document": draft, "dry_run": True, "rows": 3, "vars": {}, **allow}),
@@ -759,6 +759,23 @@ def test_what_a_dry_run_runs(pl):
         ("run", {**revision, "vars": {"since": "2026-01-01"}, **allow}),
         ("run", {"document": last, "dry_run": True, "rows": None, "vars": {}, **allow}),
     ]
+
+
+def test_a_run_says_the_revision_that_was_asked_for_and_the_latest_as_what_was_seen(lakes, pl):
+    """So the run of one that was mended is the same call, and that of an older one is not."""
+    small(pl).save()
+    p = pl.load("big")
+    p.filter("id > 4")
+    p.save()
+
+    def said(one: Pipeline) -> tuple[Any, Any]:
+        one.run()
+        (run,) = ok(lakes.read("runs.list", operation="pipeline.run", limit=1))["runs"]
+        given = ok(lakes.read("runs.show", run_id=run["run_id"]))["params"]
+        return given["rev"], given["seen"]
+
+    assert said(p) == said(pl.load("big")) == (None, 2)
+    assert said(pl.load("big", rev=1)) == (1, None)
 
 
 def test_the_end_of_a_chain_runs_saves_and_tells_its_document(lakes, pl):

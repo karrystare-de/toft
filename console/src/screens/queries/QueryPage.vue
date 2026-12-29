@@ -310,11 +310,11 @@ interface Given { profile: string; size: number; binds: Bind[] }
 /** What a run is of, as it was pressed. The question about production is answered later, and another
  * revision may show by then: what was asked about is what runs, what its rows are called and what
  * "Save all rows" writes. */
-interface Pressed extends Sent { id: string; name: string; engine: string; rev: number; text: string }
+interface Pressed extends Sent { id: string; name: string; engine: string; rev: number; isLatest: boolean; text: string }
 function press(): Pressed {
   const { id = '', name = '', engine = '', rev = 0, sql } = query.value ?? {}
   const now = take()
-  return { ...now, id, name, engine, rev, text: now.sql ?? sql ?? '' }
+  return { ...now, id, name, engine, rev, isLatest: isLatest.value, text: now.sql ?? sql ?? '' }
 }
 const run = (given: Given, before?: Pressed, confirmed?: string[]) => atOnce(async () => {
   const now = before ?? press()
@@ -322,7 +322,7 @@ const run = (given: Given, before?: Pressed, confirmed?: string[]) => atOnce(asy
   const { profile, size } = given
   const begun = await send({
     path: ['query', props.name, 'rows'],
-    body: { ...given, ...(sql === undefined ? { rev, of: id } : { sql }), ...(confirmed ? { confirmed } : {}) },
+    body: { ...given, ...(sql === undefined ? { [now.isLatest ? 'seen' : 'rev']: rev, of: id } : { sql }), ...(confirmed ? { confirmed } : {}) },
     ran: {
       from: `${profile}, ${called ?? (sql === undefined ? `rev ${rev}` : 'the edited text')}`, what: 'query', size, placed,
       all: everyRow(now.text, profile, now.engine, given.binds, now.name),

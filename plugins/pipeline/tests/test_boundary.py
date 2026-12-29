@@ -91,6 +91,83 @@ def test_a_name_that_is_another_pipeline_s_now_is_refused_by_the_id_of_the_one_m
     ok(lakes.dispatch("pipeline.run", name="p", id=theirs["id"]))
 
 
+def ran_well(s: Any) -> dict[str, str | None]:
+    """By each run that failed, the one that did well since what it was to do."""
+    said = ok(s.read("runs.failures", since="2020-01-01T00:00:00+00:00"))["failures"]
+    return {one["run_id"]: (one["ran_well"] or {}).get("run_id") for one in said}
+
+
+def test_the_revision_its_caller_saw_runs_and_is_no_part_of_the_call(lakes):
+    """As the console starts it: with the latest one it shows, and the pipeline's id."""
+    broken = save(lakes, LAKE, ("filter", {"expr": "nothing > 1"}), write("sales.mine"))
+    call = {"name": "p", "id": broken["id"]}
+    failed = lakes.dispatch("pipeline.run", **call, seen=1)
+    assert not failed.ok and ran_well(lakes) == {failed.run_id: None}
+    save(lakes, LAKE, write("sales.mine"))
+    still = lakes.dispatch("pipeline.run", **call, seen=1)  # the page showed no other one yet
+    assert not still.ok and ran_well(lakes)[failed.run_id] is None
+    well = lakes.dispatch("pipeline.run", **call, seen=2)
+    assert ok(well)["rev"] == 2
+    assert ran_well(lakes) == {failed.run_id: well.run_id, still.run_id: well.run_id}
+
+
+def test_a_run_by_name_does_well_what_the_console_s_failed_at_but_no_older_revision_does(lakes):
+    good = save(lakes, LAKE, write("sales.mine"))
+    save(lakes, LAKE, ("filter", {"expr": "nothing > 1"}), write("sales.mine"))
+    failed = lakes.dispatch("pipeline.run", name="p", id=good["id"], seen=2)
+    ok(lakes.dispatch("pipeline.run", name="p", rev=1))  # another one is asked for
+    assert ran_well(lakes) == {failed.run_id: None}
+    save(lakes, LAKE, write("sales.other"))
+    by_name = lakes.dispatch("pipeline.run", name="p")
+    assert ok(by_name) and ran_well(lakes) == {failed.run_id: by_name.run_id}
+
+
+def test_a_run_made_again_has_the_revision_of_now_unless_one_was_asked_for(lakes):
+    made = save(lakes, LAKE, write("sales.mine"))
+    first = lakes.dispatch("pipeline.run", name="p", id=made["id"], seen=1)
+    pinned = lakes.dispatch("pipeline.run", name="p", id=made["id"], rev=1)
+    save(lakes, LAKE, write("sales.other"))
+    for run_id, rev in ((first.run_id, 2), (pinned.run_id, 1)):
+        again = ok(lakes.dispatch("runs.rerun", run_id=run_id))
+        assert (
+            ok(lakes.dispatch("runs.show", run_id=again["new_run"]))["result"]["report"]["rev"]
+            == rev
+        )
+
+
+def test_a_run_made_again_never_runs_another_pipeline_that_has_the_name_by_now(lakes):
+    """As the page's Re-run: the run of a page says which pipeline it was of."""
+    mine = save(lakes, LAKE, write("sales.mine"))
+    first = lakes.dispatch("pipeline.run", name="p", id=mine["id"], seen=1)
+    ok(lakes.dispatch("runs.rerun", run_id=first.run_id))
+    ok(lakes.dispatch("pipeline.rename", name="p", to="older"))
+    save(lakes, LAKE, write("sales.theirs"))
+    before = lake_files(lakes)
+    refused(lakes.dispatch("runs.rerun", run_id=first.run_id), "PIPELINE_RENAMED")
+    call = {"name": "p", "id": mine["id"]}
+    ok(lakes.dispatch("runs.preset_save", name="nightly", operation="pipeline.run", params=call))
+    refused(lakes.dispatch("runs.preset_run", name="nightly"), "PIPELINE_RENAMED")
+    assert lake_files(lakes) == before
+
+
+def test_another_pipeline_of_the_name_does_nothing_well_that_the_first_failed_at(lakes):
+    broken = save(lakes, LAKE, ("filter", {"expr": "nothing > 1"}), write("sales.mine"))
+    failed = lakes.dispatch("pipeline.run", name="p", id=broken["id"], seen=1)
+    ok(lakes.dispatch("pipeline.rename", name="p", to="older"))
+    theirs = save(lakes, LAKE, write("sales.theirs"))
+    ok(lakes.dispatch("pipeline.run", name="p", id=theirs["id"], seen=1))
+    assert ran_well(lakes) == {failed.run_id: None}
+    save(lakes, LAKE, write("sales.mine"), name="older")
+    mended = lakes.dispatch("pipeline.run", name="older", id=broken["id"], seen=2)
+    assert ok(mended) and ran_well(lakes) == {failed.run_id: mended.run_id}
+
+
+def test_one_revision_is_given_at_most(lakes):
+    save(lakes, LAKE, write("sales.mine"))
+    why = refused(lakes.dispatch("pipeline.run", name="p", rev=1, seen=1), "INVALID_PARAMS")
+    assert "`rev`" in why.message and "`seen`" in why.message
+
+
 def test_a_lookup_set_meanwhile_is_not_what_the_run_reads(lakes, monkeypatch):
     ok(lakes.dispatch("lookups.set", name="least", data=3))
     save(lakes, LAKE, ("filter", {"expr": "id >= lookup('least')"}), write("sales.big"))
@@ -277,6 +354,13 @@ def test_what_the_plan_refuses_an_explain_refuses_in_the_same_words(lakes):
         "LAKE_NOT_FOUND",
     )
     assert told.message == refused(lakes.dispatch("pipeline.run", name="p"), told.code).message
+
+
+@pytest.mark.parametrize("given", [{"rev": 1}, {"id": "01AB"}, {"seen": 1}])
+def test_a_document_is_no_revision_of_a_saved_one(lakes, given):
+    save(lakes, LAKE, write("sales.out"))
+    res = lakes.dispatch("pipeline.run", document=chain(LAKE), dry_run=True, **given)
+    assert f"`{next(iter(given))}` is of a saved pipeline" in refused(res, "INVALID_PARAMS").message
 
 
 # -- where it may run --------------------------------------------------------------------------

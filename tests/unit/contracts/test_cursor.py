@@ -65,8 +65,11 @@ def test_a_malformed_batch_request_is_an_invalid_contract(data, said, refusal):
     assert error.hint is not None and "`toft runtimes reset`, naming the runtime" in error.hint
 
 
-def test_a_batch_message_carries_rows_a_value_file_and_done():
-    assert [f.name for f in dataclasses.fields(BatchMessage)] == ["rows", "value_file", "done"]
+def test_a_batch_message_carries_rows_a_value_file_done_and_what_the_first_one_reports():
+    names = [f.name for f in dataclasses.fields(BatchMessage)]
+    assert names == ["rows", "value_file", "done", "report"]
+    first = BatchMessage(3, None, False, {"dates": []})
+    assert json.loads(first.to_bytes())["report"] == {"dates": []}
     message = BatchMessage(3, "tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000/batch-1.arrow", False)
 
     assert json.loads(message.to_bytes()) == {
@@ -78,7 +81,11 @@ def test_a_batch_message_carries_rows_a_value_file_and_done():
 
 @pytest.mark.parametrize(
     "message",
-    [BatchMessage(3, "temp/batch-1.arrow", False), BatchMessage(0, None, True)],
+    [
+        BatchMessage(3, "temp/batch-1.arrow", False),
+        BatchMessage(0, None, True),
+        BatchMessage(3, "temp/batch-1.arrow", False, {"dates": [{"name": "d"}]}),
+    ],
 )
 def test_a_batch_message_comes_back_unchanged_from_its_bytes(message):
     assert BatchMessage.from_bytes(message.to_bytes()) == message
@@ -113,6 +120,15 @@ def test_bytes_that_are_not_json_are_an_invalid_contract(cls, where, refusal):
     error = refusal(lambda: cls.from_bytes(b"\x00" + SECRET.encode()))
 
     assert (error.code, error.message) == ("INVALID_CONTRACT", f"{where}: not UTF-8 JSON")
+
+
+def test_a_batch_s_report_is_its_own_and_can_not_be_changed():
+    given = {"dates": []}
+    message = BatchMessage(1, None, False, given)
+    given["more"] = 1
+    assert message.report == {"dates": []}
+    with pytest.raises(TypeError):
+        message.report["more"] = 1  # type: ignore[index]
 
 
 def test_the_cursor_messages_are_frozen():

@@ -4,6 +4,7 @@
 // (`idle_s`), or once this page asks nothing more.
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { failureOf, get, inLevel, type Issue, post, sayLast } from '../../api'
+import type { DayOfWord } from '../../components/DayWords.vue'
 import { useLastWord } from '../../lastword'
 import type { BegunRows, Cell, Column, Told } from './shapes'
 
@@ -49,6 +50,8 @@ export interface Shown {
   runId: string | null
   /** The lake tables that the statement names, each with the version that was read. */
   read: string | null
+  /** Which day each date word of its values was. */
+  dates: DayOfWord[]
   columns: Column[]
   rows: Cell[][]
   /** The batch each row came in, and its place there: what a cut cell is asked for by. */
@@ -87,7 +90,7 @@ export function useRows(level: () => string, left: () => void) {
     }
     leave()
     shown.value = {
-      ran: typeof ran === 'function' ? ran(begun) : ran, cursor: begun.started, state: 'opening', how: null, idle: 0, error: null, runId: null, read: null, columns: [], rows: [], places: [],
+      ran: typeof ran === 'function' ? ran(begun) : ran, cursor: begun.started, state: 'opening', how: null, idle: 0, error: null, runId: null, read: null, dates: [], columns: [], rows: [], places: [],
       before: 0, batches: 0, at: null, unreached: null, gone: false,
     }
     look(0)
@@ -134,7 +137,7 @@ export function useRows(level: () => string, left: () => void) {
       ...now,
       // the server has a batch that did not come with this answer: it is on its way still
       state: !fresh && told.batches > now.batches ? 'reading' : told.state,
-      how: told.how, idle: told.idle_s, error: told.error && (now.ran.placed?.(told.error) ?? told.error), runId: told.run_id ?? now.runId, read: told.read ?? now.read,
+      how: told.how, idle: told.idle_s, error: told.error && (now.ran.placed?.(told.error) ?? told.error), runId: told.run_id ?? now.runId, read: told.read ?? now.read, dates: told.dates,
       columns: fresh && !now.columns.length ? fresh.columns : now.columns,
       rows: over ? rows.slice(over) : rows, places: over ? places.slice(over) : places, before: now.before + over,
       batches: fresh ? fresh.number : now.batches, at: now.at ?? (fresh ? new Date() : null), unreached: null,

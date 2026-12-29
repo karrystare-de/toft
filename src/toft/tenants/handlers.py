@@ -34,11 +34,23 @@ JOBS_WAIT = "JOBS_WAIT"
 SECRETS_STAY = "SECRETS_STAY"
 
 _NAME = {"help": "The tenant's name.", "positional": True, "complete": "tenant"}
+IN_USE = "tenant_in_use"  # those that can be archived, or whose settings change: not personal
+ARCHIVED = "archived_tenant"
 
 
 @dataclass(frozen=True, kw_only=True)
 class NameParams(Params):
     name: str = field(metadata=_NAME)
+
+
+@dataclass(frozen=True, kw_only=True)
+class InUseParams(NameParams):
+    name: str = field(metadata=_NAME | {"offers": IN_USE})
+
+
+@dataclass(frozen=True, kw_only=True)
+class ArchivedParams(NameParams):
+    name: str = field(metadata=_NAME | {"offers": ARCHIVED})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -78,7 +90,7 @@ class SetColourParams(NameParams):
 
 
 @dataclass(frozen=True, kw_only=True)
-class SetPromoteWordsParams(NameParams):
+class SetPromoteWordsParams(InUseParams):
     words: list[str] = field(
         metadata={
             "help": "The words, names and codes that give the tenant away, in place of the list "
@@ -105,7 +117,7 @@ class SetPromoteWordsParams(NameParams):
 
 
 @dataclass(frozen=True, kw_only=True)
-class UndoSettingsParams(NameParams):
+class UndoSettingsParams(InUseParams):
     run_id: str = field(
         metadata={
             "help": "The run that made the last change: its whole id (`undo` in tenant settings, "
@@ -212,6 +224,7 @@ class Archive(_TenantHandler):
     profiles stay in the OS keyring."""
 
     name = "tenant.archive"
+    params_cls = InUseParams
     full_help = True
     safety_tier = "S1"
     history_keys = ("already", "running", "waiting")
@@ -277,6 +290,7 @@ class Unarchive(_TenantHandler):
     """Unarchive a tenant, so its sessions can change it again."""
 
     name = "tenant.unarchive"
+    params_cls = ArchivedParams
     safety_tier = "S1"
     history_keys = ("already",)
 

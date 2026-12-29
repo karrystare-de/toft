@@ -1,5 +1,6 @@
 // What the server says of runs and sessions, as `screens/runs.py` answers it.
 import type { Issue } from '../../api'
+import type { DayOfWord } from '../../components/DayWords.vue'
 
 export interface RunLine {
   run_id: string
@@ -48,6 +49,8 @@ export interface Run extends RunLine {
   undo: boolean
   /** What history did not keep whole of its params: a re-run asks for it, and a preset each time. */
   asks_for: ToGive[]
+  /** Which day each date word of its params was. */
+  dates: DayOfWord[]
   tenant: string | null
   level: string
   environment: string | null

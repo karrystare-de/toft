@@ -754,10 +754,16 @@ toft code a module or plugin may import.
     `secret` (never recorded), `unrecorded` (run history keeps how many items, as
     `"<2 not recorded>"`, never the items: `storage.write_files`' `names`; None stays
     None), `day_words` (its date words are kept though its values are not; it names the param that
-    is the call's day, which a call without a date word is not given, so made again tomorrow it is the
-    same call; `day_always` on that param when what the call names may have words of its own, as a
+    is the call's day, which a call without a date word is not given (nor a `{date}` in the name of its file), so
+    made again tomorrow it is the same call; `day_always` on that param when what the call names may have words of its own, as a
     pipeline's document *(2026-12-29, ticket 99)*), `complete` (`"profile"`, `"scope"`, `"operation"`: what the shell completes, and
-    `"profile"` is also planned automatically), `params_of` (a dict of another operation's
+    `"profile"` is also planned automatically), `offers` (beside `complete`: the type of name that a
+    question, Tab and a form list for it, as the call takes only those: what is in the trash, say, or
+    what runs *(2026-12-29, ticket 99)*. A question shows an id with its title beside it; Tab, which has no place for
+    that in most shells, offers the title, and the id only where the title says too little *(2026-12-30, ticket 99)*), `is_id` (the id of the thing that the call names: which one is
+    meant, whatever it is called by now), `as_seen` (what the caller saw of the thing it names, so that
+    nothing else runs in its place: no part of what was asked for *(2026-12-29, ticket 99)*), `only_how` (how the caller is given it, as how many rows
+    at a time: no part of it either *(2026-12-30, ticket 99)*), `params_of` (a dict of another operation's
     params) and, in kits, `file`.
   - `parse(cls, raw: Mapping) -> Params` refuses unknown, missing and wrongly typed keys with
     `INVALID_PARAMS`. It coerces only CLI strings for `int`/`float`/`bool`
@@ -925,7 +931,8 @@ toft code a module or plugin may import.
 - **Runtime contracts:** `Ticket` and `RuntimeResult`, schema version 1 (see "Planning a call"
   and "Results, effects and run history"); the effect record (`module`, `operation`, `params`,
   `value_file`, `grant`); the cursor's messages: the next-batch request (`size`, or `close`) and the
-  batch message (`rows`, `value_file`, `done`).
+  batch message (`rows`, `value_file`, `done`, and with the first one what the call can `report` by then
+  *(2026-12-30, ticket 99)*).
 - **Versioning.** Every contract has a schema version, except a cursor's two messages: they
   pass only between main and the worker that already read the ticket, after its version
   matched. Readers ignore unknown fields and reject other schema versions. Removing or
@@ -1512,7 +1519,9 @@ to one tenant, an environment, and the jobs it started.
   (each VALUE read as JSON when it is JSON and reads back the same, else as text) or one JSON
   object (see "Settled when it was built (Task 17a)").
 - **Asked for in a terminal.** A required param left out is asked for; so is an optional one
-  whose field is marked `ask` (Enter leaves it out; a secret one is typed hidden).
+  whose field is marked `ask` (Enter leaves it out; a secret one is typed hidden). It lists the names
+  that the call can take, and says when there is none; a number that is the place of one and the
+  name of another is asked again *(2026-12-29, ticket 99)*.
 - **Files** can be given as one `dir/name` argument (see "Files: scope, folder and name").
 - **Shortcuts for daily work:** `toft capture "text"` (to the current level's inbox),
   `toft log "text"` (a line in today's daily log), `toft console` (starts the console and opens
@@ -2194,7 +2203,8 @@ after it.
   constant of a saved document is no secret: a handler says so (`mark_open`), and only the
   param itself stays dropped *(call, ticket 103 review)*. A date word (`@yesterday`) in a pipeline's
   `vars`, or in a query's `binds` *(2026-12-29, ticket 99)*, is no secret either: history keeps the word as it was typed, and in `today` the day it counts
-  from. A call has one time, and that day is put in before the first event, so a run that is refused for
+  from. So a run's page says which day each word was, and so do the rows on a query's page, also when none
+  came; that no run keeps the values is said there but for these *(2026-12-29, ticket 99)*. A call has one time, and that day is put in before the first event, so a run that is refused for
   its values has it too *(call, ticket 128)*. A value a call gives only to a child it
   plans is a secret of the call as well, in main, in a job's record and in the runtime.
 - **History keys.** A handler names report keys that run history keeps (`history_keys`). A
@@ -2266,13 +2276,17 @@ after it.
   the owner's own and a module's stays that module's: the Dispatcher takes the caller from the
   call in progress, for the runs module alone (`RUNS_MODULE_ONLY`). Anything the record dropped or changed (secret fields, bind
   values, unrecorded items, a text a secret was taken out of, a relative path) is asked for
-  again: prompted in a terminal, a form in the console, `MISSING_PARAMS` with the names
+  again: prompted in a terminal (the settings of a `vault.add` one by one, by the read that asked for
+  them first *(2026-12-29, ticket 99)*), a form in the console, `MISSING_PARAMS` with the names
   elsewhere. What would not be the same call is refused with what to do instead: a child run, a
   cursor, a run of another level or environment, a param the operation lost. A call that
   deletes, stops or replaces something asks first (`asks_first`), whoever makes it again, and a
   yes is for one call *(ticket 68)*. A command typed for the first time asks in a terminal only when it deletes
   for good ("Quality of life"). It has the day of the run it repeats, for each date word; a
-  record with a word and no day asks for the day, as today's would be a guess *(ticket 128)*.
+  record with a word and no day asks for the day, as today's would be a guess *(ticket 128)*. What its caller
+  saw of the thing is not taken over (`as_seen`): a pipeline's run made again runs the latest revision of now, unless
+  one was asked for (`rev`). Which thing it was of is (`is_id`): when another has the name by now, the call is refused
+  *(2026-12-29, ticket 99)*.
   The console's **Change and run again** *(ticket 127)* always opens that form, filled in, and starts
   nothing by itself *(call)*: it stands beside Re-run and at each of an operation's last runs, with no
   key of its own. It can't be pressed where Re-run can't.
@@ -2292,14 +2306,20 @@ after it.
   would change is written with escapes, behind `toft --escaped` *(ticket 68)*. It gives the call a
   form holds in the same way, before anything ran *(ticket 101)*.
 - **Operations:** `runs.list`, `runs.counts` (how many runs each filter of the list would
-  leave), `runs.show`, `runs.recent`, `runs.log`, `runs.cancel`, `runs.rerun`,
+  leave), `runs.show`, `runs.recent`, `runs.cancellable` (hidden: what a question for `runs.cancel` offers *(2026-12-29,
+  ticket 99)*), `runs.log`, `runs.cancel`, `runs.rerun`,
   `runs.preset_save`, `runs.preset_run`, `runs.presets` and `runs.preset_show`; and for modules,
   hidden, `runs.touching` (the last runs that changed one of each group of artifacts) and
   `runs.named` (what some runs were) *(ticket 64)*, and `runs.ended` (those that ended well since a
   moment, for what an undo would go back past) *(ticket 118)*, `runs.failures` (those that need a
   look since a moment, for Today) *(ticket 60)* and `runs.log_find` (the next line of a log that
-  has some words) *(ticket 127)*. A failure ran well since when a later run of the same call did, and
-  two calls of which history keeps a value back may be two; a field that was given nothing
+  has some words) *(ticket 127)*. A failure ran well since when a later run of the same call did.
+  What the callers saw is no part of it (`as_seen`), so a pipeline or a query that was mended and run from its page
+  counts. Two calls with the same id are of the same thing, and with two ids of two; where one has none, as in a
+  terminal, the name decides (`is_id`). In another environment it is another call; a relative path may be another file's; a file that is
+  named by the day (`{date}`) is another one the next day, by the day that the call has, or else the one here that
+  it began on, for a re-run too; and a cursor's run is
+  the call of the query that handed it its SQL *(2026-12-29, ticket 99)*. Two calls of which history keeps a value back may be two; a field that was given nothing
   (`<0 not recorded>`) keeps nothing back, so a pipeline without variables that went well the next
   day counts as mended *(2026-12-29, ticket 99)*. `runs.show` says of a run that goes on how long it
   usually takes: the middle of the last ten of its operation about the same thing, from the third on,
@@ -4140,7 +4160,9 @@ in `toft.dispatch` hold them *(call on the names)*.
     planned, so the grant names one exact folder: `to_dir="orders/{date}"`. The plan has one
     time, main's local time when planning started; the ticket carries it (`planned_at`), and
     the runtime fills the same folder with `planned_dir`, however long after midnight it
-    runs.
+    runs. `{date}` is the day that the call's date words count from, or the day of the call, and an operation
+    with a `today` keeps that day: made again another day, it makes the file of the first one *(2026-12-30,
+    ticket 99)*.
   - `to_name` may also use the source file's `{name}`, `{stem}` and `{ext}`, known only at run
     time: `to_name="{stem}_{date}{ext}"`.
 - **Names from outside are untrusted.** A remote file name, an attachment name or a
@@ -4402,8 +4424,12 @@ also be called on its own.
   `INVALID_PARAMS`, and under `if_exists="fail"` every one already there is `FILE_EXISTS`,
   listed together, before any runtime starts *(ticket 71's review)*. With `level_from` (what
   set the level), a level the scope does not take is `CLASSIFICATION_BLOCKED` in the plan too
-  *(ticket 74)*. `{date}` and `{time}` take the
-  plan's time (`planner.planned_at`; a test patches `planner._local_now`). In the
+  *(ticket 74)*. `{time}` takes the
+  plan's time (`planner.planned_at`; a test patches `planner._local_now`), and so does `{date}` of a
+  call that has no day of its own. Of an operation with a `today`, `{date}` is that day: the one its date words
+  count from, that its caller gave, or that it was called on, which history keeps. So the call made again another
+  day has the same name for the same rows, and one for a missed day has that day's; the report and the run's page
+  say which day it is (`dates`) *(2026-12-30, ticket 99)*. One place says so, `files.named_at`. In the
   runtime, `planned_dir(params, request)` fills `to_dir` with the plan's run id and time
   (`request.planned`, from the ticket), so the handler writes under the granted folder,
   never one filled with the runtime's clock; `planned_name(params, request, source_name)`
@@ -5496,7 +5522,8 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
 - **The report** is `versions`: each opened table's `alias.table` and the version it read. `read` is a short
   text of those the statement names, `sales.orders@2 (the newest then), sales.orders@1`: a level may
   have a thousand tables, and run history keeps short texts only. An open cursor has the report as
-  well (`FetchHandler.reports_at_once`). The rows stream from DuckDB's Arrow reader in batches of the module's `fetch_size`; `max_rows`,
+  well (`FetchHandler.reports_at_once`), as one of `db` has, which says the day of each date word with its
+  first rows *(2026-12-30, ticket 99)*. The rows stream from DuckDB's Arrow reader in batches of the module's `fetch_size`; `max_rows`,
   `fetch_one` and a cursor work as for a table.
 - **A result may show the call's temp path.** `current_setting('temp_directory')` and
   `duckdb_settings()` are ordinary SELECTs, so a query can return the call's spill folder
@@ -6776,7 +6803,7 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   text with an `@` that is no word is refused, with the words there are, and `@@bob` is the text `@bob`. The
   report says which day each became (`dates`), a terminal on stderr beside the table; run history keeps the
   words and the day they count from (`today`), and no other value. A call without a word has no `today`:
-  one that failed yesterday and ran well today is told as the same call.
+  one that failed yesterday and ran well today is told as the same call. One whose file `{date}` names has it.
 - **Binds** are what the SQL declares as its engine reads it (`toft.core.sql_text`, which db's
   screen reads with too): outside strings, comments and quoted names, `:name` on Oracle (in
   any case) and SQLite, `%(name)s` on PostgreSQL.
@@ -8276,6 +8303,11 @@ in the pipeline's own runtime *(owner)*.
   `PipelineConfig.dry_run_rows`. It too is refused without `dry_run=True`.
 - **`id`** is the pipeline `name` has to be: `p.run()` sends the one `save` or `load` gave, so a
   name that is another pipeline's by now is `PIPELINE_RENAMED` and is not run *(ticket 85)*.
+- **`seen`** is the latest revision as the caller saw it, which the console and `p.run()` send: that one
+  runs, also when another was saved since. `rev` says which one is asked for, and stands alone. `query.fetch_*` take
+  the same. `seen` is no part of the call: `runs.rerun`, a preset and "ran well since" leave it out
+  (`as_seen`). `id` is: it never gets old, so a call made again is refused as this one is. A change has no such param: what it is refused by (`after`, `base`, `expected`) holds when it is made
+  again too, as it would undo what came in between *(call, 2026-12-29, ticket 99)*.
 - **A dry run stays S1** *(owner)*: it is a flag on `pipeline.run`, not an operation of its
   own, so an archived tenant refuses it like any run.
 
@@ -9395,8 +9427,11 @@ criteria come from this text and its mockup.
   A form that is opened in two ways is two forms: "Re-run" and "Change and run again" have each what was typed there
   before, and "Start over" what the run had. No sentence over kept words says that they are the run's, the
   preset's or the file's own. Files that the server refuses have their titles, the source and the tags again once
-  they are given again. Those never go by themselves into a form that has other files in it: they wait beside it,
-  until its reader puts them in. What was picked is called by its name of now. A form speaks of something hidden only when something was typed hidden. Closing the
+  they are given again, one by one or together, by a path or picked: the name and the size tell which it is. The source and
+  the tags were typed for all of them, so they stay until the last one is given *(2026-12-30, ticket 99)*. Those
+  never go by themselves into a form that has other files in it: they wait beside it, until its reader puts them in.
+  What was picked is called by its name of now. A form speaks of something hidden only when something was typed
+  hidden; of what run history does not keep it says that, on a preset's page too. Closing the
   browser's file picker leaves the form as it is
   *(2026-12-29, ticket 99, second pass)*.
   A form that changes something shows beside a field what another page or a terminal gave it since.
@@ -12033,8 +12068,8 @@ starts that time again *(owner, ticket 56)*.
     a level that lost it shows too much, never too little. Those from a time away show beside the last 50,
     however many are newer: nobody could say "Seen" to them else. What Today itself refused, such as a tick of
     a line that changed, was told as it was pressed, so it is none. `toft day seen` asks with the failures
-    that show, of which several are picked by their numbers (`1 3`), as at each question for a list. When none
-    shows it asks nothing and says since when nothing failed. It names each id that is none of them, or no run
+    that show, of which several are picked by their numbers (`1 3`), as at each question for a list, or
+    typed with a comma between. When none shows it asks nothing and says since when nothing failed. It names each id that is none of them, or no run
     of this level *(2026-12-29, ticket 99)*.
   - **What a person typed and toft refused before anything ran is no failure** *(2026-12-29, ticket 99)*:
     a wrong name, one that is taken, a value that won't do. They read why at once, in a terminal or on the

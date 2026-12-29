@@ -666,6 +666,27 @@ describe('what is typed in a form', () => {
     expect(input(page, 'SCOPE').value).toBe('landed')
     expect(page.text).not.toContain('as you left it')
   })
+  it('is not all there on the page of a preset that asks for something, which says so', async () => {
+    const form = formOf('storage.create')
+    const asked = { field: 'note', why: 'run history never records it', badge: 'not recorded', left: null, marked: false }
+    const fields = [...form.fields, { ...form.fields.find(({ name }) => name === 'scope'), name: 'note', flag: 'NOTE' }]
+    const page = await list({
+      [`${LEVEL}/presets/folders`]: REAL.preset,
+      [`${LEVEL}/presets/folders/run`]: { ...form, fields, values: { scope: 'raw' }, again: [asked], added: [], saved_at: '2026-12-01T00:00:00Z' },
+    })
+    const go = () => page.click(page.all('.preset-cards a[href="/l/acme/presets/folders"]')[0] as HTMLElement)
+    const back = () => page.click(page.the('nav a', 'Tools'))
+    await go()
+    await page.fill('scope', 'typed')
+    await back()
+    await go()
+    expect(page.text).toContain('Filled in as you left it.')
+    await page.fill('note', 'this once')
+    await back()
+    await go()
+    expect([input(page, 'SCOPE').value, input(page, 'NOTE').value]).toEqual(['typed', ''])
+    expect(page.text).toContain('Filled in as you left it, but for what run history does not keep: type that again.')
+  })
   it('under Options is seen by who comes back: it runs with the rest', async () => {
     const page = await list({ [at('storage.create')]: formOf('storage.create') }, '/l/acme/commands/storage.create')
     const options = () => page.button('Options')

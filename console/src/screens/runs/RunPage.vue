@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { failureOf, get, inLevel, type Issue } from '../../api'
 import { besidesReport, hadRows } from '../../brokenrows'
+import DayWords from '../../components/DayWords.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
@@ -179,6 +180,7 @@ async function copy(): Promise<void> {
           <h2>Params <span class="muted small">sanitized before it was kept</span></h2>
           <ValueTable v-if="run.params && Object.keys(run.params).length" :values="run.params" />
           <span v-else class="muted">It took none.</span>
+          <p v-if="run.dates.length" class="small">Its date words: <DayWords :dates="run.dates" />.</p>
           <p v-if="run.no_rerun" class="muted small">{{ visible(run.no_rerun) }}</p>
           <p v-else-if="run.asks_for.length" class="muted small">Re-run asks for what the record dropped, in a form, before it starts.</p>
         </section>

@@ -239,6 +239,7 @@ def test_a_terminal_asks_for_what_was_dropped_and_a_secret_is_typed_hidden(
     p = SEEN[-1][1]
     assert (p.token, dict(p.binds), p.tags, p.count) == (MARK, {"id": 7}, ("x",), 3)
     assert [a.split(" ")[0] for a in asked] == ["binds", "tags"]  # and no other param
+    assert "[KEY=VALUE, or one JSON object for several]" in asked[0] and "KEY" not in asked[1]
     assert "run history never keeps" in out + err and MARK not in out + err
     assert MARK.encode() not in catalog_bytes(home)
 

@@ -20,7 +20,7 @@ function level(first: string, size = 50) {
     [`${RUNS}/counts`]: () => counts(has.runs.length),
   }
   for (const id of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
-    answers[`${RUNS}/${id}`] = { ...row(id), artifacts: [], asks_for: [], result: null }
+    answers[`${RUNS}/${id}`] = { ...row(id), artifacts: [], asks_for: [], dates: [], result: null }
     answers[`${RUNS}/${id}/log`] = { log: null, note: null, size: 0, live: false }
   }
   return { has, answers }

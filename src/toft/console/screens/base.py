@@ -160,7 +160,7 @@ class Asked:
         reader = LazyRunner(lambda: self._place.open_reader(self._place.level))
         finder = NameFinder(modules.MODULES, self.operations(), in_tenant=reader, tenantless=reader)
         try:
-            return finder.names(f.complete, given, typed)
+            return finder.names(f.listed, given, typed)
         finally:
             finder.close()
 

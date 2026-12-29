@@ -155,6 +155,9 @@ class DownloadParams(SourceParams, DownloadInto):
         default_factory=dict,
         metadata={"help": 'Parquet options, as JSON, e.g. {"compression": "snappy"}.'},
     )
+    today: str | None = field(
+        default=None, metadata={"help": f"{TODAY_HELP} {{date}} in a file's name is this day too."}
+    )
     to_name: str | None = field(
         default=None,
         metadata={

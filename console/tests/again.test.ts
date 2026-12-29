@@ -316,6 +316,25 @@ describe('a run again with a value changed', () => {
     expect(page.the('dialog[open]', '').textContent).toContain('asked for again')
     expect(page.all<HTMLInputElement>('dialog input').map((one) => one.value).join(' ')).not.toMatch(/<redacted>|<\d/)
   })
+  it('says of what history keeps none of that it does not keep it, and of nothing that it was typed hidden', async () => {
+    const page = await changing({ [`${AT}/rerun`]: { ...asks, fields: [...asks.fields, { ...asks.fields.find(({ name }) => name === 'text'), name: 'note' }] } })
+    await page.fill('text', 'Another reason.')
+    await page.press('Escape')
+    expect(notice(page)).toContain('is not kept: run history does not keep it.')
+    await later(1000)
+    await page.click(page.button(NAME))
+    expect(page.the('dialog[open]', '').textContent).not.toContain('as you left it')
+    await page.fill('text', 'Another reason.')
+    await page.fill('note', 'Mine')
+    await page.press('Escape')
+    expect(notice(page)).toContain('is kept, but for what run history does not keep, and not saved.')
+    await later(1000)
+    await page.click(page.button(NAME))
+    expect([value(page, 'text')?.value, value(page, 'note')?.value]).toEqual(['', 'Mine'])
+    const said = page.the('dialog[open]', '').textContent ?? ''
+    expect(said).toContain('Filled in as you left it, but for what run history does not keep: type that again.')
+    expect(said).not.toContain('typed hidden')
+  })
   it('has the date words it ran with, and the days they were then', async () => {
     const days = { today: '2026-12-24', now: '2026-12-25', dates: [{ name: 'day', word: '@yesterday', day: '2026-12-23' }] }
     const page = await changing({ [`${AT}/rerun`]: { ...whole, dated: true }, [`POST ${AT}/rerun/days`]: days })
