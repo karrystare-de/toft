@@ -4,6 +4,7 @@ what is older than the trash keeps things, through the guarded delete."""
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shlex
@@ -15,13 +16,14 @@ import pytest
 
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.cli import main
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage.catalog import StorageCatalog
 from toft.storage.configs import StorageConfig
 
-from .conftest import as_, err, ok
+from .conftest import as_, err, ok, on_windows
 from .test_runtime_scopes import RUNTIMES, legacy_folder, make_sealed
 
 
@@ -328,6 +330,79 @@ def test_gc_leaves_an_item_whose_file_is_open_and_says_so(d, home, work):
         assert result.ok and result.report["emptied"] == []
         assert result.warnings[0].code == "TRASH_NOT_EMPTIED"
     assert ok(restore(d, tid))["path"] == "raw/a.csv"
+
+
+@on_windows
+def test_gc_says_emptied_of_nothing_that_it_left(d, home, work, no_time, monkeypatch):
+    """A program that opens a file of the folder right after that was taken out of the trash."""
+    ok(d.dispatch("storage.write_file", b"12", scope="work/q3", path="gone.csv"))
+    held, gone = trash(d, path="raw"), trash(d, path="gone.csv")
+    real, opened = os.rename, []
+
+    def rename_and_open(source, target) -> None:
+        real(source, target)
+        if held in str(source):
+            opened.append(os.open(Path(target) / "data/a.csv", os.O_RDONLY))
+
+    with monkeypatch.context() as last:
+        last.setattr(os, "rename", rename_and_open)
+        result = d.dispatch("storage.gc", older_than="0s")
+    report = ok(result)
+    assert [i["trash_id"] for i in report["emptied"]] == [gone] and report["total_bytes"] == 2
+    (warning,) = result.warnings
+    assert warning.code == "TRASH_NOT_EMPTIED" and "open in another program" in warning.message
+    assert held in warning.message and "Close the program" in warning.hint
+    os.close(opened.pop())
+    again = d.dispatch("storage.gc", older_than="0s")
+    assert ok(again)["emptied"] == [] and again.warnings == () and slots(home) == []
+
+
+def test_gc_that_can_t_go_on_tells_what_it_did_before(d, home, work, monkeypatch):
+    """Also when a part stayed of all that it took out so far."""
+    first, second = trash(d, path="raw/a.csv"), trash(d, path="raw")
+    unlink, find = os.unlink, StorageCatalog.trash_item
+
+    def fail(path, **kw) -> None:
+        if Path(path).name == "data":
+            raise OSError(errno.EIO, "the disk gave up", str(path))
+        unlink(path, **kw)
+
+    def busy(self: StorageCatalog, entry: str):
+        if entry == second:
+            raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "storage.sqlite is busy")
+        return find(self, entry)
+
+    with monkeypatch.context() as last:
+        last.setattr(os, "unlink", fail)
+        last.setattr(StorageCatalog, "trash_item", busy)
+        result = d.dispatch("storage.gc", older_than="0s")
+    assert ok(result)["emptied"] == []
+    stayed, left = result.warnings
+    assert first in stayed.message and "storage.sqlite is busy" in left.message
+    assert [i["trash_id"] for i in ok(d.dispatch("storage.gc", older_than="0s"))["emptied"]] == [
+        second
+    ]
+    assert slots(home) == []
+
+
+def test_gc_says_why_something_stayed_when_no_program_holds_it(d, home, work, monkeypatch):
+    tid = trash(d, path="raw/a.csv")
+    real = os.unlink
+
+    def fail(path, **kw) -> None:
+        if Path(path).name == "data":
+            raise OSError(errno.EIO, "the disk gave up", str(path))
+        real(path, **kw)
+
+    with monkeypatch.context() as last:
+        last.setattr(os, "unlink", fail)
+        result = d.dispatch("storage.gc", older_than="0s")
+    assert ok(result)["emptied"] == [] and ok(result)["total_bytes"] == 0
+    (warning,) = result.warnings
+    assert tid in warning.message and "the disk gave up" in warning.message
+    assert "Close" not in warning.hint and "toft storage gc" in warning.hint
+    ok(d.dispatch("storage.gc", older_than="1d"))
+    assert slots(home) == []
 
 
 def test_a_half_emptied_slot_is_finished_by_the_next_gc_and_never_restored(d, home, work):

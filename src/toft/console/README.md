@@ -28,6 +28,9 @@ cd ~/work
 A plain `toft` works in its own home, not in this folder: where a hint names a `toft` command,
 type `/path/to/toft/run.sh --` in place of `toft`. The page does it in what it tells a new owner.
 
+A double click on `run.bat` runs it in the checkout itself, where it is refused; its window then waits
+for a key, so that you can read why. Type it in a terminal, in your work folder.
+
 **Without a tenant yet**, every address shows the same page: **New tenant** (`Alt`+`N`) makes the first one,
 and your own level, Personal, with it. Its Today opens then. The command for a terminal stands beside the
 button; a tenant that is made there opens by itself, within half a minute. While `TOFT_TENANT` names one

@@ -22,7 +22,7 @@ from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.level_swap import is_restoring, settle
 from toft.core.names import is_tenant_name, validate_segment, validate_tenant_name
-from toft.core.paths import CATALOGS, FILES, TEMP, TENANTS, Area, while_held, write_atomic
+from toft.core.paths import CATALOGS, FILES, TEMP, TENANTS, Area, is_there, while_held, write_atomic
 from toft.core.personal import MISSING, PERSONAL
 from toft.core.scoped_paths import ReadOnlyPath
 
@@ -351,7 +351,7 @@ class TenantCatalog(Catalog):
     def existing(cls, home: Path) -> Self | None:
         """`home`'s tenant list, or None when there is none yet: reading makes nothing."""
         path = home / LIST_FILE
-        return cls(path) if path.exists() else None
+        return cls(path) if is_there(path) else None
 
     @contextmanager
     def changing(self) -> Iterator[None]:

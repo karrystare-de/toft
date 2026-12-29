@@ -17,6 +17,7 @@ from toft_backup.base import (
     left_out_issue,
     line,
     needed,
+    not_everywhere,
     now,
     shortened,
     sized,
@@ -72,6 +73,7 @@ class Create(BackupHandler):
             report["holds"]["settings"] = self.settings()["setting_sizes"]
             left = [*self.waiting(), *measured.files.left_out]
             warnings = (left_out_issue(left, len(left)),) if left else ()
+            warnings += not_everywhere(measured.files.only_here)
             return Outcome(report={"name": None, **report, "whole": not left}, warnings=warnings)
         passphrase = needed(p.passphrase, "toft backup create --passphrase -")
         level.clear_leftovers()
@@ -94,6 +96,7 @@ class Create(BackupHandler):
         }
         if not m.whole:
             warnings = (*warnings, left_out_issue(m.left_out, m.left_out_count))
+        warnings = (*warnings, *not_everywhere(backup.only_here))
         return Outcome(
             status=Status.SUCCESS if m.whole else Status.PARTIAL,
             report={"name": backup.name, **report},

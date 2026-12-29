@@ -14,6 +14,7 @@ from typing import Protocol
 from toft.capture import command as capture
 from toft.cli.doctor import doctor
 from toft.cli.flags import GLOBALS, HELP, add_globals
+from toft.cli.render import say
 from toft.cli.scripts import SCRIPTS, SHELLS, unix_lines
 from toft.console import command as console
 from toft.contracts import ExecutionResult
@@ -45,7 +46,7 @@ def _shell(parser: argparse.ArgumentParser) -> None:
 
 def _print_script(args: argparse.Namespace, ops: Sequence[OperationInfo]) -> int:
     unix_lines()
-    print(SCRIPTS[args.shell], end="")
+    say(SCRIPTS[args.shell].removesuffix("\n"))
     return 0
 
 

@@ -5,28 +5,37 @@ the cap is refused and a large one asks first in a terminal."""
 from __future__ import annotations
 
 import contextlib
+import errno
+import itertools
 import json
 import os
 import shutil
+import signal
 import stat
+import subprocess
 import sys
 from collections.abc import Iterator
 from dataclasses import fields
+from functools import partial
 from pathlib import Path
 
 import pytest
 
 import toft
+from toft.core import scoped_paths
 from toft.core.paths import home_hidden
+from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import copying
 from toft.storage.configs import StorageConfig
-from toft.testing import fill_disk
+from toft.testing import ENDED, fill_disk, inline_session
 
-from .conftest import ARTIFACTS, DATASET, NOTES, as_, err, ok
+from .conftest import ARTIFACTS, DATASET, NOTES, as_, err, ok, on_windows
 from .test_runtime_scopes import RUNTIMES, make_sealed
+
+WINDOWS = sys.platform == "win32"
 
 
 @pytest.fixture
@@ -190,6 +199,38 @@ def test_a_source_that_is_not_there_is_file_not_found(d, work, tmp_path):
     assert "SCOPE:PATH" in e.hint
 
 
+@pytest.mark.parametrize("name", ["*.csv", "a|b.csv", "x" * 300 + ".csv", "a?.csv"])
+def test_a_source_that_no_file_can_be_is_file_not_found_too(d, work, outside, name):
+    """Windows refuses such a name with other words than those for a file that is not there."""
+    e = err(copy(d, f"{outside}{os.sep}{name}"), "FILE_NOT_FOUND")
+    pattern = "*" in name or "?" in name
+    assert ("pattern" in e.hint) is pattern
+    if pattern and sys.platform == "win32":
+        assert "Windows' terminals" in e.hint
+
+
+def test_a_source_in_a_folder_closed_to_you_is_not_said_to_be_missing(d, work, outside, close):
+    close(outside)
+    e = err(copy(d, f"{outside}{os.sep}a.csv"), "FOLDER_CLOSED")
+    assert "your account may not look into" in e.message
+
+
+def test_nor_is_one_in_a_closed_folder_of_a_scope(d, work, files, close):
+    (files / "work/shut").mkdir()
+    (files / "work/shut/a.csv").write_bytes(b"a")
+    close(files / "work/shut")
+    e = err(copy(d, "work:shut/a.csv"), "SOURCE_NOT_READABLE")
+    assert "no permission to read it" in e.message
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a quote is a letter of a name elsewhere")
+@pytest.mark.parametrize("pasted", ['"{}"', '{}"'], ids=["as Explorer copies it", 'after "...\\"'])
+def test_a_pasted_path_loses_its_quotes(d, work, outside, pasted):
+    """Explorer copies a path in quotes, and cmd leaves the last one of `"C:\\my data\\"`."""
+    ok(copy(d, pasted.format(outside)))
+    assert (work / "drop/a.csv").read_bytes() == b"a" * 10
+
+
 def test_scope_path_copies_from_another_scope_at_its_level(d, work, files):
     ok(d.dispatch("storage.create", scope="secret", classification="confidential"))
     (files / "secret/raw").mkdir()
@@ -287,6 +328,218 @@ def test_a_merge_that_fails_puts_the_folder_back_as_it_was(d, work, outside, mon
     assert sorted(p.relative_to(work).as_posix() for p in work.rglob("*")) == [
         "drop", "drop/raw", "drop/raw/b.csv",
     ]  # fmt: skip
+
+
+# -- the old file, until the new one is there -----------------------------------------------------
+
+
+@pytest.fixture
+def over(d, work, outside) -> Path:
+    """A file of the scope that a copy of `outside` replaces."""
+    (work / "drop").mkdir()
+    (work / "drop/a.csv").write_bytes(b"old, the only one")
+    return work / "drop/a.csv"
+
+
+NEW = b"a" * 10
+NEW_ONES = {"a.csv": (NEW, 1), "b.csv": (b"b" * 20, 1), "c.csv": (b"c" * 30, 1)}
+
+
+@pytest.mark.parametrize("links", [True, False])
+def test_the_scope_has_the_old_file_or_the_new_one_at_every_step(
+    d, over, outside, monkeypatch, links
+):
+    """Toft may be ended at any of them (`test_a_copy_that_is_killed_...`)."""
+    seen: list[bytes] = []
+
+    def step(name: str):
+        real = getattr(os, name)
+
+        def act(*args, **kwargs) -> None:
+            seen.append(over.read_bytes())
+            if name == "link" and not links:
+                raise OSError(1, "this disk makes none")
+            real(*args, **kwargs)
+            seen.append(over.read_bytes())
+
+        return act
+
+    with monkeypatch.context() as patched:
+        for name in ("replace", "rename", "link", "unlink"):
+            patched.setattr(os, name, step(name))
+        ok(copy(d, outside, if_exists="overwrite"))
+    assert seen[0] == b"old, the only one" and seen[-1] == NEW == over.read_bytes()
+    assert seen == sorted(seen, reverse=True) and set(seen) == {seen[0], NEW}
+    assert over.stat().st_nlink == 1
+
+
+DISKS = {  # what a disk can't do, and the system's error for it
+    "all": {},
+    **({"an old Windows": {"rename_over": 87}} if WINDOWS else {}),
+    "a memory card": {"link": 1, "rename_over": 87},
+}
+ASKS = {  # what a merge asks of the system
+    **dict.fromkeys(("link", "replace", "unlink", "chmod"), os),
+    **dict.fromkeys(("copyfileobj", "copystat"), shutil),
+    "rename_over": scoped_paths,
+}
+
+
+@pytest.mark.parametrize("disk", list(DISKS))
+@pytest.mark.parametrize(
+    ("end", "after"), [(KeyboardInterrupt, True), (OSError, False), (OSError, True)]
+)
+def test_a_merge_that_ends_at_any_step_leaves_all_as_it_was(
+    d, work, outside, over, monkeypatch, disk, end, after
+):
+    """A press, or an error of the disk, at each thing that it asks of the system. Of what it
+    replaces one is read-only; the last file is a new one, so both of the others go back too."""
+    (work / "drop/raw").mkdir()
+    old = {over: 0o400, work / "drop/raw/b.csv": 0o600}
+    new = work / "drop/raw/deep/c.csv"
+    real, merge, calls = {name: getattr(of, name) for name, of in ASKS.items()}, copying.merge, []
+    names: list[int] = []  # how many each old file has as the merge ends
+
+    def held() -> dict[str, tuple[bytes, int, int, int]]:
+        files = [path for path in (*old, new) if path.exists()]
+        assert len(files) == len(tree(work / "drop"))  # and nothing beside them
+        looked = [(path, path.stat()) for path in files]
+        return {p.name: (p.read_bytes(), s.st_mode, s.st_mtime_ns, s.st_nlink) for p, s in looked}
+
+    def asked(name: str, last: int, *args, **kwargs):
+        calls.append(name)
+        if len(calls) == last and not after:
+            raise end(errno.EIO, "here")
+        if name in DISKS[disk]:
+            raise OSError(errno.EINVAL, "never", str(over), DISKS[disk][name], str(over))
+        done = real[name](*args, **kwargs)
+        if len(calls) == last:
+            raise end(errno.EIO, "here")
+        return done
+
+    def merging(last: int, *args):
+        with monkeypatch.context() as patched:
+            for name, of in ASKS.items():
+                patched.setattr(of, name, partial(asked, name, last))
+            try:
+                return merge(*args)
+            finally:
+                names.extend(path.stat().st_nlink for path in old)
+
+    for last in itertools.count(1):
+        for path, mode in old.items():
+            path.write_bytes(b"old " + path.name.encode())
+            path.chmod(mode)
+            os.utime(path, ns=(10**18, 10**18))
+        new.unlink(missing_ok=True)
+        before = held()
+        calls.clear()
+        with monkeypatch.context() as patched:
+            patched.setattr(copying, "merge", partial(merging, last))
+            try:
+                came = copy(d, outside, if_exists="overwrite")
+            except KeyboardInterrupt:
+                came = None
+        where, now = (last, calls[last - 1 :][:1]), held()
+        assert not list((d.tenant.temp / "scopes").rglob("*.csv")), where
+        if came is not None and came.ok:
+            assert {name: (found[0], found[3]) for name, found in now.items()} == NEW_ONES, where
+        else:
+            assert now == before, where
+            if came is not None:  # the disk's error, and none of the way back
+                assert came.errors[0].code in ("UNEXPECTED_ERROR", "HARD_LINKED_FILE"), where
+        over.chmod(0o600)
+        if len(calls) < last:  # it went through them all
+            break
+    assert last > 8 and came.ok and set(names) == {1}
+
+
+KILLED = """
+import os, signal, sys
+from toft.session import Session
+
+source, replace = sys.argv[1], os.replace
+
+def names_of(path, folder):
+    try:
+        return os.stat(path, dir_fd=folder).st_nlink
+    except FileNotFoundError:
+        return 0
+
+def last(one, to, *, src_dir_fd=None, dst_dir_fd=None):  # by its bare name on Linux and a Mac
+    if str(to).endswith("a.csv") and names_of(to, dst_dir_fd) == 2:
+        os.kill(os.getpid(), getattr(signal, "SIGKILL", signal.SIGTERM))
+    replace(one, to, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+
+os.replace = last
+with Session("acme") as s:
+    print(s.dispatch("storage.copy_in", scope="work", source=source, if_exists="overwrite"))
+"""
+
+
+def test_a_copy_that_is_killed_right_before_the_new_file_goes_in_leaves_the_old(d, over, outside):
+    """The old one has a second name then, which toft refuses to read (HARD_LINKED_FILE). The next
+    toft takes it away as it starts, before it reads anything."""
+    ran = subprocess.run(
+        [sys.executable, "-c", KILLED, str(outside)],
+        capture_output=True, text=True, timeout=60, check=False,
+    )  # fmt: skip
+    assert ran.returncode == ENDED, ran.stdout + ran.stderr
+    assert over.read_bytes() == b"old, the only one" and over.stat().st_nlink == 2
+    with inline_session("acme") as s:
+        read = s.dispatch("storage.path", scope="work", relative="drop/a.csv")
+        assert read.ok and read.value.read_bytes() == b"old, the only one"
+        found = s.dispatch("storage.doctor")
+        assert found.ok and found.warnings == ()
+        ok(s.dispatch("storage.copy_in", scope="work", source=str(outside), if_exists="overwrite"))
+    assert over.read_bytes() == NEW and over.stat().st_nlink == 1
+
+
+def test_a_second_ctrl_c_does_not_stop_the_way_back(d, work, outside, over, monkeypatch):
+    """The first comes when one file is replaced, the second as that one goes back."""
+    (work / "drop/raw").mkdir()
+    (work / "drop/raw/b.csv").write_bytes(b"old too")
+    before, real, calls = tree(work / "drop"), copying._replace, []
+
+    def pressed(into, source) -> None:
+        real(into, source)
+        calls.append(into.relative)
+        if len(calls) == 2:
+            raise KeyboardInterrupt
+
+    def pressed_again(self, source, _real=ScopedPath.replace_from, **how) -> None:
+        if len(calls) == 2:
+            calls.append("back")
+            signal.raise_signal(signal.SIGINT)
+        _real(self, source, **how)
+
+    monkeypatch.setattr(copying, "_replace", pressed)
+    monkeypatch.setattr(ScopedPath, "replace_from", pressed_again)
+    with pytest.raises(KeyboardInterrupt):
+        copy(d, outside, if_exists="overwrite")
+    assert "back" in calls and tree(work / "drop") == before
+
+
+@on_windows
+def test_a_read_only_file_is_replaced_and_comes_back_read_only(d, over, outside, monkeypatch):
+    """What a merge replaces is moved out of its way, and Windows lets that be done to these."""
+    over.chmod(0o400)
+    ok(copy(d, outside, if_exists="overwrite"))
+    assert over.read_bytes() == NEW and os.access(over, os.W_OK)
+    over.write_bytes(b"old again")
+    over.chmod(0o400)
+    real = copying._replace
+
+    def fail_late(into, source) -> None:
+        if into.name == "c.csv":
+            raise OSError("disk full")
+        real(into, source)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(copying, "_replace", fail_late)
+        assert not copy(d, outside, if_exists="overwrite").ok
+    assert over.read_bytes() == b"old again" and not os.access(over, os.W_OK)
+    over.chmod(0o600)
 
 
 def test_another_kind_in_the_way_is_refused_whatever_if_exists_says(d, work, outside):

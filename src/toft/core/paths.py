@@ -3,7 +3,8 @@ on-disk names, never by spelling: on a case-insensitive volume `TENANTS/Acme` is
 folder as `tenants/acme`, and a link is followed to where it leads (`locate`,
 `refuse_other_tenant`). Also `TOFT_HOME`'s layout names, `make_private_folder`,
 `write_atomic`, `path_too_long` / `held_open` for Windows' errors, `while_held` to try again
-what one of them refuses for a moment, `seen` to tell whether a file was written to since it was
+what one of them refuses for a moment (`when_let_go` for a move or a deletion, `one_wait` for one
+bound on all that a call waits), `seen` to tell whether a file was written to since it was
 read, `disks_of` for the disks a folder is on, and `shown_home` for a path in a message. Two real
 paths are compared by `real_path` or `resolved` and `is_within` or `same_path`, never by
 `os.path.realpath` or `Path.resolve`, which on Windows can be wrong while a file changes. The
@@ -16,13 +17,16 @@ import errno
 import functools
 import os
 import re
+import shlex
+import stat
 import sys
 import time
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, NamedTuple
+from typing import Any, Literal, NamedTuple, Protocol
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
@@ -129,12 +133,17 @@ def held_open(exc: BaseException) -> bool:
     """Whether `exc` is Windows refusing a file another program holds open: a sharing or a
     lock violation (Excel holds a file it shows with no sharing). Python's open() reports
     those as errno 13 alone, as it reports access denied, so a PermissionError without its
-    Windows error that names a file asks Windows again, opening the file for reading."""
+    Windows error that names a file asks Windows again, opening the file for reading. One in the
+    system's own words that names none is of a file that is open already: Windows refuses to read
+    or write there only what another program has locked (a database its bytes)."""
     if not isinstance(exc, PermissionError):
         return False
     winerror = getattr(exc, "winerror", None)
-    if winerror is None and sys.platform == "win32" and isinstance(exc.filename, str):
-        winerror = _open_error(exc.filename)
+    if winerror is None and sys.platform == "win32":
+        if exc.filename is None:
+            return exc.args == (errno.EACCES, os.strerror(errno.EACCES))
+        if isinstance(exc.filename, str | os.PathLike):
+            winerror = _open_error(os.fspath(exc.filename))
     return winerror in WIN_HELD_OPEN
 
 
@@ -147,17 +156,71 @@ def while_held[T](
     """`do()`, tried again while Windows refuses it for a moment only: `passing` says whether a
     refusal may pass (by default: another program holds the file, as a virus scanner holds
     each new one while it reads it). For up to `for_s` seconds from the first refusal
-    (DENIED_S; 0 tries once), then the refusal is raised, as any other is at once."""
-    limit = DENIED_S if for_s is None else for_s
+    (DENIED_S, or what `one_wait` has left of it; 0 tries once), then the refusal is raised, as
+    any other is at once."""
+    all_of_it = _waits.get() if for_s is None else None
+    limit = all_of_it.left if all_of_it else DENIED_S if for_s is None else for_s
     since: float | None = None
     while True:
         try:
             return do()
         except PermissionError as exc:
             since = since or time.monotonic()
-            if time.monotonic() - since >= limit or not passing(exc):
+            waited = time.monotonic() - since
+            if waited >= limit or not passing(exc):
+                if all_of_it is not None:
+                    all_of_it.left = max(all_of_it.left - waited, 0)
                 raise
         time.sleep(DENIED_POLL_S)
+
+
+@dataclass
+class _Waits:
+    """What a call has left to wait for files that nobody lets go of."""
+
+    left: float
+
+
+_waits: ContextVar[_Waits | None] = ContextVar("toft-waits", default=None)
+
+
+@contextlib.contextmanager
+def one_wait(for_s: float = DENIED_S) -> Iterator[None]:
+    """In this block (and thread) `while_held` waits `for_s` seconds in all, and not for each file,
+    for what is never let go: a call that goes on past a file (gc, a sweep, a move's originals) says
+    after two seconds what stayed, and not after as many for each of thousands. With 0 it waits for
+    nothing: for what the next toft does all the same. A wait that ended well takes nothing of it,
+    as whoever held that file only looks at each one. One within another never waits longer than
+    the outer one has left, and what it takes is the outer one's too."""
+    outer = _waits.get()
+    has = for_s if outer is None else min(for_s, outer.left)
+    mine = _Waits(has)
+    token = _waits.set(mine)
+    try:
+        yield
+    finally:
+        _waits.reset(token)
+        if outer is not None:
+            outer.left = max(outer.left - (has - mine.left), 0)
+
+
+def when_let_go[T](do: Callable[[], T]) -> T:
+    """`do()`, a move or a deletion, `while_held`. Of a move Windows says "access denied", and not
+    "in use", when what it would replace is open, or a file in the folder that it moves."""
+    return while_held(do, passing=_may_let_go)
+
+
+def _may_let_go(exc: PermissionError) -> bool:
+    if held_open(exc):
+        return True
+    if getattr(exc, "winerror", None) != WIN_ACCESS_DENIED or exc.filename2 is None:
+        return False
+    try:
+        there = os.lstat(exc.filename2)
+    except OSError:  # nothing to replace: it is what moves
+        return True
+    # a folder, or a read-only file, is never replaced, however long one waits
+    return stat.S_ISREG(there.st_mode) and bool(there.st_mode & stat.S_IWRITE)
 
 
 class Seen(NamedTuple):
@@ -576,7 +639,7 @@ def locate(home: Path, own: str, path: Path, cache: Listing | None = None) -> Pl
     real = resolved(path)
     tail: list[str] = []  # the parts that do not exist, outermost first, as given
     cur = real
-    while not cur.exists() and cur != cur.parent:
+    while not _is_seen(cur) and cur != cur.parent:
         tail.insert(0, cur.name)
         cur = cur.parent
     if not home.exists():
@@ -594,6 +657,17 @@ def locate(home: Path, own: str, path: Path, cache: Listing | None = None) -> Pl
                 folder = folder / names[-1]
             return _interpret([*names, *tail], own, insensitive)
     return Place("outside")
+
+
+def _is_seen(path: Path) -> bool:
+    """False also where this person may not look, or where no name is that long: the folder that it
+    would be in tells its place as well."""
+    try:
+        return path.exists()
+    except OSError as exc:
+        if isinstance(exc, PermissionError) or exc.errno == errno.ENAMETOOLONG:
+            return False
+        raise
 
 
 def _interpret(names: list[str], own: str, insensitive: bool) -> Place:
@@ -630,6 +704,169 @@ def refuse_other_tenant(
     return place
 
 
+# -- a folder that is closed to its person ---------------------------------------------------------
+
+
+def is_there(path: Path) -> bool:
+    """Whether `path` is there; FOLDER_CLOSED when this person may not look (`folder_closed`)."""
+    try:
+        return path.exists()
+    except PermissionError as exc:
+        refused = folder_closed(path) or exc
+    raise refused
+
+
+def folder_closed(path: str | os.PathLike[str]) -> HandlerError | None:
+    """FOLDER_CLOSED when this person may not read `path`, or look into a folder that it is in:
+    which one that is, and the command that gives it back. What toft makes lets in its owner alone,
+    and on Windows one toft in a terminal opened "as administrator" made it the administrators'
+    (`give_to_its_person`). None for what is gone, or held open by another program."""
+    asked, refused = Path(plain_spelling(os.fspath(path))), False
+    for at in (asked, *asked.parents):
+        try:
+            found = long_form(at).stat()
+        except PermissionError:
+            refused = True  # what it is in does not let anybody look
+        except OSError:
+            continue
+        else:
+            return _closed(at, found) if refused or not _may_read(long_form(at), found) else None
+    return None
+
+
+def _may_read(path: Path, found: os.stat_result) -> bool:
+    try:
+        with os.scandir(path) if stat.S_ISDIR(found.st_mode) else path.open("rb"):
+            return True
+    except PermissionError as exc:
+        return held_open(exc)
+    except OSError:
+        return True
+
+
+def _closed(at: Path, found: os.stat_result) -> HandlerError:
+    whole = stat.S_ISDIR(found.st_mode)
+    what = f"you may not {'look into' if whole else 'read'} {at}"
+    if sys.platform == "win32":  # which does not tell whose it is
+        what += ": Windows gives your account no right to it"
+        hint = (
+            'A toft that ran in a terminal opened "as administrator" may have made it. In such a '
+            f'terminal, take it back: takeown /F "{at}"{" /R" if whole else ""}'
+        )
+    elif found.st_uid == os.geteuid():
+        hint = f"Give yourself the right to it: chmod -R u+rwX {shlex.quote(str(at))}"
+    else:
+        what += f": it belongs to {_name_of(found.st_uid)}"
+        hint = (
+            "A toft that ran with sudo may have made it. Take it back: sudo chown -R "
+            f'"$(id -un)" {shlex.quote(str(at))}'
+        )
+    return HandlerError(ErrorCategory.PERMISSION, "FOLDER_CLOSED", what, hint)
+
+
+def _name_of(uid: int) -> str:
+    import pwd
+
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return f"user {uid}"
+
+
+class Token(Protocol):
+    """Who this process is to Windows. Each may raise an OSError."""
+
+    def user(self) -> bytes:
+        """The account that runs it (a SID)."""
+
+    def owner(self) -> bytes:
+        """Whose what it makes is: that account, or for an elevated process the group of the
+        administrators."""
+
+    def give(self, sid: bytes) -> None:
+        """Have what it makes from now on, and what it starts makes, belong to `sid`."""
+
+
+def give_to_its_person(token: Token | None = None) -> bool:
+    """Have what this process makes belong to the person who runs it, and whether that had to be
+    said. Windows gives what an elevated process makes to the group of the administrators, which
+    counts for nothing in an ordinary terminal: toft's folders, which let in their owner alone,
+    would be closed to the very person who made them. A Windows that refuses it stops nothing."""
+    if token is None:
+        if sys.platform != "win32":
+            return False
+        token = ProcessToken()
+    try:
+        person = token.user()
+        if token.owner() == person:
+            return False
+        token.give(person)
+    except OSError:
+        return False
+    return True
+
+
+class ProcessToken:
+    """This process's `Token`, as Windows has it."""
+
+    _USER, _OWNER = 1, 4  # TokenUser, TokenOwner
+
+    def user(self) -> bytes:
+        return self._sid(self._USER)
+
+    def owner(self) -> bytes:
+        return self._sid(self._OWNER)
+
+    def give(self, sid: bytes) -> None:
+        import ctypes
+
+        held = ctypes.create_string_buffer(sid, len(sid))
+        owner = ctypes.c_void_p(ctypes.addressof(held))  # a TOKEN_OWNER
+        with self._open(0x0080) as (advapi32, token):  # TOKEN_ADJUST_DEFAULT
+            size = ctypes.sizeof(owner)
+            if not advapi32.SetTokenInformation(token, self._OWNER, ctypes.byref(owner), size):
+                raise ctypes.WinError(ctypes.get_last_error())
+
+    def _sid(self, which: int) -> bytes:
+        import ctypes
+        from ctypes import wintypes
+
+        with self._open(0x0008) as (advapi32, token):  # TOKEN_QUERY
+            size = wintypes.DWORD()
+            advapi32.GetTokenInformation(token, which, None, 0, ctypes.byref(size))
+            told = ctypes.create_string_buffer(size.value)
+            if not advapi32.GetTokenInformation(token, which, told, size, ctypes.byref(size)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            at = ctypes.c_void_p.from_buffer(told)  # each begins with where its SID is
+            return ctypes.string_at(at, advapi32.GetLengthSid(at))
+
+    @contextlib.contextmanager
+    def _open(self, access: int) -> Iterator[tuple[Any, Any]]:
+        import ctypes
+        from ctypes import wintypes
+
+        advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        where = ctypes.c_void_p
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, where]
+        advapi32.GetTokenInformation.argtypes = [
+            wintypes.HANDLE, ctypes.c_int, where, wintypes.DWORD, where,
+        ]  # fmt: skip
+        advapi32.SetTokenInformation.argtypes = [
+            wintypes.HANDLE, ctypes.c_int, where, wintypes.DWORD,
+        ]  # fmt: skip
+        advapi32.GetLengthSid.argtypes = [where]
+        token, me = wintypes.HANDLE(), kernel32.GetCurrentProcess()
+        if not advapi32.OpenProcessToken(me, access, ctypes.byref(token)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            yield advapi32, token
+        finally:
+            kernel32.CloseHandle(token)
+
+
 def make_private_folder(path: str | os.PathLike[str], *, dir_fd: int | None = None) -> None:
     """Make the folder `path` (relative to folder handle `dir_fd`, if given) with mode 0700
     (FileExistsError if it is there). `mkdir`'s mode is masked by the umask, so the mode is
@@ -662,8 +899,8 @@ def write_atomic(path: Path, data: bytes, *, flush: bool = False) -> None:
             if flush:
                 fh.flush()
                 os.fsync(fh.fileno())
-        os.replace(staged, path)
+        when_let_go(lambda: os.replace(staged, path))
     except BaseException:
         with contextlib.suppress(FileNotFoundError):
-            os.unlink(staged)
+            when_let_go(lambda: os.unlink(staged))
         raise

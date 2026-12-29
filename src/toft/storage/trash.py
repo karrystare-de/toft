@@ -32,7 +32,7 @@ from toft.core.ages import stamp
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.paths import write_atomic
+from toft.core.paths import held_open, when_let_go, write_atomic
 from toft.core.scoped_paths import ScopedPath, relative_parts
 from toft.core.sizes import human_size
 from toft.core.tenant import TenantContext
@@ -41,6 +41,7 @@ from toft.storage import moves, temp_folders
 from toft.storage.catalog import ScopeRow, StorageCatalog, TrashKind, TrashRow, now
 from toft.storage.moves import DATA, ORIGIN, TRASH
 from toft.storage.scopes import (
+    CLOSE_HINT,
     LAKE_OWNER,
     Requester,
     busy_error,
@@ -91,8 +92,8 @@ def trash(
     row, src, report = _to_go(cat, tenant, scope, relative, who)
     try:
         report["bytes"] = tree_size(src)
-    except OSError:  # no right to a folder in it, or the disk fails: gc could not empty it either
-        raise unreadable(scope) from None
+    except OSError as exc:  # no right to a folder in it, or the disk fails: nor could gc empty it
+        raise unreadable(scope, exc) from None
     if dry_run:
         return {**report, "dry_run": True}
     trash_id = new_id()
@@ -104,7 +105,7 @@ def trash(
 
     def go() -> None:
         try:
-            os.rename(src, place / DATA)
+            when_let_go(lambda: os.rename(src, place / DATA))
         except OSError as exc:
             what = f"scope {scope!r}" if relative is None else "the path"
             raise move_error(exc, what) from exc
@@ -192,7 +193,8 @@ def restore(
 ) -> tuple[dict[str, Any], ScopeRow | None]:
     """Put trash item `trash_id` back where it was, or under the last name `as_`: a whole
     scope (its row and folder; the row is given back, for its artifact) or a path in one,
-    whose level its scope must still hold (`allow` lets stricter data through once)."""
+    whose level its scope must still hold (`allow` lets stricter data through once). Its slot is
+    the caller's to tidy, once the artifact is in step."""
     item = _item(cat, tenant, trash_id)
     if as_ is not None:
         _check_as(as_)
@@ -203,7 +205,6 @@ def restore(
         row = find_scope(cat, report["scope"])
     else:
         report = _restore_path(cat, tenant, item, data, as_, who, allow)
-    moves.tidy(tenant, item.id)
     return {"trash_id": item.id, "kind": str(item.kind), **report}, row
 
 
@@ -388,7 +389,7 @@ def _restore_scope(
 
     def go() -> None:
         try:
-            os.rename(Path(data.os_path_itself()), dst)
+            when_let_go(lambda: os.rename(Path(data.os_path_itself()), dst))
         except OSError as exc:
             if os.path.lexists(dst):  # another program made it a moment ago
                 there = _standing(dst)
@@ -584,8 +585,8 @@ def gc(
     it), and with `only` nothing but the entries with these ids, whatever came in since they were
     listed; with `dry_run`, only list it with its sizes. Each slot is renamed `<id>.deleting`,
     its row dropped, then its files removed through the guarded delete; a slot another
-    program holds a file in stays, with a warning, and what stays of an emptied one goes
-    with the next gc."""
+    program holds a file in stays, with a warning, and what stays of one that was taken out goes
+    with the next gc. `emptied` are those that are wholly gone, and `total_bytes` theirs."""
     moment = datetime.now(UTC)
     rows = cat.trash_items()
     wanted = {r.id for r in rows} if only is None else {i.upper() for i in only}
@@ -609,6 +610,7 @@ def gc(
             if name.endswith(DELETING) and name.removesuffix(DELETING) not in others:
                 _remove(holder, name, issues)
     emptied: list[dict[str, Any]] = []
+    taken = 0
     for at, item in enumerate(items):
         entry = item["trash_id"]
         try:
@@ -617,7 +619,7 @@ def gc(
             issues.append(_stayed(entry, exc))
             continue
         except HandlerError as exc:
-            if not emptied:
+            if not taken:
                 raise
             what = f"what was left ({len(items) - at}) stayed in the trash: {exc.message}"
             issues.append(Issue("TRASH_NOT_EMPTIED", what, exc.hint, exc.category))
@@ -625,9 +627,9 @@ def gc(
         if not ours:
             report["skipped"] += 1
             continue
-        emptied.append(item)
-        if holder is not None:
-            _remove(holder, f"{entry}{DELETING}", issues)
+        taken += 1
+        if holder is None or _remove(holder, f"{entry}{DELETING}", issues):
+            emptied.append(item)
     total = sum(i["bytes"] for i in emptied)
     return {**report, "emptied": emptied, "total_bytes": total, "size": human_size(total),
             "dry_run": False}, issues  # fmt: skip
@@ -676,7 +678,8 @@ def _doomed(cat: StorageCatalog, holder: ScopedPath | None, entry: str) -> bool:
         cat.untrashed(entry)
         if holder is not None and (holder / entry).lexists():
             place = holder.os_path_to_write()
-            os.rename(Path(place, entry), Path(place, f"{entry}{DELETING}"))
+            doomed = Path(place, f"{entry}{DELETING}")
+            when_let_go(lambda: os.rename(Path(place, entry), doomed))
     return True
 
 
@@ -690,21 +693,29 @@ def _stayed(entry: str, exc: OSError) -> Issue:
     return Issue("TRASH_NOT_EMPTIED", why.message, why.hint, why.category)
 
 
-def _remove(holder: ScopedPath, name: str, issues: list[Issue]) -> None:
-    """Remove `name` in the trash through the guarded delete; one that stays is a warning,
-    and the next gc tries again."""
+def _remove(holder: ScopedPath, name: str, issues: list[Issue]) -> bool:
+    """Remove `name` in the trash through the guarded delete: whether all of it went. One that
+    stays is a warning, and the next gc tries again."""
     try:
         remove_tree(holder, name)
     except (OSError, HandlerError) as exc:
-        why = exc.code if isinstance(exc, HandlerError) else type(exc).__name__
+        first = ""
+        if isinstance(exc, HandlerError):
+            why, first = exc.message, f"{exc.hint} " if exc.hint else ""
+        elif held_open(exc):
+            why, first = "open in another program", f"{CLOSE_HINT}. "
+        else:
+            why = exc.strerror or type(exc).__name__
         issues.append(
             Issue(
                 "TRASH_NOT_EMPTIED",
-                f"part of {name.removesuffix(DELETING)} stayed in the trash ({why})",
-                "Close the program using it; the next toft storage gc removes the rest.",
+                f"part of trash item {name.removesuffix(DELETING)} is on the disk yet ({why})",
+                f"{first}The next toft storage gc removes the rest.".lstrip(),
                 ErrorCategory.RESOURCE,
             )
         )
+        return False
+    return True
 
 
 def trash_list(cat: StorageCatalog, keeps: timedelta) -> list[dict[str, Any]]:

@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from toft.core import locks
+from toft.core import locks, paths
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.locks import LockFolder
 
@@ -134,7 +134,7 @@ def test_a_lock_on_a_file_removed_meanwhile_is_no_lock(tmp_path, monkeypatch, ma
 TAKER = """
 import sys, time
 from pathlib import Path
-from toft.core import locks
+from toft.core import locks, paths
 
 path, end, taken = Path(sys.argv[1]), time.monotonic() + 1.0, 0
 while time.monotonic() < end:
@@ -180,7 +180,7 @@ def test_a_lock_that_can_never_be_opened_says_so_at_once(tmp_path, blocked):
     start = time.monotonic()
     with pytest.raises(OSError):
         locks.try_lock(path)
-    assert time.monotonic() - start < locks.DENIED_S / 2
+    assert time.monotonic() - start < paths.DENIED_S / 2
     if path.is_file():
         path.chmod(stat.S_IREAD | stat.S_IWRITE)  # for tmp_path's own removal
 

@@ -108,6 +108,7 @@ from toft.core.params import (
     texts_of,
     unused_days,
 )
+from toft.core.paths import give_to_its_person, one_wait
 from toft.core.personal import MISSING, PERSONAL, personal_read_only
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import OutsidePlacement, ScopedPath
@@ -472,6 +473,7 @@ class Dispatcher:
         gateway: TenantGateway | None = None,
         home: Dispatcher | None = None,
     ) -> None:
+        give_to_its_person()  # before anything is made: a home, a level, a catalog
         self.tenant = tenant
         self._gateway = gateway  # the way into another level, for the tenants module
         # reading personal from a tenant's session: that session's own Dispatcher, in its tenant,
@@ -753,15 +755,16 @@ class Dispatcher:
         top = self._frame.get() is None  # outside any call: a safe point, before and after
         if top:
             self.close_released()
-        result = self._dispatch(
-            operation,
-            value,
-            caller=None,
-            parent_run_id=None,
-            from_cli=from_cli,
-            raw=raw,
-            quiet=quiet,
-        )
+        with one_wait():  # one bound for all that it waits for files that others hold
+            result = self._dispatch(
+                operation,
+                value,
+                caller=None,
+                parent_run_id=None,
+                from_cli=from_cli,
+                raw=raw,
+                quiet=quiet,
+            )
         if top:  # what was released while it ran goes now, not at the next call
             self.close_released()
         return result
@@ -1120,14 +1123,15 @@ class Dispatcher:
             return failed_result(operation, refused)
         if cls is not None and not cls.session_runs:
             return failed_result(operation, _child_only(cls))
-        return self._dispatch(
-            operation,
-            None,
-            caller=SESSION_CALLER,
-            parent_run_id=self._parent_run(),
-            from_cli=False,
-            raw=raw,
-        )
+        with one_wait():  # as a call from outside; a session's start and its end say less
+            return self._dispatch(
+                operation,
+                None,
+                caller=SESSION_CALLER,
+                parent_run_id=self._parent_run(),
+                from_cli=False,
+                raw=raw,
+            )
 
     def history_kept_open(self) -> AbstractContextManager[None]:
         """Run history held open for this thread's calls, from the first event it is told on: for

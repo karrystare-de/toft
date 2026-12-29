@@ -33,7 +33,7 @@ from typing import Literal
 from toft.console.guard import HERE
 from toft.console.listener import listen as listen_at
 from toft.core import locks
-from toft.core.paths import write_atomic
+from toft.core.paths import give_to_its_person, write_atomic
 
 FILE = "console.json"
 LOCK = "console.lock"
@@ -114,6 +114,7 @@ class Address:
 def take(home: Path, listen: Listen = listen_at) -> Address:
     """Listen at the address of `home`, which is chosen now when it has none; or at another one,
     while that is taken."""
+    give_to_its_person()  # it may be the first toft of all, which makes its home
     try:
         home.mkdir(mode=0o700, parents=True, exist_ok=True)
         lock = locks.wait_for(lambda: locks.try_lock(home / LOCK), wait_s=WAIT_S)

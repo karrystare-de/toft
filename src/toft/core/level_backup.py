@@ -28,7 +28,7 @@ import os
 import platform
 import re
 import shutil
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -46,7 +46,9 @@ from toft.core.level_copy import (
     Copying,
     Files,
     LeftOut,
+    Listed,
     Report,
+    Shortfall,
     Skips,
     backup_in_use,
     catalog_names,
@@ -54,6 +56,7 @@ from toft.core.level_copy import (
     disk_full,
     flush,
     held_by_a_program,
+    look_through,
     measure_files,
     migrate_catalogs,
     needs_room,
@@ -295,12 +298,15 @@ def _catalog(value: Any) -> CatalogCopy:
 @dataclass(frozen=True)
 class Backup:
     """A backup there is: its name, its folder, and what its manifest says. `gone`: what that names
-    and the folder has no more, by path; its files are looked for one by one only by a restore."""
+    and the folder has no more, by path; its files are looked for one by one only by a restore
+    (`Level.lacks`). `only_here`: of one that was made just now, what some other system can't hold
+    the name of."""
 
     name: str
     folder: Path
     manifest: Manifest
     gone: tuple[str, ...] = ()
+    only_here: tuple[LeftOut, ...] = ()
 
     @property
     def whole(self) -> bool:
@@ -566,7 +572,7 @@ class Level:
         except OSError as exc:
             raise _not_written(exc) from None
         try:
-            manifest = self._fill(making, holds, moment, report)
+            manifest, only_here = self._fill(making, holds, moment, report)
             write_atomic(making / MANIFEST, manifest.text(), flush=True)
             rename_folder(making, self.place / name)
         except BaseException as exc:
@@ -576,7 +582,7 @@ class Level:
             raise
         finally:
             drop(lock, self.place / f"{MAKING}{name}{LOCK}")
-        return Backup(name, self.place / name, manifest)
+        return Backup(name, self.place / name, manifest, only_here=only_here)
 
     def _begin(self, moment: datetime) -> tuple[str, Path, IO[bytes]]:
         """The new backup's name, its folder, made, and the lock held on it."""
@@ -596,7 +602,9 @@ class Level:
             drop(lock, self.place / f"{MAKING}{name}{LOCK}")
         raise AssertionError("names never end")
 
-    def _fill(self, making: Path, holds: Holds, moment: datetime, report: Report) -> Manifest:
+    def _fill(
+        self, making: Path, holds: Holds, moment: datetime, report: Report
+    ) -> tuple[Manifest, tuple[LeftOut, ...]]:
         write_atomic(making / SECRETS, holds.secrets, flush=True)
         write_atomic(making / SETTINGS, holds.settings, flush=True)
         make_private_folder(making / CATALOGS)
@@ -615,14 +623,16 @@ class Level:
         with open(making / LISTING, "x", encoding="ascii", newline="\n") as listing:
             copying.write(listing)
         flush(making / LISTING)
-        return self._manifest(
+        files = copying.files()
+        manifest = self._manifest(
             holds,
             moment,
             catalogs=catalogs,
-            files=copying.files(),
+            files=files,
             listing_sha256=sha256_of(making / LISTING),
             other_bytes=_size(making / LISTING),
         )
+        return manifest, tuple(files.only_here)
 
     def _manifest(
         self,
@@ -694,31 +704,41 @@ class Level:
         there = next((at for at in (self.root, *self.root.parents) if at.is_dir()), self.root)
         _refuse_no_room(there, backup.manifest.bytes, *ROOM)
 
-    def stage(self, restore: Restore, backup: Backup, classes: Classes, report: Report) -> None:
+    def lacks(self, backup: Backup) -> Shortfall:
+        """What of the files of `backup` a restore on this system would not bring back, by a look
+        at their names alone. Nothing of a level that was not read through yet, which has no
+        listing, or of one that lost that, which no restore takes."""
+        if backup.manifest.listing_sha256 is None or LISTING in backup.gone:
+            return Shortfall()
+        with _reading(LISTING), self._listing(backup) as lines:
+            return look_through(backup.folder / FILES, lines)
+
+    def stage(
+        self, restore: Restore, backup: Backup, classes: Classes, report: Report
+    ) -> Shortfall:
         """Copy `backup`, which has its hashes, into the stage of `restore`, each file the one that
-        was backed up, and bring its catalogs to this toft's. BACKUP_DAMAGED for any that is
-        not, BACKUP_IN_USE for one that another program holds."""
-        try:
+        was backed up, and bring its catalogs to this toft's; what of it does not come back.
+        BACKUP_DAMAGED for any that is not, BACKUP_IN_USE for one that another program holds."""
+        with _reading(LISTING):
             for held in backup.manifest.catalogs:
                 put_catalog_back(backup.folder / CATALOGS, held, restore.catalogs)
                 report(held.bytes)
-            self._put_files_back(backup, restore, report)
-        except OSError as exc:
-            if is_full(exc):
-                raise  # `restoring` says it
-            failed = damaged(f"it can't be read ({type(exc).__name__})")
-            raise not_read(exc, LISTING, failed) from None
+            with self._listing(backup) as lines:
+                short = put_back(backup.folder / FILES, lines, restore.files, report)
         migrate_catalogs(restore.catalogs, classes)
+        return short
 
-    def _put_files_back(self, backup: Backup, restore: Restore, report: Report) -> None:
+    @contextlib.contextmanager
+    def _listing(self, backup: Backup) -> Iterator[Iterable[Listed]]:
+        """The lines of the list of files that `backup` was made with, to go over as often as one
+        likes; BACKUP_DAMAGED for any other list."""
         with open_plain(long_form(backup.folder / LISTING)) as listing:
             # first: a list cut short would only restore less
             digest = hashlib.file_digest(listing, "sha256").hexdigest()
             if digest != backup.manifest.listing_sha256:
                 raise damaged("its list of files is not the one that was made")
-            listing.seek(0)
-            with io.TextIOWrapper(listing, encoding="ascii") as lines:
-                put_back(backup.folder / FILES, read_listing(lines), restore.files, report)
+            with io.TextIOWrapper(listing, encoding="ascii") as text:
+                yield _Lines(text)
 
     def set_aside(self, restore: Restore, holds: Holds, moment: datetime) -> str:
         """Make the folder the level as it is goes to as `restore` replaces it, with the
@@ -853,6 +873,30 @@ class Level:
                 finally:
                     if lock is not None:
                         drop(lock, held)
+
+
+@dataclass(frozen=True)
+class _Lines:
+    """The lines of a listing, read anew each time that they are gone over."""
+
+    text: io.TextIOWrapper
+
+    def __iter__(self) -> Iterator[Listed]:
+        self.text.seek(0)
+        return read_listing(self.text)
+
+
+@contextlib.contextmanager
+def _reading(file: str) -> Iterator[None]:
+    """What the system says of a backup's `file` in the `with` block: BACKUP_IN_USE when another
+    program holds it, else BACKUP_DAMAGED. Of a disk that is full `Level.restoring` says it."""
+    try:
+        yield
+    except OSError as exc:
+        if is_full(exc):
+            raise
+        failed = damaged(f"it can't be read ({type(exc).__name__})")
+        raise not_read(exc, file, failed) from None
 
 
 def read_secrets(backup: Backup) -> bytes | None:

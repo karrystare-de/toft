@@ -9,7 +9,8 @@
   be copied is given back by its name (`LeftOut`), so nobody takes the copy for whole.
 - A Delta table is copied at one version: its log, then the files that version is made of.
 - A copy goes back by its listing: each file must be what the listing says, and no path of it
-  leads out of its folder.
+  leads out of its folder. A name that this system can't hold (the copy was made on another one),
+  and a file that is gone from the copy, are no damage: they are given back too (`Shortfall`).
 
 Every path here is in Windows' long form, so a copy may lie deeper than what it copies. Only
 `toft-backup` and the restore (`level_swap`) use this; no handler gets a path from it."""
@@ -36,10 +37,11 @@ from urllib.parse import unquote
 from toft.core import catalog
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import unbroken
-from toft.core.names import is_segment
+from toft.core.names import MAX_NAME_BYTES, is_segment, name_problem, same_name_key
 from toft.core.paths import (
     LAKE_LOCKS,
     Seen,
+    folder_closed,
     held_open,
     is_full,
     long_form,
@@ -83,6 +85,9 @@ _OF_AN_INDEX = re.compile(
 _BESIDE_ONE = re.compile(
     rf"{_OF_AN_INDEX.pattern}|\*\*\* in database main \*\*\*$|Page \d+: never used$"
 )
+
+# what Windows allows in no name; a device's name, or a dot at the end, the long form holds
+_NOT_ON_WINDOWS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 type Report = Callable[[int], None]  # told of each piece of bytes that is copied
 
@@ -508,7 +513,10 @@ def _entries(
     except FileNotFoundError:
         return  # deleted since its own folder was listed
     except OSError as exc:
-        yield LeftOut(prefix.rstrip("/"), f"its folder can't be read ({type(exc).__name__})")
+        why = f"its folder can't be read ({type(exc).__name__})"
+        if folder_closed(at) is not None:
+            why = "you may not look into its folder (toft storage doctor says how to open it)"
+        yield LeftOut(prefix.rstrip("/"), why)
         return
     locks = {f"{lake}/{LAKE_LOCKS}" for lake in skips.lakes}
     for entry in entries:
@@ -547,6 +555,75 @@ def _runtime(at: str, name: str) -> Iterator[Found]:
 
 def _is_link(path: str) -> bool:
     return os.path.islink(path) or os.path.isjunction(path)
+
+
+# -- names ----------------------------------------------------------------------------------------
+
+
+class _Names:
+    """The paths of a level, each folder before what is in it, held to what a system takes for a
+    name: `problem` says what is wrong with one, and names with one `key` are one name there. What
+    it can't hold is in `out`, a folder for all that is in it."""
+
+    def __init__(
+        self, problem: Callable[[str], str | None], key: Callable[[str], str | None]
+    ) -> None:
+        self._problem, self.key = problem, key
+        self._first: dict[str, str] = {}
+        self._below: set[str] = set()  # each folder that is out, and those in it
+        self.out: dict[str, LeftOut] = {}
+
+    def take(self, path: str) -> bool:
+        """Whether the system can hold `path`, each name of it."""
+        if path.rpartition("/")[0] in self._below:
+            self._below.add(path)
+            return False
+        why = next((w for name in path.split("/") if (w := self._problem(name))), None)
+        if why is None and (key := self.key(path)) is not None:
+            first = self._first.setdefault(key, path)
+            why = None if first == path else f"its name is taken for that of {first}"
+        if why is not None:
+            self.refuse(path, why)
+        return why is None
+
+    def refuse(self, path: str, why: str) -> None:
+        self.out[path] = LeftOut(path, why)
+        self._below.add(path)
+
+    def free(self, path: str) -> None:
+        """Let the next name that is one with that of `path` have its place."""
+        self._first.pop(self.key(path) or "", None)
+
+
+def _here() -> _Names:
+    """What this system takes for a name."""
+    if _WINDOWS:
+        return _Names(_not_on_windows, os.path.normcase)
+    return _Names(_not_on_posix, same_name_key if sys.platform == "darwin" else lambda _: None)
+
+
+def _anywhere() -> _Names:
+    """What each system that toft runs on takes for a name."""
+    return _Names(lambda name: f"its name {why}" if (why := name_problem(name)) else None,
+                  same_name_key)  # fmt: skip
+
+
+def _not_on_windows(name: str) -> str | None:
+    found = _NOT_ON_WINDOWS.search(name)
+    if found is None:
+        return None
+    which = f"`{found[0]}`" if found[0].isprintable() else "a control character"
+    return f"Windows allows no name with {which}"
+
+
+def _not_on_posix(name: str) -> str | None:
+    try:
+        size = len(os.fsencode(name))
+    except UnicodeEncodeError:
+        return "its name holds half a character, which no name can have here"
+    if size <= MAX_NAME_BYTES or sys.platform == "darwin":  # a Mac's disk counts letters
+        return None
+    return f"its name takes {size} bytes, and {MAX_NAME_BYTES} is the most here"
 
 
 # -- a lake's table --------------------------------------------------------------------------------
@@ -618,19 +695,21 @@ def _of_checkpoint(parts: Sequence[Path]) -> set[str]:
 
 @dataclass
 class Files:
-    """What a copy of a level's files holds, or would hold."""
+    """What a copy of a level's files holds, or would hold. `only_here`: what of it has a name
+    that some other system can't hold."""
 
     files: int = 0
     bytes: int = 0
     skipped: list[str] = field(default_factory=list)
     left_out: list[LeftOut] = field(default_factory=list)
+    only_here: list[LeftOut] = field(default_factory=list)
 
 
 def measure_files(root: Path, skips: Skips, *, opened: bool = False) -> Files:
     """What `Copying` would copy now, and what it would leave out for being a link; nothing is
     read or written. With `opened` each file is opened as it would be copied, so one that another
     program locks, or that has other names, is told too."""
-    held = Files()
+    held, names = Files(), _anywhere()
     for found in _walk(long_form(root), skips):
         if isinstance(found, _File):
             if opened:
@@ -642,10 +721,14 @@ def measure_files(root: Path, skips: Skips, *, opened: bool = False) -> Files:
                     held.left_out.append(LeftOut(found.path, str(exc)))
                     continue
             held.files, held.bytes = held.files + 1, held.bytes + found.bytes
+            names.take(found.path)
+        elif isinstance(found, _Folder):
+            names.take(found.path)
         elif isinstance(found, _Skipped):
             held.skipped.append(found.path)
         elif isinstance(found, LeftOut):
             held.left_out.append(found)
+    held.only_here = list(names.out.values())
     return held
 
 
@@ -702,9 +785,13 @@ class Copying:
     # -- what it has -----------------------------------------------------------------------------
 
     def files(self) -> Files:
-        lines = [line for line in self._all().values() if line is not None]
+        every, names = self._all(), _anywhere()
+        for path in sorted(every):
+            names.take(path)
+        lines = [line for line in every.values() if line is not None]
         size = sum(line.bytes for line in lines)
-        return Files(len(lines), size, list(self._skipped), list(self._left_out.values()))
+        left_out, only_here = list(self._left_out.values()), list(names.out.values())
+        return Files(len(lines), size, list(self._skipped), left_out, only_here)
 
     def write(self, listing: IO[str]) -> None:
         """The listing: a line of JSON for each file and folder, a folder before what is in it."""
@@ -1117,28 +1204,88 @@ def read_listing(lines: Iterable[str]) -> Iterator[Listed]:
         yield entry
 
 
+@dataclass(frozen=True)
+class Shortfall:
+    """What of a copy does not go back, though nothing of it is damaged: what is `gone` from it
+    since it was made, and what `unheld` names this system can't hold, each folder for all that is
+    in it."""
+
+    gone: tuple[LeftOut, ...] = ()
+    unheld: tuple[LeftOut, ...] = ()
+
+
+GONE = "it is no longer in the backup's folder"
+
+
+def look_through(source: Path, listing: Iterable[Listed]) -> Shortfall:
+    """What `put_back` would not bring back, by a look at the names alone: which files are in a
+    backup's folder `source`, and not what is in them."""
+    names, there = _here(), _There(long_form(source))
+    gone = tuple(
+        LeftOut(entry.path, GONE)
+        for entry in listing
+        if names.take(entry.path) and not entry.folder and not there.has(entry.path)
+    )
+    return Shortfall(gone, tuple(names.out.values()))
+
+
+class _There:
+    """Which files are in a folder, each folder in it listed once. What can't be told, as a folder
+    can't be listed or is a link, which is never followed, is said to be there."""
+
+    def __init__(self, root: Path) -> None:
+        self._root = root
+        self._names: dict[str, dict[str, bool] | None] = {}  # by folder; whether each is a link
+
+    def has(self, path: str) -> bool:
+        folder, _, name = path.rpartition("/")
+        names = self._in(folder)
+        return names is None or same_name_key(name) in names
+
+    def _in(self, folder: str) -> dict[str, bool] | None:
+        if folder not in self._names:
+            self._names[folder] = self._listed(folder)
+        return self._names[folder]
+
+    def _listed(self, folder: str) -> dict[str, bool] | None:
+        if folder:
+            above, _, name = folder.rpartition("/")
+            names = self._in(above)
+            if names is None or names.get(same_name_key(name)):
+                return None
+            if same_name_key(name) not in names:
+                return {}
+        try:
+            with os.scandir(_below(self._root, folder) if folder else self._root) as found:
+                return {same_name_key(e.name): e.is_symlink() or e.is_junction() for e in found}
+        except OSError:
+            return None
+
+
 def _is_listed(entry: Listed) -> bool:
     numbers = (entry.bytes, entry.modified_ns, entry.mode)
     if not isinstance(entry.path, str) or any(type(n) is not int for n in numbers):
         return False
     if not entry.folder and not (isinstance(entry.sha256, str) and _SHA256.fullmatch(entry.sha256)):
         return False
-    parts = entry.path.split("/")
-    if any(p in ("", ".", "..") or "\0" in p for p in parts):
-        return False
-    # in Windows' long form a backslash still parts names, and `C:` and `a:b` are no name of one
-    return not (_WINDOWS and any("\\" in p or ":" in p for p in parts))
+    # one that is a path to this system alone (`C:`, `a\\b`) is a name to another: `_here`
+    return not any(p in ("", ".", "..") or "\0" in p for p in entry.path.split("/"))
 
 
 def put_back(
     source: Path, listing: Iterable[Listed], target: Path, report: Report = lambda _: None
-) -> None:
+) -> Shortfall:
     """Copy the files of a backup's folder `source` into the new folder `target` by its
-    listing. BACKUP_DAMAGED for one that is gone, is a link, or is not what the listing says, and
-    BACKUP_IN_USE for one that another program holds; `target` is then the caller's to remove."""
+    listing (gone over twice), but for what is gone or can't be named here, which it gives back.
+    BACKUP_DAMAGED for one that is a link, or is not what the listing says, and BACKUP_IN_USE for
+    one that another program holds; `target` is then the caller's to remove."""
     source, target = long_form(source), long_form(target)
     make_private_folder(target)
+    names, gone, there = _here(), [], _There(source)
+    twins = _twins(listing, names.key)
     for entry in listing:
+        if not names.take(entry.path):  # first: here it may be a path, and lead anywhere
+            continue
         place = _below(target, entry.path)
         try:
             if entry.folder:
@@ -1146,14 +1293,42 @@ def put_back(
                 continue
             with open_plain(_below(source, entry.path)) as held:
                 digest, size = _stream(held, place, report)
+        except FileExistsError:
+            names.refuse(entry.path, "this disk takes its name for another's")
+            continue
         except OSError as exc:
             if is_full(exc):
                 raise
+            if isinstance(exc, FileNotFoundError) and not there.has(entry.path):
+                gone.append(LeftOut(entry.path, GONE))
+                continue
             failed = damaged(f"{entry.path} can't be read or put back ({type(exc).__name__})")
             raise not_read(exc, entry.path, failed) from None
         if (size, digest) != (entry.bytes, entry.sha256):
+            if (size, digest) in twins.get(names.key(entry.path) or "", ()):
+                _forget(place)
+                names.refuse(entry.path, "the backup's folder has another one under its name")
+                names.free(entry.path)
+                continue
             raise damaged(f"{entry.path} is not the file that was backed up")
         _dress(place, entry.modified_ns, entry.mode)
+    return Shortfall(tuple(gone), tuple(names.out.values()))
+
+
+def _twins(
+    listing: Iterable[Listed], key: Callable[[str], str | None]
+) -> dict[str, set[tuple[int, str]]]:
+    """What the files are whose names are one here, by the `key` of that name. The disk that a
+    backup was copied to kept one of them, whichever came first or last."""
+    first: dict[str, tuple[int, str]] = {}
+    twins: dict[str, set[tuple[int, str]]] = {}
+    for entry in listing:
+        if entry.folder or (name := key(entry.path)) is None:
+            continue
+        held = (entry.bytes, entry.sha256)
+        if (other := first.setdefault(name, held)) is not held:
+            twins.setdefault(name, {other}).add(held)
+    return twins
 
 
 def sha256_of(path: Path) -> str:

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from toft.cli.on_level import OnLevel
-from toft.cli.render import EXIT_PARTIAL, issue_lines, json_text, render
+from toft.cli.render import EXIT_PARTIAL, issue_lines, json_text, render, say
 from toft.cli.runners import runner_for
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import HandlerError
@@ -90,9 +90,9 @@ def doctor(args: argparse.Namespace, ops: Sequence[OperationInfo]) -> int:
     results = [r if isinstance(r, Skipped) else on_level(r) for r in results]
     results.sort(key=lambda r: r.operation)
     if args.json:
-        print(json_text({"doctors": [r.to_dict() for r in results]}))
+        say(json_text({"doctors": [r.to_dict() for r in results]}))
     else:
-        print("\n".join(_lines(results)))
+        say("\n".join(_lines(results)))
     return EXIT_PARTIAL if any(map(found, results)) else 0
 
 

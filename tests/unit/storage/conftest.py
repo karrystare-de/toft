@@ -16,9 +16,11 @@ that."""
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import stat
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,6 +30,7 @@ import pytest
 
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.contracts import ExecutionResult, Status
+from toft.core import paths
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.core.tenant import TenantContext
@@ -43,6 +46,10 @@ from toft.dispatch import (
 )
 from toft.storage import MODULE as STORAGE
 from toft.testing import Made
+
+on_windows = pytest.mark.skipif(
+    sys.platform != "win32", reason="only Windows refuses to move an open file"
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -205,10 +212,69 @@ def locked(monkeypatch):
 
     def lock(folder: Path, error: type[OSError] = PermissionError, code: int = 13) -> None:
         def scandir(path):
-            if os.path.normcase(os.fspath(path)) == os.path.normcase(folder):
+            if paths.same_path(path, folder):  # in Windows' long form too
                 raise error(code, "Access is denied: C:/elsewhere/private", str(path))
             return real(path)
 
         monkeypatch.setattr(os, "scandir", scandir)
 
     return lock
+
+
+@pytest.fixture
+def short_paths(monkeypatch):
+    """Windows as it is by default, whatever this one's setting is: a plain path past its limit
+    is not found, however the system is asked for it, and the long form is. A listing's limit
+    comes sooner, as Python lists `x` by asking for `x\\*.*`. Elsewhere it changes nothing."""
+    if sys.platform != "win32":
+        return
+    import _winapi
+
+    monkeypatch.setattr(paths, "_takes_long_paths", lambda: False)
+
+    def limited(module: Any, name: str, limit: int) -> None:
+        real = getattr(module, name)
+
+        def ask(path, *rest, **kw):
+            if len(os.fspath(path)) >= limit and not os.fspath(path).startswith("\\\\?\\"):
+                raise FileNotFoundError(errno.ENOENT, "path not found", os.fspath(path), 3)
+            return real(path, *rest, **kw)
+
+        monkeypatch.setattr(module, name, ask)
+
+    for name in ("lstat", "stat", "unlink", "remove", "rmdir", "mkdir", "open", "chmod"):
+        limited(os, name, 260)
+    limited(_winapi, "CreateFile", 260)
+    for name in ("listdir", "scandir"):
+        limited(os, name, 257)
+
+
+class LookedAt(set[tuple[str, str]]):
+    """What `scanner` refused once: each deed and its path. It refuses nothing once it is `gone`."""
+
+    gone = False
+
+
+@pytest.fixture
+def scanner(monkeypatch, no_time):
+    """Windows, while a scanner looks at each file once: the first time that a file or folder is
+    moved, replaced or deleted it is refused, and the next time it goes. Gives what it refused."""
+    looked_at = LookedAt()
+
+    def once_refused(name: str) -> None:
+        real = getattr(os, name)
+
+        def act(path, *rest, **kw):
+            key = (name, os.fspath(path))
+            if not looked_at.gone and key not in looked_at and os.path.lexists(path):
+                looked_at.add(key)
+                exc = PermissionError(errno.EACCES, "in use", os.fspath(path))
+                exc.winerror = 32
+                raise exc
+            return real(path, *rest, **kw)
+
+        monkeypatch.setattr(os, name, act)
+
+    for name in ("rename", "replace", "unlink", "remove", "rmdir"):
+        once_refused(name)
+    return looked_at

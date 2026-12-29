@@ -29,7 +29,7 @@ from toft.storage import MODULE as STORAGE
 from toft.storage import projects
 from toft.storage.catalog import ScopeRow, StorageCatalog, now
 
-from .conftest import Store, err, ok
+from .conftest import Store, err, ok, on_windows
 
 OWN_BIN = Path(sys.prefix) / ("Scripts" if os.name == "nt" else "bin")
 
@@ -454,6 +454,27 @@ def test_a_folder_holding_toft_is_left_off_path_with_a_warning(
     assert "uv and git" in warning.hint
     ok(d.dispatch("storage.test", scope="p"))  # a second run keeps the same links
     assert sorted(p.name for p in tools.iterdir()) == sorted([exe("uv"), exe("git")])
+
+
+@on_windows
+def test_a_run_has_the_old_uv_until_the_new_one_is_there(
+    d, home, project, spawned, monkeypatch, tmp_path, scanner, no_time
+):
+    """Another uv than at the last run: its link in toft's own folder is made anew, and a run beside
+    this one, or the next after a kill, finds one or the other."""
+    seen: list[bytes] = []
+    for name in ("uv 1", "uv 2, which is newer"):
+        folder = tmp_path / name
+        folder.mkdir()
+        for tool in (exe("toft"), exe("uv")):
+            (folder / tool).write_bytes(name.encode())
+        monkeypatch.setattr(projects, "find_uv", lambda: str(Path(os.environ["PATH"]) / exe("uv")))
+        monkeypatch.setenv("PATH", str(folder))
+        ok(d.dispatch("storage.test", scope="p"))
+        assert (project_bin(home) / exe("uv")).read_bytes() == name.encode()
+        no_time.then = lambda: seen.append((project_bin(home) / exe("uv")).read_bytes())
+        scanner.clear()  # it looks at each again
+    assert set(seen) == {b"uv 1"}
 
 
 def test_a_run_with_no_folder_left_off_warns_nothing(d, project, uv, spawned, monkeypatch):
