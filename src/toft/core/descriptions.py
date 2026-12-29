@@ -146,15 +146,16 @@ def secret_shaped(value: str) -> bool:
     return classes >= 2 or len(text) >= SECRET_PLAIN
 
 
-def refuse_secret(text: str, field: str) -> None:
+def refuse_secret(text: str, field: str, hint: str | None = None) -> None:
     """SECRET_IN_TEXT when `text` looks like it holds a secret; the refusal names `field`,
-    never the text."""
+    never the text. `hint`: what helps where nobody typed it."""
     if looks_secret(text):
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "SECRET_IN_TEXT",
             f"`{field}` looks like it holds a secret (a password, a token, a key or a "
             "connection string), and an artifact keeps what it is given",
-            "Leave the credential out: keep it in the vault (toft vault) and name or "
+            hint
+            or "Leave the credential out: keep it in the vault (toft vault) and name or "
             "describe the artifact without it.",
         )

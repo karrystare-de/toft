@@ -461,7 +461,7 @@ def _to_set(lacks: Mapping[str, str], backup: Backup, *, restored: bool) -> tupl
             "NEEDS_SECRET",
             f"{len(lacks)} profile(s) {'are' if restored else 'would be'} left without the secret "
             f"they need: {', '.join(lacks)}",
-            f"Set each one's secret: {commands}{found if backup.manifest.has_secrets else ''}",
+            f"Set the secret of each: {commands}{found if backup.manifest.has_secrets else ''}",
         ),
     )
 

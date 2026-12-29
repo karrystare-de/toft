@@ -52,7 +52,8 @@ class HttpErrors(ABC):
         busy = status == 429
         return _outside(
             "RATE_LIMITED" if busy else "HTTP_ERROR",
-            f"profile {self.profile!r}: {self.server} answered {place} with {status_text(status)}",
+            f"with profile {self.profile!r}, {self.server} answered {place} with "
+            f"{status_text(status)}",
             f"{_start(self.server)} "
             + ("takes no more requests for now" if busy else "failed on its side")
             + f": run it again in a few minutes. If it goes on, check {self.setting} (toft vault "
@@ -64,8 +65,8 @@ class HttpErrors(ABC):
         secret nor the call follows it."""
         return _outside(
             "OFF_SITE_URL",
-            f"profile {self.profile!r}: {place} came with {what} to another address (host, port "
-            "or http/https), which was not followed",
+            f"with profile {self.profile!r}, {place} came with {what} to another address (host, "
+            "port or http/https), which was not followed",
             f"A profile's calls go to its {self.setting}'s own scheme, host and port only. If "
             f"{self.server} lives there now, correct the profile: toft vault edit "
             f"{word(self.profile)} --settings {self.setting}=https://HOST/PATH; if it is another "
@@ -75,7 +76,7 @@ class HttpErrors(ABC):
     def redirected(self, place: str, status: int, method: str) -> HandlerError:
         return _outside(
             "REDIRECTED",
-            f"profile {self.profile!r}: {self.server} answered {place} with "
+            f"with profile {self.profile!r}, {self.server} answered {place} with "
             f"{status_text(status)}, and a {method} is not sent on",
             f"Give the path {self.server} answers itself (a missing or extra / at its end is "
             "the usual cause).",
@@ -84,7 +85,7 @@ class HttpErrors(ABC):
     def too_many_redirects(self, place: str, most: int) -> HandlerError:
         return _outside(
             "TOO_MANY_REDIRECTS",
-            f"profile {self.profile!r}: {place} was redirected more than {most} times",
+            f"with profile {self.profile!r}, {place} was redirected more than {most} times",
             f"{_start(self.server)} sends the call in a circle: check its address (toft vault "
             f"show {word(self.profile)}) against its documentation.",
         )
@@ -94,7 +95,7 @@ class HttpErrors(ABC):
         does."""
         return _outside(
             "RESPONSE_TOO_LARGE",
-            f"profile {self.profile!r}: {place} is larger than {limit:_} bytes, the most toft "
+            f"with profile {self.profile!r}, {place} is larger than {limit:_} bytes, the most toft "
             "reads",
             f"No answer with a token is that long: check that {self.setting} is the address for "
             f"one (toft vault show {word(self.profile)})."
@@ -105,7 +106,11 @@ class HttpErrors(ABC):
     def connection_failed(self, place: str, exc: TransportFailed, seconds: float) -> HandlerError:
         """The error for an exchange with no whole answer. `seconds` is how long the server was
         waited for."""
-        name, said, setting = word(self.profile), f"profile {self.profile!r}: {place}", self.setting
+        name, said, setting = (
+            word(self.profile),
+            f"with profile {self.profile!r}, {place}",
+            self.setting,
+        )
         match exc.kind:
             case Failure.TLS:
                 return _outside(
@@ -132,13 +137,13 @@ class HttpErrors(ABC):
                 )
 
     def too_slow(self, place: str, seconds: float, fix: str | None = None) -> HandlerError:
-        said = f"profile {self.profile!r}: {place} took longer than {seconds:g} seconds"
+        said = f"with profile {self.profile!r}, {place} took longer than {seconds:g} seconds"
         return _outside("HTTP_TIMEOUT", said, f"{self.less}." if fix is None else fix)
 
     def encoding_not_supported(self, place: str) -> HandlerError:
         return _outside(
             "ENCODING_NOT_SUPPORTED",
-            f"profile {self.profile!r}: {place} is packed in a way toft did not ask for and "
+            f"with profile {self.profile!r}, {place} is packed in a way toft did not ask for and "
             "can't unpack",
             f"toft asks for gzip or no packing: {self.server} must answer what is asked of it.",
         )
@@ -146,7 +151,7 @@ class HttpErrors(ABC):
     def unreadable(self, place: str) -> HandlerError:
         return _outside(
             "RESPONSE_UNREADABLE",
-            f"profile {self.profile!r}: {place} is not packed as it says it is",
+            f"with profile {self.profile!r}, {place} is not packed as it says it is",
             f"{_start(self.server)} says its answer is gzip or deflate, and it is not: run it "
             f"again, or tell {self.server}'s owner.",
         )
@@ -154,7 +159,8 @@ class HttpErrors(ABC):
     def incomplete(self, place: str) -> HandlerError:
         return _outside(
             "RESPONSE_INCOMPLETE",
-            f"profile {self.profile!r}: {place} broke off before its end, or is no HTTP answer",
+            f"with profile {self.profile!r}, {place} broke off before its end, or is no HTTP "
+            "answer",
             f"Run it again. If it goes on, check {self.setting}'s port and its http or https (toft "
             f"vault show {word(self.profile)}); a server can also be wrong about an answer's "
             "length.",

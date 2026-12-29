@@ -60,7 +60,6 @@ from __future__ import annotations
 
 import _thread
 import argparse
-import codecs
 import contextlib
 import dataclasses
 import importlib
@@ -89,6 +88,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import lost_a_press, start_thread
 from toft.core.packages import normal
 from toft.core.processes import kill_group
+from toft.core.programs import Printed
 from toft.core.redact import StreamScrubber
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import ModuleSpec
@@ -379,7 +379,8 @@ def _scrubbed_log(secrets: Callable[[], Iterable[str]]) -> Iterator[None]:
 
 
 class _LogScrubber(threading.Thread):
-    """Reads what the job writes (`source`, a pipe), scrubs it as it comes (`StreamScrubber`)
+    """Reads what the job writes (`source`, a pipe), scrubs it as it comes (`Printed`, for the
+    page that a program wrote a secret in, then `StreamScrubber`)
     and writes it to `sink`, the job's log: all but what a secret could still run across at
     once, whole lines after `LOG_IDLE_S` with nothing new, and the rest at the pipe's end."""
 
@@ -387,7 +388,7 @@ class _LogScrubber(threading.Thread):
         super().__init__(name="toft-log-scrub", daemon=True)
         self._source, self._sink = source, sink
         self._stream = StreamScrubber(secrets)
-        self._decode = codecs.getincrementaldecoder("utf-8")(errors="replace").decode
+        self._printed = Printed(secrets)
         self._lock = threading.Lock()
         self._ended = threading.Event()
 
@@ -397,12 +398,11 @@ class _LogScrubber(threading.Thread):
         try:
             while chunk := os.read(self._source, 65536):
                 with self._lock:
-                    self._write(self._stream.feed(self._decode(chunk)))
+                    self._write(self._stream.feed(self._printed.feed(chunk)))
         finally:
             self._ended.set()
             with self._lock:
-                self._write(self._stream.feed(self._decode(b"", final=True)))
-                self._write(self._stream.finish())
+                self._finish()
             os.close(self._source)
 
     def drain(self, seconds: float) -> None:
@@ -411,9 +411,12 @@ class _LogScrubber(threading.Thread):
         self.join(seconds)
         if self.is_alive():  # a child still writes: what it writes later is scrubbed alone
             with self._lock:
-                self._write(self._stream.finish())
+                self._finish()
             return
         os.close(self._sink)
+
+    def _finish(self) -> None:
+        self._write(self._stream.feed(self._printed.finish()) + self._stream.finish())
 
     def _idle(self) -> None:
         while not self._ended.wait(LOG_IDLE_S):

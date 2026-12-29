@@ -849,9 +849,10 @@ def refuse_index_tokens(index: Mapping[str, str]) -> None:
                 "INDEX_TOKEN_IN_PATH",
                 f"main's variable {name} gives an index whose URL holds what looks like a "
                 "credential in its path, and uv would write it into uv.lock, which git keeps",
-                "Give the index's login in its URL's user part (https://user:token@host/simple) "
-                "or, for a named index (UV_INDEX=corp=URL), as UV_INDEX_<NAME>_USERNAME and "
-                "UV_INDEX_<NAME>_PASSWORD: uv writes neither down. Then start toft again.",
+                "Give the index's login in its URL's user part "
+                "(https://<user>:<token>@host/simple) or, for a named index "
+                "(UV_INDEX=corp=URL), as UV_INDEX_<NAME>_USERNAME and UV_INDEX_<NAME>_PASSWORD, "
+                "since uv writes neither down. Then start toft again.",
             )
 
 

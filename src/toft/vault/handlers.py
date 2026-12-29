@@ -557,7 +557,7 @@ class Add(ProfileHandler):
             notes.append(f"it needs more: {profiles.set_settings(p.name, lacks)}")
         if p.secret is None and form["secret"] is not None:
             set_it = profiles.set_secret(p.name)
-            notes.append(f"no secret: give one with {set_it} if it needs one")
+            notes.append(f"it has no secret, so give it one with {set_it} if it needs one")
         if p.tag is None and (says := profiles.says_production(p.name, profile.settings)):
             tag_it = f"toft vault edit {p.name} --tag prod"
             notes.append(

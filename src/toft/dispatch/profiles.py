@@ -90,7 +90,7 @@ def settings_invalid(profile: str, what: str, fix: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "SETTINGS_INVALID",
-        f"profile {profile!r}: {what}",
+        f"with profile {profile!r}, {what}",
         f"Give it: toft vault edit {word(profile)} {fix}",
     )
 

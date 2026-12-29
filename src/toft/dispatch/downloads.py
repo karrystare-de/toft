@@ -225,8 +225,8 @@ def too_many_files(module: str, profile: str, count: int, most: int) -> HandlerE
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "TOO_MANY_FILES",
-        f"profile {profile!r}: {count:_} files are to come, and one download brings {most:_} at "
-        "most",
+        f"with profile {profile!r}, {count:_} files are to come, and one download brings {most:_} "
+        "at most",
         f"{_NARROWER} raise the {module} config's `max_files`.",
     )
 
@@ -235,7 +235,7 @@ def too_much_data(module: str, profile: str, size: int, most: int) -> HandlerErr
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "TOO_MUCH_DATA",
-        f"profile {profile!r}: the files come to {human_size(size)}, and one download brings "
+        f"with profile {profile!r}, the files come to {human_size(size)}, and one download brings "
         f"{human_size(most)} at most",
         f"{_NARROWER} raise the {module} config's `max_download_bytes`.",
     )

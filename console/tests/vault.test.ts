@@ -323,7 +323,7 @@ describe('a copy', () => {
     expect(page.of('/vault/copied')).toHaveLength(1) // nothing more is to be known of it
   })
   it('that was refused for another reason leaves the card as it was', async () => {
-    const page = await show('vault/partner', server(), { [`POST ${LEVEL}/vault/profile/partner/copy`]: refused(500, 'CLIPBOARD_FAILED', 'the clipboard did not take the secret: nothing of it is there', 'Try again.') })
+    const page = await show('vault/partner', server(), { [`POST ${LEVEL}/vault/profile/partner/copy`]: refused(500, 'CLIPBOARD_FAILED', 'the clipboard did not take the secret, and nothing of it is there', 'Try again.') })
     await page.press('Alt+P')
     expect(notice(page)).toContain('nothing of it is there')
     expect(page.all('.vault-clip')).toEqual([])

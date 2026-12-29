@@ -120,7 +120,7 @@ def older(row: ScopeRow, files: ScopedPath) -> tuple[list[str], Issue | None]:
     said = "; ".join(f"{DIST}/{one.name} holds {_named(one.files)}" for one in found[:SHOWN])
     issue = Issue(
         IN_BUILD,
-        f"what a build of {row.name} left holds settings and secrets: {said}",
+        f"settings and secrets are in what a build of {row.name} left: {said}",
         "Delete it in the project's folder, and give it to nobody. If somebody has it, change each "
         f"secret in it where it is used. {_keep_out(row)}",
         ErrorCategory.CONFLICT,

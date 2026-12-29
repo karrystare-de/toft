@@ -49,7 +49,7 @@ def test_an_operation_s_help_shows_every_field_s_help(capsys):
         assert word in out
     assert "How often. (default: 1)" in out and "--display-name" in out and "Shown name." in out
     assert "--text" not in out  # positional
-    assert "API token. (secret: pass - to type it hidden)" in out
+    assert "API token. (a secret; pass - to type it hidden)" in out
 
 
 def test_toft_help_lists_every_group_and_operation(capsys):
