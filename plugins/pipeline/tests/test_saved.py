@@ -7,9 +7,10 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import closing
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -21,6 +22,7 @@ from toft.core.names import ROW_NAME_RULE
 from toft.core.tenant import toft_home
 from toft.testing import inline_session, tenant_command
 from toft_pipeline.catalog import PipelineCatalog, RunRow
+from toft_pipeline.diff import changes
 from toft_pipeline.document import PipelineDocument
 from toft_pipeline.ops import OPS, Op, OpKind, register
 
@@ -805,7 +807,8 @@ def test_a_diff_lists_what_changed_step_by_step(s):
         ("out", "step", None, added),
     ]
     back = ok(s.dispatch("pipeline.diff", name="orders", a=2, b=1))["changes"]
-    assert back[-1] == {"step": "out", "what": "step", "before": added, "after": None}
+    gone = {"step": "out", "what": "step", "before": added, "after": None, "was": None}
+    assert back[-1] == gone
 
 
 def test_a_diff_tells_values_apart_that_are_equal_only_in_python(s):
@@ -834,6 +837,67 @@ def test_a_diff_says_when_only_the_order_of_the_steps_changed(s):
     assert diff(s, document(), after) == [
         (None, "the order of steps", '["read","big"]', '["big","read"]')
     ]
+
+
+def chain(
+    *steps: tuple[Any, ...], named: Mapping[int, str] = MappingProxyType({})
+) -> dict[str, Any]:
+    """A pipeline of steps, each (op, args) and taking the one before it, which have no name but
+    those at the places in `named`."""
+    made: list[dict[str, Any]] = []
+    for place, (op, args) in enumerate(steps, 1):
+        inputs = [] if op == "fake_read" else [made[-1]["id"]]
+        id_ = named.get(place, f"s{place}")
+        made.append({"id": id_, "op": op, "inputs": inputs, "args": args})
+    return {**document(), "steps": made}
+
+
+READ = ("fake_read", {"table": "sales.orders"})
+KEEP = ("fake_keep", {"expr": "amount > 1"})
+ADD = ("fake_add", {"columns": {"net": "amount * 2"}})
+STORE = ("fake_store", {"table": "a.b"})
+
+
+def test_a_step_put_in_between_two_is_that_step_and_what_takes_its_rows(s):
+    found = diff(s, chain(READ, KEEP, ADD, KEEP, STORE), chain(READ, ADD, KEEP, ADD, KEEP, STORE))
+    assert [(step, what) for step, what, _, _ in found] == [("s3", "inputs"), ("s2", "step")]
+    assert found[0][2:] == ('["s1"]', '["s2"]') and '"fake_add"' in found[1][3]
+    (first, _) = ok(s.dispatch("pipeline.diff", name="orders", a=1, b=2))["changes"]
+    assert first["was"] == "s2"
+    back = ok(s.dispatch("pipeline.diff", name="orders", a=2, b=1))["changes"]
+    # what took its rows takes those of the first now; it is gone, and its name is another step's
+    assert (back[0]["step"], back[0]["what"], back[0]["after"]) == ("s2", "step", None)
+    taken = {"what": "inputs", "before": '["s2 (gone)"]', "after": '["s1"]'}
+    assert back[1:] == [{"step": "s2", "was": "s3", **taken}]
+
+
+def test_a_step_that_changed_is_told_apart_from_those_around_it(s):
+    more = ("fake_keep", {"expr": "amount > 9"})
+    found = diff(s, chain(READ, KEEP, ADD, STORE), chain(READ, more, ADD, STORE))
+    assert found == [("s2", "args.expr", '"amount > 1"', '"amount > 9"')]
+    found = diff(s, chain(READ, KEEP, STORE), chain(READ, ADD, STORE))  # another op in its place
+    assert [(step, what) for step, what, _, _ in found] == [
+        ("s2", "args.columns"), ("s2", "args.expr"), ("s2", "op"),
+    ]  # fmt: skip
+    found = diff(s, chain(READ, KEEP, KEEP, STORE), chain(READ, ADD, more, KEEP, STORE))
+    assert [(step, what) for step, what, _, _ in found][-1] == ("s2", "step")
+
+
+def test_a_step_with_a_name_is_matched_by_it_wherever_it_is(s):
+    before = chain(READ, KEEP, ADD, STORE, named={2: "big"})
+    more = ("fake_keep", {"expr": "amount > 9"})
+    after = chain(READ, ADD, ADD, more, STORE, named={4: "big"})
+    found = diff(s, before, after)
+    assert ("big", "args.expr", '"amount > 1"', '"amount > 9"') in found
+    assert (None, "the order of steps") in [(step, what) for step, what, _, _ in found]
+
+
+def test_a_step_put_before_thousands_that_are_alike_is_that_one():
+    found = changes(chain(READ, *[KEEP] * 6000), chain(READ, ADD, *[KEEP] * 6000))
+    assert [(one.step, one.was, one.what) for one in found] == [
+        ("s3", "s2", "inputs"), ("s2", None, "step"),
+    ]  # fmt: skip
+    assert len(changes(chain(READ, *[KEEP] * 3000), chain(READ, *[ADD] * 3001))) > 3000
 
 
 def test_a_step_stored_without_an_id_is_compared_by_its_place(s):

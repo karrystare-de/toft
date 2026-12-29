@@ -14999,37 +14999,43 @@
           "step": null,
           "what": "vars.since",
           "before": null,
-          "after": "null"
+          "after": "null",
+          "was": null
         },
         {
           "step": "store",
           "what": "args.mode",
           "before": null,
-          "after": "overwrite"
+          "after": "overwrite",
+          "was": null
         },
         {
           "step": "store",
           "what": "args.table",
           "before": "sales.big",
-          "after": "sales.by_region"
+          "after": "sales.by_region",
+          "was": null
         },
         {
           "step": "store",
           "what": "inputs",
           "before": "[\"big\"]",
-          "after": "[\"regions\"]"
+          "after": "[\"regions\"]",
+          "was": null
         },
         {
           "step": "sane",
           "what": "step",
           "before": null,
-          "after": "{\"args\":{\"rules\":[{\"column\":\"status\",\"level\":\"warn\",\"type\":\"not_null\"}]},\"inputs\":[\"big\"],\"op\":\"check\"}"
+          "after": "{\"args\":{\"rules\":[{\"column\":\"status\",\"level\":\"warn\",\"type\":\"not_null\"}]},\"inputs\":[\"big\"],\"op\":\"check\"}",
+          "was": null
         },
         {
           "step": "regions",
           "what": "step",
           "before": null,
-          "after": "{\"args\":{\"query\":\"select region, count(*) as orders\\nfrom sane group by region order by region\"},\"inputs\":[\"sane\"],\"op\":\"sql\"}"
+          "after": "{\"args\":{\"query\":\"select region, count(*) as orders\\nfrom sane group by region order by region\"},\"inputs\":[\"sane\"],\"op\":\"sql\"}",
+          "was": null
         }
       ],
       "changed": 6,

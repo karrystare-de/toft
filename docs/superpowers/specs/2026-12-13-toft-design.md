@@ -7390,6 +7390,9 @@ project's venv and variables.
   about those *(ticket 83)*. It works on
   a draft too: a pipeline with unsaved changes is passed as `document` (see "Running a
   pipeline: `pipeline.run`").
+- **`print(p)`** shows each step with its args *(2026-12-29, ticket 99; only their ops until then)*,
+  and never what a bind, a constant or a rule holds, nor what looks like a secret: a notebook keeps
+  what a cell shows.
 - **`p.save()`** stores the pipeline in the catalog as an immutable revision.
   `pipeline.load(name, rev=None)` returns it. `p.run(**vars)` executes it; a draft is refused
   with the hint `p.save()`. The CLI is `toft pipeline run NAME [--var k=v] [--rev N] [--dry-run
@@ -7498,6 +7501,9 @@ recorded run.
     before stores nothing and makes that revision the latest again.
   - **One `UPDATE` touches a revision:** saving a document whose sha256 is recorded puts back
     what was changed by hand in that row, so its text is the one that sha256 is of.
+  - **What changed between two** is told of each step by its name where it has one, and by what it does
+    where it has none: its id is its place then, which a step put in before it changes. `was` is the id
+    it had *(2026-12-29, ticket 99; until then one step put in showed as nine changes)*.
   - **A number is never used twice.** The next is one more than the highest of the latest,
     the revisions and the run index, so a recorded run never comes to mean another document.
     A query's number follows the same rule. It is written once, in `toft.dispatch.named`

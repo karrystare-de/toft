@@ -161,5 +161,6 @@ export interface Answer {
   verdicts: Verdict[]
 }
 
-export interface Change { step: string | null; what: string; before: string | null; after: string | null }
+/** `was`: the id the step had before, where a step put in front of it gave it another. */
+export interface Change { step: string | null; what: string; before: string | null; after: string | null; was: string | null }
 export interface Diff { a: number; b: number; changes: Change[] }

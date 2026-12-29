@@ -109,13 +109,13 @@ const whatOf = ({ what, before: was, after }: Change) =>
       <template v-else-if="diff">
         <p class="muted" role="status">{{ diff.changes.length ? many(diff.changes.length, 'change') : 'Nothing changed between them.' }}</p>
         <div v-for="(one, at) in diff.changes" :key="at" class="rev-change">
-          <div class="rev-change-what"><b v-if="one.step" class="mono">{{ visible(one.step) }}</b> {{ whatOf(one) }}</div>
+          <div class="rev-change-what"><b v-if="one.step" class="mono">{{ visible(one.step) }}</b> <span v-if="one.was" class="muted">({{ visible(one.was) }} before)</span> {{ whatOf(one) }}</div>
           <div v-if="one.before !== null" class="rev-change-side is-removed"><span aria-hidden="true">−</span><span class="hidden">before: </span><span>{{ visible(one.before) }}</span></div>
           <div v-if="one.after !== null" class="rev-change-side is-added"><span aria-hidden="true">+</span><span class="hidden">after: </span><span>{{ visible(one.after) }}</span></div>
         </div>
       </template>
       <p v-else class="muted" role="status">Comparing them…</p>
-      <p class="muted small">Steps are matched by their ids. Saving an earlier document again takes a change back.</p>
+      <p class="muted small">A step with a name is matched by it, and any other by what it does. Saving an earlier document again takes a change back.</p>
     </section>
   </div>
 </template>

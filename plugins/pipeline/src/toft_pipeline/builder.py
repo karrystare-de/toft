@@ -422,8 +422,9 @@ class Pipeline:
         return f"pipeline {self.name!r} ({state})"
 
     def __repr__(self) -> str:
-        """Its steps by id, with what each takes. No arg is shown: it may hold a value."""
-        return "\n".join([self._title(), *(f"  {line}" for line in self._document.graph())])
+        """Its steps by id, each with its args and what it takes. The value of a bind, a constant or
+        a rule is not shown, nor what looks like a secret: a notebook keeps what a cell shows."""
+        return "\n".join([self._title(), *(f"  {line}" for line in self._document.told())])
 
     def _repr_html_(self) -> str:
         """In a notebook: what its text says, as a table."""
@@ -437,6 +438,7 @@ class Pipeline:
                 "id": step.id,
                 "op": step.op,
                 **({"keeps": kept.get(step.id)} if kept else {}),
+                "args": step.told() or None,
                 "takes": ", ".join(step.inputs) or None,
             }
             for step in document.steps

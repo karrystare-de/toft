@@ -10,7 +10,7 @@ from typing import Any
 
 from toft.core.dsl import to_sql
 from toft.core.params import Params
-from toft.core.rules import RuleType, load_rules
+from toft.core.rules import BOUND_KEYS, RuleType, load_rules
 from toft_pipeline._common import bad_args, expression_at
 from toft_pipeline.ops import Check, Columns, Op, OpKind, register
 from toft_pipeline.steps.shared import finds, hint_of, refuse_constant_conditions
@@ -27,7 +27,8 @@ class CheckArgs(Params):
         metadata={
             "help": 'The rules, as dataset check has them: [{"type": "not_null", "column": "id"}, '
             '{"type": "range", "column": "qty", "min": 0, "level": "warn"}]. No relationship '
-            "rule, as a step sees no other table."
+            "rule, as a step sees no other table.",
+            "bound_keys": BOUND_KEYS,  # a pipeline's text says each rule's kind, never its values
         }
     )
 
