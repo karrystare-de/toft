@@ -2297,7 +2297,7 @@ def start_of(browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
             for name in ("calendar_year", "holidays", "public_days"):
                 ok(mine.dispatch("query.save", name=name, sql="SELECT 1", engine="sqlite"))
         with inline_session("mill", vault=VaultConfig(secret_store=MemorySecrets())) as s:
-            settings = {"host": "db", "service": "erp"}
+            settings = {"host": "db", "service": "erp", "user": "reader"}
             add_profile(s, "erp", "oracle", environment="dev", settings=settings)
             lake = ok(s.dispatch("storage.create", scope="sales", kind="lake"))
             for name in ("holidays", "public_days", "calendar_year"):

@@ -29523,9 +29523,9 @@
             "line": "profile",
             "state": "there",
             "command": "toft --tenant mill vault add",
-            "lacks": "erp (no user or secret yet)",
+            "lacks": "erp (no secret yet)",
             "names": [
-              "erp (oracle, dev, no user or secret yet)"
+              "erp (oracle, dev, no secret yet)"
             ],
             "type": null,
             "total": 1,
@@ -29613,9 +29613,9 @@
             "line": "profile",
             "state": "there",
             "command": "toft --tenant mill vault add",
-            "lacks": "erp (no user or secret yet)",
+            "lacks": "erp (no secret yet)",
             "names": [
-              "erp (oracle, dev, no user or secret yet)"
+              "erp (oracle, dev, no secret yet)"
             ],
             "type": null,
             "total": 1,
@@ -29690,9 +29690,9 @@
             "line": "profile",
             "state": "there",
             "command": "toft --tenant mill vault add",
-            "lacks": "erp (no user yet)",
+            "lacks": null,
             "names": [
-              "erp (oracle, dev, no user yet)"
+              "erp (oracle, dev)"
             ],
             "type": null,
             "total": 1,
@@ -29767,9 +29767,9 @@
             "line": "profile",
             "state": "there",
             "command": "toft --tenant mill vault add",
-            "lacks": "erp (no user yet)",
+            "lacks": null,
             "names": [
-              "erp (oracle, dev, no user yet)"
+              "erp (oracle, dev)"
             ],
             "type": null,
             "total": 1,
