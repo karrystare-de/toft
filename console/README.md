@@ -522,8 +522,9 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   it is about, all of it: a name for one statement is none for another. `typesOn` is for the text of one thing, as a
   title or an edit: it has no next one, and what is typed while it is saved goes on from what was saved. What was done
   is said inside of `send`, with the way there unless the form `goes()` with it. Why it was not done is given to
-  `send` and said by it (`orWhy` for a change that says the rest itself), as the form may be gone by then. A box that asks for its form first
-  calls `useOpener`. `begins.test.ts`, `typedforms.test.ts` and `typedpages.test.ts` hold the forms to it.
+  `send` and said by it (`orWhy` for a change that says the rest itself), as the form may be gone by then. A box that
+  asks for its form first calls `useOpener`. `begins.test.ts`, `typedforms.test.ts` and `typedpages.test.ts` hold the
+  forms to it.
 - **What was typed in a run form and not run is there for who comes back to it** by any way: by level and
   form, in the page's memory only, and never what is typed hidden. On a page of its own by
   `screens/search/left.ts`, over a page by the rule above. A run that ended well drops it.
