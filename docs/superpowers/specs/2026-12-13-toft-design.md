@@ -2251,8 +2251,8 @@ after it.
   has some words) *(ticket 127)*. A failure ran well since when a later run of the same call did.
   What the callers saw is no part of it (`as_seen`), so a pipeline or a query that was mended and run from its page
   counts. In another environment it is another call; a relative path may be another file's; a file that is
-  named by the day (`{date}`) is another one the next day; and a cursor's run is the call of the query that handed it
-  its SQL *(2026-12-29, ticket 99)*. Two calls of which history keeps a value back may be two; a field that was given nothing
+  named by the day (`{date}`) is another one the next day, unless the call has a day of its own; and a cursor's run is
+  the call of the query that handed it its SQL *(2026-12-29, ticket 99)*. Two calls of which history keeps a value back may be two; a field that was given nothing
   (`<0 not recorded>`) keeps nothing back, so a pipeline without variables that went well the next
   day counts as mended *(2026-12-29, ticket 99)*. `runs.show` says of a run that goes on how long it
   usually takes: the middle of the last ten of its operation about the same thing, from the third on,
@@ -9307,9 +9307,10 @@ criteria come from this text and its mockup.
   A form that is opened in two ways is two forms: "Re-run" and "Change and run again" have each what was typed there
   before, and "Start over" what the run had. No sentence over kept words says that they are the run's, the
   preset's or the file's own. Files that the server refuses have their titles, the source and the tags again once
-  they are given again, one by one or together, by a path or picked: the name and the size tell which it is. Those never go by themselves into a form that has other files in it: they wait beside it,
-  until its reader puts them in. What was picked is called by its name of now. A form speaks of something hidden only when something was typed hidden; of what run history does
-  not keep it says that, on a preset's page too. Closing the
+  they are given again, one by one or together, by a path or picked: the name and the size tell which it is. Those
+  never go by themselves into a form that has other files in it: they wait beside it, until its reader puts them in.
+  What was picked is called by its name of now. A form speaks of something hidden only when something was typed
+  hidden; of what run history does not keep it says that, on a preset's page too. Closing the
   browser's file picker leaves the form as it is
   *(2026-12-29, ticket 99, second pass)*.
   A form that changes something shows beside a field what another page or a terminal gave it since.

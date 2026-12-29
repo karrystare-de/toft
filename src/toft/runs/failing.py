@@ -31,7 +31,7 @@ from typing import Any
 
 from toft.core.ages import parse_moment, stamp
 from toft.core.kept import as_seen, holds_back
-from toft.core.params import Params
+from toft.core.params import Params, day_fields
 from toft.dispatch import Dispatcher
 from toft.dispatch.files import names_day
 from toft.dispatch.handler import has_late_params
@@ -258,11 +258,13 @@ class _Asked:
 class _Bad:
     """A run that failed, as far as another one may be the same call. `seen`: the params that say
     what its caller saw (`as_seen`). `is_whole`: history has all that it was asked for; another call
-    may have the same params otherwise."""
+    may have the same params otherwise. `by_day`: its file is named by the day that it began on, as
+    its params say no other."""
 
     run: _Asked
     seen: tuple[str, ...]
     is_whole: bool
+    by_day: bool
 
     def is_done_by(self, good: _Asked) -> bool:
         """Whether `good` did what this one was to do: a re-run of it, or the same call, in the
@@ -272,12 +274,11 @@ class _Bad:
             return False
         if good.rerun_of == bad.id:
             return True
-        given = bad.given(self.seen)
         return (
             self.is_whole
             and (good.asks, good.environment) == (bad.asks, bad.environment)
-            and good.given(self.seen) == given
-            and (not names_day(given) or good.day == bad.day)
+            and good.given(self.seen) == bad.given(self.seen)
+            and (not self.by_day or good.day == bad.day)
         )
 
 
@@ -297,8 +298,10 @@ def _calls(cat: RunCatalog, dispatcher: Dispatcher, ids: Sequence[str]) -> list[
         # of an operation that is no longer there, and of a kit, whose script is not to be loaded
         # for this, the marks in the record say it alone
         cls = classes.get(run.asks, Params)
-        is_whole = not holds_back(cls, json.loads(run.params))
-        return _Bad(run=run, seen=as_seen(cls), is_whole=is_whole)
+        given = json.loads(run.params)
+        by_day = names_day(given) and not any(given.get(day) for day in day_fields(cls).values())
+        is_whole = not holds_back(cls, given)
+        return _Bad(run=run, seen=as_seen(cls), is_whole=is_whole, by_day=by_day)
 
     return [call(run) for run in runs]
 

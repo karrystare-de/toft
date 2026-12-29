@@ -287,6 +287,8 @@ class Shown(Params):
     seen: int | None = field(default=None, metadata={"as_seen": True})
     id: str | None = field(default=None, metadata={"as_seen": True})
     to_name: str | None = None
+    since: str | None = field(default=None, metadata={"day_words": "today"})
+    today: str | None = None
     file: OutsidePath | None = field(default=None, metadata={"outside": Outside()})
 
 
@@ -332,6 +334,14 @@ def test_a_file_that_is_named_by_the_day_makes_another_day_s_call_another_one(pa
     days = tuple(stamp(noon - timedelta(days=n)) for n in (2, 1))
     assert not pair(call, call, started_at=days)
     assert pair(call, call, started_at=(days[0], stamp(noon - timedelta(days=2, hours=-3))))
+
+
+def test_a_call_that_has_a_day_of_its_own_names_its_file_by_that_whenever_it_runs(pair):
+    """One for a day that was missed, say, which fails and is run for that day again."""
+    day = {"to_name": "orders_{date}.csv", "since": "@yesterday", "today": "2026-12-01"}
+    days = (ago(days=2), ago(days=1))
+    assert pair(day, day, started_at=days)
+    assert not pair(day, {**day, "today": "2026-12-02"}, started_at=days)
 
 
 def test_a_file_whose_name_has_no_day_makes_the_same_call_the_next_day(pair):
