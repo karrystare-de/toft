@@ -171,6 +171,17 @@ def test_a_line_s_words_are_read_as_bash_reads_them(line, words):
     assert read_line(line, BREAKS).words == words
 
 
+@pytest.mark.parametrize(
+    ("line", "takes"),
+    [("toft x Fix", True), ("toft x 'Fix: a", True), ("toft x ", True), ("toft x Fix:\\ a", False)],
+)
+def test_an_id_takes_the_place_of_the_start_of_a_title_where_bash_did_not_cut_it(line, takes):
+    from toft.cli.bash_line import read_line
+
+    typed = read_line(line, BREAKS)
+    assert typed.takes("01AB") is takes and typed.takes("Fix: a, and more")
+
+
 @pytest.mark.parametrize("name", POWERSHELLS)
 def test_a_name_that_tab_wrote_in_powershell_is_one_word(name, tmp_path, monkeypatch):
     """Every name after nothing is typed, and one after its first letters, or a quote and those."""
