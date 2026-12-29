@@ -8,6 +8,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { KEPT, type Sent } from '../../forms'
+import { useOpener } from '../../keys'
 import { labelOf, pageIn } from '../../levels'
 import { changed, tellNotDone } from '../../notices'
 import { visible } from '../../text'
@@ -21,6 +22,7 @@ import { KINDS, MADE_WITH, placeOf } from './words'
 
 const props = defineProps<{ level: string }>()
 const emit = defineEmits<{ made: []; cancel: [] }>()
+useOpener()
 const router = useRouter()
 const form = shallowRef<Form | null>(null)
 const errors = shallowRef<Issue[]>([])
@@ -91,14 +93,14 @@ async function starts(id: string, _: unknown, one: Sent): Promise<Goes> {
   const why = failureIn(now)
   if (why) return { came: false, after: () => { refuse(one, now.errors?.length ? now.errors : [why], why, 'No project was made') } }
   const name = String(now.report?.name ?? '')
-  const isWaited = one.isHere()
+  const [isHere, goes] = [one.isHere(), one.goes()]
   return { came: true, async after() {
     over()
-    if (isWaited) going.value = false
+    if (isHere) going.value = false
     emit('made')
     const open = () => router.push(pageIn(level, 'projects', name))
-    changed(`Made the project ${name} (storage.create).`, takenBack(now), { act: isWaited ? undefined : { label: 'Open it', run: open }, warnings: now.warnings })
-    if (isWaited) await open()
+    changed(`Made the project ${name} (storage.create).`, takenBack(now), { act: goes ? undefined : { label: 'Open it', run: open }, warnings: now.warnings })
+    if (goes) await open()
   } }
 }
 /** Why it was not made: in the form that waited for it, else in a notice. */

@@ -7,6 +7,7 @@ import { Failure, get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import { useOpener } from '../../keys'
 import { usePoll } from '../../poll'
 import { number, visible } from '../../text'
 import type { Values } from '../search/form'
@@ -32,6 +33,7 @@ const props = defineProps<{
   going: boolean
 }>()
 const emit = defineEmits<{ started: [id: string, rev: number]; cancel: [] }>()
+useOpener()
 const SOON = 5000 // ms, until it is asked again for what could not be read
 const opened = props.pipeline
 const { id, name, latest: was } = opened

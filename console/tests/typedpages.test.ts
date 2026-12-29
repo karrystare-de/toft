@@ -1,5 +1,6 @@
 // The one rule for what is typed (`src/forms.ts`), on the pages themselves: `typedforms.test.ts` has the rule.
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { keptNow } from '../src/keptforms'
 import { unsavedNow } from '../src/unsaved'
 import { SAMPLES } from './addresses'
 import { formOf, madeOf, REAL } from './answers'
@@ -86,6 +87,27 @@ describe('an operation’s form over a page', () => {
     await later(8000)
     expect([names(page), page.all('dialog').length, asks()]).toEqual([['orders', 'returns'], 0, false])
   })
+  it('begins the next one with the key that opened it, though the box asks for its form first', async () => {
+    const page = await scopes({ ms: 1000 })
+    await page.press('Escape')
+    const form = `${LEVEL}/commands/storage.create`
+    const its = page.answers[form]
+    page.answers[form] = async () => { await new Promise((ok) => setTimeout(ok, 300)); return its }
+    await page.press('Alt+N')
+    await later(400)
+    await page.fill('scope', 'first')
+    await page.press('Ctrl+Enter')
+    await later(100)
+    expect(inBox(page)).toEqual(['first'])
+    await page.press('Alt+N')
+    expect(inBox(page)).toEqual([])
+    await page.press('Alt+N') // nothing is on its way of this one: the key does nothing
+    await page.fill('scope', 'second')
+    await page.press('Alt+N')
+    expect(inBox(page)).toEqual(['second'])
+    await later(8000)
+    expect([names(page), inBox(page)]).toEqual([['first'], ['second']])
+  })
   it('has both when the first is refused while the second is typed', async () => {
     const page = await scopes({ ms: 600, errors: [{ code: 'SCOPE_EXISTS', message: 'there is a scope orders', hint: 'Pick another name.', field: 'scope' }] })
     await page.fill('scope', 'orders')
@@ -99,6 +121,108 @@ describe('an operation’s form over a page', () => {
     await page.click(page.the('dialog button', 'Put it in the form'))
     expect(inBox(page)).toEqual(['orders'])
     expect(page.the('dialog', '').textContent).toContain('“returns”')
+  })
+})
+
+describe('what is typed hidden in a real form', () => {
+  const SECRET = 'S3CRET-of-mine'
+  const secrets = (page: ShownPage) => page.all<HTMLInputElement>('dialog input[type=password]')
+  async function hides(page: ShownPage): Promise<void> {
+    for (const one of secrets(page)) {
+      one.value = SECRET
+      one.dispatchEvent(new Event('input', { bubbles: true }))
+      await settled()
+    }
+  }
+  const form = (page: ShownPage) => page.the('dialog', '').textContent
+
+  it.each([['a new profile', 'vault', 'Add a profile'], ['a profile that is changed', 'vault/partner', 'Edit']])('of %s is kept nowhere, and what is typed beside it is', async (_, at, opens) => {
+    const page = await open(`/l/acme/${at}`, { ...SAMPLES[at === 'vault' ? 'vault' : 'vault/:profile']?.answers })
+    const begin = async () => { await page.click(page.the('main button', opens)); await settled() }
+    await begin()
+    if (at === 'vault') await page.fill('platform', 'postgres')
+    await page.fill('host', 'db.mine.test')
+    await hides(page)
+    await page.press('Escape')
+    expect(notice(page)).toMatch(/is kept, but for what is typed hidden, and not saved/)
+    expect([keptNow().includes('db.mine.test'), keptNow().includes(SECRET)]).toEqual([true, false])
+    await begin()
+    expect([inBox(page).includes('db.mine.test'), secrets(page).map(({ value }) => value)]).toEqual([true, ['']])
+    expect(form(page)).toContain('Filled in as you left it, but for what is typed hidden: type that again.')
+  })
+  it('of an operation is kept nowhere, nor is what run history has not: the form asks for it again', async () => {
+    const page = await scopes()
+    page.answers[`${LEVEL}/commands/storage.create`] = { ...formOf('storage.create'), dry_run: false, fields: formOf('storage.create').fields.map((one) => (one.name === 'scope' ? one : { ...one, secret: one.kind === 'text' })) }
+    await page.press('Escape')
+    await again(page)
+    await page.fill('scope', 'orders')
+    await page.click(page.the('dialog button', 'Options'))
+    expect(secrets(page).length).toBeGreaterThan(0)
+    await hides(page)
+    await page.press('Escape')
+    expect([keptNow().includes('orders'), keptNow().includes(SECRET)]).toEqual([true, false])
+    await again(page)
+    expect(inBox(page)).toEqual(['orders'])
+    expect(form(page)).toContain('but for what is typed hidden: type that again')
+  })
+  it('and a param that run history does not keep is as one that is hidden', async () => {
+    const [run, rerun] = [REAL.run.succeeded, madeOf('asks')]
+    const [name] = rerun.again.map(({ field }) => field) as [string]
+    const page = await open('/l/acme/runs/01', { [`${LEVEL}/runs/01`]: { ...run, run_id: '01' }, [`${LEVEL}/runs/01/rerun`]: rerun })
+    await page.click(page.button('Change and run again'))
+    await page.fill(name, SECRET)
+    await page.press('Escape')
+    expect([notice(page), keptNow()]).toEqual([expect.stringMatching(/What you typed hidden for .* is not kept/), '[]'])
+  })
+  it('is typed in no field but the one that says so to its form', () => {
+    const all = import.meta.glob<string>('../src/**/*.vue', { query: '?raw', import: 'default', eager: true })
+    expect(Object.entries(all).filter(([, text]) => /['"]password['"]/.test(text)).map(([path]) => path)).toEqual(['../src/screens/search/HiddenInput.vue'])
+  })
+})
+
+describe('what was made', () => {
+  const NEW = `POST ${LEVEL}/documents/new`
+  it('is said, with its Undo and the way there, also when a refused one waits beside it', async () => {
+    let asked = 0
+    const page = await open('/l/acme/knowledge', { ...SAMPLES.knowledge?.answers, [NEW]: async ({ body }: { body: unknown }) => {
+      const { title } = body as { title: string }
+      await new Promise((ok) => setTimeout(ok, 500))
+      return (asked += 1) === 1 ? refused(409, 'TITLE_TAKEN', 'a document has that title', 'Pick another.') : { ...REAL.documents.made, id: `D${asked}`, title, ...undoneBy() }
+    } })
+    await page.press('Alt+N')
+    await page.fill('Title', 'First')
+    await page.press('Ctrl+Enter')
+    await page.fill('Title', 'Second')
+    await later(600)
+    await page.press('Ctrl+Enter')
+    await later(600)
+    expect(inBox(page)).toEqual(['First']) // the refused one, in the form again
+    expect(notice(page)).toContain('Made “Second” (docs.new).')
+    expect(page.all('.notice button').map(({ textContent }) => textContent)).toEqual([expect.stringContaining('Open it'), expect.stringContaining('Undo'), expect.stringContaining('Hide')])
+  })
+})
+
+describe('the title of one thing', () => {
+  const slow = (answer: object) => async () => { await new Promise((ok) => setTimeout(ok, 500)); return { ...answer, ...undoneBy() } }
+  const RENAMES: [of: string, screen: string, path: string, answer: object, field: string][] = [
+    ['a document', 'documents/:id', 'rename', {}, 'Its title'],
+    ['a task', 'tasks/:id', 'update', { title: 'sales' }, 'Title'],
+    ['a file', 'library/:id', 'rename', {}, 'Title'],
+  ]
+  it.each(RENAMES)('of %s: a letter after Enter goes on in it', async (_, screen, path, answer, field) => {
+    const sample = SAMPLES[screen]
+    const at = (sample?.at ?? '').split('?')[0]?.replace('queries/', 'query/') ?? ''
+    const page = await open(`/l/acme/${sample?.at ?? ''}`, { ...sample?.answers, [`POST ${LEVEL}/${at}/${path}`]: slow(answer) })
+    await page.press('F2')
+    await later(100)
+    await page.fill(field, 'sales')
+    await page.press('Enter')
+    const its = document.activeElement as HTMLInputElement
+    expect([its.value, its.selectionStart === its.selectionEnd]).toEqual(['sales', true]) // nothing is picked for the next letter to replace
+    await page.fill(field, 'sales!')
+    await later(600)
+    expect([(document.activeElement as HTMLInputElement).value, page.of(`/${at}/${path}`, 'POST')]).toEqual(['sales!', [expect.anything()]])
+    expect(notice(page)).toMatch(/sales/)
   })
 })
 

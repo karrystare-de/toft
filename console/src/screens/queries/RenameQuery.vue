@@ -14,9 +14,9 @@ import { visible } from '../../text'
 import type { Told } from '../../undos'
 import { useUses } from '../pipelines/uses'
 
-const props = defineProps<{ level: string; id: string; name: string; live: boolean; /** Says so, and goes on to its new name. */ done: (name: string, answer: Told) => void }>()
+const props = defineProps<{ level: string; id: string; name: string; live: boolean; /** Says so, and goes on to its new name; `isTypedOn`: with this form. */ done: (name: string, answer: Told, isTypedOn: boolean) => void }>()
 const emit = defineEmits<{ cancel: [] }>()
-const form = useForm({ level: props.level, form: 'query.rename', of: props.id, name: `another name for ${visible(props.name)}`, begins: () => ({ name: props.name }), close: () => { emit('cancel') } })
+const form = useForm({ level: props.level, form: 'query.rename', of: props.id, name: `another name for ${visible(props.name)}`, begins: () => ({ name: props.name }), typesOn: true, close: () => { emit('cancel') } })
 const { now } = form
 const { uses, failure: noUses } = useUses(props.level, { query: props.name })
 /** Nobody renames it before they could see which pipelines use it, or that this is not known. */
@@ -25,8 +25,9 @@ const wait = computed(() => (uses.value || noUses.value ? null : 'Looking for th
 function rename(): void {
   const [to, { level, name, done }] = [now.name.trim(), props]
   if (!to || to === name) return
-  void form.send(async () => {
-    done(to, await post<Told>(inLevel(level, 'query', name, 'rename'), { to }))
+  void form.send(async ({ isHere, goes }) => {
+    const answer = await post<Told>(inLevel(level, 'query', name, 'rename'), { to })
+    done(to, answer, isHere() && !goes())
     return true
   }, { what: visible(name), done: 'renamed' })
 }

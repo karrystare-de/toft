@@ -39,6 +39,7 @@ import { useUses } from '../pipelines/uses'
 import MadeFrom from '../use/MadeFrom.vue'
 import UseHere from '../use/UseHere.vue'
 import type { Sent as Bind } from './binds'
+import { goOnNaming, isNaming } from './carried'
 import { givenOf, namesGiven, pickedOf } from './given'
 import { type Edit, editOf, type Keeper, type Left } from './keeper'
 import { NO_SUCH, useLastColumns } from './lastcolumns'
@@ -236,18 +237,19 @@ const saveOver = (over?: number) => alone(async () => {
   }
 })
 
-const renaming = ref(false)
+const renaming = ref(isNaming(props.level, props.name))
 const renameButton = useTemplateRef('renameButton')
 watch(renaming, (open) => { if (!open) void nextTick(() => renameButton.value?.focus()) })
-function renamed(name: string, answer: Told): void {
+async function renamed(name: string, answer: Told, isTypedOn: boolean): Promise<void> {
   const [was, level] = [props.name, props.level]
   const at = (which: string) => pageIn(level, 'queries', which)
   const follow = (old: string, next: string) => (router.currentRoute.value.path === at(old) ? router.replace(at(next)) : undefined)
+  if (isTypedOn) goOnNaming(level, name)
+  await follow(was, name) // first: the form that goes with this page has a word of its own to say
   changed(`Renamed ${was} to ${name}`, takenBack(answer, undefined, async (undo) => {
     await undo()
     await follow(name, was)
   }))
-  void follow(was, name)
 }
 
 // -- its rows ---------------------------------------------------------------------------------

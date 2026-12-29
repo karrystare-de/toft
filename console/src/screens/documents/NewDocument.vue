@@ -33,23 +33,16 @@ const initiatives = useTaking(() => props.level)
 async function make(): Promise<void> {
   const [{ level }, { kind }, title] = [props, now, now.title.trim()]
   const into = initiatives.value.find(({ id }) => id === now.initiative)
-  let say: (isOpen: boolean) => void = () => undefined
   let page = ''
-  const isWaited = await form.send(async ({ isHere }: Sent) => {
+  const isWaited = await form.send(async ({ goes }: Sent) => {
     const made = await post<{ id: string; title: string } & Told>(inLevel(level, 'documents', 'new'), { title, kind, ...(into ? { initiative: into.id } : {}) })
     const { id, title: called } = made
     madeNow(id)
     page = openIn(level, { id, type: 'document', kind })
-    say = (isOpen) => {
-      changed(`Made “${called}”${into ? `, in “${into.name}”` : ''} (docs.new).`, unmake(made, level, id), isOpen ? {} : { act: { label: 'Open it', run: () => router.push(page) } })
-    }
-    if (!isHere()) say(false)
+    changed(`Made “${called}”${into ? `, in “${into.name}”` : ''} (docs.new).`, unmake(made, level, id), goes() ? {} : { act: { label: 'Open it', run: () => router.push(page) } })
     return true
   }, { what: `“${visible(title)}”`, done: 'made' })
-  if (isWaited) {
-    await router.push(page)
-    say(true)
-  }
+  if (isWaited) await router.push(page)
 }
 const cannot = computed(() => (form.going ? 'It is being made' : now.title.trim() ? null : 'Give it a title first'))
 </script>

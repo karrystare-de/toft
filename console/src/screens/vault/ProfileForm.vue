@@ -140,6 +140,7 @@ async function send(what: Record<string, unknown>): Promise<void> {
     return true
   }, { what: one ? called : visible(typed.name.trim()), done: one ? 'changed' : 'added' })
   if (isWaited && said) props.kept(said, !one)
+  else if (one && said) void props.look?.() // it was typed on: the page says what was saved
 }
 
 // -- as a command -----------------------------------------------------------------------------

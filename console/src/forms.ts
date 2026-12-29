@@ -19,6 +19,9 @@ import { notice, tell, tellNotDone } from './notices'
 export interface Sent {
   /** Whether the form still shows it: neither left, nor gone on to the next one. */
   isHere: () => boolean
+  /** Whether the form goes with it once it is done, and its reader may be taken to what was made: it is here,
+   * and nothing else is to show in its place. Else what says that it was done has the way there. */
+  goes: () => boolean
   /** Once it is answered, where what was typed is when it was not done. */
   where?: 'here' | 'kept' | 'gone'
 }
@@ -39,8 +42,10 @@ interface Sending<Typed> {
   /** What was sent and refused, while the form shows it no more. Whether it shows it again, or it is there for
    * who opens it. */
   back: (typed: Typed, why: Failure | null) => 'here' | 'kept' | 'gone'
-  /** `sent` was done, and shows here: the form can go. Whether it went. */
-  done: (sent: Typed) => boolean
+  /** Whether the form stays once what shows here is done: it was typed on, or a refused one waits beside it. */
+  stays: () => boolean
+  /** `sent` was done, and shows here: the form goes, or shows what it stays for. */
+  done: (sent: Typed) => void
   /** It was done, and the form shows it no more. */
   saved?: (sent: Typed) => void
   /** Typed on while it is sent, as the text of one thing is: there is no next one to begin. */
@@ -51,7 +56,7 @@ interface Sending<Typed> {
 const TEXT = 'input:not([type=checkbox], [type=radio], [type=file], [hidden]), textarea'
 
 /** How a form is sent (above). */
-export function useSending<Typed>({ typed, empty, since, back, done, saved, typesOn, first }: Sending<Typed>) {
+export function useSending<Typed>({ typed, empty, since, back, stays, done, saved, typesOn, first }: Sending<Typed>) {
   const going = shallowRef<symbol | null>(null)
   const refused = shallowRef<Failure | null>(null)
   const inTurn = useInTurn()
@@ -103,7 +108,7 @@ export function useSending<Typed>({ typed, empty, since, back, done, saved, type
 
   /** Send what is typed by `work`, which may throw why it was not done. One that is sent after another waits
    * for it. True once it is done and the form went with it: its reader waited, and may be taken to what was made.
-   * What was done is for `work` to say, as a form that stays gives no true. */
+   * What was done is for `work` to say: a form that stays gives no true. */
   async function send(work: (one: Sent) => Promise<Came>, { what, done: did, not }: NotDone): Promise<boolean> {
     if (going.value) return false
     const [one, sent, at] = [Symbol(), typed(), document.activeElement]
@@ -111,13 +116,17 @@ export function useSending<Typed>({ typed, empty, since, back, done, saved, type
     refused.value = null
     const picked = at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement ? [at.selectionStart, at.selectionEnd] as const : null
     const isHere = () => !left && going.value === one
-    const told: Sent = { isHere }
+    const told: Sent = { isHere, goes: () => isHere() && !stays() }
     const field = toNext()
     const came = await inTurn(() => work(told)).catch(failureOf)
     const why = typeof came === 'boolean' ? null : came
     if (isHere()) {
       going.value = null
-      if (came === true) return done(sent)
+      if (came === true) {
+        const goes = !stays()
+        done(sent)
+        return goes
+      }
       refused.value = why
       told.where = 'here'
       await nextTick()
@@ -228,6 +237,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
     // one that is typed on is in the store with that
     has: (one) => (typesOn ? Object.keys(store.now()).length > 0 : !between({ ...one.was, ...store.now() }, one.now).length),
   })
+  const isTypedOn = () => !!typesOn && !!sent && between(now, sent).length > 0
   const isOnItsWay = () => !!going.value && !!sent && !between(now, sent).length
   function isHid(): Hid {
     const typed = hidden().filter(isTouched)
@@ -288,21 +298,15 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
     },
     back: ({ one }, why) => (one ? place.back({ ...one, why }) : 'gone'),
     saved: (one) => { place.done(one, (its, had) => between(its, had).length > 0) },
+    stays: () => isTypedOn() || place.all.value.length > 0,
     done(one) {
-      if (typesOn && !isSame(now, sent)) {
-        saved(one)
-        return false
-      }
+      if (isTypedOn()) return saved(one)
       const next = place.take() // refused while this one was typed
-      if (next) {
-        put(next)
-        return false
-      }
+      if (next) return put(next)
       if (!store) put(null)
       store?.sent?.()
       isOver = true
       close()
-      return true
     },
     typesOn,
     first,
@@ -365,6 +369,7 @@ export function useDrafted<T extends object>({ level, form, text, type, typesOn,
   })
   let id = Symbol(form)
   let sent: T | null = null
+  const isTypedOn = () => !!typesOn && !!text() && !isSame(text(), sent)
   const kept = (its: T): Kept<T> => ({ id, now: copy(its), was: {}, why: sending.refused.value, hid: null })
   const sending = useSending<Kept<T> | null>({
     typed() {
@@ -381,13 +386,12 @@ export function useDrafted<T extends object>({ level, form, text, type, typesOn,
       return other.length ? () => { type(copy(Object.fromEntries(other) as T)) } : null
     },
     back: (one, why) => (one ? place.back({ ...one, why }) : 'gone'),
+    stays: () => isTypedOn() || place.all.value.length > 0,
     done() {
-      const its = text()
-      if (typesOn && its && !isSame(its, sent)) return false
       const [next] = place.all.value
+      if (isTypedOn()) return
       if (next) takeUp(next)
       else close()
-      return !next
     },
     typesOn, first,
   })

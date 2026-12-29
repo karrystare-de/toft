@@ -13,7 +13,7 @@ import type { Editor } from '../editor/editor'
 import { openWhenLoaded, UNTAKEN } from '../editor/load'
 import type { Known, ProfileTable } from '../editor/names'
 import { COLOURED_MAX } from '../editor/tokens'
-import { useKey, usePartKeys } from '../keys'
+import { goesOnIn, useKey, usePartKeys } from '../keys'
 import { isTextAwaited, toText } from '../letters'
 import { number, visible } from '../text'
 import ErrorBox from './ErrorBox.vue'
@@ -53,7 +53,13 @@ onMounted(async () => {
     editor = await openWhenLoaded(() => box.value && {
       box: box.value, text: text.value, name: props.label, language: 'sql', engine: props.engine, readOnly: props.readOnly,
       chooses: props.runs ? choose : undefined, wants(table, asked) { emit('wants', table, asked) },
-      typed() { if (editor) text.value = editor.text() }, untaken(is) { missed.value = is },
+      typed({ changes }) {
+        if (!editor) return
+        let put = ''
+        changes.iterChanges((_from, _to, _start, _end, its) => { put += its.toString() })
+        text.value = goesOnIn(box.value) ? put : editor.text()
+      },
+      untaken(is) { missed.value = is },
     })
     open.value = !!editor
     if (props.known) editor?.names(props.known)

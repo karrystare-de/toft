@@ -393,9 +393,16 @@ function goesOn(event: KeyboardEvent): boolean {
  * an input method. The browser changes what is there after this, so that is the next one's. */
 function changes(event: Event): void {
   const at = event.target
-  if (!(at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement)) return // an editor changes its text itself
+  if (!(at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement)) return // an editor says so itself (`goesOnIn`)
   if (at instanceof HTMLInputElement && (event as InputEvent).inputType === 'insertLineBreak') return // Enter, which puts nothing in it
   goers.findLast(({ isGoing, has }) => isGoing() && has(at))?.begin(at)
+}
+
+/** The text of the editor `at` was changed. Whether the next one began with that, and has only what was put in. */
+export function goesOnIn(at: HTMLElement | null): boolean {
+  const one = goers.findLast(({ isGoing, has }) => isGoing() && has(at))
+  one?.begin(at ?? undefined)
+  return !!one
 }
 
 // -- a letter after a key, as after G

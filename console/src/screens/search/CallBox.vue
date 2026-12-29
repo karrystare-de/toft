@@ -16,6 +16,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import { type Draft, savedUndo, type Saving, type Typing } from '../../drafts'
 import { focusIfLost } from '../../focus'
 import { KEPT, type Sent } from '../../forms'
+import { useOpener } from '../../keys'
 import { pageIn } from '../../levels'
 import { changed, tell, tellFailure } from '../../notices'
 import { visible } from '../../text'
@@ -58,6 +59,7 @@ const props = defineProps<{
 }>()
 /** `begun`: a call was started. `done`: the box can go, whether one was or not. */
 const emit = defineEmits<{ begun: []; done: [] }>()
+useOpener()
 const router = useRouter()
 const form = shallowRef<Form | null>(null)
 const typed = shallowRef<Record<string, unknown>>({ ...props.filled })

@@ -19,7 +19,7 @@ const props = defineProps<{
 const emit = defineEmits<{ cancel: []; typed: [] }>()
 useOwnKeys()
 const form = useForm({
-  level: props.level, form: `library ${props.does}`, of: props.of, name: `another title for “${visible(props.begin)}”`, begins: () => ({ title: props.begin }), close: () => { emit('cancel') },
+  level: props.level, form: 'library.title', of: props.of, typesOn: true, name: `another title for “${visible(props.begin)}”`, begins: () => ({ title: props.begin }), close: () => { emit('cancel') },
 })
 const { now } = form
 const id = useId()

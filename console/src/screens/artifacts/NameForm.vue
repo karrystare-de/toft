@@ -23,6 +23,8 @@ const props = defineProps<{
   begin?: string
   /** Whether it may stay empty. */
   optional?: boolean
+  /** It is the title of one thing: what is typed while it is saved goes on in it. */
+  typesOn?: boolean
   /** Does what it is for, and says so: whether it was done. The form goes then. `began`: what it said as its
    * reader began to type. */
   save: (text: string, began: string) => Promise<boolean>

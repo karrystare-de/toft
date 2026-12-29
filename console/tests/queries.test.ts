@@ -861,6 +861,20 @@ it('a query is renamed, and Undo gives it its name back', async () => {
   expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
   expect(window.location.pathname).toBe('/l/acme/queries/orders')
 })
+it('a letter after Enter goes on in the new name of a query, also on its page under the one it got', async () => {
+  const slow = async () => { await new Promise((ok) => setTimeout(ok, 500)); return { name: 'sales', ...undoneBy() } }
+  const { query, ...rest } = said.query.orders
+  const page = await edit({ [`POST ${ONE}/rename`]: slow, [`${AT}/query/sales`]: { ...rest, query: { ...query, name: 'sales' } } })
+  await page.press('F2')
+  await page.fill('The new name', 'sales')
+  await page.press('Enter')
+  await page.fill('The new name', 'sales_all')
+  await later(600)
+  const its = page.the('dialog input', '') as HTMLInputElement
+  expect([window.location.pathname, its.value, document.activeElement === its]).toEqual(['/l/acme/queries/sales', 'sales_all', true])
+  expect(page.the('dialog', '').textContent).toContain('Rename sales')
+  expect(page.the('.notice', '').textContent).toContain('Renamed orders to sales')
+})
 it('a query says which pipelines run it, and again before it is renamed', async () => {
   const uses = { pipelines: [{ id: 'P', name: 'daily', reads: ['db'], writes: [], through: [] }], may: [], contracts: [], said: ['One pipeline uses it: `daily` runs it in step db.'] }
   const page = await edit({ [`${AT}/pipelines/uses`]: uses, [`POST ${ONE}/rename`]: () => ({ name: 'sales' }) })

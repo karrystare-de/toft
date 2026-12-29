@@ -6,6 +6,7 @@ import { get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import { useOpener } from '../../keys'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import RunBox from '../pipelines/RunBox.vue'
@@ -19,6 +20,7 @@ const props = defineProps<{
   going: boolean
 }>()
 const emit = defineEmits<{ started: [id: string]; cancel: [] }>()
+useOpener()
 const starts = (id: string) => { emit('started', id); return { came: true } }
 const pipeline = shallowRef<Pipeline | null>(null)
 const form = shallowRef<Made | null>(null)

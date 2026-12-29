@@ -9,6 +9,7 @@ import { failureOf, get, inLevel, post } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import ValueTable from '../../components/ValueTable.vue'
+import { useOpener } from '../../keys'
 import { tellFailure } from '../../notices'
 import { visible } from '../../text'
 import { type Begun, isDry, type Made, type Problem } from '../search/form'
@@ -25,6 +26,7 @@ const props = defineProps<{
   takes?: (startedId: string) => void
 }>()
 const emit = defineEmits<{ done: [] }>()
+useOpener()
 const router = useRouter()
 const at = ['runs', props.runId, 'rerun']
 const once = onceFor(props.level, props.runId)

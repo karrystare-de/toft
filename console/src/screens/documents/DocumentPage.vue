@@ -194,7 +194,7 @@ const size = computed(() => {
       <div class="row" data-del>
         <div class="row grow">
           <LevelDot :personal="personal || level === 'personal'" said />
-          <NameForm v-if="renaming" :level="level" form="docs.rename" :of="document.id" :called="`another title for “${visible(title)}”`" label="Its title" does="Rename" :begin="title" :save="acts.rename" @cancel="renamed" />
+          <NameForm v-if="renaming" :level="level" form="docs.rename" types-on :of="document.id" :called="`another title for “${visible(title)}”`" label="Its title" does="Rename" :begin="title" :save="acts.rename" @cancel="renamed" />
           <h1 v-else>{{ visible(title) }}</h1>
           <StatusPill v-if="document.status !== 'active'" :status="document.status" />
         </div>

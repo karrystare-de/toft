@@ -28,7 +28,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ cancel: [] }>()
 const form = useForm({
-  level: props.level, form: 'runs.preset_save', of: 'run_id' in props.from ? props.from.run_id : props.operation, name: `a preset of ${visible(props.operation)}`,
+  level: props.level, form: 'runs.preset_save', of: JSON.stringify(props.from), name: `a preset of ${visible(props.operation)}`,
   begins: () => ({ name: props.called, description: '' }), close: () => { emit('cancel') },
 })
 const { now } = form

@@ -25,7 +25,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: [] }>()
 const router = useRouter()
-const form = useForm({ level: props.level, form: 'scratch.save', of: props.called, name: `a query of ${props.called}`, begins: () => ({ name: '', about: '' }), close: () => { emit('close') } })
+const form = useForm({ level: props.level, form: 'scratch.save', of: props.sql, name: `a query of ${props.called}`, begins: () => ({ name: '', about: '' }), close: () => { emit('close') } })
 const { now } = form
 const why = computed(() => (form.going ? 'It is being saved' : now.name.trim() ? null : 'It needs a name'))
 
