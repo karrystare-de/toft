@@ -115,8 +115,19 @@ def test_toolkit_ci_runs_only_for_toolkit_changes():
     assert [*scope.TOOLKIT_ONLY, SCOPE_SCRIPT] == expected
 
 
-PROBES = [
+# What runs both: the script, and a document about the toolkit, whose links and commands the main
+# CI's tests read. A kit's own is generated, and the toolkit's CI looks at it.
+BOTH = [
+    SCOPE_SCRIPT,
     "toolkit/README.md",
+    "toolkit/template/README.md",
+    "toolkit/tools/README.md",
+    "toolkit/utils/README.md",
+]
+PROBES = [
+    *BOTH,
+    "toolkit/tools/demo/README.md",
+    "toolkit/utils/gizmo/README.md",
     "toolkit/src/toft_kit/cli.py",
     "toolkit/tools/demo/demo.py",
     "toolkit/utils/gizmo/gizmo.py",
@@ -126,7 +137,6 @@ PROBES = [
     ".github/workflows/toolkit.yml",
     ".github/workflows/toolkit-live.yml",
     ".github/workflows/ci.yml",
-    SCOPE_SCRIPT,
     "src/toft/cli.py",
     "toolkitx/a.py",
     "AGENTS.md",
@@ -143,8 +153,7 @@ def test_the_three_definitions_of_toolkit_only_agree(path):
         assert toolkit_ci, "the main CI skips it, so the toolkit's CI must run"
     if live_ci:
         assert toolkit_ci, "what the live runs start for, the toolkit's tests check too"
-    if toolkit_ci and not scope.is_toolkit_only(path):
-        assert path == SCOPE_SCRIPT
+    assert (toolkit_ci and not scope.is_toolkit_only(path)) == (path in BOTH)
 
 
 @pytest.mark.parametrize("path", [TOOLKIT_YML, LIVE_YML, CI_YML])

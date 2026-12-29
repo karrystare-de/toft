@@ -193,8 +193,9 @@ QoL as a finding.**
 - **What CI runs is not run again locally.** While you work, run the test you are writing and
   the tests of the code you are changing: their file, or the module's or plugin's folder. When a
   step is done, commit, push and go on: CI runs the full suite on Linux and Windows on
-  every pull request, except one that changes only the toolkit, which the toolkit's workflow
-  tests. Read its result before the next commit, and fix there what it found.
+  every pull request, except one that changes only the toolkit, and no document but a kit's own,
+  which the toolkit's workflow tests. Read its result before the next commit, and fix there what it
+  found.
 - **After the merge, look at main's run.** macOS runs after each merge to main, and on a pull
   request with the label `macos` (`gh pr edit N --add-label macos`). Give the label to a change of
   what macOS does its own way: processes and signals, paths and file names, locks, the clipboard,
