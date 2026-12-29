@@ -41,7 +41,7 @@ def requests(monkeypatch: pytest.MonkeyPatch) -> list[weakref.ref[RequestHandler
         ("GET", "/api/worked", None, 405),
         ("GET", f"{DOCUMENT}/rename", None, 405),
         ("POST", "/", b"{}", 405),
-        # refused before a body is read: the connection closes then, and one still on its way resets it
+        # refused before a body is read: one still on its way would reset the connection
         ("PUT", "/api/start", None, 405),
         ("POST", f"{DOCUMENT}/rename", b"no json", 400),
         ("POST", f"{DOCUMENT}/rename", b"[]", 400),
