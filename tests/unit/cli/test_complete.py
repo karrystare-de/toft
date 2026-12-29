@@ -200,6 +200,26 @@ def test_what_a_call_changes_is_offered_from_the_level_s_own_alone():
     assert finder(rows).names("note") == ["one", "personal:two"]
 
 
+def test_powershell_alone_is_told_what_an_id_is_of_and_bash_gets_one_where_it_fits(
+    run, monkeypatch
+):
+    """zsh and bash take a line for a name, whatever stands in it."""
+    found = {"01AB": "Fix: a, and more", "Fix: b": ""}
+    cli = sys.modules["toft.cli.main"]  # `toft.cli.main` is the function
+    monkeypatch.setattr(cli, "complete", lambda words, ops, specs: found)
+
+    def offered(*words: str) -> list[str]:
+        return run("_complete", *words)[1].splitlines()
+
+    assert offered("docs", "restore", "Fix") == ["01AB", "Fix: b"]
+    assert offered("--escaped", "docs", "restore", "Fix") == ["01AB\tFix: a, and more", "Fix: b"]
+    whole, cut = (
+        offered("--bash", f"toft docs restore {typed}", BREAKS) for typed in ("Fix", "Fix:\\ ")
+    )
+    assert whole[0].startswith("01AB") and len(whole) == 2
+    assert len(cut) == 1 and "01AB" not in cut[0]
+
+
 def test_an_id_that_tab_offers_has_beside_it_what_it_is_of():
     rows = [{"name": "01AB", "of": "docs.save"}, {"name": "01AA", "of": "docs.new"}]
     assert finder(rows, beside="of").at_tab("note") == {"01AA": "docs.new", "01AB": "docs.save"}
