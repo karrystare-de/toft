@@ -1,7 +1,8 @@
 """Bringing a project made before the template had a part up to it (`storage.project_update`),
 and the parts each project lacks, which `storage.doctor` lists (`template_gaps`).
 
-It adds only what is missing, and never changes a line the project has: a table or key is
+It adds only what is missing, and never changes a line the project has, but the names in VS
+Code's buttons that are toft's own (`toft.storage.buttons`): a table or key is
 added after the last line of its table, or as a new table at the end of `pyproject.toml`; an
 entry of VS Code's `launch.json` or `tasks.json` after the last of its array; and a file only
 where there is none. What it adds is the template's own text (`template.project_files`). Each
@@ -27,7 +28,7 @@ from toft.core.params import Params
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Outcome, Request
-from toft.storage import env_files, scopes, template
+from toft.storage import buttons, env_files, scopes, template
 from toft.storage.catalog import ScopeRow
 from toft.storage.configs import ProjectConfig, ProjectKind
 from toft.storage.env_files import EnvFiles
@@ -109,6 +110,8 @@ class Plan:
     by_hand: list[Addition] = field(default_factory=list)
     unreadable: list[Addition] = field(default_factory=list)
     left_out: list[LeftOut] = field(default_factory=list)
+    buttons: list[str] = field(default_factory=list)  # that it sets the names in
+    elsewhere: list[str] = field(default_factory=list)  # of these, those that go to another project
 
     def parts(self) -> list[str]:
         every = [*self.added, *self.by_hand, *self.unreadable]
@@ -149,19 +152,19 @@ def plan_update(
         _add_files(plan, files, Part.TESTS, tests, made)
     for rel in sorted(rel for rel in made if rel.startswith(".vscode/")):
         if rel in MERGED and (files / rel).lexists():
-            _merge_json(plan, files / rel, made[rel], MERGED[rel])
+            names = buttons.names_of(tenant, row.name) if rel == template.TASKS_FILE else None
+            _merge_json(plan, files / rel, made[rel], MERGED[rel], names)
         else:
             _add_files(plan, files, Part.VSCODE, [rel], made)
     _add_files(plan, files, Part.AGENTS, list(AGENT_FILES), made)
-    local = template.local_files(t)
     try:
         ignore = read_text(files / GITIGNORE) or ""
     except HandlerError:  # not UTF-8, nor for git
         plan.by_hand.append(Addition(Part.ENV, GITIGNORE))
         return plan
-    if any(a.file in local for a in plan.added):
-        why = "# this machine's own: it names the tenant or TOFT_HOME"
-        _ignore(plan, Part.VSCODE, ignore, [(why, rel) for rel in sorted(local)], first=False)
+    if plan.texts.keys() & template.LOCAL_FILES:
+        lines = [(template.LOCAL, rel) for rel in sorted(template.LOCAL_FILES)]
+        _ignore(plan, Part.VSCODE, ignore, lines, first=False)
     env_lines = env_files.lacking(tenant, row, ignore, env_found)
     if env_lines:
         why = "# settings and secrets: git never has them"
@@ -392,11 +395,17 @@ def _merge(into: dict[str, Any], keys: tuple[str, ...], values: Mapping[str, Any
 # -- VS Code's launch.json and tasks.json -------------------------------------------------------
 
 
-def _merge_json(plan: Plan, path: ScopedPath, made: str, arrays: Sequence[tuple[str, str]]) -> None:
+def _merge_json(
+    plan: Plan,
+    path: ScopedPath,
+    made: str,
+    arrays: Sequence[tuple[str, str]],
+    names: buttons.Names | None,
+) -> None:
     """The entries of the template's file (`made`) that the project's lacks, by the key that
     names one in each of its `arrays`, added after the last entry of each: every entry it has
-    stays as it is. A file toft can't read as plain JSON is `unreadable`; one whose layout
-    hides where an entry goes is left by hand."""
+    stays as it is, but for the `names` in toft's own buttons. A file toft can't read as plain
+    JSON is `unreadable`; one whose layout hides where an entry goes is left by hand."""
     try:
         text = read_text(path) or ""
         have = json.loads(text)
@@ -405,6 +414,12 @@ def _merge_json(plan: Plan, path: ScopedPath, made: str, arrays: Sequence[tuple[
     if not isinstance(have, dict):
         plan.unreadable.append(Addition(Part.VSCODE, path.relative))
         return
+    set_ = None if names is None else buttons.with_names(text, names)
+    if names is not None and set_ is not None and set_.labels:
+        plan.buttons = list(set_.labels)
+        plan.elsewhere = list(buttons.elsewhere(text, names))
+        plan.texts[path.relative] = text = set_.text
+        have = json.loads(text)
     want = json.loads(made)
     expected, new = copy.deepcopy(have), text
     for array, key in arrays:
@@ -431,29 +446,6 @@ def _merge_json(plan: Plan, path: ScopedPath, made: str, arrays: Sequence[tuple[
     plan.texts[path.relative] = new
 
 
-WHITESPACE = " \t\r\n"
-
-
-def _skip(text: str, i: int) -> int:
-    while i < len(text) and text[i] in WHITESPACE:
-        i += 1
-    return i
-
-
-def _value_span(text: str, name: str) -> tuple[int, int]:
-    """Where the value of top-level member `name` of the JSON object `text` lies (plain JSON
-    that holds it, as `json.loads` read it)."""
-    decoder = json.JSONDecoder()
-    i = _skip(text, _skip(text, 0) + 1)
-    while True:
-        key, i = decoder.raw_decode(text, i)
-        start = _skip(text, _skip(text, i) + 1)  # past the colon
-        _, end = decoder.raw_decode(text, start)
-        if key == name:
-            return start, end
-        i = _skip(text, _skip(text, end) + 1)  # past the comma
-
-
 def _indent_of(text: str, i: int) -> str:
     """The whitespace that starts the line holding `text[i]`."""
     line = text.rfind("\n", 0, i) + 1
@@ -477,7 +469,7 @@ def _eol(text: str) -> str:
 def _appended(text: str, array: str, entries: Sequence[Any]) -> str:
     """`text` with `entries` after the last entry of its top-level array `array`, each on
     lines of its own, indented as the entries there are."""
-    start, end = _value_span(text, array)
+    start, end = buttons.spans(text)[(array,)]
     eol, outer = _eol(text), _indent_of(text, start)
     inner = text[start + 1 : end - 1]
     body = inner.rstrip()
@@ -496,7 +488,7 @@ def _member(text: str, array: str, entries: Sequence[Any]) -> str:
     close = text.rstrip().rfind("}")
     body = text[:close].rstrip()
     eol = _eol(text)
-    indent = _indent_of(text, _skip(text, _skip(text, 0) + 1)) or "  "
+    indent = _indent_of(text, buttons.skip(text, buttons.skip(text, 0) + 1)) or "  "
     value = _dumped(list(entries), indent, indent, eol)
     comma = "" if body.endswith("{") else ","  # an object with no member yet takes none
     return f"{body}{comma}{eol}{indent}{json.dumps(array)}: {value}{eol}{text[close:]}"
@@ -528,15 +520,17 @@ def unreadable(scope: str, rel: str) -> HandlerError:
 
 
 class ProjectUpdate(ProjectHandler):
-    """Add the template's parts the project lacks, never changing a line it has.
+    """Add the template's parts the project lacks, and set the project's name in its buttons.
 
     The build setting, the dev group, the ruff and pytest settings, the default tasks,
-    tests/, .vscode/, the agent files and the lines that keep .env files out of git. It
-    commits nothing; --dry-run lists what it would add."""
+    tests/, .vscode/, the agent files and the lines that keep .env files out of git. It changes
+    no line the project has, but for the names in the buttons of VS Code that are toft's own
+    (`toft: lint`): those call this project from then on, in its level. It commits nothing;
+    --dry-run lists what it would do."""
 
     name = "storage.project_update"
     params_cls = UpdateParams
-    history_keys = ("added", "by_hand", "dry_run")
+    history_keys = ("added", "by_hand", "buttons", "dry_run")
 
     def on_handle(self, request: Request) -> Outcome:
         p: UpdateParams = request.params
@@ -560,8 +554,9 @@ class ProjectUpdate(ProjectHandler):
             "added": [a.report() for a in plan.added],
             "by_hand": [a.report() for a in plan.by_hand],
             "left_out": [one.report() for one in plan.left_out],
+            "buttons": plan.buttons,
         }
-        if plan.added and not p.dry_run:
+        if plan.texts and not p.dry_run:
             report["review"] = f"Review it, then commit it: toft storage git {row.name} -- diff"
         warnings = (
             *self.by_hand(row.name, plan),

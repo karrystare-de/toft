@@ -42,12 +42,11 @@ from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import (
     HOME_VARIABLE,
     TenantContext,
-    default_tenant,
-    read_tenants,
     toft_home,
 )
 from toft.dispatch import HandlerContext, Outcome, Request
 from toft.storage import (
+    buttons,
     procs,
     putback,
     rebuilding,
@@ -198,16 +197,14 @@ def git_command() -> str:
 def buttons_template(
     tenant: TenantContext, row: ScopeRow, config: ProjectConfig, debug_port: int
 ) -> Template:
-    """What a project's files are made from. VS Code's buttons name the tenant only when toft
-    would not take it by default, and `TOFT_HOME` only when it is set."""
-    home = toft_home()
-    default = default_tenant(read_tenants(home))
+    """What a project's files are made from. VS Code's buttons name `TOFT_HOME` only when it is
+    set."""
     return Template(
         scope=row.name,
         config=config,
         debug_port=debug_port,
-        tenant=None if default == tenant.name else tenant.name,
-        toft_home=home if os.environ.get(HOME_VARIABLE) else None,
+        tenant=tenant.name,
+        toft_home=toft_home() if os.environ.get(HOME_VARIABLE) else None,
     )
 
 
@@ -763,17 +760,18 @@ def to_write(
     made = buttons_template(tenant, row, config, port)
     if source is not None:
         files = template.files_of(made, source)
-        return ToWrite(port, files, frozenset(template.ignored_files(made) - set(source)))
+        if template.TASKS_FILE in source:  # its git keeps them, and they call the source
+            ours = buttons.with_names(
+                source[template.TASKS_FILE], buttons.names_of(tenant, row.name)
+            )
+            files |= {template.TASKS_FILE: ours.text} if ours is not None else {}
+        return ToWrite(port, files, template.ignored_files() - set(source))
     there = what_is_there(tenant, row)
     if there is None:
-        return ToWrite(port, template.project_files(made), _local(made))
+        return ToWrite(port, template.project_files(made), template.ignored_files())
     made = there.fitted(made)
     files = template.project_files(made)
-    return ToWrite(port, files, _local(made), there.own, there.dependencies(row.name))
-
-
-def _local(made: Template) -> frozenset[str]:
-    return frozenset(template.ignored_files(made))
+    return ToWrite(port, files, template.ignored_files(), there.own, there.dependencies(row.name))
 
 
 @dataclass(frozen=True)

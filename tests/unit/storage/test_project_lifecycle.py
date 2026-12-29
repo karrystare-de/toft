@@ -1165,4 +1165,4 @@ def test_the_help_of_each_lifecycle_operation_says_what_it_does(cli, capsys):
     assert "what no other project command does" in command and "a path in the project" in command
     assert "Open the project in VS Code" in help_of("open")
     update = help_of("project-update")
-    assert "never changing a line it has" in update and "--dry-run" in update
+    assert "changes no line the project has" in update and "--dry-run" in update

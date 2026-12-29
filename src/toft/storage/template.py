@@ -5,7 +5,7 @@ Every file ends its lines with `\\n` alone, on Windows too, and the Python it ho
 the template's own `ruff check` and `ruff format --check`. No file holds a secret, and no
 file git keeps holds a path of the machine: VS Code's buttons call `toft` by name, from the
 owner's own PATH, and name the tenant or `TOFT_HOME` only where toft would not take them by
-default, in `.vscode/tasks.json`, which is then git-ignored (`local_files`)."""
+default, in `.vscode/tasks.json`, which is git-ignored (`LOCAL_FILES`)."""
 
 from __future__ import annotations
 
@@ -70,6 +70,8 @@ DEBUG_HOST = "127.0.0.1"
 ATTACH = "Attach to a debug run toft started"
 TASKS_FILE = ".vscode/tasks.json"
 LAUNCH_FILE = ".vscode/launch.json"
+LOCAL_FILES = frozenset({TASKS_FILE})  # git never keeps them: they name this machine's tenant
+LOCAL = "# this machine's own: it names the tenant or TOFT_HOME"
 # the port of an `Attach` a project's launch.json names, one of `projects.DEBUG_PORTS`
 _DEBUG_PORT = re.compile(r'("port"\s*:\s*)2\d{4}\b')
 # a package may shadow none of these: the dev tools, and the folder of the tests
@@ -127,8 +129,8 @@ indent_size = 2
 @dataclass(frozen=True)
 class Template:
     """What a new project's files are made from: its scope's name and config, for the
-    platform the project is made on; and the tenant and `toft_home` VS Code's buttons must
-    name, when toft would not take them by default (None otherwise). `places`: the folders of the
+    platform the project is made on; and the tenant VS Code's buttons name, and the `toft_home`
+    where toft would not take it by default (None otherwise). `places`: the folders of the
     packages that it has already, none when toft can't tell; None when it gets the template's.
     `settings`: what it says of its tools in files of its own: the template never switches it off.
     `taken_over`: it was a project before toft came. `tests_elsewhere`: it has a test outside
@@ -137,7 +139,7 @@ class Template:
     scope: str
     config: ProjectConfig
     debug_port: int  # where `storage.debug` waits, and VS Code's "Attach" connects
-    tenant: str | None = None
+    tenant: str
     toft_home: Path | None = None
     platform: str = sys.platform
     today: date = field(default_factory=date.today)
@@ -159,11 +161,6 @@ class Template:
     def code(self) -> tuple[str, ...]:
         """The folders of its packages."""
         return (f"src/{package_name(self.scope)}",) if self.places is None else self.places
-
-    @property
-    def names_this_machine(self) -> bool:
-        """Whether the buttons name this machine's tenant or home: git then never keeps them."""
-        return self.tenant is not None or self.toft_home is not None
 
 
 def venv_python(platform: str = sys.platform) -> str:
@@ -219,15 +216,10 @@ toft write read-only copies of them here:
 """
 
 
-def ignored_files(t: Template) -> set[str]:
-    """The files of a new project that its first commit leaves out: `local_files`, and what says
+def ignored_files() -> frozenset[str]:
+    """The files of a new project that its first commit leaves out: `LOCAL_FILES`, and what says
     how to fill the context package."""
-    return local_files(t) | {CONTEXT_README}
-
-
-def local_files(t: Template) -> set[str]:
-    """The files of a new project git never keeps: what names this machine."""
-    return {TASKS_FILE} if t.names_this_machine else set()
+    return LOCAL_FILES | {CONTEXT_README}
 
 
 def project_files(t: Template) -> dict[str, str]:
@@ -235,10 +227,7 @@ def project_files(t: Template) -> dict[str, str]:
     (`places`) gets no package, no test of one, and none of the folders for data and notebooks:
     setuptools refuses to build a project that has folders beside its package at the top."""
     package = t.package
-    ignored = "".join(
-        f"# this machine's own: it names the tenant or TOFT_HOME\n{rel}\n"
-        for rel in sorted(local_files(t))
-    )
+    ignored = "".join(f"{LOCAL}\n{rel}\n" for rel in sorted(LOCAL_FILES))
     own = {
         f"src/{package}/__init__.py": f'"""The {package} package."""\n',
         f"tests/test_{package}.py": _first_test(package),
@@ -291,7 +280,7 @@ def files_of(t: Template, source: dict[str, str]) -> dict[str, str]:
         files[LAUNCH_FILE] = _DEBUG_PORT.sub(rf"\g<1>{t.debug_port}", files[LAUNCH_FILE])
     ignored = source.get(".gitignore", "").splitlines()
     ours = project_files(t)
-    for rel in sorted(local_files(t)):
+    for rel in sorted(LOCAL_FILES):
         if rel not in files and rel in ignored:
             files[rel] = ours[rel]
     if CONTEXT_IGNORED in ignored:
@@ -544,18 +533,23 @@ def _launch(t: Template) -> dict[str, Any]:
     }
 
 
+def label_of(op: str) -> str:
+    """What VS Code calls the button of toft's that runs `op`."""
+    return f"toft: {op}"
+
+
 def _tasks(t: Template) -> dict[str, Any]:
     """VS Code's buttons: each runs main's `toft`, by name from the owner's own PATH (never
     the project's venv), so toft records the run and gives it the project's clean variables.
-    They name the tenant and `TOFT_HOME` only where toft would not take them by default."""
-    tenant = ["--tenant", t.tenant] if t.tenant is not None else []
+    They name the tenant always: with a second one, toft would ask for it, or take another. And
+    `TOFT_HOME` only where toft would not take it by default."""
     tasks = []
     for op in BUTTONS:
         task: dict[str, Any] = {
-            "label": f"toft: {op}",
+            "label": label_of(op),
             "type": "process",
             "command": "toft",
-            "args": [*tenant, "storage", op, t.scope],
+            "args": ["--tenant", t.tenant, "storage", op, t.scope],
             "problemMatcher": [],
         }
         if op in ASKS:

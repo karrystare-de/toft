@@ -2012,7 +2012,7 @@ after it.
   *(ticket 39 review)*.
 - **The project is given no pointer to toft.** No file git keeps names a path of the
   machine: VS Code's buttons call `toft` by name from the owner's own PATH, and name the
-  tenant or `TOFT_HOME` only when toft would not take them by default, in a git-ignored
+  tenant, and `TOFT_HOME` when toft would not take it by default, in a git-ignored
   `.vscode/tasks.json`. That stops a mistake, not a search: a process running as the owner
   could still find toft on disk (its default home is `~/.toft`). Real isolation is the
   runtimes' job *(call, ticket 37 review)*.
@@ -7373,9 +7373,18 @@ then runs `git init` with one first commit. Without git installed it fails with
     and debug the current test file;
   - `tasks.json`: buttons that call `toft` by name, from the owner's PATH (outside the
     project's venv and variables), so their results are recorded: lint, format, test, sync,
-    lock, add a package, and a debug run. They name the tenant or `TOFT_HOME` only when toft
-    would not take them by default, and the file is then git-ignored. The template makes
-    each button, and "attach", once its operation exists *(ticket 37 review)*;
+    lock, add a package, and a debug run. They name the project's scope and tenant, and
+    `TOFT_HOME` when toft would not take it by default, and the file is git-ignored. The template
+    makes each button, and "attach", once its operation exists *(ticket 37 review)*.
+    **The names in them follow the project** *(2026-12-30, ticket 99)*. They were those of the day it
+    was made: after a rename "toft: add" put the package into another project that had got the name,
+    and with a second tenant each button asked for one, as it had been left out. So the tenant always
+    stands in them, and `storage.rename`, `move`, `restore --as` and `project_update` set both names in
+    each button that is toft's own, and change nothing else of the file. `storage.doctor` lists a button
+    that goes elsewhere (`PROJECT_BUTTONS_ELSEWHERE`). What the README.md and AGENTS.md call the project
+    is the owner's text: the rename's answer says that the old name stands there. Rejected: a button
+    without a name, which toft would find by the folder it is pressed in. It never gets old, but each
+    operation on a project would have to take a folder for a scope, a new kind of param;
   - `extensions.json`: the recommended extensions (Python, Pylance, Ruff, Jupyter).
 - **Folders and files:** `src/<package>/`, `notebooks/`, `inputs/` and `outputs/` (data
   exchanged with main, git-ignored but kept as folders), `AGENTS.md` pointing coding agents
