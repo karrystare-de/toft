@@ -98,6 +98,24 @@ def test_a_decimal_of_a_large_scale_or_one_before_the_point_has_its_digits_too()
     assert text("csv", pa.table({"h": hundreds})) in ('"h"\n0\n0\n', '"h"\n000\n000\n')
 
 
+@pytest.mark.parametrize(
+    "type_",
+    [pa.decimal32(9, 8), pa.decimal64(18, 10), pa.decimal256(76, 10), pa.decimal256(71, 7)],
+    ids=str,
+)
+def test_a_decimal_of_another_width_is_written_with_its_digits_too(type_):
+    """pyarrow makes one of 256 bits of a product, and a PostgreSQL column of 72 digits is one."""
+    ones = [Decimal(0), Decimal("1.5"), Decimal(-1).scaleb(-type_.scale), None]
+    table = pa.table({"a": pa.array(ones, type_), "n": range(4)})
+    digits = [None if one is None else f"{one:.{type_.scale}f}" for one in ones]
+    lines = [f"{one or ''},{n}\n" for n, one in enumerate(digits)]
+    assert text("csv", table) == '"a","n"\n' + "".join(lines)
+    read = [json.loads(line, parse_float=str) for line in text("jsonl", table).splitlines()]
+    assert [row["a"] for row in read] == digits
+    found = ElementTree.fromstring(text("xml", table).replace("\n", "")).iter("a")
+    assert [one.text for one in found] == digits
+
+
 def test_rows_with_such_a_decimal_are_written_as_all_others_are():
     """Toft writes their lines itself, and pyarrow all others: not a letter may differ."""
     moment = dt.datetime(2026, 12, 29, 7, 5, 1, 230000)
