@@ -235,7 +235,7 @@ deletes for good.
   the question says so (`there is no document in the trash here`). A param that is a list takes several numbers, `1 3` or `1, 3`, or several names with a
   comma between: `red blue` is one name, as a name may have a space. A number that is the place of one and
   the name of another (a query called `3`) is asked again, and says which is which: `3)` is always the
-  place. A KEY=VALUE param takes one pair, or a JSON object for several. A wrong answer is asked again.
+  place. Between commas each goes by the same rule: `3), new` is the third and one called `new`. A KEY=VALUE param takes one pair, or a JSON object for several. A wrong answer is asked again.
   Enter leaves it out, and the operation says what is missing;
 - each optional field marked `ask`; Enter leaves it out;
 - what a value typed before it calls for (`asked_by`), or what there is now: `toft day seen` asks which of the

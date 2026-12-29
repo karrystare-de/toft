@@ -531,6 +531,25 @@ def test_so_is_one_of_several_numbers(monkeypatch, capsys):
     assert "Type 3) or 5)." in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    ("typed", "given", "says"),
+    [
+        (["4, new"], ["200", "new"], None),  # a place, and one that is not there yet
+        (["new, 4), 4"], ["new", "200"], None),
+        (["1, 2e5"], ["1", "2e5"], None),  # the first is called that
+        (["9, new"], ["9", "new"], None),  # neither a place nor a name of these: as it is typed
+        (["3, new", "3), new"], ["2", "new"], "Type 3) or 5)."),
+        (["9), new", "5), new"], ["3", "new"], "pick from 1 to 5"),
+    ],
+)
+def test_a_number_beside_a_name_goes_by_the_rule_for_one(monkeypatch, capsys, typed, given, says):
+    asked, raw = answers(monkeypatch, *typed), {}
+    (f,) = describe(SeveralParams)
+    ask_missing(raw, [f], listing(*NUMBERED))
+    assert raw["tenants"] == given and len(asked) == len(typed)
+    assert says is None or says in capsys.readouterr().out
+
+
 def test_a_question_with_nothing_to_offer_says_so_and_is_asked(monkeypatch, capsys):
     asked, raw = answers(monkeypatch, "x"), {}
     ask_missing(raw, describe(OneParams), listing(none="document in the trash"))

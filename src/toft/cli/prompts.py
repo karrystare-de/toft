@@ -237,21 +237,14 @@ def _prompt(f: FieldInfo, finder: NameFinder, given: dict[str, Any]) -> Answer |
                 return None
             if not answer:
                 return None
-            numbers = _numbers(answer) if options else []
-            if len(numbers) == 1 or (is_many and numbers):
-                if two := next((n for n in numbers if _is_two(n, options)), None):
-                    print(f"  {_both(two, options)}")
-                    continue
-                places = [int(n.rstrip(")")) for n in dict.fromkeys(numbers)]
-                if all(1 <= n <= len(options) for n in places):
-                    picked = list(dict.fromkeys(options[n - 1] for n in places))
-                    return picked if len(numbers) > 1 else picked[0]
-                if len(numbers) > 1 or answer.endswith(")"):
-                    print(f"  pick from 1 to {len(options)}; try again")
-                    continue
-            is_one = answer.casefold() in map(str.casefold, options)  # whose name has a comma
-            if is_list and "," in answer and not (is_one or answer.startswith("[")):
-                return [one for part in answer.split(",") if (one := part.strip())]
+            parts = _parts(answer, options) if is_list else None
+            if why := _unclear(parts or [answer], options):
+                print(f"  {why}")
+                continue
+            if parts is not None:
+                return list(dict.fromkeys(_meant(one, options) for one in parts))
+            if (one := _meant(answer, options)) != answer:
+                return one
             if f.choices and answer not in options:
                 print(f"  pick 1-{len(options)} or one of: {', '.join(options)}")
                 continue
@@ -263,11 +256,42 @@ def _prompt(f: FieldInfo, finder: NameFinder, given: dict[str, Any]) -> Answer |
     return _confirmed(f, ask)
 
 
-def _numbers(answer: str) -> list[str]:
-    """The numbers of `1 3`, `1, 3` or `1) 3)`; none when a word of it is no number, as in a
-    name."""
+def _parts(answer: str, options: list[str]) -> list[str] | None:
+    """The parts of an answer that gives several: the numbers of `1 3`, `1, 3` or `1) 3)`, or what
+    stands between commas, a number or a name each; None for one, as a name may have a space, and
+    one of `options` a comma."""
     words = answer.replace(",", " ").split()
-    return words if all(_NUMBER.fullmatch(word) for word in words) else []
+    if len(options) > 1 and len(words) > 1 and _all_numbers(words):
+        return words
+    is_one = answer.casefold() in map(str.casefold, options)
+    if "," not in answer or is_one or answer.startswith("["):  # a JSON list
+        return None
+    return [one for part in answer.split(",") if (one := part.strip())]
+
+
+def _all_numbers(words: list[str]) -> bool:
+    return all(_NUMBER.fullmatch(word) for word in words)
+
+
+def _meant(word: str, options: list[str]) -> str:
+    """The one of `options` whose place `word` is, or else `word`, a name."""
+    if not _NUMBER.fullmatch(word) or not 1 <= (at := int(word.rstrip(")"))) <= len(options):
+        return word
+    return options[at - 1]
+
+
+def _unclear(words: list[str], options: list[str]) -> str | None:
+    """Why one of `words` is asked for again: a number that is a place and another's name, or the
+    place of none (`9)`, or `9` among numbers alone)."""
+    if not options:
+        return None
+    if two := next((w for w in words if _NUMBER.fullmatch(w) and _is_two(w, options)), None):
+        return _both(two, options)
+    are_places = len(words) > 1 and _all_numbers(words)
+    places = [w for w in words if _NUMBER.fullmatch(w) and (are_places or w.endswith(")"))]
+    if all(1 <= int(w.rstrip(")")) <= len(options) for w in places):
+        return None
+    return f"pick from 1 to {len(options)}; try again"
 
 
 def _is_two(number: str, options: list[str]) -> bool:
