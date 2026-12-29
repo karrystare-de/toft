@@ -18,7 +18,7 @@ from toft.core.names import WINDOWS_NAME_RULE
 from toft.core.paths import LONG_PATHS_HINT
 from toft.testing import held_open, on_each_move
 
-from .conftest import as_, err, ok
+from .conftest import as_, err, ok, on_windows
 
 CASE_BLIND = sys.platform in ("win32", "darwin")
 
@@ -268,6 +268,24 @@ def test_overwrite_replaces(d, work):
     (work / "a.csv").write_bytes(b"old")
     got = ok(write(d, ["a.csv"], staged=stage(d, {"a.csv": b"new!"}), if_exists="overwrite"))
     assert got["written"] == ["a.csv"] and tree(work) == {"a.csv": b"new!"}
+
+
+@on_windows
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_with_a_read_only_file_there_nothing_is_written(d, work, dry_run):
+    old = work / "b.csv"
+    old.write_bytes(b"mine")
+    old.chmod(0o400)
+    try:
+        staged = stage(d, {"a.csv": b"new", "b.csv": b"new"})
+        res = write(d, ["a.csv", "b.csv"], staged=staged, if_exists="overwrite", dry_run=dry_run)
+        e = err(res, "FILE_READ_ONLY")
+        assert "b.csv" in e.message and f'attrib -r "{old}"' in e.hint
+        assert tree(work) == {"b.csv": b"mine"}
+        ok(write(d, ["a.csv", "b.csv"], staged=staged, if_exists="skip", dry_run=dry_run))
+        assert old.read_bytes() == b"mine"
+    finally:
+        old.chmod(0o600)
 
 
 # -- staged files --------------------------------------------------------------------------

@@ -1746,7 +1746,9 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
 - It takes bytes, or `staged`: a file inside a temp scope, moved into place in one rename
   (`NOT_STAGED` for any other path). Large files are never held in memory.
 - `if_exists` is `fail` (`FILE_EXISTS`, listing the files), `overwrite` or `skip`. A link that
-  leads nowhere is in the way whatever it says, as a folder is (`FILE_EXISTS`).
+  leads nowhere is in the way whatever it says, as a folder is (`FILE_EXISTS`). A file marked
+  read-only is not replaced on Windows, whose rename refuses it in the words it has for an open
+  file: `FILE_READ_ONLY`, before anything is made for it *(2026-12-30, ticket 99)*.
 - **A file that came since the test is never replaced under `fail` or `skip`** *(ticket 36)*:
   it stays, and the write is `FILE_EXISTS`. The move itself refuses it
   (`ScopedPath.create_from`, or `open("xb")` for bytes), so no gap is left: Windows' rename

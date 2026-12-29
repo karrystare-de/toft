@@ -225,14 +225,33 @@ def write_action(path: ScopedPath, if_exists: IfExists, *, one_of_many: bool = F
     """What a write to `path` does with `if_exists`, as the write and its dry run decide it:
     NOT_A_FOLDER when a folder of the path is a file; FILE_EXISTS for what is `in_the_way`,
     and for a file with `fail` (on a volume that ignores case, a name differing only in case
-    exists, as the volume says); a file is `skipped` with `skip` and `overwritten` with
-    `overwrite`."""
+    exists, as the volume says); a file that is there is `on_existing`'s."""
     refuse_file_on_the_way(path)
     kind = in_the_way(path)
     if kind is None and not path.exists():
         return "written"
     if kind is not None or if_exists == "fail":
         raise exists_error(path, kind, one_of_many=one_of_many)
+    return on_existing(path, os.lstat(path.os_path_itself()), if_exists, one_of_many=one_of_many)
+
+
+def on_existing(
+    path: ScopedPath, found: os.stat_result, if_exists: IfExists, *, one_of_many: bool = False
+) -> Action:
+    """What a write does with a file that is `found` at `path`: `skipped` with `skip`, and
+    `overwritten` with `overwrite`; FILE_READ_ONLY for one with that mark on Windows, which
+    replaces none, and says of it what it says of a file that a program holds. Elsewhere the mark
+    is about what the file holds, and a rename puts another file there."""
+    if if_exists == "overwrite" and os.name == "nt" and not found.st_mode & stat.S_IWRITE:
+        names = [] if one_of_many else free_beside(path)
+        rename = f", or give it a free name: {', '.join(names)}" if names else ""
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "FILE_READ_ONLY",
+            f"{path.relative} in scope {path.scope!r} is read-only, and stays as it is",
+            "Take that mark away, if it may be replaced: attrib -r "
+            f'"{path.os_path_itself()}"{rename}.',
+        )
     return ON_EXISTING[if_exists]
 
 

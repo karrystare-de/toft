@@ -145,7 +145,9 @@ file: one that another program writes there while the call runs stays, and the w
 `FILE_EXISTS` (the move refuses it; on a volume without hard links outside Windows, exFAT for
 one, a file that comes in the instant between the last look and the rename is still
 replaced). A folder, or a link that leads nowhere, is `FILE_EXISTS` whatever `if_exists`
-says. The report has `path`, `scope`,
+says. On Windows a file marked read-only stays, also with `overwrite`: `FILE_READ_ONLY`, before
+anything is made for it *(2026-12-30, ticket 99: it was called open in another program)*. Take the
+mark away (`attrib -r PATH`), or `copy_in` a file over it. The report has `path`, `scope`,
 `rel_path`, `size`, `sha256` and `action`: `written`, `overwritten` or `skipped` (with the
 size and SHA-256 of what is on disk). `--overwrite` is not a flag: the CLI points at
 `--if-exists overwrite`.
@@ -1392,6 +1394,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `PATH_READ_ONLY`, `PERSONAL_READ_ONLY` | A write through a path given to read, or into personal from a tenant session. |
 | `FILE_NOT_FOUND` | `trash` of a path that is not there; the hint has the closest name; a staged file that is gone; the source of `copy_in` that is not there, or can't be (a pattern, a name of 300 letters). |
 | `FILE_EXISTS` | `write_file`, `mkdir` or `copy_in` onto a file that exists (`--if-exists fail`); the hint has free names. |
+| `FILE_READ_ONLY` | Windows: a write with `--if-exists overwrite` onto a file marked read-only. |
 | `NOT_A_FOLDER` | A file sits where a folder of the path must be; the message names it. Or `browse` of a file. |
 | `NOT_STAGED` | `staged` is not a file in one of the session's temp scopes (its own, or a finished job's it took over). |
 | `PATH_TOO_LONG` | The system finds the path too long; the hint says how to turn on long paths. No folder is left behind. |
