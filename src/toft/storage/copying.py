@@ -208,8 +208,7 @@ _PATTERN_HINT = (
 def _is_nowhere(exc: OSError) -> bool:
     """Whether nothing is there, or nothing can be: a pattern, or a sign or a length that no name
     has, for which Windows has other words."""
-    gone = (errno.ENOENT, errno.ENOTDIR, errno.EINVAL, errno.ENAMETOOLONG)
-    return exc.errno in gone and not held_open(exc)
+    return exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.EINVAL, errno.ENAMETOOLONG)
 
 
 def not_a_file(label: str) -> HandlerError:
@@ -744,13 +743,16 @@ def renamed(src: Source, dest: ScopedPath) -> bool:
                 MOVE_BUSY_HINT,
             ) from exc
         if isinstance(exc, PermissionError):  # a read-only folder, or another user's
+            why, hint = "no permission to change it", ""
+            if src.folder and sys.platform == "win32":  # which says the same of an open file in it
+                why = f"a program has a file in it open, or there is {why}"
+                hint = "Close any program that has a file in it open, then run it again. Else: "
             raise HandlerError(
                 ErrorCategory.PERMISSION,
                 "MOVE_NOT_PERMITTED",
-                f"{src.label} can't be taken out of its folder: no permission to change it",
-                "Copy it instead (the default mode): toft storage copy-in SCOPE SOURCE; or "
-                "move it as a user who may change that folder. On Windows, also close any "
-                "program that has a file in it open.",
+                f"{src.label} can't be taken out of its folder: {why}",
+                f"{hint}Copy it instead (the default mode): toft storage copy-in SCOPE SOURCE; or "
+                "move it as a user who may change that folder.",
             ) from exc
         raise
     return True

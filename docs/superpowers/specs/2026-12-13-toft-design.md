@@ -4250,7 +4250,8 @@ mode="copy", confirm=False, dry_run=False)`.
   (Windows errors 32 and 33, sharing and lock violations), and a rename refused for permission
   (a read-only drop folder, another user's; Windows error 5, access denied)
   `MOVE_NOT_PERMITTED`: no copy falls back, as the delete would fail too. Windows also says
-  access denied of a folder holding an open file, so that hint says to close such a program.
+  access denied of a folder holding an open file, so of a folder the message names both causes, and
+  the hint says first to close such a program *(2026-12-29, ticket 99)*.
   Other storage operations keep `busy_error`'s default, where 5 is busy too.
 - **A source that can't be read.** Opening or reading a source file another program holds
   open is `RESOURCE_BUSY` with `busy_error`'s hint, which names Excel (it holds a CSV it shows

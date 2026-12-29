@@ -295,7 +295,8 @@ once a second, then `copied 3.4 GiB`; never in a report or a log.
   folder only to a free name;
 - on one disk it is a rename: nothing is copied, and the cap and the prompt don't apply. A
   file another program holds open is `RESOURCE_BUSY`, a rename refused for permission
-  `MOVE_NOT_PERMITTED`; nothing moved. On POSIX the group and other write bits are cleared,
+  `MOVE_NOT_PERMITTED` (on Windows also a folder with an open file in it: Windows says the same of
+  both, so the message names both); nothing moved. On POSIX the group and other write bits are cleared,
   and a file another user owns, alone or in the folder, is copied as across disks instead:
   a rename would keep them its owner, able to change it inside `TOFT_HOME`;
 - across disks it copies, reading every file again to compare its SHA-256
