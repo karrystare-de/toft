@@ -373,6 +373,25 @@ def test_a_job_that_goes_on_after_its_press_is_pressed_again(probe_here, make_ti
     assert len(presses) == 2 and presses[1] - presses[0] > 0.25
 
 
+def test_a_short_job_that_was_told_to_stop_before_it_began_does_nothing(
+    probe_here, make_ticket, monkeypatch
+):
+    """Its worker was still importing. The call is over before the worker would look again."""
+    probe = importlib.import_module("toft_probe")
+    done: list[str] = []
+
+    def works(seconds: float) -> None:
+        done.append("some")
+        (Path(ticket.temp) / "go").touch()  # what the probe waits for
+
+    monkeypatch.setattr(probe, "time", SimpleNamespace(sleep=works, monotonic=time.monotonic))
+    ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
+    ask_to_stop(ticket.temp)
+    result = served(ticket)
+    assert [error.code for error in result.outcome.errors] == ["JOB_STOPPED"], done
+    assert result.effects == ()
+
+
 def test_a_job_that_answered_is_not_pressed_as_its_log_drains(
     probe_here, make_ticket, monkeypatch, process_watch
 ):

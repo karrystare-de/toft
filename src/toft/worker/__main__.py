@@ -466,8 +466,9 @@ class _WatchStop(threading.Thread):
         self._temp, self._ended = temp, ended
 
     def run(self) -> None:
-        while not self._ended.wait(STOP_POLL_S) and not stop_asked(self._temp):
-            pass
+        while not stop_asked(self._temp):  # at once: it may have been told as it was importing
+            if self._ended.wait(STOP_POLL_S):
+                return
         if self._ended.is_set():
             return
         print("toft worker: told to stop: the call is interrupted", file=sys.stderr)
