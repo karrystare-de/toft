@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from toft.contracts import Issue
+from toft.core import shell
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import unbroken
 from toft.core.params import Params
@@ -809,10 +810,15 @@ def scaffold(
             "first_commit": None,
         }
         if os.path.lexists(repo):
-            report["note"] = (
-                "the folder already holds a git repository, so toft made no commit: add "
-                f"and commit the new files with toft storage git {row.name} add ."
-            )
+            env = git_variables(tenant, row, root)
+            new = _to_add(found.git, root, env, [f for f in report["files"] if f not in what.local])
+            report["note"] = "the folder already holds a git repository, so toft made no commit"
+            if new:
+                files = " ".join(map(shell.word, new))
+                report["note"] += (
+                    f". Add the files toft wrote: toft storage git {row.name} add {files} , then "
+                    f'commit them: toft storage git {row.name} -- commit -m "..."'
+                )
         elif not written:
             report["note"] = "the folder already held every file of the template: no git init"
         else:
@@ -825,6 +831,13 @@ def scaffold(
         undo()
         raise
     return scopes.Filled(report, undo)
+
+
+def _to_add(git: str, root: Path, env: Mapping[str, str], files: Sequence[str]) -> list[str]:
+    """Those of `files` that `git add` takes: it stops at one that the repository ignores."""
+    asks = ("-c", "core.quotePath=false", "check-ignore", "--", *files)
+    ignored = set((git_output(git, root, env, *asks) or "").splitlines()) if files else set()
+    return [name for name in files if name not in ignored]
 
 
 def digest(data: bytes) -> str:

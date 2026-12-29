@@ -61,6 +61,7 @@ def test_a_clean_tenant_has_no_findings(d, files):
         "lake_toml_drift": [],
         "lake_toml_linked": [],
         "project_gaps": [],
+        "env_in_git": [],
         "folders_missing": [],
     }
     assert not clean.warnings

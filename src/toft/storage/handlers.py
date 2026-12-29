@@ -43,6 +43,7 @@ from toft.dispatch import (
 from toft.storage import (
     begun,
     doctor,
+    env_files,
     envgc,
     projects,
     registration,
@@ -316,6 +317,9 @@ class Create(StorageHandler):
             row = scopes.find_scope(cat, report["name"])
             warnings = registration.created(self.context, cat, self.tenant, row, made)
         made_one = row.artifact_type is not None and not warnings
+        if config is not None:  # a folder taken over may hold a .env that git would take
+            there, unsaid = env_files.asked(self.tenant, row)
+            warnings = (*warnings, *env_files.issues(row, there), *unsaid)
         return Outcome(report=report, warnings=warnings, artifacts=(row.id,) if made_one else ())
 
     def with_id(self, id_: str) -> Outcome | None:
@@ -1037,7 +1041,9 @@ class TempHeld(_Temp):
 
 
 class Doctor(StorageHandler):
-    """List temp scopes that stayed, and lakes and projects that are out of step, with the fix."""
+    """List temp scopes that stayed, and lakes and projects that are out of step, with the fix.
+
+    A project whose git has a .env file is ENV_FILE_IN_GIT."""
 
     name = "storage.doctor"
     safety_tier = "S0"

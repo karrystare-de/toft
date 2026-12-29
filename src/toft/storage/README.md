@@ -429,12 +429,12 @@ any other kind of scope with `NOT_A_RUNTIME`; `env_download` takes the store.
 | Operation | What it does |
 |---|---|
 | `env_download(store, features, packages, runtime, refresh)` | The only operation that downloads packages for runtimes. It resolves the features against the checkout's `uv.lock` (`uv export`, then `uv pip compile --generate-hashes`), from the store first (`refresh=True`: the index first), adds the build backend's wheels, downloads only what the store lacks, and keeps a wheel only once it matches its hash. `store.toml` lists each wheel, its users and when a fetch last needed it (`fetched_at`); the report's `unused` names the wheels it needed that no runtime uses yet (what `env_gc_store` deletes later). Every install finds wheels only through the store's `index.html`, written right before it from the wheels whose bytes still match `store.toml`; uv checks each hash again as it installs. |
-| `env_add(scope, features, packages, expires_after_days)` | `uv add` offline from the store, after a child `env_download`. `expires_after_days`: 1 or more sets the expiry, 0 clears it, none keeps it. With nothing new it builds a runtime whose `.venv` is gone. |
+| `env_add(scope, features, packages, expires_after_days)` | `uv add` offline from the store, after a child `env_download`. `expires_after_days`: 1 or more sets the expiry, 0 clears it, none keeps it. With nothing new it builds a runtime whose `.venv` is gone, and puts back a package of what is asked for that lost a file. |
 | `env_remove(scope, features, packages)` | `uv remove` offline. `db[oracle]` removes those extras and keeps the plugin; `db` removes the plugin. Removing a feature with extras (`db[oracle]`), or anything from a stale runtime, writes the project again and syncs. |
 | `env_sync(scope)` | Writes the project from `runtime.toml` and runs `uv sync` offline. |
 | `env_reset(scope, dry_run)` | Checks `runtime.toml` and fetches first, then deletes everything but `runtime.toml` and rebuilds. A failed check or fetch deletes nothing. |
 | `env_doctor(scope)` | Runs the worker's doctor (`python -I -m toft.worker --doctor`) in the runtime: each feature's imports and versions. Its stdout must be exactly one JSON object of the doctor's shape (`toft`, `python`, `packages`, `failed`), whatever its exit code; anything else is `DOCTOR_FAILED`, saying what came instead (no answer, more than one, text after it, another shape). |
-| `env_status(scope)` | Reads the runtime's files only, starting nothing: its definition, whether `.venv` is built, what makes it stale, the versions its lock installs, `not_pinned` and `pin_now`. |
+| `env_status(scope, look_inside)` | Reads the runtime's files only, starting nothing: its definition, whether `.venv` is built, what makes it stale, the versions its lock installs, `not_pinned` and `pin_now`. With `look_inside`, also the packages that are not whole in `.venv` (`damaged`), by the size of each file that their `RECORD` names. |
 | `env_test(scope, plugin)` | Runs the plugin's tests from the checkout in the runtime, with the lock's pytest as a `uv run --with` overlay, never installed. |
 | `env_gc_store(dry_run, gone, keep_days)` | Deletes the store's wheels no runtime that exists uses, and the wheel files `store.toml` does not record (a fetch that died), once their last fetch (for an unrecorded file: its write) is `keep_days` or more days ago (default 30; `toft runtimes gc` passes `keep_unused_days`). The younger ones stay, listed under `kept` with why. A wheel with no recorded fetch time counts as fetched now, and gets that time. It drops their records from `store.toml` and writes `index.html` again without them, under the store's lock. A wheel it can't delete keeps its record (`WHEEL_NOT_REMOVED`). `dry_run` lists `wheels` (`wheel`, `bytes`, `age_days`, `reason`) and their `bytes`; with it, `gone` counts those runtimes as removed already. |
 | `env_spawn(scope, argv, temp, outlives_main=False)` | Starts the runtime's Python, isolated (`-I`), in the call's temp scope, with pipes for stdin, stdout and stderr, outside main's console group (a process group of its own on Windows, a session of its own elsewhere), so a Ctrl+C in main's terminal reaches main alone. On Windows it runs in a job object of its own (`procs`): `kill()` ends what it started. A cursor's (`outlives_main=False`) is held by main alone, so nothing in it outlives main. A job's (`outlives_main=True`) outlives main: its job object is named (`toft-job-<id>`) and held by the process itself, and what the process leaves running ends with it, and its stderr goes to `worker.log` in the temp scope. The report names every process it starts (`pid`, `started`, `job_object`), so a later session tells whether it runs and `toft runs cancel` ends it, and says whether it ends with main (`ends_with_main`: it does not outlive main, or main's own job object let it not break away). Its handle, a `procs.RuntimeProcess`, is the value. |
@@ -460,6 +460,12 @@ Main must run from a source checkout (`NOT_A_CHECKOUT` otherwise). A runtime bui
 another checkout, or whose plugins' `pyproject.toml` changed since, is **stale**:
 `env_doctor` warns `RUNTIME_STALE`, `env_remove` rebuilds it, `env_test` refuses it (the
 hint is `toft runtimes reset NAME`, with the runtime's name).
+
+A change of a runtime needs uv 0.13 or later (`UV_TOO_OLD`, with the version there is and how to update
+it). It makes a runtime's or the store's folder again when it was deleted by hand, leaves out a plugin
+that the checkout has no more (`FEATURE_GONE`, a warning), and installs again each package of the venv
+that is not whole. When it fails, `changed` in its report says whether it had begun to change the
+runtime.
 
 uv reads every plugin's `pyproject.toml` whatever a runtime installs (the checkout is a uv
 workspace, every plugin a member). So a plugin folder whose `pyproject.toml` uv can't read
@@ -752,7 +758,10 @@ a warning whose hint is its fix:
   `toft storage mark`;
 - each project that lacks parts of the template (`PROJECT_TEMPLATE_GAPS`, the report's
   `project_gaps` naming them), fixed by `toft storage project_update SCOPE` (see "A project's
-  life").
+  life");
+- each project whose git has a `.env` file, in a commit or staged for one (`ENV_FILE_IN_GIT`, the
+  report's `env_in_git` naming them): take it out with `git rm --cached`, which keeps the file, and
+  change every secret that was ever committed, as git's history keeps it.
 
 A missing VS Code `code` command is `notebook.doctor`'s note (`VSCODE_NOT_INSTALLED`), which
 `toft doctor` shows once and does not count: only `storage.open` and `notebook open --vscode`
@@ -807,7 +816,7 @@ name Python can't import, a standard module's or a dev tool's gets `p_` in front
 - `AGENTS.md`, which points coding agents at the context package (`.toft/docs/`) and the
   project's rules, and `CLAUDE.md`, which imports it;
 - `README.md`, `CHANGELOG.md`, `.editorconfig`, `.python-version` and a `.gitignore` that
-  also ignores `.toft/`;
+  also ignores `.toft/`, and each `.env` and `.env.*` in any folder but `.env.example`;
 - `.vscode/`: `settings.json` (the `.venv` interpreter, Test Explorer on `tests/`, ruff
   formatting on save, notebooks on the project's venv, caches hidden), `launch.json`
   ("Attach to a debug run toft started", on 127.0.0.1 and the project's own debug port,
@@ -832,7 +841,11 @@ isolation is the runtimes' job.
 Creation ends with `git init` (without git's template, so the project has no hooks) and one
 first commit of the files toft wrote, made with hooks and fsmonitor off. A folder already at
 the scope's place keeps its files (the report lists them under `kept`); one that already
-holds a git repository keeps it, and gets no commit. git and uv must be installed
+holds a git repository keeps it, and gets no commit: the report's `note` has the command that adds
+the files toft wrote, and those alone. `git add .` is never the advice: it would take a `.env` file
+too. One that git neither has nor ignores is an `ENV_FILE_OPEN` warning, with the lines for
+`.gitignore`, and one that git has already is `ENV_FILE_IN_GIT`. toft tells such a file by its name,
+and never reads one. git and uv must be installed
 (`NOT_INSTALLED`, with where to get them). A create that fails part-way leaves no scope row,
 no folder and no `.git`.
 
@@ -1206,11 +1219,13 @@ that can't start, does not end within 120 seconds, or fails is `OPEN_FAILED`, sa
 
 **`project_update`** adds only what is missing: the build setting, the `dev` group, the
 ruff and pytest settings, the default tasks, `tests/` (its first test only when
-`src/<package>/` is there), each missing `.vscode/` file, `AGENTS.md` and `CLAUDE.md`, and the
-`.gitignore` line of a `tasks.json` that names this machine. What it adds is the template's
-own text. It never changes a line the project has: a key goes at the end of its table, a
-table at the end of the file, in the file's own line ends, and a file only where there is
-none. An existing `launch.json` or `tasks.json` gets the template's entries it lacks (the
+`src/<package>/` is there), each missing `.vscode/` file, `AGENTS.md` and `CLAUDE.md`, the
+`.gitignore` line of a `tasks.json` that names this machine, and the lines that keep `.env` files
+out of git (`.env ignore lines`; a project made before 2026-12-29 lacks them). It asks git
+whether another rule covers one already, such as `*.env`, and adds only what is not covered.
+What it adds is the template's own text. It never changes a line the project has: a key goes at
+the end of its table, a table at the end of the file, in the file's own line ends, and a file only
+where there is none. An existing `launch.json` or `tasks.json` gets the template's entries it lacks (the
 "Attach" configuration, the "toft: debug" button and its `task` input, found by name) after
 its last entry, in its own indentation; your own entries and edits stay as they are. Each
 addition is read back: a part that can't be added without changing a line (its table written
@@ -1304,6 +1319,8 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `STORE_NOT_FOUND`, `STORE_BUSY`, `BAD_STORE_TOML` | The package store is not made yet; another process fills it; its `store.toml` can't be read. |
 | `BAD_RUNTIME_TOML`, `FEATURE_UNKNOWN`, `NOT_IN_RUNTIME`, `PLUGIN_NOT_INSTALLED` | A runtime's definition can't be read; a feature names no plugin or extra in the checkout (the hint has the closest); what `env_remove` or `env_test` names is not in the runtime. |
 | `ENV_CONFLICT`, `PACKAGES_UNAVAILABLE`, `HASH_MISMATCH`, `UV_FAILED` | Features that can't be installed together; packages the store lacks and the index can't give (the hint names `toft runtimes download` and the proxy and index variables uv reads); a download that does not match its hash (none is kept), or a wheel in the store that changed after it was checked (nothing is installed); any other uv failure. |
+| `UV_TOO_OLD` | A change of a runtime with a uv before 0.13, which can't read the store. The message has the version there is, the hint how to update it. Nothing changed. |
+| `FEATURE_GONE` | (warning) A runtime held a plugin, or an extra of one, that the checkout has no more: it was built without it. |
 | `RESOURCE_BUSY`, `RESET_FAILED` | `env_reset` could not delete a file in the runtime: one held open (close the session using it, then reset again), or another reason. |
 | `RUNTIME_NOT_BUILT`, `RUNTIME_STALE`, `DOCTOR_FAILED`, `TESTS_FAILED` | A runtime with no `.venv` yet; one that no longer matches the checkout; a worker doctor that gave no answer; a plugin's tests that failed (the hint says where their output is). |
 | `TEMP_SCOPE_GONE`, `NOT_A_TEMP_SCOPE`, `OTHER_TENANT_TEMP_SCOPE`, `SPAWN_FAILED` | `env_spawn`'s temp scope is gone (run the call again), is no temp scope, or is another tenant's; the runtime's Python can't start (run the call again: the machine may have been out of memory; then rebuild the runtime). |
@@ -1403,5 +1420,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `PERSONAL_NOT_LINKED` | `context --bring` or `--take-out` names something that is not linked, was not brought, or that two have; the hint lists what can be named. |
 | `CONTEXT_PERSONAL_LEFT_OUT`, `CONTEXT_NOT_IGNORED` (warnings) | Personal's documents or tasks are linked and were not picked; git would commit the copies. |
 | `CONTEXT_SECRETS_HIDDEN`, `CONTEXT_CUT`, `CONTEXT_OTHER_FILES` (warnings) | What looks like a secret is hidden in some copies; some of what is linked is not copied; files toft did not write are in the folder, and stayed. |
+| `ENV_FILE_OPEN` (warning) | `create` over a folder with a `.env` file that git neither has nor ignores: put the lines it gives into `.gitignore` before you add anything. |
+| `ENV_FILE_IN_GIT` | A doctor finding, and a warning of `create`: git has a `.env` file. Take it out (`git rm --cached`), and change a secret that was committed. |
 | `UPDATE_BY_HAND` (warning) | `project_update` could not add a part without changing a line; add it by hand. |
 | `PROJECT_TEMPLATE_GAPS` | A doctor finding: a project lacks parts of the template; `project_update` adds them. |

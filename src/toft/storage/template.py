@@ -14,8 +14,10 @@ import keyword
 import re
 import sys
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
@@ -78,6 +80,10 @@ MAX_PACKAGE = 60  # so each generated line that names the package fits in 100 ch
 GITIGNORE = """\
 # the context package toft writes for coding agents, refreshed on request
 .toft/
+# settings and secrets: git never has them, but an example with no value in it
+.env
+.env.*
+!.env.example
 # data exchanged with toft: the folders stay, their files don't
 inputs/*
 !inputs/.gitkeep
@@ -95,6 +101,11 @@ dist/
 build/
 *.egg-info/
 """
+# those lines, for a project that lacks them; the last goes with the one before it
+KEPT_EXAMPLE = "!.env.example"
+ENV_LINES = (".env", ".env.*", KEPT_EXAMPLE)
+# the name of a file of settings and secrets: git, `storage.source` and promote leave it out
+ENV_FILE = re.compile(r"\.env(?:\.(?!example\Z|sample\Z|template\Z).*)?", re.IGNORECASE)
 EDITORCONFIG = """\
 root = true
 
@@ -223,6 +234,20 @@ def project_files(t: Template) -> dict[str, str]:
     }
     files.update(_kind_files(t.config, package))
     return files
+
+
+def ignored_by(text: str, names: Iterable[str]) -> set[str]:
+    """Those of `names`, files at the top of a project, that `text`, its `.gitignore`, leaves out:
+    the last rule that fits one says it, as git reads it, for a caller that asks no git."""
+    rules = [line.strip() for line in text.removeprefix("\ufeff").splitlines()]
+    out: set[str] = set()
+    for rule in rules:
+        if not rule or rule.startswith("#"):
+            continue
+        pattern = rule.removeprefix("!").removeprefix("**/").removeprefix("/")
+        fits = {name for name in names if fnmatchcase(name, pattern)}
+        out = out - fits if rule.startswith("!") else out | fits
+    return out
 
 
 def files_of(t: Template, source: dict[str, str]) -> dict[str, str]:
@@ -581,6 +606,6 @@ def _agents(t: Template, package: str) -> str:
   `pyproject.toml` and `uv.lock` record them.
 - Nothing in this project imports or calls toft: toft is not installed in `.venv`.
 - Data comes in through `inputs/` and results go to `outputs/`; both stay out of git.
-- Never write a secret into a file of this project (no `.env`): a run toft starts gets the
-  secrets it needs as variables.
+- Never write a secret into a file of this project: a run toft starts gets the secrets it
+  needs as variables. Git ignores `.env` files here: never force one in.
 """

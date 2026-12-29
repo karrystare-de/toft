@@ -27,9 +27,10 @@ from toft.core.params import Params
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Outcome, Request
-from toft.storage import scopes, template
+from toft.storage import env_files, scopes, template
 from toft.storage.catalog import ScopeRow
 from toft.storage.configs import ProjectConfig, ProjectKind
+from toft.storage.env_files import EnvFiles
 from toft.storage.projects import (
     DEBUG_PORTS,
     PROJECT_FIELD,
@@ -55,6 +56,7 @@ class Part(StrEnum):
     TESTS = "tests"
     VSCODE = "VS Code"
     AGENTS = "agent files"
+    ENV = ".env ignore lines"
 
 
 TESTS = "tests"
@@ -98,8 +100,15 @@ class Plan:
 # -- what is missing ---------------------------------------------------------------------------
 
 
-def plan_update(tenant: TenantContext, row: ScopeRow, debug_port: int | None = None) -> Plan:
+def plan_update(
+    tenant: TenantContext,
+    row: ScopeRow,
+    debug_port: int | None = None,
+    *,
+    env_found: EnvFiles | None = None,
+) -> Plan:
     """What `storage.project_update` would add to project `row`, read from its files now.
+    `env_found`: what git said of its `.env` files; without it no git is asked what it ignores.
     `debug_port` is the project's, for the texts an update writes; a plan only read (the
     doctor's, a dry run's) leaves it out and writes no text, so its launch.json names the
     port the catalog keeps, if any, or the first a project may get."""
@@ -121,8 +130,19 @@ def plan_update(tenant: TenantContext, row: ScopeRow, debug_port: int | None = N
             _add_files(plan, files, Part.VSCODE, [rel], made)
     _add_files(plan, files, Part.AGENTS, list(AGENT_FILES), made)
     local = template.local_files(t)
+    try:
+        ignore = read_text(files / GITIGNORE) or ""
+    except HandlerError:  # not UTF-8, nor for git
+        plan.by_hand.append(Addition(Part.ENV, GITIGNORE))
+        return plan
     if any(a.file in local for a in plan.added):
-        _ignore(plan, files / GITIGNORE, sorted(local))
+        why = "# this machine's own: it names the tenant or TOFT_HOME"
+        _ignore(plan, Part.VSCODE, ignore, [(why, rel) for rel in sorted(local)])
+    env_lines = env_files.lacking(tenant, row, ignore, env_found)
+    if env_lines:
+        why = "# settings and secrets: git never has them"
+        given = [(why if n == 0 else None, line) for n, line in enumerate(env_lines)]
+        _ignore(plan, Part.ENV, plan.texts.get(GITIGNORE, ignore), given)
     return plan
 
 
@@ -160,20 +180,18 @@ def _add_files(
             plan.texts[rel] = made[rel]
 
 
-def _ignore(plan: Plan, gitignore: ScopedPath, rels: Sequence[str]) -> None:
-    """The ignore lines of the files that name this machine, at the end of `.gitignore`."""
-    text = read_text(gitignore) or ""
+def _ignore(plan: Plan, part: Part, text: str, lines: Sequence[tuple[str | None, str]]) -> None:
+    """The ignore `lines` of `part`, each with the comment that goes above it, at the end of
+    `text`, the project's `.gitignore`; one that is there already isn't added again."""
     have = {line.strip() for line in text.splitlines()}
-    missing = [rel for rel in rels if rel not in have]
+    missing = [(why, line) for why, line in lines if line not in have]
     if not missing:
         return
     eol = "\r\n" if "\r\n" in text else "\n"
     if text and not text.endswith("\n"):
         text += eol
-    text += "".join(
-        f"# this machine's own: it names the tenant or TOFT_HOME{eol}{rel}{eol}" for rel in missing
-    )
-    plan.added.append(Addition(Part.VSCODE, GITIGNORE))
+    text += "".join((f"{why}{eol}" if why else "") + line + eol for why, line in missing)
+    plan.added.append(Addition(part, GITIGNORE))
     plan.texts[GITIGNORE] = text
 
 
@@ -454,8 +472,8 @@ class ProjectUpdate(ProjectHandler):
     """Add the template's parts the project lacks, never changing a line it has.
 
     The build setting, the dev group, the ruff and pytest settings, the default tasks,
-    tests/, .vscode/ and the agent files. It commits nothing; --dry-run lists what it would
-    add."""
+    tests/, .vscode/, the agent files and the lines that keep .env files out of git. It
+    commits nothing; --dry-run lists what it would add."""
 
     name = "storage.project_update"
     params_cls = UpdateParams
@@ -466,9 +484,9 @@ class ProjectUpdate(ProjectHandler):
         row = self.project(p.scope)
         if not p.dry_run:
             self.refuse_changes()
-        plan = plan_update(
-            self.tenant, row, None if p.dry_run else project_debug_port(self.tenant, row)
-        )
+        env_found, unsaid = env_files.asked(self.tenant, row)
+        port = None if p.dry_run else project_debug_port(self.tenant, row)
+        plan = plan_update(self.tenant, row, port, env_found=env_found)
         if plan.unreadable:
             raise unreadable(row.name, plan.unreadable[0].file)
         if not p.dry_run:
@@ -485,11 +503,13 @@ class ProjectUpdate(ProjectHandler):
         }
         if plan.added and not p.dry_run:
             report["review"] = f"Review it, then commit it: toft storage git {row.name} -- diff"
-        return Outcome(report=report, warnings=tuple(self.by_hand(row.name, plan)))
+        return Outcome(report=report, warnings=(*self.by_hand(row.name, plan), *unsaid))
 
     def by_hand(self, scope: str, plan: Plan) -> list[Issue]:
         return [
-            Issue(
+            env_files.unreadable_ignore(scope)
+            if a.part is Part.ENV
+            else Issue(
                 "UPDATE_BY_HAND",
                 f"the {a.part} of the template can't be added to {scope}'s {a.file} without "
                 "changing a line of it",

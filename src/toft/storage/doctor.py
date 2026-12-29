@@ -21,7 +21,7 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext
-from toft.storage import temp_locks, temp_problems, updating
+from toft.storage import env_files, temp_locks, temp_problems, updating
 from toft.storage.catalog import ScopeRow, StorageCatalog
 from toft.storage.scopes import (
     LAKE_TOML,
@@ -50,7 +50,7 @@ def examine(
     if cat is None:
         empty = ("temp_kept", "temp_leftovers", "lake_toml_drift", "lake_toml_linked")
         report = {**{key: [] for key in empty}, "temp_linked": linked, "temp_backlog": None}
-        report |= {"temp_locks": [str(p) for p, _ in locks], "project_gaps": []}
+        report |= {"temp_locks": [str(p) for p, _ in locks], "project_gaps": [], "env_in_git": []}
         return {**report, "folders_missing": []}, findings
     kept, found = temp_problems.kept(cat, tenant)
     left, leftover = temp_problems.leftovers(cat, tenant)
@@ -61,7 +61,7 @@ def examine(
     missing, gone = folders_missing(cat, tenant)
     without = {row["scope"] for row in missing}
     projects = [row for row in cat.scopes(kind="project") if row.name not in without]
-    gaps, lacking = project_gaps(tenant, projects)
+    gaps, in_git, lacking = project_gaps(tenant, projects)
     findings = [
         *found,
         *findings,
@@ -88,6 +88,7 @@ def examine(
         "lake_toml_drift": [{"scope": row.name, "alias": row.alias} for row in drifted],
         "lake_toml_linked": [{"scope": row.name, "alias": row.alias} for row in led_out],
         "project_gaps": gaps,
+        "env_in_git": in_git,
         "folders_missing": missing,
     }
     return report, findings
@@ -177,15 +178,21 @@ def _alias_in(folder: Path) -> str:
 
 def project_gaps(
     tenant: TenantContext, projects: list[ScopeRow]
-) -> tuple[list[dict[str, Any]], list[Issue]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[Issue]]:
     """Each project's missing parts of the template, a finding each, the fix
-    `storage.project_update`; a project whose files can't be read is a finding with its own
-    error's hint."""
+    `storage.project_update`, and its `.env` files that git has; a project whose files can't be
+    read is a finding with its own error's hint."""
     gaps: list[dict[str, Any]] = []
+    in_git: list[dict[str, Any]] = []
     findings: list[Issue] = []
     for row in projects:
         try:
-            parts = updating.template_gaps(tenant, row)
+            found, unsaid = env_files.asked(tenant, row)
+            findings += unsaid
+            if (held := env_files.in_git(row, found.held)) is not None:
+                in_git.append({"scope": row.name, "files": list(found.held)})
+                findings.append(held)
+            parts = updating.plan_update(tenant, row, env_found=found).parts()
         except HandlerError as e:
             findings.append(Issue(e.code, f"{row.name}: {e.message}", e.hint, e.category))
             continue
@@ -199,7 +206,7 @@ def project_gaps(
                     "first); it changes no line the project has, and commits nothing.",
                 )
             )
-    return gaps, findings
+    return gaps, in_git, findings
 
 
 def _lake_toml(tenant: TenantContext, row: ScopeRow) -> str | None:
