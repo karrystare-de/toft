@@ -29,7 +29,7 @@ from datetime import datetime
 from functools import cache
 
 from toft.core.ages import parse_moment, stamp
-from toft.core.kept import as_seen, holds_back, id_of
+from toft.core.kept import holds_back, id_of, no_part
 from toft.core.params import Params, day_fields, named_by_day
 from toft.dispatch import Dispatcher
 from toft.dispatch.handler import has_late_params
@@ -252,14 +252,14 @@ class _Asked:
 
 @dataclass(frozen=True, kw_only=True)
 class _Bad:
-    """A run that failed, as far as another one may be the same call. `seen`: the params that say
-    what its caller saw (`as_seen`), and `id_of`, the one that says by its id which thing the call
-    names, and the one with that name. `is_whole`: history has all that it was asked for; another
-    call may have the same params otherwise. `by_day`: its file is named by its day, which is in one
-    of the params `days` (`_Asked.day`)."""
+    """A run that failed, as far as another one may be the same call. `beside`: the params that are
+    no part of what it asked for (`no_part`), and `id_of`, the one that says by its id which thing
+    the call names, and the one with that name. `is_whole`: history has all that it was asked for;
+    another call may have the same params otherwise. `by_day`: its file is named by its day, which
+    is in one of the params `days` (`_Asked.day`)."""
 
     run: _Asked
-    seen: tuple[str, ...]
+    beside: tuple[str, ...]
     id_of: tuple[str, str] | None
     is_whole: bool
     by_day: bool
@@ -282,11 +282,11 @@ class _Bad:
         )
 
     def _is_given_as(self, good: _Asked) -> bool:
-        """Whether both have the same params, but for what their callers saw, and a day that was
-        compared by itself. With an id in both, that says whether they are of the same thing; else
+        """Whether both have the same params, but for those beside, and a day that was compared by
+        itself. With an id in both, that says whether they are of the same thing; else
         its name does, as a terminal gives."""
         mine, its = (json.loads(run.params) for run in (self.run, good))
-        apart = [*self.seen, *self.days]
+        apart = [*self.beside, *self.days]
         if self.id_of is not None:
             id_, name = self.id_of
             has_both = None not in (mine.get(id_), its.get(id_))
@@ -317,7 +317,7 @@ def _calls(cat: RunCatalog, dispatcher: Dispatcher, ids: Sequence[str]) -> list[
         by_day = bool(named_by_day(given))
         return _Bad(
             run=run,
-            seen=as_seen(cls),
+            beside=no_part(cls),
             id_of=id_of(cls),
             is_whole=not holds_back(cls, given),
             by_day=by_day,
@@ -350,7 +350,7 @@ def _ran_well(cat: RunCatalog, calls: Sequence[_Bad]) -> dict[str, Report]:
 
 
 GOOD = 500  # runs read at once
-# `{given}`: a run's params without what its caller saw, an id, and the day of its file; `{its_id}`:
+# `{given}`: a run's params without those beside, an id, and the day of its file; `{its_id}`:
 # that id (`_by_operation`). What it finds is looked at once more (`_Bad.is_done_by`).
 _GOOD = f"""
     WITH asked AS ({_ASKED}), bad AS MATERIALIZED (
@@ -375,7 +375,7 @@ def _good(cat: RunCatalog, calls: Sequence[_Bad], after: str) -> list[_Asked]:
     ids = {call.run.asks: (call.id_of[0],) for call in calls if call.id_of is not None}
     days = {call.run.asks: call.days for call in calls if call.days}
     apart = {
-        call.run.asks: (*call.seen, *ids.get(call.run.asks, ()), *days.get(call.run.asks, ()))
+        call.run.asks: (*call.beside, *ids.get(call.run.asks, ()), *days.get(call.run.asks, ()))
         for call in calls
     }
     given, names = _by_operation("json_remove(params{})", apart, "params")

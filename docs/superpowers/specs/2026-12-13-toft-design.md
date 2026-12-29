@@ -748,7 +748,8 @@ toft code a module or plugin may import.
     what runs *(2026-12-29, ticket 99)*. A question shows an id with its title beside it; Tab, which has no place for
     that in most shells, offers the title, and the id only where the title says too little *(2026-12-30, ticket 99)*), `is_id` (the id of the thing that the call names: which one is
     meant, whatever it is called by now), `as_seen` (what the caller saw of the thing it names, so that
-    nothing else runs in its place: no part of what was asked for *(2026-12-29, ticket 99)*), `params_of` (a dict of another operation's
+    nothing else runs in its place: no part of what was asked for *(2026-12-29, ticket 99)*), `only_how` (how the caller is given it, as how many rows
+    at a time: no part of it either *(2026-12-30, ticket 99)*), `params_of` (a dict of another operation's
     params) and, in kits, `file`.
   - `parse(cls, raw: Mapping) -> Params` refuses unknown, missing and wrongly typed keys with
     `INVALID_PARAMS`. It coerces only CLI strings for `int`/`float`/`bool`

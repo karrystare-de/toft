@@ -117,7 +117,9 @@ class Params:
     as_seen marks one that says only what its caller saw, so that nothing else runs in its place
     (a pipeline's latest revision): it is no part of what was asked for, so the same call may have
     another one the next time, and a call made again has none (`toft.core.kept`). Not one that a
-    change is refused by: made again, it would undo what came in between. And
+    change is refused by: made again, it would undo what came in between. only_how marks one that
+    says only how the caller is given what it asked for (how many rows at a time): with another one
+    it is the same call, and one made again keeps it. And
     lookups says that a text in the field may read a lookup, as `{{lookup:NAME}}`, and makes that
     the call makes the thing it names when there is none (a lake table that rows are written to):
     with `complete`, they say what a call names (`toft.dispatch.given_names`).

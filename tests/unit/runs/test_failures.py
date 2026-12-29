@@ -285,6 +285,7 @@ class Shown(Params):
 
     name: str = "nightly"
     seen: int | None = field(default=None, metadata={"as_seen": True})
+    size: int | None = field(default=None, metadata={"only_how": True})
     id: str | None = field(default=None, metadata={"revision_of": "name", "is_id": True})
     to_name: str | None = None
     since: str | None = field(default=None, metadata={"day_words": "today"})
@@ -311,6 +312,10 @@ def pair(s, home, monkeypatch) -> Callable[..., bool]:
 def test_what_its_caller_saw_makes_no_other_call(pair, then):
     """A page sends the revision that it shows, a terminal none: one that was mended has another."""
     assert pair({"name": "nightly", "seen": 3, "id": "01"}, {"name": "nightly", **then})
+
+
+def test_how_many_rows_come_at_a_time_makes_no_other_call(pair):
+    assert pair({"name": "nightly", "size": 200}, {"name": "nightly", "size": 50})
 
 
 @pytest.mark.parametrize(

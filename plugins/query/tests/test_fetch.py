@@ -73,7 +73,8 @@ def test_the_revision_its_caller_saw_runs_and_is_no_part_of_the_call(s, local, v
     """As a query's page runs it: the text that it shows, also when another was saved since."""
     id_ = save(s, sql="SELECT 1 AS n FROM nothing")["id"]
     call = {"name": "orders", "profile": local}
-    failed = s.dispatch(f"query.{verb}", **call, id=id_, seen=1)
+    at_a_time = {"size": 200} if verb == "fetch_many" else {}  # nor is that
+    failed = s.dispatch(f"query.{verb}", **call, **at_a_time, id=id_, seen=1)
     save(s, sql="SELECT 2 AS n")
     assert not failed.ok and not s.dispatch(f"query.{verb}", **call, id=id_, seen=1).ok
     well = s.dispatch(f"query.{verb}", **call)

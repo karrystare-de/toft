@@ -157,9 +157,11 @@ def _is_of_a_folder(cls: type[Params], given: Mapping[str, Any]) -> bool:
     return any(_is_relative(text, f) for f in paths for text in _texts(given[f.name]))
 
 
-def as_seen(cls: type[Params]) -> tuple[str, ...]:
-    """The fields of `cls` that say what the caller saw, and not what it asks for."""
-    return tuple(f.name for f in dataclasses.fields(cls) if f.metadata.get("as_seen"))
+def no_part(cls: type[Params]) -> tuple[str, ...]:
+    """The fields of `cls` that are no part of what a call asks for: what its caller saw
+    (`as_seen`), and how it is given what it asked for (`only_how`)."""
+    marked = ("as_seen", "only_how")
+    return tuple(f.name for f in dataclasses.fields(cls) if any(map(f.metadata.get, marked)))
 
 
 def id_of(cls: type[Params]) -> tuple[str, str] | None:
