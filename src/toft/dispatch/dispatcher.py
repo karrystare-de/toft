@@ -2314,11 +2314,11 @@ def _cursor_outcome(outcome: Outcome, cursor_id: str) -> Outcome:
 def unexpected_error(run_id: str, operation: str, exc: BaseException) -> Issue:
     """A bug's error, safe to keep: the exception's type only (a driver's message can hold a
     connection string or a bound value). Where it happened goes to stderr when debugging.
-    The worker gives one too, for what escapes a call or the worker itself. A path longer than
-    the system allows is no bug: PATH_TOO_LONG, wherever the call met it."""
+    The worker gives one too, for what escapes a call or the worker itself. What the computer
+    refuses is no bug, wherever the call met it: a path too long, a full disk, a held file."""
     print_where(exc, f"{operation} (run {run_id})")
-    if long := files.too_long(exc, f"{operation} needs a file that can't be used"):
-        return Issue.from_error(long)
+    if told := files.refused(exc, operation):
+        return Issue.from_error(told)
     return Issue(
         "UNEXPECTED_ERROR",
         f"{type(exc).__name__} in {operation}",

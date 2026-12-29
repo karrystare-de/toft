@@ -86,7 +86,7 @@ def test_an_entry_of_no_bytes_is_not_passed_over(six, version, ruled):
     for mode in ({"mode": "append"}, {"mode": "overwrite"}, {"mode": "merge", "keys": ["id"]}):
         for dry_run in (True, False):
             lacks(write(six, "sales.t", with_ids(version), dry_run=dry_run, **mode), version)
-    skipped = six.dispatch("dataset.fetch_all", sql="SELECT 1 AS n").warnings
+    skipped = six.dispatch("dataset.fetch_all", sql="SHOW TABLES").warnings
     assert [w.code for w in skipped] == ["TABLE_SKIPPED"]
     assert not log_entry(six, 6).exists()
     # the versions before it are whole, and the hint says so
@@ -145,7 +145,8 @@ def test_what_needs_no_damaged_log_goes_on(one_file, damage, answer):
             assert {e.code for e in go_on(s).errors} <= {"TABLE_UNREADABLE"}, name
         assert ok(s.dispatch("dataset.fetch_all", table="sales.good")).value.num_rows == 1000
         good = ok(s.dispatch("dataset.fetch_all", sql="SELECT count(*) AS n FROM sales.good"))
-        (skipped,) = good.warnings
+        assert good.value.to_pylist() == [{"n": 1000}] and good.warnings == ()
+        (skipped,) = ok(s.dispatch("dataset.fetch_all", sql="SHOW TABLES")).warnings
         assert skipped.code == "TABLE_SKIPPED" and "sales.t cannot be read" in skipped.message
 
 

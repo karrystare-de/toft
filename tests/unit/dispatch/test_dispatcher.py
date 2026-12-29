@@ -459,25 +459,61 @@ def test_an_unexpected_exception_names_its_type_only(tenant, store, marker):
     assert store.events[-1] == ("finished", res.run_id, Status.FAILED)
 
 
-def test_a_path_past_the_limit_is_no_bug_and_says_what_to_do(tenant, store):
-    """Whoever wrote there, and wherever: Windows refuses it while long paths are off."""
+def _os_error(number: int, winerror: int | None = None, to: str | None = None) -> OSError:
+    """What a system call raises, on any system: Windows' own number is an attribute."""
+    exc = OSError(number, "refused", "hunter2")
+    exc.winerror = winerror
+    if to is not None:  # of a rename
+        exc.filename2 = to
+    return exc
 
+
+def _raising(exc: OSError) -> type[Handler]:
     class Writes(Handler):
         name = "deep.write"
         module = "deep"
         safety_tier = "S0"
 
         def on_handle(self, request):
-            raise OSError(errno.ENAMETOOLONG, "File name too long", "hunter2")
+            raise exc
 
+    return Writes
+
+
+@pytest.mark.parametrize(
+    ("refused", "code", "hint"),
+    [
+        (_os_error(errno.ENAMETOOLONG), "PATH_TOO_LONG", LONG_PATHS_HINT),
+        (_os_error(errno.ENOSPC), "DISK_FULL", "Free space"),
+        (_os_error(errno.EINVAL, 39), "DISK_FULL", "Free space"),  # Windows, as a handle is full
+        (_os_error(errno.EACCES, 32), "RESOURCE_BUSY", "Close the program"),
+        (_os_error(errno.EACCES, 33), "RESOURCE_BUSY", "Close the program"),
+        (_os_error(errno.EACCES, 5, to="there"), "RESOURCE_BUSY", "or you may not change it"),
+    ],
+    ids=["long path", "full disk", "full handle", "held", "locked", "move refused"],
+)
+def test_what_the_computer_refuses_is_no_bug_and_says_what_to_do(
+    tenant, store, refused, code, hint
+):
+    """Whoever wrote there, and wherever."""
     d = make(tenant, store)
-    d.register(ModuleSpec("deep", ModuleConfig, (Writes,)))
+    d.register(ModuleSpec("deep", ModuleConfig, (_raising(refused),)))
     res = d.dispatch("deep.write")
     e = err(res)
-    assert (e.code, e.category) == ("PATH_TOO_LONG", ErrorCategory.RESOURCE)
-    assert e.message.startswith("deep.write ") and e.hint == LONG_PATHS_HINT
+    assert (e.code, e.category) == (code, ErrorCategory.RESOURCE)
+    assert e.message.startswith("deep.write ") and hint in f"{e.message}. {e.hint}"
     assert "hunter2" not in everything_said(res)
     assert store.events[-1] == ("finished", res.run_id, Status.FAILED)
+
+
+@pytest.mark.parametrize(
+    "refused", [_os_error(errno.EACCES), _os_error(errno.EACCES, 5), _os_error(errno.EIO)]
+)
+def test_any_other_refusal_of_the_system_is_still_a_bug(tenant, store, refused):
+    """No permission to read a file that toft made, say: nobody can put that right by a retry."""
+    d = make(tenant, store)
+    d.register(ModuleSpec("deep", ModuleConfig, (_raising(refused),)))
+    assert err(d.dispatch("deep.write")).code == "UNEXPECTED_ERROR"
 
 
 def test_a_handler_that_returns_no_outcome_is_a_bug(tenant):

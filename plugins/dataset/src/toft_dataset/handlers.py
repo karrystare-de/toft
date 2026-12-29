@@ -994,11 +994,11 @@ class Rows(FetchHandler):
 
     A query runs in a DuckDB sandbox: one SELECT only (READ_ONLY_SQL), no file, extension or
     database (SQL_SANDBOX_REFUSED), timestamps in UTC. Its result is as strict as the
-    strictest lake it can see, even when it reads none of them (fail-closed: telling which
-    tables a query reads would take a parse); the report names that lake (`strictest_lake`)
-    and each view's table version (`versions`), and says which of them the statement names
-    (`read`), also while a cursor is open. A table that cannot be read is left out of
-    the query, with a TABLE_SKIPPED warning."""
+    strictest lake it can see, even when it reads none of them (fail-closed: the level is told
+    before the query runs); the report names that lake (`strictest_lake`) and the version read of
+    each table that the query names (`versions`, and `read` in words), also while a cursor is open.
+    Only those tables are opened, or every one for a query that lists them (`SHOW TABLES`). One
+    that cannot be read is no table to the query, with a TABLE_SKIPPED warning."""
 
     module = "dataset"
     source_cls = RowsParams

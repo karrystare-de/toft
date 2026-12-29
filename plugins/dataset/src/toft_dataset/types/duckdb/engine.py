@@ -29,7 +29,14 @@ from toft.core.ids import new_id
 from toft.core.packages import needs
 from toft.core.rules import Connection
 from toft.core.scoped_paths import ScopedPath
-from toft.core.sql import ident, single_select, sql_error, tables_read, words_of
+from toft.core.sql import (
+    ident,
+    reads_only_named,
+    single_select,
+    sql_error,
+    tables_read,
+    words_of,
+)
 from toft.core.sql_text import DUCKDB, names_of, placed
 from toft_dataset.refs import Located, TableRef, VisibleLake, parse_table, refuse_link, scan
 from toft_dataset.rulesets import no_query, not_run, rule_cannot_run
@@ -440,7 +447,7 @@ def reconcile(
 
 
 class Query:
-    """One SELECT over every readable table of `lakes`, each a view "<alias>"."<table>" at
+    """One SELECT over the tables of `lakes`, each that it names a view "<alias>"."<table>" at
     its latest version, on a sandboxed connection of its own that spills into `spill`; and over
     each older version that it names, a view "<alias>"."<table>@<N>". The version is a part of
     the name, so no statement can name one and read another. `versions` (each view's table
@@ -539,20 +546,29 @@ class Query:
         return None
 
     def _views(self, con: Lake) -> list[TableRef]:
-        """Each readable table as a view "<alias>"."<table>", by alias then table. A table
-        that cannot be read, or an entry that cannot be tested (a link out of its lake), is
-        left out, with a warning naming it and the error's code or type, so one broken table
-        does not break every query. The versions that the query names come first: it is
-        refused before any other table is opened when one can't be read."""
+        """Each table that the query names as a view "<alias>"."<table>", and every table when it
+        may look at others too (`SHOW TABLES`): to open one takes some 10 ms, and a level may have
+        a thousand. A table that cannot be read, or an entry that cannot be tested (a link out of
+        its lake), is left out, with a warning naming it and the error's code or type, so one
+        broken table does not break every query. The versions that the query names come first: it
+        is refused before any other table is opened when one can't be read. The tables that a
+        query may name are returned, by alias then table."""
         unreadable = _unreadable()
-        made: list[TableRef] = []
+        unread: set[TableRef] = set()
         found: list[Located] = []
         older: dict[str, Located] = {}
         read_by_name = tables_read(con, self.sql)
+        named = {f"{schema}.{name}".casefold() for schema, name in read_by_name}
+        every = not reads_only_named(con, self.sql, {lake.alias for lake in self.lakes})
+
+        def needed(ref: TableRef) -> bool:
+            return every or ref.name.casefold() in named
+
         for lake in self.lakes:
             names, skipped = scan(lake.root)
             found += [lake.table(name) for name in names]
-            self.skipped += [_skipped(TableRef(lake.alias, n), e) for n, e in skipped.items()]
+            left_out = {TableRef(lake.alias, name): why for name, why in skipped.items()}
+            self.skipped += [_skipped(ref, why) for ref, why in left_out.items() if needed(ref)]
             older |= self._older(lake, {*names, *skipped}, read_by_name)
         for alias in sorted({f.ref.alias for f in (*found, *older.values())}):
             con.execute(f"CREATE SCHEMA {ident(alias)}")
@@ -560,17 +576,18 @@ class Query:
             read = self._made[f"__lake_{n}"] = self._view_of_older(con, table, f"__lake_{n}", name)
             self.versions[f"{table.ref.name}@{read.version}"] = read.version
         for n, table in enumerate(found):
+            if not needed(table.ref):
+                continue
             try:
                 read = self._made[f"__lake_{n}"] = _view(con, table, f"__lake_{n}")
                 self.versions[table.ref.name] = read.version
             except unreadable as exc:
                 self.skipped.append(_skipped(table.ref, exc))
-                continue
-            made.append(table.ref)
-        named = {f"{schema}.{name}".casefold() for schema, name in read_by_name}
+                unread.add(table.ref)
         named |= {f"{x.ref.name}@{x.ref.version}" for x in older.values()}  # written `orders@01`
         self.read = tuple(name for name in sorted(self.versions) if name in named)
-        return sorted(made, key=lambda ref: (ref.alias, ref.table))
+        views = {table.ref for table in found} - unread
+        return sorted(views, key=lambda ref: (ref.alias, ref.table))
 
     def _older(
         self, lake: VisibleLake, there: Container[str], read_by_name: Sequence[tuple[str, str]]
