@@ -238,6 +238,12 @@ def test_whole_numbers_that_a_float_would_round_are_text_beside_fractions(s, loc
     )
 
 
+def test_a_large_fraction_beside_whole_numbers_stays_a_number(s, local, app_db):
+    sql = "SELECT 1 AS v UNION ALL SELECT 1e300 UNION ALL SELECT -2.5e20"
+    res = ok(s.dispatch("db.fetch_all", profile=local, sql=sql))
+    assert res.value.column("v").to_pylist() == [1.0, 1e300, -2.5e20] and not res.warnings
+
+
 def test_a_sqlite_cursor_types_from_its_first_batch_and_names_a_later_misfit(s, local, mixed_db):
     cur = s.db.fetch_many(profile=local, sql=MIXED, size=2)
     assert cur.to_arrow().schema.field("v").type == pa.int64()

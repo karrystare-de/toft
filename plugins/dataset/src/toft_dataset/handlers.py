@@ -207,6 +207,7 @@ class Write(DatasetHandler):
         ref = _target(params)
         ask = Planning(planner)
         found = refs.locate(ask, ref, write=not (planner.dry_run or params.dry_run))
+        refs.require_lake(found)
         _allowed_level(params, found)  # before a runtime starts or a row is read
         # the rules and their targets' read paths, for the job, as they are at one moment
         with locking.unchanged(found) as stamp:
@@ -219,6 +220,7 @@ class Write(DatasetHandler):
         p: WriteParams = request.params
         ref = _target(p)
         found = refs.locate(Locating(self.context), ref, write=not p.dry_run)
+        refs.require_lake(found)
         delta = delta_engine()
         override = _allowed_level(p, found)
         with _telling_what_was_committed(found, request), self._rows(request) as data:

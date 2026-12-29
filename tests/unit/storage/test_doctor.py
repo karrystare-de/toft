@@ -16,6 +16,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import temp_problems, temp_sweep
+from toft.testing import folder_link
 
 from .conftest import err, ok
 from .test_temp import (
@@ -60,6 +61,7 @@ def test_a_clean_tenant_has_no_findings(d, files):
         "lake_toml_drift": [],
         "lake_toml_linked": [],
         "project_gaps": [],
+        "folders_missing": [],
     }
     assert not clean.warnings
     ok(d.dispatch("storage.create", scope="erp", kind="lake"))
@@ -181,7 +183,7 @@ def test_a_lake_whose_lake_toml_is_missing_or_out_of_step_is_drift(d, files):
     (files / "gone" / "lake.toml").unlink()
     (files / "edited" / "lake.toml").write_text('alias = "other"\n', encoding="utf-8")
     (files / "broken" / "lake.toml").write_bytes(b"\xff\xfe not toml")
-    os.rename(files / "moved", files / "elsewhere")  # its folder is gone: nothing to fix
+    os.rename(files / "moved", files / "elsewhere")  # its folder is gone: none to write it into
     found = doctor(d)
     assert found.report["lake_toml_drift"] == [
         {"scope": name, "alias": name} for name in ("broken", "edited", "gone")
@@ -194,6 +196,7 @@ def test_a_lake_whose_lake_toml_is_missing_or_out_of_step_is_drift(d, files):
     assert not (files / "gone" / "lake.toml").exists()  # it only reads
     for name in ("broken", "edited", "gone"):  # the fix it gives fixes it
         ok(d.dispatch("storage.mark", scope=name, alias=name))
+    os.rename(files / "elsewhere", files / "moved")
     assert not doctor(d).warnings
 
 
@@ -360,3 +363,104 @@ def test_a_link_at_temp_projects_is_a_finding_and_nothing_goes_through_it(
         finding.code == "TEMP_LINKED" and f"Remove the link (or junction) at {at}" in finding.hint
     )
     assert str(outside) not in finding.hint and str(outside) not in swept.warnings[0].hint
+
+
+# -- a scope whose folder is gone --------------------------------------------------------------
+
+
+def codes(res) -> list[str]:
+    return [w.code for w in res.warnings]
+
+
+def test_a_scope_whose_folder_was_moved_by_hand_is_named(d, files, tmp_path):
+    for name in ("work/q3", "fine"):
+        ok(d.dispatch("storage.create", scope=name))
+    os.rename(files / "work/q3", tmp_path / "q3")
+    res = doctor(d)
+    assert res.report["folders_missing"] == [{"scope": "work/q3", "kind": "folder", "at": None}]
+    (finding,) = res.warnings
+    assert finding.code == "SCOPE_FOLDER_MISSING" and "'work/q3'" in finding.message
+    assert "toft storage show work/q3" in finding.hint
+    assert "toft storage trash work/q3" in finding.hint
+    assert not (files / "work/q3").exists()  # it only looks
+    os.rename(tmp_path / "q3", files / "work/q3")
+    assert doctor(d).report["folders_missing"] == [] and not doctor(d).warnings
+
+
+def test_a_project_whose_folder_is_gone_lacks_no_part_of_the_template(d, files, tmp_path):
+    ok(d.dispatch("storage.create", scope="p", kind="project"))
+    os.rename(files / "p", tmp_path / "p")
+    res = doctor(d)
+    assert codes(res) == ["SCOPE_FOLDER_MISSING"] and res.report["project_gaps"] == []
+
+
+def test_a_module_s_own_scope_comes_back_with_its_next_write(d, files):
+    ok(d.dispatch("notes.write", scope="notes", relative="a.txt"))
+    os.rename(files / "notes", files / "away")
+    (finding,) = doctor(d).warnings
+    assert finding.code == "SCOPE_FOLDER_MISSING"
+    assert "storage trash" not in finding.hint  # it is the module's, which nobody else trashes
+    assert "the notes module makes an empty one" in finding.hint
+
+
+def test_a_lake_s_folder_that_lies_elsewhere_is_found(d, files):
+    for name in ("sales", "work/hr"):
+        ok(d.dispatch("storage.create", scope=name, kind="lake"))
+    ok(d.dispatch("storage.create", scope="work/a3"))
+    (files / "work/a3/sales").mkdir()  # a scope's own folder is nobody else's to look in
+    (files / "work/a3/sales/lake.toml").write_text('alias = "sales"\n', encoding="utf-8")
+    (files / "work/other").mkdir()
+    os.rename(files / "sales", files / "work/other/lake 2")
+    res = doctor(d)
+    assert res.report["folders_missing"] == [
+        {"scope": "sales", "kind": "lake", "at": "work/other/lake 2"}
+    ]
+    (finding,) = res.warnings
+    assert finding.code == "LAKE_FOLDER_MOVED"
+    assert "lake sales" in finding.message and "'work/other/lake 2'" in finding.message
+    assert str(files / "work/other/lake 2") in finding.hint and str(files / "sales") in finding.hint
+    os.rename(files / "work/other/lake 2", files / "sales")  # as its hint says
+    assert not doctor(d).warnings
+
+
+def test_a_lake_that_lies_nowhere_is_told_by_the_dataset_doctor_alone(d, files, tmp_path):
+    """So `toft doctor`, which runs both, says it once."""
+    ok(d.dispatch("storage.create", scope="sales", kind="lake"))
+    os.rename(files / "sales", tmp_path / "away")
+    res = doctor(d)
+    assert res.report["folders_missing"] == [{"scope": "sales", "kind": "lake", "at": None}]
+    assert codes(res) == []
+
+
+def test_nothing_is_looked_for_through_a_link(d, files, tmp_path, link_kind):
+    ok(d.dispatch("storage.create", scope="sales", kind="lake"))
+    os.rename(files / "sales", tmp_path / "away")
+    folder_link(files / "linked", tmp_path / "away", link_kind)
+    (tmp_path / "outside").mkdir()
+    folder_link(files / "group", tmp_path, link_kind)
+    (row,) = doctor(d).report["folders_missing"]
+    assert row["at"] is None
+
+
+def test_a_lake_toml_that_can_t_be_read_hides_no_other(d, files):
+    """Nor does one that lies in `files/` itself, which is no lake's folder."""
+    ok(d.dispatch("storage.create", scope="sales", kind="lake"))
+    shutil.copy(files / "sales/lake.toml", files)
+    os.rename(files / "sales", files / "zz")
+    for name, data in {"a": b"\xff\xfe", "b": b"alias = [", "c": b"alias = 3"}.items():
+        (files / name).mkdir()
+        (files / name / "lake.toml").write_bytes(data)
+    (row,) = doctor(d).report["folders_missing"]
+    assert row["at"] == "zz"
+
+
+def test_a_folder_with_very_many_in_it_is_not_looked_through_for_ever(d, files, monkeypatch):
+    from toft.storage import doctor as module
+
+    monkeypatch.setattr(module, "MOST_FOLDERS", 5)
+    ok(d.dispatch("storage.create", scope="sales", kind="lake"))
+    os.rename(files / "sales", files / "zz")
+    for n in range(8):
+        (files / f"a{n}").mkdir()
+    (row,) = doctor(d).report["folders_missing"]
+    assert row["at"] is None

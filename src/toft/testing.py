@@ -21,17 +21,19 @@ the smallest example of one. `refused_imports` makes packages missing for a bloc
 without a plugin's driver has them. `on_each_move` acts just before each file is moved into
 place, to fail a move or to make what came meanwhile, and `act_before` just before a method is
 called, as another process may; `act_as_looked_up` acts as Windows is asked where a path
-really is. `killed_mid_job` and `finish_left_jobs` are the two halves of a job that outlives its
-kernel, for a call whose job writes files, and `finish_dead_sessions` ends the sessions of the
-processes a test killed. `ArrowHeld` says how much Arrow held while a block ran, for a test that
-rows are never all in memory; `ctrl_c` presses Ctrl-C
-while one runs, and `ctrl_c_at` at each step of one that a test asks for. `SlowDisk` makes each
-flush of a catalog take long, and counts those one lock is held for; `wait_for_all` lets a test's
-processes start at once. `read_all` reads every file of a folder that others work in.
-`FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with
-`http_answer`s, and keeps what was sent; a server a test really runs on 127.0.0.1 takes its
-certificate from `server_certificate`. `Made` makes a home once for a test worker and gives each
-test a copy, for one that takes long to make.
+really is. `killed_in_a_move` is TOFT_HOME as a process leaves it that is killed while storage
+moves something, and `end_before_commit` ends a real process there. `killed_mid_job` and
+`finish_left_jobs` are the two halves of a job that outlives its kernel, for a call whose job
+writes files, and `finish_dead_sessions` ends the sessions of the processes a test killed.
+`ArrowHeld` says how much Arrow held while a block ran, for a test that rows are never all in
+memory; `ctrl_c` presses Ctrl-C while one runs, and `ctrl_c_at` at each step of one that a test
+asks for. `SlowDisk` makes each flush of a catalog take long, and counts those one lock is held
+for; `wait_for_all` lets a test's processes start at once. `read_all` reads every
+file of a folder that others work in.
+`FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with `http_answer`s, and
+keeps what was sent; a server a test really runs on 127.0.0.1 takes its certificate from
+`server_certificate`. `Made` makes a home once for a test worker and gives each test a copy, for
+one that takes long to make.
 """
 
 from __future__ import annotations
@@ -372,12 +374,17 @@ def answer_prompts(monkeypatch: Any, *typed: str) -> list[str]:
     return asked
 
 
-def on_each_move(monkeypatch: Any, act: Callable[[str, str], None]) -> None:
+def on_each_move(
+    monkeypatch: Any,
+    act: Callable[[str, str], None],
+    calls: Sequence[str] = ("replace", "rename", "link"),
+) -> None:
     """Run `act(source, target)`, their names, just before each file or folder is moved into
     place, whichever call of the system moves it: `os.replace`, or for a move that never
     replaces what is there `os.rename` on Windows and `os.link` elsewhere. What `act` raises
-    fails that move; what it makes at the target is what came at the last moment."""
-    for call in ("replace", "rename", "link"):
+    fails that move; what it makes at the target is what came at the last moment. `calls`: of
+    these alone."""
+    for call in calls:
         real = getattr(os, call)
 
         def move(source: Any, target: Any, *args: Any, _real: Any = real, **kwargs: Any) -> None:
@@ -385,6 +392,70 @@ def on_each_move(monkeypatch: Any, act: Callable[[str, str], None]) -> None:
             _real(source, target, *args, **kwargs)
 
         monkeypatch.setattr(os, call, move)
+
+
+@contextlib.contextmanager
+def killed_in_a_move(monkeypatch: Any, *, before: Literal["rename", "commit"]) -> Iterator[Path]:
+    """Gives the folder that has TOFT_HOME, when the block is over, as a process leaves it that
+    is killed while storage moves something: right before the block's first rename, or right before
+    the storage catalog commits the rows that go with it. The block's own call goes on and ends
+    in TOFT_HOME as it is."""
+    from toft.core import catalog
+
+    home = toft_home()
+    left = Path(tempfile.mkdtemp(prefix="killed-", dir=home.parent)) / "toft_home"
+    moves: list[str] = []
+
+    def leave(at: str) -> None:
+        if at == before and not left.exists():
+            # what a process has locked can't be read on Windows: SQLite makes the first again,
+            # and nobody holds the other once the process is gone
+            unread = shutil.ignore_patterns("*.sqlite-shm", "*.lock")
+            shutil.copytree(home, left, symlinks=True, ignore=unread)
+
+    def moving(_source: str, _target: str) -> None:
+        moves.append("rename")
+        leave("rename")
+
+    real = catalog._Transaction._run
+
+    def run(self: Any, statement: str) -> None:
+        if statement == "COMMIT" and self._catalog.NAME == "storage" and moves:
+            leave("commit")
+        real(self, statement)
+
+    with monkeypatch.context() as patched:
+        on_each_move(patched, moving, calls=("rename", "link"))
+        patched.setattr(catalog._Transaction, "_run", run)
+        yield left
+    assert left.exists(), f"nothing was moved: {moves}"
+
+
+def end_before_commit() -> None:
+    """For a process of a test's own: it is killed, as by the system, when storage has moved
+    something and is to commit the rows that go with it. `ENDED` is what it returns then."""
+    from toft.core import catalog
+
+    moved: list[str] = []
+    real = catalog._Transaction._run
+
+    def noted(call: Callable[..., None]) -> Callable[..., None]:
+        def move(*args: Any, **kwargs: Any) -> None:
+            call(*args, **kwargs)
+            moved.append(call.__name__)
+
+        return move
+
+    def run(self: Any, statement: str) -> None:
+        if statement == "COMMIT" and self._catalog.NAME == "storage" and moved:
+            os.kill(os.getpid(), getattr(signal, "SIGKILL", signal.SIGTERM))
+        real(self, statement)
+
+    os.rename, os.link = noted(os.rename), noted(os.link)  # type: ignore[assignment]
+    catalog._Transaction._run = run  # type: ignore[method-assign]
+
+
+ENDED = 15 if sys.platform == "win32" else -9  # Windows ends a process at once with SIGTERM too
 
 
 def act_before(monkeypatch: Any, cls: type, method: str, act: Callable[[], Any]) -> None:

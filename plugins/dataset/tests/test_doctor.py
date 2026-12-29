@@ -569,7 +569,7 @@ def test_contract_orphan(s, hr, monkeypatch):
     assert orphan.message == "sales.orders has a note or contract, but no table"
     assert orphan.hint == (
         f"The table is in the trash: toft dataset restore {table_tid} brings it back to them. "
-        f"Otherwise {REPAIR} removes them."
+        f"Until then {REPAIR} puts them away with it."
     )
     # hr.staff's note, and its artifact, which is named after an alias that no lake has now
     waits = "the notes or contracts of 1 table and 1 artifact wait"
@@ -585,14 +585,18 @@ def test_contract_orphan(s, hr, monkeypatch):
     fixed = doctor(s, repair=True)  # only what is of no lake in the trash
     assert fixed.warnings == () and in_trash(fixed) == in_trash(res)
     assert [(r["code"], r["what"], r["done"]) for r in fixed.report["repaired"]] == [
-        ("CONTRACT_ORPHAN", "sales.orders", "removed")
+        ("CONTRACT_ORPHAN", "sales.orders", "put away")
     ]
-    assert sorted(stored()) == sorted(rows[:2]) and artifact_ids(s)["hr.staff"] == staff
+    away = (sales, "orders", table_tid)
+    assert sorted(stored(), key=str) == sorted([*rows[:2], away], key=str)
+    assert artifact_ids(s)["hr.staff"] == staff
 
     empty_trash(s)  # the lake is gone for good now
     res = doctor(s)
-    # the drop of sales.orders whose trash went with it left its archived artifact
-    assert codes(res) == ["ALIAS_ORPHAN", "ARTIFACT_TRASH_GONE", "CONTRACT_ORPHAN"]
+    # the drop of sales.orders whose trash went with it left its archived artifact, and its note
+    assert sorted(codes(res)) == [
+        "ALIAS_ORPHAN", "ARTIFACT_TRASH_GONE", "CONTRACT_ORPHAN", "ENTRY_TRASH_GONE"
+    ]  # fmt: skip
     (orphan,) = found(res, "CONTRACT_ORPHAN")
     assert orphan.message == (
         f"table staff of a lake that is gone (scope id {staff_lake}) has a note or contract"
@@ -610,8 +614,9 @@ def test_contract_orphan(s, hr, monkeypatch):
         ("ALIAS_ORPHAN", f"{staff} (hr.staff)", "archived"),
         ("ARTIFACT_TRASH_GONE", f"{dropped_artifact} (sales.orders)", "removed"),
         ("CONTRACT_ORPHAN", f"staff (scope id {staff_lake})", "removed"),
+        ("ENTRY_TRASH_GONE", "sales.orders", "removed"),
     ]
-    assert fixed.metrics["repaired"] == 3 and fixed.metrics["issues"] == 3
+    assert fixed.metrics["repaired"] == 4 and fixed.metrics["issues"] == 4
     assert stored() == [(sales, "lines", None)] and note_of(s, "sales.lines") == "kept"
     assert doctor(s).warnings == ()
 

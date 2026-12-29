@@ -780,3 +780,14 @@ def test_a_table_with_no_artifact_is_registered_for_the_operation_that_wrote_it(
         assert got["tags"] == [f"lake-{lake_id}"]
         none = s.dispatch("keeper.keep", table="sales.order")
         assert error(none).code == "TABLE_NOT_FOUND"
+
+
+def test_a_job_that_writes_to_a_lake_whose_folder_is_gone_reads_nothing_first(j, tmp_path):
+    lake_folder(j).rename(tmp_path / "away")
+    params = {"table": "sales.fed"}
+    for res in (
+        j.dispatch("runtimes.explain", operation="feeder.feed", params=params),
+        j.dispatch("feeder.feed", **params),
+    ):
+        assert error(res).code == "LAKE_FOLDER_MISSING"
+    assert not lake_folder(j).exists()

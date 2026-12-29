@@ -401,11 +401,30 @@ def _lake(row: Mapping[str, Any]) -> Lake:
 
 def locate(ask: Locator, ref: TableRef, *, write: bool = False) -> Located:
     """Find the table's lake (`lake_of`) and its folder (`storage.path`; `write`: the
-    owner's write path), which must be its own: a link is refused (`refuse_link`)."""
+    owner's write path, which a lake whose folder is gone has none of: LAKE_FOLDER_MISSING),
+    which must be its own: a link is refused (`refuse_link`)."""
     scope, lake_id, level = lake_of(ask, ref)
-    path = ask.path(scope, ref.table, write=write)
+    try:
+        path = ask.path(scope, ref.table, write=write)
+    except HandlerError as exc:
+        if exc.code != "SCOPE_FOLDER_MISSING":
+            raise
+        raise _lake_gone(ref.alias, scope) from None
     refuse_link(path, ref.name)
     return Located(ref, scope, level, path, lake_id)
+
+
+def require_lake(found: Located) -> None:
+    """LAKE_FOLDER_MISSING unless the lake's folder is there: what a write asks that has no write
+    path of storage's now, a dry run and a job, whose plan had it."""
+    if not found.lake_root.is_dir():
+        raise _lake_gone(found.ref.alias, found.scope)
+
+
+def _lake_gone(alias: str, scope: str) -> HandlerError:
+    """`folder_missing` as a refusal: a write would make a new lake over the one that is lost."""
+    gone = folder_missing(alias, scope)
+    return HandlerError(ErrorCategory.NOT_FOUND, gone.code, gone.message, gone.hint)
 
 
 def is_there(found: Located) -> bool:

@@ -5,6 +5,9 @@ checked to lie where its name says (a link on the way that leads elsewhere is re
 - `temp/sessions/<session>.lock`: each session's lock (`temp_locks`);
 - `temp/projects/<scope id>/`: what a project's runs keep (`projects.project_temp`),
   removed by the sweep once no project's row names it;
+- `temp/trash/<id>/`: what is in the trash (`trash`);
+- `temp/moves/<id>.json`: what is being trashed, restored or renamed, until its rows are
+  committed (`moves`);
 - `temp/inline/`: where earlier versions kept a call's files, removed by the sweep;
 - `temp/envs/`: the runtimes' uv scratch (its TEMP) and `env_test` logs;
 - `temp/leftovers.lock`: held by the sweep that removes what no row owns, while it does;

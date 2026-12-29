@@ -62,18 +62,18 @@ def _orphan(context: HandlerContext, row: Stored, lake: ReadLake | None, trash: 
             "has a note or contract"
         )
         hint = f"{GONE_FOR_GOOD} {REPAIR} removes them."
-    elif dropped is not None:  # its drop could not hide them (ENTRY_NOT_MARKED)
+    elif dropped is not None:  # its drop could not hide them (ENTRY_NOT_MARKED), or was killed
         message = f"{what} has a note or contract, but no table"
         hint = (
             f"The table is in the trash: toft dataset restore {dropped} brings it back to "
-            f"them. Otherwise {REPAIR} removes them."
+            f"them. Until then {REPAIR} puts them away with it."
         )
     else:
         message = f"{what} has a note or contract, but no table"
         hint = f"{REPAIR} removes them."
     issue = Issue("CONTRACT_ORPHAN", message, hint)
     mine = frozenset({row.key.lake_id})
-    return Finding(issue, mine, what, partial(_remove, context, row, lake))
+    return Finding(issue, mine, what, partial(_remove, context, row, lake, dropped))
 
 
 def _trash_gone(context: HandlerContext, row: Stored, lake: ReadLake | None) -> Finding:
@@ -135,9 +135,12 @@ def _label(row: Stored, lake: ReadLake | None) -> str:
     return f"{lake.alias}.{row.key.folder}"
 
 
-def _remove(context: HandlerContext, row: Stored, lake: ReadLake | None) -> str:
+def _remove(
+    context: HandlerContext, row: Stored, lake: ReadLake | None, dropped: str | None = None
+) -> str:
     """Remove a row as it was listed: one that changed since stays, and an orphan (`lake`)
-    whose table came back meanwhile."""
+    whose table came back meanwhile. The row of a table that is in the trash (`dropped`: its
+    trash id) is tied to it there instead, as its drop does."""
     held: AbstractContextManager[None] = contextlib.nullcontext()
     if lake is not None:
         if lake.look_now(row.key.folder) is not Seen.NONE:
@@ -149,4 +152,6 @@ def _remove(context: HandlerContext, row: Stored, lake: ReadLake | None) -> str:
         if lake is not None and lake.look_now(row.key.folder) is not Seen.NONE:
             return LEFT
         with DatasetCatalog.for_tenant(context.tenant) as cat:
+            if dropped is not None:
+                return "put away" if cat.mark(row.key, dropped) else LEFT
             return "removed" if cat.remove(row) else LEFT

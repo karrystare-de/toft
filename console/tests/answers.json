@@ -4788,6 +4788,38 @@
               },
               {
                 "kind": "warning",
+                "code": "SCOPE_FOLDER_MISSING",
+                "message": "the folder of scope 'kept' is missing",
+                "hint": "Put it back where it was (toft storage show kept says where), or make an empty one there; if the scope is gone for good, trash it: toft storage trash kept",
+                "fixes": [
+                  {
+                    "command": "toft --tenant acme storage show kept",
+                    "operation": null,
+                    "level": "acme",
+                    "values": null,
+                    "fill": [],
+                    "only_answers": true,
+                    "changes": false,
+                    "folder": false,
+                    "checkout": false
+                  },
+                  {
+                    "command": "toft --tenant acme storage trash kept",
+                    "operation": "storage.trash",
+                    "level": "acme",
+                    "values": {
+                      "scope": "kept"
+                    },
+                    "fill": [],
+                    "only_answers": false,
+                    "changes": true,
+                    "folder": false,
+                    "checkout": false
+                  }
+                ]
+              },
+              {
+                "kind": "warning",
                 "code": "LAKE_TOML_DRIFT",
                 "message": "erp/lake.toml is missing or does not match the lake's scope",
                 "hint": "Rewrite it: toft storage mark erp --alias erp",
