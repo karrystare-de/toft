@@ -1,5 +1,7 @@
 # The console's front end
 
+For whoever builds the console's page; to use toft you need none of this.
+
 The page of `toft console`: Vue 3, TypeScript and Vite. Its server, and what the console does for
 the person using it, are in [src/toft/console/README.md](../src/toft/console/README.md).
 

@@ -17223,7 +17223,7 @@
       "error": {
         "code": "NOT_INSTALLED",
         "message": "JupyterLab is not installed in main",
-        "hint": "Run: uv sync --extra main --extra notebook"
+        "hint": "In toft's checkout, run: uv sync --all-packages --extra all"
       }
     },
     "beside": {

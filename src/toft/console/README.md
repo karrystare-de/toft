@@ -1334,7 +1334,8 @@ address for good, stop the console and delete `console.json`.
     it at once.
   - What deletes for good (**Empty the trash…**, **Prune…**), and what is one of many alike, has no key: `Tab`
     goes to it and `Enter` presses it.
-- **Screens in grey are not built yet**, and say what they will be for.
+- **Two screens in grey are not built yet:** Sources and Dictionaries, of a later phase. They say what
+  they will be for.
 
 ## What is recorded
 

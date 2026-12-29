@@ -201,7 +201,8 @@ TOFT_HOME/
     temp/                   scratch, and the trash of storage
 ```
 
-**Secrets** are not in it: they are in the keyring of your system.
+[What each folder is for](src/toft/tenants/README.md#where-they-live). **Secrets** are not in it: they
+are in the keyring of your system.
 
 **Backups** are not in it either: `toft backup create` copies one level to `.toft-backups` in your
 user folder, or to where `TOFT_BACKUP_DIR` says. Of a backup only the secrets are encrypted, so

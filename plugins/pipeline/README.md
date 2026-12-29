@@ -48,8 +48,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 ## Notes
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
-**So far** a pipeline has the steps below; its other kinds of step come with the next releases of
-this plugin. It is installed with main, and its operations are in every session.
+It is installed with main, and its operations are in every session.
 
 **Direct functions.** Every op is a function in `toft.pipeline` that takes an Arrow table and
 returns one:

@@ -1,5 +1,7 @@
 # dispatch: how every call runs
 
+For whoever builds toft or a plugin of it; to use toft you need none of this.
+
 `toft.dispatch` is one of the three core packages (with `toft.core` and `toft.contracts`):
 the only toft code a module or plugin may import. Every module and plugin uses it to define
 its operations, and every call goes through it: the CLI, the console, notebooks, scripts and

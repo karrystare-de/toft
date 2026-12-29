@@ -1,5 +1,7 @@
 # core: errors, params, configs, catalogs and tenants
 
+For whoever builds toft or a plugin of it; to use toft you need none of this.
+
 `toft.core` is one of the three core packages (with `toft.dispatch` and `toft.contracts`): the
 only toft code a module or plugin may import. This README covers the parts every operation
 uses to take its input and to fail well, the catalog a module keeps its records in, and the

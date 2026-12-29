@@ -96,7 +96,7 @@ The current tenant in the list is the tenant toft takes when none is named (belo
 The module lists the tenants' names for the CLI (`MODULE.names`): `toft tenant show` lists
 them when asked in a terminal, and Tab completes them; `--tenant` completes the active ones.
 
-The tenant commands (all of these but `promote` and `use_here`) are the only operations without a tenant context:
+The tenant commands (all of these but `promote` and `use_here`) need no tenant context:
 they run on a Dispatcher with no tenant, as the CLI's `toft tenant ...` does. A session in a tenant cannot
 run them (`TENANT_COMMAND_IN_TENANT`), so it cannot see, archive or make another tenant. It
 reaches its own settings alone: the last three commands, with its own name.

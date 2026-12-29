@@ -1,5 +1,7 @@
 # toolkit/template: shared code, generators and CI helpers for the kits
 
+For whoever builds kits; to use a kit you need none of this.
+
 Nothing here ships on its own. These files keep the kits under `../tools/` and `../utils/`
 consistent, and tell CI what a change touches.
 

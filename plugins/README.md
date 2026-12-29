@@ -1,5 +1,7 @@
 # Plugins
 
+For whoever builds toft or a plugin of it; to use toft you need none of this.
+
 A plugin is one feature of toft in its own package: `plugins/<name>/`, installed as
 `toft-<name>` and imported as `toft_<name>`. The repository is a uv workspace, so every folder
 under `plugins/` is a member. This page is the guide for writing one. Copy the closest existing

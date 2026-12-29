@@ -50,3 +50,32 @@ def test_each_link_of_a_document_leads_to_something(document):
     links = LINK.findall(CODE.sub("", file.read_text("utf-8")))
     here = [link for link in links if not re.match(r"[a-z]+:", link)]
     assert [link for link in here if leads_nowhere(file, link)] == []
+
+
+FOR_BUILDERS = [
+    "console",
+    "plugins",
+    "src/toft/contracts",
+    "src/toft/core",
+    "src/toft/dispatch",
+    "src/toft/worker",
+    "toolkit/template",
+]
+
+
+@pytest.mark.parametrize("folder", FOR_BUILDERS)
+def test_a_readme_that_a_user_does_not_need_says_so_in_its_first_line(folder):
+    title, _, first, *_ = (ROOT / folder / "README.md").read_text("utf-8").splitlines()
+    assert title.startswith("# ") and first.startswith("For whoever builds ")
+
+
+def test_each_part_of_toft_has_a_readme():
+    parts = [
+        *(ROOT / "src/toft").iterdir(),
+        *(ROOT / "plugins").iterdir(),
+        *(ROOT / "toolkit/tools").iterdir(),
+        *(ROOT / "toolkit/utils").iterdir(),
+    ]
+    folders = [part for part in parts if any(part.glob("*.py")) or (part / "src").is_dir()]
+    assert len(folders) > 200
+    assert [part.name for part in folders if not (part / "README.md").is_file()] == []
