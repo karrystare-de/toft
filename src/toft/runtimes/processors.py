@@ -206,10 +206,10 @@ def taken_out_of(row: RuntimeRow, catalog: Processors, asked: Iterable[str]) -> 
         held = [text for text in row.features if split_feature(text)[0] in plugins]
         if exc.code == "FEATURE_UNKNOWN" and (gone := no_more(catalog, held)):
             exc.hint = (
-                f"{exc.hint or ''} Runtime {row.name} still names {', '.join(gone)}, which the "
-                f"checkout has no more. Take {'it' if len(gone) == 1 else 'them'} out: "
-                f"toft runtimes uninstall {row.name} {' '.join(map(word, gone))}"
-            ).lstrip()
+                f"Runtime {row.name} still names {', '.join(gone)}, which the checkout has no more "
+                f"(take {'it' if len(gone) == 1 else 'them'} out: "
+                f"toft runtimes uninstall {row.name} {' '.join(map(word, gone))}). {exc.hint or ''}"
+            ).rstrip()
         raise
 
 

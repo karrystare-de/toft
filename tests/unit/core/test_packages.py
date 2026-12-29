@@ -207,6 +207,13 @@ def test_a_package_whose_first_file_is_gone_is_damaged(installed):
     assert told is not None and told.code == "PACKAGE_DAMAGED" and "boxes" in told.message
 
 
+def test_errors_that_name_each_other_as_their_cause_end():
+    """A step that failed, was put back and raised again may name what came after it."""
+    first, second = OSError(5, "refused"), ValueError("put back")
+    first.__cause__, second.__cause__ = second, first
+    assert packages.damaged(first) is None
+
+
 def test_a_part_in_machine_code_that_does_not_load_is_damaged(installed):
     (installed / "boxes" / "inner.py").unlink()
     (installed / "boxes" / f"inner{EXTENSION_SUFFIXES[0]}").write_bytes(b"cut off")

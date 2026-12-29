@@ -75,8 +75,9 @@ def damaged(exc: BaseException) -> HandlerError | None:
     """PACKAGE_DAMAGED for an import that failed as an installed package lacks a file, or a package
     that it needs, or has a part that the system can't load: no bug of toft's. None for every other
     error, such as a module that a plugin forgot to name as its dependency."""
-    chain, package = exc, None
-    while package is None and chain is not None:
+    chain, package, seen = exc, None, set()
+    while package is None and chain is not None and id(chain) not in seen:
+        seen.add(id(chain))  # an error put back and raised again may be its own cause
         if isinstance(chain, ImportError):
             package = _damaged_package(chain)
         elif isinstance(chain, AttributeError):

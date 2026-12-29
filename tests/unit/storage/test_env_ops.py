@@ -628,6 +628,7 @@ def test_main_outside_a_checkout_is_not_a_checkout(d, uv, monkeypatch):
 
 def test_env_add_runs_offline_from_the_store(d, uv, root, store_root, monkeypatch):
     monkeypatch.setenv("TOFT_SECRET_THING", "x")
+    uv.own = {"toft-echo": []}  # as uv locks and installs what it is asked to add
     make_envs(d)
     got = ok(rt(d, "env_add", scope=DEV, features=["echo"]))
     assert got["features"] == ["echo"] and got["added"] == ["echo"]
