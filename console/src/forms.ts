@@ -85,9 +85,9 @@ export function useSending<Typed>({ typed, empty, since, back, stays, done, save
     void nextTick(() => { if ([field, document.body].includes(document.activeElement as HTMLElement)) pick(find(), goesOn) }) // it shows what there is now
     return field
   }
-  /** To the first field, for another text than the one that is there: that was sent, or nobody typed it. */
+  /** To the first field, for another text than the one that is there: that was sent, or it is what the thing has. */
   const toFirst = () => go(false)
-  /** To the end of what its reader typed there. */
+  /** To the end of what its reader typed or took there. */
   const toEnd = () => go(true)
   /** What was sent goes its own way, and the form is the next one's. */
   function next(): void {

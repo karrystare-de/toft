@@ -33,7 +33,7 @@ const save = (anyway?: boolean) => {
 function take(free: string): void {
   now.title = free
   emit('typed')
-  form.toFirst()
+  form.toEnd()
 }
 </script>
 

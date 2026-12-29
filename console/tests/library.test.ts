@@ -886,6 +886,8 @@ describe('the page of a file', () => {
     expect(notice.value).toBeNull()
     expect(page.the('[role=alert]', message)).toBeTruthy()
     await page.click(page.button('Use “whiteboard (2).png”'))
+    const at = document.activeElement as HTMLInputElement
+    expect([at.value, at.selectionStart, at.selectionEnd]).toEqual(['whiteboard (2).png', 18, 18]) // the next letter goes on in it
     expect(page.all('.rename .error')).toEqual([])
     await page.press('Enter') // at once: nothing was changed, so there is nothing to wait for
     expect(bodies(page, '/rename').at(-1)).toEqual({ to: 'whiteboard (2).png' })

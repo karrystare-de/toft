@@ -507,7 +507,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
     form is opened again for the same thing, until it was sent or thrown away. It is in the page's memory only,
     so the browser asks before a reload. A notice says that it is kept, with **Discard**. The cursor is at its
     end then, and at the end of a refused one that is put in the form, so the next letter goes on in it. Only a
-    text that was sent, or that nobody typed, is picked for the next letter to take its place.
+    text that was sent, or the one that a thing has, is picked for the next letter to take its place.
   - *A secret is not kept*, and the form says so: type it in a `HiddenInput`, whose `field` says which one it is.
     The other fields stay. One that is on its way goes from the page with its answer.
   - *A form that changes something* keeps with each field what the thing had when its reader began (`was`), and never
