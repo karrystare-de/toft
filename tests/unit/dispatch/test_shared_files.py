@@ -209,10 +209,13 @@ def test_a_source_that_fails_leaves_no_file(s):
     assert res.report["files"] == [] and Count.closed == [True]
 
 
-def test_a_sources_own_os_error_is_not_called_a_full_disk(s):
-    res = s.dispatch("keep.main", n=9, fault="full")
-    assert [e.code for e in res.errors] == ["UNEXPECTED_ERROR"]
-    assert "MARKER-VALUE" not in str(res.to_dict())
+def test_a_sources_own_full_disk_is_not_said_of_the_file(s):
+    """As a file that can't be written is told, VALUE_NOT_WRITTEN: the call met it, not the file."""
+    (error,) = s.dispatch("keep.main", n=9, fault="full").errors
+    assert (
+        error.code == "DISK_FULL" and error.message == "count.fetch_all stopped: the disk is full"
+    )
+    assert "MARKER-VALUE" not in f"{error.message} {error.hint}"
 
 
 @pytest.mark.parametrize("operation", WHERE)

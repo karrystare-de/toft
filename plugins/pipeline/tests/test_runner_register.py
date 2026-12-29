@@ -13,7 +13,7 @@ def test_a_table_that_could_not_be_registered_is_said_to_be_written(lakes, monke
     (register,) = (h for m in modules.MODULES for h in m.handlers if h.name == "artifacts.register")
 
     def full(self, request):
-        raise OSError(28, "disk full")
+        raise OSError(5, "the disk can't be read")
 
     steps = (("lake", {"table": "sales.orders"}), ("write", {"table": "sales.n1"}))
     more = ("write", {"table": "sales.n2"})
