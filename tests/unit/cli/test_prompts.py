@@ -557,6 +557,19 @@ def test_a_question_with_nothing_to_offer_says_so_and_is_asked(monkeypatch, caps
     assert raw == {"query": "x"} and len(asked) == 1
 
 
+def test_a_call_that_makes_what_it_names_is_not_told_that_there_is_none(monkeypatch, capsys):
+    @dataclasses.dataclass(frozen=True, kw_only=True)
+    class Makes(Params):
+        table: str = dataclasses.field(
+            metadata={"help": "Which.", "complete": "table", "makes": True}
+        )
+
+    raw = {}
+    answers(monkeypatch, "x")
+    ask_missing(raw, describe(Makes), listing(none="table"))
+    assert capsys.readouterr().out == "" and raw == {"table": "x"}
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class EitherParams(Params):
     table: str | None = dataclasses.field(

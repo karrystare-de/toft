@@ -356,6 +356,13 @@ def test_what_the_plan_refuses_an_explain_refuses_in_the_same_words(lakes):
     assert told.message == refused(lakes.dispatch("pipeline.run", name="p"), told.code).message
 
 
+@pytest.mark.parametrize("given", [{"rev": 1}, {"id": "01AB"}, {"seen": 1}])
+def test_a_document_is_no_revision_of_a_saved_one(lakes, given):
+    save(lakes, LAKE, write("sales.out"))
+    res = lakes.dispatch("pipeline.run", document=chain(LAKE), dry_run=True, **given)
+    assert f"`{next(iter(given))}` is of a saved pipeline" in refused(res, "INVALID_PARAMS").message
+
+
 # -- where it may run --------------------------------------------------------------------------
 
 

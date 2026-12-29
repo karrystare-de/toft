@@ -320,6 +320,7 @@ def test_a_word_whose_day_was_not_kept_has_to_be_given_one(on):
         ({"rules": [{"type": "x", "values": [1]}]}, True),
         ({"file": "orders.csv"}, True),  # of the folder it was typed in, which is not kept
         ({"files": ("/data/a.csv", "b.csv")}, True),
+        ({"files": tuple(str(Path(one).absolute()) for one in ("/data/a", "/data/b"))}, False),
         ({"file": str(Path("/data/orders.csv").absolute())}, False),
         ({"near": "raw:orders.csv"}, False),
     ],
