@@ -18,10 +18,11 @@ from pathlib import Path
 import pytest
 
 from toft.artifacts import MODULE as ARTIFACTS
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
-from toft.storage import moves
+from toft.storage import moves, trash
 from toft.storage.catalog import StorageCatalog
 from toft.testing import ENDED, act_before, folder_link, killed_in_a_move
 
@@ -189,9 +190,11 @@ def test_a_restore_under_another_name_is_finished_under_it(d, cut, work):
     tid = ok(d.dispatch("storage.trash", scope="lk"))["trash_id"]
     ok(d.dispatch("storage.create", scope="other", kind="lake", alias="lk"))
     after = cut("storage.restore", trash_id=tid, as_="lk-2")
+    toml = there("lk-2/lake.toml")  # which is written after the rename
+    toml.write_text(toml.read_text(encoding="utf-8").replace("lk-2", "lk"), encoding="utf-8")
     (lake,) = (s for s in ok(after.dispatch("storage.list"))["scopes"] if s["name"] == "lk-2")
     assert lake["alias"] == "lk-2"  # as the restore chose it: its own was taken
-    assert 'alias = "lk-2"' in there("lk-2/lake.toml").read_text(encoding="utf-8")
+    assert 'alias = "lk-2"' in toml.read_text(encoding="utf-8")
     assert in_trash(after) == [] and there("lk-2/orders/_delta_log/0.json").exists()
     assert ok(after.dispatch("storage.doctor"))["lake_toml_drift"] == []
 
@@ -289,10 +292,10 @@ def test_what_was_renamed_before_the_lock_was_taken_is_seen(d, home, work, monke
         for spec in (STORAGE, ARTIFACTS):
             other.register(spec)
 
-        def trash() -> None:
+        def take() -> None:
             ok(other.dispatch("storage.trash", scope="work/q3"))
 
-        act_before(monkeypatch, StorageCatalog, "transaction", trash)
+        act_before(monkeypatch, StorageCatalog, "transaction", take)
         err(d.dispatch("storage.rename", scope="work/q3", new="q4"), "SCOPE_NOT_FOUND")
     assert in_trash(d) == [("work/q3", None)] and not work.parent.joinpath("q4").exists()
 
@@ -475,6 +478,25 @@ def test_a_restore_and_a_rename_whose_commit_fails_are_put_back(d, work, monkeyp
         assert notes() == []
         ok(d.dispatch("storage.restore", trash_id=tid))
     assert there("work/q3/raw/a.csv").read_bytes() == b"12345"
+
+
+def test_what_is_refused_is_put_back_before_anybody_else_looks(d, work, monkeypatch):
+    """Its folder has moved, and its note is there: who comes then would finish it."""
+    tid = ok(d.dispatch("storage.trash", scope="lk"))["trash_id"]
+    seen, late = [], moves.Mover.not_committed
+
+    def refused(*_args) -> None:
+        raise HandlerError(ErrorCategory.RESOURCE, "NOT_NOW", "no lake.toml", "Try again.")
+
+    def look_first(self) -> None:
+        seen.append((in_trash(d), notes()))
+        late(self)
+
+    monkeypatch.setattr(trash, "write_lake_toml", refused)
+    monkeypatch.setattr(moves.Mover, "not_committed", look_first)
+    err(d.dispatch("storage.restore", trash_id=tid), "NOT_NOW")
+    assert seen == [([("lk", None)], [])]
+    assert in_trash(d) == [("lk", None)] and slots() == [tid] and not there("lk").exists()
 
 
 def test_what_can_not_be_put_back_the_next_call_finishes(d, work, monkeypatch):

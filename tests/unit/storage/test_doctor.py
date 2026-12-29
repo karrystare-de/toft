@@ -387,6 +387,13 @@ def test_a_scope_whose_folder_was_moved_by_hand_is_named(d, files, tmp_path):
     assert doctor(d).report["folders_missing"] == [] and not doctor(d).warnings
 
 
+def test_a_project_whose_folder_is_gone_lacks_no_part_of_the_template(d, files, tmp_path):
+    ok(d.dispatch("storage.create", scope="p", kind="project"))
+    os.rename(files / "p", tmp_path / "p")
+    res = doctor(d)
+    assert codes(res) == ["SCOPE_FOLDER_MISSING"] and res.report["project_gaps"] == []
+
+
 def test_a_module_s_own_scope_comes_back_with_its_next_write(d, files):
     ok(d.dispatch("notes.write", scope="notes", relative="a.txt"))
     os.rename(files / "notes", files / "away")
@@ -399,9 +406,9 @@ def test_a_module_s_own_scope_comes_back_with_its_next_write(d, files):
 def test_a_lake_s_folder_that_lies_elsewhere_is_found(d, files):
     for name in ("sales", "work/hr"):
         ok(d.dispatch("storage.create", scope=name, kind="lake"))
-    ok(d.dispatch("storage.create", scope="work/q3"))
-    (files / "work/q3/sales").mkdir()  # a scope's own folder is nobody else's to look in
-    (files / "work/q3/sales/lake.toml").write_text('alias = "sales"\n', encoding="utf-8")
+    ok(d.dispatch("storage.create", scope="work/a3"))
+    (files / "work/a3/sales").mkdir()  # a scope's own folder is nobody else's to look in
+    (files / "work/a3/sales/lake.toml").write_text('alias = "sales"\n', encoding="utf-8")
     (files / "work/other").mkdir()
     os.rename(files / "sales", files / "work/other/lake 2")
     res = doctor(d)
