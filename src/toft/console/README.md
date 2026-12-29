@@ -589,7 +589,8 @@ address for good, stop the console and delete `console.json`.
   [tenants](../tenants/README.md#use-here-take-a-copy-of-what-personal-has).
 - **Knowledge home** (screen 9) lists the level's documents, and personal's beside them, read-only
   in a tenant. Filter by kind, stage, level, status, tag or part of the title, and sort by either
-  heading. Two letters or more are looked for in the texts too: under the documents whose title has them stand
+  heading. **Without daily logs**, under the kinds, leaves those out, and the page opens so again until you
+  press it once more. Two letters or more are looked for in the texts too: under the documents whose title has them stand
   those whose text has them, each with its line, and none stands in both. `↓` walks through both, and `Enter`
   opens a text at that line. A text is found by how a word begins, a title by any part of it; one that has some of
   the words in its title and the others in its text is the last of those. A draft is found once

@@ -12,6 +12,7 @@ the search was, not its words."""
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from typing import Any
 
 from toft.contracts import Issue
@@ -32,7 +33,7 @@ from toft.dispatch import Outcome, Request
 from toft_docs.base import DocsHandler
 from toft_docs.catalog import DocsCatalog, Rank
 from toft_docs.documents import Documents
-from toft_docs.kinds import kind_named, kind_of
+from toft_docs.kinds import kind_asked, kind_of
 from toft_docs.listing import levels_read
 from toft_docs.params import DOCUMENT, SearchParams
 
@@ -71,7 +72,8 @@ class Search(DocsHandler):
         p, documents = request.params, self.documents
         words = search_words(p.text, EXAMPLE)
         check_limit(p.limit)
-        kind = kind_named(p.kind).name if p.kind is not None else None
+        kind = kind_asked(p.kind)
+        p = replace(p, without_kind=kind_asked(p.without_kind))
         warnings: list[Issue] = []
         ranked: list[tuple[Rank, Hit]] = []
         for personal in levels_read(from_tenant(documents.tenant), p.level):
@@ -187,6 +189,7 @@ def kept(
         "artifacts.find",
         type=DOCUMENT,
         kind=kind,
+        without_kind=p.without_kind,
         name=(PREFIX if personal else "") + title or None,
         tags=p.tags or [],
         stage=p.stage,

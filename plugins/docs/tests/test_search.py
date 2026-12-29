@@ -234,6 +234,7 @@ def test_each_filter_leaves_what_it_says(s, personal):
 
     assert left() == {"A", "B", "personal:Mine"}
     assert left(kind="design") == left(kind="DESIGN") == {"A"}
+    assert left(without_kind="Note") == {"A", "personal:Mine"}
     assert left(tags=["oracle"]) == {"A"} and left(tags=["oracle", "q3"]) == set()
     assert left(level="tenant") == {"A", "B"} and left(level="personal") == {"personal:Mine"}
     assert left(stage="building") == {"A"}
@@ -241,6 +242,7 @@ def test_each_filter_leaves_what_it_says(s, personal):
     assert left(since="1d") == {"A", "personal:Mine"} and left(before="2021-01-01") == {"B"}
     assert left(since="1d", date="created", level="tenant") == {"A", "B"}
     refused(s.dispatch("docs.search", text="orders", kind="nothing"), "KIND_UNKNOWN")
+    refused(s.dispatch("docs.search", text="orders", without_kind="nothing"), "KIND_UNKNOWN")
     refused(s.dispatch("docs.search", text="orders", since="soon"), "INVALID_PARAMS")
     refused(s.dispatch("docs.search", text="orders", limit=0), "INVALID_PARAMS")
     e = refused(s.dispatch("docs.search", text=" \t"), "INVALID_PARAMS")

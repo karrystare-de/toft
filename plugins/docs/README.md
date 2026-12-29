@@ -114,6 +114,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   cat kafka.md | toft docs save "Kafka naming" --text -
   toft docs show "Kafka naming"                 # --from-version 1 for an older text
   toft docs list --kind decision --title kafka  # --tags, --stage, --status archived|trashed
+  toft docs list --without-kind "daily log"     # all but one kind; docs search takes it too
   toft docs search "reload hours"               # in the text, or some in the title; --kind
   toft docs rename "Kafka naming" "Topic names" --dry-run   # which texts would say the new title
   toft docs versions "Kafka naming"

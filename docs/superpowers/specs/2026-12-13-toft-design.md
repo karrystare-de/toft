@@ -10734,6 +10734,12 @@ else. Pressed again, as **Unpin**, it takes that back.
 - **One list and one view find the same documents,** in the same order. The page makes the one of the other, and a
   table of cases holds the server to it (`console/tests/documentviews.json`). So Personal's documents stand by their
   own titles in a list by title, and no longer all of them under "p".
+- **The daily logs can be left out by one press** *(2026-12-29, ticket 99)*, "Without daily logs" under the kinds:
+  after a year they were 196 of 357 documents, and a kind could be picked, not left out. It is a filter like the
+  others, so it is kept, "Clear filters" takes it back, and a view says it (`--without-kind`, which
+  `artifacts.find`, `counts`, `search` and `graph`, `docs.list` and `docs.search` take). A kind that is picked shows
+  whatever is left out. The kinds' own counts still say how many logs there are. *(A: they never show here, as Daily
+  log has a page of its own. B, taken: a log is a document, and is looked for among them too.)*
 - **Its number is of what its list shows.** So one view may say 4 here and 8 on Artifacts, whose list has what is in the
   trash among the archived.
 - **The trash is no view, and neither is the whole list.** A name that a view of other things has already is refused

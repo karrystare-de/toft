@@ -674,6 +674,8 @@ def shelf(real) -> None:
                 at
             ]
             made = new(real, title, level, kind=("idea", "note")[at % 2], tags=tags)
+            if title == "Zebra":
+                ok(real.post(f"{ACME}documents/{made['id']}/kind", {"kind": "daily log"}))
             if title in ("Old load notes", "zebra"):
                 ok(real.post(f"/api/levels/{level}/documents/{made['id']}/archive"))
         with Session(level) as s:

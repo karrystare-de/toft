@@ -279,13 +279,16 @@ ROUTES = (
         "GET",
         "documents",
         found,
-        takes=("kind", "title", "tags", "stage", "status", "level", "sort", "limit"),
+        takes=(
+            *("kind", "without_kind", "title", "tags", "stage", "status", "level"),
+            *("sort", "limit"),
+        ),
     ),
     Route(
         "GET",
         "documents/texts",
         in_texts,
-        takes=("text", "kind", "tags", "stage", "status", "level", "limit"),
+        takes=("text", "kind", "without_kind", "tags", "stage", "status", "level", "limit"),
         apart=True,
     ),
     Route("GET", "documents/words", words),

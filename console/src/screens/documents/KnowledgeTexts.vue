@@ -33,8 +33,8 @@ const props = defineProps<{
 const above = computed(() => props.above())
 const { rows, more, failure, loading, loadingMore, full, loadMore } = useSortedList({
   question: () => {
-    const { title: text, kind, stage, level, status, tags } = props.filters
-    return Object.fromEntries(Object.entries({ text, kind, stage, level, status, tags }).filter(([, value]) => value)) as { text: string }
+    const { title: text, kind, without_kind, stage, level, status, tags } = props.filters
+    return Object.fromEntries(Object.entries({ text, kind, without_kind, stage, level, status, tags }).filter(([, value]) => value)) as { text: string }
   },
   ask: async (of, limit, signal) => {
     const found = await get<FoundInTexts>(inLevel(props.level, 'documents', 'texts'), { ...of, limit }, signal)

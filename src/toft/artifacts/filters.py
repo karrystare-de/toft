@@ -31,6 +31,10 @@ class FilterParams(Params):
         default=None,
         metadata={"help": "Only this kind, in any case: what its module calls it (design)."},
     )
+    without_kind: str | None = field(
+        default=None,
+        metadata={"help": "Every kind but this one, in any case (daily log)."},
+    )
     tags: list[str] = field(
         default_factory=list,
         metadata={
@@ -108,7 +112,8 @@ class Narrow:
                 since=_moment(p.since, "since"),
                 before=_moment(p.before, "before"),
                 date=p.date or "updated",
-                kind=fields.kind(p.kind).casefold() if p.kind is not None else None,
+                kind=_kind(p.kind),
+                without_kind=_kind(p.without_kind),
                 tags=tuple(checked_tags(p.tags)) if p.tags else (),
             ),  # fmt: skip
             level=p.level,
@@ -121,6 +126,11 @@ class Narrow:
     def keeps(self, levels: Levels, found: Found) -> bool:
         """Whether `found`, which `filter` keeps, is of the level asked for."""
         return self.reads(levels.level_of(found))
+
+
+def _kind(given: str | None) -> str | None:
+    kind = fields.kind(given)
+    return None if kind is None else kind.casefold()
 
 
 def _moment(text: str | None, name: str) -> str | None:

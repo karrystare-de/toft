@@ -76,6 +76,8 @@ LISTED = "the same operation without it lists them"
 NOT_COMPLETED = {
     "artifacts.counts.kind": LISTED, "artifacts.find.kind": LISTED,
     "artifacts.graph.kind": LISTED, "artifacts.search.kind": LISTED,
+    "artifacts.counts.without_kind": LISTED, "artifacts.find.without_kind": LISTED,
+    "artifacts.graph.without_kind": LISTED, "artifacts.search.without_kind": LISTED,
     "artifacts.get.name": "with a type, for a name that two types share: ID completes",
     "artifacts.counts.name": SEARCHED, "artifacts.find.name": SEARCHED,
     "db.load_columns.table": NUMBERED, "db.names.table": NUMBERED,

@@ -446,16 +446,18 @@ class Filter:
     """What the catalog narrows artifacts on: a type, a whole name (its `name_key`), a status
     (None: every one), a stage, whether it waits in the inbox, a time it was last changed
     (`date` updated) or made (created) at or `since` and `before` (as `stamp` writes them),
-    a kind (casefolded), each of these words (`folded_words`) in its name (`name_words`), or in its
-    name, its description and its tags (`words`), all of `tags` (one nested under it counts), and
-    only these ids. Each None, and each empty one, takes every artifact. `trash` False leaves out
-    what is in the trash: archived because its scope or document went there."""
+    a kind (casefolded), or every one but `without_kind`, each of these words (`folded_words`) in
+    its name (`name_words`), or in its name, its description and its tags (`words`), all of `tags`
+    (one nested under it counts), and only these ids. Each None, and each empty one, takes every
+    artifact. `trash` False leaves out what is in the trash: archived because its scope or document
+    went there."""
 
     type: str | None = None
     name_key: str | None = None
     status: str | None = "active"
     stage: str | None = None
     kind: str | None = None
+    without_kind: str | None = None
     name_words: tuple[str, ...] = ()
     words: tuple[str, ...] = ()
     tags: tuple[str, ...] = ()
@@ -482,6 +484,7 @@ class Filter:
             (f"{a}id IN (SELECT value FROM json_each(?))", _listed(self.ids)),
             (f"{a}archived_because IS NOT ?", None if self.trash else "gone"),
             (f"folded({a}kind) = ?", self.kind),
+            (f"folded({a}kind) IS NOT ?", self.without_kind),  # what has none stays
             (f"holds_words({a}name, NULL, '[]', ?)", _listed(self.name_words or None)),
             (f"holds_tags({a}tags, ?)", _listed(self.tags or None)),
             (f"holds_words({a}name, {a}description, {a}tags, ?)", _listed(self.words or None)),
