@@ -81,6 +81,32 @@ def test_a_seen_that_was_taken_back_keeps_nothing_longer_than_the_days(s, clock)
     assert ids(s) == [] and failures(s)["back_to"] is None
 
 
+def test_who_never_opened_the_console_has_the_last_three_days_also_after_a_seen(s, clock):
+    """`toft day seen` in a terminal says nothing of when its reader looks: once it was kept as a
+    look, every failure from then on stayed until it was seen."""
+    first, *_ = (ran(s, clock, hours=hours) for hours in (3, 2, 1))
+    ok(s.dispatch("day.seen", runs=[first]))
+    assert failures(s)["back_to"] is None and rows("day", "SELECT * FROM looked") == []
+    for days in (4, 6, 8, 30):
+        clock.later(days=days)
+        assert ids(s) == [] and failures(s)["back_to"] is None
+
+
+def test_a_seen_that_is_taken_back_after_a_later_one_goes_back_to_the_look_before_it_only(s, clock):
+    """Looked on day 0; seen and looked on day 2, which was no time away. Taken back on day 2, it
+    is as it was: back on day 6, the days go back to the look of day 2."""
+    visit(s, clock)
+    clock.later(days=2)
+    run = ran(s, clock, minutes=1)
+    undo = ok(s.dispatch("day.seen", runs=[run]))["undo"]
+    clock.later(minutes=10)
+    visit(s, clock)
+    looked = clock.ago()
+    ok(s.dispatch("day.undo", run_id=undo))
+    clock.later(days=4)
+    assert failures(s)["back_to"] == looked
+
+
 def test_a_refused_tick_from_before_is_not_left_when_the_rest_was_seen(s, clock):
     visit(s, clock)
     clock.later(days=5)

@@ -63,8 +63,9 @@ class Seen(DayHandler):
         with DayCatalog.for_tenant(self.tenant) as catalog:
             with catalog.transaction():
                 catalog.see(request.run_id, runs, now)
-                seen = catalog.window(now)
-            if not unseen(self.context, seen):
+                seen, has_looked = catalog.window(now), catalog.looked() is not None
+            # who never opened the console has no time away: a look kept here would begin one
+            if has_looked and not unseen(self.context, seen):
                 # nothing that ended before the last three days is unseen, so they go from here
                 with catalog.transaction():
                     catalog.look(seen.early, None)
