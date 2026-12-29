@@ -367,8 +367,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   `Remove <span class="hidden">{{ visible(name) }}</span>`. A space inside, before the `{{`, Vue drops.
   `tests/hiddenwords.test.ts` finds one that runs into the word beside it.
 - **`Del` is the page's only where the page's own thing has the focus**, or nothing has: the element with
-  that thing's title and buttons is marked `data-del`. In a list, a card, a panel, a text, on a tab and on
-  a link it does nothing, as a person who presses it there means another thing. `tests/inside.test.ts`
+  that thing's title and buttons is marked `data-del`. In a list, a card, a panel, a text, on a tab, on
+  a link and in a small form there (`data-del="off"`) it does nothing, as a person who presses it there means another thing. `tests/inside.test.ts`
   sends the focus through every page that has it: a new page gets its line in `HEADS` there.
 - **F1 shows what works now, made of what registered**, so nothing writes that list: a button's line is
   its own words, and a key that no button shows says what it `does` (`useKey`). What a part of the page
