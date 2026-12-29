@@ -80,6 +80,13 @@ def test_a_step_reads_what_the_run_wrote_before_it(lakes):
     assert reads(ok(res)) == {"a": 0, "b": 0, "c": 1, "d": 1} and not res.warnings
 
 
+def test_a_dry_run_reads_one_version_after_its_write_too(lakes):
+    """That write is not made, so what comes after it reads the table as the others do."""
+    meanwhile(lakes)
+    res = run(lakes, lake("a"), LOOK, written("w"), lake("b"), STACK, LAST, dry_run=True)
+    assert reads(ok(res)) == {"a": 0, "b": 0}
+
+
 def test_two_versions_after_the_run_s_own_write_are_told(lakes):
     """Which version a write makes is known once it is made, and no plan names it."""
     after = {**LOOK, "inputs": ["b"]}
