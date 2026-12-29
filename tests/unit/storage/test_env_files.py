@@ -266,6 +266,18 @@ def test_git_is_asked_and_not_the_text_alone(d, project):
     assert ok(d.dispatch("storage.project_update", scope="p"))["added"] == []
 
 
+def test_what_only_this_computers_git_leaves_out_is_not_enough(d, project, monkeypatch, tmp_path):
+    """The person's own list for every repository: a clone on another computer lacks it."""
+    put(tmp_path, "user/.gitconfig", f"[core]\n\texcludesFile = {(tmp_path / 'all').as_posix()}\n")
+    put(tmp_path, "all", ".env\n.env.*\n")
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(tmp_path / "user"))
+    older(project, ".venv/\n")
+    put(project, ".env")
+    assert ".env" not in git(project, "status", "--porcelain", "-uall")  # git does read that list
+    assert ok(d.dispatch("storage.project_update", scope="p"))["added"] == [PART]
+
+
 def test_the_lines_ends_and_a_last_line_without_one_stay(d, project):
     older(project, ".venv/\r\n*.log")
     ok(d.dispatch("storage.project_update", scope="p"))
@@ -303,7 +315,7 @@ def test_the_doctor_and_the_list_name_a_project_without_the_lines(d, project):
 
 
 @pytest.mark.parametrize("how", ["committed", "staged"])
-@pytest.mark.parametrize("rel", [".env", "config/.env.prod", "my data/.env"])
+@pytest.mark.parametrize("rel", [".env", "config/.env.prod", "my data/.env", "src/.ENV"])
 def test_the_doctor_names_an_env_file_that_git_has(d, project, how, rel):
     put(project, rel)
     if how == "committed":

@@ -98,6 +98,13 @@ def test_back_where_it_was_nothing_is_wrong(d, project, elsewhere):
     assert git(elsewhere, "status", "--short") == ""
 
 
+def test_one_that_finds_the_project_at_its_new_place_is_not_named(d, project):
+    git(project, "worktree", "add", "-q", "-b", "fix-a", INSIDE)
+    assert len(renamed(d)[1]) == 1
+    # back at its first name, where the worktree still looks
+    assert warned(d.dispatch("storage.rename", scope="g/q", new="p")) == ()
+
+
 @pytest.mark.parametrize(
     "held", ["", "\0", "//nowhere.invalid/share/x/.git\n", "../../../../..", "/"]
 )

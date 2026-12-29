@@ -207,6 +207,15 @@ def test_a_package_whose_first_file_is_gone_is_damaged(installed):
     assert told is not None and told.code == "PACKAGE_DAMAGED" and "boxes" in told.message
 
 
+def test_a_failed_import_is_found_below_the_error_that_it_was_wrapped_in(installed):
+    (installed / "boxes" / "inner.py").unlink()
+    wrapped = RuntimeError("the table could not be written")
+    wrapped.__cause__ = OSError("no writer")
+    wrapped.__cause__.__cause__ = failed("import boxes")
+    told = packages.damaged(wrapped)
+    assert told is not None and told.code == "PACKAGE_DAMAGED" and "boxes" in told.message
+
+
 def test_errors_that_name_each_other_as_their_cause_end():
     """A step that failed, was put back and raised again may name what came after it."""
     first, second = OSError(5, "refused"), ValueError("put back")

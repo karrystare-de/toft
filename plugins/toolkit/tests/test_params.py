@@ -172,6 +172,7 @@ def test_the_cli_takes_a_kits_params_and_says_what_was(kits, start, cli, tmp_pat
     assert code == 2 and "--if-exists overwrite" in err
 
 
+@pytest.mark.filterwarnings("error")  # what Python advises about a script would be on stderr
 def test_the_doctor_names_a_script_that_is_no_python_and_runs_none(kits, start, tmp_path):
     ran = tmp_path / "ran"
     make_kit(kits, "slip", "x = 'hunter2'\ndef process(:")
