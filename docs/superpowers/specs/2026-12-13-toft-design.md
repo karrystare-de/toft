@@ -7351,6 +7351,26 @@ does. Secrets the project asks for must be approved first (`SECRET_NOT_APPROVED`
   something before each. Of a JSON secret each password in it is one, by its name or its look. A
   line of fewer than 8 characters stays: it may be any text's. So it is wherever toft hides a
   secret: `toft.core.redact`, `parts`.
+- **A secret is hidden in whatever page the program wrote it** *(2026-12-29, ticket 99)*. `cmd`, a
+  `.bat`, Windows PowerShell 5.1 and many command-line programs write the console's page into a pipe,
+  and `Größenwahn-Käfer-77` stood on the terminal and in the log but for its three umlauts. So the
+  secret is looked for in the bytes, before they are read as text: in UTF-16, in Windows' own page, in
+  the console's (the system's OEM page, and the one that the console has now), and in cp1252, cp437 and
+  cp850 on every system, also where a write cut it in two.
+  - *Rejected:* to know the secret as it looks once it was written in one page and read in another. In
+    the text its first or last letter may be read as one with what stands beside it: in cp1252 a `ß` and
+    a closing quote are the two bytes of one UTF-8 letter. That is how it is found all the same in what a
+    kit or a plugin read of a program by itself, for toft has the bytes no more.
+  - A page may lack a letter. Windows then writes the nearest one (`l` for `ł`), and `?` where there is
+    none; both are looked for. What is left of a short secret so may be any word's, `du?ng` of `đường`,
+    and stays: fewer than 8 characters with nothing but letters in them, or fewer than 4 that are left.
+    A secret of fewer than 4 characters is known in UTF-8 alone, as a whole word.
+  - **Whatever reads a program's output reads it with `toft.core.programs.Printed`**: `storage.run`, git,
+    uv and a project's own commands (`storage.projects.spawn`), a job's log, with what the job's
+    children write past Python into it, and the bytes that a module's code writes to `sys.stdout.buffer`.
+    `tests/unit/test_reads_programs.py` finds each place in the source that starts one and reads it.
+  - Not covered: `!dir` in a notebook's cell. IPython starts that program and JupyterLab shows what it
+    says; nothing of toft is between them, as with a `print` in a cell.
 
 ### Storage as the Makefile *(owner)*
 

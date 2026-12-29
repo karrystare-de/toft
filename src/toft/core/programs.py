@@ -89,7 +89,7 @@ class Printed:
 
     def lines(self, stream: IO[bytes]) -> Iterator[str]:
         """The lines of `stream` until its end, each as soon as it is whole; every line's end
-        (`\r\n`, and the `\r` of a program that counts on one line) is a `\n`."""
+        (CR LF, and the CR of a program that counts on one line) is a line feed."""
         ends = io.IncrementalNewlineDecoder(None, translate=True)
         begun: list[str] = []  # of the line that has no end yet
         while data := stream.read1(_CHUNK):  # type: ignore[attr-defined]
