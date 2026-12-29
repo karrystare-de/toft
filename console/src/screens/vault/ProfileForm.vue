@@ -24,8 +24,10 @@ import { isProd, PROD, things } from './words'
 const props = defineProps<{
   level: string
   forms: Forms
-  /** The one that is changed. */
+  /** The one that is changed, as the page has it by now. */
   was?: Profile | null
+  /** Has the page look again what it is by now, as it is asked about. */
+  look?: () => Promise<unknown>
   /** One that was archived, to add again as it was. */
   like?: Profile | null
   /** The secret's field has the keyboard: it is what the form was opened for. */
@@ -33,20 +35,20 @@ const props = defineProps<{
   /** How many things of the level name the one that is changed, when the page knows. */
   named?: number
   /** Sends it, and says so; what it gives is why it was not done. */
-  keep: (given: object, was: Profile | null) => Promise<Changed | Failure>
+  keep: (given: object, was: Profile | null, over?: string) => Promise<Changed | Failure>
   /** Told of one that its reader waited for, once this is gone, and whether it is a new one. */
   kept: (what: Changed, added: boolean) => unknown
 }>()
 const emit = defineEmits<{ cancel: [] }>()
 const name = computed(() => visible(labelOf(props.level)))
-const was = props.was ?? null // it may be changed elsewhere meanwhile: this form is of what it was
-const called = visible(was?.name ?? '')
+const was = computed(() => props.was ?? null)
+const called = visible(props.was?.name ?? '')
 
-const start = was ?? props.like ?? null
+const start = props.was ?? props.like ?? null
 const formOf = (platform: string) => props.forms.platforms.find((one) => one.name === platform)
 const kept = useForm({
-  level: props.level, form: was ? 'vault.edit' : 'vault.add', of: start?.name ?? '', name: was ? `the profile ${called}` : 'a new profile',
-  begins: () => { const from = props.was ?? start; return opened(from, formOf(from?.platform ?? '')) }, hidden: ['secret'], groups: ['settings'], typesOn: !!was, close: () => { emit('cancel') },
+  level: props.level, form: props.was ? 'vault.edit' : 'vault.add', of: start?.name ?? '', name: props.was ? `the profile ${called}` : 'a new profile',
+  begins: () => { const from = props.was ?? start; return opened(from, formOf(from?.platform ?? '')) }, hidden: ['secret'], groups: ['settings'], typesOn: !!props.was, close: () => { emit('cancel') },
 })
 const typed = kept.now
 const form = computed(() => formOf(typed.platform))
@@ -59,14 +61,14 @@ const byTag = computed(() => props.forms.classification_by_environment[typed.tag
 const tagHelp = computed(() => (typed.tag === PROD
   ? 'Production: only a session opened in prod can use it.'
   : typed.tag ? `Only a session opened in ${typed.tag} can use it.` : 'Its environment. With none, every session can use it.'))
-const prod = computed(() => typed.tag === PROD || (!!was && isProd(was)))
+const prod = computed(() => typed.tag === PROD || (!!was.value && isProd(was.value)))
 const WIDE = ['dsn', 'path', 'base_url', 'fingerprint']
 const more = computed(() => form.value?.form.more ?? [])
 const moreHelp = computed(() => {
   const others = more.value.map((one) => (one.help ? `${one.name}: ${one.help}` : `${one.name}.`)).join(' ')
   return `Plain text that anyone at this console can read, so never a password.${others ? ` It takes ${others}` : ''}`
 })
-const hasOne = computed(() => was?.secret === 'set')
+const hasOne = computed(() => was.value?.secret === 'set')
 
 // -- what is wrong ----------------------------------------------------------------------------
 
@@ -90,7 +92,7 @@ function forget(): void {
 
 // -- sending it -------------------------------------------------------------------------------
 
-const lacks = computed(() => missing(typed, form.value, was))
+const lacks = computed(() => missing(typed, form.value, was.value))
 const cannot = computed(() => {
   if (kept.going) return 'It is on its way'
   if (!typed.name.trim()) return 'Give it a name first'
@@ -102,42 +104,47 @@ const asks = shallowRef<Record<string, unknown> | null>(null)
 const replaced = computed(() => [
   ...(asks.value?.settings ? ['its settings'] : []), ...(asks.value?.secret && hasOne.value ? ['the secret it has now'] : []),
 ].join(' and ') || 'what it has now')
+/** What another page or a terminal changed since, that this is typed over. */
+const over = computed(() => kept.newer.filter(({ field }) => field !== 'secret').map(({ field, there }) =>
+  `its ${{ more: 'settings' }[field] ?? field.replace('settings.', '')} was ${there ? `“${visible(String(there))}”` : 'empty'}`).join(' and '))
 const naming = ref<number | null>(props.named ?? null)
 async function press(): Promise<void> {
   if (cannot.value) return
   forget()
   const { settings, wrong: bad } = settingsOf(typed, form.value)
   if (bad) return show(bad)
-  const what = given(typed, settings, was, form.value)
-  if (!was) return send(what)
+  const [one, what] = [was.value, given(typed, settings, was.value, form.value)]
+  if (!one) return send(what)
   if (!Object.keys(what).length) {
     tell(`Nothing was changed in ${called}`)
     kept.forget()
     return emit('cancel')
   }
   asks.value = what
+  void props.look?.()
   if (!prod.value || naming.value !== null) return
   try {
-    naming.value = (await get<OneProfile>(inVault(props.level, 'profile', was.name))).total
+    naming.value = (await get<OneProfile>(inVault(props.level, 'profile', one.name))).total
   } catch { // the question stands without it: what it asks is true of any profile
     naming.value = null
   }
 }
 async function send(what: Record<string, unknown>): Promise<void> {
   asks.value = null
+  const [one, changedSince] = [was.value, over.value]
   let said: Changed | undefined
   const isWaited = await kept.send(async () => {
-    const answer = await props.keep(what, was)
+    const answer = await props.keep(what, one, changedSince)
     if (answer instanceof Failure) return answer
     said = answer
     return true
-  }, { what: was ? called : visible(typed.name.trim()), done: was ? 'changed' : 'added' })
-  if (isWaited && said) props.kept(said, !was)
+  }, { what: one ? called : visible(typed.name.trim()), done: one ? 'changed' : 'added' })
+  if (isWaited && said) props.kept(said, !one)
 }
 
 // -- as a command -----------------------------------------------------------------------------
 
-const USAGE = was ? `vault edit ${called} --settings NAME=VALUE --secret -` : 'vault add NAME --platform PLATFORM --settings NAME=VALUE --secret -'
+const USAGE = props.was ? `vault edit ${called} --settings NAME=VALUE --secret -` : 'vault add NAME --platform PLATFORM --settings NAME=VALUE --secret -'
 /** What is filled in, but for the secret itself. */
 const now = computed(() => JSON.stringify({ ...typed, secret: !!typed.secret }))
 const made = shallowRef<{ of: string; command: string } | null>(null)
@@ -148,11 +155,11 @@ async function copy(): Promise<void> {
   const { settings, wrong: bad } = settingsOf(typed, form.value)
   if (bad) return show(bad)
   const of = now.value
-  const { secret, ...open } = given(typed, settings, was, form.value) // the secret stays here: only that there is one is said
+  const { secret, ...open } = given(typed, settings, was.value, form.value) // the secret stays here: only that there is one is said
   copying.value = true
   try {
     const { command, lacks: left, folder } = await post<{ command: string; lacks: string[]; folder: boolean }>(
-      inVault(props.level, 'command'), { ...open, ...(was ? { name: was.name, edits: true } : {}), has_secret: !!secret },
+      inVault(props.level, 'command'), { ...open, ...(was.value ? { name: was.value.name, edits: true } : {}), has_secret: !!secret },
     )
     await copyText(command, 'the command', `Here it is, to select: ${command}`)
     made.value = { of, command }
@@ -236,6 +243,7 @@ onMounted(() => { if (props.secret) box.value?.querySelector<HTMLElement>('input
     </div>
     <ConfirmBox v-if="asks && was" over :danger="prod" :title="`Save the changes to ${called}?`" keep="Back to the form" :does="prod ? 'Change production' : 'Save'" :by="prod ? 'yes' : 'confirm'" @keep="asks = null" @act="asks && send(asks)">
       <p v-if="prod" class="vault-bar"><b>PRODUCTION</b> <span class="mono">{{ called }}</span></p>
+      <p v-if="over" role="alert"><b>It was changed since you began:</b> {{ over }}.</p>
       <p>What you gave replaces {{ replaced }}. toft keeps no copy of what it replaces, so this has no Undo.</p>
       <p v-if="prod && naming">{{ things(naming) }} in {{ name }} {{ naming === 1 ? 'names' : 'name' }} this profile, and will log in with what you gave from the next run on.</p>
     </ConfirmBox>

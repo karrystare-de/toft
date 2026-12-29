@@ -2,7 +2,7 @@
 // picks something else; and what is said of it.
 import { computed, onBeforeUnmount, shallowReactive } from 'vue'
 import { notice, tell } from '../../notices'
-import { visible } from '../../text'
+import { many, visible } from '../../text'
 import { askBeforeLosing } from '../../unsaved'
 import type { Capture, Sorted } from './shapes'
 
@@ -61,7 +61,6 @@ const PLACES: Record<string, string> = { task: 'Tasks', file: 'the Library' }
 export const placeOf = (kind: string): string => PLACES[kind] ?? 'the knowledge base'
 const AN = /^[aeiou]/i
 export const a = (kind: string): string => (kind.endsWith('s') ? kind : `${AN.test(kind) ? 'an' : 'a'} ${kind}`)
-export const many = (count: number, what: string): string => `${count.toLocaleString('en')} ${what}${count === 1 ? '' : 's'}`
 
 const SHORT = 60 // characters of a title in a notice
 const shortly = (name: string) => visible(name.length > SHORT ? `${name.slice(0, SHORT - 2).trimEnd()}…` : name)

@@ -6,11 +6,11 @@ import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import { pageIn } from '../../levels'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import { useKept } from '../../visits'
 import DayPick from './DayPick.vue'
 import {
-  type AnySet, dueText, inInitiatives, inOrder, isClosed, kindOf, lower, many, MOST, partOf, PRIORITIES, type Priority, saidOfOne, type Seen, type Status,
+  type AnySet, dueText, inInitiatives, inOrder, isClosed, kindOf, lower, MOST, partOf, PRIORITIES, type Priority, saidOfOne, type Seen, type Status,
   STATUSES, type Task, titleOf, type What,
 } from './tasks'
 import TaskPill from './TaskPill.vue'
@@ -119,7 +119,7 @@ const stopped = computed(() => {
 })
 const about = (task: Task) => [
   partOf(task), inInitiatives(task),
-  task.subtasks && `${task.subtasks_done} of ${task.subtasks} subtasks done`,
+  task.subtasks && `${number(task.subtasks_done)} of ${number(task.subtasks)} subtasks done`,
   task.status === 'waiting' && task.waiting_for && `for ${visible(task.waiting_for)}`,
 ].filter(Boolean).join(' · ')
 </script>
@@ -159,7 +159,7 @@ const about = (task: Task) => [
       </div>
     </section>
     <div class="scroll">
-      <table class="tasks">
+      <table class="tasks" aria-label="Tasks">
         <thead>
           <tr>
             <th scope="col" class="tick"><input ref="allBox" type="checkbox" :checked="isAll" :disabled="!can.length" aria-label="Select every task shown" @change="pickAll"></th>
@@ -186,9 +186,9 @@ const about = (task: Task) => [
       </table>
     </div>
     <div class="row small muted">
-      <span class="grow"><span data-rest>{{ rows.length < all.length ? `The first ${many(rows.length, 'task')} of ${all.length.toLocaleString('en')}.` : `${many(rows.length, 'task')} shown.` }}</span> Subtasks show under their task’s page, and here when they have a due date you filter by.</span>
+      <span class="grow"><span data-rest>{{ rows.length < all.length ? `The first ${many(rows.length, 'task')} of ${number(all.length)}.` : `${many(rows.length, 'task')} shown.` }}</span> Subtasks show under their task’s page, and here when they have a due date you filter by.</span>
       <KeyButton v-if="rows.length < all.length" alike small @press="most += ROWS">Show more</KeyButton>
-      <KeyButton v-else-if="older > 0" alike small @press="emit('older')">Show {{ older.toLocaleString('en') }} closed before</KeyButton>
+      <KeyButton v-else-if="older > 0" alike small @press="emit('older')">Show {{ number(older) }} closed before</KeyButton>
     </div>
   </div>
 </template>

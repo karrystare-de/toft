@@ -31,6 +31,18 @@ def test_each_thing_a_task_says_can_be_changed_and_taken_away(s):
     assert (show(s, id_)["due"], show(s, id_)["description"]) == (None, "")
 
 
+def test_it_says_what_was_there_before(s):
+    """So a page can say that somebody changed it under what was typed over it."""
+    id_ = new(s, "x", due="fri")
+    assert ok(update(s, id_, title="y"))["was"] == {"title": "x"}
+    assert ok(update(s, id_, due="none"))["was"] == {"due": "2026-12-25"}
+    ok(s.dispatch("work.set_status", tasks=[id_], status="waiting", waiting_for="Ann"))
+    assert ok(update(s, id_, waiting_for="Bo", due="fri"))["was"] == {
+        "due": None, "waiting_for": "Ann",
+    }  # fmt: skip
+    assert "was" not in ok(update(s, id_, priority="low"))
+
+
 def test_a_description_that_somebody_changed_meanwhile_is_not_written_over(s):
     id_ = new(s, "x", description="one")
     ok(update(s, id_, description="two", was="one"))
@@ -99,10 +111,12 @@ def test_a_title_that_can_t_be_had_changes_nothing_else(s):
 def test_the_history_of_an_update_names_the_task_and_no_word_of_it(s):
     id_ = new(s, "x")
     ok(update(s, id_, title="Zebra", due="today"))
-    ((params, summary),) = rows(
+    ok(update(s, id_, title="Quagga"))
+    for params, summary in rows(
         "SELECT params_json, result_json FROM runs WHERE operation = 'work.update'", module="runs"
-    )
-    assert "Zebra" not in f"{params}{summary}" and id_ in f"{params}{summary}"
+    ):
+        assert id_ in f"{params}{summary}"
+        assert "Zebra" not in f"{params}{summary}" and "Quagga" not in f"{params}{summary}"
 
 
 def test_undo_puts_back_what_one_change_replaced(s):

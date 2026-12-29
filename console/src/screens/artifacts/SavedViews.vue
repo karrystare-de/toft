@@ -10,7 +10,7 @@ import ShapeIcon from '../../components/ShapeIcon.vue'
 import { useActOf } from '../../keys'
 import { notActive } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { takenBack, type Told } from '../../undos'
 import NameForm from './NameForm.vue'
 import type { SavedOfLevel } from './saved'
@@ -86,7 +86,7 @@ const deleted = (view: View) => alone(() => remove(view))
   <div class="row tight" role="group" aria-label="Views">
     <span class="muted small">Views</span>
     <KeyButton v-for="{ view, artifacts } in ready" :key="view.name" class="ready" alike look="chip" :current="shows(view)" @press="emit('pick', view)">
-      {{ view.name }} <span v-if="artifacts !== null" class="count">{{ artifacts }}</span>
+      {{ view.name }} <span v-if="artifacts !== null" class="count">{{ number(artifacts) }}</span>
     </KeyButton>
     <KeyButton v-for="view in views" :key="view.name" alike look="chip" :current="view === open" :data-del="deletes && view === open || undefined" @press="emit('pick', view)">
       <span class="chip-name">{{ visible(view.name) }}</span> <span v-if="view.pinned" class="hidden">pinned</span> <span class="count">{{ view.artifacts ?? '?' }}</span>

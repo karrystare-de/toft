@@ -4,7 +4,7 @@
 import { computed, nextTick, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { endOf } from './address'
 import LinkForm from './LinkForm.vue'
 import type { Artifact, Link } from './shapes'
@@ -51,7 +51,7 @@ async function remove(link: Link): Promise<void> {
     <LinkForm v-if="adding" :level="level" :artifact="artifact" :types="types" :add="add" @cancel="adding = false" />
     <div class="cards">
       <div v-for="side in sides" :key="side.name" class="stack grow links">
-        <div class="choices-name bare">{{ side.name }} · {{ side.links.length }}</div>
+        <div class="choices-name bare">{{ side.name }} · {{ number(side.links.length) }}</div>
         <div v-for="link in side.links" :key="link.link_id" class="link">
           <span class="link-type">{{ visible(link.type) }}</span>
           <span class="grow">

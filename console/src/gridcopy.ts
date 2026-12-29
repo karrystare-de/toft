@@ -5,7 +5,7 @@
 // makes the texts (`page_of` in src/toft/console/rows.py), and the patterns here follow it: `tests/cells.json`
 // has a column of every type as it says them, for both sides' tests.
 import type { GridColumn } from './components/DataGrid.vue'
-import { visible } from './text'
+import { number, visible } from './text'
 
 /** The cells of one copy, and the characters in several: what is made and what the browser reads of it
  * anew take under a tenth of a second together. */
@@ -114,7 +114,7 @@ export function notedOf({ asText, rounded, long, formulas }: Noted): string | nu
   return [
     ...of(asText, 'numbers of more than 15 digits, which Excel would round', 'the column arrives as text', 'the columns arrive as text'),
     ...of(rounded, 'numbers of more than 15 digits', 'Excel rounds them'),
-    ...of(long, `a text of more than ${LETTERS.toLocaleString('en')} characters`, 'Excel cuts it there'),
+    ...of(long, `a text of more than ${number(LETTERS)} characters`, 'Excel cuts it there'),
     ...of(formulas, 'text that begins like a formula', 'paste it with Ctrl+V, as “text only” would have Excel compute it'),
   ].join(' ') || null
 }

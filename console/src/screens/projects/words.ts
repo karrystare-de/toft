@@ -1,7 +1,7 @@
 // How the pages of the projects say what they show.
+import { many, number } from '../../text'
 import { timed } from '../../time'
 import type { Call } from '../calls/calls'
-import { many, number } from '../lakes/words'
 import type { Git, GitLine, Place, Went } from './shapes'
 
 /** What the template does for a kind, as the form of a new project says it. */

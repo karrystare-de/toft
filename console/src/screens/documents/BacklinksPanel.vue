@@ -9,7 +9,7 @@ import LevelDot from '../../components/LevelDot.vue'
 import PlaceLines from '../../components/PlaceLines.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { endOf } from '../artifacts/address'
 import { backlinksOf } from './backlinks'
 import type { Link } from '../artifacts/shapes'
@@ -58,6 +58,6 @@ const isPersonals = (id: string) => props.level !== 'personal' && id.startsWith(
         <PlaceLines v-if="said[one.id]" v-bind="said[one.id]!" />
       </li>
     </ul>
-    <KeyButton v-if="all.length > limit" act="showMore" small @press="limit += 10 * PAGE">Show more ({{ all.length - limit }})</KeyButton>
+    <KeyButton v-if="all.length > limit" act="showMore" small @press="limit += 10 * PAGE">Show more ({{ number(all.length - limit) }})</KeyButton>
   </template>
 </template>

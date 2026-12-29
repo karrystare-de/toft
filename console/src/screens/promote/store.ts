@@ -5,13 +5,13 @@
 import { computed, type ComputedRef, effectScope, ref, type Ref, shallowRef, watch } from 'vue'
 import { Failure, failureOf, inLevel, type Issue, post, sayLast } from '../../api'
 import { changed, tell } from '../../notices'
-import { visible } from '../../text'
+import { many as counted, visible } from '../../text'
 import { unsavedNow } from '../../unsaved'
 import { changedSince, inPage } from '../../undos'
 import { followAt } from '../search/started'
 import { fromField, inField } from './lines'
 import type { Call, Finding, Made, Thing } from './shapes'
-import { counted, foundAgain } from './words'
+import { foundAgain } from './words'
 import {
   askedOf, change, doubted, isStale, mineOf, nameOf, nextToDo, nothing, pick, replace, sameMine, say, scanned, textOf, unsaved,
   type Verdict, verdictOf, without, type Work,

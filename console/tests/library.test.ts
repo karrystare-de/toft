@@ -1017,7 +1017,7 @@ describe('the page of a file', () => {
 
   it('keeps its source when the field is left, and puts it back on Esc', async () => {
     let now: LibraryFile = PDF
-    const page = await view(PDF, { [`${AT}/${PDF.id}`]: () => now, [post(PDF, 'source')]: () => { now = { ...PDF, source: 'By mail' }; return said.sourced } })
+    const page = await view(PDF, { [`${AT}/${PDF.id}`]: () => now, [post(PDF, 'source')]: () => { now = { ...PDF, source: 'By mail' }; return { ...said.sourced, was: PDF.source } } })
     const field = () => page.all<HTMLInputElement>('input[aria-label="Source"]')[0] as HTMLInputElement
     await page.press('Alt+O')
     await page.fill('Source', 'nothing')
@@ -1033,6 +1033,13 @@ describe('the page of a file', () => {
     expect(notice.value?.text).toBe('The source of “Number <b>types</b>” is “By mail” now (docs.library_set_source).')
     expect(field().value).toBe('By mail')
     expect(asksToStay()).toBe(false)
+  })
+
+  it('says of a source that a terminal gave another one meanwhile', async () => {
+    const page = await view(PDF, { [post(PDF, 'source')]: { ...said.sourced, was: 'What the terminal <b>says</b>' } })
+    await page.fill('Source', 'By mail')
+    await page.press('Enter')
+    expect(notice.value?.text).toBe('The source of “Number <b>types</b>” is “By mail” now (docs.library_set_source). It was changed meanwhile: it was “What the terminal <b>says</b>”.')
   })
 
   const field = (page: Awaited<ReturnType<typeof view>>, label: string) => page.all<HTMLInputElement>(`input[aria-label="${label}"]`)[0] as HTMLInputElement

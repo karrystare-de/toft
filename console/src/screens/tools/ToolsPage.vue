@@ -141,7 +141,7 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
       </div>
       <ChoiceRow v-if="subjects.length" v-model="about" name="Subject" act="subject" :choices="subjects" chips named />
       <div v-if="rows.length" class="scroll">
-        <table ref="table" class="tools">
+        <table ref="table" class="tools" aria-label="Operations">
           <thead><tr><th scope="col">Name</th><th scope="col">What it does</th><th scope="col">Safety</th><th scope="col">Runs in</th></tr></thead>
           <tbody>
             <tr v-for="tool in rows.slice(0, most)" :key="tool.name" :data-row="tool.name">

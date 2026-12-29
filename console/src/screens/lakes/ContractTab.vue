@@ -14,7 +14,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import TimedWords from '../../components/TimedWords.vue'
 import { followLost } from '../../focus'
 import { changed } from '../../notices'
-import { visible } from '../../text'
+import { many, visible } from '../../text'
 import { timed } from '../../time'
 import { takenBack } from '../../undos'
 import { carry } from '../queries/carried'
@@ -29,7 +29,7 @@ import type { OneJob } from './jobs'
 import type { Rule, RuleQuery, Table, Verdict } from './shapes'
 import { archivedOf, finds, hasRows } from './statement'
 import { type Judged, type Went, wentOf } from './trust'
-import { bare, many } from './words'
+import { bare } from './words'
 
 const props = defineProps<{
   level: string; table: Table; judged: Judged; job: OneJob

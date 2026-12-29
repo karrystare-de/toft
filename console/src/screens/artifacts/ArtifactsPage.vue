@@ -22,7 +22,7 @@ import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { usePageRoom } from '../../pageroom'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { useKept } from '../../visits'
 import { choicesOf, countIn, DATES, FACETS, questionOf, scopeOf, tagsOf } from './filters'
 import { askCounts, BROKEN, useReady } from './ready'
@@ -158,7 +158,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
           </label>
           <FiltersPlace />
           <ChoiceRow v-if="!isNarrow" v-model="since" name="Updated" act="when" :choices="DATES" chips />
-          <span v-if="total !== null && !loading" class="muted small" data-rest>{{ rows.length }} of {{ total }} shown</span>
+          <span v-if="total !== null && !loading" class="muted small" data-rest>{{ number(rows.length) }} of {{ number(total) }} shown</span>
           <KeyButton act="columns" :on="choosing" @press="choosing = !choosing">Columns</KeyButton>
           <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear filters</KeyButton>
         </div>
@@ -168,7 +168,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
           </label>
         </div>
         <div v-if="rows.length" class="scroll">
-          <table class="artifacts">
+          <table class="artifacts" aria-label="Artifacts">
             <thead>
               <tr>
                 <th scope="col" class="tick"><input type="checkbox" :data-del="ticks.chosen.value.length ? 'row' : undefined" :checked="ticks.isAll.value" :disabled="!tickable.length" aria-label="Select every artifact shown" @change="ticks.toggleAll()"></th>
@@ -196,6 +196,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
                   <template v-else-if="column === 'status'"><StatusPill :status="line.status" /></template>
                   <TagsCell v-else-if="column === 'tags'" :tags="tagsOf(line.tags)" />
                   <span v-else-if="column === 'updated_at' || column === 'created_at'" class="muted"><TimeOf :at="line[column]" /></span>
+                  <template v-else-if="column === 'links'">{{ number(line.links) }}</template>
                   <template v-else>{{ visible(String(line[column as keyof Line] ?? '')) || '–' }}</template>
                 </td>
               </tr>

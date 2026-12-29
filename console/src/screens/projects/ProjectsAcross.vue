@@ -3,7 +3,7 @@
 import { get, inLevel } from '../../api'
 import { pageIn } from '../../levels'
 import AcrossLevels from '../../shell/AcrossLevels.vue'
-import { many, number } from '../lakes/words'
+import { many, number } from '../../text'
 
 async function count(level: string, signal: AbortSignal): Promise<string> {
   const { projects, failing } = await get<{ projects: number; failing: number }>(inLevel(level, 'projects', 'count'), {}, signal)

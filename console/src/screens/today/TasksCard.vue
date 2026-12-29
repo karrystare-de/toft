@@ -11,6 +11,7 @@ import { useKey } from '../../keys'
 import { notActive, pageIn, withQuery } from '../../levels'
 import { asItIs } from '../../looking'
 import { inRow, toRow } from '../../rows'
+import { number } from '../../text'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import DuePill from '../tasks/DuePill.vue'
@@ -41,7 +42,7 @@ const cut = computed(() => (props.part.is?.total ?? 0) - due.value.length)
 const count = computed(() => {
   const { late = 0, total = 0, to_chase: waiting = 0 } = props.part.is ?? {}
   const now = total - late - waiting
-  return [late ? `${late} late` : '', now ? `${now} due today` : '', waiting ? `${waiting} to chase` : ''].filter(Boolean).join(', ')
+  return [late ? `${number(late)} late` : '', now ? `${number(now)} due today` : '', waiting ? `${number(waiting)} to chase` : ''].filter(Boolean).join(', ')
 })
 /** What stands under what is to do: the task itself, for one whose somebody is to be chased. */
 const about = (task: DueTask) =>

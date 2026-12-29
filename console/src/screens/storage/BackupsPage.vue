@@ -8,7 +8,7 @@ import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { labelOf, notActive } from '../../levels'
 import { humanSize } from '../../size'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import CallBox from '../search/CallBox.vue'
 import type { Values } from '../search/form'
 import BackupPlan from './BackupPlan.vue'
@@ -117,7 +117,7 @@ const said = (operation: string) => (report: Record<string, unknown>): string =>
       <span v-if="!notActive(level)">Press Back up now, or run <TypedCommand :command="`--tenant ${level} backup create`" />.</span>
     </EmptyState>
     <div v-if="found && found.backups.length > rows.length" class="row">
-      <KeyButton act="showMore" @press="shown += PAGE">More backups</KeyButton><span class="muted small" data-rest>{{ rows.length }} of {{ found.backups.length }} shown</span>
+      <KeyButton act="showMore" @press="shown += PAGE">More backups</KeyButton><span class="muted small" data-rest>{{ number(rows.length) }} of {{ number(found.backups.length) }} shown</span>
     </div>
     <p v-if="rows.length" class="muted small">
       A restore puts the whole level back as it was, and needs it to itself: close its notebooks and wait for its jobs first. Its pages

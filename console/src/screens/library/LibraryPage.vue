@@ -22,7 +22,7 @@ import { asItIs } from '../../looking'
 import { tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { humanSize } from '../../size'
-import { visible } from '../../text'
+import { many as counted, number, visible } from '../../text'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import TagChips from '../artifacts/TagChips.vue'
@@ -32,7 +32,7 @@ import AddPlace from './AddPlace.vue'
 import CopyingCard from './CopyingCard.vue'
 import { queueOf } from './copying'
 import { choicesOf, type Column, type Filters, rowsOf, sorted, sortOf, tagsUsed } from './list'
-import { bareOf, briefly, counted, type Found, type Line } from './shapes'
+import { bareOf, briefly, type Found, type Line } from './shapes'
 import TypeSign from './TypeSign.vue'
 
 const PAGE = 100 // rows the table begins with, and grows by
@@ -125,7 +125,7 @@ async function begun(): Promise<void> {
     <CopyingCard :queue="queue" />
     <div v-if="lost.length && !isTrash" class="lost row">
       <span class="grow">
-        <b>{{ lost.length === 1 ? `The file of ${briefly(visible(lost[0]?.title ?? ''))} is missing.` : `${lost.length} files are missing.` }}</b>
+        <b>{{ lost.length === 1 ? `The file of ${briefly(visible(lost[0]?.title ?? ''))} is missing.` : `${number(lost.length)} files are missing.` }}</b>
         {{ lost.length === 1 ? 'Its title, tags and links are safe; its page says how to give the file back.' : 'Their titles, tags and links are safe; the page of each says how to give the file back.' }}
       </span>
       <RouterLink v-for="line in lost.slice(0, 5)" :key="line.id" class="button small" :to="pageIn(level, 'library', line.id)">Open {{ lost.length === 1 ? 'it' : briefly(visible(line.title)) }}</RouterLink>
@@ -144,7 +144,7 @@ async function begun(): Promise<void> {
             <KeyHint act="filter" />
           </label>
           <FiltersPlace />
-          <span class="muted small" role="status" data-rest>{{ Math.min(rows.length, limit) }} of {{ ofStatus }} shown</span>
+          <span class="muted small" role="status" data-rest>{{ number(Math.min(rows.length, limit)) }} of {{ number(ofStatus) }} shown</span>
           <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear</KeyButton>
         </div>
         <ChoiceRow v-model="status" name="Status" act="status" :choices="choices.statuses" chips />
@@ -158,7 +158,7 @@ async function begun(): Promise<void> {
         <h2 v-if="begins && rows.length" class="theirs">Personal’s, which every tenant can show</h2>
         <p v-if="isTrash" class="muted">What is moved to the trash can be restored for 30 days. Then the file goes for good.</p>
         <div v-if="rows.length" class="scroll">
-          <table class="library-files">
+          <table class="library-files" aria-label="Files">
             <thead>
               <tr>
                 <th v-for="{ column, label } in HEADS" :key="column" scope="col" :class="`col-${column}`" :aria-sort="sort.column === column ? (sort.down ? 'descending' : 'ascending') : undefined">
@@ -207,7 +207,7 @@ async function begun(): Promise<void> {
           <span>Try part of its title, its own file name, or where it came from.</span>
         </EmptyState>
         <div v-if="rows.length > limit" class="row">
-          <KeyButton act="showMore" @press="limit += PAGE">More files ({{ rows.length - limit }})</KeyButton>
+          <KeyButton act="showMore" @press="limit += PAGE">More files ({{ number(rows.length - limit) }})</KeyButton>
         </div>
         <p v-if="found.more" class="small waits">There are more files than one page takes: the list has the {{ files.length.toLocaleString('en-US') }} that changed last. <TypedCommand :command="`--tenant ${level} docs library-list --title PART`" /> finds the others.</p>
         <p class="muted small">

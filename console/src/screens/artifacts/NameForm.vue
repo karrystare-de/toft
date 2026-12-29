@@ -23,8 +23,9 @@ const props = defineProps<{
   begin?: string
   /** Whether it may stay empty. */
   optional?: boolean
-  /** Does what it is for, and says so: whether it was done. The form goes then. */
-  save: (text: string) => Promise<boolean>
+  /** Does what it is for, and says so: whether it was done. The form goes then. `began`: what it said as its
+   * reader began to type. */
+  save: (text: string, began: string) => Promise<boolean>
 }>()
 const emit = defineEmits<{ cancel: [] }>()
 useOwnKeys()
@@ -34,8 +35,8 @@ watch(() => form.refused, (why) => { if (why) tellFailure(why) }, { immediate: t
 onMounted(() => { if (!form.isBack) form.toFirst() })
 const cannot = computed(() => (form.going ? 'It is on its way' : now.text.trim() || props.optional ? null : 'Type it first'))
 const save = () => {
-  const text = now.text.trim()
-  void form.send(() => props.save(text), { what: text ? `“${visible(text)}”` : props.called, done: 'saved' })
+  const [text, began] = [now.text.trim(), form.was.text]
+  void form.send(() => props.save(text, began), { what: text ? `“${visible(text)}”` : props.called, done: 'saved' })
 }
 </script>
 

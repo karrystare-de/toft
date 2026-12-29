@@ -15,12 +15,11 @@ import TimedWords from '../../components/TimedWords.vue'
 import { followLost } from '../../focus'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { timed } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import { openNamed } from '../artifacts/address'
-import { number } from '../lakes/words'
 import { useVisit } from '../artifacts/visit'
 import ArchiveBox from './ArchiveBox.vue'
 import ProfileForm from './ProfileForm.vue'
@@ -214,7 +213,7 @@ followLost(() => [one.value, form.value], start) // the button that had it may b
     </template>
     <p v-else-if="!failure" class="muted">Asking for the profile…</p>
     <ProfileForm
-      v-if="form && forms" :level="level()" :forms="forms" :was="form.was" :like="form.like" :secret="form.secret" :named="untold.length ? undefined : page?.total"
+      v-if="form && forms" :level="level()" :forms="forms" :was="form.was && one?.id === form.was.id ? one : form.was" :look="now" :like="form.like" :secret="form.secret" :named="untold.length ? undefined : page?.total"
       :keep="keep" :kept="kept" @cancel="form = null"
     />
     <TestBox v-if="asking" :one="asking.one" :asks="asking.asks" @keep="unask" @act="asking && test(asking.one, asking.asks)" />

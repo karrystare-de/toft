@@ -75,9 +75,9 @@ const over = computed(() => !!task.value && isClosed(task.value))
 const finish = () => set(over.value ? 'open' : 'done')
 /** What was typed waits its turn, and says itself why it was refused; of two presses, the second
  * does nothing. */
-const update = (asked: Record<string, string>, refused?: (failure: Failure) => void) =>
+const update = (asked: Record<string, string>, refused?: (failure: Failure) => void, began?: string) =>
   (refused ? inTurn<Updated> : change<Updated>)(
-    ['tasks', task.value?.id ?? props.id, 'update'], asked, (answer) => saidOfUpdate(asked, answer, today.value), refused,
+    ['tasks', task.value?.id ?? props.id, 'update'], asked, (answer) => saidOfUpdate(asked, answer, today.value, began), refused,
   )
 const addSubtask = (typed: Typed) =>
   inTurn<Added>(['tasks', 'add'], { ...typed, parent: task.value?.id }, (answer) => saidOfAdded(answer, today.value), notAdded(typed.line))
@@ -94,8 +94,8 @@ async function close(which: keyof typeof buttons): Promise<void> {
   await nextTick()
   buttons[which].value?.focus()
 }
-const rename = async (to: string) => to === title.value
-  || await inTurn<Updated>(['tasks', task.value?.id ?? props.id, 'update'], { title: to }, (answer) => saidOfUpdate({ title: to }, answer, today.value))
+const rename = async (to: string, began: string) => to === title.value
+  || await inTurn<Updated>(['tasks', task.value?.id ?? props.id, 'update'], { title: to }, (answer) => saidOfUpdate({ title: to }, answer, today.value, began))
 /** Where its description is typed; personal's in Personal alone. */
 const describing = (of: string) => (props.level !== 'personal' && of.startsWith('personal:')
   ? null : { level: props.level, save: 'work.update', of, name: `the description of ${found.value ? titleOf(found.value) : 'this task'}` })

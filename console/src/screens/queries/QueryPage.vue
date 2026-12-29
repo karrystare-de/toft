@@ -24,13 +24,14 @@ import { followLost } from '../../focus'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { attempt, changed, heard, notice, tell } from '../../notices'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { useTitle } from '../../title'
 import type { Writing } from '../../typed'
 import { inPage, takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import PinButton from '../artifacts/PinButton.vue'
+import type { Artifact, ArtifactPage } from '../artifacts/shapes'
 import { useVisit } from '../artifacts/visit'
 import MakeTask from '../inbox/MakeTask.vue'
 import UsedIn from '../pipelines/UsedIn.vue'
@@ -267,7 +268,22 @@ const { shown, live, next, end, whole, failed: runFailure, problems, asks, known
   const [sql, of] = [sqlNow(), query.value]
   return sql === undefined || !of ? null : { at: inLevel(props.level, 'queries', 'binds'), body: { sql, engine: of.engine }, none: of.binds ?? [] }
 })
-watch(gone, (is) => { if (is) void end(true) }) // renamed or in the trash: its rows stay
+/** What the level has by now of the one that was here: its id stays as its name goes. */
+const became = shallowRef<Pick<Artifact, 'name' | 'status'> | null>(null)
+watch(gone, async (is) => {
+  became.value = null
+  if (!is) return
+  void end(true) // renamed or in the trash: its rows stay
+  const id = query.value?.id
+  if (!id) return
+  try {
+    const { artifact } = await get<ArtifactPage>(inLevel(props.level, 'artifacts', id))
+    if (gone.value) became.value = artifact
+  } catch { // it is in the trash, or can't be read: the page says what may have become of it
+    became.value = null
+  }
+})
+const itsName = computed(() => (became.value?.status === 'active' && became.value.name !== props.name ? became.value.name : null))
 watch([editing, edited, part], askSoon, { immediate: true })
 const binds = computed(() => (toRun.value !== undefined ? known.value?.binds : null) ?? query.value?.binds ?? [])
 const tried = ref<string>()
@@ -345,10 +361,13 @@ async function copyEdited(): Promise<void> {
     <div class="crumbs">
       <RouterLink :to="pageIn(level, 'queries')">Queries</RouterLink><span>›</span><span class="mono">{{ visible(name) }}</span>
     </div>
-    <EmptyState v-if="gone" title="This query is not here any more">
-      <span>It was renamed, archived or superseded, or it is of another level. <SaidWords :text="gone.hint ?? ''" /></span>
-      <span v-if="keeper?.state.text">{{ keeper.state.phase === 'kept' ? 'What you typed is kept with it, whatever its name is now: it is there again once the query is.' : 'What you typed is on this page only: copy it.' }}</span>
+    <EmptyState v-if="gone" :title="itsName ? `This query is called ${visible(itsName)} now` : 'This query is not here any more'">
+      <span v-if="itsName">It was renamed from another page or a terminal.</span>
+      <span v-else-if="became && became.status !== 'active'">It was {{ became.status }}: its artifact page says more.</span>
+      <span v-else>It was renamed, archived or superseded, or it is of another level. <SaidWords :text="gone.hint ?? ''" /></span>
+      <span v-if="keeper?.state.text">{{ keeper.state.phase !== 'kept' ? 'What you typed is on this page only: copy it.' : itsName ? 'What you typed is kept with it, and shows there.' : 'What you typed is kept with it, whatever its name is now: it is there again once the query is.' }}</span>
       <span class="row">
+        <RouterLink v-if="itsName" class="button main" :to="pageIn(level, 'queries', itsName)">Go on with {{ visible(itsName) }}</RouterLink>
         <RouterLink class="button" :to="pageIn(level, 'queries')">See the queries of {{ levelName }}</RouterLink>
         <RouterLink v-if="query" class="button" :to="pageIn(level, 'artifacts', query.id)">Its artifact page</RouterLink>
         <KeyButton v-if="draft" act="copyText" @press="copyEdited">Copy the edited text</KeyButton>
@@ -392,7 +411,7 @@ async function copyEdited(): Promise<void> {
           <a :href="href" :aria-current="inRevisions ? undefined : 'page'" @click="navigate">SQL and rows</a>
         </RouterLink>
         <RouterLink v-slot="{ href, navigate }" custom :to="withQuery(pageIn(level, 'queries', name), { tab: 'revisions', ...(filters.rev ? { rev: filters.rev } : {}) })">
-          <a :href="href" :aria-current="inRevisions ? 'page' : undefined" @click="navigate">Revisions <span class="count">{{ query.count }}</span></a>
+          <a :href="href" :aria-current="inRevisions ? 'page' : undefined" @click="navigate">Revisions <span class="count">{{ number(query.count) }}</span></a>
         </RouterLink>
       </div>
       <LeftText v-if="left" :level="level" :left="left" :fixed="fixed" />

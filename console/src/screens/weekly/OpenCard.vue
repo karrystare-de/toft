@@ -16,14 +16,14 @@ import { notActive, pageIn } from '../../levels'
 import { asItIs } from '../../looking'
 import { MOMENT } from '../../moment'
 import { inRow } from '../../rows'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import { openIn } from '../artifacts/address'
 import { canBeOther } from '../inbox/sorting'
 import type { Capture } from '../inbox/shapes'
 import DayBox from '../tasks/DayBox.vue'
 import DayPick from '../tasks/DayPick.vue'
 import DuePill from '../tasks/DuePill.vue'
-import { inOrder, many, MOST, partOf, titleOf } from '../tasks/tasks'
+import { inOrder, MOST, partOf, titleOf } from '../tasks/tasks'
 import PartCard from '../today/PartCard.vue'
 import type { OpenTask } from './shapes'
 import type { Part } from './week'
@@ -47,7 +47,7 @@ const isNow = computed(() => !props.part.failure && !props.part.old)
 const count = computed(() => {
   if (!isNow.value) return ''
   const n = props.part.is?.to_decide ?? 0
-  return n ? `${n.toLocaleString('en')} to plan or drop` : props.part.whole ? 'all decided' : ''
+  return n ? `${number(n)} to plan or drop` : props.part.whole ? 'all decided' : ''
 })
 const about = (task: OpenTask) => [
   partOf(task), task.status === 'waiting' && (task.waiting_for ? `waiting for ${visible(task.waiting_for)}` : 'waiting'), task.status === 'in_progress' && 'in progress',
@@ -72,7 +72,7 @@ const planThose = (day: string) => void (those.value.length && props.plan(those.
 // for nothing else: all of it has a button of its own, which asks, and takes no press for a moment then.
 let wentAt = -Infinity
 watch(() => chosen.value.length, (now, was) => { if (was && !now) wentAt = performance.now() })
-const all = computed(() => `${tasks.value.length > MOST ? 'the first' : 'all'} ${Math.min(tasks.value.length, MOST).toLocaleString('en')}`)
+const all = computed(() => `${tasks.value.length > MOST ? 'the first' : 'all'} ${number(Math.min(tasks.value.length, MOST))}`)
 function askAll(): void {
   if (performance.now() - wentAt < MOMENT) return
   const its = tasks.value.slice(0, MOST) // those there are as it is pressed, not those that come while it asks

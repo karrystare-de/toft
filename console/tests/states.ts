@@ -5,7 +5,6 @@ import { expect, vi } from 'vitest'
 import { focusedNow } from '../src/keys'
 import { pageIn } from '../src/levels'
 import { changed } from '../src/notices'
-import { forget } from '../src/screens/designs/starting'
 import { keepers } from '../src/screens/documents/keeper'
 import { forgetGiven } from '../src/screens/queries/given'
 import { forgetKeepers } from '../src/screens/queries/keeper'
@@ -49,7 +48,6 @@ export function leave(): void {
   for (const keeper of [...keepers]) keeper.drop()
   forgetKeepers()
   forgetGiven()
-  forget('acme', STARTS)
   beside.value = null
   close()
 }

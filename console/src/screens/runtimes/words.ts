@@ -1,8 +1,8 @@
 // How the pages of the runtimes say what they show.
 import { humanSize } from '../../size'
+import { many } from '../../text'
 import { when } from '../../time'
 import type { Call } from '../calls/calls'
-import { many } from '../lakes/words'
 import type { Line, Runtime, Size } from './shapes'
 
 /** Its status, in the pages' looks; one that can't be used any more is told by its findings too. */

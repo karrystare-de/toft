@@ -1,7 +1,7 @@
 // Screen 7: a week and a month of a schedule, what is moved in it with the keys and the mouse, the form of
 // an entry, an hour for a task, and a calendar file. The server's answers are its own (`answers.json`): it
 // is Thursday 24 December 2026, 09:12, in Oslo. Where an entry stands is in tests/timetable.test.ts.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { notice } from '../src/notices'
 import { entryOf, REAL, weekOf } from './answers'
@@ -637,6 +637,13 @@ describe('the form of an entry', () => {
     await page.press('Ctrl+Enter')
     expect(bodies(page, '/create')).toEqual([{ title: 'Lunch', kind: 'meeting', day: '2026-12-25', at: '14:30', length: '1 h' }])
     expect(page.the('.notice', '').textContent).toContain('(schedule.create).')
+  })
+  it('begins at the next half hour also before the page has heard what is on today, as Ctrl+K opens it', async () => {
+    vi.stubEnv('TZ', 'UTC') // where the page's clock says 15:00
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const page = await open(WEEK, { ...SCHEDULED, [AT]: (asked: Asked) => (asked.query.when === 'today' ? new Promise(() => undefined) : daysAsked(asked)) })
+    await page.click(page.button('New entry…'))
+    expect([field(page, 'Day'), field(page, 'At')]).toEqual(['24 Dec 2026', '15:00'])
   })
   it('has no length for a deadline and counts whole days in days', async () => {
     const page = await open(WEEK, SCHEDULED)

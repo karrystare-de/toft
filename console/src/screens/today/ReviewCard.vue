@@ -4,7 +4,7 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { pageIn } from '../../levels'
-import { many } from '../tasks/tasks'
+import { many } from '../../text'
 import { numberOf } from '../weekly/week'
 import PartCard from './PartCard.vue'
 import type { Part } from './parts'

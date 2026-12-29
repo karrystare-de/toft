@@ -1,7 +1,6 @@
 // How screen 31 calls things.
+import { many } from '../../text'
 import type { Verdict } from './work'
-
-export const counted = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
 
 export const typeOf = ({ type, kind }: { type: string | null; kind?: string | null }): string =>
   type === 'document' && kind ? `document · ${kind}` : type ?? 'gone since'
@@ -26,13 +25,13 @@ export function saidOf({ is, going, about, findings }: Verdict, level: string): 
       return { word: 'nothing left', head: 'Everything is left out.', text: 'Take one along again, or pick others.' }
     case 'stale':
       return {
-        word: 'scan again', head: `${counted(about, 'copy', 'copies')} changed since the last scan.`,
+        word: 'scan again', head: `${many(about, 'copy', 'copies')} changed since the last scan.`,
         text: 'Scan again to see what is left. Nothing can be copied until then.',
       }
     case 'findings': {
       const who = about < going ? `${about} of ${going} ${about === 1 ? 'says' : 'say'}` : going === 1 ? 'It says' : `All ${going} say`
       return {
-        word: `${counted(findings, 'finding')} open`, head: `${who} something that is ${level}’s.`,
+        word: `${many(findings, 'finding')} open`, head: `${who} something that is ${level}’s.`,
         text: 'You can confirm once no finding is open: change the copy, or leave the thing out.',
       }
     }
@@ -43,21 +42,21 @@ export function saidOf({ is, going, about, findings }: Verdict, level: string): 
       }
     case 'name':
       return {
-        word: `${counted(about, 'name')} to change`,
+        word: `${many(about, 'name')} to change`,
         head: about === 1 ? 'One copy can’t have the name it has.' : `${about} copies can’t have the names they have.`,
         text: 'You can confirm once each has a name that is free in Personal.',
       }
     default:
       return {
-        word: 'no finding open', head: `${counted(going, 'thing')} can be copied to Personal.`,
+        word: 'no finding open', head: `${many(going, 'thing')} can be copied to Personal.`,
         text: `The scan knows ${level}’s words, credentials, email addresses, IP addresses and hostnames. It can’t know a person’s name, or a figure that gives ${level} away: read each copy once.`,
       }
   }
 }
 /** What a scan that was made again found, in a notice. */
 export function foundAgain({ is, findings, about }: Verdict): string {
-  if (is === 'findings') return `Scanned again: ${counted(findings, 'finding')} still open`
-  if (is === 'name') return `Scanned again: ${counted(about, 'name')} to change`
+  if (is === 'findings') return `Scanned again: ${many(findings, 'finding')} still open`
+  if (is === 'name') return `Scanned again: ${many(about, 'name')} to change`
   if (is === 'problem') return `Scanned again: ${about} can’t be copied as ${about === 1 ? 'it is' : 'they are'}`
   return is === 'stale' ? 'Scanned again, and changed since' : 'Scanned again: no finding is open'
 }

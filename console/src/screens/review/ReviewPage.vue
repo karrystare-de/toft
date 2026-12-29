@@ -16,12 +16,12 @@ import { focusedNow, useKey } from '../../keys'
 import { labelOf, notActive } from '../../levels'
 import { usePoll } from '../../poll'
 import { goOn, inRow, rowOf, toRow } from '../../rows'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import type { Capture, Sorted } from '../inbox/shapes'
 import SortCard from '../inbox/SortCard.vue'
-import { asked, filed, many, type Pick, pickOf, usePicks } from '../inbox/sorting'
+import { asked, filed, type Pick, pickOf, usePicks } from '../inbox/sorting'
 import UsedFirst from '../pipelines/UsedFirst.vue'
 import { useUnlessUsed } from '../pipelines/uses'
 import { useBeside } from './beside'
@@ -181,11 +181,11 @@ const line = computed(() => {
         </div>
       </div>
       <EmptyState v-if="!rows.length" title="None of this sort is left">
-        <KeyButton ref="others" act="clearFilters" @press="clear">Show all {{ count().toLocaleString('en') }}</KeyButton>
+        <KeyButton ref="others" act="clearFilters" @press="clear">Show all {{ number(count()) }}</KeyButton>
       </EmptyState>
       <div ref="list" class="to-review" @keydown="pressed" @focusin="came" @focusout="inQuestion = false">
         <section v-for="group in groups.filter((each) => each.rows.length)" :key="group.why" class="stack tight" :aria-label="group.name">
-          <div class="row"><h2>{{ group.name }}</h2><span class="muted">{{ group.count.toLocaleString('en') }} · {{ group.note }}</span></div>
+          <div class="row"><h2>{{ group.name }}</h2><span class="muted">{{ number(group.count) }} · {{ group.note }}</span></div>
           <ul>
             <ReviewRow
               v-for="row in group.rows" :key="row.id" :level="level" :row="row" :fixed="fixed" :making="makingOf(row.id) ?? looking" :open="sorting === row.id"
@@ -200,7 +200,7 @@ const line = computed(() => {
               />
             </ReviewRow>
           </ul>
-          <p v-if="group.count > group.rows.length" class="muted small" data-rest>These are {{ group.rows.length }} of {{ group.count.toLocaleString('en') }}. The others show once some of these are in order.</p>
+          <p v-if="group.count > group.rows.length" class="muted small" data-rest>These are {{ group.rows.length }} of {{ number(group.count) }}. The others show once some of these are in order.</p>
         </section>
       </div>
     </template>

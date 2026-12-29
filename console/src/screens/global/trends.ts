@@ -3,10 +3,10 @@
 import { monthDay, monthsOf, plus, weekday, WEEKDAYS, weekOf } from '../../days'
 import { labelOf } from '../../levels'
 import { humanSize, unitOf } from '../../size'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { midnight } from '../../time'
 import type { By, Counted, Grown, Held, Numbers, Stretch } from './shapes'
-import { COMING, number } from './words'
+import { COMING } from './words'
 
 const TALLEST = 46 // px
 const SEEN = 2 // px: less of a bar would not be seen

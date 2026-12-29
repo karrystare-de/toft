@@ -10,8 +10,8 @@ import { askBeforeLosing } from '../../unsaved'
 
 const props = defineProps<{
   label: string; value: string; placeholder: string; fixed: string | null; short?: boolean; maxlength?: number
-  /** Keep it: whether it was done. Why not goes to `refused`. */
-  keep: (text: string, refused: (failure: Failure) => void) => Promise<boolean>
+  /** Keep it: whether it was done. Why not goes to `refused`; `began` is what it showed as its reader began to type. */
+  keep: (text: string, refused: (failure: Failure) => void, began: string) => Promise<boolean>
 }>()
 const typed = ref<string | null>(null) // null: it shows what there is
 askBeforeLosing(() => typed.value !== null && typed.value.trim() !== props.value)
@@ -19,8 +19,10 @@ const why = shallowRef<Failure | null>(null)
 const id = useId()
 let asked: string | null = null // it is being kept, or was refused: not to be asked for again
 let left = false
+let began = ''
 
 function type(event: Event): void {
+  if (typed.value === null) began = props.value
   typed.value = (event.target as HTMLInputElement).value
   why.value = null
   asked = null
@@ -36,7 +38,7 @@ async function send(): Promise<void> {
   const done = await props.keep(text.trim(), (failure) => {
     if (left) tellNotDone(failure, `“${visible(text)}”`, 'kept') // nobody sees the field any more
     else if (typed.value === text) why.value = failure
-  })
+  }, began)
   if (done && typed.value === text) putBack()
 }
 onBeforeUnmount(() => {

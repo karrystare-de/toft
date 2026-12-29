@@ -2,8 +2,8 @@
 import { EditorView } from '@codemirror/view'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PROJECT_KINDS } from '../src/screens/designs/shapes'
-import { forget } from '../src/screens/designs/starting'
 import { keepers } from '../src/screens/documents/keeper'
+import { unsavedNow } from '../src/unsaved'
 import { REAL } from './answers'
 import './drawing'
 import { type Answers, type Asked, close, focused, later, open, refused, settled, type ShownPage, START } from './page'
@@ -18,7 +18,6 @@ const PROJECT = (REALS.started_page.links as { id: string; name: string; type: s
 afterEach(() => {
   for (const keeper of [...keepers]) keeper.drop()
   close()
-  forget('acme', ID)
   expect([window.localStorage.length, window.sessionStorage.length]).toEqual([0, 0])
 })
 /** A server of the design, from which a project can be started once. */
@@ -144,6 +143,7 @@ it('keeps what was picked when it is refused, and when it is closed', async () =
   await page.press('Escape')
   expect(boxes(page)).toEqual([])
   expect(focused()).toContain('Start a project')
+  expect(unsavedNow.size).toBe(1) // the browser asks before a reload loses it
   await page.press('Alt+Y')
   expect([field(page).value, tick(page, 'UTC?').checked, tick(page, 'Which').checked]).toEqual(['orders-lake', false, true])
 })

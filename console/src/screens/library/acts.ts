@@ -1,10 +1,11 @@
 // What a file's page does with it: each a run of its own, with a notice and its Undo.
 import { computed, ref, shallowRef } from 'vue'
 import { type Failure, inLevel, post } from '../../api'
-import { useChanges } from '../../changes'
+import { meanwhile, useChanges } from '../../changes'
 import { askBeforeLosing } from '../../unsaved'
+import { many as counted } from '../../text'
 import { useDocumentChanges } from '../documents/changes'
-import { bareOf, briefly, counted, type LibraryFile, type Plan, type PlacedUse } from './shapes'
+import { bareOf, briefly, type LibraryFile, type Plan, type PlacedUse } from './shapes'
 
 /** Why a title was not taken, and one that is free, when another file has it. `anyway`: documents
  * show another file by it, and it is given when its reader means that. */
@@ -50,8 +51,9 @@ export function useActs({ level, file, now }: { level: () => string; file: () =>
     }, { refused: (failure) => void refuse(failure, to) })
   }
   /** After what is being changed: it was typed, and is not to be lost. */
-  const setSource = (source: string) => inTurn<{ changed: boolean }>(id(), ['source', { source }], ({ changed }) => ({
-    text: source ? `The source of ${briefly(title())} is “${source.length > 80 ? `${source.slice(0, 78)}…` : source}” now (docs.library_set_source).` : `${briefly(title())} has no source any more (docs.library_set_source).`,
+  const setSource = (source: string, began?: string) => inTurn<{ changed: boolean; was: string | null }>(id(), ['source', { source }], ({ changed, was }) => ({
+    text: (source ? `The source of ${briefly(title())} is “${shortly(source)}” now (docs.library_set_source).` : `${briefly(title())} has no source any more (docs.library_set_source).`)
+      + meanwhile(was ?? '', began, was ? `it was “${shortly(was)}”` : 'it had none'),
     same: !changed,
   }))
   const toggleArchive = () => (file()?.status === 'archived'
@@ -73,18 +75,26 @@ export function useActs({ level, file, now }: { level: () => string; file: () =>
   }
   return { making, taken, forgive, rename, setSource, toggleArchive, trash, restore, artifact }
 }
+const shortly = (source: string): string => (source.length > 80 ? `${source.slice(0, 78)}…` : source)
 export type Acts = ReturnType<typeof useActs>
 
 /** A text field that is kept as it is left: what the server has, until it is typed in. What it
  * refuses stays in the field. */
-export function useLeft(was: () => string, keep: (text: string) => Promise<boolean>) {
+export function useLeft(was: () => string, keep: (text: string, began: string) => Promise<boolean>) {
   const typed = ref<string | null>(null)
-  const text = computed({ get: () => typed.value ?? was(), set: (now) => { typed.value = now } })
+  let began = ''
+  const text = computed({
+    get: () => typed.value ?? was(),
+    set: (now) => {
+      if (typed.value === null) began = was()
+      typed.value = now
+    },
+  })
   const dirty = computed(() => typed.value !== null && typed.value.trim() !== was())
   askBeforeLosing(() => dirty.value)
   async function leave(): Promise<void> {
     const now = typed.value?.trim()
-    if (now !== undefined && now !== was() && !await keep(now)) return
+    if (now !== undefined && now !== was() && !await keep(now, began)) return
     if (typed.value?.trim() === now) typed.value = null // it was not typed in since
   }
   return { text, dirty, leave, drop: () => { typed.value = null } }

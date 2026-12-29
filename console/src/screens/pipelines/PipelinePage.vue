@@ -13,12 +13,11 @@ import { useFilters } from '../../filters'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { tell } from '../../notices'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import PinButton from '../artifacts/PinButton.vue'
 import { useVisit } from '../artifacts/visit'
-import { number } from '../lakes/words'
 import type { Run as InHistory } from '../runs/shapes'
 import { useUsual } from '../runs/usual'
 import MadeFrom from '../use/MadeFrom.vue'
@@ -246,7 +245,7 @@ const openRun = () => run.value && router.push(pageIn(runsIn.value, 'runs', run.
       </div>
       <div ref="tabs" class="tabs">
         <RouterLink v-for="[which, label, count] in tabsOf" :key="which" v-slot="{ href, navigate }" custom :to="withQuery(here, { ...(which ? { tab: which } : {}), ...shownNow })">
-          <a :href="href" :aria-current="tab === which ? 'page' : undefined" @click="navigate">{{ label }} <span class="count">{{ count }}</span></a>
+          <a :href="href" :aria-current="tab === which ? 'page' : undefined" @click="navigate">{{ label }} <span class="count">{{ typeof count === 'number' ? number(count) : count }}</span></a>
         </RouterLink>
       </div>
       <ErrorBox v-if="page.problem" :issue="page.problem" />

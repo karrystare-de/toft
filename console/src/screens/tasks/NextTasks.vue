@@ -11,7 +11,7 @@ import { near } from '../../days'
 import { useKey } from '../../keys'
 import { notActive, pageIn } from '../../levels'
 import { inRow, toRow } from '../../rows'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { useKept } from '../../visits'
 import DayBox from './DayBox.vue'
 import DayPick from './DayPick.vue'
@@ -47,7 +47,7 @@ const moveAll = (day: string) => emit('all', movable.value.slice(0, MOST), day)
 const line = computed(() => {
   const chased = next.value.filter((task) => chase(task, props.today)).length
   const now = next.value.length - late.value.length - chased
-  return next.value.length ? [late.value.length ? `${late.value.length} late` : '', now ? `${now} due today` : 'nothing due today', chased ? `${chased} to chase` : ''].filter(Boolean).join(', ') : ''
+  return next.value.length ? [late.value.length ? `${number(late.value.length)} late` : '', now ? `${now} due today` : 'nothing due today', chased ? `${chased} to chase` : ''].filter(Boolean).join(', ') : ''
 })
 const after = computed(() => left.value.find((task) => task.status !== 'waiting' && !!task.due && task.due > props.today))
 const about = (task: Task) =>

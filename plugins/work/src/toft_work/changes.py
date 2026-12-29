@@ -466,6 +466,11 @@ class Update(WorkChange):
                     refuse_parent(catalog, parent.id, found.id)
                 new["parent_id"] = None if parent is None else parent.id
             changed = catalog.change(row, **new)
+            # what each had: a page typed it over what it showed, which may be older than that
+            had = {"title": found.title, "due": row.due, "waiting_for": row.waiting_for}
+            was = {
+                name: old for name, old in had.items() if getattr(request.params, name) is not None
+            }
             if title is not None and at is not None:
                 journal.titles[found.id], journal.at[found.id] = [found.title, title], at
             now = catalog.task(found.id)
@@ -473,6 +478,7 @@ class Update(WorkChange):
         report = {
             "changed": changed or title is not None,
             "only_name": title is not None and not changed,  # no work on it (`toft_work.moved`)
+            **({"was": was} if was else {}),
             **undo_id(journal, request),
         }
         return now, report

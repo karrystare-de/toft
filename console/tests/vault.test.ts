@@ -575,6 +575,24 @@ describe('the page of one', () => {
     await page.press('Enter', page.the('dialog[role=alertdialog]', ''))
     expect(sent(page)[0]?.body).toEqual({ settings: { port: null }, tag: '' })
   })
+  it('says what a terminal changed under it, in the form, in the question and in the notice', async () => {
+    const at = server()
+    const { world } = at
+    const page = await show('vault/partner', at)
+    await page.press('Alt+E')
+    await page.fill('user', 'mine')
+    world.change('partner', { settings: { ...of('partner').settings, user: 'theirs', host: 'moved.example' } })
+    await later(16_000) // the page looks again
+    expect(dialog(page)).toContain('The user was changed since you began. It says now: theirs')
+    expect(page.all<HTMLInputElement>('dialog input').map(({ value }) => value)).toContain('moved.example') // nobody typed there
+    world.change('partner', { settings: { ...of('partner').settings, user: 'theirs too', host: 'moved.example' } })
+    await page.press('Ctrl+Enter')
+    await later(600)
+    expect(page.the('dialog[role=alertdialog]', '').textContent).toContain('It was changed since you began: its user was “theirs too”.')
+    await page.press('Enter', page.the('dialog[role=alertdialog]', ''))
+    expect(sent(page)[0]?.body).toEqual({ settings: { user: 'mine' } })
+    expect(notice(page)).toContain('Saved partner. It was changed meanwhile: its user was “theirs too”. Test it')
+  })
   it('sends nothing when nothing was changed', async () => {
     const page = await show('vault/partner', server())
     await page.press('Alt+E')

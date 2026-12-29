@@ -7,6 +7,7 @@ import { useOneAtATime } from '../../changes'
 import { labelOf, levelNamed, loadStart, pageIn, start } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
 import { usePoll } from '../../poll'
+import { many } from '../../text'
 import { takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import type { Changed, Coloured, Coming, NewNames, Tenant } from './shapes'
@@ -22,7 +23,7 @@ export const calledOf = ({ name, display_name }: Pick<Tenant, 'name' | 'display_
   return marks.length > CALLED_MAX ? `${marks.slice(0, CALLED_MAX).join('')}…` : marks.join('')
 }
 export const isActive = ({ status }: Pick<Tenant, 'status'>): boolean => status === 'active'
-export const counted = (n: number, one: string): string => `${n || 'no'} ${one}${n === 1 ? '' : 's'}`
+export const counted = (n: number, one: string): string => (n ? many(n, one) : `no ${one}s`)
 export const wordsOf = ({ personal, word_count }: Tenant): string => {
   if (personal) return 'none: nothing leaves it'
   return word_count ? counted(word_count, 'word') : 'no words yet'

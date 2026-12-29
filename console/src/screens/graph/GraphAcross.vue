@@ -3,6 +3,7 @@
 import { get, inLevel } from '../../api'
 import { pageIn } from '../../levels'
 import AcrossLevels from '../../shell/AcrossLevels.vue'
+import { number } from '../../text'
 import { countIn } from '../artifacts/filters'
 import type { ArtifactCount } from '../artifacts/shapes'
 
@@ -11,7 +12,7 @@ async function count(level: string, signal: AbortSignal): Promise<string> {
   // in each level, as `graph` does
   const { counts } = await get<{ counts: ArtifactCount[] }>(inLevel(level, 'artifacts', 'counts'), { status: 'all', trash: false }, signal)
   const own = countIn(counts, 'total')
-  return `${own.toLocaleString('en')} artifact${own === 1 ? '' : 's'}`
+  return `${number(own)} artifact${own === 1 ? '' : 's'}`
 }
 </script>
 

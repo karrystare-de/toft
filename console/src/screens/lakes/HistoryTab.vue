@@ -9,12 +9,12 @@ import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { pageIn } from '../../levels'
 import { MOST, useSortedList } from '../../list'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { carry } from '../queries/carried'
 import type { Table, Version, Versions } from './shapes'
 import { inSql, whyNoSql } from './statement'
-import { bare, maker, number, readInTenant } from './words'
+import { bare, maker, readInTenant } from './words'
 
 const props = defineProps<{ level: string; table: Table }>()
 const { rows, more, failure, loadingMore, full, loadMore, now } = useSortedList({

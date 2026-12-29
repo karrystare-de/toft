@@ -20,14 +20,14 @@ import { useFilterKey, useKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { usePoll } from '../../poll'
-import { inWords, visible } from '../../text'
+import { inWords, many, number, visible } from '../../text'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import { titleOf } from '../documents/shapes'
 import { nameOf } from '../initiatives/initiatives'
 import ChecklistBar from './ChecklistBar.vue'
 import { saidOf, useInitiatives } from './initiatives'
-import { allOf, ARCHIVED, type Library, type Line, many, STAGES } from './shapes'
+import { allOf, ARCHIVED, type Library, type Line, STAGES } from './shapes'
 
 const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
@@ -69,7 +69,7 @@ const summary = computed(() => {
   if (!whole.value) return `Asking for the designs of ${name.value}…`
   const { open } = whole.value
   const where = inTenant.value ? `${name.value} and Personal` : name.value
-  return `${many(allOf(whole.value), 'design')} in ${where}${open ? ` · ${open} designed with checklist lines still open` : ''}`
+  return `${many(allOf(whole.value), 'design')} in ${where}${open ? ` · ${number(open)} designed with checklist lines still open` : ''}`
 })
 
 const picked = computed(() => filters.value.stages.split(',').filter(Boolean))
@@ -122,7 +122,7 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
     <div v-if="notActive(level)" class="personal-note">{{ notActive(level) }}</div>
     <div class="row" role="group" aria-label="Stage">
       <span class="muted small">Stage</span>
-      <KeyButton v-for="stage in stages" :key="stage" alike look="chip" :on="picked.includes(stage)" @press="toggle(stage)">{{ inWords(stage) }} <span v-if="library" class="count">{{ counts.get(stage) ?? 0 }}</span></KeyButton>
+      <KeyButton v-for="stage in stages" :key="stage" alike look="chip" :on="picked.includes(stage)" @press="toggle(stage)">{{ inWords(stage) }} <span v-if="library" class="count">{{ number(counts.get(stage) ?? 0) }}</span></KeyButton>
     </div>
     <div class="row">
       <label class="field short">
@@ -146,11 +146,11 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
       </label>
       <ChoiceRow v-if="inTenant" v-model="ofLevel" name="Level" act="level" :choices="LEVELS" chips named />
       <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear filters</KeyButton>
-      <span v-if="!loading && library" class="muted small" data-rest>{{ rows.length }} of {{ library.found }} shown</span>
+      <span v-if="!loading && library" class="muted small" data-rest>{{ number(rows.length) }} of {{ number(library.found) }} shown</span>
     </div>
     <template v-if="rows.length">
       <div v-if="!byStage" class="scroll">
-        <table class="designs">
+        <table class="designs" aria-label="Designs">
           <thead>
             <tr>
               <th v-for="[label, sort, way] in HEADS" :key="label" scope="col" :aria-sort="sort !== null && filters.sort === sort ? way : undefined">
@@ -186,7 +186,7 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
       </div>
       <div v-else class="board by-stage">
         <section v-for="{ stage, count, cards } in columns" :key="stage" class="column" :aria-label="`${inWords(stage)}: ${count}`">
-          <div class="row"><b class="grow"><StagePill :stage="stage" /></b><span class="count">{{ count }}</span></div>
+          <div class="row"><b class="grow"><StagePill :stage="stage" /></b><span class="count">{{ number(count) }}</span></div>
           <div v-for="line in cards" :key="line.id" class="card design-card" :data-row="line.id">
             <div class="named">
               <LevelDot :personal="line.level === 'personal'" />
@@ -196,7 +196,7 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
             <ChecklistBar :ticked="line.ticked" :lines="line.lines" />
             <span class="muted small"><template v-if="line.baseline">baseline v{{ line.baseline }} · <TimeOf :at="line.baseline_saved_at" /></template><template v-else>no baseline yet</template></span>
           </div>
-          <span v-if="count > cards.length" class="muted small">{{ count - cards.length }} more</span>
+          <span v-if="count > cards.length" class="muted small">{{ number(count - cards.length) }} more</span>
         </section>
       </div>
     </template>

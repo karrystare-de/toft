@@ -5,7 +5,7 @@ import { RouterLink } from 'vue-router'
 import LevelDot from '../../components/LevelDot.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { pageIn } from '../../levels'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { openIn } from '../artifacts/address'
 import DuePill from '../tasks/DuePill.vue'
 import { isPersonals, titleOf } from '../tasks/tasks'
@@ -52,7 +52,7 @@ const waits = computed(() => next.value?.status === 'waiting')
         <RouterLink class="plain strong" :to="openIn(level, { id: next.id, type: 'task' })">{{ titleOf(next) }}</RouterLink>
         <div class="muted small">
           <template v-if="waits">{{ one.waiting_for ? `for ${visible(one.waiting_for)}` : 'It does not say for whom yet.' }}</template>
-          <template v-else><DuePill :task="next" :today="today" /> {{ tally(one) }}<template v-if="one.tasks_late > 1">, <b class="high">{{ one.tasks_late }} late</b></template></template>
+          <template v-else><DuePill :task="next" :today="today" /> {{ tally(one) }}<template v-if="one.tasks_late > 1">, <b class="high">{{ number(one.tasks_late) }} late</b></template></template>
         </div>
       </template>
       <template v-else>

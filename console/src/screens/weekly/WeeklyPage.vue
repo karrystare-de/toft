@@ -14,11 +14,12 @@ import { plus, shortDay, weekOf } from '../../days'
 import { followLost } from '../../focus'
 import { notActive, pageIn } from '../../levels'
 import { toRow } from '../../rows'
+import { many, number } from '../../text'
 import { timed } from '../../time'
 import { useTitle } from '../../title'
 import type { Capture, Sorted } from '../inbox/shapes'
 import { deleted, filed } from '../inbox/sorting'
-import { type DueSet, many, saidOfMany, type Seen, type StatusSet } from '../tasks/tasks'
+import { type DueSet, saidOfMany, type Seen, type StatusSet } from '../tasks/tasks'
 import UpdateBox from '../today/UpdateBox.vue'
 import DoneCard from './DoneCard.vue'
 import FailedCard from './FailedCard.vue'
@@ -37,8 +38,8 @@ const { week: of, finished, today, parts, ask } = useWeek(level, props.week ?? '
 const stopped = computed(() => notActive(level))
 
 // -- which week -----------------------------------------------------------------------------------
-const number = computed(() => (of.value ? weekOf(of.value.first).week : null))
-useTitle(() => (number.value ? `Weekly review, week ${number.value}` : null))
+const nth = computed(() => (of.value ? weekOf(of.value.first).week : null))
+useTitle(() => (nth.value ? `Weekly review, week ${nth.value}` : null))
 /** No part of it could be read, so each says why. */
 const isRefused = computed(() => Object.values(parts).every(({ failure }) => failure))
 const days = computed(() => (of.value ? `${shortDay(of.value.first, today.value)} to ${shortDay(of.value.last, today.value)}${of.value.over ? '' : ', so far'}` : isRefused.value ? 'not known' : 'asking…'))
@@ -68,11 +69,11 @@ const called = (what: string, many: number | undefined) => (many === 1 ? what : 
 const tiles = computed((): { name: Name | 'finished'; title: string; many: number | string | null; under: string }[] => {
   const [done, left, written, failed] = [known('done'), known('open'), known('written'), known('failed')]
   return [
-    { name: 'done', title: 'Done', many: counted('done', done?.total), under: done?.dropped ? `and ${done.dropped.toLocaleString('en')} dropped` : called('task', done?.total) },
+    { name: 'done', title: 'Done', many: counted('done', done?.total), under: done?.dropped ? `and ${number(done.dropped)} dropped` : called('task', done?.total) },
     finished.value ? { name: 'finished', title: 'Review', many: 'Finished', under: timed(finished.value.at) }
       : { name: 'open', title: 'Still open', many: counted('open', left?.to_decide), under: left?.to_decide ? 'to plan or drop' : 'all decided' },
     { name: 'written', title: 'Written', many: counted('written', written?.total), under: written?.logs.length ? `and ${many(written.logs.length, 'daily log')}` : called('document', written?.total) },
-    { name: 'failed', title: 'Failed', many: counted('failed', failed?.total), under: failed?.total ? (failed.still ? `${failed.still.toLocaleString('en')} not run well since` : lacks('failed') ? called('run', failed.total) : 'all ran well since') : 'runs' },
+    { name: 'failed', title: 'Failed', many: counted('failed', failed?.total), under: failed?.total ? (failed.still ? `${number(failed.still)} not run well since` : lacks('failed') ? called('run', failed.total) : 'all ran well since') : 'runs' },
   ]
 })
 const go = (name: keyof typeof cards) => {
@@ -103,7 +104,7 @@ const remove = (one: Capture) => changeOf<Sorted>(one.id, ['inbox', 'delete'], {
 const waits = computed(() => {
   if (!parts.open.told && !parts.open.failure) return 'What is still open is being asked for'
   const n = known('open')?.to_decide ?? 0
-  if (n) return `${n.toLocaleString('en')} ${n === 1 ? 'entry is' : 'entries are'} left to plan or drop`
+  if (n) return `${number(n)} ${n === 1 ? 'entry is' : 'entries are'} left to plan or drop`
   return lacks('open') ? 'Not all of what is still open could be read' : null
 })
 const telling = ref<string | null>(null) // of which week
@@ -118,7 +119,7 @@ followLost(() => !!finished.value, () => (cards.finished.value ?? notes.value)?.
   <section class="page">
     <div class="row">
       <div class="grow">
-        <h1>Weekly review{{ number ? ` · week ${number}` : '' }}</h1>
+        <h1>Weekly review{{ nth ? ` · week ${nth}` : '' }}</h1>
         <div class="muted">{{ days }}<template v-if="level !== 'personal'"> · Personal’s are reviewed in Personal</template></div>
         <div v-if="unfinished" class="muted">Week {{ numberOf(unfinished) }} is not finished yet: <RouterLink :to="pageIn(level, 'review', unfinished)">look back at it</RouterLink>.</div>
       </div>
@@ -131,7 +132,7 @@ followLost(() => !!finished.value, () => (cards.finished.value ?? notes.value)?.
     <UpdateBox v-if="telling" :path="inLevel(level, 'review', telling, 'update')" @close="telling = null" />
     <div class="week-tiles" role="group" aria-label="The week in numbers">
       <KeyButton v-for="tile in tiles" :key="tile.name" alike look="bare" class="week-tile" @press="go(tile.name)">
-        <span class="muted small">{{ tile.title }}</span><b>{{ tile.many?.toLocaleString('en') ?? '–' }}</b><span class="muted small"><TimedWords :text="tile.many === null && tile.name !== 'finished' ? noNumber(tile.name) : tile.under" /></span>
+        <span class="muted small">{{ tile.title }}</span><b>{{ typeof tile.many === 'number' ? number(tile.many) : tile.many ?? '–' }}</b><span class="muted small"><TimedWords :text="tile.many === null && tile.name !== 'finished' ? noNumber(tile.name) : tile.under" /></span>
       </KeyButton>
     </div>
     <div class="week-parts">

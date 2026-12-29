@@ -11,7 +11,7 @@ from toft.core.level_backup import Backup, Level, Unreadable
 from toft.core.tenant import read_tenants, toft_home
 from toft.dispatch import Outcome, Request
 from toft_backup.base import BackupHandler, now
-from toft_backup.handlers import not_finished, not_there
+from toft_backup.handlers import missed, not_finished, not_there
 
 
 class Doctor(BackupHandler):
@@ -32,7 +32,7 @@ class Doctor(BackupHandler):
             leftovers = level.leftovers()
         except HandlerError as exc:  # its folder: every other operation refuses it too
             return Outcome(report={"backups": 0}, warnings=(Issue.from_error(exc),))
-        gone = not_there(level, self.config) if self.missed(level) else ()
+        gone = not_there(level, self.config, self.context) if missed(level, self.context) else ()
         found = [*gone, *not_finished(level), *_unreadable(unreadable), *_leftovers(leftovers)]
         if not gone:  # of a folder that is not there nobody can tell what is in it
             if not any(one.error.code == "BACKUP_IN_USE" for one in unreadable):  # it may be new
@@ -40,16 +40,6 @@ class Doctor(BackupHandler):
             found += _same_disk(level)
         newest = backups[0].manifest.made_at if backups else None
         return Outcome(report={"backups": len(backups), "newest": newest}, warnings=tuple(found))
-
-    def missed(self, level: Level) -> bool:
-        """Whether the folder that backups go to should be there: its drive is gone, or the level
-        was backed up. The first backup makes it, so until then nothing is wrong."""
-        if not level.has_drive():
-            return True
-        made = self.context.read(
-            "runs.list", check=False, operation="backup.create", status="success", limit=1
-        )
-        return made.ok and bool(made.report["runs"])
 
     def old(self, level: Level, backups: Sequence[Backup]) -> Iterator[Issue]:
         """BACKUP_OLD: no whole backup that this level made in the last `old_days` would bring it

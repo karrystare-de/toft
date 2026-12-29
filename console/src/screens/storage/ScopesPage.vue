@@ -14,7 +14,7 @@ import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { useKept } from '../../visits'
 import CallBox from '../search/CallBox.vue'
 import { useLook } from './doctor'
@@ -98,10 +98,10 @@ const making = ref(false)
         </tbody>
       </table>
     </div>
-    <EmptyState v-else-if="all.length" title="No scopes match these filters"><span>Clear them to see all {{ all.length }}.</span></EmptyState>
+    <EmptyState v-else-if="all.length" title="No scopes match these filters"><span>Clear them to see all {{ number(all.length) }}.</span></EmptyState>
     <p v-else-if="!found && !failure" class="muted">Asking for the scopes of {{ name }}…</p>
     <div v-if="matching.length > rows.length" class="row">
-      <KeyButton act="showMore" @press="shown += PAGE">More scopes</KeyButton><span class="muted small" data-rest>{{ rows.length }} of {{ matching.length }} shown</span>
+      <KeyButton act="showMore" @press="shown += PAGE">More scopes</KeyButton><span class="muted small" data-rest>{{ number(rows.length) }} of {{ number(matching.length) }} shown</span>
     </div>
     <SizesNote v-if="found && all.length" :left="found.left" :at="oldestOf(all)" @again="countAgain(level)" />
     <p class="muted small">

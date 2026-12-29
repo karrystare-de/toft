@@ -2,8 +2,8 @@
 // groups and says them: it holds every one that is not put away, so none of it asks the server.
 import { monthDay } from '../../days'
 import { labelOf, notActive } from '../../levels'
-import { visible } from '../../text'
-import { isPersonals, many, type Priority, type Status as TaskStatus } from '../tasks/tasks'
+import { many, number, visible } from '../../text'
+import { isPersonals, type Priority, type Status as TaskStatus } from '../tasks/tasks'
 
 export const STATUSES = ['active', 'paused', 'done', 'dropped'] as const
 export type Status = (typeof STATUSES)[number]
@@ -118,7 +118,7 @@ export const quietFor = (one: Pick<Known, 'status' | 'quiet' | 'quiet_days'>): s
   (one.quiet && !isEnded(one) ? `nothing for ${many(one.quiet_days, 'day')}` : '')
 /** `3 open tasks, 1 waiting`. */
 export const tally = ({ tasks_open: open, tasks_waiting: waiting }: Known): string =>
-  `${many(open, 'open task')}${waiting ? `, ${waiting} waiting` : ''}`
+  `${many(open, 'open task')}${waiting ? `, ${number(waiting)} waiting` : ''}`
 /** Its days in words: `Since 1 Dec, no end set`. */
 export function days({ start, end }: { start: string | null; end: string | null }, today: string): string {
   const [from, to] = [start && monthDay(start, today), end && monthDay(end, today)]

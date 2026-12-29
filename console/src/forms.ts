@@ -326,7 +326,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
     if (!one) return tell(`What you typed hidden for ${name} is not kept.`)
     const there = at()
     if (!store) set(key, there.kept ? { ...there, aside: [...there.aside, one] } : { ...there, kept: one }) // it was open twice
-    const act = { label: 'Discard', run: () => { if (store) store.drop(); else set(key, { ...at(), kept: at().kept === one ? null : at().kept }) } }
+    const act = { label: 'Discard', run: () => { if (store) store.drop(); else set(key, { kept: at().kept === one ? null : at().kept, aside: at().aside.filter((other) => other !== one) }) } }
     if (!notice.value?.failed) tell(`What you typed for ${name} is kept, and not saved. Open it again to go on.`, { act })
   })
   return proxyRefs({ now, was, turn, isTyped, isBack, lacks, newer, settle, forget, startOver, asides, takeUp, throwAway, ...sending })

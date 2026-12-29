@@ -257,8 +257,11 @@ def test_a_folder_that_is_not_there_is_told(secrets, monkeypatch, nowhere, chose
 def test_the_doctor_misses_the_folder_only_once_a_backup_was_made(s):
     (warning,) = s.dispatch("backup.doctor").warnings
     assert not place().exists() and warning.code == "BACKUP_OLD"
+    (told,) = s.dispatch("backup.list").warnings  # it was never there: nobody took a drive away
+    assert told.message.endswith("is not there yet") and told.hint.startswith("The first backup")
     back_up(s)
     place().rename(place().with_name("taken out"))
+    assert s.dispatch("backup.list").warnings[0].hint.startswith("Connect its drive")
     (warning,) = s.dispatch("backup.doctor").warnings
     assert warning.code == "BACKUPS_NOT_THERE"
 

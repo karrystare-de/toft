@@ -208,7 +208,7 @@ async function copy(): Promise<void> {
         <section class="card double" aria-label="Child runs">
           <h2>Child runs</h2>
           <div v-if="run.children.length" class="scroll">
-            <table>
+            <table aria-label="Child runs">
               <thead><tr><th scope="col">Status</th><th scope="col">Operation</th><th scope="col">Runs in</th><th scope="col">Took</th></tr></thead>
               <tbody>
                 <tr v-for="child in run.children" :key="child.run_id">

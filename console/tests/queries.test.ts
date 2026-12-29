@@ -890,6 +890,24 @@ it('a query whose pipelines can’t be looked up says so, and is renamed all the
   await page.press('Enter')
   expect(page.of('/orders/rename', 'POST')).toHaveLength(1)
 })
+it.each([
+  ['renamed', { name: 'orders_every', status: 'active' }, ['This query is called orders_every now', 'What you typed is kept with it, and shows there.']],
+  ['archived', { name: 'orders', status: 'archived' }, ['This query is not here any more', 'It was archived: its artifact page says more.']],
+  ['put in the trash', null, ['This query is not here any more', 'It was renamed, archived or superseded, or it is of another level.', 'personal:orders']],
+])('a query that a terminal has %s says what became of it', async (_, now, says) => {
+  let here = true
+  const { id } = said.query.orders.query
+  const page = await edit({
+    [ONE]: () => (here ? said.query.orders : refused(404, 'QUERY_NOT_FOUND', 'there is no query `orders`', 'Did you mean personal:orders?')),
+    [`/api/levels/acme/artifacts/${id}`]: () => (now ? { ...REAL.starts.page, artifact: { ...REAL.starts.page.artifact, id, ...now } } : refused(404, 'ARTIFACT_NOT_FOUND', 'there is none', 'Look.')),
+  })
+  await write(page, 'SELECT 1')
+  here = false
+  await later(15_000)
+  for (const one of says) expect(page.text).toContain(one)
+  expect(page.text.includes('personal:orders')).toBe(!now) // nothing is guessed of one that is known
+  expect(page.all<HTMLAnchorElement>('a.button.main').map((link) => link.getAttribute('href'))).toEqual(now?.status === 'active' ? ['/l/acme/queries/orders_every'] : [])
+})
 it('a query that is gone leaves its edited text to be copied', async () => {
   let here = true
   const page = await edit({ [ONE]: () => (here ? said.query.orders : refused(404, 'QUERY_NOT_FOUND', 'there is no query `orders`', 'See them: toft query list')) })

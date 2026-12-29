@@ -15,7 +15,7 @@ import type { Known, ProfileTable } from '../editor/names'
 import { COLOURED_MAX } from '../editor/tokens'
 import { useKey, usePartKeys } from '../keys'
 import { isTextAwaited, toText } from '../letters'
-import { visible } from '../text'
+import { number, visible } from '../text'
 import ErrorBox from './ErrorBox.vue'
 import KeyHint from './KeyHint.vue'
 
@@ -108,7 +108,7 @@ const said = computed(() => {
 /** What Ctrl+Space has to offer. */
 const offered = computed(() => {
   const { length } = text.value
-  if (length > COLOURED_MAX && text.value.replaceAll('\r\n', '\n').length > COLOURED_MAX) return `No names are offered: the text is over ${COLOURED_MAX.toLocaleString('en')} letters long`
+  if (length > COLOURED_MAX && text.value.replaceAll('\r\n', '\n').length > COLOURED_MAX) return `No names are offered: the text is over ${number(COLOURED_MAX)} letters long`
   return props.says ?? 'SQL words, and the names in the text'
 })
 
