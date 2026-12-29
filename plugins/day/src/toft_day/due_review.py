@@ -18,7 +18,7 @@ def review(asked: Asked) -> Report:
     week = _waits(asked)
     if week is None:
         return {"week": None, "hint": "No review waits. This week so far: toft day week"}
-    left = still_open(asked).to_decide
+    left = still_open(asked, week).to_decide
     decide = f"Plan or drop what is left: toft day week {week.name} --parts open"
     return {
         "week": week.name,

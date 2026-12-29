@@ -13,11 +13,13 @@ about, one that is not over (`schedule.set_aside` says which). So these are to d
 
 A task that was archived is put away: no list has it, and nobody is asked about it here.
 
-It is always as things are now, whichever week it is asked for, and of the level's own alone:
-personal's are reviewed in personal. One read has every open task, so none can move from one list
-to another between two of them; and the Inbox is read before it, so a capture that is made a task
-meanwhile is in one of the two, or in both. What can't be read is no empty list: it fails. But a
-schedule that can't say what it plans is a warning: those tasks are to decide then, and none is
+It is as things are now, for this week and for the last one, whose reviews are the ones that wait:
+to plan either is the same work. Of a week before those it is what was made until its end and is
+open yet: what came later is of a later review (`later` says how many). And it is of the level's own
+alone: personal's are reviewed in personal. One read has every open task, so none can move from one
+list to another between two of them; and the Inbox is read before it, so a capture that is made a
+task meanwhile is in one of the two, or in both. What can't be read is no empty list: it fails. But
+a schedule that can't say what it plans is a warning: those tasks are to decide then, and none is
 called planned that may not be."""
 
 from __future__ import annotations
@@ -29,9 +31,10 @@ from datetime import timedelta
 from typing import Any
 
 from toft.contracts import Issue
+from toft.core.ages import stamp
 from toft.core.errors import HandlerError
 from toft_day.asked import Asked, Report
-from toft_day.weeks import week_of
+from toft_day.weeks import Week, week_of
 
 EVERY = 100_000  # there is no level with so many
 TASK = "task"
@@ -43,14 +46,16 @@ class Open:
     """The open tasks that are to decide, each with its open `steps` (their id and edit), the
     captures to sort, and the tasks that are planned, the soonest first: each with the day of its
     `time_block`, when that plans it and its own day doesn't. `unlisted`: how many have no line
-    here, as a half of them is lost. `last`: the Sunday of the week after this one. `not_known`: why
-    a time block may plan more of the `tasks`."""
+    here, as a half of them is lost. `later`: how many tasks and captures are left out, as they were
+    made after the week. `last`: the Sunday of the week after this one. `not_known`: why a time
+    block may plan more of the `tasks`."""
 
     tasks: Sequence[Report]
     captures: Sequence[Report]
     planned: Sequence[Report]
     unlisted: int
     last: str
+    later: int = 0
     not_known: Issue | None = None
 
     @property
@@ -69,11 +74,15 @@ def day_of(planned: Mapping[str, Any]) -> str:
     return str(planned["time_block"] or planned["due"])
 
 
-def still_open(asked: Asked) -> Open:
+def still_open(asked: Asked, week: Week) -> Open:
     waiting = _read(asked, "inbox.list", limit=EVERY)
     halves = _read(asked, "work.unfinished")  # before the tasks: a repair makes one an open one
     found = _read(asked, "work.list", subtasks=True, level=asked.own_level, limit=EVERY)
-    lines = [] if found is None else found["tasks"]
+    every = [] if found is None else found["tasks"]
+    unsorted = [one for one in (waiting or {"captures": []})["captures"] if one["type"] != TASK]
+    after = _made_after(asked, week) if every or unsorted else set()
+    lines = [one for one in every if one["id"] not in after]
+    captures = [one for one in unsorted if one["id"] not in after]
     today, ids = str(asked.day), {one["id"] for one in lines}
     steps: dict[str, list[Report]] = defaultdict(list)
     for one in lines:
@@ -92,14 +101,24 @@ def still_open(asked: Asked) -> Open:
         asked.warnings.append(not_known)
     return Open(
         tasks=tasks,
-        captures=[one for one in (waiting or {"captures": []})["captures"] if one["type"] != TASK],
+        captures=captures,
         planned=sorted(planned, key=day_of),
         unlisted=0
         if found is None or halves is None
-        else halves["tasks"] + max(found["lost"], found["total"] - len(lines)),
+        else halves["tasks"] + max(found["lost"], found["total"] - len(every)),
+        later=len(every) - len(lines) + len(unsorted) - len(captures),
         last=str(week_of(asked.day + timedelta(days=7)).sunday),
         not_known=not_known if tasks else None,
     )
+
+
+def _made_after(asked: Asked, week: Week) -> set[str]:
+    """What was made after a week that is before the last one, by its id: nothing of any other."""
+    if week.monday >= week_of(asked.day).before.monday:
+        return set()
+    of_then = {"since": stamp(week.ends), "date": "created", "status": "all"}
+    found = asked.read("artifacts.find", level=asked.own_level, limit=EVERY, **of_then)
+    return {one["id"] for one in found["artifacts"]}
 
 
 def _time_blocks(asked: Asked, tasks: Sequence[str]) -> tuple[dict[str, str], Issue | None]:

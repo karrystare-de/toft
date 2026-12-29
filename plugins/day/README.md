@@ -143,7 +143,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   | Part | What it holds | It is as |
   |---|---|---|
   | `done` | the tasks that were marked done in the week and still are, and how many were dropped, also those that you archived since; a subtask by itself only when its task was not closed in the same week | in that week |
-  | `open` | what is neither planned nor dropped (`to_decide`), and what is planned until the end of next week | things are now, whichever week is shown |
+  | `open` | what is neither planned nor dropped (`to_decide`), and what is planned until the end of next week | things are now. A week before the last one has only what was made until its end, and says how many came `later` |
   | `written` | the documents that got a version or a draft in the week, with their number of versions; not one in which only a link followed a new title, nor the reviews; and the daily logs | in that week |
   | `failed` | the runs that failed in the week, and which of them ran well since. Once `toft runs gc` deleted runs of the week, it says so (`deleted`), and never that nothing failed | in that week |
 

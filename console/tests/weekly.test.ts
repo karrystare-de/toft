@@ -783,6 +783,15 @@ describe('its finish', () => {
     expect(tiles(page)[1]).toEqual(['Still open', '2', 'to plan or drop'])
     expect(finish(page).getAttribute('aria-disabled')).toBe('true')
   })
+  it('says of a week long ago how many came after it, which are not there to plan', async () => {
+    decided()
+    const page = await show()
+    expect(said(page, 'Still open')).not.toContain('after this week')
+    Object.assign(week.open.open, { later: 1204 })
+    await later(60_000)
+    expect(said(page, 'Still open')).toContain('What was made after this week is not here (1,204)')
+    expect(said(page, 'Still open')).toContain('Nothing is left to plan or to drop.')
+  })
   it('is nothing for a level that is archived', async () => {
     decided()
     const page = await show({ '/api/start': { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived', archived_at: '2026-12-01T00:00:00+00:00' } : one)) } })

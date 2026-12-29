@@ -18,6 +18,8 @@ export interface Open {
   /** How many tasks count of which a half is lost, their title or all but that: they have no row, and
    * nobody knows that they are planned. */
   unlisted?: number
+  /** Of a week before the last one: how many are not here, as they were made after it. */
+  later?: number
   /** Those that are planned: how many, and the ones up to the day `last`. */
   planned: { last: string; total: number; tasks: PlannedTask[] }
   hint?: string

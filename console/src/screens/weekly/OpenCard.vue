@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // What is still open, with no day to come and no time block in the schedule: tasks to plan or to drop, and captures that nobody has
-// sorted. It is as things are now, whichever week the page shows. A row that was decided is gone from
+// sorted. It is as things are now; of a week before the last one, without what was made after it. A row that was decided is gone from
 // here, and the notice of it has its Undo.
 //
 // A day or a drop is for the tasks whose rows it was pressed for, each as it stood there then: one that
@@ -135,6 +135,7 @@ defineExpose({ box: () => card.value?.box })
       </WeekRows>
     </section>
     <p v-if="part.is?.unlisted" class="small">{{ many(part.is.unlisted, 'task') }} of which a half is lost {{ part.is.unlisted === 1 ? 'counts' : 'count' }} too, and {{ part.is.unlisted === 1 ? 'has' : 'have' }} no row here. This brings {{ part.is.unlisted === 1 ? 'it' : 'them' }} back: <TypedCommand :command="`--tenant ${level} work doctor --repair`" /></p>
+    <p v-if="part.is?.later" class="muted small">What was made after this week is not here ({{ part.is.later.toLocaleString('en') }}): it is in a later week’s review.</p>
     <p v-if="part.is?.to_decide === 0 && isNow && part.whole" class="muted">Nothing is left to plan or to drop.</p>
     <DayBox v-if="asked" :title="asked.title" :give="asked.give" @close="asked = null"><p v-if="asked.note" class="muted small">{{ asked.note }}</p></DayBox>
   </PartCard>

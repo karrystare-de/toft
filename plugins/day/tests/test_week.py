@@ -161,6 +161,48 @@ def test_a_task_is_to_decide_until_it_has_a_day_from_today_on(s):
     assert report["planned"]["last"] == "2027-01-03"  # the Sunday of the week after this one
 
 
+def made_on(day: str) -> None:
+    """All that there is was made at noon of `day`, but for what was given a day before."""
+    rows("artifacts", "UPDATE artifacts SET created_at = ? WHERE created_at > '2026-12-28'",
+         f"{day}T12:00:00.000000+00:00")  # fmt: skip
+
+
+def test_of_a_week_long_ago_only_what_was_made_by_then_is_to_decide(s, clock):
+    """A year later, a week in June had the tasks of December to plan or to drop."""
+    new(s, "made in time")
+    new(s, "for February", due="2027-02-10")
+    capture(s, "A thought of then")
+    made_on("2026-12-27")
+    at(clock, "2027-02-01T09:00")
+    whole = new(s, "made later")
+    new(s, "its step", parent=whole, due="2027-01-20")
+    capture(s, "A thought of later")
+    made_on("2026-12-28")
+    then = still_open(s, week=THIS)
+    assert [one["title"] for one in then["tasks"]] == ["made in time"]
+    assert [one["name"] for one in then["captures"]] == ["A thought of then"]
+    assert (then["to_decide"], then["later"]) == (2, 3)
+    assert then["planned"]["total"] == 1
+    for waits in ("this", "last"):  # their reviews are the ones that wait: to plan them is one work
+        now = still_open(s, week=waits)
+        assert now["to_decide"] == 5 and "later" not in now
+    ok(s.dispatch("work.set_due", due="2027-02-10", tasks=["made in time"]))
+    ok(s.dispatch("inbox.delete", captures=["A thought of then"]))
+    assert still_open(s, week=THIS)["to_decide"] == 0
+    ok(s.dispatch("day.week_finish", week=THIS))  # what came later is left to a later review
+    refused(s.dispatch("day.week_finish", week="last"), "WEEK_NOT_DECIDED")
+
+
+def test_a_half_of_a_task_that_is_lost_counts_in_any_week(s, clock):
+    rows("artifacts", "DELETE FROM artifacts WHERE id = ?", new(s, "lost"))
+    made_on("2026-12-24")
+    at(clock, "2027-02-01T09:00")
+    new(s, "made later")
+    made_on("2026-12-28")
+    then = s.dispatch("day.week", week=THIS, parts=["open"]).report["open"]
+    assert (then["to_decide"], then["unlisted"], then["later"]) == (1, 1, 1)
+
+
 def test_a_task_that_waits_or_is_begun_is_to_decide_like_any_other(s):
     set_status(s, "waiting", new(s, "Get the grant"), waiting_for="the DBA team")
     set_status(s, "in_progress", new(s, "Half done"))

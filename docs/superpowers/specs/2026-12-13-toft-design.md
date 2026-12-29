@@ -11818,8 +11818,9 @@ starts that time again *(owner, ticket 56)*.
   - **It is in the `day` plugin,** and reads as Today does: each part by itself, one that can't be read
     says why, and looking leaves no run. A week is Monday to Sunday by this computer's days, with its ISO
     number, and a level reviews its own things alone. This week shows first, and any earlier one opens.
-  - **What is still open is as things are now,** whichever week shows: to plan last week and this one is
-    the same work. Every one of them has a row, with nothing cut. A tick, a day for several and a drop are
+  - **What is still open is as things are now:** to plan last week and this one is the same work. A week
+    before those has only what was made until its end, and says how many came later: a review of June asked
+    for a day for the tasks of December *(2026-12-29, ticket 99; until then every week had all)*. Every one of them has a row, with nothing cut. A tick, a day for several and a drop are
     changes of the tasks themselves, each one run with one Undo; a task that changed since its row was
     drawn is left as it is, and that is told. A task is dropped with its subtasks that are still to do.
     An archived task is put away: an open one is not to decide, and one that was done is told under Done.
