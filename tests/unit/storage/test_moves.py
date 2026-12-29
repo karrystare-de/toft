@@ -1,18 +1,18 @@
 """A trash, a restore and a scope's new name, each ended between the rename and the commit of its
 rows (a process killed, a power cut): the next call finishes it, or it was never begun.
 
-`cut` runs a call and gives a Dispatcher on TOFT_HOME as that process would have left it;
-`test_a_process_that_is_killed` ends real ones."""
+`cut` runs a call and gives a Dispatcher on TOFT_HOME as that process would have left it; `killed`
+ends a real one."""
 
 from __future__ import annotations
 
 import json
 import os
-import signal
 import subprocess
 import sys
 import threading
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -23,7 +23,7 @@ from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import moves
 from toft.storage.catalog import StorageCatalog
-from toft.testing import act_before, folder_link, killed_in_a_move
+from toft.testing import ENDED, act_before, folder_link, killed_in_a_move
 
 from .conftest import DATASET, NOTES, as_, err, ok
 
@@ -54,7 +54,7 @@ def cut(d, monkeypatch) -> Iterator[Cut]:
 
 @pytest.fixture
 def work(d, files) -> Path:
-    """Scope work/q3 with raw/a.csv, a lake `lk` with a table, and a project `p`'s row."""
+    """Scope work/q3 with raw/a.csv, and a lake `lk` with a table."""
     ok(d.dispatch("storage.create", scope="work/q3", purpose="Q3", classification="confidential"))
     (files / "work/q3/raw").mkdir()
     (files / "work/q3/raw/a.csv").write_bytes(b"12345")
@@ -207,14 +207,23 @@ def test_a_file_that_has_both_its_names_yet_is_back(d, cut, work, monkeypatch):
     assert there("work/q3/raw/a.csv").read_bytes() == b"12345"
 
 
-def test_nothing_is_finished_into_a_name_that_another_scope_took(d, cut, work):
+OTHERS = {"its name": ("lk", None), "its alias": ("other", "lk"), "a name in it": ("lk/x", None)}
+
+
+@pytest.mark.parametrize(("name", "alias"), OTHERS.values(), ids=OTHERS.keys())
+def test_nothing_is_finished_into_what_another_scope_took(d, cut, work, name, alias):
     """An older toft may have run meanwhile, which finishes nothing."""
     tid = ok(d.dispatch("storage.trash", scope="lk"))["trash_id"]
     after = cut("storage.restore", trash_id=tid)
-    with StorageCatalog(toft_home() / "tenants/acme/catalogs/storage.sqlite") as cat:
-        cat.execute("UPDATE scopes SET name = 'lk', alias = 'lk' WHERE name = 'work/q3'")
+    taken_by_q3(name, alias)
     assert in_trash(after) == [("lk", None)] and notes() == []
     assert there("lk/orders/_delta_log/0.json").exists()
+    assert [name] == listed(after)
+
+
+def taken_by_q3(name: str, alias: str | None = None) -> None:
+    with StorageCatalog(toft_home() / "tenants/acme/catalogs/storage.sqlite") as cat:
+        cat.execute("UPDATE scopes SET name = ?, alias = ? WHERE name = 'work/q3'", (name, alias))
 
 
 # -- a new name -------------------------------------------------------------------------------
@@ -242,6 +251,16 @@ def test_a_rename_that_was_cut_short_is_finished(d, cut, work, scope, args, new)
     ok(after.dispatch("storage.create", scope=scope))  # its old name is free
 
 
+def test_a_project_s_too(d, cut, work):
+    made = ok(d.dispatch("storage.create", scope="p", kind="project"))
+    after = cut("storage.rename", scope="p", new="shop")
+    (now,) = (s for s in ok(after.dispatch("storage.list"))["scopes"] if s["kind"] == "project")
+    assert (now["name"], now["id"]) == ("shop", made["id"])
+    assert (there("shop") / "pyproject.toml").exists() and not there("p").exists()
+    found = ok(after.dispatch("storage.doctor"))
+    assert found["project_gaps"] == [] == found["folders_missing"]
+
+
 def test_a_rename_ended_before_it_was_made_was_never_begun(cut, work):
     after = cut("storage.rename", before="rename", scope="lk", new="lake2")
     assert "lk" in listed(after) and "lake2" not in listed(after) and notes() == []
@@ -256,6 +275,26 @@ def test_a_folder_that_came_to_the_new_name_is_not_the_scopes(cut, work):
     assert "lk" in listed(after) and "lake2" not in listed(after)
     assert there("lake2/mine.txt").read_bytes() == b"mine"
     assert there("lk/orders/_delta_log/0.json").exists() and notes() == []
+
+
+def test_nor_is_a_rename_into_a_name_that_another_scope_took(cut, work):
+    after = cut("storage.rename", scope="lk", new="lake2")
+    taken_by_q3("lake2")
+    assert listed(after) == ["lake2", "lk"] and notes() == []
+    assert there("lake2/orders/_delta_log/0.json").exists()  # as it is, for the owner to see
+
+
+def test_what_was_renamed_before_the_lock_was_taken_is_seen(d, home, work, monkeypatch):
+    with Dispatcher(TenantContext.at(home, "acme"), {}, NullRunStore()) as other:
+        for spec in (STORAGE, ARTIFACTS):
+            other.register(spec)
+
+        def trash() -> None:
+            ok(other.dispatch("storage.trash", scope="work/q3"))
+
+        act_before(monkeypatch, StorageCatalog, "transaction", trash)
+        err(d.dispatch("storage.rename", scope="work/q3", new="q4"), "SCOPE_NOT_FOUND")
+    assert in_trash(d) == [("work/q3", None)] and not work.parent.joinpath("q4").exists()
 
 
 # -- who finishes it, and when ----------------------------------------------------------------
@@ -494,62 +533,59 @@ def test_and_makes_it_active_again_after_a_restore(d, cut, work):
     assert artifact(after, ids["lk"]) == ("lk-2", "active") and notes() == []
 
 
+def test_an_archived_tenant_s_artifacts_wait(d, cut, work):
+    """Nothing changes there; the rows are finished, as each look needs them."""
+    ids = {s["name"]: s["id"] for s in ok(d.dispatch("storage.list"))["scopes"]}
+    after = cut("storage.trash", scope="lk")
+    archived = replace(TenantContext.at(toft_home(), "acme"), archived=True)
+    with Dispatcher(archived, {}, NullRunStore()) as old:
+        for spec in (STORAGE, ARTIFACTS):
+            old.register(spec)
+        sweep(old)
+        assert in_trash(old) == [("lk", None)] and len(notes()) == 1
+    sweep(after)
+    assert artifact(after, ids["lk"]) == ("lk", "archived") and notes() == []
+
+
 # -- real processes ---------------------------------------------------------------------------
 
 KILLED = """
-import os, signal, sys
-from pathlib import Path
-from toft.core import catalog
+import sys
 from toft.core.tenant import TenantContext, toft_home
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
+from toft.testing import end_before_commit
 
-real, rename, moved = catalog._Transaction._run, os.rename, []
-
-def run(self, statement):
-    if statement == "COMMIT" and self._catalog.NAME == "storage" and moved:
-        os.kill(os.getpid(), getattr(signal, "SIGKILL", signal.SIGTERM))  # Windows: ended as it is
-    real(self, statement)
-
-def renamed(*args, **kwargs):
-    rename(*args, **kwargs)
-    moved.append(args)
-
-catalog._Transaction._run, os.rename = run, renamed
-link = os.link
-os.link = lambda *a, **k: (link(*a, **k), moved.append(a))
-operation, scope, *rest = sys.argv[1:]
-params = dict(zip(rest[::2], rest[1::2]))
-if scope:
-    params["scope"] = scope
+operation, *rest = sys.argv[1:]
 with Dispatcher(TenantContext.at(toft_home(), "acme"), {}, NullRunStore()) as d:
     d.register(STORAGE)
     d.register(ARTIFACTS)
-    print(d.dispatch(operation, **params).to_dict())
+    end_before_commit()
+    print(d.dispatch(operation, **dict(zip(rest[::2], rest[1::2]))).to_dict())
 """
 
 
-def killed(operation: str, scope: str, *rest: str) -> None:
+def killed(operation: str, **params: str) -> None:
+    rest = [text for one in params.items() for text in one]
     ran = subprocess.run(
-        [sys.executable, "-c", KILLED, operation, scope, *rest],
+        [sys.executable, "-c", KILLED, operation, *rest],
         capture_output=True, text=True, timeout=60, check=False,
     )  # fmt: skip
-    ended = 15 if sys.platform == "win32" else -signal.SIGKILL
-    assert ran.returncode == ended, ran.stdout + ran.stderr
+    assert ran.returncode == ENDED, ran.stdout + ran.stderr
 
 
 def test_a_process_that_is_killed_leaves_nothing_half_done(d, work):
-    killed("storage.trash", "work/q3", "path", "raw/a.csv")
+    killed("storage.trash", scope="work/q3", path="raw/a.csv")
     assert not there("work/q3/raw/a.csv").exists()
     assert in_trash(d) == [("work/q3", "raw/a.csv")]
-    killed("storage.restore", "", "trash_id", trash_id(d))
+    killed("storage.restore", trash_id=trash_id(d))
     assert in_trash(d) == [] and there("work/q3/raw/a.csv").read_bytes() == b"12345"
-    killed("storage.rename", "work/q3", "new", "q4")
+    killed("storage.rename", scope="work/q3", new="q4")
     assert "work/q4" in listed(d) and "work/q3" not in listed(d)
-    killed("storage.trash", "lk")
+    killed("storage.trash", scope="lk")
     assert in_trash(d) == [("lk", None)] and "lk" not in listed(d)
-    killed("storage.restore", "", "trash_id", trash_id(d))
+    killed("storage.restore", trash_id=trash_id(d))
     assert in_trash(d) == [] and "lk" in listed(d)
     assert there("lk/orders/_delta_log/0.json").read_bytes() == b"{}"
     assert slots() == []

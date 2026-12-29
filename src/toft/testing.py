@@ -22,17 +22,18 @@ without a plugin's driver has them. `on_each_move` acts just before each file is
 place, to fail a move or to make what came meanwhile, and `act_before` just before a method is
 called, as another process may; `act_as_looked_up` acts as Windows is asked where a path
 really is. `killed_in_a_move` is TOFT_HOME as a process leaves it that is killed while storage
-moves something. `killed_mid_job` and `finish_left_jobs` are the two halves of a job that outlives
-its kernel, for a call whose job writes files, and `finish_dead_sessions` ends the sessions of the
-processes a test killed. `ArrowHeld` says how much Arrow held while a block ran, for a test that
-rows are never all in memory; `ctrl_c` presses Ctrl-C
-while one runs, and `ctrl_c_at` at each step of one that a test asks for. `SlowDisk` makes each
-flush of a catalog take long, and counts those one lock is held for; `wait_for_all` lets a test's
-processes start at once. `read_all` reads every file of a folder that others work in.
-`FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with
-`http_answer`s, and keeps what was sent; a server a test really runs on 127.0.0.1 takes its
-certificate from `server_certificate`. `Made` makes a home once for a test worker and gives each
-test a copy, for one that takes long to make.
+moves something, and `end_before_commit` ends a real process there. `killed_mid_job` and
+`finish_left_jobs` are the two halves of a job that outlives its kernel, for a call whose job
+writes files, and `finish_dead_sessions` ends the sessions of the processes a test killed.
+`ArrowHeld` says how much Arrow held while a block ran, for a test that rows are never all in
+memory; `ctrl_c` presses Ctrl-C while one runs, and `ctrl_c_at` at each step of one that a test
+asks for. `SlowDisk` makes each flush of a catalog take long, and counts those one lock is held
+for; `wait_for_all` lets a test's processes start at once. `read_all` reads every
+file of a folder that others work in.
+`FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with `http_answer`s, and
+keeps what was sent; a server a test really runs on 127.0.0.1 takes its certificate from
+`server_certificate`. `Made` makes a home once for a test worker and gives each test a copy, for
+one that takes long to make.
 """
 
 from __future__ import annotations
@@ -428,6 +429,33 @@ def killed_in_a_move(monkeypatch: Any, *, before: Literal["rename", "commit"]) -
         patched.setattr(catalog._Transaction, "_run", run)
         yield left
     assert left.exists(), f"nothing was moved: {moves}"
+
+
+def end_before_commit() -> None:
+    """For a process of a test's own: it is killed, as by the system, when storage has moved
+    something and is to commit the rows that go with it. `ENDED` is what it returns then."""
+    from toft.core import catalog
+
+    moved: list[str] = []
+    real = catalog._Transaction._run
+
+    def noted(call: Callable[..., None]) -> Callable[..., None]:
+        def move(*args: Any, **kwargs: Any) -> None:
+            call(*args, **kwargs)
+            moved.append(call.__name__)
+
+        return move
+
+    def run(self: Any, statement: str) -> None:
+        if statement == "COMMIT" and self._catalog.NAME == "storage" and moved:
+            os.kill(os.getpid(), getattr(signal, "SIGKILL", signal.SIGTERM))
+        real(self, statement)
+
+    os.rename, os.link = noted(os.rename), noted(os.link)  # type: ignore[assignment]
+    catalog._Transaction._run = run  # type: ignore[method-assign]
+
+
+ENDED = 15 if sys.platform == "win32" else -9  # Windows ends a process at once with SIGTERM too
 
 
 def act_before(monkeypatch: Any, cls: type, method: str, act: Callable[[], Any]) -> None:

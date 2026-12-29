@@ -4,6 +4,8 @@ by hand or by a rename that was cut short once: no write makes a new lake in its
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -13,7 +15,7 @@ import toft_dataset
 from toft.core.errors import ErrorCategory
 from toft.core.tenant import toft_home
 from toft.session import Session
-from toft.testing import inline_session, killed_in_a_move
+from toft.testing import ENDED, inline_session, killed_in_a_move
 
 from .conftest import (
     UNIQUE,
@@ -98,6 +100,35 @@ def test_a_restore_that_was_cut_short_is_back(cut, t):
     ok(after.dispatch("dataset.doctor", repair=True))
     assert ok(after.dispatch("dataset.doctor")).warnings == ()
     assert list(artifact_ids(after)) == ["sales.orders"]
+
+
+KILLED = """
+import sys
+import toft_dataset
+from toft.testing import end_before_commit, inline_session
+
+with inline_session(modules=(toft_dataset.MODULE,)) as s:
+    end_before_commit()
+    print(s.dispatch(sys.argv[1], **{sys.argv[2]: sys.argv[3]}).to_dict())
+"""
+
+
+def test_a_process_that_is_killed_in_a_drop_and_one_in_its_restore(t):
+    ok(contract(t, rules=UNIQUE))
+
+    def killed(*args: str) -> None:
+        ran = subprocess.run(
+            [sys.executable, "-c", KILLED, *args],
+            capture_output=True, text=True, timeout=120, check=False,
+        )  # fmt: skip
+        assert ran.returncode == ENDED, ran.stdout + ran.stderr
+
+    killed("dataset.drop", "table", "sales.orders")
+    ((path, tid),) = trashed(t)
+    assert path == "orders" and tables(t) == []
+    killed("dataset.restore", "trash_id", tid)
+    assert trashed(t) == [] and ok(read(t, "sales.orders")).value.num_rows == 2
+    assert error(write(t, "sales.orders", with_ids(1))).code == "CONTRACT_FAILED"  # it holds yet
 
 
 def test_a_new_table_takes_the_name_of_one_whose_drop_was_cut_short(cut, t):

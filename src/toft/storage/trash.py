@@ -111,7 +111,8 @@ def trash(
 
     try:
         with moves.moving(cat, tenant) as mover:
-            row, src, _ = _to_go(cat, tenant, scope, relative, who)  # nobody moves it from here on
+            row, src, known = _to_go(cat, tenant, scope, relative, who)  # nobody moves it now
+            report |= known
             entry = TrashRow(
                 id=trash_id,
                 scope=scope,
