@@ -1241,8 +1241,8 @@ address for good, stop the console and delete `console.json`.
   finding: a lake in the trash, say, with the command that brings it back. A doctor that takes over 15 s shows as running, and the others go on. It never
   runs by itself. What the last look found stands beside the screen in the navigation.
 - **Backups** lists the level's backups with their size and what they hold, and says where they
-  go and how many are kept. Only the logins in one are encrypted: whoever can read the folder can read
-  the rest. One whose folder lost a part says **not whole any more**; when that part is the
+  go and how many are kept. Only the passwords and other secrets in one are encrypted: whoever can
+  read the folder can read the rest. One whose folder lost a part says **not whole any more**; when that part is the
   logins' passwords and keys alone, **Restore…** brings back the rest. **Back up now** (`Alt`+`B`), **Restore…** and **Prune…**
   each show first what they would do; the form below has the passphrase, which goes to that call
   and is kept nowhere. When a backup's passphrase is lost, tick `without_secrets` in the restore's form: the

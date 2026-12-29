@@ -61,7 +61,7 @@ describe('the backups of a level', () => {
   it('says what of a backup is encrypted, and what can be read without the passphrase', async () => {
     const page = await open(AT, listed([first]))
     const said = page.text.replace(/\s+/g, ' ')
-    expect(said).toContain('Only the logins are encrypted, with a passphrase you choose: whoever can read the folder can read the rest.')
+    expect(said).toContain('Only the passwords and other secrets in it are encrypted, with a passphrase you choose: whoever can read the folder can read the rest.')
     expect(said).toContain('toft keeps the passphrase nowhere: without it a restore brings back everything but the logins’ passwords and keys.')
   })
   it('says of one that lost a part, and of one dated later than now, that it does not count', async () => {

@@ -8659,8 +8659,8 @@ whatever ends it.
   is given is tried, so a wrong one is found before the restore. *(Ticket 143)* The command in the hint of a
   refused restore has every word that the call had (`--incomplete`, `--dry-run`): one that drops a word leads
   to the refusal for that word.
-- **Without the passphrase** *(ticket 143, asked for by the owner)*. Only the logins of a backup are
-  encrypted, so a lost passphrase costs those alone: `restore --without-secrets` brings back the rest.
+- **Without the passphrase** *(ticket 143, asked for by the owner)*. Only the secrets of a
+  backup are encrypted, so a lost passphrase costs those alone: `restore --without-secrets` brings back the rest.
   - *(call)* **It is asked for,** never a fallback: whoever mistypes a passphrase is to type it again, not
     to find their logins gone. So a missing or a wrong one still changes nothing, and its hint names this
     way and what it costs. Both together are `INVALID_PARAMS`, a dry run too. The other way was to let one
