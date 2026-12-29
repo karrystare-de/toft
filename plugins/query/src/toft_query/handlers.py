@@ -394,7 +394,6 @@ class ChildFetch(QueryFetch):
     def on_handle(self, request: Request) -> Outcome:
         at, params = self.call(request)
         done = self.context.dispatch(self.operation, check=False, **params)
-        self.context.mark_open(*(one["day"] for one in done.report.get("dates", ())))
         done = dataclasses.replace(
             done,
             warnings=tuple(map(own, done.warnings)),
