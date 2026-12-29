@@ -38,7 +38,7 @@ const picked = ref('')
 const template = computed(() => templates.value.find((one) => one.name === picked.value) ?? templates.value[0])
 const countsOf = (one: Template) => `${many(one.sections.length, 'section')} · ${many(one.checklist.length, 'checklist line')}`
 const cards = useTemplateRef('cards')
-useKey(() => 'template', () => cards.value?.querySelector<HTMLElement>('input:checked')?.focus(), { does: () => 'To the templates' })
+useKey(() => 'template', () => cards.value?.querySelector<HTMLElement>('input:checked')?.focus(), { does: () => 'To the templates', enabled: () => !!cards.value })
 
 type Start = Pick<Line, 'id' | 'title' | 'kind' | 'level'>
 /** What it can start from: the ideas and the research, those changed last first. */
@@ -71,7 +71,7 @@ const initiative = ref('')
 
 const { text: title, taken: isMade } = useUnsent('its title')
 const titleBox = useTemplateRef('titleBox')
-useKey(() => 'title', () => titleBox.value?.focus(), { does: () => 'To its title' })
+useKey(() => 'title', () => titleBox.value?.focus(), { does: () => 'To its title', enabled: () => !!titleBox.value })
 const making = ref(false)
 const refused = shallowRef<Failure | null>(null)
 /** The document that has the title already. */

@@ -98,7 +98,7 @@ function takeOut(at: number): void {
 const goTo = (section: Section) => { editor?.put('', { from: section.from, to: section.from, cursor: section.from }); editor?.focus() }
 
 const focus = () => { if (editor) editor.focus(); else if (!failure.value) toText() }
-useKey(() => 'intoText', focus, { does: () => (box.value === document.activeElement ? '' : 'Into the text') })
+useKey(() => 'intoText', focus, { does: () => (box.value === document.activeElement ? '' : 'Into the text'), enabled: () => !failure.value })
 usePartKeys({
   name: 'In the text', at: () => (open.value ? box.value : null), later: 'Alt+E goes into the text. F1 there shows its keys.',
   lines: () => [

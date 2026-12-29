@@ -3,10 +3,12 @@
 // the browser keeps.
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { focusedNow, keysNow } from '../src/keys'
 import { isTextAwaited } from '../src/letters'
 import { keepers } from '../src/screens/documents/keeper'
 import { atWords, soughtIn } from '../src/sought'
 import { beside } from '../src/tabs'
+import { addresses } from './addresses'
 import { REAL } from './answers'
 import { addressesSeen, type Answers, type Asked, close, keptByBrowser, later, open, refused, settled, type ShownPage } from './page'
 
@@ -300,6 +302,21 @@ describe('whoever went on meanwhile', () => {
     loading.until = Promise.resolve()
     expect(page.all('.editor-side .error')).toHaveLength(1)
     expect(await taken(page, 'Ctrl+F')).toBe(false)
+  })
+  it.each(['a document', 'templates/:name', 'scratch'])('and names no key into it: %s', async (path) => {
+    const ways = () => keysNow().flatMap(({ lines }) => lines.map(({ does }) => does)).filter((does) => /^Into the (text|SQL)$/.test(does))
+    const { address, answers } = addresses.find((one) => one.path === path) ?? { address: HERE, answers: served() }
+    await open(address, answers)
+    await later(50)
+    ;(focusedNow() as HTMLElement).blur() // a document opens with the cursor in its text
+    expect(ways()).toHaveLength(1)
+    close()
+    loading.until = Promise.reject(new Error('gone'))
+    loading.until.catch(() => undefined)
+    await open(address, answers)
+    await later(50)
+    loading.until = Promise.resolve()
+    expect(ways()).toEqual([])
   })
 })
 

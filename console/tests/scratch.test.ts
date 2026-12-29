@@ -2,6 +2,7 @@
 // to production and when it ends, the draft, the values, and the texts that ran last.
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { keysNow } from '../src/keys'
 import { changed, notice } from '../src/notices'
 import { forgetGiven, givenOf, holdValues } from '../src/screens/queries/given'
 import { forgetKeepers } from '../src/screens/queries/keeper'
@@ -145,6 +146,15 @@ describe('where it is', () => {
     await open('/global/queries', { [`${AT}/queries/count`]: { queries: 2 } })
     expect(window.location.pathname).toBe('/global/scratch')
     expect([...document.querySelectorAll('.levels a')].map((one) => one.getAttribute('href'))).toContain(HERE)
+  })
+  it('names no key to what it runs on before that is there', async () => {
+    const goes = () => JSON.stringify(keysNow()).includes('To what it runs on')
+    const { answers } = new Server()
+    const page = await open(HERE, { ...answers, [`${AT}/scratch`]: refused(503, 'LEVEL_BUSY', 'the level is busy', 'Wait.') })
+    expect([page.all('.scratch-on'), goes()]).toEqual([[], false])
+    close()
+    await show()
+    expect(goes()).toBe(true)
   })
   it('looks without a run: nothing is posted before something is typed', async () => {
     const page = await show()
