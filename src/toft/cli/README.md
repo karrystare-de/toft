@@ -216,7 +216,8 @@ hint: Did you mean `--display-name`? Run: toft tenant create --help
 
 When stdin and stdout are a terminal and `--json` is not given, `toft` asks for what follows.
 On Windows a terminal is a console that somebody sees: `< NUL` is none, though Python calls it a tty, nor
-is the hidden one that Task Scheduler gives a command, where a question would wait for ever. In Git Bash's own
+is the one that Task Scheduler opens for a command, hidden or in a window on your desktop, where a question
+would wait for ever. In Git Bash's own
 window (mintty) a program gets pipes and no console, so toft asks nothing there: type `winpty toft ...`.
 
 A script that a person starts in a terminal (`run.bat`, `run.sh`) has that terminal, so it is asked too, and so
