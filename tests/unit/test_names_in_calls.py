@@ -27,6 +27,7 @@ NO_THING = {
     "document_template": "every level has the templates",
     "dropped_table": "a place in the trash, by a number of its own",
     "environment": "a word of a profile's, and a profile of another level has its own",
+    "failed_run": "a run is in the history of its level alone",
     "feature": "toft's own",
     "file": "a file, in the scope that is named beside it",
     "in_environment_in_runs": "a filter over the history of its level alone",
