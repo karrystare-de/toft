@@ -12,9 +12,9 @@ next, or it was never begun.
   was begun. It moves nothing, and it follows no link.
 - `StorageCatalog.for_tenant` settles, so each call sees what is there. With no note that is one
   look at an empty folder, and nothing that goes wrong in it stops a call.
-- A whole scope is an artifact too. The note of one that was finished stays as `<id>.done.json`,
-  until the next session that opens or closes brings its artifact in step
-  (`registration.caught_up`)."""
+- A whole scope is an artifact too, which follows once its rows are committed. So a note that is
+  there yet by then, or whose move was finished here, stays as `<id>.done.json`, until the next
+  session that opens or closes brings its artifact in step (`registration.caught_up`)."""
 
 from __future__ import annotations
 
@@ -255,7 +255,7 @@ def moving(cat: StorageCatalog, tenant: TenantContext) -> Iterator[Mover]:
 @dataclass(frozen=True)
 class _Settled:
     """A note that says nothing more once the transaction is committed. `scope`: whether its move
-    was finished now, and of a whole scope, whose artifact has to follow."""
+    was made, and of a whole scope, whose artifact has to follow."""
 
     note: Path
     move: Move
@@ -326,8 +326,8 @@ def _settle_in(cat: StorageCatalog, tenant: TenantContext) -> list[_Settled]:
         with contextlib.suppress(OSError):
             if _on_a_link(tenant, move):
                 continue
-            finished = not move.written(cat) and move.made(tenant) and _finish(cat, tenant, move)
-            scope = finished and move.scope is not None and move.scope.artifact_type is not None
+            made = move.written(cat) or (move.made(tenant) and _finish(cat, tenant, move))
+            scope = made and move.scope is not None and move.scope.artifact_type is not None
             settled.append(_Settled(note, move, scope))
     return settled
 

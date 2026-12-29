@@ -376,15 +376,23 @@ def test_one_who_moves_next_finishes_it_first(d, cut, work, monkeypatch):
     assert in_trash(after) == [("work/q3", None)]
 
 
-def test_a_note_whose_rows_are_committed_only_goes(d, cut, work, monkeypatch):
+@pytest.mark.parametrize("path", [None, "raw"])
+def test_a_note_whose_rows_are_committed_writes_none_again(d, work, monkeypatch, path):
+    """Its toft was ended before it took the note away: of a whole scope it is there until the
+    artifact followed (`test_ended_in_a_wait.py`), of a path it goes."""
     kept = []
     monkeypatch.setattr(moves.Mover, "over", lambda self: kept.extend(notes()))
-    tid = ok(d.dispatch("storage.trash", scope="work/q3"))["trash_id"]
-    assert len(kept) == 1 and notes() == kept
-    assert in_trash(d) == [("work/q3", None)] and notes() == []
-    ok(d.dispatch("storage.restore", trash_id=tid))
-    assert len(notes()) == 1  # the restore's
-    assert in_trash(d) == [] and "work/q3" in listed(d) and notes() == []
+    tid = ok(d.dispatch("storage.trash", scope="work/q3", path=path))["trash_id"]
+    for trashed in (True, False):
+        assert len(kept) == 1 and notes() == kept
+        assert (in_trash(d) == [("work/q3", path)]) is trashed
+        assert ("work/q3" in listed(d)) is (path is not None or not trashed)
+        assert notes() == ([] if path else [kept[0].replace(".json", ".done.json")])
+        sweep(d)
+        assert notes() == []
+        kept.clear()
+        if trashed:
+            ok(d.dispatch("storage.restore", trash_id=tid))
 
 
 def test_personal_read_from_a_tenant_is_left_as_it_is(home, monkeypatch, tmp_path):

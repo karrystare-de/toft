@@ -193,7 +193,8 @@ def restore(
 ) -> tuple[dict[str, Any], ScopeRow | None]:
     """Put trash item `trash_id` back where it was, or under the last name `as_`: a whole
     scope (its row and folder; the row is given back, for its artifact) or a path in one,
-    whose level its scope must still hold (`allow` lets stricter data through once)."""
+    whose level its scope must still hold (`allow` lets stricter data through once). Its slot is
+    the caller's to tidy, once the artifact is in step."""
     item = _item(cat, tenant, trash_id)
     if as_ is not None:
         _check_as(as_)
@@ -204,7 +205,6 @@ def restore(
         row = find_scope(cat, report["scope"])
     else:
         report = _restore_path(cat, tenant, item, data, as_, who, allow)
-    moves.tidy(tenant, item.id)
     return {"trash_id": item.id, "kind": str(item.kind), **report}, row
 
 

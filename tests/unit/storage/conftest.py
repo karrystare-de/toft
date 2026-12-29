@@ -21,6 +21,7 @@ import os
 import shutil
 import stat
 import sys
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -261,7 +262,8 @@ def no_time(monkeypatch):
         clock.now += seconds
         clock.waited += seconds
 
-    monkeypatch.setattr(paths, "time", SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep))
+    its = SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep, time_ns=time.time_ns)
+    monkeypatch.setattr(paths, "time", its)
     return clock
 
 

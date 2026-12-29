@@ -1705,7 +1705,9 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
     is there again by a level's restore: the thing stays in the trash, listed.
   - It stops no read. A catalog that is locked is read as it is after a second, a level that is only
     read is left alone, and so is a note that toft can't read.
-  - A whole scope's artifact follows when the next session opens or closes (`registration.caught_up`).
+  - A whole scope's artifact follows when the next session opens or closes (`registration.caught_up`),
+    also where the rows were committed and the note was there yet: a scanner may hold the note, and
+    toft be ended as it waits for that.
     What `dataset` does after storage's own part, in a drop or a restore of a table, its doctor
     finds, as before.
   - *Why a note and no table of the catalog (call):* a table needs a commit of its own before the
@@ -1771,7 +1773,11 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   holds for a blink is waited for wherever toft moves, replaces or deletes
   (`core.paths.when_let_go`), two seconds at most in all of a call (`one_wait`, opened by the
   Dispatcher), so that one that meets a thousand open files still says so at once *(2026-12-29,
-  ticket 99)*. Nor is an installed package that lost a file:
+  ticket 99)*. Toft may be ended by force in any such wait, so none stands where what was there is
+  gone and what is to come is not there: a copy that writes over a file gives the old one a second
+  name right before one `os.replace` (a copy of it, where the disk makes no such name), waits with
+  neither done, and takes the name away again (`copying.merge`); the tests end toft in each wait
+  (`test_ended_in_a_wait.py`). Nor is an installed package that lost a file:
   `PACKAGE_DAMAGED` (`core.packages.damaged`). No folder made for it stays: `_mkdirs` undoes what it made when one
   fails. Core can't tell whether long paths are on, so a dry run says `would_write`.
 - Its report has `path`, `scope`, `rel_path`, `size`, `sha256` and `action` (`written`,

@@ -45,6 +45,7 @@ from toft.storage import (
     doctor,
     env_files,
     envgc,
+    moves,
     projects,
     registration,
     scopes,
@@ -545,10 +546,11 @@ class Restore(StorageHandler):
             report, row = restore(
                 cat, self.tenant, p.trash_id, p.as_, who=who, allow=p.allow_classification
             )
-        if row is None or row.artifact_type is None:
-            return _moved(Outcome(report=report), self.tenant, row if p.as_ else None)
-        warnings = registration.restored(self.context, row)
-        done = Outcome(report=report, warnings=warnings, artifacts=(row.id,))
+        done = Outcome(report=report)
+        if row is not None and row.artifact_type is not None:
+            warnings = registration.restored(self.context, row)
+            done = Outcome(report=report, warnings=warnings, artifacts=(row.id,))
+        moves.tidy(self.tenant, report["trash_id"])  # last: it may wait, and toft be ended then
         return _moved(done, self.tenant, row if p.as_ else None)
 
 

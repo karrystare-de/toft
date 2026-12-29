@@ -257,8 +257,9 @@ file.
 
 Everything is copied into a temp scope of the session first, then moved into place in one
 rename. `--if-exists` is `fail` (the default, `FILE_EXISTS` with a free name for `--path`),
-`overwrite` (a file is replaced, a folder merged: each file it replaces is kept aside until
-the merge is done, and a merge that fails is put back as it was) or `skip` (a file that is
+`overwrite` (a file is replaced, a folder merged: each file it replaces is kept until
+the merge is done, and a merge that fails is put back as it was; the scope has the old file or the
+new one at every moment, also when toft is ended by force) or `skip` (a file that is
 there stays, listed in `skipped`). A link, or a file where the source has a folder (or the
 other way), is `FILE_EXISTS` whatever `--if-exists` says, before anything is copied.
 
@@ -600,7 +601,8 @@ The move is one rename, so it all goes or nothing does: a file another program h
 Windows (Excel, an editor) is `RESOURCE_BUSY`, and everything stays where it was. One held for a
 blink, as a virus scanner, a sync program or an indexer holds each new file, is waited for, here
 and in whatever else storage writes, renames or deletes: two seconds at most, in all of a call
-and not for each file. A module's
+and not for each file. While toft waits for one, another toft that writes in the same level waits
+too. A module's
 whole scope is refused (`SCOPE_OWNED`); a path in a lake is the dataset module's to drop
 (`LAKE_READ_ONLY`); a runtime or the store, or a path in one, is the runtimes module's
 (`SCOPE_OWNED`).
