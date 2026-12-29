@@ -23,6 +23,7 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from toft.contracts import Issue, Status
+from toft.core.descriptions import refuse_secret
 from toft.core.errors import ErrorCategory, HandlerError, add_hint
 from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath
@@ -317,6 +318,13 @@ class Import(VaultHandler):
                 "An archived profile is not imported; to use it, add it again: toft vault "
                 f"add {entry.name} --platform {entry.platform}",
             )
+        profiles.check_profile_name(entry.name)
+        refuse_secret(
+            entry.environment or "",
+            "tag",
+            f'Where it came from, take its tag away: toft vault edit {entry.name} --tag "". Then '
+            "export it again.",
+        )
         checked, _ = self.check_new(
             entry,
             secret=entry.secret,

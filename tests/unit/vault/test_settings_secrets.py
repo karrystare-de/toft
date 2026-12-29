@@ -126,7 +126,11 @@ def test_a_tag_that_looks_like_a_token_is_refused_as_a_name_is(tmp_path, route, 
             given = {"platform": "echo"} if route == "add" else {}
             res = s.dispatch(f"vault.{route}", name="erp", tag=tag, **given)
             e = failed(res, "SECRET_IN_TEXT")
-        assert name.message.replace("`name`", "`tag`") in e.message and name.hint == e.hint
+        assert name.message.replace("`name`", "`tag`") in e.message
+        if route == "import":  # nobody typed it here: it is mended where it came from
+            assert 'toft vault edit erp --tag ""' in e.hint and "export it again" in e.hint
+        else:
+            assert e.hint == name.hint
         shown = json.dumps(res.to_dict(), default=str) + repr(res) + run_rows(s)
         assert tag not in shown
         there = {p["name"]: p["environment"] for p in ok(s.dispatch("vault.list"))["profiles"]}
