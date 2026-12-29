@@ -182,29 +182,14 @@ export interface FormOf<T extends object> {
 /** Told the name of each field of the form around it that is typed hidden. */
 export const HIDES: InjectionKey<(field: string) => void> = Symbol('the form around a hidden field')
 
-export type Form<T extends object = Record<string, unknown>> = ReturnType<typeof useForm<T>>
-/** The fields of a form, with what was typed in them when it was left (above). */
-export function useForm<T extends object>({ level, form, of, name, begins, hidden: notKept = () => [], groups, typesOn, store, close, first }: FormOf<T>) {
-  const { get, put: set, between, without } = fieldsOf<T>(groups)
-  const typedHidden = new Set<string>()
-  provide(HIDES, (field) => {
-    if (get(now, field) === undefined) throw new Error(`the form ${form} has no field ${field}`)
-    typedHidden.add(field)
-  })
-  const hidden = () => [...typedHidden, ...notKept()]
-
-  // -- what it says, and what the thing does
-  let id = Symbol(form)
+/** What the fields of a form say, and what the thing they are about does. `hidden`: those that nothing outside of
+ * the form ever says. */
+function useFields<T extends object>(begins: () => T, { get, put: set, between, without }: ReturnType<typeof fieldsOf<T>>, hidden: () => readonly string[]) {
   const was = shallowRef<T>(copy(begins())) // what the thing had as its reader began: never what was sent
   const now = reactive(copy(was.value)) as T
-  let sent: T | null = null // all of what is on its way and shows here, hidden or not
   /** What was saved, for as long as the page says of the thing what it `had` before. */
   let over: { had: Partial<T>; now: T } | null = null
   const isTouched = (field: string) => !isSame(get(now, field), get(was.value, field))
-  const isTyped = computed(() => between(now, was.value).length > 0)
-  const isBack = ref(false) // it shows what was typed before it was opened
-  const lacks = ref<Hid>(null) // something that was typed hidden, and is not kept
-  const turn = ref(0) // of what it shows, for a part that keeps a text of its own: another turn is another one
   function says(): T {
     const there = begins()
     if (over && between(without(there, hidden()), over.had).length) over = null
@@ -230,6 +215,57 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
     if (takes) set(now, field, there)
     was.value = next
   }
+  return {
+    was, now, isTouched, meets, newer, settle,
+    isTyped: computed(() => between(now, was.value).length > 0),
+    /** Say `one`, or what the thing does. */
+    show(one: Pick<Kept<T>, 'now' | 'was'> | null): void {
+      const there = begins()
+      over = null
+      was.value = copy({ ...there, ...one?.was })
+      Object.assign(now, copy({ ...there, ...one?.now }))
+      meets()
+    },
+    /** `its` was saved, and typed on: the rest is typed since, from that on. The page may still say what it `had`. */
+    goOn(had: Partial<T>, its: Partial<T> | undefined): void {
+      over = { had, now: { ...begins(), ...its } }
+      was.value = copy(says())
+    },
+  }
+}
+/** What a form does with one that was refused while it showed something else, and that waits beside it. `leaves`:
+ * what is typed in the form, as it may be kept. */
+function besides<T extends object>(place: ReturnType<typeof placeOf<T>>, leaves: () => Kept<T> | null, put: (one: Kept<T>) => void, toFirst: () => unknown) {
+  return {
+    asides: place.all,
+    /** Have it in the form, and what is typed there in its place. */
+    takeUp(one: Kept<T>): void {
+      const mine = leaves()
+      place.amend(one.id, () => mine)
+      put(one)
+      toFirst()
+    },
+    throwAway: (one: Kept<T>) => place.drop(one.id),
+  }
+}
+
+export type Form<T extends object = Record<string, unknown>> = ReturnType<typeof useForm<T>>
+/** The fields of a form, with what was typed in them when it was left (above). */
+export function useForm<T extends object>({ level, form, of, name, begins, hidden: notKept = () => [], groups, typesOn, store, close, first }: FormOf<T>) {
+  const fields = fieldsOf<T>(groups)
+  const { get, put: set, between, without } = fields
+  const typedHidden = new Set<string>()
+  provide(HIDES, (field) => {
+    if (get(now, field) === undefined) throw new Error(`the form ${form} has no field ${field}`)
+    typedHidden.add(field)
+  })
+  const hidden = () => [...typedHidden, ...notKept()]
+  const { was, now, isTouched, isTyped, meets, newer, settle, show, goOn } = useFields(begins, fields, hidden)
+  let id = Symbol(form)
+  let sent: T | null = null // all of what is on its way and shows here, hidden or not
+  const isBack = ref(false) // it shows what was typed before it was opened
+  const lacks = ref<Hid>(null) // something that was typed hidden, and is not kept
+  const turn = ref(0) // of what it shows, for a part that keeps a text of its own: another turn is another one
 
   // -- what goes out of it, and comes back
   const place = placeOf<T>(JSON.stringify([level, form, of]), store && {
@@ -259,22 +295,18 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
   }
   /** Have the form say `one`, or what it begins with. */
   function put(one: Kept<T> | null): void {
-    const there = begins()
     id = one?.id ?? Symbol(form)
-    sent = over = going.value = null
-    was.value = copy({ ...there, ...one?.was })
-    Object.assign(now, copy({ ...there, ...one?.now }))
+    sent = going.value = null
+    show(one)
     refused.value = one?.why ?? null
     lacks.value = one?.hid ?? null
     isBack.value = !!one
     turn.value += 1
-    meets()
   }
-  /** What was sent is saved, and typed on: the rest is typed since, from that on. What went with it hidden is done with. */
+  /** What was sent is saved, and typed on. What went with it hidden is done with. */
   function saved({ one, there }: OnItsWay<T>): void {
     for (const field of hidden()) if (sent && isSame(get(now, field), get(sent, field))) set(now, field, get(begins(), field))
-    over = { had: there, now: { ...begins(), ...one?.now } }
-    was.value = copy(says())
+    goOn(there, one?.now)
     if (lacks.value === 'sent') lacks.value = null
     sent = null
   }
@@ -319,13 +351,6 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
     forget()
     sending.toFirst()
   }
-  /** Have the one that was refused in the form, and what is typed there in its place. */
-  function takeUp(one: Kept<T>): void {
-    const mine = leaves()
-    place.amend(one.id, () => mine)
-    put(one)
-    sending.toFirst()
-  }
 
   // -- opened, and left
   const mine: Open = {
@@ -357,7 +382,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, hidde
     const act = { label: 'Discard', run: () => { if (store) store.drop(); else place.drop(one.id) } }
     if (!notice.value?.failed) tell(`What you typed for ${name} is kept${one.hid === 'gone' ? ', but for what is typed hidden,' : ','} and not saved. Open it again to go on.`, { act })
   })
-  return proxyRefs({ now, was, turn, isTyped, isBack, lacks, newer, settle, forget, forgetHidden, startOver, asides: place.all, takeUp, throwAway: (one: Kept<T>) => place.drop(one.id), ...sending })
+  return proxyRefs({ now, was, turn, isTyped, isBack, lacks, newer, settle, forget, forgetHidden, startOver, ...besides(place, leaves, put, sending.toFirst), ...sending })
 }
 
 /** How a form is sent whose draft the server keeps, of the one `form` that a level has: `text` is what is
@@ -390,7 +415,7 @@ export function useDrafted<T extends object>({ level, form, text, type, typesOn,
     done() {
       const [next] = place.all.value
       if (isTypedOn()) return
-      if (next) takeUp(next)
+      if (next) its.takeUp(next)
       else close()
     },
     typesOn, first,
@@ -407,13 +432,13 @@ export function useDrafted<T extends object>({ level, form, text, type, typesOn,
   }
   place.opened(mine)
   onBeforeUnmount(() => { place.closed(mine) })
-  function takeUp(one: Kept<T>): void {
-    const its = sending.going.value && isSame(text(), sent) ? null : text() // that one comes back by itself
-    place.amend(one.id, () => its && kept(its))
-    mine.put(one as Kept)
-    sending.toFirst()
+  /** What is typed goes in the place of the one that is taken up; what is on its way comes back by itself. */
+  function leaves(): Kept<T> | null {
+    const now = sending.going.value && isSame(text(), sent) ? null : text()
+    return now && kept(now)
   }
-  return proxyRefs({ ...sending, asides: place.all, takeUp, throwAway: (one: Kept<T>) => place.drop(one.id) })
+  const its = besides(place, leaves, (one) => { mine.put(one as Kept) }, sending.toFirst)
+  return proxyRefs({ ...sending, ...its })
 }
 /** Say to the form around that `field` of it is typed hidden, so that it is not kept. */
 export function useHidden(field: string): void {
