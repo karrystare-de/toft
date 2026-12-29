@@ -29,6 +29,7 @@ from toft.testing import ENDED, act_before, folder_link, killed_in_a_move, on_ea
 from .conftest import DATASET, NOTES, as_, err, ok
 
 Cut = Callable[..., Dispatcher]
+on_windows = pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses it")
 
 
 @pytest.fixture
@@ -208,6 +209,18 @@ def test_a_file_that_has_both_its_names_yet_is_back(d, cut, work, monkeypatch):
     os.link(there("work/q3/raw/a.csv"), slot / "data")
     assert in_trash(after) == [] and slots() == []
     assert there("work/q3/raw/a.csv").read_bytes() == b"12345"
+
+
+@on_windows
+def test_what_holds_the_name_it_had_or_the_note_for_a_moment_is_waited_for(d, cut, work, request):
+    tid = ok(d.dispatch("storage.trash", scope="work/q3", path="raw/a.csv"))["trash_id"]
+    after = cut("storage.restore", trash_id=tid)
+    slot = toft_home() / "tenants/acme/temp/trash" / tid
+    slot.mkdir(exist_ok=True)
+    os.link(there("work/q3/raw/a.csv"), slot / "data")
+    looked_at = request.getfixturevalue("scanner")
+    assert in_trash(after) == [] and slots() == [] and notes() == []
+    assert {Path(path).suffix for name, path in looked_at if name == "unlink"} >= {".json", ""}
 
 
 OTHERS = {"its name": ("lk", None), "its alias": ("other", "lk"), "a name in it": ("lk/x", None)}
@@ -472,6 +485,13 @@ def test_a_commit_that_fails_puts_it_back(d, work, args, by, file, monkeypatch):
     err(res, "CATALOG_UNAVAILABLE")
     assert there(file).exists() and in_trash(d) == [] and args["scope"] in listed(d)
     assert notes() == [] and slots() == []
+
+
+@on_windows
+def test_it_is_put_back_though_a_scanner_holds_it(d, work, monkeypatch, scanner):
+    commit_fails(monkeypatch)
+    err(d.dispatch("storage.trash", scope="work/q3"), "CATALOG_UNAVAILABLE")
+    assert there("work/q3/raw/a.csv").exists() and in_trash(d) == [] and notes() == []
 
 
 def test_a_restore_and_a_rename_whose_commit_fails_are_put_back(d, work, monkeypatch):

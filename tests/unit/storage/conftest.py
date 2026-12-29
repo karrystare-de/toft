@@ -16,18 +16,21 @@ that."""
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import stat
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.contracts import ExecutionResult, Status
+from toft.core import paths
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.core.tenant import TenantContext
@@ -212,3 +215,43 @@ def locked(monkeypatch):
         monkeypatch.setattr(os, "scandir", scandir)
 
     return lock
+
+
+@pytest.fixture
+def no_time(monkeypatch):
+    """A clock that only a wait moves: how long toft waited for a file, and not one second of it
+    is waited here. `no_time.then` is done at the first wait."""
+    clock = SimpleNamespace(now=1000.0, waited=0.0, then=lambda: None)
+
+    def sleep(seconds: float) -> None:
+        clock.then()
+        clock.now += seconds
+        clock.waited += seconds
+
+    monkeypatch.setattr(paths, "time", SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep))
+    return clock
+
+
+@pytest.fixture
+def scanner(monkeypatch, no_time):
+    """Windows, while a scanner looks at each file once: the first time that a file or folder is
+    moved, replaced or deleted it is refused, and the next time it goes. Gives what it refused."""
+    looked_at: set[tuple[str, str]] = set()
+
+    def once_refused(name: str) -> None:
+        real = getattr(os, name)
+
+        def act(path, *rest, **kw):
+            key = (name, os.fspath(path))
+            if key not in looked_at and os.path.lexists(path):
+                looked_at.add(key)
+                exc = PermissionError(errno.EACCES, "in use", os.fspath(path))
+                exc.winerror = 32
+                raise exc
+            return real(path, *rest, **kw)
+
+        monkeypatch.setattr(os, name, act)
+
+    for name in ("rename", "replace", "unlink", "rmdir"):
+        once_refused(name)
+    return looked_at

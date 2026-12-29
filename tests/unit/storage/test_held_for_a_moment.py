@@ -4,18 +4,14 @@ open says so after two seconds in all, however many of them a call meets."""
 
 from __future__ import annotations
 
-import errno
 import os
 import shutil
 import sys
-import time
-from types import SimpleNamespace
 
 import pytest
 
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.contracts import Status
-from toft.core import paths
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
@@ -33,47 +29,6 @@ def work(d, files):
     (files / "work/raw").mkdir()
     (files / "work/raw/a.csv").write_bytes(b"12345")
     return files / "work"
-
-
-@pytest.fixture
-def no_time(monkeypatch):
-    """A clock that only a wait moves: how long toft waited for a file, and not one second of it
-    is waited here. `no_time.then` is done at the first wait."""
-    clock = SimpleNamespace(now=1000.0, waited=0.0, then=lambda: None)
-
-    def sleep(seconds: float) -> None:
-        clock.then()
-        clock.now += seconds
-        clock.waited += seconds
-
-    own = {**vars(time), "monotonic": lambda: clock.now, "sleep": sleep}
-    monkeypatch.setattr(paths, "time", SimpleNamespace(**own))
-    return clock
-
-
-@pytest.fixture
-def scanner(monkeypatch, no_time):
-    """Windows, while a scanner looks at each file once: the first time that a file or folder is
-    moved, replaced or deleted it is refused, and the next time it goes. Gives what it refused."""
-    looked_at: set[tuple[str, str]] = set()
-
-    def once_refused(name: str) -> None:
-        real = getattr(os, name)
-
-        def act(path, *rest, **kw):
-            key = (name, os.fspath(path))
-            if key not in looked_at and os.path.lexists(path):
-                looked_at.add(key)
-                exc = PermissionError(errno.EACCES, "in use", os.fspath(path))
-                exc.winerror = 32
-                raise exc
-            return real(path, *rest, **kw)
-
-        monkeypatch.setattr(os, name, act)
-
-    for name in ("rename", "replace", "unlink", "rmdir"):
-        once_refused(name)
-    return looked_at
 
 
 @on_windows
@@ -176,6 +131,17 @@ def test_so_is_what_comes_back_from_the_trash_and_what_is_emptied(d, home, work,
     result = d.dispatch("storage.gc", older_than="0s")
     assert [e["trash_id"] for e in ok(result)["emptied"]] == [id_] and result.warnings == ()
     assert no_time.waited > 0 and not (slots / f"{id_}.deleting").exists()
+
+
+@on_windows
+def test_a_read_only_file_too(d, home, work, look, no_time):
+    """Git writes its objects read-only, and Windows deletes those another way."""
+    (work / "raw/a.csv").chmod(0o400)
+    id_ = ok(d.dispatch("storage.trash", scope="work"))["trash_id"]
+    (held,) = (home / "tenants/acme/temp/trash" / id_).rglob("a.csv")
+    no_time.then = look(held)
+    assert d.dispatch("storage.gc", older_than="0s").warnings == ()
+    assert no_time.waited > 0 and not held.exists()
 
 
 @on_windows
