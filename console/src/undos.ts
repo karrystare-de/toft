@@ -4,6 +4,7 @@
 // them is in its memory only, as what a change says names things.
 import { Failure, failureOf, get, inLevel, onAnswer } from './api'
 import { labelOf } from './levels'
+import { number } from './text'
 import { timed } from './time'
 
 /** A run that changed something, as the answer it was made for tells of it (`runs_made`). */
@@ -183,7 +184,7 @@ export function sayOf(change: Change, here: string | null): string {
   const away = isAway(change, here)
   if (change.text && !away) return change.text
   const what = [...new Set(change.runs.map(({ operation }) => operation))].join(', ') || 'What was typed and left out'
-  const of = change.about && !away ? ` of ${change.about}${change.others ? ` and ${change.others.toLocaleString('en')} more` : ''}` : ''
+  const of = change.about && !away ? ` of ${change.about}${change.others ? ` and ${number(change.others)} more` : ''}` : ''
   return `${what}${of}, ${timed(change.at)}.`
 }
 export const inItsLevel = (change: Change, here: string | null): string =>

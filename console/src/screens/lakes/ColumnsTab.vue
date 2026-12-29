@@ -10,11 +10,10 @@ import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
 import { useFilterKey } from '../../keys'
 import { holds, wordsOf } from '../../marks'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import JobCard from './JobCard.vue'
 import type { OneJob } from './jobs'
 import type { Summary, Table } from './shapes'
-import { many, number } from './words'
 
 const props = defineProps<{ level: string; table: Table; job: OneJob }>()
 const { now, kept, running, cannot, start } = props.job

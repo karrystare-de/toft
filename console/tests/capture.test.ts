@@ -230,16 +230,15 @@ describe('what is typed is not lost', () => {
     await page.press('Alt+D')
     expect(field(page).value).toBe('Keep me')
   })
-  it('while it is saved, slowly: nothing more is typed into that one', async () => {
-    let answer: (said: unknown) => void = () => {}
-    const page = await begin({ [`POST ${at('capture')}`]: () => new Promise((done) => { answer = done }) })
+  it('while it is saved, slowly: it is sent once, and the box closes after it', async () => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
     await type(page, 'One')
     await page.press('Ctrl+Enter')
-    expect([field(page).readOnly, box(page).length]).toEqual([true, 1])
+    // it still shows, and is in the way of no letter
+    expect([field(page).value, field(page).placeholder, field(page).readOnly, box(page).length]).toEqual(['', 'One', false, 1])
     await page.press('Ctrl+Enter')
-    await page.press('Alt+T') // it is a note by now, and no second text begins here
-    answer({ ...REAL.inbox.made.note, ...undoneBy() })
-    await settled()
+    await slow.say(0)
     expect([saved(page).length, box(page).length]).toEqual([1, 0])
   })
   it('when a capture is taken back: its text is in the box again', async () => {
@@ -497,6 +496,75 @@ async function reload(page: ShownPage, answers: Answers = {}): Promise<ShownPage
   return again
 }
 
+describe('the next one, begun while the last is still being kept', () => {
+  const BEGUN: Record<string, (page: ShownPage) => Promise<void>> = {
+    'its key': (page) => page.press(KEY),
+    'a letter': (page) => type(page, 'T'),
+    'what it is to be': (page) => page.press('Alt+N'),
+  }
+  it.each(Object.entries(BEGUN))('%s begins it, in the box, which stays for it', async (_, begins) => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
+    await type(page, 'One')
+    await page.press('Ctrl+Enter')
+    await begins(page)
+    expect([document.activeElement === field(page), going(page)]).toEqual([true, [expect.stringContaining('On its way: “One”')]])
+    await type(page, 'Two')
+    await slow.say(0)
+    expect([box(page).length, field(page).value, notice.value?.text]).toEqual([1, 'Two', 'Captured to acme’s Inbox, as a note: One'])
+    await page.press('Ctrl+Enter')
+    await slow.say(1)
+    expect([words(page), box(page)]).toEqual([['One', 'Two'], []]) // each once, and the box closes after the last
+    expect(new Set(onces(page)).size).toBe(2)
+  })
+  it('is of the kind that was picked for it, and the last one keeps its own', async () => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
+    await type(page, 'One')
+    await page.press('Ctrl+Enter')
+    await page.press('Alt+T')
+    await slow.say(0) // nothing is typed yet, and the box stays all the same
+    expect([box(page).length, kind(page)]).toEqual([1, 'Task'])
+    await type(page, 'Two')
+    await page.press('Ctrl+Enter')
+    expect(saved(page)).toMatchObject([{ text: 'One', kind: 'note' }, { text: 'Two', kind: 'task' }])
+  })
+  it('is there beside the last one, when that is refused', async () => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
+    await type(page, 'One')
+    await page.press('Ctrl+Enter')
+    await type(page, 'Two')
+    await slow.say(0, refused(409, 'NO', 'no', 'no'))
+    expect([field(page).value, going(page)]).toEqual(['Two', [expect.stringMatching(/^Not captured: “One”/)]])
+  })
+  it('may be of another box, which its key opens over what is on its way', async () => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
+    await type(page, 'One')
+    await page.press('Ctrl+Enter')
+    window.history.pushState(null, '', '/l/borealis/runs')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await settled()
+    await page.press(KEY)
+    expect(page.text).toContain('Quick capture to borealis’s Inbox')
+    await type(page, 'Two')
+    await slow.say(0)
+    expect([box(page).length, field(page).value]).toEqual([1, 'Two'])
+  })
+  it('ten in a row are ten, however quickly the hand goes on', async () => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
+    const all = Array.from({ length: 10 }, (_, n) => `Thought ${n}`)
+    for (const [n, text] of all.entries()) {
+      if (n) await page.press(KEY)
+      await type(page, text)
+      await page.press('Ctrl+Enter')
+    }
+    for (const n of all.keys()) await slow.say(n)
+    expect([words(page), new Set(onces(page)).size, box(page)]).toEqual([all, 10, []])
+  })
+})
 describe('kept open for the next one', () => {
   it('it is empty at once, and what is typed next is a draft of its own from then on', async () => {
     const slow = slowly()
@@ -707,7 +775,7 @@ describe('a save that takes long', () => {
     const page = await begin(slow.answers)
     await type(page, 'One')
     await page.press('Ctrl+Enter')
-    expect(field(page).readOnly).toBe(true)
+    expect([field(page).value, field(page).placeholder]).toEqual(['', 'One'])
     await slow.say(0, refused(503, 'CATALOG_BUSY', 'another program holds acme’s catalog', 'Close it.'))
     expect([field(page).value, field(page).readOnly, box(page).length]).toEqual(['', false, 1])
     expect(going(page)).toEqual([expect.stringMatching(/^Not captured yet: “One”.*another program holds acme’s catalog.*sent again/)])

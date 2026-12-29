@@ -1,8 +1,9 @@
 // What the console says of tasks (src/toft/console/screens/tasks.py), and how the page groups,
 // filters and says them: it holds every task there is to do, so none of it asks the server.
+import { meanwhile } from '../../changes'
 import { daysTo, monday, monthDay, near, plus } from '../../days'
 import { labelOf, notActive } from '../../levels'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import type { Link } from '../artifacts/shapes'
 
 export const STATUSES = ['open', 'in_progress', 'waiting', 'done', 'dropped'] as const
@@ -103,10 +104,13 @@ export interface LineRead { title: string; read: Read[]; read_on: string }
  * the reading that showed was of, so that the same is saved; none when nothing showed. */
 export interface Typed { line: string; keep: string[]; read_on?: string }
 export interface Added { title: string; read: Read[]; undo?: string | null }
-export interface Updated { title: string; due: string | null; repeats: string | null; undo?: string | null }
+export interface Updated {
+  title: string; due: string | null; repeats: string | null; undo?: string | null
+  /** What was there before, of what was asked for. */
+  was?: { title?: string; due?: string | null; waiting_for?: string | null }
+}
 
 export const MOST = 500 // tasks that one change takes
-export const many = (n: number, one: string, more = `${one}s`): string => `${n.toLocaleString('en')} ${n === 1 ? one : more}`
 /** Whether it is one of personal's, read from a tenant: its id says so. That it is `read_only` does
  * not: so is each of an archived tenant's own. */
 export const isPersonals = ({ id }: { id: string }): boolean => id.startsWith('personal:')
@@ -226,7 +230,7 @@ function withLeft(said: string, { tasks }: AnySet): string {
   if (!left.length) return said
   const names = left.slice(0, NAMED).map((task) => (task.title ? quoted(task.title) : 'one that is gone'))
   const more = left.length - names.length
-  return `${said} Left as ${left.length === 1 ? 'it is' : 'they are'}: ${names.join(', ')}${more ? ` and ${more.toLocaleString('en')} more` : ''}.`
+  return `${said} Left as ${left.length === 1 ? 'it is' : 'they are'}: ${names.join(', ')}${more ? ` and ${number(more)} more` : ''}.`
 }
 /** What a change to many came to, with those it left. */
 export function saidOfMany(answer: AnySet, today: string): string {
@@ -256,8 +260,9 @@ export function saidOfAdded({ title, read }: Added, today: string): string {
   })
   return `Added ${[quoted(title), ...said].join(', ')} (work.add).`
 }
-/** What a change of one task came to, by what was asked for. */
-export function saidOfUpdate(asked: Partial<Record<string, string>>, { title, due, repeats }: Updated, today: string): string {
+/** What a change of one task came to, by what was asked for. `began`: what its field showed as its reader began
+ * to type. */
+export function saidOfUpdate(asked: Partial<Record<string, string>>, { title, due, repeats, was }: Updated, today: string, began?: string): string {
   const by = '(work.update).'
   const [what = ''] = Object.keys(asked)
   const said: Record<string, () => string> = {
@@ -268,7 +273,13 @@ export function saidOfUpdate(asked: Partial<Record<string, string>>, { title, du
     repeat: () => (repeats ? `It repeats ${repeats}` : 'It no longer repeats'),
     waiting_for: () => (asked.waiting_for ? `Waiting for ${visible(asked.waiting_for)}` : 'It no longer says what it waits for'),
   }
-  return `${said[what]?.() ?? `Changed ${quoted(title)}`} ${by}`
+  const day = was?.due ? monthDay(was.due, today) : ''
+  const before: Record<string, () => string> = {
+    title: () => meanwhile(was?.title ?? '', began, `it was ${quoted(was?.title ?? '')}`),
+    due: () => meanwhile(day, began, day ? `it was due ${day}` : 'it had no due date'),
+    waiting_for: () => meanwhile(was?.waiting_for ?? '', began, was?.waiting_for ? `it waited for ${visible(was.waiting_for)}` : 'it said nothing'),
+  }
+  return `${said[what]?.() ?? `Changed ${quoted(title)}`} ${by}${(was && before[what]?.()) ?? ''}`
 }
 
 /** A repeat rule's parts, as the server writes it: `FREQ=WEEKLY;BYDAY=MO,TH;COUNT=6`. */

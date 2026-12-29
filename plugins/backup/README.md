@@ -220,7 +220,7 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 | `SECRET_MAY_BE_OLDER` | A restore since this level was set aside put a backup's secrets into the keyring. Test the logins it names; the hint has the command that takes the ones from before that restore. |
 | `KEYRING_NOT_ASKED` | You stopped the restore after it was through, while the keyring was asked which logins have their secret: `toft vault doctor` says it. |
 | `BACKUP_IN_USE` | A program has a file of the backup open, or another toft call makes, restores or deletes it: wait for it, or close the program, then try again. |
-| `BACKUPS_NOT_THERE` | The folder you chose for backups is not there: connect its drive. Before the first backup it means nothing. |
+| `BACKUPS_NOT_THERE` | The folder you chose for backups is not there: connect its drive. Before the first backup it means nothing, and the hint says so: that backup makes it. |
 | `BACKUP_OLD` | No whole backup of the last seven days would bring the level back. Run the command in the hint. |
 | `BACKUP_SAME_DISK` | The backups are on the disk that toft itself is on. Set `TOFT_BACKUP_DIR` to a folder on another disk, and move the backups there. |
 | `BACKUP_NEEDED` | The restore of this backup ended before every secret was back: run it again, then delete the backup. |

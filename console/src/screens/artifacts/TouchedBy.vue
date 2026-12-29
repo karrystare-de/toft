@@ -32,7 +32,7 @@ usePoll<Touched>({
       <RouterLink class="small" :to="withQuery(pageIn(level, 'runs'), { artifact: id, children: 1 })">All in Runs and jobs</RouterLink>
     </div>
     <div v-if="found?.runs.length" class="scroll">
-      <table>
+      <table aria-label="Runs that touched it">
         <thead><tr><th scope="col">Status</th><th scope="col">Operation</th><th scope="col">Started</th><th scope="col">Took</th></tr></thead>
         <tbody>
           <tr v-for="run in found.runs" :key="run.run_id">

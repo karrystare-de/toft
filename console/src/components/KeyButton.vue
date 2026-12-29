@@ -6,7 +6,7 @@
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { type Act, ACTS } from '../acts'
 import { followPressed } from '../focus'
-import { ariaKeys, useActOf, useKey } from '../keys'
+import { ariaKeys, doing, useActOf, useKey } from '../keys'
 import { useRead } from '../moment'
 import KeyHint from './KeyHint.vue'
 
@@ -53,6 +53,7 @@ const pressed = followPressed(() => button.value)
 const press = () => {
   if (props.unavailable || !isRead()) return
   if (props.act === 'tryAgain' || props.act === 'showMore') pressed()
+  doing(props.act)
   emit('press')
 }
 /** Its key was pressed while it can't be: the tip with the reason shows for a moment, as it does under the mouse. */

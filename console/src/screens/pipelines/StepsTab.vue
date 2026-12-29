@@ -8,7 +8,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import StatusDot from '../../components/StatusDot.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { statusLabel } from '../../status'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import RunLog from '../runs/RunLog.vue'
 import { gives } from './layout'
 import type { Answer, Pipeline, Run } from './shapes'
@@ -58,7 +58,10 @@ const does = (id: string) => {
 }
 const found = (id: string) => visible(shown.value.get(id)?.found || (shown.value.get(id)?.state === 'running' ? 'running' : ''))
 const went = (id: string) => props.run?.steps?.find((step) => step.id === id)
-const rows = (id: string) => (went(id)?.error ? 'none' : went(id)?.rows?.toLocaleString('en') ?? '')
+function rows(id: string): string {
+  const { error, rows: made } = went(id) ?? {}
+  return error ? 'none' : typeof made === 'number' ? number(made) : ''
+}
 const took = (id: string) => { const of = went(id)?.seconds; return of == null ? '' : seconds(of) }
 
 /** The rows that break a rule are those of a step: of the one that is picked, or else of the first

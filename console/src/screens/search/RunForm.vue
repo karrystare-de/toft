@@ -5,13 +5,15 @@
 // changed or given again. In a dialog (`inBox`) it says `started`, and what comes of the call is for
 // whoever opened it. A page may add what else it does with a filled-in form (its slots).
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { type Failure, failureOf, get, inLevel } from '../../api'
+import { Failure, failureOf, get, inLevel } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import ValueTable from '../../components/ValueTable.vue'
+import KeptHere from '../../components/KeptHere.vue'
 import type { Saving } from '../../drafts'
 import { focusFrom } from '../../focus'
+import { calledBy, type Sent, useForm } from '../../forms'
 import { atOnce, saw, turn, useClaim } from '../../following'
 import { notActive } from '../../levels'
 import { usePoll } from '../../poll'
@@ -28,7 +30,7 @@ import {
 } from './form'
 import FormField from './FormField.vue'
 import { type Left, useLeft } from './left'
-import { awaited, failureIn } from './started'
+import { awaited, failureIn, type Goes } from './started'
 
 const props = defineProps<{
   level: string
@@ -36,13 +38,16 @@ const props = defineProps<{
   /** What starts it, by its address in the level: `['commands', 'storage.list', 'start']`. */
   at: string[]
   inBox?: boolean
-  /** In a dialog that stays: the call it started has not ended. */
-  waits?: boolean
+  /** For a dialog: goes on with the call that was started, `save` of whose draft it is. What came of it closes
+   * the form, or not; `after` is done after that. `one` tells whether its reader still waits there. */
+  starts?: (id: string, save: Saving | null, one: Sent) => Goes | Promise<Goes>
+  /** What a dialog is called, for a notice of what was typed in it. */
+  title?: string
   /** What a first try to start it said. */
   found?: Problem[]
   /** What is wrong with it that the call of a dialog said, once it ran. */
   wrong?: Problem[]
-  /** Where a dialog keeps what is typed in it, for who opens it again; without it, nowhere. */
+  /** Where a dialog keeps what is typed in it, for who opens it again; without it, as every small form does. */
   keeps?: Left
   /** What is filled in when it opens; `fixed`: it stays so, and does not show. */
   filled?: Values
@@ -67,9 +72,9 @@ const props = defineProps<{
   /** Where such a page says a problem that the server has at a param of the operation. */
   placed?: (problem: Problem) => Problem
 }>()
-/** `went`: history has the run of a call, or the call ended. `save`: the draft that the call saves.
+/** `cancel`: the dialog can go. `went`: history has the run of a call, or the call ended.
  * `typed`: what is filled in now, with nothing that is hidden or not kept. */
-const emit = defineEmits<{ started: [id: string, save: Saving | null]; cancel: []; went: []; typed: [now: Record<string, unknown>] }>()
+const emit = defineEmits<{ cancel: []; went: []; typed: [now: Record<string, unknown>] }>()
 /** What else may be done with what is typed: `typed` gives it, with nothing that is hidden or not
  * kept, and `show` says on its field what is wrong with it. */
 type Filled = { typed: () => Record<string, unknown>; show: (found: Problem[]) => Promise<void> }
@@ -86,21 +91,34 @@ const shows = (field: Field) => field.asked || !!props.shown?.includes(field.nam
 const stoodIn = (field: Field, now: Values) => !!field.stood_in_by?.some((name) => now[name])
 const changeable = computed(() => fields.value.filter((field) => !(props.fixed && props.filled?.[field.name]) && !stoodIn(field, values.value)))
 const first = computed(() => changeable.value.filter(shows))
+const namesOf = computed(() => Object.fromEntries(fields.value.map(({ name }) => [name, name.replaceAll('_', ' ')])))
 const others = computed(() => changeable.value.filter((field) => !shows(field)))
 
 // what is typed; what is typed hidden, or not kept by run history, is not kept for a reader who comes back
 const before = () => ({ ...emptyValues(props.form.fields), ...props.filled, ...made.value?.values })
-const left = props.keeps ?? (props.inBox ? null : useLeft(props.level, props.at, made.value?.saved_at))
+const asKept = (all: Values) => keepable(fields.value, all, dropped.value)
+/** In a dialog, a form as every other. */
+const small = props.inBox ? useForm<Values>({
+  level: props.level, form: JSON.stringify(props.at), of: JSON.stringify(props.filled ?? {}), name: calledBy(props.title ?? operation.value),
+  begins: before, hidden: () => props.form.fields.map(({ name }) => name).filter((name) => !(name in asKept({}))),
+  store: props.keeps && { ...props.keeps, keep: (now) => { props.keeps?.keep(asKept(now)) } }, typesOn: props.edits, close: () => { emit('cancel') },
+  first: () => box.value?.querySelector<HTMLElement>('.param :is(input:not([type=checkbox], [type=radio]), textarea)'),
+}) : null
+// on a page of its own, whose calls show under it: it stays as it is
+const left = small ? null : useLeft(props.level, props.at, made.value?.saved_at)
 const kept = shallowRef<Values>(left?.now() ?? {})
-if (!props.inBox) useKept(`form ${made.value?.saved_at ?? ''}`, kept) // this visit's own: a form may be open twice
-const values = ref<Values>({ ...before(), ...kept.value })
-const asIs = () => JSON.stringify(keepable(fields.value, before(), dropped.value))
+if (!small) useKept(`form ${made.value?.saved_at ?? ''}`, kept) // this visit's own: a form may be open twice
+const onPage = ref<Values>({ ...before(), ...kept.value })
+const values = small ? computed<Values>({ get: () => small.now, set: (now) => { Object.assign(small.now, now) } }) : onPage
+const asIs = () => JSON.stringify(asKept(before()))
 const asLeft = ref(Object.keys(kept.value).length > 0 && JSON.stringify(kept.value) !== asIs())
-watch(values, (now) => {
-  kept.value = keepable(fields.value, now, dropped.value)
-  if (JSON.stringify(kept.value) === asIs()) left?.drop()
-  else left?.keep(kept.value)
-}, { deep: true })
+if (left) {
+  watch(onPage, (now) => {
+    kept.value = asKept(now)
+    if (JSON.stringify(kept.value) === asIs()) left.drop()
+    else left.keep(kept.value)
+  }, { deep: true })
+}
 function startOver(): void {
   values.value = before()
   again.value = {}
@@ -109,9 +127,16 @@ function startOver(): void {
   problems.value = []
   box.value?.querySelector<HTMLElement>('input, select, textarea')?.focus() // its button is gone
 }
+watch(() => small?.turn, () => { // it shows another one
+  again.value = {}
+  asks.value = null
+  problems.value = []
+  if (held.value.length) more.value = true
+  emit('typed', open())
+})
 const again = ref<Record<string, string>>({})
 const opened = before() // what there is may change under the form: that is not its reader's doing
-const its = () => (props.edits ? edited(fields.value, opened, values.value) : given(fields.value, values.value))
+const its = () => (props.edits ? edited(fields.value, small?.was ?? opened, values.value) : given(fields.value, values.value))
 const typedNow = () => (made.value ? changes(made.value, values.value) : its())
 const params = () => ({ ...(props.sends?.(typedNow()) ?? typedNow()), ...props.sent })
 /** What the names of a field may depend on: they are asked for by an address, so nothing that is
@@ -170,6 +195,7 @@ function setAgain(field: Field, value: string): void {
 // after a call, as the second click of two comes after the first was answered
 const REST = 700
 const starting = ref(false)
+const isStarted = ref(false) // the call of a dialog that stays goes on
 const resting = ref(false)
 let rest: number | undefined
 onBeforeUnmount(() => clearTimeout(rest))
@@ -199,34 +225,65 @@ async function run(dry = false): Promise<void> {
   }
   const wrong = props.wrongIn?.(typedNow()) ?? []
   if (wrong.length) return show(wrong)
-  await begin({ ...params(), ...(dry ? { [DRY_RUN]: true } : {}) })
+  await go({ ...params(), ...(dry ? { [DRY_RUN]: true } : {}) })
 }
-async function begin(what: Record<string, unknown>, confirmed?: string[]): Promise<void> {
+/** Start it: in a dialog as every form is sent. */
+async function go(what: Record<string, unknown>, confirmed?: string[]): Promise<void> {
   asks.value = null
+  if (!small) return void await begin(what, confirmed)
+  let after: Goes['after']
+  let found: Problem[] = []
+  const [title, does] = [visible(props.title ?? operation.value), 'done']
+  isStarted.value = false
+  await small.send(async (one) => {
+    const said = await begin(what, confirmed, one)
+    found = said.found ?? []
+    after = said.after
+    return said.came
+  }, { what: `“${title}”`, done: does })
+  after?.()
+  if (found.length) await show(found)
+}
+/** `one`: where a dialog's reader is by then. What it gives says why it was not started to who is not there. */
+async function begin(what: Record<string, unknown>, confirmed?: string[], one?: Sent): Promise<Goes & { found?: Problem[] }> {
   starting.value = true
   refused.value = null
+  const isHere = () => !one || one.isHere()
+  const NOT = { came: false }
   const of = JSON.stringify(what)
-  const save = props.keeps?.saves?.() ?? null // what is typed now, and nothing that is typed while the server is asked
+  // what is typed now, and nothing that is typed while the server is asked; the draft may be the next one's by now
+  const save = isHere() ? props.keeps?.saves?.() ?? null : null
   try {
     const said = await settle(what)
     const key = JSON.stringify([what, said?.dates.length ? said : null])
     if (key !== asking.of) asking = { of: key, once: crypto.randomUUID() }
     const begun = await postForm<Begun>(operation.value, inLevel(props.level, ...props.at), { params: what, once: asking.once, confirmed, saved_at: made.value?.saved_at ?? undefined, days: said, draft: save?.draft })
     if (save && !begun.started) void save.over(false)
+    if (begun.asks.length && props.undone && !confirmed) return await begin(what, begun.asks, one)
+    const found = props.placed ? begun.problems.map(props.placed) : begun.problems
+    if (!isHere() && !begun.started) {
+      const [first] = found
+      const message = first ? `${first.field}: ${first.message}` : begun.asks.join(' ') || 'its days are others by now'
+      return { came: new Failure({ code: 'NOT_STARTED', message, hint: first?.hint ?? 'Run it from its form, which asks first.' }) }
+    }
     if (begun.days) {
       change(what, begun.days)
-      return pauseAfter() // the second click of two has not read them
+      pauseAfter() // the second click of two has not read them
+      return NOT
     }
-    if (begun.asks.length && props.undone && !confirmed) return await begin(what, begun.asks)
-    await show(props.placed ? begun.problems.map(props.placed) : begun.problems)
+    if (!one) await show(found)
     const still = JSON.stringify({ ...params(), ...(what[DRY_RUN] ? { [DRY_RUN]: true } : {}) }) === of // it may have been changed meanwhile
     if (begun.asks.length && still) {
       asks.value = { sentences: begun.asks, params: what, about: about(props.form.fields, { ...given(fields.value, values.value), ...props.sent }), more: !!confirmed }
     }
     if (begun.started) {
-      asking = { of: '', once: '' }
-      forgetSecrets()
-      if (props.inBox) return emit('started', begun.started, save)
+      if (isHere()) {
+        asking = { of: '', once: '' }
+        isStarted.value = true
+        forgetSecrets()
+      }
+      if (one) return await props.starts?.(begun.started, save, one) ?? { came: true }
+      left?.sent?.()
       started.value = null
       call.value = begun.started
       awaited.add(inLevel(props.level, 'started', begun.started))
@@ -235,9 +292,13 @@ async function begin(what: Record<string, unknown>, confirmed?: string[]): Promi
       ran = dry ? null : JSON.stringify(kept.value)
       pauseAfter()
     }
+    return { came: false, found }
   } catch (error) {
-    refused.value = failureOf(error)
-    void save?.over(isNotRun(refused.value) ? null : false) // it may have been started: then only the answer is lost
+    const why = failureOf(error)
+    void save?.over(isNotRun(why) ? null : false) // it may have been started: then only the answer is lost
+    if (one) return { came: why }
+    refused.value = why
+    return NOT
   } finally {
     starting.value = false
   }
@@ -251,12 +312,12 @@ let ran: string | null = null
 function forgetSecrets(): void {
   const secret = fields.value.filter((field) => field.secret)
   if (!secret.length) return
-  values.value = { ...values.value, ...Object.fromEntries(secret.map((field) => [field.name, nothing(field)])) }
+  if (small) small.forgetHidden()
+  else values.value = { ...values.value, ...Object.fromEntries(secret.map((field) => [field.name, nothing(field)])) }
   again.value = {}
 }
 const busy = computed(() => {
-  if (starting.value) return 'It is being started'
-  if (props.waits) return 'It is on its way'
+  if (small ? small.going : starting.value) return small && isStarted.value ? 'It is on its way' : 'It is being started'
   if (asks.value) return 'Say first whether to run it'
   if (props.edits && !Object.keys(its()).length) return 'Nothing is changed yet'
   if (running.value) return lost.value ? 'Its last call may still run: asking for it again' : `${operation.value} is running`
@@ -294,9 +355,10 @@ const { failure: lost } = usePoll<Started | null>({
   <div :class="{ stack: !inBox }">
     <div ref="box" class="run-form" :class="{ card: !inBox }" role="group" aria-label="Params">
       <h2 v-if="!inBox">Params</h2>
+      <KeptHere v-if="small" :form="small" :names="namesOf" :drafted="keeps?.isDraft" />
       <p v-if="asLeft" class="small">
         Filled in as you left it{{ fields.some((field) => field.secret) ? ', but for what is typed hidden' : '' }}.
-        <KeyButton v-if="!keeps?.isDraft" alike small @press="startOver">{{ made ? 'As it was saved' : Object.keys(filled ?? {}).length ? 'Start over' : 'Empty the form' }}</KeyButton>
+        <KeyButton alike small @press="startOver">{{ made ? 'As it was saved' : Object.keys(filled ?? {}).length ? 'Start over' : 'Empty the form' }}</KeyButton>
       </p>
       <p v-if="made?.added.length" class="muted small">
         New since then, with its default unless you give another: <code>{{ visible(made.added.join(', ')) }}</code>.
@@ -318,7 +380,7 @@ const { failure: lost } = usePoll<Started | null>({
         </template>
       </template>
       <ErrorBox v-for="problem in elsewhere" :key="problem.field + problem.message" :issue="{ code: 'INVALID_PARAMS', message: problem.message, hint: problem.hint }" />
-      <ErrorBox v-if="refused" :issue="refused" />
+      <ErrorBox v-if="small?.refused ?? refused" :issue="(small?.refused ?? refused) as Failure" />
       <p v-if="!inBox && fields.length" class="muted small">A field left empty has its default, as in the command line; two quote marks, <code>''</code>, are an empty text, and Shift+Enter gives a text another line.</p>
       <slot name="command" :typed="open" :show="show"><code v-if="!inBox" class="muted">{{ visible(form.usage) }}</code></slot>
       <DaysSaid v-if="form.dated" :days="days" :old="old" :moved="moved" :failed="failed" :does="does ?? 'Run'" />
@@ -329,7 +391,7 @@ const { failure: lost } = usePoll<Started | null>({
         <slot name="acts" :typed="open" :show="show" />
         <span v-if="form.dry_run && !inBox && !wasDry" class="muted small">A dry run says what it would do, and does nothing.</span>
       </div>
-      <ConfirmBox v-if="asks" danger :title="`Run ${visible(operation + asks.about.on)}?`" keep="Don’t run it" :does="asks.more ? 'Yes, run it' : 'Run it'" :by="asks.more ? 'yes' : 'confirm'" @keep="asks = null" @act="asks && begin(asks.params, asks.sentences)">
+      <ConfirmBox v-if="asks" danger :title="`Run ${visible(operation + asks.about.on)}?`" keep="Don’t run it" :does="asks.more ? 'Yes, run it' : 'Run it'" :by="asks.more ? 'yes' : 'confirm'" @keep="asks = null" @act="asks && go(asks.params, asks.sentences)">
         <span v-for="sentence in asks.sentences" :key="sentence">{{ visible(sentence) }}</span>
         <ValueTable v-if="Object.keys(asks.about.all).length" :values="asks.about.all" />
       </ConfirmBox>

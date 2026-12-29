@@ -33,6 +33,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any, Literal
 
 from tornado.web import Application, RequestHandler, stream_request_body
@@ -406,47 +407,59 @@ def _woken_by_signals(loop: asyncio.AbstractEventLoop) -> Iterator[None]:
             loop.remove_reader(woken)
 
 
-def _error(status: ErrorCategory, code: str, message: str, hint: str) -> HandlerError:
-    return HandlerError(status, code, message, hint)
-
-
-NOT_THERE = _error(
-    ErrorCategory.NOT_FOUND, "NOT_FOUND", "the console has nothing at this address", "Go to /"
+# What a request is refused with, made anew by each call: an error that is raised again keeps the
+# frames of each time, and with them the request that they were about.
+NOT_THERE = partial(
+    HandlerError,
+    ErrorCategory.NOT_FOUND,
+    "NOT_FOUND",
+    "the console has nothing at this address",
+    "Go to /",
 )
-WRONG_METHOD = _error(
+WRONG_METHOD = partial(
+    HandlerError,
     ErrorCategory.INVALID_INPUT,
     "METHOD_NOT_ALLOWED",
     "this address is not asked in this way",
     "Reload the page: it may be older than the console.",
 )
-TOO_LARGE = _error(
-    ErrorCategory.INVALID_INPUT, "BODY_TOO_LARGE", "the request is too large", "Send less at once."
+TOO_LARGE = partial(
+    HandlerError,
+    ErrorCategory.INVALID_INPUT,
+    "BODY_TOO_LARGE",
+    "the request is too large",
+    "Send less at once.",
 )
-NO_SIZE = _error(
+NO_SIZE = partial(
+    HandlerError,
     ErrorCategory.INVALID_INPUT,
     "INVALID_REQUEST",
     "the request is no file with its size",
     f"Send {SENT}: a line of JSON, then the file's bytes.",
 )
-NOT_JSON = _error(
+NOT_JSON = partial(
+    HandlerError,
     ErrorCategory.INVALID_INPUT,
     "INVALID_REQUEST",
     "the request's body is not a JSON object",
     "Send application/json with an object.",
 )
-NO_LINE = _error(
+NO_LINE = partial(
+    HandlerError,
     ErrorCategory.INVALID_INPUT,
     "INVALID_REQUEST",
     "the request's first line is not a JSON object that says what the file is",
     f"Send {SENT}: a JSON object, a line end, then the file's bytes.",
 )
-HOLDS_LINK = _error(
+HOLDS_LINK = partial(
+    HandlerError,
     ErrorCategory.INVALID_INPUT,
     "INVALID_REQUEST",
     "the request holds a link that lets a browser into this console, so nothing was kept",
     "Take the link out of the text, then send it again.",
 )
-SAYS_LINK = _error(
+SAYS_LINK = partial(
+    HandlerError,
     ErrorCategory.CONFLICT,
     "HOLDS_LINK",
     "the text holds the link that lets a browser into this console, so it is not shown",
@@ -529,7 +542,7 @@ class _Handler(RequestHandler):
         elif self._is("brings"):
             self._sends = True
             if self.request.headers.get("Content-Type") != SENT or not self._length():
-                await self._fail(NO_SIZE)
+                await self._fail(NO_SIZE())
                 return
             connection: Any = self.request.connection
             connection.set_max_body_size(self._length())
@@ -540,10 +553,8 @@ class _Handler(RequestHandler):
 
     def _is(self, what: Literal["brings", "gives"]) -> bool:
         """Whether the request is for a route that does this with a file."""
-        try:
-            return bool(getattr(self._route()[1], what))
-        except HandlerError:
-            return False
+        _, _, taken = self._taken()
+        return taken is not None and bool(getattr(taken[0], what))
 
     def _length(self) -> int:
         length = self.request.headers.get("Content-Length", "0")
@@ -552,12 +563,9 @@ class _Handler(RequestHandler):
     async def _large(self, length: int) -> None:
         """Take a body larger than `Limits.body`, for a route that may have one, once there is
         room for it."""
-        try:
-            _, route, _ = self._route()
-        except HandlerError:
-            route = None
-        if route is None or length > route.body:
-            await self._fail(TOO_LARGE)
+        _, _, taken = self._taken()
+        if taken is None or length > taken[0].body:
+            await self._fail(TOO_LARGE())
             return
         large, task = self.console.large, asyncio.current_task()
         assert task is not None
@@ -626,7 +634,7 @@ class _Handler(RequestHandler):
         """What is said of the file, now that it is all here."""
         self._listen(False)
         if self._file is None or self._storing is None:  # its line had no end
-            return self._refused(NO_LINE)
+            return self._refused(NO_LINE())
         self._file.end()
         return await self._storing
 
@@ -645,13 +653,13 @@ class _Handler(RequestHandler):
         elif path in self.console.pages.files:
             await self._send(*self.console.pages.files[path])
         else:
-            await self._fail(NOT_THERE)
+            await self._fail(NOT_THERE())
 
     async def _lab(self, named: str) -> None:
         """The page around a level's JupyterLab, which may show that one address alone."""
         parts = _parts(named)
         if len(parts) != 1 or not parts[0]:
-            await self._fail(NOT_THERE)
+            await self._fail(NOT_THERE())
             return
         try:
             page, policy = await self.console.labs.page(parts[0])
@@ -668,7 +676,7 @@ class _Handler(RequestHandler):
         elif self.request.path.startswith(API):
             await self._tell(await self._once(self._asked))
         else:
-            await self._fail(WRONG_METHOD)
+            await self._fail(WRONG_METHOD())
 
     # -- a file that a page is given --------------------------------------------------------------
 
@@ -744,11 +752,11 @@ class _Handler(RequestHandler):
     async def _asked(self) -> dict[str, Any]:
         if self.request.path == API + "start":
             if self.request.method != "GET":
-                raise WRONG_METHOD
+                raise WRONG_METHOD()
             return await self._start()
         if self.request.path == API + "worked":
             if self.request.method != "POST":
-                raise WRONG_METHOD
+                raise WRONG_METHOD()
             given = self._fields()
             return {"noted": await asyncio.to_thread(self.console.worked.says, given)}
         level, route, named = self._route()
@@ -767,21 +775,29 @@ class _Handler(RequestHandler):
     def _route(self) -> tuple[str | None, Route, dict[str, str]]:
         """The level the request names (none: it is about the tenants themselves), the route that
         takes it, and the values in its path."""
-        path, method = self.request.path, self.request.method
-        level, rest = None, _parts(path.removeprefix(API))
-        of = "tenants"
+        level, is_there, taken = self._taken()
+        if taken is None:
+            raise WRONG_METHOD() if is_there else NOT_THERE()
+        return level, *taken
+
+    def _taken(self) -> tuple[str | None, bool, tuple[Route, dict[str, str]] | None]:
+        """The same, for who asks whether there is one: the level, whether a route has the address,
+        and the one that takes it in the way it is asked."""
+        path = self.request.path
+        if not _parts(path):
+            return None, False, None
+        level, of, rest = None, "tenants", _parts(path.removeprefix(API))
         for start, named in ((LEVELS, "level"), (FRAMED, "frame")):
             if path.startswith(start):
                 level, *rest = _parts(path.removeprefix(start))
                 of = named
-        routes = [route for route in self.console.routes if route.of == of]
-        found = [(r, m) for r in routes if (m := r.match(rest)) is not None]
-        if not found:
-            raise NOT_THERE
-        for route, named in found:
-            if route.method == method:
-                return level, route, named
-        raise WRONG_METHOD
+        found = [
+            (route, values)
+            for route in self.console.routes
+            if route.of == of and (values := route.match(rest)) is not None
+        ]
+        takes = (one for one in found if one[0].method == self.request.method)
+        return level, bool(found), next(takes, None)
 
     async def _start(self) -> dict[str, Any]:
         """What the page starts from: the levels there are, and the one asked for."""
@@ -841,7 +857,7 @@ class _Handler(RequestHandler):
             else:
                 said = await (levels.ask if route.opens else levels.look)(level, work)
         if route.exact and any(map(self.console.guard.holds_token, map(str, said.values()))):
-            raise SAYS_LINK
+            raise SAYS_LINK()
         return said
 
     async def _given(self, route: Route) -> dict[str, Any]:
@@ -895,7 +911,7 @@ class _Handler(RequestHandler):
         except ValueError:
             pairs = None
         if pairs is None or len(dict(pairs)) != len(pairs):
-            raise _error(
+            raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
                 "INVALID_REQUEST",
                 "the address's query can't be read, or names something twice",
@@ -906,7 +922,7 @@ class _Handler(RequestHandler):
     def _fields(self) -> dict[str, Any]:
         """The JSON object of a POST, or the one before a file that it sends. A form of another
         site can send text, never JSON."""
-        none = NO_LINE if self._file is not None else NOT_JSON
+        none = (NO_LINE if self._file is not None else NOT_JSON)()
         kind = self.request.headers.get("Content-Type", "").partition(";")[0].strip().lower()
         if kind != (SENT if self._file is not None else "application/json"):
             raise none
@@ -920,7 +936,7 @@ class _Handler(RequestHandler):
         if not isinstance(found, dict):
             raise none
         if self.console.guard.holds_token(read):
-            raise HOLDS_LINK  # it would be kept with the run, or in a document
+            raise HOLDS_LINK()  # it would be kept with the run, or in a document
         return found
 
     # -- answers --------------------------------------------------------------------------------
@@ -969,7 +985,7 @@ class _Handler(RequestHandler):
         """What no other answer covers: another method, or a bug, said by its kind, as its
         text may hold anything."""
         exc = (kwargs.get("exc_info") or (None, None))[1]
-        failure = WRONG_METHOD if status_code == 405 else bug(exc)
+        failure = WRONG_METHOD() if status_code == 405 else bug(exc)
         self.set_header("Content-Type", "application/json; charset=utf-8")
         self.finish(json.dumps({"error": problem_shown(failure)}))
 
@@ -978,16 +994,17 @@ class _Handler(RequestHandler):
 
 
 def _parts(path: str) -> list[str]:
+    """The names in `path`; none when it can't be read, which is no address of the console's."""
     try:
         return [urllib.parse.unquote(part, errors="strict") for part in path.split("/")]
     except UnicodeDecodeError:
-        raise NOT_THERE from None
+        return []
 
 
 def _refuse_unknown(given: Mapping[str, Any], takes: Sequence[str]) -> None:
     if set(given) <= set(takes):
         return
-    raise _error(
+    raise HandlerError(
         ErrorCategory.INVALID_INPUT,
         "INVALID_REQUEST",
         "the request gives a name this address does not take",

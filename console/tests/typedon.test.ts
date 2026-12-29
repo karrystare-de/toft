@@ -162,7 +162,13 @@ describe('a field that is gone', () => {
     await goesNowhere(page)
     await thenGoes(page)
   })
-  it.each(['before its form closes', 'after it'])('as a new query was saved, and the SQL is typed on %s', async (when) => {
+  it.each([
+    ['a letter before its form closes', { from: 8, insert: 'A' }, 'A'],
+    ['an input method before its form closes', 'compositionstart', ''],
+    ['Backspace before its form closes', { from: 7, to: 8 }, ''],
+    ['a paste over all of it before its form closes', { from: 0, to: 8, insert: 'SELECT 2' }, 'SELECT 2'],
+    ['a letter after it', null, ''],
+  ])('as a new query was saved, and the SQL is typed on: %s', async (_, change, next) => {
     const saved = late({ ...REAL.queries.saved, name: 'trip', rev: 1, ...undoneBy() })
     const page = await open('/l/acme/queries', { ...SAMPLES.queries?.answers, [`POST ${AT}/query/trip/save`]: saved.answer })
     await page.press('Alt+N')
@@ -173,9 +179,18 @@ describe('a field that is gone', () => {
     EditorView.findFromDOM(box() as HTMLElement)?.dispatch({ changes: { from: 0, insert: 'SELECT 1' }, userEvent: 'input.type' })
     await settled()
     await page.press('Ctrl+S', box())
-    if (when === 'before its form closes') await page.press('A', box())
+    // the window hears of what is in a shadow root as of its host, which happy-dom does not do
+    if (typeof change === 'string') page.all('dialog .sql')[0]?.dispatchEvent(new CompositionEvent(change, { bubbles: true }))
+    else if (change) EditorView.findFromDOM(box() as HTMLElement)?.dispatch({ changes: change, userEvent: 'input.type' })
     await later(3000)
     await saved.come()
+    if (change) { // it is the next one's
+      await vi.waitFor(async () => { await settled(); expect(page.the('.notice', '').textContent).toContain('Saved trip as rev 1') })
+      expect([at(), page.all<HTMLInputElement>('dialog input')[0]?.value, page.all('dialog').length]).toEqual(['/l/acme/queries', '', 1])
+      expect(page.the('.notice', '').textContent).toContain('Open it')
+      expect([EditorView.findFromDOM(box() as HTMLElement)?.state.doc.toString(), document.activeElement?.className]).toEqual([next, 'sql'])
+      return
+    }
     await vi.waitFor(async () => { await settled(); expect(page.all('dialog')).toEqual([]) })
     await goesNowhere(page, at())
     await thenGoes(page)

@@ -3,8 +3,8 @@
 import type { Issue } from '../../api'
 import { breaksRule } from '../../brokenrows'
 import { statusLabel } from '../../status'
+import { many, number } from '../../text'
 import { timed } from '../../time'
-import { many, number } from '../lakes/words'
 import type { Answer, Inputs, LastRun, Line, NotKnown, Run, Step, Verdict, Went, Wrote } from './shapes'
 
 export const NEVER = 'never'

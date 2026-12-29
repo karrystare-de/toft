@@ -26,7 +26,7 @@ import { labelOf, notActive, pageIn } from '../../levels'
 import { lookingFor } from '../../looking'
 import { holds, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import TagChips from '../artifacts/TagChips.vue'
@@ -86,14 +86,13 @@ const drawnLinks = computed(() => {
   return (answer.value?.links ?? []).filter(({ target }) => here.has(target))
 })
 const runs = computed(() => countOf(counts.value, 'runs'))
-const many = (count: number, what: string) => `${count.toLocaleString('en')} ${what}${count === 1 ? '' : 's'}`
 const says = computed(() => {
   if (!answer.value) return `The artifacts of ${name.value} and the links between them.`
   const whose = !inTenant.value || chosenLevel.value === 'personal' ? 'Personal' : chosenLevel.value === 'tenant' ? name.value : `${name.value} and Personal`
   const [shown, all] = [nodes.value.length, total.value]
-  const which = shown < all ? `${shown.toLocaleString('en')} of ${many(all, 'artifact')}` : many(all, 'artifact')
+  const which = shown < all ? `${number(shown)} of ${many(all, 'artifact')}` : many(all, 'artifact')
   const [lines, joins] = [drawnLinks.value.length, countOf(counts.value, 'links')]
-  const joined = lines < joins ? `${lines.toLocaleString('en')} of ${many(joins, 'link')}` : many(lines, 'link')
+  const joined = lines < joins ? `${number(lines)} of ${many(joins, 'link')}` : many(lines, 'link')
   return `${whose} · ${which} · ${joined}`
 })
 /** What of it is not in the picture, and the way to see it. */
@@ -101,7 +100,7 @@ const isCut = computed(() => nodes.value.length < total.value || !!answer.value?
   || (answer.value?.links.length ?? 0) - drawnLinks.value.length < runs.value)
 const cut = computed(() => [
   ...(answer.value && nodes.value.length < total.value
-    ? [`These are the ${many(nodes.value.length, 'artifact')} ${middle.value ? 'nearest to it' : 'that changed last'}${filters.value.linked ? ', each with one it is linked to' : ''}, of ${total.value.toLocaleString('en')}. Pick a filter to see the others.`]
+    ? [`These are the ${many(nodes.value.length, 'artifact')} ${middle.value ? 'nearest to it' : 'that changed last'}${filters.value.linked ? ', each with one it is linked to' : ''}, of ${number(total.value)}. Pick a filter to see the others.`]
     : []),
   ...(answer.value?.more_links ? [`Only the newest ${many(drawnLinks.value.length, 'link')} between them show. Pick a type of link to see the others.`] : []),
   ...(runs.value ? [`${many(runs.value, 'link')} to runs ${runs.value === 1 ? 'is' : 'are'} not drawn: pick an artifact to see its own.`] : []),

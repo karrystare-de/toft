@@ -23,14 +23,14 @@ import { holds, wordsOf } from '../../marks'
 import { attempt } from '../../notices'
 import { usePoll } from '../../poll'
 import { goOn, toRow } from '../../rows'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import { midnight } from '../../time'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import { capturing } from './capturing'
 import type { Capture, Found, Sorted } from './shapes'
 import SortCard from './SortCard.vue'
-import { a, asked, AT_ONCE, deleted, filed, FOR_MANY, many, type Pick, pickOf } from './sorting'
+import { a, asked, AT_ONCE, deleted, filed, FOR_MANY, type Pick, pickOf, usePicks } from './sorting'
 
 const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
@@ -97,13 +97,12 @@ watch(rows, () => {
   back = undefined
 }, { flush: 'post' })
 const current = computed(() => rows.value.find(({ id }) => id === at.value))
-const place = computed(() => `${rows.value.findIndex(({ id }) => id === at.value) + 1} of ${rows.value.length.toLocaleString('en')}`)
+const place = computed(() => `${rows.value.findIndex(({ id }) => id === at.value) + 1} of ${number(rows.value.length)}`)
 function point(event: Event): void {
   const id = (event.target as Element | null)?.closest<HTMLElement>('[data-row]')?.dataset.row
   if (id) at.value = id
 }
-/** What was picked for one, until it is filed: also while its reader is at another. */
-const picks = shallowRef(new Map<string, Pick>())
+const picks = usePicks(props.level)
 const pick = computed({
   get: () => (several.value ? forMany.value : current.value ? picks.value.get(current.value.id) ?? pickOf(current.value) : FOR_MANY),
   set: (picked) => {
@@ -227,7 +226,7 @@ const line = computed(() => {
               </div>
             </li>
           </ul>
-          <p v-if="found.waiting > all.length" class="muted small" data-rest>These are the last {{ many(all.length, 'capture') }} of {{ found.waiting.toLocaleString('en') }}. The others show once some of these are sorted.</p>
+          <p v-if="found.waiting > all.length" class="muted small" data-rest>These are the last {{ many(all.length, 'capture') }} of {{ number(found.waiting) }}. The others show once some of these are sorted.</p>
           <p v-if="hidden" class="muted small">{{ hidden }} more {{ hidden === 1 ? 'is ticked, but does not show: it is' : 'are ticked, but do not show: they are' }} left alone.</p>
         </div>
         <SortCard

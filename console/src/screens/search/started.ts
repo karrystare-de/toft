@@ -1,5 +1,6 @@
 // A call that was started, followed by a page that does not wait for it.
 import { Failure, failureOf, get, inLevel, post, sayLast } from '../../api'
+import type { Came } from '../../forms'
 import { type Call, atOnce, claim, news, saw, turn } from '../../following'
 import { humanSize } from '../../size'
 import { statusLabel, wentWell } from '../../status'
@@ -7,6 +8,9 @@ import type { Begun, Started } from './form'
 
 const PASSING = new Set(['CONSOLE_STOPPED', 'NOT_THE_CONSOLE', 'NO_TOKEN', 'LEVEL_BUSY'])
 const AGAIN = 5000 // ms after one of these
+
+/** What came of a call that was started from a dialog, and what is done once its form closed for it. */
+export interface Goes { came: Came; after?: () => unknown }
 
 /** `1.0 KiB of 4.0 KiB (25%)`: how much of what it copies is copied. */
 export const shareOf = ({ done, total }: NonNullable<Started['progress']>): string =>

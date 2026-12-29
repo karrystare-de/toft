@@ -6,7 +6,7 @@ import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import TimedWords from '../../components/TimedWords.vue'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { openIn } from '../artifacts/address'
 import { a } from '../inbox/sorting'
 import { linked, type Row, whatIs, whenOf } from './queue'
@@ -52,7 +52,7 @@ const more = computed(() => (props.row.why === 'questions' ? props.row.asks.open
             >
             <span>{{ visible(question.question) }}<span v-if="question.more" class="muted small more">{{ visible(question.more) }}</span></span>
           </label>
-          <span v-if="more" class="muted small">And {{ more.toLocaleString('en') }} more in the document.</span>
+          <span v-if="more" class="muted small">And {{ number(more) }} more in the document.</span>
         </template>
         <span v-else-if="row.why === 'stale' && row.stale.links" class="small">{{ linked(row.stale) }}</span>
       </div>

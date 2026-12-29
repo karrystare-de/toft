@@ -7,6 +7,7 @@ import TypedCommand from '../../components/TypedCommand.vue'
 import WarningList from '../../components/WarningList.vue'
 import { diffLines, MOST_LINES } from '../../diff'
 import { usePoll } from '../../poll'
+import { number } from '../../text'
 import type { Diff } from './shapes'
 
 const props = defineProps<{ level: string; id: string; a: number; b: number }>()
@@ -44,7 +45,7 @@ const SAID = { '+': 'added', '-': 'removed' }
       </template>
     </div>
     <p v-if="shown.more" class="muted small">
-      The first {{ MOST_LINES }} lines; {{ shown.more }} more changed. All of them:
+      The first {{ number(MOST_LINES) }} lines; {{ number(shown.more) }} more changed. All of them:
       <TypedCommand :command="`--tenant ${level} docs diff ${id} ${a} ${b}`" />
     </p>
   </template>

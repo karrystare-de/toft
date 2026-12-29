@@ -1,5 +1,6 @@
 // The plan's lines on the page: what tells one from another whatever comes before it, and what a tick
 // of it does besides.
+import { number } from '../../text'
 import type { PlanLine } from './shapes'
 
 export const wordsOf = ({ says }: Pick<PlanLine, 'says'>): string => says.map(({ text }) => text).join('')
@@ -35,7 +36,7 @@ export function alone({ ticked, closes, more, tasks, links, alike }: PlanLine): 
   if (ticked || closes || tasks === null) return ''
   const open = tasks.filter((task) => !isOver(task))
   if (!open.length) return ''
-  if (links > 1) return `It links to ${links} tasks: the tick is for the line alone.`
-  if (alike) return `${alike.toLocaleString('en')} open tasks are called so: the tick is for the line alone.`
+  if (links > 1) return `It links to ${number(links)} tasks: the tick is for the line alone.`
+  if (alike) return `${number(alike)} open tasks are called so: the tick is for the line alone.`
   return more ? 'It says more than shows here: the tick is for the line alone.' : 'The task is read-only here: the tick is for the line alone.'
 }

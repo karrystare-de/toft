@@ -17,12 +17,12 @@ import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { pageIn, start } from '../../levels'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { many as counted, visible } from '../../text'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import type { Listed, Past } from './shapes'
 import type { Promote } from './store'
-import { counted, isTitle, typeOf } from './words'
+import { isTitle, typeOf } from './words'
 import { unsaved } from './work'
 
 const props = defineProps<{ promote: Promote }>()
@@ -152,7 +152,7 @@ const cannot = computed(() => {
     <section v-if="past.copies.length && !filtered" class="group" data-rows="before">
       <h2>Promoted from {{ name }} before</h2>
       <div class="scroll">
-        <table class="past">
+        <table class="past" aria-label="What was promoted">
           <thead><tr><th scope="col">In Personal</th><th scope="col">Type</th><th scope="col">When</th></tr></thead>
           <tbody>
             <tr v-for="copy in past.copies" :key="copy.id" :data-row="copy.id">

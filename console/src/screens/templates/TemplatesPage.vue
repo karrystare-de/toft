@@ -8,9 +8,9 @@ import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import { useKept } from '../../visits'
-import { bare, capital, type Line, many, type Templates } from './shapes'
+import { bare, capital, type Line, type Templates } from './shapes'
 import { useCopying } from './using'
 
 const props = defineProps<{ level: string }>()
@@ -55,7 +55,7 @@ function besides({ fields, fill_ins: fillIns }: Line): string {
             <td><RouterLink class="strong" :to="addressOf(one)">{{ visible(capital(one.name)) }}</RouterLink><div class="muted small">{{ visible(one.about) }}</div></td>
             <td>{{ startsOf(one) || 'no section' }}<div v-if="besides(one)" class="muted small">{{ besides(one) }}</div></td>
             <td><span class="row tight"><span v-if="one.own" class="pill template-own">{{ name }}’s own</span><span v-else class="muted">built in</span><span v-if="one.draft" class="pill template-unsaved">not saved</span></span></td>
-            <td>{{ one.documents ? one.documents.toLocaleString('en') : '' }}<span v-if="!one.documents" class="muted">none yet</span></td>
+            <td>{{ one.documents ? number(one.documents) : '' }}<span v-if="!one.documents" class="muted">none yet</span></td>
           </tr>
         </tbody>
       </table>

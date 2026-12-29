@@ -83,9 +83,17 @@ watch(superseding, (open) => { if (!open) void nextTick(() => supersedeButton.va
 watch(adding, (open) => { if (!open) void nextTick(() => addButton.value?.focus()) })
 const to = (status: string, more: object, said: string) =>
   change(['artifacts', artifact.value?.id ?? '', 'status'], { status, ...more }, `${said} (artifacts.set_status).`)
-const supersede = (by: { id: string; name: string }) => unlessUsed(artifact.value, 'Supersede it', async () => {
-  if (await to('superseded', { superseded_by: by.id }, `${artifact.value?.name} is superseded by ${by.name}`)) superseding.value = false
-})
+const supersedeForm = useTemplateRef('supersedeForm')
+/** Whether it was done at once; when a pipeline uses it, its reader is asked first and the form stays. */
+async function supersede(by: { id: string; name: string }): Promise<boolean> {
+  let [done, asked] = [false, false]
+  await unlessUsed(artifact.value, 'Supersede it', async () => {
+    done = await to('superseded', { superseded_by: by.id }, `${artifact.value?.name} is superseded by ${by.name}`)
+    if (done && asked) supersedeForm.value?.done()
+  })
+  asked = true
+  return done
+}
 const active = computed(() => artifact.value?.status === 'active')
 const toggleArchive = () => (active.value
   ? unlessUsed(artifact.value, 'Archive it', () => to('archived', {}, `Archived ${artifact.value?.name}`))
@@ -146,7 +154,7 @@ const facts = computed(() => {
       <UnsortedLine v-if="artifact.unsorted && !personal" :level="level" :of="artifact" :fixed="fixed" :change="change" />
       <WhereNote v-if="at && lost" :level="level" :artifact="artifact" :at="at" />
       <MadeFrom :id="artifact.id" :level="level" />
-      <SupersedeForm v-if="superseding" :level="level" :artifact="artifact" @pick="supersede" @cancel="superseding = false" />
+      <SupersedeForm v-if="superseding" ref="supersedeForm" :level="level" :artifact="artifact" :pick="supersede" @cancel="superseding = false" />
       <div class="cards">
         <div class="stack double-card">
           <DescriptionCard :level="level" :artifact="artifact" :fixed="fixed" :changes="changes" :then="now" />

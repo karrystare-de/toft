@@ -8,21 +8,23 @@ import { useOneAtATime } from '../../changes'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
+import KeptHere from '../../components/KeptHere.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
+import { useForm } from '../../forms'
 import { labelOf, pageIn } from '../../levels'
 import { attempt } from '../../notices'
 import { humanSize } from '../../size'
-import { visible } from '../../text'
+import { many as counted, visible } from '../../text'
 import { copyCommand } from '../runs/again'
 import { tagsIn } from '../artifacts/tagged'
 import TagField from '../artifacts/TagField.vue'
-import { isBack, outOf, type Row, useAdding } from './adding'
+import { fileOf, isBack, outOf, type Row, useAdding } from './adding'
 import { addCommand, whole } from './command'
 import { addFiles } from './copying'
 import GivePlace from './GivePlace.vue'
-import { bareOf, briefly, counted, type TakesOver } from './shapes'
+import { bareOf, briefly, type TakesOver } from './shapes'
 import TypeSign from './TypeSign.vue'
 import { AT_ONCE } from './weighing'
 
@@ -30,7 +32,12 @@ const props = defineProps<{ level: string; files: readonly File[]; folders: read
 /** `begun`: some are on their way. */
 const emit = defineEmits<{ begun: []; done: [] }>()
 const router = useRouter()
-const adding = useAdding(props.level)
+// not the files: they are given again, and each then has the title that was typed for it
+const form = useForm({
+  level: props.level, form: 'library.add', name: 'files to add', begins: () => ({ source: '', tags: '', titles: {} as Record<string, string> }), close: () => undefined, first: () => null,
+})
+const { now } = form
+const adding = useAdding(props.level, (file) => now.titles[file])
 const { rows, going, limit, failure, looking, over } = adding
 const library = computed(() => `${visible(labelOf(props.level))}’s library`)
 
@@ -57,8 +64,11 @@ onMounted(() => {
   else if (props.path) void attempt(() => adding.takePath(props.path ?? '')).then(() => { if (rows.value[0]) void toTitle(rows.value[0]) })
   else place.value?.focus()
 })
-const [source, tags] = [ref(''), ref('')]
-const details = computed(() => ({ source: source.value.trim(), tags: tagsIn(tags.value) }))
+const details = computed(() => ({ source: now.source.trim(), tags: tagsIn(now.tags) }))
+function entitle(row: Row, title: string): void {
+  now.titles[fileOf(row)] = title
+  adding.retitle(row, title, 'typed')
+}
 const command = computed(() => {
   const [only] = rows.value
   return only && rows.value.length === 1 && typeof only.from === 'string' && !outOf(only) ? addCommand(props.level, only, details.value) : null
@@ -67,6 +77,7 @@ const copy = () => void attempt(() => copyCommand(whole(command.value ?? '')))
 
 function drop(row: Row): void {
   const at = rows.value.indexOf(row)
+  now.titles = Object.fromEntries(Object.entries(now.titles).filter(([file]) => file !== fileOf(row)))
   adding.drop(row)
   const next = rows.value[at] ?? rows.value[at - 1]
   void nextTick(() => ((next && titleOf(next)) ?? place.value)?.focus())
@@ -99,6 +110,7 @@ async function add(): Promise<void> {
     return
   }
   void addFiles(props.level, adding.files(), details.value, rows.value.length - going.value.length, (made) => router.push(pageIn(props.level, 'library', made)))
+  form.forget()
   emit('begun')
 }
 function answer(yes: boolean): void {
@@ -117,7 +129,8 @@ const moved = computed(() => going.value.some((row) => row.move))
   <FormBox :title="`Add files to ${library}`" class="adding" @cancel="emit('done')">
     <div ref="box" class="stack">
       <p class="muted">{{ moved ? 'Each is kept once in toft. What you move goes from where it is.' : 'Each is copied into toft and kept once. The originals stay where they are.' }}</p>
-      <GivePlace ref="place" :look="adding.takePath" @take="take" />
+      <KeptHere :form="form" />
+      <GivePlace ref="place" :level="level" of="library.add" :look="adding.takePath" @take="take" />
       <p v-if="folders.length" class="small waits" role="alert">
         {{ folders.map((name) => `“${visible(name)}”`).join(', ') }} {{ folders.length === 1 ? 'is a folder' : 'are folders' }}: open {{ folders.length === 1 ? 'it' : 'them' }} and drop the files in {{ folders.length === 1 ? 'it' : 'them' }}.
         A whole folder is kept with <TypedCommand :command="`--tenant ${level} storage copy-in SCOPE PATH`" />.
@@ -134,7 +147,7 @@ const moved = computed(() => going.value.some((row) => row.move))
             </template>
             <template v-else-if="!outOf(row)">
               <div class="row">
-                <input :id="`${id}-${row.key}`" class="line grow" type="text" maxlength="200" autocomplete="one-time-code" form="nowhere" :value="row.title" :aria-label="`Title of ${visible(row.name)}`" :aria-invalid="!!adding.wrong(row) || undefined" @input="adding.retitle(row, ($event.target as HTMLInputElement).value, 'typed')">
+                <input :id="`${id}-${row.key}`" class="line grow" type="text" maxlength="200" autocomplete="one-time-code" form="nowhere" :value="row.title" :aria-label="`Title of ${visible(row.name)}`" :aria-invalid="!!adding.wrong(row) || undefined" @input="entitle(row, ($event.target as HTMLInputElement).value)">
                 <select v-if="row.path !== null" v-model="row.move" :aria-label="`Copy or move ${visible(row.name)}`">
                   <option :value="false">Copy it</option><option :value="true">Move it</option>
                 </select>
@@ -185,9 +198,9 @@ const moved = computed(() => going.value.some((row) => row.move))
       <template v-if="going.length">
         <div class="row for-all">
           <label class="stack of-file grow"><span class="muted">Source · {{ forAll }}</span>
-            <input v-model="source" class="line" type="text" maxlength="1000" autocomplete="one-time-code" form="nowhere" aria-label="Source" placeholder="An address, or who sent it"></label>
+            <input v-model="now.source" class="line" type="text" maxlength="1000" autocomplete="one-time-code" form="nowhere" aria-label="Source" placeholder="An address, or who sent it"></label>
           <label class="stack of-file grow"><span class="muted">Tags, with commas between · {{ forAll }}</span>
-            <TagField v-model="tags" several :level="level" label="Tags" :maxlength="1000" placeholder="lake, meetings" /></label>
+            <TagField v-model="now.tags" several :level="level" label="Tags" :maxlength="1000" placeholder="lake, meetings" /></label>
         </div>
         <div v-if="command" class="command">
           <span class="grow"><TypedCommand :command="command" /></span>

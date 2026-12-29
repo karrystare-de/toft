@@ -50,7 +50,7 @@ async function finish(): Promise<void> {
     <RunsTabs :level="level" :sessions="sessions?.length ?? null" />
     <template v-if="sessions?.length">
       <div class="scroll">
-        <table class="sessions">
+        <table class="sessions" aria-label="Sessions">
           <thead>
             <tr>
               <th scope="col">Session</th><th scope="col">Notebook or script</th><th scope="col">Tenant</th>

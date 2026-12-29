@@ -9,7 +9,7 @@ const columns = computed(() => [...new Set(props.rows.flatMap((row) => Object.ke
 
 <template>
   <div class="scroll">
-    <table class="rows">
+    <table class="rows" aria-label="Rows">
       <thead><tr><th v-for="column in columns" :key="column" scope="col">{{ visible(column) }}</th></tr></thead>
       <tbody>
         <tr v-for="(row, at) in rows" :key="at">

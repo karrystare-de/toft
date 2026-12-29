@@ -22,7 +22,7 @@ import { labelOf, pageIn } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { piecesOf } from '../../marks'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { useKept } from '../../visits'
 import TagsCell from '../artifacts/TagsCell.vue'
 import { NEW, SCRATCH, typedNew, typedOf } from './keeper'
@@ -117,11 +117,11 @@ const unlisted = computed(() => (library.value?.drafts ?? []).filter(({ of, stat
     <div v-if="library?.tags.length" class="row tight" role="group" aria-label="Tags">
       <KeyButton alike look="chip" small :current="!tag" @press="pick({ tag: '' })">All</KeyButton>
       <KeyButton v-for="one in library.tags" :key="one.tag" alike look="chip" small :current="tag === one.tag" @press="pick({ tag: tag === one.tag ? '' : one.tag })">
-        <span class="chip-name">{{ visible(one.tag) }}</span><span class="count">{{ one.queries }}</span>
+        <span class="chip-name">{{ visible(one.tag) }}</span><span class="count">{{ number(one.queries) }}</span>
       </KeyButton>
     </div>
     <div v-if="rows.length" class="scroll" :class="{ stale: loading }">
-      <table class="queries">
+      <table class="queries" aria-label="Queries">
         <thead><tr><th scope="col">Query</th><th scope="col">Engine</th><th scope="col">Last change</th><th scope="col">Last run</th></tr></thead>
         <tbody>
           <tr v-for="line in rows" :key="line.id" :data-row="line.id">
@@ -166,7 +166,7 @@ const unlisted = computed(() => (library.value?.drafts ?? []).filter(({ of, stat
     </EmptyState>
     <p v-else-if="!failure" class="muted">Asking for the queries of {{ name }}…</p>
     <div v-if="more && rows.length" class="row">
-      <span class="muted small" data-rest>{{ rows.length }} of {{ library?.found }} shown</span>
+      <span class="muted small" data-rest>{{ number(rows.length) }} of {{ number(library?.found ?? 0) }} shown</span>
       <KeyButton v-if="!full" act="showMore" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More queries</KeyButton>
       <span v-else class="muted">The list stops at {{ MOST }}: a search finds the others.</span>
     </div>

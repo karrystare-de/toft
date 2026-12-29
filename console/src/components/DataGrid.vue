@@ -16,7 +16,7 @@ import { HEAD, usePick } from '../gridpick'
 import { wayOf } from '../gridsort'
 import { usePartKeys } from '../keys'
 import { attempt, tell, tellFailure } from '../notices'
-import { visible } from '../text'
+import { many, number, visible } from '../text'
 import FormBox from './FormBox.vue'
 import GridFind from './GridFind.vue'
 import KeyButton from './KeyButton.vue'
@@ -46,8 +46,6 @@ const PAGE = 15 // rows that PgUp and PgDn go
 const part = useTemplateRef('part')
 const box = useTemplateRef('box')
 const id = useId()
-const number = (n: number) => n.toLocaleString('en')
-const many = (n: number, what: string) => `${number(n)} ${what}${n === 1 ? '' : 's'}`
 
 const scrolled = ref({ top: 0, left: 0, height: 460, width: 1200 })
 function look(): void {

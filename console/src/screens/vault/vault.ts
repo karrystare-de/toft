@@ -123,8 +123,8 @@ export function useActs(level: () => string, then: () => Promise<unknown>) {
   })
 
   /** Add a profile, or change one (`was`); says so, and gives why it was not done. Its form shows what
-   * there is now, as it closes first. */
-  async function keep(given: object, was: Profile | null): Promise<Changed | Failure> {
+   * there is now, as it closes first. `over`: what another page or a terminal had changed that this was typed over. */
+  async function keep(given: object, was: Profile | null, over = ''): Promise<Changed | Failure> {
     const there = level()
     let said: Changed
     try {
@@ -135,7 +135,7 @@ export function useActs(level: () => string, then: () => Promise<unknown>) {
     const name = visible(said.name)
     const act = openRun(router, there, said.run_id)
     const warnings = warningsIn(said)
-    if (was) tell(`Saved ${name}. Test it to see that it still answers`, { act, warnings })
+    if (was) tell(`Saved ${name}. ${over && `It was changed meanwhile: ${over}. `}Test it to see that it still answers`, { act, warnings })
     else tell(`Added ${name}${said.has_secret === false ? ', with no secret: give it one if it needs one' : '. Test it to see that it answers'}`, { act, warnings })
     return said
   }

@@ -6,11 +6,11 @@ import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { focusFrom } from '../../focus'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import { openIn } from '../artifacts/address'
 import AddLine from '../tasks/AddLine.vue'
 import DuePill from '../tasks/DuePill.vue'
-import { fixedAt, isClosed, isPersonals, lower, many, titleOf, type Typed } from '../tasks/tasks'
+import { fixedAt, isClosed, isPersonals, lower, titleOf, type Typed } from '../tasks/tasks'
 import { wasMadeNow } from './fresh'
 import { isEnded, tally, type TaskLine, type Whole } from './initiatives'
 
@@ -28,9 +28,9 @@ const closed = computed(() => props.one.tasks.filter(isClosed))
 const all = ref(false)
 const shown = computed(() => (all.value ? [...left.value, ...closed.value] : left.value.slice(0, FIRST)))
 const rest = computed(() => Math.max(0, left.value.length - FIRST))
-const more = computed(() => [rest.value ? `${rest.value.toLocaleString('en')} more` : '', closed.value.length ? `${closed.value.length.toLocaleString('en')} done or dropped` : ''].filter(Boolean).join(' and '))
+const more = computed(() => [rest.value ? `${number(rest.value)} more` : '', closed.value.length ? `${number(closed.value.length)} done or dropped` : ''].filter(Boolean).join(' and '))
 const line = computed(() => {
-  if (left.value.length) return `${tally(props.one)}${props.one.tasks_late ? `, ${props.one.tasks_late} late` : ''}`
+  if (left.value.length) return `${tally(props.one)}${props.one.tasks_late ? `, ${number(props.one.tasks_late)} late` : ''}`
   return closed.value.length ? `${many(closed.value.length, 'task')} closed` : ''
 })
 const none = computed(() => {
@@ -41,7 +41,7 @@ const none = computed(() => {
 const about = (task: TaskLine) => {
   if (isClosed(task)) return ''
   if (task.status === 'waiting') return task.waiting_for ? `waits for ${visible(task.waiting_for)}` : 'It does not say for whom it waits.'
-  return task.subtasks ? `${task.subtasks_done} of ${task.subtasks} subtasks done` : ''
+  return task.subtasks ? `${number(task.subtasks_done)} of ${number(task.subtasks)} subtasks done` : ''
 }
 /** A tenant's initiative may have one of personal's tasks: that changes in Personal alone. */
 const stopped = (task: TaskLine) => props.fixed ?? fixedAt(props.level, { id: task.id, read_only: isPersonals(task) })

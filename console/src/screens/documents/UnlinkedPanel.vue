@@ -6,7 +6,7 @@ import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import PlaceLines from '../../components/PlaceLines.vue'
 import { followLost } from '../../focus'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { openIn } from '../artifacts/address'
 import type { PlainWords, Saying } from './shapes'
 import type { UnlinkedOf } from './unlinked'
@@ -43,7 +43,7 @@ const said = ({ before, words, after }: PlainWords) => [{ before, link: words, a
           <div class="grow"><PlaceLines :places="said(place)" :times="1" /></div>
           <KeyButton v-if="!found.read_only" alike small :unavailable="making(text, place)" @press="press(text, place)">Link it<span class="hidden"> in {{ visible(text.title) }}{{ at ? `, ${at + 1}` : '' }}</span></KeyButton>
         </div>
-        <p v-if="text.more" class="muted small">and {{ text.more }} more {{ text.more === 1 ? 'time' : 'times' }} in it</p>
+        <p v-if="text.more" class="muted small">and {{ number(text.more) }} more {{ text.more === 1 ? 'time' : 'times' }} in it</p>
       </li>
     </ul>
     <p v-if="found.more && found.documents.length" class="muted small">Only the texts that changed last are here. Link some, and the next ones show.</p>

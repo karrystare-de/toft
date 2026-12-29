@@ -4,7 +4,7 @@ import { get, inLevel } from '../../api'
 import { pageIn } from '../../levels'
 import AcrossLevels from '../../shell/AcrossLevels.vue'
 import { humanSize } from '../../size'
-import { many, number } from '../lakes/words'
+import { many, number } from '../../text'
 
 const REST = 1500 // ms, while sizes are on their way
 interface Count { runtimes: number; found: number; bytes: number; left: number }

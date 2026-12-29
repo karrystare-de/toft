@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, ref, type Ref, watch } from 'vue'
 import type { GridCell, GridColumn } from './components/DataGrid.vue'
 import { folded, hasCut, hitsIn, make, wordsOf } from './gridfind'
 import type { Place } from './gridpick'
-import { visible } from './text'
+import { number, visible } from './text'
 
 interface Of { rows: readonly (readonly GridCell[])[]; columns: readonly GridColumn[]; more?: boolean }
 interface With {
@@ -16,7 +16,6 @@ interface With {
   /** The rows it looks in, in words. */
   came: Readonly<Ref<string>>
 }
-const number = (n: number) => n.toLocaleString('en')
 
 export function useFind(props: Of, { at, order, shownAt, go, came }: With) {
   /** What is looked for; null while nothing is. */

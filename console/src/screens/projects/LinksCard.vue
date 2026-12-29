@@ -4,7 +4,7 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { pageIn } from '../../levels'
-import { inWords, visible } from '../../text'
+import { inWords, number, visible } from '../../text'
 import { endOf } from '../artifacts/address'
 import type { ArtifactPage, Link } from '../artifacts/shapes'
 
@@ -22,7 +22,7 @@ const parts = computed(() => {
 
 <template>
   <div v-for="part in parts" :key="part.name" class="stack part">
-    <span class="choices-name bare">{{ part.name }}<span v-if="part.of.length" class="count">{{ part.of.length }}</span></span>
+    <span class="choices-name bare">{{ part.name }}<span v-if="part.of.length" class="count">{{ number(part.of.length) }}</span></span>
     <div v-for="link in part.of" :key="link.link_id" class="project-link">
       <span class="grow"><RouterLink v-if="link.status !== 'missing'" :to="endOf(level, link)">{{ visible(link.name || link.id) }}</RouterLink><template v-else>{{ visible(link.id) }} is gone</template></span>
       <span class="muted small">{{ link.direction === '<-' ? '← ' : '' }}{{ inWords(link.type) }}</span>

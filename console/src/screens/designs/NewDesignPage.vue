@@ -15,14 +15,14 @@ import { labelOf, notActive, pageIn } from '../../levels'
 import { changed, tellNotDone } from '../../notices'
 import type { Told } from '../../undos'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { many, visible } from '../../text'
 import { useUnsent } from '../../unsent'
 import { openIn } from '../artifacts/address'
 import { unmake } from '../documents/changes'
 import { madeNow } from '../documents/fresh'
 import { type Document, type Found, type Line, titleOf } from '../documents/shapes'
 import { saidOf as saidOfInitiative, useTaking } from './initiatives'
-import { aOf, byTopic, many, ofDesigns, type Template, type Templates } from './shapes'
+import { aOf, byTopic, ofDesigns, type Template, type Templates } from './shapes'
 
 const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))

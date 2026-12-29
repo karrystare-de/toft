@@ -5,10 +5,13 @@
 // browser's own hidden field would drop its line ends.
 import { computed } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
+import { useHidden } from '../../forms'
 
-/** `kept`: what is so while nothing is typed, for `nothing typed`. */
-const props = defineProps<{ id: string; value: string; label: string; describedBy: string; invalid: boolean; placeholder?: string; kept?: string }>()
+/** `field`: what the form calls it, so that it is not kept with the rest. `kept`: what is so while nothing is
+ * typed, for `nothing typed`. */
+const props = defineProps<{ id: string; field: string; value: string; label: string; describedBy: string; invalid: boolean; placeholder?: string; kept?: string }>()
 const emit = defineEmits<{ set: [text: string] }>()
+useHidden(props.field)
 /** By `v-model`, which gives the field its text alone: a bound `value` is an attribute too, and
  * would be in the page's HTML, which a browser can save to a file. */
 const text = computed({ get: () => props.value, set: (now) => emit('set', now) })

@@ -10,13 +10,12 @@ import { useFilters } from '../../filters'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { humanSize } from '../../size'
-import { inWords, visible } from '../../text'
+import { inWords, many, number, visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { useCalls } from '../calls/calls'
 import CallsCard from '../calls/CallsCard.vue'
 import OperationBox from '../calls/OperationBox.vue'
-import { many, number } from '../lakes/words'
 import CallBox from '../search/CallBox.vue'
 import { useLeft } from '../search/left'
 import FindingCard from '../storage/FindingCard.vue'
@@ -85,9 +84,7 @@ const form = ref<keyof typeof FORMS | null>(null)
 const keeps = computed(() => useLeft(props.level, ['runtimes', form.value ? FORMS[form.value].keys : '']))
 function started(id: string): void {
   if (!form.value) return
-  const kept = keeps.value
-  calls.follow(id, form.value, FORMS[form.value].says, () => kept.drop())
-  form.value = null
+  calls.follow(id, form.value, FORMS[form.value].says, keeps.value.sent())
 }
 const would = shallowRef<Would | null>(null)
 const fixing = shallowRef<Fix | null>(null)

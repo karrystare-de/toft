@@ -13,13 +13,13 @@ import SaidWords from '../../components/SaidWords.vue'
 import WarningList from '../../components/WarningList.vue'
 import { focusIfLost } from '../../focus'
 import { labelOf, notActive, pageIn } from '../../levels'
-import { visible } from '../../text'
+import { many, visible } from '../../text'
 import { useTitle } from '../../title'
 import { useVisit } from '../artifacts/visit'
 import MadeFrom from '../use/MadeFrom.vue'
 import NewOne from './NewOne.vue'
 import { type Change, unknownIn, unnamedIn } from './rules'
-import { bare, capital, documentOf, many } from './shapes'
+import { bare, capital, documentOf } from './shapes'
 import TemplateFields from './TemplateFields.vue'
 import TemplateText from './TemplateText.vue'
 import TemplateVersions from './TemplateVersions.vue'
@@ -165,7 +165,7 @@ async function useHere(): Promise<void> {
         </div>
         <div class="stack">
           <NewOne :level="level" :kind="page.kind" :text="working.now.text" :fields="[...page.fields.filter(({ own }) => !own), ...working.now.own]" />
-          <TemplateFields :working="working" />
+          <TemplateFields :level="level" :working="working" />
           <TemplateVersions :working="working" />
           <section class="card" aria-label="Details">
             <h2>Details</h2>

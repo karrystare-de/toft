@@ -5,8 +5,7 @@ import { computed, shallowRef } from 'vue'
 import { get, inLevel } from '../../api'
 import type { LakeTable } from '../../editor/names'
 import { untilNextLook, usePoll } from '../../poll'
-import { visible } from '../../text'
-import { many, number } from '../lakes/words'
+import { many, number, visible } from '../../text'
 import type { LakeNames } from './shapes'
 
 const [SOON, LATER] = [1000, 30_000]

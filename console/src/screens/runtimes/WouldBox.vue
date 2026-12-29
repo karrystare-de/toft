@@ -2,10 +2,9 @@
 // What resets or removes a runtime, or cleans up all of them: what it would do first, by its dry run.
 import { computed } from 'vue'
 import { humanSize } from '../../size'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import type { Calls } from '../calls/calls'
 import DryRunBox from '../calls/DryRunBox.vue'
-import { many, number } from '../lakes/words'
 import type { Would } from './would'
 
 const props = defineProps<{ calls: Calls; would: Would

@@ -15,14 +15,14 @@ import { notActive, pageIn } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
 import { askAgain } from '../../poll'
 import { inRow } from '../../rows'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import type { Told } from '../../undos'
 import type { Started } from '../daily/shapes'
 import { unmake } from '../documents/changes'
 import { madeNow } from '../documents/fresh'
 import { useRerun } from '../runs/again'
 import RerunRun from '../runs/RerunRun.vue'
-import { fixedAt, many, saidOfStatus, saidOfUpdate, type StatusSet, type Task, titleOf, type Updated } from '../tasks/tasks'
+import { fixedAt, saidOfStatus, saidOfUpdate, type StatusSet, type Task, titleOf, type Updated } from '../tasks/tasks'
 import BackupCard from './BackupCard.vue'
 import FailuresCard from './FailuresCard.vue'
 import InboxCard from './InboxCard.vue'
@@ -59,7 +59,7 @@ const line = computed(() => {
   const { late = 0, to_chase = 0 } = now('tasks') ?? {}
   const [toLookAt, going] = [now('failures')?.to_look_at ?? 0, now('running')?.total ?? 0]
   const counts = [
-    late ? `${many(late, 'task')} late` : '', to_chase ? `${to_chase.toLocaleString('en')} to chase` : '',
+    late ? `${many(late, 'task')} late` : '', to_chase ? `${number(to_chase)} to chase` : '',
     toLookAt ? `${many(toLookAt, 'failure')} to look at` : '', going ? `${many(going, 'job')} running` : '',
   ].filter(Boolean)
   const here = HEAD.filter((name) => !parts[name].notHere)
@@ -140,7 +140,6 @@ const about = shallowRef<{ type: About['type']; name: string; task?: Task } | nu
 const isGoing = (name: string) => !!parts.running.is?.runs.some((run) => run.operation === 'pipeline.run' && run.about === name)
 function started(id: string): void {
   const of = about.value
-  about.value = null
   if (of) void sayEnd(level, id, of, { router, finish: finishLater, went: () => void ask('running', 'tasks', 'pipelines', 'failures') })
 }
 const { of: rerun, busy, start: again, done: rerunDone } = useRerun()

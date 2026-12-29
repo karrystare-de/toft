@@ -5,11 +5,11 @@ import { computed, ref } from 'vue'
 import ChoiceRow from '../../components/ChoiceRow.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import TimeOf from '../../components/TimeOf.vue'
-import { visible } from '../../text'
+import { many, visible } from '../../text'
 import type { Capture, Sorted } from './shapes'
 import SortPart from './SortPart.vue'
 import SortWords from './SortWords.vue'
-import { a, AS_IT_IS, AT_ONCE, canBeOther, many, type Pick, placeOf, SUGGESTED, would } from './sorting'
+import { a, AS_IT_IS, AT_ONCE, canBeOther, type Pick, placeOf, SUGGESTED, would } from './sorting'
 import { useWords } from './saying'
 
 const props = defineProps<{

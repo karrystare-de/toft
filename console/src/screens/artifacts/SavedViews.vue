@@ -3,14 +3,14 @@
 // what the list shows now, pin one for Ctrl+K, or delete it. Artifacts has them all, and the Knowledge home
 // those of documents.
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
-import { inLevel, post } from '../../api'
+import { type Failure, inLevel, post } from '../../api'
 import { useOneAtATime } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { useActOf } from '../../keys'
 import { notActive } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { takenBack, type Told } from '../../undos'
 import NameForm from './NameForm.vue'
 import type { SavedOfLevel } from './saved'
@@ -38,9 +38,9 @@ const views = computed(() => all.value.filter(takes))
 const open = computed(() => views.value.find((view) => props.shows(view)))
 
 /** Do a change of a view, and say it: true when it was done. */
-async function change(what: string, body: object, said: string): Promise<boolean> {
+async function change(what: string, body: object, said: string, refused?: (why: Failure) => void): Promise<boolean> {
   let answer: Told = {}
-  if (!await attempt(async () => (answer = await post<Told>(inLevel(props.level, 'views', what), body)))) return false
+  if (!await attempt(async () => (answer = await post<Told>(inLevel(props.level, 'views', what), body)), refused)) return false
   changed(`${said} (artifacts.views).`, takenBack(answer, now))
   return true
 }
@@ -55,14 +55,17 @@ async function done(): Promise<void> {
   await nextTick()
   saveButton.value?.focus()
 }
-async function saveNow(name: string): Promise<void> {
+async function saveNow(name: string, _: string, refused: (why: Failure) => void): Promise<boolean> {
   const its = name.normalize('NFC').trim() // as the level writes it
   const before = (await ask().then(({ views: there }) => there).catch(() => all.value)).find((view) => view.name === its)
   // its reader can't see here what would be lost
-  if (before && !takes(before)) return tell(`Nothing was saved: Artifacts has a view ${its} already, of other things. Take another name.`)
-  if (!await change('save', { name, ...props.viewNow() }, `Saved the view ${name}${before ? ' again' : ''}`)) return
-  await done()
-  await now()
+  if (before && !takes(before)) {
+    tell(`Nothing was saved: Artifacts has a view ${its} already, of other things. Take another name.`)
+    return false
+  }
+  if (!await change('save', { name, ...props.viewNow() }, `Saved the view ${name}${before ? ' again' : ''}`, refused)) return false
+  void now()
+  return true
 }
 async function remove(view: View): Promise<void> {
   if (!await change('delete', { name: view.name }, `Deleted the view ${view.name}`)) return
@@ -83,12 +86,12 @@ const deleted = (view: View) => alone(() => remove(view))
   <div class="row tight" role="group" aria-label="Views">
     <span class="muted small">Views</span>
     <KeyButton v-for="{ view, artifacts } in ready" :key="view.name" class="ready" alike look="chip" :current="shows(view)" @press="emit('pick', view)">
-      {{ view.name }} <span v-if="artifacts !== null" class="count">{{ artifacts }}</span>
+      {{ view.name }} <span v-if="artifacts !== null" class="count">{{ number(artifacts) }}</span>
     </KeyButton>
     <KeyButton v-for="view in views" :key="view.name" alike look="chip" :current="view === open" :data-del="deletes && view === open || undefined" @press="emit('pick', view)">
       <span class="chip-name">{{ visible(view.name) }}</span> <span v-if="view.pinned" class="hidden">pinned</span> <span class="count">{{ view.artifacts ?? '?' }}</span>
     </KeyButton>
-    <NameForm v-if="naming" label="The view’s name" does="Save view" @save="(name) => alone(() => saveNow(name))" @cancel="done" />
+    <NameForm v-if="naming" :level="level" form="artifacts.views" called="a view’s name" label="The view’s name" does="Save view" :save="saveNow" @cancel="done" />
     <KeyButton v-else ref="saveButton" act="saveView" look="chip" :unavailable="notActive(level) ?? whyNot" @press="naming = true"><ShapeIcon shape="plus" />Save current view</KeyButton>
     <span v-if="open && !naming" class="row tight" :data-del="!!deletes || undefined">
       <KeyButton act="pin" look="chip" :unavailable="making" @press="pinned(open)">{{ open.pinned ? 'Unpin' : 'Pin' }} {{ visible(open.name) }}</KeyButton>

@@ -8819,7 +8819,7 @@ whatever ends it.
 - **A folder for backups that is not there** (its drive was taken out) is told by `list` and
   `prune` (`BACKUPS_NOT_THERE`), as an empty list would say that there are none. The first backup
   makes the folder, so the doctor misses it only when its drive is gone or run history has a backup
-  of the level. The default folder, which nobody chose, is told by none of them.
+  of the level, and until then the others say that the first backup makes it *(2026-12-29, ticket 99)*. The default folder, which nobody chose, is told by none of them.
 - **Doctor asks for a backup** *(ticket 130)*: `BACKUP_OLD`, one finding a level however many backups are
   old, personal's too.
   - *(call)* What counts is a backup that would bring this level back: whole by its manifest, made by
@@ -9233,7 +9233,17 @@ criteria come from this text and its mockup.
   form, in the page's memory only *(call, ticket 101)*. A run that ended well drops it. What is typed
   hidden is never kept. On a query's page the values stay after a run too, and all but the values comes
   back with the query after a reload *(ticket 120)*. The forms of a task and of an initiative are drafts
-  on the server *(ticket 119)*.
+  on the server *(ticket 119)*. Every other form keeps to the same *(2026-12-29, ticket 99)*: what was typed is
+  there when it is opened again for the same thing, the browser asks before a reload loses it, and a notice
+  says that it is kept, with **Discard**. A secret and a passphrase go when the form closes, and the form says so.
+  A form that changes something shows beside a field what another page or a terminal gave it since.
+- **The next one begins while the last is being saved** *(2026-12-29, ticket 99)*, in quick capture and in every form
+  that closes once its call has ended: the key that opened it, or the first change of what it says, whatever made
+  it, empties it for the next one. Each is sent once, in their order. When one is refused, it and what is typed by
+  then are both there. The text of one thing, as a title, has no next one: what is typed goes on in it.
+- **Who typed over another's change is told** *(2026-12-29, ticket 99)*: the title, the day and what is waited for of a
+  task, a file's source and a profile's settings are saved over what a terminal gave them meanwhile, and the notice says
+  what that was. The profile's question before it is saved says so too.
 - **What is typed into a field of a page is kept** when the field is left, or the page *(call, ticket
   57)*: a due date, what a task waits for. A value that is refused stays in its field, with why.
 - **Quick capture** is Ctrl+Shift+Space anywhere in the console *(owner)*.
@@ -11700,12 +11710,14 @@ starts that time again *(owner, ticket 56)*.
     box begins with it the next time and says so. "Make a task" has a draft of its own for each thing,
     so no thought is mixed into it. Files are in the page's memory alone, so the browser asks before a
     tab that has some is closed. After an Undo the text is in the box again. It is not kept as a line
-    that is typed and not sent yet, in the page's memory: that is gone with a reload or a closed tab.
+    that is typed and not sent yet, in the page's memory: that is gone with a reload or a closed tab, which
+    the browser asks about first *(2026-12-29, ticket 99)*.
     The box opens before the server says what was left in it, so every letter is in it; when another
     text was left there, both show. After it closes, typing goes on where the cursor was.
   - **While it is saved** the box shows it, not to be changed, and closes once it is there; Esc closes it
     before, and it goes on. With "Keep it open" it leaves the box at once, so that the next thought can
-    be typed. Until toft has said that it is captured, what was sent is a draft of its own; they go one
+    be typed; without it the key of quick capture or the next letter does the same *(2026-12-29, ticket 99)*. Until toft
+    has said that it is captured, what was sent is a draft of its own; they go one
     after the other. One that got no answer is sent again by the same word (`once`) and is there once.
     One that is refused comes back into the box, or stands below it while something else is typed.
     After Ctrl+Enter a second one does nothing to the page under the box until the keys were let go and

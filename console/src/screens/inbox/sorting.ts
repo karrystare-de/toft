@@ -1,6 +1,9 @@
 // What the Inbox (screen 2) files a capture as: what the server suggests for it, until its reader
 // picks something else; and what is said of it.
-import { visible } from '../../text'
+import { computed, onBeforeUnmount, shallowReactive } from 'vue'
+import { notice, tell } from '../../notices'
+import { many, visible } from '../../text'
+import { askBeforeLosing } from '../../unsaved'
 import type { Capture, Sorted } from './shapes'
 
 export const AT_ONCE = 100 // captures that one change takes: the server's own limit
@@ -27,6 +30,21 @@ export const pickOf = (one: Capture): Pick => ({
 })
 export const FOR_MANY: Pick = { as: SUGGESTED, initiative: null, about: null }
 
+/** What was picked for each capture of a level, until it is filed: also while its reader is at another, or on
+ * another page. It is in this page's memory alone, so the browser asks before it goes with words in it. */
+const picked = shallowReactive(new Map<string, Map<string, Pick>>())
+const hasWords = ({ title, due, tags }: Pick) => title !== undefined || due !== undefined || tags !== undefined
+askBeforeLosing(() => [...picked.values()].some((all) => [...all.values()].some(hasWords)))
+export function usePicks(level: string) {
+  const its = () => picked.get(level) ?? new Map<string, Pick>()
+  onBeforeUnmount(() => {
+    if (notice.value?.failed || ![...its().values()].some(hasWords)) return
+    tell('What you typed in the Inbox is kept, and not filed. It is there when you come back.', { act: { label: 'Discard', run: () => { picked.delete(level) } } })
+  })
+  return computed({ get: its, set: (all) => { picked.set(level, all) } })
+}
+/** For a test: a page that starts anew has none. */
+export const forgetPicks = (): void => picked.clear()
 /** What a pick asks of `inbox.sort`. */
 export function asked({ as, initiative, about, title, due, tags }: Pick): Record<string, unknown> {
   return {
@@ -43,7 +61,6 @@ const PLACES: Record<string, string> = { task: 'Tasks', file: 'the Library' }
 export const placeOf = (kind: string): string => PLACES[kind] ?? 'the knowledge base'
 const AN = /^[aeiou]/i
 export const a = (kind: string): string => (kind.endsWith('s') ? kind : `${AN.test(kind) ? 'an' : 'a'} ${kind}`)
-export const many = (count: number, what: string): string => `${count.toLocaleString('en')} ${what}${count === 1 ? '' : 's'}`
 
 const SHORT = 60 // characters of a title in a notice
 const shortly = (name: string) => visible(name.length > SHORT ? `${name.slice(0, SHORT - 2).trimEnd()}…` : name)

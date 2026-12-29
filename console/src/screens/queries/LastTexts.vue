@@ -45,7 +45,7 @@ const line = (sql: string) => visible(sql.slice(0, 500).replace(/\s+/g, ' ').tri
       <span class="muted small">Enter puts one at the end of the box. <RouterLink :to="asItIs(pageIn(level, 'runs'))">Runs and jobs</RouterLink> has the rest.</span>
     </div>
     <div class="scroll">
-      <table class="ran-texts">
+      <table class="ran-texts" aria-label="Texts that ran">
         <thead><tr><th scope="col">Text</th><th scope="col">Ran on</th><th scope="col">When</th><th scope="col">How it ended</th></tr></thead>
         <tbody>
           <tr v-for="text in texts" :key="text.run_id" :data-row="text.run_id">
