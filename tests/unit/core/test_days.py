@@ -9,11 +9,14 @@ import pytest
 from toft.core.days import (
     DATE_WORDS,
     MONTHS,
+    Dated,
     almost_date_word,
+    as_own_text,
     begins,
     date_word,
     date_words,
     day_at_end,
+    day_given,
     day_of_word,
     day_text,
     monday,
@@ -294,3 +297,28 @@ def test_a_day_that_windows_knows_no_zone_of_begins_too(year):
     at = begins(date(year, 1, 1))
     assert at.utcoffset() is not None and at.date() == date(year, 1, 1)
     assert at < begins(date(1970, 1, 3))
+
+
+@pytest.mark.parametrize("value", [None, 7, 1.5, True, "", "2026-12-24", "bob@acme", "EU"])
+def test_a_value_that_is_no_word_is_itself_and_needs_no_mark_to_be(value):
+    assert day_given("x", value, MONDAY, who="the bind `x`") == (value, None)
+    assert as_own_text(value) == value
+
+
+def test_a_word_given_is_its_day_and_two_ats_are_a_text():
+    given = day_given("x", " @Yesterday", MONDAY, who="the bind `x`")
+    assert given == ("2026-12-20", Dated("x", "@yesterday", "2026-12-20"))
+    assert day_given("x", "@@today", MONDAY, who="the bind `x`") == ("@today", None)
+
+
+@pytest.mark.parametrize("text", ["@today", "@@today", "@bob", "  @", "@", "@today+1", "@@@"])
+def test_a_text_with_an_at_can_be_given_as_itself(text):
+    assert day_given("x", as_own_text(text), MONDAY, who="the bind `x`") == (text, None)
+
+
+def test_a_text_with_an_at_that_is_no_word_is_refused_with_the_nearest_first():
+    with pytest.raises(HandlerError) as e:
+        day_given("x", "@last-moth", MONDAY, who="the bind `x`")
+    assert e.value.code == "INVALID_PARAMS" and "the bind `x` takes a date word" in e.value.message
+    assert "moth" not in e.value.message + e.value.hint and "@@name" in e.value.hint
+    assert e.value.hint.startswith("The date words are @last-month ")

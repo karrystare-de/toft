@@ -2,14 +2,21 @@
 end of a line, and how toft writes one; and a date word (`@yesterday`), which stands for another
 day each day, for what runs again and again. Which day today is belongs to whoever asks: it is the
 owner's own, at their computer, never UTC's, so nothing here reads a clock. When a day began there
-is known here (`begins`)."""
+is known here (`begins`).
+
+**A value that may be a date word** is read by `day_given`: a pipeline's variable or bind of which
+nobody knows what it is, a bind of a query. A word is the day it is, a text that begins with @ and
+is no word is refused, as it is most likely a slip of one, and `@@bob` is the text `@bob`."""
 
 from __future__ import annotations
 
 import calendar
 import difflib
 import re
+from collections.abc import Container
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
+from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -22,9 +29,12 @@ JUST_WENT = timedelta(days=60)  # a day typed without its year that is longer ag
 HALF_A_YEAR = timedelta(days=183)  # of 366: the nearest one of a date is never farther away
 _TYPED_MAX = 40  # no day takes more to type
 DAY_HINT = "Write it as 24 Dec, 2026-12-24, fri, tomorrow or next week."
-_NOT_HERE = f"The words with an @ are for a pipeline, whose runs work them out anew. {DAY_HINT}"
+_NOT_HERE = (
+    f"The words with an @ are for a pipeline and a query, whose runs work them out anew. {DAY_HINT}"
+)
 
 _ISO = re.compile(r"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})")
+_WHOLE_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _TYPED = re.compile(r"(?:([a-z]{3,}) )?([0-9]{1,2}) ([a-z]{3,})(?: ([0-9]{4}))?")
 _NEXT_WEEK = "next week"
 _WORDS_MAX = 4  # of a day: `fri 24 Dec 2027`
@@ -44,6 +54,8 @@ TODAY = DATE_WORDS[0]
 _STEMS = ("@today", "@yesterday", "@month", "@last-month")
 _AGO = re.compile(r"@today-([0-9]{1,6})")
 _WORD_MAX = 30  # no date word takes more to type, blanks and all
+_OWN_AT = re.compile(r"(\s*)@(?=@)")
+IT_SELF = "For that very text, write it with one more @ before it, as in @@name."
 _DASHES = re.compile(r"\s*[-\u2010-\u2015\u2212]\s*")  # an editor or a page makes one of a minus
 
 
@@ -215,6 +227,119 @@ def day_of_word(word: str, today: date) -> date | None:
     return today - back if today - earliest >= back else None
 
 
+@dataclass(frozen=True, order=True)
+class Dated:
+    """A date word of a run, and its day there: of the variable or the bind `name`, or, as
+    `{date}`, of the file that the step `name` reads."""
+
+    name: str
+    word: str
+    day: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {"name": self.name, "word": self.word, "day": self.day}
+
+
+# `dates` in a run's report, a list of `Dated`: its columns (`Handler.tables`), and what in it is a
+# name and no value (`Handler.result_names`)
+DATES = {"name": str, "word": str, "day": str}
+DATE_NAMES = ("report.dates.*.name", "report.dates.*.word")
+
+
+def dated(name: str, word: str, today: date, who: str, code: str) -> Dated:
+    """The day that `word`, one of `date_word`'s, is for `name` when `today` is the day; refused
+    with `code` when there is none, as one of `who`."""
+    day = day_of_word(word, today)
+    if day is None:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            code,
+            f"the date word of {who} goes back to before {YEARS.start}",
+            "Give fewer days, as in @today-7, or the day itself, such as 2026-12-24.",
+        )
+    return Dated(name, word, day.isoformat())
+
+
+def day_given(
+    name: str,
+    value: Any,
+    today: date,
+    *,
+    who: str,
+    code: str = "INVALID_PARAMS",
+    names: Container[str] = (),
+) -> tuple[Any, Dated | None]:
+    """`value`, given for `name`, of which nobody knows whether it is a day: the day of the date
+    word it is, with what became of it, or else itself, without the @ that says that it is a text
+    (`own_text`). Another text with an @ is refused, with the words there are (`no_word`). `who` is
+    what a refusal calls it: "the bind `first`"."""
+    if not isinstance(value, str) or not value.lstrip().startswith("@"):
+        return value, None
+    if (word := date_word(value)) is not None:
+        found = dated(name, word, today, who, code)
+        return found.day, found
+    if says_text(value):
+        return own_text(value), None
+    raise no_word(value, f"{who} takes a date word", code, names, unsure=True)
+
+
+def says_text(value: Any) -> bool:
+    """Whether `value` is a text that says so, with one @ more than it has: `@@today`."""
+    return isinstance(value, str) and _OWN_AT.match(value) is not None
+
+
+def own_text(value: str) -> str:
+    """The text that `value` is, without the @ that says so."""
+    return _OWN_AT.sub(r"\1", value, count=1)
+
+
+def as_own_text(value: Any) -> Any:
+    """`value`, which is what it says already, for a call that would read a date word in it: a text
+    that begins with @ has one more."""
+    is_like_one = isinstance(value, str) and value.lstrip().startswith("@")
+    return value.replace("@", "@@", 1) if is_like_one else value
+
+
+def no_word(
+    given: str, takes: str, code: str, names: Container[str], *, unsure: bool
+) -> HandlerError:
+    """The refusal of a text with an @ that is no date word, with the ones there are: the nearest
+    first. It never says what was given, but for a word of toft's own for a name (`names`).
+    `takes`: what goes there. `unsure`: it may be a text."""
+    hint = f"The date words are {date_words(given)}; or give the day itself, such as 2026-12-24."
+    if unsure:
+        hint += f" {IT_SELF}"
+    if (word := given.strip().lower()) in names:
+        return wrong_word(word, takes, hint)
+    message = f"{takes}, and was given a text with an @ that is no date word"
+    return HandlerError(ErrorCategory.INVALID_INPUT, code, message, hint)
+
+
+def run_day(today: str | None) -> date:
+    """The day of a run, of its param `today` (a field's `day_words`)."""
+    assert today is not None  # the Dispatcher gives each call its day
+    return date.fromisoformat(today)
+
+
+def refuse_today(today: str | None) -> None:
+    """Refuse a `today`, the day of a run, that is no day."""
+    if today is None or date_word(today) == TODAY:
+        return
+    if _WHOLE_DAY.fullmatch(today):
+        try:
+            if date.fromisoformat(today).year in YEARS:
+                return
+        except ValueError:  # 2026-02-30
+            pass
+    raise HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "INVALID_PARAMS",
+        "`today` is no day",
+        "Write it as 2026-12-24. Leave it out for the day this computer has as the run is called.",
+        param="today",
+    )
+
+
 def wrong_word(word: str, takes: str, hint: str) -> HandlerError:
     """The refusal of a word of toft's that begins with @ in the place of the other kind: a date
     word stands for a day, `@last` and `@last-run` for a name. `takes` says what goes there."""
@@ -239,6 +364,18 @@ def date_words(near: str = "") -> str:
     like = near.lower()[:_WORD_MAX]
     alike = {word: difflib.SequenceMatcher(None, like, word).ratio() for word in DATE_WORDS}
     return ", ".join(_WORDS_SAID[word] for word in sorted(DATE_WORDS, key=lambda w: -alike[w]))
+
+
+# what the help of a query's binds says of the words in them, and that of the day they count from
+BIND_WORDS_HELP = (
+    "A day may be a date word, in quotes (a bare @ is PowerShell's): 'first=@last-month'. There "
+    f"are {date_words()}. A text that begins with @ takes one more: '@@bob'. Run history, logs and "
+    "errors never keep a value; of a date word they keep the word and its day."
+)
+TODAY_HELP = (
+    "The day that @today is, and that the other date words count from: 2026-12-24, for a day that "
+    "was missed (default: this computer's, as the call is made)."
+)
 
 
 def _one_off(text: str, word: str) -> bool:

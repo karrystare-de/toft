@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from toft.core.days import BIND_WORDS_HELP, TODAY_HELP, refuse_today
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_row_name
 from toft.core.params import Params
@@ -354,10 +355,11 @@ class FetchParams(Params):
         default_factory=dict,
         metadata={
             "help": "A value for each bind the SQL declares, by name, e.g. region=EU: text, "
-            "numbers, true/false or null. They reach only the database: run history, logs and "
-            "errors never keep them."
+            f"numbers, true/false or null. {BIND_WORDS_HELP}",
+            "day_words": "today",
         },
     )
+    today: str | None = field(default=None, metadata={"help": TODAY_HELP})
     rev: int | None = _rev()
     id: str | None = field(
         default=None,
@@ -367,6 +369,9 @@ class FetchParams(Params):
             "revision_of": "name",
         },
     )
+
+    def __post_init__(self) -> None:
+        refuse_today(self.today)
 
 
 def _fetch_params(verb: type[FetchOne] | type[FetchMany] | type[FetchAll]) -> type[FetchParams]:

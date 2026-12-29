@@ -218,7 +218,17 @@ def render(
         print(plain(report, shape))
     if value is not None:
         print(("\n" if preview else "") + table_text(value))
+        if days := _days(report):  # the table alone goes to stdout, and it may have no rows
+            print("\n".join(days), file=sys.stderr)
     return issues(result)
+
+
+def _days(report: Mapping[str, Any]) -> list[str]:
+    """What each date word of a fetch's binds became, a line each: its report shows nowhere else."""
+    dates = report.get("dates")
+    if not isinstance(dates, list) or not is_records(dates):
+        return []
+    return [f"{cell(d.get('name'))}: {cell(d.get('word'))} is {cell(d.get('day'))}" for d in dates]
 
 
 def issues(result: ExecutionResult) -> int:

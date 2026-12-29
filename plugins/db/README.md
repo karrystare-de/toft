@@ -106,7 +106,11 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   SQLite, `%(region)s` on PostgreSQL. Each is text, a number, true/false or null; pass a
   date as text and convert it in the query (`TO_DATE(:day, 'YYYY-MM-DD')`,
   `CAST(%(day)s AS date)`). A bound value reaches the database only: run history keeps
-  the bind's name, never its value.
+  the bind's name, never its value. A day may be a date word, in quotes: `--binds
+  'first=@last-month'` is the first of last month, as text (`2026-11-01`). `@today`, `@yesterday`,
+  `@today-7` and `@month` are the others, and `--today` is another day for them to count from. The
+  report says which day each became (`dates`), and run history keeps the word. A text that begins
+  with `@` takes one more: `@@bob`.
 - **A query only reads.** `sql` is one SELECT (or `WITH ... SELECT`; VALUES and TABLE on
   PostgreSQL). Main refuses anything else as `READ_ONLY_SQL` before a runtime starts, and
   so it does PL/SQL declared in the query (Oracle's `WITH FUNCTION`, at any depth, and the

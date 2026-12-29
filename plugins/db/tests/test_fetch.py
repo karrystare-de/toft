@@ -72,6 +72,20 @@ def orders_db(app_db) -> Path:
 # -- fetch_all -------------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("server", ["erp", "shop"])
+def test_a_server_is_asked_with_the_day_of_a_date_word(s, request, server):
+    """And `@@bob` as the text `@bob`: what the driver binds."""
+    profile = request.getfixturevalue(server)
+    fake = request.getfixturevalue({"erp": "oracle", "shop": "postgres"}[server])
+    sql = ORA_ORDERS if server == "erp" else PG_ORDERS
+    fake.queries[sql] = ora_orders(2) if server == "erp" else pg_orders(2)
+    fetch = {"profile": profile, "sql": sql, "today": "2026-12-29"}
+    done = ok(s.dispatch("db.fetch_all", binds={"region": "@last-month"}, **fetch))
+    assert done.report["dates"] == [{"name": "region", "word": "@last-month", "day": "2026-11-01"}]
+    ok(s.dispatch("db.fetch_all", binds={"region": "@@bob"}, **{**fetch, "today": None}))
+    assert [ran.binds for ran in fake.ran] == [{"region": "2026-11-01"}, {"region": "@bob"}]
+
+
 def test_fetch_all_on_oracle_reads_arraysize_rows_at_a_time_as_decimals(s, erp, oracle):
     oracle.queries[ORA_ORDERS] = ora_orders(25)
     before = scope_files()
@@ -507,6 +521,7 @@ def test_sqlite_runs_one_statement_that_only_reads(s, local, orders_db, sql):
         ({"when": "2026-12-22", "at": object()}, "bind `at`", None),
         ({"region": "EU", "Tr0ub4dor&3 x": 1}, "bind 2", "Tr0ub4dor"),  # a value, maybe
         ({"ghp_abcdefghijklmnopqrstuvwxyz0123456789": [1]}, "bind 1", "ghp_"),  # a token's shape
+        ({"ghp_abcdefghijklmnopqrstuvwxyz0123456789": "@x"}, "bind 1", "ghp_"),
     ],
 )
 def test_binds_that_are_no_json_values_or_names_are_invalid_params(s, erp, binds, said, kept_out):

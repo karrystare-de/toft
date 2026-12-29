@@ -203,8 +203,8 @@ OpenedBy = Literal["notebook", "script", "cli", "console"]
 class Opener:
     """What opened the session a Dispatcher runs for, as its runs keep it: `notebook` is the
     notebook's file name (never the folders above it), for a notebook's. `typed`: a person asks for
-    each call and reads its answer at once, in a terminal or on a page. A command that Task
-    Scheduler or cron runs is none."""
+    each call and reads its answer at once, in a terminal or on a page. A command that the
+    computer runs by itself at a time is none."""
 
     kind: OpenedBy
     notebook: str | None = None

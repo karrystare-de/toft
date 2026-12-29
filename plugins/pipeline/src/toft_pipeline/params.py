@@ -7,10 +7,9 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from toft.core.classification import Classification
-from toft.core.days import date_words
+from toft.core.days import date_words, refuse_today
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft_pipeline.dates import refuse_today
 from toft_pipeline.saved import SHOWN_REVISIONS
 
 # the `complete` types: a pipeline's name, and, of the one named before it, a revision's number

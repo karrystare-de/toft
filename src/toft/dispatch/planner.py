@@ -80,7 +80,7 @@ from toft.dispatch import downloads, files
 from toft.dispatch.connectors import platform_owner
 from toft.dispatch.executor import no_executor
 from toft.dispatch.fetch import LAKE_WRITE, FetchHandler, LakeTarget, lake_write_params
-from toft.dispatch.handler import Handler, HandlerContext
+from toft.dispatch.handler import Handler, HandlerContext, day_unused
 from toft.dispatch.values import temp_scope
 from toft.dispatch.wire import fields_from_json, fields_to_json, to_json
 
@@ -714,14 +714,7 @@ class Planner:
         that only explains says nothing, nor does a child's."""
         if self._notes is None or len(self._state.chain) != 1 or self._context.drop_day(param):
             return
-        self._notes.append(
-            Issue(
-                "DAY_NOT_USED",
-                f"`{param}` changed nothing: no value of this call is a date word",
-                f"Leave `{param}` out, or give a value that is a date as a date word, such as "
-                "@yesterday, which is worked out from that day.",
-            )
-        )
+        self._notes.append(day_unused(param))
 
     def mark_names(self, *names: str) -> None:
         """What `HandlerContext.mark_names` says of a file's name, before the plan asks or refuses

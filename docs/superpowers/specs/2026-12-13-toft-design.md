@@ -2136,7 +2136,7 @@ after it.
   and an `unrecorded` field (a batch's names) is kept as how many it holds. A bind that is a
   constant of a saved document is no secret: a handler says so (`mark_open`), and only the
   param itself stays dropped *(call, ticket 103 review)*. A date word (`@yesterday`) in a pipeline's
-  `vars` is no secret either: history keeps the word as it was typed, and in `today` the day it counts
+  `vars`, or in a query's `binds` *(2026-12-29, ticket 99)*, is no secret either: history keeps the word as it was typed, and in `today` the day it counts
   from. A call has one time, and that day is put in before the first event, so a run that is refused for
   its values has it too *(call, ticket 128)*. A value a call gives only to a child it
   plans is a secret of the call as well, in main, in a job's record and in the runtime.
@@ -6658,6 +6658,13 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   holds one: after `IDENTIFIED BY` or `PASSWORD` with no statement before it, and as
   `user/password@host` or `password=...` in a string.
   It does not screen for one SELECT: db does at each run, and only its answer counts.
+- **A bind takes a date word** *(2026-12-29, ticket 99)*, as a pipeline's value does: `@last-month` in
+  `query.fetch_*`, `db.fetch_*` and `db.download`, so also in a preset of one, which is the report of each
+  month. Until then such a query gave no rows and said nothing. Core has the one reading of a value that may
+  be a word (`toft.core.days.day_given`), which a pipeline goes by where nobody knows what a value is: a
+  text with an `@` that is no word is refused, with the words there are, and `@@bob` is the text `@bob`. The
+  report says which day each became (`dates`), a terminal on stderr beside the table; run history keeps the
+  words and the day they count from (`today`), and no other value.
 - **Binds** are what the SQL declares as its engine reads it (`toft.core.sql_text`, which db's
   screen reads with too): outside strings, comments and quoted names, `:name` on Oracle (in
   any case) and SQLite, `%(name)s` on PostgreSQL.

@@ -52,7 +52,7 @@ meanwhile. A job's run goes on after its call, and keeps nothing open.
 | `preset` | The id of the preset whose call it is (`runs preset_run`): `runs presets` says from it when each last ran. Empty for any other run, and for one older than this was kept. |
 | `session_id` | The session's token (a notebook's or a script's), or the CLI command's own id. |
 | `opened_by`, `notebook` | What opened that session: `notebook`, `script`, `cli` or `console`; and a notebook's file name, never its folder. Empty for a run older than this was kept. |
-| `typed` | Whether a person asked for it and could read its answer at once: 1 for a page's call, and for a command whose errors go to a terminal that somebody sees; 0 for a script's, a notebook's, and a command that Task Scheduler, cron or a program runs. It says how the command was started, nothing of who did. Empty for a run older than this was kept. Only `runs.failures` reads it. |
+| `typed` | Whether a person asked for it and could read its answer at once: 1 for a page's call, and for a command whose errors go to a terminal that somebody sees; 0 for a script's, a notebook's, and a command that Task Scheduler or a program runs. It says how the command was started, nothing of who did. Empty for a run older than this was kept. Only `runs.failures` reads it. |
 | `runtime` | The runtime it ran in; empty for a run in main. `runs show` and `runs list --wide` give it as `runs_in`, with `main` for main. |
 | `status` | `running`, `success`, `partial`, `failed` or `cancelled` (Ctrl-C or SIGTERM stopped it, or `toft runs cancel`). A run still `running` whose process has ended, or whose session was finished (see the sessions README), shows as `interrupted`; a job's run is its worker's, and runs while the worker does, its kernel gone or not. A command (`toft ...`) that is killed has no session to end its run later: the run shows as `interrupted` from then on, with no end, duration or result, unless its job had started, which the next session finishes, or until `toft runs doctor --repair` gives it an end and a result. A run that a backup caught running is ended as `interrupted` when that backup is restored: how it ended is in the level as it was before (`toft backup list`). |
 | `started_at`, `finished_at` | When it started and ended, in UTC. A run inside a runtime keeps the runtime's times, held within its parent run's. |
@@ -103,7 +103,7 @@ names each one and says why. Nothing is guessed, and nothing runs without it:
 
 | Asked for | Why |
 |---|---|
-| a secret field, bind values | Run history never keeps them, but for the date words in a pipeline's `vars`: those are given back. |
+| a secret field, bind values | Run history never keeps them, but for the date words in a pipeline's `vars` and a query's `binds`: those are given back. |
 | an `unrecorded` field, a field of which history keeps the names | Only its size, or its names, are kept. |
 | a text with `<redacted>` or `<connection string>` in it (a SQL text with a token, say) | It was changed as it was kept: run as it stands, it would be another statement. |
 | a relative path (`--outside data.csv`) | The folder it was taken from is not kept. |
@@ -151,7 +151,7 @@ operation's. In Python, a param of the call with the name of one of these goes i
 
 - **It keeps what run history keeps**, so it holds no secret and no bound value: `preset_save` says
   which params it did not save (`PRESET_ASKS`), and they are asked for each time it runs, as for a
-  re-run. A date word in a pipeline's `vars` is no such value: it is kept as the word, and worked out
+  re-run. A date word in a pipeline's `vars` or a query's `binds` is no such value: it is kept as the word, and worked out
   anew by each run. The day of one run is not (`PRESET_DAY` says so when you gave a `today`). Its name and
   description are shown to whoever lists it: one that holds a value of the call
   that history leaves out is refused (`SECRET_IN_TEXT`).

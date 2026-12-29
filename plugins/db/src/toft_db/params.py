@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
+from toft.core.days import BIND_WORDS_HELP, TODAY_HELP, refuse_today
 from toft.core.ids import new_id
 from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath
@@ -35,7 +36,7 @@ SQL_HELP = (
 )
 BINDS_HELP = (
     "The query's bind values by name, e.g. region=EU: text, numbers, true/false or null. "
-    "They reach only the database: run history, logs and errors never keep them."
+    f"{BIND_WORDS_HELP}"
 )
 
 
@@ -101,9 +102,15 @@ class SourceParams(Params):
 
     profile: str = field(metadata=PROFILE)
     sql: str = field(metadata={"help": SQL_HELP, "positional": True})
-    binds: Mapping[str, Any] = field(default_factory=dict, metadata={"help": BINDS_HELP})
+    binds: Mapping[str, Any] = field(
+        default_factory=dict, metadata={"help": BINDS_HELP, "day_words": "today"}
+    )
+    today: str | None = field(default=None, metadata={"help": TODAY_HELP})
     oracle: Mapping[str, Any] = _call_values("oracle", query=True)
     postgres: Mapping[str, Any] = _call_values("postgres", query=True)
+
+    def __post_init__(self) -> None:
+        refuse_today(self.today)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -159,6 +166,7 @@ class DownloadParams(SourceParams, DownloadInto):
     )
 
     def __post_init__(self) -> None:
+        super().__post_init__()
         # refused as the params parse: a plan has read the profile's secret before its hook runs
         if self.sql is None or self.to_name is None or self.format not in ROW_FORMATS:
             return
@@ -185,7 +193,9 @@ class FileParams(Params):
     object: str | None = field(default=None, metadata={"help": "As db.show's."})
     table: int | None = field(default=None, metadata={"help": "As db.load_columns's."})
     sql: str | None = field(default=None, metadata={"help": "As db.fetch_all's."})
-    binds: Mapping[str, Any] = field(default_factory=dict, metadata={"help": BINDS_HELP})
+    binds: Mapping[str, Any] = field(
+        default_factory=dict, metadata={"help": "As db.fetch_all's, each date word as its day."}
+    )
 
 
 # -- the names that are kept (toft_db.names) --------------------------------------------------

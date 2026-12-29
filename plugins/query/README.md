@@ -179,6 +179,12 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   each and no other, else `BIND_MISMATCH`, which names the binds, never a value. Values reach
   only the database: no result, error, run, log or file of toft holds one. A value written in
   the SQL itself is your text and is kept, with the query and in the history of each run.
+- **A bind takes a date word,** in quotes: `--binds 'first=@last-month' --binds 'next=@month'` is last
+  month, whenever it runs, and a preset keeps the words, so it is the report of each month. The words are
+  those of a pipeline: `@today`, `@yesterday`, `@today-7`, `@month` and `@last-month`. `--today 2026-12-20`
+  counts them from that day. The run says which day each became (`dates`; a terminal beside the table, on
+  stderr), and run history keeps the words and the day they count from. Another text that begins with `@` is
+  refused, with the words there are: write `@@bob` for `@bob`.
 - **Running one.** `fetch_one`, `fetch_many` and `fetch_all` take what db's do (`size`,
   `max_rows`, `to`, ...) and give what db's give: a query that is no single SELECT is
   `READ_ONLY_SQL`, the connection refuses writes, and the rows carry the profile's

@@ -293,6 +293,16 @@ class HandlerContext:
         return self.dispatcher.drop_day(self, param)
 
 
+def day_unused(param: str) -> Issue:
+    """The warning that `param`, the day a call was given for its date words, changed nothing."""
+    return Issue(
+        "DAY_NOT_USED",
+        f"`{param}` changed nothing: no value of this call is a date word",
+        f"Leave `{param}` out, or give a value that is a date as a date word, such as "
+        "@yesterday, which is worked out from that day.",
+    )
+
+
 class AtLevel:
     """Another level, as `HandlerContext.at_level` gives it."""
 
