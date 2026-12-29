@@ -3,10 +3,11 @@ old folder's path and don't start, so the next call that syncs makes the venv ag
 stands in for uv (`projects.spawn`), which writes a venv's `activate` as uv does; the real one's is
 `tests/integration/test_project_template.py`'s."""
 
+# the fixtures of the tests beside it, and tests that take them
+# ruff: noqa: F401, F811
+
 from __future__ import annotations
 
-import os
-import shlex
 import sys
 from pathlib import Path
 
@@ -15,7 +16,7 @@ import pytest
 from toft.storage import projects, rebuilding, template
 
 from .conftest import err, ok
-from .test_project_lifecycle import d, home, project, put  # noqa: F401
+from .test_project_lifecycle import d, home, project, put
 from .test_project_uv import PY, FakeUv, venv_python
 from .test_project_uv import sync as uv_sync
 
@@ -34,7 +35,7 @@ def made_at(root: Path, words: str = UVS, named: Path | None = None) -> Path:
 
 
 @pytest.fixture
-def fake(monkeypatch) -> FakeUv:  # noqa: F811
+def fake(monkeypatch) -> FakeUv:
     """uv, whose sync makes the venv where there is none."""
     recorder = FakeUv()
 
@@ -61,7 +62,7 @@ MOVES = {
 
 
 @pytest.mark.parametrize("how", MOVES)
-def test_a_project_that_toft_moved_gets_a_venv_for_its_new_folder(d, project, fake, how, capsys):  # noqa: F811
+def test_a_project_that_toft_moved_gets_a_venv_for_its_new_folder(d, project, fake, how, capsys):
     first = made_at(project)
     op, params, new = MOVES[how]
     ok(d.dispatch(op, **params))
@@ -77,7 +78,7 @@ def test_a_project_that_toft_moved_gets_a_venv_for_its_new_folder(d, project, fa
     assert keep.exists() and "toft: " not in capsys.readouterr().err  # once is enough
 
 
-def test_a_project_restored_under_another_name_gets_a_venv_for_it(d, project, fake):  # noqa: F811
+def test_a_project_restored_under_another_name_gets_a_venv_for_it(d, project, fake):
     first = made_at(project)
     gone = ok(d.dispatch("storage.trash", scope="p"))
     ok(d.dispatch("storage.restore", trash_id=gone["trash_id"], as_="q"))
@@ -98,7 +99,7 @@ def test_a_project_restored_under_another_name_gets_a_venv_for_it(d, project, fa
     ],
     ids=lambda call: call[0],
 )
-def test_whatever_syncs_makes_it_again(d, project, fake, call):  # noqa: F811
+def test_whatever_syncs_makes_it_again(d, project, fake, call):
     made_at(project, named=project.parent / "elsewhere/.venv")
     op, params = call
     ok(d.dispatch(op, scope="p", **params))
@@ -106,7 +107,7 @@ def test_whatever_syncs_makes_it_again(d, project, fake, call):  # noqa: F811
 
 
 @pytest.mark.parametrize("words", [UVS, PYTHONS], ids=["uv", "python -m venv"])
-def test_a_venv_that_stands_where_it_was_made_stays(d, project, fake, words, capsys):  # noqa: F811
+def test_a_venv_that_stands_where_it_was_made_stays(d, project, fake, words, capsys):
     keep = made_at(project, words)
     ok(d.dispatch("storage.sync", scope="p"))
     assert keep.exists() and fake.argvs == uv_sync(project)
@@ -114,13 +115,13 @@ def test_a_venv_that_stands_where_it_was_made_stays(d, project, fake, words, cap
 
 
 @pytest.mark.parametrize("words", [UVS, PYTHONS], ids=["uv", "python -m venv"])
-def test_a_folder_with_a_quote_and_a_letter_beyond_ascii_is_read(d, project, fake, words):  # noqa: F811
+def test_a_folder_with_a_quote_and_a_letter_beyond_ascii_is_read(d, project, fake, words):
     made_at(project, words, named=project.parent / "an 'odd' ü/.venv")
     ok(d.dispatch("storage.sync", scope="p"))
     assert not (project / ".venv/first.txt").exists()
 
 
-def test_a_folder_named_another_way_is_the_same(d, project, fake, link, tmp_path):  # noqa: F811
+def test_a_folder_named_another_way_is_the_same(d, project, fake, link, tmp_path):
     """TOFT_HOME reached through a link, a drive letter in small letters: its programs start."""
     link(tmp_path / "by-link", project)
     keep = made_at(project, named=tmp_path / "by-link/.venv")
@@ -141,7 +142,7 @@ UNTOLD = {
 
 
 @pytest.mark.parametrize("words", UNTOLD.values(), ids=UNTOLD)
-def test_a_venv_that_does_not_say_its_folder_stays(d, project, fake, words):  # noqa: F811
+def test_a_venv_that_does_not_say_its_folder_stays(d, project, fake, words):
     keep = made_at(project)
     activate = project / ".venv" / ACTIVATE
     activate.unlink()
@@ -151,7 +152,7 @@ def test_a_venv_that_does_not_say_its_folder_stays(d, project, fake, words):  # 
     assert keep.exists()
 
 
-def test_without_a_network_the_old_venv_goes_on_and_the_run_says_why(d, project, fake, capsys):  # noqa: F811
+def test_without_a_network_the_old_venv_goes_on_and_the_run_says_why(d, project, fake, capsys):
     keep = made_at(project, named=project.parent / "elsewhere/.venv")
     makes = fake.does["sync"]
 
@@ -168,9 +169,13 @@ def test_without_a_network_the_old_venv_goes_on_and_the_run_says_why(d, project,
     assert "toft storage sync p" in said
 
 
-def test_a_program_that_holds_the_old_venv_does_not_stop_a_task(
-    d, project, fake, capsys, monkeypatch
-):  # noqa: F811, E501
+def test_a_program_that_holds_the_old_venv_stops_no_task(
+    d,
+    project,
+    fake,
+    capsys,
+    monkeypatch,
+):
     keep = made_at(project, named=project.parent / "elsewhere/.venv")
 
     def held(one, to) -> None:
@@ -181,7 +186,7 @@ def test_a_program_that_holds_the_old_venv_does_not_stop_a_task(
     assert keep.exists() and "could not be made again (RESET_BLOCKED" in capsys.readouterr().err
 
 
-def test_ctrl_c_while_it_is_made_again_brings_the_old_one_back(d, project, fake, capsys):  # noqa: F811
+def test_ctrl_c_while_it_is_made_again_brings_the_old_one_back(d, project, fake, capsys):
     keep = made_at(project, named=project.parent / "elsewhere/.venv")
 
     def ends(call) -> None:
@@ -193,7 +198,7 @@ def test_ctrl_c_while_it_is_made_again_brings_the_old_one_back(d, project, fake,
     assert keep.exists() and "reset" not in capsys.readouterr().err
 
 
-def test_a_second_call_while_it_is_made_again_says_so(d, project, fake):  # noqa: F811
+def test_a_second_call_while_it_is_made_again_says_so(d, project, fake):
     made_at(project, named=project.parent / "elsewhere/.venv")
     said, asked = [], []
 
@@ -206,7 +211,3 @@ def test_a_second_call_while_it_is_made_again_says_so(d, project, fake):  # noqa
     ok(d.dispatch("storage.test", scope="p"))
     e = err(said[0], "RESET_RUNNING")
     assert "venv" in e.message and "run this again" in e.hint
-
-
-def test_the_quoting_is_a_shells() -> None:
-    assert shlex.split("'a'\"'\"'b'") == ["a'b"] and os.sep  # what `made_at` writes, as sh reads it

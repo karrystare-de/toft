@@ -158,12 +158,16 @@ class FakeUv:
         self.network: str | None = None  # what an online pip compile says: no index reached
         self.locked: list[str] | None = None  # the wheels a runtime's lock names (None: all)
         self.hooks: dict[str, Callable[[Call], None]] = {}
+        self.says = "uv 0.13.0 (4ecd0eff2 2026-10-09 x86_64-pc-windows-msvc)"  # its --version
 
     def __call__(
         self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None, show=None
     ) -> int:
         if self.real is not None and str(argv[0]) != self.exe:
             return self.real(argv, cwd=cwd, env=env, hide=hide, tail=tail, stdout=stdout)
+        if list(argv[1:]) == ["--version"]:  # asked before the calls that the tests look at
+            stdout.write(self.says.encode())
+            return 0
         keeps = waits_for.keywords["keeps"] if waits_for else None  # `HandlerContext.waits_for`
         call = Call([str(a) for a in argv[1:]], Path(cwd), dict(env), tuple(hide), keeps)
         self.calls.append(call)
@@ -178,6 +182,10 @@ class FakeUv:
             if tail is not None:
                 tail.append(line)
         return code
+
+    def exe_changed(self) -> None:
+        """Another uv is there: toft asks it its version."""
+        Path(self.exe).write_bytes(Path(self.exe).read_bytes() + b"x")
 
     def cmds(self) -> list[str]:
         return [c.cmd for c in self.calls]
@@ -1136,8 +1144,8 @@ def test_env_reset_checks_runtime_toml_first(d, uv, root):
     calls = len(uv.calls)
     write_def(root, dataclasses.replace(runtime_def(root), packages=("https://h/x.whl",)))
     err(rt(d, "env_reset", scope=DEV), "BAD_RUNTIME_TOML")
-    write_def(root, dataclasses.replace(runtime_def(root), packages=(), features=("nope",)))
-    err(rt(d, "env_reset", scope=DEV), "FEATURE_UNKNOWN")
+    write_def(root, dataclasses.replace(runtime_def(root), packages=(), features=("no feature",)))
+    err(rt(d, "env_reset", scope=DEV), "INVALID_PARAMS")
     assert sorted(p.name for p in root.iterdir()) == before and len(uv.calls) == calls
 
 

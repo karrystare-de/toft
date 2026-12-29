@@ -13,7 +13,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any, ClassVar
 
+from toft.contracts import Issue, Status
 from toft.core.checkout import split_feature
+from toft.core.errors import HandlerError
 from toft.core.packages import plain_packages
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
@@ -195,7 +197,14 @@ class EnvHandler[P: Params](StorageHandler):
             self.context.dispatcher.session_id,
             self.context.mark_secret,
         )
-        report, value = self.env(ops, request.params, request)
+        try:
+            report, value = self.env(ops, request.params, request)
+        except HandlerError as exc:
+            # whether the runtime is as it was is a fact of this call's, which its code can't say
+            error = Issue(exc.code, exc.message, exc.hint, exc.category)
+            return Outcome(
+                Status.FAILED, {"changed": ops.changed}, tuple(ops.warnings), errors=(error,)
+            )
         return Outcome(report=report, warnings=tuple(ops.warnings), value=value)
 
     def env(self, ops: envs.EnvOps, p: P, request: Request) -> Done:

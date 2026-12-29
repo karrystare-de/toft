@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
 from collections import deque
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -53,6 +54,7 @@ from toft.storage.envdef import (
     drift,
     drift_report,
     features_of,
+    known_features,
     locks_for_this_system,
     merge_packages,
     pin_at,
@@ -69,7 +71,7 @@ from toft.storage.envdef import (
     venv_python,
     write_runtime_toml,
 )
-from toft.storage.envuv import EnvUv, Ran, failure, too_long
+from toft.storage.envuv import UNTOUCHED, EnvUv, Ran, failure, refuse_an_old_uv, too_long
 from toft.storage.tree import remove_tree
 from toft.storage.writing import invalid_params
 
@@ -146,6 +148,7 @@ class EnvOps:
         self.tenant, self.runner, self.dispatch = tenant, runner, dispatch
         self.session, self.mark_secret = session, mark_secret
         self.warnings: list[Issue] = []
+        self.changed = False  # whether the runtime may be another than it was
 
     # -- scopes ---------------------------------------------------------------------------
 
@@ -186,6 +189,32 @@ class EnvOps:
             )
         return self.folder_of(row)
 
+    def made(self, at: ScopeFolder) -> ScopeFolder:
+        """`at`, for what changes it: its folder is made again when it was deleted by hand. Such a
+        runtime is one that is not built yet, and such a store holds nothing yet."""
+        scopes.make_folders(self.tenant.files_root, at.root)
+        return at
+
+    def still_there(self, name: str, d: RuntimeDef) -> RuntimeDef:
+        """`d`, the definition of runtime `name`, without the plugins and extras that the checkout
+        has no more (an update dropped or renamed one, or another branch had it): what is built
+        next holds none of them, and a warning names them."""
+        kept, gone = known_features(checkout(), d.features)
+        if gone:
+            which = ", ".join(gone)
+            them = "it is" if len(gone) == 1 else "they are"
+            again = f"toft runtimes install {short(name)} FEATURE"
+            self.warnings.append(
+                Issue(
+                    "FEATURE_GONE",
+                    f"runtime {short(name)} held {which}, which the checkout has no more: {them} "
+                    "left out of it",
+                    "Nothing to do, unless it has another name now (toft runtimes plugins): "
+                    f"{again}",
+                )
+            )
+        return replace(d, features=kept)
+
     def scratch(self) -> Path:
         """`temp/envs/`: where uv's TEMP points, and env_test's logs are kept."""
         return Path(temp_folders.made(self.tenant, temp_folders.ENVS).os_path_to_write())
@@ -199,8 +228,31 @@ class EnvOps:
             **projects.clean_variables(self.scratch()),
             "UV_CACHE_DIR": str(store.root / wheels.UV_CACHE),
         }
+        refuse_an_old_uv(found, lambda: self.asked(found, env))
         project = uvmod.Project(at.row, at.root, at.files, PYTHON, found, env)
         return EnvUv(self.runner, project, store.root / wheels.INDEX)
+
+    def asked(self, uv: str, env: Mapping[str, str]) -> str:
+        """What program `uv` says of its version; "" when it doesn't run."""
+        with tempfile.TemporaryFile(dir=self.scratch()) as out:
+            try:
+                self.runner.spawn_in(self.scratch(), [uv, "--version"], env, stdout=out)
+            except OSError:
+                return ""
+            out.seek(0)
+            return out.read().decode("utf-8", "replace")
+
+    def install(
+        self, uv: EnvUv, words: Sequence[str], rt: ScopeFolder, d: RuntimeDef, what: str
+    ) -> None:
+        """uv `words` in the runtime, for definition `d`; why it failed raised. From here on the
+        runtime is `changed`, unless uv refused before it touched the venv."""
+        ran = uv.install(words, rt.root)
+        if ran.code != 0:
+            failed = _failed(ran, what, d, rt.name)
+            self.changed = self.changed or failed.code not in UNTOUCHED
+            raise failed
+        self.changed = True
 
     def checked(self, store: ScopeFolder, d: RuntimeDef) -> None:
         """Right before an install: every wheel in the store checked against store.toml
@@ -232,7 +284,7 @@ class EnvOps:
         runtime: str | None,
         refresh: bool = False,
     ) -> dict[str, Any]:
-        store = self.store(store_name)
+        store = self.made(self.store(store_name))
         user = None if runtime is None else self.runtime(runtime).name
         ck = checkout()
         feats = features_of(ck, features)
@@ -261,8 +313,9 @@ class EnvOps:
     def add(
         self, scope: str, features: Sequence[str], packages: Sequence[str], expires: int | None
     ) -> dict[str, Any]:
-        rt, store, ck = self.runtime(scope), self.store(), checkout()
-        old = read_runtime_toml(rt.files / RUNTIME_TOML)
+        rt, store, ck = self.made(self.runtime(scope)), self.made(self.store()), checkout()
+        written = read_runtime_toml(rt.files / RUNTIME_TOML)
+        old = self.still_there(rt.name, written)
         have = features_of(ck, old.features)
         feats = features_of(ck, [*old.features, *features])
         pkgs = merge_packages(old.packages, packages)
@@ -283,11 +336,12 @@ class EnvOps:
             "added": [f.text for f in changed] + new_pkgs,
             "fetched": 0,
         }
-        if not report["added"] and old.built_at is not None and venv_python(rt.root).is_file():
+        whole = written == old and old.built_at is not None and venv_python(rt.root).is_file()
+        if not report["added"] and whole:
             if d != old:
                 write_runtime_toml(rt.files / RUNTIME_TOML, d)
             return {**report, "note": "nothing to add: the runtime has these already"}
-        if not report["added"]:  # never built, or its venv is gone: build it as it is
+        if not report["added"]:  # never built, its venv or a plugin is gone: build it as it is
             report["fetched"] = self.rebuild(rt, store, d)
             return report
         env_uv = self.uv(rt, store)
@@ -299,11 +353,8 @@ class EnvOps:
                 rt.name, ck, requirements(have, old.packages), feats.values(), fetched.pins
             )
             (rt.files / PYPROJECT).write_text(text)
-            ran = env_uv.install(
-                ["add", "--raw", *(f.requirement for f in changed), *new_pkgs], rt.root
-            )
-            if ran.code != 0:
-                raise _failed(ran, "add", d, rt.name)
+            words = ["add", "--raw", *(f.requirement for f in changed), *new_pkgs]
+            self.install(env_uv, words, rt, d, "add")
         self.built(rt, store, d, feats, reset=False, build=fetched.build_wheels)
         return {**report, "fetched": fetched.fetched}
 
@@ -314,7 +365,7 @@ class EnvOps:
             raise invalid_params(
                 "nothing to remove", "Name features (echo, db[oracle]) or packages (requests)."
             )
-        rt, store = self.runtime(scope), self.store()
+        rt, store = self.runtime(scope), self.made(self.store())
         old = read_runtime_toml(rt.files / RUNTIME_TOML)
         have = dict(split_feature(t) for t in old.features)
         kept = {p: set(x) for p, x in have.items()}
@@ -340,21 +391,22 @@ class EnvOps:
             features=tuple(feature_text(p, x) for p, x in sorted(kept.items())),
             packages=tuple(s for s in old.packages if package_name(s) not in names),
         )
+        d = self.still_there(rt.name, d)
         ck = buildable(checkout())  # before uv removes anything
         fewer = any(p in kept and kept[p] != set(x) for p, x in have.items())
-        rebuilt = bool(fewer or drift(old, ck) or not locks_for_this_system(rt.files / PYPROJECT))
+        emptied = not (store.files / wheels.STORE_TOML).is_file()
+        moved = drift(old, ck) or not locks_for_this_system(rt.files / PYPROJECT)
+        rebuilt = bool(fewer or emptied or moved)
         if rebuilt:
-            # fewer extras, or a project uv remove would keep from another checkout (its paths
-            # and pins) or from before Python or the system was updated: write the project from
-            # runtime.toml and sync
+            # fewer extras, a store that was deleted by hand (uv installs from it alone), or a
+            # project uv remove would keep from another checkout (its paths and pins) or from
+            # before Python or the system was updated: write the project from runtime.toml and sync
             self.rebuild(rt, store, d)
         else:
             env_uv = self.uv(rt, store)
             self.checked(store, d)
             with restoring(rt.files / PYPROJECT):
-                ran = env_uv.install(["remove", *whole, *names], rt.root)
-                if ran.code != 0:
-                    raise _failed(ran, "remove", d, rt.name)
+                self.install(env_uv, ["remove", *whole, *names], rt, d, "remove")
             self.built(rt, store, d, features_of(ck, d.features), reset=False, build=None)
         return {
             "scope": rt.name,
@@ -367,24 +419,27 @@ class EnvOps:
     # -- env_sync / env_reset -------------------------------------------------------------
 
     def sync(self, scope: str) -> dict[str, Any]:
-        rt, store = self.runtime(scope), self.store()
-        d = read_runtime_toml(rt.files / RUNTIME_TOML)
+        rt, store = self.made(self.runtime(scope)), self.made(self.store())
+        d = self.still_there(rt.name, read_runtime_toml(rt.files / RUNTIME_TOML))
         fetched = self.rebuild(rt, store, d)
         return {"scope": rt.name, "features": list(d.features), "fetched": fetched}
 
     def reset(self, scope: str, dry_run: bool) -> dict[str, Any]:
         rt, store = self.runtime(scope), self.store()
-        d = read_runtime_toml(rt.files / RUNTIME_TOML)
-        doomed = sorted(p.name for p in rt.files.iterdir() if p.name != RUNTIME_TOML)
+        d = self.still_there(rt.name, read_runtime_toml(rt.files / RUNTIME_TOML))
+        there = rt.files.iterdir() if rt.files.is_dir() else ()  # deleted by hand: nothing
+        doomed = sorted(p.name for p in there if p.name != RUNTIME_TOML)
         report = {"scope": rt.name, "features": list(d.features), "packages": list(d.packages)}
         if dry_run:
             return {**report, "dry_run": True, "would_delete": doomed}
+        rt, store = self.made(rt), self.made(store)
         # a broken definition, a missing uv or a failed fetch stops it before the delete
         features_of(checkout(), d.features)
         _plain(d.packages, rt.name)
         self.uv(rt, store)
         fetched = self.fetch_child(rt.name, d, refresh=True)  # a rebuild takes newer releases
         self.checked(store, d)
+        self.changed = True
         for name in doomed:
             _delete(rt.files, name, rt.name)
         self.sync_project(rt, store, d, fetched, reset=True)
@@ -411,9 +466,7 @@ class EnvOps:
                 rt.name, ck, requirements(feats, d.packages), feats.values(), fetched.pins
             )
             (rt.files / PYPROJECT).write_text(text)
-            ran = env_uv.install(["sync"], rt.root)
-            if ran.code != 0:
-                raise _failed(ran, "sync", d, rt.name)
+            self.install(env_uv, ["sync"], rt, d, "sync")
         self.built(rt, store, d, feats, reset=reset, build=fetched.build_wheels)
 
     def built(
