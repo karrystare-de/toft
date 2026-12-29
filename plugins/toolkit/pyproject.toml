@@ -198,7 +198,7 @@ toft = { workspace = true }
 
 [tool.toft]
 title = "Toolkit"
-summary = "The instant toolkit's kits, each an operation: its files through storage, its settings and secrets from a vault profile; and list, show, bundle and verify them."
+summary = "The instant toolkit's kits: list, show, bundle and verify them, and run those that are ready, with files through storage and settings and secrets from a vault profile."
 module = "toolkit"
 tags = ["toolkit", "kits", "utilities"]
 

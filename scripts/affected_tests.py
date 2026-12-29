@@ -61,10 +61,12 @@ UNIT = "tests/unit"
 E2E = "tests/e2e"
 CORE_TESTS = "tests/unit/core"  # also where the scripts' and CI's tests live
 README_TEST = "tests/unit/core/test_plugin_readmes.py"
-# the tests that read every document: its commands, its links, its words, and the root README's
-# examples
+# the tests that read every document: its commands, links and words, the root README's examples,
+# and the design's contents
 DOCUMENT_TESTS = (
+    "tests/unit/test_design.py",
     "tests/unit/test_every_command.py",
+    "tests/unit/test_every_install.py",
     "tests/unit/test_every_link.py",
     "tests/unit/test_every_word.py",
     "tests/unit/test_readme.py",

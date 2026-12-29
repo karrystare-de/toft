@@ -277,5 +277,5 @@ def test_a_disk_full_at_the_header_leaves_no_zip_open(monkeypatch):
 def test_without_openpyxl_the_hint_says_how_to_get_it(s, work):
     with refused_imports({"openpyxl"}):
         e = error(write(s, one(pa.array([1]))))
-    assert e.code == "NOT_INSTALLED" and "`main`" in e.hint
+    assert e.code == "NOT_INSTALLED" and "uv sync --all-packages --extra all" in e.hint
     assert ok(s.dispatch("files.write", one(pa.array([1])), to_scope="work", to_name="a.parquet"))

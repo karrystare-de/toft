@@ -24,18 +24,23 @@ def documents() -> list[str]:
     return [f for f in listed if not f.startswith(PLANS)]
 
 
-@cache
-def headings(document: Path) -> frozenset[str]:
-    """The names that GitHub gives a document's headings, for a link to one."""
+def headings_of(text: str) -> list[tuple[int, str, str]]:
+    """Each heading of a document: how deep it is, its words, and the name that GitHub gives it for
+    a link."""
     seen: dict[str, int] = {}
-    names = set()
-    text = re.sub(r"(?ms)^( *)(`{3,}).*?^\1\2`*\s*$", "", document.read_text("utf-8"))
-    for title in re.findall(r"(?m)^#{1,6} +(.+?) *#*$", text):
+    found = []
+    text = re.sub(r"(?ms)^( *)(`{3,}).*?^\1\2`*\s*$", "", text)
+    for marks, title in re.findall(r"(?m)^(#{1,6}) +(.+?) *#*$", text):
         plain = re.sub(r"\[([^\]]*)\]\([^)]*\)|[*`]", r"\1", title)
         name = re.sub(r"[^\w\- ]", "", plain.lower()).replace(" ", "-")
         count = seen[name] = seen.get(name, -1) + 1
-        names.add(f"{name}-{count}" if count else name)
-    return frozenset(names)
+        found.append((len(marks), title, f"{name}-{count}" if count else name))
+    return found
+
+
+@cache
+def headings(document: Path) -> frozenset[str]:
+    return frozenset(name for _, _, name in headings_of(document.read_text("utf-8")))
 
 
 def leads_nowhere(document: Path, link: str) -> bool:

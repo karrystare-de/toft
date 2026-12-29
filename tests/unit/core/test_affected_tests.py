@@ -29,7 +29,9 @@ PLUGIN_IMPORTERS = [
     "tests/unit/test_modules.py",
 ]
 DOCUMENTS = [
+    "tests/unit/test_design.py",
     "tests/unit/test_every_command.py",
+    "tests/unit/test_every_install.py",
     "tests/unit/test_every_link.py",
     "tests/unit/test_every_word.py",
     "tests/unit/test_readme.py",

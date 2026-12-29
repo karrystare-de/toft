@@ -183,7 +183,7 @@ toft today
 | **How things are linked,** and finding them | [artifacts](src/toft/artifacts/README.md) |
 | **What ran,** its log, running it again | [runs](src/toft/runs/README.md) |
 | **The console:** its screens, and the keys for them | [console](src/toft/console/README.md) |
-| **Kits:** some 180 small tools, each also on its own on a server without toft | [toolkit](toolkit/README.md), [as operations](plugins/toolkit/README.md) |
+| **Kits:** some 180 small scripts that run on their own, also on a server without toft. Few of them run inside toft yet: `toft toolkit list` says which | [toolkit](toolkit/README.md), [inside toft](plugins/toolkit/README.md) |
 | **A word** that toft uses | [the glossary](GLOSSARY.md) |
 
 ## Where your things are
