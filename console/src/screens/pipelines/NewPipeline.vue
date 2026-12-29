@@ -123,7 +123,7 @@ async function make(): Promise<void> {
   let isWrong = false
   let made: Made | undefined
   const isWaited = await send.send(async (one) => {
-    const now = one.isHere() ? await makes(its, one) : await makesLater(its)
+    const now = one.isHere() ? await makes(its, one) : await makesLater(its, one)
     if (now instanceof Failure || !now) return now || new Failure({ code: 'NOT_SENT', message: 'it was not sent', hint: 'Make it again.' })
     if ('notebook' in now) made = now
     else if (one.isHere()) isWrong = true
@@ -146,28 +146,29 @@ async function makes(its: Given, one: Sent): Promise<Came> {
     unsure = { of: JSON.stringify([level, its]), once: crypto.randomUUID() }
   }
   const [keeper, sent, saves, once] = one.isHere() ? [draft.keeper, draft.text, draft.saves(), unsure?.once] : []
-  if (!keeper || !sent || !saves || !once) return one.isHere() ? null : makesLater(its)
+  if (!keeper || !sent || !saves || !once) return one.isHere() ? null : makesLater(its, one)
   try {
     const said = await makeIt(level, { ...its, once, draft: saves.draft }, (why) => { if (one.isHere()) refused.value = why })
     unsure = null
     const failure = failureIn(said)
     if (failure) throw failure
     void saves.over(true)
-    return shows(said, savedUndo(keeper, sent, said, () => undefined))
+    return shows(said, savedUndo(keeper, sent, said, () => undefined), one)
   } catch (error) {
     return notMade(failureOf(error), saves, its, one)
   }
 }
 /** One that waited for the one before, while its reader typed the one after it: that is the draft. */
-async function makesLater(its: Given): Promise<Came> {
+async function makesLater(its: Given, one: Sent): Promise<Came> {
   try {
     const said = await makeIt(props.level, { ...its, once: crypto.randomUUID() }, () => undefined)
-    return failureIn(said) ?? shows(said, takenBack(said))
+    return failureIn(said) ?? shows(said, takenBack(said), one)
   } catch (error) {
     return failureOf(error)
   }
 }
-function shows(said: Started, undo: Undo): Made {
+const wayTo = (level: string, one: Sent) => (one.goes() ? undefined : { label: 'Open it', run: () => router.push(pageIn(level, 'notebooks')) })
+function shows(said: Started, undo: Undo, one: Sent): Made {
   const { level } = props
   const made = said.report as unknown as Made
   show(level, made.notebook)
@@ -178,7 +179,7 @@ function shows(said: Started, undo: Undo): Made {
       await router.push(pageIn(level, 'pipelines'))
     }
     return more
-  } }, { warnings: said.warnings })
+  } }, { warnings: said.warnings, act: wayTo(level, one) })
   return made
 }
 /** It was refused; or its answer alone was lost, and the draft says that it was made. */
@@ -189,7 +190,7 @@ async function notMade(why: Failure, saves: NonNullable<ReturnType<Draft['saves'
     const name = String(saves.draft.texts.name).trim()
     const notebook = `${name}.ipynb`
     show(props.level, notebook)
-    tell(saidOf(notebook))
+    tell(saidOf(notebook), { act: wayTo(props.level, one) })
     return { name, notebook, table: its.table ?? '' } as Made
   }
   const now = one.isHere() ? await look().catch(() => null) : null // what is wrong now is said at its field
