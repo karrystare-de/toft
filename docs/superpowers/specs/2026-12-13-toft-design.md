@@ -4403,7 +4403,8 @@ and the end-to-end secret path are Task 17b.
   rule; `vault.edit --tag ''` makes a profile untagged. A new tag never lowers the
   classification: it becomes the stricter of the old one and the new tag's default (pass
   `--classification` to lower it). A profile whose name or settings say prod, added without a tag, is
-  told in one line what the tag does, and never refused *(2026-12-29, ticket 99)*.
+  told in one line what the tag does, and never refused *(2026-12-29, ticket 99)*. A tag that looks
+  like a token is `SECRET_IN_TEXT`, in the words that a name is refused in *(2026-12-29, ticket 99)*.
 - **Operations and tiers.** S0: `show`, `list`, `resolve`, `secret`, `secret_env`. S1: `add`,
   `edit`, `archive`. `resolve`, `secret` and `secret_env` are child-only and hidden.
   `add(name, platform, settings={}, secret=None, tag=None, connector={},
@@ -4586,7 +4587,10 @@ person using it.
   PARTIAL; the rest import. A name an active profile has is a conflict: without
   `on_conflict` the call writes nothing and fails `PROFILE_EXISTS`, listing the names (hint
   `--on-conflict skip|rename|replace`). `skip` keeps the one here; `rename` takes the first
-  `<name>-N` (N from 2) that no profile here, no entry of the file and no other rename has;
+  `<name>-N` (N from 2) that no profile here, no entry of the file and no other rename has, and
+  each warning, with its command, is of that name: the file's is another profile's here, the good
+  one *(2026-12-29, ticket 99)*. A dry run without `on_conflict` says nothing of such an entry's
+  settings, for the same reason;
   `replace` archives the one here and its artifact first (the new artifact takes its name),
   then adds the new one; if that fails, the old profile and its artifact are active again.
   *(Ruled in the final review:)* when the incoming entry needs a secret it lacks
