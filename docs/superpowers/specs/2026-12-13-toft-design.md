@@ -5441,7 +5441,9 @@ The dataset doctor and `inspect_tables` (ruling A8b: `toft doctor` stays cheap a
   was refused: never repaired) *(2026-12-25)*. The artifacts
   (`artifacts.find` per status, `manage.FIND_LIMIT`, newest change first; `DOCTOR_LIST_CUT`
   at the limit): `ARTIFACT_TRASH_GONE` (archived,
-  tagged `trash-<id>`, none of its trash items left), `ALIAS_ORPHAN` and
+  tagged `trash-<id>`, none of its trash items left), `ARTIFACT_STILL_ARCHIVED` (the same, but its
+  table is there and has no active one: a restore was cut short, and the repair makes it active, which
+  keeps its tags, description and links) *(2026-12-29, ticket 99)*, `ALIAS_ORPHAN` and
   `ALIAS_ORPHAN_AMBIGUOUS`.
 - **A lake in the trash** *(final review; ticket 34; a note since 2026-12-28, ticket 99)*. A finding
   whose lake is not among the active lakes looks for the lake's scope id in `storage.trash_list`

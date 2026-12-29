@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 import toft_dataset
-from toft.artifacts import owners, reads
+from toft.artifacts import changes, owners, reads
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import Dispatcher, NullRunStore, Outcome
@@ -22,9 +22,9 @@ from toft.dispatch.handler import Placement
 from toft.runtimes.executor import RuntimeExecutor
 from toft.tenants import MODULE as TENANTS
 from toft.testing import folder_link, inline_session, run_cli
-from toft_dataset import manage
+from toft_dataset import manage, refs
 from toft_dataset.catalog import DatasetCatalog
-from toft_dataset.doctor.lakes import Finding, Trash
+from toft_dataset.doctor.lakes import Finding, ReadLake, Seen, Trash
 from toft_dataset.doctor.repair import apart
 from toft_dataset.doctor.wording import in_trash as in_trash_note
 
@@ -868,6 +868,103 @@ def test_entry_and_artifact_whose_trash_is_gone(s):
     assert stored() == [] and artifact_ids(s, "all") == {}
     ok(write(s, "sales.orders", orders(1)))  # a new table of the name inherits nothing
     assert note_of(s) is None and doctor(s).warnings == ()
+
+
+def cut_short(s, monkeypatch, tid: str) -> None:
+    """A restore that ends once the table is back: its artifact stays archived."""
+
+    def busy(self, *_: Any) -> None:
+        raise HandlerError(ErrorCategory.CONFLICT, "CATALOG_BUSY", "busy", "Try again.")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(changes.SetStatus, "run", busy)
+        back = ok(s.dispatch("dataset.restore", trash_id=tid))
+    assert [w.code for w in back.warnings] == ["ARTIFACT_MISSING"]
+
+
+def test_the_artifact_of_a_table_that_is_back_is_made_active_and_never_removed(s, monkeypatch):
+    """The doctor said that the table can't come back, and its repair removed the tags, the
+    description and the links of one that was there."""
+    ok(write(s, "sales.orders", orders()))
+    artifact = artifact_ids(s)["sales.orders"]
+    ok(s.dispatch("artifacts.tag", id=artifact, tags=["month-end"]))
+    ok(s.dispatch("artifacts.describe", id=artifact, text="As the bank counts them"))
+    cut_short(s, monkeypatch, drop(s))
+    res = doctor(s)
+    assert codes(res) == ["ARTIFACT_STILL_ARCHIVED"]
+    (still,) = res.warnings
+    assert still.message == f"table sales.orders is there, but its artifact {artifact} is archived"
+    assert still.hint == f"A restore was cut short. {REPAIR} makes it active again."
+    fixed = doctor(s, repair=True)
+    assert fixed.warnings == ()
+    assert [(r["code"], r["what"], r["done"]) for r in fixed.report["repaired"]] == [
+        ("ARTIFACT_STILL_ARCHIVED", f"{artifact} (sales.orders)", "made active")
+    ]
+    assert artifact_ids(s, "all") == {"sales.orders": artifact} == artifact_ids(s)
+    (row,) = ok(s.dispatch("artifacts.find", type="lake_table")).report["artifacts"]
+    assert row["description"] == "As the bank counts them"
+    tags = row["tags"].split(", ")
+    assert "month-end" in tags and not any(tag.startswith("trash-") for tag in tags)
+    assert doctor(s).warnings == ()
+
+
+def test_the_old_artifact_of_a_table_with_a_new_one_is_removed(s, monkeypatch):
+    """A write after such a restore registers the table anew: only one of the two can be its."""
+    ok(write(s, "sales.orders", orders()))
+    old = artifact_ids(s)["sales.orders"]
+    cut_short(s, monkeypatch, drop(s))
+    ok(write(s, "sales.orders", orders()))
+    new = artifact_ids(s)["sales.orders"]
+    assert new != old
+    assert codes(doctor(s)) == ["ARTIFACT_TRASH_GONE"]
+    assert codes(doctor(s, repair=True)) == [] and artifact_ids(s, "all") == {"sales.orders": new}
+
+
+def test_of_two_dropped_artifacts_the_newest_is_the_table_s(s, monkeypatch):
+    ids = []
+    for _ in range(2):
+        ok(write(s, "sales.orders", orders()))
+        ids.append(artifact_ids(s)["sales.orders"])
+        tid = drop(s)
+        if len(ids) == 1:
+            empty_trash(s)
+    cut_short(s, monkeypatch, tid)
+    assert codes(doctor(s)) == ["ARTIFACT_STILL_ARCHIVED", "ARTIFACT_TRASH_GONE"]
+    assert codes(doctor(s, repair=True)) == []
+    assert artifact_ids(s, "all") == {"sales.orders": ids[1]} == artifact_ids(s)
+
+
+def test_an_artifact_is_left_while_its_table_can_t_be_told_or_changes(s, monkeypatch):
+    ok(write(s, "sales.orders", orders()))
+    artifact = artifact_ids(s)["sales.orders"]
+    drop(s)
+    empty_trash(s)
+    real = refs.is_table
+
+    def unclear(path: Any) -> bool:
+        if path.name == "orders":
+            raise PermissionError(13, "Access is denied")
+        return real(path)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(refs, "is_table", unclear)
+        res = doctor(s, repair=True)
+    assert codes(res) == ["ARTIFACT_TRASH_GONE"] and res.report["repaired"] == []
+    assert (
+        "sales.orders can't be read" in res.warnings[0].hint and REPAIR not in res.warnings[0].hint
+    )
+    look, looked = ReadLake.look_now, []
+
+    def later(lake: ReadLake, name: str) -> Seen:
+        looked.append(name)
+        if looked.count("orders") == 2:  # the repair's look: a table is there by now
+            table_folder(lake_folder(s), "orders")
+        return look(lake, name)
+
+    monkeypatch.setattr(ReadLake, "look_now", later)
+    (did,) = doctor(s, repair=True).report["repaired"]
+    assert did["done"] == "left as it is"
+    assert artifact_ids(s, "archived") == {"sales.orders": artifact}
 
 
 def test_an_artifact_another_drop_still_needs_is_kept(s):
