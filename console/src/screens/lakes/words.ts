@@ -4,8 +4,6 @@ import { timed } from '../../time'
 import { madeBy, openedBy } from '../runs/filters'
 import type { Maker, Ran, Written } from './shapes'
 
-export const number = (n: number): string => n.toLocaleString('en')
-export const many = (n: number, one: string): string => `${number(n)} ${one}${n === 1 ? '' : 's'}`
 /** `by pipeline.run`, `from a notebook`; '' when that is not known: history lost the run, or it is
  * personal's, which a tenant does not read. */
 export function writer({ outside, run_id: id }: Pick<Written, 'outside' | 'run_id'>, write: Ran | undefined): string {

@@ -6,7 +6,7 @@ import { get, inLevel } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import { shortDay } from '../../days'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { openIn } from '../artifacts/address'
 import DuePill from '../tasks/DuePill.vue'
 import { type Task, titleOf } from '../tasks/tasks'
@@ -57,7 +57,7 @@ const tasks = computed(() => plan.value?.unplanned ?? [])
         <DuePill :task="task" :today="today" />
         <KeyButton alike small @press="emit('find', task)">Find an hour<span class="hidden"> for {{ titleOf(task) }}</span></KeyButton>
       </div>
-      <div v-if="!every && tasks.length > FIRST"><KeyButton alike small @press="every = true">Show all {{ tasks.length }}</KeyButton></div>
+      <div v-if="!every && tasks.length > FIRST"><KeyButton alike small @press="every = true">Show all {{ number(tasks.length) }}</KeyButton></div>
       <span v-if="!tasks.length" class="muted">Every task that is due by then has its time.</span>
     </section>
   </div>

@@ -30,7 +30,7 @@ const isPersonals = (one: PresetLine) => one.name.startsWith('personal:')
     <div><h1>Runs and jobs</h1><div class="muted">The presets of {{ name }}: calls kept under a name, to run again.</div></div>
     <RunsTabs :level="level" :presets="presets?.length ?? null" />
     <div v-if="presets?.length" class="scroll">
-      <table class="presets">
+      <table class="presets" aria-label="Presets">
         <thead><tr><th scope="col">Preset</th><th scope="col">Operation</th><th scope="col">What it is for</th><th scope="col">Saved</th></tr></thead>
         <tbody>
           <tr v-for="one in presets" :key="one.id" :data-row="one.id">

@@ -46,10 +46,10 @@ export function folded(text: string): string {
   return all
 }
 /** The words that were typed, `folded`; one without a letter or a digit asks for nothing (the dash of a title
- * that was pasted), unless each of them is such a one. */
+ * that was pasted), unless each of them is such a one. A tag may be typed as it is written, `#lake`. */
 export function wordsOf(typed: string): string[] {
   const words = folded(typed).split(/\s+/).filter(Boolean)
-  const asking = words.filter((word) => /[\p{L}\p{N}]/u.test(word))
+  const asking = words.filter((word) => /[\p{L}\p{N}]/u.test(word)).map((word) => word.replace(/^#+/, ''))
   return asking.length ? asking : words
 }
 

@@ -1,8 +1,7 @@
 // One change to many artifacts at once, or to many documents: what is sent for it, and what is said of what it
 // did, or would do (`toft.artifacts.many` and `toft_docs.kinds_many`).
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import { quoted } from '../initiatives/initiatives'
-import { many } from '../tasks/tasks'
 import { tagsIn } from './tagged'
 import type { Row } from './ticks'
 
@@ -61,7 +60,7 @@ export function saidOf(what: What, answer: Answer, noun: Noun, to: string): stri
   const same = answer.unchanged && changed.length ? ` ${many(answer.unchanged, 'was so already', 'were so already')}.` : ''
   const left = lines.filter((one) => one.why)
   const more = left.length - NAMED
-  const stay = left.length ? ` Left as ${left.length === 1 ? 'it is' : 'they are'}: ${left.slice(0, NAMED).map(nameOf).join(', ')}${more > 0 ? ` and ${more.toLocaleString('en')} more` : ''}.` : ''
+  const stay = left.length ? ` Left as ${left.length === 1 ? 'it is' : 'they are'}: ${left.slice(0, NAMED).map(nameOf).join(', ')}${more > 0 ? ` and ${number(more)} more` : ''}.` : ''
   return `${changed.length ? said : 'Nothing changed'}.${same}${stay}`
 }
 

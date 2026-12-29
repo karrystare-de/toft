@@ -7,7 +7,7 @@ import TimeOf from '../../components/TimeOf.vue'
 import { labelOf, notActive, pageIn, start } from '../../levels'
 import { asItIs } from '../../looking'
 import { humanSize } from '../../size'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import { wholeMoment } from '../../time'
 import CommandLine from './CommandLine.vue'
 import { useLook } from './doctor'
@@ -51,7 +51,7 @@ const gc = computed(() => `${start.value?.toft ?? 'toft'} --tenant ${props.level
           <thead class="hidden"><tr><th scope="col">Kind</th><th scope="col">Share</th><th scope="col">Size</th></tr></thead>
           <tbody>
             <tr v-for="bar in bars" :key="bar.name">
-              <th scope="row">{{ bar.name }} <span class="count">{{ bar.count }}</span></th>
+              <th scope="row">{{ bar.name }} <span class="count">{{ typeof bar.count === 'number' ? number(bar.count) : bar.count }}</span></th>
               <td :title="`${bar.share.toFixed(1)}% of what ${name} uses`">
                 <svg class="bar" viewBox="0 0 100 8" preserveAspectRatio="none" role="img" :aria-label="`${bar.share.toFixed(1)}%`">
                   <rect width="100" height="8" class="bar-all" /><rect :width="bar.share" height="8" />
@@ -80,7 +80,7 @@ const gc = computed(() => `${start.value?.toft ?? 'toft'} --tenant ${props.level
         <section class="card" aria-label="Trash">
           <h2>Trash <span class="count">{{ humanSize(found.trash.bytes) }}</span></h2>
           <p v-if="found.trash.entries" class="muted" :title="wholeMoment(found.trash.oldest)">
-            {{ found.trash.entries }} trashed {{ found.trash.entries === 1 ? 'entry' : 'entries' }}, the oldest from <TimeOf :at="found.trash.oldest" />.
+            {{ many(found.trash.entries, 'trashed entry', 'trashed entries') }}, the oldest from <TimeOf :at="found.trash.oldest" />.
           </p>
           <p v-else class="muted">Nothing is in the trash. What <code>toft storage trash</code> takes away waits here until it is emptied.</p>
           <template v-if="!notActive(level)">

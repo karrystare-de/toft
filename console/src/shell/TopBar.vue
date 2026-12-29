@@ -5,7 +5,7 @@ import KeyButton from '../components/KeyButton.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
 import { openLevel } from '../goto'
 import { levelNamed, start } from '../levels'
-import { capturing } from '../screens/inbox/capturing'
+import { capturing, goesOn } from '../screens/inbox/capturing'
 import { placeOf } from '../looking'
 import { drawer, folded, narrow, turnMenu } from '../menu'
 import { beside, openTab } from '../tabs'
@@ -82,7 +82,7 @@ const noRoom = computed(() => ({ 'no-room': width.value <= LEAST }))
     <KeyButton act="search" look="search" @press="emit('search')">
       <ShapeIcon shape="search" /><span class="grow">Search<span class="and-more"> and commands</span></span>
     </KeyButton>
-    <KeyButton act="capture" anywhere :look="isShorter ? 'icon' : 'plain'" :label="isShort ? 'Capture' : undefined" :key-when="() => !capturing" :unavailable="!levels.length ? 'There is no level yet. Make a tenant first' : known ? null : 'There is no such level'" @press="emit('capture')">
+    <KeyButton act="capture" anywhere :look="isShorter ? 'icon' : 'plain'" :label="isShort ? 'Capture' : undefined" :key-when="() => !capturing || !!goesOn" :unavailable="!levels.length ? 'There is no level yet. Make a tenant first' : known ? null : 'There is no such level'" @press="emit('capture')">
       <ShapeIcon shape="plus" /><template v-if="!isShorter">Capture</template>
     </KeyButton>
     <RunningNow v-if="level && known" :key="level" :level="level" :few="isShort" :fewer="isShorter" />

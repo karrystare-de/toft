@@ -25,7 +25,7 @@ function archiveIt(tenant: Tenant | null): void {
   void archive(tenant)
 }
 
-const { adding, add, make } = useNewTenant(now)
+const { adding, add, make, opens } = useNewTenant(now)
 </script>
 
 <template>
@@ -41,7 +41,7 @@ const { adding, add, make } = useNewTenant(now)
       <span class="grow"><b>Global is read-only.</b> Make, archive or bring back a tenant from Personal.</span>
       <RouterLink class="button" :to="pageIn('personal', 'tenants')">Open in Personal</RouterLink>
     </div>
-    <NewTenant v-if="adding" :key="adding" :tenants="tenants ?? []" :next="next" :make="make" @cancel="adding = 0" />
+    <NewTenant v-if="adding" :key="adding" :tenants="tenants ?? []" :next="next" :make="make" :opens="opens" @cancel="adding = 0" />
     <ArchiveBox v-if="asking" :tenant="asking" @keep="asking = null" @act="archiveIt(asking)" />
     <template v-if="tenants">
       <section class="group" aria-label="Active">

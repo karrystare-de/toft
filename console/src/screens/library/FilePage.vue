@@ -18,7 +18,7 @@ import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { asItIs } from '../../looking'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { many as counted, visible } from '../../text'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import LinksCard from '../artifacts/LinksCard.vue'
@@ -38,7 +38,7 @@ import MendForm from './MendForm.vue'
 import MissingCard from './MissingCard.vue'
 import PreviewCard from './PreviewCard.vue'
 import RenameFile from './RenameFile.vue'
-import { bareOf, counted, inPlaceOf, type LibraryFile } from './shapes'
+import { bareOf, inPlaceOf, type LibraryFile } from './shapes'
 import TypeSign from './TypeSign.vue'
 import UsesCard from './UsesCard.vue'
 
@@ -89,7 +89,6 @@ async function renamed(): Promise<void> {
   await nextTick()
   renameButton.value?.focus()
 }
-const rename = async (to: string, takeOver?: boolean) => { if (await acts.rename(to, takeOver)) await renamed() }
 /** Whether its own title is taken by now, or documents show another file by it: it comes back under
  * another. */
 const naming = computed(() => trashed.value && (taken.value?.anyway || taken.value?.failure.code === 'LIBRARY_FILE_EXISTS'))
@@ -171,7 +170,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
           <span class="grow"><b>In the trash.</b> It is kept until <TimeOf :at="file.restore_by" />, and then goes for good.</span>
           <KeyButton v-if="!wasNaming && !theirs" ref="restoreButton" act="restore" look="main" :unavailable="notActive(level) ?? making" @press="acts.restore()">Restore</KeyButton>
         </div>
-        <RenameFile v-if="wasNaming" :begin="title" does="Restore as this" :making="making" :taken="taken" @save="acts.restore" @anyway="acts.restore($event, true)" @typed="acts.forgive" @cancel="keepAway" />
+        <RenameFile v-if="wasNaming" :level="level" :of="file.id" :begin="title" does="Restore as this" :making="making" :taken="taken" :save="acts.restore" @typed="acts.forgive" @cancel="keepAway" />
         <ErrorBox v-else-if="taken" :issue="taken.failure" />
       </div>
       <p v-else-if="file.status === 'superseded'" class="warnings">
@@ -202,7 +201,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
         </div>
       </div>
       <div v-if="renaming" class="card">
-        <RenameFile :begin="title" does="Rename" :making="making" :taken="taken" @save="rename" @anyway="rename($event, true)" @typed="acts.forgive" @cancel="renamed">
+        <RenameFile :level="level" :of="file.id" :begin="title" does="Rename" :making="making" :taken="taken" :save="acts.rename" @typed="acts.forgive" @cancel="renamed">
           <span class="muted small">Documents that name it by its title follow. The file keeps its own name, <span class="mono">{{ visible(file.name) }}</span>.</span>
           <span v-if="level === 'personal'" class="small waits">Documents of tenants keep its old title, as Personal reads no tenant. They go on showing it by that one.</span>
         </RenameFile>

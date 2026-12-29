@@ -11,12 +11,12 @@ import { loadStart, start } from '../levels'
 import { attempt, tell } from '../notices'
 import { visible } from '../text'
 import NewTenant from '../screens/tenants/NewTenant.vue'
-import type { Coming, NewNames } from '../screens/tenants/shapes'
+import type { Coming } from '../screens/tenants/shapes'
 import { ofTenants, useNewTenant } from '../screens/tenants/tenants'
 
 const open = defineModel<boolean>('open', { required: true })
 const COMMAND = 'tenant create NAME'
-const { adding, add, make } = useNewTenant(async () => { start.value = await loadStart().catch(() => start.value) })
+const { adding, add, make, opens } = useNewTenant(async () => { start.value = await loadStart().catch(() => start.value) })
 const next = shallowRef<Coming | null>(null) // the form says it once it is known
 onMounted(() => get<{ next: Coming | null }>(ofTenants()).then((said) => { next.value = said.next }, () => undefined))
 function begin(): void {
@@ -26,12 +26,6 @@ function begin(): void {
 function leave(): void {
   adding.value = 0
   open.value = false
-}
-/** Also while its day is on its way: what stood here is nowhere by then. */
-async function makeIt(given: NewNames) {
-  const failure = await make(given)
-  if (!adding.value) open.value = false
-  return failure
 }
 onBeforeUnmount(() => { open.value = false })
 async function copy(): Promise<void> {
@@ -58,6 +52,6 @@ async function copy(): Promise<void> {
         <KeyButton alike small @press="copy">Copy<span class="hidden"> the command</span></KeyButton>
       </div>
     </div>
-    <NewTenant v-if="adding" :key="adding" first :tenants="[]" :next="next" :make="makeIt" @cancel="leave" />
+    <NewTenant v-if="adding" :key="adding" first :tenants="[]" :next="next" :make="make" :opens="opens" @cancel="leave" />
   </section>
 </template>

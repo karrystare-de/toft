@@ -10,7 +10,7 @@ import SaidWords from '../../components/SaidWords.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
 import { pageIn } from '../../levels'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { lasting } from '../../time'
 import { KEPT, type Shown, type Whole } from './rows'
 import SaveRows from './SaveRows.vue'
@@ -19,7 +19,6 @@ const props = defineProps<{ level: string; name: string; now: Shown; whole: Whol
 const emit = defineEmits<{ next: []; end: [] }>()
 const router = useRouter()
 
-const number = (n: number) => n.toLocaleString('en')
 const total = computed(() => props.now.before + props.now.rows.length)
 const many = computed(() => `${number(total.value)} row${total.value === 1 ? '' : 's'}`)
 const title = computed(() => {

@@ -6,9 +6,8 @@ import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import { pageIn } from '../../levels'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { openNamed } from '../artifacts/address'
-import { number } from '../lakes/words'
 import type { UsedBy, Uses } from './uses'
 
 const props = defineProps<{ level: string; what: 'table' | 'query'; uses: Uses | null; failed: boolean; none: string }>()

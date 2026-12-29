@@ -355,6 +355,8 @@ describe('making it', () => {
     await later(500)
     expect(location.pathname).toBe('/l/acme/pipelines')
     expect(noticed(page)).toContain('Made notebooks/orders_month.ipynb')
+    await page.click(page.the('.notice button', 'Open it'))
+    expect(location.pathname).toBe('/l/acme/notebooks')
   })
   it('tells its reader that none was made when they went on before that was known', async () => {
     let end: (said: unknown) => void = () => undefined

@@ -1,8 +1,7 @@
 // How the vault's pages say what a profile is: where it is, how its last test went, what is known
 // of its secret, and what needs a look.
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import { when } from '../../time'
-import { many, number } from '../lakes/words'
 import type { Profile, SecretState, Settings } from './shapes'
 
 export const PROD = 'prod'

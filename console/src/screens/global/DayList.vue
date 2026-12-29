@@ -32,7 +32,7 @@ const toOf = (one: Entry) => (isMine(one)
 <template>
   <EmptyState v-if="!rows.length" title="Nothing on this day in any level" />
   <div v-else class="scroll">
-    <table class="every-list">
+    <table class="every-list" aria-label="What is on">
       <thead><tr><th scope="col">When</th><th scope="col">Length</th><th scope="col">Level</th><th scope="col">What</th><th scope="col">Overlaps with</th></tr></thead>
       <tbody>
         <tr v-for="one in rows" :key="keyOf(one)">

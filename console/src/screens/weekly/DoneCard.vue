@@ -4,6 +4,7 @@ import { computed, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import TimeOf from '../../components/TimeOf.vue'
 import { pageIn, withQuery } from '../../levels'
+import { number } from '../../text'
 import { openIn } from '../artifacts/address'
 import { partOf, titleOf } from '../tasks/tasks'
 import PartCard from '../today/PartCard.vue'
@@ -11,7 +12,7 @@ import type { Part } from './week'
 import WeekRows from './WeekRows.vue'
 
 const props = defineProps<{ level: string; part: Part<'done'>; today: string }>()
-const count = computed(() => (props.part.is?.dropped ? `and ${props.part.is.dropped.toLocaleString('en')} dropped` : ''))
+const count = computed(() => (props.part.is?.dropped ? `and ${number(props.part.is.dropped)} dropped` : ''))
 const card = useTemplateRef('card')
 defineExpose({ box: () => card.value?.box })
 </script>

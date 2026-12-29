@@ -12,8 +12,8 @@ import TagsRow from '../artifacts/TagsRow.vue'
 import { useLeft } from './acts'
 import { type LibraryFile } from './shapes'
 
-const props = defineProps<{ level: string; file: LibraryFile; fixed: string | null; picture: string | null; changes: Changes; keep: (source: string) => Promise<boolean> }>()
-const { text, dirty, leave, drop } = useLeft(() => props.file.source ?? '', (source) => props.keep(source))
+const props = defineProps<{ level: string; file: LibraryFile; fixed: string | null; picture: string | null; changes: Changes; keep: (source: string, began: string) => Promise<boolean> }>()
+const { text, dirty, leave, drop } = useLeft(() => props.file.source ?? '', (source, began) => props.keep(source, began))
 const box = useTemplateRef('box')
 useKey(() => (props.fixed ? undefined : 'source'), () => { box.value?.focus(); box.value?.select() }, { does: () => 'To its source' })
 askBeforeLosing(() => dirty.value)

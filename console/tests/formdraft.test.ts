@@ -187,6 +187,8 @@ describe('a new task', () => {
     end = made()
     await later(3000)
     expect(page.drafts.texts(NAME)).toEqual({ title: 'Call the bank, and the tax office' })
+    expect(value(page, 'title')).toBe('Call the bank, and the tax office') // the next one, in the form still
+    await page.press('Escape')
     expect(drawn(page)).toContain('and the tax office')
   })
   it('that was typed on elsewhere shows as it is there, and of two its reader chooses', async () => {
@@ -249,6 +251,30 @@ describe('an initiative', () => {
     await later(1000)
     expect(params(again)).toEqual([{ initiative: one.id, goal: 'Another goal', was: one.goal }])
     expect(again.drafts.texts(PLACE)).toBeNull()
+  })
+  it('is typed on while it is saved, and stays for that: the rest is over what was saved', async () => {
+    let start = 0
+    const its = kept()
+    its.answers[`POST ${AT}/commands/${NAME}/start`] = async ({ body }: Asked) => {
+      its.its.now = { ...one, ...(body as { params: object }).params }
+      await new Promise((ok) => setTimeout(ok, 500))
+      return { problems: [], asks: [], started: `S${start += 1}` }
+    }
+    for (const id of ['S1', 'S2']) its.answers[`${AT}/started/${id}`] = its.answers[`${AT}/started/S`] as object
+    const page = await show(its)
+    await page.press('Alt+E')
+    await page.fill('goal', 'Another goal')
+    await page.press('Ctrl+Enter')
+    await page.fill('goal', 'Another goal, and why')
+    await later(3000)
+    expect([page.all('dialog').length, value(page, 'goal')]).toEqual([1, 'Another goal, and why'])
+    expect(page.the('dialog', '').textContent).not.toContain('was changed since')
+    await later(2000)
+    expect(page.drafts.row(PLACE)).toMatchObject({ texts: { goal: 'Another goal, and why' }, was: { goal: 'Another goal' } })
+    await page.press('Ctrl+Enter')
+    await later(3000)
+    expect(params(page)).toEqual([{ initiative: one.id, goal: 'Another goal', was: one.goal }, { initiative: one.id, goal: 'Another goal, and why', was: 'Another goal' }])
+    expect([page.all('dialog').length, page.drafts.texts(PLACE)]).toEqual([0, null])
   })
   it('whose goal was changed meanwhile says so, and goes on over it only when asked', async () => {
     const its = kept()

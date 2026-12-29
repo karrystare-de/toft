@@ -308,6 +308,30 @@ describe('what is typed', () => {
     expect(did(page).map(([, body]) => body)).toEqual([{ waiting_for: 'the bank' }])
     expect(notice(page)).toContain('Waiting for the bank (work.update).')
   })
+  it('says so when another value was there by then, which a terminal gave', async () => {
+    const page = await show()
+    const was = { title: waiting.title, due: '2026-12-01', waiting_for: 'the DBA team' } as Record<string, string>
+    page.answers[`POST ${AT(waiting.id)}/update`] = ({ body }: Asked) => {
+      const [what = ''] = Object.keys(body as object)
+      return { ...REAL.tasks.renamed, title: waiting.title, due: '2026-12-25', repeats: null, was: { [what]: was[what] }, ...madeBy(RUN) }
+    }
+    await page.fill('Due', 'fri')
+    await page.press('Enter')
+    expect(notice(page)).not.toContain('meanwhile') // what the page showed
+    was.due = '2027-02-01'
+    await page.fill('Due', 'fri 25 Dec')
+    await page.press('Enter')
+    expect(notice(page)).toContain('is due Fri 25 Dec (work.update). It was changed meanwhile: it was due 1 Feb')
+    was.waiting_for = 'the bank'
+    await page.fill('Waiting for', 'Ann')
+    await page.press('Enter')
+    expect(notice(page)).toContain('Waiting for Ann (work.update). It was changed meanwhile: it waited for the bank.')
+    was.title = 'As the terminal has it'
+    await page.press('F2')
+    await page.fill('Title', 'Reply')
+    await page.press('Enter')
+    expect(notice(page)).toContain('(work.update). It was changed meanwhile: it was “As the terminal has it”.')
+  })
   it('an empty day takes it away', async () => {
     const page = await show()
     await page.fill('Due', '')

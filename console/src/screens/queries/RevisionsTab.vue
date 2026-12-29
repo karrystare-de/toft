@@ -9,7 +9,7 @@ import TimeOf from '../../components/TimeOf.vue'
 import WarningList from '../../components/WarningList.vue'
 import { changeSaid } from '../../diff'
 import { pageIn, withQuery } from '../../levels'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import type { Diff, Query } from './shapes'
 
 const props = defineProps<{
@@ -79,7 +79,7 @@ const said = (which: string) => (which === EDITED ? 'the edited text' : `rev ${w
           <code v-if="revision.changed" class="clamped">{{ revision.added ? '+' : '−' }} {{ visible(revision.changed) }}</code>
         </li>
       </ol>
-      <p v-if="query.count > revisions.length" class="muted small">These are the last {{ revisions.length }} of {{ query.count }}.</p>
+      <p v-if="query.count > revisions.length" class="muted small">These are the last {{ number(revisions.length) }} of {{ number(query.count) }}.</p>
     </section>
     <section class="card double" aria-label="What changed">
       <div class="row">

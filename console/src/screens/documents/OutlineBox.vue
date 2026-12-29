@@ -9,7 +9,7 @@ import type { Outlined } from '../../editor/heads'
 import { focusedNow, useKey, usePartKeys } from '../../keys'
 import { holds, marked, wordsOf } from '../../marks'
 import { usePicker } from '../../picker'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 
 /** Null while the text is on its way. */
 const props = defineProps<{ outlined: Outlined | null }>()
@@ -89,6 +89,6 @@ defineExpose({ focus })
       ><span class="palette-label"><MarkedText :pieces="marked(one.said, words)" /></span></span>
     </div>
     <p v-if="!found.length && outlined" class="muted small">No heading has these words.</p>
-    <p v-else-if="found.length > picks.length" class="muted small">{{ found.length - picks.length }} more: type some words of one.</p>
+    <p v-else-if="found.length > picks.length" class="muted small">{{ number(found.length - picks.length) }} more: type some words of one.</p>
   </template>
 </template>

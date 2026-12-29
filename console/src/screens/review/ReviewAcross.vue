@@ -3,10 +3,11 @@
 import { get, inLevel } from '../../api'
 import { notActive, pageIn } from '../../levels'
 import AcrossLevels from '../../shell/AcrossLevels.vue'
+import { number } from '../../text'
 
 async function count(level: string, signal: AbortSignal): Promise<string> {
   const { waiting } = await get<{ waiting: number }>(inLevel(level, 'review-queue', 'counts'), {}, signal)
-  return `${waiting ? `${waiting.toLocaleString('en')} to look at` : 'nothing left'}${notActive(level) ? ' · archived' : ''}`
+  return `${waiting ? `${number(waiting)} to look at` : 'nothing left'}${notActive(level) ? ' · archived' : ''}`
 }
 </script>
 

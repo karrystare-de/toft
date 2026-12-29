@@ -68,7 +68,7 @@ function leave(): void {
   <FormBox :title="`Give ${visible(title)} its file again`" class="adding" @cancel="leave">
     <div ref="box" class="stack" :class="{ 'is-over': over }">
       <p class="muted">The same file as it was: {{ visible(file.name) }}, {{ file.size }}. toft compares what is in it.</p>
-      <GivePlace one :look="look" @take="take" />
+      <GivePlace :level="level" :of="`library.mend ${file.id}`" one :look="look" @take="take" />
       <p v-if="several" class="small waits" role="alert">It is one file: give that one alone.</p>
       <div v-if="given" class="to-add">
         <div class="row">

@@ -19,6 +19,11 @@ export function visible(text: string): string {
     .replace(HIDDEN, (c) => `⟨${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}⟩`)
 }
 
+/** A count, as every page writes one: `1,675`. */
+export const number = (n: number): string => n.toLocaleString('en')
+/** A count with what is counted: `1,675 tasks`. */
+export const many = (n: number, one: string, more = `${one}s`): string => `${number(n)} ${n === 1 ? one : more}`
+
 /** The name of a stage, as words: `in_use` is what a command takes. */
 export const inWords = (name: string): string => visible(name).replaceAll('_', ' ')
 

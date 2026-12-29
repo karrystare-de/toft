@@ -23,7 +23,7 @@ import { useList } from '../../list'
 import { tell, tellFailure } from '../../notices'
 import { usePageRoom } from '../../pageroom'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { useKept } from '../../visits'
 import { useRerun } from './again'
 import { askedOf, choicesOf, FACETS, type Filters, PICKED, ranIn, STARTED } from './filters'
@@ -127,7 +127,7 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
           <KeyButton alike small @press="one('artifact').value = ''">Any artifact</KeyButton>
         </div>
         <div v-if="rows.length" class="scroll">
-          <table class="runs">
+          <table class="runs" aria-label="Runs">
             <thead>
               <tr>
                 <th scope="col">Status</th><th scope="col">Operation</th><th scope="col">Started</th>
@@ -169,7 +169,7 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
         <ErrorBox v-if="olderFailure" :issue="olderFailure" />
         <div v-if="more && rows.length" class="row">
           <KeyButton act="showMore" :unavailable="olderLoading ? 'They are on their way' : null" @press="loadOlder">Older runs</KeyButton>
-          <span class="muted small" data-rest>{{ rows.length }}{{ total === null ? '' : ` of ${total}` }} shown</span>
+          <span class="muted small" data-rest>{{ number(rows.length) }}{{ total === null ? '' : ` of ${number(total)}` }} shown</span>
         </div>
         <p v-if="deleted && !more && !loading && !failure" class="muted"><SaidWords :text="deleted" /></p>
         <p class="muted small">

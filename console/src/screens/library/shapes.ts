@@ -128,5 +128,4 @@ export const briefly = (title: string): string => {
   const bare = bareOf(title)
   return `“${bare.length > 60 ? `${bare.slice(0, 58).trim()}…` : bare}”`
 }
-export const counted = (count: number, what: string): string => `${count.toLocaleString('en-US')} ${what}${count === 1 ? '' : 's'}`
 

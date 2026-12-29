@@ -29,7 +29,7 @@ const moment = ({ name }: Tenant) => heldBy(props.numbers, name)?.last_active
 
 <template>
   <div class="scroll">
-    <table class="tenants">
+    <table class="tenants" aria-label="Tenants">
       <thead>
         <tr>
           <th scope="col">{{ of }}</th><th scope="col">Key</th><th scope="col">Colour</th><th scope="col">Created</th>

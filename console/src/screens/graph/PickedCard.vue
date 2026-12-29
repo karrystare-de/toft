@@ -11,7 +11,7 @@ import GraphSign from '../../graph/GraphSign.vue'
 import { calledOf, isRound, nameOf } from '../../graph/look'
 import { type GraphLink, type GraphNode, otherEnd } from '../../graph/shapes'
 import { labelOf, pageIn } from '../../levels'
-import { visible } from '../../text'
+import { many, visible } from '../../text'
 import { openIn } from '../artifacts/address'
 
 const props = defineProps<{
@@ -54,7 +54,7 @@ const its = computed(() => props.links.flatMap((link) => {
     <KeyButton v-if="!alone" act="neighbours" @press="emit('alone')">Only its neighbours</KeyButton>
     <KeyButton act="pickNone" @press="emit('clear')">Let it go</KeyButton>
   </div>
-  <div class="choices-name bare">{{ its.length }} link{{ its.length === 1 ? '' : 's' }} in this graph</div>
+  <div class="choices-name bare">{{ many(its.length, 'link') }} in this graph</div>
   <ul v-if="its.length" class="graph-links">
     <li v-for="link in its" :key="link.id">
       <GraphSign :link="link.type" />

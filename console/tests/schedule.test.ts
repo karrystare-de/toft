@@ -1,7 +1,7 @@
 // Screen 7: a week and a month of a schedule, what is moved in it with the keys and the mouse, the form of
 // an entry, an hour for a task, and a calendar file. The server's answers are its own (`answers.json`): it
 // is Thursday 24 December 2026, 09:12, in Oslo. Where an entry stands is in tests/timetable.test.ts.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { notice } from '../src/notices'
 import { entryOf, REAL, weekOf } from './answers'
@@ -556,6 +556,28 @@ describe('the form of an entry', () => {
     const looked = page.asked.slice(before).filter(({ method }) => method === 'GET').map(({ path }) => path)
     expect(looked).toContain(AT)
   })
+  it('stays for who types on while it is saved, and the next press saves that of the entry as it is by then', async () => {
+    const day = entryOf('day')
+    let now = day
+    const page = await open(ENTRY, { ...SCHEDULED, [`${AT}/${REVIEW}`]: () => now, [`POST ${AT}/${REVIEW}/update`]: async () => {
+      await new Promise((done) => setTimeout(done, 500))
+      now = now === day ? { ...day, at: '15:00', edit: 'NEW' } : now
+      return { ...REAL.schedule.moved, ...undoneBy() }
+    } })
+    await page.fill('At', '15:00')
+    await later(200)
+    await page.press('Ctrl+Enter')
+    await page.fill('What', 'Grants review, and')
+    await later(600)
+    expect([page.all('dialog').length, field(page, 'What'), field(page, 'At')]).toEqual([1, 'Grants review, and', '15:00'])
+    await page.fill('What', 'Grants review, and the rest')
+    await later(200)
+    await page.press('Ctrl+Enter')
+    await later(600)
+    expect(bodies(page, '/update')).toMatchObject([{ at: '15:00', seen: day.edit }, { title: 'Grants review, and the rest', seen: 'NEW' }])
+    expect(bodies(page, '/update')[1]).not.toHaveProperty('at')
+    expect(page.all('dialog')).toEqual([])
+  })
   it('sends a field that was emptied as it is, so that nobody takes it for unchanged', async () => {
     const page = await open(ENTRY, { ...SCHEDULED, [`POST ${AT}/${REVIEW}/update`]: refused(400, 'INVALID_PARAMS', '`at` is empty', 'Say when it begins.') })
     await page.fill('At', '')
@@ -637,6 +659,13 @@ describe('the form of an entry', () => {
     await page.press('Ctrl+Enter')
     expect(bodies(page, '/create')).toEqual([{ title: 'Lunch', kind: 'meeting', day: '2026-12-25', at: '14:30', length: '1 h' }])
     expect(page.the('.notice', '').textContent).toContain('(schedule.create).')
+  })
+  it('begins at the next half hour also before the page has heard what is on today, as Ctrl+K opens it', async () => {
+    vi.stubEnv('TZ', 'UTC') // where the page's clock says 15:00
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const page = await open(WEEK, { ...SCHEDULED, [AT]: (asked: Asked) => (asked.query.when === 'today' ? new Promise(() => undefined) : daysAsked(asked)) })
+    await page.click(page.button('New entry…'))
+    expect([field(page, 'Day'), field(page, 'At')]).toEqual(['24 Dec 2026', '15:00'])
   })
   it('has no length for a deadline and counts whole days in days', async () => {
     const page = await open(WEEK, SCHEDULED)

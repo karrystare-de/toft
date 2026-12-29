@@ -15,12 +15,11 @@ import TimedWords from '../../components/TimedWords.vue'
 import { followLost } from '../../focus'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { timed } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import { openNamed } from '../artifacts/address'
-import { number } from '../lakes/words'
 import { useVisit } from '../artifacts/visit'
 import ArchiveBox from './ArchiveBox.vue'
 import ProfileForm from './ProfileForm.vue'
@@ -107,10 +106,8 @@ const form = shallowRef<{ was?: Profile; like?: Profile; secret?: boolean } | nu
 const archiving = shallowRef(false)
 const box = useTemplateRef('box')
 const start = () => box.value?.querySelector<HTMLElement>('h1')
-async function kept({ name }: Changed): Promise<void> {
-  const again = !!form.value?.like
-  form.value = null
-  await (again ? router.push(pageIn(props.level, 'vault', name)) : now())
+async function kept({ name }: Changed, added: boolean): Promise<void> {
+  await (added ? router.push(pageIn(props.level, 'vault', name)) : now())
 }
 async function putAway(): Promise<void> {
   const was = one.value
@@ -216,8 +213,8 @@ followLost(() => [one.value, form.value], start) // the button that had it may b
     </template>
     <p v-else-if="!failure" class="muted">Asking for the profile…</p>
     <ProfileForm
-      v-if="form && forms" :level="level()" :forms="forms" :was="form.was" :like="form.like" :secret="form.secret" :named="untold.length ? undefined : page?.total"
-      :keep="keep" @cancel="form = null" @kept="kept"
+      v-if="form && forms" :level="level()" :forms="forms" :was="form.was && one?.id === form.was.id ? one : form.was" :look="now" :like="form.like" :secret="form.secret" :named="untold.length ? undefined : page?.total"
+      :keep="keep" :kept="kept" @cancel="form = null"
     />
     <TestBox v-if="asking" :one="asking.one" :asks="asking.asks" @keep="unask" @act="asking && test(asking.one, asking.asks)" />
   </section>

@@ -14,15 +14,15 @@ const props = defineProps<{
   task: Whole; today: string; fixed: string | null; making: string | null
   set: (to: Status) => Promise<boolean>
   /** Change one thing of it, in its turn: `none` takes a day or a rule away. */
-  update: (asked: Record<string, string>, refused?: Refused) => Promise<boolean>
+  update: (asked: Record<string, string>, refused?: Refused, began?: string) => Promise<boolean>
 }>()
 const why = computed(() => props.fixed ?? props.making)
 const days = computed(() => [
   ['Today', props.today], ['Tomorrow', plus(props.today, 1)], ['Next Monday', plus(monday(props.today), 7)], ['No date', null],
 ] as const)
 const dueOn = (day: string | null) => (day === props.task.due ? undefined : props.update({ due: day ?? 'none' }))
-const keepDue = (text: string, refused: Refused) => props.update({ due: text || 'none' }, refused)
-const keepWaiting = (text: string, refused: Refused) => props.update({ waiting_for: text }, refused)
+const keepDue = (text: string, refused: Refused, began: string) => props.update({ due: text || 'none' }, refused, began)
+const keepWaiting = (text: string, refused: Refused, began: string) => props.update({ waiting_for: text }, refused, began)
 const keepRule = (rule: string, refused?: Refused) => props.update({ repeat: rule || 'none' }, refused)
 </script>
 

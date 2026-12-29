@@ -12,14 +12,14 @@ import TimedWords from '../../components/TimedWords.vue'
 import { ariaKeys, useKey } from '../../keys'
 import { pageIn } from '../../levels'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { many, visible } from '../../text'
 import { timed } from '../../time'
 import { madeBy } from '../runs/filters'
 import type { Run } from '../runs/shapes'
 import type { Table } from './shapes'
 import { type Judged, lookOf, type Trust, type Went } from './trust'
 import TrustPill from './TrustPill.vue'
-import { many, written } from './words'
+import { written } from './words'
 
 const props = defineProps<{
   level: string; table: Table; judged: Judged

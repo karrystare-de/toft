@@ -2,7 +2,7 @@
 import type { Query } from '../../api'
 import type { Choice } from '../../components/ChoiceRow.vue'
 import { choicesFrom } from '../../counts'
-import { inWords } from '../../text'
+import { inWords, many, number } from '../../text'
 import type { ArtifactCount } from './shapes'
 import type { Filters } from './views'
 
@@ -35,10 +35,10 @@ export const countIn = (counts: ArtifactCount[], filter: string, value: string |
  * `counts`, and how many of personal's it sees. */
 export function scopeOf(what: string, counts: ArtifactCount[], name: string, inTenant: boolean): string {
   if (!counts.length) return `The ${what}s of ${name}.`
-  const says = (n: number, where: string) => `${n} ${what}${n === 1 ? '' : 's'} ${where}`
+  const says = (n: number, where: string) => `${many(n, what)} ${where}`
   const [own, personal] = [countIn(counts, 'level', 'tenant'), countIn(counts, 'level', 'personal')]
   if (!inTenant) return `${says(own + personal, 'in Personal')}. Every tenant sees them, read-only.`
-  return `${says(own, `in ${name}`)}, plus ${personal} from Personal (read-only here).`
+  return `${says(own, `in ${name}`)}, plus ${number(personal)} from Personal (read-only here).`
 }
 
 /** The values of a filter to pick from, with how many artifacts each leaves. Without a status

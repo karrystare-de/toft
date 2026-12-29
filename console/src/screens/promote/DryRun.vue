@@ -8,11 +8,11 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import WarningList from '../../components/WarningList.vue'
 import { pageIn } from '../../levels'
-import { visible } from '../../text'
+import { many as counted, visible } from '../../text'
 import CopyPanel from './CopyPanel.vue'
 import type { Promote } from './store'
 import type { Thing } from './shapes'
-import { counted, isTitle, saidOf, typeOf } from './words'
+import { isTitle, saidOf, typeOf } from './words'
 import { isChanged, stateOf } from './work'
 
 const props = defineProps<{ promote: Promote }>()

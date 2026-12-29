@@ -29,7 +29,11 @@ export function outOf({ said, yes }: Row): Out | null {
 /** Whether its file is what one of the library is missing, which gets it back. */
 export const isBack = (row: Row): boolean => !!row.said?.there && !outOf(row)
 
-export function useAdding(level: string) {
+/** Which file it is, for a form that is given it once more. */
+export const fileOf = ({ name, bytes, path }: Pick<Row, 'name' | 'bytes' | 'path'>): string => path ?? `${name} ${bytes}`
+
+/** `titled`: the title that its reader typed for a file before. */
+export function useAdding(level: string, titled: (file: string) => string | undefined = () => undefined) {
   const rows = ref<Row[]>([])
   const limit = ref<number | null>(null) // bytes: above it a file asks first
   const failure = shallowRef<Failure | null>(null)
@@ -65,7 +69,10 @@ export function useAdding(level: string) {
   }
 
   const put = (more: (Given & Pick<Row, 'path'>)[]): void => {
-    rows.value.push(...more.map((one) => reactive({ ...one, key: (keys += 1), move: false, yes: null })))
+    rows.value.push(...more.map((one) => {
+      const title = titled(fileOf(one))
+      return reactive({ ...one, ...(title === undefined ? {} : { title, own: false }), key: (keys += 1), move: false, yes: null })
+    }))
     void look()
   }
   const isTheSame = (row: Row, file: File) =>

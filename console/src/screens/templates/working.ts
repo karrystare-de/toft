@@ -9,10 +9,10 @@ import { labelOf, notActive } from '../../levels'
 import { changed, tell, tellNotDone } from '../../notices'
 import { usePoll } from '../../poll'
 import { isNotRun } from '../../sending'
-import { visible } from '../../text'
+import { many, visible } from '../../text'
 import { changedSince, inPage, keep, takenBack, type Undo } from '../../undos'
 import { useKept } from '../../visits'
-import { bare, capital, documentOf, type Field, many, SAVE, type Saved, type Template, wordOf } from './shapes'
+import { bare, capital, documentOf, type Field, SAVE, type Saved, type Template, wordOf } from './shapes'
 
 /** A field of the level's own, as it is kept: `own` is said of each by where it stands. */
 export type Own = Omit<Field, 'own'>

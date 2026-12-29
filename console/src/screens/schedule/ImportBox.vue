@@ -13,12 +13,11 @@ import { copyText } from '../../copy'
 import { useDrops } from '../../drops'
 import { labelOf, start } from '../../levels'
 import { attempt, changed, tell, tellNotDone } from '../../notices'
-import { visible } from '../../text'
+import { many, number, visible } from '../../text'
 import { takenBack, type Told } from '../../undos'
 import { quoted } from '../library/command'
 import GivePlace from '../library/GivePlace.vue'
 import { sendFile } from '../library/sending'
-import { many } from '../tasks/tasks'
 import { sentence } from './changes'
 import { NAMES, noTime } from './schedule'
 import type { Brought } from './shapes'
@@ -134,7 +133,7 @@ const level = computed(() => visible(labelOf(props.level)))
     <p v-if="making" class="entry-scope import-adding" role="status">They are being added. You can close this: it goes on, and a notice says when it is done.</p>
     <div ref="box" class="stack" :class="{ 'is-over': over }">
       <p class="muted">Once, by hand. toft keeps no tie to the calendar it came from, and changes nothing there.</p>
-      <GivePlace one :look="takePath" @take="take" />
+      <GivePlace :level="props.level" of="schedule.import" one :look="takePath" @take="take" />
       <ErrorBox v-if="refused" :issue="refused" />
       <p v-if="looking && !said" class="muted" role="status">toft reads the file…</p>
       <template v-if="said && given">
@@ -142,9 +141,9 @@ const level = computed(() => visible(labelOf(props.level)))
           <span class="pill is-quiet">dry run</span>
           <span class="grow"><b>{{ visible(nameOf(given)) }}: {{ many(said.events, 'event') }}.</b> <span v-if="!making" class="muted">Nothing is added yet.</span></span>
         </div>
-        <label class="check"><input v-model="onlyAhead" type="checkbox" @change="again">Leave out what is over<span v-if="said.earlier" class="muted"> ({{ said.earlier.toLocaleString('en') }})</span></label>
+        <label class="check"><input v-model="onlyAhead" type="checkbox" @change="again">Leave out what is over<span v-if="said.earlier" class="muted"> ({{ number(said.earlier) }})</span></label>
         <section class="stack" aria-labelledby="would-add">
-          <div class="row"><h3 id="would-add" class="grow">Would be added · {{ adds.toLocaleString('en') }}<template v-if="adds < said.added.length"> of {{ said.added.length.toLocaleString('en') }}</template></h3><KeyButton v-if="said.added.length > 1" alike small @press="tickAll">{{ adds ? 'Untick all' : 'Tick all' }}</KeyButton></div>
+          <div class="row"><h3 id="would-add" class="grow">Would be added · {{ number(adds) }}<template v-if="adds < said.added.length"> of {{ number(said.added.length) }}</template></h3><KeyButton v-if="said.added.length > 1" alike small @press="tickAll">{{ adds ? 'Untick all' : 'Tick all' }}</KeyButton></div>
           <label v-for="one in some(said.added)" :key="one.key" class="event-line">
             <input type="checkbox" :checked="!out.has(one.key)" @change="tick(one.key)">
             <span><b>{{ visible(one.title) }}</b> <span class="muted">{{ NAMES[one.kind] }}</span><span v-if="one.join" class="small event-join">{{ visible(one.join) }}</span></span>
@@ -153,11 +152,11 @@ const level = computed(() => visible(labelOf(props.level)))
           <span v-if="!said.added.length" class="muted">Nothing new is in it.</span>
         </section>
         <section v-if="said.here.length" class="stack" aria-labelledby="here-already">
-          <h3 id="here-already">Here already, left as they are · {{ said.here.length.toLocaleString('en') }}</h3>
+          <h3 id="here-already">Here already, left as they are · {{ number(said.here.length) }}</h3>
           <div v-for="one in some(said.here)" :key="one.id" class="event-line"><span /><span>{{ visible(one.title) }}</span><span>{{ one.when }}<template v-if="one.repeats">, {{ one.repeats }}</template><span v-if="one.file" class="small entry-note">{{ sentence(visible(one.file)) }}</span></span></div>
         </section>
         <section v-if="said.left_out.length" class="stack" aria-labelledby="left-out">
-          <h3 id="left-out">Left out · {{ said.left_out.length.toLocaleString('en') }}</h3>
+          <h3 id="left-out">Left out · {{ number(said.left_out.length) }}</h3>
           <div v-for="(one, at) in some(said.left_out)" :key="at" class="event-line"><span /><span>{{ visible(one.title) }}</span><span>{{ one.when ?? '' }}<span class="small entry-note">It {{ visible(one.why) }}.</span></span></div>
         </section>
         <div v-if="isCut"><KeyButton alike small @press="whole = true">Show every line</KeyButton></div>

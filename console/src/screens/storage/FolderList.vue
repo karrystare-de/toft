@@ -16,7 +16,7 @@ import { useFilterKey } from '../../keys'
 import { pageIn, withQuery } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { humanSize } from '../../size'
-import { visible } from '../../text'
+import { number, visible } from '../../text'
 import { useKept } from '../../visits'
 import { touched } from './scopes'
 import { COUNTED, type Entry, type Folder } from './shapes'
@@ -46,7 +46,7 @@ watch(touched, () => void now())
 const here = computed(() => pageIn(props.level, 'storage', 'scopes', props.scope))
 function sizeOf({ bytes, entries }: Row): string {
   if (entries === null) return bytes === null ? '–' : humanSize(bytes)
-  return `${entries.toLocaleString('en')} ${entries === 1 ? 'entry' : 'entries'}${entries >= COUNTED ? ' or more' : ''}`
+  return `${number(entries)} ${entries === 1 ? 'entry' : 'entries'}${entries >= COUNTED ? ' or more' : ''}`
 }
 const pathOf = ({ dir, name }: Row) => (dir ? `${dir}/${name}` : name)
 useAsked({ entered: (path) => path === filters.value.dir })
@@ -96,6 +96,6 @@ const crumbs = computed(() => {
   <p v-else class="muted">Reading the folder…</p>
   <div v-if="more && rows.length" class="row">
     <KeyButton v-if="!full" act="showMore" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More of this folder</KeyButton>
-    <span class="muted small" data-rest>{{ rows.length }} of {{ total }} shown{{ full ? `: the list stops at ${MOST}, and a filter finds the others` : '' }}</span>
+    <span class="muted small" data-rest>{{ number(rows.length) }} of {{ number(total) }} shown{{ full ? `: the list stops at ${MOST}, and a filter finds the others` : '' }}</span>
   </div>
 </template>

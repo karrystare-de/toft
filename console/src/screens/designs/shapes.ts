@@ -117,7 +117,6 @@ export interface ProjectMade {
   tasks: { line: number; title: string; id: string }[]
 }
 
-export const many = (n: number, what: string): string => `${n.toLocaleString('en')} ${what}${n === 1 ? '' : 's'}`
 /** `api` as `an api design`. */
 export const aOf = (template: string): string => `${/^[aeiou]/.test(template) ? 'an' : 'a'} ${template}`
 export const allOf = ({ counts }: Counts): number =>
