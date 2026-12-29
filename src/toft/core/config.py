@@ -406,6 +406,9 @@ class ProfileSetting:
     # the needed settings that it stands for, together with the others that say so: `host` and
     # `service` for `dsn`. What says nothing here stands for none
     stands_for: tuple[str, ...] = ()
+    # whether it is a whole number, and not a text; None: its platform doesn't say, so it is kept
+    # as it is given
+    number: bool | None = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -445,4 +448,6 @@ class ConnectorConfig(Config):
         """What a form asks for a profile on the platform, so the console and a terminal can ask in
         the platform's own words. It refuses nothing: `profile_settings` does."""
         known = cls.profile_settings() or {}
-        return ProfileForm(settings=tuple(ProfileSetting(n, h) for n, h in known.items()))
+        return ProfileForm(
+            settings=tuple(ProfileSetting(n, h, number=None) for n, h in known.items())
+        )

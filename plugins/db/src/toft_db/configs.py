@@ -86,7 +86,7 @@ class OracleConfig(ConnectorConfig):
                 ProfileSetting(
                     "host", "The server, with `service`, instead of dsn.", stands_for=("dsn",)
                 ),
-                ProfileSetting("port", "1521 when left out."),
+                ProfileSetting("port", "1521 when left out.", number=True),
                 ProfileSetting(
                     "service", "The database's service name, with `host`.", stands_for=("dsn",)
                 ),
@@ -135,7 +135,7 @@ class PostgresConfig(ConnectorConfig):
                 ProfileSetting("host", "The server.", "db2.example", required=True),
                 ProfileSetting("database", "The database on it.", "shop", required=True),
                 ProfileSetting("user", _READER, "toft_reader", required=True),
-                ProfileSetting("port", "5432 when left out.", "5432"),
+                ProfileSetting("port", "5432 when left out.", "5432", number=True),
             ),
             more=(
                 ProfileSetting(

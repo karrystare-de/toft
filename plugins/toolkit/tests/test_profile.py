@@ -160,6 +160,13 @@ def test_a_wrong_setting_is_refused_when_the_profile_is_made_and_changed(kits, s
     assert ok(s.dispatch("toolkit.send", profile="p")).report["host"] == "b"
 
 
+def test_a_setting_is_the_text_or_the_number_that_the_kit_says(kits, start):
+    s = send(kits, start)
+    add_profile(s, "p", "send", settings={"host": 2026, "port": "7", "wait": 2})
+    kept = ok(s.dispatch("vault.show", name="p")).report["settings"]
+    assert kept == {"host": "2026", "port": 7, "wait": 2}  # `wait` may be 2.5: as it was typed
+
+
 def test_a_setting_the_kit_has_no_more_is_refused_at_the_call(kits, start):
     s = send(kits, start, script=SEND.replace("host:", "server:").replace(".host", ".server"))
     add_profile(s, "p", "send", settings={"server": "h"})

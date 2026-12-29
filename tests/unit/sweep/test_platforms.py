@@ -1,5 +1,5 @@
 """The platforms that toft comes with, each by its own form: which of the settings that it needs a
-new profile lacks, and what may stand for one of them."""
+new profile lacks, what may stand for one of them, and which are numbers."""
 
 from __future__ import annotations
 
@@ -41,6 +41,18 @@ def test_what_a_profile_lacks_is_said_by_the_add_the_overview_and_a_terminal(
     assert added.get("lacks", []) == lacks
     (line,) = ok(s.dispatch("vault.overview")).report["profiles"]
     assert line["lacks"] == lacks
+
+
+def test_a_port_is_a_number_and_what_names_someone_is_text():
+    named = {
+        (platform, one.name): one.number
+        for platform, form in FORMS.items()
+        for one in (*form.settings, *form.more)
+    }
+    ports = {at: is_one for at, is_one in named.items() if at[1] == "port"}
+    assert len(ports) >= 3 and all(ports.values())
+    who = [is_one for (_, name), is_one in named.items() if name in ("user", "database", "path")]
+    assert len(who) >= 6 and not any(who) and None not in who
 
 
 @pytest.mark.parametrize("platform", sorted(FORMS))

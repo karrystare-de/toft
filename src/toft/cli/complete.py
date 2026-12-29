@@ -22,6 +22,7 @@ from toft.cli.flags import (
     operation_flags,
 )
 from toft.cli.runners import Runner
+from toft.contracts import ExecutionResult
 from toft.core.errors import HandlerError
 from toft.core.params import AskedBy, FieldInfo, describe, list_type
 from toft.dispatch import OPERATION_NAMES, SHORTCUT_WORDS, ModuleSpec, NameSource, OperationInfo
@@ -114,15 +115,14 @@ class NameFinder:
             return []
         return [one for one in result.report.get(key) or [] if isinstance(one, Mapping)]
 
-    def asked(self, by: AskedBy, given: Mapping[str, Any]) -> Mapping[str, Any] | None:
-        """What a terminal asks for, as the read `by` says for a call with `given`; None when it
-        refuses that, or there is no tenant to ask it in: so does the call."""
+    def asked(self, by: AskedBy, given: Mapping[str, Any]) -> ExecutionResult | None:
+        """What a terminal asks for, as the read `by` says for a call with `given`, or its refusal;
+        None when there is no tenant to ask it in."""
         try:
             runner = self._in_tenant.get()
-            found = runner.dispatch(by.operation, **given) if runner is not None else None
+            return runner.dispatch(by.operation, **given) if runner is not None else None
         except HandlerError:
             return None
-        return found.report if found is not None and found.ok else None
 
     def beside(self, kind: str | None) -> dict[str, str]:
         """What a question says beside a name of type `kind`: of a profile its environment, as the

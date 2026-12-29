@@ -47,8 +47,9 @@ export interface OneProfile {
 }
 
 /** A setting that a form asks for on a platform, in the platform's own words. `stands_for`: the needed
- * settings that it stands for, together with the others that say so. */
-export interface Asked { name: string; help: string; example: string; required: boolean; stands_for: string[] }
+ * settings that it stands for, together with the others that say so. `number`: whether it is a whole number and no
+ * text; null when its platform doesn't say. */
+export interface Asked { name: string; help: string; example: string; required: boolean; stands_for: string[]; number: boolean | null }
 export interface PlatformForm {
   name: string
   module: string

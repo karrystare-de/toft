@@ -254,6 +254,7 @@ class Asks(_PageRead):
         by = {one["name"]: one for one in (*form["settings"], *form["more"])}
         wanted = [
             {"name": name, "help": _said(by[name]), "required": name in lacks}
+            | {"number": by[name]["number"]}
             for name in (*lacks, *optional)
         ]
         secret = form["secret"]

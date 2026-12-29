@@ -124,6 +124,11 @@ With some of them given as `--settings`, it asks only for those that are still n
 oracle profile still lacks its `service` and its `user`. The console's form goes by the same rule. A pipe, a
 script and `--json` are asked nothing.
 
+What you type at a question is text, just as it is: a user `1234` or a database `2026` is a name. Only what
+the platform says is a number (`port`) is one, and anything else is asked for again there. So is what no
+setting may hold, such as a URL with a login in it: the other answers stay. After `--settings` it is the
+same: `--settings user=1234` is the user "1234".
+
 **Connector values** are tested by the plugin that provides the platform
 (`<module>.connector_schema`): a wrong key is `INVALID_CONFIG`, with the close field when
 there is one and every field, never repeating the key (it may be a value typed in the wrong

@@ -261,15 +261,18 @@ class VaultHandler(Handler):
     ) -> tuple[_P, Mapping[str, Any]]:
         """The checks every new profile passes, from `vault.add` or `vault.import`: its name,
         environment, settings and secret, and its connector values by the plugin that
-        provides its platform; and unless `known` is false, that the platform has each setting.
-        Returns `profile` with its environment and settings as the vault keeps them, and what
-        a form asks for on its platform."""
+        provides its platform; and unless `known` is false, that the platform has each setting,
+        which is then the text or the number that the platform says it is. Returns `profile` with
+        its environment and settings as the vault keeps them, and what a form asks for on its
+        platform."""
         profiles.check_profile_name(profile.name)
         environment = profiles.check_environment_name(profile.environment)
         settings = profiles.check_settings(profile.settings)
         check_secret(secret, empty_secret_hint)
         names = settings if known else None
         form = self.check_connector(profile.name, profile.platform, profile.connector, names)
+        if known:
+            settings = profiles.by_form(form, settings)
         return replace(profile, environment=environment, settings=settings), form
 
     def check_connector(
@@ -555,7 +558,9 @@ class Edit(ProfileHandler):
             # only what is given: one the platform has no more is no reason to refuse another
             given = {k: v for k, v in (p.settings or {}).items() if v is not None}
             values = changes.get("connector", row.connector)
-            self.check_connector(row.name, row.platform, values, given)
+            form = self.check_connector(row.name, row.platform, values, given)
+            if p.settings is not None:
+                changes["settings"] |= profiles.by_form(form, given)
         if p.tag is not None:
             changes["environment"] = profiles.check_environment_name(p.tag)
         if p.classification is not None:

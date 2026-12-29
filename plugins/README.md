@@ -152,7 +152,8 @@ duties, so the vault can keep profiles on it (see [the vault README](../src/toft
   (`the password`; None for a platform that needs none). The console's add and edit forms are made of
   it (screen 30), and `toft vault add` in a terminal asks for the same. One of its `more` that may be given
   in the place of a needed setting says so (`stands_for=("dsn",)` of `host` and of `service`, which do it
-  together); nothing else does. Left out, a form asks for what `profile_settings()` names, and for a secret.
+  together); nothing else does. One that is a whole number says that too (`number=True` of `port`): any
+  other is kept as text, so a user `1234` is a name. Left out, a form asks for what `profile_settings()` names, and for a secret.
 - **Say which settings there are**, with `profile_settings()`: `return cls.profile_form().helps()` when
   the form names them all. `vault add` and `vault edit` then refuse another at once, with the near
   name. Left out, only the plugin can say so, when the profile is used.

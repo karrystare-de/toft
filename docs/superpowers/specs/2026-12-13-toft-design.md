@@ -4461,7 +4461,10 @@ and the end-to-end secret path are Task 17b.
   so `vault.add` and `vault.edit` refuse another at once *(2026-12-29, ticket 99)*. A setting that stands for
   one that is needed says for which (`stands_for`: `host` and `service`, together, for `dsn`), and by that
   one rule the terminal, `lacks`, the overview and the page's form say what is missing *(2026-12-29, ticket
-  99)*. *Rejected:* any of a form's `more` for a stand-in: a `base_dir` then hid that the host is missing. An unowned platform is `PROFILE_PLATFORM_UNOWNED`, with the
+  99)*. *Rejected:* any of a form's `more` for a stand-in: a `base_dir` then hid that the host is missing. A
+  setting is text unless its form says that it is a number (`port`): so a staff number is a login, whether it is
+  typed at the question or after `--settings`, and an answer that is no number, or that no setting may hold, is
+  asked for again at its own question *(2026-12-29, ticket 99)*. An unowned platform is `PROFILE_PLATFORM_UNOWNED`, with the
   close name and the platforms there are. The internal `echo` plugin owns platform `echo`
   (`EchoConnector`), for tests.
 - **Connector fields are tuning knobs, so each has a default.** A profile may leave every

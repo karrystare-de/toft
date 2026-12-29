@@ -69,7 +69,7 @@ class SftpConfig(ConnectorConfig):
                 ProfileSetting("host", "The server.", "sftp.example", required=True),
                 ProfileSetting("user", "Who logs in.", "reports", required=True),
                 ProfileSetting("fingerprint", key, "SHA256:…"),
-                ProfileSetting("port", "22 when left out.", "22"),
+                ProfileSetting("port", "22 when left out.", "22", number=True),
             ),
             more=(
                 ProfileSetting("base_dir", "The folder paths start from, if not the login's own."),

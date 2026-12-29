@@ -34,7 +34,7 @@ class ShopConfig(ConnectorConfig):
             settings=(
                 ProfileSetting("host", "The server.", "db2.example", required=True),
                 ProfileSetting("user", "Who logs in.", required=True),
-                ProfileSetting("port", "5432 when left out.", "5432"),
+                ProfileSetting("port", "5432 when left out.", "5432", number=True),
             ),
             more=(
                 ProfileSetting("dsn", "host:port/database, instead of host.", stands_for=("host",)),
@@ -125,6 +125,44 @@ def test_what_is_given_is_not_asked_and_what_is_optional_is_not_then(cli, monkey
     assert shown(cli, "wh4")["settings"] == {"host": "01", "user": "sam"}  # still a text
 
 
+def test_what_is_typed_at_a_question_is_text_but_for_a_number_which_is_asked_for_again(
+    cli, monkeypatch, hidden, capsys
+):
+    # a staff number is an everyday login, and nothing here is JSON as after the flag
+    asked = answer_prompts(monkeypatch, "2026", "1234", '{"a": 1}', "54x", "6543")
+    code, out, err = cli("vault", "add", "wh3", "--platform", "shopdb", tty=True)
+    assert code == 0, out + err
+    assert [q.partition(" ")[0] for q in asked] == ["host", "user", "port", "port", "port"]
+    assert shown(cli, "wh3")["settings"] == {"host": "2026", "user": "1234", "port": 6543}
+    answer_prompts(monkeypatch, "null", '"x"')
+    given = ("--platform", "shopdb", "--settings", "port=1")
+    assert cli("vault", "add", "wh4", *given, tty=True)[0] == 0
+    assert shown(cli, "wh4")["settings"] == {"port": 1, "host": "null", "user": '"x"'}
+
+
+def test_an_answer_that_may_not_be_kept_is_asked_for_again_at_its_own_question(
+    cli, monkeypatch, hidden
+):
+    planted = "postgres://sam:pl4nted-7Kq@db1/x"
+    asked = answer_prompts(monkeypatch, "db1", planted, "sam", "")
+    code, out, err = cli("vault", "add", "wh3", "--platform", "shopdb", tty=True)
+    assert code == 0, out + err
+    assert [q.partition(" ")[0] for q in asked] == ["host", "user", "user", "port"]
+    assert "the value of `user` holds a credential" in out and "try again" in out
+    assert "pl4nted-7Kq" not in out + err and len(hidden) == 1
+    assert shown(cli, "wh3")["settings"] == {"host": "db1", "user": "sam"}
+
+
+def test_what_was_given_stays_as_it_was_typed_when_more_is_asked_for(cli, monkeypatch, hidden):
+    # a platform that names no settings: nothing else says what is a text there
+    answer_prompts(monkeypatch, "D:/app.db")
+    given = ("--platform", "onefile", "--settings", '{"code": "007", "n": "7", "m": 7}')
+    code, out, err = cli("vault", "add", "app", *given, tty=True)
+    assert code == 0, out + err
+    kept = {"code": "007", "n": "7", "m": 7, "path": "D:/app.db"}
+    assert shown(cli, "app")["settings"] == kept
+
+
 def test_a_platform_with_no_secret_is_asked_none(cli, monkeypatch, hidden):
     asked = answer_prompts(monkeypatch, "D:/app.db")
     code, out, err = cli("vault", "add", "app", "--platform", "onefile", tty=True)
@@ -184,6 +222,25 @@ def test_a_change_refuses_a_setting_there_is_not_and_takes_one_away(s):
     assert "`port`" in error.hint
     ok(s.dispatch("vault.edit", name="wh", settings={"header_a": "x", "gone": None}))
     failed(s.dispatch("vault.edit", name="wh", settings={"header_": "x"}), "SETTINGS_INVALID")
+
+
+def test_a_setting_is_the_text_or_the_number_that_its_platform_says_however_it_was_typed(cli):
+    add = ("vault", "add", "wh", "--platform", "shopdb", "--settings", "header_x=1.50")
+    given = ("--settings", "user=1234", "--settings", "host=true", "--settings", 'port="0543"')
+    code, out, err = cli(*add, *given)
+    assert code == 0, out + err
+    kept = {"header_x": "1.50", "user": "1234", "host": "true", "port": 543}
+    assert shown(cli, "wh")["settings"] == kept
+    given = ("--settings", "user=99", "--settings", 'port="77"', "--settings", "header_x=2.5")
+    assert cli("vault", "edit", "wh", *given)[0] == 0
+    kept |= {"user": "99", "port": 77, "header_x": "2.5"}
+    assert shown(cli, "wh")["settings"] == kept
+    assert cli("vault", "edit", "wh", "--settings", "host=null")[0] == 0  # it is taken away
+    del kept["host"]
+    assert shown(cli, "wh")["settings"] == kept
+    given = ("--platform", "onefile", "--settings", "code=7", "--settings", "on=true")
+    assert cli("vault", "add", "f", *given)[0] == 0  # it names no such setting: as it was typed
+    assert shown(cli, "f")["settings"] == {"code": 7, "on": True}
 
 
 def test_a_question_makes_no_run_and_keeps_nothing_typed(s):

@@ -54,14 +54,15 @@ def ask_missing(raw: dict[str, Any], fields: list[FieldInfo], finder: NameFinder
         if f.asked_by is not None:
             if f.asked_by not in told:
                 found = finder.asked(f.asked_by, _typed_so_far(f.asked_by, fields, raw))
-                if found is None:  # the call is refused as it stands, and says why
+                if found is None or not found.ok:  # so is the call, as it stands, and says why
                     return
-                told[f.asked_by] = found
+                told[f.asked_by] = found.report
             asks = told[f.asked_by]["asks"][f.name]
             if asks is None:
                 continue
             if isinstance(asks, list):
-                _ask_each(f, asks, told[f.asked_by]["also"][f.name], raw, finder)
+                _say_also(f, told[f.asked_by]["also"][f.name])
+                _ask_each(f, asks, fields, raw, finder)
                 continue
             f = dataclasses.replace(f, help=asks["help"])
         stood_in = any(name in raw for name in f.ask_unless)
@@ -76,29 +77,47 @@ def _typed_so_far(by: AskedBy, fields: list[FieldInfo], raw: Mapping[str, Any]) 
     return {name: cli_value(raw[name], types[name]) for name in by.given if name in raw}
 
 
-def _ask_each(
-    f: FieldInfo,
-    keys: Sequence[Mapping[str, Any]],
-    also: Sequence[Mapping[str, Any]],
-    raw: dict[str, Any],
-    finder: NameFinder,
-) -> None:
-    """Ask for each of `keys` that a KEY=VALUE field takes, after a line for each of `also`, which
-    are not asked for. What was given stays, and what is typed is read as after the flag."""
+def _say_also(f: FieldInfo, also: Sequence[Mapping[str, Any]]) -> None:
+    """A line for each of the keys that a KEY=VALUE field may have, and that are not asked for."""
     for one in also:
         said = f" ({one['help'].rstrip('.')})" if one["help"] else ""
         print(f"  it may have {flag(f)} {one['name']}=VALUE{said}")
-    typed = []
+
+
+def _ask_each(
+    f: FieldInfo,
+    keys: Sequence[Mapping[str, Any]],
+    fields: list[FieldInfo],
+    raw: dict[str, Any],
+    finder: NameFinder,
+) -> None:
+    """Ask for each of `keys` that a KEY=VALUE field takes. What was given stays. An answer is the
+    text that was typed, or a number where the key is one; after each, the read that asks for them
+    looks at all of it again, so one that may not be kept (a URL with a login in it) is asked for
+    once more, and costs none of the others."""
+    given = cli_value(raw[f.name], f.type) if f.name in raw else {}
+    words = [f"{k}={json.dumps(v)}" for k, v in given.items()]
     for one in keys:
+        kind = int if one["number"] else str
         key = dataclasses.replace(
-            f, name=one["name"], help=one["help"], required=one["required"], type=str, complete=None
+            f,
+            name=one["name"],
+            help=one["help"],
+            required=one["required"],
+            type=kind,
+            complete=None,
         )
-        answer = _prompt(key, finder, raw)
-        if answer is not None:
-            typed.append(f"{one['name']}={answer}")
-    if typed:
-        given = cli_value(raw[f.name], f.type) if f.name in raw else {}
-        raw[f.name] = [*(f"{k}={json.dumps(v)}" for k, v in given.items()), *typed]
+        while (answer := _prompt(key, finder, raw)) is not None:
+            typed = answer if one["number"] is None else json.dumps(cli_value(answer, kind))
+            so_far = {**raw, f.name: [*words, f"{one['name']}={typed}"]}
+            assert f.asked_by is not None  # what asks for the keys
+            found = finder.asked(f.asked_by, _typed_so_far(f.asked_by, fields, so_far))
+            if found is None or found.ok:
+                words = so_far[f.name]
+                break
+            print(f"  {found.errors[0].message}; try again")  # a refusal never has the value
+    if words:
+        raw[f.name] = words
 
 
 def ask_again(

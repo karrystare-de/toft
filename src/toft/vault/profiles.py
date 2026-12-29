@@ -4,6 +4,7 @@ gets from it."""
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -19,6 +20,7 @@ from toft.vault.catalog import ProfileRow, VaultCatalog
 
 PROFILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 SETTING_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")  # a project's <PREFIX>_<SETTING>
+_DIGITS = re.compile(r"[0-9]{1,18}")
 SCALARS = (str, int, float, bool)
 DEFAULT_CLASSIFICATION = Classification.INTERNAL
 ADD_HINT = "toft vault add NAME --platform PLATFORM"
@@ -174,6 +176,22 @@ def lacking(form: Mapping[str, Any], settings: Mapping[str, Any]) -> list[str]:
         left = [name for name in for_it if not _is_given(settings, name)]
         found += [one["name"]] if left == for_it else left
     return list(dict.fromkeys(found))
+
+
+def by_form(form: Mapping[str, Any], settings: Mapping[str, Any]) -> dict[str, Any]:
+    """`settings`, each as its platform's form says that it is: a text (`user=1234` is the login
+    "1234"), or a whole number, also one that came as text. One that the form doesn't name, or
+    doesn't say it of, is as it was given."""
+    known = {one["name"]: one["number"] for one in (*form["settings"], *form["more"])}
+    out: dict[str, Any] = {}
+    for name, value in settings.items():
+        number = known.get(name, known.get(f"{name.partition('_')[0]}_NAME"))
+        if number is False and isinstance(value, bool | int | float):
+            value = json.dumps(value)  # as it was typed: `true`, 1234, 2.5
+        elif number and isinstance(value, str) and _DIGITS.fullmatch(value.strip()):
+            value = int(value)
+        out[name] = value
+    return out
 
 
 def _is_given(settings: Mapping[str, Any], name: str) -> bool:

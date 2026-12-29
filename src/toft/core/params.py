@@ -134,9 +134,10 @@ class AskedBy:
     typed so far of the params in `given`: what a new profile needs, say, by its platform.
 
     Its report has `asks`, by field: None (nothing), what the terminal says it is (`help`), or, for
-    a field of KEY=VALUE, each key (`name`, `help`, `required`); and `also`, by field, the keys that
-    are named and not asked for. When it is refused nothing more is asked, as the call is refused
-    too."""
+    a field of KEY=VALUE, each key (`name`, `help`, `required`, and `number`: whether it is a whole
+    number or a text; None: what is typed is read as after the flag); and `also`, by field, the keys
+    that are named and not asked for. When it is refused nothing more is asked, as the call is
+    refused too; when that comes with an answer, the answer is asked for again."""
 
     operation: str
     given: tuple[str, ...]
