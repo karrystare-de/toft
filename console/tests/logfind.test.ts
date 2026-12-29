@@ -13,7 +13,7 @@ const run = (more = {}) => ({
   session_id: 'S', opened_by: 'notebook', notebook: null, job: false, can_cancel: false,
   started_at: '2026-12-22T14:00:00.000+00:00', finished_at: '2026-12-22T14:00:07.000+00:00',
   duration: '7s', params: {}, result: { report: {}, warnings: [], errors: [], metrics: {} },
-  artifacts: [], children: [], warnings: [], asks_for: [], ...more,
+  artifacts: [], children: [], warnings: [], asks_for: [], dates: [], ...more,
 })
 const RUNNING = { status: 'running', job: true, can_cancel: true, result: null, finished_at: null }
 
