@@ -32,7 +32,8 @@ from toft.core.ages import parse_moment, stamp
 from toft.core.errors import HandlerError
 from toft.core.kept import holds_back
 from toft.core.params import Params
-from toft.dispatch import Dispatcher
+from toft.dispatch import Dispatcher, HandlerContext
+from toft.dispatch.asking import operation_named
 from toft.dispatch.handler import has_late_params
 from toft.runs.catalog import (
     RUNNING,
@@ -130,7 +131,7 @@ class Failures(Read):
         left = [run_id for run_id in found if run_id not in but]
         in_runtime = runtime_operations(self.context.dispatcher)
         rows = _rows(cat, left[: p.limit])
-        well = _ran_well(cat, rows, _calls(self.context.dispatcher, rows)) if p.well else {}
+        well = _ran_well(cat, rows, _calls(self.context, rows)) if p.well else {}
         return {
             "failures": [
                 {
@@ -221,21 +222,21 @@ def _rows(cat: RunCatalog, ids: list[str]) -> list[ListedRow]:
     return sorted(rows, key=lambda row: place[row.id])
 
 
-def _calls(dispatcher: Dispatcher, rows: Sequence[ListedRow]) -> dict[str, str | None]:
+def _calls(context: HandlerContext, rows: Sequence[ListedRow]) -> dict[str, str | None]:
     """By the id of each of these runs its params, when history holds them whole; None for one
     that lacks a value the call had: another call may have the same params then."""
-    classes = {name: _params_of(dispatcher, name) for name in {row.operation for row in rows}}
+    classes = {name: _params_of(context, name) for name in {row.operation for row in rows}}
     lacking = {
         row.id for row in rows if holds_back(classes[row.operation], json.loads(row.params_json))
     }
     return {row.id: None if row.id in lacking else row.params_json for row in rows}
 
 
-def _params_of(dispatcher: Dispatcher, operation: str) -> type[Params]:
+def _params_of(context: HandlerContext, operation: str) -> type[Params]:
     """The class of the operation's params; one without a field for an operation that is no longer
     there, and for a kit that can't be asked now: its record is told by the marks in it alone."""
     try:
-        return dispatcher.operation(operation).params_cls
+        return operation_named(context, operation).params_cls
     except HandlerError:
         return Params
 

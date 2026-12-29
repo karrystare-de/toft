@@ -516,7 +516,8 @@ address for good, stop the console and delete `console.json`.
   level that failed. An operation the console never runs says so, with the command to type.
 - **Change and run again**, beside it, always opens that form, with what the run was given filled in,
   and starts nothing before you run it: change a date and run it. What run history did not keep is
-  empty there, and says why. The last runs on an operation's page, on Tools, have it too. No form
+  empty there, and says why. What you typed there before and did not run is there again, and it says so:
+  **Re-run** always has what the run had. The last runs on an operation's page, on Tools, have it too. No form
   shows the rows of a cursor, so neither button can be pressed for the run of a text on the Scratch
   page. It says to put the text in the box there again, where production is asked about. That of a
   saved query, or of a lake's table, names the page to run it on.
