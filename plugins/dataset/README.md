@@ -499,12 +499,15 @@ except toft.OperationError as e:
 **Reconcile** matches rows by `keys` and compares the other columns in a canonical form:
 NULL is not `''`, decimals compare at the wider scale, timestamps as UTC, text in NFC, floats
 within `float_tolerance` (1e-9), a list as a whole and as it is written. `--group-by` with `--measures` also compares each measure's
-exact sum per group. `--exclude` skips columns that differ by design; a name that is no column
-is an `EXCLUDE_NOT_FOUND` warning. The report holds `matched`, `summary` (exact counts),
+exact sum per group. A column that only one of the two has, as a renamed or a lost one, can't be
+compared: then they don't match, and the message and `summary` name it (`only_left_columns`,
+`only_right_columns`). `--exclude` skips columns that differ by design, one that a table has alone too
+(`--exclude loaded_at`), and `excluded_columns` says which it skipped; a name that is no column of
+either is an `EXCLUDE_NOT_FOUND` warning. The report holds `matched`, `summary` (exact counts),
 `duplicate_keys`, `mismatches` and `groups`, each list capped at `sample_rows`; from Python,
 `mismatches` and `groups` are typed `Rows` (`same.mismatches.to_arrow()`, where `key` and
 `group` are JSON text). Any difference, duplicate keys included, is `TABLES_DIFFER` (exit 1),
-whose message holds numbers only. A comparison DuckDB cannot make is `SQL_ERROR`, naming the
+whose message holds numbers and the names of such columns, never a value. A comparison DuckDB cannot make is `SQL_ERROR`, naming the
 error's type: a value that does not fit (say, a decimal too wide for the common scale; exclude
 that column). A sum with no room in 38 digits is `NUMBER_OVERFLOW`: leave that measure out. A
 table whose files can't be read is `TABLE_UNREADABLE`, and named.
@@ -616,10 +619,10 @@ toft dataset doctor --repair
 | `ALIAS_ORPHAN` | an artifact named after an alias its lake no longer has | renames it to its table; archives it when there is none |
 | `ALIAS_ORPHAN_AMBIGUOUS` | the same, and two lakes could be its own | none |
 | `BAD_TABLE` (`--deep`) | what a read of the table would say: its Delta log can't be read, or a data file is missing or of another size (see "A table whose files were changed"). No data file is opened | none: do what the hint says |
+| `DAY_OUT_OF_RANGE` (`--deep`) | a table has a day before 0001-01-01 or after 9999-12-31, which Python and deltalake can't take. toft reads the table all the same | none: its hint has the write that puts the first or the last day in its place |
 
 - The repair never changes a folder, a table or a live contract. It looks at each thing
   again first and leaves one that changed (`left as it is`); one that fails is
-| `DAY_OUT_OF_RANGE` (`--deep`) | a table has a day before 0001-01-01 or after 9999-12-31, which Python and deltalake can't take. toft reads the table all the same | none: its hint has the write that puts the first or the last day in its place |
   `REPAIR_FAILED`, and the rest are still repaired.
 - A lake in the trash is no finding, and nothing of it is repaired: its restore brings its tables back
   to their notes, contracts and artifacts. A note says how many wait for it, with the command that

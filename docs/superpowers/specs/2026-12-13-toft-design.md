@@ -5529,7 +5529,10 @@ The expression language and the rule engine in `toft.core`.
   survives; from Python it is an `OperationError` whose `.result.report` holds it. The message
   counts value, key-only and group differences and the duplicate keys of each side, numbers
   only. Duplicate keys count as a difference; they are reported, then left out of the rest of
-  the comparison.
+  the comparison. *(2026-12-30, ticket 99)* So does a column that only one side has, unless
+  `exclude` names it: the message names those columns, ten a side at most, and `summary` has them
+  all (`only_left_columns`, `only_right_columns`). They were passed over without a word, and a
+  table whose column was renamed or lost was said to match.
 - **The report.** `left`, `left_version`, `right`, `right_version`, `matched`, `summary`
   (exact counts), `duplicate_keys` (`left`, `right`), `mismatches` (`key` as column to value,
   `column`, `left_value`, `right_value`; a key one side lacks has column `<row>`) and `groups`
@@ -5549,9 +5552,9 @@ The expression language and the rule engine in `toft.core`.
 - **`exclude`.** It skips a column's value comparison only. Excluding a key, group or measure
   column is accepted: a key still matches rows, and a group or measure column still builds the
   group sums (nothing refuses it, as a key such as a load id may be excluded by design in the
-  row hash). A name that is not a column of both tables is ignored, with an
-  `EXCLUDE_NOT_FOUND` warning that names it and suggests a close column; `summary` lists only
-  the columns it skipped.
+  row hash). A name that is a column of neither table is ignored *(of both, until 2026-12-30)*,
+  with an `EXCLUDE_NOT_FOUND` warning that names it and suggests a close column; `summary` lists
+  only the columns it skipped.
 - **A group only one side has** is reported whatever its sum (even an all-NULL one).
 - **A failed comparison** keeps no value, and its hint names `exclude`: a decimal too wide for
   `DECIMAL(38, s)` at the wider scale is `SQL_ERROR` with the error's type only, and a sum that
@@ -6195,15 +6198,15 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
       "Write it as a wider type (for a file, its `types` option), or replace the table with
       --mode overwrite.". The column is found by casting column by column. pyarrow's text,
       which holds the value, is never used.
-    - A null in a column the table requires is `NULL_IN_REQUIRED_COLUMN` (INVALID_INPUT),
-      naming the column and how many rows have none. The count covers a whole Table, but
-      only "at least" for a reader, which is read a batch at a time. Hint "Fill or drop the
     - *(2026-12-30, ticket 99)* A day or a moment before 0001-01-01 or after 9999-12-31 is
       `VALUE_DOES_NOT_FIT` too, wherever it stands in a column: "valid_to (date32[day]) has a day
       after 9999-12-31, which a lake table can't give back; nothing was written to <table>", with
       SQL in the hint that puts the last day there is in its place and leaves a null. deltalake
       writes such a day, and then can't read the statistics of the whole table; Python has no
       value for a moment that far either.
+    - A null in a column the table requires is `NULL_IN_REQUIRED_COLUMN` (INVALID_INPUT),
+      naming the column and how many rows have none. The count covers a whole Table, but
+      only "at least" for a reader, which is read a batch at a time. Hint "Fill or drop the
       rows with no <column>, or replace the table with --mode overwrite.". *(Final fix:)* So is
       a null in a field the table requires inside a struct, at any depth through structs,
       counted only where every struct on the way is there, and named by its path ("sales.t's

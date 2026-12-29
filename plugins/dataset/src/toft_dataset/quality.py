@@ -226,7 +226,8 @@ class Reconcile(DatasetHandler):
     Rows match by `keys` (case-insensitive column names). Values compare in a canonical form:
     NULL is not '', decimals compare at the wider scale, timestamps as UTC, text in NFC, floats
     within `float_tolerance`. `group_by` and `measures` also compare each measure's exact sum
-    per group; `exclude` skips columns that differ by design. `alias.table@3` names version 3:
+    per group. A column that only one of them has is a difference; `exclude` skips columns that
+    differ by design. `alias.table@3` names version 3:
     `sales.orders@3` against `sales.orders` compares two versions.
 
     The report holds `matched`, `summary` (exact counts), `duplicate_keys`, `mismatches` and
@@ -433,18 +434,28 @@ def _refuse_bad_params(params: ReconcileParams) -> None:
 
 
 def _tables_differ(s: Summary) -> Issue:
-    """The counts of what differs: numbers only, never a key or a value."""
+    """The counts of what differs, never a key or a value, and the columns that were not compared,
+    as one of the tables has them only."""
+    sides = ((s.only_left_columns, "left"), (s.only_right_columns, "right"))
+    alone = ", ".join(f"{_first(names)} ({side})" for names, side in sides if names)
     return Issue(
         "TABLES_DIFFER",
         f"the tables differ: {s.mismatched_values} value, {s.only_left + s.only_right} "
         f"key-only ({s.only_left} left, {s.only_right} right) and "
         f"{s.group_differences} group differences; duplicate keys: "
-        f"{s.left_duplicate_keys} left, {s.right_duplicate_keys} right",
+        f"{s.left_duplicate_keys} left, {s.right_duplicate_keys} right"
+        + (f"; columns of one table only: {alone}" if alone else ""),
         "The report's `mismatches`, `groups` and `duplicate_keys` hold up to `sample_rows` "
-        "of each (--json shows them). Skip columns that differ by design with exclude, "
-        "or fix the data.",
+        "of each (--json shows them). Skip columns that differ by design, or that one table is "
+        "to have alone, with `exclude`, or fix the data.",
         ErrorCategory.CONFLICT,
     )
+
+
+def _first(names: Sequence[str]) -> str:
+    """The first ten of `names`, and how many more there are."""
+    more = len(names) - 10
+    return ", ".join(names[:10]) + (f" and {more} more" if more > 0 else "")
 
 
 HANDLERS = (Stats, Check, RuleQuery, Reconcile, ReadRules)
