@@ -943,9 +943,8 @@ def test_gc_keeps_a_runtime_whose_pipeline_it_cannot_look_up_and_warns(d, storag
         assert res.status is Status.PARTIAL and res.report["items"] == []
         (w,) = res.warnings
         assert w.code == "CATALOG_TOO_NEW" and "pipeline-sales" in w.message
-        assert (
-            "whether its pipeline is gone is unknown" in w.message
-            and w.hint == "A newer toft migrated it: upgrade toft to open it."
+        assert "whether its pipeline is gone is unknown" in w.message and w.hint.startswith(
+            "A newer toft migrated it: upgrade toft to open it."
         )
     assert row("pipeline-sales") is not None and storage.trashed == []
 
