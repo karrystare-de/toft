@@ -163,6 +163,44 @@ def test_a_mistake_says_nothing_of_what_the_line_holds(d, project):
     assert "hunter2" not in repr(e) and "TOKEN" not in repr(e)
 
 
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        "x = {hunter2 = 1, hunter2 = 2}",  # a value that stands where a name does
+        "[a]\n[a.hunter2]\n[a.hunter2]\n[b]",
+        "y = [1]\n[[tool.toft.env.y.hunter2]]\n[b]",
+    ],
+)
+def test_a_mistake_that_python_itself_quotes_is_told_without_it(d, project, wrong):
+    text = f"[tool.toft.env]\n{wrong}\n"
+    with pytest.raises(tomllib.TOMLDecodeError, match="hunter2"):
+        tomllib.loads(text)
+    put(project / "pyproject.toml", text)
+    for op in ("test", "project_update"):
+        e = err(d.dispatch(f"storage.{op}", scope="p"), "BAD_PROJECT")
+        assert "hunter2" not in e.message  # the hint may name the table that the line is in
+
+
+@pytest.mark.parametrize("text", ["x = " + "[" * 4000 + "]" * 4000, f"[{'.'.join('a' * 4000)}]"])
+def test_a_file_nested_beyond_reading_is_the_problem_of_its_project_alone(d, project, text):
+    """No person writes one; a repository from elsewhere may have it."""
+    ok(d.dispatch("storage.create", scope="q", kind="project"))
+    put(project / "pyproject.toml", text)
+    e = err(d.dispatch("storage.test", scope="p"), "BAD_PROJECT")
+    assert "nested" in e.message
+    listed = {p["scope"]: p["problem"] for p in ok(d.read("storage.projects"))["projects"]}
+    assert listed["q"] is None and listed["p"]["code"] == "BAD_PROJECT"
+    told = [w for w in d.dispatch("storage.doctor").warnings if w.code == "BAD_PROJECT"]
+    assert len(told) == 1 and told[0].message.startswith("p: ")
+
+
+def test_the_status_says_a_missing_python_version_once(d, project, fake):
+    (project / ".python-version").unlink()
+    said = [w for w in d.dispatch("storage.project_status", scope="p").warnings
+            if ".python-version" in w.message]  # fmt: skip
+    assert len(said) == 1
+
+
 NO_BUILD = '[project]\nname = "p"\nversion = "1"\nrequires-python = ">=3.12"\n'
 BUILT = '\n[build-system]\nrequires = ["%s"]\nbuild-backend = "%s"\n'
 

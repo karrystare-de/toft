@@ -245,6 +245,19 @@ def test_what_no_installed_package_lacks_stays_a_bug(installed, statement):
     assert packages.damaged(ValueError("boxes")) is None
 
 
+def test_a_module_of_toft_s_own_that_is_not_there_stays_a_bug(installed):
+    """In a runtime toft and its plugins are installed packages like any other: a module that one
+    of them asks for and nobody wrote is toft's mistake, and no `uv sync` brings it."""
+    info = installed / "toft_quux-1.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: toft-quux\nVersion: 1.0\n")
+    (info / "RECORD").write_text("toft_quux/__init__.py,,\n")
+    (installed / "toft_quux").mkdir()
+    (installed / "toft_quux/__init__.py").write_text("")
+    assert metadata.packages_distributions()["toft_quux"] == ["toft-quux"]
+    assert packages.damaged(failed("import toft_quux.no_such_module")) is None
+
+
 def test_a_package_that_is_gone_from_a_runtime_names_the_reset(installed, monkeypatch):
     def needed() -> HandlerError:
         with (

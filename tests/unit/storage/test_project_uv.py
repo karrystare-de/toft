@@ -528,12 +528,13 @@ OUTER_WORKSPACE = (
 )
 
 
-def test_a_workspace_above_a_project_without_its_own_is_refused(d, files, project, fake):
+@pytest.mark.parametrize("mark", ["", "\ufeff"], ids=["plain", "with a byte order mark"])
+def test_a_workspace_above_a_project_without_its_own_is_refused(d, files, project, fake, mark):
     """uv would take it as the project's workspace, and write the venv and uv.lock there."""
     path = project / "pyproject.toml"
     path.write_text(drop_own_workspace(path.read_text("utf-8")), encoding="utf-8", newline="\n")
     outer = files / "pyproject.toml"
-    outer.write_text(OUTER_WORKSPACE, encoding="utf-8")
+    outer.write_text(mark + OUTER_WORKSPACE, encoding="utf-8")
     for op, params in [("storage.uv", {"args": ("lock",)}), ("storage.sync", {}),
                        ("storage.add", {"packages": ("six",)}), ("storage.test", {})]:  # fmt: skip
         e = err(d.dispatch(op, scope="p", **params), "UV_WORKSPACE_OUTSIDE")
@@ -1047,6 +1048,8 @@ def test_whose_a_change_of_pyproject_is():
     was = b"[project]\ndependencies = []\n"
     index = b'\n[[tool.uv.index]]\nurl = "https://elsewhere.example/simple"\n'
     assert putback.uvs_own(was, b'[project]\ndependencies = ["six>=1"]\n', ["Six"])
+    marked = b"\xef\xbb\xbf" + was  # with a byte order mark, which uv reads past
+    assert putback.uvs_own(marked, b'\xef\xbb\xbf[project]\ndependencies = ["six"]\n', ["six"])
     assert not putback.uvs_own(was, was + index, ["six"])  # main names no such index
     assert not putback.uvs_own(None, was, ["six"]) and not putback.uvs_own(was, None, ["six"])
     noted = b'[project]\ndependencies = [\n    "six",  # for the parser\n]\n'

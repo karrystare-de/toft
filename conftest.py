@@ -287,6 +287,7 @@ _NAMED = re.compile(r"(?<![\w./-])toft (?:--tenant \S+ )?([a-z]+) ([a-z][a-z_-]*
 _NOT_OPENED = {
     "REVISION_NOT_LISTED": "query.save",
     "ENV_FILE_IN_GIT": "storage.git",
+    "ENV_FILE_OPEN": "storage.git",
     "BAD_PROJECT": "storage.git",
 }
 

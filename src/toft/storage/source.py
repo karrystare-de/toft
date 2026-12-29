@@ -91,6 +91,8 @@ class ReadSource(ProjectHandler):
         row = self.project(p.scope)
         git = git_command()
         root = scopes.checked_folder(self.tenant, row.name)
+        if not root.is_dir():
+            raise scopes.folder_missing(row.name)
         env = git_variables(self.tenant, row, root)
         # it reads objects and enters no submodule, so what those name can't run
         refuse_config_commands(git, root, env, row.name, submodules=False)
@@ -101,8 +103,9 @@ class ReadSource(ProjectHandler):
                 ErrorCategory.CONFLICT,
                 "NO_COMMIT",
                 "the project has no commit, and only what is committed is its source",
-                f"{env_files.before_adding(row, found)}Commit it: toft storage git {row.name} "
-                f'add . , then toft storage git {row.name} -- commit -m "..."',
+                f"{env_files.before_adding(row, found)}Add the files that belong to it, by name: "
+                f"toft storage git {row.name} add FILE , then commit them: toft storage git "
+                f'{row.name} -- commit -m "..."',
             )
         entries = list(_entries(git, root, env, commit))
         texts, left = _sorted_out(git, root, env, entries, row.name)

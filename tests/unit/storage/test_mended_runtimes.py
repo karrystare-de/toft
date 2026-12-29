@@ -89,6 +89,25 @@ def test_what_only_looks_at_a_folder_that_is_gone_makes_none(d, uv, root, store_
     assert not root.exists()
 
 
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_a_store_whose_folder_is_gone_has_nothing_to_clean(d, uv, root, store_root, dry_run):
+    filled(d)
+    shutil.rmtree(store_root)
+    report = ok(rt(d, "env_gc_store", dry_run=dry_run, keep_days=0))
+    assert report["wheels"] == [] and report["dry_run"] is dry_run and report["bytes"] == 0
+    assert not store_root.exists()
+
+
+@pytest.mark.parametrize("cmd", ["export", "pip compile"])
+def test_a_uv_that_ends_well_and_writes_nothing_is_no_bug_of_toft_s(d, uv, root, cmd, monkeypatch):
+    """A program of that name that is no uv: `echo`, a wrapper that lost its words."""
+    filled(d)
+    monkeypatch.setattr(uv, "_" + cmd.replace(" ", "_"), lambda call: (0, ""))
+    result = rt(d, "env_download", store=OPS["env_download"]["store"], packages=["requests"])
+    e = err(result, "UV_FAILED")
+    assert f"uv {cmd}" in e.message and "uv --version" in e.hint
+
+
 def test_a_runtime_whose_folder_is_gone_can_be_trashed(d, uv, root, store_root):
     filled(d)
     shutil.rmtree(root.parent)
@@ -181,6 +200,8 @@ def test_a_uv_that_is_too_old_is_said_before_anything_changes(d, uv, root, op, s
     e = err(result, "UV_TOO_OLD")
     assert says.split()[1] in e.message and "0.13" in e.message
     assert "uv self update" in e.hint and "winget upgrade" in e.hint
+    # a create says then that its runtime is kept, and how to finish it
+    assert "run it again" not in e.hint and "nothing" not in e.hint
     assert not changed(result) and len(uv.calls) == calls
     assert {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()} == before
 

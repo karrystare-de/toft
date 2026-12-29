@@ -638,6 +638,15 @@ def make_private_folder(path: str | os.PathLike[str], *, dir_fd: int | None = No
     os.chmod(path, PRIVATE, dir_fd=dir_fd)
 
 
+def in_private_folder(file: str) -> Path:
+    """The path `file`, in a folder that is made (0700) when it alone is missing. One that can't be
+    made is not said here: whoever opens the file learns it."""
+    path = Path(file)
+    with contextlib.suppress(OSError):  # the usual one: it is there
+        make_private_folder(path.parent)
+    return path
+
+
 def write_atomic(path: Path, data: bytes, *, flush: bool = False) -> None:
     """Write `data` to `path` whole, in a folder of toft's own (never a scope's: a
     `ScopedPath` writes those): to a staged file beside it, moved into place with

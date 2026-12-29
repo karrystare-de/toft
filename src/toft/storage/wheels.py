@@ -573,6 +573,18 @@ class Fetch:
     def fail(self, ran: Ran, what: str) -> HandlerError:
         return failure(ran, what=what, features=self.features, packages=self.packages)
 
+    def answer(self, out: Path, what: str) -> list[Requirement]:
+        """What uv wrote in `out`: nothing, when a program of that name is no uv."""
+        if not out.is_file():
+            raise HandlerError(
+                ErrorCategory.EXTERNAL,
+                "UV_FAILED",
+                f"uv {what} ended well, and gave no answer",
+                "Check that the uv on your PATH is one (uv --version says uv and its version), "
+                "then run it again.",
+            )
+        return read_requirements(out)
+
     def run(self, runtime: str | None, *, refresh: bool = False) -> dict[str, Any]:
         """Fetch what's missing; store.toml then lists every wheel needed, with `runtime`
         (if given) among its users. Resolution asks the store first; `refresh` asks the
@@ -631,7 +643,7 @@ class Fetch:
             ran = self.uv.run([*words, "-o", str(out)], cwd=self.ck)
             if ran.code != 0:
                 raise self.fail(ran, "export")
-            for r in read_requirements(out):
+            for r in self.answer(out, "export"):
                 had = pins.get(r.key)
                 pins[r.key] = r if had is None else merge_pin(had, r)
         return list(pins.values())
@@ -653,7 +665,7 @@ class Fetch:
             quiet = offline and not online_first
             ran = self.uv.run(words, cwd=self.scratch, index=not offline, quiet=quiet)
             if ran.code == 0:
-                return read_requirements(out)
+                return self.answer(out, "pip compile")
             failed = self.fail(ran, "pip compile")
             if failed.code != "PACKAGES_UNAVAILABLE":
                 raise failed

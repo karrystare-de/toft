@@ -34,7 +34,6 @@ from typing import IO, Any
 from toft.contracts import Issue
 from toft.core import shell
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.interrupts import unbroken
 from toft.core.params import Params
 from toft.core.paths import is_within, real_path
 from toft.core.programs import AS_SAID
@@ -49,7 +48,6 @@ from toft.core.tenant import (
 )
 from toft.dispatch import HandlerContext, Outcome, Request
 from toft.storage import (
-    halfway,
     procs,
     putback,
     rebuilding,
@@ -73,7 +71,13 @@ from toft.storage.configs import (
     check_task,
     split_command,
 )
-from toft.storage.own_package import OwnPackages, own_packages
+from toft.storage.own_package import (
+    OwnPackages,
+    dependencies_note,
+    older_file,
+    own_packages,
+)
+from toft.storage.own_settings import OwnSettings, has_table, has_test_elsewhere, own_settings
 from toft.storage.template import Template
 
 TEMP_VARIABLES = ("TEMP", "TMP", "TMPDIR")
@@ -739,12 +743,14 @@ def refuse_filled(row: ScopeRow, root: Path) -> None:
 @dataclass(frozen=True)
 class ToWrite:
     """What a project is made of: its debug port, each file's path with its text, and those of them
-    that git is not to keep. `own`: the packages that its folder had, when toft adds none."""
+    that git is not to keep. `own`: the packages that its folder had, when toft adds none.
+    `dependencies`: what is said of those that uv would not install."""
 
     port: int
     files: dict[str, str]
     local: frozenset[str]
     own: OwnPackages | None = None
+    dependencies: str | None = None
 
 
 def to_write(
@@ -755,15 +761,71 @@ def to_write(
     source: dict[str, str] | None,
 ) -> ToWrite:
     made = buttons_template(tenant, row, config, port)
-    own = None if source is not None else packages_there(tenant, row)
-    if own is not None:
-        made = replace(made, places=own.places)
-    files = template.project_files(made) if source is None else template.files_of(made, source)
-    return ToWrite(port, files, frozenset(template.ignored_files(made) - set(source or ())), own)
+    if source is not None:
+        files = template.files_of(made, source)
+        return ToWrite(port, files, frozenset(template.ignored_files(made) - set(source)))
+    there = what_is_there(tenant, row)
+    if there is None:
+        return ToWrite(port, template.project_files(made), _local(made))
+    made = there.fitted(made)
+    files = template.project_files(made)
+    return ToWrite(port, files, _local(made), there.own, there.dependencies(row.name))
 
 
-def packages_there(tenant: TenantContext, row: ScopeRow) -> OwnPackages | None:
-    """The packages of its own that project `row` has in its folder (`own_packages`)."""
+def _local(made: Template) -> frozenset[str]:
+    return frozenset(template.ignored_files(made))
+
+
+@dataclass(frozen=True)
+class There:
+    """What project `row`'s folder holds, as far as the template goes by it: its `pyproject.toml`
+    (`meta`; None when there is none, `{}` when it can't be read, which the project's next look or
+    run says), and the packages of its own (`own_packages`)."""
+
+    files: ScopedPath
+    meta: Mapping[str, Any] | None
+    own: OwnPackages | None
+
+    @property
+    def taken_over(self) -> bool:
+        """Whether it was a Python project before toft came: its code isn't the template's, or its
+        `pyproject.toml` isn't (each that toft writes says a kind), or it has a `setup.py` too."""
+        if self.own is not None or older_file(self.files) is not None:
+            return True
+        return self.meta is not None and project_kind(self.meta) is None
+
+    def fitted(self, made: Template) -> Template:
+        """The template for this folder: it switches off nothing that is there."""
+        return replace(
+            made,
+            places=None if self.own is None else self.own.places,
+            settings=self.settings,
+            taken_over=self.taken_over,
+            tests_elsewhere=self._tests_elsewhere(),
+        )
+
+    def _tests_elsewhere(self) -> bool:
+        """Looked for only where toft would say where the tests are."""
+        said = has_table(self.meta or {}, "tool.pytest")
+        return not self.taken_over and not said and has_test_elsewhere(self.files)
+
+    @property
+    def update_adds_build(self) -> bool:
+        """Whether `storage.project_update` adds the build setting that it lacks: toft sees its
+        packages, or its backend was told, and nothing says that another one builds it."""
+        said = self.settings
+        return said.hatch or (said.build is None and (self.own is None or bool(self.own.places)))
+
+    @property
+    def settings(self) -> OwnSettings:
+        return own_settings(self.files, self.meta or {})
+
+    def dependencies(self, scope: str) -> str | None:
+        return dependencies_note(self.files, scope, self.meta)
+
+
+def what_is_there(tenant: TenantContext, row: ScopeRow) -> There | None:
+    """What project `row`'s folder holds; None when there is no folder."""
     files = scopes.scoped(tenant, row, writable=False)
     if not files.is_dir():
         return None
@@ -771,7 +833,7 @@ def packages_there(tenant: TenantContext, row: ScopeRow) -> OwnPackages | None:
         meta = read_pyproject(files / PYPROJECT)
     except HandlerError:  # its next look or run says so; it is a Python project all the same
         meta = {}
-    return own_packages(files, template.package_name(row.name), meta)
+    return There(files, meta, own_packages(files, template.package_name(row.name), meta))
 
 
 def scaffold(
@@ -830,6 +892,7 @@ def scaffold(
             path.write_text(text)
             written.append(path)
         notes = [what.own.note(row.name, template.package_name(row.name))] if what.own else []
+        notes += [what.dependencies] if what.dependencies else []
         report: dict[str, Any] = {
             "project_kind": config.kind.value if source is None else None,
             "package": _package_of(row, what) if source is None else None,
@@ -902,7 +965,7 @@ def first_commit(
     add = ("--literal-pathspecs", *FIRST_COMMIT_SETTINGS, "add", "--force", "--")
     steps: list[tuple[str, ...]] = [
         ("init", "-q", "--template="),
-        *((*add, *some) for some in _that_fit(files)),
+        *((*add, *some) for some in that_fit(files)),
         (*FIRST_COMMIT_SETTINGS, "commit", "-q", "--no-verify", "-m", message),
     ]
     for step in steps:
@@ -917,7 +980,7 @@ def first_commit(
     return (git_output(git, root, env, "rev-parse", "HEAD") or "").strip()
 
 
-def _that_fit(names: Sequence[str]) -> Iterator[list[str]]:
+def that_fit(names: Sequence[str]) -> Iterator[list[str]]:
     """`names` in groups that each fit in one command line."""
     group: list[str] = []
     length = 0
@@ -1133,6 +1196,15 @@ def read_toml(path: ScopedPath, hint: str, *, by_hand: bool = True) -> dict[str,
             f"the project's {path.relative}: is not valid TOML at {where}",
             f"Look at {f'line {line}' if line else 'its end'}{under}. {hint}" if by_hand else hint,
         ) from None
+    except (
+        RecursionError
+    ):  # thousands of brackets in each other: no project's, but a file may hold it
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "BAD_PROJECT",
+            f"the project's {path.relative}: is nested too deeply to be read",
+            hint,
+        ) from None
 
 
 def without_mark(text: str) -> str:
@@ -1216,14 +1288,6 @@ class FormatParams(Params):
     check_: bool = field(
         default=False,
         metadata={"help": "Only report what would change (passes --check to the task)."},
-    )
-
-
-@dataclass(frozen=True, kw_only=True)
-class GitParams(Params):
-    scope: str = field(metadata=PROJECT_FIELD)
-    args: tuple[str, ...] = field(
-        default=(), metadata=rest_field("A git command and its words, e.g. status, or -- log -3.")
     )
 
 
@@ -1346,7 +1410,7 @@ class ProjectHandler(StorageHandler):
         uv.refuse_reaching_settings(row.name, pyproject, uv_toml, folder, index)
         uv.refuse_outer_workspace(row.name, pyproject, root)
         read = functools.partial(self.project_toml, row)
-        packages = uv.own_packages(row.name, pyproject, folder, read, index)
+        packages = uv.reached_packages(row.name, pyproject, folder, read, index)
         backends = uv.build_requirements(packages)
         variables = run_variables(self.tenant, row, [uv_found, *filter(None, [find_git()])])
         files = scopes.scoped(self.tenant, row, writable=True)
@@ -1665,73 +1729,6 @@ class Test(ProjectHandler):
         return self.run_task(self.project(p.scope), "test", p.args, request)
 
 
-class Git(ProjectHandler):
-    """Run the machine's git in the project's folder, with its hooks and fsmonitor off."""
-
-    name = "storage.git"
-    asks_first = "git can drop commits and changes, and toft can't bring them back."
-    params_cls = GitParams
-    history_keys = ("command", "exit_code")
-
-    def on_handle(self, request: Request) -> Outcome:
-        p: GitParams = request.params
-        row = self.project(p.scope)
-        if not p.args or p.args[0].startswith("-"):
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_PARAMS",
-                "the first word must be a git command, not an option"
-                if p.args
-                else "no git command given",
-                f"Name the command first, its options after it: toft storage git {row.name} -- "
-                "status --short. An option before the command (-c, -C) is refused, so "
-                "nothing can switch the hooks back on.",
-            )
-        self.refuse_changes()
-        git = git_command()
-        root = scopes.checked_folder(self.tenant, row.name)
-        env = git_variables(self.tenant, row, root)
-        refuse_config_commands(git, root, env, row.name)
-        variables = run_variables(self.tenant, row, [git, *filter(None, [find_uv()])])
-        env.update(variables.env)
-        env.update({k: v for k, v in os.environ.items() if k.upper() in GIT_PASS})
-        args = list(p.args)
-        if args[0] in DIFFING:  # a diff driver or textconv the attributes name runs nothing
-            args[1:1] = NO_DIFF_COMMANDS
-        files = scopes.scoped(self.tenant, row, writable=True)
-        locks = halfway.GitLocks(files, root, git_folder(root))
-        keeps = None if args[0] in halfway.STOPPABLE else halfway.GIT_GOES_ON
-        try:
-            code = self.spawn_in(root, [git, "-C", str(root), *GIT_SAFE, *args], env, keeps=keeps)
-        except Exception:
-            raise
-        except BaseException:  # it was ended part way
-            unbroken(locks.drop)(args[0])
-            raise
-        if code != 0:
-            raise git_failed(row.name, p.args[0], code, locks.in_the_way())
-        report = {"scope": row.name, "command": p.args[0], "exit_code": code}
-        return Outcome(report=report, warnings=variables.warnings)
-
-
-def git_failed(scope: str, command: str, code: int, locks: Sequence[str]) -> HandlerError:
-    """GIT_FAILED; with `locks`, files that say another git is at work, which one and what to do."""
-    said, hint = "", "git's own message is above; fix what it says, then run it again."
-    if locks:
-        said = f": {' and '.join(locks)} was there already"
-        hint = (
-            "Another git at work in the project makes that file (VS Code's, a terminal's): wait "
-            "for it to end, then run this again. With none at work, one that was ended left it: "
-            f"delete it in the project's folder (toft storage show {scope} gives it)."
-        )
-    return HandlerError(
-        ErrorCategory.EXTERNAL,
-        "GIT_FAILED",
-        f"git {command} exited with code {code} in {scope}{said}",
-        hint,
-    )
-
-
 class Tasks(ProjectHandler):
     """List a project's tasks: what a task name completes from in the shell."""
 
@@ -1751,4 +1748,4 @@ class Tasks(ProjectHandler):
         return Outcome(report={"scope": row.name, "tasks": tasks})
 
 
-HANDLERS = (Run, Lint, Format, Test, Git, Tasks)
+HANDLERS = (Run, Lint, Format, Test, Tasks)

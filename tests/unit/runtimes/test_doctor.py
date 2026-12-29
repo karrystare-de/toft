@@ -208,6 +208,7 @@ def test_doctor_names_a_plugin_that_is_gone_and_the_reset_that_leaves_it_out(d, 
     }
     (told,) = [w for w in d.dispatch("runtimes.doctor").warnings if w.code == "RUNTIME_STALE"]
     assert "plugins/db/pyproject.toml changed" in told.message
+    assert "dataset/pyproject.toml" not in told.message  # it is gone, not changed
     assert "plugins/dataset is gone from the checkout" in told.message
     assert "toft runtimes reset dev" in told.hint
 

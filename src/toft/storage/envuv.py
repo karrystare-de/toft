@@ -78,8 +78,7 @@ def refuse_an_old_uv(program: str, ask: Callable[[], str]) -> None:
             "UV_TOO_OLD",
             f"{version[0]} is too old to build a runtime: toft needs uv {needed} or newer",
             "Update it: uv self update. Or, when a package manager installed it, with that one: "
-            "winget upgrade --id astral-sh.uv, brew upgrade uv, pipx upgrade uv. Then run it "
-            "again: nothing was changed.",
+            "winget upgrade --id astral-sh.uv, brew upgrade uv, pipx upgrade uv.",
         )
     _new_enough.add(seen)
 

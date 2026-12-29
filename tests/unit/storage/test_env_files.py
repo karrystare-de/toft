@@ -18,11 +18,12 @@ from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import projects
 
-from .conftest import as_, err, ok, stand_in
+from .conftest import as_, err, ok, remove_git, stand_in
 
 SECRET = "hunter2-in-a-dotenv"
 LOCAL = {".toft/docs/README.md", ".vscode/tasks.json"}  # this machine's own: git keeps neither
-LINES = (".env", ".env.*", "!.env.example")
+EXAMPLES = ("!.env.example", "!.env.sample", "!.env.template")
+LINES = (".env", ".env.*", *EXAMPLES)
 PART = {"part": ".env ignore lines", "file": ".gitignore"}
 
 
@@ -111,9 +112,11 @@ def test_a_new_projects_git_leaves_out_each_env_file_but_the_example(d, project)
     before = staged(project)
     for rel in (".env", ".env.local", "src/p/.env", "config/.env.prod"):
         put(project, rel)
-    put(project, ".env.example", "PASSWORD=\n")
+    harmless = {".env.example", "config/.env.sample", ".env.template"}
+    for rel in harmless:
+        put(project, rel, "PASSWORD=\n")
     git(project, "add", ".")
-    assert staged(project) - before == {".env.example"}
+    assert staged(project) - before == harmless
 
 
 # -- a folder that is there already --------------------------------------------------------------
@@ -222,7 +225,7 @@ def test_an_older_project_gets_the_lines_once(d, project):
     assert report["added"] == [PART] and ignore_lines(project) == [".venv/"]
     assert ok(d.dispatch("storage.project_update", scope="p"))["added"] == [PART]
     lines = ignore_lines(project)
-    assert lines[0] == ".venv/" and [ln for ln in lines if ln in LINES] == list(LINES)
+    assert lines[1:] == [*LINES, "", ".venv/"] and lines[0].startswith("# ")
     assert ok(d.dispatch("storage.project_update", scope="p"))["added"] == []
 
 
@@ -237,19 +240,25 @@ def test_a_gitignore_that_is_not_there_is_made(d, project):
     ("text", "added"),
     [
         (".env*\n!.env.example\n", ()),
-        ("*.env\n", (".env.*", "!.env.example")),
-        ("/.env\n", (".env.*", "!.env.example")),
+        ("*.env\n", (".env.*", *EXAMPLES)),
+        ("/.env\n", (".env.*", *EXAMPLES)),
         (".env.*\n", (".env",)),
         ("# .env\n", LINES),
-        (".env\n!.env\n", (".env.*", "!.env.example")),  # somebody wants git to have it
+        (".env\n!.env\n", (".env.*", *EXAMPLES)),  # somebody wants git to have it
+        ("!.env.example\n", (".env", ".env.*", *EXAMPLES[1:])),
     ],
 )
 def test_a_line_that_covers_it_another_way_is_enough(d, project, text, added):
     older(project, text)
     ok(d.dispatch("storage.project_update", scope="p"))
-    lines = ignore_lines(project)[len(text.splitlines()) :]
-    assert tuple(ln for ln in lines if ln in LINES) == added
-    assert ok(d.dispatch("storage.project_update", scope="p"))["added"] == []
+    lines = ignore_lines(project)
+    own = text.splitlines()
+    assert lines[len(lines) - len(own) :] == own  # below toft's, so what they say last stands
+    assert tuple(ln for ln in lines[: len(lines) - len(own)] if ln in LINES) == added
+    for _ in range(2):
+        put(project, ".env")  # one there asks for no line that is there and undone
+        assert ok(d.dispatch("storage.project_update", scope="p"))["added"] == []
+        assert ignore_lines(project) == lines
 
 
 def test_a_nested_env_file_that_the_line_misses_gets_a_line(d, project):
@@ -282,7 +291,152 @@ def test_the_lines_ends_and_a_last_line_without_one_stay(d, project):
     older(project, ".venv/\r\n*.log")
     ok(d.dispatch("storage.project_update", scope="p"))
     data = (project / ".gitignore").read_bytes()
-    assert data.startswith(b".venv/\r\n*.log\r\n") and data.count(b"\n") == data.count(b"\r\n")
+    assert data.endswith(b"\r\n.venv/\r\n*.log") and data.count(b"\n") == data.count(b"\r\n")
+
+
+@pytest.mark.parametrize(
+    ("text", "before", "after"),
+    [
+        ("# Rates, 2024\n# by Ann\n\n*.log\n", "# Rates, 2024\n# by Ann\n\n", "\n*.log\n"),
+        ("# logs\n*.log\n", "", "\n# logs\n*.log\n"),  # of the line below it, not of the file
+        ("\ufeff*.log\n", "\ufeff", "\n*.log\n"),
+        ("\ufeff# Rates\n\n*.log\n", "\ufeff# Rates\n\n", "\n*.log\n"),
+        ("\n*.log\n", "", "\n*.log\n"),
+        ("", "", ""),
+    ],
+)
+def test_the_lines_go_before_the_owners_and_after_what_heads_the_file(
+    d, project, text, before, after
+):
+    older(project, text)
+    ok(d.dispatch("storage.project_update", scope="p"))
+    now = (project / ".gitignore").read_bytes().decode("utf-8")
+    assert now.startswith(before + "# settings and secrets") and now.endswith(
+        "\n".join(LINES[-1:]) + "\n" + after
+    )
+    put(project, ".env")
+    assert ".env" not in git(project, "status", "--porcelain", "-uall")
+
+
+def test_the_lines_of_the_editor_and_of_env_files_are_both_added(d, project):
+    older(project, ".venv/\n")
+    (project / ".vscode/tasks.json").unlink()
+    ok(d.dispatch("storage.project_update", scope="p"))
+    lines = ignore_lines(project)
+    assert ".vscode/tasks.json" in lines and set(LINES) <= set(lines)
+    put(project, ".env")
+    left = git(project, "status", "--porcelain", "-uall")
+    assert ".vscode/tasks.json" not in left and ".env" not in left
+
+
+def test_what_the_owner_lets_in_stands_after_an_update(d, project):
+    older(project, ".env\n!.env.test\n")
+    names = (".env.test", ".env.sample", ".env.template", ".env.example")
+    for rel in (*names, ".env", ".env.local"):
+        put(project, rel)
+    before = git(project, "status", "--porcelain", "-uall")
+    result = d.dispatch("storage.project_update", scope="p")
+    assert ok(result)["added"] == [PART]
+    after = git(project, "status", "--porcelain", "-uall")
+    assert all(f"?? {rel}" in before and f"?? {rel}" in after for rel in names)
+    assert "?? .env\n" not in after + "\n" and ".env.local" not in after
+    (told,) = open_ones(result)  # said, as it holds what it holds; the examples are not
+    assert ".env.test" in told.message and "sample" not in told.message
+
+
+@pytest.mark.parametrize(
+    ("rule", "rel"),
+    [
+        (".gitignore", ".env"),
+        ("svc/a/.gitignore", "svc/a/.env"),
+        ("my data/.gitignore", "my data/.env"),
+    ],
+)
+def test_an_env_file_that_a_rule_lets_in_is_said_by_name_and_left(d, files, rule, rel):
+    """By create, by the update and by the doctor: none of them says that an update ends it."""
+    root = cloned(files, ignore=".env\n" if rule != ".gitignore" else ".env\n!.env\n")
+    if rule != ".gitignore":
+        put(root, rule, "!.env\n")
+    put(root, rel)
+    results = [d.dispatch("storage.create", scope="fxrates", kind="project")]
+    results += [d.dispatch("storage.project_update", scope="fxrates") for _ in range(2)]
+    results += [d.dispatch("storage.doctor")]
+    for result in results:
+        assert ok(result)
+        (told,) = open_ones(result)
+        assert rel in told.message and "rule" in told.message
+        assert "project_update" not in told.hint and SECRET not in said(result)
+    assert results[-1].report["env_open"] == [{"scope": "fxrates", "files": [rel]}]
+    start = "toft storage git fxrates -- "
+    words = shlex.split(told.hint[told.hint.index(start) + len(start) :].split(" says")[0])
+    assert git(root, *words).startswith(f"{rule}:")  # what is pasted names the rule
+
+
+def test_the_doctor_names_an_env_file_that_git_would_take(d, project):
+    older(project)
+    put(project, "config/.env.prod")
+    result = d.dispatch("storage.doctor")
+    assert ok(result)["env_open"] == [{"scope": "p", "files": ["config/.env.prod"]}]
+    (told,) = open_ones(result)
+    assert "config/.env.prod" in told.message and "project_update p" in told.hint
+    assert ok(d.dispatch("storage.project_update", scope="p", dry_run=True))
+    assert not open_ones(d.dispatch("storage.project_update", scope="p"))
+    assert ok(d.dispatch("storage.doctor"))["env_open"] == []
+
+
+def test_an_update_names_an_env_file_that_git_has_already(d, project):
+    """No line of `.gitignore` takes it out."""
+    older(project)
+    put(project, ".env")
+    commit(project, ".env")
+    result = d.dispatch("storage.project_update", scope="p")
+    assert ok(result) and [w.code for w in result.warnings] == ["ENV_FILE_IN_GIT"]
+
+
+# -- while git is told to take files ---------------------------------------------------------------
+
+
+def held_ones(result) -> list:
+    return [w for w in result.warnings if w.code == "ENV_FILE_IN_GIT"]
+
+
+@pytest.mark.parametrize("command", ["add", "stage"])
+def test_git_that_was_given_an_env_file_says_so_and_how_to_take_it_out(d, project, command):
+    older(project)
+    put(project, ".env")
+    result = d.dispatch("storage.git", scope="p", args=(command, "."))
+    assert ok(result)["exit_code"] == 0  # a warning, never a refusal
+    (told,) = held_ones(result)
+    assert ".env" in told.message and SECRET not in said(result)
+    (told,) = held_ones(d.dispatch("storage.project_status", scope="p"))
+    start = "toft storage git p -- "
+    words = shlex.split(told.hint[told.hint.index(start) + len(start) :].split(" , then")[0])
+    assert not held_ones(d.dispatch("storage.git", scope="p", args=tuple(words)))
+    assert ".env" not in staged(project) and (project / ".env").is_file()
+    assert not held_ones(d.dispatch("storage.project_status", scope="p"))
+    # nor of a command that puts nothing in, or of a project that git has no such file of
+    assert not held_ones(d.dispatch("storage.git", scope="p", args=("add", ".gitignore")))
+
+
+def test_git_that_committed_an_env_file_says_so(d, project, monkeypatch):
+    for who in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{who}_NAME", "t")
+        monkeypatch.setenv(f"GIT_{who}_EMAIL", "t@example.invalid")
+    put(project, ".env")
+    git(project, "add", "-f", ".env")
+    git(project, "config", "user.name", "t")
+    git(project, "config", "user.email", "t@example.invalid")
+    result = d.dispatch("storage.git", scope="p", args=("commit", "-q", "-m", "x"))
+    assert ok(result) and held_ones(result)
+    assert not held_ones(d.dispatch("storage.git", scope="p", args=("status", "--short")))
+
+
+@pytest.mark.parametrize("operation", ["storage.git", "storage.project_update"])
+def test_a_project_whose_folder_is_gone_is_said_to_be(d, project, operation, tmp_path):
+    project.rename(tmp_path / "elsewhere")
+    given = {"args": ("status",)} if operation == "storage.git" else {}
+    e = err(d.dispatch(operation, scope="p", **given), "SCOPE_FOLDER_MISSING")
+    assert "bug" not in e.hint and "restore pyproject" not in e.hint
 
 
 def test_a_gitignore_that_git_cannot_read_is_left_to_the_owner(d, project):
@@ -359,6 +513,16 @@ def test_a_git_that_cannot_say_is_told_of_its_project_alone(d, files, project):
     assert "p" in told.message and "toft storage git p -- status" in told.hint
 
 
+def test_a_repository_above_the_project_says_nothing_of_it(d, files, project):
+    """The person's dotfiles, say: `.git` of the project is damaged, and git would go on upwards."""
+    remove_git(project)
+    (project / ".git").mkdir()
+    git(files, "init", "-q")
+    put(project, ".env")
+    result = d.dispatch("storage.doctor")
+    assert ok(result)["env_open"] == [] and [w.code for w in result.warnings] == ["GIT_FAILED"]
+
+
 # -- the other advice to add everything ----------------------------------------------------------
 
 
@@ -371,7 +535,10 @@ def test_a_project_without_a_commit_is_told_to_keep_its_env_file_out_first(d, fi
     ok(d.dispatch("storage.create", scope="new", kind="project"))
     e = err(as_(d, "notes", "storage.source", scope="new"), "NO_COMMIT")
     assert ".env" in e.hint and "toft storage project_update new" in e.hint
-    assert e.hint.index("project_update") < e.hint.index(" add .")
+    assert e.hint.index("project_update") < e.hint.index("git new add") and "add ." not in e.hint
     ok(d.dispatch("storage.project_update", scope="new"))
     e = err(as_(d, "notes", "storage.source", scope="new"), "NO_COMMIT")
-    assert "project_update" not in e.hint
+    assert "project_update" not in e.hint and ".env" not in e.hint
+    git(root, "add", "-f", ".env")
+    e = err(as_(d, "notes", "storage.source", scope="new"), "NO_COMMIT")
+    assert "rm --cached -- .env" in e.hint and e.hint.index("rm --") < e.hint.index("git new add")

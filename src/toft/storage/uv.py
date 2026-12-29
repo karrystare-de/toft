@@ -578,7 +578,7 @@ class Package:
 Read = Callable[[str], Mapping[str, Any] | None]  # a TOML file of the project, by its path
 
 
-def own_packages(
+def reached_packages(
     scope: str, pyproject: Mapping[str, Any], folder: Folder, read: Read, index: Mapping[str, str]
 ) -> list[Package]:
     """The project and every package of its own uv reaches from it, however deep: its
@@ -628,7 +628,7 @@ def _in_file(place: str, key: str) -> str:
 
 
 def build_requirements(packages: Sequence[Package]) -> tuple[str, ...]:
-    """What builds the project's own packages (`own_packages`), which a sync puts in the
+    """What builds the project's own packages (`reached_packages`), which a sync puts in the
     venv before it builds them offline: the `[build-system] requires` of each, then
     `editables`; none when nothing names one. Each list is already held to the project."""
     requires = [r for package in packages for r in _build_requires(package.pyproject)]
