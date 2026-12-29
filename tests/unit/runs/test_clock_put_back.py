@@ -118,6 +118,8 @@ def test_a_job_s_child_that_came_in_at_its_end_is_as_new_as_when_it_ended(s, hom
         ).fetchall()
         ((child, text), *_) = texts
         con.execute("DELETE FROM runs WHERE operation = 'probe.ok' AND id != ?", (child,))
+        before = stamp(datetime.now(UTC) - HOUR)
+        con.execute("UPDATE runs SET started_at = ?, finished_at = ?", (before, before))
     last = s.dispatch("probe.ok", text=text).run_id
     with closing(sqlite3.connect(catalog)) as con, con:
         con.execute("UPDATE runs SET rowid = 1000 WHERE id = ?", (child,))
