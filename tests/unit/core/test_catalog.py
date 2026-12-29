@@ -571,6 +571,9 @@ def test_a_newer_tofts_catalog_in_memory_is_too_new(path):
     with pytest.raises(HandlerError) as failed, Probe.in_memory(image(path, newer)):
         pass
     assert failed.value.code == "CATALOG_TOO_NEW"
+    # an update may be what did it: what runs on from before it is the older toft
+    assert "upgrade toft" in failed.value.hint
+    assert "start this console or kernel again" in failed.value.hint
 
 
 def test_what_a_killed_process_left_goes_when_a_catalog_beside_it_opens(path):

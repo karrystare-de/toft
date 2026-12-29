@@ -172,6 +172,29 @@ def test_the_cli_takes_a_kits_params_and_says_what_was(kits, start, cli, tmp_pat
     assert code == 2 and "--if-exists overwrite" in err
 
 
+def test_the_doctor_names_a_script_that_is_no_python_and_runs_none(kits, start, tmp_path):
+    ran = tmp_path / "ran"
+    make_kit(kits, "slip", "x = 'hunter2'\ndef process(:")
+    make_kit(kits, "outside", "return 1")  # it can be parsed, and not compiled
+    make_kit(kits, "zero", "x = '\0'")
+    make_kit(kits, "fine", f"open({str(ran)!r}, 'w').close()\nx = '\\d'")  # a SyntaxWarning too
+    gone = make_kit(kits, "gone", "")
+    (gone / "gone.py").unlink()
+    make_kit(kits, "later", "def process(:", interface=None)  # toft doesn't run it
+    s = start()
+
+    res = ok(s.dispatch("toolkit.doctor"))
+    found = {w.message.split(":")[0]: w for w in res.warnings if w.code == "KIT_BROKEN"}
+    assert sorted(found) == ["kit gone", "kit outside", "kit slip", "kit zero"]
+    assert (
+        "toolkit/utils/slip/slip.py can't be loaded (SyntaxError, line "
+        in found["kit slip"].message
+    )
+    assert "hunter2" not in str(found) and "git checkout -- " in found["kit slip"].hint
+    assert res.report["ready"] == 1 and not ran.exists()
+    assert error(s.dispatch("toolkit.slip"), "KIT_BROKEN").message == found["kit slip"].message
+
+
 def test_a_scripts_own_faults_break_its_operation_alone(kits, start):
     make_kit(kits, "many", MANY, interface="writes = true")
     make_kit(kits, "fine", "@dataclass\nclass Params: pass\n\ndef process(c, p): return {'a': 1}")

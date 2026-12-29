@@ -896,6 +896,11 @@ rename itself stays quick, and needs no network. When the venv can't be made aga
 program that holds the old one), the old one stays, and a line says what may not start in it. Until
 that first sync, `uv run pytest` in a terminal of your own fails too.
 
+A git worktree belongs to its repository's folder in the same way (a coding agent makes them, in
+`.claude/worktrees/`): after such a move it is "not a git repository" any more. The rename says which
+ones (`GIT_WORKTREES_LEFT`) and the command that mends them all, for example
+`toft storage git books -- worktree repair .claude/worktrees/fix-a`.
+
 `lint` (S0), `format` (S1; `--check` is passed to the task) and `test` (S0) run their tasks
 the same way: `toft storage test SCOPE -- -k name`. Every word after `--` goes to the task,
 options too, and toft's own flags work anywhere before it:
@@ -1351,6 +1356,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `COPY_TOO_LARGE` | The copy is over `StorageConfig.max_copy_bytes`, or grew past it while it was copied. |
 | `COPY_NOT_CONFIRMED` | The size prompt was not answered `y`; nothing was copied. |
 | `COPY_STAGING_LOST`, `COPY_ROLLBACK_INCOMPLETE` | The staged copy changed during the copy; a failed merge could not put every file back (the hint says where the originals are). |
+| `GIT_WORKTREES_LEFT` | (warning) `rename`, `move` or `restore --as` of a project with git worktrees, which don't find it at its new place. The hint has the command that mends them. |
 | `REPOSITORY_LEFT_OUT` | (warning) `copy_in` of a folder left its `.git` out. The hint takes a project over with its history. |
 | `MOVE_NEEDS_OUTSIDE_SOURCE`, `MOVE_INTO_TEMP`, `MOVE_SOURCE_HAS_LINKS` | A move of `SCOPE:PATH`, into a temp scope, or of a link or a folder holding one. |
 | `MOVE_NOT_PERMITTED` | A move's rename was refused, or its source folder can't be read; nothing moved. |

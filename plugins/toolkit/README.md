@@ -61,7 +61,8 @@ toft starts from one index of the kits, `toolkit/kits.json`, so a hundred kits c
 file. When you change a kit's `pyproject.toml`, write the index again with
 `uv run --no-project python scripts/gen_kit_extras.py`. toft compares the file's hash when it
 uses the kit: `KIT_INDEX_STALE` says its packages or its interface changed since, and `list` and
-`doctor` name every kit that did.
+`doctor` name every kit that did. `doctor` also names a kit toft can run whose script is no Python
+(`KIT_BROKEN`, with the line), before you call it.
 
 A kit whose packages main has (the standard library, requests, cryptography, defusedxml, DuckDB
 and pyarrow) runs in main. Any other runs in a runtime, which gets the kit's packages on its

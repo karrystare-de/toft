@@ -51,9 +51,10 @@ from toft.storage import (
     temp,
     temp_locks,
     temp_sweep,
+    worktrees,
 )
 from toft.storage.base import SCOPE_FIELD, StorageHandler
-from toft.storage.catalog import Kind, Status, StorageCatalog, TempRow, read_catalog
+from toft.storage.catalog import Kind, ScopeRow, Status, StorageCatalog, TempRow, read_catalog
 from toft.storage.configs import ProjectConfig
 from toft.storage.source import checked_source
 from toft.storage.temp_folders import check_session
@@ -444,6 +445,11 @@ def _changes(p: MarkParams) -> Mapping[str, Any]:
     return changes
 
 
+def _moved(done: Outcome, tenant: TenantContext, row: ScopeRow | None) -> Outcome:
+    """`done`, the outcome of a change that gave `row` another folder, with what that left."""
+    return replace(done, warnings=(*done.warnings, *worktrees.left_behind(tenant, row)))
+
+
 class Rename(StorageHandler):
     """Rename a scope's last segment: its folder moves with it."""
 
@@ -463,7 +469,7 @@ class Rename(StorageHandler):
             if p.dry_run:
                 return Outcome(report=report)
             row = scopes.find_scope(cat, new)
-        return self.synced(report, row, {"name": new})
+        return _moved(self.synced(report, row, {"name": new}), self.tenant, row)
 
 
 class Move(StorageHandler):
@@ -485,7 +491,7 @@ class Move(StorageHandler):
             if p.dry_run:
                 return Outcome(report=report)
             row = scopes.find_scope(cat, new)
-        return self.synced(report, row, {"name": new})
+        return _moved(self.synced(report, row, {"name": new}), self.tenant, row)
 
 
 class Trash(StorageHandler):
@@ -540,9 +546,10 @@ class Restore(StorageHandler):
                 cat, self.tenant, p.trash_id, p.as_, who=who, allow=p.allow_classification
             )
         if row is None or row.artifact_type is None:
-            return Outcome(report=report)
+            return _moved(Outcome(report=report), self.tenant, row if p.as_ else None)
         warnings = registration.restored(self.context, row)
-        return Outcome(report=report, warnings=warnings, artifacts=(row.id,))
+        done = Outcome(report=report, warnings=warnings, artifacts=(row.id,))
+        return _moved(done, self.tenant, row if p.as_ else None)
 
 
 class Gc(StorageHandler):

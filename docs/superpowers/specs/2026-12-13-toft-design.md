@@ -7091,6 +7091,8 @@ netpath, pdftools, regextest, splitfile, xmltable).
 - **One bad kit breaks only itself.** A `[tool.kit]` that can't be read leaves its kit out, with
   a warning `toolkit.list` and `toft doctor` show. A script that can't be loaded is
   `KIT_BROKEN` when its operation is described or run, naming the exception's type and the line.
+  `toolkit.doctor` says the same before that of a script that Python can't compile, and runs none;
+  it looks at the kits toft can run, as all 183 scripts take 7 s *(2026-12-29, ticket 99)*.
 - **One index, `toolkit/kits.json`**, holds what toft needs of each kit's `pyproject.toml`,
   and what each plugin's extras are. `scripts/gen_kit_extras.py` writes it, and its `--check` in
   CI refuses an old one. Every toft command starts from this one file: reading the kits'
@@ -7337,6 +7339,12 @@ project's venv and variables.
   `rename`, `move`, `restore --as`, a renamed tenant), the venv is made anew, with a line of notice.
   The move itself does nothing about it: it stays quick, and works without a network. The old venv
   stays when a new one can't be made. Status and `storage doctor` say nothing of it.
+- **Git worktrees after such a move** *(2026-12-29, ticket 99)*. Git writes the repository's whole path
+  into each worktree and each worktree's into the repository, so a moved project and its worktrees (a
+  coding agent's `.claude/worktrees/x`) lose each other. `rename`, `move` and `restore --as` say so
+  (`GIT_WORKTREES_LEFT`) with the one command that mends them, `git worktree repair` with the new path
+  of each that moved along: without the path git mends only those outside the project. toft doesn't run
+  it: a worktree is the person's folder.
 - **A missing task** (a project made before the template) fails with `TASK_NOT_FOUND`. The
   hint shows the line to add, and names `toft storage project_update SCOPE`.
 - **Every one of them refuses a scope that is not a project** (`NOT_A_PROJECT`), a runtime
