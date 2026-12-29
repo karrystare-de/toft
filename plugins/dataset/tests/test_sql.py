@@ -434,7 +434,7 @@ def test_broken_table_is_skipped(lakes):
     assert SENTINEL not in as_json(res)
     assert sorted(res.report["versions"]) == ["crm.customer", "sales.orders"]
     gone = sql(lakes, "SELECT * FROM sales.broken")  # a skipped table is no view
-    assert error(gone).code == "NO_SUCH_TABLE" and "sales.broken" not in error(gone).hint
+    assert error(gone).code == "NO_SUCH_TABLE" and '"broken"' not in error(gone).hint
     assert gone.warnings == (skipped["sales.broken"],)
     # the cursor reports the skipped tables when it closes
     opened = ok(lakes.dispatch("dataset.fetch_many", sql="FROM duckdb_types()", size=2))
