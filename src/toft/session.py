@@ -88,7 +88,7 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean, with_nam
 from toft.core.ids import new_id
 from toft.core.interrupts import finishes, interruptible
 from toft.core.level_swap import being_restored, is_restoring
-from toft.core.names import TENANT_NAME, validate_tenant_name
+from toft.core.names import is_tenant_name, validate_tenant_name
 from toft.core.params import describe
 from toft.core.paths import FILES, locate
 from toft.core.personal import PERSONAL
@@ -1583,7 +1583,7 @@ def _may_record(name: str) -> bool:
     """Whether a tenant command of this process may leave a run in tenant `name`: a name by the
     rule, and while `TOFT_TENANT` is set, its tenant's alone."""
     locked = locked_tenant()
-    return TENANT_NAME.fullmatch(name) is not None and (not locked or name == locked)
+    return is_tenant_name(name) and (not locked or name == locked)
 
 
 class TenantCommands:

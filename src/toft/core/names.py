@@ -159,6 +159,11 @@ def _segment_problem(segment: object) -> str | None:
     return why
 
 
+def is_tenant_name(name: str) -> bool:
+    """Whether `name` follows the tenant name rule, one that Windows keeps for itself apart."""
+    return _broken(name, TENANT_NAME) is None
+
+
 def validate_tenant_name(name: str, what: str = "tenant name") -> str:
     """`name` when it follows the tenant name rule; else INVALID_NAME, whose hint states the
     rule. An environment's name follows it too. As for a segment, the name is not repeated."""

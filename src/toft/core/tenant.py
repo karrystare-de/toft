@@ -21,7 +21,7 @@ from typing import Self
 from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.level_swap import is_restoring, settle
-from toft.core.names import TENANT_NAME, validate_segment, validate_tenant_name
+from toft.core.names import is_tenant_name, validate_segment, validate_tenant_name
 from toft.core.paths import CATALOGS, FILES, TEMP, TENANTS, Area, while_held, write_atomic
 from toft.core.personal import MISSING, PERSONAL
 from toft.core.scoped_paths import ReadOnlyPath
@@ -508,7 +508,7 @@ def worked_in(home: Path, name: str) -> bool:
     It is a help and no record: when it can't be written, also after a moment, it is False and
     nothing is raised. What is done next in that level writes it."""
     before = last_worked(home)
-    if before[:1] == (name,) or not TENANT_NAME.fullmatch(name):
+    if before[:1] == (name,) or not is_tenant_name(name):
         return True
     names = [name, *(one for one in before if one != name)][:WORKED_MAX]
     data = json.dumps({"levels": names}).encode()
@@ -535,13 +535,13 @@ def last_worked(home: Path) -> tuple[str, ...]:
     names = said.get("levels") if isinstance(said, dict) else None
     if not isinstance(names, list):
         return ()
-    return tuple(one for one in names if isinstance(one, str) and TENANT_NAME.fullmatch(one))
+    return tuple(one for one in names if isinstance(one, str) and is_tenant_name(one))
 
 
 def _named(name: str, otherwise: str) -> str:
     """`tenant 'acme'` for a name that follows the rule; else `otherwise`. What was typed may
     be anything, so a name that breaks the rule is not repeated."""
-    return f"tenant {name!r}" if TENANT_NAME.fullmatch(name) else otherwise
+    return f"tenant {name!r}" if is_tenant_name(name) else otherwise
 
 
 def locked_out(locked: str, fix: str) -> HandlerError:

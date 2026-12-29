@@ -139,6 +139,16 @@ def test_its_lines_stand_between_those_of_other_batches_and_in_the_file_s_encodi
     )
 
 
+def test_a_csv_of_one_column_keeps_the_rows_without_a_value():
+    """A blank line is no row to a reader, toft's own among them: five rows came back as three."""
+    five = pa.table({"code": ["a", None, "", "b", None]})
+    assert text("csv", five) == '"code"\n"a"\n""\n""\n"b"\n""\n'
+    assert text("csv", pa.table({"n": [1, None]})) == '"n"\n1\n""\n'
+    na = CsvOptions(null_values=["NA"])
+    assert text("csv", five, na) == '"code"\n"a"\nNA\n""\n"b"\nNA\n'
+    assert text("csv", five.append_column("n", [range(5)])).splitlines()[2] == ",1"
+
+
 def test_batches_are_written_as_they_come():
     """One batch at a time: the next is asked for once the one before it is written."""
     sinks = {fmt: io.BytesIO() for fmt in ("csv", "jsonl", "xml")}

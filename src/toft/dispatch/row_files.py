@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
 NAMED = 10  # the columns a message names; the rest it counts
+GROUP_BYTES = 128 << 20  # what a row group of Parquet holds, unpacked
 SLICE = 10_000  # the rows made text at a time: a table's batch may be all of it
 CAST_HINT = "Cast the column to text first, or write it as Parquet."
 PARQUET_HINT = "Cast the column to a type Parquet holds first."
@@ -255,13 +256,30 @@ def _holds_bytes(type_: pa.DataType) -> bool:
 
 def _parquet(sink: IO[bytes], schema: pa.Schema, options: ParquetOptions) -> RowWriter:
     import pyarrow as pa
-    import pyarrow.parquet as pq
 
     _refuse_twice(schema.names, "parquet")
     if any(pa.types.is_fixed_size_list(t) and t.list_size == 0 for t in schema.types):
         raise pa.ArrowNotImplementedError("a list of no items is written, and can't be read")
     codec = options.compression
-    return pq.ParquetWriter(sink, schema, compression=None if codec == "none" else codec)
+    return _ParquetWriter(sink, schema, compression=None if codec == "none" else codec)
+
+
+class _ParquetWriter:
+    """Parquet through Arrow's writer, no row group of it with more than about `GROUP_BYTES`: a
+    reader unpacks a part of one at a time, and refuses a large one that is packed small."""
+
+    def __init__(self, sink: IO[bytes], schema: pa.Schema, compression: str | None) -> None:
+        import pyarrow.parquet as pq
+
+        self._writer = pq.ParquetWriter(sink, schema, compression=compression)
+
+    def write_batch(self, batch: pa.RecordBatch) -> None:
+        parts = batch.nbytes // GROUP_BYTES + 1
+        rows = -(-batch.num_rows // parts) if parts > 1 else None
+        self._writer.write_batch(batch, row_group_size=rows)
+
+    def close(self) -> None:
+        self._writer.close()
 
 
 class _CsvWriter:
@@ -307,14 +325,18 @@ class _CsvWriter:
             self._sink.write(lines)
 
     def _lines(self, batch: pa.RecordBatch) -> bytes | None:
-        """The lines of `batch`, as pyarrow writes them but with the digits of every decimal; None
-        when it writes these itself, which it does unless one has more than six zeros first."""
+        """The lines of `batch`, as pyarrow writes them but with the digits of every decimal, and
+        `""` for a null alone in its line, which would be blank, and so no row to a reader. None
+        when it writes these itself: with neither."""
         import pyarrow as pa
         import pyarrow.compute as pc
 
         t = pa.types
         columns = [c.dictionary_decode() if t.is_dictionary(c.type) else c for c in batch.columns]
-        if not any(t.is_decimal(c.type) and has_exponent(c) for c in columns):
+        null = self._options.null_text
+        if len(columns) == 1 and columns[0].null_count and not null:
+            null = '""'
+        elif not any(t.is_decimal(c.type) and has_exponent(c) for c in columns):
             return None
         quote, two, none, end = (pa.scalar(s, pa.large_string()) for s in ('"', '""', "", "\n"))
         texts = []
@@ -326,7 +348,7 @@ class _CsvWriter:
             if t.is_string(column.type) or t.is_large_string(column.type):
                 doubled = pc.replace_substring(text, quote.as_py(), two.as_py())
                 text = pc.binary_join_element_wise(quote, doubled, quote, none)
-            texts.append(pc.fill_null(text, self._options.null_text))
+            texts.append(pc.fill_null(text, null))
         between = pa.scalar(self._options.delimiter, pa.large_string())
         lines = pc.binary_join_element_wise(*texts, between)
         lines = pc.binary_join_element_wise(lines, none, end)

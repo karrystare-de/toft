@@ -4,25 +4,57 @@ batches of bounded bytes, so fetch_one never decodes a whole row group."""
 
 from __future__ import annotations
 
+import json
+
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 from toft.core.errors import ErrorCategory
+from toft.dispatch import row_files
 from toft_files.configs import FilesConfig
 from toft_files.types.parquet import reader as parquet_reader
 
 from .files_helpers import error, fetch, folder, ok
 
 
-def test_a_column_that_unpacks_far_more_than_it_holds_is_refused(s):
+def test_a_column_that_unpacks_far_more_than_it_holds_is_refused(s, monkeypatch):
     """1,600 rows of a 1 MiB value, written without a dictionary, made a 77 KB file whose
     fetch_one peaked at 3.7 GB: its metadata declares 20 MiB from a few KiB here."""
+    assert parquet_reader.LARGE <= 2**28  # what may be unpacked at once, whatever it holds
+    monkeypatch.setattr(parquet_reader, "LARGE", 2**24)
     table = pa.table({"id": pa.array(range(20)), "v": pa.array(["x" * 2**20] * 20)})
     pq.write_table(table, folder(s) / "bomb.parquet", compression="zstd", use_dictionary=False)
     res = fetch(s, "bomb.parquet", verb="fetch_one")
     e = error(res)
     assert (e.code, e.category) == ("PARQUET_UNSAFE", ErrorCategory.INVALID_INPUT)
     assert "bomb.parquet" in e.message and "`v`" in e.message and "100 times" in e.message
+
+
+def test_a_file_that_toft_wrote_is_read_however_well_it_packs(s, monkeypatch):
+    """Answers of an API, each like the last: 3.8 MiB in 14.5 KiB. toft refused its own export."""
+    usual = {f"field_{n}": "some usual value" for n in range(60)}
+    answers = pa.table(
+        {"id": range(6_000), "answer": [json.dumps(usual | {"id": n}) for n in range(6_000)]}
+    )
+    write = {"format": "parquet", "to_scope": "raw", "if_exists": "overwrite"}
+    ok(s.dispatch("files.write", value=answers, to_name="answers.parquet", **write))
+    assert ok(fetch(s, "answers.parquet")).value.equals(answers)
+    (chunk,) = chunks(s, "answers.parquet")
+    assert chunk.total_uncompressed_size > 100 * chunk.total_compressed_size
+    # and one with more than may be unpacked at once is written in parts that may
+    monkeypatch.setattr(parquet_reader, "LARGE", 2**22)
+    monkeypatch.setattr(row_files, "GROUP_BYTES", 2**21)
+    assert error(fetch(s, "answers.parquet")).code == "PARQUET_UNSAFE"
+    ok(s.dispatch("files.write", value=answers, to_name="answers.parquet", **write))
+    parts = chunks(s, "answers.parquet")
+    assert len(parts) > 2 and max(part.total_uncompressed_size for part in parts) < 2**22
+    assert ok(fetch(s, "answers.parquet")).value.equals(answers)
+
+
+def chunks(s, name: str) -> list[pq.ColumnChunkMetaData]:
+    """The parts of the last column of the file."""
+    kept = pq.read_metadata(folder(s) / name)
+    return [kept.row_group(n).column(kept.num_columns - 1) for n in range(kept.num_row_groups)]
 
 
 def test_batches_hold_a_bounded_number_of_bytes(s, monkeypatch):

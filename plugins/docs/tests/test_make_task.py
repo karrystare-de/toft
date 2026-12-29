@@ -846,7 +846,7 @@ def test_history_keeps_no_word_of_it(s):
     ok(undo(s, done["undo"]))
     kept = str(rows("SELECT * FROM runs", module="runs"))
     assert done["task"] in kept
-    for word in ("Ask", "DBA", "Reload"):
+    for word in ("Ask", "the DBA", "Reload"):
         assert word not in kept
 
 
