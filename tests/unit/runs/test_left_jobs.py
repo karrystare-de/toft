@@ -83,6 +83,20 @@ def test_its_call_is_no_failure_until_the_job_ended_and_then_says_how(s, running
     assert "has ended" not in (run["error"] or "")
 
 
+def test_its_call_is_no_failure_once_the_job_was_cancelled(s, running_job, load):
+    """Somebody did that. Its call has nobody left who could end it, so it stays interrupted."""
+    change(s, load, pid=GONE)
+    change(s, running_job.run_id, runtime="etl")
+    ok(s.dispatch("runs.cancel", run_id=running_job.run_id))
+    assert show(s, load)["status"] == "interrupted"
+    found = failures(s)
+    assert (found["failures"], found["total"], found["left_out"]) == ([], 0, 0)
+    last = s.dispatch("probe.ok").run_id  # it had gone on: an earlier cancel says nothing of that
+    change(s, last, parent_run_id=load, runtime="etl")
+    (run,) = failures(s)["failures"]
+    assert run["run_id"] == load and "probe.ok, success" in run["error"]
+
+
 def test_what_a_call_did_in_main_is_no_job_of_it(s):
     """The step of a pipeline, say: it says nothing of what was still to come."""
     call, step = (s.dispatch("probe.ok").run_id for _ in range(2))

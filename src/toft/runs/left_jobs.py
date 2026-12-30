@@ -6,7 +6,8 @@ killed, as a notebook's kernel is when it is restarted. A saved query's load has
   is a part of the run that started it again, as any child is.
 - **The run that started it is no failure to look at** until then. After that it is one, as nobody
   knows whether that call had more to do, and its error says how the job ended: whoever makes an
-  append again without a look has its rows twice."""
+  append again without a look has its rows twice. When somebody cancelled the job it is none: a call
+  that still waits for it is cancelled with it (`RunHistory.finished`), and this one can't be."""
 
 from __future__ import annotations
 
