@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -20,7 +22,7 @@ from toft.storage import buttons
 from toft.storage.buttons import Names
 from toft.testing import tenant_command
 
-from .conftest import ok
+from .conftest import err, ok
 
 TASKS = ".vscode/tasks.json"
 
@@ -123,6 +125,46 @@ def test_a_rename_stands_when_the_buttons_can_t_be_set(d, home, how):
     (left,) = [w for w in result.warnings if w.code == "BUTTONS_LEFT"]
     assert "store" in left.message and ".vscode/tasks.json" in left.message
     assert "toft storage project_update store" in left.hint
+    assert ("comments" in left.hint) == (how == "comments")
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_a_rename_says_that_the_buttons_are_marked_read_only(d, home, dry_run):
+    """Windows replaces no such file, and says of it what it says of one that is open. Elsewhere
+    the mark is about what the file holds, and the folder decides."""
+    files = home / "tenants/acme/files"
+    (files / "shop" / TASKS).chmod(0o400)
+    result = d.dispatch("storage.rename", scope="shop", new="store", dry_run=dry_run)
+    path = files / ("shop" if dry_run else "store") / TASKS
+    if sys.platform != "win32":
+        assert len(ok(result)["buttons"]) == 7 and not result.warnings
+        return
+    assert ok(result)["buttons"] == []
+    (left,) = [w for w in result.warnings if w.code == "BUTTONS_LEFT"]
+    assert left.message.endswith("could not be changed: it is read-only")
+    command = f'attrib -r "{path}"'
+    assert command in left.hint and "comments" not in left.hint
+    if not dry_run:  # what the hint says, one after the other
+        assert named(files / "store") == {("--tenant", "acme", "shop")}
+        subprocess.run(command, check=True)
+        assert "toft storage project_update store" in left.hint
+        assert len(ok(d.dispatch("storage.project_update", scope="store"))["buttons"]) == 7
+        assert named(files / "store") == {("--tenant", "acme", "store")}
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_an_update_that_a_read_only_file_stops_has_written_nothing(d, home, dry_run):
+    root = home / "tenants/acme/files/shop"
+    older(root, lambda task: task["args"].__setitem__(4, "other") if task["args"][4:] else None)
+    shutil.rmtree(root / "tests")  # the update would write these before it comes to the buttons
+    (root / TASKS).chmod(0o400)
+    result = d.dispatch("storage.project_update", scope="shop", dry_run=dry_run)
+    if sys.platform != "win32":
+        assert ok(result)["buttons"]
+        return
+    error = err(result, "FILE_READ_ONLY")
+    assert ".vscode/tasks.json" in error.message and f'attrib -r "{root / TASKS}"' in error.hint
+    assert not (root / "tests").exists()
 
 
 def test_a_project_without_buttons_is_renamed_without_a_word_of_them(d, home):

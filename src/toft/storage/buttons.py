@@ -29,6 +29,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext, employers, read_tenants, toft_home
 from toft.storage import scopes, template
 from toft.storage.catalog import ScopeRow, StorageCatalog
+from toft.storage.writing import is_kept_by_its_mark
 
 LEFT = "BUTTONS_LEFT"
 ELSEWHERE = "PROJECT_BUTTONS_ELSEWHERE"
@@ -200,19 +201,25 @@ def _set(
     tenant: TenantContext, row: ScopeRow, names: Names, dry_run: bool
 ) -> tuple[tuple[str, ...], tuple[Issue, ...]]:
     path = scopes.scoped(tenant, row, writable=not dry_run) / template.TASKS_FILE
+    mend = "Mend the file"
     try:
         if not path.lexists():
             return (), ()
         before = path.read_bytes()
         found = with_names(before.decode("utf-8"), names)
-        if found is not None:
+        if found is None:
+            why = "it is not plain JSON"
+            mend = f"toft reads no comments in it, though VS Code does. {mend}"
+        elif found.labels and is_kept_by_its_mark(path):
+            why = "it is read-only"
+            mend = f'Take that mark away: attrib -r "{path.os_path_itself()}"'
+        else:
             if found.labels and not dry_run:
                 now = found.text.encode("utf-8")
                 path.write_bytes(now)
                 with StorageCatalog.for_tenant(tenant) as cat, cat.transaction():
                     cat.keep_as_made(row.id, template.TASKS_FILE, before, now)
             return found.labels, ()
-        why = "it is not plain JSON"
     except UnicodeDecodeError:
         why = "it is not UTF-8 text"
     except HandlerError as exc:
@@ -224,8 +231,8 @@ def _set(
             LEFT,
             f"VS Code's buttons of {names.scope} still have its old name, as its "
             f"{template.TASKS_FILE} could not be changed: {why}",
-            "toft reads no comments in it, though VS Code does. Mend the file, then: toft storage "
-            f"project_update {names.scope}. Until then a button may call another project.",
+            f"{mend}, then: toft storage project_update {names.scope}. Until then a button may "
+            "call another project.",
             ErrorCategory.CONFLICT,
         ),
     )

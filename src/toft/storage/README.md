@@ -154,8 +154,9 @@ ticket 99: a write called the file open in another program, and a copy of a fold
 The hint has the command that takes the mark away: `attrib -r PATH`, or one command for all of them
 where a call would replace many (the message names the first ten). `skip` keeps them. A copy of
 toft's own is no such file: `copy_in` and `context` replace those of a project's context package,
-which toft marks itself. Linux and macOS ask the folder alone whether a file in it may be replaced,
-and so does toft there.
+which toft marks itself. `project_update` refuses such a file as well, before it writes any, and a
+rename finishes without the project's buttons (`BUTTONS_LEFT`). Linux and macOS ask the folder alone
+whether a file in it may be replaced, and so does toft there.
 
 The report has `path`, `scope`, `rel_path`, `size`, `sha256` and `action`: `written`,
 `overwritten` or `skipped` (with the size and SHA-256 of what is on disk). `--overwrite` is not a
@@ -1425,7 +1426,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `PATH_READ_ONLY`, `PERSONAL_READ_ONLY` | A write through a path given to read, or into personal from a tenant session. |
 | `FILE_NOT_FOUND` | `trash` of a path that is not there; the hint has the closest name; a staged file that is gone; the source of `copy_in` that is not there, or can't be (a pattern, a name of 300 letters). |
 | `FILE_EXISTS` | `write_file`, `mkdir` or `copy_in` onto a file that exists (`--if-exists fail`); the hint has free names. |
-| `FILE_READ_ONLY` | Windows: a write or a copy with `--if-exists overwrite` onto a file marked read-only, or onto many. |
+| `FILE_READ_ONLY` | Windows: a write or a copy with `--if-exists overwrite` onto a file marked read-only, or onto many; a `project_update` that would change one. |
 | `NOT_A_FOLDER` | A file sits where a folder of the path must be; the message names it. Or `browse` of a file. |
 | `NOT_STAGED` | `staged` is not a file in one of the session's temp scopes (its own, or a finished job's it took over). |
 | `PATH_TOO_LONG` | The system finds the path too long; the hint says how to turn on long paths. No folder is left behind. Of a program that can't start (uv, a runtime's Python) it names a shorter `TOFT_HOME` alone, as Windows starts none from such a path, whatever its setting *(2026-12-30, ticket 99)*. |
@@ -1521,5 +1522,5 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `ENV_FILE_IN_GIT` | A doctor finding, and a warning of `create`, `project_update`, `project_status` and of `git` with `add`, `stage` or `commit`: git has a `.env` file. Take it out (`git rm --cached`), and change a secret that was committed. |
 | `UPDATE_BY_HAND` (warning) | `project_update` could not add a part without changing a line; add it by hand. |
 | `PROJECT_BUTTONS_ELSEWHERE` | A doctor finding: buttons of toft's in a project's `.vscode/tasks.json` name another project, tenant or toft home, or no tenant while there are several; `project_update` sets them. |
-| `BUTTONS_LEFT` | (warning) `rename`, `move` or `restore --as` of a project whose `.vscode/tasks.json` toft can't read (it has comments, say) or write: its buttons still have the old name. The project has its new one. |
+| `BUTTONS_LEFT` | (warning) `rename`, `move` or `restore --as` of a project whose `.vscode/tasks.json` toft can't read (it has comments, say) or write (it is marked read-only on Windows): its buttons still have the old name. The project has its new one. |
 | `PROJECT_TEMPLATE_GAPS` | A doctor finding: a project lacks parts of the template; `project_update` adds them. |

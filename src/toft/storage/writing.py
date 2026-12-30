@@ -258,6 +258,14 @@ def kept_by_its_mark(found: os.stat_result) -> bool:
     return os.name == "nt" and not found.st_mode & stat.S_IWRITE
 
 
+def is_kept_by_its_mark(path: ScopedPath) -> bool:
+    """Whether a file is at `path` that is `kept_by_its_mark`."""
+    try:
+        return kept_by_its_mark(os.lstat(path.os_path_itself()))
+    except FileNotFoundError:
+        return False
+
+
 def read_only_error(paths: Sequence[ScopedPath], *, one_of_many: bool = False) -> HandlerError:
     """FILE_READ_ONLY for the files of a scope that are `kept_by_its_mark`: it names the first ten,
     with one command that takes the mark from them all."""

@@ -49,6 +49,7 @@ from toft.storage.projects import (
     what_is_there,
     without_mark,
 )
+from toft.storage.writing import is_kept_by_its_mark, read_only_error
 
 
 class Part(StrEnum):
@@ -543,8 +544,11 @@ class ProjectUpdate(ProjectHandler):
         plan = plan_update(self.tenant, row, port, env_found=env_found)
         if plan.unreadable:
             raise unreadable(row.name, plan.unreadable[0].file)
+        files = scopes.scoped(self.tenant, row, writable=not p.dry_run)
+        for rel in plan.texts:  # all of them before the first is written
+            if is_kept_by_its_mark(files / rel):
+                raise read_only_error([files / rel], one_of_many=True)
         if not p.dry_run:
-            files = scopes.scoped(self.tenant, row, writable=True)
             for rel, text in plan.texts.items():
                 target = files / rel
                 target.parent.mkdir(parents=True, exist_ok=True)
