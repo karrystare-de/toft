@@ -35,6 +35,8 @@ from toft.session import Session
 from toft.testing import add_profile, failed, inline_session, ok
 
 TABLE = "TOFT_IT_ORDERS"
+# what an old program put into an Oracle of UTF-8: Müller in the letters of Windows
+_WINDOWS = "UTL_RAW.CAST_TO_VARCHAR2('4DFC6C6C6572')"
 WRITES = "TOFT_WRITES_A_ROW"  # a function that inserts a row: no query may call it and write
 ROWS = [(i, f"note {i}") for i in range(1, 8)]
 READER = "toft_it_reader"  # PostgreSQL: the profile's role, made and dropped by the fixture
@@ -246,12 +248,14 @@ class TestOracle:
             "SELECT TO_NUMBER('secretword') AS a FROM dual": ("SQL_ERROR", "no number"),
             "SELECT TO_DATE('secretword', 'YYYY') AS a FROM dual": ("SQL_ERROR", "no date"),
             "SELECT JSON('{}') AS a FROM dual": ("COLUMN_TYPE_UNSUPPORTED", "JSON_SERIALIZE"),
+            f"SELECT SYSDATE AS b, {_WINDOWS} AS a FROM dual": ("COLUMN_NOT_UTF8", "column 'A'"),
         })  # fmt: skip
 
     def test_odd_types_are_read_into_a_lake_and_files(self, session, erp):
         last = datetime(9999, 12, 31, 23, 59, 59)
         _read(session, erp, {
             "SELECT TO_NCLOB('Hà') AS a, TO_CLOB('x') AS b FROM dual": ["Hà", "x"],
+            f"SELECT CONVERT({_WINDOWS}, 'AL32UTF8', 'WE8MSWIN1252') AS a FROM dual": ["Müller"],
             "SELECT CAST(TIMESTAMP '9999-12-31 23:59:59' AS TIMESTAMP(9)) AS a FROM dual": [last],
             "SELECT CAST(0.00012 AS NUMBER(3, 5)) AS a FROM dual": [Decimal("0.00012")],
             "SELECT CAST(12345 AS NUMBER(5, -2)) AS a FROM dual": [Decimal(12300)],
@@ -259,6 +263,9 @@ class TestOracle:
             "SELECT XMLSERIALIZE(CONTENT XMLTYPE('<a/>') AS CLOB) AS a FROM dual": ["<a/>"],
             "SELECT FROM_VECTOR(TO_VECTOR('[1]') RETURNING CLOB) AS a FROM dual": ["[1.0E+000]"],
         })  # fmt: skip
+        sql = f"SELECT UTL_RAW.CAST_TO_RAW({_WINDOWS}) AS a FROM dual"
+        table = ok(session.dispatch("db.fetch_all", profile=erp, sql=sql)).value
+        assert table.to_pylist() == [{"A": b"M\xfcller"}]
 
     def test_a_write_through_the_query_is_refused(self, session, erp):
         for sql in (

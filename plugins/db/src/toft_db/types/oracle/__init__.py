@@ -338,8 +338,8 @@ class OracleDatabase:
                 )
             except oracledb.Error as exc:
                 raise _refused_sql(self._profile, exc, sql) from None
-            except ValueError:  # a day of the first rows that Python has not (4712 BC)
-                raise arrow.no_such_moment(_moments(oracledb, cur)) from None
+            except ValueError as exc:  # of the first rows: the query begins with them
+                raise _unread(oracledb, cur, exc) from None
             if cur.description is None:  # it ran, and gave no rows: no query
                 raise read_only_sql("the SQL gave no rows: it is not a query")
             scale = self._config.number_scale
@@ -348,8 +348,8 @@ class OracleDatabase:
             while True:
                 try:
                     fetched = cur.fetchmany(size)
-                except ValueError:
-                    raise arrow.no_such_moment(_moments(oracledb, cur)) from None
+                except ValueError as exc:
+                    raise _unread(oracledb, cur, exc) from None
                 if not fetched:
                     break
                 yield arrow.batch_of(fetched, columns)
@@ -404,11 +404,7 @@ def _column(oracledb: Any, d: Any, scale: int, warnings: list[Issue]) -> arrow.R
         if (declared or 0) > _SECONDS_DIGITS:
             warnings.append(_fraction_dropped(name))
         return arrow.ResultColumn(name, pa.timestamp(_unit(declared)))
-    # with `fetch_lobs` off, a CLOB and an NCLOB come as the two long ones
-    texts = (oracledb.DB_TYPE_VARCHAR, oracledb.DB_TYPE_NVARCHAR, oracledb.DB_TYPE_CHAR,
-             oracledb.DB_TYPE_NCHAR, oracledb.DB_TYPE_LONG,
-             oracledb.DB_TYPE_LONG_NVARCHAR)  # fmt: skip
-    if kind in texts:
+    if kind in _texts(oracledb):
         return arrow.ResultColumn(name, pa.large_string())
     if kind in (oracledb.DB_TYPE_CLOB, oracledb.DB_TYPE_NCLOB):
         return arrow.ResultColumn(name, pa.large_string(), arrow.read_lob)
@@ -425,12 +421,34 @@ def _column(oracledb: Any, d: Any, scale: int, warnings: list[Issue]) -> arrow.R
     )
 
 
-def _moments(oracledb: Any, cur: Any) -> list[str]:
-    """The columns of `cur`'s query that hold dates or times: the driver says that a year is out of
-    range, and not where."""
-    kinds = (oracledb.DB_TYPE_DATE, oracledb.DB_TYPE_TIMESTAMP, oracledb.DB_TYPE_TIMESTAMP_LTZ,
-             oracledb.DB_TYPE_TIMESTAMP_TZ)  # fmt: skip
-    return [d[0] for d in cur.description or () if d[1] in kinds]
+def _texts(oracledb: Any) -> tuple[Any, ...]:
+    # with `fetch_lobs` off, a CLOB and an NCLOB come as the two long ones
+    return (oracledb.DB_TYPE_VARCHAR, oracledb.DB_TYPE_NVARCHAR, oracledb.DB_TYPE_CHAR,
+            oracledb.DB_TYPE_NCHAR, oracledb.DB_TYPE_LONG,
+            oracledb.DB_TYPE_LONG_NVARCHAR)  # fmt: skip
+
+
+def _unread(oracledb: Any, cur: Any, exc: ValueError) -> HandlerError:
+    """A value that the driver can't make: a text whose bytes are of another encoding, or a day that
+    Python has not (4712 BC). It says that, and not in which column: those of `cur`'s query that
+    hold such a kind are named."""
+    text = isinstance(exc, UnicodeDecodeError)
+    moments = (oracledb.DB_TYPE_DATE, oracledb.DB_TYPE_TIMESTAMP, oracledb.DB_TYPE_TIMESTAMP_LTZ,
+               oracledb.DB_TYPE_TIMESTAMP_TZ)  # fmt: skip
+    kinds = _texts(oracledb) if text else moments
+    names = [d[0] for d in cur.description or () if d[1] in kinds]
+    if not text:
+        return arrow.no_such_moment(names)
+    said = " or ".join(repr(name) for name in names)
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "COLUMN_NOT_UTF8",
+        f"{f'column {said}' if said else 'a column'} holds bytes that are no UTF-8, so it can't be "
+        "read as text",
+        "An old program may have put its letters there as they were. Those of Windows are read by "
+        "CONVERT(name, 'AL32UTF8', 'WE8MSWIN1252') in the query, and the bytes themselves by "
+        "UTL_RAW.CAST_TO_RAW(name).",
+    )
 
 
 def _unit(digits: int | None) -> str:

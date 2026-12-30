@@ -16,6 +16,7 @@ from toft.testing import failed, ok
 from .fakes import ORACLE_TYPES, OracleDatabaseError, PgColumn, PgError, Result, Unread
 
 NUMBER, DATE = ORACLE_TYPES["DB_TYPE_NUMBER"], ORACLE_TYPES["DB_TYPE_DATE"]
+VARCHAR = ORACLE_TYPES["DB_TYPE_VARCHAR"]
 TIMESTAMP, TIMESTAMPTZ, DAY, TIME, NUMERIC, INT = 1114, 1184, 1082, 1083, 1700, 23
 SQL = "SELECT * FROM prices"
 
@@ -54,6 +55,24 @@ def test_a_date_before_the_year_1_in_oracle_is_no_bug_of_toft_s(s, erp, oracle):
         error = failed(fetched(s, erp), "VALUE_DOES_NOT_FIT")
         assert "4712" not in error.message and "TO_CHAR" in error.hint
         assert "'BORN'" in error.message and "'ID'" not in error.message
+
+
+def test_a_text_of_another_encoding_in_oracle_is_no_date(s, erp, oracle):
+    """Letters that an old program put there as they were: the driver raises a UnicodeDecodeError,
+    which is a ValueError as well."""
+    columns = [
+        ("ID", NUMBER, 11, None, 10, 0, False),
+        ("NAME", VARCHAR, 40, 40, None, None, True),
+        ("BORN", DATE, 23, None, None, None, True),
+    ]
+    oracle.queries[SQL] = Result(columns, [(Decimal(1), "Mueller", datetime(2026, 1, 1))])
+    for where in (f"fetch:{SQL}", SQL):
+        oracle.fail = {where: UnicodeDecodeError("utf-8", b"M\xfcller", 1, 2, "invalid start byte")}
+        error = failed(fetched(s, erp), "COLUMN_NOT_UTF8")
+        assert "'NAME'" in error.message
+        assert "'BORN'" not in error.message and "'ID'" not in error.message
+        assert "ller" not in error.message + error.hint  # the value never
+        assert "CONVERT(name" in error.hint and "CAST_TO_RAW(name)" in error.hint
 
 
 @pytest.mark.parametrize(
