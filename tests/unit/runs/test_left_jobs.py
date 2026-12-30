@@ -96,6 +96,15 @@ def test_a_cancel_of_its_call_names_the_job(s, running_job, load):
     assert running_job.run_id not in err(s.dispatch("runs.cancel", run_id=load)).hint
 
 
+def test_a_cancel_of_a_call_names_no_part_of_it_that_is_no_job(s):
+    """That one's own refusal would send back to the call."""
+    call, part = (s.dispatch("probe.ok").run_id for _ in range(2))
+    change(s, call, status="running", finished_at=None, result_json=None)
+    change(s, part, status="running", finished_at=None, parent_run_id=call)
+    error = err(s.dispatch("runs.cancel", run_id=call))
+    assert error.code == "NOT_A_RUNNING_JOB" and part not in error.message + error.hint
+
+
 @pytest.mark.parametrize(
     ("code", "ends"), [("JOB_CANCELLED", "cancelled"), ("RUNTIME_DIED", "failed")]
 )
@@ -110,4 +119,6 @@ def test_its_call_is_cancelled_with_it(s, running_job, load, code, ends):
     shown = show(s, load)
     assert shown["status"] == ends
     assert shown["result"]["errors"][0]["code"] == code
-    assert len(failures(s)["failures"]) == (ends == "failed")
+    change(s, running_job.run_id, status=ends, finished_at="2026-12-30T08:00:00+00:00")
+    # one that failed says itself why
+    assert [run["error"] for run in failures(s)["failures"]] == ["no"] * (ends == "failed")
