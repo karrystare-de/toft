@@ -131,7 +131,7 @@ def _read(session, profile: str, of: dict[str, list[Any]]) -> None:
 
 
 # A program that has begun a slow query on a server and is ended there, as a job is with Ctrl-C
-_ENDED = """
+_ENDED = r"""
 import sys
 from toft_db.types.postgres import opened
 from toft_db.configs import PostgresConfig

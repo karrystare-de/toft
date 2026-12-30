@@ -7,6 +7,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 import pyarrow as pa
+import pytest
 
 import toft_files
 from toft.core.errors import ErrorCategory
@@ -142,6 +143,24 @@ def test_json_with_a_byte_order_mark_and_mixed_types_in_struct_mode(s):
     e = error(res)
     assert e.code == "JSON_TYPE_CONFLICT" and "flatten" in e.hint
     never_shown(s, res, "hunter2")
+
+
+@pytest.mark.parametrize(
+    ("values", "read"),
+    [
+        (["1", "0.5"], [Decimal(1), Decimal("0.5")]),
+        (['"x"', "1"], ["x", "1"]),
+        (["9223372036854775808", "1"], [Decimal(9223372036854775808), Decimal(1)]),
+    ],
+)
+def test_a_field_of_two_types_is_named_and_read_as_the_hint_says(s, values, read):
+    """`types`, which the hint offered too, never helped: Arrow looks at the values before."""
+    lines = [f'{{"id": {n}, "o": {{"v": 1}}, "v": {v}}}' for n, v in enumerate(values)]
+    put(s, "m.jsonl", "\n".join(lines))
+    e = error(fetch(s, "m.jsonl", json={"flatten": "struct"}))
+    assert e.code == "JSON_TYPE_CONFLICT" and "`v`" in e.message and "types" not in e.hint
+    got = ok(fetch(s, "m.jsonl", json={"flatten": "dotted"})).value
+    assert got.column("v").to_pylist() == read
 
 
 def test_json_lines_types_and_empty_lines(s):

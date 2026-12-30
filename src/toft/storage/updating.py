@@ -520,6 +520,19 @@ def unreadable(scope: str, rel: str) -> HandlerError:
     )
 
 
+def _held(exc: OSError, rel: str, written: Sequence[str]) -> HandlerError | None:
+    """RESOURCE_BUSY for the file `rel` that another program has open, with the ones that are
+    `written` by then: they stay, and the next update goes on from there."""
+    busy = scopes.busy_error(exc, rel)
+    if busy is not None and written:
+        there = ", ".join(written)
+        busy.hint = (
+            f"{scopes.CLOSE_HINT}, then run it again: it has changed {there} already, and does the "
+            "rest then."
+        )
+    return busy
+
+
 class ProjectUpdate(ProjectHandler):
     """Add the template's parts the project lacks, and set the project's name in its buttons.
 
@@ -549,10 +562,15 @@ class ProjectUpdate(ProjectHandler):
             if is_kept_by_its_mark(files / rel):
                 raise read_only_error([files / rel], one_of_many=True)
         if not p.dry_run:
+            written: list[str] = []
             for rel, text in plan.texts.items():
                 target = files / rel
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(text.encode("utf-8"))
+                try:
+                    target.write_bytes(text.encode("utf-8"))
+                except OSError as exc:
+                    raise _held(exc, rel, written) or exc from exc
+                written.append(rel)
         report: dict[str, Any] = {
             "scope": row.name,
             "dry_run": p.dry_run,

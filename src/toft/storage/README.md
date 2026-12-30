@@ -152,8 +152,8 @@ have there to say "not this one", and what is replaced doesn't go to the trash. 
 `copy_in` are both `FILE_READ_ONLY` then, in a dry run too, before anything is written *(2026-12-30,
 ticket 99: a write called the file open in another program, and a copy of a folder replaced it)*.
 The hint has the command that takes the mark away: `attrib -r PATH`, or one command for all of them
-where a call would replace many (the message names the first ten). `skip` keeps them. A copy of
-toft's own is no such file: `copy_in` and `context` replace those of a project's context package,
+where a call would replace many (the message names the first ten). `skip` keeps them. A file of
+toft's own is no such file: a lake's `lake.toml` is written all the same, and `copy_in` and `context` replace those of a project's context package,
 which toft marks itself. `project_update` refuses such a file as well, before it writes any, and a
 rename finishes without the project's buttons (`BUTTONS_LEFT`). Linux and macOS ask the folder alone
 whether a file in it may be replaced, and so does toft there.
@@ -275,9 +275,9 @@ scope has the old file or the new one at every moment, also when toft is ended b
 (a file that is there stays, listed in `skipped`). A link, or a file where the source has a folder
 (or the other way), is `FILE_EXISTS` whatever `--if-exists` says, before anything is copied. On
 Windows a file marked read-only is `FILE_READ_ONLY`, and nothing is copied (see `write_file`
-above). `overwrite` replaces one that a program has open but lets others delete (VS Code, polars):
-that program reads on in the old one. One that Excel has open is `RESOURCE_BUSY`, and so is each
-open file on a disk that isn't NTFS.
+above). In a folder, `overwrite` replaces one that a program has open but lets others delete (VS Code,
+polars): that program reads on in the old one. One that Excel has open is `RESOURCE_BUSY`, and so is
+each open file on a disk that isn't NTFS, and any that is copied in by itself.
 
 A copy over `StorageConfig.max_copy_bytes` (10 GiB) is `COPY_TOO_LARGE`, with sizes as people
 read them (`orders holds 12.3 GiB, over the 10.0 GiB copy limit`). The report has `scope`,

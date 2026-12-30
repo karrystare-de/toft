@@ -782,8 +782,21 @@ def lake_toml(row: ScopeRow) -> str:
 
 
 def write_lake_toml(tenant: TenantContext, row: ScopeRow) -> None:
-    """Write `lake.toml` into the lake's folder whole (staged, then moved into place)."""
-    scoped(tenant, row, LAKE_TOML, writable=True).write_text(lake_toml(row))
+    """Write `lake.toml` into the lake's folder whole (staged, then moved into place). It is toft's
+    own file, so a read-only mark on it, which Windows heeds, keeps nothing in it."""
+    from toft.storage.writing import is_kept_by_its_mark  # it imports this module
+
+    toml = scoped(tenant, row, LAKE_TOML, writable=True)
+    if not is_kept_by_its_mark(toml):
+        toml.write_text(lake_toml(row))
+        return
+    staged = toml.parent / f".{new_id()}.tmp"  # as every staged file is called
+    try:
+        staged.write_text(lake_toml(row))
+        toml.replace_from(staged.os_path_to_write(), read_only_too=True)
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
 
 
 @unbroken

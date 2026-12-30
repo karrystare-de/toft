@@ -303,8 +303,8 @@ class Create(StorageHandler):
             for made in ("id", "created_at", "updated_at"):  # no scope has them
                 del shown[made]
             return Outcome(report={**shown, "dry_run": True})
-        made = scopes.Made()
-        with StorageCatalog.for_tenant(self.tenant) as cat:
+        made, in_step = scopes.Made(), registration.InStep(self.context, p.scope)
+        with in_step, StorageCatalog.for_tenant(self.tenant) as cat:
             setup = what = None
             if config is not None and p.id is not None:
                 to_be, _ = scopes.planned(
@@ -424,10 +424,11 @@ class Mark(StorageHandler):
                 "what you need into it.",
             )
         changes = _changes(p)
-        with StorageCatalog.for_tenant(self.tenant) as cat:
-            report, warnings = scopes.mark(cat, self.tenant, p.scope, changes)
-            row = scopes.find_scope(cat, report["name"])
-        done = self.synced(report, row, changes)
+        with registration.InStep(self.context, p.scope, changes):
+            with StorageCatalog.for_tenant(self.tenant) as cat:
+                report, warnings = scopes.mark(cat, self.tenant, p.scope, changes)
+                row = scopes.find_scope(cat, report["name"])
+            done = self.synced(report, row, changes)
         return replace(done, warnings=(*warnings, *done.warnings))
 
 
@@ -671,7 +672,8 @@ class ResolvePath(StorageHandler):
         warnings: tuple[Issue, ...] = ()
         if p.write and module is not None and module == request.caller:
             # a module's own scope is made on its first write; a read makes nothing
-            with StorageCatalog.for_tenant(self.tenant) as cat:
+            in_step = registration.InStep(self.context, scope)
+            with in_step, StorageCatalog.for_tenant(self.tenant) as cat:
                 first = cat.scope(scope) is None
                 row = scopes.module_scope(cat, self.tenant, who, scope)
                 if first:

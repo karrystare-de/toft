@@ -26,7 +26,7 @@ from __future__ import annotations
 import itertools
 import json
 import re
-from collections.abc import Callable, Sequence, Set
+from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
@@ -309,11 +309,13 @@ class JsonRows:
                 inferred = pa.array(rows).type
                 schema = pa.schema([inferred.field(n) for n in names])
             except (pa.ArrowInvalid, pa.ArrowTypeError, OverflowError):
+                mixed = next((name for name in names if not _of_one_type(name, rows)), None)
                 raise bad(
                     "JSON_TYPE_CONFLICT",
-                    f"{label}: the values of a field do not share one type",
-                    "Read it with json={'flatten': 'dotted'} (a column of mixed values becomes "
-                    "text), or set the types with json={'types': {...}}.",
+                    f"{label}: the values of {f'`{mixed}`' if mixed else 'a field'} do not share "
+                    "one type",
+                    "Read it with json={'flatten': 'dotted'}: numbers of two kinds become decimals "
+                    "there, and a column of other mixed values text.",
                 ) from None
         else:
             types = [self._column_type(n, [r.get(n) for r in rows]) for n in names]
@@ -559,3 +561,14 @@ def _lists(document: Any, prefix: str = "", depth: int = 0) -> list[str]:
 
 def bad(code: str, message: str, hint: str) -> HandlerError:
     return HandlerError(ErrorCategory.INVALID_INPUT, code, message, hint)
+
+
+def _of_one_type(name: str, rows: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether Arrow finds one type for the values of field `name`, and of what is in it."""
+    import pyarrow as pa
+
+    try:
+        pa.array([row.get(name) for row in rows])
+    except (pa.ArrowInvalid, pa.ArrowTypeError, OverflowError):
+        return False
+    return True

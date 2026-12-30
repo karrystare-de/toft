@@ -15,11 +15,13 @@ storage to bring a scope's artifact in step again (`storage.sync_artifact`)."""
 from __future__ import annotations
 
 import contextlib
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
+from toft.core.interrupts import unbroken
 from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
 from toft.storage import moves, scopes
@@ -103,6 +105,35 @@ def _orphan(context: HandlerContext, row: ScopeRow) -> str | None:
     found = context.dispatch("artifacts.doctor").report["findings"]
     orphans = {f["id"] for f in found if f["code"] == "ARTIFACT_ORPHANED"}
     return holder.report["id"] if holder.report["id"] in orphans else None
+
+
+class InStep:
+    """A block that makes `scope`, or that sets `changes` of it, and then has its artifact follow.
+    A Ctrl-C can stop it between the commit of the one and of the other, and nobody else would
+    bring them in step. So it is done as the block is left: a search finds the scope, and as it is.
+    What fails then is what doctor finds."""
+
+    def __init__(
+        self, context: HandlerContext, scope: str, changes: Mapping[str, Any] | None = None
+    ) -> None:
+        self._context, self._scope, self._changes = context, scope, changes
+
+    def __enter__(self) -> None:
+        pass
+
+    @unbroken  # it takes some ms, and only where the call was stopped
+    def __exit__(self, _kind: object, exc: BaseException | None, _where: object) -> None:
+        if exc is None or isinstance(exc, Exception):
+            return
+        with contextlib.suppress(HandlerError):
+            with StorageCatalog.for_tenant(self._context.tenant) as cat:
+                row = cat.scope(self._scope)
+            if row is None or row.artifact_type is None:
+                return
+            if self._changes is None:
+                sync(self._context, row)
+            elif all(getattr(row, key) == value for key, value in self._changes.items()):
+                follow(self._context, row, dict(self._changes))  # they are committed
 
 
 def changed(context: HandlerContext, row: ScopeRow, changes: dict[str, Any]) -> tuple[Issue, ...]:

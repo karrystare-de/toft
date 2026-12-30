@@ -257,6 +257,20 @@ def test_a_press_at_any_step_of_a_mark_leaves_lake_toml_as_the_row_says(d, files
     assert now == alias and old_ones > 5 and new_ones > 5
 
 
+def test_a_lake_toml_marked_read_only_says_what_the_row_says_all_the_same(d, files):
+    """It is toft's own file: a lake that was copied from somewhere may have it so. Windows said
+    that another program had it open, and none had."""
+    ok(d.dispatch("storage.create", scope="erp", kind="lake"))
+    toml = files / "erp/lake.toml"
+    toml.chmod(0o400)
+    ok(d.dispatch("storage.mark", scope="erp", alias="sales"))
+    assert tomllib.loads(toml.read_text("utf-8"))["alias"] == "sales"
+    toml.chmod(0o400)
+    trashed = ok(d.dispatch("storage.trash", scope="erp"))["trash_id"]
+    ok(d.dispatch("storage.restore", trash_id=trashed, as_="hr"))
+    assert not doctor(d).warnings and os.listdir(files / "hr") == ["lake.toml"]
+
+
 def test_a_lake_toml_that_says_another_classification_or_purpose_is_drift(d, files):
     ok(d.dispatch("storage.create", scope="erp", kind="lake", classification="internal"))
     text = (files / "erp" / "lake.toml").read_text(encoding="utf-8")

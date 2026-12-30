@@ -8539,8 +8539,9 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
     `slice` with `from_` too: the plan asks for the newest once (`dataset.newest`) and names it in
     each of their calls (`sales.orders@7`), so a write meanwhile gives no run two halves that don't
     fit. A step that names a version has that one. After a write of the run's own to the table a
-    step reads what it wrote, whose number no plan can know: when two such steps still read two
-    versions, the later one says so (`TWO_VERSIONS_READ`). One that is gone by the later step
+    step reads what it wrote, whose number no plan can know: when somebody else has written to the
+    table by then, or two such steps still read two versions, that step says so
+    (`TWO_VERSIONS_READ`). One that is gone by the later step
     (a vacuum) ends the run, and the hint says that a new run takes the newest there is then.
   - **What main can know refuses a real run before its first step:** a table or a lake that is
     not there (or the version of one, `sales.orders@99`), and rows too strict for their lake. So a
