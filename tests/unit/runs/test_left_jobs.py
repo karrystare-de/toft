@@ -29,6 +29,15 @@ def load(s, running_job) -> str:
     return run_id
 
 
+def ended(s, run_id: str, code: str) -> None:
+    """Record that run `run_id` failed with `code`, as its main does."""
+    error = Issue(code, "no", "Do this.", category=ErrorCategory.EXTERNAL)
+    result = ExecutionResult(
+        run_id=run_id, operation="probe.ok", status=Status.FAILED, errors=(error,)
+    )
+    RunHistory(s.context, RunsConfig()).finished(result)
+
+
 def going(s, **params) -> list[str]:
     return [run["run_id"] for run in runs(s, status="running", **params)]
 
@@ -111,14 +120,20 @@ def test_a_cancel_of_a_call_names_no_part_of_it_that_is_no_job(s):
 def test_its_call_is_cancelled_with_it(s, running_job, load, code, ends):
     """Somebody did that: it is nothing to look at in the morning."""
     change(s, running_job.run_id, runtime="etl")
-    error = Issue(code, "no", "Do this.", category=ErrorCategory.EXTERNAL)
-    result = ExecutionResult(
-        run_id=load, operation="probe.ok", status=Status.FAILED, errors=(error,)
-    )
-    RunHistory(s.context, RunsConfig()).finished(result)
+    ended(s, load, code)
     shown = show(s, load)
     assert shown["status"] == ends
     assert shown["result"]["errors"][0]["code"] == code
     change(s, running_job.run_id, status=ends, finished_at="2026-12-30T08:00:00+00:00")
     # one that failed says itself why
     assert [run["error"] for run in failures(s)["failures"]] == ["no"] * (ends == "failed")
+
+
+def test_a_job_whose_main_was_first_to_say_that_it_was_cancelled_keeps_what_the_cancel_says(
+    s, running_job
+):
+    """Where it ran, that is: its main knows only that it was."""
+    ended(s, running_job.run_id, "JOB_CANCELLED")
+    ok(s.dispatch("runs.cancel", run_id=running_job.run_id))
+    shown = show(s, running_job.run_id)
+    assert shown["status"] == "cancelled" and shown["result"]["report"]["runtime"] == "etl"
