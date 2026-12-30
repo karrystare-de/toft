@@ -134,6 +134,20 @@ def test_a_wide_table_s_texts_are_compared_after_a_merge_too(s, texts):
     assert res.value.equals(wide(range(2, 6), "paid", texts)) and not res.warnings
 
 
+def test_a_file_that_can_t_be_read_hides_no_text_of_another(s):
+    """The query passes over that file, by what the log says of its ids, so it says nothing of it:
+    and the texts of the merge's file are found as ever."""
+    ok(write(s, "sales.wide", wide(range(4), "open", 900)))
+    ok(write(s, "sales.wide", wide(range(2, 6), "paid", 900), mode="merge", keys=["id"]))
+    before = set(lake_folder(s).rglob("*.parquet"))
+    ok(write(s, "sales.wide", wide(range(100, 104), "paid", 900)))
+    (late,) = set(lake_folder(s).rglob("*.parquet")) - before
+    late.write_bytes(b"x" * late.stat().st_size)  # of another size it is refused before a query
+    sql = "SELECT id FROM sales.wide WHERE id < 10 AND c7 = 'paid' ORDER BY id"
+    res = ok(s.dispatch("dataset.fetch_all", sql=sql))
+    assert res.value["id"].to_pylist() == [2, 3, 4, 5]
+
+
 def test_a_query_of_many_texts_takes_about_as_long_as_one_of_many_numbers(s):
     """DuckDB's time for `SELECT * REPLACE (...)` grew with the square of the columns: 14 s for
     3,000 of them, where numbers took half a second."""

@@ -291,6 +291,19 @@ def test_a_column_that_is_no_utf_8_is_named_with_ways_that_read_it(s, local, app
     assert e.value.code == "COLUMN_NOT_UTF8"
 
 
+def test_bytes_that_are_meant_as_bytes_are_not_the_column_that_is_named(s, local, app_db):
+    """A BLOB beside the text, with bytes that are no UTF-8 either: it reads as it is."""
+    with sqlite3.connect(app_db) as conn:
+        conn.execute("CREATE TABLE b (raw BLOB, v TEXT)")
+        conn.execute("INSERT INTO b VALUES (x'fffe', cast(x'61e9' as text))")
+    conn.close()
+    error = failed(s.dispatch("db.fetch_all", profile=local, sql="SELECT * FROM b"),
+                   "COLUMN_NOT_UTF8")  # fmt: skip
+    assert "column 2 of the query, `v`, holds" in error.message and "raw" not in str(error)
+    read = ok(s.dispatch("db.fetch_all", profile=local, sql="SELECT raw FROM b"))
+    assert read.value["raw"].to_pylist() == [b"\xff\xfe"]
+
+
 def test_a_column_whose_name_may_hold_a_value_is_told_by_its_place(s, local, app_db):
     """One with no name of its own is called by its whole text."""
     of_no_utf8(app_db, "a text of another encoding")

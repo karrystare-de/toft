@@ -371,6 +371,19 @@ def test_a_partitioned_table_with_such_a_day_is_read_too(s):
     assert ok(s.dispatch("dataset.fetch_all", sql=sql)).value["id"].to_pylist() == [3, 5]
 
 
+def test_only_such_a_day_is_read_around(s, monkeypatch):
+    """What else Arrow doesn't take of a table is an error, and no silence."""
+    made_elsewhere(s, prices(days(1, 2)))
+
+    def refused(*args: Any, **given: Any) -> None:
+        raise pa.ArrowInvalid("something else")
+
+    monkeypatch.setattr(deltalake.DeltaTable, "to_pyarrow_dataset", refused)
+    error(s.dispatch("dataset.fetch_all", sql="select id from sales.old"))
+    made_elsewhere(s, prices(days(LAST + 1)), mode="append")
+    assert ok(s.dispatch("dataset.fetch_all", sql="select id from sales.old")).value.num_rows == 3
+
+
 def test_a_partition_that_is_such_a_day_is_read_as_well(s):
     until = days(1, LAST + 1)
     rows = prices(until).append_column("amount", pa.array([1.5, 2.5]))

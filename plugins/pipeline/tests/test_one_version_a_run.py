@@ -55,6 +55,17 @@ def test_two_steps_read_one_version(lakes, dry_run):
     assert reads(ok(run(lakes, lake("a"), lake("b"), STACK, LAST))) == {"a": 1, "b": 1}
 
 
+def test_a_table_that_one_step_reads_is_as_new_as_that_step(lakes):
+    """No version is asked for as the run begins: a run that reads each table once has no need of
+    any, and a day that comes meanwhile is in it."""
+    meanwhile(lakes)
+    ok(lakes.dispatch("dataset.write", orders(1), table="hr.orders"))
+    first = {**LOOK, "inputs": ["other"]}
+    steps = [lake("other", "hr.orders"), first, lake("b"), {**LAST, "inputs": ["b"]}]
+    res = run(lakes, *steps)
+    assert reads(ok(res)) == {"other": 0, "b": 1} and not res.warnings
+
+
 def test_a_slice_of_a_lake_table_and_a_step_that_reads_it_have_one_version(lakes):
     cut = {
         "id": "cut",
