@@ -119,19 +119,30 @@ class Late(Handler):
         raise ImportError("cannot import name 'is_done'")
 
 
-def test_an_import_that_fails_over_an_update_says_to_start_again(tenant, store, newer):
+class LateToStart(Late):
+    name = "late.list"
+
+    def on_init(self, context):
+        self.on_handle(None)
+
+
+LATE = ModuleSpec("late", ModuleConfig, (Late, LateToStart))
+
+
+@pytest.mark.parametrize("operation", ["late.write", "late.list"])
+def test_an_import_that_fails_over_an_update_says_to_start_again(tenant, store, newer, operation):
     d = Dispatcher(tenant, {}, store)
-    d.register(ModuleSpec("late", ModuleConfig, (Late,)))
-    (error,) = d.dispatch("late.write").errors
-    assert error.code == "TOFT_UPDATED" and error.message.startswith("ImportError in late.write: ")
+    d.register(LATE)
+    (error,) = d.dispatch(operation).errors
+    assert error.code == "TOFT_UPDATED" and error.message.startswith(f"ImportError in {operation}: ")
     assert "kernel" in error.hint and "is_done" not in str(error)
 
 
 def test_one_that_fails_with_toft_s_code_as_it_was_loaded_is_a_bug(tenant, store):
     d = Dispatcher(tenant, {}, store)
-    d.register(ModuleSpec("late", ModuleConfig, (Late,)))
-    (error,) = d.dispatch("late.write").errors
-    assert error.code == "UNEXPECTED_ERROR"
+    d.register(LATE)
+    codes = [d.dispatch(operation).errors[0].code for operation in ("late.write", "late.list")]
+    assert codes == ["UNEXPECTED_ERROR", "HANDLER_INIT_FAILED"]
 
 
 def test_what_the_computer_refuses_is_said_as_ever(newer):

@@ -143,7 +143,8 @@ calls them; a handler never calls its own.
   drivers are usable, open long-lived resources. When it raises anything but a `HandlerError`, the call
   fails with `HANDLER_INIT_FAILED` naming the exception's type, and the next call tries again
   with a new handler, after shutting the failed one down. When that shutdown fails, the
-  retrying call's result carries a `SHUTDOWN_FAILED` warning.
+  retrying call's result carries a `SHUTDOWN_FAILED` warning. Over an update of toft it is
+  `TOFT_UPDATED`, as in the call itself.
 - `on_handle(request)` runs for each call, with the params already built.
 - `on_shutdown()` runs once, when the Dispatcher closes (`dispatcher.close()`, or the end of
   `with dispatcher:`), newest handler first. It also runs after an `on_init` that failed part

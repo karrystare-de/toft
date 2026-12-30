@@ -1761,14 +1761,15 @@ class Dispatcher:
             return handler
 
     def _init(self, handler: Handler) -> None:
-        """Start `handler` (its `on_init`): a bug there is HANDLER_INIT_FAILED."""
+        """Start `handler` (its `on_init`): a bug there is HANDLER_INIT_FAILED, and no bug when an
+        update changed toft's code under it."""
         try:
             handler.init(self._context(handler.module))
         except HandlerError:
             raise
         except Exception as exc:  # its message may hold what it failed to open
             print_where(exc, f"{handler.name} (starting it)")
-            raise _internal(
+            raise updated(exc, handler.name) or _internal(
                 "HANDLER_INIT_FAILED",
                 f"{type(exc).__name__} while starting {handler.name}",
                 "Run `toft doctor` to see whether the module's config and drivers work, "
