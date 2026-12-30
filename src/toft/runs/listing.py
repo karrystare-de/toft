@@ -1,7 +1,8 @@
 """`runs.list` and `runs.counts`: the runs a set of filters leaves, a page at a time, and how
 many each filter would leave. The console's Runs and jobs screen is built on both, so they
-stay quick over a long history: a page reads by the run's id (time-ordered), and the counts
-read one index that holds every column a filter tells runs apart by (`runs_told_apart`)."""
+stay quick over a long history: a page reads from the end of the table on, where the last run to
+come in stands (`toft.runs.order`), and the counts read one index that holds every column a filter
+tells runs apart by (`runs_told_apart`)."""
 
 from __future__ import annotations
 
@@ -361,10 +362,15 @@ class ListRuns(Read):
 
 
 def _place(cat: RunCatalog, run_id: str) -> int:
-    """Where a run is in the list. One that was deleted since was after those with a lesser id."""
+    """Where a run is in the list: the number of its row. One that was deleted since came before the
+    first with a greater id, or before the clock was put back when that was sooner. Where there are
+    more such places it is the last, as a run that is listed twice is better than one left out."""
     (row,) = cat.query(
         "SELECT coalesce((SELECT rowid FROM runs WHERE id = ?1),"
-        " (SELECT max(rowid) + 1 FROM runs WHERE id < ?1), 0) AS place",
+        " (SELECT max(place) FROM"
+        " (SELECT rowid AS place, id, lag(id, 1, '') OVER (ORDER BY rowid) AS last FROM runs)"
+        " WHERE last < ?1 AND (id > ?1 OR id < last)),"
+        " (SELECT max(rowid) + 1 FROM runs), 0) AS place",
         (run_id,),
     )
     return int(row["place"])

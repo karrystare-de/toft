@@ -97,6 +97,17 @@ def test_a_page_goes_on_from_a_run_that_was_deleted_meanwhile(s, reader, home):
     assert listed(reader, before=made[2]) == made[1::-1]
 
 
+@pytest.mark.parametrize("gone", [0, 1, 2, 4, 5])
+def test_so_it_does_after_the_clock_was_put_back(s, reader, home, ahead, gone):
+    """It would begin again with the newest run, as each of those has a lesser id."""
+    for n in range(3):
+        s.dispatch("probe.ok", text=str(n))
+    made = [*ahead(), *(s.dispatch("probe.ok", text=str(n)).run_id for n in range(4))]
+    with closing(sqlite3.connect(home / "tenants/acme/catalogs/runs.sqlite")) as con, con:
+        con.execute("DELETE FROM runs WHERE id = ?", (made[gone],))
+    assert listed(reader, before=made[gone]) == made[:gone][::-1]
+
+
 @pytest.mark.parametrize("text", ["a", "in a child"])
 def test_the_newest_run_of_a_value_is_the_one_that_came_in_last(s, ahead, text):
     call = {"a": "probe.ok", "in a child": "probe.parent"}[text]
