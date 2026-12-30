@@ -70,15 +70,16 @@ class EndedJob:
 
 
 def ended_jobs(cat: RunCatalog, run_ids: Iterable[str]) -> dict[str, EndedJob]:
-    """The last job of each of these runs that had started one, once it ended."""
+    """The last job of each of these runs that had started one, when it has ended: not an earlier
+    one, whose end says nothing of what came after it."""
     rows = cat.query(
         "SELECT parent_run_id AS by, id, operation, status, max(rowid) AS came FROM runs"
         " WHERE parent_run_id IN (SELECT value FROM json_each(?)) AND runtime IS NOT NULL"
-        " AND status != ? GROUP BY parent_run_id",
-        (json.dumps(list(run_ids)), RUNNING),
+        " GROUP BY parent_run_id",
+        (json.dumps(list(run_ids)),),
         row=EndedJob,
     )
-    return {row.by: row for row in rows}
+    return {row.by: row for row in rows if row.status != RUNNING}
 
 
 def started_by(cat: RunCatalog, run_id: str) -> list[RunRow]:

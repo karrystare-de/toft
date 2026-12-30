@@ -67,6 +67,10 @@ def test_its_call_is_no_failure_until_the_job_ended_and_then_says_how(s, running
     assert (run["run_id"], run["status"]) == (load, "interrupted")
     assert f"{running_job.operation}, success" in run["error"]
     assert f"toft runs show {running_job.run_id}" in run["error"]
+    last = s.dispatch("probe.ok").run_id  # one that it started after that, and that died with it
+    change(s, last, parent_run_id=load, runtime="etl", status="running", finished_at=None, pid=GONE)
+    (run,) = failures(s)["failures"]
+    assert running_job.run_id not in (run["error"] or "")
 
 
 def test_a_cancel_of_its_call_names_the_job(s, running_job, load):
