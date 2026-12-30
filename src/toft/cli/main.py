@@ -77,6 +77,7 @@ from toft.dispatch import (
     OperationInfo,
     Returns,
     cancelled_run,
+    ended_run,
     failed_result,
     may_delete,
     moved_hint,
@@ -515,9 +516,17 @@ def _stopped(
     exc: KeyboardInterrupt | Terminated, operation: str, typed: _Typed | None, *, as_json: bool
 ) -> int:
     """Ctrl-C (exit 130) or SIGTERM (exit 143): `interrupted` or `terminated` on stderr, with a hint
-    when the call may have written to a lake by then (deltalake answers once its write is done), or
-    with --json the result contract of the run it stopped (or of none: a prompt, say)."""
+    when the call may have written to a lake by then, or with --json the result contract of the run
+    it stopped (or of none: a prompt, say). A call that had ended by then gives its own result: the
+    Dispatcher said so."""
     terminated = isinstance(exc, Terminated)
+    done = ended_run(exc)
+    if done is not None and done.operation == operation:
+        if as_json:
+            render(done if typed is None else typed.on_level(done), as_json=True)
+        else:
+            print("terminated" if terminated else "interrupted", file=sys.stderr)
+        return EXIT_TERMINATED if terminated else EXIT_INTERRUPTED
     run_id = cancelled_run(exc)
     table = typed.writes_to() if typed is not None and run_id else None
     if not run_id:

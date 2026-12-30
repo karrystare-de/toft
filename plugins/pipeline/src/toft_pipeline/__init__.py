@@ -26,6 +26,12 @@ MODULE = ModuleSpec(
     (*HANDLERS, Doctor, TallyPipelines),
     artifact_types=(ARTIFACT_TYPE,),
     catalog=PipelineCatalog,
+    loads=(
+        "toft_pipeline.types.duckdb.engine",
+        "toft_pipeline.types.duckdb.batches",
+        "toft_pipeline.types.duckdb.tables",
+        "toft_pipeline.types.xml.reader",
+    ),
     tally=TALLIED,
     names={
         # the names `list` gives: the tenant's, then personal:NAME

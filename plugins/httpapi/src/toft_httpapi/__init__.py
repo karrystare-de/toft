@@ -8,6 +8,12 @@ from toft.dispatch import ModuleSpec
 from toft_httpapi.configs import HTTP, HttpApiConfig, HttpConfig
 from toft_httpapi.handlers import HANDLERS
 
-MODULE = ModuleSpec("httpapi", HttpApiConfig, HANDLERS, connector_configs={HTTP: HttpConfig})
+MODULE = ModuleSpec(
+    "httpapi",
+    HttpApiConfig,
+    HANDLERS,
+    connector_configs={HTTP: HttpConfig},
+    loads=("toft.dispatch.http.stdlib",),
+)
 
 __all__ = ["MODULE"]

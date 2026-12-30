@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from toft.artifacts.catalog import CHANGES_KEPT, UNDO_FOR, ArtifactCatalog
+from toft.artifacts.catalog import CHANGES_KEPT, UNDO_FOR, ArtifactCatalog, Journal
 from toft.cli.main import main
 from toft.core.ages import stamp
 from toft.core.tenant import TenantContext, toft_home
@@ -194,6 +194,16 @@ def test_the_last_ones_are_kept_and_go_with_their_artifact(s, a, home):
     assert "toft runs list --artifact" in e.hint
     ok(as_(s, "maker", "artifacts.remove", id=a))
     err(s.dispatch("artifacts.undo", run_id=last.run_id), "CHANGE_NOT_FOUND")
+
+
+def test_the_newest_is_the_one_made_last_though_the_clock_was_put_back(s, a, home):
+    with ArtifactCatalog(home / "tenants/acme/catalogs/artifacts.sqlite") as cat:
+        for run_id in (*(f"Z{n:03}" for n in range(CHANGES_KEPT)), "A1", "A2"):
+            with cat.transaction():
+                cat.keep_change(run_id, "artifacts.describe", a, Journal())
+        kept = [change.run_id for change in cat.kept_changes()]
+    assert kept[:3] == ["A2", "A1", f"Z{CHANGES_KEPT - 1:03}"]
+    assert (len(kept), kept[-1]) == (CHANGES_KEPT, "Z002")
 
 
 def aged(by: timedelta) -> None:

@@ -1091,6 +1091,15 @@ def run(run_id: str, pipeline_id: str, rev: int, *, day: int = 20) -> RunRow:
     )
 
 
+def test_the_newest_run_is_the_one_that_came_in_last_though_the_clock_was_put_back(s):
+    id_ = save(s)["id"]
+    ahead, now = run("R9", id_, rev=1, day=21), run("R2", id_, rev=1, day=20)
+    with PipelineCatalog.for_tenant(s.context) as catalog:
+        for each in (ahead, now):
+            add_run(catalog, each)
+        assert catalog.runs(id_, 10) == [now, ahead] and catalog.runs(id_, 1) == [now]
+
+
 def test_the_run_index_keeps_each_real_run_once_the_newest_first(s):
     id_ = save(s)["id"]
     save(s, expr="amount > 2")

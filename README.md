@@ -47,8 +47,8 @@ this computer, and downloaded ones only when signed.
   `source .venv/bin/activate` in place of the `PATH` line.
 - **Git Bash:** `source .venv/Scripts/activate`. In its own window a program can't ask you
   anything, so where toft has to (a password, or whether to delete) type `winpty toft ...`.
-- **A newer toft:** stop the console, then `git pull` and `uv sync --all-packages --extra all`. After
-  it, start the console and your notebooks' kernels again.
+- **A newer toft:** wait for the jobs that run (`toft runs list --status running`) and stop the console.
+  Then `git pull` and `uv sync --all-packages --extra all`, and start the console and your kernels again.
 
 ## Start
 

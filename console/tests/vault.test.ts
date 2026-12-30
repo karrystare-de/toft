@@ -559,6 +559,14 @@ describe('the page of one', () => {
     expect(notice(page)).toContain('Saved partner')
     expect(page.all('dialog')).toEqual([])
   })
+  it('says no time of a test that ended before it began, as the clock was put back', async () => {
+    const of = server()
+    const last = VAULT.profiles.find(({ name }) => name === 'shop')?.last_test
+    of.world.change('shop', { last_test: last && { ...last, finished_at: '2026-01-01T00:00:00+00:00' } })
+    const page = await show('vault/shop', of)
+    expect(page.the('.vault-verdict', '').textContent).toMatch(/okIt answered today/)
+    expect(page.the('.vault-verdict', '').textContent).not.toContain('It took')
+  })
   it('says when it last answered, what it is, and what names it, with the way there', async () => {
     const page = await show('vault/shop', server())
     expect(page.the('h1', '').textContent).toBe('shop')

@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from toft.core.arrow import parquet_reader
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
+from toft.core.interrupts import is_done, too_late
 from toft.core.packages import needs
 from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft.core.sql import ident
@@ -738,6 +739,10 @@ def _shared(current: pa.Schema, given: pa.Schema) -> list[tuple[pa.Field, pa.Dat
     return [(field, current.field(field.name).type) for field in given if field.name in names]
 
 
+def _nobody() -> None:
+    """Nobody is told."""
+
+
 def write(
     found: Located,
     data: pa.Table | pa.RecordBatchReader,
@@ -745,10 +750,11 @@ def write(
     mode: WriteMode,
     run_id: str,
     batch_rows: int,
+    handed_over: Callable[[], None] = _nobody,
 ) -> Written:
     """Append to or overwrite a table with no contract (made if missing); overwrite replaces its
     columns too. The commit carries `run_id`. Batches go to deltalake at most `batch_rows` at a
-    time.
+    time; after the last one is read, and before anything commits, `handed_over` is told.
 
     Nothing holds other writes off. An append goes through whatever they commit meanwhile
     (`commits.Append`), and an overwrite that keeps the table's columns goes through appends,
@@ -756,8 +762,9 @@ def write(
     TABLE_CHANGED. So is a first write whose table another write makes, unless it is an append
     whose rows can be read again: they are appended to that one."""
     table = _existing(found, _write_form(found.path))
+    how = {"mode": mode, "run_id": run_id, "batch_rows": batch_rows, "handed_over": handed_over}
     try:
-        return _write(found, table, data, mode=mode, run_id=run_id, batch_rows=batch_rows)
+        return _write(found, table, data, **how)
     except _Beaten as beaten:
         if table is not None and not is_there(found):
             raise table_gone(found) from None
@@ -766,7 +773,7 @@ def write(
         if rows is None:
             files_left = table is None or mode == "overwrite"
             raise _table_changed(found, files_left=files_left) from None
-    done = write(found, rows, mode=mode, run_id=run_id, batch_rows=batch_rows)
+    done = write(found, rows, **how)
     return replace(done, truncated={**first.truncated, **done.truncated})
 
 
@@ -781,10 +788,12 @@ def write_as_seen(
     batch_rows: int,
     contract_id: str | None = None,
     broken: str | None = None,
+    handed_over: Callable[[], None] = _nobody,
 ) -> Written | None:
     """Write the rows, by any `mode`, to the table as `seen` saw it: its contract was tested on
     that, and a merge's rows are matched with it (`_merge`, which takes `nulls`). The commit
-    says which contract that was, and the warn-level rules that the rows broke.
+    says which contract that was, and the warn-level rules that the rows broke. `handed_over` as
+    `write` has it.
 
     None when the table is not as it was seen, now or as the write commits: another tool wrote
     it, or a write that takes no lock. deltalake would commit after some of those."""
@@ -793,7 +802,7 @@ def write_as_seen(
         return None
     tested = {CONTRACT_KEY: contract_id, BROKEN_KEY: broken}
     kept = {key: said for key, said in tested.items() if said is not None}
-    how = {"run_id": run_id, "batch_rows": batch_rows, "kept": kept}
+    how = {"run_id": run_id, "batch_rows": batch_rows, "kept": kept, "handed_over": handed_over}
     try:
         if mode == "merge" and table is not None:
             return _merge(found, table, data, seen=seen, nulls=nulls, **how)
@@ -818,6 +827,7 @@ def _write(
     mode: WriteMode,
     run_id: str,
     batch_rows: int,
+    handed_over: Callable[[], None],
     alone: bool = False,
     kept: Mapping[str, str] = MappingProxyType({}),
 ) -> Written:
@@ -829,7 +839,7 @@ def _write(
     removes it again (`_remove_made`), and a failed append its files."""
     dl = deltalake()
     made = not found.path.exists()
-    pieces = _Pieces(data, batch_rows, None)
+    pieces = _Pieces(data, batch_rows, None, handed_over)
     before = None if table is None else _identity(table)
     theirs = None if table is None else _schema(table)
     append: commits.Append | None = None
@@ -856,9 +866,12 @@ def _write(
                     **columns,
                 )
                 version = 0 if table is None else table.version()
+                is_done()  # so Ctrl-C comes too late from here on
             except Exception as exc:
                 again = None if alone else append
                 version = _in_spite_of(exc, found, rows, before, run_id, again, alone=alone)
+            except BaseException as stop:
+                version = _before_the_press(stop, found, before, run_id)
     except Exception as exc:
         if append is not None:
             append.discard()
@@ -894,6 +907,7 @@ def _merge(
     run_id: str,
     batch_rows: int,
     kept: Mapping[str, str],
+    handed_over: Callable[[], None],
 ) -> Written:
     """Merge the rows into the table: each takes the place of every row with its key, or is
     added when there is none. Its keys come once (`duckdb.engine.new_keys`, which gives `nulls`
@@ -903,7 +917,7 @@ def _merge(
     deltalake holds every row of each file with a match in memory, and Ctrl-C is answered once
     it is done."""
     dl = deltalake()
-    pieces = _Pieces(data, batch_rows, seen.fit)
+    pieces = _Pieces(data, batch_rows, seen.fit, handed_over)
     try:
         rows = _HandedOn(pieces, None)
         columns = {f"t.{ident(name)}": f"s.{ident(name)}" for name in seen.fit.schema.names}
@@ -920,8 +934,11 @@ def _merge(
         try:
             merging.when_matched_update(columns).when_not_matched_insert(columns).execute()
             version = table.version()
+            is_done()
         except Exception as exc:
             version = _in_spite_of(exc, found, rows, seen.identity, run_id, alone=True)
+        except BaseException as stop:
+            version = _before_the_press(stop, found, seen.identity, run_id)
     except Exception as exc:
         failed = _why_not(found, seen.identity, pieces, data.schema, exc, merging=True)
         if failed is None:
@@ -958,6 +975,21 @@ def _in_spite_of(
         version = None if append is None else append.again(rows.count)
     if version is None:
         raise _Beaten(rows)
+    return version
+
+
+def _before_the_press(
+    stop: BaseException, found: Located, before: tuple[str, int] | None, run_id: str
+) -> int:
+    """The version of a write that `stop` (Ctrl-C) came too late for, which goes on to its end: the
+    rows are in the table, and deltalake answered only then. Else `stop`, raised; also when the look
+    for it fails, whatever becomes of that."""
+    version = None
+    with contextlib.suppress(Exception):
+        after = -1 if before is None else before[1]
+        version = commits.made_by(found.path, run_id, after=after)
+    if version is None or not too_late(stop):
+        raise stop
     return version
 
 
@@ -1278,12 +1310,19 @@ class _Pieces:
     """The value's batches cut to at most `size` rows each, counted, and cast by `fit` to
     the types they are written as (as they are when it is None). A producer that fails, or
     a value the cast refuses, is kept in `failed`: deltalake reports it in its own words,
-    which can hold values."""
+    which can hold values. Once all are handed over, `at_end` is told."""
 
-    def __init__(self, data: pa.Table | pa.RecordBatchReader, size: int, fit: Fit | None) -> None:
+    def __init__(
+        self,
+        data: pa.Table | pa.RecordBatchReader,
+        size: int,
+        fit: Fit | None,
+        at_end: Callable[[], None] = _nobody,
+    ) -> None:
         self._source = data
         self._size = size
         self.fit = fit
+        self._at_end = at_end
         self.rows = 0
         self.batches = 0
         self.failed: BaseException | None = None
@@ -1315,6 +1354,7 @@ class _Pieces:
             try:
                 batch = next(batches)
             except StopIteration:
+                self._at_end()
                 return
             except Exception as exc:
                 self.failed = exc

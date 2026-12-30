@@ -63,7 +63,7 @@ A result shows as a table in a notebook and gives `to_arrow()`.
 | `uninstall NAME [FEATURES...] [--kit K ...] [--package P ...] [--dry-run]` | S1 | Remove them (`storage.env_remove`). Removing the feature `db[oracle]` keeps `db`; removing `db` removes the plugin. |
 | `reset NAME [--dry-run]` | S1 | Rebuild the runtime from its `runtime.toml` (`storage.env_reset`): everything else in its folder is deleted and made again, with newer releases of packages that have no exact version. Its expiry starts again. The dry run lists what would be deleted. |
 | `download [FEATURES...] [--kit K ...] [--package P ...]` | S1 | Fill the package store ahead of time (`storage.env_download`), e.g. before going offline: the wheels the features, kits and packages need, and toft's own. Makes the store if it is missing. When some of them no runtime uses yet, the `note` counts them, says `gc` deletes them `keep_unused_days` after the download, and names the install that keeps them (`toft runtimes install NAME "db[oracle]" ...`). |
-| `list` | S0 | Every runtime from the catalog: status, features and packages (lists in `--json` and `to_arrow()`), how and for whom it was made, when built, when it expires, when last used, the last error's code, and its size on disk (`size`, readable, in the table; `bytes` too in `--json`), from `storage.show --size`. One storage can't measure is a `SIZE_UNKNOWN` warning, whose hint fits why: a half-removed runtime says to finish the remove, a folder that is gone says to remove the runtime. |
+| `list` | S0 | Every runtime from the catalog: status, whether it is `stale` (behind the checkout, which its next call mends first), features and packages (lists in `--json` and `to_arrow()`), how and for whom it was made, when built, when it expires, when last used, the last error's code, and its size on disk (`size`, readable, in the table; `bytes` too in `--json`), from `storage.show --size`. One storage can't measure is a `SIZE_UNKNOWN` warning, whose hint fits why: a half-removed runtime says to finish the remove, a folder that is gone says to remove the runtime. |
 | `show NAME` | S0 | The catalog row, whose it is (`owner`), whether it is the default one (`is_default`), then what storage reads from the runtime: its `runtime.toml` (its text in `definition`), the installed versions, each package `pinned` or `not pinned` by the workspace lock, and what no longer matches the checkout (`RUNTIME_STALE`); then its last 10 runs (`recent_runs`, from `runs.list --where runtime=NAME`). |
 | `doctor [NAME]` | S0 | Without a name: each runtime's first problem and the package store's size, each with the command that fixes it (see "Maintenance"). With a name: the worker's own doctor in that runtime (`storage.env_doctor`), under a use lock. |
 | `overview` | S0, hidden | Every runtime with whose it is, whether it is the default one and what `doctor` finds wrong with it, but for the sizes, which are slow to count: the console's list. `name` gives one alone. It records no run and makes no catalog. |
@@ -177,9 +177,12 @@ the call's secrets, is never written anywhere.
 
 Ctrl-C during a call kills the worker and what it started, records the run `cancelled`,
 discards the temp scope and frees the runtime. When an operation keeps how the call's runs end
-(`Handler.ends_with`: a pipeline's run), the worker is told to stop first and has 5 s to say how
-far it got (`toft.dispatch.progress`), so a table it had just written is known; a second Ctrl-C
-kills it at once.
+(`Handler.ends_with`: a pipeline's run), or the job has handed all its rows to a lake table, the
+worker is told to stop first and has 5 s to say how far it got (`toft.dispatch.progress`,
+`toft.dispatch.writes`); a second Ctrl-C kills it at once. A job that had done its work by then ends
+as it would have, `success` with its rows, and Ctrl-C goes on after that. So does a call that gets
+Ctrl-C while main takes the job's answer in, for 10 s at most; a run that is `cancelled` after that
+names the lake tables that the job had written to, as any other does.
 
 ### Jobs outlive their kernel
 
@@ -262,6 +265,9 @@ toft runs cancel RUN_ID       # stop a running job, from any session or a termin
 `toft runs cancel RUN_ID` tells the job's worker to stop (the call is interrupted, as Ctrl-C
 would), gives it 5 s, then ends it and what it started, and records the run `cancelled`;
 toft applies nothing that it made, and what it changed itself, in a database say, stays changed.
+A job that had done its work, its rows committed to a lake table say, is not cancelled: it ends as
+it would have, and the cancel warns `CANCEL_TOO_LATE`. One that was stopped or ended after it wrote
+to a lake table names that table (`COMMITTED_BEFORE_STOP`, `MAY_BE_COMMITTED`).
 A run that is not a running job is `NOT_A_RUNNING_JOB`. A change of a runtime (`create`,
 `install`, `uninstall`, `reset`) is not cancelled (`NOT_CANCELLABLE`): a runtime that is changed only
 in part is broken. It ends by itself.
@@ -319,9 +325,15 @@ A runtime the call (or its pipeline) names is used as it is: one that lacks a fe
 Before a runtime is used it is made current: one past its expiry is marked `expired`, and
 `default` or a pipeline's runtime is rebuilt (`storage.env_reset`), as is a `broken` one
 (then the plan's features are installed again) and one built from another checkout. One
-built for another toft version, with a changed plugin `pyproject.toml`, or with its `.venv`
-missing is synced (`storage.env_sync`). A row still `building` whose builder died is marked
-`broken` (`INTERRUPTED`) and rebuilt.
+built for another toft version, with a changed plugin `pyproject.toml`, to which the checkout's
+`uv.lock` gives other versions now, or with its `.venv` missing is synced (`storage.env_sync`). A
+row still `building` whose builder died is marked `broken` (`INTERRUPTED`) and rebuilt.
+
+A change waits until nobody uses the runtime (`RUNTIME_BUSY` after `busy_wait_s`). Other versions
+alone are not worth a wait, as the runtime works as it is: while a job, a call or an open cursor uses
+it, other calls go on beside that, and the next one that finds it free syncs it. In an archived
+tenant such a runtime is used as it is, as nothing there can be changed. What the archive refuses
+(`TENANT_ARCHIVED`) leaves a runtime as it was.
 
 ### A read of personal
 
@@ -441,7 +453,7 @@ packages load is what `doctor NAME` tries. It lists each runtime's first problem
 | `RUNTIME_EXPIRED` | Past its expiry, so no call picks it (`default`, pipelines' own and one a pipeline names are rebuilt at their next use instead). | `toft runtimes gc`, or keep it: `toft runtimes reset NAME` |
 | `RUNTIME_UNUSED` | An `auto-*` runtime unused for `keep_unused_days`. | `toft runtimes gc` |
 | `RUNTIME_BROKEN` | Its last change failed, or was stopped or killed part-way. | `toft runtimes reset NAME` |
-| `RUNTIME_STALE` | It no longer matches the checkout (its next use rebuilds or syncs it anyway). | `toft runtimes reset NAME` |
+| `RUNTIME_STALE` | It no longer matches the checkout, or `uv.lock` gives it other versions now (its next use rebuilds or syncs it anyway). | `toft runtimes reset NAME` |
 | `RUNTIME_DAMAGED` | A package that it installed is gone from its venv, or a file of it is gone or cut short (a virus scanner, a clean-up of the disk). | `toft runtimes reset NAME` |
 | `RUNTIME_UNPINNED` | Packages the workspace lock does not pin. | `toft runtimes install NAME --package "NAME==VERSION"` |
 | `STORE_LARGE` | The package store is over 2 GiB. | `toft runtimes gc` |
@@ -570,7 +582,7 @@ with the range in the hint.
 | `RUNTIME_LOCK_FAILED` | The runtime's lock folder (`temp/runtimes/NAME`) can't be written. |
 | `RUNTIME_CRASHED` | The worker exited before its result, with its exit code. What it printed is on stderr; then fix the runtime: `toft runtimes doctor NAME`, then `toft runtimes reset NAME`. |
 | `WORKER_NOT_EXITED` | (warning) The worker did not exit within 30 s of its result: it was killed, and its result still counts. |
-| `JOB_CANCELLED` | The job was cancelled (`toft runs cancel`) while the call waited for it: nothing it would have written was applied. What it printed: `toft runs log RUN_ID`. |
+| `JOB_CANCELLED` | The job was cancelled (`toft runs cancel`) while the call waited for it: nothing it would have written was applied. A lake table it had written to is named in a warning. What it printed: `toft runs log RUN_ID`. |
 | `EFFECTS_GIVEN_UP` | A job left by a gone kernel: 5 sessions in a row ended on its next write, so it and those after it were given up. The message names their files; run the call again for them (see "Jobs outlive their kernel"). |
 | `JOB_LOST` | A job whose session was gone ended without keeping a result (its worker crashed or was ended): nothing was applied. One whose worker never had the call is `interrupted` instead. |
 | `JOB_NOT_BEGUN` | The worker could not delete `unsent` in the call's temp scope, which says that nothing ran yet, so it did not run the call. Another program holds the file (a virus scanner, a backup): run the call again. |

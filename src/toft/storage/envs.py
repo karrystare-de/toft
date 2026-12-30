@@ -35,7 +35,7 @@ from toft.core.redact import redact
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch.jobs import LOG_FILE
-from toft.storage import halfway, procs, projects, scopes, temp, temp_folders, wheels
+from toft.storage import halfway, lockpins, procs, projects, scopes, temp, temp_folders, wheels
 from toft.storage import uv as uvmod
 from toft.storage.catalog import ScopeRow, StorageCatalog, now, read_catalog
 from toft.storage.envdef import (
@@ -411,7 +411,8 @@ class EnvOps:
         ck = buildable(checkout())  # before uv removes anything
         fewer = any(p in kept and kept[p] != set(x) for p, x in have.items())
         emptied = not (store.files / wheels.STORE_TOML).is_file()
-        moved = drift(old, ck) or not locks_for_this_system(rt.files / PYPROJECT)
+        differs = drift(old, ck, _text(rt.files / LOCK))
+        moved = differs or not locks_for_this_system(rt.files / PYPROJECT)
         rebuilt = bool(fewer or emptied or moved)
         if rebuilt:
             # fewer extras, a store that was deleted by hand (uv installs from it alone), or a
@@ -505,6 +506,7 @@ class EnvOps:
                 python=PYTHON,
                 source=str(checkout()),
                 plugin_hashes=plugin_hashes(feats),
+                **lockpins.kept(checkout(), d.features),
             ),
         )
         self.refresh_users(store, rt, build)
@@ -580,7 +582,7 @@ class EnvOps:
             "built_at": d.built_at,
             "python": d.python,
             "source": shown_source(d.source),  # where it was built from, as a message shows it
-            "stale": drift_report(drift(d, checkout())),
+            "stale": drift_report(drift(d, checkout(), lock)),
             "installed": installed,
             "damaged": halfway.not_whole(rt.files / VENV, installed)
             if look_inside and built
@@ -619,7 +621,7 @@ class EnvOps:
         got = read_answer(said)
         if isinstance(got, str):
             raise _doctor_failed(rt.name, f"{got} (exit {code})", "".join(tail))
-        stale = _stale(got, d, checkout())
+        stale = _stale(got, d, checkout(), _text(rt.files / LOCK))
         if stale:
             self.warnings.append(_stale_issue(rt.name, stale))
         if got.failed:
@@ -656,7 +658,7 @@ class EnvOps:
         if d.built_at is None or not venv_python(rt.root).is_file():
             raise _not_built(rt.name)
         ck = buildable(checkout())
-        if stale := drift(d, ck):
+        if stale := drift(d, ck, _text(rt.files / LOCK)):
             raise HandlerError(
                 ErrorCategory.CONFLICT,
                 "RUNTIME_STALE",
@@ -941,7 +943,7 @@ def _names(value: object) -> bool:
     )
 
 
-def _stale(got: DoctorAnswer, d: RuntimeDef, ck: Path) -> Drift:
+def _stale(got: DoctorAnswer, d: RuntimeDef, ck: Path, own: str | None) -> Drift:
     """What differs between the runtime and main: toft's version and each plugin's (from
     the doctor's answer `got`), then what `drift` finds (the checkout it was built from,
     its plugins' pyproject.toml)."""
@@ -957,13 +959,13 @@ def _stale(got: DoctorAnswer, d: RuntimeDef, ck: Path) -> Drift:
             continue
         if mine != version:
             stale[name] = Change(version, mine)
-    return {**stale, **drift(d, ck)}
+    return {**stale, **drift(d, ck, own)}
 
 
 def _said(stale: Drift) -> str:
     """What is stale, in a message: a checkout's folder with the home folder as `~`."""
     return ", ".join(
-        f"{k} {shown_stale(k, c.runtime)} (main: {shown_stale(k, c.main)})"
+        f"{k} {shown_stale(k, c.runtime) or 'not known'} (main: {shown_stale(k, c.main) or 'gone'})"
         for k, c in sorted(stale.items())
     )
 

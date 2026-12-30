@@ -61,6 +61,7 @@ def test_a_clean_tenant_has_no_findings(d, files):
         "lake_toml_drift": [],
         "lake_toml_linked": [],
         "project_gaps": [],
+        "project_buttons": [],
         "env_in_git": [],
         "env_open": [],
         "env_in_build": [],

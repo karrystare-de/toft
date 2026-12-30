@@ -27,8 +27,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import DoctorNote, Outcome
 from toft.runtimes import locks
 from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
-from toft.runtimes.common import REMOVING
-from toft.runtimes.ensure import behind
+from toft.runtimes.common import REMOVING, behind
 from toft.runtimes.handlers import CatalogLook
 from toft.runtimes.maintenance import GcRules, RuntimeUse
 from toft.runtimes.names import ARTIFACT_TYPE, STORE
@@ -131,7 +130,7 @@ class Findings(GcRules):
         seen = self.context.dispatch("storage.env_status", scope=row.scope, look_inside=self.inside)
         status = seen.report
         out = [Finding(name, w.code, w.message, w.hint or "") for w in seen.warnings]
-        rebuild, sync = behind(row, status)
+        rebuild, sync, _ = behind(row, status, archived=self.tenant.archived)
         if rebuild or sync:
             then = "rebuilds" if rebuild else "syncs"
             fix = f"Rebuild it: toft runtimes reset {name} (its next use {then} it first anyway)"

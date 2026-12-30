@@ -461,6 +461,8 @@ expires_after_days = 7              # left out: it never expires
 built_at = "2026-12-18T10:00:00+00:00"
 python = "3.12"
 source = "/home/you/toft"           # the checkout it was built from
+lock_file = "9b1e..."               # that checkout's uv.lock, and the versions it takes from it
+lock_pins = "c07a..."
 
 [plugin_hashes]                     # each plugin's pyproject.toml when it was built
 "echo" = "3f0c..."
@@ -470,9 +472,11 @@ and the files generated from it: `pyproject.toml` (`package = false`; `toft` wit
 extras and each plugin as editable path installs from the checkout main runs from; the lock's
 versions as `constraint-dependencies`; locked for this system only), `uv.lock` and `.venv/`.
 Main must run from a source checkout (`NOT_A_CHECKOUT` otherwise). A runtime built from
-another checkout, or whose plugins' `pyproject.toml` changed since, is **stale**:
+another checkout, whose plugins' `pyproject.toml` changed since, or that the checkout's `uv.lock`
+gives other versions now (toft's own dependencies too, and never what others take), is **stale**:
 `env_doctor` warns `RUNTIME_STALE`, `env_remove` rebuilds it, `env_test` refuses it (the
-hint is `toft runtimes reset NAME`, with the runtime's name).
+hint is `toft runtimes reset NAME`, with the runtime's name). One built before toft kept `lock_pins`
+goes by the versions in its own `uv.lock`: when they are the checkout's, it is not stale.
 
 A change of a runtime needs uv 0.13 or later (`UV_TOO_OLD`, with the version there is and how to update
 it). It makes a runtime's or the store's folder again when it was deleted by hand, leaves out a plugin
@@ -640,6 +644,7 @@ Another module may make a project under an id it chose before (`storage.create` 
 calls only): asked again, it is the same project, whatever it is called by then. Before the first
 file is written, storage keeps by that id what each will hold. So the hidden, child-only
 `storage.since_made` can say which files are the owner's, before that module takes the project back.
+The buttons in which a rename set the new name stay toft's.
 And a making that is killed leaves nothing for good: the next call of that id takes its files away
 and makes them anew, and the hidden, child-only `storage.clear_begun` takes them away when there is
 to be no project. A file that was there before, or that was changed since, stays.
@@ -780,6 +785,9 @@ a warning whose hint is its fix:
 - each lake whose `lake.toml` leads out of the lake through a link (`LAKE_TOML_LINKED`):
   toft never reads or writes it, so the fix is to remove the link, which it names, then run
   `toft storage mark`;
+- each project with buttons of toft's in VS Code that call another project, or none
+  (`PROJECT_BUTTONS_ELSEWHERE`, the report's `project_buttons`), as after a rename by an older toft;
+  the fix is `project_update`;
 - each project that lacks parts of the template (`PROJECT_TEMPLATE_GAPS`, the report's
   `project_gaps` naming them), fixed by `toft storage project_update SCOPE` (see "A project's
   life");
@@ -862,10 +870,9 @@ experiment a first notebook; a benchmark a `benchmarks/` folder with one benchma
 no value in `launch.json`.
 
 **The project is given no pointer to toft.** No file git keeps holds a path of the machine:
-no toft command's path, no `TOFT_HOME`, no tenant. The buttons name the tenant (`--tenant`)
-only when toft would not take it by default, and `TOFT_HOME` only when it is set; then
-`.vscode/tasks.json` is this machine's own, git-ignored and left out of the first commit. A
-process running as you could still find toft on disk (its default home is `~/.toft`): real
+no toft command's path, no `TOFT_HOME`, no tenant. The buttons name the project and its tenant
+(`--tenant`), and `TOFT_HOME` when it is set: `.vscode/tasks.json` is this machine's own, git-ignored
+and left out of the first commit. A process running as you could still find toft on disk (its default home is `~/.toft`): real
 isolation is the runtimes' job.
 
 Creation ends with `git init` (without git's template, so the project has no hooks) and one
@@ -1035,6 +1042,11 @@ requirement (`polars`, `'httpx>=0.27'`): a URL, a path, an option or toft itself
 command that fails is `UV_FAILED` (`SYNC_FAILED` for the sync) with the code and uv's reason, redacted, and its
 full output stays above and in the run's log. With no package in a terminal, `add` and
 `remove` ask for one.
+
+**`sync` goes by uv's records, not by the files.** A package of which only the files are gone, deleted
+by hand or by a virus scanner, stays gone: the sync ends well, and the import fails. No command of
+uv's (0.13) tells of it, so neither can toft. `toft storage project_reset SCOPE` makes the venv again
+*(2026-12-30, ticket 99)*.
 
 **A dry run puts the files back, even after a crash.** uv has no dry run for `add` and
 `remove`, so toft runs uv on the project's own files and puts them back. Before uv starts,
@@ -1284,7 +1296,15 @@ failing one would no longer show. The report's `left_out` names each such part, 
 toft made and that has tests elsewhere by now gets the settings without `testpaths`.
 What it adds is the template's own text. It never changes a line the project has: a key goes at
 the end of its table, a table at the end of the file, in the file's own line ends, and a file only
-where there is none. An existing `launch.json` or `tasks.json` gets the template's entries it lacks (the
+where there is none. One thing it does change: **the names in VS Code's buttons that are toft's own**
+(`buttons` in the report). Each calls the project by its scope and tenant, and one made before
+2026-12-30 names no tenant while there is only one. A rename, a move and a restore under another name
+set them too, so that "toft: add" never goes to another project that has the old name by now; `storage
+doctor` lists the buttons that do (`project_buttons`). A button is toft's when it is called so
+(`toft: lint`), runs `toft`, and its words up to the project's name are toft's; what else you wrote in
+it stays. One in which you put an option before the name (`storage add --dry-run shop`) is yours: you
+change its name yourself. In a project whose git has `tasks.json` from before, the names show as a change: `toft
+storage git SCOPE -- rm --cached .vscode/tasks.json` has git forget the file. An existing `launch.json` or `tasks.json` gets the template's entries it lacks (the
 "Attach" configuration, the "toft: debug" button and its `task` input, found by name) after
 its last entry, in its own indentation; your own entries and edits stay as they are. Each
 addition is read back: a part that can't be added without changing a line (its table written
@@ -1394,7 +1414,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `FILE_EXISTS` | `write_file`, `mkdir` or `copy_in` onto a file that exists (`--if-exists fail`); the hint has free names. |
 | `NOT_A_FOLDER` | A file sits where a folder of the path must be; the message names it. Or `browse` of a file. |
 | `NOT_STAGED` | `staged` is not a file in one of the session's temp scopes (its own, or a finished job's it took over). |
-| `PATH_TOO_LONG` | The system finds the path too long; the hint says how to turn on long paths. No folder is left behind. |
+| `PATH_TOO_LONG` | The system finds the path too long; the hint says how to turn on long paths. No folder is left behind. Of a program that can't start (uv, a runtime's Python) it names a shorter `TOFT_HOME` alone, as Windows starts none from such a path, whatever its setting *(2026-12-30, ticket 99)*. |
 | `CLASSIFICATION_BLOCKED` | Data stricter than the scope; pass `--allow-classification LEVEL` or raise the scope. |
 | `NOT_A_FILE` | `copy_in` of a pipe or a device, or a folder holding one. |
 | `SOURCE_NOT_READABLE` | `copy_in` could not read a source file: no permission. |
@@ -1486,4 +1506,6 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `ENV_FILE_OPEN` | A doctor finding, and a warning of `create` and `project_update`: git neither has nor ignores a `.env` file, so `git add .` would take it. Put the lines it gives into `.gitignore` before you add anything, or, when a rule of your own lets the file in, take that out unless it is meant. |
 | `ENV_FILE_IN_GIT` | A doctor finding, and a warning of `create`, `project_update`, `project_status` and of `git` with `add`, `stage` or `commit`: git has a `.env` file. Take it out (`git rm --cached`), and change a secret that was committed. |
 | `UPDATE_BY_HAND` (warning) | `project_update` could not add a part without changing a line; add it by hand. |
+| `PROJECT_BUTTONS_ELSEWHERE` | A doctor finding: buttons of toft's in a project's `.vscode/tasks.json` name another project, tenant or toft home, or no tenant while there are several; `project_update` sets them. |
+| `BUTTONS_LEFT` | (warning) `rename`, `move` or `restore --as` of a project whose `.vscode/tasks.json` toft can't read (it has comments, say) or write: its buttons still have the old name. The project has its new one. |
 | `PROJECT_TEMPLATE_GAPS` | A doctor finding: a project lacks parts of the template; `project_update` adds them. |

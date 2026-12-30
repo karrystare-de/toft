@@ -205,7 +205,9 @@ def test_vscode_settings_follow_the_platform(platform, python):
     from toft.storage.template import Template, project_files
 
     made = project_files(
-        Template(scope="p", config=ProjectConfig(), debug_port=20001, platform=platform)
+        Template(
+            scope="p", config=ProjectConfig(), debug_port=20001, tenant="acme", platform=platform
+        )
     )
     settings = json.loads(made[".vscode/settings.json"])
     assert settings["python.defaultInterpreterPath"] == "${workspaceFolder}/" + python
@@ -227,8 +229,8 @@ def at_default(default_home, create, uv):
 
 
 def test_vscode_buttons_call_toft_by_name_for_the_operations_there_are(at_default):
-    """Main's toft, from the owner's own PATH: the project is told no path to it, and with
-    the default home and tenant, nothing of toft's at all."""
+    """Main's toft, from the owner's own PATH: the project is told no path to it. They name the only
+    tenant that there is too, as the next one would make toft ask, and git keeps no such name."""
     d, files = at_default
     make(d, **CONFIG)
     root = files / "jobs/fx.rates"
@@ -238,19 +240,20 @@ def test_vscode_buttons_call_toft_by_name_for_the_operations_there_are(at_defaul
         assert task["type"] == "process"  # no shell between VS Code and toft
         assert task["command"] == "toft"
         assert "options" not in task  # no TOFT_HOME
-        assert task["args"][:1] == ["storage"] and task["args"][2] == "jobs/fx.rates"
-        ops[task["args"][1]] = task["label"]
+        *level, area, op, scope = task["args"][:5]
+        assert (level, area, scope) == (["--tenant", "acme"], "storage", "jobs/fx.rates")
+        ops[op] = task["label"]
     ops_ = ("lint", "format", "test", "sync", "lock", "add", "debug")
     assert ops == {op: f"toft: {op}" for op in ops_}
     # add asks for its package, debug for its task
     assert [i["id"] for i in tasks["inputs"]] == ["package", "task"]
-    assert ".vscode/tasks.json" not in (root / ".gitignore").read_text("utf-8")
-    assert ".vscode/tasks.json" in git(root, "ls-files").split()
+    assert ".vscode/tasks.json" in (root / ".gitignore").read_text("utf-8").splitlines()
+    assert ".vscode/tasks.json" not in git(root, "ls-files").split()
 
 
-def test_a_tenant_or_home_toft_does_not_take_by_default_stays_out_of_git(d, files, uv):
-    """Here TOFT_HOME is set and acme is one of two tenants: the buttons need both, so they
-    are this machine's own, git-ignored and never committed."""
+def test_a_home_toft_does_not_take_by_default_stays_out_of_git(d, files, uv):
+    """Here TOFT_HOME is set: the buttons need it, and they are this machine's own, git-ignored and
+    never committed."""
     make(d, **CONFIG)
     root = files / "jobs/fx.rates"
     for task in vscode(root, "tasks.json")["tasks"]:

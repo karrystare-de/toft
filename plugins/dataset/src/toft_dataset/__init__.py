@@ -32,6 +32,12 @@ MODULE = ModuleSpec(
     artifact_types=(LAKE_TABLE,),
     whereabouts={LAKE_TABLE: manage.WhereIs.name},
     catalog=DatasetCatalog,
+    loads=(
+        "toft_dataset.types.delta.tables",
+        "toft_dataset.types.delta.sizes",
+        "toft_dataset.types.delta.columns",
+        "toft_dataset.types.duckdb.engine",
+    ),
     tally=TALLIED,
     names={
         # a table field: the active lake_table artifacts, named alias.table (@last too)

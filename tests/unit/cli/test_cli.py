@@ -573,6 +573,25 @@ def test_ctrl_c_with_json_prints_the_result_of_the_cancelled_run(acme, run, inte
     assert look < again
 
 
+def test_ctrl_c_that_came_too_late_for_a_call_gives_how_that_ended(acme, run, interrupted):
+    from toft.dispatch import Dispatcher
+
+    real = Dispatcher._finished
+
+    def pressed(self, result, *args, **kwargs):
+        signal.raise_signal(signal.SIGINT)
+        return real(self, result, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Dispatcher, "_finished", pressed)
+        code, out, err = run("demo", "say", "hi", "--color", "red", "--json")
+        data = json.loads(out)
+        assert code == 130 and data["status"] == "success" and data["errors"] == []
+        code, out, err = run("demo", "say", "hi", "--color", "red")
+    assert code == 130 and out == "" and err.strip().splitlines()[-1] == "interrupted"
+    assert "Nothing ran" not in err
+
+
 def test_sigterm_while_a_call_runs_closes_the_session_and_exits_143(acme, run, interrupted):
     from .conftest import Say
 

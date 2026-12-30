@@ -22,7 +22,7 @@ from toft.contracts import Issue
 from toft.core.errors import HandlerError
 from toft.core.paths import folder_closed
 from toft.core.tenant import TenantContext
-from toft.storage import built, env_files, temp_locks, temp_problems, updating
+from toft.storage import built, buttons, env_files, temp_locks, temp_problems, updating
 from toft.storage.catalog import ScopeRow, StorageCatalog
 from toft.storage.scopes import (
     LAKE_TOML,
@@ -178,14 +178,15 @@ def _alias_in(folder: Path) -> str:
     return alias if isinstance(alias, str) else ""
 
 
-PROJECT_LISTS = ("project_gaps", "env_in_git", "env_open", "env_in_build")
+PROJECT_LISTS = ("project_gaps", "project_buttons", "env_in_git", "env_open", "env_in_build")
 
 
 def project_findings(
     tenant: TenantContext, projects: list[ScopeRow]
 ) -> tuple[dict[str, list[dict[str, Any]]], list[Issue]]:
     """The doctor's `PROJECT_LISTS`, and a finding for each entry: the project's missing parts of
-    the template, the fix `storage.project_update`; and its `.env` files, those that git has, those
+    the template and its buttons of VS Code that go to another project, the fix of both
+    `storage.project_update`; and its `.env` files, those that git has, those
     that it would take, and the files of `dist/` that hold one. A project whose files can't be read
     is a finding with its own error's hint."""
     lists: dict[str, list[dict[str, Any]]] = {key: [] for key in PROJECT_LISTS}
@@ -203,11 +204,22 @@ def project_findings(
             ):
                 if files:
                     lists[key].append({"scope": row.name, "files": list(files)})
-            parts = updating.plan_update(tenant, row, env_found=found).parts()
+            plan = updating.plan_update(tenant, row, env_found=found)
         except HandlerError as e:
             findings.append(Issue(e.code, f"{row.name}: {e.message}", e.hint, e.category))
             continue
-        if parts:
+        if plan.elsewhere:
+            lists["project_buttons"].append({"scope": row.name, "buttons": plan.elsewhere})
+            findings.append(
+                Issue(
+                    buttons.ELSEWHERE,
+                    f"{len(plan.elsewhere)} of the buttons that VS Code shows in project "
+                    f"{row.name} call another project, or none: {', '.join(plan.elsewhere)}",
+                    f"Have them call {row.name}: toft storage project_update {row.name} (--dry-run "
+                    "says what it would do first).",
+                )
+            )
+        if parts := plan.parts():
             lists["project_gaps"].append({"scope": row.name, "parts": parts})
             findings.append(
                 Issue(

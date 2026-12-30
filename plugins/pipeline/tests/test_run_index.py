@@ -162,7 +162,14 @@ def the_first_write_alone(s: Any) -> dict[str, Any]:
     return kept
 
 
-def test_a_run_stopped_as_it_checks_rows_is_kept_with_what_it_wrote(lakes):
+def said_of_its_writes(s: Any, run_id: str) -> list[str]:
+    """What run history says that a stopped run left in lake tables."""
+    kept = ok(s.dispatch("runs.show", run_id=run_id))["result"].get("warnings", ())
+    assert {one["code"] for one in kept} <= {"COMMITTED_BEFORE_STOP"}
+    return [one["message"].split(" was ")[0] for one in kept]
+
+
+def test_a_run_stopped_as_it_checks_rows_is_kept_with_what_it_wrote(lakes, capsys):
     def testing_a_rule() -> bool:
         here = sys._current_frames()[threading.main_thread().ident or 0]
         running = {frame.f_code.co_name for frame, _ in traceback.walk_stack(here)}
@@ -175,6 +182,8 @@ def test_a_run_stopped_as_it_checks_rows_is_kept_with_what_it_wrote(lakes):
     assert kept["status"] == "cancelled" and kept["finished_at"] and len(kept["steps"]) == 2
     shown = ok(lakes.dispatch("runs.show", run_id=kept["run_id"]))
     assert shown["status"] == "cancelled"
+    assert said_of_its_writes(lakes, kept["run_id"]) == ["version 0 of sales.a"]
+    assert capsys.readouterr().err.count("COMMITTED_BEFORE_STOP: version 0 of sales.a") == 1
 
 
 def test_a_run_that_a_check_fails_is_kept_with_what_it_wrote(lakes):
@@ -199,8 +208,10 @@ AFTER_ITS_COMMIT = ("writing", "finished", "run_went_on", "_link")
 
 
 @pytest.mark.parametrize("within", AFTER_ITS_COMMIT)
-def test_a_write_committed_as_ctrl_c_arrives_is_the_run_s_and_linked_to_it(lakes, within):
-    ok(run(lakes, LAKE, write("sales.a")))
+@pytest.mark.parametrize("more", [(), (LAKE,)], ids=["its last step", "a step to come"])
+def test_a_write_committed_as_ctrl_c_arrives_is_the_run_s_and_linked_to_it(lakes, within, more):
+    """A run with nothing left to do ends as it would have, and one with a step to come stops."""
+    ok(run(lakes, LAKE, write("sales.a"), *more))
     log = Path("a", "_delta_log", f"{0:020}.json")
     (first,) = [f for f in map(Path, lake_files(lakes)) if f.match(str(log))]
     second, once = first.with_name(f"{1:020}.json"), itertools.count()
@@ -215,11 +226,25 @@ def test_a_write_committed_as_ctrl_c_arrives_is_the_run_s_and_linked_to_it(lakes
         lakes.dispatch("pipeline.run", name="p")
     assert got.pressed and got.stopped
     newest, _ = past(lakes)
-    assert newest["status"] == "cancelled" and newest["finished_at"]
+    assert newest["status"] == ("cancelled" if more else "success") and newest["finished_at"]
     assert newest["writes"] == [{"step": "s2", "table": "sales.a", "version": 1, "rows": 6}]
-    assert [(step["id"], step["error"]) for step in newest["steps"]] == [("s1", None), ("s2", None)]
+    assert [(step["id"], step["error"]) for step in newest["steps"]][:2] == [
+        ("s1", None),
+        ("s2", None),
+    ]
     assert f"run:{newest['run_id']}" in linked(lakes, "sales.a")
+    assert said_of_its_writes(lakes, newest["run_id"]) == (["version 1 of sales.a"] if more else [])
     assert nothing_left(lakes)
+
+
+def test_ctrl_c_after_the_step_that_failed_leaves_the_run_failed(lakes):
+    """It has ended by then, and its error says why, and what it had written."""
+    ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write("sales.a"), BROKEN, LAKE)))
+    with ctrl_c_at(lambda: sys._getframe(1).f_locals["code"].co_name == "discard_temp") as got:
+        lakes.dispatch("pipeline.run", name="p")
+    assert got.pressed and got.stopped
+    (kept,) = past(lakes)
+    assert (kept["status"], kept["error"]["code"]) == ("failed", "SQL_ERROR")
 
 
 def test_each_table_is_linked_once_to_the_run_that_wrote_it_and_stays_so_when_it_fails(lakes):

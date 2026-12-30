@@ -79,6 +79,7 @@ const approve = (seen: string[]) => void calls.begin('storage.approve_secrets', 
 const open = () => void calls.begin('storage.open', { scope: props.name }, 'Open in VS Code')
 const cachesOf = ({ removed }: Record<string, unknown>) => (Array.isArray(removed) ? removed.map(String) : [])
 const partsOf = (report: Record<string, unknown>, which: 'added' | 'by_hand') => (Array.isArray(report[which]) ? report[which] as { part: string; file: string }[] : [])
+const buttonsOf = ({ buttons }: Record<string, unknown>) => (Array.isArray(buttons) ? buttons.map(String) : [])
 const told = (call: Call) => toldOf(call)
 </script>
 
@@ -143,12 +144,12 @@ const told = (call: Call) => toldOf(call)
         </template>
       </DryRunBox>
       <DryRunBox
-        v-if="would === 'update'" :calls="calls" operation="storage.project_update" :params="{ scope: page.scope }" :title="`Update ${page.scope} from the template`" keep="Leave it as it is" does="Add them" says="Update from template"
-        :nothing="(report) => (partsOf(report, 'added').length ? null : partsOf(report, 'by_hand').length ? 'There is nothing that toft can add by itself.' : 'It has every part of the template.')" @done="would = null"
+        v-if="would === 'update'" :calls="calls" operation="storage.project_update" :params="{ scope: page.scope }" :title="`Update ${page.scope} from the template`" keep="Leave it as it is" does="Update" says="Update from template"
+        :nothing="(report) => (partsOf(report, 'added').length || buttonsOf(report).length ? null : partsOf(report, 'by_hand').length ? 'There is nothing that toft can add by itself.' : 'It has every part of the template.')" @done="would = null"
       >
-        <p>Adds what the template has and this project lacks, and changes no line of yours.</p>
+        <p>Adds what the template has and this project lacks, and sets its name in toft’s buttons for VS Code. It changes no other line of yours.</p>
         <template #would="{ report }">
-          <ul class="project-would"><li v-for="one in partsOf(report, 'added')" :key="one.part + one.file"><b>{{ visible(one.part) }}</b> <span class="mono">{{ visible(one.file) }}</span></li></ul>
+          <ul class="project-would"><li v-for="one in partsOf(report, 'added')" :key="one.part + one.file"><b>{{ visible(one.part) }}</b> <span class="mono">{{ visible(one.file) }}</span></li><li v-if="buttonsOf(report).length"><b>its name</b> in {{ buttonsOf(report).map(visible).join(', ') }}</li></ul>
         </template>
       </DryRunBox>
     </template>

@@ -82,6 +82,10 @@ LONG_PATH = """error: Failed to install: pyarrow-26.0.1-cp312-cp312-win_amd64.wh
 `C:\\very\\deep\\.venv\\Lib\\site-packages\\pyarrow\\include`: \
 The filename or extension is too long. (os error 206)
 """
+LONG_PROGRAM = """error: Failed to query Python interpreter at `C:\\very\\deep\\python.exe`
+  Caused by: failed to spawn Python child process
+  Caused by: The filename or extension is too long. (os error 206)
+"""
 NO_VERSIONS = """error: No solution found when resolving dependencies
   cause: Because there are no versions of tzdata and toft depends on tzdata, we can conclude \
 that your requirements are unsatisfiable.
@@ -1055,16 +1059,18 @@ def test_no_network_or_a_missing_wheel_is_packages_unavailable(d, uv, root, cmd,
     assert not any(m in e.message for m in MARKERS)
 
 
-@pytest.mark.parametrize("how", ["uv says so", "uv can't start"])
+@pytest.mark.parametrize("how", ["uv says so", "uv can't start Python", "uv can't start"])
 def test_a_path_too_long_is_path_too_long(d, uv, how, monkeypatch):
+    """Windows starts no program whose own path is too long, whatever its setting says of files:
+    long paths may be on already, and the way out is a shorter home alone."""
     make_envs(d)
-    if how == "uv says so":
-        uv.fail["add"] = (1, LONG_PATH)
-    else:
+    if how == "uv can't start":
         too_long = OSError(errno.ENAMETOOLONG, "File name too long")
         uv.hooks["add"] = lambda call: (_ for _ in ()).throw(too_long)
+    else:
+        uv.fail["add"] = (1, LONG_PATH if how == "uv says so" else LONG_PROGRAM)
     e = err(rt(d, "env_add", scope=DEV, features=["echo"]), "PATH_TOO_LONG")
-    assert "long paths" in e.hint and "TOFT_HOME" in e.hint
+    assert "TOFT_HOME" in e.hint and ("LongPathsEnabled" in e.hint) is (how == "uv says so")
 
 
 # -- env_remove and env_sync ------------------------------------------------------------------
@@ -1206,17 +1212,19 @@ ECHO_TOML = "plugins/echo/pyproject.toml"
 
 
 def built_elsewhere(root: Path, how: str) -> None:
-    """Make runtime dev's definition say it was built from another checkout, or with another
-    echo pyproject.toml."""
+    """Make runtime dev's definition say it was built from another checkout, with another
+    echo pyproject.toml, or with other versions of uv.lock."""
     old = runtime_def(root)
     if how == "source":
         drifted = dataclasses.replace(old, source=str(Path("/elsewhere/toft").resolve()))
+    elif how == "uv.lock":
+        drifted = dataclasses.replace(old, lock_file="0" * 64, lock_pins="0" * 64)
     else:
         drifted = dataclasses.replace(old, plugin_hashes={"echo": "0" * 64})
     write_def(root, drifted)
 
 
-@pytest.mark.parametrize("how", ["source", "plugin_hashes"])
+@pytest.mark.parametrize("how", ["source", "plugin_hashes", "uv.lock"])
 def test_env_remove_rebuilds_a_stale_runtime(d, uv, root, how):
     """`uv remove` keeps the old project (the other checkout's paths and pins), so a runtime
     that no longer matches the checkout is rebuilt instead."""
@@ -1228,8 +1236,33 @@ def test_env_remove_rebuilds_a_stale_runtime(d, uv, root, how):
     assert got["rebuilt"] is True
     assert "remove" not in uv.cmds()[calls:] and uv.cmds()[-1] == "sync"
     now = runtime_def(root)
-    assert now.source == str(CHECKOUT) and now.packages == ()
+    assert (
+        now.source == str(CHECKOUT)
+        and now.packages == ()
+        and envdef.drift(now, CHECKOUT, None) == {}
+    )
     assert now.plugin_hashes["echo"] == wheels.sha256_file(CHECKOUT / ECHO_TOML)
+
+
+def test_a_runtime_that_kept_no_versions_goes_by_its_own_lock(d, uv, root):
+    """One built before toft kept them. The checkout's lock stands for its own here."""
+    make_envs(d)
+    ok(rt(d, "env_add", scope=DEV, features=["echo"], packages=["requests"]))
+    write_def(root, dataclasses.replace(runtime_def(root), lock_file="", lock_pins=""))
+    versions = (CHECKOUT / "uv.lock").read_text(encoding="utf-8")
+    own = root / "uv.lock"
+    own.write_text(versions, encoding="utf-8")
+    assert ok(rt(d, "env_status", scope=DEV))["stale"] == {}
+    calls = len(uv.calls)
+    assert ok(rt(d, "env_remove", scope=DEV, packages=["requests"]))["rebuilt"] is False
+    assert uv.cmds()[calls:] == ["remove"] and runtime_def(root).lock_pins
+    write_def(root, dataclasses.replace(runtime_def(root), lock_file="", lock_pins=""))
+    pyarrow = next(p for p in tomllib.loads(versions)["package"] if p["name"] == "pyarrow")
+    was = f'name = "pyarrow"\nversion = "{pyarrow["version"]}"'
+    assert versions.count(was) == 1
+    own.write_text(versions.replace(was, 'name = "pyarrow"\nversion = "1.0.0"'), encoding="utf-8")
+    stale = ok(rt(d, "env_status", scope=DEV))["stale"]
+    assert stale.keys() == {"uv.lock"} and stale["uv.lock"]["runtime"] is None
 
 
 def test_env_remove_rebuilds_a_runtime_from_before_a_system_update(d, uv, root):
@@ -1248,7 +1281,7 @@ def test_env_remove_rebuilds_a_runtime_from_before_a_system_update(d, uv, root):
     assert tool["environments"] == [envdef.this_system()]
 
 
-@pytest.mark.parametrize("how", ["source", "plugin_hashes"])
+@pytest.mark.parametrize("how", ["source", "plugin_hashes", "uv.lock"])
 def test_env_test_refuses_a_stale_runtime(d, uv, root, how):
     make_envs(d)
     ok(rt(d, "env_add", scope=DEV, features=["echo"]))
@@ -1277,7 +1310,7 @@ def test_env_doctor_reports_imports_and_versions(d, uv, root, main_python):
     assert res.warnings == ()
 
 
-@pytest.mark.parametrize("how", ["source", "plugin_hashes"])
+@pytest.mark.parametrize("how", ["source", "plugin_hashes", "uv.lock"])
 def test_env_doctor_warns_runtime_stale(d, uv, root, main_python, how):
     make_envs(d)
     ok(rt(d, "env_add", scope=DEV, features=["echo"]))
@@ -1285,7 +1318,7 @@ def test_env_doctor_warns_runtime_stale(d, uv, root, main_python, how):
     res = rt(d, "env_doctor", scope=DEV)
     got = ok(res)
     assert got["ok"] is False
-    key = "source" if how == "source" else ECHO_TOML
+    key = ECHO_TOML if how == "plugin_hashes" else how
     assert list(got["stale"]) == [key]
     assert [w.code for w in res.warnings] == ["RUNTIME_STALE"]
     assert "toft runtimes reset dev" in res.warnings[0].hint
@@ -1680,7 +1713,7 @@ def test_env_spawn_needs_a_python_that_starts(d, uv, root, monkeypatch):
 
     monkeypatch.setattr(procs, "start", too_long)
     e = err(rt(d, "env_spawn", scope=DEV, argv=["-c", "pass"], temp=temp), "PATH_TOO_LONG")
-    assert "TOFT_HOME" in e.hint
+    assert "TOFT_HOME" in e.hint and "LongPathsEnabled" not in e.hint
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows: job objects")

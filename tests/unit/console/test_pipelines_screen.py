@@ -170,6 +170,17 @@ def test_a_dry_run_is_among_the_runs_and_one_the_index_lacks_is_no_dry_run(start
     assert [run["run_id"] for run in two["runs"]] == ["R5", "R4"] and two["more"] is True
 
 
+def test_the_runs_are_in_the_order_that_they_came_in_though_the_clock_was_put_back(start):
+    """An id has its time in front: between two runs that both lists have, there is no more."""
+    index = {"id": "ID", "name": "daily", "runs": [*map(kept_run, ("B7", "B4", "B2", "Z4", "Z3"))]}
+    history = {"runs": [*map(ran, ("B6", "B5", "B2", "Z5", "Z4", "Z2"))]}
+    up = start({"pipeline.runs": index, "runs.list": history})
+    said = up.browser.get(f"{DAILY}/runs").json()["runs"]
+    assert [run["run_id"] for run in said] == [
+        "B7", "B6", "B5", "B4", "B2", "Z5", "Z4", "Z3", "Z2",
+    ]  # fmt: skip
+
+
 def test_older_runs_are_said_to_be_there_though_the_index_has_none(start):
     index = {"id": "ID", "name": "daily", "runs": []}
 

@@ -224,7 +224,8 @@ def _rows(cat: RunCatalog, ids: list[str]) -> list[ListedRow]:
 # A run, and what it was asked for: one that another run handed its work to, as `query.fetch_many`
 # does to the database's own, was asked for what that one was.
 _ASKED = """
-    SELECT r.id, r.operation, r.environment, r.rerun_of, r.started_at, r.finished_at,
+    SELECT r.rowid AS came, r.id, r.operation, r.environment, r.rerun_of,
+        r.started_at, r.finished_at,
         coalesce(h.operation, r.operation) AS asks, coalesce(h.params_json, r.params_json) AS params
     FROM runs r LEFT JOIN runs h ON h.id = r.handed_by"""
 
@@ -233,6 +234,7 @@ _ASKED = """
 class _Asked:
     """A run as the call that it was: the operation that it `asks`, with these `params`."""
 
+    came: int  # `toft.runs.order`
     id: str
     operation: str
     environment: str | None
@@ -269,7 +271,7 @@ class _Bad:
         """Whether `good` did what this one was to do: a re-run of it, or the same call, in the
         same environment; and either of the same day, where that names its file."""
         bad = self.run
-        if good.operation != bad.operation or good.id <= bad.id:
+        if good.operation != bad.operation or good.came <= bad.came:
             return False
         if self.by_day and good.day(self.days) != bad.day(self.days):
             return False
@@ -336,7 +338,7 @@ def _ran_well(cat: RunCatalog, calls: Sequence[_Bad]) -> dict[str, Report]:
     hundred thousand. It ends once each has its own."""
     left = {call.run.id: call for call in calls}
     found: dict[str, Report] = {}
-    after = min(left, default="")
+    after = min((call.run.came for call in calls), default=0)
     while left:
         good = _good(cat, list(left.values()), after)
         for one in good:
@@ -345,7 +347,7 @@ def _ran_well(cat: RunCatalog, calls: Sequence[_Bad]) -> dict[str, Report]:
                 found[id_] = {"run_id": one.id, "at": one.finished_at}
         if len(good) < GOOD:
             break
-        after = good[-1].id
+        after = good[-1].came
     return found
 
 
@@ -361,16 +363,16 @@ _GOOD = f"""
         JOIN asked USING (id)
     )
     SELECT asked.* FROM runs JOIN asked USING (id)
-    WHERE runs.id > ? AND runs.status = 'success' AND runs.parent_run_id IS NULL
+    WHERE runs.rowid > ? AND runs.status = 'success' AND runs.parent_run_id IS NULL
         AND runs.operation IN (SELECT operation FROM bad)
         AND (runs.rerun_of IN (SELECT id FROM bad)
             OR (asks, coalesce(asked.environment, ''), {{given}})
                 IN (SELECT asks, environment, given FROM bad)
             OR (asks, {{its_id}}) IN (SELECT asks, its_id FROM bad WHERE its_id IS NOT NULL))
-    ORDER BY runs.id LIMIT ?"""
+    ORDER BY runs.rowid LIMIT ?"""
 
 
-def _good(cat: RunCatalog, calls: Sequence[_Bad], after: str) -> list[_Asked]:
+def _good(cat: RunCatalog, calls: Sequence[_Bad], after: int) -> list[_Asked]:
     """The next good runs that may be what one of `calls` was to do."""
     ids = {call.run.asks: (call.id_of[0],) for call in calls if call.id_of is not None}
     days = {call.run.asks: call.days for call in calls if call.days}

@@ -19,6 +19,7 @@ MODULE = ModuleSpec(
     (*HANDLERS, *NAME_HANDLERS, *runs_needed.HANDLERS),
     connector_configs=dict(CONNECTORS),
     catalog=NamesCatalog,
+    loads=tuple(f"toft_db.types.{name}" for name in CONNECTORS),
     names={
         # nothing is said when it has none: it has the names that were read, and may lack some
         OBJECT: NameSource(

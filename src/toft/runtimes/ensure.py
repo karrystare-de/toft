@@ -59,6 +59,8 @@ from toft.runtimes import locks
 from toft.runtimes.catalog import MadeBy, RuntimeCatalog, RuntimeRow
 from toft.runtimes.common import (
     REMOVING,
+    Behind,
+    behind,
     install_command,
     not_being_removed,
     not_found,
@@ -270,7 +272,7 @@ class _Ensure(RuntimeChanges):
     def refused_in_archived(self, seen: Foreseen) -> HandlerError | None:
         """Why an archived tenant stops the call: it has no runtime that is ready for it."""
         tenant = self.context.tenant
-        if tenant is None or not tenant.archived:
+        if tenant is None or not self.archived:
             return None
         if seen.create:
             what, so = "there is no runtime for it yet", "none can be made"
@@ -317,8 +319,11 @@ class _Ensure(RuntimeChanges):
         step: tuple[str, str] | None = None
         if row.status == "building":  # its builder may still run: the call waits for it
             step = ("rebuild", "a change of it stopped part-way (or runs: the call waits)")
-        elif (renew := self.renewal(row, now)) != ("", ""):
-            step = ("rebuild", renew[0]) if renew[0] else ("sync", renew[1])
+        elif (need := self.renewal(row, now)) != Behind():
+            if need.rebuild:
+                step = ("rebuild", need.rebuild)
+            elif not (need.works and self.in_use(row.name)):
+                step = ("sync", need.sync)
         elif row.status == "broken":  # a first build storage refused: built again
             step = ("build", f"its first build was refused ({row.last_error_code})")
         extra = _beyond(row.features, self.needed) if target.kind == "dedicated" else ()
@@ -609,9 +614,11 @@ class _Ensure(RuntimeChanges):
             raise _missing(target, todo, exists=True, flag="auto_install")
 
     def renew(self, cat: RuntimeCatalog, row: RuntimeRow, gate: ChangeLock, now: datetime) -> None:
-        """Rebuild (`env_reset`) or sync (`env_sync`) the runtime when it needs it."""
-        rebuild, sync = self.needs(cat, row, now)
-        if not (rebuild or sync):
+        """Rebuild (`env_reset`) or sync (`env_sync`) the runtime when it needs it. One that works
+        as it is waits for nobody who uses it (but for `waits`): the next call that finds it free
+        syncs it."""
+        rebuild, sync, works = self.needs(cat, row, now)
+        if not (rebuild or sync) or works and not self.waits and not gate.free():
             return
         gate.drain()  # said only once the runtime can be changed
         if rebuild:
@@ -648,27 +655,27 @@ class _Ensure(RuntimeChanges):
             return tuple(self.looked.status["features"])
         return self.held(row).features
 
-    def needs(self, cat: RuntimeCatalog, row: RuntimeRow, now: datetime) -> tuple[str, str]:
-        """Why the runtime must be rebuilt, else why it must be synced ("" for neither).
-        Under the change lock, a row still `building` has lost its builder (its process
-        died): it is marked broken (INTERRUPTED) here, then rebuilt."""
+    def needs(self, cat: RuntimeCatalog, row: RuntimeRow, now: datetime) -> Behind:
+        """What the runtime needs before the call. Under the change lock, a row still `building` has
+        lost its builder (its process died): it is marked broken (INTERRUPTED) here, then
+        rebuilt."""
         if row.status == "building":
             cat.update(row.name, status="broken", last_error_code="INTERRUPTED")
-            return "an earlier change of it was interrupted", ""
+            return Behind("an earlier change of it was interrupted")
         return self.renewal(row, now)
 
-    def renewal(self, row: RuntimeRow, now: datetime) -> tuple[str, str]:
+    def renewal(self, row: RuntimeRow, now: datetime) -> Behind:
         """`needs` for a runtime that is not `building` (it reads env_status). A broken one
         that was never built, whose build storage refused before it changed anything
         (REFUSED_FIRST), is not rebuilt: `prepare` runs that build again."""
         refused = row.last_error_code in REFUSED_FIRST
         if row.status == "broken" and row.built_at is None and refused:
-            return "", ""
+            return Behind()
         if row.status == "broken":
-            return f"its last change failed ({row.last_error_code or 'UNEXPECTED_ERROR'})", ""
+            return Behind(f"its last change failed ({row.last_error_code or 'UNEXPECTED_ERROR'})")
         if expired(row, now):
-            return "it expired" + (f" on {row.expires_at[:10]}" if row.expires_at else ""), ""
-        return behind(row, self.status(row))
+            return Behind("it expired" + (f" on {row.expires_at[:10]}" if row.expires_at else ""))
+        return behind(row, self.status(row), archived=self.archived)
 
 
 def _dedicated(rows: Sequence[RuntimeRow], asked: _Asked) -> _Target:
@@ -693,25 +700,6 @@ def _beyond(held: Iterable[str], needed: Iterable[str]) -> tuple[str, ...]:
     whole = {plugin for plugin, _ in units(held)} - kept
     extras = lacking((text for text in held if split_feature(text)[0] in kept), needed)
     return tuple(sorted((*whole, *extras)))
-
-
-def behind(row: RuntimeRow, status: Mapping[str, Any]) -> tuple[str, str]:
-    """Why a ready runtime, unexpired, must be rebuilt, else why it must be synced ("" for
-    neither), from its row and its `storage.env_status`."""
-    stale = status["stale"]
-    if "source" in stale:
-        return "it was built from another checkout", ""
-    why = []
-    if row.toft_version != (main := toft_version()):
-        why.append(f"it was built for toft {row.toft_version} (main: {main})")
-    files = sorted(k for k in stale if k != "source")  # plugins/<name>/pyproject.toml
-    if changed := [k for k in files if stale[k]["main"] is not None]:
-        why.append(f"{', '.join(changed)} changed")
-    if gone := [k.rpartition("/")[0] for k in files if stale[k]["main"] is None]:
-        why.append(f"{', '.join(gone)} is gone from the checkout, so it is left out from then on")
-    if not status["built"]:
-        why.append("its venv is missing")
-    return "", "; ".join(why)
 
 
 def _missing(

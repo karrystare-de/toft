@@ -62,6 +62,11 @@ LONG_PATHS_HINT = (
     "HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem /v LongPathsEnabled /t REG_DWORD "
     "/d 1 /f, then sign in again), or set TOFT_HOME to a shorter folder, e.g. C:\\toft."
 )
+# long paths are for files: Windows starts no program whose own path is longer
+SHORTER_HOME = (
+    "Windows starts no program whose path is longer than 260 characters, whether long paths are "
+    "enabled or not. Set TOFT_HOME to a shorter folder, e.g. C:\\toft."
+)
 _OWN_STREAMS = ("::$DATA", ":Zone.Identifier:$DATA")  # a file's data, a download's mark
 WIN_HELD_OPEN = (32, 33)  # Windows' sharing and lock violations; access denied (5) is not one
 _FULL = (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC))

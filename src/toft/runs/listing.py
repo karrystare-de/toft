@@ -1,7 +1,8 @@
 """`runs.list` and `runs.counts`: the runs a set of filters leaves, a page at a time, and how
 many each filter would leave. The console's Runs and jobs screen is built on both, so they
-stay quick over a long history: a page reads by the run's id (time-ordered), and the counts
-read one index that holds every column a filter tells runs apart by (`runs_told_apart`)."""
+stay quick over a long history: a page reads from the end of the table on, where the last run to
+come in stands (`toft.runs.order`), and the counts read one index that holds every column a filter
+tells runs apart by (`runs_told_apart`)."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ import json
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from typing import Any
 
@@ -31,6 +32,7 @@ from toft.runs.catalog import (
     status_of,
 )
 from toft.runs.finding import condition, first_error
+from toft.runs.order import by_index
 from toft.runs.reading import (
     MAIN,
     Read,
@@ -263,6 +265,7 @@ def narrowing(p: RunFilters, status: str | None) -> list[Clause]:
 
 
 FINDS_NOTHING = "FILTER_FINDS_NOTHING"
+INDEXED = ("operation = ?", "status = ?")  # what an index answers of `scope` and `narrowing`
 
 
 def _nothing_has(cat: RunCatalog, dispatcher: Dispatcher, p: RunFilters) -> tuple[Issue, ...]:
@@ -311,23 +314,27 @@ class ListRuns(Read):
     def run(self, cat: RunCatalog | None, p: ListParams) -> Report:
         refuse_below_one(p.limit)
         status = status_wanted(p)
-        clauses = [*scope(p), *narrowing(p, status)]
+        clauses = [
+            replace(one, sql=by_index(one.sql)) if one.sql in INDEXED else one
+            for one in (*scope(p), *narrowing(p, status))
+        ]
         if not p.all:
-            # the + keeps SQLite from the index on it: a page is read by id, newest first
+            # the + keeps SQLite from the index on it: a page is read from the end of the table
             clauses.append(Clause("+parent_run_id IS NULL"))
         if p.session is not None:
             clauses.append(Clause("session_id = ?", (p.session.strip().upper(),)))
-        if p.before is not None:
-            clauses.append(Clause("id < ?", (_run_id(p.before),)))
+        before = None if p.before is None else _run_id(p.before)
         if cat is None:
             return self.found([])
+        if before is not None:
+            clauses.append(Clause("rowid < ?", (_place(cat, before),)))
         since = None if p.since is None else stamp(parse_moment(p.since, "since"))
         where, values = where_text(clauses)
         sql = (
             "SELECT *, (SELECT count(*) FROM runs c WHERE c.parent_run_id = runs.id) AS children,"
             " (SELECT operation FROM runs u WHERE u.id = runs.parent_run_id) AS parent_operation,"
             " (SELECT params_json FROM runs h WHERE h.id = runs.handed_by) AS handing_params_json"
-            f" FROM runs{where} ORDER BY id DESC"  # ids are time-ordered
+            f" FROM runs{where} ORDER BY rowid DESC"  # the last to come in first: `toft.runs.order`
         )
         if status not in LIVE:  # live rows are told apart below, so fetch them all
             sql += " LIMIT ?"
@@ -352,6 +359,21 @@ class ListRuns(Read):
                 for r, shown in rows[: p.limit]
             ]
         ) | ({} if deleted is None else {"deleted": deleted})
+
+
+def _place(cat: RunCatalog, run_id: str) -> int:
+    """Where a run is in the list: the number of its row. One that was deleted since came before the
+    first with a greater id, or before the clock was put back when that was sooner. Where there are
+    more such places it is the last, as a run that is listed twice is better than one left out."""
+    (row,) = cat.query(
+        "SELECT coalesce((SELECT rowid FROM runs WHERE id = ?1),"
+        " (SELECT max(place) FROM"
+        " (SELECT rowid AS place, id, lag(id, 1, '') OVER (ORDER BY rowid) AS last FROM runs)"
+        " WHERE last < ?1 AND (id > ?1 OR id < last)),"
+        " (SELECT max(rowid) + 1 FROM runs), 0) AS place",
+        (run_id,),
+    )
+    return int(row["place"])
 
 
 def _run_id(text: str) -> str:

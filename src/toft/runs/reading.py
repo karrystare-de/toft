@@ -69,10 +69,13 @@ def refuse_below_one(limit: int) -> None:
 
 
 def duration(row: RunRow, status: str) -> str | None:
+    """How long a run took, or takes until now. None where nobody knows: it was cut short, or the
+    clock was put back meanwhile, so that it ended before it began."""
     if status == INTERRUPTED:
         return None
     end = datetime.fromisoformat(row.finished_at) if row.finished_at else datetime.now(UTC)
-    return lasting((end - datetime.fromisoformat(row.started_at)).total_seconds())
+    seconds = (end - datetime.fromisoformat(row.started_at)).total_seconds()
+    return None if seconds < 0 else lasting(seconds)
 
 
 def lasting(s: float) -> str:

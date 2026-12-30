@@ -103,9 +103,11 @@ A cell is kept in two places, with whatever was typed in it, **a password too**:
 - **IPython's history,** which `%history -g` and a console's arrow keys read. IPython has one such file for all
   that you do, in your user folder. The kernels of a tenant's notebooks, in JupyterLab and VS Code, keep
   theirs in the tenant instead: `temp/ipython.sqlite`. So no other tenant's notebook reads it, no backup
-  has it, and it goes with the tenant's folder. To clear it, stop the kernels and delete the file. **If no
-  kernel starts and its log names this file,** it is damaged (on Windows that ends a kernel): delete it, and
-  start again. Your own
+  has it, and it goes with the tenant's folder. To clear it, stop the kernels and delete the file.
+  A file that is damaged stops no kernel *(2026-12-30, ticket 99)*: the next one that starts puts it aside
+  as `ipython-damaged-<day>.sqlite`, which you may delete, and begins a new one. While another program
+  holds the file, or it is read-only, a kernel that starts then keeps its cells until it ends, and no longer. Each is said in
+  the kernel's output: `server.log` of JupyterLab, or VS Code's "Jupyter" output. Your own
   IPython profile and its startup files stay in use, and what your profile says of the history counts.
 
 To give toft a secret without a trace, run `toft vault add NAME --platform PLATFORM` in a terminal, which

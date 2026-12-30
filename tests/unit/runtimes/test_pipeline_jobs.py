@@ -14,6 +14,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,7 @@ import pytest
 
 from toft.core.processes import Liveness, liveness
 from toft.core.tenant import toft_home
-from toft.dispatch.jobs import STOP_WAIT_S
+from toft.dispatch.jobs import STOP_FILE, STOP_WAIT_S
 from toft.dispatch.progress import read_progress
 from toft.runs.handlers import Cancel
 from toft.runtimes.configs import RuntimesConfig
@@ -37,6 +38,8 @@ from .conftest import ago, set_row
 from .executor_helpers import WAIT_S
 from .kernels import TELLING, Died, Kernel, session
 from .test_collected_files import NOTHING, jobs, left_in_temp, run_of, tenant, until
+from .test_stopped_writes import COMMITTED, at
+from .test_updated_code import WATCHED
 
 RUN = "pipeline.run"
 MARKER = "MARKER-7f3a"
@@ -458,11 +461,55 @@ def test_its_runtime_is_not_changed_under_a_run_whose_kernel_is_gone(saved, proc
         assert "httpapi[http]" not in own["features"]
 
 
+def test_a_pipeline_s_cancel_names_each_table_it_had_written_to(saved):
+    with session() as s, session() as other:
+        call = threading.Thread(target=lambda: s.dispatch(RUN, **GIVEN))
+        call.start()
+        (job,) = until(in_the_api, "the run never got to its API")
+        said = ok(other.dispatch("runs.cancel", run_id=job.run_id))
+        call.join(WAIT_S)
+        assert said.report["status"] == "cancelled"
+        (left,) = said.warnings
+        assert left.code == "COMMITTED_BEFORE_STOP" and "version 0 of sales.rates" in left.message
+        run = ok(other.dispatch("runs.show", run_id=job.run_id)).report
+        assert run["result"]["warnings"] == [left.to_dict()]
+        assert left.message in ok(other.dispatch("runs.log", run_id=job.run_id)).report["log"]
+
+
+def test_a_pipeline_cancelled_as_its_last_step_commits_ended_well(saved):
+    """The commit of a step before it lets the press stop the run there."""
+    saved.go.set()
+    ends = {}
+    for name, steps in {"two": STEPS[:2], "four": STEPS}.items():
+        with session(worker=COMMITTED) as s, session() as other:
+            ok(s.dispatch("pipeline.save", document=DOCUMENT | {"name": name, "steps": steps}))
+            given = {"vars": {"branch": MARKER}} if name == "four" else {}
+            call = threading.Thread(target=partial(s.dispatch, RUN, name=name, **given))
+            call.start()
+            job = until(lambda: at("committed"), "the job never got there")
+            said = ok(other.dispatch("runs.cancel", run_id=job.run_id))
+            call.join(WAIT_S)
+            ends[name] = said.report["status"], [w.code for w in said.warnings]
+    assert ends == {
+        "two": ("success", ["CANCEL_TOO_LATE"]),
+        "four": ("cancelled", ["COMMITTED_BEFORE_STOP"]),
+    }
+
+
+def test_a_pipeline_s_job_imports_nothing_of_toft_s_once_it_has_begun(saved, tmp_path):
+    """An update of toft that comes between two of its steps takes nothing from it."""
+    saved.go.set()
+    late = tmp_path / "late.json"
+    with session(worker=WATCHED.format(late=str(late))) as s:
+        ok(s.dispatch(RUN, **GIVEN))
+    assert json.loads(late.read_text()) == []
+
+
 def test_its_runtime_is_not_changed_while_a_cancelled_run_still_stops(
     saved, process_watch, tmp_path
 ):
-    """The kernel is gone, and the worker is in a query that hears no stop: the cancel takes the
-    job's end at once, and the worker runs on for up to 5 s."""
+    """The kernel is gone, and the worker is in a query that hears no stop: it runs on for up to
+    5 s, until the cancel ends it."""
     impatient = {"runtimes": RuntimesConfig(busy_wait_s=0.2)}
     with session(configs=impatient) as s:
         ok(s.dispatch("pipeline.save", document=never_ends(s, tmp_path)))
@@ -478,7 +525,7 @@ def test_its_runtime_is_not_changed_while_a_cancelled_run_still_stops(
 
         cancelling = threading.Thread(target=cancel)
         cancelling.start()
-        until(lambda: not jobs(), "the cancel never took the job's end")
+        until((Path(job.temp_folder) / STOP_FILE).exists, "the job was never told to stop")
         busy = failed(s.dispatch("runtimes.remove", name="pipeline-p"), "RUNTIME_BUSY")
         assert liveness(job.worker) is Liveness.RUNNING and job.run_id in busy.message
         cancelling.join(WAIT_S)

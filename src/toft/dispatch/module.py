@@ -153,6 +153,10 @@ class ModuleSpec:
     tally: Tallied | None = None
     # platform -> its engine's config; the plugin that holds a platform owns its feature
     connector_configs: Mapping[str, type[ConnectorConfig]] = MappingProxyType({})
+    # the modules of toft's or its own that its calls import only as they work (its engines), by
+    # their whole names. A job imports them before its call begins, so an update of toft in
+    # between takes nothing from it (`toft.dispatch.loaded`)
+    loads: tuple[str, ...] = ()
     # the class of the module's catalog, when it keeps one: a restore migrates and settles the
     # backup's copy with it (`Catalog.carry_over`)
     catalog: type[Catalog] | None = None

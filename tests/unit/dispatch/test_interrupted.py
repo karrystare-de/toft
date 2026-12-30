@@ -28,6 +28,7 @@ from toft.dispatch import (
     Outcome,
     cancelled_run,
     dispatcher,
+    ended_run,
 )
 from toft.dispatch.calls import own_temp
 from toft.runs.catalog import RunHistory
@@ -428,3 +429,23 @@ def test_it_names_the_run_however_often_it_is_pressed(d, store):
         d.dispatch("p.stopped_parent")
     outermost = next(r for r in store.started_runs if r["operation"] == "p.stopped_parent")
     assert cancelled_run(stopped.value) == outermost["run_id"]
+
+
+def test_a_call_that_had_ended_before_the_press_was_raised_is_told_of_as_it_ended(d, store, capsys):
+    """Whoever pressed takes it for stopped, and would make it again."""
+
+    def pressed(self, result, **kept):
+        type(store).finished(self, result, **kept)
+        signal.raise_signal(signal.SIGINT)
+
+    store.finished = pressed.__get__(store)
+    with pytest.raises(KeyboardInterrupt) as stopped:
+        d.dispatch("p.fine")
+    done = ended_run(stopped.value)
+    assert done.ok and done.operation == "p.fine" and cancelled_run(stopped.value) is None
+    assert capsys.readouterr().err == ""  # it only read
+    with pytest.MonkeyPatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr(Fine, "safety_tier", "S1")
+        d.dispatch("p.fine")
+    said = capsys.readouterr().err
+    assert said.startswith("toft: p.fine had ended (success) before it was stopped: what it did")

@@ -8,6 +8,12 @@ from toft.dispatch import ModuleSpec
 from toft_transfer.configs import SFTP, SftpConfig, TransferConfig
 from toft_transfer.handlers import HANDLERS
 
-MODULE = ModuleSpec("transfer", TransferConfig, HANDLERS, connector_configs={SFTP: SftpConfig})
+MODULE = ModuleSpec(
+    "transfer",
+    TransferConfig,
+    HANDLERS,
+    connector_configs={SFTP: SftpConfig},
+    loads=("toft_transfer.types.sftp",),
+)
 
 __all__ = ["MODULE"]

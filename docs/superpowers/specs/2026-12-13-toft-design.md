@@ -1062,6 +1062,15 @@ included), and fails the build in these cases:
   keyring, and only in `src/toft/vault/types/<engine>/`; no plugin imports keyring.
   `deltalake` and `duckdb` are allowed only in the `dataset` and `pipeline` plugins. Drivers
   are imported lazily.
+- **A job has toft's code before it begins** *(2026-12-30, ticket 99)*. The engines were imported as a
+  call came to them, `dataset.write`'s after the last row was read. An update of toft in between gave
+  an old worker new code, and it lost all it had read (`ImportError in dataset.write`). So a module
+  names what its calls import late (`ModuleSpec.loads`), and the worker imports that of each module
+  that runs there before its call begins. It takes 25 to 75 ms, as the engines import their drivers
+  later still, and those lie in the runtime's own venv, which no update touches while a job runs. A
+  test reads every late import of toft's and its plugins' code and asks for it in `loads`; another
+  watches the imports of six kinds of job. Rejected: a list for each operation, which a test can't
+  hold to the code, and a copy of toft's code for each job.
 - **A root reaching into handlers:** the roots (the `toft` package's own `__init__` and
   `__main__`, `toft.cli`, `toft.api`, `toft.session`, `toft.capture`, `toft.console`,
   `toft.modules`, `toft.worker` and `toft.testing`) may import only each module's and plugin's `cli` and `facade` submodules and
@@ -1779,7 +1788,10 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   `PATH_TOO_LONG` (RESOURCE) with `LONG_PATHS_HINT`, whether making a folder, writing the
   file or moving a staged one in fails (`write_atomic`, final fix round; before, it was
   `UNEXPECTED_ERROR`). So is one that a call meets anywhere else: the Dispatcher says it of an
-  error that no handler expected. It says `DISK_FULL` and `RESOURCE_BUSY` so too *(2026-12-29,
+  error that no handler expected. Where it is the path of a program that can't start, uv or a
+  runtime's Python, the hint is a shorter `TOFT_HOME` alone (`SHORTER_HOME`): Windows starts none
+  whose path is longer than 260 characters, also where long paths are on *(2026-12-30, ticket 99)*.
+  The Dispatcher says `DISK_FULL` and `RESOURCE_BUSY` so too *(2026-12-29,
   ticket 99)*: no room for a new folder, or a scanner that holds a temp file at its rename, was
   called a bug in toft (`dispatch.files.refused`). What a scanner, a sync program or an indexer
   holds for a blink is waited for wherever toft moves, replaces or deletes
@@ -1797,9 +1809,11 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   between any two steps puts back just what was. That rename is Windows' own of POSIX's kind where
   `os.replace` is refused (`scoped_paths.rename_over`): it goes over a read-only file, and over one
   that is open and may be deleted *(2026-12-30, ticket 99)*. Nor is an installed package that lost a
-  file: `PACKAGE_DAMAGED` (`core.packages.damaged`). No folder made for it stays: `_mkdirs` undoes
-  what it made when one fails. Core can't tell whether long paths are on, so a dry run says
-  `would_write`.
+  file: `PACKAGE_DAMAGED` (`core.packages.damaged`). Nor is an error in a kernel, a console or a job
+  that was open over an update of toft, as its old code met new code: `TOFT_UPDATED` says to start it
+  again *(2026-12-30, ticket 99)*. toft knows it by a file of its loaded code that changed since the
+  process began (`dispatch.loaded`). No folder made for it stays: `_mkdirs` undoes what it made when
+  one fails. Core can't tell whether long paths are on, so a dry run says `would_write`.
 - Its report has `path`, `scope`, `rel_path`, `size`, `sha256` and `action` (`written`,
   `overwritten` or `skipped`). A skipped file reports what is on disk.
 - `dry_run=True` (Task 24a) runs the gate, the level check and `if_exists`, and the source
@@ -2010,7 +2024,7 @@ after it.
   *(ticket 39 review)*.
 - **The project is given no pointer to toft.** No file git keeps names a path of the
   machine: VS Code's buttons call `toft` by name from the owner's own PATH, and name the
-  tenant or `TOFT_HOME` only when toft would not take them by default, in a git-ignored
+  tenant, and `TOFT_HOME` when toft would not take it by default, in a git-ignored
   `.vscode/tasks.json`. That stops a mistake, not a search: a process running as the owner
   could still find toft on disk (its default home is `~/.toft`). Real isolation is the
   runtimes' job *(call, ticket 37 review)*.
@@ -2260,6 +2274,22 @@ after it.
   runs such a call, so no other process can stop it: there `runs.cancel` says where it can be stopped.
   As the console stops, it ends the programs its pages still wait for, as nobody would follow them and
   they hold a project's secrets.
+- **What is done is not cancelled** *(2026-12-30, ticket 99)*. deltalake hears no stop until its
+  commit is made, and a cancel that took a job's end first left `cancelled` over a load whose rows
+  were in the table; the same append again added them twice. So whoever stops a job asks, and the
+  job's answer decides. One that came to its end is recorded as it ended, `success` with its rows, and
+  the cancel says `CANCEL_TOO_LATE` with the version. One that stopped answers `JOB_STOPPED` and is
+  `cancelled`. One that doesn't answer within 5 s is ended, and is `cancelled`.
+  A job says in its temp scope which lake tables it wrote to (`writes.json`): once all its rows are
+  handed to deltalake, and at which version once they are committed. What gives no answer warns by
+  that (`COMMITTED_BEFORE_STOP`, `MAY_BE_COMMITTED`): the cancel, the call, `runs show`, `runs log`,
+  and a job whose worker crashed.
+  Rejected: `cancelled` with a warning for a job whose work is done. It is the smaller change, but
+  the run would lose its links, its counts and its new table's artifact, and `cancelled` is read as
+  "not done". Nothing says "stopped" of such a run now, so it is no lie.
+  A `db.download`, and every write a job defers, puts nothing in place before main took the job's
+  end, so a cancel until then leaves nothing. A pipeline that is stopped between two steps keeps
+  what it committed, and names each table; after its last step it ended.
 - **What Cancel ends leaves a project as it was, or there is no Cancel** *(call, ticket 50)*. A call
   that uv was changing a project's files for puts `pyproject.toml`, `uv.lock` and `.python-version`
   back, but for what the owner changed meanwhile, and a git that was ended leaves no lock of its own.
@@ -2331,7 +2361,10 @@ after it.
   the Dispatcher does between the two (`toft.core.interrupts`: `finishes`, `interruptible`). So
   no run that started is left `running` by it. The record waits for a locked history for a
   bounded time, so Ctrl-C does too. A call whose work was done when it was pressed is recorded
-  as it ended, and KeyboardInterrupt is raised then. More presses wait while the work that was
+  as it ended, and KeyboardInterrupt is raised then, with a line on stderr that the call had ended.
+  Work that committed something no stop takes back says that it is done (`is_done`, or `too_late`
+  when it learns of the press as C code returns), and the rest of its call runs on, 10 s at most
+  *(2026-12-30, ticket 99)*. More presses wait while the work that was
   stopped cleans up (closes its connections, removes its files); one that comes 10 s after the
   first (`CLEAN_UP_S`) stops the clean-up too, so that none that hangs holds the caller.
 - Ctrl-C waits for two kinds of code that can't bear one *(found in ticket 92's review)*. One is
@@ -2363,9 +2396,10 @@ after it.
   the one that is answered. On Windows a `time.sleep` that comes right after such a press ends
   first: two real signals at the same moment end the process there, so the thread uses Python's
   `interrupt_main`.
-- A pipeline's write that was committed as Ctrl-C came is the run's all the same: dataset says on
-  the exception which version it made (`say_committed`), and the run keeps it in its index and
-  links the table to itself before it ends, which Ctrl-C waits for (`unbroken`) *(ticket 85)*.
+- A pipeline's write that was committed as Ctrl-C came is the run's all the same: the write ends
+  as any other, and the run keeps it in its index and links the table to itself before it ends,
+  which Ctrl-C waits for (`unbroken`) *(ticket 85; 2026-12-30, ticket 99)*. The run stops at its next
+  step; after the last one it ended well.
 - A pipeline's dry run is labelled `dry_run` and never counted as a real run (see "Execution").
 
 ### Cleaning up run history *(ticket 99)*
@@ -2759,6 +2793,8 @@ A runtime scope holds:
   - `expires_after_days` (none by default) and when it was last built;
   - Python `3.12`, and the toft source it was built from (the checkout), and each plugin's
     `pyproject.toml` hash (`plugin_hashes`);
+  - what it takes from the checkout's `uv.lock` (`lock_pins`, with the hash of the whole file as
+    `lock_file`) *(2026-12-30, ticket 99)*;
 - a generated `pyproject.toml` (`package = false`) and `uv.lock`. It locks for this system
   only (`[tool.uv] environments`: every variable a package's marker may ask, as main's Python
   answers it), because the store holds only this system's wheels: a package only another
@@ -2813,10 +2849,33 @@ its `env_test` logs (see "Settled when it was built (Task 16a)").
 
 A runtime is stale when it was built from another checkout (`source` in `runtime.toml`) or
 when one of its plugins' `pyproject.toml` has another SHA-256 than `plugin_hashes` records (its
-dependencies may have changed). `envdef.drift` is the one check: `env_doctor` reports it (with
+dependencies may have changed), or when the checkout's `uv.lock` gives it other versions than it was
+built with. `envdef.drift` is the one check: `env_doctor` reports it (with
 the toft and plugin versions the doctor run finds), `env_remove` rebuilds a stale runtime
 instead of changing it in place, and `env_test` refuses one. A stale runtime is rebuilt or
 synced before its next use.
+
+**An update that changes only `uv.lock`** *(2026-12-30, ticket 99)*. toft's version stays 0.1.0 between
+updates, so a mended driver, or a package that toft itself needs from now on, never reached a runtime
+that was there: jobs went on with the old one, or crashed at `import`. `runtime.toml` now keeps a digest
+of the names and versions that the lock gives it: those of toft without main's extras, of its features
+with theirs, and of all that these need (`storage.lockpins`). When it differs, the next call syncs the
+runtime and says `uv.lock gives it other versions now`. `runtimes list` (`stale`), `show` and both
+doctors know it. What only main or another feature takes changes nothing here.
+- **A runtime built before this** has no digest, and goes by its own `uv.lock`: when the versions there
+  are those that the checkout's gives this system, nothing is to be done. Else it is synced once.
+- **It waits for nobody.** The runtime works as it is. While something uses it, other calls run beside
+  that, and the next one that finds it free syncs it. An archived tenant changes nothing: its calls use
+  the runtime as it is, and what the archive refuses never marks one `broken`.
+- **The cost.** Every runtime call looks. The whole file's hash comes first: 0.8 ms for its 450 KB. Only
+  when that differs are packages read, from toft on (6 ms, once in a process). `tomllib` takes 50 ms for
+  all of them.
+- **What only another system needs counts too,** as a digest is the same on each system: such a change
+  syncs a runtime once for nothing.
+- **A lock that can't be read** (a pull that stopped on a conflict) makes no runtime stale: uv would refuse
+  it, and the runtime works.
+- Rejected: the hash of `uv.lock` alone, as most updates change the lock for something that a given
+  runtime has not; and raising toft's version with each change, which nothing would make sure of.
 
 #### The store's users
 
@@ -3092,7 +3151,9 @@ Failures:
 - **A worker that dies** (crash, killed, non-zero exit without an envelope) fails the call with
   `RUNTIME_CRASHED`, the exit code, and the hint "Fix the runtime: `toft runtimes doctor
   NAME, then toft runtimes reset NAME`" *(ticket 27 review; ticket 28 review)*.
-- **Ctrl-C in main** kills the worker, and the run is recorded as cancelled.
+- **Ctrl-C in main** kills the worker, and the run is recorded as cancelled. A job that writes to a
+  lake table by then is told to stop first, and given 5 s to answer: when its rows were committed, the
+  run ended well *(2026-12-30, ticket 99)*.
 - **A temp scope that cannot be removed** (on Windows, a file still open in it) is a
   `TEMP_NOT_REMOVED` warning, naming the folder to delete. The call keeps its result.
 
@@ -6348,9 +6409,10 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
 - **Files no version names.** Those of a lost merge or overwrite stay, as nothing tells them
   from those of a write that another program has under way. The error and the README say so,
   and how to remove them (`vacuum(full=True)`, which leaves those of the last week).
-- **Ctrl-C while deltalake writes** is answered once it is done, so a cancelled run may have
-  committed. The write then looks for its run id in the log and says on stderr which version it
-  made. The CLI's hint for a cancelled run asks for that look before the run is repeated.
+- **Ctrl-C while deltalake writes** is answered once it is done. The write then looks for its run id
+  in the log. When it has committed, Ctrl-C came too late: the run is `success`, and stderr says
+  which version stands *(2026-12-30, ticket 99)*. The CLI's hint for a cancelled run still asks for a
+  look before the run is repeated, as a worker may have been ended.
 - **A missing or damaged data file refuses a merge** (`TABLE_UNREADABLE`): a merge that found
   no match in it would add its rows a second time.
 - **Its predicate holds values**: the smallest and the largest new key, in the table's log.
@@ -7349,9 +7411,18 @@ then runs `git init` with one first commit. Without git installed it fails with
     and debug the current test file;
   - `tasks.json`: buttons that call `toft` by name, from the owner's PATH (outside the
     project's venv and variables), so their results are recorded: lint, format, test, sync,
-    lock, add a package, and a debug run. They name the tenant or `TOFT_HOME` only when toft
-    would not take them by default, and the file is then git-ignored. The template makes
-    each button, and "attach", once its operation exists *(ticket 37 review)*;
+    lock, add a package, and a debug run. They name the project's scope and tenant, and
+    `TOFT_HOME` when toft would not take it by default, and the file is git-ignored. The template
+    makes each button, and "attach", once its operation exists *(ticket 37 review)*.
+    **The names in them follow the project** *(2026-12-30, ticket 99)*. They were those of the day it
+    was made: after a rename "toft: add" put the package into another project that had got the name,
+    and with a second tenant each button asked for one, as it had been left out. So the tenant always
+    stands in them, and `storage.rename`, `move`, `restore --as` and `project_update` set both names in
+    each button that is toft's own, and change nothing else of the file. `storage.doctor` lists a button
+    that goes elsewhere (`PROJECT_BUTTONS_ELSEWHERE`). What the README.md and AGENTS.md call the project
+    is the owner's text: the rename's answer says that the old name stands there. Rejected: a button
+    without a name, which toft would find by the folder it is pressed in. It never gets old, but each
+    operation on a project would have to take a folder for a scope, a new kind of param;
   - `extensions.json`: the recommended extensions (Python, Pylance, Ruff, Jupyter).
 - **Folders and files:** `src/<package>/`, `notebooks/`, `inputs/` and `outputs/` (data
   exchanged with main, git-ignored but kept as folders), `AGENTS.md` pointing coding agents
@@ -8607,7 +8678,17 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
   first, a run from a clock that ran ahead stayed the last one until its time had come, as if the later
   ones had not been. No migration is needed for it: the index of a pipeline's runs has the row number
   of each, and SQLite gives a new row the next one. 200 pipelines with 1,000 runs each take 0.07 s
-  where they took 0.01 s.
+  where they took 0.01 s. *(2026-12-30, ticket 99)* Run history goes by the same (`toft.runs.order`):
+  `@last-run`, the list and its pages, the last run of a query, a profile or a preset, what `runs gc`
+  leaves of the old ones, and the good run after a failure. So do the changes that can still be undone,
+  the pins and the last artifacts looked at. Before that, for an hour after a clock was an hour ahead,
+  `@last-run` was another run than the last, and Ctrl+Z took back an older change than the last one.
+  A list that shows a time goes by that time still. The child runs of a runtime call come in once it is
+  over: they are as new as the outermost run that they are a part of. Of runs that went on at one time
+  the newest is still the one that ended last, but where one says it began a minute or more before one
+  that came in earlier: then the clock was put back between them. A page of 20 runs of an operation that
+  has 50,000 takes 11 ms where it took 0.2 ms, as its index has the ids in order and not the rows;
+  an index more would be a migration, and each run would write it.
 - **Not known** are a database, an address, a file, a lookup, a table whose log can't be read, a slice
   that the run was given the value of, and a step with an op, an argument or an expression that this
   toft can't read. It is said beside whatever is newer, and it wins over "no input is newer".
@@ -9156,8 +9237,13 @@ whatever ends it.
   (`TOFT_IPYTHON_HISTORY`, beside the others that a kernel gets), and a setting that toft's install puts
   in `.venv/etc/ipython/` reads it (it lies in the checkout's `etc/`, as only IPython can run it, so it
   is no module); every other kernel of main's Python is left as it is. A file that can't be opened, or a
-  `temp/` that is not there, stops no kernel. (A damaged file does on Windows, where IPython can't
-  rename what it has open; the README says to delete it.) The notebook's file still holds what was
+  `temp/` that is not there, stops no kernel. Nor does one that is damaged, or that another program
+  holds *(2026-12-30, ticket 99)*. IPython goes to move such a file away, which on Windows ended each
+  kernel of the level, as IPython itself has it open. So the setting looks first: it begins a write
+  and reads the last row of each table, which takes some ms however large the file is, and waits 2 s
+  for another kernel that writes. A damaged file is put aside by a name with the day; a held one is
+  left, and that kernel keeps its history in memory. An update brings the setting, which `uv sync`
+  copies: `cache-keys` in `pyproject.toml` names it, as uv would else see no change of it. The notebook's file still holds what was
   typed, and the README says how a cell asks for a secret (`getpass`).
 - **Jobs.** A cell that calls a runtime operation starts a job. JupyterLab's sidebar in the
   console lists the session's jobs live; in VS Code the cell shows a job line that updates

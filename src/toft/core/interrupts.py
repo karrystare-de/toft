@@ -23,6 +23,12 @@ was told to stop, asks `pressed_again` meanwhile, and waits no longer.
 A press waits for the whole of what is `unbroken`, also for what is `interruptible` in it: for a
 few rows that say what was done, and that no later call would write.
 
+A press may stop work that is done: code in C hears it only as it returns, its rows committed by
+then. Whoever finds that out says that the press came `too_late`, and work that has committed says
+that it `is_done`, for one that is still to come. So the call at hand ends as any other does, its
+record too, and the press is raised after that: a caller with more to do stops there. One that has
+only its answer left calls such work as its `last`, and the press waits for its end as well.
+
 Which of them holds is read from the stack at the moment of the press, the innermost mark first,
 and one that is `unbroken` before any. A flag, or a signal handler put in place and taken away
 around each part, would leave a step before it is set in which a press still does harm.
@@ -94,6 +100,13 @@ class _Answered(NamedTuple):
     waits: Mapping[CodeType, float]  # how long it waits in code that dropped it: ever longer
 
 
+class _Done(NamedTuple):
+    """The call whose work is done: the frame of its `_calling` (0: none), and since when."""
+
+    call: int = 0
+    since: float = 0.0
+
+
 class _Dropped(NamedTuple):
     """A press that Python dropped, or would drop, and that is raised after the step at hand."""
 
@@ -122,6 +135,7 @@ _raised = _Raised(0.0, {}, lambda: None)
 _answers: dict[int, _Answer] = {}  # what a signal does when nothing is finishing
 _waiting: dict[int, BaseException | None] = {}  # the signals that came meanwhile: `raises`
 _dropped: dict[int, _Dropped] = {}
+_done = _Done()
 _began = 0.0  # when the outermost call that now finishes did: a press answered before is not its
 
 
@@ -167,6 +181,59 @@ def unbroken[**P, R](work: Callable[P, R]) -> Callable[P, R]:
     return call
 
 
+def one_call[**P, R](work: Callable[P, R]) -> Callable[P, R]:
+    """`work`, which is a call: a press that comes `too_late` for it waits until it ends."""
+
+    @functools.wraps(work)
+    def call(*args: P.args, **kwargs: P.kwargs) -> R:
+        return _calling(work, args, kwargs)
+
+    return call
+
+
+def last[**P, R](work: Callable[P, R]) -> Callable[P, R]:
+    """`work`, after which the call that makes it has only its answer to give: that call `is_done`
+    as `work` returns. While `work` runs a press stops it as ever."""
+
+    @functools.wraps(work)
+    def call(*args: P.args, **kwargs: P.kwargs) -> R:
+        return _last(work, args, kwargs)
+
+    return call
+
+
+def is_done() -> bool:
+    """Say that the work of the call at hand is done, so that a press can't stop it any more: one
+    that comes now waits for the call's end, `CLEAN_UP_S` at most. False where no call runs that a
+    press waits for. In what such a call then makes it says so of that call again."""
+    global _done
+    if not _on_main_thread():
+        return False
+    calls = [id(at) for at in _stack(sys._getframe()) if at.f_code is _calling.__code__]
+    call = _done.call if _done.call in calls else next(iter(calls), 0)
+    _done = _Done(call, time.perf_counter())
+    return _done.call != 0
+
+
+def too_late(stop: BaseException) -> bool:
+    """Have the press that raised `stop` wait for the end of the call at hand, whose work was done
+    when it came; whether it does. Where nothing would raise it again it is False, and whoever
+    caught it raises it. A thread that was told to stop (`stopped_by`) is still told so after."""
+    if not _on_main_thread():
+        told = _told.get()
+        return told is not None and told.is_set()
+    answered = stop.__dict__.get("toft_answered")
+    if answered is None and not isinstance(stop, KeyboardInterrupt):
+        return False
+    signum = signal.SIGINT if answered is None else answered.signum
+    if signal.getsignal(signum) is not _pressed or not is_done():
+        return False
+    stop.__traceback__ = None  # it would keep alive what the work holds
+    # one that no press raised, but the work itself, is a new press then
+    _waiting[signum] = _waiting.get(signum) or (stop if answered is not None else None)
+    return True
+
+
 class UnbrokenEvent(threading.Event):
     """An event that the main thread waits for or sets, where a press can come.
 
@@ -197,9 +264,10 @@ def lost_a_press(since: float) -> bool:
 
     It was raised, or it would still come. It was dropped, by C code or by an `except`, so what it
     raised is gone; or a program keeps that, and the main thread has gone on to another step. While
-    DuckDB, say, first ends the work at hand, neither is so. Nor is anything on its way out."""
+    DuckDB, say, first ends the work at hand, neither is so. Nor is anything on its way out, nor
+    what came `too_late`: it waits for the call's end."""
     last = _raised
-    if last.at < since or answers_a_press():
+    if last.at < since or _waiting or answers_a_press():
         return False
     frame = sys._current_frames().get(threading.main_thread().ident or 0)
     goes_on = frame is not None and last.steps.get(id(frame)) != frame.f_lasti
@@ -297,14 +365,37 @@ def _finishing(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
 def _open(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
     """Run `work`. While this is on the stack, with no `_finishing` inside it, a press is
     answered at once (but in the clean-up after one), so one that came before this began is the
-    last to have waited."""
-    _raise_what_waits()
+    last to have waited. One that is too late for the call at hand waits on."""
+    if not _ends_soon():
+        _raise_what_waits()
     return work(*args, **kwargs)
 
 
 def _whole(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
     """Run `work`. While this is on the stack, a press waits."""
     return work(*args, **kwargs)
+
+
+def _last(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
+    """Run `work`. While this is on the stack, with no `_open` inside it, a press waits."""
+    result = work(*args, **kwargs)
+    is_done()
+    return result
+
+
+def _calling(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
+    """Run `work`, a call."""
+    global _done
+    try:
+        return work(*args, **kwargs)
+    finally:
+        if _done.call and _on_main_thread() and _done.call == id(sys._getframe()):
+            _done = _Done()
+
+
+def _ends_soon() -> bool:
+    """Whether the work of the call at hand is done, and was not long ago."""
+    return _done.call != 0 and time.perf_counter() - _done.since < CLEAN_UP_S
 
 
 def _pressed(signum: int, frame: FrameType | None) -> None:
@@ -347,10 +438,10 @@ def _waits(frame: FrameType | None) -> bool:
         return True
     calls = None  # what `at` has called
     for at in _stack(frame):
-        if at.f_code is _finishing.__code__:
+        if at.f_code is _finishing.__code__ or at.f_code is _last.__code__:
             return True
         if at.f_code is _open.__code__:
-            return _cleans_up()
+            return _cleans_up() or _ends_soon()
         if at.f_code is _CALL and calls is not _raise_what_waits.__code__:
             return True  # it is called, and about to begin: not over yet, so not to be left out
         calls = at.f_code
