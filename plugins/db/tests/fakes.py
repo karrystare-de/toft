@@ -349,6 +349,8 @@ class Unread:
 
 class PgLoader:
     def load(self, data: Any) -> Any:
+        if data is None:  # psycopg gives a loader no null
+            raise TypeError("bytes or buffer expected, got <class 'NoneType'>")
         if isinstance(data, Unread):
             raise PgDataError(f"timestamp too large (after year 10K): {data.text!r}")
         return data
@@ -621,7 +623,7 @@ class PgServerCursor:
         taken, self._rows = self._rows[:size], self._rows[size:]
         self.pgresult = PgRows([c.type_code for c in self.description or ()], taken)
         loader = PgLoader()
-        return [tuple(loader.load(value) for value in row) for row in taken]
+        return [tuple(None if v is None else loader.load(v) for v in row) for row in taken]
 
     def close(self) -> None:
         self.closed = True

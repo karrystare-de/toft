@@ -252,6 +252,19 @@ def test_a_scope_whose_making_was_stopped_has_its_artifact(d, home):
     assert n > 10
 
 
+def test_a_second_ctrl_c_waits_until_the_artifact_is_there(d, home, monkeypatch):
+    def stopped(*_: object) -> None:
+        raise KeyboardInterrupt
+
+    def at() -> bool:
+        return sys._getframe(3).f_code is registration.sync.__code__
+
+    monkeypatch.setattr(registration, "created", stopped)
+    with ctrl_c_at(at) as got:
+        d.dispatch("storage.create", scope="erp", kind="lake")
+    assert got.pressed and artifact(d, scope_id(home, "erp"))["name"] == "erp"
+
+
 def test_a_scope_whose_mark_was_stopped_has_an_artifact_that_says_the_same(d, home):
     ok(d.dispatch("storage.create", scope="erp", classification="internal"))
     sid, levels = scope_id(home, "erp"), ("confidential", "internal")

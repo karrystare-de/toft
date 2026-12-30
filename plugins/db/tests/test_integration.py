@@ -140,7 +140,7 @@ host, port, database, user, secret = sys.stdin.read().split("\n")
 settings = {"host": host, "port": int(port), "database": database, "user": user}
 with opened(Login("shop", settings, secret, PostgresConfig())) as db:
     print("open", flush=True)
-    next(rows := db.query("SELECT count(*) FROM generate_series(1, 2000000000)", {}, []))
+    next(rows := db.query("SELECT 1 AS n FROM pg_sleep(60)", {}, []))
     next(rows)
 """
 
@@ -411,10 +411,15 @@ class TestPostgres:
         })  # fmt: skip
 
     def test_a_query_whose_program_was_ended_ends_on_the_server(self, session, shop, admin):
-        """Ctrl-C ends a job's program at once: the query went on there, for as long as it took."""
+        """Ctrl-C ends a job's program at once: the query went on there, for as long as it took.
+        The one that is waited for has run for a second: a program that is ended before it has
+        sent it leaves nothing there in any case."""
         import psycopg
 
-        busy = "SELECT count(*) FROM pg_stat_activity WHERE usename = %s AND state = 'active'"
+        busy = (
+            "SELECT count(*) FROM pg_stat_activity WHERE usename = %s AND state = 'active' "
+            "AND clock_timestamp() - query_start > interval '1 second'"
+        )
         with psycopg.connect(autocommit=True, **admin) as conn:
 
             def until(there: int) -> bool:
