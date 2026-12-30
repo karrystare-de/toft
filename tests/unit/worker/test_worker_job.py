@@ -411,7 +411,8 @@ def test_a_job_that_goes_on_after_its_press_is_pressed_again(probe_here, make_ti
 def test_a_short_job_that_was_told_to_stop_before_it_began_does_nothing(
     probe_here, make_ticket, monkeypatch
 ):
-    """Its worker was still importing. The call is over before the worker would look again."""
+    """Its worker was still importing. A short call is over before the thread that looks for it
+    has begun."""
     probe = importlib.import_module("toft_probe")
     done: list[str] = []
 
@@ -422,9 +423,10 @@ def test_a_short_job_that_was_told_to_stop_before_it_began_does_nothing(
     monkeypatch.setattr(probe, "time", SimpleNamespace(sleep=works, monotonic=time.monotonic))
     ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
     ask_to_stop(ticket.temp)
+    monkeypatch.setattr(worker_main._WatchStop, "run", lambda self: self._ended.wait())
     result = served(ticket)
-    assert [error.code for error in result.outcome.errors] == ["JOB_STOPPED"], done
-    assert result.effects == ()
+    assert [error.code for error in result.outcome.errors] == ["JOB_STOPPED"]
+    assert result.effects == () and done == []
 
 
 def test_a_job_that_answered_is_not_pressed_as_its_log_drains(

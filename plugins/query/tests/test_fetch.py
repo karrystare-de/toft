@@ -4,11 +4,14 @@ its level and its rows, and nothing gets round them."""
 from __future__ import annotations
 
 import json
+import signal
 
 import pytest
 
 from toft.api import Cursor
 from toft.contracts import Status
+from toft.dispatch import ended_run
+from toft.runs.catalog import RunHistory
 from toft.testing import add_profile
 
 from .conftest import folder, ok, refused, save
@@ -211,6 +214,31 @@ def test_a_fetch_writes_every_row_to_a_lake_table(s, local):
     )  # fmt: skip
     assert got.ok, got.errors
     assert got.report["written"]["rows"] == 3 and got.report["query"] == "orders"
+
+
+def test_ctrl_c_once_its_rows_are_in_the_table_comes_too_late(s, local, monkeypatch, capsys):
+    """A run that is `cancelled` would be made again, and an append has its rows twice then."""
+    save(s)
+    ok(s.dispatch("storage.create", scope="lake", kind="lake", alias="lk"))
+    real = RunHistory.finished
+
+    def finished(self, result, *args, **kwargs):
+        real(self, result, *args, **kwargs)
+        if result.operation == "db.fetch_all":
+            signal.raise_signal(signal.SIGINT)
+
+    monkeypatch.setattr(RunHistory, "finished", finished)
+    with pytest.raises(KeyboardInterrupt) as stop:
+        s.dispatch(
+            "query.fetch_all", name="orders", profile=local, binds={"region": "EU"}, to="lk.eu",
+            allow_classification="internal",
+        )  # fmt: skip
+    done = ended_run(stop.value, "query.fetch_all")
+    assert done.ok and done.report["written"]["version"] == 0
+    said = "query.fetch_all had ended (success) before it was stopped: version 0 of lk.eu stands"
+    assert said in capsys.readouterr().err
+    kept = ok(s.dispatch("runs.show", run_id=done.run_id))
+    assert (kept["operation"], kept["status"]) == ("query.fetch_all", "success")
 
 
 # -- refusals, before db is asked --------------------------------------------------------------

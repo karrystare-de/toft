@@ -39,6 +39,7 @@ RunStatus = Literal["running", "interrupted", "success", "partial", "failed", "c
 STATUSES: tuple[str, ...] = get_args(RunStatus)
 RUNNING, INTERRUPTED, CANCELLED = "running", "interrupted", "cancelled"
 STORED = tuple(s for s in STATUSES if s != INTERRUPTED)
+JOB_CANCELLED = "JOB_CANCELLED"  # the error of a job's call that `runs.cancel` ended
 LIVE = (RUNNING, INTERRUPTED)  # both stored as `running`; told apart by the process
 LEVELS: tuple[str, ...] = get_args(Level)
 
@@ -592,6 +593,7 @@ class RunHistory:
             at,
             # where an executor ran it, never a `runtime` the operation reports of its own
             result.report.get("runtime") if "runtime" in result.executor_keys else None,
+            by_job=result.errors[0].code if result.errors else None,
         )
 
     def cancelled(
@@ -628,11 +630,14 @@ class RunHistory:
         at: datetime | None,
         runtime: str | None,
         worker_log: RunLog | None = None,
+        by_job: str | None = None,
     ) -> None:
         moment = self._clock()  # the run's end, unless it came with its own; prunes logs
         ended = (run_id, status, result_json, artifacts_json, runtime, at or moment)
         with self._catalog() as cat:
             with cat.transaction():
+                if by_job == JOB_CANCELLED and _started_a_job(cat, run_id):
+                    ended = (run_id, CANCELLED, *ended[2:])
                 if log is None and worker_log is not None and not _log_known(cat, run_id):
                     log = worker_log
                 pruned = self._update(cat, *ended, log, moment)
@@ -702,6 +707,12 @@ def _with_warnings(cat: RunCatalog, run_id: str, status: str, result_json: str) 
             (json.dumps({**kept, "warnings": [*before, *more]}), run_id),
         )
     return json.dumps({**given, "warnings": [*before, *more]}) if before else result_json
+
+
+def _started_a_job(cat: RunCatalog, run_id: str) -> bool:
+    """Whether a call in a runtime is a part of the run: when that is cancelled, so is the run."""
+    made = "SELECT id FROM runs WHERE parent_run_id = ? AND runtime IS NOT NULL LIMIT 1"
+    return bool(cat.query(made, (run_id,)))
 
 
 def _log_known(cat: RunCatalog, run_id: str) -> bool:

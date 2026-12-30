@@ -18,7 +18,7 @@ from toft.core.level_backup import Level
 from toft.core.level_swap import Restore, Unfinished
 from toft.core.locks import try_lock, unlock
 from toft.core.tenant import TenantContext
-from toft.testing import act_as_looked_up
+from toft.testing import act_as_looked_up, ctrl_c_at
 
 WINDOWS = sys.platform == "win32"
 OLD = {"catalogs/vault.sqlite": "old", "files/raw/a.txt": "old", "files/raw/since.txt": "old"}
@@ -180,6 +180,16 @@ def test_leaving_before_the_swap_leaves_the_level_as_it_was(level):
     assert level_swap.replaced(level) == []
 
 
+def test_ctrl_c_as_the_level_is_closed_leaves_it_to_no_later_call(level):
+    """Left there, this notebook would take every later restore for its own, and read the level as
+    another process changes it."""
+    restore = staged(level)
+    with ctrl_c_at(lambda: bool(level_swap._inside.get()) and not got.pressed) as got, restore:
+        restore.close("acme-1")
+    assert got.stopped and level_swap._inside.get() is None
+    assert held(level) == {**OLD, **STORE}
+
+
 def test_leaving_after_the_swap_says_that_the_secrets_are_not_back(level):
     with pytest.raises(ZeroDivisionError), staged(level) as restore:
         restore.close("acme-1")
@@ -297,7 +307,7 @@ def half_moved(root: Path, renamed: int, *, secrets: bool = True) -> None:
         with pytest.raises(KeyboardInterrupt):
             restore.swap(["runtimes/store"])
             raise KeyboardInterrupt
-    level_swap._inside.reset(restore._token)
+    level_swap._inside.set(None)
     unlock(restore._lock)
 
 
@@ -405,7 +415,7 @@ def test_without_its_journal_a_restore_killed_before_its_renames_is_undone(level
     restore = staged(level)
     restore.close("acme-1")
     restore.keep("acme-2-replaced", {"secrets.tftvault": b"sealed"})
-    level_swap._inside.reset(restore._token)
+    level_swap._inside.set(None)
     unlock(restore._lock)
     (level / "restore/journal.json").write_bytes(garbage)
     assert held(level) == {**OLD, **STORE}

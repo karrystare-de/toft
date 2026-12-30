@@ -1805,7 +1805,8 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   holds for a blink is waited for wherever toft moves, replaces or deletes
   (`core.paths.when_let_go`), two seconds at most in all of a call (`one_wait`, opened by the
   Dispatcher), so that one that meets a thousand open files still says so at once *(2026-12-29,
-  ticket 99)*. A session's start waits for none, and its end for its own temp scopes alone, two
+  ticket 99)*. Each call from outside begins with its own two seconds, whatever a Ctrl-C left of an
+  earlier one's *(2026-12-30, ticket 99)*. A session's start waits for none, and its end for its own temp scopes alone, two
   seconds in all: each command of a day starts and ends a session, and what an earlier one left
   open would hold up each of them. A catalog is waited for at a start too, since the session can do
   nothing without it, and so is a file that the end of a job writes over. Toft may be ended by force
@@ -2352,7 +2353,10 @@ after it.
   `runs.named` (what some runs were) *(ticket 64)*, and `runs.ended` (those that ended well since a
   moment, for what an undo would go back past) *(ticket 118)*, `runs.failures` (those that need a
   look since a moment, for Today) *(ticket 60)* and `runs.log_find` (the next line of a log that
-  has some words) *(ticket 127)*. A failure ran well since when a later run of the same call did.
+  has some words) *(ticket 127)*. A job that goes on though the call which started it is over (the
+  `db.fetch_all` of a `query.fetch_all`, whose main was killed) is listed and counted by itself
+  until it ends. That call is no failure meanwhile, and then one whose error says how the job ended
+  *(2026-12-30, ticket 99)*. A failure ran well since when a later run of the same call did.
   What the callers saw is no part of it (`as_seen`), so a pipeline or a query that was mended and run from its page
   counts. Two calls with the same id are of the same thing, and with two ids of two; where one has none, as in a
   terminal, the name decides (`is_id`). In another environment it is another call; a relative path may be another file's; a file that is
@@ -2370,7 +2374,8 @@ after it.
   the Dispatcher does between the two (`toft.core.interrupts`: `finishes`, `interruptible`). So
   no run that started is left `running` by it. The record waits for a locked history for a
   bounded time, so Ctrl-C does too. A call whose work was done when it was pressed is recorded
-  as it ended, and KeyboardInterrupt is raised then, with a line on stderr that the call had ended.
+  as it ended, and KeyboardInterrupt is raised then, with a line on stderr that the call had ended
+  (of a re-run or a preset, the call that it made).
   Work that committed something no stop takes back says that it is done (`is_done`, or `too_late`
   when it learns of the press as C code returns), and the rest of its call runs on, 10 s at most
   *(2026-12-30, ticket 99)*. More presses wait while the work that was
@@ -10878,7 +10883,9 @@ table, a dry run, and the save. The source is a saved query with a profile, or a
 - **Cancel is there where it ends something, and leaves nothing half changed** *(call)*: a call that
   waits for a program. No change of a runtime has it, a reset nor an install: ended halfway, it would
   leave a broken runtime. The server refuses it, not the page alone. On Windows a project's program
-  runs in a job object from its first moment, so that what it started ends with it.
+  runs in a job object from its first moment, so that what it started ends with it. A Ctrl-C that comes
+  as it starts waits for that moment: one that came between made a program that never ran and never
+  ended *(2026-12-30, ticket 99)*.
 - **A reset of a project** moves the old venv aside and deletes it once the new one is whole. When the
   new one can't be made, without a network say, the old one is put back *(call)*.
 - **Approve secrets** shows a variable's name and its profile's name, and approves the table that it showed

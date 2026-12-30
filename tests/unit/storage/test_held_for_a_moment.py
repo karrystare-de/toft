@@ -4,6 +4,7 @@ open says so after two seconds in all, however many of them a call meets."""
 
 from __future__ import annotations
 
+import contextvars
 import errno
 import os
 import shutil
@@ -13,6 +14,7 @@ import pytest
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.contracts import Status
 from toft.core import scoped_paths
+from toft.core.paths import one_wait
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
@@ -294,6 +296,20 @@ def test_a_call_that_meets_many_open_files_waits_once(d, home, work, look, no_ti
     look(work / "raw/a.csv")  # the next call has two seconds of its own
     no_time.waited = 0
     err(d.dispatch("storage.trash", scope="work"), "RESOURCE_BUSY")
+    assert 1.9 < no_time.waited < 2.1
+
+
+@on_windows
+def test_a_call_waits_whatever_a_stopped_one_left(d, work, look, no_time):
+    """A notebook keeps its last error, and with it the blocks that a Ctrl-C ended half way in."""
+    kept = one_wait(0)
+
+    def after_it() -> None:
+        kept.__enter__()
+        look(work / "raw/a.csv")
+        err(d.dispatch("storage.trash", scope="work"), "RESOURCE_BUSY")
+
+    contextvars.copy_context().run(after_it)
     assert 1.9 < no_time.waited < 2.1
 
 

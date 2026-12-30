@@ -53,6 +53,7 @@ from toft.runs.ended import EndedRuns
 from toft.runs.ends import TellsEnds
 from toft.runs.failing import Failures
 from toft.runs.latest import LatestRuns
+from toft.runs.left_jobs import started_by
 from toft.runs.listing import CountRuns, ListRuns, wide
 from toft.runs.log_finding import LogFind
 from toft.runs.logs import Log
@@ -261,7 +262,7 @@ class Cancel(TellsEnds):
                 return self._ended(row, over)
         stopped = self.context.dispatch("sessions.cancel_job", check=False, run_id=row.id)
         if not stopped.ok:
-            raise _not_cancelled(row, stopped.errors[0])
+            raise _not_cancelled(row, stopped.errors[0], self._job_of(row))
         job = JobReport.from_dict(stopped.report)
         writes = [LakeWrite(**write) for write in stopped.report["writes"]]
         if job.status != CANCELLED:
@@ -279,6 +280,12 @@ class Cancel(TellsEnds):
             "stopped": stopped.report["stopped"],  # it stopped when told to, before its end
         }
         return Outcome(report=report, warnings=(*self._left(row), *told.warnings))
+
+    def _job_of(self, row: RunRow) -> RunRow | None:
+        """The running job that run `row` started: a saved query's load, say."""
+        with RunCatalog.for_tenant(self.context.tenant) as cat:
+            started = started_by(cat, row.id)
+        return next((one for one in started if running_job(self.context, one) is not None), None)
 
     def _left(self, row: RunRow) -> tuple[Issue, ...]:
         """What the run's history says that it left in lake tables: main may have said so first."""
@@ -529,10 +536,19 @@ def _runs_elsewhere(row: RunRow) -> tuple[str, str]:
     return "runs in another process, which alone can stop it", where
 
 
-def _not_cancelled(row: RunRow, refused: Issue) -> HandlerError:
+def _not_cancelled(row: RunRow, refused: Issue, job: RunRow | None) -> HandlerError:
     """The cancel's refusal: the sessions module's NOT_A_RUNNING_JOB (its hint), saying what
-    the run is; with no sessions module no job runs at all, and it is that refusal too."""
+    the run is, or the `job` that it started; with no sessions module no job runs at all, and it is
+    that refusal too."""
     if refused.code in ("NOT_A_RUNNING_JOB", "UNKNOWN_OPERATION"):
+        if job is not None:
+            return HandlerError(
+                ErrorCategory.CONFLICT,
+                "NOT_A_RUNNING_JOB",
+                f"run {row.id} ({row.operation}) is no job itself: the one that it started is run "
+                f"{job.id} ({job.operation})",
+                f"Cancel that one: toft runs cancel {job.id}",
+            )
         in_main = row.runtime is None and not row.operation.endswith(".fetch_many")
         if in_main and status_of(row) == RUNNING:
             why, hint = _runs_elsewhere(row)
