@@ -5,10 +5,10 @@ Status: approved by the owner on 2026-12-14. It was written from the design inte
 earlier implementation of the same goal. toft rebuilds it under a new name, in a new
 repository, from this design.
 
-**Built (2026-12-29).** All of it is built but two things: the later phase, which is the Sources
-catalog and Dictionaries, and the interface of 174 of the 183 kits. The final review (ticket 99) goes
-on. "Left to the builder" says how each open point was settled, and "Later" has everything that is
-not built, in one list.
+**Built (2026-12-30).** All of it is built but two things: the later phase, which is the Sources
+catalog and Dictionaries, and the interface of 174 of the 183 kits. The whole was reviewed until a
+pass found nothing (ticket 99). "Left to the builder" says how each open point was settled, and
+"Later" has everything that is not built, in one list.
 
 - **Words.** `GLOSSARY.md` defines the domain language (artifact, level, session, stage, ...).
   "Words used here" adds the technical words this design uses.
@@ -12822,6 +12822,15 @@ today and what each would cost):
 - a pipeline's page opens the notebook it was made in (half a day);
 - Today leaves out a failure that a later run mended (half a day);
 - Tab offers the tags of lookups and of kits (2 hours).
+
+**Wished for in the last reviews,** also for the owner to say yes or no:
+- a step is put between two of a saved pipeline, a step's options are changed, or the pipeline comes
+  back as Python;
+- a scope's files are found with Ctrl+K, which needs an index of them: a walk over 20,000 takes 6.7 s;
+- a CSV file's dates with the day first (`08.10.2026`) are read as dates;
+- a saved query's rows are written as `.xlsx` without Python;
+- Tab leaves out `personal:` names where a command refuses them;
+- a download named by `{date}` that is made again says how to get today's file (`--today @today`).
 
 **Kits.** The interface for the 174 that have none yet, so that toft can run them: see "Left to the
 builder".

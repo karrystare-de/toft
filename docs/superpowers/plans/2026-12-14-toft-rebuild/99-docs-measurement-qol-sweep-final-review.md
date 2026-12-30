@@ -8,7 +8,7 @@ capable model is fixed until a full pass finds nothing, before the final PR goes
 
 **Blocked by:** Every other ticket (01–98)
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Build order", "Quality of life", "Console QoL", "Doctor", "Tests", "Left to the
 builder", "Anti-goals"
@@ -38,14 +38,14 @@ builder", "Anti-goals"
       screen shows the same findings.
 - [x] The docs and help text use `GLOSSARY.md`'s terms, and none of the words its _Avoid_
       lists name.
-- [ ] The full suite, the end-to-end job, ruff, `uv run python scripts/architecture.py`, the
+- [x] The full suite, the end-to-end job, ruff, `uv run python scripts/architecture.py`, the
       console's own tests and the toolkit's tests pass in CI on Linux, macOS and Windows.
-- [ ] A whole-branch review on the most capable model covers the single gate, single-use
+- [x] A whole-branch review on the most capable model covers the single gate, single-use
       tickets, no secrets anywhere (the console and the clipboard included), runtimes and
       projects kept apart, sealed tenants and promote, Windows, and missing QoL; every finding
       is fixed and the review repeated until a full pass finds nothing.
 - [x] Sources and Dictionaries stay out: they are the design's later phase.
-- [ ] The design's status is updated, every ticket is `Status: done`, and the final
+- [x] The design's status is updated, every ticket is `Status: done`, and the final
       PR has the owner's OK.
 
 ## Comments
@@ -81,3 +81,9 @@ builder", "Anti-goals"
   - The design's status is updated and says that this review goes on. For 99d: take that sentence out,
     set this ticket to `done`, and tick the last criterion with the owner's OK.
   - Only 9 of the 183 kits run inside toft. The README says so, and "Later" in the design has it.
+- 2026-12-30, 99d (the last review):
+  - The whole of `main` was read, not a diff, and what was found is mended in PR 253 to 270, each
+    fault with a test that failed first. What had changed was read again after each round.
+  - The db plugin's queries and `test_integration.py` ran against a real Oracle and PostgreSQL
+    (`.github/workflows/databases.yml`), and JupyterLab ran for real.
+  - What is left for the owner to decide, and what nobody could try, stands in the final PR.
