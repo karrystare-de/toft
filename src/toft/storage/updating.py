@@ -569,7 +569,9 @@ class ProjectUpdate(ProjectHandler):
                 try:
                     target.write_bytes(text.encode("utf-8"))
                 except OSError as exc:
-                    raise _held(exc, rel, written) or exc from exc
+                    if (busy := _held(exc, rel, written)) is None:
+                        raise
+                    raise busy from exc
                 written.append(rel)
         report: dict[str, Any] = {
             "scope": row.name,

@@ -153,6 +153,15 @@ def test_a_rename_says_that_the_buttons_are_marked_read_only(d, home, dry_run):
         assert named(files / "store") == {("--tenant", "acme", "store")}
 
 
+def test_a_read_only_file_without_buttons_of_toft_s_is_no_word_worth(d, home):
+    """There is nothing in it to change."""
+    tasks = home / "tenants/acme/files/shop" / TASKS
+    tasks.write_text('{"version": "2.0.0", "tasks": []}', encoding="utf-8")
+    tasks.chmod(0o400)
+    result = d.dispatch("storage.rename", scope="shop", new="store")
+    assert ok(result)["buttons"] == [] and not result.warnings
+
+
 @pytest.mark.parametrize("dry_run", [True, False])
 def test_an_update_that_a_read_only_file_stops_has_written_nothing(d, home, dry_run):
     root = home / "tenants/acme/files/shop"
