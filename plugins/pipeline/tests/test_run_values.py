@@ -219,7 +219,7 @@ SEEN = "SELECT typeof($v) || ' ' || $v::VARCHAR AS seen"
         (5, "1e3", "INTEGER 1000"),  # whole, so it still fits a column of whole numbers
         (5, "7.00", "INTEGER 7"),
         (5, "2.50", "DOUBLE 2.5"),
-        (5, "123456789012345678901234", "DECIMAL(38,0) 123456789012345678901234"),
+        (5, "123456789012345678901234", "DECIMAL(24,0) 123456789012345678901234"),
         (True, "false", "BOOLEAN false"),
         (False, "True", "BOOLEAN true"),
         ("5", "2.50", "VARCHAR 2.50"),

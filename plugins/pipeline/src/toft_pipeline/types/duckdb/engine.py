@@ -31,17 +31,16 @@ from toft.core.packages import needs
 from toft.core.rules import Verdict, evaluate, json_safe
 from toft.core.scoped_paths import ScopedPath
 from toft.core.sql import (
-    WIDE_WHOLE,
     Look,
     RaisedError,
     Stoppable,
     ident,
-    is_wide,
     literal,
     names_written,
     sandboxed,
     single_select,
     sql_error,
+    wide_type,
 )
 from toft_pipeline._common import views
 from toft_pipeline.ops import Check
@@ -181,7 +180,8 @@ class StepFiles:
     def _typed(self, query: Compiled, bound: Mapping[str, Any]) -> Compiled:
         """`query` with what a slice cut read as its column's type, and a whole number past 64 bits
         as one that a file keeps every digit of."""
-        types = {name: WIDE_WHOLE for name in query.scalars if is_wide(bound.get(name))}
+        wide = {name: wide_type(bound.get(name)) for name in query.scalars}
+        types = {name: type_ for name, type_ in wide.items() if type_}
         types |= {name: self._types[name] for name in query.scalars if name in self._types}
         return dataclasses.replace(query, sql=typed(query.sql, types))
 

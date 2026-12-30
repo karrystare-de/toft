@@ -122,8 +122,52 @@ def test_a_constant_of_twenty_digits_and_more_keeps_each_of_them(lakes, n):
     ok(lakes.dispatch("pipeline.run", name="p"))
     held = lakes.dispatch("dataset.fetch_all", table="sales.wide").value
     assert held["x"].to_pylist() == [Decimal(n)] * 2 and held["y"][0].as_py() == n + 1
-    assert held.schema.field("x").type == pa.decimal128(38, 0)
+    assert held.schema.field("x").type == pa.decimal128(len(str(abs(n))), 0)
     assert held.schema.field("small").type == pa.int64()
+
+
+@pytest.mark.parametrize(
+    ("n", "type_"),
+    [
+        (2**63 - 2, pa.int64()), (2**63 - 1, pa.int64()), (2**63, pa.decimal128(19, 0)),
+        (1 - 2**63, pa.int64()), (-(2**63), pa.int64()), (-(2**63) - 1, pa.decimal128(19, 0)),
+    ],
+)  # fmt: skip
+def test_the_ends_of_64_bits_as_a_constant_and_as_a_variable(lakes, n, type_):
+    got = same(lakes, SMALL, "add", columns={"x": str(n), "y": f"coalesce({n}, id)"})
+    assert got.schema.field("x").type == type_ and got["y"].to_pylist() == [n] * 2
+    ok(lakes.dispatch("dataset.write", SMALL, table="sales.small"))
+    steps = (("lake", {"table": "sales.small"}), ("add", {"columns": {"x": ":v"}}),
+             ("write", {"table": "sales.wide"}))  # fmt: skip
+    ok(lakes.dispatch("pipeline.save", document=chain(*steps, vars={"v": n})))
+    ok(lakes.dispatch("pipeline.run", name="p"))
+    held = lakes.dispatch("dataset.fetch_all", table="sales.wide").value
+    assert held.schema.field("x").type == type_ and held["x"].to_pylist() == [n] * 2
+
+
+@pytest.mark.parametrize("mode", ["append", "merge"])
+@pytest.mark.parametrize("own", ["99999999999999999999", ":v", "18446744073709551615"])
+def test_a_pipeline_with_a_long_constant_goes_on_writing_its_table_of_before(lakes, own, mode):
+    """`coalesce` of a BIGINT and 20 digits made a DECIMAL(20,0) all along, exact."""
+    before = pa.table({"id": [1], "x": pa.array([Decimal(7)], pa.decimal128(20, 0))})
+    ok(lakes.dispatch("dataset.write", before, table="sales.kept"))
+    ok(lakes.dispatch("dataset.write", pa.table({"id": [2], "b": [None]}, SPARSE), table="sales.n"))
+    keys = {"keys": ["id"]} if mode == "merge" else {}
+    made = {"id": "id", "x": f"coalesce(b, {own})"}
+    steps = (("lake", {"table": "sales.n"}), ("map", {"columns": made}),
+             ("write", {"table": "sales.kept", "mode": mode, **keys}))  # fmt: skip
+    ok(
+        lakes.dispatch(
+            "pipeline.save", document=chain(*steps, vars={"v": 10**19} if ":" in own else {})
+        )
+    )
+    ok(lakes.dispatch("pipeline.run", name="p"))
+    held = lakes.dispatch("dataset.fetch_all", table="sales.kept").value.sort_by("id")
+    last = 10**19 if ":" in own else int(own)
+    assert held["x"].to_pylist() == [Decimal(7), Decimal(last)]
+
+
+SPARSE = pa.schema([("id", pa.int64()), ("b", pa.int64())])
 
 
 def test_add_changes_a_column_it_names_where_it_stands(lakes):

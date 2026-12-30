@@ -57,7 +57,6 @@ from toft.core.sql import (
     TEXTS,
     VALUE_NOT_TAKEN,
     WHOLE,
-    WIDE_WHOLE,
     RaisedError,
     Value,
     among,
@@ -67,7 +66,6 @@ from toft.core.sql import (
     ident,
     in_one_type,
     is_number,
-    is_wide,
     item_of,
     json_is_valid,
     json_key_twice,
@@ -82,6 +80,7 @@ from toft.core.sql import (
     loses_digits,
     may_be_not_finite,
     number_value,
+    wide_type,
 )
 
 EXPRESSION_INVALID = "EXPRESSION_INVALID"
@@ -1110,16 +1109,17 @@ class _Compiler:
         return Compiled(text, scalars, lists, tuple(self.lookups), tuple(self.raises))
 
     def sql(self, node: ast.expr) -> str:
+        if _is_number(node):
+            # as Python writes it: DuckDB takes 0.1 as a DECIMAL and 1e-05 as a DOUBLE
+            number = ast.literal_eval(node)
+            wide = wide_type(number)
+            return repr(number) if wide is None else f"CAST({number} AS {wide})"
         if isinstance(node, ast.Constant):
             if node.value is None:
                 return "NULL"
-            # a number as Python writes it: DuckDB takes 0.1 as a DECIMAL and 1e-05 as a DOUBLE
-            text = literal(node.value) if isinstance(node.value, str) else repr(node.value)
-            return f"CAST({text} AS {WIDE_WHOLE})" if is_wide(node.value) else text
+            return literal(node.value) if isinstance(node.value, str) else repr(node.value)
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
             return f"(NOT {self.sql(node.operand)})"
-        if _is_number(node):
-            return "-" + self.sql(node.operand)
         if isinstance(node, ast.BinOp | ast.UnaryOp):
             return _Calculation(self).sql(node)
         if isinstance(node, ast.BoolOp):
@@ -1425,9 +1425,7 @@ class _Compiler:
     def value(self, node: ast.expr, text: str) -> Value:
         """The part `node`, whose SQL is `text`, with its type."""
         if _is_number(node):
-            number = ast.literal_eval(node)
-            made = number_value(text, number)
-            return replace(made, type=WIDE_WHOLE) if is_wide(abs(number)) else made
+            return number_value(text, ast.literal_eval(node))
         if isinstance(node, ast.Constant):
             return Value(text, NO_TYPE if node.value is None else "VARCHAR", given=True)
         column = isinstance(node, ast.Name) and self.expression.variable(node) is None

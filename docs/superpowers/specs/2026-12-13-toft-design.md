@@ -7836,9 +7836,11 @@ recorded run.
     they with the numbers inside lists, structs and maps. A HUGEINT, which DuckDB makes of a UBIGINT
     and a BIGINT, would go to a file as a DOUBLE, so those two are a DECIMAL(20,0). So would a whole
     number past 64 bits, which an expression has written or a variable holds: it is read as a
-    DECIMAL(38,0) *(2026-12-30, ticket 99)*. The pieces are
-    in `toft.core.sql`, and the steps that make one column of two use the same. SQL that a person
-    wrote (a `sql` step or rule, `pl.sql`) stays DuckDB's own.
+    decimal of its own digits *(2026-12-30, ticket 99)*, as `coalesce` always read it, so that a
+    pipeline goes on writing the table it made. One of 38 for each of them was tried: a DECIMAL(20,0)
+    column of before takes none. The pieces are in `toft.core.sql`, and the steps that make one
+    column of two use the same. SQL that a person wrote (a `sql` step or rule, `pl.sql`) stays
+    DuckDB's own.
   - **DuckDB says the type of each part** (`DESCRIBE SELECT`), and only where a digit may be lost
     is the SQL another than before: the rest keeps its text, its type and its speed. A save has no
     DuckDB, so it compiles the text without types. *Rejected:* working out in Python what type
