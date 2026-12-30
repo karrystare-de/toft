@@ -603,13 +603,16 @@ PROSE = ("the reload of the orders table is slow " * 60 + "\n\n") * (LETTERS // 
 
 
 def worked_s(work: Callable[[], object]) -> float:
-    """What this thread worked for it: the best of three, as the computer has others to serve."""
-    took = []
-    for _ in range(3):
-        began = time.thread_time()
-        work()
-        took.append(time.thread_time() - began)
-    return min(took)
+    """What this thread worked for it, as the computer has others to serve."""
+    began = time.thread_time()
+    work()
+    return time.thread_time() - began
+
+
+def takes_less(work: Callable[[], object], bound: Callable[[], float]) -> bool:
+    """Whether one of three tries takes less than `bound` seconds, asked anew for each: a slow
+    moment of the computer can fall into one, and a slow work is slow each time."""
+    return any(worked_s(work) < bound() for _ in range(3))
 
 
 @pytest.mark.parametrize(
@@ -640,7 +643,7 @@ def test_a_text_of_a_million_letters_takes_as_long_as_it_takes_to_read_it(text):
         with_sections(now, gaps_in(now, parts))
         were_there([text], parts, range(len(parts)))
 
-    assert worked_s(ours) < 12 * worked_s(lambda: outline_of(text)) + 1
+    assert takes_less(ours, lambda: 12 * worked_s(lambda: outline_of(text)) + 1)
 
 
 def test_a_section_of_an_old_version_is_found_behind_many_long_ones_without_it():
@@ -653,7 +656,7 @@ def test_a_section_of_an_old_version_is_found_behind_many_long_ones_without_it()
 def test_a_template_with_many_fill_ins_in_a_heading_is_as_quick():
     parts = parts_of("## " + "{{date}} a " * 50 + "z\n", lambda text: text)
     now = Now.of("## " + "a " * 100_000 + "\n")
-    assert worked_s(lambda: gaps_in(now, parts)) < 1
+    assert takes_less(lambda: gaps_in(now, parts), lambda: 1)
     assert len(gaps_in(now, parts)) == 1
 
 
@@ -662,4 +665,4 @@ def test_a_template_of_many_sections_is_as_quick():
     now = Now.of("".join(f"## S {n}\n\nx\n\n" for n in range(0, 3_000, 2)))
     gaps = gaps_in(now, parts)
     assert len(gaps) == 1_500 and len(gaps_in(Now.of(with_sections(now, gaps)), parts)) == 0
-    assert worked_s(lambda: with_sections(now, gaps_in(now, parts))) < 3
+    assert takes_less(lambda: with_sections(now, gaps_in(now, parts)), lambda: 3)
