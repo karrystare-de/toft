@@ -779,7 +779,7 @@ class Dispatcher:
             self.close_released()
         ended: list[ExecutionResult] = []
         try:
-            with one_wait():  # one bound for all that it waits for files that others hold
+            with one_wait(anew=top):  # one bound for all its waits for files that others hold
                 result = self._dispatch(
                     operation,
                     value,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import itertools
 import os
 import shutil
 import subprocess
@@ -29,7 +30,7 @@ from toft.core.paths import (
     write_atomic,
 )
 from toft.dispatch import Dispatcher, NullRunStore
-from toft.testing import act_as_looked_up, held_open
+from toft.testing import act_as_looked_up, ctrl_c_at, held_open
 
 
 @pytest.fixture
@@ -291,6 +292,25 @@ def test_a_wait_that_ended_well_takes_nothing_from_the_next(waited):
         for _ in range(50):
             paths.while_held(looked_at_for(1.0))
     assert waited.now > 49
+
+
+def test_ctrl_c_wherever_it_comes_leaves_no_bound_behind(waited):
+    """Left there, it would be that of all that this notebook does from then on."""
+
+    def never() -> None:
+        raise held_open()
+
+    for step in itertools.count():
+        steps = itertools.count()
+        with ctrl_c_at(lambda s=steps, n=step: next(s) == n) as got, paths.one_wait(0):
+            pass
+        if not got.pressed:
+            break
+        before = waited.now
+        with pytest.raises(PermissionError):
+            paths.while_held(never)
+        assert 1.9 < waited.now - before < 2.1, got.pressed
+    assert step > 3
 
 
 def denied(path, to=None) -> PermissionError:

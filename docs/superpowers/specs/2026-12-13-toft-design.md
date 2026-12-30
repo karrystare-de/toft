@@ -1797,7 +1797,8 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   holds for a blink is waited for wherever toft moves, replaces or deletes
   (`core.paths.when_let_go`), two seconds at most in all of a call (`one_wait`, opened by the
   Dispatcher), so that one that meets a thousand open files still says so at once *(2026-12-29,
-  ticket 99)*. A session's start waits for none, and its end for its own temp scopes alone, two
+  ticket 99)*. Each call from outside begins with its own two seconds, whatever a Ctrl-C left of an
+  earlier one's *(2026-12-30, ticket 99)*. A session's start waits for none, and its end for its own temp scopes alone, two
   seconds in all: each command of a day starts and ends a session, and what an earlier one left
   open would hold up each of them. A catalog is waited for at a start too, since the session can do
   nothing without it, and so is a file that the end of a job writes over. Toft may be ended by force
@@ -10830,7 +10831,9 @@ table, a dry run, and the save. The source is a saved query with a profile, or a
 - **Cancel is there where it ends something, and leaves nothing half changed** *(call)*: a call that
   waits for a program. No change of a runtime has it, a reset nor an install: ended halfway, it would
   leave a broken runtime. The server refuses it, not the page alone. On Windows a project's program
-  runs in a job object from its first moment, so that what it started ends with it.
+  runs in a job object from its first moment, so that what it started ends with it. A Ctrl-C that comes
+  as it starts waits for that moment: one that came between made a program that never ran and never
+  ended *(2026-12-30, ticket 99)*.
 - **A reset of a project** moves the old venv aside and deletes it once the new one is whole. When the
   new one can't be made, without a network say, the old one is put back *(call)*.
 - **Approve secrets** shows a variable's name and its profile's name, and approves the table that it showed

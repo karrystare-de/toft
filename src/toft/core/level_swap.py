@@ -24,7 +24,7 @@ import shutil
 import sys
 import time
 from collections.abc import Collection, Mapping, Sequence
-from contextvars import ContextVar, Token
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from pathlib import Path
@@ -414,7 +414,7 @@ class Restore:
         self._lock = lock
         self._made = made  # the level's folder, when it was gone, and those above it
         self._journal: Journal | None = None
-        self._token: Token[str | None] | None = None
+        self._closed: str | None = None  # the level, once it is closed to every other call
 
     @classmethod
     def begin(cls, root: Path) -> Self:
@@ -477,15 +477,16 @@ class Restore:
                 _settle(self.root)
             remove_folder(self.root / RESTORE / STAGE)
         finally:
-            if self._token is not None:
-                _inside.reset(self._token)
+            if _inside.get() == self._closed:
+                _inside.set(None)
             _let_go(self.root, self._lock, self._made)
 
     def close(self, backup: str, *, secrets: bool = True) -> None:
         """Close the level to every call but this thread's, to restore `backup`; `secrets`: with
         its secrets. Whoever settles this restore tells its owner what is not back by it."""
         self._write(Journal(State.CLOSED, backup, secrets=secrets))
-        self._token = _inside.set(_key(self.root))
+        self._closed = _key(self.root)
+        _inside.set(self._closed)
 
     def keep(self, name: str, files: Mapping[str, bytes]) -> None:
         """Make `replaced/<name>/`, where the level as it is will go, holding `files`."""

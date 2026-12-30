@@ -65,6 +65,7 @@ from typing import IO, Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
+from toft.core.interrupts import unbroken
 from toft.core.paths import WIN_ACCESS_DENIED
 from toft.core.processes import (
     CREATE_BREAKAWAY_FROM_JOB,
@@ -128,9 +129,10 @@ class Together:
         self._job: int | None = None
         self._ended = False
 
+    @unbroken  # `Popen` drops what it made as a press comes, and nobody else knows of that
     def start(self, argv: Sequence[str], **options: Any) -> subprocess.Popen[Any]:
         """Start it, as `subprocess.Popen` does with `options`. One that `end` came for before is
-        ended at once."""
+        ended at once. A Ctrl-C is raised as this returns: the caller ends it then."""
         if sys.platform == "win32":
             options["creationflags"] = options.get("creationflags", 0) | job_objects.SUSPENDED
         process = subprocess.Popen(list(argv), **options)
@@ -142,7 +144,7 @@ class Together:
                     weakref.finalize(self, job_objects.leave, self._job)
                 job_objects.run(handle)
             self._process = process
-        except BaseException:  # Ctrl-C too: it would wait for good
+        except BaseException:  # it would wait for good
             process.kill()
             raise
         if self._ended:
@@ -166,6 +168,12 @@ class Together:
             self._process.kill()
         for one in started:
             end(one)
+
+    def close(self) -> None:
+        """Wait until it is over, and close its pipes. Harmless before it started."""
+        if self._process is not None:
+            with self._process:
+                pass
 
 
 class RuntimeProcess(subprocess.Popen[bytes]):

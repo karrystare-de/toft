@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ctypes
 import gc
+import itertools
 import json
 import os
 import platform
@@ -25,7 +26,9 @@ import pytest
 
 from toft.core import processes
 from toft.core.errors import HandlerError
-from toft.storage import procs
+from toft.core.interrupts import finishes, interruptible
+from toft.storage import procs, projects
+from toft.testing import ctrl_c_at
 
 from ..conftest import started_by
 
@@ -682,3 +685,33 @@ def test_a_program_that_was_to_end_before_it_started_ends():
         assert process.wait(WAIT_S) != 0
     finally:
         process.kill()
+
+
+def test_ctrl_c_wherever_it_comes_leaves_no_program(tmp_path):
+    """On Windows one that is not let run yet waits for good, and holds its own .exe: a press came
+    as `Popen` had made it, and toft had no hold of it."""
+    python = getattr(sys, "_base_executable", sys.executable)  # one process, not a venv's two
+    waits = [python, "-I", "-S", "-c", "print(1, flush=True); import time; time.sleep(600)"]
+    before = set(started_by(os.getpid()))
+    looked_at = {module.__file__ for module in (procs, projects, subprocess)}
+    for step in itertools.count():
+        steps, said = itertools.count(), []
+
+        def at(steps=steps, said=said, step=step) -> bool:
+            code = sys._getframe(3).f_code  # which has some 200 steps for the letters of a command
+            if code.co_filename not in looked_at or code is subprocess.list2cmdline.__code__:
+                return False
+            return next(steps) == step or bool(said and not got.pressed)
+
+        with ctrl_c_at(at, subprocess) as got:
+            finishes(interruptible(projects.spawn))(  # as a call does it
+                waits, cwd=tmp_path, env=dict(os.environ), show=said.append
+            )
+        assert got.stopped, got.pressed
+        until = time.monotonic() + WAIT_S
+        while left_over := set(started_by(os.getpid())) - before:
+            assert time.monotonic() < until, (got.pressed, left_over)
+            time.sleep(0.02)
+        if said:
+            break  # it runs by now, and there are no more steps to its start
+    assert step > 20
