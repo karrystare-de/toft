@@ -98,6 +98,24 @@ def test_a_decimal_of_a_large_scale_or_one_before_the_point_has_its_digits_too()
     assert text("csv", pa.table({"h": hundreds})) in ('"h"\n0\n0\n', '"h"\n000\n000\n')
 
 
+@pytest.mark.parametrize(
+    "type_",
+    [pa.decimal32(9, 8), pa.decimal64(18, 10), pa.decimal256(76, 10), pa.decimal256(71, 7)],
+    ids=str,
+)
+def test_a_decimal_of_another_width_is_written_with_its_digits_too(type_):
+    """pyarrow makes one of 256 bits of a product, and a PostgreSQL column of 72 digits is one."""
+    ones = [Decimal(0), Decimal("1.5"), Decimal(-1).scaleb(-type_.scale), None]
+    table = pa.table({"a": pa.array(ones, type_), "n": range(4)})
+    digits = [None if one is None else f"{one:.{type_.scale}f}" for one in ones]
+    lines = [f"{one or ''},{n}\n" for n, one in enumerate(digits)]
+    assert text("csv", table) == '"a","n"\n' + "".join(lines)
+    read = [json.loads(line, parse_float=str) for line in text("jsonl", table).splitlines()]
+    assert [row["a"] for row in read] == digits
+    found = ElementTree.fromstring(text("xml", table).replace("\n", "")).iter("a")
+    assert [one.text for one in found] == digits
+
+
 def test_rows_with_such_a_decimal_are_written_as_all_others_are():
     """Toft writes their lines itself, and pyarrow all others: not a letter may differ."""
     moment = dt.datetime(2026, 12, 29, 7, 5, 1, 230000)
@@ -297,6 +315,8 @@ RUNS = pa.RunEndEncodedArray.from_arrays([2], ["a"])
         ("csv", pa.array([{"x": 1}])),
         ("csv", pa.array([[("k", 1)]], pa.map_(pa.string(), pa.int64()))),
         ("csv", INTERVAL),
+        ("csv", pa.array([dt.timedelta(1)])),
+        ("csv", pa.array([dt.timedelta(1)]).dictionary_encode()),
         ("parquet", UNION),
         ("parquet", pa.nulls(1, pa.decimal128(5, -2))),
         ("parquet", pa.nulls(1, pa.decimal128(2, 5))),
@@ -341,6 +361,19 @@ def test_bytes_are_not_text(fmt, type_):
     e = refused(lambda: row_format(fmt).refuse_columns(schema))
     assert e.code == "TYPE_NOT_WRITABLE" and f"`b` ({type_})" in e.message
     assert "`id`" not in e.message and "Parquet" in e.hint
+
+
+@pytest.mark.parametrize("fmt", TEXT_FORMATS)
+@pytest.mark.parametrize("unit", ["s", "ms", "us", "ns"])
+def test_a_duration_is_refused_with_what_to_make_of_it(fmt, unit):
+    """A CSV had 5400000000 for an hour and a half, or 5400, as its unit was."""
+    schema = pa.schema([("id", pa.int64()), ("took", pa.duration(unit))])
+    e = refused(lambda: row_format(fmt).refuse_columns(schema))
+    assert e.code == "TYPE_NOT_WRITABLE" and f"`took` (duration[{unit}])" in e.message
+    assert "seconds" in e.hint and "Parquet" in e.hint and "`id`" not in e.message
+    both = schema.append(pa.field("raw", pa.binary()))
+    e = refused(lambda: row_format(fmt).refuse_columns(both))
+    assert "`took`" in e.message and "`raw`" in e.message
 
 
 def test_bytes_inside_a_json_list_are_refused_too():

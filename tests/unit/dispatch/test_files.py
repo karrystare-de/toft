@@ -147,6 +147,9 @@ def test_a_name_in_its_format_or_in_none_is_not_refused(to_name, fmt):
         ("{date}.b.CSV", "parquet", "Name it {date}.b.parquet, or pass format='csv'"),
         ("a.xml", "csv", "Name it a.csv: the formats to write here are parquet or csv."),
         ("a.sql", "csv", "Name it a.csv: the formats to write here are parquet or csv."),
+        # Excel's old kind, which toft neither reads nor writes: Excel goes by the name
+        ("a.xls", "csv", "Name it a.csv: the formats to write here are parquet or csv."),
+        ("{date}.XLS", "parquet", "Name it {date}.parquet: the formats to write here are"),
     ],
 )
 def test_a_name_in_another_format_is_invalid_params_and_says_each_way_out(to_name, fmt, hint):
@@ -171,6 +174,13 @@ def test_the_name_it_gives_ends_in_the_format(to_name, fmt, right):
     e = refused(lambda: refuse_other_format(to_name, fmt, writes=writes, cli=False))
     said = to_name.rpartition(".")[2]
     assert e.hint == f"Name it {right}, or pass format={said!r}."  # and no flag without a CLI
+
+
+def test_a_workbook_is_not_named_as_one_of_the_old_kind():
+    writes = ("parquet", "csv", "xlsx")
+    e = refused(lambda: refuse_other_format("a.xls", "xlsx", writes=writes, cli=False))
+    assert e.code == "INVALID_PARAMS" and "a xls file" in e.message
+    assert e.hint.startswith("Name it a.xlsx: ")
 
 
 def test_an_option_block_for_another_format_is_invalid_params():

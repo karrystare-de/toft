@@ -171,11 +171,14 @@ def has_exponent(column: pa.Array) -> bool:
     import pyarrow.compute as pc
 
     type_ = column.type
-    if 0 <= type_.scale <= 6:
+    precision, scale = type_.precision, type_.scale
+    if 0 <= scale <= 6:
         return False
-    if type_.scale < 0:
+    if scale < 0 or precision <= scale - 6:  # or none is as much as 0.000001
         return column.null_count < len(column)
-    least = pa.scalar(Decimal("0.000001"), pa.decimal256(type_.precision + 6, type_.scale))
+    if type_.bit_width < 128:  # Arrow does no arithmetic with these
+        column = column.cast(pa.decimal128(precision, scale))
+    least = pa.scalar(Decimal(1).scaleb(-6), column.type)
     return bool(pc.any(pc.less(pc.abs(column), least)).as_py())
 
 

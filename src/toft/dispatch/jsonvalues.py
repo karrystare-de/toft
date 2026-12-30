@@ -6,7 +6,7 @@ pyarrow alone changes some values without a word: a fraction becomes a whole num
 its letters; a key a struct's type has not is left out. So every value is made what its type
 holds before pyarrow sees it, and one that would change is `Unfit`. Two changes are what the
 type itself means: a `double` or `float` column holds the nearest one to each number, and a
-text column a number's or a nested value's text.
+text column a number's or a nested value's text (`json_text`).
 """
 
 from __future__ import annotations
@@ -16,6 +16,8 @@ import math
 from collections.abc import Callable, Sequence
 from decimal import Decimal, Inexact, InvalidOperation, localcontext
 from typing import TYPE_CHECKING, Any
+
+from toft.core.arrow import decimal_text
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -117,9 +119,37 @@ def _same(value: Any) -> Any:
 def _text(value: Any) -> str:
     if isinstance(value, str):
         return value
-    if isinstance(value, Decimal | int) and not isinstance(value, bool):
+    if isinstance(value, Decimal):
+        return _number(value)
+    if isinstance(value, int) and not isinstance(value, bool):
         return str(value)
-    return json.dumps(value, ensure_ascii=False, default=str)
+    return json_text(value)
+
+
+def _number(value: Decimal) -> str:
+    """A number as a document writes it, with each of its digits: `0.0000000`, where `str` says
+    `0E-7`. Nobody writes out 1E+400."""
+    text = str(value)
+    return decimal_text(value) if "E-" in text else text
+
+
+# Half a character, which no text has here (`JsonRows.loads`)
+MARK = "\ud800"
+
+
+def json_text(value: Any) -> str:
+    """The JSON of a value, each fraction in it a number with its digits. Python writes a number of
+    a `float` alone, which has 17 of them: so a fraction is written as a text between two marks, and
+    then taken out of its quotes."""
+    return _written(value).replace(f'"{MARK}', "").replace(f'{MARK}"', "")
+
+
+def _marked(number: Decimal) -> str:
+    text = str(number)  # as `_number`, without a call: there may be millions
+    return MARK + (decimal_text(number) if "E-" in text else text) + MARK
+
+
+_written = json.JSONEncoder(ensure_ascii=False, default=_marked).encode
 
 
 def _whole(value: Any) -> Any:

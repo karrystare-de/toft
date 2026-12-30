@@ -226,7 +226,11 @@ class Write(DatasetHandler):
         refs.require_lake(found)
         delta = delta_engine()
         override = _allowed_level(p, found)
-        with _telling_what_was_committed(found, request), self._rows(request) as data:
+        with (
+            _telling_what_was_committed(found, request),
+            _telling_the_way_out(request.caller),
+            self._rows(request) as data,
+        ):
             _validate_columns(ref, data)
             there = refs.is_there(found)
             with _held(found, request) as stamp:
@@ -540,6 +544,17 @@ def _telling_what_was_committed(found: refs.Located, request: Request) -> Iterat
                 )
                 said = f"version {version} of {found.ref.name} was committed before {by}"
                 print(said, file=sys.stderr, flush=True)
+        raise
+
+
+@contextlib.contextmanager
+def _telling_the_way_out(caller: str | None) -> Iterator[None]:
+    """A day or a moment that a lake table can't hold is refused with what the module that gave the
+    rows can do about it."""
+    try:
+        yield
+    except HandlerError as exc:
+        delta_engine().say_the_way_out(exc, caller)
         raise
 
 

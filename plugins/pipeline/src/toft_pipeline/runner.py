@@ -153,6 +153,9 @@ class _Run:
         self.cap, self.dry_run = run.asked.cap, run.asked.dry_run
         self.outputs: dict[str, _Output] = {}  # by what later steps call them (`Runnable.output`)
         self.sliced: dict[str, _Output] = {}  # the slices that are variables, by their names
+        # each lake table's version that was read, with the step that first did; none once it is
+        # written
+        self.seen: dict[str, tuple[str, Mapping[str, Any]]] = {}
         self.lines: list[report.StepLine] = []
         self.writes: list[report.Write] = []
         self.samples: dict[str, list[dict[str, Any]]] = {}
@@ -305,6 +308,8 @@ class _Run:
             self.errors.append(error)
         if ran.wrote is not None:
             self.writes.append(ran.wrote)
+            if not self.dry_run:
+                self.seen.pop(ran.wrote.table, None)
 
     # -- a step --------------------------------------------------------------------------------
 
@@ -331,6 +336,8 @@ class _Run:
         if error is None and call.params["max_rows"] is None and report.is_cut(res):
             error = report.source_truncated()  # no part of a source is written as if it were all
         if error is not None:
+            if ready.version is not None:
+                error = report.version_gone(error, str(ready.read_table), ready.version)
             return _Ran(error=error)
         count = int(res.metrics["rows"])
         # nothing says whether a source had more than it was asked for
@@ -341,7 +348,20 @@ class _Run:
         rows = StepFile(file, strictest(res.classification), ready.name)
         columns = self.db.show(ready.id, file)
         output = _Output(rows, columns, count, self.cap if cut else None)
-        return _Ran(output, count, read=report.read_from(res.report))
+        read = report.read_from(res.report)
+        if read is not None and ready.names_no_version:
+            self._compare(ready, read)
+        return _Ran(output, count, read=read)
+
+    def _compare(self, ready: Runnable, read: Mapping[str, Any]) -> None:
+        """Say so when a step before this one read another version of its table. The run chooses
+        one for all of them, but it can't for those after a write of its own, nor for a table that
+        was dropped and made anew."""
+        table = read["table"]
+        name, earlier = self.seen.setdefault(table, (ready.name, read))
+        if earlier["version_id"] != read["version_id"]:
+            told = report.two_versions(table, read["version"], earlier["version"], name)
+            self.warnings.append(report.of_step(told, ready.name, None))
 
     def _select(self, ready: Runnable, inputs: Sequence[_Output]) -> _Ran:
         """An SQL step: its SELECT over its inputs' files, into its own. Its rows are as strict

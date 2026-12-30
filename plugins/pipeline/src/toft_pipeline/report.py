@@ -154,6 +154,35 @@ def read_from(report: Mapping[str, Any]) -> dict[str, Any] | None:
     return {name: report.get(name) for name in ("table", "version", "version_id")}
 
 
+def version_gone(error: Issue, table: str, version: int) -> Issue:
+    """The error of a step that can't read the version of `table` that the run chose, for the owner
+    who named none."""
+    if error.code not in ("TABLE_VERSION_NOT_FOUND", "TABLE_UNREADABLE"):
+        return error
+    hint = (
+        f"The run reads version {version} of {table} in each step that reads the table: the newest "
+        "as it began. That one is gone since, so run the pipeline again: the new run takes the "
+        "newest there is then."
+    )
+    if error.hint:
+        hint += f" If that fails too: {error.hint}"
+    return dataclasses.replace(error, hint=hint)
+
+
+def two_versions(table: str, version: int, earlier: int, step: str) -> Issue:
+    """The warning of a step that read another version of `table` than the `step` before it, with
+    no write of the run between the two. One of the same number is another table's: it was dropped
+    and made anew."""
+    did = "wrote to the table" if version != earlier else "dropped the table and made it anew"
+    return Issue(
+        "TWO_VERSIONS_READ",
+        f"it read version {version} of {table}, and {step} read version {earlier}: somebody else "
+        f"{did} between the two",
+        "Their rows may not fit together. Run the pipeline again, or read the table in one step "
+        "and give its rows to both (`inputs`).",
+    )
+
+
 @dataclass(frozen=True)
 class Write:
     """A write that is committed (in a dry run, that would be)."""

@@ -12,6 +12,7 @@ view is made. The connection is closed on every path.
 
 from __future__ import annotations
 
+import functools
 import re
 from collections.abc import Container, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
@@ -79,6 +80,24 @@ def duckdb(needed: Needed = FOR_QUALITY) -> Any:
     return duckdb
 
 
+def short(name: str) -> str:
+    """`name` in SQL, with no quotes where DuckDB takes it without: SQL with none in it goes into a
+    command in any shell."""
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) and name.lower() not in _reserved():
+        return name
+    return ident(name)
+
+
+@functools.cache
+def _reserved() -> frozenset[str]:
+    with closing(duckdb().connect()) as con:
+        words = con.execute(
+            "SELECT keyword_name FROM duckdb_keywords() "
+            "WHERE keyword_category IN ('reserved', 'type_function')"
+        ).fetchall()
+    return frozenset(word for (word,) in words)
+
+
 class Lake(Connection, Protocol):
     """A DuckDB connection, as the engine uses it: a rule's queries, and the views it
     registers a lake table's Arrow dataset as."""
@@ -113,23 +132,35 @@ def _register(con: Lake, found: Located, name: str) -> tables.Whole:
     return read
 
 
+_COLUMNS_A_LOOK = 100  # that many expressions take as long as a look into one file
+
+
 def _rows_of(con: Lake, found: Located, files: str) -> tuple[tables.Whole, str]:
     """The table at its version, its data files registered as `files`, and the SELECT of its rows.
 
     DuckDB hands a filter on to Arrow, which passes over what a file says it has not. deltalake
     writes a merge's files with Arrow's view types, though the table's column is plain text, and
     Arrow (26) can't compare the two: the whole scan fails. So a column with texts or bytes in it
-    is read by an expression, which DuckDB filters itself. The others are handed on as ever."""
+    that a file has so is read by an expression, which DuckDB filters itself. The others are
+    handed on as ever.
+
+    One expression costs next to nothing, some thousands cost a `SELECT *` seconds. A look into a
+    file costs what a hundred of them do, so a wide table of few files is looked into for the
+    columns that need one; of any other table each column of texts is read by one."""
     read = tables.open_whole(found)
     given = tables.to_filter(read)
     con.register(files, given)
-    own = [
-        f"coalesce({ident(field.name)}, NULL) AS {ident(field.name)}"
-        for field in given.schema
-        if holds(field.type, _text)
-    ]
-    changed = f" REPLACE ({', '.join(own)})" if own else ""
-    return read, f"SELECT *{changed} FROM {ident(files)}"
+    texts = {field.name for field in given.schema if holds(field.type, _text)}
+    if len(given.files) * _COLUMNS_A_LOOK <= len(texts):
+        texts &= tables.typed_otherwise(given)
+    if not texts:
+        return read, f"SELECT * FROM {ident(files)}"
+    # each column by its name: DuckDB's time for `* REPLACE (...)` grows with the square of its list
+    columns = ", ".join(
+        f"coalesce({ident(name)}, NULL) AS {ident(name)}" if name in texts else ident(name)
+        for name in given.schema.names
+    )
+    return read, f"SELECT {columns} FROM {ident(files)}"
 
 
 def _text(type_: pa.DataType) -> bool:
@@ -175,13 +206,42 @@ def stats(found: Located, *, spill: ScopedPath) -> tuple[Version, list[dict[str,
         version = Version(read.version, tables.version_id(read))
         with _blaming(read):
             try:
-                cursor = con.execute(f"SUMMARIZE SELECT * FROM {ident(DATA)}")
-                names = [d[0] for d in cursor.description]
-                summary = [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+                summary = _summary(db, con)
                 nulls = _null_counts(con, [c["column_name"] for c in summary])
             except (db.Error, pa.ArrowException, OSError) as exc:
                 raise sql_error(exc, "") from None
         return version, core_rules.json_safe([_column(c, nulls) for c in summary])
+
+
+def _summary(db: Any, con: Connection) -> list[dict[str, Any]]:
+    """SUMMARIZE's rows. It takes the average of a date in nanoseconds, which end in 2262 and begin
+    in 1677, and fails for the usual open end, 9999-12-31: then each date is summarized as the
+    moment it begins, and said as a date again."""
+
+    def summarized(rows: str) -> list[dict[str, Any]]:
+        cursor = con.execute(f"SUMMARIZE {rows}")
+        names = [d[0] for d in cursor.description]
+        return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+
+    every = f"SELECT * FROM {ident(DATA)}"
+    try:
+        return summarized(every)
+    except db.ConversionException:
+        kinds = con.execute(f"DESCRIBE {every}").fetchall()
+        dates = {name for name, kind, *_ in kinds if kind == "DATE"}
+        if not dates:
+            raise
+    moments = ", ".join(f"{ident(d)}::TIMESTAMP AS {ident(d)}" for d in sorted(dates))
+    found = summarized(f"SELECT * REPLACE ({moments}) FROM {ident(DATA)}")
+    for column in found:
+        if column["column_name"] in dates:
+            days = {k: _TIME.sub("", column[k]) for k in _OF_DATES if column[k] is not None}
+            column |= {"column_type": "DATE", **days}
+    return found
+
+
+_TIME = re.compile(r" [0-9:.]+$")  # the time of a moment's text
+_OF_DATES = ("min", "max", "q25", "q50", "q75")  # what SUMMARIZE says of a date as a date
 
 
 def _null_counts(con: Connection, columns: Sequence[str]) -> dict[str, int]:

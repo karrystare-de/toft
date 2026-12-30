@@ -538,6 +538,7 @@ class Trash(StorageHandler):
         if whole.artifact_type is None:
             return Outcome(report=report, warnings=tuple(warnings))
         warnings += registration.trashed(self.context, whole)
+        moves.followed(self.tenant, moves.What.TRASH, whole.id)
         return Outcome(report=report, warnings=tuple(warnings), artifacts=(whole.id,))
 
 
@@ -559,6 +560,7 @@ class Restore(StorageHandler):
         done = Outcome(report=report)
         if row is not None and row.artifact_type is not None:
             warnings = registration.restored(self.context, row)
+            moves.followed(self.tenant, moves.What.RESTORE, row.id)
             done = Outcome(report=report, warnings=warnings, artifacts=(row.id,))
         moves.tidy(self.tenant, report["trash_id"])  # last: it may wait, and toft be ended then
         before = names.get(report["trash_id"], "")

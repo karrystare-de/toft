@@ -74,7 +74,8 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
   '{"records": "data.items"}'` reads the list at `data.items` as a table
   (`s.httpapi.fetch_all(profile="crm", path="orders", params={"since": "2026-01-01"},
   json={"records": "data.items"})` in a notebook). Records are flattened as files reads a JSON file: `customer.name` for a nested key,
-  a list as JSON text, exact numbers; `json={"types": {...}}` sets a column's type. `fetch-one`
+  a list as JSON text, exact numbers (in such a text too, where a fraction was a text itself up to
+  2026-12-30: the files README says what that changes); `json={"types": {...}}` sets a column's type. `fetch-one`
   gives the first row, `fetch-many --size 1000` a cursor, and `--to sales.orders` writes every
   row to a lake table, with the profile's classification. The types come from the first
   `sample_rows` records, or from the first page for a cursor. A later value they cannot hold

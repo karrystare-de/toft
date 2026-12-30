@@ -252,6 +252,80 @@ def test_whole_numbers_that_a_float_would_round_are_text_beside_fractions(s, loc
     )
 
 
+NOT_UTF8 = {
+    "a text and bytes": ["hunter2", b"\xff\xfe"],
+    "a number and bytes": [1, b"\xff\xfe"],
+    "a text of another encoding": ["cast(x'61e9' as text)"],
+}
+
+
+def of_no_utf8(app_db: Path, held: str, name: str = "v") -> None:
+    """A table `b` whose second column, `name`, holds that."""
+    q = '"' + name.replace('"', '""') + '"'
+    with sqlite3.connect(app_db) as conn:
+        conn.execute(f"CREATE TABLE b (id INTEGER PRIMARY KEY, {q})")
+        for one in NOT_UTF8[held]:
+            made = str(one).startswith("cast(")
+            sql = f"INSERT INTO b ({q}) VALUES ({one if made else '?'})"
+            conn.execute(sql, () if made else (one,))
+    conn.close()
+
+
+@pytest.mark.parametrize("name", ["v", "order", "Größe", "x" * 250])
+@pytest.mark.parametrize("held", NOT_UTF8)
+def test_a_column_that_is_no_utf_8_is_named_with_ways_that_read_it(s, local, app_db, held, name):
+    """Python's own words have the value, and a part of such a name: they stay out."""
+    of_no_utf8(app_db, held, name)
+    fetch = {"profile": local, "sql": "SELECT * FROM b ORDER BY id"}
+    error = failed(s.dispatch("db.fetch_all", **fetch), "COLUMN_NOT_UTF8")
+    assert f"column 2 of the query, `{name}`, holds" in error.message
+    assert error.category is ErrorCategory.INVALID_INPUT
+    assert not any(part in str(error) for part in ("hunter2", "xff", "xe9", "\ufffd", "61"))
+    ways = re.findall(r'(?:CAST|hex)\(".*?\)', error.hint)
+    assert len(ways) == 2
+    for way in ways:
+        read = ok(s.dispatch("db.fetch_all", profile=local, sql=f"SELECT {way} AS w FROM b"))
+        assert read.value.num_rows == len(NOT_UTF8[held]) and not read.warnings
+    with pytest.raises(HandlerError) as e:
+        list(s.db.fetch_many(size=10, **fetch))
+    assert e.value.code == "COLUMN_NOT_UTF8"
+
+
+def test_bytes_that_are_meant_as_bytes_are_not_the_column_that_is_named(s, local, app_db):
+    """A BLOB beside the text, with bytes that are no UTF-8 either: it reads as it is."""
+    with sqlite3.connect(app_db) as conn:
+        conn.execute("CREATE TABLE b (raw BLOB, v TEXT)")
+        conn.execute("INSERT INTO b VALUES (x'fffe', cast(x'61e9' as text))")
+    conn.close()
+    error = failed(s.dispatch("db.fetch_all", profile=local, sql="SELECT * FROM b"),
+                   "COLUMN_NOT_UTF8")  # fmt: skip
+    assert "column 2 of the query, `v`, holds" in error.message and "raw" not in str(error)
+    read = ok(s.dispatch("db.fetch_all", profile=local, sql="SELECT raw FROM b"))
+    assert read.value["raw"].to_pylist() == [b"\xff\xfe"]
+
+
+def test_a_column_whose_name_may_hold_a_value_is_told_by_its_place(s, local, app_db):
+    """One with no name of its own is called by its whole text."""
+    of_no_utf8(app_db, "a text of another encoding")
+    sql = "SELECT id, 'hunter2' || v FROM b"
+    error = failed(s.dispatch("db.fetch_all", profile=local, sql=sql), "COLUMN_NOT_UTF8")
+    assert "column 2 of the query holds" in error.message
+    assert "hunter2" not in str(error) and "hex(that column)" in error.hint
+
+
+@pytest.mark.parametrize("far", [2**63, -(2**63) - 1, 10**30])
+def test_a_whole_number_that_sqlite_has_not_is_refused_as_a_bind(s, local, app_db, far):
+    given = {"profile": local, "sql": "SELECT :a AS a, :far AS far"}
+    error = failed(
+        s.dispatch("db.fetch_all", binds={"a": 1, "far": far}, **given), "VALUE_DOES_NOT_FIT"
+    )
+    assert "`far`" in error.message and str(far) not in str(error) and "64 bits" in error.message
+    edge = {"a": 2**63 - 1, "far": -(2**63)}
+    assert ok(s.dispatch("db.fetch_all", binds=edge, **given)).value.to_pylist() == [edge]
+    as_text = ok(s.dispatch("db.fetch_all", binds={"a": 1, "far": str(far)}, **given))
+    assert as_text.value.column("far").to_pylist() == [str(far)]
+
+
 def test_a_large_fraction_beside_whole_numbers_stays_a_number(s, local, app_db):
     sql = "SELECT 1 AS v UNION ALL SELECT 1e300 UNION ALL SELECT -2.5e20"
     res = ok(s.dispatch("db.fetch_all", profile=local, sql=sql))

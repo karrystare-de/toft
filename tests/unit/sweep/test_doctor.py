@@ -611,6 +611,7 @@ NOT_TYPED = {
         **dict.fromkeys(("BAD_TABLE_NAME", "LAKE_UNREADABLE", "STRAY_ENTRY"), (BY_HAND, DATASET)),
         "LOCKS_BLOCKED": (BY_HAND, "plugins/dataset/tests/test_table_locks.py"),
         **dict.fromkeys(("BAD_TABLE", "INSPECT_FAILED", "INSPECT_SKIPPED"), (DEEP, DATASET)),
+        "DAY_OUT_OF_RANGE": (DEEP, "plugins/dataset/tests/test_far_days.py"),
         **dict.fromkeys(("PATH_OUTSIDE_SCOPE", "PATH_TOO_LONG", "RUNTIME_NOT_BUILT",
                          "SPAWN_FAILED", "TABLE_IS_LINK"), (NO_FINDING, None)),
         "TABLES_NOT_OPENED": (NOTE, DATASET),

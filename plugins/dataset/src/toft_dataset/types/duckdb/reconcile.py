@@ -12,7 +12,8 @@ reduced to canonical text per column before comparing:
 Steps: row counts; duplicate keys per side (reported, then left out); key coverage (only
 left, only right, both); row hashes; a mismatch row per differing column; and optional
 groups (`group_by` + `measures`) summed exactly as `DECIMAL(38, s)` and compared at
-tolerance 0. `exclude` skips columns that differ by design.
+tolerance 0. A column that only one side has can't be compared, so it is a difference by itself.
+`exclude` skips columns that differ by design, those of one side too.
 
 The report carries values, capped at `sample` rows per list; the counts are exact. The
 temp tables have `__toft_` names, the views `__left` and `__right`, so no table or column
@@ -67,11 +68,14 @@ class Summary:
     group_differences: int
     float_columns: str | None  # compared within the tolerance, by name
     excluded_columns: str | None
+    # those that one table has and the other has not, but for the excluded ones
+    only_left_columns: tuple[str, ...]
+    only_right_columns: tuple[str, ...]
 
     @property
     def differs(self) -> bool:
-        """Whether anything differs: a value, a key one side lacks, a group's sum or a
-        duplicate key."""
+        """Whether anything differs: a value, a key or a column one side lacks, a group's sum
+        or a duplicate key."""
         return any(
             (
                 self.mismatched_values,
@@ -80,6 +84,8 @@ class Summary:
                 self.group_differences,
                 self.left_duplicate_keys,
                 self.right_duplicate_keys,
+                self.only_left_columns,
+                self.only_right_columns,
             )
         )
 
@@ -105,6 +111,7 @@ class Plan:
     scales: dict[str, int]  # numeric columns: the wider scale of the two sides
     skip: set[str]
     shared: list[str]  # the columns both tables have
+    either: list[str]  # those of any of the two
 
 
 def compare(
@@ -192,6 +199,7 @@ def _plan(
         scales,
         skip,
         shared,
+        [*lt, *(c for c in rt if c not in lt)],
     )
 
 
@@ -247,7 +255,9 @@ def _compare(
         mismatched_values=mismatched,
         group_differences=group_differences,
         float_columns=", ".join(plan.floats) or None,
-        excluded_columns=", ".join(sorted(plan.skip & set(plan.shared))) or None,
+        excluded_columns=", ".join(sorted(plan.skip & set(plan.either))) or None,
+        only_left_columns=_only_in(lt, rt, plan),
+        only_right_columns=_only_in(rt, lt, plan),
     )
     named = {
         side: [_key_of(k, plan.keys) for k in keys]
@@ -256,21 +266,25 @@ def _compare(
     return Comparison(summary, named, mismatches, groups, _unknown_excludes(exclude, plan))
 
 
+def _only_in(own: Columns, other: Columns, plan: Plan) -> tuple[str, ...]:
+    """The columns that the other side has not, as their table names them."""
+    return tuple(own[c].name for c in own if c not in other and c not in plan.skip)
+
+
 def _unknown_excludes(exclude: Sequence[str], plan: Plan) -> list[Issue]:
-    """A warning for the `exclude` names that are not columns of both tables: they are
-    ignored (the safe reading: nothing is skipped by mistake), but a typo should show."""
-    shared = [*plan.shared]
-    missing = [c for c in dict.fromkeys(exclude) if c.lower() not in shared]
+    """A warning for the `exclude` names that are columns of neither table: they are ignored
+    (the safe reading: nothing is skipped by mistake), but a typo should show."""
+    missing = [c for c in dict.fromkeys(exclude) if c.lower() not in plan.either]
     if not missing:
         return []
-    did = _near([c.lower() for c in missing], shared)
+    did = _near([c.lower() for c in missing], plan.either)
     return [
         Issue(
             "EXCLUDE_NOT_FOUND",
-            f"exclude names columns that are not in both tables, so they are ignored: "
+            f"exclude names columns that are in neither table, so they are ignored: "
             f"{', '.join(missing)}",
-            f"{did}The columns both tables have: {', '.join(shared[:_LISTED])}"
-            f"{', ...' if len(shared) > _LISTED else ''}.",
+            f"{did}The columns of the two: {', '.join(plan.either[:_LISTED])}"
+            f"{', ...' if len(plan.either) > _LISTED else ''}.",
         )
     ]
 

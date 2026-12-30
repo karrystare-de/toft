@@ -17,7 +17,7 @@ import errno
 import hashlib
 import os
 import stat
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 from typing import Any, Literal
@@ -56,6 +56,7 @@ from toft.storage.temp_moves import Moves
 type Action = Literal["written", "overwritten", "skipped"]
 # what each rule but `fail` does with a file that is there
 ON_EXISTING: dict[str, Action] = {"skip": "skipped", "overwrite": "overwritten"}
+NAMED = 10  # of many files that stay as they are, the first
 # what a dry run says a write would do
 WOULD: dict[str, str] = {
     "written": "would_write",
@@ -225,15 +226,69 @@ def write_action(path: ScopedPath, if_exists: IfExists, *, one_of_many: bool = F
     """What a write to `path` does with `if_exists`, as the write and its dry run decide it:
     NOT_A_FOLDER when a folder of the path is a file; FILE_EXISTS for what is `in_the_way`,
     and for a file with `fail` (on a volume that ignores case, a name differing only in case
-    exists, as the volume says); a file is `skipped` with `skip` and `overwritten` with
-    `overwrite`."""
+    exists, as the volume says); a file that is there is `on_existing`'s."""
     refuse_file_on_the_way(path)
     kind = in_the_way(path)
     if kind is None and not path.exists():
         return "written"
     if kind is not None or if_exists == "fail":
         raise exists_error(path, kind, one_of_many=one_of_many)
+    try:
+        found = os.lstat(path.os_path_itself())
+    except FileNotFoundError:  # it went a moment ago
+        return "written"
+    return on_existing(path, found, if_exists, one_of_many=one_of_many)
+
+
+def on_existing(
+    path: ScopedPath, found: os.stat_result, if_exists: IfExists, *, one_of_many: bool = False
+) -> Action:
+    """What a write does with a file that is `found` at `path`: `skipped` with `skip`, and
+    `overwritten` with `overwrite`; FILE_READ_ONLY for one that is `kept_by_its_mark`."""
+    if if_exists == "overwrite" and kept_by_its_mark(found):
+        raise read_only_error([path], one_of_many=one_of_many)
     return ON_EXISTING[if_exists]
+
+
+def kept_by_its_mark(found: os.stat_result) -> bool:
+    """Whether the file is marked read-only on Windows, which replaces none, and says of it what it
+    says of one that a program holds. The mark is all a person has there to say "not this one", and
+    what is replaced goes to no trash. Elsewhere it is about what the file holds, and a rename puts
+    another file there."""
+    return os.name == "nt" and not found.st_mode & stat.S_IWRITE
+
+
+def is_kept_by_its_mark(path: ScopedPath) -> bool:
+    """Whether a file is at `path` that is `kept_by_its_mark`."""
+    try:
+        return kept_by_its_mark(os.lstat(path.os_path_itself()))
+    except FileNotFoundError:
+        return False
+
+
+def read_only_error(paths: Sequence[ScopedPath], *, one_of_many: bool = False) -> HandlerError:
+    """FILE_READ_ONLY for the files of a scope that are `kept_by_its_mark`: it names the first ten,
+    with one command that takes the mark from them all."""
+    path = paths[0]
+    if len(paths) > 1:
+        folder = os.path.commonpath([p.os_path_itself() for p in paths])
+        what = f"{len(paths)} files in scope {path.scope!r} are read-only, and stay as they are: "
+        what += ", ".join(p.relative for p in paths[:NAMED])
+        what += f" and {len(paths) - NAMED} more" if len(paths) > NAMED else ""
+        hint = (
+            f'Take that mark away, if they may be replaced: attrib -r "{folder}\\*" /s takes it '
+            "from every file in that folder and below it. Or pass --if-exists skip "
+            "(if_exists='skip') to keep each file that is there."
+        )
+    else:
+        names = [] if one_of_many else free_beside(path)
+        rename = f", or give it a free name: {', '.join(names)}" if names else ""
+        what = f"{path.relative} in scope {path.scope!r} is read-only, and stays as it is"
+        hint = (
+            "Take that mark away, if it may be replaced: attrib -r "
+            f'"{path.os_path_itself()}"{rename}.'
+        )
+    return HandlerError(ErrorCategory.PERMISSION, "FILE_READ_ONLY", what, hint)
 
 
 def free_beside(path: ScopedPath, n: int = 3) -> list[str]:

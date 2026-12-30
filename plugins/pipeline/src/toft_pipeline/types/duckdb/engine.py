@@ -40,6 +40,7 @@ from toft.core.sql import (
     sandboxed,
     single_select,
     sql_error,
+    wide_type,
 )
 from toft_pipeline._common import views
 from toft_pipeline.ops import Check
@@ -164,7 +165,7 @@ class StepFiles:
         target = (self._folder / file).os_path_to_write()
         lists = {name: self._lists[name] for name in query.lists}
         bound = {name: values[name] for name in query.values}
-        query = self._typed(query)
+        query = self._typed(query, bound)
 
         def copied(con: Stoppable[Any]) -> int:
             made = with_lists(con, query, lists, bound)
@@ -176,9 +177,12 @@ class StepFiles:
 
         return self._over(inputs, copied, [target, *lists.values()], tables)
 
-    def _typed(self, query: Compiled) -> Compiled:
-        """`query` with what a slice cut read as its column's type."""
-        types = {name: self._types[name] for name in query.scalars if name in self._types}
+    def _typed(self, query: Compiled, bound: Mapping[str, Any]) -> Compiled:
+        """`query` with what a slice cut read as its column's type, and a whole number past 64 bits
+        as one that a file keeps every digit of."""
+        wide = {name: wide_type(bound.get(name)) for name in query.scalars}
+        types = {name: type_ for name, type_ in wide.items() if type_}
+        types |= {name: self._types[name] for name in query.scalars if name in self._types}
         return dataclasses.replace(query, sql=typed(query.sql, types))
 
     def type_of(self, step: str, values: Mapping[str, Any]) -> TypeOf:
@@ -186,9 +190,11 @@ class StepFiles:
         and lookups it names as `make` binds them."""
 
         def asked(part: Compiled) -> str:
+            source, lists = self._source(step), {name: self._lists[name] for name in part.lists}
             bound = {name: values[name] for name in part.values}
-            bound |= {name: str(self._lists[name]) for name in part.lists}
-            return type_of(self._con, self._typed(part), _read(self._source(step)), bound)
+            bound |= {name: str(file) for name, file in lists.items()}
+            files = [source, *lists.values()]
+            return type_of(self._con, self._typed(part, bound), _read(source), bound, files)
 
         return asked
 
@@ -351,10 +357,17 @@ def with_lists(
     return dataclasses.replace(query, sql=sql, lists=())
 
 
-def type_of(con: Stoppable[Any], part: Compiled, rows: str, bound: Mapping[str, Any] = {}) -> str:
-    """The DuckDB type of `part`, a part of an expression over `rows`, a table as SQL has it."""
+def type_of(
+    con: Stoppable[Any],
+    part: Compiled,
+    rows: str,
+    bound: Mapping[str, Any] = {},
+    files: Sequence[Path] = (),
+) -> str:
+    """The DuckDB type of `part`, a part of an expression over `rows`, a table as SQL has it.
+    `files` are those that `rows` and `bound` name (`ran`)."""
     described = f"DESCRIBE SELECT {part.sql} AS part FROM {rows}"
-    _, ((_, type_, *_),) = ran(con, described, bound, part.raises)
+    _, ((_, type_, *_),) = ran(con, described, bound, part.raises, files)
     return str(type_)
 
 
@@ -501,9 +514,12 @@ def ran(
     sql: str,
     bound: Mapping[str, Any] = {},
     raises: Iterable[RaisedError] = (),
+    files: Sequence[Path] = (),
 ) -> tuple[list[str], list[Any]]:
     """Run one statement to its end: its columns' names and its rows. A failure is one that is
-    safe to keep (`sql_error`), and one of `raises` when the SQL raised it itself."""
+    safe to keep (`sql_error`), and one of `raises` when the SQL raised it itself. It leaves out
+    what it repeats of the statement's texts and of `bound`, but for the paths of `files`, which
+    are toft's own: a step called `decimal` would take that word from what DuckDB says."""
     import duckdb
 
     try:
@@ -511,9 +527,11 @@ def ran(
             cursor = con.execute(sql, dict(bound))
             return [column[0] for column in cursor.description or ()], list(cursor.fetchall())
     except duckdb.Error as exc:
-        error = sql_error(
-            exc, sql, bound.values(), raises, lambda asked: con.execute(asked).fetchall()
-        )
+        paths = [str(file) for file in files]
+        for path in paths:
+            sql = sql.replace(literal(path), "''")
+        given = [value for value in bound.values() if value not in paths]
+        error = sql_error(exc, sql, given, raises, lambda asked: con.execute(asked).fetchall())
         if _OTHER_TYPE in str(exc):
             error.hint = _AS_THEY_ARE
         raise error from None

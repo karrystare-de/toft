@@ -17,6 +17,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import copying
+from toft.storage.template import CONTEXT_MARK
 
 from .conftest import err, ok, on_windows
 
@@ -116,7 +117,8 @@ def test_what_is_held_for_a_moment_is_waited_for(d, work, look, no_time, operati
 
 @on_windows
 @pytest.mark.parametrize(
-    "held", ["the old one", "a read-only one", "the new one", "an old Windows, by who lets it move"]
+    "held",
+    ["the old one", "one that toft marked", "the new one", "an old Windows, by who lets it move"],
 )
 def test_an_overwriting_copy_waits_with_the_old_file_in_its_place(
     d, home, work, look, no_time, tmp_path, monkeypatch, held
@@ -126,8 +128,10 @@ def test_an_overwriting_copy_waits_with_the_old_file_in_its_place(
     (tmp_path / "in").mkdir()
     (tmp_path / "in/a.csv").write_bytes(b"new")
     old, merge, at_the_wait = work / "raw/a.csv", copying.merge, []
-    if held == "a read-only one":
+    if "marked" in held:  # a project's context package: any other such file stays as it is
+        old.write_bytes(CONTEXT_MARK.encode())
         old.chmod(0o400)
+    was = old.read_bytes()
     if "Windows" in held:
         monkeypatch.setattr(scoped_paths, "rename_over", never)
     links, link = [], os.link
@@ -148,7 +152,7 @@ def test_an_overwriting_copy_waits_with_the_old_file_in_its_place(
     monkeypatch.setattr(copying, "merge", merging)
     params = {"scope": "work", "source": str(tmp_path / "in"), "path": "raw"}
     ok(d.dispatch("storage.copy_in", **params, if_exists="overwrite"))
-    assert at_the_wait == [(b"12345", 1)] * 3
+    assert at_the_wait == [(was, 1)] * 3
     # not one name, or on some disks a whole copy, for each try where Windows can tell before
     assert len(links) == (4 if "Windows" in held else 1)
     assert old.read_bytes() == b"new" and old.stat().st_nlink == 1
@@ -164,16 +168,18 @@ def never(source, to) -> None:
 def test_an_overwriting_copy_goes_over_an_open_file_that_may_be_deleted(
     d, work, look, no_time, tmp_path, mode
 ):
-    """As an editor has one open (VS Code), or a table (polars): it reads on in what it opened."""
+    """As an editor has one open (VS Code), or a table (polars): it reads on in what it opened. So
+    it does with a copy of toft's own, which toft marked read-only."""
     (tmp_path / "in").mkdir()
     (tmp_path / "in/a.csv").write_bytes(b"new")
     old = work / "raw/a.csv"
+    old.write_bytes(CONTEXT_MARK.encode())
     old.chmod(mode)
     look(old, moves=True)
     with open(scoped_paths.open_shared(old), "rb") as reads:
         params = {"scope": "work", "source": str(tmp_path / "in"), "path": "raw"}
         ok(d.dispatch("storage.copy_in", **params, if_exists="overwrite"))
-        assert reads.read() == b"12345"
+        assert reads.read() == CONTEXT_MARK.encode()
     assert no_time.waited == 0
     assert old.read_bytes() == b"new" and old.stat().st_nlink == 1
     assert not list((d.tenant.temp / "scopes").rglob("*.csv"))

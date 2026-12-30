@@ -9,7 +9,7 @@ from typing import Any
 
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, Outcome, Request, refuse_changes
-from toft.storage import registration, scopes
+from toft.storage import moves, registration, scopes
 from toft.storage.catalog import ScopeRow
 
 # the metadata of a params field naming a scope, positional, completed from the scopes there
@@ -48,4 +48,6 @@ class StorageHandler(Handler):
         if row.artifact_type is None:
             return Outcome(report=report)
         warnings = registration.changed(self.context, row, dict(changes))
+        if "name" in changes:
+            moves.followed(self.tenant, moves.What.RENAME, row.id)
         return Outcome(report=report, warnings=warnings, artifacts=(row.id,))
