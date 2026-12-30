@@ -1366,7 +1366,9 @@ of which three are kept, its run gives this report:
 - **What is left.** A run that ends in any way but a killed process takes its files with it.
   Ctrl-C stops a query within a second, however often it is pressed; the run is recorded as
   cancelled, with its writes under it: one that was committed as Ctrl-C came is among them
-  (`toft pipeline runs`), and its table is linked to the run. More presses wait while the run removes its files; one
+  (`toft pipeline runs`), and its table is linked to the run. stderr and `toft runs show` name each
+  such table and its version too (`COMMITTED_BEFORE_STOP`), as run again the pipeline writes there
+  once more. More presses wait while the run removes its files; one
   that comes 10 s after the first stops that too, and the files then stay until the session
   closes. The files of a killed process go when the next session opens.
 - **Refused before a row is read,** too: a document that does not validate, and a step this toft can

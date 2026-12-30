@@ -8,12 +8,13 @@ job's end without its answer says it from here (`left_in_tables`): main, a cance
 that finishes the job after main is gone.
 
 It names tables, versions and runs, never a value. Beside a job there is no such file: there the
-call that Ctrl-C ends says itself what it had committed (`interrupts.say_committed`), and
-`left_by` gives both."""
+call that Ctrl-C ends says itself what it had committed (`interrupts.say_committed`), one that
+writes to several tables what is in each (`say_left`), and `left_by` gives all of it."""
 
 from __future__ import annotations
 
 import logging
+import sys
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 
@@ -94,8 +95,17 @@ def left_in_tables(folder: str) -> tuple[Issue, ...]:
     return tuple(write.left() for write in read_writes(folder))
 
 
+def warn_of(left: Iterable[Issue]) -> tuple[Issue, ...]:
+    """`left`, said on stderr, too: so it is in the run's log."""
+    left = tuple(left)
+    for issue in left:
+        print(f"toft: warning: {issue.code}: {issue.message}", file=sys.stderr)
+    return left
+
+
 def say_left(stop: BaseException, left: Iterable[Issue]) -> None:
-    """Say on `stop`, the Ctrl-C that ends a call, what the call's job left (`left_in_tables`)."""
+    """Say on `stop`, the Ctrl-C that ends a call, what the call left in lake tables, or its job
+    did."""
     stop.toft_left = tuple(left)  # type: ignore[attr-defined]
 
 

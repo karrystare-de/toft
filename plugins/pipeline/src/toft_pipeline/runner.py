@@ -43,6 +43,7 @@ from toft.core.sql import SQL_ERROR, ident
 from toft.dispatch.calls import own_temp
 from toft.dispatch.dispatcher import unexpected_error
 from toft.dispatch.handler import HandlerContext, Outcome, Request
+from toft.dispatch.writes import LakeWrite, say_left, warn_of
 from toft_pipeline import report
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.names import own_sql
@@ -166,9 +167,15 @@ class _Run:
         for name, value in self.asked.values.items():
             if self.asked.kinds[name] is VariableKind.LIST:
                 self.db.keep_list(name, value)
-        for ready in self.run.steps:
-            if not self._step(ready):
-                break
+        try:
+            for ready in self.run.steps:
+                if not self._step(ready):
+                    break
+        except BaseException as stop:  # Ctrl-C: a job's writes main says, from what the job did
+            if self.writes and not self.run.is_job:
+                wrote = (LakeWrite(one.table, "", one.version) for one in self.writes)
+                say_left(stop, warn_of(write.left() for write in wrote))
+            raise
         if self.cap is not None and self.cut:
             self.warnings.append(report.first_rows_only(self.cut, self.cap))
         return Outcome(
@@ -225,11 +232,11 @@ class _Run:
     def _step(self, ready: Runnable) -> bool:
         """Run a step and tell what it did; whether the run goes on. Ctrl-C stops the step's own
         work at once, and waits for the rest: a write that was committed as it came is told of as
-        any other is, though the run ends there. After the last step it comes too late: the run is
-        done, and ends well."""
+        any other is, though the run ends there. After the last step, or one that failed, it comes
+        too late: the run ends as it would have."""
         try:
             goes_on = self._run_step(ready)
-            if ready is self.run.steps[-1]:
+            if not goes_on or ready is self.run.steps[-1]:
                 is_done()
             return goes_on
         finally:

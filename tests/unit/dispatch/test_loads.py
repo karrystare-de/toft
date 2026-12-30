@@ -134,7 +134,9 @@ def test_an_import_that_fails_over_an_update_says_to_start_again(tenant, store, 
     d = Dispatcher(tenant, {}, store)
     d.register(LATE)
     (error,) = d.dispatch(operation).errors
-    assert error.code == "TOFT_UPDATED" and error.message.startswith(f"ImportError in {operation}: ")
+    assert error.code == "TOFT_UPDATED" and error.message.startswith(
+        f"ImportError in {operation}: "
+    )
     assert "kernel" in error.hint and "is_done" not in str(error)
 
 

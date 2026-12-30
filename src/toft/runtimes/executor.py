@@ -147,7 +147,7 @@ from toft.dispatch.jobs import (
     was_stopped,
     whole_answer,
 )
-from toft.dispatch.writes import left_in_tables, read_writes, say_left
+from toft.dispatch.writes import left_in_tables, read_writes, say_left, warn_of
 from toft.runtimes import jobs, process
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.ensure import Ready, ensure_runtime
@@ -713,12 +713,8 @@ def _cancelled(ticket: Ticket, call: RuntimeCall, temp: Temp) -> Outcome:
 
 
 def _left(temp: Temp) -> tuple[Issue, ...]:
-    """What a job that gave no answer left in lake tables: said on stderr, too, so the run's log has
-    it."""
-    left = left_in_tables(str(temp.path))
-    for issue in left:
-        print(f"toft: warning: {issue.code}: {issue.message}", file=sys.stderr)
-    return left
+    """What a job that gave no answer left in lake tables, as it is said."""
+    return warn_of(left_in_tables(str(temp.path)))
 
 
 def _no_process(runtime: str) -> HandlerError:
