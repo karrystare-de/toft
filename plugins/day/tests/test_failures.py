@@ -40,6 +40,7 @@ def test_what_failed_in_the_last_three_days(s, clock):
 def test_what_the_page_itself_refused_was_told_there_and_is_none(s, clock):
     refused(s.dispatch("day.seen", runs=["01J000000000000000000000AA"]), "FAILURE_NOT_FOUND")
     refused(s.dispatch("day.tick", line=1, closes=""), "LINE_NOT_FOUND")
+    refused(s.dispatch("runs.cancel", run_id="@last-run"), "NOT_A_RUNNING_JOB")
     assert ids(s) == []
 
 
