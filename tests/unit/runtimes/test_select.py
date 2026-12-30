@@ -628,9 +628,12 @@ def test_what_an_archived_tenant_refuses_leaves_the_runtime_as_it_was(make_d, d,
     archived = make_d(archived=True)
     refused(lambda: ensure(archived, "dataset"), "TENANT_ARCHIVED")
     assert row("default").status == "ready"
-    storage.stale[DEFAULT] = {"plugins/db/pyproject.toml": {"runtime": "a" * 12, "main": "b" * 12}}
-    refused(lambda: ensure(archived, "db"), "TENANT_ARCHIVED")
-    assert row("default").status == "ready"
+    plugin = {"plugins/db/pyproject.toml": {"runtime": "a" * 12, "main": "b" * 12}}
+    versions = {"uv.lock": {"runtime": "a" * 12, "main": "b" * 12}}
+    for stale in (plugin, plugin | versions):  # the call may need what the plugin has by now
+        storage.stale[DEFAULT] = stale
+        refused(lambda: ensure(archived, "db"), "TENANT_ARCHIVED")
+        assert row("default").status == "ready"
     del storage.stale[DEFAULT]
     assert ensure(archived, "db").row.status == "ready"
 
