@@ -7,8 +7,9 @@ no such project, or put the package into another one that has the name by now. S
 and `storage.doctor` lists the buttons that go elsewhere.
 
 A button is toft's when it says so (`toft: lint`), calls `toft` and its words are toft's own as far
-as the project's name (`_own`). All else in the file is the owner's, also in such a button: its
-other words, a `presentation`, the layout. Only the names change (`with_names`)."""
+as the project's name (`_own`): one with an option before the name is the owner's. All else in the
+file is the owner's too, also in a button of toft's: its other words, a `presentation`, the layout.
+Only the names change (`with_names`)."""
 
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.names import is_scope_name
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext, employers, read_tenants, toft_home
 from toft.storage import scopes, template
@@ -150,6 +152,8 @@ def _own(task: Any) -> _Own | None:
     call = args if level is None else args[2:]
     if len(call) < 3 or call[0] != "storage" or call[1] not in template.BUTTONS:
         return None
+    if not is_scope_name(call[2]):  # an option stands there, and only the CLI knows what follows it
+        return None
     if task.get("label") != template.label_of(call[1]):
         return None
     home: Any = task
@@ -233,7 +237,7 @@ def _calls(path: ScopedPath, name: str) -> bool:
         text = path.read_text()
     except (OSError, ValueError, HandlerError):  # none, or no text of a kind toft reads
         return False
-    whole = rf"(?<![\w./-]){re.escape(name)}(?![\w/-])"
+    whole = rf"{re.escape(name)}(?![\w/-])"
     return re.search(rf"\btoft storage \w+ (?:[^\n`]* )?{whole}", text) is not None
 
 

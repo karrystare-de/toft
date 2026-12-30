@@ -1302,7 +1302,8 @@ where there is none. One thing it does change: **the names in VS Code's buttons 
 set them too, so that "toft: add" never goes to another project that has the old name by now; `storage
 doctor` lists the buttons that do (`project_buttons`). A button is toft's when it is called so
 (`toft: lint`), runs `toft`, and its words up to the project's name are toft's; what else you wrote in
-it stays. In a project whose git has `tasks.json` from before, the names show as a change: `toft
+it stays. One in which you put an option before the name (`storage add --dry-run shop`) is yours: you
+change its name yourself. In a project whose git has `tasks.json` from before, the names show as a change: `toft
 storage git SCOPE -- rm --cached .vscode/tasks.json` has git forget the file. An existing `launch.json` or `tasks.json` gets the template's entries it lacks (the
 "Attach" configuration, the "toft: debug" button and its `task` input, found by name) after
 its last entry, in its own indentation; your own entries and edits stay as they are. Each

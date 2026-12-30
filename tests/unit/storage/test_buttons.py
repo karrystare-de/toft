@@ -5,6 +5,7 @@ toft's, and change nothing else of the file; `storage doctor` names a button tha
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -17,6 +18,7 @@ from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import buttons
 from toft.storage.buttons import Names
+from toft.testing import tenant_command
 
 from .conftest import ok
 
@@ -170,6 +172,9 @@ def test_a_button_without_a_level_is_wrong_once_there_are_two(d, home, create, m
     older(root, lambda task: task["args"].__delitem__(slice(0, 2)))
     assert ok(d.dispatch("storage.doctor"))["project_buttons"] == []
     create("beta")
+    tenant_command("tenant.archive", name="beta")  # no call goes there by itself
+    assert ok(d.dispatch("storage.doctor"))["project_buttons"] == []
+    tenant_command("tenant.unarchive", name="beta")
     with monkeypatch.context() as m:
         m.setenv("TOFT_TENANT", "acme")  # this window's, and VS Code has none
         (found,) = ok(d.dispatch("storage.doctor"))["project_buttons"]
@@ -191,6 +196,52 @@ def test_a_button_of_another_home_is_wrong(d, home):
     ok(d.dispatch("storage.project_update", scope="shop"))
     tasks = json.loads((root / TASKS).read_text("utf-8"))["tasks"]
     assert {task["options"]["env"]["TOFT_HOME"] for task in tasks} == {str(toft_home())}
+
+
+def test_a_home_written_another_way_is_no_other_home(d, home):
+    """In other letters or slashes, which Windows takes for the same folder."""
+    root = home / "tenants/acme/files/shop"
+    same = str(toft_home() / "x") + "/.."
+    if os.name == "nt":
+        same = same.swapcase().replace("\\", "/")
+
+    def written_so(task) -> None:
+        task["options"]["env"]["TOFT_HOME"] = same
+
+    text = older(root, written_so)
+    assert ok(d.dispatch("storage.doctor"))["project_buttons"] == []
+    assert ok(d.dispatch("storage.rename", scope="shop", new="store"))["buttons"]
+    now = (root.with_name("store") / TASKS).read_text("utf-8")
+    assert now == text.replace('"shop"', '"store"')
+
+
+def test_a_command_for_another_project_does_not_call_this_one(d, home):
+    root = home / "tenants/acme/files/shop"
+    for name in ("README.md", "AGENTS.md"):
+        others = (
+            "Run `toft storage add shop-api polars`, `toft storage lint work/shop` or a shop.\n"
+        )
+        (root / name).write_text(others, encoding="utf-8")
+    said = ok(d.dispatch("storage.rename", scope="shop", new="store", dry_run=True))
+    assert "note" not in said and said["buttons"]
+
+
+def test_an_update_that_only_sets_the_names_keeps_the_buttons_out_of_git_too(d, home):
+    """They have this computer's names by then; an older project has them in git."""
+    root = home / "tenants/acme/files/shop"
+    ignore = root / ".gitignore"
+    lines = ignore.read_text("utf-8").splitlines(keepends=True)
+    assert f"{TASKS}\n" in lines
+    ignore.write_text("".join(line for line in lines if line.strip() != TASKS), encoding="utf-8")
+    ok(d.dispatch("storage.project_update", scope="shop"))
+    assert TASKS not in ignore.read_text("utf-8")  # nothing is written into them
+
+    def of_another(task) -> None:
+        task["args"][4] = "other"
+
+    older(root, of_another)
+    report = ok(d.dispatch("storage.project_update", scope="shop"))
+    assert len(report["buttons"]) == 7 and TASKS in ignore.read_text("utf-8").splitlines()
 
 
 def test_git_forgets_the_buttons_of_an_older_project_as_the_readme_says(d, home):
@@ -238,6 +289,8 @@ def test_only_the_names_change(text, then):
         LINT.replace('"command": "toft"', '"command": "make"'),
         LINT.replace('"storage"', '"notebook"'),
         LINT.replace('"lint", "shop"', '"lint"'),
+        # the owner put a word before the name, and toft can't tell the two apart
+        LINT.replace('"lint", "shop"', '"lint", "--dry-run", "shop"'),
         LINT.replace('"storage", "lint", "shop"', '"runs", "list", 3'),
         LINT.replace('"args": ["storage", "lint", "shop"]', '"args": "storage lint shop"'),
         '"a word"',
@@ -247,6 +300,7 @@ def test_a_button_that_is_not_toft_s_own_stays_as_it_is(text):
     whole = f'{{"tasks": [{text}]}}'
     set_ = buttons.with_names(whole, NOW)
     assert set_ is not None and (set_.text, set_.labels) == (whole, ())
+    assert buttons.elsewhere(whole, NOW) == ()
 
 
 @pytest.mark.parametrize("text", ["", "[]", "// x\n{}", '{"tasks": {}}', '{"tasks": [{},]}'])
