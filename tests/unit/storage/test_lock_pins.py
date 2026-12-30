@@ -229,7 +229,7 @@ OTHER = {"win32": "linux", "linux": "win32"}.get(sys.platform, "win32")
             LOCK.replace("sys_platform == 'win32'", "python_version < '3'"),
             False,
         ),
-        (OWN, LOCK + '\n[[package]]\nname = "tzdata"\nversion = "2025.1"\n', False),
+        (OWN, LOCK + '\n[[package]]\nname = "pyarrow"\nversion = "23.0.0"\n', False),
     ],
     ids=[
         "same",

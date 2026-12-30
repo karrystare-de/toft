@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from toft.core import interrupts
 from toft.core.processes import Liveness, liveness
 from toft.dispatch.jobs import RESULT_FILE
 from toft.dispatch.progress import read_progress
@@ -81,7 +82,18 @@ def test_ctrl_c_has_its_job_stop_by_itself_and_say_how_far_it_got(create, proces
         assert left_in_temp() == NOTHING and jobs() == []
 
 
-def test_ctrl_c_after_its_job_is_done_still_says_how_far_it_got(create, process_watch, monkeypatch):
+@pytest.mark.parametrize(
+    ("waits", "end"),
+    [
+        (interrupts.CLEAN_UP_S, {"success": {"at": "done", "errors": []}}),
+        (0.0, {"cancelled": {"at": "home", "errors": []}}),
+    ],
+    ids=["it waits", "it takes too long"],
+)
+def test_ctrl_c_after_its_job_is_done_is_told_as_it_ended_or_how_far_it_got(
+    create, process_watch, monkeypatch, waits, end
+):
+    """The press waits for the call; one that takes longer than that is cancelled."""
     create("acme")
     ended = JobEnded.on_handle
 
@@ -92,9 +104,10 @@ def test_ctrl_c_after_its_job_is_done_still_says_how_far_it_got(create, process_
     with session() as s:
         with monkeypatch.context() as m:
             m.setattr(JobEnded, "on_handle", on_handle)
+            m.setattr(interrupts, "CLEAN_UP_S", waits)
             with pytest.raises(KeyboardInterrupt):
                 s.dispatch(TRIP, name="t", seconds=0.0)
-        assert told(s) == {**BEGAN, "cancelled": {"at": "home", "errors": []}}
+        assert told(s) == {**BEGAN, **end}
         assert left_in_temp() == NOTHING and jobs() == []
 
 
