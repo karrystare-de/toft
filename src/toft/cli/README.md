@@ -209,7 +209,8 @@ Stopped by Ctrl-C or SIGTERM, `toft` prints `interrupted` or `terminated` on std
 writes to a lake it also says to look at the table's versions (`toft dataset history TABLE`) before you
 run it again: the rows may be in already, and an append would add them twice. With
 `--json` it prints the result contract of the stopped run instead (its run id, failed with
-`INTERRUPTED`), or of none when nothing had started (Ctrl-C at a prompt).
+`INTERRUPTED`), or of none when nothing had started (Ctrl-C at a prompt). A stop that comes after the
+answer is printed, as the session closes, adds no second one: stderr and the exit code tell of it.
 
 An unknown command gets "Did you mean" with the closest name. An unknown flag gets the
 closest valid flag, or, for a flag a field replaced (its `was` metadata, e.g.
