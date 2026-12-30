@@ -319,9 +319,14 @@ list of records (or whose `records` names none), or a record that is not an obje
   `JSON_TYPE_CONFLICT`: read it with `dotted`, or set its type with `types`.
 - A fraction in such a text is a number with the digits the file has: `[1.5, 2, 0.10]`
   *(2026-12-30, ticket 99)*. Before that day toft made it a text, `["1.5", 2, "0.10"]`, and what was
-  loaded then still has it so: load the file again if that matters. SQL reads such a number
-  as a `DOUBLE`, of 17 digits. A pipeline's `json_get` gives it exactly, and `struct` a decimal
-  column.
+  loaded then still has it so. **What you take out of one is written in another way since:** SQL's
+  `sizes->>'$[2]'`, and a pipeline's `json_get`, `json_flatten` and `json_explode`, gave `0.10` and
+  give `0.1` now. So a condition such as `sizes == '0.10'` finds nothing any more, and a merge by such
+  a text adds a row beside the one of before. Compare numbers, which is right for both:
+  `try_cast(sizes->>'$[2]' as decimal(18,2)) = 0.10` in SQL, `cast(sizes, 'decimal(18,2)') == 0.10`
+  in a pipeline. And load a table anew that you merge into by such a text.
+- SQL reads a number in a text as a `DOUBLE`, so of a longer one than some 17 digits `->>` gives
+  those alone. A pipeline's `json_get` gives them all, and `flatten="struct"` makes decimal columns.
 - The types come from the first `sample_rows` records (10,000); `types` sets a single
   column's type, as for CSV (`COLUMN_NOT_FOUND` for one the file has not). Mixed values widen,
   with `JSON_TYPE_WIDENED` naming the column. A later record is never changed to fit them: a
