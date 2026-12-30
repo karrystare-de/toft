@@ -176,6 +176,11 @@ def cut(file: Path) -> None:
     os.truncate(file, file.stat().st_size // 2)
 
 
+def cut_in_its_last_page(file: Path) -> None:
+    """Each page but the last is whole, so SQLite reads all of its rows, and IPython can't write."""
+    os.truncate(file, file.stat().st_size - 1000)
+
+
 def last_pages_lost(file: Path) -> None:
     """As a disk leaves it that lost what was written last: as long as it was, and zeros."""
     size = file.stat().st_size
@@ -187,6 +192,14 @@ def last_pages_lost(file: Path) -> None:
 DAMAGED = f"ipython-damaged-{date.today()}.sqlite"
 
 
+def config() -> tuple[SimpleNamespace, dict[str, object]]:
+    """What the kernels' config sets, and its functions."""
+    told = SimpleNamespace(HistoryManager=SimpleNamespace())
+    names: dict[str, object] = {"get_config": lambda: told}
+    exec(compile(CONFIG.read_text("utf-8"), CONFIG, "exec"), names)
+    return told, names
+
+
 @pytest.fixture
 def looked(monkeypatch, capfd) -> Callable[[Path], tuple[object, str]]:
     """What a kernel that is given `file` keeps its cells in, as its config says, and what it
@@ -194,14 +207,12 @@ def looked(monkeypatch, capfd) -> Callable[[Path], tuple[object, str]]:
 
     def look(file: Path) -> tuple[object, str]:
         monkeypatch.setenv("TOFT_IPYTHON_HISTORY", str(file))
-        told = SimpleNamespace(HistoryManager=SimpleNamespace())
-        exec(compile(CONFIG.read_text("utf-8"), CONFIG, "exec"), {"get_config": lambda: told})
-        return told.HistoryManager.hist_file, capfd.readouterr().err
+        return config()[0].HistoryManager.hist_file, capfd.readouterr().err
 
     return look
 
 
-@pytest.mark.parametrize("damage", [written_over, cut, last_pages_lost])
+@pytest.mark.parametrize("damage", [written_over, cut, cut_in_its_last_page, last_pages_lost])
 def test_a_damaged_history_is_put_aside_and_a_new_one_begun(
     own, home, d, lab, code, scope, damage, looked
 ):
@@ -209,7 +220,7 @@ def test_a_damaged_history_is_put_aside_and_a_new_one_begun(
     history = with_cells(home / "tenants/acme/temp/ipython.sqlite", 2000)
     damage(history)
     was = history.read_bytes()
-    if damage is written_over:
+    if damage in (written_over, cut_in_its_last_page):
         assert "1" in typed(["x = 1", "print(x)"], variables)
         assert kept(history) == ["x = 1", "print(x)"]
     else:  # the same, but for the kernel
@@ -257,6 +268,76 @@ def test_a_damaged_history_that_another_kernel_has_open_is_left_there(home, look
         patched.setattr(Path, "rename", held)
         used, said = looked(history)
     assert used == ":memory:" and "is damaged" in said and history.exists()
+
+
+def test_what_sqlite_keeps_beside_a_damaged_history_goes_with_it(home):
+    """A journal that stayed would be played into the new one."""
+    history = home / "tenants/acme/temp/ipython.sqlite"
+    history.parent.mkdir(parents=True, exist_ok=True)
+    names = [history.name + more for more in ("", "-journal", "-wal", "-shm")]
+    for name in names:
+        history.with_name(name).write_bytes(name.encode())
+    config()[1]["put_aside"](history)
+    left = {file.name: file.read_bytes() for file in history.parent.glob("ipython*")}
+    aside = DAMAGED.removesuffix(".sqlite")
+    assert left == {name.replace("ipython", aside, 1): name.encode() for name in names}
+
+
+def test_of_two_kernels_that_find_it_damaged_one_puts_it_aside(home, looked, monkeypatch):
+    history = home / "tenants/acme/temp/ipython.sqlite"
+    history.parent.mkdir(parents=True, exist_ok=True)
+    written_over(history)
+    rename = Path.rename
+
+    def raced(self: Path, target: Path) -> Path:
+        rename(self, target)
+        return rename(self, target)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "rename", raced)
+        assert looked(history) == (history, "")
+
+
+def fails(monkeypatch, error: Exception) -> None:
+    """SQLite opens a file, and then ends in `error`."""
+
+    def execute(*_: object) -> None:
+        raise error
+
+    broken = SimpleNamespace(execute=execute, close=lambda: None)
+    monkeypatch.setattr(sqlite3, "connect", lambda *_, **__: broken)
+
+
+def test_one_with_a_damaged_index_is_damaged_too(home, looked, monkeypatch):
+    """SQLite says so with a longer code: its last byte is that of any damage."""
+    history = with_cells(home / "tenants/acme/temp/ipython.sqlite", 3)
+    error = sqlite3.DatabaseError("database disk image is malformed")
+    error.sqlite_errorcode = sqlite3.SQLITE_CORRUPT_INDEX
+    with monkeypatch.context() as patched:
+        fails(patched, error)
+        used, said = looked(history)
+    assert used == history and DAMAGED in said and not history.exists()
+
+
+def test_whatever_else_is_wrong_ends_no_kernel(home, looked, monkeypatch):
+    history = with_cells(home / "tenants/acme/temp/ipython.sqlite", 3)
+    with monkeypatch.context() as patched:
+        fails(patched, RuntimeError("no such thing"))
+        used, said = looked(history)
+    assert used == ":memory:" and "can't be used (RuntimeError)" in said and history.exists()
+
+
+def test_a_read_only_history_is_said(home, looked):
+    """IPython itself goes on in memory then, and says nothing."""
+    history = with_cells(home / "tenants/acme/temp/ipython.sqlite", 3)
+    history.chmod(0o444)
+    try:
+        if os.access(history, os.W_OK):
+            pytest.skip("this user may write in it all the same")
+        used, said = looked(history)
+        assert used == ":memory:" and said.count("is read-only") == said.count("\n") == 1
+    finally:
+        history.chmod(0o600)
 
 
 def test_a_good_history_costs_a_kernel_some_ms(home, looked):

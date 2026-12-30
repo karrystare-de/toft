@@ -22,13 +22,18 @@ def usable(file):
 
     if not file.is_file():
         return file
+    if not os.access(file, os.W_OK):  # IPython goes on in memory then, and says nothing
+        return in_memory(file, "is read-only")
     try:
         with closing(sqlite3.connect(file, timeout=WAIT_S, isolation_level=None)) as con:
             con.execute("BEGIN IMMEDIATE")  # as whoever writes, which a kernel does as it starts
             tables = con.execute("SELECT name FROM sqlite_schema WHERE type = 'table'").fetchall()
             for (table,) in tables:  # its end, where the next row goes: that takes no time
                 con.execute(f'SELECT * FROM "{table}" ORDER BY rowid DESC LIMIT 1').fetchall()
-        return file
+            (page,) = con.execute("PRAGMA page_size").fetchone()
+            whole = file.stat().st_size % page == 0  # SQLite reads a last page that is cut
+        if whole:
+            return file
     except sqlite3.DatabaseError as exc:
         if exc.sqlite_errorcode & 0xFF not in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
             return in_memory(file, f"can't be written to now ({exc})")
