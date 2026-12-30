@@ -106,7 +106,7 @@ A cell is kept in two places, with whatever was typed in it, **a password too**:
   has it, and it goes with the tenant's folder. To clear it, stop the kernels and delete the file.
   A file that is damaged stops no kernel *(2026-12-30, ticket 99)*: the next one that starts puts it aside
   as `ipython-damaged-<day>.sqlite`, which you may delete, and begins a new one. While another program
-  holds the file, a kernel that starts then keeps its cells until it ends, and no longer. Both are said in
+  holds the file, or it is read-only, a kernel that starts then keeps its cells until it ends, and no longer. Each is said in
   the kernel's output: `server.log` of JupyterLab, or VS Code's "Jupyter" output. Your own
   IPython profile and its startup files stay in use, and what your profile says of the history counts.
 
