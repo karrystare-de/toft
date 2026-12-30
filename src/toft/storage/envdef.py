@@ -332,13 +332,14 @@ def shown_source(source: str | None) -> str | None:
     return shown_home(Path(source)) if source else source
 
 
-def drift(d: RuntimeDef, ck: Path) -> Drift:
+def drift(d: RuntimeDef, ck: Path, own: str | None) -> Drift:
     """Where runtime `d` no longer matches the checkout `ck`: the checkout it was built from
     (`source`), each of its plugins' pyproject.toml (`plugins/<name>/pyproject.toml`: a
     change may change its dependencies), and what it takes from the checkout's lock (`uv.lock`,
-    `lockpins`: toft's own dependencies too). Hashes are shortened to 12 characters; a plugin
-    gone from the checkout has none, nor has the lock of a runtime from before toft kept it. Such
-    a runtime is rebuilt from runtime.toml, never changed in place."""
+    `lockpins`: toft's own dependencies too). `own` is the runtime's own `uv.lock` (None: it can't
+    be read), for one from before toft kept what it takes. Hashes are shortened to 12 characters; a
+    plugin gone from the checkout has none, nor has the lock of such a runtime. One that no longer
+    matches is rebuilt from runtime.toml, never changed in place."""
     stale: Drift = {}
     if d.source and d.source != str(ck):
         stale["source"] = Change(d.source, str(ck))
@@ -348,7 +349,11 @@ def drift(d: RuntimeDef, ck: Path) -> Drift:
         had = d.plugin_hashes.get(plugin)
         if had is None or main is None or had.lower() != main:
             stale[f"plugins/{plugin}/{PYPROJECT}"] = Change(had and had[:12], main and main[:12])
-    if now := lockpins.changed(ck, d.features, d.lock_file, d.lock_pins):
+
+    def has() -> Mapping[str, str] | None:
+        return None if own is None else wheels.lock_versions(own)
+
+    if now := lockpins.changed(ck, d.features, d.lock_file, d.lock_pins, has, system()):
         stale[LOCK] = Change(d.lock_pins[:12] or None, now[:12])
     return stale
 
@@ -357,13 +362,9 @@ def requirements(feats: Mapping[str, Feature], packages: Sequence[str]) -> list[
     return [TOFT, *(f.requirement for f in feats.values()), *packages]
 
 
-def this_system() -> str:
-    """The PEP 508 marker of main's Python on this system, which the store's wheels are
-    resolved for (the download compiles with `--python sys.executable`). It names every
-    variable a package's own marker may (terminado's is `os_name != 'nt'`, cffi's
-    `platform_python_implementation != 'PyPy'`): what it leaves open uv solves for as well,
-    and the store has nothing for it."""
-    here = {
+def system() -> dict[str, str]:
+    """The PEP 508 variables of main's Python on this system."""
+    return {
         "sys_platform": sys.platform,
         "os_name": os.name,
         "platform_system": platform.system(),
@@ -375,7 +376,15 @@ def this_system() -> str:
         "platform_python_implementation": platform.python_implementation(),
         "python_full_version": _three(sys.version_info),
     }
-    return " and ".join(f"{variable} == {value!r}" for variable, value in here.items())
+
+
+def this_system() -> str:
+    """The PEP 508 marker of main's Python on this system, which the store's wheels are
+    resolved for (the download compiles with `--python sys.executable`). It names every
+    variable a package's own marker may (terminado's is `os_name != 'nt'`, cffi's
+    `platform_python_implementation != 'PyPy'`): what it leaves open uv solves for as well,
+    and the store has nothing for it."""
+    return " and ".join(f"{variable} == {value!r}" for variable, value in system().items())
 
 
 def _three(version: Sequence[Any]) -> str:

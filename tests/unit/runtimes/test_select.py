@@ -608,6 +608,50 @@ def test_a_runtime_whose_versions_an_update_changed_is_synced_at_its_next_call(
     assert progress(capsys) == [f"runtime default: syncing it, as {why}"]
 
 
+def test_an_archived_tenant_uses_a_runtime_whose_versions_an_update_changed(
+    make_d, d, storage, capsys
+):
+    """Nothing in it can be changed, and it works as it is."""
+    ensure(d, "db")
+    archived = make_d(archived=True)
+    for had in (None, "a" * 12):
+        storage.stale[DEFAULT] = {"uv.lock": {"runtime": had, "main": "b" * 12}}
+        progress(capsys)
+        assert ensure(archived, "db").row.status == "ready"
+        assert progress(capsys) == [] and "storage.env_sync" not in storage.ops()
+        (listed,) = ok(archived.dispatch("runtimes.list"))["runtimes"]
+        assert listed["stale"] is False
+
+
+def test_what_an_archived_tenant_refuses_leaves_the_runtime_as_it_was(make_d, d, storage):
+    ensure(d, "db")
+    archived = make_d(archived=True)
+    refused(lambda: ensure(archived, "dataset"), "TENANT_ARCHIVED")
+    assert row("default").status == "ready"
+    storage.stale[DEFAULT] = {"plugins/db/pyproject.toml": {"runtime": "a" * 12, "main": "b" * 12}}
+    refused(lambda: ensure(archived, "db"), "TENANT_ARCHIVED")
+    assert row("default").status == "ready"
+    del storage.stale[DEFAULT]
+    assert ensure(archived, "db").row.status == "ready"
+
+
+def test_a_runtime_in_use_takes_an_updates_versions_once_it_is_free(make_d, storage, capsys):
+    """A job that runs over an update holds up nobody: the next call runs beside it, as before."""
+    d = make_d(runtimes=RuntimesConfig(busy_wait_s=0.3))
+    ensure(d, "db")
+    storage.stale[DEFAULT] = {"uv.lock": {"runtime": "a" * 12, "main": "b" * 12}}
+    running = ensure(d, "db", hold=True)
+    assert storage.ops().count("storage.env_sync") == 1  # nobody used it
+    storage.stale[DEFAULT] = {"uv.lock": {"runtime": "b" * 12, "main": "c" * 12}}
+    progress(capsys)
+    ensure(d, "db")
+    assert storage.ops().count("storage.env_sync") == 1 and progress(capsys) == []
+    refused(lambda: ensure(d, "db", waits=True), "RUNTIME_BUSY")  # it was asked to
+    running.lock.release()
+    ensure(d, "db")
+    assert storage.ops().count("storage.env_sync") == 2
+
+
 def test_interrupted_build_recovered(make_d, storage, capsys):
     """A change stopped by a crash leaves its row building with nobody holding the lock: the
     next call rebuilds it, and never waits on it forever."""

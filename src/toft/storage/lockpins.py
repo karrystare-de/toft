@@ -6,13 +6,17 @@ use leaves it alone.
 Each call looks at this. So `runtime.toml` keeps the digest of the whole file too (`lock_file`):
 while that is the same, no package of it is read, which takes 1 ms. Only a file that changed is
 looked through, once in a process, and package by package from toft on: that takes 6 ms, where
-parsing all of its 450 KB takes 50."""
+parsing all of its 450 KB takes 50.
+
+A runtime from before toft kept a digest goes by the versions in its own `uv.lock`, until a change
+of it keeps one: when they are what the checkout's lock gives this system, nothing is to be done."""
 
 from __future__ import annotations
 
 import hashlib
+import re
 import tomllib
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +24,7 @@ from toft.core.checkout import LOCK, NAME, RUN, split_feature
 
 HEAD = "[[package]]\n"
 _NAME = 'name = "'
+_TERM = re.compile(r"(\w+) (==|!=) '([^'*]*)'")
 # (a lock file's digest, features) -> `digest`, of the few locks that a process sees
 _digests: dict[tuple[str, tuple[str, ...]], str | None] = {}
 
@@ -31,10 +36,19 @@ def kept(ck: Path, features: Iterable[str]) -> dict[str, str]:
     return {"lock_file": whole, "lock_pins": digest(raw.decode("utf-8"), features) or ""}
 
 
-def changed(ck: Path, features: Iterable[str], lock_file: str, lock_pins: str) -> str | None:
+def changed(
+    ck: Path,
+    features: Iterable[str],
+    lock_file: str,
+    lock_pins: str,
+    has: Callable[[], Mapping[str, str] | None],
+    here: Mapping[str, str],
+) -> str | None:
     """The digest of what the lock of the checkout `ck` gives a runtime with `features` now, when it
     is not the `lock_pins` that it keeps; None when it is, or when the lock can't be read (a merge
-    that is not done): uv would refuse it, and the runtime works as it is."""
+    that is not done): uv would refuse it, and the runtime works as it is. One that keeps none
+    is asked what it `has` ({package: version}, None when that can't be read), and what the lock
+    gives is what it gives this system (`here`, its PEP 508 variables)."""
     try:
         raw = (ck / LOCK).read_bytes()
         whole = hashlib.sha256(raw).hexdigest()
@@ -46,7 +60,13 @@ def changed(ck: Path, features: Iterable[str], lock_file: str, lock_pins: str) -
     except (OSError, UnicodeDecodeError):
         return None
     now = _digests[key]
-    return None if now == lock_pins else now
+    if now is None or now == lock_pins:
+        return None
+    if not lock_pins and (own := has()) is not None:
+        gives = taken(raw.decode("utf-8"), features, here)
+        if all(versions == (own.get(name),) for name, versions in gives.items()):
+            return None
+    return now
 
 
 def digest(text: str, features: Iterable[str]) -> str | None:
@@ -60,9 +80,12 @@ def digest(text: str, features: Iterable[str]) -> str | None:
     return hashlib.sha256("\n".join(sorted(lines)).encode()).hexdigest()
 
 
-def taken(text: str, features: Iterable[str]) -> dict[str, tuple[str, ...]]:
+def taken(
+    text: str, features: Iterable[str], here: Mapping[str, str] | None = None
+) -> dict[str, tuple[str, ...]]:
     """{package: its versions} that the lock `text` gives a runtime with `features`, but for toft
-    and its plugins, which are the checkout's own. What only another system needs counts too."""
+    and its plugins, which are the checkout's own. What only another system needs counts too, unless
+    the system `here` is given, by its PEP 508 variables."""
     tables = _tables(text)
     found: dict[str, tuple[str, ...]] = {}
     left: list[tuple[str, frozenset[str]]] = [(NAME, frozenset())]
@@ -77,18 +100,29 @@ def taken(text: str, features: Iterable[str]) -> dict[str, tuple[str, ...]]:
         for package in _read(tables[name]):
             if "editable" not in package.get("source", ()):
                 found[name] = tuple(sorted({*found.get(name, ()), package["version"]}))
-            left += _needs(package, [part for _, part in new])
+            left += _needs(package, [part for _, part in new], here)
     return found
 
 
 def _needs(
-    package: Mapping[str, Any], parts: Iterable[str | None]
+    package: Mapping[str, Any], parts: Iterable[str | None], here: Mapping[str, str] | None
 ) -> Iterable[tuple[str, frozenset[str]]]:
-    """What `parts` of a package need: itself (None) and its extras."""
+    """What `parts` of a package need `here`: itself (None) and its extras."""
     for part in parts:
         of = package if part is None else package.get("optional-dependencies", {})
         for need in of.get("dependencies" if part is None else part, ()):
-            yield need["name"], frozenset(need.get("extra", ()))
+            if here is None or _holds(need.get("marker"), here):
+                yield need["name"], frozenset(need.get("extra", ()))
+
+
+def _holds(marker: str | None, here: Mapping[str, str]) -> bool:
+    """Whether what has `marker` is needed `here`. It is when that says more than this can tell:
+    `a == 'b' and c != 'd'`, with no version."""
+    terms = [_TERM.fullmatch(term) for term in (marker or "").split(" and ")]
+    for term in terms:
+        if term is None or "version" in term[1] or term[1] not in here:
+            return True
+    return all((here[term[1]] == term[3]) is (term[2] == "==") for term in terms if term)
 
 
 def _tables(text: str) -> dict[str, list[str]]:

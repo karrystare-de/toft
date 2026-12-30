@@ -52,10 +52,13 @@ from toft.runtimes.names import ARTIFACT_TYPE, MODULE_NAME, STORE, check_name, s
 from toft.runtimes.processors import normalized, taken_out_of, wanted
 
 # What storage refuses before it changes a runtime, where it doesn't say itself whether it did (the
-# report's `changed`): a runtime that was ready stays ready. Any other failure may have left it
-# half-changed, so it is broken. The first build of one that failed so is run again.
+# report's `changed`), or what the Dispatcher refuses before storage begins: a runtime that was
+# ready stays ready. Any other failure may have left it half-changed, so it is broken. The first
+# build of one that failed so is run again.
 REFUSED_FIRST = frozenset(
     {
+        "TENANT_ARCHIVED",
+        "HANDLER_INIT_FAILED",
         "ENV_CONFLICT",
         "PACKAGES_UNAVAILABLE",
         "INVALID_PARAMS",
@@ -247,6 +250,10 @@ class Configured:
     def config(self) -> RuntimesConfig:
         return cast(RuntimesConfig, self.context.config)  # the Dispatcher checked its class
 
+    @property
+    def archived(self) -> bool:
+        return self.context.tenant is not None and self.context.tenant.archived
+
 
 class RuntimeChanges(Configured):
     """The one place a runtime changes (`change`) and is made (`make`). It needs only
@@ -262,8 +269,17 @@ class RuntimeChanges(Configured):
             where,
             wait_s=self.config.busy_wait_s,
             say=lambda what: progress(name, what),
-            left=lambda: locks.Jobs(**self.context.dispatch(JOBS_LEFT, runtime=name).report),
+            left=lambda: self.jobs_left(name),
         )
+
+    def in_use(self, name: str) -> bool:
+        """Whether a call, a cursor or such a job uses runtime `name` now, for a look alone."""
+        where = locks.folder(cast(TenantContext, self.context.tenant), name)
+        return locks.in_use(where, lambda: self.jobs_left(name))
+
+    def jobs_left(self, name: str) -> locks.Jobs:
+        """The jobs that a session that is gone left running in runtime `name`."""
+        return locks.Jobs(**self.context.dispatch(JOBS_LEFT, runtime=name).report)
 
     def change(
         self,
@@ -857,7 +873,7 @@ class ListRuntimes(CatalogHandler):
         if row.status != "ready":
             return None
         seen = self.context.dispatch("storage.env_status", check=False, scope=row.scope)
-        return any(behind(row, seen.report)) if seen.ok else None
+        return any(behind(row, seen.report, archived=self.archived)) if seen.ok else None
 
     def size(self, row: RuntimeRow) -> tuple[int | None, Issue | None]:
         """The runtime's bytes on disk, as storage measures its scope (one walk of the

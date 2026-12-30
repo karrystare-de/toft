@@ -34,10 +34,12 @@ from toft.dispatch import (
 from toft.runs import MODULE as RUNS
 from toft.runs.catalog import RunCatalog, RunsConfig
 from toft.runtimes import MODULE as RUNTIMES
+from toft.runtimes import locks
 from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.select import auto_name
 from toft.session import Session, operations
+from toft.sessions import MODULE as SESSIONS
 
 from .conftest import BUILT_AT, Defined, acme, err, fake_storage, ok, rows
 from .test_manual import files_of
@@ -215,7 +217,7 @@ def make_x_fixture(storage, checkout, tenant):
 
     def make(**configs):
         disp = Dispatcher(tenant, configs, RUNS.run_store(tenant, RunsConfig()))
-        for spec in (fake_storage(storage), RUNTIMES, ARTIFACTS, RUNS, VAULT, FAKEDB):
+        for spec in (fake_storage(storage), RUNTIMES, SESSIONS, ARTIFACTS, RUNS, VAULT, FAKEDB):
             disp.register(spec)
         made.append(disp)
         return disp
@@ -383,6 +385,22 @@ def test_explain_says_that_an_archived_tenant_makes_no_runtime(storage, tenant, 
         ]
         add_runtime(storage, "ready", NEEDED)
         assert says() == []
+        changed = {"runtime": "a" * 12, "main": "b" * 12}
+        storage.stale["runtimes/ready"] = {"uv.lock": changed}
+        assert says() == []  # it works as it is
+        storage.stale["runtimes/ready"] = {"plugins/fakedb/pyproject.toml": changed}
+        assert says() == [
+            "runtime ready has to be synced first, and tenant 'acme' is archived: "
+            "nothing in it can be changed"
+        ]
+
+
+def test_explain_says_no_sync_for_versions_while_the_runtime_is_in_use(x, storage):
+    add_runtime(storage, "ready", NEEDED)
+    storage.stale["runtimes/ready"] = {"uv.lock": {"runtime": "a" * 12, "main": "b" * 12}}
+    with locks.for_use(locks.folder(acme(), "ready"), wait_s=1):
+        assert "sync" not in ok(explain(x, "fakedb.inner", {"profile": "p"}))["would"]
+    assert "sync" in ok(explain(x, "fakedb.inner", {"profile": "p"}))["would"]
 
 
 def test_explaining_a_dry_run_lists_no_writes_and_no_secret(x):

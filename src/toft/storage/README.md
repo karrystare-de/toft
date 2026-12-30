@@ -475,7 +475,8 @@ Main must run from a source checkout (`NOT_A_CHECKOUT` otherwise). A runtime bui
 another checkout, whose plugins' `pyproject.toml` changed since, or that the checkout's `uv.lock`
 gives other versions now (toft's own dependencies too, and never what others take), is **stale**:
 `env_doctor` warns `RUNTIME_STALE`, `env_remove` rebuilds it, `env_test` refuses it (the
-hint is `toft runtimes reset NAME`, with the runtime's name).
+hint is `toft runtimes reset NAME`, with the runtime's name). One built before toft kept `lock_pins`
+goes by the versions in its own `uv.lock`: when they are the checkout's, it is not stale.
 
 A change of a runtime needs uv 0.13 or later (`UV_TOO_OLD`, with the version there is and how to update
 it). It makes a runtime's or the store's folder again when it was deleted by hand, leaves out a plugin

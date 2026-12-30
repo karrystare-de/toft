@@ -217,6 +217,12 @@ def being_changed(where: LockFolder) -> bool:
     return _locked(where, where.gate_held)
 
 
+def in_use(where: LockFolder, left: Left) -> bool:
+    """Whether a call or a cursor uses the runtime whose lock folder is `where` now, or a job is
+    `left` in it."""
+    return _locked(where, where.held_uses) > 0 or bool(left())
+
+
 def for_use(where: LockFolder, *, wait_s: float, say: Say | None = None) -> UseLock:
     """A use lock on the runtime whose lock folder is `where`, waiting up to `wait_s` seconds
     for a change to end (RUNTIME_BUSY then)."""

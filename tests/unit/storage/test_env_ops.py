@@ -1236,8 +1236,33 @@ def test_env_remove_rebuilds_a_stale_runtime(d, uv, root, how):
     assert got["rebuilt"] is True
     assert "remove" not in uv.cmds()[calls:] and uv.cmds()[-1] == "sync"
     now = runtime_def(root)
-    assert now.source == str(CHECKOUT) and now.packages == () and envdef.drift(now, CHECKOUT) == {}
+    assert (
+        now.source == str(CHECKOUT)
+        and now.packages == ()
+        and envdef.drift(now, CHECKOUT, None) == {}
+    )
     assert now.plugin_hashes["echo"] == wheels.sha256_file(CHECKOUT / ECHO_TOML)
+
+
+def test_a_runtime_that_kept_no_versions_goes_by_its_own_lock(d, uv, root):
+    """One built before toft kept them. The checkout's lock stands for its own here."""
+    make_envs(d)
+    ok(rt(d, "env_add", scope=DEV, features=["echo"], packages=["requests"]))
+    write_def(root, dataclasses.replace(runtime_def(root), lock_file="", lock_pins=""))
+    versions = (CHECKOUT / "uv.lock").read_text(encoding="utf-8")
+    own = root / "uv.lock"
+    own.write_text(versions, encoding="utf-8")
+    assert ok(rt(d, "env_status", scope=DEV))["stale"] == {}
+    calls = len(uv.calls)
+    assert ok(rt(d, "env_remove", scope=DEV, packages=["requests"]))["rebuilt"] is False
+    assert uv.cmds()[calls:] == ["remove"] and runtime_def(root).lock_pins
+    write_def(root, dataclasses.replace(runtime_def(root), lock_file="", lock_pins=""))
+    pyarrow = next(p for p in tomllib.loads(versions)["package"] if p["name"] == "pyarrow")
+    was = f'name = "pyarrow"\nversion = "{pyarrow["version"]}"'
+    assert versions.count(was) == 1
+    own.write_text(versions.replace(was, 'name = "pyarrow"\nversion = "1.0.0"'), encoding="utf-8")
+    stale = ok(rt(d, "env_status", scope=DEV))["stale"]
+    assert stale.keys() == {"uv.lock"} and stale["uv.lock"]["runtime"] is None
 
 
 def test_env_remove_rebuilds_a_runtime_from_before_a_system_update(d, uv, root):

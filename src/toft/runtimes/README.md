@@ -180,7 +180,9 @@ discards the temp scope and frees the runtime. When an operation keeps how the c
 (`Handler.ends_with`: a pipeline's run), or the job has handed all its rows to a lake table, the
 worker is told to stop first and has 5 s to say how far it got (`toft.dispatch.progress`,
 `toft.dispatch.writes`); a second Ctrl-C kills it at once. A job that had done its work by then ends
-as it would have, `success` with its rows, and Ctrl-C goes on after that.
+as it would have, `success` with its rows, and Ctrl-C goes on after that. So does a call that gets
+Ctrl-C while main takes the job's answer in, for 10 s at most; a run that is `cancelled` after that
+names the lake tables that the job had written to, as any other does.
 
 ### Jobs outlive their kernel
 
@@ -324,8 +326,14 @@ Before a runtime is used it is made current: one past its expiry is marked `expi
 `default` or a pipeline's runtime is rebuilt (`storage.env_reset`), as is a `broken` one
 (then the plan's features are installed again) and one built from another checkout. One
 built for another toft version, with a changed plugin `pyproject.toml`, to which the checkout's
-`uv.lock` gives other versions now, or with its `.venv` missing is synced (`storage.env_sync`). A row still `building` whose builder died is marked
-`broken` (`INTERRUPTED`) and rebuilt.
+`uv.lock` gives other versions now, or with its `.venv` missing is synced (`storage.env_sync`). A
+row still `building` whose builder died is marked `broken` (`INTERRUPTED`) and rebuilt.
+
+A change waits until nobody uses the runtime (`RUNTIME_BUSY` after `busy_wait_s`). Other versions
+alone are not worth a wait, as the runtime works as it is: while a job, a call or an open cursor uses
+it, other calls go on beside that, and the next one that finds it free syncs it. In an archived
+tenant such a runtime is used as it is, as nothing there can be changed. What the archive refuses
+(`TENANT_ARCHIVED`) leaves a runtime as it was.
 
 ### A read of personal
 

@@ -5,6 +5,7 @@ runtime up to date, and one that changes another package's leaves it alone."""
 from __future__ import annotations
 
 import dataclasses
+import sys
 import time
 import tomllib
 from pathlib import Path
@@ -129,27 +130,76 @@ def ck(tmp_path) -> Path:
 
 def test_a_runtime_differs_once_its_versions_do(ck):
     d = envdef.RuntimeDef(source=str(ck), **lockpins.kept(ck, []))
-    assert envdef.drift(d, ck) == {}
+    assert envdef.drift(d, ck, None) == {}
     lock = ck / "uv.lock"
     lock.write_text(LOCK.replace('"2.32.0"', '"2.33.0"'), encoding="utf-8")
-    assert envdef.drift(d, ck) == {}
+    assert envdef.drift(d, ck, None) == {}
     lock.write_text(LOCK.replace('"24.0.0"', '"24.0.1"'), encoding="utf-8")
-    (changed,) = envdef.drift(d, ck).items()
+    (changed,) = envdef.drift(d, ck, None).items()
     assert changed[0] == "uv.lock" and changed[1].runtime != changed[1].main
     assert changed[1].runtime == d.lock_pins[:12]
 
 
-def test_one_built_before_toft_kept_them_differs_once(ck):
+def its_own(lock: str, *gone: str) -> str:
+    """A runtime's own lock, made from `lock`: its project, and no package named in `gone`."""
+    head, *tables = lock.split("\n[[package]]\n")
+    kept = [table for table in tables if table.split('"')[1] not in gone]
+    mine = 'name = "toft-runtime-dev"\nversion = "0"\nsource = { virtual = "." }\n'
+    return "\n[[package]]\n".join([head, mine, *kept])
+
+
+OWN = its_own(LOCK, "requests", "toft-db", "sqlglot", "psycopg", "psycopg-binary")
+OTHER = {"win32": "linux", "linux": "win32"}.get(sys.platform, "win32")
+
+
+@pytest.mark.parametrize(
+    ("own", "lock", "same"),
+    [
+        (OWN, LOCK, True),
+        (OWN.replace('"24.0.0"', '"23.0.0"'), LOCK, False),
+        (its_own(OWN, "pyarrow"), LOCK, False),  # toft needs it by now
+        (None, LOCK, False),
+        ("<<<<<<< HEAD", LOCK, False),
+        (its_own(OWN, "tzdata"), LOCK.replace("'win32'", f"'{sys.platform}'"), False),
+        (its_own(OWN, "tzdata"), LOCK.replace("'win32'", f"'{OTHER}'"), True),
+        (its_own(OWN, "tzdata"), LOCK.replace("== 'win32'", f"!= '{sys.platform}'"), True),
+        # what toft can't tell of here is needed: one sync more, and it is known
+        (
+            its_own(OWN, "tzdata"),
+            LOCK.replace("sys_platform == 'win32'", "python_version < '3'"),
+            False,
+        ),
+        (OWN, LOCK + '\n[[package]]\nname = "tzdata"\nversion = "2025.1"\n', False),
+    ],
+    ids=[
+        "same",
+        "another version",
+        "one more",
+        "no lock",
+        "unreadable",
+        "for this system",
+        "for another",
+        "not for this",
+        "a marker it can't read",
+        "two versions",
+    ],
+)
+def test_one_built_before_toft_kept_them_goes_by_its_own_lock(ck, own, lock, same):
+    """So an update of toft that changes none of its versions syncs nothing."""
+    (ck / "uv.lock").write_text(lock, encoding="utf-8")
     old = envdef.RuntimeDef(source=str(ck))
-    assert envdef.drift(old, ck)["uv.lock"].runtime is None
-    assert envdef.drift(dataclasses.replace(old, **lockpins.kept(ck, [])), ck) == {}
+    found = envdef.drift(old, ck, own)
+    assert (found == {}) is same
+    if not same:
+        assert found["uv.lock"].runtime is None
+    assert envdef.drift(dataclasses.replace(old, **lockpins.kept(ck, [])), ck, None) == {}
 
 
 def test_the_look_of_each_call_reads_no_package(ck, monkeypatch):
     """The file as a whole is the first look: parsing it takes 50 ms."""
     d = envdef.RuntimeDef(source=str(ck), **lockpins.kept(ck, []))
     monkeypatch.setattr(lockpins, "digest", lambda *_: pytest.fail("it read the packages"))
-    assert envdef.drift(d, ck) == {}
+    assert envdef.drift(d, ck, None) == {}
 
 
 def test_a_lock_that_changed_elsewhere_is_looked_through_in_ms():

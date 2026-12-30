@@ -2862,12 +2862,16 @@ of the names and versions that the lock gives it: those of toft without main's e
 with theirs, and of all that these need (`storage.lockpins`). When it differs, the next call syncs the
 runtime and says `uv.lock gives it other versions now`. `runtimes list` (`stale`), `show` and both
 doctors know it. What only main or another feature takes changes nothing here.
-- **A runtime built before this** has no digest, so it is synced once, at its next call.
+- **A runtime built before this** has no digest, and goes by its own `uv.lock`: when the versions there
+  are those that the checkout's gives this system, nothing is to be done. Else it is synced once.
+- **It waits for nobody.** The runtime works as it is. While something uses it, other calls run beside
+  that, and the next one that finds it free syncs it. An archived tenant changes nothing: its calls use
+  the runtime as it is, and what the archive refuses never marks one `broken`.
 - **The cost.** Every runtime call looks. The whole file's hash comes first: 0.8 ms for its 450 KB. Only
   when that differs are packages read, from toft on (6 ms, once in a process). `tomllib` takes 50 ms for
   all of them.
-- **What only another system needs counts too,** as the markers are not read: such a change syncs a
-  runtime once for nothing.
+- **What only another system needs counts too,** as a digest is the same on each system: such a change
+  syncs a runtime once for nothing.
 - **A lock that can't be read** (a pull that stopped on a conflict) makes no runtime stale: uv would refuse
   it, and the runtime works.
 - Rejected: the hash of `uv.lock` alone, as most updates change the lock for something that a given
