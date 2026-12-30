@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import builtins
 import json
+import signal
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -198,6 +199,13 @@ def test_allow_classification_takes_one_level_and_says_it_is_for_the_target_to_w
         "--allow-classification", "internal", "--allow-classification", "confidential",
     )  # fmt: skip
     assert code != 0 and "NEEDS_DATASET" in err and "INVALID_PARAMS" not in err
+
+
+def test_ctrl_c_after_the_first_rows_adds_no_second_answer(run: Run, pressed_as_it_closes):
+    pressed = pressed_as_it_closes(signal.SIGINT)
+    code, out, err = run("echo", "fetch-many", "--n", "9", "--size", "2", "--json")
+    assert pressed and code == 130 and err.strip() == "interrupted"
+    assert json.loads(out)["status"] == "success"
 
 
 def test_ctrl_c_at_the_prompt_closes_the_cursor_as_closing_early_does(

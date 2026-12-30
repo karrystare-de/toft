@@ -12,6 +12,7 @@ which a command that needs no tenant lists; `demo.import` is a Python keyword;
 
 from __future__ import annotations
 
+import signal
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -24,6 +25,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, NameSource, Outcome, Request, Shortcut
+from toft.session import Session
 from toft.testing import run_cli
 
 MARKER = "hunter2-marker-secret"  # a secret: it must appear nowhere the CLI writes
@@ -365,3 +367,22 @@ def tty(terminal) -> None:
 def no_tty(terminal) -> None:
     """stdin is no terminal (a pipe, say)."""
     terminal["tty"] = False
+
+
+@pytest.fixture
+def pressed_as_it_closes(monkeypatch) -> Callable[[int], list[int]]:
+    """Sends a signal as the command's session closes, its answer printed by then: what it sent."""
+
+    def sends(signum: int) -> list[int]:
+        real, sent = Session.close, []
+
+        def close(self) -> None:
+            if not sent:
+                sent.append(signum)
+                signal.raise_signal(signum)
+            real(self)
+
+        monkeypatch.setattr(Session, "close", close)
+        return sent
+
+    return sends
