@@ -24,6 +24,9 @@ from toft.core.checkout import LOCK, NAME, RUN, split_feature
 
 HEAD = "[[package]]\n"
 _NAME = 'name = "'
+_CONFLICT = ("<<<<<<<", "=======", ">>>>>>>")
+# what reading a text raises that uv did not write, or not to its end
+_NOT_A_LOCK = (LookupError, TypeError, AttributeError, ValueError, RecursionError)
 _TERM = re.compile(r"(\w+) (==|!=) '([^'*]*)'")
 # (a lock file's digest, features) -> `digest`, of the few locks that a process sees
 _digests: dict[tuple[str, tuple[str, ...]], str | None] = {}
@@ -63,21 +66,29 @@ def changed(
     if now is None or now == lock_pins:
         return None
     if not lock_pins and (own := has()) is not None:
-        gives = taken(raw.decode("utf-8"), features, here)
-        if all(versions == (own.get(name),) for name, versions in gives.items()):
+        gives = _readable(raw.decode("utf-8"), features, here)
+        if gives is None or all(gives[name] == (own.get(name),) for name in gives):
             return None
     return now
 
 
 def digest(text: str, features: Iterable[str]) -> str | None:
     """The SHA-256 of what the lock `text` gives a runtime with `features` (`taken`); None when it
-    can't be read."""
-    try:
-        found = taken(text, features)
-    except (KeyError, TypeError, AttributeError, tomllib.TOMLDecodeError):
+    can't be read, whatever it holds."""
+    found = _readable(text, features)
+    if found is None:
         return None
     lines = (f"{name}=={version}" for name, versions in found.items() for version in versions)
     return hashlib.sha256("\n".join(sorted(lines)).encode()).hexdigest()
+
+
+def _readable(
+    text: str, features: Iterable[str], here: Mapping[str, str] | None = None
+) -> dict[str, tuple[str, ...]] | None:
+    try:
+        return taken(text, features, here)
+    except _NOT_A_LOCK:
+        return None
 
 
 def taken(
@@ -85,7 +96,8 @@ def taken(
 ) -> dict[str, tuple[str, ...]]:
     """{package: its versions} that the lock `text` gives a runtime with `features`, but for toft
     and its plugins, which are the checkout's own. What only another system needs counts too, unless
-    the system `here` is given, by its PEP 508 variables."""
+    the system `here` is given, by its PEP 508 variables. A text that is no lock of uv's raises one
+    of `_NOT_A_LOCK`."""
     tables = _tables(text)
     found: dict[str, tuple[str, ...]] = {}
     left: list[tuple[str, frozenset[str]]] = [(NAME, frozenset())]
@@ -127,9 +139,13 @@ def _holds(marker: str | None, here: Mapping[str, str]) -> bool:
 
 def _tables(text: str) -> dict[str, list[str]]:
     """The text of each `[[package]]` table of a lock, as uv writes them, by the package's name: one
-    with a version for each system has more than one."""
+    with a version for each system has more than one. A conflict that git left anywhere in it is
+    one: both its sides stand there."""
     tables: dict[str, list[str]] = {}
-    for table in text.replace("\r\n", "\n").split(f"\n{HEAD}")[1:]:
+    text = "\n" + text.replace("\r\n", "\n")
+    if any(f"\n{mark}" in text for mark in _CONFLICT):
+        raise ValueError("a conflict")
+    for table in text.split(f"\n{HEAD}")[1:]:
         if not table.startswith(_NAME):
             raise KeyError("name")
         tables.setdefault(table[len(_NAME) : table.index('"', len(_NAME))], []).append(table)

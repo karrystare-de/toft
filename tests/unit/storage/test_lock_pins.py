@@ -122,6 +122,66 @@ def test_a_lock_that_can_t_be_read_says_nothing_of_a_runtime():
     assert digest(LOCK.replace('[\n    { name = "pyarrow" }', "<<<<<<< HEAD\n[\n    {"), []) is None
 
 
+@pytest.mark.parametrize("mark", ["<<<<<<< HEAD", "=======", ">>>>>>> theirs"])
+def test_a_conflict_anywhere_in_the_lock_is_one(ck, mark):
+    """Also in a package that the runtime doesn't use, and after the last."""
+    d = envdef.RuntimeDef(source=str(ck), **lockpins.kept(ck, []))
+    lines = LOCK.replace('"24.0.0"', '"24.0.1"').splitlines(keepends=True)
+    for end in ("\n", "\r\n"):
+        for n in range(len(lines) + 1):
+            text = "".join([*lines[:n], f"{mark}\n", *lines[n:]]).replace("\n", end)
+            assert digest(text, []) is None, n
+    (ck / "uv.lock").write_bytes(text.encode())
+    assert envdef.drift(d, ck, None) == {}
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('{ name = "pyarrow" }', "1"),
+        ('{ name = "pyarrow" }', "{ name = [] }"),
+        ('{ name = "pyarrow" }', '{ name = "pyarrow", extra = 1 }'),
+        ('{ name = "pyarrow" }', "[" * 100_000),
+        ('version = "24.0.0"', "version = {}"),
+        ('version = "24.0.0"', 'source = 1\nversion = "24.0.0"'),
+        ("\"sys_platform == 'win32'\"", "5"),
+    ],
+    ids=["a number", "no name", "extras", "deep", "no version", "source", "a marker"],
+)
+def test_no_lock_ends_a_call(ck, old, new):
+    """Whatever the file holds, uv says what is wrong with it, once it is needed."""
+    assert LOCK.count(old) == 1
+    (ck / "uv.lock").write_text(LOCK.replace(old, new), encoding="utf-8")
+    assert envdef.drift(envdef.RuntimeDef(source=str(ck)), ck, OWN) == {}
+
+
+def test_a_lock_that_was_cut_ends_no_call(ck):
+    for n in range(len(LOCK)):
+        digest(LOCK[:n], ["db[postgres]"])
+    cut = LOCK[: LOCK.index('"psycopg-binary"\nversion') + 5]  # within a package's name
+    assert digest(cut, []) is None
+    (ck / "uv.lock").write_bytes(LOCK.encode()[:-1] + b"\xff")
+    assert envdef.drift(envdef.RuntimeDef(source=str(ck)), ck, None) == {}
+
+
+def test_a_plugin_that_is_gone_from_the_lock_takes_nothing():
+    """The runtime is behind by its plugin: `drift` has that from the plugin's own files."""
+    assert taken(LOCK, ["db", "gone[driver]"]) == taken(LOCK, ["db"])
+    assert digest(LOCK, ["db", "gone[driver]"]) == digest(LOCK, ["db"]) is not None
+
+
+def test_a_package_with_a_version_for_each_system_has_both():
+    """As uv locks one whose newest version is not there for each system."""
+    other = LOCK + '\n[[package]]\nname = "pyarrow"\nversion = "23.0.0"\n'
+    assert taken(other, []) == BASE | {"pyarrow": ("23.0.0", "24.0.0")}
+    third = other.replace('"23.0.0"', '"22.0.0"')
+    assert len({digest(text, []) for text in (LOCK, other, third)}) == 3
+    swapped = (
+        other.replace('"23.0.0"', "x").replace('"24.0.0"', '"23.0.0"').replace("x", '"24.0.0"')
+    )
+    assert digest(swapped, []) == digest(other, [])
+
+
 @pytest.fixture
 def ck(tmp_path) -> Path:
     (tmp_path / "uv.lock").write_text(LOCK, encoding="utf-8")
