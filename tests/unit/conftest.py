@@ -413,9 +413,12 @@ def _is_child(pid: int, parent: int) -> bool:
 
 
 def _posix_parents() -> dict[int, int]:
-    """Each process's parent."""
-    listed = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, check=True)
-    return {int(pid): int(parent) for pid, parent in map(bytes.split, listed.stdout.splitlines())}
+    """Each process's parent, but for the `ps` that is asked: a test started none."""
+    with subprocess.Popen(["ps", "-A", "-o", "pid=,ppid="], stdout=subprocess.PIPE) as ps:
+        listed, _ = ps.communicate()
+    assert ps.returncode == 0
+    found = {int(pid): int(parent) for pid, parent in map(bytes.split, listed.splitlines())}
+    return {pid: parent for pid, parent in found.items() if pid != ps.pid}
 
 
 def _windows_parents() -> dict[int, int]:

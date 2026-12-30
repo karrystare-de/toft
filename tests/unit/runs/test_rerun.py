@@ -4,8 +4,10 @@ the operation asks first, and refuses what would be another call than the first.
 
 from __future__ import annotations
 
+import itertools
 import json
 import sqlite3
+import sys
 from contextlib import closing
 from datetime import date
 from pathlib import Path
@@ -15,9 +17,11 @@ import pytest
 import toft
 from toft import modules
 from toft.contracts import ErrorCategory
+from toft.dispatch import ended_run
 from toft.runs import again
+from toft.runs.catalog import RunHistory
 from toft.session import Session, TenantCommands
-from toft.testing import MemorySecrets
+from toft.testing import MemorySecrets, ctrl_c_at
 from toft.vault.configs import VaultConfig
 
 from .conftest import catalog_bytes, err, ok, runs, show
@@ -51,6 +55,41 @@ def edit(home: Path, sql: str, *values) -> None:
 
 
 # -- the same call, a run of its own ---------------------------------------------------------------
+
+
+def test_ctrl_c_once_its_call_had_ended_says_so_and_what_it_gave(s, monkeypatch, capsys):
+    """Whoever pressed would else make it again, and have its rows twice."""
+    first, ended, real = order(s), [], RunHistory.finished
+
+    def finished(self, *args, **kwargs):
+        real(self, *args, **kwargs)
+        ended.append(True)
+
+    monkeypatch.setattr(RunHistory, "finished", finished)
+    for step in itertools.count():
+        ended.clear()
+        steps, stops = itertools.count(), []
+
+        def at(steps=steps, step=step) -> bool:  # in the call itself and what makes it
+            code = sys._getframe(1).f_locals["code"]
+            within = Path(code.co_filename).stem in ("dispatcher", "again")
+            return bool(ended) and within and next(steps) == step
+
+        with ctrl_c_at(at) as got:
+            try:
+                rerun(s, first)
+            except KeyboardInterrupt as stop:
+                stops.append(stop)
+                raise
+        if not got.pressed:
+            break
+        newest, said = runs(s)[0], capsys.readouterr().err
+        assert newest["status"] == "success", got.pressed
+        assert "toft: shop.order had ended (success) before it was stopped" in said, got.pressed
+        done = ended_run(stops[0], "runs.rerun")
+        assert (done.operation, done.run_id) == ("shop.order", newest["run_id"])
+        assert ended_run(stops[0], "shop.order") is None  # nobody called that
+    assert step > 10
 
 
 def test_it_makes_the_same_call_as_a_new_run_that_names_the_first(s):

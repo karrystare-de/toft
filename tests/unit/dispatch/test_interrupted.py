@@ -441,7 +441,7 @@ def test_a_call_that_had_ended_before_the_press_was_raised_is_told_of_as_it_ende
     store.finished = pressed.__get__(store)
     with pytest.raises(KeyboardInterrupt) as stopped:
         d.dispatch("p.fine")
-    done = ended_run(stopped.value)
+    done = ended_run(stopped.value, "p.fine")
     assert done.ok and done.operation == "p.fine" and cancelled_run(stopped.value) is None
     assert capsys.readouterr().err == ""  # it only read
     with pytest.MonkeyPatch.context() as patch, pytest.raises(KeyboardInterrupt):

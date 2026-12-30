@@ -2362,7 +2362,8 @@ after it.
   the Dispatcher does between the two (`toft.core.interrupts`: `finishes`, `interruptible`). So
   no run that started is left `running` by it. The record waits for a locked history for a
   bounded time, so Ctrl-C does too. A call whose work was done when it was pressed is recorded
-  as it ended, and KeyboardInterrupt is raised then, with a line on stderr that the call had ended.
+  as it ended, and KeyboardInterrupt is raised then, with a line on stderr that the call had ended
+  (of a re-run or a preset, the call that it made).
   Work that committed something no stop takes back says that it is done (`is_done`, or `too_late`
   when it learns of the press as C code returns), and the rest of its call runs on, 10 s at most
   *(2026-12-30, ticket 99)*. More presses wait while the work that was
