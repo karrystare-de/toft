@@ -131,7 +131,7 @@ from toft.dispatch.executor import (
     cursor_not_found,
     no_executor,
 )
-from toft.dispatch.fetch import HeldCursor, SourceCursor
+from toft.dispatch.fetch import LAKE_WRITE, HeldCursor, SourceCursor
 from toft.dispatch.gateway import (
     GATEWAY_MODULE,
     RunThere,
@@ -346,7 +346,8 @@ class _Frame:
     `at`: the call's one time (`Dispatcher.call_time`), and `days`: its params that have a day
     nobody gave it now: that one (`toft.core.params.on_day`), or the one it had before. `notes`:
     warnings for its result that its handler does not give: what went wrong around the call, though
-    not in it, and what a child told its caller of (`Handler.warns_caller`)."""
+    not in it, and what a child told its caller of (`Handler.warns_caller`). `made`: what the calls
+    that it made in its caller's place gave (`Dispatcher.dispatch_as_called`)."""
 
     runs: tuple[str, ...]
     recorded: tuple[str, ...]
@@ -364,6 +365,7 @@ class _Frame:
     at: datetime = field(default_factory=local_now)
     days: frozenset[str] = frozenset()
     notes: list[Issue] = field(default_factory=list, compare=False)
+    made: list[ExecutionResult] = field(default_factory=list, compare=False)
 
     def log(self) -> RunLog | None:
         """The call's log, for the run that keeps it."""
@@ -779,7 +781,7 @@ class Dispatcher:
             self.close_released()
         ended: list[ExecutionResult] = []
         try:
-            with one_wait():  # one bound for all that it waits for files that others hold
+            with one_wait(anew=top):  # one bound for all its waits for files that others hold
                 result = self._dispatch(
                     operation,
                     value,
@@ -790,21 +792,27 @@ class Dispatcher:
                     quiet=quiet,
                     ended=ended,
                 )
+            if top:  # what was released while it ran goes now, not at the next call
+                self.close_released()
+            return result
         except BaseException as stop:  # Ctrl-C, SIGTERM
             if ended:
-                self._say_ended(stop, ended[0])
+                self._say_ended(stop, operation, ended[0], dry_run=raw.get("dry_run") is True)
             raise
-        if top:  # what was released while it ran goes now, not at the next call
-            self.close_released()
-        return result
 
-    def _say_ended(self, stop: BaseException, done: ExecutionResult) -> None:
-        """Say that `stop` came too late for a call, which gave `done`: whoever pressed takes it for
-        stopped, and would make it again. Not of a call that only reads."""
+    def _say_ended(
+        self, stop: BaseException, called: str, done: ExecutionResult, *, dry_run: bool
+    ) -> None:
+        """Say that `stop` came too late for a call of `called`, which gave `done`: whoever pressed
+        takes it for stopped, and would make it again. Not of a call that only reads, nor of a dry
+        run."""
         with contextlib.suppress(AttributeError):
-            stop.toft_ended = done  # type: ignore[attr-defined]
+            stop.toft_ended = (called, done)  # type: ignore[attr-defined]
         made, report = "what it did", done.report
-        written = report.get("written") or (report if "table" in report else {})
+        # that of a table the call only reads is no news
+        written = report if done.operation == LAKE_WRITE else report.get("written") or {}
+        if dry_run or report.get("dry_run") or written.get("dry_run"):
+            return
         if written.get("version") is not None:  # of a lake table: fetch_all(to=) only reads else
             made = f"version {written['version']} of {written['table']}"
         elif self.handler_for(done.operation).safety_tier == "S0":
@@ -837,7 +845,8 @@ class Dispatcher:
         """`at_once`: whether Ctrl-C stops the handler itself, as it does but for the end of
         a planned call (`_end`), which is written whole. `kept_days`: as `dispatch_as_called` is
         given them. `ended` gets the result, for a caller that a press may keep it from: one that
-        waited is raised as this returns."""
+        waited is raised as this returns. Of an operation that is no run itself but makes the call
+        of its caller (`dispatch_as_called`) it is that call's."""
         rules = self._rules
         ticket = rules.ticket_call if caller is None else None  # a runtime's own call
         ticket_call = ticket is not None  # main records this run, not the runtime
@@ -908,6 +917,8 @@ class Dispatcher:
                 with self._in(cls.module, frame):
                     result = self._outcome(cls, request, handed_by, at_once)
             finally:
+                if ended is not None:
+                    ended.extend(frame.made)
                 left = self._after_end(frame)
             result, given = self._open_handed(result, HandedBy(None, capture))
             self._keep_if_open(cls, result, frame, recorded=False)
@@ -1242,7 +1253,9 @@ class Dispatcher:
         cls = self._ops.get(operation)
         if cls is not None and cls.returns is Returns.CURSOR:
             return _failed(new_id(), operation, _cursor_in_child(cls))
-        return self._child(context, frame.caller, operation, None, params, kept_days=kept_days)
+        return self._child(
+            context, frame.caller, operation, None, params, kept_days=kept_days, ended=frame.made
+        )
 
     def dispatch_for(
         self,
@@ -1398,6 +1411,7 @@ class Dispatcher:
         *,
         quiet: bool = False,
         kept_days: Collection[str] = (),
+        ended: list[ExecutionResult] | None = None,
     ) -> ExecutionResult:
         """Run a child call as `caller`, if `context` is one this Dispatcher gave out.
         DISPATCH_IN_TRANSACTION, raised so that no caller takes it for a failed child, while its
@@ -1422,6 +1436,7 @@ class Dispatcher:
                     raw=params,
                     quiet=quiet,
                     kept_days=kept_days,
+                    ended=ended,
                 )
             if result.warnings and frame is not None and self.handler_for(operation).warns_caller:
                 frame.notes.extend(result.warnings)
@@ -2467,10 +2482,12 @@ def cancelled_run(exc: BaseException) -> str | None:
     return getattr(exc, "toft_run_id", None)
 
 
-def ended_run(exc: BaseException) -> ExecutionResult | None:
-    """What the call gave that had ended when `exc` (Ctrl-C, SIGTERM) came, too late to stop it;
-    None when there was none (`cancelled_run` names one that it stopped)."""
-    return getattr(exc, "toft_ended", None)
+def ended_run(exc: BaseException, operation: str) -> ExecutionResult | None:
+    """What the call of `operation` gave that had ended when `exc` (Ctrl-C, SIGTERM) came, too late
+    to stop it: of a re-run what the call gave that it made. None when there was none
+    (`cancelled_run` names one that it stopped)."""
+    called, done = getattr(exc, "toft_ended", ("", None))
+    return done if called == operation else None
 
 
 @contextlib.contextmanager

@@ -6,6 +6,7 @@ another thread (`Session.interrupt`), ends a query as Ctrl-C does."""
 from __future__ import annotations
 
 import itertools
+import signal
 import sys
 import threading
 import time
@@ -20,6 +21,7 @@ import pytest
 
 from toft.core.interrupts import committed
 from toft.dispatch import ended_run
+from toft.runs.catalog import RunHistory
 from toft.session import Session
 from toft.testing import ctrl_c, ctrl_c_at
 from toft_dataset.types.delta import commits, tables
@@ -240,7 +242,7 @@ def test_a_write_that_ctrl_c_comes_too_late_for_ended_well_and_says_so(
     with pytest.raises(KeyboardInterrupt) as stop:
         write(t, table, with_ids(5), **HOW[mode])
     version = 1 if table == "sales.orders" else 0
-    done = ended_run(stop.value)  # for what called it
+    done = ended_run(stop.value, "dataset.write")  # for what called it
     assert done.ok and (done.report["table"], done.report["version"]) == (table, version)
     assert shown(t, table)["version"] == version
     said = f"had ended (success) before it was stopped: version {version} of {table} stands"
@@ -279,6 +281,41 @@ def test_one_pressed_as_it_lets_its_table_go_ended_well_too(t, capfd):
     assert "version 1 of sales.orders stands" in capfd.readouterr().err
     (run, *_) = ok(t.dispatch("runs.list", operation="dataset.write", limit=1)).report["runs"]
     assert run["status"] == "success"
+
+
+DOWNLOAD = {
+    "to_scope": "raw",
+    "to_name": "orders.parquet",
+    "allow_classification": "restricted",
+}
+
+
+@pytest.mark.parametrize(
+    ("operation", "given", "said"),
+    [
+        ("dataset.write", {"mode": "append", "dry_run": True}, None),
+        ("dataset.show", {}, None),
+        ("dataset.download", DOWNLOAD, "what it did"),
+    ],
+)
+def test_no_version_is_said_to_stand_that_the_call_did_not_make(
+    t, monkeypatch, capfd, operation, given, said
+):
+    ok(t.dispatch("storage.create", scope="raw", kind="folder"))
+    rows, real = [with_ids(5)] if operation == "dataset.write" else [], RunHistory.finished
+
+    def finished(self, result, *args, **kwargs) -> None:
+        real(self, result, *args, **kwargs)
+        if result.operation == operation:
+            signal.raise_signal(signal.SIGINT)
+
+    monkeypatch.setattr(RunHistory, "finished", finished)
+    capfd.readouterr()
+    with pytest.raises(KeyboardInterrupt):
+        t.dispatch(operation, *rows, table="sales.orders", **given)
+    told = capfd.readouterr().err
+    assert (f"toft: {operation} had ended (success)" in told) == (said is not None)
+    assert "version" not in told and (said is None or f"{said} stands" in told)
 
 
 def functions() -> set[str]:

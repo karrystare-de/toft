@@ -198,7 +198,7 @@ def test_a_restore_that_was_killed_leaves_the_level_missing(filled, name, gone, 
     begun.close(name)
     begun.keep("t-before", {})
     begun._lock.close()  # as a kill lets go of it
-    level_swap._inside.reset(begun._token)
+    level_swap._inside.set(None)
     with command(filled) as s:
         failed(s.dispatch("lookups.list"), "LEVEL_MISSING")
         with monkeypatch.context() as patch:

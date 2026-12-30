@@ -201,6 +201,23 @@ def test_a_reason_for_a_cursor_no_longer_open_is_not_kept(tenant, store):
     assert e.code == "CURSOR_NOT_FOUND" and "no request" not in e.message
 
 
+def test_a_cursor_that_is_released_while_a_call_runs_is_closed_as_that_ends(
+    tenant, store, monkeypatch
+):
+    """Not at the next call: until then it holds its source, and a notebook may be left alone."""
+    d, _ = dispatcher(tenant, store)
+    opened, real = d.dispatch("r.open").run_id, store.started
+
+    def started(run) -> None:
+        d.release_cursor(opened, idled(opened))
+        assert d.has_cursor(opened)
+        real(run)
+
+    monkeypatch.setattr(store, "started", started)
+    d.dispatch("r.show")
+    assert not d.has_cursor(opened)
+
+
 def test_only_the_latest_reasons_are_kept(tenant, store, monkeypatch):
     from toft.dispatch import dispatcher as dispatcher_module
 

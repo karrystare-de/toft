@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import time
 from typing import Any
 
 import deltalake
@@ -13,6 +12,7 @@ from toft.console.columns import Known
 from toft.core.tenant import toft_home
 from toft.session import Session
 
+from ..conftest import is_done_in
 from .conftest import Browser, FakeSession
 
 NAMES = "/api/levels/acme/scratch/names"
@@ -168,12 +168,8 @@ def test_two_thousand_tables_are_answered_in_under_a_tenth_of_a_second(start):
     while names(up)["left"]:
         pass
     mark = names(up)["mark"]
-    took = []
-    for _ in range(5):
-        began = time.perf_counter()
-        assert names(up, mark)["same"]
-        took.append(time.perf_counter() - began)
-    assert min(took) < 0.1
+    assert names(up, mark)["same"]
+    assert is_done_in(lambda: names(up, mark), 0.1)
 
 
 def runs(level: str) -> int:

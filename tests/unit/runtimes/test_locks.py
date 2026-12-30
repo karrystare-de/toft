@@ -61,6 +61,16 @@ def test_uses_share_and_a_change_waits_for_them(tmp_path):
     assert sorted(p.name for p in where.path.iterdir()) == ["change.lock"]  # use files went too
 
 
+def test_a_runtime_is_in_use_by_a_call_and_by_a_job_that_a_session_left(tmp_path):
+    where = where_in(tmp_path)
+    assert not locks.in_use(where, locks.Jobs)
+    assert locks.in_use(where, lambda: locks.Jobs(["R1"]))
+    assert locks.in_use(where, lambda: locks.Jobs(unsure=["R1"]))
+    with locks.for_use(where, wait_s=1):
+        assert locks.in_use(where, locks.Jobs)
+    assert not locks.in_use(where, locks.Jobs)
+
+
 def test_a_change_waits_for_a_call_on_another_thread_to_end(tmp_path):
     where = where_in(tmp_path)
     held, waiting = threading.Event(), threading.Event()

@@ -21,7 +21,7 @@ from toft.dispatch import Dispatcher
 from toft.runs import catalog as runs_catalog
 from toft.runs.catalog import RunCatalog
 from toft.session import TenantCommands
-from toft.testing import act_before, inline_session
+from toft.testing import act_before, ctrl_c_at, inline_session
 
 from .conftest import catalog_bytes, err, ok, runs, show
 from .shop import SEEN, SHOP
@@ -48,6 +48,16 @@ def listed(s) -> list[dict]:
 
 
 # -- saving and running ----------------------------------------------------------------------------
+
+
+def test_ctrl_c_as_its_call_begins_makes_no_later_call_the_preset_s(s):
+    ok(save(s))
+    with ctrl_c_at(lambda: not got.pressed and runs_catalog.MAKING.get() is not None) as got:
+        run(s)
+    assert got.stopped
+    ok(s.dispatch("shop.order", name="pens"))
+    (preset,) = listed(s)
+    assert preset["last_run"] is None
 
 
 def test_a_preset_makes_its_call_as_a_recorded_run_of_the_operation(s):

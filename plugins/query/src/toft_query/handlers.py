@@ -20,6 +20,7 @@ from toft.contracts import Issue
 from toft.core.days import DATE_NAMES, DATES
 from toft.core.diff import TextDiff, text_diff
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import last
 from toft.core.params import has_date_word
 from toft.core.personal import LevelName, from_tenant
 from toft.core.search import INDEX_STALE, check_limit, search_words
@@ -393,7 +394,7 @@ class ChildFetch(QueryFetch):
 
     def on_handle(self, request: Request) -> Outcome:
         at, params = self.call(request)
-        done = self.context.dispatch(self.operation, check=False, **params)
+        done = last(self.context.dispatch)(self.operation, check=False, **params)
         done = dataclasses.replace(
             done,
             warnings=tuple(map(own, done.warnings)),

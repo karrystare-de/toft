@@ -520,8 +520,8 @@ def _stopped(
     it stopped (or of none: a prompt, say). A call that had ended by then gives its own result: the
     Dispatcher said so."""
     terminated = isinstance(exc, Terminated)
-    done = ended_run(exc)
-    if done is not None and done.operation == operation:
+    done = ended_run(exc, operation)
+    if done is not None:
         if as_json:
             render(done if typed is None else typed.on_level(done), as_json=True)
         else:
@@ -1042,6 +1042,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         operation, typed = info.name, _Typed(info, args, ops)
         return _run(typed)
     except (KeyboardInterrupt, Terminated) as exc:
+        if typed is not None:  # --json may stand among the words after a run's id
+            as_json = typed.args.json
         return _stopped(exc, operation, typed, as_json=as_json)
     finally:
         if on_main:

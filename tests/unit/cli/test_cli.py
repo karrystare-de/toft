@@ -5,12 +5,14 @@ hints, exit codes, and one short session per command, always closed."""
 from __future__ import annotations
 
 import builtins
+import contextlib
 import io
 import json
 import signal
 import sqlite3
 import subprocess
 import sys
+from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import dataclass, field
 from importlib.metadata import version
@@ -573,23 +575,44 @@ def test_ctrl_c_with_json_prints_the_result_of_the_cancelled_run(acme, run, inte
     assert look < again
 
 
-def test_ctrl_c_that_came_too_late_for_a_call_gives_how_that_ended(acme, run, interrupted):
-    from toft.dispatch import Dispatcher
-
+@pytest.fixture
+def pressed_as_it_ends():
+    """Makes Ctrl-C come as a call's end is written: too late for that call."""
     real = Dispatcher._finished
 
     def pressed(self, result, *args, **kwargs):
         signal.raise_signal(signal.SIGINT)
         return real(self, result, *args, **kwargs)
 
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(Dispatcher, "_finished", pressed)
+    @contextlib.contextmanager
+    def pressing() -> Iterator[None]:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(Dispatcher, "_finished", pressed)
+            yield
+
+    return pressing
+
+
+def test_ctrl_c_that_came_too_late_for_a_call_gives_how_that_ended(acme, run, pressed_as_it_ends):
+    with pressed_as_it_ends():
         code, out, err = run("demo", "say", "hi", "--color", "red", "--json")
         data = json.loads(out)
         assert code == 130 and data["status"] == "success" and data["errors"] == []
         code, out, err = run("demo", "say", "hi", "--color", "red")
     assert code == 130 and out == "" and err.strip().splitlines()[-1] == "interrupted"
     assert "Nothing ran" not in err
+
+
+def test_ctrl_c_that_came_too_late_for_a_re_run_gives_how_the_call_ended_that_it_made(
+    acme, run, monkeypatch, pressed_as_it_ends
+):
+    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, DEMO), raising=False)
+    first = json.loads(run("demo", "say", "hi", "--color", "red", "--json")[1])["run_id"]
+    with pressed_as_it_ends():
+        code, out, _ = run("runs", "rerun", first, "--json")
+        said = json.loads(out)
+        assert code == 130 and (said["operation"], said["status"]) == ("demo.say", "success")
+        assert said["run_id"] != first and said["errors"] == []
 
 
 def test_sigterm_while_a_call_runs_closes_the_session_and_exits_143(acme, run, interrupted):

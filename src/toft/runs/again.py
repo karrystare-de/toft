@@ -241,13 +241,14 @@ class Again(Handler):
             self._confirmed(source, asked_first(info, params))
         days = set(day_fields(info.params_cls).values())
         making = MadeAgain(source.operation, rerun_of, preset)
-        token = MAKING.set(making)
+        before = MAKING.get()
         try:
+            MAKING.set(making)  # in here: a Ctrl-C would leave it to a later call
             done = self.context.dispatch_as_called(
                 source.operation, check=False, kept_days=days - given.keys(), **raw
             )
         finally:
-            MAKING.reset(token)
+            MAKING.set(before)
         return _outcome(
             info,
             done,

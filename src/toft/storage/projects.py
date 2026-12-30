@@ -468,30 +468,31 @@ def spawn(
     printed = Printed(lambda: hide)
     with waits_for(program.end):
         try:
-            process = program.start(
-                argv,
-                cwd=cwd,
-                env={**env, "PYTHONIOENCODING": "utf-8"},
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE if stdout is None else stdout,
-                stderr=subprocess.STDOUT if stdout is None else subprocess.PIPE,
-            )
-        except FileNotFoundError:
-            hint = "Check that it is still installed, then retry."
-            raise not_installed(Path(argv[0]).stem, hint) from None
-        with process:
+            try:
+                process = program.start(
+                    argv,
+                    cwd=cwd,
+                    env={**env, "PYTHONIOENCODING": "utf-8"},
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE if stdout is None else stdout,
+                    stderr=subprocess.STDOUT if stdout is None else subprocess.PIPE,
+                )
+            except FileNotFoundError:
+                hint = "Check that it is still installed, then retry."
+                raise not_installed(Path(argv[0]).stem, hint) from None
             shown = process.stdout if stdout is None else process.stderr
             assert shown is not None
-            try:
-                for raw in printed.lines(shown):
-                    line = scrubber.scrub(raw)
-                    say(line)
-                    if tail is not None:
-                        tail.append(line)
-            except BaseException:
-                program.end()
-                raise
+            for raw in printed.lines(shown):
+                line = scrubber.scrub(raw)
+                say(line)
+                if tail is not None:
+                    tail.append(line)
             return process.wait()
+        except BaseException:  # Ctrl-C too, from the moment there is a program
+            program.end()
+            raise
+        finally:
+            program.close()
 
 
 def spawn_hiding(

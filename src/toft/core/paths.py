@@ -190,21 +190,24 @@ _waits: ContextVar[_Waits | None] = ContextVar("toft-waits", default=None)
 
 
 @contextlib.contextmanager
-def one_wait(for_s: float = DENIED_S) -> Iterator[None]:
+def one_wait(for_s: float = DENIED_S, *, anew: bool = False) -> Iterator[None]:
     """In this block (and thread) `while_held` waits `for_s` seconds in all, and not for each file,
     for what is never let go: a call that goes on past a file (gc, a sweep, a move's originals) says
     after two seconds what stayed, and not after as many for each of thousands. With 0 it waits for
     nothing: for what the next toft does all the same. A wait that ended well takes nothing of it,
     as whoever held that file only looks at each one. One within another never waits longer than
-    the outer one has left, and what it takes is the outer one's too."""
-    outer = _waits.get()
+    the outer one has left, and what it takes is the outer one's too. `anew`: this one is within
+    none, whatever is there: a Ctrl-C as a block is entered or left can leave its bound behind, and
+    in a notebook nothing would be waited for from then on."""
+    before = _waits.get()
+    outer = None if anew else before
     has = for_s if outer is None else min(for_s, outer.left)
     mine = _Waits(has)
-    token = _waits.set(mine)
     try:
+        _waits.set(mine)  # in here: a Ctrl-C as it returns is raised at once
         yield
     finally:
-        _waits.reset(token)
+        _waits.set(before)
         if outer is not None:
             outer.left = max(outer.left - (has - mine.left), 0)
 
