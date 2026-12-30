@@ -18,11 +18,17 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.params import Params
+from toft.core.processes import ProcessIdentity
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request, RunStart
+from toft.dispatch.progress import write_said
 from toft.dispatch.runlog import RunLog
+from toft.dispatch.writes import WRITES_FILE
 from toft.runs import MODULE as RUNS
 from toft.runs.catalog import RunHistory, RunsConfig
+from toft.sessions.jobs import job_report
+
+from ..conftest import job_record
 
 OLD, OTHER = new_id(), new_id()
 BROKEN = new_id()  # a run whose end can't be written
@@ -339,6 +345,23 @@ def test_the_first_end_a_job_s_run_gets_stays_and_its_log(d, history):
     assert (shown["status"], shown["result"]["errors"]) == ("success", [])
     log = d.dispatch("runs.log", run_id=run).raise_for_error().report["log"]
     assert log == "what it said\n"
+
+
+def test_a_job_whose_canceller_died_first_is_cancelled_with_what_it_left(d, history, tmp_path):
+    """The next session tells of it, from what the job said in its temp scope."""
+    run = started(history, OLD)
+    gone = ProcessIdentity(1, "a start long gone")
+    job = job_report(job_record(temp=tmp_path, worker=gone, run_id=run))
+    write_said(
+        str(tmp_path), WRITES_FILE, {"writes": [{"table": "a.b", "run_id": run, "version": 7}]}
+    )
+    told = d.dispatch("runtimes.call", op="runs.job_cancelled", args={"job": job})
+    assert told.raise_for_error().report["whole"] is True
+    shown = d.dispatch("runs.show", run_id=run).raise_for_error().report
+    (left,) = shown["result"]["warnings"]
+    assert shown["status"] == "cancelled" and "version 7 of a.b" in left["message"]
+    log = d.dispatch("runs.log", run_id=run).raise_for_error().report["log"]
+    assert left["message"] in log
 
 
 def test_a_personal_read_s_session_tells_no_operation_of_personal_s(history, home):

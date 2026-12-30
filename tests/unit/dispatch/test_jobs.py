@@ -32,6 +32,7 @@ from toft.dispatch.jobs import (
     read_result,
 )
 from toft.dispatch.progress import PROGRESS_FILE, read_progress, write_progress
+from toft.dispatch.writes import left_in_tables, read_writes, say_no_write, say_write
 from toft.sessions.jobs import job_report
 
 from ..conftest import job_grants_text, job_record
@@ -165,6 +166,21 @@ def test_a_progress_file_says_its_schema_version_and_none_is_told_of_it(tmp_path
     kept = json.loads((tmp_path / PROGRESS_FILE).read_bytes())
     assert kept == {"schema_version": 1, "at": "half"}
     assert read_progress(str(tmp_path)) == {"at": "half"}
+
+
+def test_each_write_of_a_job_says_its_own_and_keeps_what_the_others_said(tmp_path):
+    """A pipeline's two writes, and one that `to` makes twice: the last word of each counts."""
+    folder = str(tmp_path)
+    orders, items = a_request(folder), a_request(folder)
+    say_write(orders, "sales.orders")
+    assert [issue.code for issue in left_in_tables(folder)] == ["MAY_BE_COMMITTED"]
+    say_write(orders, "sales.orders", 0)
+    say_write(items, "sales.items")
+    said = [(write.table, write.run_id, write.version) for write in read_writes(folder)]
+    assert said == [("sales.orders", orders.run_id, 0), ("sales.items", items.run_id, None)]
+    say_no_write(items)
+    (left,) = left_in_tables(folder)
+    assert left.code == "COMMITTED_BEFORE_STOP" and "version 0 of sales.orders" in left.message
 
 
 def test_progress_is_written_and_read_while_others_read_and_write_it(tmp_path):

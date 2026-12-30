@@ -20,11 +20,11 @@ import pytest
 from toft.contracts import ExecutionResult, Status
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
-from toft.core.processes import Liveness, ProcessIdentity, liveness, start_or_empty
+from toft.core.processes import Liveness, ProcessIdentity, liveness, own_start, start_or_empty
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 from toft.sessions import MODULE, jobs
-from toft.sessions.catalog import JobRecord, SessionsCatalog
+from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
 
 from ..conftest import job_record
 
@@ -289,6 +289,29 @@ def test_a_cancel_is_done_once_the_worker_it_ended_is_gone(
         got = step(d, "runs", "sessions.cancel_job", run_id=job.run_id)["report"]
     assert (got["stopped"], got["still_runs"]) == (False, False)
     assert liveness(worker) is Liveness.GONE
+
+
+@pytest.mark.parametrize("takes", ["done", None])
+def test_a_main_that_lives_takes_the_end_of_a_job_that_answered(
+    create, tmp_path, gone, monkeypatch, takes
+):
+    """It has the job's answer, and a job that failed by itself is not `cancelled`: a cancel waits
+    for it a while, and then takes the end itself."""
+    d = dispatcher(home := create("acme"))
+    here = ProcessIdentity(os.getpid(), own_start())
+    job = recorded(home, job_record(temp=tmp_path, worker=gone, main=here))
+
+    def main() -> None:
+        with SessionsCatalog.for_tenant(TenantContext.at(home, "acme")) as catalog:
+            catalog.job_ended(job.ticket_id, JobStatus(takes))
+
+    late = threading.Timer(0.5, main if takes else lambda: None)
+    with monkeypatch.context() as patched:
+        patched.setattr(jobs, "STOP_WAIT_S", 30 if takes else 0.2)
+        late.start()
+        got = step(d, "runs", "sessions.cancel_job", run_id=job.run_id)["report"]
+        late.join()
+    assert got["stopped"] is True and got["status"] == (takes or "cancelled")
 
 
 def test_a_job_an_older_toft_ended_is_told_and_one_it_left_running_is_not(create, tmp_path, gone):

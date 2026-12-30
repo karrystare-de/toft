@@ -219,6 +219,22 @@ def test_a_stopped_job_whose_canceller_alone_is_gone_is_a_cancelled_run(shop):
         assert "told to stop" in ok(s.dispatch("runs.log", run_id=job.run_id)).report["log"]
 
 
+def test_a_job_that_its_canceller_ended_is_cancelled_though_nobody_told_so_yet(shop, process_watch):
+    """Its worker gave no answer, as one that crashed: that it was told to stop is why."""
+    box: list[ExecutionResult] = []
+    with session(worker=DEAF) as s:
+        call = threading.Thread(target=lambda: box.append(s.dispatch("db.fetch_all", **LOAD)))
+        call.start()
+        job = until(lambda: at("committed"), "the job never got there")
+        assert ask_to_stop(job.temp_folder)
+        process_watch(job.pid).end()
+        call.join(WAIT_S)
+        assert [e.code for e in box[0].errors] == ["JOB_CANCELLED"]
+        assert [w.code for w in box[0].warnings] == ["MAY_BE_COMMITTED"]
+        run = ok(s.dispatch("runs.show", run_id=job.run_id)).report
+        assert run["status"] == "cancelled"
+
+
 def test_a_stopped_job_whose_canceller_and_kernel_are_gone_is_told_as_cancelled(
     shop, process_watch
 ):
