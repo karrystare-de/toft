@@ -8,6 +8,7 @@ session finished, as on screen 28."""
 from __future__ import annotations
 
 import functools
+import os
 from collections.abc import Sequence
 from pathlib import Path, PurePath
 
@@ -34,15 +35,9 @@ def state(asked: Asked) -> Report:
 def _stopped(asked: Asked) -> bool:
     """Whether somebody stopped it since the console began, here or in a terminal, and started none
     since then: the page starts none by itself then."""
-    newest = [
-        run
-        for operation in (START, STOP)
-        for run in asked.read(
-            "runs.list", operation=operation, exact=True, status="success", since=asked.began,
-            limit=1,
-        )["runs"]
-    ]  # fmt: skip
-    return bool(newest) and max(newest, key=lambda run: run["run_id"])["operation"] == STOP
+    both = os.path.commonprefix([START, STOP])  # one list, as it has them in the order they came in
+    ran = asked.read("runs.list", operation=both, status="success", since=asked.began, limit=1)
+    return any(run["operation"] == STOP for run in ran["runs"])
 
 
 def beside(asked: Asked) -> Report:

@@ -25,6 +25,7 @@ it('a time is said as short as it can be', () => {
   const told = ['140ms', '1.46s', '12s', '1m03s', '2h05m', 'a while'].map((duration) => tookOf(run({ finished_at: null, duration })))
   expect(told).toEqual(['0.1 s', '1.5 s', '12 s', '1 min 3 s', '2 h 5 min', 'a while'])
   expect(tookOf(run({ finished_at: null }))).toBe('')
+  expect(tookOf(run({ started_at: '2026-12-22T09:00:01+00:00', finished_at: '2026-12-22T08:00:02+00:00' }))).toBe('') // a clock was put back
 })
 it('each step says its rows and its time, or what the run found in it', () => {
   const warned = went('sane', { findings: [rule('warn')] })

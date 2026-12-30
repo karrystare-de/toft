@@ -34,7 +34,9 @@ def usually(cat: RunCatalog, run: RunRow) -> float | None:
     )
     same = _of(run.params_json)
     alike = (row for row in before if _of(row["params_json"]) == same)
-    took = [_took(row["started_at"], row["finished_at"]) for row in islice(alike, LAST)]
+    each = (_took(row["started_at"], row["finished_at"]) for row in alike)
+    # less than none: the clock was put back meanwhile
+    took = list(islice((one for one in each if one >= 0), LAST))
     if len(took) < AT_LEAST:
         return None
     middle = median(took)

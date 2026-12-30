@@ -31,7 +31,7 @@ def last_texts(found: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     runs by their text. One that ran last as a saved query's has a name, and is not among them; nor
     is one that another operation ran."""
     own = [run for run in found["by_param"] if not (run["parent_operation"] or run["handed_by"])]
-    return sorted(own, key=lambda run: str(run["run_id"]), reverse=True)[:TEXTS]
+    return sorted(own, key=lambda run: int(run["came"]), reverse=True)[:TEXTS]
 
 
 class NeedsRuns(Handler):

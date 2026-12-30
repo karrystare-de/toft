@@ -5,6 +5,7 @@ meant."""
 from __future__ import annotations
 
 import sqlite3
+from datetime import date
 
 import pytest
 
@@ -402,6 +403,20 @@ def test_an_undo_that_stopped_halfway_says_so_and_the_next_does_the_rest(s, one,
     assert (ticked(s), state(s, one)) == ([False, False], "done")
     ok(s.dispatch("day.undo", run_id=done["undo"]))
     assert state(s, one) == "open"
+
+
+def test_the_newest_is_the_one_done_last_though_the_clock_was_put_back(s, one, clock):
+    """A run's id has its time in front."""
+    with DayCatalog(toft_home() / "tenants/t/catalogs/day.sqlite") as catalog:
+        with catalog.transaction():
+            for at, run_id in enumerate(("Z1", "A1", "A2")):
+                catalog.keep_tick(run_id, clock(), "D", None)
+                catalog.tick_did(run_id, line_run="L", task_run=None)
+                catalog.finish_week(date(2026, 12, 7 * at + 7), "D", run_id, clock())
+                catalog.see(run_id, (), clock())
+        assert [tick.run_id for tick in catalog.ticks(clock())] == ["A2", "A1", "Z1"]
+        assert [week.run_id for week in catalog.weeks_to_undo(clock())] == ["A2", "A1", "Z1"]
+        assert [change.run_id for change in catalog.changes(clock())] == ["A2", "A1", "Z1"]
 
 
 def test_what_was_done_before_a_restore_can_t_be_undone_after_it(s, one, clock):

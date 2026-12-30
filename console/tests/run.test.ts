@@ -256,6 +256,10 @@ describe('a running job', () => {
     expect(result.textContent).not.toContain('So far')
     expect(result.textContent).toMatch(/Running for \S+\. It usually takes 8m02s\./)
   })
+  it('that began by a clock that was ahead says no time', async () => {
+    const page = await show({ ...RUNNING, duration: null }, log('', { live: true }))
+    expect(page.the('section.card', 'Result').textContent).toMatch(/It runs\.\s+The result arrives/)
+  })
   it('that is no job has nothing to cancel here', async () => {
     const page = await show({ ...RUNNING, job: false, can_cancel: false, runs_in: 'main' }, log(null, { note: 'none yet' }))
     expect(page.all('button').some((b) => b.textContent?.includes('Cancel job'))).toBe(false)

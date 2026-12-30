@@ -155,10 +155,13 @@ toft dataset restore TRASH_ID
   write is `TABLE_NOT_WRITTEN`, naming the exception's type, or what refused it: a rule that
   another tool gave the table (a CHECK), or its property `delta.appendOnly`. A table whose files
   can't be read is `TABLE_UNREADABLE`: see "A table whose files were changed".
-- **Ctrl-C.** deltalake answers it once its write is done. So the run can be `cancelled` and its
-  rows in the table: stderr, which the run's log keeps, then says `version 3 of sales.orders was
-  committed before Ctrl-C was answered`. Look for that (or in `toft dataset history`) before you
-  run an append again, or its rows are there twice. A command in a terminal says so when it is stopped.
+- **Ctrl-C, and `toft runs cancel`.** deltalake answers them once its write is done. When the rows are
+  in the table by then, the run ended well: it is `success`, and stderr says `toft: dataset.write had
+  ended (success) before it was stopped: version 3 of sales.orders stands` (a cancel warns
+  `CANCEL_TOO_LATE`). A `cancelled` run wrote nothing, or it says so. `COMMITTED_BEFORE_STOP` names a
+  version that is in the table, `MAY_BE_COMMITTED` a table to look at first (`toft dataset history`),
+  as its worker gave no answer. Both are in `toft runs show` and `toft runs log`. Look before you run an
+  append again, or its rows are there twice.
 - **Not installed.** Main gets the plugin with its `main` extra (`uv sync --all-packages --extra all` installs all of main); a
   runtime gets its drivers with the `dataset` feature (`toft runtimes install RUNTIME dataset`).
 
@@ -297,7 +300,8 @@ merge that was cut short is safe to run again.
 - **Time.** A file with a match is written again whole. 100,000 rows merged into 5 million
   (120 MiB of files) took 2.5 s, an append of them 0.4 s.
 - **Ctrl-C** stops a merge within a second while it tests the rows, and once deltalake is done
-  while it writes. The same merge may then be run again, whatever was committed. A process that
+  while it writes: the run is `success` then. The same merge may be run again, whatever was
+  committed. A process that
   is killed leaves the table as it was, and at most some files no version names.
 - **No rows** make no version. The report's `rows` are the new rows it was given, and so are the
   `rows` of a merge in the history. deltalake writes the smallest and the largest new key into

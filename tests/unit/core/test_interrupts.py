@@ -11,12 +11,14 @@ import importlib
 import io
 import itertools
 import os
+import queue
 import signal
 import socket
 import subprocess
 import sys
 import threading
 import time
+import traceback
 import weakref
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -24,18 +26,23 @@ from functools import partial
 
 import pytest
 
+from toft.core import interrupts
 from toft.core.interrupts import (
     UnbrokenEvent,
     answers_a_press,
     committed,
     finishes,
     interruptible,
+    is_done,
+    last,
     lost_a_press,
+    one_call,
     pressed_again,
     say_committed,
     start_thread,
     stop_if_told,
     stopped_by,
+    too_late,
     unbroken,
 )
 from toft.testing import ctrl_c, ctrl_c_at
@@ -439,6 +446,25 @@ def test_what_waits_is_told_to_stop_by_the_event_of_the_block_it_is_in():
         with pytest.raises(KeyboardInterrupt):
             stop_if_told()
     stop_if_told()
+
+
+def test_a_thread_that_is_told_to_stop_as_its_work_is_done_ends_well():
+    """A write in the console, say: `too_late` for this call, and the thread still hears it."""
+    told = threading.Event()
+    said: list[object] = []
+
+    def work() -> None:
+        with stopped_by(told):
+            said.append(too_late(KeyboardInterrupt()))  # one that nobody told it
+            told.set()
+            said.append(too_late(KeyboardInterrupt()))
+            try:
+                stop_if_told()
+            except KeyboardInterrupt:
+                said.append("told")
+
+    _in_a_thread(work)
+    assert said == [False, True, "told"]
 
 
 def test_what_is_unbroken_is_not_told_to_stop():
@@ -1760,6 +1786,69 @@ def test_another_thread_sees_that_a_press_is_lost(taken_by, lost):
     assert not seen(time.perf_counter())  # nor is one that is made now
 
 
+def test_a_press_that_waits_for_the_call_s_end_is_not_lost():
+    """It came as the work was done (`too_late`). The call goes on to its answer, as it should."""
+
+    @one_call
+    def call() -> None:
+        try:
+            _thread.interrupt_main()
+            while True:
+                time.sleep(0.001)
+        except KeyboardInterrupt as press:
+            assert too_late(press)
+        with ThreadPoolExecutor(1) as other:
+            looked.append(other.submit(lost_a_press, since).result())
+
+    looked: list[bool] = []
+    since = time.perf_counter()
+    with pytest.raises(KeyboardInterrupt):
+        finishes(interruptible(call))()
+    assert looked == [False]
+
+
+def test_a_press_is_lost_in_a_loop_that_is_at_the_same_step_ever_again():
+    """`while True: con.execute(...)`: where the call is says nothing of whether it went on."""
+    steps: queue.SimpleQueue[bool] = queue.SimpleQueue()  # its `get` is C: no frame of its own
+    begun: list[bool] = []
+    taken: list[str] = []
+
+    def looks() -> bool | None:
+        """`lost_a_press`, once the main thread is at the step again that it was pressed at."""
+        try:
+            while not begun:
+                time.sleep(0.001)
+            for _ in range(10):  # one may come at another step than `get`
+                since = time.perf_counter()
+                _thread.interrupt_main()
+                steps.put(True)
+                while time.perf_counter() - since < 1:
+                    at = sys._current_frames()[main]
+                    if taken and interrupts._raised.steps.get(id(at)) == at.f_lasti:
+                        return lost_a_press(since)
+                    time.sleep(0.005)
+            return None
+        finally:
+            steps.put(False)
+
+    @finishes
+    @interruptible
+    def works() -> None:
+        while True:
+            try:
+                begun.append(True)
+                if not steps.get():
+                    return
+            except KeyboardInterrupt:
+                taken.append("for one file's error")
+
+    main = threading.get_ident()
+    with ThreadPoolExecutor(1) as other:
+        looked = other.submit(looks)
+        works()
+        assert looked.result() is True
+
+
 def test_a_press_that_duckdb_has_heard_is_not_lost():
     """It ends the work at hand before it says so: another one would come in the clean-up."""
     import duckdb
@@ -1881,3 +1970,97 @@ def test_a_press_at_any_step_of_what_python_drops_stops_the_call(again, told):
     assert "KeyboardInterrupt" not in told
     assert any(place.endswith("in __del__") for place in places)
     assert any(place.endswith("in _ignored") for place in places)
+
+
+# -- a press that comes too late ------------------------------------------------------------------
+
+
+@finishes
+@one_call
+def a_call(work: Callable[[], object], done: list[object]) -> None:
+    """Runs `work` as the Dispatcher runs a handler, and records how it ended."""
+    done.append(interruptible(work)())
+
+
+def test_a_press_after_the_work_is_done_waits_for_the_end_of_the_call():
+    done: list[object] = []
+
+    def commits() -> str:
+        assert is_done()
+        press(3)
+        interruptible(press)()  # nor does what is interruptible in the rest of it raise one
+        return "answered"
+
+    with pytest.raises(KeyboardInterrupt):
+        a_call(commits, done)
+    assert done == ["answered"]
+    with pytest.raises(KeyboardInterrupt):  # the next call is stopped as ever
+        a_call(press, done)
+    assert done == ["answered"]
+
+
+def test_what_a_press_stopped_can_say_that_it_came_too_late():
+    done: list[object] = []
+
+    def hears_it_once_it_committed() -> str:
+        try:
+            press()
+        except KeyboardInterrupt as stop:
+            assert too_late(stop)
+        return "answered"
+
+    with pytest.raises(KeyboardInterrupt) as raised:
+        a_call(hears_it_once_it_committed, done)
+    assert done == ["answered"]
+    names = {frame.f_code.co_name for frame, _ in traceback.walk_tb(raised.value.__traceback__)}
+    assert "hears_it_once_it_committed" not in names  # it would keep what that holds alive
+
+
+def test_a_caller_with_more_to_do_stops_there_and_one_with_none_ends():
+    def child() -> None:
+        a_call(lambda: is_done() and press(), [])
+
+    def goes_on(done: list[str]) -> None:
+        child()
+        done.append("went on")
+
+    def ends(done: list[str]) -> None:
+        last(child)()
+        done.append("ended")
+
+    ran: list[str] = []
+    for work in (goes_on, ends):
+        with pytest.raises(KeyboardInterrupt):
+            a_call(partial(work, ran), [])
+    assert ran == ["ended"]
+
+
+def test_a_call_that_is_done_stays_so_when_one_it_makes_is_done_too():
+    done: list[object] = []
+    with pytest.raises(KeyboardInterrupt):
+        a_call(lambda: [is_done(), a_call(is_done, []), press(), "told of it"], done)
+    assert done == [[True, None, None, "told of it"]]
+
+
+def test_the_rest_of_a_call_is_stopped_all_the_same_when_it_takes_long(monkeypatch):
+    monkeypatch.setattr(interrupts, "CLEAN_UP_S", 0.0)
+    done: list[object] = []
+    with pytest.raises(KeyboardInterrupt):
+        a_call(lambda: [is_done(), press(), "went on"], done)
+    assert done == []
+
+
+def test_no_press_waits_where_nothing_would_raise_it_again():
+    """Outside a call, for what is no press, or in a thread that nobody told to stop."""
+    stop = KeyboardInterrupt()
+    assert not is_done() and not too_late(stop)
+    asked: list[object] = []
+    a_call(lambda: asked.append(too_late(SystemExit())), [])
+    a_call(lambda: _in_a_thread(lambda: asked.append(is_done() or too_late(stop))), [])
+    assert asked == [False, False]
+
+
+def _in_a_thread(work: Callable[[], object]) -> None:
+    thread = threading.Thread(target=work)
+    thread.start()
+    thread.join()

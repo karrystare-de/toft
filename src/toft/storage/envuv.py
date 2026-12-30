@@ -22,12 +22,14 @@ from urllib.parse import quote, urlsplit
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import download_command, fetch_hint
-from toft.core.paths import LONG_PATHS_HINT, home_hidden, path_too_long
+from toft.core.paths import LONG_PATHS_HINT, SHORTER_HOME, home_hidden, path_too_long
 from toft.storage import uv
 
 TOO_LONG = re.compile(
     r"(?i)\(os error 206\)|filename or extension is too long|file name too long|path too long"
 )
+# with it, the path is a program's
+NOT_STARTED = re.compile(r"(?i)failed to (?:spawn|start|execute)")
 UNAVAILABLE = re.compile(
     r"(?i)not found in the provided package locations|not found in the cache|"
     r"not found in the package registry|network was disabled|there is no version of|"
@@ -239,12 +241,13 @@ def _with_login(entry: str, given: Mapping[str, str]) -> str:
     return parts._replace(netloc=f"{login}@{parts.netloc.rpartition('@')[2]}").geturl()
 
 
-def too_long(what: str) -> HandlerError:
+def too_long(what: str, *, program: bool = True) -> HandlerError:
+    """PATH_TOO_LONG for a `program` that does not start, or for a file."""
     return HandlerError(
         ErrorCategory.RESOURCE,
         "PATH_TOO_LONG",
         f"{what}: a path is longer than the system allows",
-        LONG_PATHS_HINT,
+        SHORTER_HOME if program else LONG_PATHS_HINT,
     )
 
 
@@ -261,7 +264,7 @@ def failure(
     where = f" in runtime {short(runtime)}" if runtime else ""
     why = ran.why or f"exit code {ran.code}"
     if TOO_LONG.search(ran.text):
-        return too_long(f"uv {what}{where}")
+        return too_long(f"uv {what}{where}", program=NOT_STARTED.search(ran.text) is not None)
     if HASHES.search(ran.text):
         return HandlerError(
             ErrorCategory.EXTERNAL,

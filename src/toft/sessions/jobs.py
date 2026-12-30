@@ -18,13 +18,13 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Collection
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import PERSONAL, personal_read_only
-from toft.core.processes import Liveness, end, liveness, own_start
+from toft.core.processes import Liveness, ProcessIdentity, end, liveness, own_start
 from toft.core.tenant import TenantContext
 from toft.dispatch import (
     Handler,
@@ -33,7 +33,8 @@ from toft.dispatch import (
     refuse_unless_caller,
     refuse_unless_session,
 )
-from toft.dispatch.jobs import STOP_WAIT_S, JobReport, ask_to_stop
+from toft.dispatch.jobs import STOP_WAIT_S, JobReport, ask_to_stop, whole_answer
+from toft.dispatch.writes import read_writes
 from toft.sessions import catalog as sessions_catalog
 from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
 
@@ -337,8 +338,12 @@ class RunningJob(_JobStep):
 
 
 class CancelJob(_JobStep):
-    """Cancel a running job: take its end (`cancelled`), tell its worker to stop, then end
-    the worker and what it started (`toft.core.processes.end`) once it has had `STOP_WAIT_S`.
+    """Cancel a running job: tell its worker to stop, and give it `STOP_WAIT_S` to answer. One
+    that answers, its main takes the end of, as the answer says; when that is not `cancelled`, the
+    job had come to its end (`outcome`: how, by its answer), and stays as it ended: `main_lives`
+    to record that, or the next call or session does. Else its end is
+    taken here (`cancelled`), and its worker and what that started are ended
+    (`toft.core.processes.end`). `writes`: what it said it wrote to lake tables until then.
     `still_runs`: it could not be ended, so not all of its end may be told, and its runtime stays
     its own. NOT_A_RUNNING_JOB for a run that is no running job."""
 
@@ -355,16 +360,26 @@ class CancelJob(_JobStep):
             raise not_a_running_job(p.run_id)
         with catalog:
             job = catalog.job_of_run(p.run_id)
-            claimed = None if job is None else catalog.job_ended(job.ticket_id, JobStatus.CANCELLED)
-        if claimed is None:
-            raise not_a_running_job(p.run_id, being_finished=job is not None and job.tries > 0)
-        told = ask_to_stop(claimed.temp_folder)
-        lives = (Liveness.RUNNING, Liveness.UNKNOWN)
-        stopped = not _is_after(STOP_WAIT_S if told else 0.0, claimed, lives)
-        ended = end(claimed.worker)  # what it started too, whether it stopped or not
-        still = _is_after(STOP_WAIT_S, claimed, (Liveness.RUNNING,))  # it takes a moment to go
-        report = {"told": told, "stopped": stopped, "ended": ended, "still_runs": still}
-        return Outcome(report={**job_report(claimed), **report})
+            if job is None or job.status is not JobStatus.RUNNING or job.tries:
+                raise not_a_running_job(p.run_id, being_finished=job is not None and job.tries > 0)
+            told = ask_to_stop(job.temp_folder)
+            stopped = told and _answers(catalog, job)
+            # before the worker is ended: a main that lives takes the temp scope away after that
+            writes = [asdict(write) for write in read_writes(job.temp_folder)]
+            answer = whole_answer(job.temp_folder)
+            claimed = None
+            if answer is None:
+                claimed = catalog.job_ended(job.ticket_id, JobStatus.CANCELLED)
+            now = claimed or catalog.job_of_run(p.run_id) or job
+        report: dict[str, Any] = {"told": told, "stopped": stopped, "writes": writes}
+        if answer is not None or now.status is JobStatus.DONE:
+            outcome = None if answer is None else answer.outcome.status.value
+            report |= {"outcome": outcome, "main_lives": _main_lives(job)}
+            return Outcome(report={**job_report(now), **report})
+        ended = end(job.worker)  # what it started too, whether it stopped or not
+        still = _is_after(STOP_WAIT_S, job, (Liveness.RUNNING,))  # it takes a moment to go
+        report |= {"ended": ended, "still_runs": still}
+        return Outcome(report={**job_report(now), **report, "status": JobStatus.CANCELLED.value})
 
 
 class HeldJobs(Handler):
@@ -392,6 +407,25 @@ class HeldJobs(Handler):
             held = catalog.running_jobs(mine)
         runs = [j.run_id for j in held if liveness(j.worker) is not Liveness.GONE]
         return Outcome(report={"jobs": runs})
+
+
+def _answers(catalog: SessionsCatalog, job: JobRecord) -> bool:
+    """Whether the job, which was told to stop, ends by itself in `STOP_WAIT_S`; its main, while
+    that lives, has as long again to take the end that the job's answer gives it."""
+    lives = (Liveness.RUNNING, Liveness.UNKNOWN)
+    if _is_after(STOP_WAIT_S, job, lives):
+        return False
+    deadline = time.monotonic() + STOP_WAIT_S
+    while _main_lives(job) and time.monotonic() < deadline:
+        now = catalog.job_of_run(job.run_id)
+        if now is None or now.status is not JobStatus.RUNNING:
+            break
+        time.sleep(_POLL_S)
+    return True
+
+
+def _main_lives(job: JobRecord) -> bool:
+    return liveness(ProcessIdentity(job.main_pid, job.main_started)) is Liveness.RUNNING
 
 
 def _is_after(seconds: float, job: JobRecord, states: Collection[Liveness]) -> bool:

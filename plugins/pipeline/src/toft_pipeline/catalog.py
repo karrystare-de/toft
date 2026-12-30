@@ -314,10 +314,8 @@ class PipelineCatalog(Catalog):
         return found[0] if found else None
 
     def runs(self, pipeline_id: str, limit: int) -> Sequence[RunRow]:
-        """A pipeline's runs, the newest first, up to `limit`."""
-        return self._runs(
-            "pipeline_id = ? ORDER BY started_at DESC, run_id DESC LIMIT ?", pipeline_id, limit
-        )
+        """A pipeline's runs, the one that came last first, up to `limit`."""
+        return self._runs("pipeline_id = ? ORDER BY rowid DESC LIMIT ?", pipeline_id, limit)
 
     def _runs(self, where: str, *args: Any) -> list[RunRow]:
         return self.query(

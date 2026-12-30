@@ -337,9 +337,9 @@ def _last_runs(cat: RunCatalog, undone: Collection[str]) -> set[str]:
     ended well; the last of each preset; and of the runs that changed an artifact, but for those
     that were undone, the last of all that are `_ALIKE`."""
     last = cat.query(
-        f"SELECT max(r.id) AS id FROM runs r WHERE {_REAL} "
-        "GROUP BY r.operation, r.status = 'success' "
-        "UNION SELECT max(id) FROM runs WHERE preset IS NOT NULL GROUP BY preset"
+        "SELECT id FROM runs WHERE rowid IN ("  # the last to come in: `toft.runs.order`
+        f"SELECT max(r.rowid) FROM runs r WHERE {_REAL} GROUP BY r.operation, r.status = 'success' "
+        "UNION SELECT max(rowid) FROM runs WHERE preset IS NOT NULL GROUP BY preset)"
     )
     changed = cat.query(
         # each run's result is read once, however many artifacts it changed

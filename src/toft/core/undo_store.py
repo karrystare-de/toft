@@ -188,7 +188,7 @@ class UndoStore[J: Replaced, L](Catalog):
         self.execute(
             "DELETE FROM changes WHERE (operation = ?1) = ?2 AND run_id NOT IN "
             "(SELECT run_id FROM changes WHERE (operation = ?1) = ?2 "
-            "ORDER BY run_id DESC LIMIT ?3)",  # ids are in time's order
+            "ORDER BY rowid DESC LIMIT ?3)",  # not by the ids: the clock may have been put back
             (self.KEPT_APART, apart, CHANGES_KEPT),
         )
 
@@ -201,7 +201,7 @@ class UndoStore[J: Replaced, L](Catalog):
 
     def changes(self, where: str = "1", args: Sequence[Any] = ()) -> list[ChangeRow[J]]:
         """The changes that `where` picks, the newest first."""
-        sql = f"SELECT * FROM changes WHERE {where} ORDER BY run_id DESC"
+        sql = f"SELECT * FROM changes WHERE {where} ORDER BY rowid DESC"
         return self.query(sql, args, row=self._change)
 
     def _kept_change(self, run_id: str) -> ChangeRow[J] | None:

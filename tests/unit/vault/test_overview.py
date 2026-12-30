@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -245,6 +246,16 @@ def test_a_test_that_failed_is_the_last_one_with_its_code(s):
     run = s.dispatch("vault.test", name="far")
     last = overview(s)["far"]["last_test"]
     assert (last["run_id"], last["status"], last["code"]) == (run.run_id, "failed", "UNREACHABLE")
+
+
+def test_the_last_test_is_the_one_that_came_in_last_though_the_clock_was_put_back(s, monkeypatch):
+    add_profile(s, "far", "bad", secret=SECRET)
+    with monkeypatch.context() as patched:
+        ahead = datetime.now(UTC) + timedelta(hours=1)
+        patched.setattr("toft.dispatch.dispatcher._now", lambda: ahead)
+        s.dispatch("vault.test", name="FAR")
+    run = s.dispatch("vault.test", name="far")
+    assert overview(s)["far"]["last_test"]["run_id"] == run.run_id
 
 
 def test_a_test_of_the_profile_that_had_the_name_before_is_not_this_ones(s):

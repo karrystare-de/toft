@@ -79,6 +79,7 @@ import logging
 import math
 import queue
 import re
+import sys
 import threading
 import time
 from collections import OrderedDict
@@ -96,7 +97,7 @@ from toft.core.catalog import held_catalog
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
-from toft.core.interrupts import finishes, interruptible, stopped_by, unbroken
+from toft.core.interrupts import finishes, interruptible, one_call, stopped_by, unbroken
 from toft.core.packages import damaged
 from toft.core.params import (
     Params,
@@ -158,6 +159,7 @@ from toft.dispatch.handler import (
     value_required_error,
 )
 from toft.dispatch.handoff import HandedBy, HandOff, handed_on, refuse_hand_off, refuse_target
+from toft.dispatch.loaded import updated
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
 from toft.dispatch.planner import Ending, Planner, call_of, local_now, secrets_of
 from toft.dispatch.runlog import Capture, RunLog, capturing, followed
@@ -171,6 +173,7 @@ from toft.dispatch.scrubbing import (
 from toft.dispatch.tally import TallyHandler, Told
 from toft.dispatch.values import answered_path
 from toft.dispatch.wire import to_json
+from toft.dispatch.writes import left_by
 
 logger = logging.getLogger("toft.dispatch")
 
@@ -180,6 +183,7 @@ RUNS_IN: tuple[str, ...] = get_args(RunsIn)
 RUNNING = "running"  # the status of a call that has not ended, for the operation it ends with
 _TOLD = frozenset(("run", "status"))  # what the operation a call ends with is told, always
 SESSION_CALLER = "session"  # the caller of what a session runs for itself (its temp sweep)
+CANCELLED_JOB = "cancelled with toft runs cancel"  # why the run of a cancelled job is
 SESSIONS_MODULE = "sessions"  # the module that records sessions, and finishes the gone ones
 RUNS_MODULE = "runs"  # the module that makes a call again, as whoever asked for it
 # toft's own commands beside the modules' command groups (`toft completion`, `toft doctor`), and
@@ -191,6 +195,8 @@ CLI_COMMANDS = ("completion", "doctor", "console", "use", "today", "capture", "l
 RUNTIMES_FOLDER = "runtimes"
 OPERATION_RULE = "lower-case letters, digits and `_`, starting with a letter"
 _OPERATION = re.compile(r"[a-z][a-z0-9_]*")
+# why a run was not recorded, where the catalog itself knows what to do about it
+SAYS_MORE = frozenset((MISSING, "CATALOG_CORRUPT", "CATALOG_TOO_NEW", "CATALOG_WAL_UNAVAILABLE"))
 HISTORY_TEXT_MAX = 200  # run history keeps a report's text up to this long, no longer
 # where an executor ran a call (`Outcome.placement`), which run history keeps beside the
 # handler's own `history_keys`
@@ -249,7 +255,8 @@ class RunStore(Protocol):
     runtime sent back), None for now by the store's own clock. A store may have a `kept_open()`
     too, a context manager that holds it open for its thread (`history_kept_open`), and a
     `param_dropped(run_id, param)`, which makes null a param that toft gave a run and its plan has
-    no use for (`Planner.day_unused`)."""
+    no use for (`Planner.day_unused`). A cancelled run that left rows in a lake table says so in
+    its `warnings`, which are given only when there are some."""
 
     # the most of a log the store keeps, its end; 0 keeps none, and nothing is caught
     max_log_bytes: int
@@ -261,7 +268,14 @@ class RunStore(Protocol):
     ) -> None: ...
 
     def cancelled(
-        self, run_id: str, reason: str, *, log: RunLog | None = None, at: datetime | None = None
+        self,
+        run_id: str,
+        reason: str,
+        *,
+        log: RunLog | None = None,
+        at: datetime | None = None,
+        report: Mapping[str, Any] | None = None,
+        warnings: Sequence[Issue] = (),
     ) -> None: ...
 
 
@@ -280,7 +294,14 @@ class NullRunStore:
         pass
 
     def cancelled(
-        self, run_id: str, reason: str, *, log: RunLog | None = None, at: datetime | None = None
+        self,
+        run_id: str,
+        reason: str,
+        *,
+        log: RunLog | None = None,
+        at: datetime | None = None,
+        report: Mapping[str, Any] | None = None,
+        warnings: Sequence[Issue] = (),
     ) -> None:
         pass
 
@@ -302,10 +323,11 @@ def runs_told(tell: Callable[[RunStart], None]) -> Iterator[None]:
 @dataclass
 class _Telling:
     """How telling of a call's end goes: `whole` until something that keeps how it ended could not
-    be told (its run's history, the operation it ends with); `after`: what the executor does then
-    (`RuntimeCall.after_end`)."""
+    be told (its run's history, the operation it ends with); `cancelled`: it was a job, and its
+    run is no failed one; `after`: what the executor does then (`RuntimeCall.after_end`)."""
 
     whole: bool = True
+    cancelled: bool = False
     after: list[AfterEnd] = field(default_factory=list)
 
 
@@ -755,21 +777,47 @@ class Dispatcher:
         top = self._frame.get() is None  # outside any call: a safe point, before and after
         if top:
             self.close_released()
-        with one_wait():  # one bound for all that it waits for files that others hold
-            result = self._dispatch(
-                operation,
-                value,
-                caller=None,
-                parent_run_id=None,
-                from_cli=from_cli,
-                raw=raw,
-                quiet=quiet,
-            )
+        ended: list[ExecutionResult] = []
+        try:
+            with one_wait():  # one bound for all that it waits for files that others hold
+                result = self._dispatch(
+                    operation,
+                    value,
+                    caller=None,
+                    parent_run_id=None,
+                    from_cli=from_cli,
+                    raw=raw,
+                    quiet=quiet,
+                    ended=ended,
+                )
+        except BaseException as stop:  # Ctrl-C, SIGTERM
+            if ended:
+                self._say_ended(stop, ended[0])
+            raise
         if top:  # what was released while it ran goes now, not at the next call
             self.close_released()
         return result
 
+    def _say_ended(self, stop: BaseException, done: ExecutionResult) -> None:
+        """Say that `stop` came too late for a call, which gave `done`: whoever pressed takes it for
+        stopped, and would make it again. Not of a call that only reads."""
+        with contextlib.suppress(AttributeError):
+            stop.toft_ended = done  # type: ignore[attr-defined]
+        made, report = "what it did", done.report
+        written = report.get("written") or (report if "table" in report else {})
+        if written.get("version") is not None:  # of a lake table: fetch_all(to=) only reads else
+            made = f"version {written['version']} of {written['table']}"
+        elif self.handler_for(done.operation).safety_tier == "S0":
+            return
+        said = (
+            f"toft: {done.operation} had ended ({done.status.value}) before it was stopped: {made} "
+            f"stands. See it: toft runs show {done.run_id}"
+        )
+        with contextlib.suppress(OSError, ValueError):
+            print(said, file=sys.stderr, flush=True)
+
     @finishes  # Ctrl-C waits, so that a run that starts ends in history; `_run` it stops
+    @one_call
     @_with_history_open  # from its run's start to its end, and for the calls it makes
     def _dispatch(
         self,
@@ -784,10 +832,12 @@ class Dispatcher:
         handed_by: HandedBy | None = None,
         at_once: bool = True,
         kept_days: Collection[str] = (),
+        ended: list[ExecutionResult] | None = None,
     ) -> ExecutionResult:
         """`at_once`: whether Ctrl-C stops the handler itself, as it does but for the end of
         a planned call (`_end`), which is written whole. `kept_days`: as `dispatch_as_called` is
-        given them."""
+        given them. `ended` gets the result, for a caller that a press may keep it from: one that
+        waited is raised as this returns."""
         rules = self._rules
         ticket = rules.ticket_call if caller is None else None  # a runtime's own call
         ticket_call = ticket is not None  # main records this run, not the runtime
@@ -906,7 +956,10 @@ class Dispatcher:
                 self._cancelled(run_id, frame, exc)
                 self._after_end(frame)
                 raise
-        return _noted(given, note, *left)
+        done = _noted(given, note, *left)
+        if ended is not None:
+            ended.append(done)
+        return done
 
     def _open_handed(
         self, result: ExecutionResult, by: HandedBy
@@ -946,7 +999,8 @@ class Dispatcher:
     ) -> Issue | None:
         """Finish the run of `result` in history, with its log: both scrubbed of every
         secret the call met. A problem recording it, as a warning to add."""
-        failed = self._finish(_for_history(result, keys, frame.scrub, names), frame.log())
+        kept = _for_history(result, keys, frame.scrub, names)
+        failed = self._finish(kept, frame.log(), cancelled=frame.telling.cancelled)
         frame.telling.whole &= failed is None
         return failed
 
@@ -968,9 +1022,10 @@ class Dispatcher:
         """Ctrl-C or SIGTERM stopped run `run_id`: record it cancelled, with its log, and name
         it on `exc`. Each level names its run on the way out, so the outermost's is left."""
         if recorded:
-            reason = type(exc).__name__
+            reason, left = type(exc).__name__, left_by(exc)
+            more = {"warnings": left} if left else {}
             failed = self._record(
-                "cancelled", lambda: self._store.cancelled(run_id, reason, log=frame.log())
+                "cancelled", lambda: self._store.cancelled(run_id, reason, log=frame.log(), **more)
             )
             frame.telling.whole &= failed is None
         with contextlib.suppress(AttributeError):
@@ -1424,6 +1479,7 @@ class Dispatcher:
         if notes:
             result = dataclasses.replace(result, warnings=(*result.warnings, *notes))
         result = _of_the_call(result, cls)
+        frame.telling.cancelled = ending.cancelled
         return _noted(result, *self._end(cls, request, ending, result))
 
     def _begin(
@@ -1555,7 +1611,8 @@ class Dispatcher:
         if cls.runs_in == "runtime" and not self._rules.in_runtime:
             self._refuse_interrupted()
             after = self._left_for_the_end()
-            call = RuntimeCall(request, cls, dict(self._configs), after_end=after)
+            configs = dict(self._configs)
+            call = RuntimeCall(request, cls, configs, ending=ending, after_end=after)
             outcome = self._executor_for_call(cls).execute(call)
             opened = cls.returns is Returns.CURSOR
             return _cursor_outcome(outcome, request.run_id) if opened else outcome
@@ -1704,14 +1761,15 @@ class Dispatcher:
             return handler
 
     def _init(self, handler: Handler) -> None:
-        """Start `handler` (its `on_init`): a bug there is HANDLER_INIT_FAILED."""
+        """Start `handler` (its `on_init`): a bug there is HANDLER_INIT_FAILED, and no bug when an
+        update changed toft's code under it."""
         try:
             handler.init(self._context(handler.module))
         except HandlerError:
             raise
         except Exception as exc:  # its message may hold what it failed to open
             print_where(exc, f"{handler.name} (starting it)")
-            raise _internal(
+            raise updated(exc, handler.name) or _internal(
                 "HANDLER_INIT_FAILED",
                 f"{type(exc).__name__} while starting {handler.name}",
                 "Run `toft doctor` to see whether the module's config and drivers work, "
@@ -1742,7 +1800,7 @@ class Dispatcher:
             logger.warning("run history: %s failed (%s)", event, why)
             hint = (
                 exc.hint
-                if isinstance(exc, HandlerError) and exc.code == MISSING
+                if isinstance(exc, HandlerError) and exc.code in SAYS_MORE
                 else "Another toft process is writing the run history; later runs are recorded "
                 "once it is free (see them with: toft runs list)."
                 if why == "CATALOG_BUSY"
@@ -1908,11 +1966,22 @@ class Dispatcher:
         keys, names = (cls.history_keys, cls.result_names) if cls else ((), ())
         return _ImportedRun(start, _for_history(result, keys, scrub, names), "", finished_at)
 
-    def _finish(self, result: ExecutionResult, log: RunLog | None) -> Issue | None:
-        failed = self._record("finished", lambda: self._store.finished(result, log=log))
-        if failed:  # once more: a short lock should not leave the run `running`
-            failed = self._record("finished", lambda: self._store.finished(result, log=log))
-        return failed
+    def _finish(
+        self, result: ExecutionResult, log: RunLog | None, *, cancelled: bool = False
+    ) -> Issue | None:
+        """Record the end of the run of `result`; `cancelled`: that of a job that was, which whoever
+        cancelled it may be gone too soon to tell."""
+
+        def write() -> None:
+            if cancelled:
+                more = {"report": result.to_dict()["report"], "warnings": result.warnings}
+                self._store.cancelled(result.run_id, CANCELLED_JOB, log=log, **more)
+            else:
+                self._store.finished(result, log=log)
+
+        event = "cancelled" if cancelled else "finished"
+        # once more: a short lock should not leave the run `running`
+        return self._record(event, write) and self._record(event, write)
 
     def ticket_secrets(self) -> frozenset[str]:
         """Inside a runtime, every secret the ticket's own call has met: its secret params and
@@ -2332,9 +2401,9 @@ def unexpected_error(run_id: str, operation: str, exc: BaseException) -> Issue:
     connection string or a bound value). Where it happened goes to stderr when debugging.
     The worker gives one too, for what escapes a call or the worker itself. What the computer
     refuses is no bug, wherever the call met it: a path too long, a full disk, a held file; nor is
-    an installed package that lost a file."""
+    an installed package that lost a file, or toft's own code that an update changed under it."""
     print_where(exc, f"{operation} (run {run_id})")
-    if told := files.refused(exc, operation) or damaged(exc):
+    if told := files.refused(exc, operation) or damaged(exc) or updated(exc, operation):
         return Issue.from_error(told)
     return Issue(
         "UNEXPECTED_ERROR",
@@ -2396,6 +2465,12 @@ def cancelled_run(exc: BaseException) -> str | None:
     """The id of the outermost run `exc` (Ctrl-C, SIGTERM) stopped, as recorded `cancelled`;
     None when it stopped no run (it came before one started)."""
     return getattr(exc, "toft_run_id", None)
+
+
+def ended_run(exc: BaseException) -> ExecutionResult | None:
+    """What the call gave that had ended when `exc` (Ctrl-C, SIGTERM) came, too late to stop it;
+    None when there was none (`cancelled_run` names one that it stopped)."""
+    return getattr(exc, "toft_ended", None)
 
 
 @contextlib.contextmanager

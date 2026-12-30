@@ -35,6 +35,7 @@ from toft.dispatch import (
 from toft.dispatch.calls import OwnTemp, own_temp
 from toft.dispatch.fetch import LAKE_TABLE, Ask, Asking
 from toft.dispatch.values import shared_file
+from toft.dispatch.writes import say_no_write, say_write
 from toft_dataset import locking, refs
 from toft_dataset.catalog import (
     NO_ENTRY,
@@ -306,6 +307,7 @@ class Write(DatasetHandler):
             mode=p.mode,
             run_id=write.request.run_id,
             batch_rows=batch_rows,
+            handed_over=write.handed_over,
         )
         return self._written(write, done)
 
@@ -412,6 +414,7 @@ class Write(DatasetHandler):
                 batch_rows=batch_rows,
                 contract_id=write.contract.contract_id,
                 broken=broken(verdicts),
+                handed_over=write.handed_over,
             )
         # cut by the staging
         return None if done is None else dataclasses.replace(done, truncated=rows.truncated)
@@ -421,6 +424,10 @@ class Write(DatasetHandler):
         was a dry run (in a job, by the register main applies once it is done). One that
         can't be makes the write PARTIAL, not FAILED: its rows are in the table."""
         p, artifact = write.params, write.artifact
+        if done.rows or p.mode != "merge":  # a merge of no rows makes no version
+            write.say(done.version)
+        else:
+            write.say_none()
         created, failed = artifact is None, ()
         if created and not p.dry_run:
             try:
@@ -476,6 +483,18 @@ class _Writing:
     def params(self) -> WriteParams:
         return self.request.params
 
+    def handed_over(self) -> None:
+        """Its rows may be committed from here on: for whoever tells of a job that never answers."""
+        self.say(None)
+
+    def say(self, version: int | None) -> None:
+        if not self.params.dry_run:
+            say_write(self.request, self.found.ref.name, version)
+
+    def say_none(self) -> None:
+        if not self.params.dry_run:
+            say_no_write(self.request)
+
 
 @contextlib.contextmanager
 def _held(found: refs.Located, request: Request) -> Iterator[str | None]:
@@ -513,7 +532,10 @@ def _telling_what_was_committed(found: refs.Located, request: Request) -> Iterat
     except BaseException as stop:
         with contextlib.suppress(Exception):
             version = delta.version_made_by(found, request.run_id, after=before)
-            if version is not None:
+            if version is None:
+                say_no_write(request)
+            else:
+                say_write(request, found.ref.name, version)
                 say_committed(stop, table=found.ref.name, version=version)
                 by = (
                     "Ctrl-C was answered"

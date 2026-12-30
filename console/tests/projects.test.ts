@@ -767,6 +767,18 @@ describe('what says first what it would do', () => {
     await other.page.press('Enter')
     expect(other.calls.started).toHaveLength(1)
   })
+  it('an update sets the project’s name in the buttons of VS Code, also when nothing else is to be done', async () => {
+    const { page, calls } = await show()
+    calls.says['storage.project_update dry'] = { report: { added: [], by_hand: [], buttons: ['toft: lint', 'toft: test'] } }
+    calls.says['storage.project_update'] = { report: { added: [], by_hand: [], buttons: ['toft: lint', 'toft: test'] } }
+    await page.click(page.button('Update from template'))
+    await has('its name in toft: lint, toft: test')
+    await later(500)
+    await page.press('Enter')
+    expect(calls.of('storage.project_update')?.params).toEqual({ scope: 'scn-extract' })
+    await later(1200)
+    expect(page.text).toContain('0 parts added, and its name set in 2 buttons of VS Code.')
+  })
   it('a dry run that failed says why, and there is nothing to press but Close', async () => {
     const { page, calls } = await show()
     calls.says['storage.project_reset dry'] = { errors: [{ code: 'SCOPE_BUSY', message: 'the project is in use', hint: 'Wait for it.', field: null }] }

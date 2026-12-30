@@ -56,7 +56,9 @@ part with the drivers refused, and fails on a plugin laid out another way; CI ru
 - Drivers (`oracledb`, `psycopg`, `paramiko`, `exchangelib`, `deltalake`, `duckdb`) are
   imported only in `types/<engine>/`, lazily: inside `on_init` or `on_handle`, never at the
   top of a module. `deltalake` and `duckdb` belong to the `dataset` and `pipeline` plugins
-  only. `keyring` belongs to main's vault: a plugin never imports it.
+  only. A module of your own that a function imports, as an engine is, goes into `loads` of your
+  `MODULE` too: a job imports it before its call begins, so that an update of toft meanwhile takes
+  nothing from it (`tests/unit/dispatch/test_loads.py` finds one that is not there). `keyring` belongs to main's vault: a plugin never imports it.
 - The packages of a plugin's other extras (its features) are imported only in its
   `types/<engine>/`, lazily, like drivers: main may not have them, nor a runtime built for
   another feature. A plugin whose `run` extra installs such a package (pipeline has the

@@ -1565,11 +1565,19 @@ class _HistoryOfNamed:
             del self._of_run[result.run_id]
 
     def cancelled(
-        self, run_id: str, reason: str, *, log: RunLog | None = None, at: datetime | None = None
+        self,
+        run_id: str,
+        reason: str,
+        *,
+        log: RunLog | None = None,
+        at: datetime | None = None,
+        report: Mapping[str, Any] | None = None,
+        warnings: Sequence[Issue] = (),
     ) -> None:
         self._at_its_end.pop(run_id, None)
-        if (kept := self._of_run.pop(run_id, None)) is not None:
-            kept.cancelled(run_id, reason, log=log, at=at)
+        if (kept := self._of_run.get(run_id)) is not None:
+            kept.cancelled(run_id, reason, log=log, at=at, report=report, warnings=warnings)
+            del self._of_run[run_id]  # last: the Dispatcher tries once more
 
 
 def _naming_no_other(result: ExecutionResult) -> ExecutionResult:

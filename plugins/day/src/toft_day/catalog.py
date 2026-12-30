@@ -188,8 +188,9 @@ class DayCatalog(Catalog):
         return self.one(sql, (run_id, _after(now)), row=ChangeRow)
 
     def changes(self, now: datetime) -> list[ChangeRow]:
-        """Those that can still be undone, the newest first."""
-        sql = "SELECT * FROM changes WHERE made_at > ? ORDER BY run_id DESC"
+        """Those that can still be undone, the newest first: not by the ids, which have the time in
+        front, as the clock may have been put back."""
+        sql = "SELECT * FROM changes WHERE made_at > ? ORDER BY rowid DESC"
         return self.query(sql, (_after(now),), row=ChangeRow)
 
     def unsee(self, change: ChangeRow) -> None:
@@ -225,7 +226,7 @@ class DayCatalog(Catalog):
 
     def ticks(self, now: datetime) -> list[TickRow]:
         """Those that can still be undone, the newest first."""
-        sql = f"SELECT * FROM ticks WHERE {_DID} AND made_at > ? ORDER BY run_id DESC"
+        sql = f"SELECT * FROM ticks WHERE {_DID} AND made_at > ? ORDER BY rowid DESC"
         return self.query(sql, (_after(now),), row=TickRow)
 
     def line_is_back(self, run_id: str) -> None:
@@ -250,9 +251,7 @@ class DayCatalog(Catalog):
 
     def weeks_to_undo(self, now: datetime) -> list[WeekRow]:
         """Those that can still be taken back, the newest first."""
-        sql = (
-            "SELECT * FROM weeks WHERE run_id IS NOT NULL AND finished_at > ? ORDER BY run_id DESC"
-        )
+        sql = "SELECT * FROM weeks WHERE run_id IS NOT NULL AND finished_at > ? ORDER BY rowid DESC"
         return self.query(sql, (_after(now),), row=WeekRow)
 
     def reviews(self) -> list[str]:

@@ -163,17 +163,15 @@ def _last_tests(context: HandlerContext) -> dict[str, LastTest] | None:
     if not found.ok:
         return None
     newest: dict[str, LastTest] = {}
-    for one in (*found.report["latest"], *found.report["by_param"]):
-        test = LastTest(
+    ran = (*found.report["latest"], *found.report["by_param"])
+    for one in sorted(ran, key=lambda run: run["came"]):  # the last one stays
+        newest[one["value"].lower()] = LastTest(
             run_id=one["run_id"],
             status=one["status"],
             started_at=one["started_at"],
             finished_at=one["finished_at"],
             code=next(iter(one["codes"]), None),
         )
-        name = one["value"].lower()
-        if name not in newest or _moment(newest[name].started_at) < _moment(test.started_at):
-            newest[name] = test
     return newest
 
 

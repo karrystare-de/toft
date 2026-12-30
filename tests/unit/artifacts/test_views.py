@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from functools import partial
+from importlib import import_module
+from itertools import count
+
 from toft.artifacts.catalog import ArtifactCatalog
 from toft.core.tenant import TenantContext, toft_home
 from toft.session import Session
@@ -127,6 +131,18 @@ def test_a_pin_of_personals_says_so_when_what_it_names_is_gone(home):
         assert ok(s.read("artifacts.saved"))["pins"] == []
         err(s.dispatch("artifacts.views", action="unpin", id=f"personal:{theirs}"),
             "ARTIFACT_NOT_FOUND")  # fmt: skip
+
+
+def test_the_one_looked_at_last_is_the_first_though_the_clock_was_put_back(s, monkeypatch):
+    made = [reg(s, f"r{n}") for n in range(23)]
+    for clock, some in (("Z", made[:21]), ("A", made[21:])):  # a row's id has its time in front
+        ids = (f"{clock}{n:025}" for n in count())
+        monkeypatch.setattr(import_module("toft.artifacts.views"), "new_id", partial(next, ids))
+        for aid in some:
+            views(s, action="visit", id=aid)
+            views(s, action="pin", id=aid)
+    assert [r["id"] for r in views(s)["recent"]] == made[::-1][:20]
+    assert [r["id"] for r in views(s)["pins"]] == made[::-1]
 
 
 def test_recent_artifacts_keep_the_newest_twenty(s):

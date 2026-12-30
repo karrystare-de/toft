@@ -42,6 +42,7 @@ from toft.dispatch import (
 )
 from toft.storage import (
     begun,
+    buttons,
     doctor,
     env_files,
     envgc,
@@ -446,9 +447,15 @@ def _changes(p: MarkParams) -> Mapping[str, Any]:
     return changes
 
 
-def _moved(done: Outcome, tenant: TenantContext, row: ScopeRow | None) -> Outcome:
-    """`done`, the outcome of a change that gave `row` another folder, with what that left."""
-    return replace(done, warnings=(*done.warnings, *worktrees.left_behind(tenant, row)))
+def _moved(done: Outcome, tenant: TenantContext, row: ScopeRow, old: str) -> Outcome:
+    """`done`, the outcome of a change that gave `row`, `old` before, another name and folder: with
+    what that changed in it, and what it left."""
+    more, left = buttons.renamed(tenant, row, old, row.name)
+    return replace(
+        done,
+        report={**done.report, **more},
+        warnings=(*done.warnings, *left, *worktrees.left_behind(tenant, row)),
+    )
 
 
 class Rename(StorageHandler):
@@ -467,10 +474,11 @@ class Rename(StorageHandler):
                 cat, self.tenant, p.scope, new, dry_run=p.dry_run, under=None,
                 who=self.requester(request),
             )  # fmt: skip
-            if p.dry_run:
-                return Outcome(report=report)
-            row = scopes.find_scope(cat, new)
-        return _moved(self.synced(report, row, {"name": new}), self.tenant, row)
+            row = scopes.find_scope(cat, p.scope if p.dry_run else new)
+        if p.dry_run:
+            more, left = buttons.renamed(self.tenant, row, p.scope, new, dry_run=True)
+            return Outcome(report=report | more, warnings=left)
+        return _moved(self.synced(report, row, {"name": new}), self.tenant, row, p.scope)
 
 
 class Move(StorageHandler):
@@ -489,10 +497,11 @@ class Move(StorageHandler):
                 cat, self.tenant, p.scope, new, dry_run=p.dry_run, under=under,
                 who=self.requester(request),
             )  # fmt: skip
-            if p.dry_run:
-                return Outcome(report=report)
-            row = scopes.find_scope(cat, new)
-        return _moved(self.synced(report, row, {"name": new}), self.tenant, row)
+            row = scopes.find_scope(cat, p.scope if p.dry_run else new)
+        if p.dry_run:
+            more, left = buttons.renamed(self.tenant, row, p.scope, new, dry_run=True)
+            return Outcome(report=report | more, warnings=left)
+        return _moved(self.synced(report, row, {"name": new}), self.tenant, row, p.scope)
 
 
 class Trash(StorageHandler):
@@ -544,6 +553,7 @@ class Restore(StorageHandler):
         p: RestoreParams = request.params
         with StorageCatalog.for_tenant(self.tenant) as cat:
             who = self.requester(request)
+            names = {item.id: item.scope for item in cat.trash_items()}  # before it is put back
             report, row = restore(
                 cat, self.tenant, p.trash_id, p.as_, who=who, allow=p.allow_classification
             )
@@ -553,7 +563,8 @@ class Restore(StorageHandler):
             moves.followed(self.tenant, moves.What.RESTORE, row.id)
             done = Outcome(report=report, warnings=warnings, artifacts=(row.id,))
         moves.tidy(self.tenant, report["trash_id"])  # last: it may wait, and toft be ended then
-        return _moved(done, self.tenant, row if p.as_ else None)
+        before = names.get(report["trash_id"], "")
+        return done if row is None or row.name == before else _moved(done, self.tenant, row, before)
 
 
 class Gc(StorageHandler):

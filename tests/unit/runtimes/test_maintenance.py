@@ -213,7 +213,7 @@ def test_list_shows_each_runtime_size_from_storage(d, storage):
     # one storage.show --size per runtime: storage measures, the runtimes module never does
     shown = [c for c in storage.calls[before:] if c[0] == "storage.show"]
     assert [(c[2]["scope"], c[2]["size"]) for c in shown] == [(DEV, True), ("runtimes/erp", True)]
-    assert {c[0] for c in storage.calls[before:]} == {"storage.show"}
+    assert {c[0] for c in storage.calls[before:]} == {"storage.show", "storage.env_status"}
     # a runtime storage can't measure says so, and the list goes on
     storage.fail["storage.show"] = failure("SCOPE_NOT_FOUND", ErrorCategory.NOT_FOUND)
     res = d.dispatch("runtimes.list")

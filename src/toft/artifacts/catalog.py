@@ -1045,8 +1045,9 @@ class ArtifactCatalog(IndexedCatalog):
 
     def views(self, kind: ViewKind) -> list[ViewRow]:
         """The rows of `kind`: the views by name, the pinned ones first; the pins and the recent
-        artifacts by when they were made, the newest first."""
-        order = "pinned DESC, name" if kind == "view" else "id DESC"  # ids sort as made
+        artifacts by when they were made, the newest first: not by their ids, which have the time in
+        front, as the clock may have been put back."""
+        order = "pinned DESC, name" if kind == "view" else "rowid DESC"
         return self.query(
             f"SELECT * FROM views WHERE kind = ? ORDER BY {order}", (kind,), row=ViewRow
         )
@@ -1077,7 +1078,7 @@ class ArtifactCatalog(IndexedCatalog):
         """Keep only the newest `keep` rows of `kind`."""
         self.execute(
             "DELETE FROM views WHERE kind = ? AND id NOT IN (SELECT id FROM views WHERE kind = ? "
-            "ORDER BY id DESC LIMIT ?)",
+            "ORDER BY rowid DESC LIMIT ?)",
             (kind, kind, keep),
         )
 
@@ -1186,7 +1187,7 @@ class ArtifactCatalog(IndexedCatalog):
         )
         self.execute(
             "DELETE FROM changes WHERE run_id NOT IN "
-            "(SELECT run_id FROM changes ORDER BY run_id DESC LIMIT ?)",  # ids are in time's order
+            "(SELECT run_id FROM changes ORDER BY rowid DESC LIMIT ?)",  # as `views` are
             (CHANGES_KEPT,),
         )
 
@@ -1203,7 +1204,7 @@ class ArtifactCatalog(IndexedCatalog):
     def kept_changes(self) -> list[ChangeRow]:
         """Those that can be undone, the newest first: older ones stay until the next call that
         may write (`forget_changes`), so their hour is looked at too."""
-        sql = "SELECT * FROM changes WHERE made_at > ? ORDER BY run_id DESC"
+        sql = "SELECT * FROM changes WHERE made_at > ? ORDER BY rowid DESC"
         return self.query(sql, (stamp(datetime.now(UTC) - UNDO_FOR),), row=ChangeRow)
 
     def drop_change(self, run_id: str) -> None:

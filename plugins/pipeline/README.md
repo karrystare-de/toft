@@ -1191,8 +1191,9 @@ dry run of it is a job too.
   finishes it: its end, its rows' links and its new tables' artifacts. `toft pipeline runs` shows its
   steps meanwhile, and `toft runs log` its log.
 - **`toft runs cancel` stops it,** as Ctrl-C does, in the middle of a query too. The worker has 5 s to
-  stop by itself, and is killed then; a write that was committed by then stays, and is listed with
-  the run.
+  stop by itself, and is killed then; a write that was committed by then stays, is listed with
+  the run, and is named in the cancel's answer (`COMMITTED_BEFORE_STOP`). A run whose last step was
+  done by then ended well, and the cancel says so (`CANCEL_TOO_LATE`).
 - **What a killed worker loses.** A worker that is killed (the computer goes off, out of memory)
   leaves the steps it had told of. A write it committed in its last moment is in the table's own
   history alone (`toft dataset history`), not in `toft pipeline runs`. If that made the table, it
@@ -1372,7 +1373,9 @@ of which three are kept, its run gives this report:
 - **What is left.** A run that ends in any way but a killed process takes its files with it.
   Ctrl-C stops a query within a second, however often it is pressed; the run is recorded as
   cancelled, with its writes under it: one that was committed as Ctrl-C came is among them
-  (`toft pipeline runs`), and its table is linked to the run. More presses wait while the run removes its files; one
+  (`toft pipeline runs`), and its table is linked to the run. stderr and `toft runs show` name each
+  such table and its version too (`COMMITTED_BEFORE_STOP`), as run again the pipeline writes there
+  once more. More presses wait while the run removes its files; one
   that comes 10 s after the first stops that too, and the files then stay until the session
   closes. The files of a killed process go when the next session opens.
 - **Refused before a row is read,** too: a document that does not validate, and a step this toft can

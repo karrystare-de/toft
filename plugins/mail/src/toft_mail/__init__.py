@@ -9,7 +9,11 @@ from toft_mail.configs import EWS, OWA, EwsConfig, MailConfig, OwaConfig
 from toft_mail.handlers import HANDLERS
 
 MODULE = ModuleSpec(
-    "mail", MailConfig, HANDLERS, connector_configs={OWA: OwaConfig, EWS: EwsConfig}
+    "mail",
+    MailConfig,
+    HANDLERS,
+    connector_configs={OWA: OwaConfig, EWS: EwsConfig},
+    loads=("toft.dispatch.http.stdlib", "toft_mail.types.ews"),
 )
 
 __all__ = ["MODULE"]

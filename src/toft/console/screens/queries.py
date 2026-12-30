@@ -68,7 +68,7 @@ def last_runs(asked: Asked) -> Report:
     for query in asked.read("query.list")["queries"]:
         named = by_name.get(query["name"])
         runs = [by_id.get(query["id"]), named if named and named["run_id"] > query["id"] else None]
-        if newest := max(filter(None, runs), key=lambda run: run["run_id"], default=None):
+        if newest := max(filter(None, runs), key=lambda run: run["came"], default=None):
             last[query["id"]] = {k: newest[k] for k in _OF_A_RUN}
     return {"last": last, "since": ran["since"]}
 

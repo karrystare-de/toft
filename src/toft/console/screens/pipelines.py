@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from heapq import merge
 from typing import Any
 
 from toft.cli import spell
@@ -255,7 +256,8 @@ def runs(asked: Asked) -> Report:
         made, dry = {}, {}
     since = min(dry) if len(dry) >= MOST else ""  # an id has its time in front
     found = []
-    for run_id in sorted({*kept, *made}, reverse=True)[:limit]:
+    in_order = _in_order(kept, made)
+    for run_id in in_order[:limit]:
         run, of = kept.get(run_id), made.get(run_id, {})
         line = {key: of.get(key) for key in _OF_HISTORY}
         if run is None:
@@ -263,7 +265,23 @@ def runs(asked: Asked) -> Report:
         writes = run["writes"] and [{**w, "table": prefix + w["table"]} for w in run["writes"]]
         was_dry = None if run_id not in kept and run_id < since else run_id in dry
         found.append({**line, **run, "writes": writes, "dry_run": was_dry})
-    return {"runs": found, "more": len({*kept, *made}) > limit}
+    return {"runs": found, "more": len(in_order) > limit}
+
+
+def _in_order(kept: Iterable[str], made: Iterable[str]) -> list[str]:
+    """The runs of the index and of history, each of which has its own in the order that they came
+    in, the newest first. Where between two that both have the others belong, only their ids say:
+    these have the time in front, and the computer's clock may have been put back."""
+    found: list[str] = []
+    apart, rest = [], [*made]
+    for run_id in kept:
+        if run_id in rest:
+            at = rest.index(run_id)
+            found += [*merge(apart, rest[:at], reverse=True), run_id]
+            apart, rest = [], rest[at + 1 :]
+        else:
+            apart.append(run_id)
+    return list(dict.fromkeys([*found, *merge(apart, rest, reverse=True)]))
 
 
 def _history(asked: Asked, where: str, limit: int, **more: Any) -> dict[str, Report]:

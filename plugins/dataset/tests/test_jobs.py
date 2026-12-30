@@ -29,6 +29,7 @@ from toft.dispatch import (
     Planner,
     Request,
 )
+from toft.dispatch.writes import read_writes
 from toft.testing import RemoteBox, folder_link, inline_session, plan_of, remove_folder_link
 from toft_dataset import handlers
 from toft_dataset.configs import DatasetConfig
@@ -112,6 +113,7 @@ class FeedParams(Params):
 
 BEFORE_WRITE: list[Callable[[], None]] = []
 MID_WRITE: list[Callable[[], None]] = []  # and between the first batch and the second
+AFTER_WRITE: list[Callable[[Request], None]] = []
 
 
 class Feed(Handler):
@@ -145,6 +147,8 @@ class Feed(Handler):
         res = self.context.dispatch(
             "dataset.write", value=reader, table=p.table, dry_run=p.dry_run or p.probe
         )
+        for look in AFTER_WRITE:
+            look(request)
         return Outcome(report=dict(res.report), metrics=dict(res.metrics))
 
 
@@ -443,6 +447,25 @@ def test_a_child_write_that_is_a_dry_run_plans_no_register_and_no_write_path(j):
     assert path.params["write"] is False  # a dry run is granted no write
     assert ok(j.dispatch("feeder.feed", table="sales.fed", probe=True)).report["dry_run"]
     assert lake_table_artifacts(j) == [] and not (lake_folder(j) / "fed").exists()
+
+
+@pytest.mark.parametrize("ruled", [False, True])
+def test_a_dry_run_says_of_no_table_that_the_job_wrote_to_it(j, monkeypatch, ruled):
+    """What stops the job then would warn of rows that nobody wrote."""
+    said: list[list[tuple[str, int | None]]] = []
+
+    def look(request: Request) -> None:
+        writes = read_writes(str(request.planned.temp))
+        said.append([(one.table, one.version) for one in writes])
+
+    monkeypatch.setattr(sys.modules[__name__], "AFTER_WRITE", [look])
+    ok(write(j, "sales.fed", orders()))
+    if ruled:
+        ok(contract(j, "sales.fed", rules=[{"type": "not_null", "column": "id"}]))
+    ok(j.dispatch("feeder.feed", table="sales.fed", dry_run=True))
+    ok(j.dispatch("feeder.feed", table="sales.fed"))
+    ok(j.dispatch("feeder.feed", table="sales.fed", dry_run=True))
+    assert said == [[], [("sales.fed", 1)], []]
 
 
 def test_runtimes_explain_lists_a_new_table_s_deferred_register(j):

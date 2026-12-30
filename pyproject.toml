@@ -73,6 +73,12 @@ all = [
 [tool.uv]
 # an earlier uv can't install a runtime (`storage/envuv.py`, NEEDED), and says this by itself
 required-version = ">=0.13"
+# what the install of toft itself is made of, its files in `src/` aside, which are read where they lie:
+# `uv sync` makes it anew when one of these changed
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "etc/ipython/ipython_kernel_config.py" },
+]
 # kit conflicts: begin (scripts/gen_kit_extras.py writes these; do not edit)
 conflicts = []
 # kit conflicts: end

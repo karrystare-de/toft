@@ -54,6 +54,8 @@ from toft.dispatch.dispatcher import Dispatcher, RunStart, failed_result, unexpe
 from toft.dispatch.fetch import SourceCursor
 from toft.dispatch.grants import Grants, not_granted, runs_as_job, runs_here
 from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Returns
+from toft.dispatch.jobs import job_stopped
+from toft.dispatch.loaded import load_ahead
 from toft.dispatch.module import ModuleSpec
 from toft.dispatch.planner import call_of
 from toft.dispatch.runlog import RunLog
@@ -130,7 +132,14 @@ class BufferedRunStore:
         record["finished_at"] = _stamp(at)
 
     def cancelled(
-        self, run_id: str, reason: str, *, log: RunLog | None = None, at: datetime | None = None
+        self,
+        run_id: str,
+        reason: str,
+        *,
+        log: RunLog | None = None,
+        at: datetime | None = None,
+        report: Mapping[str, Any] | None = None,
+        warnings: Sequence[Issue] = (),
     ) -> None:
         record = self._runs[run_id]
         record["status"] = "cancelled"
@@ -395,6 +404,13 @@ class TicketRun:
         issue = unexpected_error(t.run_id, t.operation, exc)
         return self._envelope(ExecutionResult.failed(t.run_id, t.operation, issue), ())
 
+    def stopped(self) -> RuntimeResult:
+        """The envelope of a job that was told to stop, and stopped before its end (JOB_STOPPED).
+        Main applies nothing of it."""
+        t = self.ticket
+        issue = Issue.from_error(job_stopped(t.operation))
+        return self._envelope(ExecutionResult.failed(t.run_id, t.operation, issue), ())
+
     def _envelope(self, res: ExecutionResult, problems: Sequence[Issue]) -> RuntimeResult:
         """The result main gets. An outcome JSON cannot carry (a date or a Decimal in the
         report) fails the call with NOT_JSON, but the effects the runtime already accepted
@@ -433,6 +449,8 @@ class TicketRun:
 
     def _dispatcher(self) -> Dispatcher:
         t = self.ticket
+        here = {op.split(".")[0] for op in (t.operation, *(c.operation for c in t.children))}
+        load_ahead(name for s in self._modules if s.name in here for name in s.loads)
         tenant = TenantContext.for_runtime(t.tenant, t.environment, Path(t.temp))
         dispatcher = self._ran = Dispatcher(
             tenant, self._configs(), self._store, grants=self._grants

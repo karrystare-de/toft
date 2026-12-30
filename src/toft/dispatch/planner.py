@@ -81,6 +81,7 @@ from toft.dispatch.connectors import platform_owner
 from toft.dispatch.executor import no_executor
 from toft.dispatch.fetch import LAKE_WRITE, FetchHandler, LakeTarget, lake_write_params
 from toft.dispatch.handler import Handler, HandlerContext, day_unused
+from toft.dispatch.loaded import updated
 from toft.dispatch.values import temp_scope
 from toft.dispatch.wire import fields_from_json, fields_to_json, to_json
 
@@ -471,7 +472,7 @@ class Planner:
         except HandlerError:
             raise
         except Exception as exc:
-            if told := files.refused(exc, handler.name):
+            if told := files.refused(exc, handler.name) or updated(exc, handler.name):
                 raise told from None
             report = f" with run id {self.run_id}" if self.run_id else ""
             raise HandlerError(

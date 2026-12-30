@@ -13,6 +13,7 @@ from toft.core.search import check_limit
 from toft.dispatch import Outcome, Request
 from toft.runs.catalog import RunCatalog, RunRow
 from toft.runs.listing import about
+from toft.runs.order import beginnings, last_to_end
 from toft.runs.reading import Read, Report
 
 WELL = (Status.SUCCESS, Status.PARTIAL)  # how a run that did what it was asked ended
@@ -49,11 +50,12 @@ class EndedRuns(Read):
                 "SELECT * FROM runs WHERE id IN (SELECT id FROM runs WHERE parent_run_id IS NULL "
                 "AND status IN (?, ?) AND finished_at > ? AND (? IS NULL OR opened_by = ?)) "
                 "AND json_extract(params_json, '$.dry_run') IS NOT 1 "
-                "ORDER BY finished_at DESC, id DESC LIMIT ?",
+                "ORDER BY rowid DESC LIMIT ?",
                 (*WELL, since, p.opened_by, p.opened_by, p.limit),
                 row=RunRow,
             )
-        return Outcome(report={"runs": [_line(row) for row in rows]})
+            in_order = last_to_end(rows, beginnings(catalog, [row.id for row in rows]))
+        return Outcome(report={"runs": [_line(row) for row in in_order]})
 
 
 def _line(row: RunRow) -> Report:

@@ -56,10 +56,10 @@ def test_the_library_is_read_with_recording_off(start):
     assert said["tags"] == [{"tag": "x", "queries": 2}, {"tag": "y", "queries": 1}]
 
 
-def ran(value: str, run_id: str, status: str = "success") -> dict[str, Any]:
+def ran(value: str, run_id: str, status: str = "success", came: int = 0) -> dict[str, Any]:
     return {"value": value, "run_id": run_id, "operation": "query.fetch_many", "status": status,
             "started_at": "2026-12-22T09:00:00+00:00", "opened_by": "console",
-            "parent_operation": None}  # fmt: skip
+            "parent_operation": None, "came": came}  # fmt: skip
 
 
 def test_the_last_run_of_a_query_is_the_newest_that_has_its_id_or_only_its_name(start):
@@ -70,9 +70,10 @@ def test_the_last_run_of_a_query_is_the_newest_that_has_its_id_or_only_its_name(
     answers = {
         "query.list": {"queries": listed},
         "runs.latest": {
-            "latest": [ran("Q2-a", "R1"), ran("Q2-b", "R3")],
-            "by_param": [
-                ran("a", "R2", "cancelled"), ran("b", "R2"), ran("c", "P9"), ran("d", "R9"),
+            "latest": [ran("Q2-a", "R3", came=1), ran("Q2-b", "R1", came=3)],
+            "by_param": [  # an id has the time in front, and the clock may have been put back
+                ran("a", "R2", "cancelled", came=2), ran("b", "R2", came=2),
+                ran("c", "P9", came=4), ran("d", "R9", came=5),
             ],
             "since": "2026-12-01T00:00:00+00:00",
         },
@@ -81,7 +82,7 @@ def test_the_last_run_of_a_query_is_the_newest_that_has_its_id_or_only_its_name(
     said = up.browser.get(ACME + "queries/last").json()
     assert {how for how, *_ in up.calls} == {"read"}
     found = {query: (run["run_id"], run["status"]) for query, run in said["last"].items()}
-    assert found == {"Q2-a": ("R2", "cancelled"), "Q2-b": ("R3", "success")}
+    assert found == {"Q2-a": ("R2", "cancelled"), "Q2-b": ("R1", "success")}
     assert said["since"] == "2026-12-01T00:00:00+00:00"
 
 

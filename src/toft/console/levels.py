@@ -41,6 +41,7 @@ from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.terminal import unattended
 from toft.dispatch import OperationInfo
+from toft.dispatch.loaded import updated
 from toft.session import Session
 
 STOPPING = "CONSOLE_STOPPING"
@@ -80,7 +81,7 @@ def cancelled() -> HandlerError:
 def bug(exc: BaseException | None) -> HandlerError:
     """What a page is told of an error that is none of toft's own: its kind alone, as its text
     may hold anything."""
-    return HandlerError(
+    return updated(exc, "the console") or HandlerError(
         ErrorCategory.INTERNAL,
         "INTERNAL_ERROR",
         f"the console failed: {type(exc).__name__}",

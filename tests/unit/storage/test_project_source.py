@@ -4,6 +4,7 @@ history. Git is real here."""
 
 from __future__ import annotations
 
+import json
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -230,6 +231,18 @@ def test_only_the_files_given_are_committed(d, files, root) -> None:
     given = {**GIVEN, buttons: "{}\n"}
     ok(d.dispatch("storage.create", scope="copies/of-it", kind="project", value=given))
     assert committed(files / "copies/of-it") == sorted(given)
+
+
+def test_the_buttons_that_the_source_s_git_keeps_call_the_copy(d, files, root) -> None:
+    """A project that is older than their own line in `.gitignore`. They would call the source, or
+    in another level one of the same name."""
+    task = {"label": "toft: lint", "command": "toft", "args": ["storage", "lint", "work/fx"]}
+    given = {**GIVEN, ".vscode/tasks.json": json.dumps({"tasks": [task, {"label": "mine"}]})}
+    ok(d.dispatch("storage.create", scope="copies/fx", kind="project", value=given))
+    task["args"] = ["--tenant", "acme", "storage", "lint", "copies/fx"]
+    held = json.loads((files / "copies/fx/.vscode/tasks.json").read_text("utf-8"))
+    assert held == {"tasks": [task, {"label": "mine"}]}
+    assert committed(files / "copies/fx") == sorted(given)
 
 
 def test_a_copy_says_how_to_fill_its_context_package_when_git_ignores_it(d, files, root) -> None:

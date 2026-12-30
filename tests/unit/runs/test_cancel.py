@@ -14,7 +14,9 @@ from toft.core.ids import new_id
 from toft.core.processes import Liveness, liveness
 from toft.core.tenant import TenantContext
 from toft.dispatch.jobs import LOG_FILE
+from toft.dispatch.progress import write_said
 from toft.dispatch.runlog import RunLog
+from toft.dispatch.writes import WRITES_FILE, LakeWrite
 from toft.runs.catalog import RunHistory, RunsConfig
 from toft.sessions import jobs
 from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
@@ -100,6 +102,45 @@ def test_the_log_a_live_main_keeps_of_a_cancelled_job_is_the_one_that_stays(
     assert show(s, running_job.run_id)["status"] == "cancelled"
     log = ok(s.dispatch("runs.log", run_id=running_job.run_id))
     assert log["log"] == "main says\nread 10 rows\n" and log["written"] == 23
+
+
+@pytest.mark.parametrize("first", ["main", "cancel"])
+def test_what_both_who_tell_of_a_cancelled_run_warn_of_stands_on_it(home, s, running_job, first):
+    """Whoever comes first may not know yet all that the job left in tables."""
+    history = RunHistory.for_session(TenantContext.at(home, "acme"), RunsConfig())
+    both, orders, items = (
+        LakeWrite(table, running_job.run_id, 0).left()
+        for table in ("a.both", "a.orders", "a.items")
+    )
+    ended = ExecutionResult(
+        run_id=running_job.run_id,
+        operation="etl.load",
+        status=Status.FAILED,
+        report={},
+        warnings=(both, orders),
+    )
+    ends = {
+        "main": lambda: history.finished(ended),
+        "cancel": lambda: history.cancelled(running_job.run_id, "asked to", warnings=(both, items)),
+    }
+    ends.pop(first)()
+    ends.popitem()[1]()
+    shown = show(s, running_job.run_id)
+    assert shown["status"] == "cancelled"
+    said = [w["message"] for w in shown["result"]["warnings"]]
+    assert sorted(said) == sorted(one.message for one in (both, orders, items))
+
+
+def test_the_log_of_a_cancelled_job_ends_with_what_it_left_in_a_table(s, running_job):
+    """As its main would have said it, had it been there."""
+    folder = Path(running_job.temp_folder)
+    (folder / LOG_FILE).write_text("read 10 rows\n", encoding="utf-8", newline="\n")
+    made = [{"table": "sales.orders", "run_id": running_job.run_id, "version": 3}]
+    write_said(str(folder), WRITES_FILE, {"writes": made})
+    (left,) = s.dispatch("runs.cancel", run_id=running_job.run_id).warnings
+    assert left.code == "COMMITTED_BEFORE_STOP" and "version 3 of sales.orders" in left.message
+    log = ok(s.dispatch("runs.log", run_id=running_job.run_id))["log"]
+    assert log == f"read 10 rows\ntoft: warning: {left.code}: {left.message}\n"
 
 
 def test_cancel_refuses_a_run_that_is_no_running_job(s):
