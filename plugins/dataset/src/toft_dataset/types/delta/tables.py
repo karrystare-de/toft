@@ -36,6 +36,7 @@ from toft_dataset.types import IN_MAIN_OR_A_RUNTIME
 from toft_dataset.types.delta import commits, damage
 from toft_dataset.types.delta.columns import (
     Fit,
+    OutsideCalendar,
     Side,
     fits,
     key_columns,
@@ -174,10 +175,11 @@ def version_made_by(found: Located, run_id: str, *, after: int) -> int | None:
 
 def looked_into(found: Located) -> HandlerError | list[FarDays]:
     """What a read of the table would fail with before it opens a data file (`open_whole`), for
-    `dataset.doctor --deep`; or its columns with a day that no calendar has (`_far_days`): none
+    `dataset.doctor --deep`; or its columns with a day or a moment outside the calendar: none
     when nothing is wrong with it so far, or when it was dropped meanwhile."""
     try:
-        return _far_days(open_whole(found).table)
+        read = open_whole(found)
+        return [*_far_days(read.table), *_far_moments(read)]
     except HandlerError as exc:
         dropped = exc.code == "TABLE_NOT_FOUND" and not is_there(found)
         return [] if dropped or exc.code == "TABLE_GONE" else exc
@@ -187,12 +189,23 @@ def looked_into(found: Located) -> HandlerError | list[FarDays]:
 
 @dataclass(frozen=True)
 class FarDays:
-    """A column that holds a day outside the calendar, by the table's log: on which sides, and the
-    SQL that puts the first or the last day there is in its place (`within_calendar`)."""
+    """A column that holds a day or a moment outside the calendar, and on which sides."""
 
     column: str
+    type: pa.DataType
     sides: tuple[Side, ...]
-    kept: str
+
+    def kept(self, column: str) -> str:
+        """The SQL that puts the first or the last there is in its place; `column` is its name
+        there (`within_calendar`)."""
+        return within_calendar(column, self.type, self.sides)
+
+
+def say_the_way_out(error: HandlerError, caller: str | None) -> None:
+    """Have the hint of a refused day or moment say what `caller`, the module that gave the rows,
+    can do (`OutsideCalendar`)."""
+    if isinstance(error, OutsideCalendar):
+        error.say_the_way_out(caller)
 
 
 def _far_days(table: Any) -> list[FarDays]:
@@ -210,16 +223,62 @@ def _far_days(table: Any) -> list[FarDays]:
     sides: dict[str, set[Side]] = {}
     for name, values in zip(files.column_names, files.columns, strict=True):
         what, _, column = name.partition(".")
-        plain = what in ("min", "max") and pa.types.is_date32(values.type)  # a moment does no harm
-        if column in dated and (plain or what == "partition") and values.type == kinds[column]:
+        told = what in ("min", "max", "partition")  # not a moment's end (`_far_moments`)
+        if column in dated and told and values.type == kinds[column]:
             for chunk in values.chunks:
                 sides.setdefault(column, set()).update(outside_calendar(chunk))
     found = {name: tuple(side for side in Side if side in sides.get(name, ())) for name in kinds}
-    return [
-        FarDays(name, out, within_calendar(name, kinds[name], out))
-        for name, out in found.items()
-        if out
-    ]
+    return [FarDays(name, kinds[name], out) for name, out in found.items() if out]
+
+
+def _far_moments(read: Whole) -> list[FarDays]:
+    """The columns with a moment outside the calendar in the table's files. deltalake says of the
+    log's word for one only that there is none, as it does of an end that another tool left out
+    (`_ends_unsaid`): so that column is read, of the files it is so for."""
+    import pyarrow as pa
+    import pyarrow.dataset as pads
+
+    unsaid = _ends_unsaid(read.table)
+    dated = [f for f in _schema(read.table) if f.name in unsaid and pa.types.is_timestamp(f.type)]
+    if not dated:
+        return []
+    given = _untold(read, _disk(read))
+    files, found = list(given.get_fragments()), []
+    for one in dated:
+        own = [f for f, so in zip(files, unsaid[one.name].to_pylist(), strict=True) if so]
+        column = pads.FileSystemDataset(own, pa.schema([one]), given.format, given.filesystem)
+        batches = _told(read, _batches(column, READ_ROWS))
+        there = {side for batch in batches for side in outside_calendar(batch.column(0))}
+        if there:
+            found.append(FarDays(one.name, one.type, tuple(s for s in Side if s in there)))
+    return found
+
+
+def _ends_unsaid(table: Any) -> dict[str, pa.ChunkedArray]:
+    """The columns of which the log lacks the smallest or the largest value for a file that may have
+    one, each with the files it is so for (true), in the log's order.
+
+    deltalake tells Arrow that such an end is null, and Arrow then passes over the whole file under
+    any filter on the column. No reader takes a moment outside the years 0 to 9999 as the log has
+    it ("+10000-01-01 ..."), and other tools leave out what they like (Spark a flag's ends)."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    files = pa.table(table.get_add_actions(flatten=True))
+    said = [name.partition(".") for name in files.column_names]
+    nulls = {
+        column: files.column(n) for n, (what, _, column) in enumerate(said) if what == "null_count"
+    }
+    own = set(_schema(table).names)  # a struct's fields are not told to Arrow
+    found: dict[str, pa.ChunkedArray] = {}
+    for n, (what, _, column) in enumerate(said):
+        if what not in ("min", "max") or column not in own or not files.column(n).null_count:
+            continue
+        only_nulls = pc.equal(nulls[column], files.column("num_records"))
+        lacking = pc.and_(files.column(n).is_null(), pc.invert(pc.fill_null(only_nulls, False)))
+        if pc.any(lacking).as_py():
+            found[column] = pc.or_(found[column], lacking) if column in found else lacking
+    return found
 
 
 def open_table(found: Located) -> Any:
@@ -334,11 +393,7 @@ def _files_of(read: Whole) -> tuple[pads.FileSystemDataset, bool]:
     process ends: that crashes the process on Linux, and on macOS it never ends. So there Arrow
     opens the files itself. On Windows an ended thread does no harm, and a file that Arrow
     holds open would keep the table from being dropped."""
-    import pyarrow.fs as pafs
-
-    folder, root = None, _read_form(read.found.path)  # None: deltalake's own way
-    if sys.platform != "win32":
-        folder = pafs.SubTreeFileSystem(root, pafs.LocalFileSystem())
+    folder = _disk(read)
     try:
         given = read.table.to_pyarrow_dataset(filesystem=folder)
         told = True
@@ -349,8 +404,17 @@ def _files_of(read: Whole) -> tuple[pads.FileSystemDataset, bool]:
             raise
         given, told = _untold(read, folder), False
     if folder is not None and any(map(damage.like_a_url, given.files)):
-        given = _with_whole_paths(given, root)
+        given = _with_whole_paths(given, _read_form(read.found.path))
     return given, told
+
+
+def _disk(read: Whole) -> pafs.FileSystem | None:
+    """Where Arrow opens the table's files itself (`_files_of`); None: by deltalake's own way."""
+    import pyarrow.fs as pafs
+
+    if sys.platform == "win32":
+        return None
+    return pafs.SubTreeFileSystem(_read_form(read.found.path), pafs.LocalFileSystem())
 
 
 def _untold(read: Whole, folder: pafs.FileSystem | None) -> pads.FileSystemDataset:
@@ -398,12 +462,14 @@ def to_filter(read: Whole) -> pads.Dataset:
     deltalake tells Arrow each file's smallest and largest values from the Delta log, so that a
     scan passes over files. The log has them as JSON numbers: NaN is left out, an infinity is
     null, and a decimal is right to `EXACT_DIGITS` only. Rows would be lost, and a NaN kept that
-    no filter asked for. A table with such a column goes without them, and Arrow uses what each
-    file itself says, which it reads right. (Of a struct's fields deltalake says nothing.)"""
+    no filter asked for. A table with such a column goes without them, and so does one for which
+    the log lacks some (`_ends_unsaid`): Arrow uses what each file itself says, which it reads
+    right. (Of a struct's fields deltalake says nothing.)"""
     import pyarrow.dataset as pads
 
     given, told = _files_of(read)
-    if not told or all(_exact_in_json(field.type) for field in given.schema):
+    exact = all(_exact_in_json(field.type) for field in given.schema)
+    if not told or (exact and not _ends_unsaid(read.table)):
         return given
 
     def bare(file: Any) -> Any:

@@ -125,13 +125,18 @@ toft dataset restore TRASH_ID
   whose type does not fit the table's, is `SCHEMA_MISMATCH` (`--mode overwrite` replaces the
   columns too), a value too large for its column is `VALUE_DOES_NOT_FIT`, and a type Delta
   cannot hold is `TYPE_NOT_IN_DELTA`. A dry run refuses what the write would.
-- **Days from 0001-01-01 to 9999-12-31.** A day or a moment outside them, also in a list, is
-  `VALUE_DOES_NOT_FIT` in every write: one such day, and the whole table could not be read again. It
-  comes of `valid_to + 1` where `valid_to` is the open end 9999-12-31, or of 'infinity'. The hint has
-  the SQL that keeps the last day: `if("valid_to" > make_date(9999, 12, 31), make_date(9999, 12, 31),
+- **Days from 0001-01-01 to 9999-12-31.** A day outside them, also in a list, is
+  `VALUE_DOES_NOT_FIT` in every write: one such day, and the whole table could not be read again. So
+  is a moment after 9999-12-31 23:59:59.999999 or before the year 0: the table's log can't say it,
+  and a program that filters by that column could then pass over good rows beside it. It comes of
+  `valid_to + 1` where `valid_to` is the open end 9999-12-31, or of 'infinity'. The hint has the SQL
+  that keeps the last one: `if("valid_to" > make_date(9999, 12, 31), make_date(9999, 12, 31),
   "valid_to")`. Not `least(...)`: that makes 9999-12-31 of an empty one too. In a pipeline that is a
-  `sql` step. A table that has such a day already (written before 30 December 2026, or by another
-  tool) is read, and `toft dataset doctor --deep` names the column and the write that mends it.
+  `sql` step, and for a file its option `types`, which reads the column as text. A moment of the year
+  0 goes in: .NET writes an empty DateTime as `0001-01-01T00:00:00+01:00`, and that is one in UTC.
+  A table that has such a day or moment already (written before 30 December 2026, or by another
+  tool) is read and filtered right, and `toft dataset doctor --deep` names the column and the write
+  that mends it.
 - **Rows before and after.** An append adds its rows whether they are in the table or not, so the
   same fetch run twice doubles them. Its report says it: `rows` is what it wrote, `rows_before`
   what the table had and `rows_after` what it has now (in a dry run, would have). They are left
@@ -619,7 +624,7 @@ toft dataset doctor --repair
 | `ALIAS_ORPHAN` | an artifact named after an alias its lake no longer has | renames it to its table; archives it when there is none |
 | `ALIAS_ORPHAN_AMBIGUOUS` | the same, and two lakes could be its own | none |
 | `BAD_TABLE` (`--deep`) | what a read of the table would say: its Delta log can't be read, or a data file is missing or of another size (see "A table whose files were changed"). No data file is opened | none: do what the hint says |
-| `DAY_OUT_OF_RANGE` (`--deep`) | a table has a day before 0001-01-01 or after 9999-12-31, which Python and deltalake can't take. toft reads the table all the same | none: its hint has the write that puts the first or the last day in its place |
+| `DAY_OUT_OF_RANGE` (`--deep`) | a table has a day before 0001-01-01 or after 9999-12-31, which Python and deltalake can't take, or a moment after them or before the year 0, which makes a filter of another program pass over good rows. toft reads the table all the same. Where the log lacks a column's smallest or largest moment, that column is read | none: its hint has the write that puts the first or the last one in its place |
 
 - The repair never changes a folder, a table or a live contract. It looks at each thing
   again first and leaves one that changed (`left as it is`); one that fails is

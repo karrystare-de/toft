@@ -18,6 +18,7 @@ from toft.core.errors import ErrorCategory
 from .conftest import as_json, error, history, lake_folder, ok, read, write
 
 FIRST, LAST = -719_162, 2_932_896  # 0001-01-01 and 9999-12-31, in days since 1970
+YEAR_0 = FIRST - 366  # its first day
 A_DAY = 86_400_000_000  # in microseconds
 OPEN_END = dt.date(9999, 12, 31)
 
@@ -61,8 +62,20 @@ FAR = {
 }
 EARLY = {
     "the day before the first": days(20_000, FIRST - 1),
-    "a moment before the first": moments(0, FIRST * A_DAY - 1),
-    "in a list, before the first": in_list(moments(0, FIRST * A_DAY - 1, zone="UTC")),
+    "in a list, before the first": in_list(days(0, FIRST - 1)),
+}
+LONG_AGO = {
+    "a moment before the year 0": moments(0, YEAR_0 * A_DAY - 1),
+    "an instant before the year 0": moments(0, YEAR_0 * A_DAY - 1, zone="UTC"),
+    "less infinity, as DuckDB has it": moments(0, 1 - 2**63),
+    "seconds that microseconds can't hold, long ago": moments(0, -(2**62), unit="s"),
+}
+SUMMER = 20_605 * A_DAY  # 2026-06-01
+WINTER, AUTUMN = SUMMER - 151 * A_DAY, SUMMER + 92 * A_DAY
+FAR_MOMENTS = {
+    "the day after the last": (LAST + 1) * A_DAY,
+    "infinity, as DuckDB has it": 2**63 - 1,
+    "before the year 0": YEAR_0 * A_DAY - 1,
 }
 MODES: list[dict[str, Any]] = [
     {"mode": "append"},
@@ -74,14 +87,15 @@ MODES: list[dict[str, Any]] = [
 # -- a write ------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("how", [*FAR, *EARLY])
+@pytest.mark.parametrize("how", [*FAR, *EARLY, *LONG_AGO])
 def test_a_first_write_with_a_day_outside_the_calendar_is_refused(s, how):
-    until = (FAR | EARLY)[how]
+    until = (FAR | EARLY | LONG_AGO)[how]
     for dry_run in (True, False):
         res = write(s, "sales.price", prices(until), dry_run=dry_run)
         e = error(res)
         assert (e.code, e.category) == ("VALUE_DOES_NOT_FIT", ErrorCategory.INVALID_INPUT)
         side = "after 9999-12-31" if how in FAR else "before 0001-01-01"
+        side = "before the year 0" if how in LONG_AGO else side
         assert e.message.startswith("until (") and side in e.message
         assert "nothing was written to sales.price" in e.message
         assert "10000" not in as_json(res) and "0000-12-31" not in as_json(res)
@@ -148,9 +162,10 @@ def test_a_day_behind_a_null_struct_is_no_day(s):
     ("sql", "last"),
     [
         ("until + 1", "9999-12-31"),
-        ("until::timestamp + interval 1 day", "9999-12-31 00:00:00"),
-        ("until::timestamptz + interval 1 day", "9999-12-31 00:00:00+00"),
+        ("until::timestamp + interval 1 day", "9999-12-31 23:59:59.999999"),
+        ("until::timestamptz + interval 1 day", "9999-12-31 23:59:59.999999+00"),
         ("until - 3652059", "0001-01-01"),
+        ("until::timestamp - interval 10000 year", "0001-01-01 00:00:00"),
     ],
 )
 def test_the_hint_has_the_sql_that_keeps_the_last_day_and_a_null(s, sql, last):
@@ -162,6 +177,60 @@ def test_the_hint_has_the_sql_that_keeps_the_last_day_and_a_null(s, sql, last):
     ok(s.dispatch("dataset.fetch_all", sql=f"select {kept} as u from ({made})", to="sales.next"))
     sql = "select u::varchar as u from sales.next"
     assert ok(s.dispatch("dataset.fetch_all", sql=sql)).value["u"].to_pylist() == [last, None]
+
+
+@pytest.mark.parametrize("zone", [None, "UTC"])
+def test_the_hint_s_sql_leaves_the_last_day_s_own_moments_alone(s, zone):
+    """23:59:59 is how many a source writes an open end."""
+    end = (LAST + 1) * A_DAY
+    made = prices(moments(end - A_DAY, end - 1_000_000, end - 1, end, None, zone=zone))
+    e = error(write(s, "sales.price", made))
+    made_elsewhere(s, made)
+    kept = f"select {e.hint.split('`')[1]} as u from sales.old order by id"
+    back = ok(s.dispatch("dataset.fetch_all", sql=kept)).value["u"].cast(pa.int64())
+    assert back.to_pylist() == [end - A_DAY, end - 1_000_000, end - 1, end - 1, None]
+
+
+@pytest.mark.parametrize(
+    ("until", "why"),
+    [
+        (days(LAST + 1), "a day after 9999-12-31, which a lake table can't give back"),
+        (moments(2**63 - 1), "after 9999-12-31: a filter could then pass over good rows beside it"),
+        (in_struct(moments(2**63 - 1)), "after 9999-12-31, which Python has no value for"),
+    ],
+    ids=["a day", "a moment", "in a struct"],
+)
+def test_a_refusal_says_the_true_reason(s, until, why):
+    assert why in error(write(s, "sales.price", prices(until))).message
+
+
+# -- moments of the year 0 ----------------------------------------------------------------------
+
+EMPTY = (FIRST * 24 - 1) * A_DAY // 24  # 0001-01-01T00:00:00+01:00: a DateTime of .NET, never set
+
+
+@pytest.mark.parametrize("zone", [None, "UTC"])
+def test_a_moment_just_before_the_year_1_is_kept_as_any_other(s, zone):
+    """.NET writes an empty DateTime as 0001-01-01T00:00:00 with the local zone, which in UTC is a
+    moment of the year before. The log says it, and every reader takes it from there."""
+    rows = prices(moments(EMPTY, SUMMER, None, zone=zone))
+    for how in ({}, {"mode": "append"}, {"mode": "merge", "keys": ["id"]}):
+        done = write(s, "sales.price", rows, **how)
+        assert ok(done).warnings == (), how
+    ok(write(s, "sales.price", prices(moments(EMPTY, zone=zone), first=9), mode="append"))
+    for where, ids in {
+        "until < '2026-01-01'": [1, 1, 9],
+        "until > '2026-01-01'": [2, 2],
+        "until::date < '0001-01-01'": [1, 1, 9],
+        "until is null": [3, 3],
+    }.items():
+        res = s.dispatch("dataset.fetch_all", sql=f"select id from sales.price where {where}")
+        assert sorted(ok(res).value["id"].to_pylist()) == ids, where
+    assert ok(read(s, "sales.price")).value["until"].cast(pa.int64()).to_pylist().count(EMPTY) == 3
+    ok(s.dispatch("dataset.show", table="sales.price"))
+    _, until = ok(s.dispatch("dataset.stats", table="sales.price")).report["columns"]
+    assert "0001-12-31 (BC) 23:00:00" in until["min"]
+    assert s.dispatch("dataset.doctor", deep=True).warnings == ()
 
 
 # -- a table that has one already ---------------------------------------------------------------
@@ -219,13 +288,72 @@ def test_the_doctor_finds_the_column_and_its_way_out_mends_it(old):
     assert found.code == "DAY_OUT_OF_RANGE"
     assert "sales.old" in found.message and "until" in found.message
     assert "10000" not in found.message + found.hint
-    command = found.hint[found.hint.index("toft dataset fetch-all") :]
-    *_, sql, to, table, mode, how = shlex.split(command)
-    assert [to, table, mode, how] == ["--to", "sales.old", "--mode", "overwrite"]
-    ok(old.dispatch("dataset.fetch_all", sql=sql, to="sales.old", mode="overwrite"))
+    run_as_printed(old, found.hint)
     assert old.dispatch("dataset.doctor", deep=True).warnings == ()
     back = ok(read(old, "sales.old")).value
     assert back.num_rows == 1001 and back["until"].to_pylist()[-1] == OPEN_END
+
+
+def run_as_printed(s: Any, hint: str) -> None:
+    """The doctor's command as the person copies it. The SQL is one word in double quotes, with
+    nothing in it that cmd, PowerShell or bash reads in another way."""
+    command = hint[hint.index("toft dataset fetch-all") :]
+    _, quoted, _ = command.split('"')
+    assert not set(quoted) & set("'$`\\%!")
+    *_, sql, to, table, mode, how = shlex.split(command)
+    assert (sql, to, mode, how) == (quoted, "--to", "--mode", "overwrite")
+    ok(s.dispatch("dataset.fetch_all", sql=sql, to=table, mode=how))
+
+
+@pytest.mark.parametrize("zone", [None, "UTC"])
+@pytest.mark.parametrize("how", FAR_MOMENTS)
+def test_the_doctor_finds_moments_too_and_its_way_out_mends_them(s, how, zone):
+    """Of a file with such a moment the log lacks an end, as it does where another tool left one
+    out: so the doctor looks into that column of that file."""
+    far = FAR_MOMENTS[how]
+    last = (LAST + 1) * A_DAY - 1_000_000  # 23:59:59
+    held = moments(SUMMER, last, far, None, zone=zone)
+    made_elsewhere(s, prices(held).append_column("Seen", held))
+    made_elsewhere(
+        s, prices(held.slice(0, 2), first=5).append_column("Seen", held.slice(0, 2)), mode="append"
+    )
+    (found,) = s.dispatch("dataset.doctor", deep=True).warnings
+    assert found.code == "DAY_OUT_OF_RANGE"
+    side = "after 9999-12-31" if far > 0 else "before the year 0"
+    assert (
+        f"sales.old has a moment outside the calendar: until {side} and Seen {side}"
+        in found.message
+    )
+    run_as_printed(s, found.hint)
+    assert s.dispatch("dataset.doctor", deep=True).warnings == ()
+    back = ok(read(s, "sales.old")).value.sort_by("id")
+    assert back.column_names == ["id", "until", "Seen"]
+    end = (LAST + 1) * A_DAY - 1 if far > 0 else FIRST * A_DAY
+    for name in ("until", "Seen"):
+        assert back[name].cast(pa.int64()).to_pylist() == [SUMMER, last, end, None, SUMMER, last]
+
+
+@pytest.mark.parametrize("zone", [None, "UTC"])
+def test_the_doctor_finds_a_partition_that_is_such_a_moment(s, zone):
+    made_elsewhere(
+        s, prices(moments(SUMMER, (LAST + 1) * A_DAY, zone=zone)), partition_by=["until"]
+    )
+    (found,) = s.dispatch("dataset.doctor", deep=True).warnings
+    assert "until after 9999-12-31" in found.message
+    run_as_printed(s, found.hint)
+    assert s.dispatch("dataset.doctor", deep=True).warnings == ()
+
+
+def test_a_column_named_like_a_word_of_sql_is_quoted_for_the_shells_that_can(s):
+    """cmd.exe has no way to write a double quote in a word; bash and PowerShell 7 do."""
+    rows = pa.table({"id": [1], "order": days(LAST + 1), "end day": days(LAST + 1)})
+    made_elsewhere(s, rows)
+    (found,) = s.dispatch("dataset.doctor", deep=True).warnings
+    *_, sql, _, table, _, how = shlex.split(found.hint[found.hint.index("toft dataset") :])
+    ok(s.dispatch("dataset.fetch_all", sql=sql, to=table, mode=how))
+    back = ok(read(s, "sales.old")).value
+    assert back.column_names == ["id", "order", "end day"]
+    assert back["order"].to_pylist() == back["end day"].to_pylist() == [OPEN_END]
 
 
 ODD = ["New York", "a/b", "5%", "a:b", None, "x."]
@@ -251,3 +379,35 @@ def test_a_partition_that_is_such_a_day_is_read_as_well(s):
     assert back["until"].combine_chunks().equals(until)
     sql = "select sum(amount) as a from sales.old where until > date '9999-12-31'"
     assert ok(s.dispatch("dataset.fetch_all", sql=sql)).value["a"].to_pylist() == [2.5]
+
+
+@pytest.mark.parametrize("zone", [None, "UTC"])
+@pytest.mark.parametrize(
+    ("how", "partitioned"),  # deltalake writes no partition of infinity
+    [
+        *((how, False) for how in FAR_MOMENTS),
+        *((how, True) for how in FAR_MOMENTS if "," not in how),
+    ],
+)
+def test_a_filter_keeps_the_rows_beside_a_moment_outside_the_calendar(s, how, zone, partitioned):
+    """The log says such a moment in a way that no reader takes, and Arrow then takes it that the
+    file has nothing for the filter: the good rows in it were gone, and nothing said so."""
+    far = FAR_MOMENTS[how]
+    until = moments(WINTER, AUTUMN, far, None, zone=zone)
+    made_elsewhere(s, prices(until), partition_by=["until"] if partitioned else None)
+    made_elsewhere(s, prices(moments(WINTER, AUTUMN, zone=zone), first=5), mode="append")
+    late, early = ([3], []) if far > 0 else ([], [3])
+    for where, ids in {
+        "until > '2026-06-01'": [2, *late, 6],
+        "until >= '2026-06-01'": [2, *late, 6],
+        "until < '2026-06-01'": [1, *early, 5],
+        "until <> '2026-01-01'": [2, 3, 6],
+        "until = '2026-09-01'": [2, 6],
+        "until between '2026-01-01' and '2026-12-31'": [1, 2, 5, 6],
+        "until is null": [4],
+        "until is not null": [1, 2, 3, 5, 6],
+        "until > '2026-06-01' and id < 6": [2, *late],
+        "true": [1, 2, 3, 4, 5, 6],
+    }.items():
+        res = s.dispatch("dataset.fetch_all", sql=f"select id from sales.old where {where}")
+        assert sorted(ok(res).value["id"].to_pylist()) == ids, where

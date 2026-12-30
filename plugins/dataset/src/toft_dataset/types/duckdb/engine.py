@@ -12,6 +12,7 @@ view is made. The connection is closed on every path.
 
 from __future__ import annotations
 
+import functools
 import re
 from collections.abc import Container, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
@@ -77,6 +78,24 @@ def duckdb(needed: Needed = FOR_QUALITY) -> Any:
     with needs("duckdb", needed.cannot, needed.hint):
         import duckdb
     return duckdb
+
+
+def short(name: str) -> str:
+    """`name` in SQL, with no quotes where DuckDB takes it without: SQL with none in it goes into a
+    command in any shell."""
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) and name.lower() not in _reserved():
+        return name
+    return ident(name)
+
+
+@functools.cache
+def _reserved() -> frozenset[str]:
+    with closing(duckdb().connect()) as con:
+        words = con.execute(
+            "SELECT keyword_name FROM duckdb_keywords() "
+            "WHERE keyword_category IN ('reserved', 'type_function')"
+        ).fetchall()
+    return frozenset(word for (word,) in words)
 
 
 class Lake(Connection, Protocol):

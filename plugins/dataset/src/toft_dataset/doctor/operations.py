@@ -16,7 +16,13 @@ from toft_dataset.doctor.catalog import in_catalog
 from toft_dataset.doctor.folders import in_folder
 from toft_dataset.doctor.lakes import Finding, LakeReader, ReadLake, Trash, read_lake
 from toft_dataset.doctor.repair import apart, held_lakes, repair, without_repair
-from toft_dataset.handlers import DatasetHandler, Locating, Planning, delta_engine
+from toft_dataset.handlers import (
+    DatasetHandler,
+    Locating,
+    Planning,
+    delta_engine,
+    duckdb_engine,
+)
 from toft_dataset.params import DoctorParams, InspectParams
 
 if TYPE_CHECKING:
@@ -177,7 +183,7 @@ class InspectTables(DatasetHandler):
                 continue
             opened += 1
             if seen:
-                found.append(wording.far_days(table, seen))
+                found.append(wording.far_days(table, seen, duckdb_engine().short))
         return Outcome(
             report={"lake": alias, "tables": len(names), "opened": opened},
             warnings=tuple(found),

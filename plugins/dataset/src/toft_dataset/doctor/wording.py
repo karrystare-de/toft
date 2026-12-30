@@ -4,14 +4,13 @@ no driver)."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.shell import quoted
-from toft.core.sql import ident
 from toft.dispatch import DoctorNote
 from toft.dispatch.fetch import LAKE_TABLE
 from toft_dataset import refs
@@ -105,21 +104,21 @@ def bad_table(name: str, failed: HandlerError) -> Issue:
     return Issue("BAD_TABLE", failed.message, f"{failed.hint}{drop}")
 
 
-def far_days(name: str, columns: Sequence[FarDays]) -> Issue:
-    """What `looked_into` found in table `name`, and the write that mends it."""
+def far_days(name: str, columns: Sequence[FarDays], short: Callable[[str], str]) -> Issue:
+    """What `looked_into` found in table `name`, and the write that mends it. `short` writes a name
+    in SQL without quotes where it can, which cmd.exe has no way to write in a word."""
+    kinds = {"a day" if str(c.type).startswith("date") else "a moment" for c in columns}
     where = " and ".join(f"{c.column} {' and '.join(c.sides)}" for c in columns)
+    kept = ", ".join(f"{c.kept(short(c.column))} as {short(c.column)}" for c in columns)
+    sql = f"select * replace ({kept}) from {'.'.join(map(short, name.split('.')))}"
     return Issue(
         "DAY_OUT_OF_RANGE",
-        f"{name} has a day that no calendar has: {where}",
-        "toft reads the table, but looks into each of its files, and a program that reads it by "
-        "deltalake or Python may fail. Put the first or the last day there is in its place: toft "
-        f"dataset fetch-all --sql {quoted(_mending(name, columns))} --to {name} --mode overwrite",
+        f"{name} has {' and '.join(sorted(kinds))} outside the calendar: {where}",
+        "toft reads the table, but looks into each of its files. A program that reads it by "
+        "deltalake or Python may fail, or a filter there pass over good rows beside it. Put the "
+        "first or the last there is in its place: toft dataset fetch-all --sql "
+        f"{quoted(sql)} --to {name} --mode overwrite",
     )
-
-
-def _mending(name: str, columns: Sequence[FarDays]) -> str:
-    kept = ", ".join(f"{column.kept} as {ident(column.column)}" for column in columns)
-    return f"select * replace ({kept}) from {'.'.join(map(ident, name.split('.')))}"
 
 
 def not_opened(count: int) -> DoctorNote:

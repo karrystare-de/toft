@@ -5483,6 +5483,13 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
   views, after which DuckDB hands on no filter at all (`id = 5`: 133 ms, not 27); to read texts as
   dictionaries (five times slower for texts that differ); to look into each file first (it takes
   time for every query, and Arrow's fault is in a few).
+- **What the log leaves out is no answer** *(2026-12-30, ticket 99)*. Where the log lacks a column's
+  smallest or largest value for a file, deltalake tells Arrow that it is null, and Arrow passes over
+  the file under any filter on the column: a moment after 9999-12-31 took every good row of its file
+  with it, with `success`; and so it was with `paid = true` where another tool says of a flag only
+  how many are null, and with a column that an earlier setting of the table kept out of the log. Such a table goes to Arrow without the log's values, as
+  one with a column of floats does; Arrow then takes what each file says itself. The look costs
+  0.6 ms for 1,000 files, and 50 ms of 2 s for 10 files of 1,000 columns.
 - **A failed scan blames a table only when a row of it can't be read.** The rows are read once
   more to see. Who puts an older copy over a whole table loses what came since.
 - **The statement test runs where the read runs,** on that connection
@@ -5874,8 +5881,11 @@ The dataset doctor and `inspect_tables` (ruling A8b: `toft doctor` stays cheap a
   and the hint of a read of the table (`TABLE_UNREADABLE`, or `TABLE_NOT_FOUND` for a log with no
   version), never deltalake's (it can hold paths and values); each data file is looked for, and
   none opened. *(2026-12-30, ticket 99)* A table that has a day before 0001-01-01 or after
-  9999-12-31 is `DAY_OUT_OF_RANGE`, with the column and the write that mends it. toft reads such a
-  table without the log's smallest and largest values, which deltalake can't take.
+  9999-12-31, or a moment after them or before the year 0, is `DAY_OUT_OF_RANGE`, with the column
+  and the write that mends it: one word in double quotes, which cmd.exe, PowerShell and bash take
+  alike, unless a name in it needs quotes of its own. toft reads such a table without the log's
+  smallest and largest values. deltalake can't take a day's, and says of a moment's that there is
+  none, as of one that another tool left out: so the doctor reads that column of those files.
 - **A narrowed run.** `lake=ALIAS` (`LAKE_NOT_FOUND` with did-you-mean otherwise) checks that
   lake's folder and keeps the catalog and artifact findings of its scope id; a finding of a
   lake that is gone shows only in a run of every lake.
@@ -6295,12 +6305,17 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
       "Write it as a wider type (for a file, its `types` option), or replace the table with
       --mode overwrite.". The column is found by casting column by column. pyarrow's text,
       which holds the value, is never used.
-    - *(2026-12-30, ticket 99)* A day or a moment before 0001-01-01 or after 9999-12-31 is
+    - *(2026-12-30, ticket 99)* A day before 0001-01-01 or after 9999-12-31 is
       `VALUE_DOES_NOT_FIT` too, wherever it stands in a column: "valid_to (date32[day]) has a day
-      after 9999-12-31, which a lake table can't give back; nothing was written to <table>", with
-      SQL in the hint that puts the last day there is in its place and leaves a null. deltalake
-      writes such a day, and then can't read the statistics of the whole table; Python has no
-      value for a moment that far either.
+      after 9999-12-31, which a lake table can't give back; nothing was written to <table>".
+      deltalake writes such a day, and then can't read the statistics of the whole table. So is a
+      moment after that day or before the year 0: "...has a moment after 9999-12-31: a filter
+      could then pass over good rows beside it; ...". The log has it as `+10000-01-01 ...`, which
+      deltalake reads as no value, and Arrow passes over a file whose largest value is null. One
+      of the year 0 goes in, as every reader takes it: .NET's empty DateTime in a zone east of
+      Greenwich. The hint says what to do where the rows come from: SQL that puts the last one
+      there is in its place and leaves a null; for a pipeline the same in a `sql` step; for a
+      file the option `types`, which reads the column as text.
     - A null in a column the table requires is `NULL_IN_REQUIRED_COLUMN` (INVALID_INPUT),
       naming the column and how many rows have none. The count covers a whole Table, but
       only "at least" for a reader, which is read a batch at a time. Hint "Fill or drop the
