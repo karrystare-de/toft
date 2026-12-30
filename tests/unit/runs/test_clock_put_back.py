@@ -90,11 +90,12 @@ def test_the_list_and_its_pages_go_by_when_a_run_came_in(s, reader, ahead, filte
     assert pages == whole
 
 
-def test_a_page_goes_on_from_a_run_that_was_deleted_meanwhile(s, reader, home):
+@pytest.mark.parametrize("gone", [2, 3], ids=["one of them", "the newest of all"])
+def test_a_page_goes_on_from_a_run_that_was_deleted_meanwhile(s, reader, home, gone):
     made = [s.dispatch("probe.ok", text=str(n)).run_id for n in range(4)]
     with closing(sqlite3.connect(home / "tenants/acme/catalogs/runs.sqlite")) as con, con:
-        con.execute("DELETE FROM runs WHERE id = ?", (made[2],))
-    assert listed(reader, before=made[2]) == made[1::-1]
+        con.execute("DELETE FROM runs WHERE id = ?", (made[gone],))
+    assert listed(reader, before=made[gone]) == made[:gone][::-1]
 
 
 @pytest.mark.parametrize("gone", [0, 1, 2, 4, 5])
