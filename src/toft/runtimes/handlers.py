@@ -34,6 +34,7 @@ from toft.runtimes.common import (
     FEATURES_HELP,
     REMOVING,
     RUNTIME_ARG,
+    Behind,
     NameParams,
     behind,
     checkout_processors,
@@ -946,7 +947,7 @@ class Show(CatalogLook):
             stale=sorted(now["stale"]),
         )
         warnings = (*unread, *got.warnings)
-        if now["stale"]:
+        if now["stale"] and behind(row, now, archived=self.archived) != Behind():
             said = ", ".join(sorted(now["stale"]))
             warnings += (
                 Issue(

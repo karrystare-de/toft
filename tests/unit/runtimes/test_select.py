@@ -622,6 +622,8 @@ def test_an_archived_tenant_uses_a_runtime_whose_versions_an_update_changed(
         (listed,) = ok(archived.dispatch("runtimes.list"))["runtimes"]
         assert listed["stale"] is False
         assert ok(archived.dispatch("runtimes.doctor"))["findings"] == []
+        shown = archived.dispatch("runtimes.show", name="default")
+        assert ok(shown)["stale"] == ["uv.lock"] and shown.warnings == ()
 
 
 def test_what_an_archived_tenant_refuses_leaves_the_runtime_as_it_was(make_d, d, storage):

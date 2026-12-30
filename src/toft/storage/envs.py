@@ -622,8 +622,10 @@ class EnvOps:
         if isinstance(got, str):
             raise _doctor_failed(rt.name, f"{got} (exit {code})", "".join(tail))
         stale = _stale(got, d, checkout(), _text(rt.files / LOCK))
-        if stale:
-            self.warnings.append(_stale_issue(rt.name, stale))
+        # nothing in an archived tenant can be changed, and other versions alone stop no call
+        wrong = {} if self.tenant.archived and set(stale) == {LOCK} else stale
+        if wrong:
+            self.warnings.append(_stale_issue(rt.name, wrong))
         if got.failed:
             self.warnings.append(
                 Issue(
@@ -636,7 +638,7 @@ class EnvOps:
             )
         return {
             "scope": rt.name,
-            "ok": not stale and not got.failed and code == 0,
+            "ok": not wrong and not got.failed and code == 0,
             "python": got.python,
             "toft": got.toft,
             "packages": got.packages,

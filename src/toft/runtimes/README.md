@@ -332,7 +332,8 @@ row still `building` whose builder died is marked `broken` (`INTERRUPTED`) and r
 A change waits until nobody uses the runtime (`RUNTIME_BUSY` after `busy_wait_s`). Other versions
 alone are not worth a wait, as the runtime works as it is: while a job, a call or an open cursor uses
 it, other calls go on beside that, and the next one that finds it free syncs it. In an archived
-tenant such a runtime is used as it is, as nothing there can be changed. What the archive refuses
+tenant such a runtime is used as it is, as nothing there can be changed, and neither `show` nor
+`doctor NAME` asks for a rebuild. What the archive refuses
 (`TENANT_ARCHIVED`) leaves a runtime as it was.
 
 ### A read of personal

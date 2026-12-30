@@ -336,14 +336,14 @@ class RecordingStore:
         self.seen += [reason, repr(log)]
 
 
-def passing(name: str) -> ModuleSpec:
-    """Module `name`, whose `call` child-dispatches a storage operation and passes its whole
-    result on (warnings, errors and value too), so `caller` is real."""
+def passing(name: str, tier: str = "S1") -> ModuleSpec:
+    """Module `name`, whose `call` (of `tier`) child-dispatches a storage operation and passes its
+    whole result on (warnings, errors and value too), so `caller` is real."""
 
     class CallOp(Handler):
         module = name
         params_cls = CallParams
-        safety_tier = "S1"
+        safety_tier = tier
 
         def on_handle(self, request: Request) -> Outcome:
             p = request.params
@@ -1322,6 +1322,24 @@ def test_env_doctor_warns_runtime_stale(d, uv, root, main_python, how):
     assert list(got["stale"]) == [key]
     assert [w.code for w in res.warnings] == ["RUNTIME_STALE"]
     assert "toft runtimes reset dev" in res.warnings[0].hint
+
+
+@pytest.mark.parametrize("how", ["source", "uv.lock"])
+def test_env_doctor_asks_no_rebuild_for_versions_alone_in_an_archived_tenant(
+    d, uv, root, main_python, home, runs, how
+):
+    """It could not be made there, and what changed stops no call."""
+    make_envs(d)
+    ok(rt(d, "env_add", scope=DEV, features=["echo"]))
+    built_elsewhere(root, how)
+    gone = dataclasses.replace(TenantContext.at(home, "acme"), archived=True)
+    with Dispatcher(gone, {}, runs) as archived:
+        for spec in (STORAGE, ARTIFACTS, passing("runtimes", "S0")):
+            archived.register(spec)
+        res = rt(archived, "env_doctor", scope=DEV)
+    got = ok(res)
+    assert list(got["stale"]) == [how] and got["ok"] is (how == "uv.lock")
+    assert [w.code for w in res.warnings] == ([] if got["ok"] else ["RUNTIME_STALE"])
 
 
 @pytest.fixture(scope="module")
