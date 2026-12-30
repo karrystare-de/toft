@@ -183,6 +183,18 @@ def two_versions(table: str, version: int, earlier: int, step: str) -> Issue:
     )
 
 
+def not_as_written(table: str, version: int, wrote: int, step: str) -> Issue:
+    """The warning of a step that read `table` after the `step` of the run that wrote to it, and
+    not as that one left it."""
+    return Issue(
+        "TWO_VERSIONS_READ",
+        f"it read version {version} of {table}, and {step} wrote version {wrote}: somebody else "
+        "wrote to the table between the two",
+        "It may have rows that the run did not write, or lack some that it did. Run the pipeline "
+        "again, or take the rows from the step that writes them (`inputs`).",
+    )
+
+
 @dataclass(frozen=True)
 class Write:
     """A write that is committed (in a dry run, that would be)."""

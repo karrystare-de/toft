@@ -957,6 +957,51 @@ def test_a_filter_finds_rows_whose_ends_another_tool_left_out_of_the_log(t, colu
         assert found.value["id"].to_pylist() == ids, where
 
 
+@pytest.mark.parametrize("left_out", [["minValues", "maxValues"], ["maxValues"],
+                                      ["minValues", "maxValues", "nullCount"]])  # fmt: skip
+@pytest.mark.parametrize("ends", ["none", "of a field in it"])
+def test_a_filter_on_a_struct_finds_rows_whose_ends_another_tool_left_out(t, ends, left_out):
+    """Spark says nothing of a struct of flags, nor of what comes after a table's first 32 columns.
+    So `a is null` found no row, and `a is not null` each of them."""
+    kind = pa.struct([("ok", pa.bool_()), ("in", pa.struct([("n", pa.int64())]))])
+    values = pa.array([{"ok": True, "in": {"n": 1}}, None, {"ok": None, "in": None}], kind)
+    ok(write(t, "sales.s", pa.table({"id": [1, 2, 3], "a": values})))
+    (entry,) = (lake_folder(t) / "s" / "_delta_log").glob("*.json")
+    lines = [json.loads(line) for line in entry.read_text(encoding="utf-8").splitlines()]
+    (add,) = (line["add"] for line in lines if "add" in line)
+    stats = json.loads(add["stats"])
+    for part in left_out:
+        of = stats[part] if ends == "none" else stats[part]["a"]
+        del of["a" if ends == "none" else "in"]
+    add["stats"] = json.dumps(stats)
+    entry.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    for where, ids in {
+        "a is null": [2],
+        "a is not null": [1, 3],
+        "a.ok": [1],
+        "id = 3": [3],
+        'a."in".n is null': [2, 3],
+        "a <> {'ok': false, 'in': null}": [1, 3],
+    }.items():
+        found = sql(t, f"SELECT id FROM sales.s WHERE {where} ORDER BY id").raise_for_error()
+        assert found.value["id"].to_pylist() == ids, where
+
+
+def test_a_struct_costs_no_query_the_log_s_ends(t):
+    """A query by another column passes over a file as ever, though in one of them each field of the
+    struct is null: here one that can't be read, which says so when it is opened."""
+    kind = pa.struct([("ok", pa.bool_()), ("tags", pa.list_(pa.string()))])
+    rows = pa.table({"id": [1, 2], "a": pa.array([{"ok": True}, {"ok": None}], kind)})
+    ok(write(t, "sales.s", rows))
+    before = set(lake_folder(t).rglob("*.parquet"))
+    late_rows = {"id": [101, 102], "a": pa.array([{"ok": None}, {"ok": None}], kind)}
+    ok(write(t, "sales.s", pa.table(late_rows)))
+    (late,) = set(lake_folder(t).rglob("*.parquet")) - before
+    late.write_bytes(b"x" * late.stat().st_size)
+    found = sql(t, "SELECT id FROM sales.s WHERE id < 10 ORDER BY id").raise_for_error()
+    assert found.value["id"].to_pylist() == [1, 2]
+
+
 def test_a_column_that_is_all_null_costs_no_query_the_log_s_ends(t):
     """The log has none for it, rightly. A query by another column passes over a file as ever: here
     one that can't be read, which says so when it is opened."""

@@ -316,7 +316,7 @@ list of records (or whose `records` names none), or a record that is not an obje
   objects JSON text), `struct` (Arrow structs) or `none` (one `json` text column). A key
   `a.b` next to a nested `{"a": {"b": ...}}` is `JSON_KEY_COLLISION`, naming the column: read
   such a file with `struct`. With `struct`, a field whose values share no one type is
-  `JSON_TYPE_CONFLICT`: read it with `dotted`, or set its type with `types`.
+  `JSON_TYPE_CONFLICT`, naming the field, and so is one that holds `1` and `0.5`: read it with `dotted`.
 - A fraction in such a text is a number with the digits the file has: `[1.5, 2, 0.10]`
   *(2026-12-30, ticket 99)*. Before that day toft made it a text, `["1.5", 2, "0.10"]`, and what was
   loaded then still has it so. **What you take out of one is written in another way since:** SQL's

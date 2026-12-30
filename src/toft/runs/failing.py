@@ -8,7 +8,7 @@ doctor, which ends `partial` too) is none.
 **Since a moment** is by when a run ended, not by when it began: a job of two days that failed
 this morning is this morning's. When an interrupted one ended is not known until its session is
 finished, and it is told until then, however old it is. One whose job goes on without it is none
-yet (`toft.runs.left_jobs`).
+yet, and one whose job was cancelled then is none at all (`toft.runs.left_jobs`).
 
 **A refusal is told only to who wants it** (`refusals`): a call that a person typed and that toft
 refused before anything ran, as a name was wrong or taken, or a value (`_REFUSED`). They read why
@@ -35,6 +35,7 @@ from toft.core.params import Params, day_fields, named_by_day
 from toft.dispatch import Dispatcher
 from toft.dispatch.handler import has_late_params
 from toft.runs.catalog import (
+    CANCELLED,
     INTERRUPTED,
     RUNNING,
     ListedRow,
@@ -125,9 +126,11 @@ class Failures(Read):
         until = None if p.until is None else parse_moment(p.until, "until")
         works = _works(self.context.dispatcher)
         found = _since(cat, since, until, p.but_refused, works)
-        for run_id in going_on(cat, process_runs).values():
+        jobs = ended_jobs(cat, (id_ for id_, one in found.items() if one.status == INTERRUPTED))
+        settled = {run_id for run_id, job in jobs.items() if job.status == CANCELLED}
+        for run_id in settled.union(going_on(cat, process_runs).values()):  # or its job goes on
             if run_id in found and found[run_id].status == INTERRUPTED:
-                del found[run_id]  # its job goes on
+                del found[run_id]
         if p.ids is not None:
             found = {run_id: found[run_id] for run_id in found if run_id in set(p.ids)}
         refused = set() if p.refusals else {id_ for id_, one in found.items() if one.is_refusal}
@@ -136,7 +139,6 @@ class Failures(Read):
         in_runtime = runtime_operations(self.context.dispatcher)
         rows = _rows(cat, left[: p.limit])
         ids = [row.id for row in rows]
-        jobs = ended_jobs(cat, (id_ for id_ in ids if found[id_].status == INTERRUPTED))
         well = _ran_well(cat, _calls(cat, self.context.dispatcher, ids)) if p.well else {}
         return {
             "failures": [

@@ -2476,18 +2476,28 @@ def refuse_unless_sessions_module(request: Request, operation: str) -> None:
         )
 
 
+def _stops(exc: BaseException) -> Iterator[BaseException]:
+    """`exc`, and what was on its way when it came: a second Ctrl-C as the session closes, say,
+    which knows nothing of the run that the first one stopped."""
+    on_its_way: BaseException | None = exc
+    while on_its_way is not None:
+        yield on_its_way
+        on_its_way = on_its_way.__context__
+
+
 def cancelled_run(exc: BaseException) -> str | None:
     """The id of the outermost run `exc` (Ctrl-C, SIGTERM) stopped, as recorded `cancelled`;
     None when it stopped no run (it came before one started)."""
-    return getattr(exc, "toft_run_id", None)
+    found = (getattr(stop, "toft_run_id", None) for stop in _stops(exc))
+    return next((run_id for run_id in found if run_id is not None), None)
 
 
 def ended_run(exc: BaseException, operation: str) -> ExecutionResult | None:
     """What the call of `operation` gave that had ended when `exc` (Ctrl-C, SIGTERM) came, too late
     to stop it: of a re-run what the call gave that it made. None when there was none
     (`cancelled_run` names one that it stopped)."""
-    called, done = getattr(exc, "toft_ended", ("", None))
-    return done if called == operation else None
+    found = (getattr(stop, "toft_ended", ("", None)) for stop in _stops(exc))
+    return next((done for called, done in found if called == operation), None)
 
 
 @contextlib.contextmanager

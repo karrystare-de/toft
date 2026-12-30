@@ -111,6 +111,31 @@ def test_two_versions_after_the_run_s_own_write_are_told(lakes):
     assert "inputs" in told.hint
 
 
+def test_a_write_of_somebody_else_after_the_run_s_own_is_told_to_one_step_too(lakes):
+    """Its rows are not those that the run wrote, or not only those: nothing said so."""
+    after = {**LOOK, "inputs": ["w"]}
+    meanwhile(lakes)
+    res = run(lakes, lake("a"), written("w"), after, lake("b"), lake("c"))
+    assert res.status is Status.SUCCESS and reads(res.report) == {"a": 0, "b": 2, "c": 2}
+    (told,) = res.warnings
+    assert told.code == "TWO_VERSIONS_READ"
+    for part in ("step `b` (lake)", "read version 2", "step `w` (write)", "wrote version 1"):
+        assert part in told.message
+
+
+@pytest.mark.parametrize("how", ["append", "overwrite", "merge", "merge of no rows"])
+def test_a_table_as_the_run_wrote_it_is_read_without_a_word(lakes, how):
+    """A merge of no rows makes no version: the table is as it was."""
+    write = written("w", mode=how.split()[0], of="cut")
+    if how.startswith("merge"):
+        write["args"]["keys"] = ["id"]
+    where = "id > 99" if how == "merge of no rows" else "id < 2"
+    cut = {"id": "cut", "op": "filter", "args": {"expr": where}, "inputs": ["a"]}
+    res = run(lakes, lake("a"), cut, write, lake("b"))
+    report = ok(res)
+    assert not res.warnings and reads(report)["b"] == report["writes"][0]["version"]
+
+
 def test_a_table_that_is_dropped_and_made_anew_is_told(lakes):
     """It has a version of the number the run chose, with other rows."""
 

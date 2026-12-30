@@ -8,6 +8,7 @@ template, its tests, VS Code files and agent files removed, and that committed."
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import json
 import subprocess
@@ -22,6 +23,7 @@ from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import projects, template
+from toft.testing import ctrl_c_at
 
 from .conftest import err, ok
 from .test_project_runs import Recorder, add_runtime_row
@@ -310,6 +312,17 @@ def test_a_vscode_file_toft_cannot_read_is_refused_and_the_doctor_lists_it(d, ho
     assert snapshot(root) == before
     (gap,) = ok(d.dispatch("storage.doctor"))["project_gaps"]
     assert gap == {"scope": "p", "parts": ["VS Code"]}
+
+
+def test_ctrl_c_between_two_files_waits_for_the_last(d, project):
+    """With tests/conftest.py there and no tests/test_p.py, no later update adds that one: tests/ is
+    there, and what is in it is the owner's."""
+    there, more = project / "tests/conftest.py", project / "tests/test_p.py"
+    pressed = ctrl_c_at(lambda: there.is_file() and not more.exists())
+    with pressed as got, contextlib.suppress(KeyboardInterrupt):
+        d.dispatch("storage.project_update", scope="p")
+    assert got.pressed and more.is_file()
+    assert ok(d.dispatch("storage.project_update", scope="p"))["added"] == []
 
 
 def test_update_refuses_a_scope_that_is_not_a_project(d, home):

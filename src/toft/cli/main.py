@@ -484,13 +484,19 @@ def _wants_json(argv: Sequence[str]) -> bool:
 _WRITES_SOMEWHERE = frozenset({"pipeline.run", "runs.preset_run", "runs.rerun"})
 
 
-@dataclass(frozen=True)
+@dataclass
 class _Typed:
     """The command that was read, for what toft says when it is stopped."""
 
     info: OperationInfo
     args: argparse.Namespace
     ops: list[OperationInfo]
+    is_answered: bool = False  # what is left is to close the session
+
+    def answered(self, code: int) -> int:
+        """`code`, of an answer that is printed."""
+        self.is_answered = True
+        return code
 
     def at_level(self) -> OnLevel:
         # read by then, as the words after an operation may name the tenant too. The tenant ones
@@ -518,8 +524,11 @@ def _stopped(
     """Ctrl-C (exit 130) or SIGTERM (exit 143): `interrupted` or `terminated` on stderr, with a hint
     when the call may have written to a lake by then, or with --json the result contract of the run
     it stopped (or of none: a prompt, say). A call that had ended by then gives its own result: the
-    Dispatcher said so."""
+    Dispatcher said so. One whose answer is printed already has no other."""
     terminated = isinstance(exc, Terminated)
+    if typed is not None and typed.is_answered:
+        print("terminated" if terminated else "interrupted", file=sys.stderr)
+        return EXIT_TERMINATED if terminated else EXIT_INTERRUPTED
     done = ended_run(exc, operation)
     if done is not None:
         if as_json:
@@ -612,7 +621,7 @@ def _run(typed: _Typed) -> int:
                 raw[nested.field.name] = _typed(nested, finder, ask=ask)
         except HandlerError as exc:
             failed = failed_result(info.name, exc)
-            return render(failed, as_json=args.json, fields=said, on_level=on_level)
+            return typed.answered(render(failed, as_json=args.json, fields=said, on_level=on_level))
         shown = fields
         if nested is not None:  # what the call says of its params names their flags too
             names = {f.name for f in fields}
@@ -625,12 +634,12 @@ def _run(typed: _Typed) -> int:
         if not info.needs_tenant and (ignored := _flags_ignored(args)) is not None:
             result = _with_warning(result, ignored)
         if info.returns is Returns.CURSOR:
-            return _fetched(runner, result, args.json, shown, on_level)
+            return typed.answered(_fetched(runner, result, args.json, shown, on_level))
         value = result.value if info.returns is not Returns.REPORT else None
         preview = info.returns is Returns.PREVIEW
         how = {"fields": shown, "value": value, "preview": preview, "on_level": on_level}
         none_found = info.none_found and typed.at_level().text(info.none_found)
-        return render(result, as_json=args.json, none_found=none_found, **how)
+        return typed.answered(render(result, as_json=args.json, none_found=none_found, **how))
     finally:
         if finder is not None:
             finder.close()

@@ -615,6 +615,52 @@ def test_ctrl_c_that_came_too_late_for_a_re_run_gives_how_the_call_ended_that_it
         assert said["run_id"] != first and said["errors"] == []
 
 
+@pytest.mark.parametrize(("sent", "code"), [(signal.SIGINT, 130), (signal.SIGTERM, 143)])
+@pytest.mark.parametrize(
+    "words",
+    [
+        ("demo", "say", "hi", "--color", "red"),
+        ("storage", "show", "x"),
+        ("runs", "rerun", "x"),  # refused before there is a call
+    ],
+)
+def test_a_stop_after_the_answer_adds_no_second_one(
+    acme, run, monkeypatch, pressed_as_it_closes, words, sent, code
+):
+    """A script got two JSON documents, and the second said "Nothing ran: run the command again" of
+    a call that had gone through."""
+    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, DEMO), raising=False)
+    pressed = pressed_as_it_closes(sent)
+    ended, out, err = run(*words, "--json")
+    assert pressed and ended == code
+    assert json.loads(out)["status"] == ("success" if words[0] == "demo" else "failed")
+    assert err.strip() == ("interrupted" if sent is signal.SIGINT else "terminated")
+
+
+def test_a_second_ctrl_c_as_the_session_closes_takes_nothing_away_of_what_the_first_said(
+    acme, run, pressed_as_it_ends, pressed_as_it_closes
+):
+    """It said "Nothing ran: run the command again", of an append whose rows may be in."""
+    from .conftest import Say
+
+    def stop(self, request):
+        raise KeyboardInterrupt
+
+    words = ("demo", "say", "hi", "--color", "red", "--json")
+    pressed = pressed_as_it_closes(signal.SIGINT)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Say, "on_handle", stop)
+        code, out, _ = run(*words)
+    data = json.loads(out)
+    assert pressed and code == 130 and data["run_id"]
+    assert data["errors"][0]["code"] == "INTERRUPTED" and "cancelled" in data["errors"][0]["hint"]
+    pressed.clear()
+    with pressed_as_it_ends():  # too late for the call
+        code, out, _ = run(*words)
+    assert pressed and code == 130
+    assert (json.loads(out)["status"], json.loads(out)["errors"]) == ("success", [])
+
+
 def test_sigterm_while_a_call_runs_closes_the_session_and_exits_143(acme, run, interrupted):
     from .conftest import Say
 

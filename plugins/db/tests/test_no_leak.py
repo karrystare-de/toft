@@ -161,7 +161,7 @@ def test_no_fetch_or_download_writes_a_bound_value_or_a_password_anywhere(
     # a cursor whose rows ran out closed itself: its next step finds no cursor
     refused = {w for w, r in results.items() if not r.ok and r.errors[0].code != "CURSOR_NOT_FOUND"}
     assert refused == {"refused-erp", "refused-shop", "bad-bind"}, refused
-    assert results["refused-erp"].errors[0].code == "DB_FAILED"
+    assert results["refused-erp"].errors[0].code == "SQL_ERROR"
     assert "ORA-01722" in results["refused-erp"].errors[0].message
     assert oracle.ran[0].binds == binds and postgres.ran[0].binds == binds  # the driver got it
     for what, res in results.items():

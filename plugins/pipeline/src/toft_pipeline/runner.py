@@ -156,6 +156,8 @@ class _Run:
         # each lake table's version that was read, with the step that first did; none once it is
         # written
         self.seen: dict[str, tuple[str, Mapping[str, Any]]] = {}
+        # the run's last write to each lake table, with its step, until a step reads the table
+        self.unread: dict[str, tuple[str, report.Write]] = {}
         self.lines: list[report.StepLine] = []
         self.writes: list[report.Write] = []
         self.samples: dict[str, list[dict[str, Any]]] = {}
@@ -310,6 +312,7 @@ class _Run:
             self.writes.append(ran.wrote)
             if not self.dry_run:
                 self.seen.pop(ran.wrote.table, None)
+                self.unread[ran.wrote.table] = (ready.name, ran.wrote)
 
     # -- a step --------------------------------------------------------------------------------
 
@@ -354,14 +357,19 @@ class _Run:
         return _Ran(output, count, read=read)
 
     def _compare(self, ready: Runnable, read: Mapping[str, Any]) -> None:
-        """Say so when a step before this one read another version of its table. The run chooses
-        one for all of them, but it can't for those after a write of its own, nor for a table that
-        was dropped and made anew."""
-        table = read["table"]
+        """Say so when a step before this one read or wrote another version of its table. The run
+        chooses one for all that read it, but it can't for those after a write of its own, nor for a
+        table that was dropped and made anew."""
+        table, version = read["table"], read["version"]
+        wrote_by, wrote = self.unread.pop(table, ("", None))
         name, earlier = self.seen.setdefault(table, (ready.name, read))
-        if earlier["version_id"] != read["version_id"]:
-            told = report.two_versions(table, read["version"], earlier["version"], name)
-            self.warnings.append(report.of_step(told, ready.name, None))
+        if wrote is not None and wrote.version != version:
+            told = report.not_as_written(table, version, wrote.version, wrote_by)
+        elif earlier["version_id"] != read["version_id"]:
+            told = report.two_versions(table, version, earlier["version"], name)
+        else:
+            return
+        self.warnings.append(report.of_step(told, ready.name, None))
 
     def _select(self, ready: Runnable, inputs: Sequence[_Output]) -> _Ran:
         """An SQL step: its SELECT over its inputs' files, into its own. Its rows are as strict

@@ -286,7 +286,7 @@ def _ends_unsaid(table: Any) -> dict[str, pa.ChunkedArray]:
         column: files.column(n) for n, (what, _, column) in enumerate(said) if what == "null_count"
     }
     own = set(_schema(table).names)  # a struct's fields are not told to Arrow
-    found: dict[str, pa.ChunkedArray] = {}
+    found = _structs_unsaid(table)
     for n, (what, _, column) in enumerate(said):
         if what not in ("min", "max") or column not in own or not files.column(n).null_count:
             continue
@@ -294,6 +294,28 @@ def _ends_unsaid(table: Any) -> dict[str, pa.ChunkedArray]:
         lacking = pc.and_(files.column(n).is_null(), pc.invert(pc.fill_null(only_nulls, False)))
         if pc.any(lacking).as_py():
             found[column] = pc.or_(found[column], lacking) if column in found else lacking
+    return found
+
+
+def _structs_unsaid(table: Any) -> dict[str, pa.ChunkedArray]:
+    """`_ends_unsaid` of the struct columns. Of one that has the end of some field, or of which the
+    log says that no field has any, deltalake tells Arrow nothing. One that the log leaves out as a
+    whole (Spark a struct of flags) is null to it, so no filter on it finds what it should."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    structs = [field.name for field in _schema(table) if pa.types.is_struct(field.type)]
+    if not structs:
+        return {}
+    files = pa.table(table.get_add_actions(flatten=False))
+    found: dict[str, pa.ChunkedArray] = {}
+    for what in ("min", "max"):
+        ends = files.column(what) if what in files.column_names else None
+        said = {field.name for field in ends.type} if ends is not None else set()
+        for column in said.intersection(structs):
+            lacking = pc.struct_field(ends, [column]).is_null()
+            if pc.any(lacking).as_py():
+                found[column] = pc.or_(found[column], lacking) if column in found else lacking
     return found
 
 
@@ -480,7 +502,7 @@ def to_filter(read: Whole) -> pads.Dataset:
     null, and a decimal is right to `EXACT_DIGITS` only. Rows would be lost, and a NaN kept that
     no filter asked for. A table with such a column goes without them, and so does one for which
     the log lacks some (`_ends_unsaid`): Arrow uses what each file itself says, which it reads
-    right. (Of a struct's fields deltalake says nothing.)"""
+    right."""
     import pyarrow.dataset as pads
 
     given, told = _files_of(read)

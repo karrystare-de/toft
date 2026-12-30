@@ -6,17 +6,24 @@ the scope stays with an ARTIFACT_MISSING warning."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import itertools
+import sys
+import traceback
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import CodeType
 
 import pytest
 
 from toft.artifacts import MODULE as ARTIFACTS
+from toft.core.catalog import _Transaction
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
+from toft.storage import handlers, registration
 from toft.storage.catalog import StorageCatalog
+from toft.testing import ctrl_c_at
 
 from .conftest import DATASET, NOTES, err, ok, on_windows
 
@@ -209,3 +216,92 @@ def test_a_scope_of_a_kind_with_no_artifact_type_registers_nothing(d, home, kind
         assert cat.scope(row.name) is not None  # kept: nothing failed, nothing undone
     assert context.calls == []
     assert ok(d.dispatch("artifacts.find", status="all"))["artifacts"] == []
+
+
+def pressed_once_committed(work: CodeType, call: Callable[[int], object]) -> Iterator[int]:
+    """`call(n)` for n = 0, 1, ..., each stopped by a Ctrl-C at another step after storage's commit
+    in the handler's `work`: at each of storage's own, as what else runs there is a whole call of
+    the artifacts module. Gives each n once its call has ended."""
+    for n in itertools.count():
+        steps, there = itertools.count(), []
+
+        def at(n=n, steps=steps, there=there) -> bool:
+            here = sys._getframe(3)
+            if not there:
+                if here.f_code is _Transaction._leave.__code__:
+                    there.extend(f for f, _ in traceback.walk_stack(here) if f.f_code is work)
+                return False
+            return Path(here.f_code.co_filename).parent.name == "storage" and next(steps) == n
+
+        with ctrl_c_at(at) as got:
+            call(n)
+        yield n
+        if not got.pressed:
+            return
+
+
+def test_a_scope_whose_making_was_stopped_has_its_artifact(d, home):
+    """Once its row was committed it stayed without one, and no search found it, until somebody
+    ran `toft artifacts doctor --repair`."""
+
+    def create(n: int) -> None:
+        d.dispatch("storage.create", scope=f"s{n}", kind="lake")
+
+    for n in pressed_once_committed(handlers.Create.on_handle.__code__, create):
+        assert artifact(d, scope_id(home, f"s{n}"))["name"] == f"s{n}"
+    assert n > 10
+
+
+def test_a_second_ctrl_c_waits_until_the_artifact_is_there(d, home, monkeypatch):
+    def stopped(*_: object) -> None:
+        raise KeyboardInterrupt
+
+    def at() -> bool:
+        return sys._getframe(3).f_code is registration.sync.__code__
+
+    monkeypatch.setattr(registration, "created", stopped)
+    with ctrl_c_at(at) as got:
+        d.dispatch("storage.create", scope="erp", kind="lake")
+    assert got.pressed and artifact(d, scope_id(home, "erp"))["name"] == "erp"
+
+
+def test_a_scope_whose_mark_was_stopped_has_an_artifact_that_says_the_same(d, home):
+    ok(d.dispatch("storage.create", scope="erp", classification="internal"))
+    sid, levels = scope_id(home, "erp"), ("confidential", "internal")
+
+    def mark(n: int) -> None:
+        level = levels[n % 2]
+        d.dispatch("storage.mark", scope="erp", classification=level, purpose=f"p{n}")
+
+    for n in pressed_once_committed(handlers.Mark.on_handle.__code__, mark):
+        got, row = artifact(d, sid), ok(d.dispatch("storage.show", scope="erp"))
+        assert (got["classification"], got["description"]) == (levels[n % 2], f"p{n}")
+        assert (row["classification"], row["purpose"]) == (levels[n % 2], f"p{n}")
+    assert n > 10
+
+
+def test_a_mark_that_was_stopped_before_its_commit_leaves_the_artifact_s_own_words(d, home):
+    """The artifact may say more than the scope by then (`toft artifacts describe`)."""
+    ok(d.dispatch("storage.create", scope="erp", purpose="Orders"))
+    sid = scope_id(home, "erp")
+    ok(d.dispatch("artifacts.describe", id=sid, text="Orders since 2020"))
+
+    def at() -> bool:
+        return sys._getframe(3).f_code is StorageCatalog.changed.__code__
+
+    with ctrl_c_at(at) as got:
+        d.dispatch("storage.mark", scope="erp", purpose="Offers")
+    assert got.pressed and artifact(d, sid)["description"] == "Orders since 2020"
+    assert ok(d.dispatch("storage.show", scope="erp"))["purpose"] == "Orders"
+
+
+def test_a_module_s_own_scope_whose_making_was_stopped_has_its_artifact(d, home):
+    ok(d.dispatch("storage.list"))
+
+    def at() -> bool:
+        return sys._getframe(3).f_code is registration.module_scope_made.__code__
+
+    with ctrl_c_at(at) as got:
+        d.dispatch("notes.write", scope="notes", relative="a.txt")
+    assert got.pressed
+    assert artifact(d, scope_id(home, "notes"))["name"] == "notes"

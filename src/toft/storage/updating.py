@@ -24,6 +24,7 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import finishes
 from toft.core.params import Params
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
@@ -520,6 +521,36 @@ def unreadable(scope: str, rel: str) -> HandlerError:
     )
 
 
+def _held(exc: OSError, rel: str, written: Sequence[str]) -> HandlerError | None:
+    """RESOURCE_BUSY for the file `rel` that another program has open, with the ones that are
+    `written` by then: they stay, and the next update goes on from there."""
+    busy = scopes.busy_error(exc, rel)
+    if busy is not None and written:
+        there = ", ".join(written)
+        busy.hint = (
+            f"{scopes.CLOSE_HINT}, then run it again: it has changed {there} already, and does the "
+            "rest then."
+        )
+    return busy
+
+
+@finishes
+def _write(files: ScopedPath, texts: Mapping[str, str]) -> None:
+    """Each text into its file of the project. A Ctrl-C waits for the last: of the files of tests/
+    the next update adds none, once there is one."""
+    written: list[str] = []
+    for rel, text in texts.items():
+        target = files / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            target.write_bytes(text.encode("utf-8"))
+        except OSError as exc:
+            if (busy := _held(exc, rel, written)) is None:
+                raise
+            raise busy from exc
+        written.append(rel)
+
+
 class ProjectUpdate(ProjectHandler):
     """Add the template's parts the project lacks, and set the project's name in its buttons.
 
@@ -549,10 +580,7 @@ class ProjectUpdate(ProjectHandler):
             if is_kept_by_its_mark(files / rel):
                 raise read_only_error([files / rel], one_of_many=True)
         if not p.dry_run:
-            for rel, text in plan.texts.items():
-                target = files / rel
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(text.encode("utf-8"))
+            _write(files, plan.texts)
         report: dict[str, Any] = {
             "scope": row.name,
             "dry_run": p.dry_run,

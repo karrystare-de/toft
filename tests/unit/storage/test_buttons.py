@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from toft.artifacts import MODULE as ARTIFACTS
+from toft.core import paths
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
@@ -22,7 +23,7 @@ from toft.storage import buttons
 from toft.storage.buttons import Names
 from toft.testing import tenant_command
 
-from .conftest import err, ok
+from .conftest import err, ok, on_windows
 
 TASKS = ".vscode/tasks.json"
 
@@ -152,6 +153,15 @@ def test_a_rename_says_that_the_buttons_are_marked_read_only(d, home, dry_run):
         assert named(files / "store") == {("--tenant", "acme", "store")}
 
 
+def test_a_read_only_file_without_buttons_of_toft_s_is_no_word_worth(d, home):
+    """There is nothing in it to change."""
+    tasks = home / "tenants/acme/files/shop" / TASKS
+    tasks.write_text('{"version": "2.0.0", "tasks": []}', encoding="utf-8")
+    tasks.chmod(0o400)
+    result = d.dispatch("storage.rename", scope="shop", new="store")
+    assert ok(result)["buttons"] == [] and not result.warnings
+
+
 @pytest.mark.parametrize("dry_run", [True, False])
 def test_an_update_that_a_read_only_file_stops_has_written_nothing(d, home, dry_run):
     root = home / "tenants/acme/files/shop"
@@ -165,6 +175,23 @@ def test_an_update_that_a_read_only_file_stops_has_written_nothing(d, home, dry_
     error = err(result, "FILE_READ_ONLY")
     assert ".vscode/tasks.json" in error.message and f'attrib -r "{root / TASKS}"' in error.hint
     assert not (root / "tests").exists()
+
+
+@on_windows
+def test_an_update_that_a_held_file_stops_names_it_and_what_it_wrote(d, home, monkeypatch):
+    """It named no file, and said nothing of the ones that were written by then."""
+    monkeypatch.setattr(paths, "DENIED_S", 0.1)
+    root = home / "tenants/acme/files/shop"
+    shutil.rmtree(root / "tests")
+    older(root, lambda task: task["args"].__setitem__(4, "other") if task["args"][4:] else None)
+    with open(root / TASKS, encoding="utf-8"):
+        error = err(d.dispatch("storage.project_update", scope="shop"), "RESOURCE_BUSY")
+    assert error.message == ".vscode/tasks.json is open in another program"
+    there = [path for path in ("tests/test_shop.py", "AGENTS.md") if (root / path).exists()]
+    assert there and "nothing was changed" not in error.hint and "run it again" in error.hint
+    assert all(f"{path}" in error.hint for path in there if path.startswith("tests"))
+    ok(d.dispatch("storage.project_update", scope="shop"))
+    assert named(root) == {("--tenant", "acme", "shop")}
 
 
 def test_a_project_without_buttons_is_renamed_without_a_word_of_them(d, home):

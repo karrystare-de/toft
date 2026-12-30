@@ -17,8 +17,12 @@ from __future__ import annotations
 
 import os
 import secrets
+import subprocess
+import sys
 import time
 from collections.abc import Iterator
+from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 import pyarrow.parquet as pq
@@ -31,6 +35,8 @@ from toft.session import Session
 from toft.testing import add_profile, failed, inline_session, ok
 
 TABLE = "TOFT_IT_ORDERS"
+# what an old program put into an Oracle of UTF-8: Müller in the letters of Windows
+_WINDOWS = "UTL_RAW.CAST_TO_VARCHAR2('4DFC6C6C6572')"
 WRITES = "TOFT_WRITES_A_ROW"  # a function that inserts a row: no query may call it and write
 ROWS = [(i, f"note {i}") for i in range(1, 8)]
 READER = "toft_it_reader"  # PostgreSQL: the profile's role, made and dropped by the fixture
@@ -101,6 +107,44 @@ def _says_where(session, profile: str, bind: str) -> None:
         assert error.message.startswith(said) and error.at == at, error
         run = ok(session.dispatch("runs.show", run_id=res.run_id)).report
         assert run["result"]["errors"][0]["message"] == error.message
+
+
+def _refusals(session, profile: str, of: dict[str, tuple[str, str]]) -> None:
+    """Each query of `of` fails with its code, and its message or hint says its words."""
+    for sql, (code, says) in of.items():
+        error = failed(session.dispatch("db.fetch_all", profile=profile, sql=sql), code)
+        assert says in error.message + error.hint, (sql, error)
+        assert "secretword" not in error.message + error.hint, sql
+
+
+def _read(session, profile: str, of: dict[str, list[Any]]) -> None:
+    """The one row of each query of `of`, in memory, and in a lake table and a file where these
+    take it."""
+    ok(session.dispatch("storage.create", scope="odd", kind="lake"))
+    ok(session.dispatch("storage.create", scope="files"))
+    for number, (sql, row) in enumerate(of.items()):
+        given = {"profile": profile, "sql": sql}
+        table = ok(session.dispatch("db.fetch_all", **given)).value
+        assert list(table.to_pylist()[0].values()) == row, sql
+        ok(session.dispatch("db.fetch_all", to=f"odd.t{number}", **given))
+        ok(session.dispatch("db.download", to_scope="files", to_name=f"{number}.parquet", **given))
+        ok(session.dispatch("db.download", to_scope="files", to_name=f"{number}.csv", format="csv",
+                            **given))  # fmt: skip
+
+
+# A program that has begun a slow query on a server and is ended there, as a job is with Ctrl-C
+_ENDED = r"""
+import sys
+from toft_db.types.postgres import opened
+from toft_db.configs import PostgresConfig
+from toft_db.engines import Login
+host, port, database, user, secret = sys.stdin.read().split("\n")
+settings = {"host": host, "port": int(port), "database": database, "user": user}
+with opened(Login("shop", settings, secret, PostgresConfig())) as db:
+    print("open", flush=True)
+    next(rows := db.query("SELECT 1 AS n FROM pg_sleep(60)", {}, []))
+    next(rows)
+"""
 
 
 def _count(session, profile: str) -> int:
@@ -194,6 +238,34 @@ class TestOracle:
 
     def test_a_wrong_statement_says_where(self, session, erp):
         _says_where(session, erp, "TO_CHAR(:least)")
+
+    def test_a_value_that_can_t_be_read_or_worked_with_says_so(self, session, erp):
+        _refusals(session, erp, {
+            "SELECT TO_DATE('-4712-01-01', 'SYYYY-MM-DD') AS a FROM dual":
+                ("VALUE_DOES_NOT_FIT", "TO_CHAR"),
+            f"SELECT id, DATE '0001-01-01' - id AS a FROM {TABLE}": ("VALUE_DOES_NOT_FIT", "'A'"),
+            "SELECT 1 / 0 AS a FROM dual": ("SQL_ERROR", "a division by zero"),
+            "SELECT TO_NUMBER('secretword') AS a FROM dual": ("SQL_ERROR", "no number"),
+            "SELECT TO_DATE('secretword', 'YYYY') AS a FROM dual": ("SQL_ERROR", "no date"),
+            "SELECT JSON('{}') AS a FROM dual": ("COLUMN_TYPE_UNSUPPORTED", "JSON_SERIALIZE"),
+            f"SELECT SYSDATE AS b, {_WINDOWS} AS a FROM dual": ("COLUMN_NOT_UTF8", "column 'A'"),
+        })  # fmt: skip
+
+    def test_odd_types_are_read_into_a_lake_and_files(self, session, erp):
+        last = datetime(9999, 12, 31, 23, 59, 59)
+        _read(session, erp, {
+            "SELECT TO_NCLOB('Hà') AS a, TO_CLOB('x') AS b FROM dual": ["Hà", "x"],
+            f"SELECT CONVERT({_WINDOWS}, 'AL32UTF8', 'WE8MSWIN1252') AS a FROM dual": ["Müller"],
+            "SELECT CAST(TIMESTAMP '9999-12-31 23:59:59' AS TIMESTAMP(9)) AS a FROM dual": [last],
+            "SELECT CAST(0.00012 AS NUMBER(3, 5)) AS a FROM dual": [Decimal("0.00012")],
+            "SELECT CAST(12345 AS NUMBER(5, -2)) AS a FROM dual": [Decimal(12300)],
+            "SELECT JSON_SERIALIZE(JSON('{\"a\":1}') RETURNING CLOB) AS a FROM dual": ['{"a":1}'],
+            "SELECT XMLSERIALIZE(CONTENT XMLTYPE('<a/>') AS CLOB) AS a FROM dual": ["<a/>"],
+            "SELECT FROM_VECTOR(TO_VECTOR('[1]') RETURNING CLOB) AS a FROM dual": ["[1.0E+000]"],
+        })  # fmt: skip
+        sql = f"SELECT UTL_RAW.CAST_TO_RAW({_WINDOWS}) AS a FROM dual"
+        table = ok(session.dispatch("db.fetch_all", profile=erp, sql=sql)).value
+        assert table.to_pylist() == [{"A": b"M\xfcller"}]
 
     def test_a_write_through_the_query_is_refused(self, session, erp):
         for sql in (
@@ -314,6 +386,71 @@ class TestPostgres:
 
     def test_a_wrong_statement_says_where(self, session, shop):
         _says_where(session, shop, "%(least)s::text")
+
+    def test_a_value_that_can_t_be_read_or_worked_with_says_so(self, session, shop):
+        far = {
+            f"SELECT 1 AS id, '{value}'::{kind} AS valid_to": ("VALUE_DOES_NOT_FIT", "'valid_to'")
+            for value, kind in (
+                ("infinity", "timestamptz"), ("-infinity", "date"), ("infinity", "timestamp"),
+                ("0044-03-15 BC", "date"), ("12026-01-01", "timestamp"), ("24:00", "time"),
+            )
+        }  # fmt: skip
+        _refusals(session, shop, far | {
+            "SELECT 'NaN'::numeric AS a": ("VALUE_DOES_NOT_FIT", "float8"),
+            "SELECT 1 / 0 AS a": ("SQL_ERROR", "a division by zero"),
+            "SELECT 10 / (3000 - i) AS a FROM generate_series(1, 5000) i":  # in a later fetch
+                ("SQL_ERROR", "a division by zero"),
+            "SELECT 'secretword'::int AS a": ("SQL_ERROR", "the type it is cast to"),
+            "SELECT 'secretword'::date AS a": ("SQL_ERROR", "no date"),
+            "SELECT 300000::smallint AS a": ("SQL_ERROR", "too large"),
+        })  # fmt: skip
+
+    def test_odd_types_are_read_into_a_lake_and_files(self, session, shop):
+        _read(session, shop, {
+            "SELECT NULLIF('infinity'::timestamp, 'infinity') AS a": [None],
+            "SELECT 'infinity'::date::text AS a": ["infinity"],
+            "SELECT 12345::numeric(5, -2) AS a": [Decimal(12300)],
+            "SELECT 0.00012::numeric(3, 5) AS a": [Decimal("0.00012")],
+            "SELECT '{\"a\": [1, null]}'::jsonb AS a, ARRAY['x', 'a,b'] AS b":
+                ['{"a": [1, null]}', '{x,"a,b"}'],
+            "SELECT '1 day 02:03:04'::interval AS a, '10.0.0.1/8'::inet AS b":
+                ["1 day 02:03:04", "10.0.0.1/8"],
+        })  # fmt: skip
+
+    def test_a_query_whose_program_was_ended_ends_on_the_server(self, session, shop, admin):
+        """Ctrl-C ends a job's program at once: the query went on there, for as long as it took.
+        The one that is waited for has run for a second: a program that is ended before it has
+        sent it leaves nothing there in any case."""
+        import psycopg
+
+        busy = (
+            "SELECT count(*) FROM pg_stat_activity WHERE usename = %s AND state = 'active' "
+            "AND clock_timestamp() - query_start > interval '1 second'"
+        )
+        with psycopg.connect(autocommit=True, **admin) as conn:
+
+            def until(there: int) -> bool:
+                for _ in range(100):
+                    if conn.execute(busy, (READER,)).fetchone()[0] == there:
+                        return True
+                    time.sleep(0.1)
+                return False
+
+            password = secrets.token_urlsafe(24)
+            conn.execute(f"ALTER ROLE {READER} PASSWORD '{password}'")
+            login = (admin["host"], str(admin["port"]), admin["dbname"], READER, password)
+            with subprocess.Popen(
+                [sys.executable, "-c", _ENDED], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                text=True, encoding="utf-8",
+            ) as program:  # fmt: skip
+                try:
+                    program.stdin.write("\n".join(login))
+                    program.stdin.close()
+                    assert program.stdout.readline() == "open\n"
+                    assert until(1)
+                finally:
+                    program.kill()
+            assert until(0)
 
     def test_a_write_through_the_query_is_refused(self, session, shop):
         """Each way out of a read-only session: refused in main (no query), or by the server

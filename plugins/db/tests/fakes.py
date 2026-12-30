@@ -67,6 +67,8 @@ ORACLE_TYPES = {
         "DB_TYPE_TIMESTAMP_TZ", "DB_TYPE_VARCHAR", "DB_TYPE_NVARCHAR", "DB_TYPE_CHAR",
         "DB_TYPE_NCHAR", "DB_TYPE_LONG", "DB_TYPE_CLOB", "DB_TYPE_NCLOB", "DB_TYPE_RAW",
         "DB_TYPE_LONG_RAW", "DB_TYPE_BLOB", "DB_TYPE_INTERVAL_DS", "DB_TYPE_OBJECT",
+        "DB_TYPE_LONG_NVARCHAR", "DB_TYPE_UROWID", "DB_TYPE_JSON", "DB_TYPE_XMLTYPE",
+        "DB_TYPE_VECTOR",
     )
 }  # fmt: skip
 
@@ -266,10 +268,12 @@ class OracleCursor:
             }
         )
         if sql in server.queries:
+            result = server.queries[sql]
             for words, error in server.fail.items():
                 if words in sql:
+                    if isinstance(error, ValueError):  # of its first rows: it knows the columns
+                        self.description = list(result.description)
                     raise error
-            result = server.queries[sql]
             self._ran = Ran(sql, dict(binds or {}), options=options)
             server.ran.append(self._ran)
             self.description, self._rows = list(result.description), list(result.rows)
@@ -332,6 +336,52 @@ class PgOperationalError(PgError):
     pass
 
 
+class PgDataError(PgError):
+    """psycopg.DataError: the server's word on a value, or psycopg's own, with no `sqlstate`."""
+
+
+@dataclass(frozen=True)
+class Unread:
+    """A value that the server sends as `text` and psycopg has no Python value for."""
+
+    text: str
+
+
+class PgLoader:
+    def load(self, data: Any) -> Any:
+        if data is None:  # psycopg gives a loader no null
+            raise TypeError("bytes or buffer expected, got <class 'NoneType'>")
+        if isinstance(data, Unread):
+            raise PgDataError(f"timestamp too large (after year 10K): {data.text!r}")
+        return data
+
+
+class PgTransformer:
+    """psycopg.adapt.Transformer: the loader of each type."""
+
+    def __init__(self, context: Any = None) -> None:
+        self.context = context
+
+    def get_loader(self, oid: int, format: int) -> PgLoader:
+        return PgLoader()
+
+
+class PgRows:
+    """cursor.pgresult: the rows of the last fetch as they came. A null is None."""
+
+    def __init__(self, oids: list[int], rows: list[tuple[Any, ...]]) -> None:
+        self._oids, self._rows, self.ntuples = oids, rows, len(rows)
+
+    def ftype(self, column: int) -> int:
+        return self._oids[column]
+
+    def fformat(self, column: int) -> int:
+        return 0
+
+    def get_value(self, row: int, column: int) -> Any:
+        return self._rows[row][column]
+
+
 @dataclass
 class PgServer:
     user: str = "app"
@@ -383,9 +433,14 @@ class PgServer:
     def module(self) -> types.ModuleType:
         fake = types.ModuleType("psycopg")
         fake.Error = PgError  # type: ignore[attr-defined]
+        fake.DataError = PgDataError  # type: ignore[attr-defined]
         fake.OperationalError = PgOperationalError  # type: ignore[attr-defined]
         fake.connect = self.connect  # type: ignore[attr-defined]
         return fake
+
+    def data_error(self, message: str, sqlstate: str) -> PgError:
+        """The server's word on a value of a row."""
+        return PgDataError(message, sqlstate)
 
     def modules(self) -> dict[str, types.ModuleType]:
         """psycopg and the submodules the engine reads its types from."""
@@ -395,14 +450,18 @@ class PgServer:
         string.TextLoader = TextLoader  # type: ignore[attr-defined]
         package = types.ModuleType("psycopg.types")
         package.string = string  # type: ignore[attr-defined]
+        adapt = types.ModuleType("psycopg.adapt")
+        adapt.Transformer = PgTransformer  # type: ignore[attr-defined]
         main = self.module()
         main.postgres = postgres  # type: ignore[attr-defined]
         main.types = package  # type: ignore[attr-defined]
+        main.adapt = adapt  # type: ignore[attr-defined]
         return {
             "psycopg": main,
             "psycopg.postgres": postgres,
             "psycopg.types": package,
             "psycopg.types.string": string,
+            "psycopg.adapt": adapt,
         }
 
     def connect(self, **params: Any) -> PgConnection:
@@ -425,6 +484,8 @@ class PgServer:
         schema = params.get("schema")
         if sql.strip() == "SELECT 1":
             return [(1,)]
+        if sql.startswith("SET client_connection_check_interval = "):
+            return []
         if sql.startswith("SELECT r.rolsuper FROM pg_roles"):
             return [(self.superuser,)]
         if "current_setting('server_version')" in sql:
@@ -520,6 +581,7 @@ class PgServerCursor:
         self.itersize = 100
         self.adapters = PgAdapters()
         self.description: list[PgColumn] | None = None
+        self.pgresult: PgRows | None = None
         self.closed = False
         self._rows: list[tuple[Any, ...]] = []
         self._ran: Ran | None = None
@@ -556,8 +618,12 @@ class PgServerCursor:
     def fetchmany(self, size: int) -> list[tuple[Any, ...]]:
         if self._ran is not None:
             self._ran.fetches.append(size)
+            if error := self.conn.server.fail.get(f"fetch:{self._ran.sql}"):
+                raise error
         taken, self._rows = self._rows[:size], self._rows[size:]
-        return taken
+        self.pgresult = PgRows([c.type_code for c in self.description or ()], taken)
+        loader = PgLoader()
+        return [tuple(None if v is None else loader.load(v) for v in row) for row in taken]
 
     def close(self) -> None:
         self.closed = True

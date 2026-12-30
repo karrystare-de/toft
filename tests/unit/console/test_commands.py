@@ -55,11 +55,11 @@ OFFERED = [o for o in LISTED if opens(o.handler)]
 NO_FORM = re.compile(r"--|`|\bflag|Pass |Set |parameter|\bstr\b|Mapping|tuple")
 
 
-def until[T](find: Callable[[], T | None]) -> T:
-    """What `find` finds, asked again until it does."""
+def until[T](find: Callable[[], T | None], stands: Callable[[], object] = str) -> T:
+    """What `find` finds, asked again until it does; where it `stands` when it never did."""
     by = time.monotonic() + START_S
     while (found := find()) is None:
-        assert time.monotonic() < by, "it did not come"
+        assert time.monotonic() < by, f"it did not come: {stands()}"
         time.sleep(0.02)
     return found
 
