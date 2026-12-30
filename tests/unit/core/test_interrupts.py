@@ -448,6 +448,25 @@ def test_what_waits_is_told_to_stop_by_the_event_of_the_block_it_is_in():
     stop_if_told()
 
 
+def test_a_thread_that_is_told_to_stop_as_its_work_is_done_ends_well():
+    """A write in the console, say: `too_late` for this call, and the thread still hears it."""
+    told = threading.Event()
+    said: list[object] = []
+
+    def work() -> None:
+        with stopped_by(told):
+            said.append(too_late(KeyboardInterrupt()))  # one that nobody told it
+            told.set()
+            said.append(too_late(KeyboardInterrupt()))
+            try:
+                stop_if_told()
+            except KeyboardInterrupt:
+                said.append("told")
+
+    _in_a_thread(work)
+    assert said == [False, True, "told"]
+
+
 def test_what_is_unbroken_is_not_told_to_stop():
     """As no press stops it: what follows it is stopped."""
     told, done = threading.Event(), []

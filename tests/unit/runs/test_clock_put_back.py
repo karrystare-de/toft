@@ -226,6 +226,23 @@ def test_a_run_that_was_going_on_then_has_no_duration(s, home):
     assert [run["duration"] for run in listed] == [None, None]
 
 
+@pytest.mark.parametrize(("sooner", "first"), [(5, "long"), (90, "short")])
+def test_two_that_began_at_one_time_may_come_in_the_other_way_round(s, home, sooner, first):
+    """The one that began first waited for the catalog: that puts no clock back. Of two that went
+    on at one time the last to end is first; a minute or more is no such wait."""
+    began = datetime(2026, 12, 1, 9, tzinfo=UTC)
+    of = {"long": (began, 60), "short": (began - timedelta(seconds=sooner), 20)}
+    made = {text: s.dispatch("probe.ok", text=text).run_id for text in of}
+    with closing(sqlite3.connect(home / "tenants/acme/catalogs/runs.sqlite")) as con, con:
+        for text, (at, lasted) in of.items():
+            con.execute(
+                "UPDATE runs SET started_at = ?, finished_at = ? WHERE id = ?",
+                (stamp(at), stamp(at + timedelta(seconds=lasted)), made[text]),
+            )
+    found = ok(s.read("runs.latest", operations=["probe.ok"], key="text"))["latest"]
+    assert found[0]["value"] == first and len(found) == 2
+
+
 def test_a_level_without_that_hour_is_read_as_before(s, monkeypatch):
     monkeypatch.setattr(latest_module, "LOOKED_AT", 2)
     for text in "abc":

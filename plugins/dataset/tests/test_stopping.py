@@ -253,10 +253,6 @@ def test_a_write_that_ctrl_c_comes_too_late_for_ended_well_and_says_so(
 @pytest.mark.parametrize("mode", HOW)
 def test_what_else_stops_a_write_says_which_version_it_had_committed(t, monkeypatch, capfd, mode):
     """What no press raised ends the call at once: its run is `cancelled`, and says it."""
-
-    class Stopped(BaseException):
-        pass
-
     as_deltalake_commits(monkeypatch, Stopped, done=True)
     with pytest.raises(Stopped) as stop:
         write(t, "sales.orders", with_ids(5), **HOW[mode])
@@ -290,18 +286,21 @@ def functions() -> set[str]:
     return {frame.f_code.co_name for frame, _ in traceback.walk_stack(sys._getframe())}
 
 
+class Stopped(BaseException):
+    """What is no press."""
+
+
+@pytest.mark.parametrize("by", [KeyboardInterrupt, Stopped])
 @pytest.mark.parametrize("mode", HOW)
-def test_a_stopped_write_that_had_committed_nothing_says_nothing(t, monkeypatch, capfd, mode):
+def test_a_stopped_write_that_had_committed_nothing_says_nothing(t, monkeypatch, capfd, mode, by):
     """Also when others did meanwhile, and when it is stopped by something else."""
-
-    class Stopped(BaseException):
-        pass
-
-    as_deltalake_commits(monkeypatch, Stopped, done=False)
-    with pytest.raises(Stopped) as stop:
+    as_deltalake_commits(monkeypatch, by, done=False)
+    with pytest.raises(by) as stop:
         write(t, "sales.orders", with_ids(5), **HOW[mode])
     assert committed(stop.value) is None
     assert "committed" not in capfd.readouterr().err and shown(t)["version"] == 0
+    (run, *_) = ok(t.dispatch("runs.list", operation="dataset.write", limit=1)).report["runs"]
+    assert run["status"] == "cancelled"
 
 
 def test_a_look_that_fails_hides_no_ctrl_c(t, monkeypatch, capfd):
