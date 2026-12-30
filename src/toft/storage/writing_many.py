@@ -47,6 +47,7 @@ from toft.storage.writing import (
     not_regular,
     on_disk,
     on_existing,
+    read_only_error,
     refuse_file_on_the_way,
     refuse_scope_folder,
     refuse_unstaged,
@@ -178,8 +179,16 @@ class WriteFiles(StorageHandler):
                 )
             targets.append(Placed(place, path))
         folders = _Folders(p.if_exists)
+        marked: list[ScopedPath] = []
         for t in targets:
-            t.action = folders.action(t.path)
+            try:
+                t.action = folders.action(t.path)
+            except HandlerError as exc:
+                if exc.code != "FILE_READ_ONLY":
+                    raise
+                marked.append(t.path)
+        if marked:  # all at once: a person takes the mark from them, or from none
+            raise read_only_error(marked, one_of_many=True)
         _refuse_one_place(targets, folders)
         return targets
 

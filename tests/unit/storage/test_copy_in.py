@@ -9,12 +9,13 @@ import errno
 import itertools
 import json
 import os
+import re
 import shutil
 import signal
 import stat
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import fields
 from functools import partial
 from pathlib import Path
@@ -30,6 +31,7 @@ from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import copying
 from toft.storage.configs import StorageConfig
+from toft.storage.template import CONTEXT_MARK, context_head
 from toft.testing import ENDED, fill_disk, inline_session
 
 from .conftest import ARTIFACTS, DATASET, NOTES, as_, err, ok, on_windows
@@ -393,7 +395,8 @@ def test_a_merge_that_ends_at_any_step_leaves_all_as_it_was(
     d, work, outside, over, monkeypatch, disk, end, after
 ):
     """A press, or an error of the disk, at each thing that it asks of the system. Of what it
-    replaces one is read-only; the last file is a new one, so both of the others go back too."""
+    replaces one is read-only, a copy of toft's own; the last file is a new one, so both of the
+    others go back too."""
     (work / "drop/raw").mkdir()
     old = {over: 0o400, work / "drop/raw/b.csv": 0o600}
     new = work / "drop/raw/deep/c.csv"
@@ -428,7 +431,7 @@ def test_a_merge_that_ends_at_any_step_leaves_all_as_it_was(
 
     for last in itertools.count(1):
         for path, mode in old.items():
-            path.write_bytes(b"old " + path.name.encode())
+            path.write_bytes(CONTEXT_MARK.encode() + path.name.encode())
             path.chmod(mode)
             os.utime(path, ns=(10**18, 10**18))
         new.unlink(missing_ok=True)
@@ -520,13 +523,101 @@ def test_a_second_ctrl_c_does_not_stop_the_way_back(d, work, outside, over, monk
     assert "back" in calls and tree(work / "drop") == before
 
 
+@pytest.fixture
+def marked(work) -> Iterator[Callable[..., list[Path]]]:
+    """`marked(rel, ...)`: files of the scope `work` that hold b"mine" and are marked read-only."""
+    made: list[Path] = []
+
+    def make(*rels: str) -> list[Path]:
+        for path in (work / rel for rel in rels):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"mine")
+            path.chmod(0o400)
+            made.append(path)
+        return made
+
+    yield make
+    for path in made:
+        path.chmod(0o600)
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+@pytest.mark.parametrize("folder", [False, True])
+def test_a_read_only_file_stays_as_it_is(d, work, outside, marked, folder, dry_run):
+    """On Windows, as `write_file` says it: the mark is what a person has there to say so. On POSIX
+    a rename asks the folder alone."""
+    (old,) = marked("drop/a.csv")
+    source, path = (outside, "drop") if folder else (outside / "a.csv", "drop/a.csv")
+    if folder:
+        ok(copy(d, source, path=path, if_exists="skip", dry_run=True))
+    res = copy(d, source, path=path, if_exists="overwrite", dry_run=dry_run)
+    if not WINDOWS:
+        ok(res)
+        assert old.read_bytes() == (b"mine" if dry_run else b"a" * 10)
+        return
+    e = err(res, "FILE_READ_ONLY")
+    assert e.message == "drop/a.csv in scope 'work' is read-only, and stays as it is"
+    assert f'attrib -r "{old}"' in e.hint and ("a-2.csv" in e.hint) is not folder
+    assert tree(work) == {"drop/a.csv": b"mine"} and not os.access(old, os.W_OK)
+
+
 @on_windows
-def test_a_read_only_file_is_replaced_and_comes_back_read_only(d, over, outside, monkeypatch):
-    """What a merge replaces is moved out of its way, and Windows lets that be done to these."""
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_many_read_only_files_are_named_at_once_with_one_command(
+    d, work, tmp_path, marked, dry_run
+):
+    names = [f"x/{n:02}.csv" for n in range(11)] + ["y/z/11.csv"]
+    for name in ["free.csv", *names]:
+        (tmp_path / "in" / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "in" / name).write_bytes(b"new")
+    marked(*(f"to/{name}" for name in names))
+    before = tree(work)
+    e = err(copy(d, tmp_path / "in", path="to", if_exists="overwrite", dry_run=dry_run),
+            "FILE_READ_ONLY")  # fmt: skip
+    first = ", ".join(f"to/{name}" for name in names[:10])
+    assert e.message == (
+        f"12 files in scope 'work' are read-only, and stay as they are: {first} and 2 more"
+    )
+    assert tree(work) == before
+    command = re.search(r'attrib -r "[^"]+" /s', e.hint)[0]
+    assert "--if-exists skip" in e.hint and str(work / "to") in command
+    subprocess.run(command, shell=True, check=True, timeout=60)
+    ok(copy(d, tmp_path / "in", path="to", if_exists="overwrite"))
+    assert tree(work) == {f"to/{name}": b"new" for name in ["free.csv", *names]}
+
+
+@on_windows
+def test_a_file_that_is_marked_during_the_copy_stays_and_the_others_go_back(
+    d, work, over, outside, monkeypatch
+):
+    late = work / "drop/raw/b.csv"
+    late.parent.mkdir()
+    late.write_bytes(b"old too")
+    real = copying._replace
+
+    def replace(into, source) -> None:
+        real(into, source)
+        if into.name == over.name:
+            late.chmod(0o400)
+
+    before = tree(work)
+    monkeypatch.setattr(copying, "_replace", replace)
+    err(copy(d, outside, if_exists="overwrite"), "FILE_READ_ONLY")
+    assert tree(work) == before and not os.access(late, os.W_OK)
+    assert over.stat().st_nlink == late.stat().st_nlink == 1
+    late.chmod(0o600)
+
+
+@on_windows
+def test_a_copy_of_tofts_own_is_replaced_and_comes_back_read_only(d, over, outside, monkeypatch):
+    """A project's context package: toft marks each file so that an editor says so, and writes them
+    all anew when it is asked."""
+    own = context_head("work").encode()
+    over.write_bytes(own)
     over.chmod(0o400)
     ok(copy(d, outside, if_exists="overwrite"))
     assert over.read_bytes() == NEW and os.access(over, os.W_OK)
-    over.write_bytes(b"old again")
+    over.write_bytes(own)
     over.chmod(0o400)
     real = copying._replace
 
@@ -538,7 +629,7 @@ def test_a_read_only_file_is_replaced_and_comes_back_read_only(d, over, outside,
     with monkeypatch.context() as patched:
         patched.setattr(copying, "_replace", fail_late)
         assert not copy(d, outside, if_exists="overwrite").ok
-    assert over.read_bytes() == b"old again" and not os.access(over, os.W_OK)
+    assert over.read_bytes() == own and not os.access(over, os.W_OK)
     over.chmod(0o600)
 
 

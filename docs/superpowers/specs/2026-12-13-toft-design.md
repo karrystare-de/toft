@@ -1756,9 +1756,14 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
 - It takes bytes, or `staged`: a file inside a temp scope, moved into place in one rename
   (`NOT_STAGED` for any other path). Large files are never held in memory.
 - `if_exists` is `fail` (`FILE_EXISTS`, listing the files), `overwrite` or `skip`. A link that
-  leads nowhere is in the way whatever it says, as a folder is (`FILE_EXISTS`). A file marked
-  read-only is not replaced on Windows, whose rename refuses it in the words it has for an open
-  file: `FILE_READ_ONLY`, before anything is made for it *(2026-12-30, ticket 99)*.
+  leads nowhere is in the way whatever it says, as a folder is (`FILE_EXISTS`).
+- **A file marked read-only is not replaced on Windows**, by no write and no `copy_in`:
+  `FILE_READ_ONLY`, before anything is made for it *(2026-12-30, ticket 99)*. The mark is all that a
+  person has there to say so, and what is replaced goes to no trash. A call that would replace many
+  names them in one refusal (the first ten), with one command that takes the mark from them all, and
+  writes nothing. What toft marks itself is replaced: a project's context package. *Rejected:* a
+  copy that replaces them, as an earlier change of this ticket had it, since a write beside it
+  refuses the same file.
 - **A file that came since the test is never replaced under `fail` or `skip`** *(ticket 36)*:
   it stays, and the write is `FILE_EXISTS`. The move itself refuses it
   (`ScopedPath.create_from`, or `open("xb")` for bytes), so no gap is left: Windows' rename
@@ -1798,8 +1803,9 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   again (`copying.merge`); the tests end toft in each wait (`test_ended_in_a_wait.py`). Whether a
   file was replaced is told by the staged one, which goes in the same step: so Ctrl-C, or an error,
   between any two steps puts back just what was. That rename is Windows' own of POSIX's kind where
-  `os.replace` is refused (`scoped_paths.rename_over`): it goes over a read-only file, and over one
-  that is open and may be deleted *(2026-12-30, ticket 99)*. Nor is an installed package that lost a
+  `os.replace` is refused (`scoped_paths.rename_over`): it goes over a read-only file, which only a
+  copy of toft's own is by then, and over one that is open and may be deleted *(2026-12-30, ticket
+  99)*. Nor is an installed package that lost a
   file: `PACKAGE_DAMAGED` (`core.packages.damaged`). No folder made for it stays: `_mkdirs` undoes
   what it made when one fails. Core can't tell whether long paths are on, so a dry run says
   `would_write`.

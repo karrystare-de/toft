@@ -288,6 +288,32 @@ def test_with_a_read_only_file_there_nothing_is_written(d, work, dry_run):
         old.chmod(0o600)
 
 
+@on_windows
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_many_read_only_files_are_named_at_once(d, work, dry_run):
+    names = [f"b/{n:02}.csv" for n in range(12)]
+    (work / "in/b").mkdir(parents=True)
+    for name in names:
+        (work / "in" / name).write_bytes(b"mine")
+        (work / "in" / name).chmod(0o400)
+    before = tree(work)
+    try:
+        staged = stage(d, dict.fromkeys(["a.csv", *names], b"new"))
+        res = write(
+            d, ["a.csv", *names], dir="in", staged=staged, if_exists="overwrite", dry_run=dry_run
+        )
+        e = err(res, "FILE_READ_ONLY")
+        first = ", ".join(f"in/{name}" for name in names[:10])
+        assert e.message == (
+            f"12 files in scope 'work' are read-only, and stay as they are: {first} and 2 more"
+        )
+        assert f'attrib -r "{work / "in/b"}\\*" /s' in e.hint and "--if-exists skip" in e.hint
+        assert tree(work) == before
+    finally:
+        for name in names:
+            (work / "in" / name).chmod(0o600)
+
+
 # -- staged files --------------------------------------------------------------------------
 
 
