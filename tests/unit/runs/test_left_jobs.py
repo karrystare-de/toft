@@ -52,7 +52,8 @@ def test_it_is_listed_by_itself_once_its_call_is_over(s, running_job, load):
     assert listed == {running_job.run_id: "running", load: "interrupted"}
     module = running_job.operation.partition(".")[0]
     assert going(s, module=module) == [running_job.run_id] and counted(s, module=module) == 1
-    assert going(s, module="vault") == [] and counted(s, module="vault") == 0
+    for other in ({"module": "vault"}, {"operation": "vault.add"}):
+        assert going(s, **other) == [] and counted(s, **other) == 0
     ok(s.dispatch("runs.cancel", run_id=running_job.run_id))
     assert going(s) == [] and counted(s) == 0
     assert running_job.run_id not in {run["run_id"] for run in runs(s)}  # a part, as any child
@@ -70,7 +71,16 @@ def test_its_call_is_no_failure_until_the_job_ended_and_then_says_how(s, running
     last = s.dispatch("probe.ok").run_id  # one that it started after that, and that died with it
     change(s, last, parent_run_id=load, runtime="etl", status="running", finished_at=None, pid=GONE)
     (run,) = failures(s)["failures"]
-    assert running_job.run_id not in (run["error"] or "")
+    assert "has ended" not in (run["error"] or "")
+
+
+def test_what_a_call_did_in_main_is_no_job_of_it(s):
+    """The step of a pipeline, say: it says nothing of what was still to come."""
+    call, step = (s.dispatch("probe.ok").run_id for _ in range(2))
+    change(s, call, status="running", finished_at=None, result_json=None, pid=GONE)
+    change(s, step, parent_run_id=call)
+    (run,) = failures(s)["failures"]
+    assert run["run_id"] == call and "has ended" not in (run["error"] or "")
 
 
 def test_a_cancel_of_its_call_names_the_job(s, running_job, load):
