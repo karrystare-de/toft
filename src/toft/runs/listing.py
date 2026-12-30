@@ -32,6 +32,7 @@ from toft.runs.catalog import (
     status_of,
 )
 from toft.runs.finding import condition, first_error
+from toft.runs.left_jobs import going_on
 from toft.runs.order import by_index
 from toft.runs.reading import (
     MAIN,
@@ -265,6 +266,7 @@ def narrowing(p: RunFilters, status: str | None) -> list[Clause]:
 
 
 FINDS_NOTHING = "FILTER_FINDS_NOTHING"
+_ONE_OF = "id IN (SELECT value FROM json_each(?))"
 INDEXED = ("operation = ?", "status = ?")  # what an index answers of `scope` and `narrowing`
 
 
@@ -318,14 +320,14 @@ class ListRuns(Read):
             replace(one, sql=by_index(one.sql)) if one.sql in INDEXED else one
             for one in (*scope(p), *narrowing(p, status))
         ]
-        if not p.all:
-            # the + keeps SQLite from the index on it: a page is read from the end of the table
-            clauses.append(Clause("+parent_run_id IS NULL"))
         if p.session is not None:
             clauses.append(Clause("session_id = ?", (p.session.strip().upper(),)))
         before = None if p.before is None else _run_id(p.before)
         if cat is None:
             return self.found([])
+        runs = cache(process_runs)
+        if not p.all:
+            clauses.append(_by_itself(going_on(cat, runs)))
         if before is not None:
             clauses.append(Clause("rowid < ?", (_place(cat, before),)))
         since = None if p.since is None else stamp(parse_moment(p.since, "since"))
@@ -339,7 +341,6 @@ class ListRuns(Read):
         if status not in LIVE:  # live rows are told apart below, so fetch them all
             sql += " LIMIT ?"
             values.append(p.limit)
-        runs = cache(process_runs)
         rows = [(r, line(r, status_of(r, runs))) for r in cat.query(sql, values, row=ListedRow)]
         if status:
             rows = [(r, shown) for r, shown in rows if shown["status"] == status]
@@ -359,6 +360,15 @@ class ListRuns(Read):
                 for r, shown in rows[: p.limit]
             ]
         ) | ({} if deleted is None else {"deleted": deleted})
+
+
+def _by_itself(jobs: Iterable[str]) -> Clause:
+    """The runs that no other made, and these `jobs`, which went on without the one that did."""
+    # the + keeps SQLite from the index on it: a page is read from the end of the table
+    top = "+parent_run_id IS NULL"
+    if ids := list(jobs):
+        return Clause(f"({top} OR {_ONE_OF})", (json.dumps(ids),))
+    return Clause(top)
 
 
 def _place(cat: RunCatalog, run_id: str) -> int:
@@ -452,14 +462,18 @@ class CountRuns(Read):
 
     def run(self, cat: RunCatalog | None, p: RunFilters) -> Report:
         status = status_wanted(p)
-        looked_at = [*scope(p), *([] if p.all else [Clause("parent_run_id IS NULL")])]
+        wanted_of = scope(p)
+        looked_at = [*wanted_of, *([] if p.all else [Clause("parent_run_id IS NULL")])]
         if cat is None:
             return {"counts": [_count("total", None, 0)]}
+        runs = cache(process_runs)  # each process is looked up once, however many runs it has
+        jobs = [] if p.all else list(going_on(cat, runs))  # listed by themselves
+        left = [*wanted_of, Clause(_ONE_OF, (json.dumps(jobs),))]
         groups = [
             *self._apart(cat, APART, [*looked_at, Clause("status != ?", (RUNNING,))]),
             *self._apart(cat, LIVE_APART, [*looked_at, Clause("status = ?", (RUNNING,))]),
+            *(self._apart(cat, LIVE_APART, left) if jobs else []),
         ]
-        runs = cache(process_runs)  # each process is looked up once, however many runs it has
         found = [({"status": status_of(g, runs), **_values(g)}, g.runs) for g in groups]
         wanted = {"status": status, **{name: getattr(p, name) for name in COLUMNS}}
         counts = [_count("total", None, sum(n for v, n in found if _matches(v, wanted)))]
