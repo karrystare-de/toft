@@ -23,6 +23,10 @@ Each column's Arrow type comes from its type's oid before a row is read: integer
 width, numeric(p,s) is a decimal and numeric with no scale a decimal at `number_scale`
 places (UNCONSTRAINED_NUMBER), timestamptz is UTC, date, time, bool and bytea map directly,
 and every other type (json, uuid, arrays, enums, ...) is read as PostgreSQL's own text of it.
+A date that Python has not (`infinity`, a day before the year 1) fails, by its column (`_unread`).
+
+A job is ended with the call it is for, and tells the server nothing. So the server is asked to
+look, while a query runs, whether its caller is still there (`_LOOKS_EVERY`).
 
 A text PostgreSQL cannot read is told by its line and its word (`_FAULTS`, `_place`), from the
 position the server gives in what psycopg sent it.
@@ -92,6 +96,16 @@ _CODES: dict[str, tuple[Refusal, str]] = {
     "08006": (Refusal.NETWORK, "the connection to the server was lost"),
     "25001": (Refusal.READ_ONLY, "it tried to change the read-only transaction it runs in"),
     "25006": (Refusal.READ_ONLY, "it tried to write in a read-only transaction"),
+    "57P01": (Refusal.NETWORK, "the server ended the connection"),  # an administrator, or a stop
+    "57P02": (Refusal.NETWORK, "the server ended the connection"),
+    "57P03": (Refusal.NETWORK, "the server is starting or stopping"),
+    "53300": (Refusal.NETWORK, "the server has no connection left to give"),
+    "22012": (Refusal.VALUE, "a division by zero"),
+    "22P02": (Refusal.VALUE, "a text that is not of the type it is cast to"),
+    "22003": (Refusal.VALUE, "a number too large for its type"),
+    "22007": (Refusal.VALUE, "a text that is no date or time as it is cast"),
+    "22008": (Refusal.VALUE, "a date or a time that there is not"),
+    "21000": (Refusal.VALUE, "a subquery in the place of one value gave several rows"),
 }
 # what is wrong with a caller's SQL, by its SQLSTATE
 _FAULTS: dict[str, Fault] = {
@@ -140,6 +154,10 @@ _CLIENT_WORDS = tuple(
 )
 # whether the login is a superuser, which a read-only transaction does not hold back
 _SUPERUSER = "SELECT r.rolsuper FROM pg_roles r WHERE r.rolname = session_user"
+# How often the server looks, as it works on a query, whether its caller is still there. Else one
+# whose job was ended (Ctrl-C, a closed window) goes on until it has a row to send. A server older
+# than PostgreSQL 14, or on Windows, has no such setting: it refuses this, and does without
+_LOOKS_EVERY = "SET client_connection_check_interval = '2s'"
 _USER_SCHEMAS = "n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'"
 _RELATIONS = {"r": "table", "p": "table", "v": "view", "m": "materialized view", "S": "sequence"}
 _ROUTINES = {"f": "function", "p": "procedure"}
@@ -181,6 +199,8 @@ def opened(login: Login) -> Iterator[PostgresDatabase]:
     except psycopg.Error as exc:
         raise _refused(login.profile, exc) from None
     try:
+        with contextlib.suppress(psycopg.Error), conn.cursor() as cur:
+            cur.execute(_LOOKS_EVERY)
         yield PostgresDatabase(conn, config, login.profile)
     except psycopg.Error as exc:
         raise _refused(login.profile, exc) from None
@@ -260,7 +280,7 @@ class PostgresDatabase:
             scale = self._config.number_scale
             columns = [_column(d, scale, warnings) for d in cur.description or ()]
             yield arrow.columns_batch(columns, sql, POSTGRES)
-            while fetched := cur.fetchmany(size):
+            while fetched := _fetched(cur, size):
                 yield arrow.batch_of(fetched, columns)
         # closing it early leaves the block too: psycopg closes the cursor and rolls back
 
@@ -437,10 +457,7 @@ def _column(d: Any, scale: int, warnings: list[Issue]) -> arrow.ResultColumn:
         if d.precision is None:
             warnings.append(arrow.unconstrained(d.name, scale))
             return arrow.ResultColumn(d.name, pa.decimal128(38, scale))
-        declared = d.scale or 0
-        if d.precision > 38:
-            return arrow.ResultColumn(d.name, pa.decimal256(d.precision, declared))
-        return arrow.ResultColumn(d.name, pa.decimal128(d.precision, declared))
+        return arrow.ResultColumn(d.name, arrow.decimal_type(d.precision, d.scale or 0))
     return arrow.ResultColumn(d.name, _arrow_types().get(d.type_code, pa.large_string()))
 
 
@@ -456,6 +473,37 @@ def _as_text(cur: Any) -> None:
         for oid in (info.oid, info.array_oid):
             if oid and oid not in own:
                 cur.adapters.register_loader(oid, TextLoader)
+
+
+def _fetched(cur: Any, size: int) -> list[tuple[Any, ...]]:
+    """The next rows of the server cursor `cur`, `size` at most."""
+    try:
+        return list(cur.fetchmany(size))
+    except _driver().DataError as exc:
+        if exc.sqlstate is not None:  # the server's own word on a value
+            raise
+        raise arrow.no_such_moment(_unread(cur)) from None
+
+
+def _unread(cur: Any) -> list[str]:
+    """The columns of the rows that `cur` fetched last that hold a value psycopg can't read. Its
+    error names none, so each value is read once more by itself."""
+    from psycopg.adapt import Transformer
+
+    rows, types = cur.pgresult, Transformer(cur)
+
+    def fails(column: int) -> bool:
+        loader = types.get_loader(rows.ftype(column), rows.fformat(column))
+        values = (rows.get_value(row, column) for row in range(rows.ntuples))
+        try:
+            for value in values:
+                if value is not None:
+                    loader.load(value)
+        except _driver().DataError:
+            return True
+        return False
+
+    return [d.name for column, d in enumerate(cur.description or ()) if fails(column)]
 
 
 def _ended(text: str) -> str:

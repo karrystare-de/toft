@@ -83,7 +83,8 @@ def test_a_postgres_probe_says_what_the_login_may_do(s, shop, postgres):
     (login,) = postgres.logins
     assert (login["host"], login["port"], login["dbname"]) == ("db2", 5432, "shop")
     assert "default_transaction_read_only=on" in login["options"]  # nothing here writes
-    assert postgres.connections[0].queries[0][0] == "SELECT 1"
+    asked = [sql for sql, _ in postgres.connections[0].queries if not sql.startswith("SET ")]
+    assert asked[0] == "SELECT 1"
     assert all(c.closed for c in postgres.connections)
 
 

@@ -272,7 +272,7 @@ def test_an_oracle_error_of_the_rows_has_no_place(s, erp, oracle):
     """The driver gives the rows it read where it has no place: 8 of them are no letter."""
     sql = "SELECT regin FROM orders"
     oracle.fail[sql] = OracleDatabaseError(OracleFault(f"ORA-01722: {SAID}", 8))
-    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "DB_FAILED")
+    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "SQL_ERROR")
     assert e.at is None and e.message.startswith("the database of profile 'erp'")
 
 

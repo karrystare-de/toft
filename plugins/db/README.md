@@ -167,7 +167,9 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   | `ARGUMENTS_DO_NOT_FIT` | the function takes another number of values | ORA-00909 |
 
   Two statements in one text are `SQL_NOT_READ` too (ORA-00933, ORA-03405 from Oracle 23, 42601):
-  nothing of the text runs. Any other code is `DB_FAILED` with the code to look up.
+  nothing of the text runs. A value in a row that the query can't work with is `SQL_ERROR`, in words: a
+  division by zero, a text that is no number, no date in the format it is read with, or not of the type it
+  is cast to. Any other code is `DB_FAILED` with the code to look up.
 
   Python's SQLite gives no place, so toft asks SQLite which place of the word it means. When no
   place is surely the one, as for a name that is wrong inside a view, the word is said and no line.
@@ -177,7 +179,11 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   bytes; PostgreSQL's other types (json, uuid, arrays) are read as their text. A number
   with no declared scale is read at `number_scale` places (`UNCONSTRAINED_NUMBER`); a
   value that does not fit fails (`VALUE_DOES_NOT_FIT`), naming the column, never the
-  value. SQLite types each column by what it holds (a mix is read as text,
+  value. So does a date that Python has not *(2026-12-30, ticket 99)*: `infinity`, which many tables have in a
+  `valid_to`, 24:00, or a day before the year 1 or after 9999. Read those as text (`valid_to::text`,
+  `TO_CHAR(valid_to, 'SYYYY-MM-DD')`) or as no value (`NULLIF(valid_to, 'infinity')`). Oracle's
+  `TIMESTAMP(9)` is read to the sixth digit after the second (`FRACTION_DROPPED`), and its `JSON`, `XMLTYPE`,
+  `VECTOR` and `INTERVAL` have to be cast (`COLUMN_TYPE_UNSUPPORTED` says with what). SQLite types each column by what it holds (a mix is read as text,
   `SQLITE_MIXED_TYPES`, and so are fractions beside a whole number past 2^53, which a float would
   round), so it reads the query twice: for `fetch-one`, `fetch-all
   --max-rows N` and `fetch-many --size N`, only the rows the call reads first (1, N + 1,
@@ -188,6 +194,10 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   that is a whole number past 64 bits is refused too, as SQLite has none so large.
   Each database fetches no more rows at a time than the call reads first, so `fetch-one`
   fetches one row.
+- **A query that you stop** ends on the server too, with Ctrl-C, `toft runs cancel` or a closed window.
+  Oracle sees at once that its caller is gone. PostgreSQL is asked to look every 2 seconds
+  (`client_connection_check_interval`); a server older than version 14, or one on Windows, can't, and goes
+  on with the query until it has a row to send. `toft runs cancel` from another terminal ends it there.
 - **Download files.** `toft db download erp --sql "SELECT * FROM sales.orders" --to-scope
   exports --to-name "orders_{date}.parquet"` writes the rows as Parquet (`--format csv`
   for CSV, with options as JSON: `--csv '{"delimiter": ";", "encoding": "cp1252"}'`;

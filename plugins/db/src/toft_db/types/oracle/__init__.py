@@ -113,7 +113,22 @@ _CODES: dict[str, tuple[Refusal, str]] = {
     "ORA-41900": (Refusal.PERMISSION, "the login lacks the READ privilege on an object"),
     "ORA-14551": (Refusal.READ_ONLY, "a function it called tried to change data in a query"),
     "ORA-14552": (Refusal.READ_ONLY, "a function it called tried DDL or a commit in a query"),
-}
+    "ORA-00028": (Refusal.NETWORK, "the server ended the connection"),  # an administrator did
+    "ORA-03113": (Refusal.NETWORK, "the server ended the connection"),
+    "ORA-01034": (Refusal.NETWORK, "the database is not started"),
+    "ORA-00020": (Refusal.NETWORK, "the server has no connection left to give"),
+    "ORA-12516": (Refusal.NETWORK, "the server has no connection left to give"),
+    "ORA-01476": (Refusal.VALUE, "a division by zero"),
+    "ORA-01722": (Refusal.VALUE, "a text that is no number"),
+    "ORA-06502": (Refusal.VALUE, "a value that its variable can't hold"),
+    "ORA-01426": (Refusal.VALUE, "a number too large"),
+    "ORA-01427": (Refusal.VALUE, "a subquery in the place of one value gave several rows"),
+    **dict.fromkeys(
+        ("ORA-01830", "ORA-01839", "ORA-01840", "ORA-01841", "ORA-01843", "ORA-01847",
+         "ORA-01858", "ORA-01861"),
+        (Refusal.VALUE, "a text that is no date in the format it is read with"),
+    ),
+}  # fmt: skip
 # what is wrong with a caller's SQL, by the code Oracle's parser gives
 _FAULTS: dict[str, Fault] = {
     "ORA-00904": NO_COLUMN,  # a function's name too
@@ -148,6 +163,14 @@ _PARSER = re.compile(r"ORA-009\d\d")  # the parser's own codes: only its offset 
 # Oracle describes CAST(x AS NUMBER) and FLOAT with scale -127, and an expression such as
 # SUM(x) with no precision or scale at all: both have no declared scale
 _NO_SCALE = -127
+_SECONDS_DIGITS = 6  # after the second, of a moment that the driver gives
+# what makes a text of a type that db does not read
+_CAST = "TO_CHAR(x), or CAST(x AS NUMBER)"
+_CASTS = {
+    "DB_TYPE_JSON": "JSON_SERIALIZE(x RETURNING CLOB)",
+    "DB_TYPE_XMLTYPE": "XMLSERIALIZE(CONTENT x AS CLOB)",
+    "DB_TYPE_VECTOR": "FROM_VECTOR(x RETURNING CLOB)",
+}
 # ALL_OBJECTS types `db.list` gives, and the DBMS_METADATA type of each (a package's or a
 # type's spec: GET_DDL('PACKAGE') would add the body, which only its owner may see)
 _TYPES = {
@@ -315,12 +338,20 @@ class OracleDatabase:
                 )
             except oracledb.Error as exc:
                 raise _refused_sql(self._profile, exc, sql) from None
+            except ValueError:  # a day of the first rows that Python has not (4712 BC)
+                raise arrow.no_such_moment(_moments(oracledb, cur)) from None
             if cur.description is None:  # it ran, and gave no rows: no query
                 raise read_only_sql("the SQL gave no rows: it is not a query")
             scale = self._config.number_scale
             columns = [_column(oracledb, d, scale, warnings) for d in cur.description]
             yield arrow.columns_batch(columns, sql, ORACLE)
-            while fetched := cur.fetchmany(size):
+            while True:
+                try:
+                    fetched = cur.fetchmany(size)
+                except ValueError:
+                    raise arrow.no_such_moment(_moments(oracledb, cur)) from None
+                if not fetched:
+                    break
                 yield arrow.batch_of(fetched, columns)
         finally:  # closing the cursor ends the query; the rollback, its transaction
             with contextlib.suppress(oracledb.Error):
@@ -353,27 +384,30 @@ def _column(oracledb: Any, d: Any, scale: int, warnings: list[Issue]) -> arrow.R
             warnings.append(arrow.unconstrained(name, scale))
             return arrow.ResultColumn(name, pa.decimal128(38, scale))
         precision = precision or 38
-        if declared < 0:  # NUMBER(p,-s): whole numbers, rounded to 10^s
-            return arrow.ResultColumn(name, pa.decimal128(min(38, precision - declared), 0))
         if declared == 0 and precision <= 18:
             return arrow.ResultColumn(name, pa.int64(), arrow.as_int)
-        return arrow.ResultColumn(name, pa.decimal128(precision, declared))
+        return arrow.ResultColumn(name, arrow.decimal_type(precision, declared))
     simple = {
         oracledb.DB_TYPE_BINARY_DOUBLE: pa.float64(),
         oracledb.DB_TYPE_BINARY_FLOAT: pa.float32(),
         oracledb.DB_TYPE_DATE: pa.timestamp("s"),
         oracledb.DB_TYPE_BOOLEAN: pa.bool_(),
         oracledb.DB_TYPE_ROWID: pa.large_string(),
+        oracledb.DB_TYPE_UROWID: pa.large_string(),  # of an index-organized table
     }
     if kind in simple:
         return arrow.ResultColumn(name, simple[kind])
-    if kind in (oracledb.DB_TYPE_TIMESTAMP, oracledb.DB_TYPE_TIMESTAMP_LTZ):
+    zoned = kind is oracledb.DB_TYPE_TIMESTAMP_TZ
+    if zoned or kind in (oracledb.DB_TYPE_TIMESTAMP, oracledb.DB_TYPE_TIMESTAMP_LTZ):
+        if zoned:  # the driver gives it without its offset
+            warnings.append(_offset_dropped(name))
+        if (declared or 0) > _SECONDS_DIGITS:
+            warnings.append(_fraction_dropped(name))
         return arrow.ResultColumn(name, pa.timestamp(_unit(declared)))
-    if kind is oracledb.DB_TYPE_TIMESTAMP_TZ:  # the driver gives it without its offset
-        warnings.append(_offset_dropped(name))
-        return arrow.ResultColumn(name, pa.timestamp(_unit(declared)))
+    # with `fetch_lobs` off, a CLOB and an NCLOB come as the two long ones
     texts = (oracledb.DB_TYPE_VARCHAR, oracledb.DB_TYPE_NVARCHAR, oracledb.DB_TYPE_CHAR,
-             oracledb.DB_TYPE_NCHAR, oracledb.DB_TYPE_LONG)  # fmt: skip
+             oracledb.DB_TYPE_NCHAR, oracledb.DB_TYPE_LONG,
+             oracledb.DB_TYPE_LONG_NVARCHAR)  # fmt: skip
     if kind in texts:
         return arrow.ResultColumn(name, pa.large_string())
     if kind in (oracledb.DB_TYPE_CLOB, oracledb.DB_TYPE_NCLOB):
@@ -382,22 +416,39 @@ def _column(oracledb: Any, d: Any, scale: int, warnings: list[Issue]) -> arrow.R
         return arrow.ResultColumn(name, pa.large_binary())
     if kind is oracledb.DB_TYPE_BLOB:
         return arrow.ResultColumn(name, pa.large_binary(), arrow.read_lob)
+    called = getattr(kind, "name", "a type")
     raise HandlerError(
         ErrorCategory.UNSUPPORTED,
         "COLUMN_TYPE_UNSUPPORTED",
-        f"column {name!r} is {getattr(kind, 'name', 'a type')}, which db does not read",
-        "Cast it in the query to text or a number (TO_CHAR(x), CAST(x AS NUMBER)), or leave "
-        "it out.",
+        f"column {name!r} is {called}, which db does not read",
+        f"Cast it in the query ({_CASTS.get(called, _CAST)}), or leave it out.",
     )
 
 
+def _moments(oracledb: Any, cur: Any) -> list[str]:
+    """The columns of `cur`'s query that hold dates or times: the driver says that a year is out of
+    range, and not where."""
+    kinds = (oracledb.DB_TYPE_DATE, oracledb.DB_TYPE_TIMESTAMP, oracledb.DB_TYPE_TIMESTAMP_LTZ,
+             oracledb.DB_TYPE_TIMESTAMP_TZ)  # fmt: skip
+    return [d[0] for d in cur.description or () if d[1] in kinds]
+
+
 def _unit(digits: int | None) -> str:
-    """The timestamp unit that keeps `digits` fractional digits of a second."""
+    """The timestamp unit that keeps `digits` fractional digits of a second, or the six of them that
+    the driver gives. One of nanoseconds would hold no more, and no day after 2262."""
     if digits is None:
         return "us"
     if digits == 0:
         return "s"
-    return "ms" if digits <= 3 else "us" if digits <= 6 else "ns"
+    return "ms" if digits <= 3 else "us"
+
+
+def _fraction_dropped(name: str) -> Issue:
+    return Issue(
+        "FRACTION_DROPPED",
+        f"{name}: a TIMESTAMP of more than 6 digits after the second is read to the sixth",
+        f"Select TO_CHAR({name}, 'YYYY-MM-DD HH24:MI:SS.FF9') to read them all, as text.",
+    )
 
 
 def _offset_dropped(name: str) -> Issue:

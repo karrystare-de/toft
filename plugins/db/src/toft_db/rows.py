@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 
 Convert = Callable[[Any], Any]
 
+_IN_A_LAKE, _MOST_DIGITS = 38, 76  # of a decimal: in a lake table, and in Arrow
+
 
 @dataclass(frozen=True)
 class ResultColumn:
@@ -96,6 +98,21 @@ def as_int(value: Any) -> int:
     return int(value)
 
 
+def decimal_type(precision: int, scale: int) -> pa.DataType:
+    """The Arrow decimal for a number declared with `precision` digits, `scale` of them after the
+    point. A database has two kinds that Arrow writes nowhere: a scale below 0 (whole hundreds) and
+    one above the precision (0.00012 as (3, 5)). A number of up to 38 digits is no wider here where
+    it can be helped, as a lake table takes no more; Arrow itself takes 76."""
+    import pyarrow as pa
+
+    if scale < 0:
+        whole = precision - scale
+        precision, scale = whole if precision > _IN_A_LAKE else min(_IN_A_LAKE, whole), 0
+    precision, scale = min(_MOST_DIGITS, max(precision, scale)), min(_MOST_DIGITS, scale)
+    wide = precision > _IN_A_LAKE
+    return pa.decimal256(precision, scale) if wide else pa.decimal128(precision, scale)
+
+
 def unconstrained(column: str, scale: int) -> Issue:
     """UNCONSTRAINED_NUMBER: a number column with no declared scale, read at `scale` places."""
     return Issue(
@@ -107,11 +124,28 @@ def unconstrained(column: str, scale: int) -> Issue:
     )
 
 
+def no_such_moment(names: Sequence[str]) -> HandlerError:
+    """VALUE_DOES_NOT_FIT for a date or a time that Python has not, in one of the columns `names`,
+    or somewhere when nobody can say where. A driver gives up on all rows of that fetch."""
+    said = " or ".join(repr(name) for name in names)
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "VALUE_DOES_NOT_FIT",
+        f"{f'column {said}' if said else 'a column'} holds a date or a time that can't be read: "
+        "one from before the year 1 or after 9999, 24:00 or infinity",
+        "Cast the column in the query to text (valid_to::text on PostgreSQL, TO_CHAR(valid_to, "
+        "'SYYYY-MM-DD') on Oracle), or turn such a value into none: NULLIF(valid_to, 'infinity').",
+    )
+
+
 def _does_not_fit(column: ResultColumn) -> HandlerError:
+    import pyarrow as pa
+
+    nan = " NaN is no decimal: x::float8 reads it." if pa.types.is_decimal(column.type) else ""
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "VALUE_DOES_NOT_FIT",
         f"column {column.name!r} holds a value that does not fit {column.type}",
         "Cast the column in the query to a type that holds it (a wider decimal, or text), or "
-        "raise number_scale for this call when it is a decimal with more places.",
+        f"raise number_scale for this call when it is a decimal with more places.{nan}",
     )

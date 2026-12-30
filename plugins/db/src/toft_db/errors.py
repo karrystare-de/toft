@@ -44,6 +44,7 @@ class Refusal(StrEnum):
     TIMEOUT = "timeout"  # a call took longer than its timeout, or was cancelled
     READ_ONLY = "read only"  # the caller's SQL tried to write where the session refuses it
     CHANGED = "changed"  # a table's definition changed as the read-only transaction began
+    VALUE = "value"  # a value in a row that the caller's SQL can't work with
     OTHER = "other"
 
 
@@ -128,6 +129,14 @@ def refused(kind: Refusal, profile: str, code: str | None, why: str) -> HandlerE
             f"the database of profile {profile!r} could not read a table: {said}",
             "A table the query reads was created or altered moments ago, and a read-only "
             "transaction reads none changed since it began: run it again in a few seconds.",
+        )
+    if kind is Refusal.VALUE:  # as SQL over lakes says it
+        return HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "SQL_ERROR",
+            f"the database of profile {profile!r} stopped the query at a value: {said}",
+            "Narrow the query to the rows that fail, then leave them out (WHERE) or turn the "
+            "value into none first: a / NULLIF(b, 0).",
         )
     return HandlerError(
         ErrorCategory.EXTERNAL,
