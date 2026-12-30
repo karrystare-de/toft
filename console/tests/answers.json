@@ -6580,6 +6580,7 @@
       "writes": {
         "01K00000000000000000000084/customers": {
           "run_id": "01K00000000000000000000100",
+          "came": 63,
           "operation": "dataset.write",
           "status": "failed",
           "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -6594,6 +6595,7 @@
         },
         "01K00000000000000000000084/orders": {
           "run_id": "01K00000000000000000000099",
+          "came": 58,
           "operation": "dataset.write",
           "status": "success",
           "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -6608,6 +6610,7 @@
         },
         "01K00000000000000000000084/odd": {
           "run_id": "01K00000000000000000000094",
+          "came": 36,
           "operation": "dataset.write",
           "status": "success",
           "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -6622,6 +6625,7 @@
         },
         "01K00000000000000000000084/loose": {
           "run_id": "01K00000000000000000000092",
+          "came": 30,
           "operation": "dataset.write",
           "status": "success",
           "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -6636,6 +6640,7 @@
         },
         "01K00000000000000000000084/checked": {
           "run_id": "01K00000000000000000000090",
+          "came": 24,
           "operation": "dataset.write",
           "status": "success",
           "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -6650,6 +6655,7 @@
         },
         "01K00000000000000000000084/returns": {
           "run_id": "01K00000000000000000000088",
+          "came": 18,
           "operation": "dataset.write",
           "status": "success",
           "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -6667,6 +6673,7 @@
       "checks": {
         "01K00000000000000000000106@0.0000000000000001": {
           "run_id": "01K00000000000000000000108",
+          "came": 75,
           "operation": "dataset.check",
           "status": "success",
           "started_at": "2026-12-22T14:00:00.000+00:00",
