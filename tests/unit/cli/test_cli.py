@@ -637,6 +637,30 @@ def test_a_stop_after_the_answer_adds_no_second_one(
     assert err.strip() == ("interrupted" if sent is signal.SIGINT else "terminated")
 
 
+def test_a_second_ctrl_c_as_the_session_closes_takes_nothing_away_of_what_the_first_said(
+    acme, run, pressed_as_it_ends, pressed_as_it_closes
+):
+    """It said "Nothing ran: run the command again", of an append whose rows may be in."""
+    from .conftest import Say
+
+    def stop(self, request):
+        raise KeyboardInterrupt
+
+    words = ("demo", "say", "hi", "--color", "red", "--json")
+    pressed = pressed_as_it_closes(signal.SIGINT)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Say, "on_handle", stop)
+        code, out, _ = run(*words)
+    data = json.loads(out)
+    assert pressed and code == 130 and data["run_id"]
+    assert data["errors"][0]["code"] == "INTERRUPTED" and "cancelled" in data["errors"][0]["hint"]
+    pressed.clear()
+    with pressed_as_it_ends():  # too late for the call
+        code, out, _ = run(*words)
+    assert pressed and code == 130
+    assert (json.loads(out)["status"], json.loads(out)["errors"]) == ("success", [])
+
+
 def test_sigterm_while_a_call_runs_closes_the_session_and_exits_143(acme, run, interrupted):
     from .conftest import Say
 
