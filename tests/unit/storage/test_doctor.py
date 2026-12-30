@@ -15,7 +15,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
-from toft.storage import temp_problems, temp_sweep
+from toft.storage import scopes, temp_problems, temp_sweep
 from toft.testing import folder_link
 
 from .conftest import err, ok
@@ -200,6 +200,27 @@ def test_a_lake_whose_lake_toml_is_missing_or_out_of_step_is_drift(d, files):
     for name in ("broken", "edited", "gone"):  # the fix it gives fixes it
         ok(d.dispatch("storage.mark", scope=name, alias=name))
     os.rename(files / "elsewhere", files / "moved")
+    assert not doctor(d).warnings
+
+
+def test_a_mark_that_is_stopped_leaves_lake_toml_as_the_lakes_scope(d, files, monkeypatch):
+    """Ctrl-C comes once the file says the new alias, and before the row that says it is there to
+    stay."""
+    ok(d.dispatch("storage.create", scope="erp", kind="lake"))
+    before, real = (files / "erp/lake.toml").read_bytes(), scopes.write_lake_toml
+    calls = []
+
+    def pressed(tenant, row) -> None:
+        real(tenant, row)
+        calls.append(row.alias)
+        if len(calls) == 1:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(scopes, "write_lake_toml", pressed)
+    with pytest.raises(KeyboardInterrupt):
+        d.dispatch("storage.mark", scope="erp", alias="sales")
+    assert calls[0] == "sales" and (files / "erp/lake.toml").read_bytes() == before
+    assert ok(d.dispatch("storage.show", scope="erp"))["alias"] == "erp"
     assert not doctor(d).warnings
 
 

@@ -21,6 +21,7 @@ from toft.contracts import Issue
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
+from toft.core.interrupts import unbroken
 from toft.core.names import free_names, validate_scope_name
 from toft.core.paths import (
     LAKE_TOML,
@@ -975,25 +976,33 @@ def mark(
     too, with a warning: its folder isn't made again, as that would hide where it went."""
     validate_text(changes.get("purpose"), "purpose")
     warnings: tuple[Issue, ...] = ()
-    with cat.transaction():
-        row = find_scope(cat, validate_scope_name(name))
-        refuse_temp(row, "marking")
-        refuse_sealed(row, "marking it")
-        if "alias" in changes:
-            if not row.is_lake:
-                raise HandlerError(
-                    ErrorCategory.INVALID_INPUT,
-                    "NOT_A_LAKE",
-                    f"{name} is a {row.kind}; only a lake has an alias",
-                    "Drop --alias.",
-                )
-            validate_alias(cat, changes["alias"], name)
-        cat.changed(name, changes)
-        row = find_scope(cat, name)
-        if row.is_lake and checked_folder(tenant, name).is_dir():
-            write_lake_toml(tenant, row)
-        elif row.is_lake:
-            warnings = (Issue.from_error(folder_missing(name)),)
+    wrote = False
+    try:
+        with cat.transaction():
+            row = find_scope(cat, validate_scope_name(name))
+            refuse_temp(row, "marking")
+            refuse_sealed(row, "marking it")
+            if "alias" in changes:
+                if not row.is_lake:
+                    raise HandlerError(
+                        ErrorCategory.INVALID_INPUT,
+                        "NOT_A_LAKE",
+                        f"{name} is a {row.kind}; only a lake has an alias",
+                        "Drop --alias.",
+                    )
+                validate_alias(cat, changes["alias"], name)
+            cat.changed(name, changes)
+            row = find_scope(cat, name)
+            if row.is_lake and checked_folder(tenant, name).is_dir():
+                wrote = True
+                write_lake_toml(tenant, row)
+            elif row.is_lake:
+                warnings = (Issue.from_error(folder_missing(name)),)
+    except BaseException:
+        if wrote:  # a Ctrl-C came before the row was there to stay: the file says that one again
+            with contextlib.suppress(HandlerError, OSError):  # else the doctor names it
+                unbroken(write_lake_toml)(tenant, find_scope(cat, name))
+        raise
     return describe(tenant, row), warnings
 
 
