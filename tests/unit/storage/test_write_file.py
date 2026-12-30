@@ -17,6 +17,7 @@ import pytest
 import toft
 from toft.core.names import WINDOWS_NAME_RULE
 from toft.core.paths import LONG_PATHS_HINT
+from toft.core.scoped_paths import ScopedPath
 from toft.testing import act_as_looked_up, held_open, on_each_move
 
 from .conftest import as_, err, ok
@@ -80,6 +81,42 @@ def test_a_free_name_keeps_the_extensions_and_never_starts_with_a_dash(d, work, 
     else:
         names = e.hint.rpartition("free name: ")[2].rstrip(".").split(", ")
         assert names[0] == free and not any(n.startswith("-") for n in names)
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_read_only_file_is_called_so_and_not_open_in_a_program(d, work, dry_run):
+    """Windows says "access denied" of both; on POSIX a rename asks the folder alone."""
+    old = work / "a.csv"
+    old.write_bytes(b"mine")
+    old.chmod(0o400)
+    try:
+        assert ok(write(d, path="a.csv", if_exists="skip"))["action"] == "skipped"
+        res = write(d, path="a.csv", if_exists="overwrite", dry_run=dry_run)
+        if sys.platform != "win32":
+            assert ok(res)["action"] == ("would_overwrite" if dry_run else "overwritten")
+            return
+        e = err(res, "FILE_READ_ONLY")
+        assert "a.csv" in e.message and "read-only" in e.message and "open" not in e.message
+        assert f'attrib -r "{old}"' in e.hint and "a-2.csv" in e.hint
+        assert old.read_bytes() == b"mine" and not os.access(old, os.W_OK)
+    finally:
+        old.chmod(0o600)
+
+
+def test_a_file_that_goes_as_it_is_looked_at_is_written_anew(d, work, monkeypatch):
+    """Another program deletes it a moment after toft saw it."""
+    (work / "a.csv").write_bytes(b"old")
+    real = ScopedPath.exists
+
+    def exists(path: ScopedPath) -> bool:
+        there = real(path)
+        if path.name == "a.csv":
+            (work / "a.csv").unlink(missing_ok=True)
+        return there
+
+    monkeypatch.setattr(ScopedPath, "exists", exists)
+    assert ok(write(d, path="a.csv", if_exists="overwrite"))["action"] == "written"
+    assert (work / "a.csv").read_bytes() == b"hello"
 
 
 def test_if_exists_fail_overwrite_and_skip(d, work):

@@ -820,6 +820,16 @@ class Value:
         return self.held or self.type
 
 
+def wide_type(number: object) -> str | None:
+    """The type to read `number` as when it is a whole one that a BIGINT can't hold: DuckDB makes it
+    a HUGEINT, which a file has not. A decimal of its own digits, so that a column made with it
+    stays what DuckDB's rules for two decimals ever made it. None for any other number, and for one
+    of more than 38 digits, which stays a HUGEINT or a DOUBLE (an old rule may have it)."""
+    if type(number) is not int or -(2**63) <= number < 2**63 or abs(number) >= 10**DECIMAL_DIGITS:
+        return None
+    return f"DECIMAL({len(str(abs(number)))},0)"
+
+
 def number_value(sql: str, number: int | float) -> Value:
     """A finite number that a person wrote out, whose SQL is `sql`, as DuckDB reads it."""
     if isinstance(number, float):
@@ -830,7 +840,8 @@ def number_value(sql: str, number: int | float) -> Value:
     digits, bits = len(str(abs(number))), number.bit_length()
     if bits >= 128:
         return Value(sql, "DOUBLE", given=True)
-    type_ = "INTEGER" if bits < 32 else "BIGINT" if bits < 64 else "HUGEINT"
+    fits = -(2**63) <= number < 2**63  # one more below 0 than above
+    type_ = "INTEGER" if bits < 32 else "BIGINT" if fits else "HUGEINT"
     held = f"DECIMAL({digits},0)" if digits <= DECIMAL_DIGITS else ""
     return Value(sql, type_, held, given=True)
 

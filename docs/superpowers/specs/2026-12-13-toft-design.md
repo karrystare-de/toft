@@ -1727,8 +1727,9 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   - It stops no read. A catalog that is locked is read as it is after a second, a level that is only
     read is left alone, and so is a note that toft can't read.
   - A whole scope's artifact follows when the next session opens or closes (`registration.caught_up`),
-    also where the rows were committed and the note was there yet: a scanner may hold the note, and
-    toft be ended as it waits for that.
+    also where the rows were committed: the note stays until the call itself asked the artifact to
+    follow *(2026-12-30, ticket 99: it went at the commit, so a Ctrl-C or a kill between the two
+    left the old name or status for good)*.
     What `dataset` does after storage's own part, in a drop or a restore of a table, its doctor
     finds, as before.
   - *Why a note and no table of the catalog (call):* a table needs a commit of its own before the
@@ -1765,6 +1766,13 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   (`NOT_STAGED` for any other path). Large files are never held in memory.
 - `if_exists` is `fail` (`FILE_EXISTS`, listing the files), `overwrite` or `skip`. A link that
   leads nowhere is in the way whatever it says, as a folder is (`FILE_EXISTS`).
+- **A file marked read-only is not replaced on Windows**, by no write and no `copy_in`:
+  `FILE_READ_ONLY`, before anything is made for it *(2026-12-30, ticket 99)*. The mark is all that a
+  person has there to say so, and what is replaced goes to no trash. A call that would replace many
+  names them in one refusal (the first ten), with one command that takes the mark from them all, and
+  writes nothing. What toft marks itself is replaced: a project's context package. *Rejected:* a
+  copy that replaces them, as an earlier change of this ticket had it, since a write beside it
+  refuses the same file.
 - **A file that came since the test is never replaced under `fail` or `skip`** *(ticket 36)*:
   it stays, and the write is `FILE_EXISTS`. The move itself refuses it
   (`ScopedPath.create_from`, or `open("xb")` for bytes), so no gap is left: Windows' rename
@@ -1808,13 +1816,14 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   again (`copying.merge`); the tests end toft in each wait (`test_ended_in_a_wait.py`). Whether a
   file was replaced is told by the staged one, which goes in the same step: so Ctrl-C, or an error,
   between any two steps puts back just what was. That rename is Windows' own of POSIX's kind where
-  `os.replace` is refused (`scoped_paths.rename_over`): it goes over a read-only file, and over one
-  that is open and may be deleted *(2026-12-30, ticket 99)*. Nor is an installed package that lost a
-  file: `PACKAGE_DAMAGED` (`core.packages.damaged`). Nor is an error in a kernel, a console or a job
-  that was open over an update of toft, as its old code met new code: `TOFT_UPDATED` says to start it
-  again *(2026-12-30, ticket 99)*. toft knows it by a file of its loaded code that changed since the
-  process began (`dispatch.loaded`). No folder made for it stays: `_mkdirs` undoes what it made when
-  one fails. Core can't tell whether long paths are on, so a dry run says `would_write`.
+  `os.replace` is refused (`scoped_paths.rename_over`): it goes over a read-only file, which only a
+  copy of toft's own is by then, and over one that is open and may be deleted *(2026-12-30, ticket
+  99)*. Nor is an installed package that lost a file: `PACKAGE_DAMAGED` (`core.packages.damaged`).
+  Nor is an error in a kernel, a console or a job that was open over an update of toft, as its old
+  code met new code: `TOFT_UPDATED` says to start it again *(2026-12-30, ticket 99)*. toft knows it
+  by a file of its loaded code that changed since the process began (`dispatch.loaded`). No folder
+  made for it stays: `_mkdirs` undoes what it made when one fails. Core can't tell whether long
+  paths are on, so a dry run says `would_write`.
 - Its report has `path`, `scope`, `rel_path`, `size`, `sha256` and `action` (`written`,
   `overwritten` or `skipped`). A skipped file reports what is on disk.
 - `dry_run=True` (Task 24a) runs the gate, the level check and `if_exists`, and the source
@@ -5543,6 +5552,13 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
   views, after which DuckDB hands on no filter at all (`id = 5`: 133 ms, not 27); to read texts as
   dictionaries (five times slower for texts that differ); to look into each file first (it takes
   time for every query, and Arrow's fault is in a few).
+- **What the log leaves out is no answer** *(2026-12-30, ticket 99)*. Where the log lacks a column's
+  smallest or largest value for a file, deltalake tells Arrow that it is null, and Arrow passes over
+  the file under any filter on the column: a moment after 9999-12-31 took every good row of its file
+  with it, with `success`; and so it was with `paid = true` where another tool says of a flag only
+  how many are null, and with a column that an earlier setting of the table kept out of the log. Such a table goes to Arrow without the log's values, as
+  one with a column of floats does; Arrow then takes what each file says itself. The look costs
+  0.6 ms for 1,000 files, and 50 ms of 2 s for 10 files of 1,000 columns.
 - **A failed scan blames a table only when a row of it can't be read.** The rows are read once
   more to see. Who puts an older copy over a whole table loses what came since.
 - **The statement test runs where the read runs,** on that connection
@@ -5684,7 +5700,10 @@ The expression language and the rule engine in `toft.core`.
   survives; from Python it is an `OperationError` whose `.result.report` holds it. The message
   counts value, key-only and group differences and the duplicate keys of each side, numbers
   only. Duplicate keys count as a difference; they are reported, then left out of the rest of
-  the comparison.
+  the comparison. *(2026-12-30, ticket 99)* So does a column that only one side has, unless
+  `exclude` names it: the message names those columns, ten a side at most, and `summary` has them
+  all (`only_left_columns`, `only_right_columns`). They were passed over without a word, and a
+  table whose column was renamed or lost was said to match.
 - **The report.** `left`, `left_version`, `right`, `right_version`, `matched`, `summary`
   (exact counts), `duplicate_keys` (`left`, `right`), `mismatches` (`key` as column to value,
   `column`, `left_value`, `right_value`; a key one side lacks has column `<row>`) and `groups`
@@ -5704,9 +5723,9 @@ The expression language and the rule engine in `toft.core`.
 - **`exclude`.** It skips a column's value comparison only. Excluding a key, group or measure
   column is accepted: a key still matches rows, and a group or measure column still builds the
   group sums (nothing refuses it, as a key such as a load id may be excluded by design in the
-  row hash). A name that is not a column of both tables is ignored, with an
-  `EXCLUDE_NOT_FOUND` warning that names it and suggests a close column; `summary` lists only
-  the columns it skipped.
+  row hash). A name that is a column of neither table is ignored *(of both, until 2026-12-30)*,
+  with an `EXCLUDE_NOT_FOUND` warning that names it and suggests a close column; `summary` lists
+  only the columns it skipped.
 - **A group only one side has** is reported whatever its sum (even an all-NULL one).
 - **A failed comparison** keeps no value, and its hint names `exclude`: a decimal too wide for
   `DECIMAL(38, s)` at the wider scale is `SQL_ERROR` with the error's type only, and a sum that
@@ -5930,7 +5949,12 @@ The dataset doctor and `inspect_tables` (ruling A8b: `toft doctor` stays cheap a
   `inspect_tables` keeps `lake`, `tables`, `opened`. `BAD_TABLE` has the message
   and the hint of a read of the table (`TABLE_UNREADABLE`, or `TABLE_NOT_FOUND` for a log with no
   version), never deltalake's (it can hold paths and values); each data file is looked for, and
-  none opened.
+  none opened. *(2026-12-30, ticket 99)* A table that has a day before 0001-01-01 or after
+  9999-12-31, or a moment after them or before the year 0, is `DAY_OUT_OF_RANGE`, with the column
+  and the write that mends it: one word in double quotes, which cmd.exe, PowerShell and bash take
+  alike, unless a name in it needs quotes of its own. toft reads such a table without the log's
+  smallest and largest values. deltalake can't take a day's, and says of a moment's that there is
+  none, as of one that another tool left out: so the doctor reads that column of those files.
 - **A narrowed run.** `lake=ALIAS` (`LAKE_NOT_FOUND` with did-you-mean otherwise) checks that
   lake's folder and keeps the catalog and artifact findings of its scope id; a finding of a
   lake that is gone shows only in a run of every lake.
@@ -6057,7 +6081,9 @@ Excel and XML came with Task 23b (below).
   `JSON_TYPE_WIDENED`. A pattern's columns are the keys of its first file with records; a later
   file with another key, or without one in any record, is `SCHEMA_MISMATCH` (A3); a file of no
   records adds nothing. `dotted` refuses a key `a.b` beside a nested `a: {b}`
-  (`JSON_KEY_COLLISION`); a column of lists or objects is JSON text without a warning;
+  (`JSON_KEY_COLLISION`); a column of lists or objects is JSON text without a warning, and a
+  fraction in it a number with the document's digits *(2026-12-30, ticket 99: it was a text, beside
+  whole numbers that were none)*;
   `struct` takes its columns from every sampled record.
 - **Report and history.** The report has `inputs` (`{path, bytes}` in the scope, or
   `{outside, bytes}`), `input_count`, `format` and the non-default `options`; `history_keys`
@@ -6348,6 +6374,17 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
       "Write it as a wider type (for a file, its `types` option), or replace the table with
       --mode overwrite.". The column is found by casting column by column. pyarrow's text,
       which holds the value, is never used.
+    - *(2026-12-30, ticket 99)* A day before 0001-01-01 or after 9999-12-31 is
+      `VALUE_DOES_NOT_FIT` too, wherever it stands in a column: "valid_to (date32[day]) has a day
+      after 9999-12-31, which a lake table can't give back; nothing was written to <table>".
+      deltalake writes such a day, and then can't read the statistics of the whole table. So is a
+      moment after that day or before the year 0: "...has a moment after 9999-12-31: a filter
+      could then pass over good rows beside it; ...". The log has it as `+10000-01-01 ...`, which
+      deltalake reads as no value, and Arrow passes over a file whose largest value is null. One
+      of the year 0 goes in, as every reader takes it: .NET's empty DateTime in a zone east of
+      Greenwich. The hint says what to do where the rows come from: SQL that puts the last one
+      there is in its place and leaves a null; for a pipeline the same in a `sql` step; for a
+      file the option `types`, which reads the column as text.
     - A null in a column the table requires is `NULL_IN_REQUIRED_COLUMN` (INVALID_INPUT),
       naming the column and how many rows have none. The count covers a whole Table, but
       only "at least" for a reader, which is read a batch at a time. Hint "Fill or drop the
@@ -7876,9 +7913,13 @@ recorded run.
     is the cast to write. Comparisons, `in`, `between`, `nullif`, `list_contains`, `contains` and the
     rules `accepted_values`, `range` and `relationship` compare the numbers as they are. So do
     they with the numbers inside lists, structs and maps. A HUGEINT, which DuckDB makes of a UBIGINT
-    and a BIGINT, would go to a file as a DOUBLE, so those two are a DECIMAL(20,0). The pieces are
-    in `toft.core.sql`, and the steps that make one column of two use the same. SQL that a person
-    wrote (a `sql` step or rule, `pl.sql`) stays DuckDB's own.
+    and a BIGINT, would go to a file as a DOUBLE, so those two are a DECIMAL(20,0). So would a whole
+    number past 64 bits, which an expression has written or a variable holds: it is read as a
+    decimal of its own digits *(2026-12-30, ticket 99)*, as `coalesce` always read it, so that a
+    pipeline goes on writing the table it made. One of 38 for each of them was tried: a DECIMAL(20,0)
+    column of before takes none. The pieces are in `toft.core.sql`, and the steps that make one
+    column of two use the same. SQL that a person wrote (a `sql` step or rule, `pl.sql`) stays
+    DuckDB's own.
   - **DuckDB says the type of each part** (`DESCRIBE SELECT`), and only where a digit may be lost
     is the SQL another than before: the rest keeps its text, its type and its speed. A save has no
     DuckDB, so it compiles the text without types. *Rejected:* working out in Python what type
@@ -8491,6 +8532,13 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
   - **A run in main is held to its plan as a job is** (`planned_in_main`, see "Planning a call").
     The run goes by the answers its plan heard: the document, the names and the lookups as they
     were then, whatever is saved, renamed or set meanwhile.
+    *(2026-12-30, ticket 99)* And the version of each lake table that several steps read, a
+    `slice` with `from_` too: the plan asks for the newest once (`dataset.newest`) and names it in
+    each of their calls (`sales.orders@7`), so a write meanwhile gives no run two halves that don't
+    fit. A step that names a version has that one. After a write of the run's own to the table a
+    step reads what it wrote, whose number no plan can know: when two such steps still read two
+    versions, the later one says so (`TWO_VERSIONS_READ`). One that is gone by the later step
+    (a vacuum) ends the run, and the hint says that a new run takes the newest there is then.
   - **What main can know refuses a real run before its first step:** a table or a lake that is
     not there (or the version of one, `sales.orders@99`), and rows too strict for their lake. So a
     step can't read a table that an earlier step of the same run makes, and takes that step's rows

@@ -22,8 +22,9 @@ One bad entry, table or lake is its own finding, and the doctor goes on with the
 that is no longer listed is in the trash while `storage.trash_list` holds its scope id. Its restore
 brings its tables back to what is kept of them, so nothing is wrong, and nothing of it is repaired:
 what a repair would change of it is one note, LAKE_IN_TRASH, until the trash is emptied.
-`deep=True` opens each table with deltalake in a runtime (BAD_TABLE); a runtime that can't
-start is INSPECT_SKIPPED for the lakes left, any other failure that lake's INSPECT_FAILED.
+`deep=True` opens each table with deltalake in a runtime (BAD_TABLE, or DAY_OUT_OF_RANGE for one
+with a day that no calendar has); a runtime that can't start is INSPECT_SKIPPED for the lakes
+left, any other failure that lake's INSPECT_FAILED.
 Every finding is a warning; the plain run lists what `repair=True` would do, and the repair
 says what it did.
 """

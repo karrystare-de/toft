@@ -453,7 +453,10 @@ class ReconcileParams(Params):
     )
     exclude: tuple[str, ...] = field(
         default=(),
-        metadata={"help": "Columns that differ by design (load times, audit columns): skipped."},
+        metadata={
+            "help": "Columns that differ by design, or that one table has alone (load times, audit "
+            "columns): skipped."
+        },
     )
     float_tolerance: float = field(
         default=1e-9,

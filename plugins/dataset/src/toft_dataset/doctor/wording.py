@@ -4,15 +4,20 @@ no driver)."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
+from typing import TYPE_CHECKING
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.shell import quoted
 from toft.dispatch import DoctorNote
 from toft.dispatch.fetch import LAKE_TABLE
 from toft_dataset import refs
 from toft_dataset.doctor.lakes import Finding, ReadLake, TrashedLake
+
+if TYPE_CHECKING:
+    from toft_dataset.types.delta.tables import FarDays
 
 DEEP = "toft dataset doctor --deep"
 
@@ -97,6 +102,23 @@ def bad_table(name: str, failed: HandlerError) -> Issue:
     whole = failed.category in (ErrorCategory.RESOURCE, ErrorCategory.PERMISSION)
     drop = "" if whole else f" With no backup, drop it to the trash: toft dataset drop {name}"
     return Issue("BAD_TABLE", failed.message, f"{failed.hint}{drop}")
+
+
+def far_days(name: str, columns: Sequence[FarDays], short: Callable[[str], str]) -> Issue:
+    """What `looked_into` found in table `name`, and the write that mends it. `short` writes a name
+    in SQL without quotes where it can, which cmd.exe has no way to write in a word."""
+    kinds = {"a day" if str(c.type).startswith("date") else "a moment" for c in columns}
+    where = " and ".join(f"{c.column} {' and '.join(c.sides)}" for c in columns)
+    kept = ", ".join(f"{c.kept(short(c.column))} as {short(c.column)}" for c in columns)
+    sql = f"select * replace ({kept}) from {'.'.join(map(short, name.split('.')))}"
+    return Issue(
+        "DAY_OUT_OF_RANGE",
+        f"{name} has {' and '.join(sorted(kinds))} outside the calendar: {where}",
+        "toft reads the table, but looks into each of its files. A program that reads it by "
+        "deltalake or Python may fail, or a filter there pass over good rows beside it. Put the "
+        "first or the last there is in its place: toft dataset fetch-all --sql "
+        f"{quoted(sql)} --to {name} --mode overwrite",
+    )
 
 
 def not_opened(count: int) -> DoctorNote:

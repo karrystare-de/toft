@@ -312,3 +312,30 @@ def test_each_decimal_has_its_digits_and_those_arrow_writes_with_an_exponent_are
     assert decimal_texts(column).to_pylist() == texts and not any("E" in text for text in texts)
     gaps = pa.array([None, *column.to_pylist(), None], column.type)
     assert decimal_texts(gaps).to_pylist() == [None, *texts, None]
+
+
+EACH_WIDTH = [
+    pa.decimal32(9, 8),
+    pa.decimal32(2, 9),  # none of its values has a digit in the first six places
+    pa.decimal64(18, 10),
+    pa.decimal64(18, 2),
+    pa.decimal128(38, 10),
+    pa.decimal256(71, 7),
+    pa.decimal256(76, 10),
+    pa.decimal256(76, 76),
+    pa.decimal256(5, -2),
+]
+
+
+@pytest.mark.parametrize("type_", EACH_WIDTH, ids=str)
+def test_decimals_of_each_width_have_their_digits(type_):
+    """Arrow compares and rounds those of 128 and 256 bits alone, and has no type of 77 digits."""
+    ones = [0, 1, -1, 99, *([-(10 ** (type_.scale - 6)), 10 ** (type_.scale - 6) - 1])]
+    held = [n for n in ones if isinstance(n, int) and abs(n) < 10**type_.precision]
+    with decimal.localcontext(prec=80):
+        given = [decimal.Decimal(n).scaleb(-type_.scale) for n in held]
+        column = pa.array([*given, None], type_)
+        assert decimal_texts(column).to_pylist() == [*(f"{one:f}" for one in given), None]
+        for one in given:
+            assert has_exponent(pa.array([one], type_)) is ("E" in str(one)), one
+    assert not has_exponent(pa.nulls(2, type_)) and not has_exponent(pa.nulls(0, type_))

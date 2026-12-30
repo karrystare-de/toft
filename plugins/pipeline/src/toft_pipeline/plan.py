@@ -2,8 +2,9 @@
 
 Main plans the run and then runs it (`Handler.planned_in_main`). Both go through `asked` and
 `ready`, which put the same questions: the plan asks them, and the run gets the answers its plan
-heard. So a run goes by the document, the variables and the lookups that were looked at, whatever
-is saved, renamed or set meanwhile. `plan_steps` then names the operation of each source and each
+heard. So a run goes by the document, the variables, the lookups and the version of each lake
+table that several steps read, as they were looked at, whatever is saved, renamed, set or written
+meanwhile. `plan_steps` then names the operation of each source and each
 write with every param it will have, and the run may make those calls and no other
 (NOT_GRANTED).
 
@@ -46,6 +47,7 @@ from toft_pipeline.dates import file_days, given_days, on_day, own_days, own_tex
 from toft_pipeline.document import PipelineDocument, Step
 from toft_pipeline.names import Names, expressions
 from toft_pipeline.ops import (
+    LAKE_READ,
     OPS,
     Ask,
     Call,
@@ -111,6 +113,7 @@ class Runnable:
     args: Any
     known: Mapping[str, Any] = field(default_factory=dict, repr=False)
     tables: tuple[str, ...] = ()  # the temporary tables its SQL reads, beside its inputs
+    version: int | None = None  # of the lake table it reads, when the run chose it (`_at_one`)
 
     @property
     def id(self) -> str:
@@ -121,6 +124,21 @@ class Runnable:
     def reads_lake(self) -> bool:
         """Whether it is a slice that cuts a lake table, not the rows of a step."""
         return self.op.lake_table(self.step.args) is not None
+
+    @property
+    def read_table(self) -> str | None:
+        """The lake table it reads, as the step names it; None when it reads none."""
+        if self.reads_lake:
+            return str(self.op.lake_table(self.step.args))
+        if self.op.kind is not OpKind.SOURCE or self.op.call is None:
+            return None
+        call = self.op.call(self.args)
+        return str(call.params["table"]) if call.operation == LAKE_READ else None
+
+    @property
+    def names_no_version(self) -> bool:
+        """Whether it reads a lake table, and leaves to the run which version."""
+        return self.read_table is not None and "@" not in self.read_table
 
     @property
     def variable(self) -> str | None:
@@ -147,6 +165,9 @@ class Runnable:
 
     def call(self, asked: Asked, rows: StepFile | None = None) -> Call:
         """What the step runs, for a source or a write (`child_call`)."""
+        known = self.known
+        if self.version is not None:
+            known = {**known, "table": f"{self.read_table}@{self.version}"}
         return child_call(
             self.id,
             self.op,
@@ -154,7 +175,7 @@ class Runnable:
             rows=rows,
             cap=asked.cap,
             allow=asked.allow,
-            known=self.known,
+            known=known,
         )
 
     def rows(
@@ -566,7 +587,7 @@ def ready(run: Asked, ask: Ask) -> Ready:
     """The steps and the lookups of a document that this toft can run (see the module)."""
     document = run.document
     steps = tuple(_runnable(step, document.names) for step in document.order())
-    steps = tuple(_resolved(step, run, ask) for step in steps)
+    steps = _at_one(tuple(_resolved(step, run, ask) for step in steps), run, ask)
     lookups: dict[str, Any] = {}
     for step in steps:
         for _, text in expressions(step.op, step.step.args):
@@ -608,6 +629,27 @@ def _resolved(step: Runnable, run: Asked, ask: Ask) -> Runnable:
         except HandlerError as exc:
             raise _of(step, exc, exc.hint) from None
     return dataclasses.replace(step, known=known)
+
+
+def _at_one(steps: Sequence[Runnable], run: Asked, ask: Ask) -> tuple[Runnable, ...]:
+    """The steps, with one version for each lake table that several of them read: the newest now,
+    whatever is written to it before the last of them. A step that names a version reads that, and
+    one after a write of the run's own reads what that wrote, which no plan can number (a dry
+    run writes nothing, so there it reads what the others do). A table whose version can't be told
+    has none here: the read of it says what is wrong."""
+    readers: dict[str, list[str]] = {}
+    written: set[str] = set()
+    for step in steps:
+        if step.names_no_version and (table := str(step.read_table)) not in written:
+            readers.setdefault(table, []).append(step.id)
+        if step.lake_table is not None and not run.dry_run:
+            written.add(step.lake_table)
+    shared = [table for table, ids in readers.items() if len(ids) > 1]
+    if not shared:
+        return tuple(steps)
+    told = ask("dataset.newest", tables=shared)["tables"]
+    versions = {id_: one["version"] for one in told for id_ in readers[one["table"]]}
+    return tuple(dataclasses.replace(step, version=versions.get(step.id)) for step in steps)
 
 
 def _lookup(step: Runnable, name: str, ask: Ask) -> Any:

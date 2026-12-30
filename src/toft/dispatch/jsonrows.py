@@ -34,7 +34,18 @@ from typing import TYPE_CHECKING, Any
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.files import JsonOptions, arrow_type
-from toft.dispatch.jsonvalues import ANY_KIND, DIGITS, Unfit, array, fitting, kind, kinds, unfit
+from toft.dispatch.jsonvalues import (
+    ANY_KIND,
+    DIGITS,
+    MARK,
+    Unfit,
+    array,
+    fitting,
+    json_text,
+    kind,
+    kinds,
+    unfit,
+)
 from toft.dispatch.readers import INT64, MAX_DEPTH, near_name
 
 if TYPE_CHECKING:
@@ -146,21 +157,24 @@ class JsonRows:
         self._field_count = 0
         self._text: dict[str, Set[str]] = {}  # the kinds each text column takes unsaid
         self._sampled = 0  # the records the types came from
+        # NaN and Infinity (not JSON, yet written by some tools) stay text, never a float. Made
+        # once, and not for each line of a file
+        hooks: dict[str, Any] = {"parse_constant": str, "object_pairs_hook": self._pairs}
+        self._decode = json.JSONDecoder(parse_float=Decimal, **hooks).decode
+        self._decode_any = json.JSONDecoder(parse_float=_decimal, parse_int=_whole, **hooks).decode
 
     def loads(self, text: str, where: str) -> Any:
         """The JSON value `text` is; `where` names its place in a warning. Text cut in the
         middle of a character holds the replacement character there: no Arrow text can hold
         half of one, and one cut name is no reason to lose the rest."""
-        if _MAY_BE_HALF.search(text):
+        if _MAY_BE_HALF.search(text) or MARK in text:
             text = self._whole_characters(text, where)
-        # NaN and Infinity (not JSON, yet written by some tools) stay text, never a float
-        hooks: dict[str, Any] = {"parse_constant": str, "object_pairs_hook": self._pairs}
         try:
-            return json.loads(text, parse_float=Decimal, **hooks)
+            return self._decode(text)
         except json.JSONDecodeError:
             raise
         except (ValueError, InvalidOperation):  # a number int or Decimal can't hold
-            return json.loads(text, parse_float=_decimal, parse_int=_whole, **hooks)
+            return self._decode_any(text)
 
     def _whole_characters(self, text: str, where: str) -> str:
         halves = 0
@@ -173,6 +187,8 @@ class JsonRows:
             return r"\ufffd"
 
         text = _ESCAPES.sub(escape, text)
+        halves += text.count(MARK)  # one that is no escape: an encoding such as UTF-7 can say it
+        text = text.replace(MARK, "\ufffd")
         if halves and not self._broken_text:
             self._broken_text = True
             self.warn(
@@ -218,7 +234,7 @@ class JsonRows:
     def row(self, record: Record) -> dict[str, Any]:
         value, label = record.value, self.labels[record.index]
         if self.flatten == "none":
-            return {"json": json.dumps(value, ensure_ascii=False, default=str)}
+            return {"json": json_text(value)}
         if not isinstance(value, dict):
             raise bad(
                 "NOT_RECORDS",

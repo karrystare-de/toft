@@ -145,10 +145,22 @@ file: one that another program writes there while the call runs stays, and the w
 `FILE_EXISTS` (the move refuses it; on a volume without hard links outside Windows, exFAT for
 one, a file that comes in the instant between the last look and the rename is still
 replaced). A folder, or a link that leads nowhere, is `FILE_EXISTS` whatever `if_exists`
-says. The report has `path`, `scope`,
-`rel_path`, `size`, `sha256` and `action`: `written`, `overwritten` or `skipped` (with the
-size and SHA-256 of what is on disk). `--overwrite` is not a flag: the CLI points at
-`--if-exists overwrite`.
+says.
+
+**On Windows a file marked read-only stays as it is**, also with `overwrite`: the mark is what you
+have there to say "not this one", and what is replaced doesn't go to the trash. A write and a
+`copy_in` are both `FILE_READ_ONLY` then, in a dry run too, before anything is written *(2026-12-30,
+ticket 99: a write called the file open in another program, and a copy of a folder replaced it)*.
+The hint has the command that takes the mark away: `attrib -r PATH`, or one command for all of them
+where a call would replace many (the message names the first ten). `skip` keeps them. A copy of
+toft's own is no such file: `copy_in` and `context` replace those of a project's context package,
+which toft marks itself. `project_update` refuses such a file as well, before it writes any, and a
+rename finishes without the project's buttons (`BUTTONS_LEFT`). Linux and macOS ask the folder alone
+whether a file in it may be replaced, and so does toft there.
+
+The report has `path`, `scope`, `rel_path`, `size`, `sha256` and `action`: `written`,
+`overwritten` or `skipped` (with the size and SHA-256 of what is on disk). `--overwrite` is not a
+flag: the CLI points at `--if-exists overwrite`.
 
 The tests come in this order, so a dry run says what the write would:
 
@@ -262,9 +274,10 @@ the merge is done, and a merge that fails, or that you stop with Ctrl-C, is put 
 scope has the old file or the new one at every moment, also when toft is ended by force) or `skip`
 (a file that is there stays, listed in `skipped`). A link, or a file where the source has a folder
 (or the other way), is `FILE_EXISTS` whatever `--if-exists` says, before anything is copied. On
-Windows `overwrite` replaces a read-only file too, and one that a program has open but lets others
-delete (VS Code, polars): that program reads on in the old one. One that Excel has open is
-`RESOURCE_BUSY`, and so is each open file on a disk that isn't NTFS.
+Windows a file marked read-only is `FILE_READ_ONLY`, and nothing is copied (see `write_file`
+above). `overwrite` replaces one that a program has open but lets others delete (VS Code, polars):
+that program reads on in the old one. One that Excel has open is `RESOURCE_BUSY`, and so is each
+open file on a disk that isn't NTFS.
 
 A copy over `StorageConfig.max_copy_bytes` (10 GiB) is `COPY_TOO_LARGE`, with sizes as people
 read them (`orders holds 12.3 GiB, over the 10.0 GiB copy limit`). The report has `scope`,
@@ -529,7 +542,8 @@ the scope goes as the link, never what it leads to.
 
 A trash, a restore, a `rename` or a `move` that was cut short (toft was killed, or the power went) is
 finished by your next command, or it was never begun: nothing is lost between the two, and you have
-nothing to repair. A scope's artifact follows when the next session opens or closes.
+nothing to repair. A scope's artifact follows when the next session opens or closes, also after a
+Ctrl-C *(2026-12-30, ticket 99: one that was stopped right after the move kept its old name)*.
 
 ```sh
 toft storage trash work/q3 raw/a.csv   # reports trash_id and "restore": "toft storage restore <id>"
@@ -1412,6 +1426,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `PATH_READ_ONLY`, `PERSONAL_READ_ONLY` | A write through a path given to read, or into personal from a tenant session. |
 | `FILE_NOT_FOUND` | `trash` of a path that is not there; the hint has the closest name; a staged file that is gone; the source of `copy_in` that is not there, or can't be (a pattern, a name of 300 letters). |
 | `FILE_EXISTS` | `write_file`, `mkdir` or `copy_in` onto a file that exists (`--if-exists fail`); the hint has free names. |
+| `FILE_READ_ONLY` | Windows: a write or a copy with `--if-exists overwrite` onto a file marked read-only, or onto many; a `project_update` that would change one. |
 | `NOT_A_FOLDER` | A file sits where a folder of the path must be; the message names it. Or `browse` of a file. |
 | `NOT_STAGED` | `staged` is not a file in one of the session's temp scopes (its own, or a finished job's it took over). |
 | `PATH_TOO_LONG` | The system finds the path too long; the hint says how to turn on long paths. No folder is left behind. Of a program that can't start (uv, a runtime's Python) it names a shorter `TOFT_HOME` alone, as Windows starts none from such a path, whatever its setting *(2026-12-30, ticket 99)*. |
@@ -1507,5 +1522,5 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `ENV_FILE_IN_GIT` | A doctor finding, and a warning of `create`, `project_update`, `project_status` and of `git` with `add`, `stage` or `commit`: git has a `.env` file. Take it out (`git rm --cached`), and change a secret that was committed. |
 | `UPDATE_BY_HAND` (warning) | `project_update` could not add a part without changing a line; add it by hand. |
 | `PROJECT_BUTTONS_ELSEWHERE` | A doctor finding: buttons of toft's in a project's `.vscode/tasks.json` name another project, tenant or toft home, or no tenant while there are several; `project_update` sets them. |
-| `BUTTONS_LEFT` | (warning) `rename`, `move` or `restore --as` of a project whose `.vscode/tasks.json` toft can't read (it has comments, say) or write: its buttons still have the old name. The project has its new one. |
+| `BUTTONS_LEFT` | (warning) `rename`, `move` or `restore --as` of a project whose `.vscode/tasks.json` toft can't read (it has comments, say) or write (it is marked read-only on Windows): its buttons still have the old name. The project has its new one. |
 | `PROJECT_TEMPLATE_GAPS` | A doctor finding: a project lacks parts of the template; `project_update` adds them. |

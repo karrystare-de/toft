@@ -10,15 +10,22 @@ of one is refused before deltalake sees it (TYPE_NOT_IN_DELTA).
 An append takes the rows a first write took, and the lossless widenings of them (`fits`):
 deltalake would cast an appended column to the table's type, also when that changes the
 value (1.5 into int64 is 1, a number into text is text).
+
+A day outside Python's calendar goes into no table: one such day in a file, and deltalake can't
+read the statistics of the whole table. Nor does a moment that the Delta log can't say, outside the
+years 0 to 9999 (`Side`): a reader that filters by the log then passes over its whole file.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Collection, Iterable, Iterator, Sequence
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from toft.core.arrow import holds, is_list, is_list_view, retyped, structs
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.sql import ident
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -318,7 +325,8 @@ class Fit:
       fields lost);
     - a timestamp's part below the microsecond is cut, as Delta keeps no less, and counted
       in `truncated` (TIMESTAMP_TRUNCATED), the one change a write makes;
-    - any other value the safe cast would change is VALUE_DOES_NOT_FIT.
+    - any other value the safe cast would change is VALUE_DOES_NOT_FIT, and so is a day or a
+      moment that a lake table can't hold (`outside_calendar`), wherever it stands in a column.
 
     A column of a type Delta has none for is TYPE_NOT_IN_DELTA, here, before a row is read;
     so is a cast pyarrow has no kernel for. No error holds a value: pyarrow's message does, so
@@ -354,6 +362,7 @@ class Fit:
         self.own = current is None  # the rows' own schema is the table's
         required = _required(given if current is None else current)
         self.required: tuple[tuple[str, ...], ...] = tuple(sorted(required))
+        self.dated = [n for n, field in enumerate(fields) if holds(field.type, _is_dated)]
         self.truncated: dict[str, int] = {}
 
     def require(self, rows: pa.Table | pa.RecordBatch, *, every: bool) -> None:
@@ -376,6 +385,9 @@ class Fit:
                 for values, field, to in zip(batch.columns, batch.schema, self.schema, strict=True)
             ]
             batch = pa.RecordBatch.from_arrays(columns, schema=self.schema)
+        for n in self.dated:
+            if sides := outside_calendar(batch.column(n)):
+                raise OutsideCalendar(self.table, batch.schema.field(n), sides[0])
         return self._with_nulls(batch) if self.no_empty else batch
 
     def _with_nulls(self, batch: pa.RecordBatch) -> pa.RecordBatch:
@@ -415,6 +427,9 @@ class Fit:
                 values = values.cast(retyped(values.type, _as_decimal), safe=True)
             return _cast(values, to)
         except pa.ArrowInvalid:
+            if pa.types.is_timestamp(given) and pa.types.is_timestamp(to):
+                # more seconds than an int64 of microseconds has room for
+                raise OutsideCalendar(self.table, pa.field(name, to), _far(values)) from None
             raise _does_not_fit(self.table, name, given, to) from None
         except pa.ArrowNotImplementedError:  # the type, not a value: no kernel casts it
             raise _not_in_delta([(name, given)]) from None
@@ -431,6 +446,138 @@ def _cast(values: pa.Array, to: pa.DataType) -> pa.Array:
         return values.cast(to, safe=True)
     children = [_cast(values.field(field.name), field.type) for field in to]
     return pa.StructArray.from_arrays(children, fields=list(to), mask=values.is_null())
+
+
+# -- days and moments that Python's calendar has not ----------------------------------------------
+
+
+class Side(StrEnum):
+    """Where a day or a moment is that a lake table can't hold. DuckDB, Arrow and a Parquet file
+    have it: `date '9999-12-31' + 1`, or 'infinity'.
+
+    A moment of the year 0 is let in: .NET writes an empty DateTime as 0001-01-01T00:00:00 with the
+    local zone's offset, which in UTC may be the evening before, and every reader takes it."""
+
+    AFTER = "after 9999-12-31"
+    BEFORE = "before 0001-01-01"  # a day
+    LONG_BEFORE = "before the year 0"  # a moment
+
+
+_FIRST, _LAST = -719_162, 2_932_896  # 0001-01-01 and 9999-12-31, in days since 1970
+_YEAR_0 = _FIRST - 366
+_A_DAY = 86_400 * 10**6  # in microseconds
+
+
+def _is_dated(type_: pa.DataType) -> bool:
+    import pyarrow as pa
+
+    return pa.types.is_date32(type_) or pa.types.is_timestamp(type_)
+
+
+def outside_calendar(values: pa.Array) -> tuple[Side, ...]:
+    """The sides on which a day or a moment of `values`, of a type that Delta keeps, is outside
+    the calendar, also in their lists, maps and structs: none of them, in most columns. What
+    stands behind a null is no value."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    type_ = values.type
+    if not holds(type_, _is_dated):
+        return ()
+    if pa.types.is_struct(type_):
+        parts = values.flatten()
+    elif pa.types.is_map(type_):
+        parts = list(_map_parts(values)[1:])
+    elif is_list(type_):
+        parts = [values.flatten()]
+    else:
+        day = pa.types.is_date32(type_)
+        # as numbers: Python has no value for a day that is outside
+        ends = pc.min_max(values.view(pa.int32() if day else pa.int64())).as_py()
+        if ends["min"] is None:
+            return ()
+        first, last = (_FIRST, _LAST) if day else (_YEAR_0 * _A_DAY, (_LAST + 1) * _A_DAY - 1)
+        before = Side.BEFORE if day else Side.LONG_BEFORE
+        there = {Side.AFTER: ends["max"] > last, before: ends["min"] < first}
+        return tuple(side for side, is_so in there.items() if is_so)
+    found = {side for part in parts for side in outside_calendar(part)}
+    return tuple(side for side in Side if side in found)
+
+
+def _far(values: pa.Array) -> Side:
+    """The side of moments of which one is too far for microseconds."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    ends = pc.min_max(values.view(pa.int64())).as_py()
+    return Side.AFTER if ends["max"] > -ends["min"] else Side.LONG_BEFORE
+
+
+def within_calendar(column: str, type_: pa.DataType, sides: Iterable[Side]) -> str:
+    """A column (as SQL has it) of days or moments in SQL, each one outside the calendar made the
+    first or the last there is. Not by `least`, which gives that one for a null too; and with no
+    single quote in it, so that it goes into a command."""
+    import pyarrow as pa
+
+    said = column
+    for side in sides:
+        last = side is Side.AFTER
+        day = "9999, 12, 31" if last else "1, 1, 1"
+        end = f"make_date({day})"
+        if pa.types.is_timestamp(type_):
+            made = "make_timestamptz" if type_.tz else "make_timestamp"
+            end = f"{made}({day}, {'23, 59, 59.999999' if last else '0, 0, 0'})"
+        said = f"if({column} {'>' if last else '<'} {end}, {end}, {said})"
+    return said
+
+
+class OutsideCalendar(HandlerError):
+    """VALUE_DOES_NOT_FIT for a day or a moment on `side` of the calendar in the column `field`."""
+
+    def __init__(self, table: str, field: pa.Field, side: Side) -> None:
+        import pyarrow as pa
+
+        what = "a day" if holds(field.type, pa.types.is_date32) else "a moment"
+        if pa.types.is_nested(field.type):
+            why = ", which Python has no value for"
+        elif what == "a day":
+            why = ", which a lake table can't give back"
+        else:
+            why = ": a filter could then pass over good rows beside it"
+        super().__init__(
+            ErrorCategory.INVALID_INPUT,
+            "VALUE_DOES_NOT_FIT",
+            f"{field.name} ({field.type}) has {what} {side}{why}; nothing was written to {table}",
+        )
+        self.field, self.side = field, side
+        self.say_the_way_out(None)
+
+    def say_the_way_out(self, caller: str | None) -> None:
+        """Set the hint, for rows that `caller` gave (a module; None: a person's own)."""
+        import pyarrow as pa
+
+        last = self.side is Side.AFTER
+        end = "9999-12-31" if last else "0001-01-01"
+        nested = pa.types.is_nested(self.field.type)
+        column = ident(self.field.name)
+        kept = "" if nested else within_calendar(column, self.field.type, [self.side])
+        if caller == "files" and not nested:
+            types = json.dumps({"types": {self.field.name: "string"}}, ensure_ascii=False)
+            how = (
+                f"Read the column as text, by the options of the file's format: csv={types}, or "
+                f"--csv '{types}' in a terminal (JSON: json= and --json-opts; Excel and XML have "
+                "`types` too; Parquet has not: read it in a pipeline, with a `sql` step)"
+            )
+        elif caller == "pipeline" and not nested:
+            how = (
+                f"Keep it at the {'last' if last else 'first'} there is, in a `sql` step before "
+                f"the write: `select * replace ({kept} as {column}) from input`"
+            )
+        elif caller in (None, "dataset") and not nested:
+            how = f"Keep it at the {'last' if last else 'first'} there is, in SQL: `{kept}`"
+        else:
+            how = f"Put {end} in its place where the rows are made"
+        self.hint = f"{how}; or leave it empty (null)."
 
 
 def _does_not_fit(table: str, column: str, given: pa.DataType, to: pa.DataType) -> HandlerError:

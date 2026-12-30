@@ -429,6 +429,14 @@ def test_what_a_calculation_may_raise_comes_with_it_naming_its_place():
         ("-1e-20", "-1e-20"),
         ("7", "7"),
         ("1_000", "1000"),
+        ("9223372036854775807", "9223372036854775807"),
+        # no file has a whole number of more bits, and DuckDB writes it as a DOUBLE
+        ("9223372036854775808", "CAST(9223372036854775808 AS DECIMAL(19,0))"),
+        ("-9223372036854775807", "-9223372036854775807"),
+        ("-9223372036854775808", "-9223372036854775808"),  # 64 bits have one more below 0
+        ("-9223372036854775809", "CAST(-9223372036854775809 AS DECIMAL(19,0))"),
+        ("99999999999999999999", "CAST(99999999999999999999 AS DECIMAL(20,0))"),
+        ("-" + "9" * 38, "CAST(-" + "9" * 38 + " AS DECIMAL(38,0))"),
     ],
 )
 def test_a_number_is_written_as_python_writes_it(written, want):

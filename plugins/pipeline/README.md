@@ -1129,6 +1129,13 @@ with a child run for each read and write (`toft runs show`).
   The run may make those calls and no other (`NOT_GRANTED`). What is saved, renamed or set
   meanwhile changes nothing it does. When a source's rows turn out at another level than the
   plan had, they are not written (`LEVEL_NOT_PLANNED`): run it again.
+- **It reads one version of each table** *(2026-12-30, ticket 99)*. When several steps read a lake
+  table, a `slice(from_=...)` among them, each reads the version that was the newest as the run
+  began, whoever writes to it meanwhile; `read` in the report's `steps` says which. Two exceptions:
+  a step that names a version (`sales.orders@3`) reads that, and one after a write of this run's own
+  reads what was written. If somebody else writes to the table then, two such steps can read
+  two versions, and the later one warns (`TWO_VERSIONS_READ`). A version that a vacuum took before
+  the last step read it ends the run: run it again.
 - **`toft runtimes explain pipeline.run`** shows that plan, by names and never values, and runs
   nothing.
 - **What main can know is refused before the first step,** so nothing is written: a lake, a table
@@ -1502,6 +1509,12 @@ what is JSON already with every digit, and a text that is no JSON, or a NaN or a
 `to_json` is given, fails the step with the number of such rows, unless a `case` guards it (see
 [JSON in a text](../../src/toft/core/README.md#json-in-a-text)).
 The step `json_flatten` goes on with nulls for such a row, and counts them.
+What `json_get` gives is a text, and a number in it is written without the zeros at its end: `0.10` in
+the JSON is `'0.1'`. So compare numbers, `cast(json_get(body, '$.size'), 'decimal(18,2)') == 0.10`,
+and not `== '0.10'`. The same goes for `json_flatten` and `json_explode`. *(2026-12-30, ticket 99: a
+fraction in a list or an object that toft reads from a JSON file or an API is such a number now. It
+was a text, `"0.10"`, which kept its zero, so a condition of before that compares such texts finds
+nothing any more, and a merge by one adds a second row.)*
 
 **A column's name stands without quotes.** In quotes it is a text, so `"Trạng thái" == 'open'`
 compares two texts: it is false for every row, whatever the column holds. A condition that names no

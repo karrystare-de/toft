@@ -166,6 +166,7 @@ class SqliteRows:
     ) -> None:
         self._watch = _Watch(database, profile)
         self._binds = dict(binds)
+        _refuse_far(self._binds)
         self._sql = without_end(sql, SQLITE)
         self._conn: sqlite3.Connection | None = _connect(database, profile, any_thread=True)
         try:
@@ -193,6 +194,7 @@ class SqliteRows:
         of mixed classes is text (SQLITE_MIXED_TYPES, added to `warnings`)."""
         assert self._conn is not None, "batches() after close()"
         done = False
+        select, columns = "", []
         try:
             select, columns = self._typed(first, warnings)
             yield arrow.columns_batch(columns, self._sql, SQLITE)
@@ -201,7 +203,8 @@ class SqliteRows:
                 yield arrow.batch_of(fetched, columns)
             done = True
         except sqlite3.Error as exc:
-            raise self._watch.failed(exc) from None
+            wrong = self._no_utf8(select, columns) if _NOT_DECODED in str(exc).lower() else None
+            raise self._watch.failed(wrong or exc) from None
         finally:
             if not done and self._conn is not None:
                 self._conn.interrupt()  # an early close: stop the query where it is
@@ -249,6 +252,22 @@ class SqliteRows:
             columns.append(arrow.ResultColumn(name, kind, float if kind == pa.float64() else None))
         return f"SELECT {', '.join(select)} FROM {source}", columns
 
+    def _no_utf8(self, select: str, columns: list[arrow.ResultColumn]) -> HandlerError | None:
+        """The refusal that names the column whose text could not be read. Python's error names it
+        too, but with its value, and of a long name or one that is no ASCII a part: so the rows are
+        read again as they are kept, up to the one that failed."""
+        import pyarrow as pa
+
+        assert self._conn is not None
+        texts = [n for n, one in enumerate(columns) if not pa.types.is_large_binary(one.type)]
+        self._conn.text_factory = bytes
+        for row in self._conn.execute(select, self._binds):
+            for n in texts:
+                if isinstance(row[n], bytes) and not _is_utf8(row[n]):
+                    said = arrow.may_say(columns[n].name, self._sql, SQLITE)
+                    return _not_utf8(n + 1, columns[n].name if said else None)
+        return None
+
     def _rounds(self, name: str, source: str) -> bool:
         """Whether an integer of the column is past 2**53, where a float skips some."""
         assert self._conn is not None
@@ -282,6 +301,42 @@ def _mixed(name: str, kinds: set[str]) -> Issue:
         f"{name}: holds {holds}, so it is read as text",
         f"Cast it in the query to the type you want, e.g. CAST({name} AS REAL).",
     )
+
+
+_NOT_DECODED = "could not decode to utf-8"  # sqlite3's words for a text it can't give
+
+
+def _is_utf8(text: bytes) -> bool:
+    try:
+        text.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+def _not_utf8(place: int, name: str | None) -> HandlerError:
+    column = "that column" if name is None else _quoted(name)
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "COLUMN_NOT_UTF8",
+        f"column {place} of the query{'' if name is None else f', `{name}`,'} holds bytes that are "
+        "no UTF-8, so it can't be read as text",
+        f"Read it as bytes, with CAST({column} AS BLOB) in the query, or as their digits, with "
+        f"hex({column}). They are a text of another encoding, or no text at all.",
+    )
+
+
+def _refuse_far(binds: Mapping[str, Any]) -> None:
+    """Refuse a whole number that SQLite has no type for: its own are of 64 bits."""
+    for name, value in binds.items():
+        if isinstance(value, int) and not -(2**63) <= value < 2**63:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "VALUE_DOES_NOT_FIT",
+                f"the bind `{name}` is a whole number past 64 bits, and SQLite has none so large",
+                "Give it as text, in quotes: a column that holds such numbers has them as text. "
+                f"To compare with a fraction, write CAST(:{name} AS REAL) in the query.",
+            )
 
 
 def writes_not_read(database: OutsidePath, profile: str) -> Issue | None:

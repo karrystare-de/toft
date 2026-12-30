@@ -35,7 +35,6 @@ from toft.storage.catalog import read_catalog
 from toft.storage.scopes import CLOSE_HINT
 from toft.storage.temp_moves import Moves, Notes
 from toft.storage.writing import (
-    ON_EXISTING,
     WOULD,
     Action,
     Target,
@@ -47,6 +46,8 @@ from toft.storage.writing import (
     level_check,
     not_regular,
     on_disk,
+    on_existing,
+    read_only_error,
     refuse_file_on_the_way,
     refuse_scope_folder,
     refuse_unstaged,
@@ -178,8 +179,16 @@ class WriteFiles(StorageHandler):
                 )
             targets.append(Placed(place, path))
         folders = _Folders(p.if_exists)
+        marked: list[ScopedPath] = []
         for t in targets:
-            t.action = folders.action(t.path)
+            try:
+                t.action = folders.action(t.path)
+            except HandlerError as exc:
+                if exc.code != "FILE_READ_ONLY":
+                    raise
+                marked.append(t.path)
+        if marked:  # all at once: a person takes the mark from them, or from none
+            raise read_only_error(marked, one_of_many=True)
         _refuse_one_place(targets, folders)
         return targets
 
@@ -263,7 +272,7 @@ class _Folders:
             if found is None:
                 return "written"
             if regular_file(found) and self.if_exists != "fail":
-                return ON_EXISTING[self.if_exists]
+                return on_existing(path, found, self.if_exists, one_of_many=True)
             return write_action(path, self.if_exists, one_of_many=True)
         except HandlerError as exc:
             raise _about(path.relative, exc) from None
@@ -570,7 +579,7 @@ class _Staged:
         if found is None:
             return "written"
         if regular_file(found) and rule != "fail":
-            return ON_EXISTING[rule]
+            return on_existing(path, found, rule)
         return write_action(path, rule)
 
     def _where(self, path: str) -> Target:

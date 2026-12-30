@@ -148,6 +148,49 @@ def test_exclude_skips_columns_that_differ_by_design(s):
     assert res.report["summary"]["excluded_columns"] == "loaded"
 
 
+def test_a_column_that_one_table_has_not_is_a_difference(s):
+    """A renamed or a lost column was never compared, and the tables were said to match."""
+    two(
+        s,
+        pa.table({"id": [1, 2], "Amount": [10, 20], "status": ["a", "b"], "a, b": [1, 1]}),
+        pa.table({"id": [1, 2], "amt": [99, 98], "STATUS": ["a", "b"]}),
+    )
+    res = reconcile(s)
+    e = error(res)
+    assert (e.code, res.report["matched"]) == ("TABLES_DIFFER", False)
+    assert "columns of one table only: Amount, a, b (left), amt (right)" in e.message
+    assert "`exclude`" in e.hint
+    summary = res.report["summary"]
+    assert (summary["only_left_columns"], summary["only_right_columns"]) == (
+        ["Amount", "a, b"],
+        ["amt"],
+    )
+    assert summary["mismatched_values"] == 0 and res.report["mismatches"] == []
+    one = error(reconcile(s, exclude=["amount", "A, B"]))
+    assert "columns of one table only: amt (right)" in one.message
+    res = ok(reconcile(s, exclude=["AMT", "amount", "a, b"]))
+    assert res.report["matched"] is True and res.warnings == ()
+    summary = res.report["summary"]
+    assert summary["excluded_columns"] == "a, b, amount, amt"
+    assert (summary["only_left_columns"], summary["only_right_columns"]) == ([], [])
+
+
+def test_a_table_with_fewer_columns_does_not_match(s):
+    two(s, orders(), orders().select(["id"]))
+    e = error(reconcile(s))
+    assert "columns of one table only: amt, ts, note (left)" in e.message
+    assert "(right)" not in e.message.partition("columns of")[2]
+
+
+def test_many_columns_of_one_table_only_are_counted(s):
+    wide = pa.table({"id": [1], **{f"c{n}": [1] for n in range(300)}})
+    two(s, wide, pa.table({"id": [1]}))
+    res = reconcile(s)
+    e = error(res)
+    assert "c0, c1, " in e.message and ", c9 and 290 more (left)" in e.message
+    assert len(res.report["summary"]["only_left_columns"]) == 300
+
+
 def test_null_is_not_empty_string_and_names_are_case_insensitive(s):
     two(
         s,

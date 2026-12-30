@@ -45,6 +45,7 @@ from toft.core.sql import (
     single_select,
     sql_error,
     tables_read,
+    wide_type,
     words_of,
 )
 from toft.testing import ctrl_c, ctrl_c_at
@@ -1116,6 +1117,9 @@ def test_whole_numbers_and_what_is_no_number_lose_nothing():
     [
         (5, "INTEGER", "DECIMAL(1,0)"),
         (-5000000000, "BIGINT", "DECIMAL(10,0)"),
+        (2**63 - 1, "BIGINT", "DECIMAL(19,0)"),
+        (-(2**63), "BIGINT", "DECIMAL(19,0)"),  # one more below 0 than above
+        (2**63, "HUGEINT", "DECIMAL(19,0)"),
         (2**100, "HUGEINT", "DECIMAL(31,0)"),
         (1.25, "DECIMAL(3,2)", "DECIMAL(3,2)"),
         (0.1, "DECIMAL(2,1)", "DECIMAL(2,1)"),
@@ -1126,6 +1130,24 @@ def test_whole_numbers_and_what_is_no_number_lose_nothing():
 def test_a_number_somebody_wrote_has_the_digits_it_is_written_with(number, type_, digits):
     value = number_value("n", number)
     assert (value.type, value.digits, value.given) == (type_, digits, True)
+
+
+@pytest.mark.parametrize(
+    ("number", "type_"),
+    [
+        (2**63 - 1, None),
+        (-(2**63), None),
+        (2**63, "DECIMAL(19,0)"),
+        (-(2**63) - 1, "DECIMAL(19,0)"),
+        (10**38 - 1, "DECIMAL(38,0)"),
+        (10**38, None),  # of 39 digits: what DuckDB makes of it stays
+        (-(10**38), None),
+        (True, None),
+        (1e30, None),
+    ],
+)
+def test_a_whole_number_past_64_bits_is_read_as_a_decimal_of_its_digits(number, type_):
+    assert wide_type(number) == type_
 
 
 def test_a_comparison_that_loses_nothing_is_the_plain_one():

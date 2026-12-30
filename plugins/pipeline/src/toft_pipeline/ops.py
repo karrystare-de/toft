@@ -312,7 +312,7 @@ def child_call(
     and the level the run may write into a lake that holds less strict rows (`allow`), when it
     says one."""
     if op.lake is not None:
-        table = {"table": getattr(args, op.lake)}
+        table = {"table": getattr(args, op.lake), **known}
         return Call(LAKE_READ, {**table, "to_parquet": lake_file_name(step), "max_rows": cap})
     assert op.call is not None
     call = op.call(args)

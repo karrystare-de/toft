@@ -52,6 +52,7 @@ from toft.storage import temp
 from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
 from toft.storage.configs import StorageConfig
+from toft.storage.context import is_own
 from toft.storage.reading import SKIP_DIRS
 from toft.storage.scopes import (
     Requester,
@@ -70,15 +71,18 @@ from toft.storage.writing import (
     above,
     check_names,
     exists_error,
+    kept_by_its_mark,
     level_check,
     make_folders_for,
     moved_in,
+    read_only_error,
     refuse_file_on_the_way,
     refuse_scope_folder,
     sha256_of,
     target_in,
     too_long,
     undo_folders_made,
+    write_action,
     written,
 )
 
@@ -407,10 +411,13 @@ def dest_of(
 def check_existing(dest: Target, src: Source, if_exists: IfExists) -> None:
     """Refuse what is at `dest` unless `if_exists` says what to do with it (`overwrite`
     replaces a file and merges a folder, `skip` keeps what is there); a link, or a file where
-    a folder goes (or the other way), is always refused."""
+    a folder goes (or the other way), is always refused, and so is a file that `write_action`
+    leaves alone."""
     path = dest.path
     other_kind = path.is_link() or path.is_dir() != src.folder
     if if_exists != "fail" and not other_kind:
+        if not src.folder:
+            write_action(path, if_exists)
         return
     into = path.is_dir() and not path.is_link()
     raise exists_error(path, OTHER_KIND if other_kind else None, into=into)
@@ -418,8 +425,10 @@ def check_existing(dest: Target, src: Source, if_exists: IfExists) -> None:
 
 def check_merge(dest: ScopedPath, files: list[Entry]) -> None:
     """FILE_EXISTS, before anyone is asked, when merging into `dest` would put a file where a
-    folder or a link is, or a folder where a file or a link is."""
+    folder or a link is, or a folder where a file or a link is. FILE_READ_ONLY when it would
+    replace files that are `kept_by_its_mark`, but for a context package's: toft marks those."""
     seen: set[str] = set()
+    marked: list[ScopedPath] = []
     for entry in files:
         names = entry.rel.split("/")
         for depth in range(1, len(names)):
@@ -431,8 +440,16 @@ def check_merge(dest: ScopedPath, files: list[Entry]) -> None:
             if folder.lexists() and (folder.is_link() or not folder.is_dir()):
                 raise _in_the_way(up, dest, "a file or a link", "a folder")
         target = dest / entry.rel
-        if target.lexists() and (target.is_link() or target.is_dir()):
+        if not target.lexists():
+            continue
+        if target.is_link() or target.is_dir():
             raise _in_the_way(entry.rel, dest, "a folder or a link", "a file")
+        with contextlib.suppress(FileNotFoundError):  # it goes just now
+            found = os.lstat(target.os_path_itself())
+            if kept_by_its_mark(found) and not is_own(target):
+                marked.append(target)
+    if marked:
+        raise read_only_error(marked, one_of_many=True)
 
 
 def _in_the_way(rel: str, dest: ScopedPath, what: str, has: str) -> HandlerError:

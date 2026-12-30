@@ -997,7 +997,8 @@ def refuse_other_format(
     ends a name in a format's ending."""
     path = PurePosixPath(to_name)
     ending = path.suffix.lower().removeprefix(".")
-    said = ending if ending in others else format_of(to_name)
+    # `xls`: Excel's old workbook, which toft never writes. Excel opens the file by its name
+    said = ending if ending in ("xls", *others) else format_of(to_name)
     if said is None or said == fmt:
         return
     ends_right = PurePosixPath(path.stem).suffix.lower() == f".{fmt}"  # `a.csv.parquet`, as csv

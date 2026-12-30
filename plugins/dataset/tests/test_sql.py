@@ -931,6 +931,46 @@ def test_a_filter_finds_long_decimals(t):
         assert found.value["id"].to_pylist() == ids, where
 
 
+@pytest.mark.parametrize(
+    "left_out", [["minValues", "maxValues"], ["maxValues"], ["minValues", "maxValues", "nullCount"]]
+)
+@pytest.mark.parametrize("column", ["flag", "n"])
+def test_a_filter_finds_rows_whose_ends_another_tool_left_out_of_the_log(t, column, left_out):
+    """Spark says how many flags are null, not the smallest and the largest, and a program may say
+    nothing of a column. Arrow was given a null for what is missing, which no value passes."""
+    ok(write(t, "sales.s", pa.table({"id": [0], "flag": [True], "n": [1]})))
+    folder = lake_folder(t) / "s"
+    shutil.rmtree(folder)
+    rows = pa.table({"id": [1, 2, 3], "flag": [True, False, None], "n": [1, 0, None]})
+    deltalake.write_deltalake(str(folder), rows)
+    (entry,) = (folder / "_delta_log").glob("*.json")
+    lines = [json.loads(line) for line in entry.read_text(encoding="utf-8").splitlines()]
+    (add,) = (line["add"] for line in lines if "add" in line)
+    stats = json.loads(add["stats"])
+    for part in left_out:
+        del stats[part][column]
+    add["stats"] = json.dumps(stats)
+    entry.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    first = {"flag": "flag = true", "n": "n > 0"}[column]
+    for where, ids in {first: [1], f"{column} is null": [3], "id = 2": [2]}.items():
+        found = sql(t, f"SELECT id FROM sales.s WHERE {where}").raise_for_error()
+        assert found.value["id"].to_pylist() == ids, where
+
+
+def test_a_column_that_is_all_null_costs_no_query_the_log_s_ends(t):
+    """The log has none for it, rightly. A query by another column passes over a file as ever: here
+    one that can't be read, which says so when it is opened."""
+    rows = pa.table({"id": [1, 2], "note": pa.array([None, None], pa.string())})
+    ok(write(t, "sales.s", rows))
+    before = set(lake_folder(t).rglob("*.parquet"))
+    ok(write(t, "sales.s", rows.set_column(0, "id", pa.array([101, 102]))))
+    (late,) = set(lake_folder(t).rglob("*.parquet")) - before
+    late.write_bytes(b"x" * late.stat().st_size)
+    found = sql(t, "SELECT id FROM sales.s WHERE id < 10 ORDER BY id").raise_for_error()
+    assert found.value["id"].to_pylist() == [1, 2]
+    assert error(sql(t, "SELECT id FROM sales.s")).code == "TABLE_UNREADABLE"
+
+
 LEFT_OPEN = """
 import toft
 from toft.testing import MemorySecrets

@@ -165,6 +165,30 @@ def test_a_query_that_is_wrong_says_so_and_not_what_its_lists_are(lakes):
     assert "_in0" not in error.message and "STRUCT" not in error.message
 
 
+@pytest.mark.parametrize("name", ["add", "decimal", "types", "string"])
+@pytest.mark.parametrize("compared", ["trim(price) == 1", "abs(trim(price) in :{0}) == 1"])
+def test_no_name_of_a_step_or_a_list_takes_a_word_from_an_error(lakes, monkeypatch, name, compared):
+    """The rows of a step, and the values of a list, are in a file of its name; an error leaves
+    out the texts of a query that it repeats, and toft's own path to a file is none of them."""
+    prices = pa.table({"price": pa.array([D("1.2350")], pa.decimal128(12, 4))})
+    monkeypatch.setattr(Numbers, "held", (prices,))
+    made = {"x": compared.format(name)}
+    first = step(name if "{0}" not in compared else "t1", "numbers", {"n": 1})
+    error = refused(run(lakes, first, ("add", {"columns": made}), vars={name: [1]}), "SQL_ERROR")
+    said = "the given name and argument types 'trim(DECIMAL(12,4))'. You might need to add"
+    assert said in error.message and "..." not in error.message
+
+
+def test_a_text_and_a_value_of_a_person_s_are_left_out_of_an_error_as_ever(lakes, monkeypatch):
+    prices = pa.table({"price": pa.array([D("1.2350")], pa.decimal128(12, 4))})
+    monkeypatch.setattr(Numbers, "held", (prices,))
+    first = step("t1", "numbers", {"n": 1})
+    for made in ("replace(price, 'decimal', '') == 1", "replace(price, :text, '') == 1"):
+        added = ("add", {"columns": {"x": made}})
+        error = refused(run(lakes, first, added, vars={"text": "decimal"}), "SQL_ERROR")
+        assert "'replace(...(12,4), " in error.message
+
+
 def test_a_long_list_beside_another_type_is_read_in_good_time(lakes):
     """A million whole numbers, and prices to look up in them."""
     many = pa.table({"v": pa.array(range(1_000_000), pa.int64())})

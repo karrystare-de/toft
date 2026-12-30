@@ -80,7 +80,9 @@ options and refuses another's. The value is an Arrow table, a record batch or an
 required; `to_dir`, `if_exists` and `dry_run` are as for every file toft writes.
 
 - **Nothing is changed to fit a format.** A column a format has no way to write (a list in a
-  CSV, bytes in any but Parquet) is `TYPE_NOT_WRITABLE`, before a row is read; so are two
+  CSV, bytes in any but Parquet, a duration in any but Parquet and Excel) is `TYPE_NOT_WRITABLE`,
+  before a row is read *(2026-12-30, ticket 99: a CSV had a bare number for a duration, of seconds
+  or of nanoseconds as its column was; make it a number of seconds, or a text, first)*; so are two
   columns of one name in Parquet, JSON or XML (`DUPLICATE_COLUMNS`). A value it can't hold is
   `VALUE_NOT_WRITABLE`, naming the column, never the value: NaN in JSON, a control character
   in XML, a number with more digits than Excel keeps, text that is not UTF-8 in any of them.
@@ -315,13 +317,24 @@ list of records (or whose `records` names none), or a record that is not an obje
   `a.b` next to a nested `{"a": {"b": ...}}` is `JSON_KEY_COLLISION`, naming the column: read
   such a file with `struct`. With `struct`, a field whose values share no one type is
   `JSON_TYPE_CONFLICT`: read it with `dotted`, or set its type with `types`.
+- A fraction in such a text is a number with the digits the file has: `[1.5, 2, 0.10]`
+  *(2026-12-30, ticket 99)*. Before that day toft made it a text, `["1.5", 2, "0.10"]`, and what was
+  loaded then still has it so. **What you take out of one is written in another way since:** SQL's
+  `sizes->>'$[2]'`, and a pipeline's `json_get`, `json_flatten` and `json_explode`, gave `0.10` and
+  give `0.1` now. So a condition such as `sizes == '0.10'` finds nothing any more, and a merge by such
+  a text adds a row beside the one of before. Compare numbers, which is right for both:
+  `try_cast(sizes->>'$[2]' as decimal(18,2)) = 0.10` in SQL, `cast(sizes, 'decimal(18,2)') == 0.10`
+  in a pipeline. And load a table anew that you merge into by such a text.
+- SQL reads a number in a text as a `DOUBLE`, so of a longer one than some 17 digits `->>` gives
+  those alone. A pipeline's `json_get` gives them all, and `flatten="struct"` makes decimal columns.
 - The types come from the first `sample_rows` records (10,000); `types` sets a single
   column's type, as for CSV (`COLUMN_NOT_FOUND` for one the file has not). Mixed values widen,
   with `JSON_TYPE_WIDENED` naming the column. A later record is never changed to fit them: a
   key first seen after the sample, at any depth, fails with `SCHEMA_DRIFT` rather than being
   dropped, and so does a value the column's type cannot hold exactly (10.75 after whole
   numbers, `"0012"` after `1`), whose hint gives the type to set with `types`. A column of text
-  takes a later number as its text, with `JSON_TYPE_WIDENED`. Set to `double`, a column holds
+  takes a later number as its text, with the file's digits (`0.0000000`), and warns
+  `JSON_TYPE_WIDENED`. Set to `double`, a column holds
   the nearest one to each number.
 - A pattern's files need the keys of the first file with records, each in some record
   (`SCHEMA_MISMATCH` otherwise); a file with no records adds nothing.
