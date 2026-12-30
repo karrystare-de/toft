@@ -341,7 +341,11 @@ def _job(run: TicketRun, temp: ScopedPath) -> RuntimeResult:
 @finishes
 def _answered(run: TicketRun, temp: ScopedPath, answer: list[RuntimeResult]) -> None:
     """The answer of a one-shot call, into `answer`: JOB_STOPPED for one that ended because it was
-    told to stop, whatever that made of it."""
+    told to stop, whatever that made of it, and for one that was told before it began."""
+    if stop_asked(temp):  # as it was importing; a short call is over before `_WatchStop` looks
+        print("toft worker: told to stop before the call began", file=sys.stderr)
+        answer.append(run.stopped())
+        return
     ended = threading.Event()
     watch = _watch_stop(temp, ended)
     try:
@@ -469,7 +473,7 @@ class _WatchStop(threading.Thread):
         self._temp, self._ended = temp, ended
 
     def run(self) -> None:
-        while not stop_asked(self._temp):  # at once: it may have been told as it was importing
+        while not stop_asked(self._temp):
             if self._ended.wait(STOP_POLL_S):
                 return
         if self._ended.is_set():

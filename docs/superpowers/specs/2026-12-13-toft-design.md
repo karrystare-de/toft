@@ -2353,7 +2353,10 @@ after it.
   `runs.named` (what some runs were) *(ticket 64)*, and `runs.ended` (those that ended well since a
   moment, for what an undo would go back past) *(ticket 118)*, `runs.failures` (those that need a
   look since a moment, for Today) *(ticket 60)* and `runs.log_find` (the next line of a log that
-  has some words) *(ticket 127)*. A failure ran well since when a later run of the same call did.
+  has some words) *(ticket 127)*. A job that goes on though the call which started it is over (the
+  `db.fetch_all` of a `query.fetch_all`, whose main was killed) is listed and counted by itself
+  until it ends. That call is no failure meanwhile, and then one whose error says how the job ended
+  *(2026-12-30, ticket 99)*. A failure ran well since when a later run of the same call did.
   What the callers saw is no part of it (`as_seen`), so a pipeline or a query that was mended and run from its page
   counts. Two calls with the same id are of the same thing, and with two ids of two; where one has none, as in a
   terminal, the name decides (`is_id`). In another environment it is another call; a relative path may be another file's; a file that is
