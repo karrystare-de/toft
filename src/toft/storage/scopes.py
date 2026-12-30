@@ -40,7 +40,14 @@ from toft.core.paths import (
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import RUNTIMES_FOLDER
-from toft.storage.catalog import SEALED_KINDS, Kind, ScopeRow, StorageCatalog, now
+from toft.storage.catalog import (
+    SEALED_KINDS,
+    Kind,
+    ScopeRow,
+    StorageCatalog,
+    now,
+    read_catalog,
+)
 
 # made by toft itself, never by the owner's storage.create
 RESERVED_KINDS: tuple[Kind, ...] = ("runtime", "store", "temp")
@@ -779,6 +786,14 @@ def write_lake_toml(tenant: TenantContext, row: ScopeRow) -> None:
     scoped(tenant, row, LAKE_TOML, writable=True).write_text(lake_toml(row))
 
 
+@unbroken
+def _write_as_committed(tenant: TenantContext, name: str) -> None:
+    """Write `lake.toml` as the row says that is there to stay: read on a connection of its own,
+    as the one at hand may still have a change open that is undone after this."""
+    with read_catalog(tenant) as cat:
+        write_lake_toml(tenant, find_scope(cat, name))
+
+
 # -- operations ------------------------------------------------------------------------------
 
 
@@ -1001,7 +1016,7 @@ def mark(
     except BaseException:
         if wrote:  # a Ctrl-C came before the row was there to stay: the file says that one again
             with contextlib.suppress(HandlerError, OSError):  # else the doctor names it
-                unbroken(write_lake_toml)(tenant, find_scope(cat, name))
+                _write_as_committed(tenant, name)
         raise
     return describe(tenant, row), warnings
 

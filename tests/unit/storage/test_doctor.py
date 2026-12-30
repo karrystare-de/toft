@@ -3,8 +3,12 @@ or out of step with their scope, each a finding with its fix. It only reads."""
 
 from __future__ import annotations
 
+import itertools
 import os
 import shutil
+import sys
+import tomllib
+import traceback
 from pathlib import Path
 
 import pytest
@@ -16,7 +20,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import scopes, temp_problems, temp_sweep
-from toft.testing import folder_link
+from toft.testing import ctrl_c_at, folder_link
 
 from .conftest import err, ok
 from .test_temp import (
@@ -223,6 +227,34 @@ def test_a_mark_that_is_stopped_leaves_lake_toml_as_the_lakes_scope(d, files, mo
     assert calls[0] == "sales" and (files / "erp/lake.toml").read_bytes() == before
     assert ok(d.dispatch("storage.show", scope="erp"))["alias"] == "erp"
     assert not doctor(d).warnings
+
+
+def test_a_press_at_any_step_of_a_mark_leaves_lake_toml_as_the_row_says(d, files):
+    """Before the row is there to stay the file says the old alias again, and after that the new
+    one: one that comes once the change is made undoes no part of it. The steps before the file
+    is written are left out: they are many, and there is nothing to put back."""
+    ok(d.dispatch("storage.create", scope="erp", kind="lake"))
+    toml, had, old_ones, new_ones = files / "erp/lake.toml", "erp", 0, 0
+    for step in itertools.count():
+        steps, alias = itertools.count(), f"a{step}"
+        before = os.stat(toml).st_ino
+
+        def at(steps=steps, step=step, before=before) -> bool:
+            if os.stat(toml).st_ino == before:
+                return False
+            stack = (frame.f_code for frame, _ in traceback.walk_stack(sys._getframe(1)))
+            return scopes.mark.__code__ in stack and next(steps) == step
+
+        with ctrl_c_at(at) as got:
+            d.dispatch("storage.mark", scope="erp", alias=alias)
+        now = ok(d.dispatch("storage.show", scope="erp"))["alias"]
+        assert now in (had, alias), got.pressed
+        said = tomllib.loads(toml.read_text("utf-8"))["alias"]
+        assert said == now, got.pressed
+        if not got.pressed:
+            break
+        old_ones, new_ones, had = old_ones + (now == had), new_ones + (now == alias), now
+    assert now == alias and old_ones > 5 and new_ones > 5
 
 
 def test_a_lake_toml_that_says_another_classification_or_purpose_is_drift(d, files):
