@@ -17,7 +17,7 @@ import sys
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -180,7 +180,7 @@ def looked_into(found: Located) -> HandlerError | list[FarDays]:
     when nothing is wrong with it so far, or when it was dropped meanwhile."""
     try:
         read = open_whole(found)
-        return [*_far_days(read.table), *_far_moments(read)]
+        return _in_one([*_far_days(read.table), *_far_unsaid(read)])
     except HandlerError as exc:
         dropped = exc.code == "TABLE_NOT_FOUND" and not is_there(found)
         return [] if dropped or exc.code == "TABLE_GONE" else exc
@@ -209,6 +209,16 @@ def say_the_way_out(error: HandlerError, caller: str | None) -> None:
         error.say_the_way_out(caller)
 
 
+def _in_one(found: Iterable[FarDays]) -> list[FarDays]:
+    """`found` with each column once, and all the sides that were found of it."""
+    columns: dict[str, FarDays] = {}
+    for one in found:
+        had = columns.get(one.column, one)
+        both = {*had.sides, *one.sides}
+        columns[one.column] = replace(one, sides=tuple(side for side in Side if side in both))
+    return list(columns.values())
+
+
 def _far_days(table: Any) -> list[FarDays]:
     """The columns whose days deltalake can't give Arrow, so that it gives none of the table's
     files (`to_pyarrow_dataset`): the smallest or the largest of a file's by the log, or a
@@ -224,7 +234,7 @@ def _far_days(table: Any) -> list[FarDays]:
     sides: dict[str, set[Side]] = {}
     for name, values in zip(files.column_names, files.columns, strict=True):
         what, _, column = name.partition(".")
-        told = what in ("min", "max", "partition")  # not a moment's end (`_far_moments`)
+        told = what in ("min", "max", "partition")  # not a moment's end (`_far_unsaid`)
         if column in dated and told and values.type == kinds[column]:
             for chunk in values.chunks:
                 sides.setdefault(column, set()).update(outside_calendar(chunk))
@@ -232,15 +242,20 @@ def _far_days(table: Any) -> list[FarDays]:
     return [FarDays(name, kinds[name], out) for name, out in found.items() if out]
 
 
-def _far_moments(read: Whole) -> list[FarDays]:
-    """The columns with a moment outside the calendar in the table's files. deltalake says of the
-    log's word for one only that there is none, as it does of an end that another tool left out
-    (`_ends_unsaid`): so that column is read, of the files it is so for."""
+def _far_unsaid(read: Whole) -> list[FarDays]:
+    """The columns with a day or a moment outside the calendar in files of which the log lacks an
+    end (`_ends_unsaid`): another tool left it out, or it is such a moment, of which deltalake says
+    only that there is none. So that column is read, of the files it is so for."""
     import pyarrow as pa
     import pyarrow.dataset as pads
 
     unsaid = _ends_unsaid(read.table)
-    dated = [f for f in _schema(read.table) if f.name in unsaid and pa.types.is_timestamp(f.type)]
+    dated = [
+        field
+        for field in _schema(read.table)
+        if field.name in unsaid
+        and (pa.types.is_date32(field.type) or pa.types.is_timestamp(field.type))
+    ]
     if not dated:
         return []
     given = _untold(read, _disk(read))

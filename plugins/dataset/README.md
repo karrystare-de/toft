@@ -628,7 +628,7 @@ toft dataset doctor --repair
 | `ALIAS_ORPHAN` | an artifact named after an alias its lake no longer has | renames it to its table; archives it when there is none |
 | `ALIAS_ORPHAN_AMBIGUOUS` | the same, and two lakes could be its own | none |
 | `BAD_TABLE` (`--deep`) | what a read of the table would say: its Delta log can't be read, or a data file is missing or of another size (see "A table whose files were changed"). No data file is opened | none: do what the hint says |
-| `DAY_OUT_OF_RANGE` (`--deep`) | a table has a day before 0001-01-01 or after 9999-12-31, which Python and deltalake can't take, or a moment after them or before the year 0, which makes a filter of another program pass over good rows. toft reads the table all the same. Where the log lacks a column's smallest or largest moment, that column is read | none: its hint has the write that puts the first or the last one in its place |
+| `DAY_OUT_OF_RANGE` (`--deep`) | a table has a day before 0001-01-01 or after 9999-12-31, which Python and deltalake can't take, or a moment after them or before the year 0, which makes a filter of another program pass over good rows. toft reads the table all the same. Where the log lacks a column's smallest or largest day or moment, that column is read. One inside a list, a map or a struct is not looked for | none: its hint has the write that puts the first or the last one in its place |
 
 - The repair never changes a folder, a table or a live contract. It looks at each thing
   again first and leaves one that changed (`left as it is`); one that fails is

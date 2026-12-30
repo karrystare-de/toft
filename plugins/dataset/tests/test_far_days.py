@@ -4,6 +4,7 @@ lake table takes none, however the rows come, and one that has some already can 
 from __future__ import annotations
 
 import datetime as dt
+import json
 import shlex
 from pathlib import Path
 from typing import Any
@@ -424,3 +425,83 @@ def test_a_filter_keeps_the_rows_beside_a_moment_outside_the_calendar(s, how, zo
     }.items():
         res = s.dispatch("dataset.fetch_all", sql=f"select id from sales.old where {where}")
         assert sorted(ok(res).value["id"].to_pylist()) == ids, where
+
+
+def test_two_files_that_each_lack_another_end_are_both_looked_into(s):
+    """The largest of the one is past the calendar, and the smallest of the other before it."""
+    made_elsewhere(s, prices(moments(WINTER, (LAST + 1) * A_DAY)))
+    made_elsewhere(s, prices(moments(YEAR_0 * A_DAY - 1, AUTUMN), first=3), mode="append")
+    for where, ids in {
+        "until > '2026-06-01'": [2, 4],
+        "until < '2026-06-01'": [1, 3],
+        "until = '2026-01-01'": [1],
+        "until = '2026-09-01'": [4],
+    }.items():
+        assert found_by(s, where) == ids, where
+    (found,) = s.dispatch("dataset.doctor", deep=True).warnings
+    assert "until after 9999-12-31 and before the year 0" in found.message
+    run_as_printed(s, found.hint)
+    assert s.dispatch("dataset.doctor", deep=True).warnings == ()
+
+
+def found_by(s: Any, where: str) -> list[int]:
+    res = s.dispatch("dataset.fetch_all", sql=f"select id from sales.old where {where}")
+    return sorted(ok(res).value["id"].to_pylist())
+
+
+@pytest.mark.parametrize("said", [True, False])
+def test_the_doctor_finds_a_day_whose_ends_another_tool_left_out(s, said):
+    """And names the column once when the log says another file's: with the sides of both."""
+    folder = made_elsewhere(s, prices(days(20_000, FIRST - 1)))
+    for entry in (folder / "_delta_log").glob("*.json"):
+        lines = [json.loads(line) for line in entry.read_text(encoding="utf-8").splitlines()]
+        (add,) = (line["add"] for line in lines if "add" in line)
+        stats = json.loads(add["stats"])
+        del stats["minValues"]["until"], stats["maxValues"]["until"]
+        add["stats"] = json.dumps(stats)
+        entry.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    made_elsewhere(s, prices(days(20_000, LAST + said), first=3), mode="append")
+    (found,) = s.dispatch("dataset.doctor", deep=True).warnings
+    assert found.code == "DAY_OUT_OF_RANGE"
+    sides = "after 9999-12-31 and before 0001-01-01" if said else "before 0001-01-01"
+    assert f"sales.old has a day outside the calendar: until {sides}" in found.message
+    run_as_printed(s, found.hint)
+    assert s.dispatch("dataset.doctor", deep=True).warnings == ()
+
+
+def spoil(s: Any, table: pa.Table) -> None:
+    """Append `table` to sales.old, as a file that nobody can read."""
+    there = set(lake_folder(s).rglob("*.parquet"))
+    made_elsewhere(s, table, mode="append")
+    (late,) = set(lake_folder(s).rglob("*.parquet")) - there
+    late.write_bytes(b"x" * late.stat().st_size)
+
+
+def test_the_doctor_reads_no_file_that_the_log_says_all_of(s):
+    made_elsewhere(s, prices(moments(WINTER, (LAST + 1) * A_DAY)))
+    spoil(s, prices(moments(WINTER, AUTUMN), first=3))
+    codes = [one.code for one in s.dispatch("dataset.doctor", deep=True).warnings]
+    assert "DAY_OUT_OF_RANGE" in codes
+
+
+def test_a_moment_in_a_struct_hides_no_row_and_opens_no_other_file(s):
+    """Of a struct's fields deltalake tells Arrow nothing: no file is passed over by them, and a
+    filter by another column passes over files as ever, here one that can't be read."""
+    made_elsewhere(s, prices(in_struct(moments(WINTER, (LAST + 1) * A_DAY))))
+    assert found_by(s, "until.x > '2026-06-01'") == [2]
+    assert found_by(s, "until.x < '2026-06-01'") == [1]
+    assert s.dispatch("dataset.doctor", deep=True).errors == ()
+    spoil(s, prices(in_struct(moments(WINTER, AUTUMN)), first=101))
+    assert found_by(s, "id < 10") == [1, 2]
+
+
+@pytest.mark.parametrize("how", ["in a list", "in a struct", "in a map", "in a list of structs"])
+def test_the_hint_of_a_day_inside_another_value_has_no_sql(s, how):
+    """There is no column to put the last day in: `until` is the whole list."""
+    ok(write(s, "sales.good", prices(days(LAST))))
+    direct = write(s, "sales.price", prices(FAR[how]))
+    made = "select id, [until + 1] as until from sales.good"
+    for res in (direct, s.dispatch("dataset.fetch_all", sql=made, to="sales.price")):
+        assert error(res).hint.startswith(
+            "Put 9999-12-31 in its place where the rows are made; or leave it empty (null)."
+        )
