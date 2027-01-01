@@ -764,6 +764,17 @@ def test_a_change_at_the_same_moment_as_the_last_one_is_seen(s, monkeypatch):
         assert not same
 
 
+def test_artifacts_that_an_older_toft_changed_are_told_apart_by_their_times(s, home):
+    """As after the restore of an older backup: as many as there were, and others."""
+    reg(s, "a")
+    states = set()
+    for at in ("2026-12-01", "2026-12-02"):
+        with ArtifactCatalog.for_tenant(TenantContext.at(home, "acme")) as cat:
+            cat.execute("UPDATE artifacts SET last_change = '', updated_at = ?", (at,))
+        states.add(state_of(s)[0])
+    assert len(states) == 2
+
+
 def test_as_many_questions_to_the_catalog_for_a_hub_as_for_one_link(s, monkeypatch):
     hubs = {}
     for size in (1, 30):
