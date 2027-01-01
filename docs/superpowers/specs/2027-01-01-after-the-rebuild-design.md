@@ -1,0 +1,357 @@
+# After the rebuild: quick access, parcels, diagrams
+
+Status: draft of 1 January 2027, for the owner. The first design, `2026-12-13-toft-design.md`,
+stays what toft is; this one says what comes on top, and each ticket puts right the sentences there
+that it makes false. Sharing between computers has a design of its own,
+`2027-01-01-sharing-between-computers-design.md`. What the owner decided is marked *(owner)*; the
+rest are calls, each with what it was chosen over.
+
+## Intent
+
+toft is built, and the owner begins to live in it. What is asked for now is that it is **quick to
+reach** (what I used last, what I use always, a query or a login without leaving the page), **easy to take
+along** (a tenant in one file, a thing to a colleague), and that **nothing runs without being seen**.
+
+## What is added, in four parts *(owner)*
+
+| Part | What |
+|---|---|
+| 1 | The inside made ready (clock, modules, outside programs, the Dispatcher in parts); a tool as a zip; the menus and the Global dashboard; pinned and recent; three small things |
+| 2 | Parcels: export, import, detach, attach; the Queries catalog; the quick panel |
+| 3 | Running; the Notepad; diagrams |
+| 4 | Sharing between computers |
+
+Each part is whole without the next one. A screen is built once its mockup is approved.
+
+**Turned down by the owner, 1 January 2027:** hiding a tenant, encrypting one while it is attached, a visual
+editor for pipelines, a form that fetches rows into a lake. **Still on the list "Later"** of the
+first design: the nine of its twelve wishes that are not named here.
+
+**What would make it a failure even if it works:** one more place to look for a thing; a menu that is
+longer than before; a page that is slower because something watches it; a tenant that is lost
+between detach and attach.
+
+## The menus and the Global dashboard *(owner)*
+
+**In a level** the menu has no Global. The name **toft** at the top left leads there, and so do Alt+0 and
+G 0, as before; its tip says "All levels". What is open stays as it is now: eight groups, and above them
+Pinned and Recent.
+
+**At Global** the menu has five entries and no groups: **Overview**, **Schedule**, **Tenants**,
+**Running**, **Doctor and backups**. With part 4 come **Known computers** and **Arrivals**. Under them
+stand the levels themselves, each with its dot, name and number, as what one does at Global is mostly to
+go into one.
+
+- The pages "pick a level" that the other screens have at Global stay for an address that is typed or
+  kept, and for G and a letter. They are in no menu.
+- *Options.* A: hide the groups at Global but keep them under "More". B: five entries and the levels. **B**:
+  "More" would be the old menu again.
+
+**Overview** is the page for the start of a day when more than one level has work:
+
+1. **What needs a look**, over all levels, worst first: runs that failed and were not seen, what is late,
+   what Doctor found, a level whose last backup is older than its rule says, parcels that wait. Each line
+   is a count, a level and a link to the page there that shows it.
+2. **A card for each level:** dot, name, number; due today and late; runs going on; captures waiting; last
+   active; the size. The whole card leads to that level's Today. Archived ones fold into one line.
+3. **The week**, as now on screen 34: when which level is busy.
+
+The comparisons of today's screen 34 (trends, growth, the table side by side) are its second tab,
+**Numbers**. Nothing of them goes.
+
+What may leave a tenant stays as it is: counts, sizes, dates and durations. So a line says "3 runs
+failed" and never which. Two counts are new and go through the same gate (`toft.tenants.gate`): captures
+waiting, and the age of the last backup.
+
+## Pinned and recent *(owner)*
+
+Two short lists at the top of the menu, for each level and for Global on its own, as Windows Explorer's
+Quick access.
+
+- **They hold pages as well as things:** a screen ("Queries", "Runs, failed ones"), a document, a table, a
+  query, a profile, a project, a run, a day.
+- **Pinned:** what the owner pinned, in their order, 12 at most. The act `pin` does it on every page that
+  has a title, with **Alt+.** *(call: Alt+P, which it has now, is another act's on Runs, Scratch and a profile)*; the
+  same key takes it off. A pin of a filtered list keeps the filter and may have a
+  name of its own.
+- **Recent:** the last eight pages, each once, newest first, without those that are pinned. "All of them"
+  shows the last 100, by day, with a filter. A page counts once it was open for two seconds: walking
+  through a list leaves no trail.
+- **Where it is kept:** artifacts' catalog has this for artifacts already (`views`: 20 kept, pins 12). It
+  grows a row for a page: its address in the console without the level, its title, its kind, when. *Chosen
+  over* the browser's storage, which another browser doesn't have and a backup doesn't hold.
+- **What goes is not left behind.** A thing in the trash leaves both lists and comes back with a Restore. A
+  renamed one shows its new name. What can't be found any more is taken out at the next look, and a pin
+  says so once.
+- The Knowledge home and Ctrl+K show the same two lists, not ones of their own.
+- "Forget recent" empties the list of this level.
+
+## The quick panel *(owner)*
+
+One key, **Ctrl+`** *(call)*, over any page: a narrow panel at the right edge. It finds a saved query, a login, a table, a preset or
+a tool, shows it, and lets one copy or run it, while the page beside it stays as it is, with the cursor
+where it was.
+
+- **It is not Ctrl+K.** Ctrl+K goes somewhere and is gone. The panel stays until Esc, also from page to page
+  in the same level, and nothing in it leads away unless one says so (Enter shows, Ctrl+Enter opens the page).
+  *Options:* a preview inside Ctrl+K would be one thing less to learn, but it lies over the page one wants to
+  work in, and closes with the first click beside it. **A panel.**
+- **It opens with the last things used in it**, by kind: Queries, Logins, Tables, Presets, Tools. Typing finds over
+  all of them; a letter and a colon narrows (`q:`, `l:`, `t:`).
+- **A query:** its SQL, its parameters as fields, the last run. *Copy SQL*, *Insert* (into the SQL box or text that
+  the cursor was in), *Run*: the first 100 rows, with *Copy* and *Open in Queries*.
+- **A login:** platform, environment, host and user as the Vault page shows them. *Copy user*, *Copy password*, *Copy
+  address*, *Test*. The password is never shown *(owner)*: it goes the way that "Copy without showing" goes now,
+  and leaves the clipboard after the same time.
+- **A table** of a lake or of a profile whose names are loaded: columns and types, when it was written, the
+  first 20 rows of a lake's. *Copy name*, *Copy column names*, *Query it*.
+- **Production asks** as on every page: the panel has no yes of its own, and a yes given on a page doesn't
+  hold in it.
+- It is 420 px wide; under 1,000 px it covers the page. It runs one thing at a time.
+- A window of its own, which would also stand over other programs, is for later *(owner)*.
+
+## Queries, as a catalog *(owner)*
+
+G Q opens the saved queries. Scratch is the second tab; the menu's entry, and the two addresses, stay.
+
+- **Left, the list:** a filter over name, tags, description and SQL; tags as chips; which profile or lake; sorted by
+  last run, name, or most used. Each row: name, what it runs on, last run and how it went. Pinned ones
+  first. Tags, and no folders *(owner)*.
+- **Right, the query that has the focus,** read alone: description, SQL in colours, parameters with what they stood at
+  last, what it runs on, who uses it (presets, pipelines, documents, tasks), the last five runs with rows and
+  time. Walking the list with the arrows changes it; nothing runs by that.
+- **Its rows** show once it is run from here (Alt+R). toft keeps no rows of a run *(owner, 22 December 2026)*, so
+  before that the place says when it ran last and offers Run.
+- **Acts:** Run, Edit, Copy SQL, Copy as Python, Make a pipeline from it, Share, Pin, Rename, Trash. With several ticked:
+  tag, share, trash.
+- **Parameters keep what was typed last** for this query, in the query plugin's drafts, unless they are marked
+  secret. Run history has no values, as now.
+
+### A query over lake tables *(owner, one of the three)*
+
+- `query.save` takes `engine="lakes"`. It runs by `dataset.fetch_*(sql=…)` through child dispatch, with no profile; all
+  that a saved query has (revisions, parameters, tags, presets) it has too.
+- Its parameters are bound by DuckDB, never put into the text. *Left to the builder:* `dataset.fetch_*` takes
+  `binds` for that.
+
+### Its rows into a lake table *(owner, one of the three)*
+
+- **"Save rows as a table…"** on a statement over the lakes, saved or in Scratch: table, and replace, append or new. One
+  operation, `dataset.write_query(sql=…, table=…, mode=…)`, in the runtime's or main's DuckDB as `dataset.fetch`
+  has it now, batch by batch, committed as one version. *Chosen over* a fetch and a write one after the other,
+  which would hold all rows at once and would know nothing of where they came from.
+- The table's contract is tested as for every write. The classification is the strictest of what was read. The
+  run keeps the tables and versions it read, so lineage shows them.
+- A table may be read and replaced in one: the read is of the version from before.
+- What should happen again every day is a pipeline; the form says so and offers "Make a pipeline from it".
+
+### Today leaves out a mended failure *(owner, one of the three)*
+
+A run that failed, and after which the same call went well, is not among Today's failures. The line under the title
+still says how many there were ("2 failed and ran well since"), and opens them. What "the same call" is stays as
+`runs.failures` has it.
+
+## Running *(owner)*
+
+One page that shows everything toft has going on this computer, and lets one end it. It stands in Operations, and at
+Global for all levels; after G it is **S R**.
+
+| What | Shown | Stop does |
+|---|---|---|
+| A job in a worker | operation, since when, memory, its log's last line | Cancel, as on its run's page |
+| An open result | the query's name or its first words, the profile, rows read, unused since, when it closes | closes the cursor and its connection |
+| A lake query in main | its first words, memory | stops it |
+| A notebook | its name, its kernel's state, memory, unused since | ends the kernel, and says that its variables are lost |
+| JupyterLab | since when, memory | stops it with its kernels, asks first |
+| A session | who opened it (terminal, notebook, script), since when | nothing, it says where to close it |
+| The console itself | memory, since when | nothing |
+
+- **At Global** there are no names, only kind, level, memory, times, and Stop: a query's text is a tenant's content.
+- **It is looked at, not watched.** While the page is open it asks every 3 seconds. Nobody looks: nothing is counted.
+- **How toft knows.** Each process of toft says in its own file under `TOFT_HOME` that it is there, and what it has
+  open (see "The inside", 5); memory and whether it still lives come from the system by its pid and start time. A process
+  that died without a word is not shown, and its file goes.
+- **Notebooks are never stopped by toft** *(owner)*. One unused for more than a day has a mark, no more.
+
+**Limits that come with it:**
+
+- **A lake query in main** has the limit that pipelines have: 2 GiB and 4 threads, settings of the dataset plugin. Past
+  it DuckDB writes to the call's temp scope *(owner)*. Today it takes what it wants of the computer's memory.
+- **An open result closes after 10 minutes unused** *(owner)*, by a clock, in main as in a worker. Today it is 8 minutes in
+  the console and "at the next call" elsewhere. The page that holds it says so a minute before, and "Keep it open" gives
+  another 10.
+- **A session that was dropped without `close()`** is closed when Python throws it away; the first design promised that
+  (`close_dropped`), and nothing did it.
+
+## The Notepad *(owner)*
+
+One page for each level, to write down what has no place yet. It stands in Home; after G it is **Z** *(call: Z is free)*.
+
+- **It is a document** of its own kind, `notepad`, one in a level, made at the first letter. So it has the editor with all
+  it can do (headings, lists, tables, pictures, links), keeps itself as one types, has versions, is found by search and
+  is in the backup. *Chosen over* a draft, which one wrong key could empty for good.
+- It is in no list of documents and never in a review: it is no piece of knowledge. Trash and Archive are not
+  offered.
+- **From words to a place:** pick a part (or stand in a paragraph) and press one key: **Document**, **Task**, **Query**,
+  **Capture** or **Diary line of today**. The new thing opens filled in; when it is kept, the part in the notepad becomes a link to
+  it. Undo takes back both. "And take it out of here" leaves nothing behind instead.
+- **Lines older than 30 days** have a thin mark at the edge, so that what was forgotten is seen. Nothing is deleted.
+- Scratch stays what it is: SQL. The two link to each other.
+
+## A tool as a zip *(owner)*
+
+On a kit's page and in its row's menu on Tools: **Get as zip**.
+
+- **Three sizes:** *the tool alone* (needs uv there), *with uv* (the rest is downloaded there), *with everything* (for a
+  computer with no internet). For the last two: Windows or Linux. They are `toolkit.bundle`'s `slim`, `box` and `package`.
+  What was picked last stands there the next time, so it is one click.
+- The browser saves the zip. Until it is made the page shows what is being downloaded, and Stop.
+- **The zip stays in toft for 7 days** and can be had again from the kit's page; then it is deleted, with its
+  `.sha256`, by the cleaning up that runs are cleaned up by. Made again from the same kit at the same version, the same
+  file is given. Zips that were bundled into a scope of the owner's are theirs and stay.
+- Its settings file holds names and no values, as every bundle's.
+
+## Diagrams *(owner)*
+
+*(Waits for the trial of draw.io.)*
+
+## Parcels *(owner)*
+
+One file that takes things, or a whole tenant, out of a toft and into another. Everything else that leaves
+toft as a whole is built on it: export, detach, attach, and sharing between computers.
+
+### What is in one
+
+| | For me *(owner)* | For someone else *(owner)* |
+|---|---|---|
+| Logins (the secrets of the profiles) | yes, when the parcel has a password | never: the profile arrives as "needs a login" |
+| Run history | with a whole tenant | never |
+| What is restricted | yes | stays out, and is named |
+| The promote word list | with a whole tenant | never: it *is* the list of what should not get out |
+| Where a library file came from | yes | no: it can hold a user's name |
+| A notebook's outputs | yes | no, as they hold rows; ticking them in is possible |
+| The tenant's name | yes | only with a whole tenant |
+
+- **Only scopes, lakes and profiles have a classification.** A table has its lake's; a document, a query, a
+  pipeline and a notebook have none. So for someone else the scan that Promote has looks into each text, for
+  credentials and for the tenant's own words, and what it finds is shown line by line before Send. That it
+  found nothing is no proof, and the page says that too.
+- **What a thing needs comes along** *(owner)*, and what those need, until nothing new comes. **What it is only linked
+  to is offered**, one step, ticked by hand *(owner)*.
+
+| Thing | Needs | Is linked to |
+|---|---|---|
+| Query | its SQL with all revisions | the profile it ran on last |
+| Pipeline | the queries, lookups, profiles (settings alone) and the `runtime.toml` it names; the lake tables it reads; the scope of a step that reads a file | the tables it writes |
+| Preset | what its params name | |
+| Document, design | the pictures and files it shows, the level's own template fields | every `[[link]]`, tasks, its idea, the project made from it |
+| Diagram | nothing | the documents that show it |
+| Lake table | its lake, its contract, the tables that its rules look into | |
+| Task | its subtasks | its initiative, its documents |
+| Initiative | nothing | everything that is part of it: this is how a whole piece of work is sent |
+| Project | its folder with `.git`, without environments; its profiles (settings alone) | its design |
+| Notebook | nothing that toft can tell: no reader of cells exists. The sheet says so | |
+| Profile, lookup, template, library file | nothing | |
+
+- **A need that is large is a question.** A pipeline that reads a table of 20 GB needs it. Above 100 MB the sheet
+  names it, and offers "the name only"; the pipeline then arrives and says what it lacks.
+- **What is personal's** and is named by a tenant's thing comes along as a thing of its own, and is named as that.
+- **Left out always:** environments, package stores, temp scopes, the trash, ports, and approvals of secrets for a
+  project: an approval is a person's, so it is asked again.
+
+### The file
+
+- **Without a password** it is a zip, `NAME-DATE.toft.zip`: anyone can look into it. It holds no logins, whoever it is for
+  *(owner)*.
+- **With one** it is `NAME-DATE.toft`: the same zip inside an envelope. AES-256-GCM in frames of 1 MiB, the key by scrypt with
+  a salt of its own, each frame bound to its place and the last one marked, so nothing can be moved, left out or cut off
+  unseen. It is the format of the kit `filecrypt`, in the plugin, with the vault's limits for what a file may ask scrypt
+  for. *Chosen over* a zip with a password *(the owner left the way open)*: Python writes none, those of other
+  programs leave every name readable, and their key is quick to guess.
+- **The first frame is the head:** what it holds, for whom, sizes, which toft made it, the version of each part. So a
+  parcel of 20 GB says in a second what it is, and one that is too new is refused before anything is copied
+  (`PARCEL_TOO_NEW`, "update toft here").
+- **A password that is lost opens nothing**, and toft keeps none *(owner)*. It is asked for twice. What is too short for a
+  backup is too short here.
+- **Things are written as documents, not as rows**: for each one JSON with a version of its own, which a reader takes
+  with fields it doesn't know. Rows of a catalog would tie a colleague's toft to this one's tables for good. **A whole tenant**
+  is the catalogs and files that a backup has, as those are complete and toft can bring old ones up to date.
+- Sizes: written in pieces, ZIP64, hashes and frames on the way, progress in bytes, Cancel between two pieces, room
+  looked at before. It is made beside its place and renamed when it is whole.
+
+### Who knows how a thing is carried
+
+No module may import another, so each says it itself. `ModuleSpec` gets `carried`, by artifact type: the version of its
+document and three hidden operations, `needs` (which things, how large), `out` (documents, and files in the call's temp
+scope), `take` (with a dry run, and with the names that are to be other). The new plugin **`toft-parcel`** asks them, orders
+them, and reads and writes the file. *Chosen over* one table of all kinds in the tenants module, as Promote has it: a thing would
+lose its id and its history, and a plugin could never bring its own kind. Promote can move to these later; it doesn't
+have to.
+
+### Taking in
+
+- **Ids stay.** So toft can tell what it has before it:
+
+  | Is its id here? | And its content | Then |
+  |---|---|---|
+  | no | | it is taken in; a name that is taken becomes another one |
+  | yes | the same | "already here": nothing is done, so twice does no harm |
+  | yes | newer there | its new versions come on top: it came home changed |
+  | yes | changed on both sides | both are kept: theirs as the newest version, ours in the history; kinds without versions ask |
+
+- **Another name goes through everything that came along.** toft reads the names in presets, pipelines, rules and links
+  today, and can change only those in links; it learns the rest. In a notebook or a project's code it can't, and says so.
+- **A day's log** of a day that has one here comes as a note. **A profile** whose name is here is mapped to it or gets another
+  name; the sheet asks.
+- It is shown first, as one list (new, already here, new version, another name, left out), and it is done in one step: a
+  failure half way takes back what was done. One run, with an Undo into the trash.
+- **Nothing that came runs** *(owner)*, and no secret of a project is approved.
+- **Never from one of the owner's tenants into another** *(owner)*: `PARCEL_OF_ANOTHER_TENANT`. A whole tenant is attached as
+  a tenant, and a single thing goes back into the one it is from, into personal by Promote, or to another computer.
+
+### Export, detach, attach
+
+- **Export** is a copy: of things, of a tenant, or of personal. The tenant stays.
+- **Detach** *(owner)*, in this order, and at each step until the last the tenant is whole and here:
+  1. Who has it open? Sessions, jobs, notebooks. It names them, and offers to stop the notebooks. VS Code isn't seen, so it
+     asks to close it.
+  2. What would be lost is named: logins when there is no password *(owner)*, worktrees outside, commits that are in no branch.
+  3. The parcel is written, and **read again from its first byte to its last**. That takes as long again, and is the point of it.
+  4. Nobody changed anything since; the tenant is closed.
+  5. Its folder and its row go to **Detached** (`TOFT_HOME/detached/`), for 30 days *(owner)*, with its secrets. Its name is free.
+  6. The parcel is where the owner wanted it. "Bring it back" works for 30 days without the file.
+- **Attach:** a look at what it is, the name (its own, or another *(owner)*), the password. The tenant is made beside the
+  others and appears when it is whole. What is bound to a name or a computer is put right: run history's tenant, the buttons
+  of VS Code, the notebooks' settings, its number and colour when they are free. What is bound to the *old* computer goes:
+  ports, sessions, approvals, trash. Then one list of what is left to do: "2 logins are missing", "3 projects need their
+  environment", "`C:/data/crm.db` is not here".
+- An archived tenant can be detached and exported too.
+- **personal** can be exported and never detached *(owner)*. Its parcel is attached as personal only in a toft where personal is empty;
+  else its things are taken in one by one.
+- **A backup stays what it is** *(owner)*: a level's copy for the day that something breaks, made often, kept beside. A parcel
+  is for taking along. The two share their code: a parcel of a tenant is a backup's copy, in one file, that may be taken in
+  under another name.
+
+### Operations
+
+In main. `parcel.detach`, `attach`, `bring_back` and `detached` run at no level, as `tenant.create` does.
+
+| Operation | Tier | What it does |
+|---|---|---|
+| `parcel.plan` | S0 | What a parcel of these things would hold: needs, links, sizes, what stays out and why. |
+| `parcel.export` | S1 | Write it: `things` or the whole level, `for_whom`, `password`, `to`. |
+| `parcel.look` | S0 | What a file holds. |
+| `parcel.take` | S1 | Its things into this level, with the names that were picked; `dry_run`. |
+| `parcel.undo` | S1 | What one `take` brought goes into the trash. |
+| `parcel.detach` | S2 | As above. |
+| `parcel.attach` | S1 | As above; `dry_run`. |
+| `parcel.detached`, `parcel.bring_back` | S0, S1 | What was detached in the last 30 days; one of them back. |
+| `parcel.doctor` | S0 | What a dead process left, a detached one past its 30 days. |
+
+In the console: **Export…** and **Detach…** on a tenant, **Attach…** on the Tenants page at Global, which could only read until
+now; for things, "As a file" of the Share sheet, which is in part 2 already with that one tile.
+
+## The inside *(owner)*
+
+*(Waits for the map of the Dispatcher.)*
+

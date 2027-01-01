@@ -87,6 +87,20 @@ The one page of a level for SQL that has no name: it is kept as it is typed, it 
 of it can be saved as a query.
 _Avoid_: scratchpad, console (the console is the web app), worksheet, unsaved query
 
+**Notepad**:
+The one formatted page of a level for what has no place yet. A part of it becomes a document, a
+task, a query or a capture when the owner says so.
+_Avoid_: scratch (that is SQL), inbox, note
+
+**Quick panel**:
+The narrow panel over any page that finds a saved query, a login, a table, a preset or a tool, and lets one copy or
+run it without leaving the page.
+_Avoid_: search (Ctrl+K, which goes somewhere), sidebar, launcher
+
+**Pinned**, **Recent**:
+The pages and things of a level that the owner keeps at the top of its menu, and those opened last.
+_Avoid_: favourites, bookmarks, history (of runs)
+
 **Log**:
 What a call wrote to stderr, kept with its run: redacted before anything else, then its end
 only, and pruned after a month while the run stays.
@@ -121,6 +135,37 @@ Taking a tenant's own copy of something the owner keeps in personal (a query, a 
 a document), to run or to change it there. The copy says what it was made of, and neither changes the
 other after that.
 _Avoid_: import, clone, sync, install
+
+**Parcel**:
+One file that holds a thing, several things with what they need, or a whole tenant, to be taken in
+by another toft or by this one later. It is made *for me* (logins and run history too) or *for
+someone else* (without them, and without what is restricted), and can have a password.
+_Avoid_: package (Python's), bundle (a kit's), backup (a level's copy that stays here), archive
+
+**Detach**:
+To write a tenant into a parcel and take it out of this toft, once the parcel was opened again and
+found whole.
+_Avoid_: remove, archive (an archived tenant stays, read-only), export (leaves the tenant here)
+
+**Attach**:
+To take a tenant in from a parcel, under its own name or another.
+_Avoid_: import (single things), restore (a backup, into the level it was made of)
+
+**Share**:
+To send a parcel to another computer, or to save it as a file for it.
+_Avoid_: promote (from a tenant to personal), publish, sync
+
+**Known computer**:
+Another computer with toft that the owner added once, as their own or as someone else's.
+_Avoid_: peer, device, friend, connection
+
+**PIN**:
+Six digits, new every 30 seconds, that let one parcel go to a computer that is not known.
+_Avoid_: password (a file's), code, token
+
+**Arrivals**:
+Where received parcels wait until the owner has looked at them and accepts or refuses them.
+_Avoid_: inbox (for captures), downloads
 
 **Promote word list**:
 The words that give one tenant away: the employer's companies, systems, hosts and codes, which
@@ -272,6 +317,11 @@ _Avoid_: status (a task has a status), maturity, phase
 A file the owner collects, such as a PDF, slides or an image, kept once in the library and
 linked to anything it is about. A document can show one inside it.
 _Avoid_: attachment, upload, asset
+
+**Diagram**:
+A drawing made in toft, kept with its versions and linked like a document, which shows as a picture where
+it is mentioned and opens in its editor.
+_Avoid_: drawing, chart, image (a library file), whiteboard
 
 **Initiative**:
 A piece of work with a goal, such as a migration or a report series. It has a status, dates
