@@ -30,7 +30,7 @@ from toft_pipeline.builder import Pipeline
 from toft_pipeline.ops import OPS
 
 from .conftest import ok, refused
-from .running import chain, lake_files, temp_scopes
+from .running import DISTANT, chain, lake_files, temp_scopes
 from .test_run_as_a_job import LAKE, past, write
 from .test_run_values import everywhere
 
@@ -40,7 +40,7 @@ EU, US = [1, 3, 4], [2, 5]
 
 
 def handler_of(operation: str) -> Any:
-    return next(h for m in modules.MODULES for h in m.handlers if h.name == operation)
+    return next(h for m in (*modules.MODULES, DISTANT) for h in m.handlers if h.name == operation)
 
 
 def source(op: str, **args: Any) -> dict[str, Any]:
