@@ -6,7 +6,6 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import threading
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -26,7 +25,7 @@ from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.dispatch.http.connection import retry_after
 from toft.runtimes.common import timestamp
 from toft.session import TenantCommands
-from toft.testing import TickingClock, add_profile, clock_at, inline_session, ok
+from toft.testing import add_profile, clock_at, inline_session, ok
 
 ROOT = Path(__file__).parents[2]
 LOCAL = (  # the first: files.write, .pack and .unpack, and dataset.download
@@ -55,14 +54,6 @@ def test_it_stands_still_until_it_is_moved():
         assert ages.now() == NINE
 
 
-def test_a_clock_that_ticks_gives_no_two_looks_one_time():
-    with clock_at(TickingClock(NINE)) as clock:
-        first, second = ages.now(), ages.now()
-        assert second - first == timedelta(milliseconds=1)
-        clock.move(days=1)
-        assert ages.now() > second + timedelta(days=1)
-
-
 @pytest.mark.parametrize("fold", (0, 1))
 def test_a_move_is_as_long_as_it_says_where_the_hour_comes_twice(fold):
     """In Oslo 02:30 comes twice on 25 October 2026: in summer time, and an hour later without."""
@@ -75,10 +66,6 @@ def test_a_move_is_as_long_as_it_says_where_the_hour_comes_twice(fold):
         assert ages.now() - began == timedelta(hours=1)
         clock.move(hours=-1)
         assert ages.now() == began and clock.at.tzinfo is oslo
-    with clock_at(TickingClock(at)):
-        assert [ages.now() - began for _ in range(2)] == [
-            timedelta(milliseconds=1), timedelta(milliseconds=2)
-        ]  # fmt: skip
 
 
 @pytest.fixture
@@ -92,33 +79,14 @@ def restless() -> Iterator[None]:
         sys.setswitchinterval(was)
 
 
-def test_no_two_threads_get_one_time_of_a_clock_that_ticks(restless):
-    with clock_at(TickingClock(NINE)), ThreadPoolExecutor(4) as pool:
-        looks = [pool.submit(lambda: [ages.now() for _ in range(2000)]) for _ in range(4)]
-        seen = [at for look in looks for at in look.result(timeout=60)]
-    assert len(set(seen)) == len(seen)
-
-
-@pytest.mark.parametrize("how", ("move", "at"))
-def test_a_clock_that_ticks_is_moved_while_a_thread_looks_at_it(restless, how):
-    over = threading.Event()
-
-    def look() -> None:
-        while not over.is_set():
-            ages.now()
-
-    with clock_at(TickingClock(NINE)) as clock, ThreadPoolExecutor(1) as pool:
-        looking = pool.submit(look)
-        try:
-            for day in range(1000):
-                assert clock.at >= NINE + timedelta(days=day)
-                if how == "move":
-                    clock.move(days=1)
-                else:
-                    clock.at = NINE + timedelta(days=day + 1)
-        finally:
-            over.set()
-        looking.result(timeout=60)
+def test_no_move_is_lost_when_several_threads_move_it(restless):
+    with clock_at(NINE) as clock, ThreadPoolExecutor(4) as pool:
+        moving = [
+            pool.submit(lambda: [clock.move(milliseconds=1) for _ in range(2000)]) for _ in range(4)
+        ]
+        for one in moving:
+            one.result(timeout=60)
+        assert ages.now() == NINE + timedelta(seconds=8)
 
 
 def test_the_clock_before_it_is_back_when_the_block_fails_too():
@@ -239,6 +207,35 @@ def test_what_a_tenant_s_setting_replaced_is_kept_for_an_hour_of_it():
         assert undo()
         clock.move(minutes=61)
         assert undo() is None
+
+
+def test_a_name_has_the_day_its_call_was_made_when_midnight_passes_meanwhile(monkeypatch):
+    """The first call of an operation sets its handler up first: the day is over by then."""
+    rows, days = pa.table({"id": [1]}), []
+    with clock_at(LATE) as clock, inline_session() as s:
+        ok(s.dispatch("storage.create", scope="lake", kind="lake"))
+        ok(s.dispatch("dataset.write", rows, table="lake.orders"))
+        ok(s.dispatch("storage.create", scope="out"))
+        monkeypatch.setattr(Handler, "on_init", lambda self, context: clock.move(days=1))
+
+        def made(operation: str, *value: Any, **params: Any) -> str:
+            """The day a call is made, which names its folder."""
+            days.append(f"{clock.at:%Y-%m-%d}")
+            ok(s.dispatch(operation, *value, to_scope="out", to_dir="{date}", **params))
+            assert f"{clock.at:%Y-%m-%d}" > days[-1]
+            return days[-1]
+
+        first = made("files.write", rows, format="csv", to_name="w_{date}.csv")
+        made("dataset.download", table="lake.orders", to_name="r_{date}.parquet")
+        third = made("files.pack", scope="out", dir=first, names=[f"w_{first}.csv"],
+                     to_name="p_{date}.zip")  # fmt: skip
+        last = made("files.unpack", scope="out", dir=third, name=f"p_{third}.zip")
+        out = Path(ok(s.dispatch("storage.path", scope="out")).report["path"])
+        found = {file.relative_to(out).as_posix() for file in out.rglob("*") if file.is_file()}
+    assert found == {
+        f"{first}/w_{first}.csv", f"{days[1]}/r_{days[1]}.parquet", f"{third}/p_{third}.zip",
+        f"{last}/w_{first}.csv",
+    }  # fmt: skip
 
 
 def test_a_server_s_date_is_waited_for_by_it():

@@ -176,8 +176,9 @@ def test_a_change_worked_out_on_what_is_gone_is_worked_out_again(s, monkeypatch)
     assert len(ok(s.dispatch("artifacts.find", type="task"))["artifacts"]) == 2
 
 
-def test_a_change_tells_lists_the_task_changed(s):
+def test_a_change_tells_lists_the_task_changed(s, clock):
     first, second = new(s, "a"), new(s, "b")
+    clock.move(seconds=1)
     ok(set_status(s, "in_progress", first))
     found = ok(s.dispatch("artifacts.find", type="task"))["artifacts"]
     assert [one["id"] for one in found] == [first, second]

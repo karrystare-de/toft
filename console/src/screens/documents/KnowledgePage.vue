@@ -125,7 +125,7 @@ const sortBy = (sort: string) => void pick({ sort })
 /** Why one can't be ticked. What waits in the trash is brought back one by one. */
 const fixed = (line: Line): string | null =>
   (line.level === 'personal' && inTenant.value ? `Personal’s is read-only in ${name.value}` : notActive(props.level))
-const asRow = (line: Line): Row => ({ id: line.id, type: 'document', name: titleOf(line), kind: line.kind, status: line.status, stage: line.state, tags: line.tags, at: line.updated })
+const asRow = (line: Line): Row => ({ id: line.id, type: 'document', name: titleOf(line), kind: line.kind, status: line.status, stage: line.state, tags: line.tags, mark: line.mark })
 const tickable = computed(() => (isTrash.value ? [] : rows.value.filter((line) => !fixed(line)).map(asRow)))
 const ticks = useTicks(() => tickable.value, () => JSON.stringify({ ...filters.value, sort: null }))
 

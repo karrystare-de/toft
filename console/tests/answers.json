@@ -892,7 +892,8 @@
         "broken": false,
         "unsorted": false,
         "created_at": "2026-12-22T14:00:00.000+00:00",
-        "updated_at": "2026-12-22T14:00:00.000+00:00"
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "mark": "1.2.3"
       },
       {
         "id": "01K00000000000000000000021",
@@ -912,7 +913,8 @@
         "broken": true,
         "unsorted": false,
         "created_at": "2026-12-22T14:00:00.000+00:00",
-        "updated_at": "2026-12-22T14:00:00.000+00:00"
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "mark": "1.2.3"
       },
       {
         "id": "personal:01K00000000000000000000019",
@@ -932,7 +934,8 @@
         "broken": false,
         "unsorted": false,
         "created_at": "2026-12-22T14:00:00.000+00:00",
-        "updated_at": "2026-12-22T14:00:00.000+00:00"
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "mark": "1.2.3"
       },
       {
         "id": "01K00000000000000000000004",
@@ -952,7 +955,8 @@
         "broken": false,
         "unsorted": false,
         "created_at": "2026-12-22T14:00:00.000+00:00",
-        "updated_at": "2026-12-22T14:00:00.000+00:00"
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "mark": "1.2.3"
       }
     ],
     "more": false,
@@ -3105,6 +3109,7 @@
           "draft": false,
           "status": "active",
           "updated": "2026-12-22 14:00:00",
+          "mark": "1.2.3",
           "restore_by": null,
           "level": "tenant",
           "id": "01K00000000000000000000044"
@@ -3119,6 +3124,7 @@
           "draft": false,
           "status": "active",
           "updated": "2026-12-22 14:00:00",
+          "mark": "1.2.3",
           "restore_by": null,
           "level": "tenant",
           "id": "01K00000000000000000000048"
@@ -3133,6 +3139,7 @@
           "draft": false,
           "status": "active",
           "updated": "2026-12-22 14:00:00",
+          "mark": "1.2.3",
           "restore_by": null,
           "level": "personal",
           "id": "personal:01K00000000000000000000042"
@@ -3172,6 +3179,7 @@
           "draft": false,
           "status": "trashed",
           "updated": "2026-12-22 14:00:00",
+          "mark": "1.2.3",
           "restore_by": "2027-01-21T14:00:00.000+00:00",
           "level": "tenant",
           "id": "01K00000000000000000000047"
@@ -20992,6 +21000,7 @@
           "unsorted": false,
           "created_at": "2026-12-22T14:00:00.000+00:00",
           "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "mark": "1.2.3",
           "snippet": ""
         }
       ],

@@ -19,10 +19,10 @@ def test_a_line_says_what_a_list_shows(s):
     ok(s.dispatch("docs.draft", id=a, text="typed", base=1))
     lines = {line["title"]: line for line in ok(s.dispatch("docs.list"))["documents"]}
     one = lines["A decision"]
-    assert one | {"updated": None} == {
+    assert one | {"updated": None, "mark": None} == {
         "title": "A decision", "kind": "decision", "state": "proposed",
         "tags": ["oracle/scn", "q3"], "links": 1, "version": 1, "draft": True, "status": "active",
-        "updated": None, "restore_by": None, "level": "tenant", "id": a,
+        "updated": None, "mark": None, "restore_by": None, "level": "tenant", "id": a,
     }  # fmt: skip
     assert (lines["A note"]["state"], lines["A note"]["draft"]) == (None, False)
 

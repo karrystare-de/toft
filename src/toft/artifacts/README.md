@@ -52,6 +52,7 @@ Every command takes `--json`, and the shell completes artifact names, tags and s
 | `stage` | Where the work is: `captured`, `researching`, `designed`, `building`, `validated`, `reusable`, `in_use` or `archived`, in any order (`set_stage`). Optional; it moves with the status (see Stages). |
 | `unsorted` | It waits in the Inbox, until it is sorted there (`inbox.sort`) or `sort` takes it out. |
 | `created_at`, `updated_at` | In UTC. `find` lists the newest change first. |
+| `mark` | Of its last change: when that was, and which change, as two can have one time (Windows' clock goes in steps of 16 ms). It says whether an artifact was changed since somebody looked, and nothing else. In `find --wide`. |
 
 Only its module **registers, updates, renames, removes or classifies** an artifact (a child
 call from that module; `update` gives it another kind, or says that what it stands for changed,
@@ -61,7 +62,7 @@ Everything else is open to anyone at the level. A module that finds its artifact
 then renames it passes that name as `expected`: when another call renamed the artifact
 meanwhile, the rename is `ARTIFACT_RENAMED` and changes nothing. `remove` deletes the links an
 artifact makes; links to it stay, broken, until `toft artifacts doctor --repair` drops them.
-A module that is asked to take back one it made holds `marks` of it (when it was last changed,
+A module that is asked to take back one it made holds `marks` of it (the `mark` of its last change,
 its links both ways, whether it is pinned) against what they were when it was made: anything
 else is something its owner did.
 
@@ -115,7 +116,7 @@ toft --tenant acme artifacts counts --level all --tags finance       # how many 
 tenant, and `--level personal` lists only those. `--sort COLUMN` sorts by any column an artifact
 has, and `--sort=-COLUMN` the last first; what has no value there goes last both ways, and a
 stage goes by its place in the list above. `--wide` adds the kind, the level, the classification,
-how many links it has and whether one of its own is broken. `counts` says how many artifacts each
+how many links it has and whether one of its own is broken, and with `--json` its `mark`. `counts` says how many artifacts each
 value of each filter would leave, given the other filters: what the console's Artifacts screen
 shows beside its list. `--no-trash` leaves out what is in the trash, as `graph` does.
 
@@ -312,7 +313,7 @@ some links and takes others away, takes things out of the inbox or puts them bac
 other tags when it has those that its caller saw, all of it or none. Those links are the owner's
 (`written_by`), and `artifacts.undo` has nothing to do with them: the report holds what they replaced,
 and the module's own undo gives it back (`restore`, `unsort`, and `takes_back`, with which a thing that
-nobody changed since was last changed when it was before).
+nobody changed since has the time and the `mark` it had before).
 
 ## The graph
 
@@ -414,7 +415,9 @@ toft --tenant acme artifacts archive_many work/q3 work/q4
 - One that is so already (it has the tag, or is archived) is `unchanged`, which is no error.
 - **Named by hand**, all of them go through or none: the error says which one can't, by its place.
 - **Picked from a list**, you say how you saw them: `--seen '{"01K...": "2026-12-28T..."}'`, each id with
-  its `updated_at` from `toft --json artifacts find`. One that changed since, or is gone, is left as it is.
+  its `mark` from `toft --json artifacts find --wide`. One that changed since, or is gone, is left as it is.
+  An `updated_at` is taken in place of a `mark`, as toft asked for it before there were marks. It says
+  less: a second change in the same millisecond is not seen.
   The report says so (`left`, and `why` for each) with the warning `ARTIFACTS_LEFT`, and the rest goes
   through. The console does this with the rows you tick.
 - **One tag has one spelling.** `tag_many --tags Oracle` puts on `oracle` where the level has that, and

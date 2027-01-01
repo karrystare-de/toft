@@ -103,11 +103,17 @@ _SAID = {
 @dataclass(frozen=True)
 class Move:
     """A time an initiative moved: when, what happened in words, and the run it was (None: a
-    link)."""
+    link, `link_id`)."""
 
     at: str
     what: str
     run_id: str | None = None
+    link_id: str | None = None
+
+    @property
+    def order(self) -> tuple[str, str]:
+        """By its time, and of two in one moment by the id of its run or link."""
+        return self.at, own_part(self.run_id or self.link_id or "")
 
 
 def moves(
@@ -143,15 +149,18 @@ def moves(
             *_linked(one for one in each.things if not _made_by(runs[ref], one)),
         ]
         made = Move(stamp(made_at(own_part(ref))), "Made")
-        found[ref] = sorted(all_, key=lambda move: move.at, reverse=True)[:limit] or [made]
+        found[ref] = sorted(all_, key=lambda move: move.order, reverse=True)[:limit] or [made]
     return found, said.warnings
 
 
 def _made_by(runs: Iterable[Mapping[str, Any]], thing: Thing) -> bool:
     """Whether one of the runs linked the thing as it made it: a new task of an initiative, or a
-    repeating task's next one. The run says so already."""
+    repeating task's next one. The run says so already. One that began and ended in one moment may
+    have been there before a link of that moment: only work's own surely link what they make."""
     return any(
-        thing.id in run["artifacts"] and run["started_at"] <= thing.since <= run["at"]
+        thing.id in run["artifacts"]
+        and run["started_at"] <= thing.since <= run["at"]
+        and (run["started_at"] < run["at"] or run["operation"].startswith("work."))
         for run in runs
     )
 
@@ -162,13 +171,15 @@ def _linked(things: Iterable[Thing]) -> Iterator[Move]:
     for thing in things:
         together.setdefault(thing.since, []).append(thing)
     for at, each in together.items():
+        last = max(one.link_id for one in each)
         runs = [one for one in each if one.type == "run"]
         if len(runs) == len(each):
             what = "A run belongs" if len(each) == 1 else f"{len(each)} runs belong"
-            yield Move(at, f"{what} to it now")
+            yield Move(at, f"{what} to it now", link_id=last)
         else:
             names = [_name(one.type, one.name) for one in each if one.type != "run"]
-            yield Move(at, _with(names, ("belongs to it now", "belong to it now"), len(runs)))
+            what = _with(names, ("belongs to it now", "belong to it now"), len(runs))
+            yield Move(at, what, link_id=last)
 
 
 def _of_run(initiative: str, run: Mapping[str, Any], its: Mapping[str, str]) -> str:

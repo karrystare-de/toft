@@ -224,17 +224,19 @@ def test_a_thing_that_is_no_artifact_is_called_as_its_page_calls_it(s):
     err(s.dispatch("artifacts.visit", page="templates/decision"), "PAGE_NOT_FOUND")
 
 
-def test_what_its_module_archived_as_gone_and_says_no_more_of_is_marked(s):
-    """As a notebook whose file is not there, until the notebook module finds it again."""
-    note = reg(s, "n", type_="note")
-    visit(s, f"artifacts/{note}")
-    views(s, action="pin", id=note)
-    for status, because, where in (
-        ("archived", "gone", ([True], [])),
-        ("active", "chosen", ([False], [note])),
-    ):
-        ok(as_(s, "maker", "artifacts.set_status", id=note, status=status, because=because))
-        assert ([pin["gone"] for pin in menu(s)["pins"]], recent(s, by_day=True)) == where
+def test_who_opens_or_pins_a_thing_does_not_change_it(s):
+    """An undo and a change of many see by its mark that somebody changed it."""
+    doc = document(s, "Plan")
+
+    def mark() -> str:
+        return ok(s.read("artifacts.find", wide=True))["artifacts"][0]["mark"]
+
+    before = mark()
+    visit(s, f"documents/{doc}")
+    for action in ("pin", "unpin", "visit"):
+        views(s, action=action, id=doc)
+    views(s, action="forget")
+    assert mark() == before
 
 
 def test_what_became_an_artifact_since_is_opened_and_pinned_as_that(s):
@@ -577,8 +579,10 @@ def test_a_backup_has_both_lists_and_a_restore_brings_them_back(s, home, tmp_pat
         assert [one["name"] for one in menu(then)["pins"]] == ["Late"]
 
 
-def test_the_pins_and_recents_of_an_older_toft_are_there(s, home, monkeypatch):
-    """Its newest pin was shown first, and it had no limit: each stays where it was."""
+@pytest.mark.parametrize("version", [9, 10])
+def test_the_pins_and_recents_of_an_older_toft_are_there(s, home, version):
+    """Its newest pin was shown first, and it had no limit: each stays where it was. 9: before an
+    artifact had the mark of its last change, which it has in 10 and keeps."""
     made = [document(s, f"d{n}") for n in range(15)]
     views(s, action="save", name="mine", filter={"type": "report"})
     views(s, action="pin", name="mine")
@@ -589,14 +593,19 @@ def test_the_pins_and_recents_of_an_older_toft_are_there(s, home, monkeypatch):
     rows += [(f"R{n:02}", "recent", doc) for n, doc in enumerate(opened)]
 
     class Older(ArtifactCatalog):
-        MIGRATIONS = ArtifactCatalog.MIGRATIONS[:9]
+        MIGRATIONS = ArtifactCatalog.MIGRATIONS[:version]
 
     older = catalog.with_name("older.sqlite")
     with Older(older) as cat, ArtifactCatalog(catalog) as now:
-        for row in now.query("SELECT * FROM artifacts"):
-            names = ", ".join(row)
-            marks = ", ".join("?" * len(row))
-            cat.execute(f"INSERT INTO artifacts ({names}) VALUES ({marks})", tuple(row.values()))
+        has = {one["name"] for one in cat.query("SELECT name FROM pragma_table_info('artifacts')")}
+        every = now.query("SELECT * FROM artifacts ORDER BY id")
+        assert ("last_change" in has, {bool(row["last_change"]) for row in every}) == (
+            version == 10, {True},
+        )  # fmt: skip
+        for row in every:
+            given = {name: value for name, value in row.items() if name in has}
+            names, marks = ", ".join(given), ", ".join("?" * len(given))
+            cat.execute(f"INSERT INTO artifacts ({names}) VALUES ({marks})", tuple(given.values()))
         at = datetime(2026, 12, 20, 0, 30).astimezone().isoformat()  # a day of the owner's own
         for id_, kind, artifact in rows:
             cat.execute(
@@ -619,5 +628,11 @@ def test_the_pins_and_recents_of_an_older_toft_are_there(s, home, monkeypatch):
         (view,) = views(now)["views"]
         assert (view["name"], view["pinned"], view["filter"]) == ("mine", True, {"type": "report"})
         err(now.dispatch("artifacts.views", action="pin", page="runs"), "PINS_FULL")
+        with ArtifactCatalog(catalog) as cat:
+            ((now_is,),) = (row.values() for row in cat.query("PRAGMA user_version"))
+            assert now_is == len(ArtifactCatalog.MIGRATIONS) == 11
+            lost = {} if version == 10 else {"last_change": ""}
+            rows = cat.query("SELECT * FROM artifacts ORDER BY id")
+            assert list(map(dict, rows)) == [{**row, **lost} for row in every]
         ok(as_(now, "writer", "artifacts.remove", id=made[0]))
         assert menu(now)["pins"][-1]["name"] == "d0"

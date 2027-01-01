@@ -21,6 +21,8 @@ export interface Line {
   unsorted: boolean
   created_at: string
   updated_at: string
+  /** Of its last change, which its time alone does not say: two may be of one millisecond. */
+  mark: string
 }
 export interface Found { artifacts: Line[]; more: boolean }
 export interface ArtifactCount extends Omit<Count, 'runs'> { artifacts: number }

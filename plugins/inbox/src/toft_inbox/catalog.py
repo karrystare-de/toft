@@ -47,7 +47,7 @@ type Step = dict[str, Any]
 @dataclass(frozen=True, kw_only=True)
 class ChangeRow:
     """What the run `run_id` did, step by step, in order; the artifact it is of, the first one of
-    several; and `times`: when each was last changed before it and once it was done."""
+    several; and `times`: the marks of each, before it and once it was done."""
 
     run_id: str
     operation: str
@@ -79,7 +79,7 @@ class InboxCatalog(Catalog):
         operation: str,
         artifact: str | None,
         steps: Sequence[Step],
-        times: Mapping[str, Sequence[str]],
+        marks: Mapping[str, Sequence[str]],
     ) -> None:
         """Keep what a run did so far, in place of what it had done before; the oldest go."""
         with self.transaction():
@@ -88,7 +88,7 @@ class InboxCatalog(Catalog):
                 "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (run_id) DO UPDATE SET "
                 "artifact = excluded.artifact, steps = excluded.steps, times = excluded.times",
                 (run_id, operation, stamp(clock.now()), artifact, json.dumps(steps),
-                 json.dumps(times)),
+                 json.dumps(marks)),
             )  # fmt: skip
             self.execute(
                 "DELETE FROM changes WHERE made_at <= ? OR run_id NOT IN "

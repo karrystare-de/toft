@@ -309,7 +309,8 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     all the same. Nor does it say how the console's screens were left (ticket 135). And its search
     indexes have the words as they were written (ticket 117). It has no templates of its own
     either (ticket 61). Its pins are among its saved views, as no page of the console was kept yet
-    (ticket 155). And its runs don't say whether a person typed them (ticket 99)."""
+    (ticket 155). And its runs don't say whether a person typed them (ticket 99), nor its artifacts
+    which change was their last (ticket 191)."""
     orders = new(filled, "Orders")
     a = new(filled, "A", "alpha, see [[Orders]]")
     query = {"name": "orders", "engine": "sqlite"}
@@ -375,10 +376,13 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
             "created_at TEXT, updated_at TEXT, pinned INTEGER NOT NULL DEFAULT 0)",
             "INSERT INTO views (id, kind, artifact, created_at, updated_at) "
             f"VALUES ('P', 'pin', '{orders}', '2026-12-01', '2026-12-01')",
+            "DROP INDEX artifacts_newest",
+            "ALTER TABLE artifacts DROP COLUMN last_change",
+            "CREATE INDEX artifacts_newest ON artifacts (updated_at, id)",
         ],
     }
     # how many the steps take back, where it is not one
-    migrations = {"runs": 4, "docs": 8, "artifacts": 6, "query": 3}
+    migrations = {"runs": 4, "docs": 9, "artifacts": 7, "query": 3}
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
     for catalog in manifest["catalogs"]:

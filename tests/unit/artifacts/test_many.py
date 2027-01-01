@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -10,6 +11,7 @@ import toft.artifacts.levels
 from toft.artifacts.many import AT_ONCE
 from toft.dispatch import Where, Whereabouts
 from toft.session import Session
+from toft.testing import clock_at
 
 from .conftest import MARKER, THINGS, as_, catalog_bytes, err, ok, reg
 
@@ -22,9 +24,10 @@ def state(s: Session, *ids: str) -> list[dict[str, Any]]:
     return [{k: a[k] for k in KEPT} | {"links": of} for a, of in zip(shown, links, strict=True)]
 
 
-def seen(s: Session, *ids: str) -> dict[str, str]:
-    """As a list has them: each one's id, and when it was changed last."""
-    return {aid: one["updated_at"] for aid, one in zip(ids, state(s, *ids), strict=True)}
+def seen(s: Session, *ids: str, by: str = "mark") -> dict[str, str]:
+    """As a list has them: each one's id, and the mark of its last change."""
+    listed = ok(s.dispatch("artifacts.find", status="all", wide=True))["artifacts"]
+    return {one["id"]: one[by] for one in listed if one["id"] in ids}
 
 
 @pytest.fixture
@@ -150,6 +153,28 @@ def test_one_that_was_changed_or_went_since_it_was_seen_is_left_and_told(s, thre
     assert state(s, a)[0]["status"] == "active"
 
 
+@pytest.mark.parametrize("before", ["made", "changed"])
+def test_one_that_was_changed_in_the_moment_it_was_seen_in_is_left_too(s, before):
+    with clock_at(datetime(2031, 5, 6, 9, tzinfo=UTC)):
+        both = [reg(s, name) for name in ("a", "b")]
+        if before == "changed":
+            for id_ in both:
+                ok(s.dispatch("artifacts.describe", id=id_, text="seen"))
+        held = seen(s, *both)
+        ok(s.dispatch("artifacts.describe", id=both[1], text="another hand"))
+        done = ok(s.dispatch("artifacts.archive_many", ids=both, seen=held))
+    assert [line["why"] for line in done["artifacts"]] == [None, "changed meanwhile"]
+
+
+def test_who_saw_only_the_time_of_each_is_understood(s, three):
+    """A page that was open before toft was updated, and a script of then, have no mark."""
+    b = three[1]
+    held = seen(s, *three, by="updated_at")
+    ok(s.dispatch("artifacts.describe", id=b, text="another hand"))
+    done = ok(s.dispatch("artifacts.archive_many", ids=three, seen=held))
+    assert [line["why"] for line in done["artifacts"]] == [None, "changed meanwhile", None]
+
+
 def test_those_that_are_gone_are_left_with_no_search_over_every_name(s, three, monkeypatch):
     """That search took a second for each in a level with 100,000 names, with the catalog locked."""
     held = seen(s, *three)
@@ -171,7 +196,7 @@ def test_a_key_of_seen_that_is_none_of_them_is_refused(s, three):
         s.dispatch("artifacts.archive_many", ids=three[:1], seen=seen(s, three[1])),
         "INVALID_PARAMS",
     )
-    assert "`seen`" in e.message and "updated_at" in e.hint
+    assert "`seen`" in e.message and "`mark`" in e.hint
 
 
 @pytest.mark.parametrize("many", [0, AT_ONCE + 1])
