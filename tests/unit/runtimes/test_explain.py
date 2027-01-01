@@ -181,6 +181,7 @@ class Load(Handler):
 
 
 LOAD = ModuleSpec("fakeload", ModuleConfig, (Load,), artifact_types=("fakeload",))
+WITH_LOAD = (*modules.MODULES, LOAD)
 cli_main = importlib.import_module("toft.cli.main")  # the module: `toft.cli.main` is main()
 
 
@@ -457,16 +458,15 @@ def test_no_yes_is_offered_for_a_call_that_is_only_explained(capsys):
 
 
 @pytest.fixture(name="cli")
-def cli_fixture(monkeypatch, capsys):
+def cli_fixture(capsys):
     """cli(*argv) -> (exit code, stdout, stderr): the real CLI in tenant acme, with the fake
-    loader plugin registered."""
-    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, LOAD))
+    loader plugin among its modules."""
     PLANNED.clear()
-    assert main(["tenant", "create", "acme"]) == 0
+    assert main(["tenant", "create", "acme"], WITH_LOAD) == 0
     capsys.readouterr()
 
     def run(*argv: str) -> tuple[int, str, str]:
-        code = main(["--tenant", "acme", *argv])
+        code = main(["--tenant", "acme", *argv], WITH_LOAD)
         out, err = capsys.readouterr()
         return code, out, err
 
@@ -544,7 +544,7 @@ def test_last_in_the_operations_params_names_what_it_would_in_its_own_call(cli):
     )
     assert code == 0, err
     assert PLANNED[-1].to_scope == "landing"  # resolved, as `fakeload load` resolves it
-    with Session("acme") as s:  # the Python API's dict too
+    with Session("acme", specs=WITH_LOAD) as s:  # the Python API's dict too
         params = {"tables": ["a"], "to_scope": "@last"}
         ok(s.dispatch("runtimes.explain", operation="fakeload.load", params=params))
     assert PLANNED[-1].to_scope == "landing"
@@ -640,17 +640,17 @@ def test_explain_in_the_cli_takes_its_params_as_json_too(cli):
 
 def test_explain_in_the_cli_gives_the_operations_own_help_and_completion(cli, capsys):
     with pytest.raises(SystemExit) as done:
-        main(["runtimes", "explain", "fakeload.load", "--help"])
+        main(["runtimes", "explain", "fakeload.load", "--help"], WITH_LOAD)
     assert done.value.code == 0
     out = capsys.readouterr().out
     assert "toft runtimes explain fakeload.load" in out
     assert "--tables" in out and "Tables to load." in out
     with pytest.raises(SystemExit):
-        main(["runtimes", "explain", "--help"])
+        main(["runtimes", "explain", "--help"], WITH_LOAD)
     assert "OPERATION's own flags" in capsys.readouterr().out
-    assert main(["_complete", "runtimes", "explain", "fakeload.load", "--ta"]) == 0
+    assert main(["_complete", "runtimes", "explain", "fakeload.load", "--ta"], WITH_LOAD) == 0
     assert capsys.readouterr().out.split() == ["--tables"]
-    assert main(["_complete", "runtimes", "explain", "fakeload.load", "--mode", ""]) == 0
+    assert main(["_complete", "runtimes", "explain", "fakeload.load", "--mode", ""], WITH_LOAD) == 0
     assert capsys.readouterr().out.split() == ["full", "delta"]
 
 

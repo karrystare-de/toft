@@ -23,7 +23,6 @@ from typing import TextIO
 import pytest
 
 import toft.console
-from toft import modules
 from toft.cli import main
 from toft.console import pages
 from toft.console.address import take
@@ -34,12 +33,11 @@ from toft.session import Session
 from toft.sessions.catalog import SessionsCatalog
 from toft.testing import add_profile, make_tenants, refused_imports
 
-from ..runs.shop import SEEN, SHOP
+from ..runs.shop import SEEN, WITH_SHOP
 from .conftest import START_S, Browser, until
 from .test_commands import begin, ended
 
 ROOT = Path(__file__).parents[3]
-GIVEN = (*modules.MANAGING, SHOP)
 
 
 @pytest.fixture(autouse=True)
@@ -146,12 +144,12 @@ def test_its_sessions_and_its_screens_have_the_modules_that_the_command_was_give
         doctors = {one["operation"].partition(".")[0] for one in look["doctors"]}
         return form["name"], unknown, names, doctors, said["status"], len(tenants)
 
-    with Session("acme", specs=GIVEN) as s:
+    with Session("acme", specs=WITH_SHOP) as s:
         kept = {"name": "pens", "operation": "shop.order", "params": {"name": "pens"}}
         s.dispatch("runs.preset_save", **kept).raise_for_error()
-    ((form, unknown, names, doctors, status, tenants),) = visit(ask=ask, specs=GIVEN).got
+    ((form, unknown, names, doctors, status, tenants),) = visit(ask=ask, specs=WITH_SHOP).got
     assert (form, unknown, names) == ("shop.order", "UNKNOWN_OPERATION", ["pens"])
-    assert doctors <= {spec.name for spec in GIVEN} and "runs" in doctors
+    assert doctors <= {spec.name for spec in WITH_SHOP} and "runs" in doctors
     assert (status, tenants) == ("success", 3)
     assert [operation for operation, _ in SEEN] == ["shop.order"]
 

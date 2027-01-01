@@ -25,8 +25,10 @@ type Run = Callable[..., tuple[int, str, str]]
 
 @pytest.fixture
 def run(capsys) -> Run:
+    """A command that has echo too."""
+
     def call(*argv: str) -> tuple[int, str, str]:
-        code = main(list(argv))
+        code = main(list(argv), (*modules.MODULES, toft_echo.MODULE))
         out, err = capsys.readouterr()
         return code, out, err
 
@@ -38,8 +40,7 @@ def secrets(run, monkeypatch) -> MemorySecrets:
     """The CLI on tenant acme with echo, through inline sessions that share one memory store
     (the root conftest's keyring keeps nothing)."""
     assert run("tenant", "create", "acme")[0] == 0
-    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, toft_echo.MODULE))
-    return inline_commands(monkeypatch, toft_echo.MODULE)
+    return inline_commands(monkeypatch)
 
 
 def tty(monkeypatch, on: bool = True) -> None:

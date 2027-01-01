@@ -328,17 +328,19 @@ def inline_commands(monkeypatch: Any, *modules: ModuleSpec, clipboard: Any = Non
 type TenantCli = Callable[..., tuple[int, str, str]]
 
 
-def tenant_cli(capsys: Any, monkeypatch: Any, *modules: ModuleSpec) -> TenantCli:
+def tenant_cli(
+    capsys: Any, monkeypatch: Any, *modules: ModuleSpec, specs: Sequence[ModuleSpec] | None = None
+) -> TenantCli:
     """`cli(*argv, tty=False)` on a new tenant acme, for a plugin's `cli` fixture: the exit
     code, stdout and stderr of a command that runs with `modules` (`inline_commands`), stdin and
-    stdout a terminal when `tty`."""
+    stdout a terminal when `tty`. `specs` are the modules it has, as for `run_cli`."""
     code, out, err = run_cli(("tenant", "create", "acme"), capsys, monkeypatch)
     assert code == 0, out + err
     inline_commands(monkeypatch, *modules)
 
     def cli(*argv: str, tty: bool = False) -> tuple[int, str, str]:
         whole = argv if argv[:1] == ("_complete",) else ("--tenant", "acme", *argv)
-        return run_cli(whole, capsys, monkeypatch, tty=tty)
+        return run_cli(whole, capsys, monkeypatch, tty=tty, specs=specs)
 
     return cli
 
