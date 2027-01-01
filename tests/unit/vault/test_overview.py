@@ -279,6 +279,21 @@ def test_a_test_of_another_is_told_whatever_the_clock_says(s, later):
         assert one["last_test"] is not None and one["changed"] is False
 
 
+@pytest.mark.parametrize("later", [0, 1])
+def test_a_profile_that_an_import_put_in_its_place_has_no_test_yet(s, tmp_path, later):
+    """The import's run names no profile, and the run that added the old one says nothing of it."""
+    given = {"path": str(tmp_path / "v.bin"), "passphrase": "one two three four"}
+    with clock_at(NINE) as clock:
+        add_profile(s, "erp", "echo", secret=SECRET)
+        ok(s.dispatch("vault.export", **given))
+        clock.move(seconds=1)
+        s.dispatch("vault.test", name="erp")
+        clock.move(seconds=later)
+        ok(s.dispatch("vault.import", on_conflict="replace", **given))
+        new, _ = read(s, "vault.overview")["profiles"]  # the archived one is the second
+    assert new["archived_at"] is None and new["last_test"] is None
+
+
 def test_a_test_that_failed_is_the_last_one_with_its_code(s):
     add_profile(s, "far", "bad", secret=SECRET)
     run = s.dispatch("vault.test", name="far")

@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from toft.core import ages
-from toft.core.ages import own_stamp, time_of
+from toft.core.ages import own_stamp
 from toft.core.classification import Classification, strictest
 from toft.core.descriptions import refuse_secret
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
@@ -304,7 +304,7 @@ def find(cat: VaultCatalog, name: str) -> ProfileRow:
         raise HandlerError(
             ErrorCategory.NOT_FOUND,
             "PROFILE_ARCHIVED",
-            f"profile {name!r} was archived ({time_of(gone.archived_at)})",
+            f"profile {name!r} was archived ({gone.archived_at})",
             f"Add it again to use the name: toft vault add {name} --platform {gone.platform}",
         )
     near = did_you_mean(name, cat.names())

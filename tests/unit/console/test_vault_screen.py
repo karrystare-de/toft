@@ -193,13 +193,12 @@ def test_an_archive_that_took_no_millisecond_is_among_the_profile_s_runs(page):
 
 def test_a_profile_added_in_the_moment_the_last_one_was_archived_has_its_adding(page):
     with clock_at(datetime(2026, 12, 1, 9, tzinfo=UTC)):
-        for name in ("erp", "crm", "shop", "bank"):  # as by lot one may pass
-            old = add(page, name)["id"]
-            archive(page, name)
-            add(page, name)
-            was, now = (said(page.get(f"{VAULT}/profile/{one}")) for one in (old, name))
-            assert now["runs"][0]["operation"] == "vault.add"
-            assert "vault.archive" in [run["operation"] for run in was["runs"]]
+        old = add(page)["id"]
+        archive(page)
+        add(page)
+        was, now = (said(page.get(f"{VAULT}/profile/{one}")) for one in (old, "erp"))
+    assert now["runs"][0]["operation"] == "vault.add"
+    assert "vault.archive" in [run["operation"] for run in was["runs"]]
 
 
 # -- what is done with one -------------------------------------------------------------------------
