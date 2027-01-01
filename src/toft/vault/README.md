@@ -384,6 +384,8 @@ says how the store is, also when no profile has a secret and that is no finding.
 - `exports.py`: `export` and `import`; `portable.py`: the envelope and the document.
 - `restoring.py`: `restore_secrets`, `secrets_here` and `note_secrets`, the vault's part of
   `toft backup restore`.
+- `holding.py`: `holds_secret`, which query alone may ask: whether a text that was typed holds one of
+  this level's secrets. It answers yes or no, never which one, and the text goes nowhere.
 - `doctor.py`: `vault.doctor`.
 - `profiles.py`: the rules of a profile (name, settings, environment, variables).
 - `catalog.py`: `Profile`, the one type of a profile; `catalogs/vault.sqlite`, one row per

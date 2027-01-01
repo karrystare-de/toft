@@ -84,8 +84,8 @@ def test_names_complete_with_last_and_personal_s_after_the_tenant_s(cli, orders)
     for op in ("show", "save", "rename", "diff", "fetch-one", "fetch-many", "fetch-all"):
         assert complete(cli, "query", op, "") == names, op
     assert complete(cli, "query", "") == [
-        "diff", "doctor", "draft", "drafts", "fetch_all", "fetch_many", "fetch_one", "list",
-        "rename", "save", "search", "show", "typed",
+        "diff", "doctor", "draft", "drafts", "fetch_all", "fetch_many", "fetch_one", "forget",
+        "list", "rename", "save", "search", "show", "typed",
     ]  # fmt: skip
     assert complete(cli, "query", "save", "x", "SELECT 1", "--engine", "") == [
         "oracle",

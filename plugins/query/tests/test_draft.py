@@ -889,7 +889,8 @@ def test_what_a_run_is_given_is_kept_with_the_query_and_makes_no_revision(s, ord
     assert typed(s, orders)["run"] is None
     before = runs(s)
     given = {"profile": "sales_ro", "size": 500, "kinds": {"region": "text", "day": "date"}}
-    assert ok(s.dispatch("query.remember", of=orders, **given)) == {"of": orders, "run": given}
+    kept = {"of": orders, "run": given, "kept": [], "not_kept": {}}
+    assert ok(s.dispatch("query.remember", of=orders, **given)) == kept
     assert runs(s) == before
     ok(s.dispatch("query.rename", name="orders", to="orders.2"))
     save(s, "orders.2", "SELECT 2")

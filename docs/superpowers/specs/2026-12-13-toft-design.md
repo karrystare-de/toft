@@ -7002,9 +7002,17 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     a restore the drafts are the backup's, and no text of a page from before follows them.
   - A draft whose query was archived or is gone stays, and `doctor` notes it (`DRAFT_LEFT`). It is no
     finding: only its writer knows whether to throw it away.
-- **What a query was run with last** *(ticket 120)*: `query.remember` keeps the profile's name, the rows
-  at a time and the kind of each value with the query, for its page. No revision, no run, and never
-  a value; "null" and "an empty text" are values.
+- **What a query was run with last** *(tickets 120 and 192)*: `query.remember` keeps the profile's name, the
+  rows at a time, the kind of each value and the value itself with the query, for its page. No revision and
+  no run.
+  - **The values are in one table, `binds`,** of the level they were typed in, and in nothing else: no run, log,
+    message or report but that of `query.show` and of the page's own read, each of them asked for directly and
+    at the query's own level. Each call gives all the values there are; one that isn't given goes.
+  - **Never kept:** a bind marked secret (`query.save(secret=[...])`, or a name that says so), a credential
+    known by its shape, a text that holds a secret of the vault (`vault.holds_secret`, which query alone may
+    ask, answers yes or no and never which), and one over 4,000 bytes. When the vault can't tell, none is kept.
+  - **What goes is gone from the file:** the catalog writes over what it deletes (`secure_delete`), and its log
+    is emptied after it. A backup of before has it still.
 - **`@last`** is the query saved or renamed last: a read and a fetch name no artifact, as
   toft's other reads.
 - **Levels.** From a tenant, personal's queries are read as `personal:NAME`; changing one is

@@ -222,7 +222,8 @@ def test_the_commands_that_are_named_do_bring_personal_up_to_date(s, personal, t
     mine = f"personal:{new(personal, 'Read the book')}"
     link(s, billing, mine)
     personal.close()
-    for name in ("TABLE touched", "TRIGGER runs_touched_new", "TRIGGER runs_touched_ended"):
+    touched = ("TABLE touched", "TRIGGER runs_touched_new", "TRIGGER runs_touched_ended")
+    for name in ("INDEX runs_of", *touched):
         rows(f"DROP {name}", level="personal", module="runs")
     rows("ALTER TABLE runs DROP COLUMN typed", level="personal", module="runs")
     rows("PRAGMA user_version = 7", level="personal", module="runs")

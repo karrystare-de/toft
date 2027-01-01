@@ -86,9 +86,16 @@ def names(result: ExecutionResult) -> list[str]:
     return [row["name"] for row in ok(result)["queries"]]
 
 
+def binds_before(con: sqlite3.Connection) -> None:
+    """Make the query catalog one that kept no bind yet."""
+    con.execute("DROP TABLE binds")
+    con.execute("ALTER TABLE queries DROP COLUMN bound")
+
+
 def index_before(con: sqlite3.Connection) -> None:
     """Give the query catalog the search index that it had before one found a word without its
-    marks (`WITHOUT_MARKS`)."""
+    marks (`WITHOUT_MARKS`), and take away what came after that."""
+    binds_before(con)
     con.execute("CREATE TEMP TABLE texts AS SELECT rowid AS num, text FROM query_words")
     con.execute("DROP TABLE query_words")
     con.execute(

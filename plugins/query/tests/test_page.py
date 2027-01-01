@@ -136,7 +136,7 @@ def test_a_catalog_from_before_has_its_queries_and_says_nothing_of_their_changes
             db.execute(f"ALTER TABLE revisions DROP COLUMN {column}")
         index_before(db)
         db.execute(f"PRAGMA user_version = {version}")
-    assert len(MIGRATIONS) == 4
+    assert len(MIGRATIONS) == 5
     assert ok(s.dispatch("query.search", text="orders"))["queries"][0]["snippet"]
     (line,) = ok(s.dispatch("query.list", wide=True))["queries"]
     assert ok(s.dispatch("query.typed", of=made["id"]))["sql"] is None

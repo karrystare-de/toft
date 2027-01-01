@@ -264,6 +264,7 @@ def older(home, s, specs) -> Iterator[Session]:
     s.close()
     with closing(sqlite3.connect(home / "tenants/acme/catalogs/runs.sqlite")) as con:
         con.executescript(
+            "DROP INDEX runs_of; "
             "DROP TRIGGER runs_touched_new; DROP TRIGGER runs_touched_ended; "
             "DROP TABLE touched; ALTER TABLE runs DROP COLUMN typed; PRAGMA user_version = 7;"
         )

@@ -323,11 +323,14 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
             "DROP TRIGGER runs_touched_new",
             "DROP TRIGGER runs_touched_ended",
             "DROP TABLE touched",
+            "DROP INDEX runs_of",
             "DROP INDEX runs_of_preset",
             "ALTER TABLE runs DROP COLUMN preset",
             "DROP INDEX runs_by_operation",
         ],
         "query": [
+            "DROP TABLE binds",
+            "ALTER TABLE queries DROP COLUMN bound",
             "DROP TABLE drafts",
             "DROP TABLE remembered",
             *(f"ALTER TABLE revisions DROP COLUMN {c}" for c in ("added", "removed", "changed")),
@@ -370,7 +373,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
         ],
     }
     # how many the steps take back, where it is not one
-    migrations = {"runs": 4, "docs": 8, "artifacts": 5, "query": 3}
+    migrations = {"runs": 5, "docs": 8, "artifacts": 5, "query": 4}
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
     for catalog in manifest["catalogs"]:

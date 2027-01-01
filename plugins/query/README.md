@@ -23,6 +23,7 @@ Plugin `toft-query` (import `toft_query`), module `query`.
 | `query.fetch_all` | main | S0 | Run a saved query and get every row, up to max_rows, or write them all to a lake table. |
 | `query.fetch_many` | main | S0 | Run a saved query and read its rows in batches, with a cursor to step and close. |
 | `query.fetch_one` | main | S0 | Run a saved query and get its first row, as a one-row table. |
+| `query.forget` | main | S1 | Forget what was typed for a query's binds last: it is gone from the query's catalog. |
 | `query.list` | main | S0 | List the queries by name: the tenant's, then, from a tenant, personal's (personal:NAME). |
 | `query.needs_runs` | main | S0 | Tell the last fetch of each saved query: when it ran last, and how that went. |
 | `query.reads` | main | S0 | Tell which saved queries over the lakes read a lake table, or a table of a lake. |
@@ -167,9 +168,30 @@ Plugin `toft-query` (import `toft_query`), module `query`.
     from a tenant but not changed there.
   - **A query that was archived or deleted** keeps its draft: the doctor notes it (`DRAFT_LEFT`), and
     how to read it and throw it away.
-- **What a query was run with last**: the console's page also keeps the profile, the rows at a time
-  and whether each value is a text, a number, a date or true or false. It makes no revision and no
-  run, and no value is in it.
+- **What a query was run with last**: the console's page keeps the profile, the rows at a time, and
+  what was typed for each bind, so that it all stands there the next day. It makes no revision and no run.
+
+  ```sh
+  toft query show orders                       # `values`: what was typed for each bind last
+  toft query forget orders                     # forget what was typed
+  toft query save orders --file orders.sql --engine postgres --secret region   # never keep this one
+  ```
+
+  - **The values are kept with this query alone,** in the catalog of the level they were typed in, in
+    the clear. Run history never has one, nor has a log or a message. Only `toft query show` and the
+    query's page say them, and a tenant that reads a query of personal never sees any. A copy
+    made by promote or *Use here* starts with none.
+  - **Some are never kept:** that of a bind marked secret (`--secret NAME`, one or more; `--secret ""`
+    takes every mark away), that of a bind whose name says it (`password`, `token`), one that looks like a
+    credential, one that holds a secret of the vault, and one longer than 4,000 bytes. The page is told
+    which, and why.
+  - **They go** when you say `forget`, and with the bind: when a later revision marks it secret, or has no
+    bind of that name (one that is renamed starts empty). What goes is written over in the catalog's file.
+  - **They share the query's trash.** An archived query keeps them and has them again when it comes back;
+    `forget` with the name it had forgets them there too. toft itself removes no query for good. Of one that is gone all the
+    same, `toft query doctor --repair` forgets them (`VALUES_LEFT`).
+  - **A backup has them,** as it has the query, and bringing it back brings them back. A backup from before
+    you said `forget` still holds them.
 - **What changed last.** `toft query list --wide` (`search` too) adds how many lines the latest
   revision added to the one saved before it and removed from it (`added`, `removed`), and the first
   of them (`changed`). `show` says it of each revision. One that was saved before toft counted has

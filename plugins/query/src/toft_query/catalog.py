@@ -24,19 +24,26 @@ its id, one for the query that is not there yet, and one for the console's Scrat
 stays when its text is dropped, so `edit` only goes up and no old text is taken for a newer one. A
 text that is dropped, or a draft that began a password, is overwritten in the file too
 (`SECURE_DELETE`). `remembered` has what the query's runs were last given in the console, but for
-the values."""
+the values.
+
+Those are in `binds` (`toft_query.given`): the binds of each query's latest revision, in the order
+the SQL names them, each with whether it is secret and, unless it is, the value that was typed for
+it last. The save that makes a revision the latest writes them, and `bound` says whose they are, so
+a list of thousands has every query's without reading its SQL. A bind that was marked secret keeps
+its row, with no place, when the SQL loses it: one of that name that comes back is secret too."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 from collections.abc import Callable, Collection, Iterable, Mapping
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime
 from typing import Any, Self
 
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
+from toft.core.redact import is_secret_name
 from toft.core.search import (
     INDEX_STALE,
     IndexedCatalog,
@@ -45,6 +52,7 @@ from toft.core.search import (
     phrase,
 )
 from toft.core.search import Typed as TypedWords
+from toft.core.sql_text import SQL_UNREADABLE, bind_key, bind_names
 from toft.dispatch.named import RevNumbers, next_rev
 
 SEARCH = "query_words"
@@ -121,7 +129,23 @@ MIGRATIONS = (
     """,
     # 4: a search index that finds a word without its marks (`QueryCatalog.migrated` makes it)
     "",
+    # 5: the binds of each latest revision, with what was typed for them last (`migrated` reads
+    # them out of the texts that the search index has)
+    """
+    CREATE TABLE binds (
+        query_id TEXT NOT NULL REFERENCES queries (id),
+        key TEXT NOT NULL,
+        place INTEGER,
+        name TEXT NOT NULL,
+        never_kept INTEGER NOT NULL CHECK (never_kept IN (0, 1)),
+        value TEXT,
+        PRIMARY KEY (query_id, key),
+        CHECK (never_kept = 0 OR value IS NULL)
+    ) STRICT;
+    ALTER TABLE queries ADD COLUMN bound INTEGER
+    """,
 )
+WITH_BINDS = 5  # the migration that made `binds`
 # where the index that was there before kept its texts, each under its query's `num`: they are read
 # there also when its words are damaged
 _TEXTS = f"{INDEX.before}_content"
@@ -209,6 +233,24 @@ class Given:
     kinds: Mapping[str, str]
 
 
+@dataclass(frozen=True, kw_only=True)
+class BindRow:
+    """A bind of a query's latest revision: its place among them, from 1 (None: the SQL lost it, and
+    its mark stays), whether it is secret, and the value that was typed for it last, as JSON (None:
+    none is kept)."""
+
+    key: str
+    place: int | None
+    name: str
+    secret: bool
+    value: str | None = None
+
+
+def typed_values(binds: Iterable[BindRow]) -> dict[str, Any]:
+    """What was typed for them last, by their names: of those of which a value is kept."""
+    return {bind.name: json.loads(bind.value) for bind in binds if bind.value is not None}
+
+
 def digest(sql: bytes) -> str:
     return hashlib.sha256(sql).hexdigest()
 
@@ -227,7 +269,8 @@ class QueryCatalog(IndexedCatalog):
     NAME = "query"
     MIGRATIONS = MIGRATIONS
     INDEX = INDEX
-    SECURE_DELETE = True  # a draft that was dropped is gone from the file too
+    SECURE_DELETE = True  # a draft or a value that was dropped is gone from the file too
+    a_value_went = False  # with a change made through this one: the log has it until it is emptied
 
     def carry_over(self, today: Self | None) -> None:
         """The drafts are the backup's. A page may still have a text of today's: none of them
@@ -331,7 +374,85 @@ class QueryCatalog(IndexedCatalog):
         row = self.one("SELECT profile, size, kinds FROM remembered WHERE of = ?", (of,))
         return None if row is None else Given(**{**row, "kinds": json.loads(row["kinds"])})
 
+    def binds(self, query: QueryRow) -> list[BindRow] | None:
+        """The binds of the query's latest revision and those that only a mark is left of; None when
+        the rows are another revision's, as after something outside toft changed it."""
+        if self.one("SELECT 1 FROM queries WHERE id = ? AND bound = latest", (query.id,)) is None:
+            return None
+        return self._binds(query.id)
+
+    def _binds(self, query_id: str) -> list[BindRow]:
+        rows = self.query(
+            "SELECT key, place, name, never_kept AS secret, value FROM binds WHERE query_id = ?"
+            " ORDER BY place IS NULL, place, name",
+            (query_id,),
+        )
+        return [BindRow(**{**row, "secret": bool(row["secret"])}) for row in rows]
+
     # -- changes -----------------------------------------------------------------------------
+
+    def bind(self, query: QueryRow, sql: str, marked: Collection[str] | None = None) -> None:
+        """Make the binds of `sql`, the text of revision `query.latest`, the query's: each keeps the
+        value that was typed for it, unless it is secret: named like a secret, or `marked` so
+        (None: those that were). Runs in the caller's transaction, and `a_value_went` says whether
+        the caller has to empty the log after it."""
+        held = {row.key: row for row in self._binds(query.id)}
+        marks = {key for key, row in held.items() if row.secret}
+        if marked is not None:
+            marks = {bind_key(name, query.engine) for name in marked}
+        rows = []
+        for place, name in enumerate(_binds_in(sql, query.engine), start=1):
+            key = bind_key(name, query.engine)
+            secret = key in marks or is_secret_name(name)
+            value = held[key].value if key in held and not secret else None
+            rows.append(BindRow(key=key, place=place, name=name, secret=secret, value=value))
+        there = {row.key for row in rows}
+        rows += [
+            replace(row, place=None) for row in held.values() if row.secret and row.key not in there
+        ]
+        self.execute("DELETE FROM binds WHERE query_id = ?", (query.id,))
+        for row in rows:
+            self.execute(
+                "INSERT INTO binds (query_id, key, place, name, never_kept, value)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (query.id, row.key, row.place, row.name, int(row.secret), row.value),
+            )
+        self.execute("UPDATE queries SET bound = ? WHERE id = ?", (query.latest, query.id))
+        kept = {row.key for row in rows if row.value is not None}
+        self.a_value_went |= any(
+            row.value is not None and key not in kept for key, row in held.items()
+        )
+
+    def mark(self, query: QueryRow, names: Collection[str]) -> None:
+        """Mark these binds as secret too, whether the latest revision has them or not. Runs in the
+        caller's transaction."""
+        for name in names:
+            self.execute(
+                "INSERT INTO binds (query_id, key, name, never_kept) VALUES (?, ?, ?, 1)"
+                " ON CONFLICT (query_id, key) DO UPDATE SET never_kept = 1, value = NULL",
+                (query.id, bind_key(name, query.engine), name),
+            )
+            self.a_value_went = True
+
+    def type_values(self, query_id: str, values: Mapping[str, str]) -> int:
+        """Keep these values, each as JSON by its bind's key, as the ones that were typed last, and
+        none for any other bind: how many went (`a_value_went`, as in `bind`). Runs in the caller's
+        transaction."""
+        before = {row.key: row.value for row in self._binds(query_id) if row.value is not None}
+        for key in before.keys() | values.keys():
+            if before.get(key) != values.get(key):
+                self.execute(
+                    "UPDATE binds SET value = ? WHERE query_id = ? AND key = ? AND never_kept = 0",
+                    (values.get(key), query_id, key),
+                )
+        went = sum(before[key] != values.get(key) for key in before)
+        self.a_value_went |= went > 0
+        return went
+
+    def typed_of(self) -> set[str]:
+        """The queries that have a value that was typed last."""
+        rows = self.execute("SELECT DISTINCT query_id FROM binds WHERE value IS NOT NULL")
+        return {row["query_id"] for row in rows}
 
     def remember(self, of: str, given: Given) -> None:
         self.execute(
@@ -362,10 +483,12 @@ class QueryCatalog(IndexedCatalog):
         sql: bytes,
         change: Change = NO_CHANGE,
         indexed: bool = True,
+        marked: Collection[str] | None = None,
     ) -> RevisionRow:
-        """Revision `query.latest` of `query`, which holds `sql`: made if it is not there, and
-        the latest from now on, the one a search reads (unless not `indexed`: the search index
-        is broken). Runs in the caller's transaction, so two saves at once take two numbers."""
+        """Revision `query.latest` of `query`, which holds `sql`: made if it is not there, and the
+        latest from now on, the one a search reads (unless not `indexed`: the search index is
+        broken) and whose binds are the query's (`bind`, which takes `marked`). Runs in the
+        caller's transaction, so two saves at once take two numbers."""
         at = stamp(datetime.now(UTC))
         ((num,),) = (
             tuple(row.values())
@@ -382,6 +505,7 @@ class QueryCatalog(IndexedCatalog):
         if indexed:
             self.execute(f"DELETE FROM {SEARCH} WHERE rowid = ?", (num,))
             self._index(num, sql.decode("utf-8"))
+        self.bind(query, sql.decode("utf-8"), marked)
         kept = self.revision(query.id, query.latest)
         assert kept is not None  # it was just made, or found
         return kept
@@ -413,6 +537,8 @@ class QueryCatalog(IndexedCatalog):
         """Make the search index of the texts that the one before had: the files are not the
         catalog's to read. When one of them can't be read there is none afterwards, rather than one
         that lacks some: a search then says how to make it from the files."""
+        if version == WITH_BINDS:
+            self._bind_every()
         if version != WITHOUT_MARKS or not self.path.exists():
             return super().migrated(version)  # one that is not in its place yet is new, and empty
         with self.beside() as before:
@@ -420,6 +546,22 @@ class QueryCatalog(IndexedCatalog):
                 self.replace_index(lambda: self._fill_from(before))
             except _Unread:
                 self._drop_index(SEARCH)
+
+    def _bind_every(self) -> None:
+        """The binds of every query, out of the texts that the search index has. A query whose text
+        is not there, or is another than was saved, has none until its page asks or it is saved."""
+        rows = self.query("SELECT num, id, engine, latest FROM queries")
+        for row in rows:  # one at a time: each may be 1 MB
+            query = QueryRow(**_without(row, "num"))
+            try:
+                sql = self.indexed(query.id)
+            except HandlerError as exc:
+                if may_be_the_index(exc):
+                    return  # none of them can be read
+                raise
+            saved = self.revision(query.id, query.latest)
+            if sql and saved is not None and digest(sql.encode()) == saved.sha256:
+                self.bind(query, sql)
 
     def _fill_from(self, before: Self) -> None:
         """Fill the search index with the texts of the one there was, which `before` still has."""
@@ -512,6 +654,16 @@ def _draft_in(row: dict[str, Any]) -> DraftRow:
     typed = {field.name: row[field.name] for field in fields(Typed)}
     its = {name: value for name, value in row.items() if name not in typed}
     return DraftRow(**its, typed=None if row["sql"] is None else Typed(**typed))
+
+
+def _binds_in(sql: str, engine: str) -> tuple[str, ...]:
+    """The binds of a text, none of one that can't be read: no save takes one, and it runs not."""
+    try:
+        return bind_names(sql, engine)
+    except HandlerError as exc:
+        if exc.code != SQL_UNREADABLE:
+            raise
+        return ()
 
 
 def _term(word: str, starts: bool) -> str:

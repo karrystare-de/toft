@@ -98,6 +98,14 @@ class SaveParams(Writing):
             "unrecorded": True,
         },
     )
+    secret: list[str] | None = field(
+        default=None,
+        metadata={
+            "help": "The binds whose value is a secret, so that what is typed for them is never "
+            "kept, beside those that are named like one (default: those that were; '' for none).",
+            "unrecorded": True,  # it may be anything
+        },
+    )
     after: int | None = field(
         default=None,
         metadata={
@@ -217,6 +225,14 @@ class RememberParams(Params):
             "unrecorded": True,
         },
     )
+    values: Mapping[str, Any] = field(
+        default_factory=dict,
+        metadata={
+            "help": "What was typed for each bind, by its name, for the query's own catalog alone: "
+            "text, a number, true/false or null. None of a secret one is kept.",
+            "unrecorded": True,
+        },
+    )
 
     def __post_init__(self) -> None:
         if self.profile is not None:
@@ -231,9 +247,19 @@ class RememberParams(Params):
                 "token, so nothing was kept",
                 "Pass the binds' names as the query's SQL has them, and never a value.",
             )
-        if len(self.kinds) > KINDS_MAX or any(len(name) > BIND_MAX for name in self.kinds):
+        for place, value in enumerate(self.values.values(), start=1):
+            if not (value is None or isinstance(value, str | int | float)):
+                raise _invalid(
+                    f"value {place} of `values` is none that a bind takes",
+                    "Pass a text, a number, true/false or null.",
+                )
+        names = [*self.kinds, *self.values]
+        if max(len(self.kinds), len(self.values)) > KINDS_MAX or any(
+            len(name) > BIND_MAX for name in names
+        ):
             raise _invalid(
-                f"`kinds` has over {KINDS_MAX:,} binds, or a name over {BIND_MAX} characters",
+                f"`kinds` or `values` has over {KINDS_MAX:,} binds, or a name over {BIND_MAX} "
+                "characters",
                 "Pass those the query's SQL names.",
             )
 
@@ -256,6 +282,15 @@ class ShowParams(Params):
         default=SHOWN_REVISIONS,
         metadata={"help": f"List at most this many revisions (default {SHOWN_REVISIONS})."},
     )
+    brief: bool = field(
+        default=False,
+        metadata={"help": "Only the query itself: not what was typed for its binds last."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ForgetParams(Params):
+    name: str = _name(OWN_NAME_HELP)
 
 
 @dataclass(frozen=True, kw_only=True)
