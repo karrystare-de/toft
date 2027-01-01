@@ -72,6 +72,21 @@ def test_a_look_says_what_is_known_and_the_command_and_is_no_run(made):
     assert runs(made) == before and not notebooks().exists()
 
 
+def test_the_command_of_a_query_over_the_lakes_asks_for_no_profile(made):
+    """It runs with none: the command with one in it would be refused."""
+    with inline_session("acme") as s:
+        sql = "SELECT * FROM sales.orders WHERE region = $region"
+        ok(s.dispatch("query.save", name="eu", sql=sql, engine="lakes"))
+    said = look(made, name="orders_eu", query="eu", whole="yes")
+    assert (said["problems"], said["platform"], said["binds"]) == ([], "lakes", ["region"])
+    assert said["command"] == (
+        "toft --tenant acme pipeline new --query eu --table sales.orders_eu orders_eu"
+    )
+    wrong = look(made, name="orders_eu", query="eu", profile="erp")
+    assert [(p["param"], p["code"]) for p in wrong["problems"]] == [("profile", "ENGINE_MISMATCH")]
+    assert "--query eu --profile erp " in wrong["command"]  # as it was typed
+
+
 def test_the_command_of_a_file_is_quoted_for_a_terminal(made):
     said = look(made, name="rates", reads="file", scope="raw", file="it's 1.csv")
     assert said["bytes"] == 5 and said["follows"] == "sales.rates"

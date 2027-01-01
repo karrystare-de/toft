@@ -16,6 +16,7 @@ import pytest
 from toft.core.errors import ErrorCategory, HandlerError, Place
 from toft.core.sql_text import (
     DUCKDB,
+    LAKES,
     NO_BRACKET,
     NO_COLUMN,
     NOT_READ,
@@ -28,6 +29,7 @@ from toft.core.sql_text import (
     certain_binds,
     condition_names,
     is_name,
+    lake_tables,
     letters_in,
     name_at,
     names_of,
@@ -71,6 +73,13 @@ MARKER = "hunter2_Marker"
         (SQLITE, "SELECT 1 -- :no\r, :no", ()),  # and here none does
         (POSTGRES, "SELECT 7 % (3) s, 7 % s, 7 %span, 7 %(3) FROM t", ()),  # modulo, each one
         (POSTGRES, "SELECT '%s', $$%(order-id)s$$ /* %b */ WHERE n LIKE '%s'", ()),  # text
+        (DUCKDB, "SELECT id FROM s.t WHERE a = $region AND d > $since", ("region", "since")),
+        (DUCKDB, "SELECT $Region, $REGION, $b", ("Region", "b")),  # one bind there, in any case
+        (DUCKDB, "SELECT $a::date, l[$b:$c], x$d, [$e] FROM t", ("a", "b", "c", "e")),
+        (DUCKDB, "SELECT '$no', $$ $no $$, $t$ $no $t$, \"$no\", `$no` -- $no", ()),
+        (DUCKDB, "SELECT /* /* $no */ $no */ E'\\'$no', $yes", ("yes",)),
+        (DUCKDB, "SELECT :region, {'k':region}, day::date, l[1:n], x: 1", ()),  # its own colons
+        (LAKES, "SELECT $Region, ':no', $REGION", ("Region",)),  # a saved query's name for it
     ],
 )
 def test_the_binds_a_text_declares(platform, sql, names):
@@ -121,6 +130,10 @@ def test_the_binds_that_a_colon_makes_whatever_the_platform(sql, names):
         (POSTGRES, f"SELECT 1 /* {MARKER}", "a comment that never ends"),
         (SQLITE, f"SELECT [{MARKER}", "a quoted name that never ends"),
         (POSTGRES, f"SELECT $a$ {MARKER} $b$", "a $-quoted string that never ends"),
+        (DUCKDB, "SELECT $1", "a bind with no plain name (?, $1 ...)"),
+        (DUCKDB, f"SELECT '{MARKER}' WHERE id = ?", "a bind with no plain name (?, $1 ...)"),
+        (DUCKDB, f"SELECT ${MARKER}é", "a bind with no plain name"),
+        (LAKES, f"SELECT '{MARKER}", "a quote that never ends"),
     ],
 )
 def test_a_text_whose_binds_can_not_be_read_is_refused_without_its_words(platform, sql, said):
@@ -132,6 +145,50 @@ def test_a_text_whose_binds_can_not_be_read_is_refused_without_its_words(platfor
     assert MARKER not in error.message + error.hint
     if "never ends" in said:  # it says where that starts
         assert error.at and error.message.startswith("line 1: the SQL holds")
+
+
+@pytest.mark.parametrize("platform", [DUCKDB, LAKES])
+@pytest.mark.parametrize(
+    "bind", ["$ region", "$\nregion", "$/* of */region", '$"region"', "$\u00a0r"]
+)
+def test_a_dollar_with_no_name_right_after_it_is_told_where_it_stands(platform, bind):
+    """DuckDB takes the first word behind it for the bind's name, blanks and comments or not."""
+    with pytest.raises(HandlerError) as caught:
+        bind_names(f"SELECT $day,\n '$ no', {bind} FROM t", platform)
+    error = caught.value
+    assert (error.code, error.at and error.at.line) == (SQL_UNREADABLE, 2)
+    assert error.message == "line 2: a bind's name does not stand right after its $"
+    assert "$region" in error.hint
+
+
+@pytest.mark.parametrize(
+    ("letter", "said"),
+    [
+        ("\u00a0", "a no-break space (U+00A0)"),
+        ("\u200b", "a zero width space (U+200B)"),
+        ("\u3000", "an ideographic space (U+3000)"),
+        ("\u2013", "an en dash (U+2013)"),
+        ("\ue000", "the letter U+E000"),
+    ],
+)
+def test_a_letter_that_is_glued_to_a_bind_is_told_by_its_name(letter, said):
+    """DuckDB reads each that is not ASCII as a part of the name; a text from a page has them."""
+    with pytest.raises(HandlerError) as caught:
+        bind_names(f"SELECT id\u00a0FROM t\nWHERE region = $region{letter}AND id > $least", LAKES)
+    error = caught.value
+    assert (error.code, error.at and error.at.line) == (SQL_UNREADABLE, 2)
+    assert error.message == (
+        f"line 2: $region: {said} stands right after it, and DuckDB reads that as a part of the "
+        "bind's name"
+    )
+    assert error.hint and "plain space" in error.hint
+
+
+@pytest.mark.parametrize(
+    "sql", ["SELECT $a \u00a0, $b", "SELECT\u00a0$a,\u00a0$b", "SELECT $a::\u00a0int, $b"]
+)
+def test_such_a_letter_elsewhere_is_a_blank(sql):
+    assert bind_names(sql, LAKES) == ("a", "b")
 
 
 @pytest.mark.parametrize(
@@ -279,7 +336,7 @@ def test_a_refusal_says_the_line_and_the_word(sql, place, said):
         (SQLITE, "SELECT ^@region FROM t", "@region", 7),
         (POSTGRES, "SELECT ^%(region)s FROM t", "%(region)s", 10),
         (POSTGRES, "SELECT 7 ^% 2 FROM t", "`%`", 1),
-        (DUCKDB, "SELECT ^$region FROM t", "", 1),
+        (DUCKDB, "SELECT ^$region FROM t", "$region", 7),
     ],
 )
 def test_a_refusal_says_the_bind_and_its_place_is_all_of_it(platform, sql, word, length):
@@ -419,6 +476,90 @@ def test_a_text_between_dollars_may_have_a_tag_of_any_letters(platform, tag):
 )
 def test_a_statement_without_what_ends_it(platform, sql, statement):
     assert without_end(sql, platform) == statement
+
+
+@pytest.mark.parametrize(
+    ("sql", "ones", "others"),
+    [
+        ('SELECT o.id FROM Sales."Orders@3" o', {("sales", "orders"), ("o", "id")}, False),
+        ("FROM memory.sales.orders", {("memory", "sales"), ("sales", "orders")}, False),
+        ("SELECT 'sales.orders', orders -- sales.orders", set(), False),
+        ("SELECT query, query_table FROM t", set(), False),
+        ("FROM query_table($t)", set(), True),
+        ("FROM main.query('FROM sales.orders')", {("main", "query")}, True),
+        ("FROM histogram(sales.orders, id)", {("sales", "orders")}, False),  # by its name
+        (
+            "FROM range(10), generate_series(CAST($day AS date), $end), unnest(['a.b'])",
+            set(),
+            False,
+        ),
+        ("SELECT upper('a'), coalesce($b, lower('c')) WHERE left('a', 1) = $d", set(), False),
+    ],
+)
+def test_the_lake_tables_that_a_query_names(sql, ones, others):
+    assert lake_tables(sql) == (ones, others)
+
+
+ANY = "told_of('sales.orders')"  # a function that nobody has heard of
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        f"SELECT * FROM {ANY}",
+        "FROM told_of($t, id)",
+        "FROM told_of(?)",
+        "FROM told_of(1, source := $$sales.orders$$)",
+        "FROM told_of(chr(115) || chr(97))",  # a text that is made up as it runs
+        'FROM told_of("sales.orders")',  # a name of one part: DuckDB takes it as the text
+        "FROM told_of(`sales.orders`)",
+        f"FROM system.main.{ANY}",
+        "FROM Told_Of /* a */ ('sales.orders')",
+        f"FROM o: {ANY}",
+        f"FROM t a, {ANY} b",
+        f"FROM t AS a(b, c), {ANY}",
+        f"FROM t JOIN u ON upper('x') = 'X', {ANY}",
+        f"FROM t POSITIONAL JOIN {ANY}",
+        f"FROM t, LATERAL {ANY}",
+        f"FROM (({ANY} JOIN t ON true))",
+        f"PIVOT {ANY} ON region",
+        f"FROM (UNPIVOT {ANY} ON region)",
+        f"SELECT (FROM {ANY} SELECT id)",
+        f"SELECT max(a), (SELECT b FROM {ANY}) FROM t WHERE c",
+        f"SELECT extract(year FROM (FROM {ANY}))",
+        f"WITH a AS (FROM {ANY}) FROM a",
+        f"FROM t WHERE b UNION ALL FROM {ANY}",
+        f"FROM VALUES (1) v, {ANY}",
+        f"FROM range(3), {ANY}",
+        f"FROM sales.limit, {ANY}",
+        f"FROM t, {ANY} ORDER BY a",
+        f"FROM (FROM t ORDER BY a), {ANY}",
+    ],
+)
+def test_a_function_that_is_given_a_table_s_name_as_a_value_may_read_any(sql):
+    """Whatever it is called: a list of those that do would miss the next one."""
+    assert lake_tables(sql).others
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT told_of('a') FROM t",
+        "FROM t SELECT a, told_of('a')",
+        "FROM t WHERE a = told_of('a') AND b IN (told_of('a'), told_of($b))",
+        "FROM t GROUP BY a, told_of('a') HAVING told_of('a') ORDER BY a, told_of('a')",
+        "FROM t JOIN u ON told_of('a') AND told_of(b, told_of('a'))",
+        "SELECT a IS NOT DISTINCT FROM told_of('a')",
+        "SELECT extract(year FROM told_of('a')), trim(BOTH ' ' FROM told_of('a')), told_of('b')",
+        "SELECT substring(a FROM told_of('a') FOR 2), overlay(a PLACING 'b' FROM told_of('a'))",
+        "FROM (FROM t WHERE a) b, u WHERE a IN (1, told_of('a'))",
+        "FROM t AS told_of (a, b) WHERE c = 'a'",
+        "FROM told_of(1, id)",
+        "FROM told_of(sales.orders)",
+    ],
+)
+def test_a_function_over_values_or_over_a_table_s_name_reads_no_other(sql):
+    assert not lake_tables(sql).others
 
 
 def test_the_names_of_a_text():

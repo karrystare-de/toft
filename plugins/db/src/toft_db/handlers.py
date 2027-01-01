@@ -20,7 +20,7 @@ stages each file in the call's temp scope and asks main to move it into place, o
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -40,6 +40,7 @@ from toft.dispatch import (
     Returns,
     connector_schema_handler,
 )
+from toft.dispatch.binds import told_days, with_days
 from toft.dispatch.downloads import Delivery, would_write
 from toft.dispatch.profiles import level_from, level_of
 from toft_db import downloads, reports
@@ -57,7 +58,7 @@ from toft_db.params import (
     Verb,
 )
 from toft_db.platforms import SERVERS, Platform, layered, platform_of
-from toft_db.queries import refuse_changes, screen_sql, validate_binds, with_days
+from toft_db.queries import refuse_binds, refuse_changes, screen_sql
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -321,7 +322,7 @@ class DbFetch(FetchHandler):
         self._source = {"profile": params.profile, "platform": platform}
         self._level = profile.level
         screen_sql(params.sql, platform)
-        validate_binds(params.binds, sql=params.sql, platform=platform)
+        refuse_binds(params.binds, params.sql, platform)
         params, dates = with_days(params)
         self._source.update(told_days(context, dates))
         first = self.first_rows(params)
@@ -356,15 +357,8 @@ class DbFetch(FetchHandler):
 
 def planned_days[P: SourceParams](params: P, platform: Platform) -> P:
     """`params` as the job has them, with the day of each date word in their binds (`with_days`)."""
-    validate_binds(params.binds, sql=params.sql, platform=platform.name)
+    refuse_binds(params.binds, params.sql, platform.name)
     return with_days(params)[0]
-
-
-def told_days(context: HandlerContext, dates: Sequence[Dated]) -> dict[str, Any]:
-    """What a call's report says of its date words, each with its day, which is no secret; nothing
-    when it had none."""
-    context.mark_open(*(one.day for one in dates))
-    return {"dates": [one.to_dict() for one in dates]} if dates else {}
 
 
 def query_rows(

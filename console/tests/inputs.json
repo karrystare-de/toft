@@ -5,6 +5,7 @@
 {"said": "No input is newer", "inputs": {"state": "none_newer", "last_good_at": "2026-12-26T08:00:00", "last_good_rev": 2}},
 {"said": "Its last good run was of revision 1", "inputs": {"state": "other_revision", "last_good_rev": 1}},
 {"said": "Its last good run was of revision 12. Run first: load. Not known: database erp", "inputs": {"state": "other_revision", "last_good_rev": 12, "after": ["load"], "not_known": [{"kind": "database", "name": "erp", "version": null}]}},
+{"said": "Not known: the tables that query all_orders reads", "inputs": {"state": "not_known", "last_good_rev": 1, "not_known": [{"kind": "query", "name": "all_orders", "version": null}]}},
 {"said": "Run first: a; b; c; and 1 more", "inputs": {"state": "after", "after": ["a", "b", "c", "d"]}},
 {"said": "Inputs newer: sales.orders, today 09:02", "inputs": {"state": "newer", "newer": [{"table": "sales.orders", "at": "2026-12-26T09:02:33"}]}},
 {"said": "Inputs newer: sales.orders, today 00:00", "inputs": {"state": "newer", "newer": [{"table": "sales.orders", "at": "2026-12-26T00:00:00"}]}},

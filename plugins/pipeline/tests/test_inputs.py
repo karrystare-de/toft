@@ -433,6 +433,97 @@ def test_what_a_hand_wrote_in_the_run_index_is_never_taken_for_a_read(lakes, ste
     assert (of(lakes)["state"], not_known(lakes)) == ("not_known", [("not_kept", "sales.orders")])
 
 
+# -- what a query over the lakes reads ------------------------------------------------------------
+
+
+def query(s: Any, sql: str) -> tuple[str, dict[str, Any]]:
+    """A step that runs the saved query `q` over the lakes, which has this SQL from now on."""
+    ok(s.dispatch("query.save", name="q", sql=sql, engine="lakes"))
+    return ("source", {"saved_query": "q"})
+
+
+def asked(s: Any, sql: str, *steps: Any, **more: Any) -> Any:
+    op, args = query(s, sql)
+    first = {"id": "q", "op": op, "args": args, "inputs": []}
+    return run(s, first, *(steps or (write("hr.a"),)), **more)
+
+
+def test_a_table_that_a_query_over_the_lakes_reads_is_an_input_like_any_other(lakes):
+    put(lakes, "sales.people")
+    ok(asked(lakes, "SELECT o.id FROM sales.orders o JOIN sales.people p USING (id)"))
+    assert of(lakes)["state"] == "none_newer"
+    put(lakes, "sales.other")
+    assert of(lakes)["state"] == "none_newer"
+    put(lakes, "sales.people")
+    assert newer(lakes) == ["sales.people"]
+    put(lakes)
+    assert sorted(newer(lakes)) == ["sales.orders", "sales.people"]
+    ok(lakes.dispatch("pipeline.run", name="p"))
+    assert of(lakes)["state"] == "none_newer"
+
+
+def test_a_version_that_the_query_names_stays_the_newest_that_is_asked_for(lakes):
+    ok(asked(lakes, 'SELECT id FROM sales."orders@0"'))
+    put(lakes)
+    assert of(lakes)["state"] == "none_newer"
+    ok(lakes.dispatch("dataset.drop", table="sales.orders"))
+    assert not_known(lakes) == [("table", "sales.orders")]
+    put(lakes, n=6)
+    assert newer(lakes) == ["sales.orders"]  # version 0 of another table
+
+
+def test_the_newest_and_an_older_version_in_one_query_are_an_input_each(lakes):
+    put(lakes)
+    both = 'SELECT n.id FROM sales.orders n JOIN sales."orders@0" o USING (id)'
+    ok(asked(lakes, both))
+    assert of(lakes)["state"] == "none_newer"
+    put(lakes)
+    assert newer(lakes) == ["sales.orders"]
+
+
+def test_a_pipeline_that_writes_what_the_query_reads_runs_first(lakes):
+    ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write("sales.a"), name="load")))
+    ok(lakes.dispatch("pipeline.run", name="load"))
+    ok(asked(lakes, "SELECT id FROM sales.a"))
+    assert (of(lakes)["state"], of(lakes)["after"]) == ("none_newer", [])
+    put(lakes)
+    assert (of(lakes)["state"], of(lakes)["after"]) == ("after", ["load"])
+
+
+@pytest.mark.parametrize("sql", ["SHOW ALL TABLES", "SELECT 1 AS id FROM duckdb_tables()"])
+def test_of_a_query_that_may_read_any_table_nobody_can_tell(lakes, sql):
+    ok(asked(lakes, sql))
+    assert (of(lakes)["state"], not_known(lakes)) == ("not_known", [("query", "q")])
+    assert words(lakes) == "Not known: the tables that query q reads"
+
+
+def test_a_query_that_reads_no_table_has_none_that_is_newer(lakes):
+    ok(asked(lakes, "SELECT 1 AS id"))
+    put(lakes)
+    assert of(lakes)["state"] == "none_newer"
+
+
+def test_what_the_query_of_another_revision_read_is_not_known(lakes):
+    """It is another text now, and reads another table."""
+    put(lakes, "sales.people")
+    ok(asked(lakes, "SELECT id FROM sales.orders"))
+    op, args = query(lakes, "SELECT id FROM sales.people")
+    step = {"id": "q", "op": op, "args": args, "inputs": []}
+    saved = lakes.dispatch("pipeline.save", document=chain(step, write("hr.a")))
+    assert saved.ok and [w.code for w in saved.warnings] == ["QUERY_PIN_MOVED"]
+    put(lakes)
+    assert (of(lakes)["state"], not_known(lakes)) == ("other_revision", [("query", "q")])
+    assert newer(lakes) == []
+
+
+@pytest.mark.parametrize("kept", ["3", '"x"', "[3]", '[{"table":"sales.orders"}]', "null"])
+def test_what_a_hand_wrote_for_a_query_s_read_is_never_taken_for_one(lakes, kept):
+    ok(asked(lakes, "SELECT id FROM sales.orders"))
+    steps = '[{"id":"q","op":"source","rows":6,"read":null,"query_read":%s}]' % kept  # noqa: UP031
+    edit("UPDATE runs SET steps = ?", steps)
+    assert (of(lakes)["state"], not_known(lakes)) == ("not_known", [("query", "q")])
+
+
 # -- what toft can't know -------------------------------------------------------------------------
 
 

@@ -412,7 +412,7 @@ describe('on Artifacts', () => {
   it('asks before a query is archived that a pipeline runs', async () => {
     const taken: unknown[] = []
     const page = await list([line('orders_late', { type: 'query' }), line('sales')], {
-      [`${AT}/pipelines/uses`]: { pipelines: [], may: [], contracts: null, said: ['The pipeline nightly runs it.'] },
+      [`${AT}/pipelines/uses`]: { pipelines: [], may: [], contracts: null, queries: [], said: ['The pipeline nightly runs it.'] },
       [`POST ${AT}/many/archive`]: ({ body }: Asked) => { taken.push(body); return { changed: 2, unchanged: 0, left: 0, artifacts: [], ...undoneBy() } },
     })
     const all = page.the('input[type=checkbox]', 'Select every artifact shown')
@@ -428,7 +428,7 @@ describe('on Artifacts', () => {
   it('archives what was ticked at the press, and nothing that is ticked while its pipelines are looked for', async () => {
     const [taken, looked]: [unknown[], (() => void)[]] = [[], []]
     const page = await list([line('q0', { type: 'query' }), line('q1', { type: 'query' })], {
-      [`${AT}/pipelines/uses`]: () => new Promise((ok) => { looked.push(() => ok({ pipelines: [], may: [], contracts: null, said: [] })) }),
+      [`${AT}/pipelines/uses`]: () => new Promise((ok) => { looked.push(() => ok({ pipelines: [], may: [], contracts: null, queries: [], said: [] })) }),
       [`POST ${AT}/many/archive`]: ({ body }: Asked) => { taken.push(body); return { changed: 1, unchanged: 0, left: 0, artifacts: [], ...undoneBy() } },
     })
     await tick(page, 'Select q1')

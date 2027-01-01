@@ -74,3 +74,14 @@ def test_a_long_list_of_names_is_cut_short():
     many = "SELECT " + ", ".join(f":b{n}" for n in range(5000))
     e = refusal(many, {})
     assert len(e.message) < 1000 and len(e.hint) < 1000
+
+
+def test_duckdb_takes_a_name_in_any_case_and_says_how_a_bind_is_written_there():
+    assert match("SELECT $Region, $REGION", {"region": 1}, "duckdb") == {"Region": 1}
+    e = refusal("SELECT $Region", {"region": MARKER, "REGION": MARKER}, "lakes")
+    assert "bind `REGION` is given twice" in e.message and "in any case" in (e.hint or "")
+    e = refusal("SELECT 1 WHERE r = :region", {"region": MARKER}, "lakes")
+    assert e.hint == (
+        "Leave binds out: its SQL declares none. Over the lakes a bind is written $name: "
+        "`:name` is none."
+    )

@@ -609,6 +609,17 @@ def test_binds_that_are_no_json_values_or_names_are_invalid_params(s, erp, binds
             assert kept_out not in json.dumps(runs.query("SELECT * FROM runs"), default=str)
 
 
+def test_a_percent_that_is_no_bind_is_refused_before_psycopg_reads_it_as_one(s, shop, postgres):
+    sql = "SELECT id FROM orders WHERE note LIKE 'A%' AND region = %(region)s"
+    postgres.queries[sql] = Result([PgColumn("id", 23)], [])
+    res = s.dispatch("db.fetch_all", profile=shop, sql=sql, binds={"region": "EU"})
+    e = failed(res, "INVALID_PARAMS")
+    assert "a % that is no bind" in e.message and "%%" in e.hint
+    alone = "SELECT id FROM orders WHERE note LIKE 'A%'"  # sent as it is: each % is itself
+    postgres.queries[alone] = Result([PgColumn("id", 23)], [])
+    assert s.dispatch("db.fetch_all", profile=shop, sql=alone).ok
+
+
 @pytest.mark.parametrize(
     ("sql", "said"),
     [

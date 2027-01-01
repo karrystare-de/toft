@@ -1,7 +1,8 @@
 """Where a pipeline runs, told before it runs: in main, or as one job in a runtime.
 
-**Main or job** (`needs_runtime`). It is a job when a step of it needs a runtime (a `file`, `source`
-or `api` step), or when its document names one. A dry run goes where a run goes.
+**Main or job** (`needs_runtime`). It is a job when a step of it needs a runtime (a `file` or `api`
+step, or a `source` with a profile), or when its document names one. A dry run goes where a run
+goes.
 
 **Which runtime** (`plan_runtime`). The one the document names, which must be there with every
 feature; else the pipeline's own, which the runtimes module makes and fills for it alone. Whose one
@@ -31,8 +32,10 @@ RUN = "pipeline.run"
 def needs_runtime(document: PipelineDocument) -> bool:
     """Whether a run of the document is one job in a runtime. An op this toft does not have says
     nothing of it."""
-    ops = (OPS.get(step.op) for step in document.steps)
-    return document.runtime is not None or any(op is not None and op.in_runtime for op in ops)
+    steps = ((OPS.get(step.op), step.args) for step in document.steps)
+    return document.runtime is not None or any(
+        op is not None and op.needs_runtime(args) for op, args in steps
+    )
 
 
 def runs_in(document: PipelineDocument) -> str:
