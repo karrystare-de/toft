@@ -2423,7 +2423,10 @@ after it.
   after it kept no log. So it is with each block of `toft.dispatch` that a handler enters (a call on
   its thread, a call's temp scope, a file that is written), and with what bounds a wait for a file
   or a lock. Accepted gaps: outside any call of toft's, a press can still come at the first step of
-  a block's end; and the blocks of storage and of the plugins are `contextlib`'s as before.
+  a block's end; and the blocks of storage and of the plugins are `contextlib`'s as before, but for
+  the three that a zip of the toolkit's is made in. One of those left the lock of its cache taken by
+  toft itself, and the next zip would have waited an hour for it. A lock that is being taken or
+  given back as a press comes is free after it (`toft.core.locks`).
 - Python drops a Ctrl-C itself, with an `Exception ignored in` on the screen, when it comes in
   code that Python runs of its own accord: a `__del__`, a weakref's callback, one of the garbage
   collector's *(found after ticket 53: a source of a billion rows was read on, and a CI job

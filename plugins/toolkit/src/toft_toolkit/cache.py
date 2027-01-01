@@ -8,10 +8,10 @@ import contextlib
 import functools
 import shutil
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
 from typing import IO, TYPE_CHECKING, cast
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import interruptible, surrounds
 from toft.core.locks import LockFolder, unlock, wait_for
 from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
@@ -33,7 +33,7 @@ def locks(context: HandlerContext) -> LockFolder:
     return LockFolder.of(cast(TenantContext, context.tenant), MODULE, "zips")
 
 
-@contextmanager
+@surrounds
 def cache_held(
     context: HandlerContext, cache: ScopedPath, look: Callable[[], None] = lambda: None
 ) -> Iterator[None]:
@@ -45,7 +45,8 @@ def cache_held(
         return locks(context).take_gate()
 
     waiting = functools.partial(say, "another call builds a zip: this one waits for it")
-    gate = wait_for(take, wait_s=WAIT_S, every_s=LOOK_S, waiting=waiting)
+    wait = interruptible(wait_for)  # Ctrl-C stops the wait
+    gate = wait(take, wait_s=WAIT_S, every_s=LOOK_S, waiting=waiting)
     if gate is None:
         raise cache_busy(
             "another call still builds a zip from the cache",
