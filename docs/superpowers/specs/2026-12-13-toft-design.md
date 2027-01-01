@@ -9000,7 +9000,9 @@ whatever ends it.
   match it: the trash and the temp scopes (storage), the notes and contracts of the tables in the
   trash (dataset), the sessions and their running jobs (sessions). A table that is live in the
   backup keeps its own note, though one of its name was dropped since. Each catalog class says so itself (`Catalog.carry_over(today)`), on the staged
-  copy, before the swap. `ModuleSpec.catalog` names each module's class; a catalog no installed
+  copy, before the swap. Where today has no such catalog, as when the level's folder is gone, the backup's rows about `temp/`
+  stay only for what is still there (`Catalog.forget_gone`) *(mend of 1 January 2027)*: a trash of the old computer was listed
+  with nothing behind it. `ModuleSpec.catalog` names each module's class; a catalog no installed
   module has is put back as it is, with a warning (`CATALOG_OF_NO_MODULE`). One of today's that
   can't be read hands nothing over (`CATALOG_NOT_CARRIED_OVER`): it may be why the level is
   restored.

@@ -18,6 +18,14 @@ from toft.dispatch.runlog import MARGIN, Capture, capturing, scrubbed
 SECRET = "LEAKMARK0123456789abcdefghijklmnopqrstuvwxyzQQ"  # 46 characters
 
 
+@pytest.fixture(autouse=True)
+def nobody_holds(monkeypatch):
+    """Streams that nobody holds: a test before this one that played a killed process left its
+    session open, and with it the tee on."""
+    monkeypatch.setattr(runlog, "_STDERR", runlog._Stream("stderr"))
+    monkeypatch.setattr(runlog, "_STDOUT", runlog._Stream("stdout"))
+
+
 def terminal(monkeypatch) -> io.StringIO:
     """sys.stderr as a terminal would get it. Set in the test itself: pytest puts its own
     capture in after the fixtures."""

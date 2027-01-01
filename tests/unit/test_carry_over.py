@@ -51,6 +51,32 @@ def test_a_storage_catalog_with_none_before_it_stays_as_it_was(tmp_path):
         assert [t.id for t in then.trash_items()] == ["t-then"]
 
 
+def test_of_the_trash_and_the_temp_scopes_what_is_still_there_stays(tmp_path):
+    """With no catalog of today's, a backup's rows about `temp/` are all there is to go by."""
+    with storage(tmp_path / "then.sqlite", scope="old", temp="tmp-then", trash="t-then") as then:
+        for there in ("trash/t-then", "scopes/tmp-then"):
+            (tmp_path / "temp" / there).mkdir(parents=True)
+        then.forget_gone(tmp_path / "temp")
+        assert [t.id for t in then.trash_items()] == ["t-then"]
+        assert [t.name for t in then.temps()] == ["tmp-then"]
+        then.forget_gone(tmp_path / "another")
+        assert then.trash_items() == [] and then.temps() == []
+        assert [s.name for s in then.scopes()] == ["old"]
+
+
+def test_the_note_of_a_dropped_table_goes_with_it(tmp_path):
+    with DatasetCatalog(tmp_path / "then.sqlite") as then:
+        for folder, trash_id in (("orders", None), ("there", "t-there"), ("gone", "t-gone")):
+            then.execute(
+                "INSERT INTO entries (lake_id, folder, note, rules_json, updated_at, trash_id) "
+                "VALUES ('sales', ?, '', '[]', ?, ?)",
+                (folder, AT, trash_id),
+            )
+        (tmp_path / "temp/trash/t-there").mkdir(parents=True)
+        then.forget_gone(tmp_path / "temp")
+        assert [stored.key.folder for stored in then.entries()] == ["orders", "there"]
+
+
 def sessions(path: Path, status: str, *extra: str, job: str) -> SessionsCatalog:
     catalog = SessionsCatalog(path)
     for token in ("both", *extra):
