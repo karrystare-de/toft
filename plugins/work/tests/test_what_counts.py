@@ -413,6 +413,17 @@ def test_the_first_stage_of_a_new_document_is_its_making(s, clock):
     assert [what for what, _ in moves(s)][:2] == ["Plan belongs to it now", "Plan was made"]
 
 
+def test_what_happened_in_one_moment_is_told_whole_and_in_its_order(s):
+    start(s, "Billing")
+    id_ = document("note")(s)
+    ok(s.dispatch("work.initiative_set_status", initiative="Billing", status="paused"))
+    link(s, "Billing", id_)
+    said = [what for what, _ in moves(s)]
+    assert said == ["Plan belongs to it now", "Set to paused", "Plan was made", "Made"]
+    (line,) = initiatives(s)
+    assert line["moved"] == said[0]
+
+
 def test_what_is_put_back_as_it_was_moves_it(s):
     """An earlier text of a query, or an earlier pipeline, is the latest again: no new revision,
     but another one than before."""
