@@ -59,6 +59,7 @@ from toft.runs.log_finding import LogFind
 from toft.runs.logs import Log
 from toft.runs.makers import RunMakers
 from toft.runs.order import by_index
+from toft.runs.ran import Ran
 from toft.runs.reading import (
     CancelParams,
     Read,
@@ -571,7 +572,7 @@ def _not_cancelled(row: RunRow, refused: Issue, job: RunRow | None) -> HandlerEr
 
 
 HANDLERS: tuple[type[Handler], ...] = (
-    ListRuns, CountRuns, LatestRuns, RunMakers, Touching, NamedRuns, EndedRuns, Failures, Show,
+    ListRuns, CountRuns, LatestRuns, Ran, RunMakers, Touching, NamedRuns, EndedRuns, Failures, Show,
     Recent, Cancellable, Log, LogFind, Cancel, Rerun, *presets.HANDLERS, SessionFinished,
     JobRunning, JobUnbegun, JobCancelled, Gc, Doctor,
 )  # fmt: skip

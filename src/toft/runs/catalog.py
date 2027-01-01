@@ -58,6 +58,21 @@ def at_of(run: str) -> str:
     return f"coalesce({run}.finished_at, {run}.started_at)"
 
 
+def _text_at(column: str, key: str) -> str:
+    """The text under `key` in a column of JSON: nothing of another type is told, nor of a text
+    that is no JSON."""
+    return (
+        f"CASE WHEN json_valid({column}) AND json_type({column}, '{key}') = 'text'"
+        f" THEN json_extract({column}, '{key}') END"
+    )
+
+
+# What a run was of, for `runs.ran`: the `id` that its report kept, else the `name` it was asked
+# for. Names and ids alone, and never a bound value: both stand in the run's own row, as history
+# keeps them. An index has it, so a statement says it in the same words (SQLite compares them).
+OF = f"coalesce({_text_at('result_json', '$.report.id')}, {_text_at('params_json', '$.name')})"
+
+
 def _touched(name: str, when: str, *, before: str = "") -> str:
     """The trigger that keeps `touched` when a run's artifacts, or its times, are written."""
     return f"""CREATE TRIGGER {name} AFTER {when} ON runs
@@ -182,6 +197,9 @@ MIGRATIONS = (
     # whether a person asked for the run and read its answer at once, in a terminal or on a page
     # (0: a script, a notebook, or a command that nobody sees; NULL: a run kept before this)
     "ALTER TABLE runs ADD COLUMN typed INTEGER",
+    # what each run was of (`runs.ran`), so that a list of thousands of things says how often each
+    # ran, and when last, without a look at every run
+    f"CREATE INDEX runs_of ON runs (operation, {OF})",
 )
 
 

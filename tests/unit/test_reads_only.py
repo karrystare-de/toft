@@ -160,6 +160,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "runs.counts": {"all": True},
     "runs.kept": {"run_id": "{run}"},
     "runs.latest": {"operations": ["query.save"], "key": "id"},
+    "runs.ran": {"operations": ["query.fetch_many"], "last": 5, "of": ["orders"]},
     "runs.list": {"all": True, "wide": True},
     "runs.ended": {"since": "1h"},
     "runs.failures": {"since": "3d"},
