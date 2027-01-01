@@ -240,9 +240,9 @@ CASES: dict[str, dict[str, Any] | str] = {
     "schedule.set_aside": {"tasks": ["{task}"]},
     "schedule.show": {"entry": "{entry}"},
     "schedule.undoable": {},
-    "schedule.unplanned": {"when": "2027-01-31"},
+    "schedule.unplanned": {"when": "2031-01-31"},
     "work.initiatives_of": {"things": ["{task}", "{artifact}"]},
-    "work.list": {"status": "all", "due": "2026-12-01..2027-01-31", "title": "raw"},
+    "work.list": {"status": "all", "due": "2026-12-01..2031-01-31", "title": "raw"},
     "work.made_for": "a child of docs.make_task: work's test_create_for.py runs it",
     "work.names": {},
     "work.read_line": {"line": "Load raw again fri !high #raw", "keep": ["fri"]},
@@ -359,7 +359,7 @@ def filling(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         paper.write_text("four", "utf-8")
         added = s.dispatch("docs.library_add", file=str(paper)).raise_for_error()
         s.dispatch("docs.new", title="By it", text="![[paper.txt]]").raise_for_error()
-        task = {"title": "Load raw", "due": "2027-01-04", "repeat": "weekly"}
+        task = {"title": "Load raw", "due": "2031-01-06", "repeat": "weekly"}
         created = s.dispatch("work.create", **task).raise_for_error()
         made_task = created.artifacts[0]
         s.dispatch("work.create", title="Ask for it", parent=made_task).raise_for_error()
