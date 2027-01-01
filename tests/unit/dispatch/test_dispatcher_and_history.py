@@ -9,6 +9,7 @@ import itertools
 import signal
 import sys
 from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -18,14 +19,34 @@ import toft.dispatch
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch import Dispatcher, Handler, ModuleSpec, Outcome, Request, cancelled_run
+from toft.core.params import Params
+from toft.dispatch import (
+    Dispatcher,
+    Handler,
+    HandlerContext,
+    ModuleSpec,
+    Opener,
+    Outcome,
+    Request,
+    cancelled_run,
+)
 from toft.dispatch import dispatcher as dispatcher_file
+from toft.dispatch.dispatcher import FinishedJob
 from toft.dispatch.executor import RuntimeCall
+from toft.dispatch.runlog import RunLog
 from toft.testing import ctrl_c_at
 
 from .conftest import Acme, WholeStore, op
 
 MET = "met-by-the-child"  # a secret that no param holds
+
+
+@dataclass(frozen=True, kw_only=True)
+class DayParams(Params):
+    """A call that says no day gets one: what `name` names may have a date word."""
+
+    name: str = field(default="a", metadata={"day_words": "on"})
+    on: str | None = field(default=None, metadata={"day_always": True})
 
 
 class Gateway:
@@ -47,23 +68,27 @@ class Gateway:
         yield run
 
 
+def sent_back(context: HandlerContext, run_id: str) -> Outcome:
+    """What comes of a runtime that ran two calls for run `run_id`, one under the other."""
+    now = datetime.now(UTC).isoformat()
+    records = [
+        {
+            "run_id": name, "operation": "a.child", "params": {}, "started_at": now,
+            "finished_at": now, "caller": "a", "parent_run_id": parent, "reason": "stopped",
+        }
+        for name, parent in (("ONE", None), ("TWO", "ONE"))
+    ]  # fmt: skip
+    return Outcome(warnings=tuple(context.dispatcher.record_imported(context, run_id, records)))
+
+
 class Runtime:
     """An executor whose runtime ran two calls for each of its own."""
 
-    def __init__(self, context: Any) -> None:
+    def __init__(self, context: HandlerContext) -> None:
         self.context = context
 
     def execute(self, call: RuntimeCall) -> Outcome:
-        now, run_id = datetime.now(UTC).isoformat(), call.request.run_id
-        records = [
-            {
-                "run_id": name, "operation": "a.child", "params": {}, "started_at": now,
-                "finished_at": now, "caller": "a", "parent_run_id": None, "reason": "stopped",
-            }
-            for name in ("ONE", "TWO")
-        ]  # fmt: skip
-        notes = self.context.dispatcher.record_imported(self.context, run_id, records)
-        return Outcome(warnings=tuple(notes))
+        return sent_back(self.context, call.request.run_id)
 
     def drain(self) -> None: ...
 
@@ -73,9 +98,9 @@ class Runtime:
 class Leaving(Runtime):
     """It leaves a call for the end of the one it ran, and Ctrl-C comes as that begins."""
 
-    def __init__(self, context: Any, did: list[bool]) -> None:
+    def __init__(self, context: HandlerContext, did: list[bool], stops: bool) -> None:
         super().__init__(context)
-        self.did = did
+        self.did, self.stops = did, stops
 
     def execute(self, call: RuntimeCall) -> Outcome:
         def left(whole: bool) -> None:
@@ -84,6 +109,8 @@ class Leaving(Runtime):
             self.did.append(whole)
 
         call.after_end.append(left)
+        if self.stops:
+            raise KeyboardInterrupt
         return Outcome()
 
 
@@ -123,6 +150,19 @@ def elsewhere(self: Handler, request: Request) -> Outcome:
     return Outcome(warnings=tuple(w for w in done.warnings if w.code != "SAID"))
 
 
+def finishes_a_job(self: Handler, request: Request) -> Outcome:
+    """One whose main is gone, and that was called at the person's own level."""
+    job = FinishedJob("JOB", "a.child", "personal", datetime.now(UTC), log=("it said\n",))
+    done, _ = self.context.dispatcher.finish_job(
+        self.context, job, lambda: sent_back(self.context, "JOB")
+    )
+    return Outcome(warnings=done.warnings)
+
+
+def drops_its_day(self: Handler, request: Request) -> Outcome:
+    return Outcome(report={"was toft's": self.context.drop_day("on")})
+
+
 A = ModuleSpec(
     "a",
     ModuleConfig,
@@ -138,6 +178,9 @@ A = ModuleSpec(
         op("a.fails", on_handle=fails),
         op("a.stopped", on_handle=stopped),
         op("a.far", runs_in="runtime"),
+        op("a.finish", on_handle=finishes_a_job),
+        op("a.dated", params_cls=DayParams, on_handle=drops_its_day),
+        op("a.dated_unseen", params_cls=DayParams, on_handle=drops_its_day, recorded=False),
         op("a.mends", level_may_be_gone=True),
         op("a.mends_stopped", level_may_be_gone=True, on_handle=stopped),
     ),
@@ -155,7 +198,7 @@ def store() -> WholeStore:
 
 @pytest.fixture
 def d(tenant: Acme, store: WholeStore) -> Iterator[Dispatcher]:
-    with Dispatcher(tenant, {}, store, gateway=Gateway()) as made:
+    with Dispatcher(tenant, {}, store, gateway=Gateway(), opener=Opener(kind="script")) as made:
         made.register(A)
         made.register(TENANT)
         yield made
@@ -198,19 +241,24 @@ def test_a_run_of_any_other_level_is_not_begun_again(d, store):
     assert told(store) == ["started", "finished"]
 
 
+@pytest.mark.parametrize(("end", "tries"), [("finished", 2), ("cancelled", 1)])
 @pytest.mark.parametrize("fails", [False, True])
-def test_what_is_left_for_the_end_comes_after_it_and_no_press_breaks_it_off(tenant, store, fails):
+def test_what_is_left_for_the_end_comes_after_it_and_no_press_breaks_it_off(
+    tenant, store, fails, end, tries
+):
     """It hears whether the end was kept: a job's answer stays on disk until it is."""
     did: list[bool] = []
     if fails:
-        store.fails["finished"] = iter([OSError(), OSError()])  # an end is tried twice
-    leaving = dataclasses.replace(A, executor=lambda context: Leaving(context, did))
+        store.fails[end] = iter([OSError()] * tries)
+    leaving = dataclasses.replace(
+        A, executor=lambda context: Leaving(context, did, stops=end == "cancelled")
+    )
     with Dispatcher(tenant, {}, store) as d:
         d.register(leaving)
         with pytest.raises(KeyboardInterrupt):
             d.dispatch("a.far")
     assert did == [not fails]
-    ends = ["finished"] * (2 if fails else 1)
+    ends = [end] * (tries if fails else 1)
     assert told(store) == ["started", *ends, "started", "finished"]
 
 
@@ -296,6 +344,35 @@ def test_a_press_at_any_step_of_a_call_at_another_level_leaves_no_run_running(d,
         )
         assert sorted(began) == sorted(ended), got.pressed[:3]
     assert step > 100  # it has that many, so they were tried
+
+
+def test_what_a_runtime_ran_hangs_under_the_call_or_what_it_sent_back_with_it(d, store):
+    """And it is of the same tenant and session, opened by the same."""
+    call = d.dispatch("a.far").run_id
+    runs = [args[0] for method, args, _ in store.given if method == "started"]
+    assert [(r.run_id, r.parent_run_id) for r in runs] == [
+        (call, None), ("ONE", call), ("TWO", "ONE"),
+    ]  # fmt: skip
+    assert {(r.tenant, r.session_id, r.opener) for r in runs} == {
+        (d.tenant.name, d.session_id, Opener(kind="script")),
+    }
+
+
+def test_a_finished_job_has_its_own_log_and_what_it_ran_is_of_the_level_it_was_called_at(d, store):
+    d.dispatch("a.finish").raise_for_error()
+    levels = {
+        args[0].run_id: args[0].level for method, args, _ in store.given if method == "started"
+    }
+    assert levels["ONE"] == levels["TWO"] == "personal"
+    assert store.logs["JOB"] == RunLog("it said\n", 8)
+
+
+@pytest.mark.parametrize(("operation", "told_of"), [("a.dated", 1), ("a.dated_unseen", 0)])
+def test_a_day_is_dropped_from_the_call_s_run_when_history_has_one(d, store, operation, told_of):
+    done = d.dispatch(operation)
+    assert done.report == {"was toft's": True}
+    dropped = [args for method, args, _ in store.given if method == "param_dropped"]
+    assert dropped == [(done.run_id, "on")] * told_of
 
 
 def test_of_what_ran_at_another_level_history_keeps_what_it_keeps_of_it_here(d, store):
