@@ -180,7 +180,7 @@ lakes needs none: it runs where the run does.
   lake it can see, so they go to no laxer one. The table is not looked for before the step comes: one
   that is not there is told then, with the closest name, and a dry run tells it before. SQL over the
   lakes that only this pipeline needs is a `lake` step with an `sql` step after it; typed into a
-  `source` it is refused (`PROFILE_NEEDED`).
+  `source` it is refused (`INVALID_PIPELINE`), with the way to save it.
 - **A source gives every row, or the run fails.** One that breaks halfway leaves nothing in a lake, as
   its rows are a file of the run until it is done. A source that says it gave a part of its rows is
   `SOURCE_TRUNCATED`. With `max_rows` a part is what you asked for, and the run says nothing of it.
@@ -689,9 +689,9 @@ nothing and reads no row.
 - **All that is wrong is told at once,** each at its param, before anything is written: a name that a
   pipeline has (`PIPELINE_EXISTS`) or a notebook, in any case of its letters (`FILE_EXISTS`), a query,
   a profile, a scope, a file or a lake that is not there, a query for another platform than the
-  profile's (`ENGINE_MISMATCH`), one of a database without a profile (`PROFILE_NEEDED`), and a lake that may not hold what the source gives
-  (`CLASSIFICATION_BLOCKED`), which the dry run would refuse. A level without a lake is told how to
-  make one (`LAKE_NOT_FOUND`).
+  profile's (`ENGINE_MISMATCH`), one of a database without a profile (`PROFILE_NEEDED`), and a lake that
+  may not hold what the source gives (`CLASSIFICATION_BLOCKED`), which the dry run would refuse. A level
+  without a lake is told how to make one (`LAKE_NOT_FOUND`).
 - **The name** is a pipeline's and a file's, so it is none that Windows keeps for itself (`con`). It
   is taken when a pipeline or a notebook has that very name, in any case of its letters, and never
   when it is a part of another's: `orders` is free beside `daily_orders.ipynb`. A refusal offers one
@@ -1132,8 +1132,8 @@ artifact of type `pipeline`, with no folder and no file.
 
 **Running a pipeline.** `toft pipeline run NAME`, or `p.run()`, runs the steps in order. Without a
 `file`, `source` or `api` step it runs in main, and no runtime starts; a `source` of a saved query over
-the lakes does not count. Run history holds one run,
-with a child run for each read and write (`toft runs show`).
+the lakes does not count. Run history holds one run, with a child run for each read and write (`toft
+runs show`).
 
 - **It does what its document names, and no more.** Main plans the run from the saved revision
   before a step runs: each table it reads, each it writes and with which level, and each lookup.
@@ -1160,9 +1160,9 @@ with a child run for each read and write (`toft runs show`).
   `runtime`. A dry run goes to the same place.
 - **An archived tenant** refuses a run and a dry run (`TENANT_ARCHIVED`).
 
-**A run as a job.** With a `file`, `api` or a database's `source` step, or a `runtime` in its document, the whole
-run goes to one runtime, in one worker: its other steps too, and its writes. It is still one run,
-with one id, in run history and in `toft pipeline runs`, and one error, report and set of links. A
+**A run as a job.** With a `file`, `api` or a database's `source` step, or a `runtime` in its
+document, the whole run goes to one runtime, in one worker: its other steps too, and its writes. It is
+still one run, with one id, in run history and in `toft pipeline runs`, and one error, report and set of links. A
 dry run of it is a job too.
 
 - **Its own runtime.** It is called `pipeline-NAME`, and has what the steps need: DuckDB, and the
@@ -1262,8 +1262,8 @@ is newer than what its last good run read. The Pipelines list of `toft console` 
 - **The latest revision counts,** as a run of the name runs that one, and the last real run that ended
   with `success`. A dry run never counts, nor one that failed after it wrote something.
 - **It compares versions, not clocks.** A run keeps which version it read of each lake table (`read`
-  in its `steps`, and `query_read` of a saved query over the lakes). So a table that is put back or made anew counts as newer too. The versions that the
-  run wrote itself do not. A run of an older toft kept none: then a table is newer when its version
+  in its `steps`, and `query_read` of a saved query over the lakes). So a table that is put back or
+  made anew counts as newer too. The versions that the run wrote itself do not. A run of an older toft kept none: then a table is newer when its version
   was committed after that run began, and else it is `Not known: what the last run read of
   sales.orders`. One more run settles that.
 - **The last run** is the one that began last, whatever this computer's clock said then: a run that

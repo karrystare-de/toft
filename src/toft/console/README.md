@@ -977,8 +977,8 @@ address for good, stop the console and delete `console.json`.
     `Enter` starts a line and `Tab` leaves the box, as without a list. `Esc` closes the list, and nothing
     else with it: a second `Esc` closes the form.
   - **What is offered,** with what it is beside it: the SQL words and functions of the engine that is picked,
-    the tables and aliases of your text, the values it names (`:region`, `$region` on the lakes, never what you gave for one), and
-    the columns of the last result. On the lakes also every lake table of this level that is not in an
+    the tables and aliases of your text, the values it names (`:region`, `$region` on the lakes, never
+    what you gave for one), and the columns of the last result. On the lakes also every lake table of this level that is not in an
     archived lake, and its columns with their types: first the tables that the text names already. A column
     that two tables of the statement have goes with its table's name or alias (`o.customer_id`). On a
     profile its tables and views too, once you loaded their names.
@@ -1124,10 +1124,10 @@ address for good, stop the console and delete `console.json`.
   tables at first, and more with **More tables**.
 - **A table's page** has its note, its columns, its contract, its history and its rows, and what it is
   linked to. **What uses it** names the pipelines that read or write it, with the steps, the saved
-  queries over the lakes that read it, and the tables whose contract looks at it: a write to one of those is refused once this table is gone. The
-  question before a drop in **Commands** says the same, and the one before a lake goes to the trash or
-  gets another alias names the pipelines and the saved queries that use a table of it. Nothing on the page shows a file's
-  own smallest and largest values, or what an operation was given. **Edit the note** (`Alt`+`E`) and
+  queries over the lakes that read it, and the tables whose contract looks at it: a write to one of
+  those is refused once this table is gone. The question before a drop in **Commands** says the same, and the one before a lake goes to the trash or
+  gets another alias names the pipelines and the saved queries that use a table of it. Nothing on the
+  page shows a file's own smallest and largest values, or what an operation was given. **Edit the note** (`Alt`+`E`) and
   **Set other rules** (`Alt`+`S`) change only the note or the contract that you saw: when it was
   changed meanwhile, what you typed stays and the page says so. Each has an **Undo**, which is a run
   of its own. A contract that is refused says why in its form, and nothing changes.

@@ -205,8 +205,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   PostgreSQL, `$region` over the lakes (in any case).
   `day::date`, `'12:30:00'` and `JSON_OBJECT('id':id)` declare none. A fetch gives a value for
   each and no other, else `BIND_MISMATCH`, which names the binds, never a value. Values reach
-  only the database, or DuckDB, and are never put into the SQL: no result, error, run, log or file of toft holds one. A value written in
-  the SQL itself is your text and is kept, with the query and in the history of each run.
+  only the database, or DuckDB, and are never put into the SQL: no result, error, run, log or file of
+  toft holds one. A value written in the SQL itself is your text and is kept, with the query and in the history of each run.
 - **A bind takes a date word,** in quotes: `--binds 'first=@last-month' --binds 'next=@month'` is last
   month, whenever it runs, and a preset keeps the words, so it is the report of each month. The words are
   those of a pipeline: `@today`, `@yesterday`, `@today-7`, `@month` and `@last-month`. `--today 2026-12-20`

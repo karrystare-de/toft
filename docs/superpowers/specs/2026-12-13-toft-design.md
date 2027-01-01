@@ -5609,8 +5609,8 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
   SQLite, which toft would have to rewrite, in a grammar where `:` is also of a struct, a slice and a JSON
   path. They have to match the statement's (`BIND_MISMATCH`), and take a date word, as db's do: the
   rule is one for both (`toft.dispatch.binds`). DuckDB's own words may repeat a value (`Could not convert
-  string 'x'`), so they are told only without the texts and the values of the call (`sql_error`'s `bound`). Two functions read a text
-  as SQL or as a table's name (`query($t)`, `query_table($t)`), and so a value too: in the sandbox, where it
+  string 'x'`), so they are told only without the texts and the values of the call (`sql_error`'s `bound`). Two
+  functions read a text as SQL or as a table's name (`query($t)`, `query_table($t)`), and so a value too: in the sandbox, where it
   reaches what the statement could reach, and nothing else.
 - **The report** is `versions`: each opened table's `alias.table` and the version it read, with the
   `version_ids` that tell a version from one that gets its number later *(ticket 158)*. `read` is a short

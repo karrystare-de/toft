@@ -23,3 +23,9 @@ profile.
       criteria ticked).
 
 ## Comments
+
+- 2027-01-02, for ticket 159: what reads the rows of a statement with its `binds` is `_QueryRows` in the dataset plugin's
+  `handlers.py`. Its report has the table versions that were read (`versions`, `version_ids`).
+- 2027-01-02, for tickets 192 and 171: `query.reads` tells which saved queries read a table. Which notebooks, documents and
+  tasks use a query is not told by it. The form **New query** does not offer `lakes` yet: Scratch, the terminal and the form of
+  `query.save` do.
