@@ -192,8 +192,6 @@ export interface LastText {
 }
 
 export const ENGINES = ['oracle', 'postgres', 'sqlite'] as const
-/** The engine of a query over the lakes of its level, which runs with no profile. */
-export const OVER_LAKES = 'lakes'
 
 /** The names that the tenant keeps of a profile's tables. */
 export interface ProfileNames {

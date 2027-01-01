@@ -7,13 +7,13 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeptHere from '../../components/KeptHere.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import { OVER_LAKES } from '../../editor/sqlwords'
 import { useForm } from '../../forms'
 import { pageIn } from '../../levels'
 import { changed } from '../../notices'
 import { visible } from '../../text'
 import { takenBack, type Told } from '../../undos'
 import { refuseTyped } from './keeper'
-import { OVER_LAKES } from './shapes'
 
 const props = defineProps<{
   level: string

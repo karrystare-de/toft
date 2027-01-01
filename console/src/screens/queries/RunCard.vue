@@ -6,13 +6,14 @@ import { get, inLevel, type Issue } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
+import { OVER_LAKES } from '../../editor/sqlwords'
 import { labelOf, notActive } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import BindFields from './BindFields.vue'
 import type { Sent } from './binds'
 import { givenOf, pickedOf, remember, SIZES } from './given'
-import { OVER_LAKES, type Profile, type Remembered } from './shapes'
+import type { Profile, Remembered } from './shapes'
 
 const props = defineProps<{
   level: string
