@@ -1950,7 +1950,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `backs.py` | What takes back a change whose module keeps nothing of it, and what the console remembers for that. |
 | `leaving.py` | What a page sent as it closed and could not be kept at once: tried again until it is. |
 | `transfers.py` | Files that go through the console: one that a page sends, and one that it is given. |
-| `tidy.py` | `docs.gc` as the console starts, in a thread of its own: looked at first, and a run only where something goes. With `TOFT_TENANT`, in that tenant alone. |
+| `tidy.py` | `docs.gc` and `toolkit.gc` (the kits' zips after their seven days) as the console starts, in a thread of its own: looked at first, and a run only where something goes. With `TOFT_TENANT`, in that tenant alone. |
 | `screens/` | What each screen may ask: its routes. |
 | `pages.py` | The built page, read once at the start and answered by exact path; and the look that is written into it. |
 | `look.py` | Which look a page gets, before it is drawn. |

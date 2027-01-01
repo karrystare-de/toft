@@ -252,7 +252,8 @@ On a kit's page and in its row's menu on Tools: **Get as zip**.
   time. It goes on when one leaves the page. Then the page says what to type on the other computer.
 - **Keys:** Alt+B *Get as zip*, Alt+Y copies what to type there.
 - **The zip stays in toft for 7 days** and can be had again from the kit's page, or deleted earlier under the list of tools; then it is deleted, with its
-  `.sha256`, by the cleaning up that runs are cleaned up by. Made again from the same kit at the same version, the same
+  `.sha256`: by the cleaning up that runs are cleaned up by (`runs gc`), and, as that runs only when somebody types it, by the next zip and by the
+  console as it starts *(ticket 153)*. Made again from the same kit at the same version, the same
   file is given. Zips that were bundled into a scope of the owner's are theirs and stay.
 - Its settings file holds names and no values, as every bundle's.
 

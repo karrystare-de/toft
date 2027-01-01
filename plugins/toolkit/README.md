@@ -125,4 +125,33 @@ without the profile's secret: in main and in a job alike.
 the plugin's own scope or in a scope of yours (`--to-scope`). `verify` tests a zip before you
 hand it on; `cache` shows and deletes what bundles were built from. A bundle downloads uv,
 Python and packages, so it needs the network the first time.
+
+### A kit as a zip, for seven days
+
+When you only want the zip, and no scope to put it in:
+
+```sh
+toft toolkit zip csvdoctor                                  # with uv, for this computer's system
+toft toolkit zip csvdoctor --size package --system linux    # with everything, for no network
+toft toolkit zip-sizes csvdoctor                            # how large each gets, and what it downloads
+toft toolkit zips                                           # those that are there, with their last day
+toft toolkit zip-delete csvdoctor-box-windows.zip           # before its last day is over
+```
+
+- `zip` says where the file is (`path`) and what to type on the other computer (`run`). The sizes are
+  those of a bundle: `slim` is the tool alone, which needs uv there and is one file for both systems;
+  `box` brings uv, which downloads the rest there; `package` brings Python and the packages too.
+- **The same zip again.** While the kit's files, the size and the system are the same you get the
+  file that is there (`already: yes`, and since when: `made_at`). A kit that changed gives another one.
+- **Seven days.** It stays to the end of its `last_day`, then it is deleted with its `.sha256`: by the
+  next `toft toolkit zip`, by `toft runs gc`, and by the console as it starts. One that somebody
+  reads just then stays till the next time. What you bundled into a scope is yours and stays.
+- **What it is made from** is kept in the cache that bundles use, and each part is compared with its
+  hash before it goes into a zip: one that is damaged is downloaded again. `Ctrl`+`C` and
+  `toft runs cancel` leave no half zip, and the parts that came whole stay, so the next call goes on
+  from there. One call at a time builds from the cache. A second one waits, and says so.
+- **The sizes are about right**, and nothing is asked of the network for them: the packages' size is
+  that of toft's own `uv.lock`, and a package it does not know makes it `at least`.
+- It holds no value: a kit whose `.env` has one is refused (`ENV_NOT_PLACEHOLDER`), also when it gets
+  there while the zip is made.
 <!-- notes: end -->

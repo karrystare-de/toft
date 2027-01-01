@@ -2421,7 +2421,7 @@ after it.
 ### Cleaning up run history *(ticket 99)*
 
 `toft runs gc` deletes old runs for good. Nothing deletes one by itself: only their logs go after
-`keep_log_days`, as before. It takes the runs of its own level that ended longer ago than
+`keep_log_days`, as before. The toolkit's zips whose seven days are over go with it *(ticket 153)*. It takes the runs of its own level that ended longer ago than
 `--older-than` (90 days unless said otherwise). `--dry-run` says what would go, or plainly that nothing
 would, and what stays and why. The console asks before it deletes, and so does a terminal ("A command
 that deletes for good asks first"). Nobody is asked when only old logs would go, as those go by
@@ -7390,7 +7390,7 @@ storage, runs the process, and storage puts the repaired file in `clean`.
 ### The toolkit plugin (`toft-toolkit`)
 
 - **Catalog operations, in main:** `list`, `show`, `bundle`, `verify`, `cache` and `doctor`,
-  ported from the old toolkit operations. `bundle` was `fetch` *(call: "fetch" now means
+  ported from the old toolkit operations, and `zip`, `zips`, `zip_sizes` and `zip_delete` *(ticket 153)*. `bundle` was `fetch` *(call: "fetch" now means
   fetch_*)*.
 - **One operation per kit:** `toolkit.<kit>`, in main or in a runtime (see "How toft runs a
   kit").
@@ -7401,6 +7401,17 @@ storage, runs the process, and storage puts the repaired file in `clean`.
     `kit` command, which knows no tenant, and never this one.
   - Zips go to `dist/` in that scope, or to a user scope through `storage.write_file`.
   - Both stay under `TOFT_HOME`.
+  - Each part has its hash beside it in the cache and is compared with it before it is used. One call at a
+    time builds from it, as a bundle and a zip of several processes do. *(ticket 153)*
+- **Zips that toft keeps** *(owner, ticket 153)*. `toolkit.zip` makes the same zips with no place to put them: in
+  `zips/` of that scope, one folder for each, named by what the zip is made from (the kit's files as they are, whether
+  git has them, the size, the system). So the same call gives the same file. Each has its `.sha256` and a `zip.json`.
+  - It goes after seven days, by `toolkit.gc`, which each `toolkit.zip`, `runs.gc` and the console as it starts call.
+    *(call)* `runs.gc` alone would not do: it runs only when somebody types it.
+  - A folder comes and goes by one move, so nobody finds half a zip. On Windows a folder with an open file can't be
+    moved: a zip that is being read stays until the next cleaning.
+  - What is on its way lies in `part/` of the cache, with a word on how far it is (`making.json`), which
+    `toolkit.zips` gives the page. Each download is a program of its own that ends with the call.
 - **The tool catalog *(owner)*.** The console's Tools screen lists every operation
   (`Dispatcher.operations`) and every kit, each with a run form built from its typed params
   (`params.describe`), and the presets saved for it (see "Runs"). Only kits that fit a
@@ -12566,7 +12577,7 @@ Writing the tickets raised these questions; the owner accepted each answer.
   `docs.gc` deletes the document, its words in the search index and its artifact; its outgoing links
   go with it. An incoming `mentions` link that `docs` wrote goes too, as its text names nothing any
   more, and any other becomes a broken link *(ticket 52)*. `docs.doctor` only says how many wait for
-  it, as a doctor changes nothing unasked; the console runs `docs.gc` when it starts, in personal
+  it, as a doctor changes nothing unasked; the console runs `docs.gc` (and `toolkit.gc`) when it starts, in personal
   and each tenant that is not archived *(ticket 111)*. It looks first, so only a level where
   something is deleted has a run of it, and one that fails is told and stops neither the console nor
   the other levels.

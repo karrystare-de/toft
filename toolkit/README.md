@@ -109,7 +109,8 @@ toft-kit version), which `<kit>.py --version` prints.
 - Building box and package zips downloads uv, Python and wheels once, then caches them in
   `~/.cache/toft-kit` (`%LOCALAPPDATA%\toft-kit\cache` on Windows, or `TOFT_KIT_CACHE`). The
   uv download is checked against a SHA-256 pinned in `kit`, and each wheel against the hash in
-  its resolved requirements.
+  its resolved requirements. Each part has its own hash beside it there, and is compared with it
+  before it goes into a bundle: one that is damaged is downloaded again.
   Python goes into that cache only: a build adds no `python3.12` to your own bin folder and
   no entry to the Windows registry.
 - Every kit runs on Python 3.12 only (`requires-python = ">=3.12,<3.13"`), and each dependency
