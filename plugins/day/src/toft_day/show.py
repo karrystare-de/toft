@@ -128,8 +128,9 @@ class Show(Handler):
     """Show the day: the schedule, tasks that are due, today's log, what runs and what failed.
 
     And what waits in the Inbox, the pipelines whose inputs are newer than what they last read, and
-    how old the last backup is. A part that can't be read is named under `not_known`, and one of
-    which something is missing under `not_whole`, with why."""
+    how old the last backup is. Of what failed and ran well since there is only the number, under
+    `mended`, and with `wide` each run too. A part that can't be read is named under `not_known`,
+    and one of which something is missing under `not_whole`, with why."""
 
     name = "day.show"
     module = "day"

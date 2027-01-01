@@ -950,7 +950,7 @@ describe('what failed', () => {
       expect(rows(page, 'Recent failures')).toHaveLength(3)
     })
     it('is none of those that “All seen” is for, and more of them than are sent are counted', async () => {
-      day.failures.failures = { ...day.failures.failures, mended: 1200, mended_runs: [{ ...MENDED, older: true }] }
+      day.failures.failures = { ...day.failures.failures, total: 90, mended: 1200, mended_runs: [{ ...MENDED, older: true }] }
       const page = await show()
       await page.click(page.button('1,200 failed and ran well since'))
       expect(said(page, 'Recent failures')).toContain('And 1,199 more that ran well since, among the failed runs.')
