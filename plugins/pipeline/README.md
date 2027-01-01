@@ -125,12 +125,13 @@ the examples are direct functions. They share this table, and `pl` is `toft.pipe
 ```
 
 *Files, databases and APIs.* These run in a runtime, beside their drivers, and so does the whole
-run of a pipeline with one of them ("A run as a job", below).
+run of a pipeline with one of them ("A run as a job", below). A `source` of a saved query over the
+lakes needs none: it runs where the run does.
 
 | Step | Args | What it does |
 |---|---|---|
 | `file` | `scope`, `path`, `format`, `columns`, `csv`, `excel`, `json`, `xml`, `add_file_column`, `max_rows` | Reads a file of a storage scope: CSV, Excel, JSON, XML or Parquet. `path` is the file's path in the scope, and its name may be a pattern (`2026/rates_*.csv`). `columns` reads those alone. The option blocks are the ones of `toft.files.fetch_all`. |
-| `source` | `profile`, `query` or `saved_query`, `binds`, `max_rows`, `oracle`, `postgres`, `rev`, `sha256` | Reads a database's answer to one query: the SQL itself, or a saved query by its name. The other options are those of `toft.db.fetch_all`; saving sets `rev` and `sha256`. |
+| `source` | `profile`, `query` or `saved_query`, `binds`, `max_rows`, `oracle`, `postgres`, `rev`, `sha256` | Reads a database's answer to one query: the SQL itself, or a saved query by its name. Or, with no `profile`, what a saved query over the lakes gives. The other options are those of `toft.db.fetch_all`; saving sets `rev` and `sha256`. |
 | `api` | `profile`, `path`, `method`, `params`, `body`, `binds`, `repeat_post`, `paginate`, `format`, `columns`, `csv`, `excel`, `json`, `xml`, `max_rows` | Reads the records an HTTP API gives: JSON, page by page with `paginate`, or one file with `format`. The options are those of `toft.httpapi.fetch_all`. |
 
 ```pycon
@@ -142,6 +143,7 @@ run of a pipeline with one of them ("A run as a job", below).
 ...     [pl.source("erp", recent, binds={"since": None}), pl.write("sales.recent")],
 ... )
 >>> customers = pl.source("erp", saved_query="customers")
+>>> europe = pl.source(saved_query="of-a-region", binds={"region": "EU"})  # over the lakes
 >>> page = {"style": "page", "param": "page"}
 >>> orders_of = pl.api("crm", "v1/{{branch}}/orders", binds={"branch": "HN"}, paginate=page)
 >>> p = pl.Pipeline("from_the_crm", [orders_of, pl.write("sales.crm_orders")])
@@ -173,6 +175,12 @@ run of a pipeline with one of them ("A run as a job", below).
   it is now. When the query was renamed or archived, or another has its name, the run is refused with
   `QUERY_NOT_FOUND`. The hint says which it is: bring the query back or name another one, or look at
   the query that has the name now, as saving the pipeline again makes the step run that one.
+- **A saved query over the lakes** (`toft query save NAME --engine lakes`) is named with no profile. It
+  is pinned, and its binds are matched, as any saved query's are. Its rows are as strict as the strictest
+  lake it can see, so they go to no laxer one. The table is not looked for before the step comes: one
+  that is not there is told then, with the closest name, and a dry run tells it before. SQL over the
+  lakes that only this pipeline needs is a `lake` step with an `sql` step after it; typed into a
+  `source` it is refused (`PROFILE_NEEDED`).
 - **A source gives every row, or the run fails.** One that breaks halfway leaves nothing in a lake, as
   its rows are a file of the run until it is done. A source that says it gave a part of its rows is
   `SOURCE_TRUNCATED`. With `max_rows` a part is what you asked for, and the run says nothing of it.
@@ -663,10 +671,12 @@ In a pipeline it stands between two steps, and the second takes the same rows:
 
 **A new pipeline.** `toft pipeline new` asks for a name, a source and a table, and writes a notebook
 to make the pipeline in. So does **New pipeline** on the Pipelines screen of `toft console`, which
-then opens it. The source is a saved query with a profile, or a file of a scope:
+then opens it. The source is a saved query with a profile, one over the lakes with none, or a file of a
+scope:
 
 ```sh
 toft pipeline new orders_month --query orders_by_day --profile erp --table sales.orders_month
+toft pipeline new europe --query of-a-region --table sales.europe
 toft pipeline new rates --scope raw --file 2026/rates.csv --table sales.rates
 ```
 
@@ -679,7 +689,7 @@ nothing and reads no row.
 - **All that is wrong is told at once,** each at its param, before anything is written: a name that a
   pipeline has (`PIPELINE_EXISTS`) or a notebook, in any case of its letters (`FILE_EXISTS`), a query,
   a profile, a scope, a file or a lake that is not there, a query for another platform than the
-  profile's (`ENGINE_MISMATCH`), and a lake that may not hold what the source gives
+  profile's (`ENGINE_MISMATCH`), one of a database without a profile (`PROFILE_NEEDED`), and a lake that may not hold what the source gives
   (`CLASSIFICATION_BLOCKED`), which the dry run would refuse. A level without a lake is told how to
   make one (`LAKE_NOT_FOUND`).
 - **The name** is a pipeline's and a file's, so it is none that Windows keeps for itself (`con`). It
@@ -1121,7 +1131,8 @@ artifact of type `pipeline`, with no folder and no file.
   older one is left out of a listing with a `CATALOG_OUTDATED` warning.
 
 **Running a pipeline.** `toft pipeline run NAME`, or `p.run()`, runs the steps in order. Without a
-`file`, `source` or `api` step it runs in main, and no runtime starts. Run history holds one run,
+`file`, `source` or `api` step it runs in main, and no runtime starts; a `source` of a saved query over
+the lakes does not count. Run history holds one run,
 with a child run for each read and write (`toft runs show`).
 
 - **It does what its document names, and no more.** Main plans the run from the saved revision
@@ -1149,7 +1160,7 @@ with a child run for each read and write (`toft runs show`).
   `runtime`. A dry run goes to the same place.
 - **An archived tenant** refuses a run and a dry run (`TENANT_ARCHIVED`).
 
-**A run as a job.** With a `file`, `source` or `api` step, or a `runtime` in its document, the whole
+**A run as a job.** With a `file`, `api` or a database's `source` step, or a `runtime` in its document, the whole
 run goes to one runtime, in one worker: its other steps too, and its writes. It is still one run,
 with one id, in run history and in `toft pipeline runs`, and one error, report and set of links. A
 dry run of it is a job too.
@@ -1238,6 +1249,7 @@ is newer than what its last good run read. The Pipelines list of `toft console` 
 | `Run first: load_orders` | the pipeline that writes an input has to run before this one: an input of its own is newer, its latest revision has not run well yet, or its last run did not end well |
 | `Its last good run was of revision 1` | the latest revision has not run well yet, or an older one ran after it (`run --rev 1`) |
 | `Not known: database erp` | it reads something that toft has no version of |
+| `Not known: the tables that query of-a-region reads` | the saved query over the lakes is another text by now than the last good run had, or may read any table |
 | `Not known: the contract of sales.a, which can't be tested` | it writes `sales.a`, whose contract looks at a table that is gone: its next run would be refused |
 | `Never ran`, `No run ended well` | there is no good run to compare with |
 | `Shown in Personal` | it is one of personal's, whose tables a tenant can't look at |
@@ -1250,7 +1262,7 @@ is newer than what its last good run read. The Pipelines list of `toft console` 
 - **The latest revision counts,** as a run of the name runs that one, and the last real run that ended
   with `success`. A dry run never counts, nor one that failed after it wrote something.
 - **It compares versions, not clocks.** A run keeps which version it read of each lake table (`read`
-  in its `steps`). So a table that is put back or made anew counts as newer too. The versions that the
+  in its `steps`, and `query_read` of a saved query over the lakes). So a table that is put back or made anew counts as newer too. The versions that the
   run wrote itself do not. A run of an older toft kept none: then a table is newer when its version
   was committed after that run began, and else it is `Not known: what the last run read of
   sales.orders`. One more run settles that.
@@ -1270,7 +1282,8 @@ is newer than what its last good run read. The Pipelines list of `toft console` 
 it** which pipelines read or write it, and in which steps, and a query's page which ones run it. So
 does the question before a table is dropped, before a lake goes to the trash or gets another alias,
 and before a query is renamed, archived or superseded. It goes by the latest revisions. A pipeline
-that this toft can't read is named as one that may use it.
+that this toft can't read is named as one that may use it. A saved query over the lakes that reads the
+table is named as well, and a pipeline that runs one counts by the text it was saved with.
 
 A table is used through a contract too. When the contract of `sales.facts` looks at `sales.customers`
 (a `relationship` rule), a write to `sales.facts` is refused once `sales.customers` is gone. So the
@@ -1309,13 +1322,16 @@ of which three are kept, its run gives this report:
     {"id": "orders", "op": "lake", "rows": 6,
      "columns": {"id": "BIGINT", "amount": "DOUBLE", "day": "DATE"},
      "first_rows": null, "seconds": 0.139, "findings": [], "error": null,
-     "read": {"table": "sales.orders", "version": 1, "version_id": "5c1b0f9e77d2a486"}},
+     "read": {"table": "sales.orders", "version": 1, "version_id": "5c1b0f9e77d2a486"},
+     "query_read": null},
     {"id": "big", "op": "filter", "rows": 3,
      "columns": {"id": "BIGINT", "amount": "DOUBLE", "day": "DATE"},
-     "first_rows": null, "seconds": 0.021, "findings": [], "error": null, "read": null},
+     "first_rows": null, "seconds": 0.021, "findings": [], "error": null, "read": null,
+     "query_read": null},
     {"id": "store", "op": "write", "rows": 3,
      "columns": {"id": "BIGINT", "amount": "DOUBLE", "day": "DATE"},
-     "first_rows": null, "seconds": 0.264, "findings": [], "error": null, "read": null}
+     "first_rows": null, "seconds": 0.264, "findings": [], "error": null, "read": null,
+     "query_read": null}
   ],
   "failed": null,
   "variables": [{"name": "since", "kind": "scalar"}],
@@ -1333,7 +1349,7 @@ of which three are kept, its run gives this report:
   | Key | What it holds |
   |---|---|
   | `id`, `rev`, `sha256` | The pipeline and the revision that ran; null for a document that was never saved. |
-  | `steps` | Each step that ran: how many rows it made (a write: how many it wrote), their columns with their DuckDB types, its seconds, its error, and as `findings` the rules its rows break, a check's own, those of a write's contract, or those of a step that reads JSON or XML: each rule's place there, type, level and number of violations. `read` is the version of the lake table it read, with the `version_id` that no other version has, not even one that gets its number later. |
+  | `steps` | Each step that ran: how many rows it made (a write: how many it wrote), their columns with their DuckDB types, its seconds, its error, and as `findings` the rules its rows break, a check's own, those of a write's contract, or those of a step that reads JSON or XML: each rule's place there, type, level and number of violations. `read` is the version of the lake table it read, with the `version_id` that no other version has, not even one that gets its number later. `query_read` is the same of each table that a saved query over the lakes names; null of any other step, and of a query that may have read others too. |
   | `failed` | The id of the first step that failed. |
   | `writes` | Each committed write: its step, table, version and rows. In a dry run, those it would have made. |
   | `variable_values` | In a dry run, each variable's name and kind with its `value`; a list's first 20, and its `count`. One cut by a step the run did not get to is not there. |

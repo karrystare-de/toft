@@ -83,6 +83,31 @@ Plugin `toft-query` (import `toft_query`), module `query`.
       rest = cur.fetch_all()  # everything left
   ```
 
+- **A query over the lake tables** is saved with `--engine lakes`, and runs with no profile:
+
+  ```sh
+  toft query save of-a-region --file of_a_region.sql --engine lakes
+  toft query fetch-all of-a-region --binds region=EU
+  toft query fetch-all of-a-region --binds region=EU --to sales.europe --mode overwrite
+  ```
+
+  Its SQL is DuckDB's, one SELECT over the level's active lakes, and a value it needs is a bind,
+  `$region`: `SELECT id, amount FROM sales.orders WHERE region = $region`. Everything else on this page
+  holds for it too: its revisions, `diff`, tags, drafts, search, and a preset of it. The differences:
+
+  - **It runs by `dataset`**, so what [SQL over lake tables](../dataset/README.md#sql-over-lake-tables)
+    says holds: the sandbox, a version by name (`sales."orders@3"`), and rows that are as strict as the
+    strictest lake. A profile with it is refused (`ENGINE_MISMATCH`), and a query of a database without
+    one too (`PROFILE_NEEDED`).
+  - **A table that is not there** is told with the closest name as the query is read, before any row is.
+    The save does not look, as with a database's.
+  - **Its run keeps which version it read** of each table it names (`read`, in `toft runs show`).
+  - **Who uses a table knows it.** The page of a lake table in `toft console`, and the question before
+    the table is dropped or its lake goes, name the saved queries that read it. They go by the names in
+    the latest text. A query that is given the table's name as it runs (`query_table($t)`) is named as
+    one that may.
+  - **A pipeline can name it:** `pl.source(saved_query="of-a-region")`, with no profile
+    ([pipeline](../pipeline/README.md)).
 - **Names** follow the row name rule: lower-case letters, digits, `_`, `.` and `-`, starting
   with a letter or digit, at most 100 characters (`BAD_QUERY_NAME`, whose hint states it). A
   name is no file: the files are named by the query's id, so `aux` and `orders.` are names
@@ -177,10 +202,10 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   two (`'app/' || 'hunter2'`).
 - **Binds** are what the SQL declares, as its engine reads it, outside strings, comments and
   quoted names: `:region` on Oracle (in any case, `: region` too) and SQLite, `%(region)s` on
-  PostgreSQL.
+  PostgreSQL, `$region` over the lakes (in any case).
   `day::date`, `'12:30:00'` and `JSON_OBJECT('id':id)` declare none. A fetch gives a value for
   each and no other, else `BIND_MISMATCH`, which names the binds, never a value. Values reach
-  only the database: no result, error, run, log or file of toft holds one. A value written in
+  only the database, or DuckDB, and are never put into the SQL: no result, error, run, log or file of toft holds one. A value written in
   the SQL itself is your text and is kept, with the query and in the history of each run.
 - **A bind takes a date word,** in quotes: `--binds 'first=@last-month' --binds 'next=@month'` is last
   month, whenever it runs, and a preset keeps the words, so it is the report of each month. The words are
@@ -191,7 +216,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
 - **Running one.** `fetch_one`, `fetch_many` and `fetch_all` take what db's do (`size`,
   `max_rows`, `to`, ...) and give what db's give: a query that is no single SELECT is
   `READ_ONLY_SQL`, the connection refuses writes, and the rows carry the profile's
-  classification. A profile on another platform than the query's engine is `ENGINE_MISMATCH`.
+  classification. A profile on another platform than the query's engine is `ENGINE_MISMATCH`. Of a query
+  over the lakes all of this is dataset's: read `dataset` for `db` below.
   `fetch_one` and `fetch_all` run db's call as their child. `fetch_many` is two runs: its own,
   which finds the SQL and matches the binds, and the `db.fetch_many` it opens, whose id is the
   cursor. Each names the other in `toft runs show` (`handed_to`, `handed_by`), and `toft runs

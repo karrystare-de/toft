@@ -206,8 +206,13 @@ def test_join_across_two_lakes(lakes):
         )
     )
     assert out.value.to_pylist() == [{"id": 0, "name": "An"}, {"id": 1, "name": "Bình"}]
+    shown = {
+        name: ok(lakes.dispatch("dataset.show", table=name)).report["version_id"]
+        for name in ("crm.customer", "sales.orders")
+    }
     assert dict(out.report) == {
         "versions": {"crm.customer": 0, "sales.orders": 0},
+        "version_ids": shown,
         "strictest_lake": "crm",
         "read": "crm.customer@0 (the newest then), sales.orders@0 (the newest then)",
     }
@@ -254,7 +259,7 @@ def test_with_no_lake_a_query_is_internal_and_names_none():
     with inline_session(modules=(toft_dataset.MODULE,)) as s:
         res = ok(sql(s, "SELECT 1 AS x"))
     assert res.value.to_pylist() == [{"x": 1}] and res.classification == "internal"
-    assert dict(res.report) == {"versions": {}}
+    assert dict(res.report) == {"versions": {}, "version_ids": {}}
 
 
 def test_an_archived_lake_is_not_visible(lakes):

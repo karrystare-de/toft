@@ -338,6 +338,26 @@ toft dataset fetch-all --sql 'select * from sales."orders@3" where id = 7'
 gone = s.dataset.fetch_all(sql='SELECT id FROM sales."orders@3" EXCEPT SELECT id FROM sales.orders')
 ```
 
+A value goes in `binds`, each for a `$name` of the text. DuckDB binds it: it is never put into the
+text, so nothing in it is read as SQL, and no run, log or error keeps it.
+
+```sh
+toft dataset fetch-all --sql 'select * from sales.orders where region = $region' --binds region=EU
+```
+
+```python
+rows = s.dataset.fetch_all(sql="SELECT * FROM sales.orders WHERE day >= $since", binds={"since": "@month"})
+```
+
+- **In double quotes bash and PowerShell read `$region` as a variable of their own.** Take single
+  quotes, or give the SQL from a file (`--sql -`).
+- **Each bind gets a value, and no other name one** (`BIND_MISMATCH`). A `:region`
+  (`SQL_NOT_READ`) and a `?` (`SQL_UNREADABLE`) are refused, and the hint says how to write them.
+- **A day is a text that DuckDB reads as a date** where it stands beside one (`day >= $since`). Inside a
+  sum say so: `cast($since as date) - interval 1 day`. A date word is its day: `@yesterday`, `@month`, as
+  for a [query](../query/README.md). The run keeps the word and the day, and no other value.
+- **To run it again, keep it under a name:** `toft query save NAME --file FILE --engine lakes`.
+
 In `cmd` the quotes inside are written `\"`: `--sql "select * from sales.\"orders@3\""`. Windows
 PowerShell 5.1 (`powershell`) drops them otherwise too: `--sql 'select * from sales.\"orders@3\"'`
 there. PowerShell 7 (`pwsh`) and bash take the line above as it is.
@@ -372,7 +392,8 @@ there. PowerShell 7 (`pwsh`) and bash take the line above as it is.
   before the query runs, so nothing in it can change them (`toft.core.sql`).
 - **The rows of a query are as strict as the strictest lake.** It can read every active lake, so
   this is so even for `SELECT 1`; the report names that lake
-  (`strictest_lake`) and the version read of each table that the query names (`versions`). Writing
+  (`strictest_lake`) and the version read of each table that the query names (`versions`, and
+  `version_ids`, which tell a version from one that gets its number later). Writing
   them into a laxer lake (`--to`) is `CLASSIFICATION_BLOCKED` unless the call passes
   `allow_classification`; as a job's step, it is refused while the job is planned.
 - **Only the tables that a query names are opened,** some 10 ms each, however many the lakes

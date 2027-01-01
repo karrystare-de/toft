@@ -5603,7 +5603,17 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
   sandbox runs DuckDB's built-in functions only; an unknown column points to
   `toft dataset show`. A sandbox refusal is `SQL_SANDBOX_REFUSED`
   (PERMISSION); anything but one `SELECT` is `READ_ONLY_SQL`.
-- **The report** is `versions`: each opened table's `alias.table` and the version it read. `read` is a short
+- **A query's values are bound** *(ticket 158)*. `fetch_*` and `download` take `binds`, each for a `$name`
+  of the statement, and DuckDB binds them: none is ever put into the text. `$name` is DuckDB's own way, so
+  the text runs as it stands in any other tool of DuckDB's *(call)*. Rejected: `:name`, as on Oracle and
+  SQLite, which toft would have to rewrite, in a grammar where `:` is also of a struct, a slice and a JSON
+  path. They have to match the statement's (`BIND_MISMATCH`), and take a date word, as db's do: the
+  rule is one for both (`toft.dispatch.binds`). DuckDB's own words may repeat a value (`Could not convert
+  string 'x'`), so they are told only without the texts and the values of the call (`sql_error`'s `bound`). Two functions read a text
+  as SQL or as a table's name (`query($t)`, `query_table($t)`), and so a value too: in the sandbox, where it
+  reaches what the statement could reach, and nothing else.
+- **The report** is `versions`: each opened table's `alias.table` and the version it read, with the
+  `version_ids` that tell a version from one that gets its number later *(ticket 158)*. `read` is a short
   text of those the statement names, `sales.orders@2 (the newest then), sales.orders@1`: a level may
   have a thousand tables, and run history keeps short texts only. An open cursor has the report as
   well (`FetchHandler.reports_at_once`), as one of `db` has, which says the day of each date word with its
@@ -6912,7 +6922,24 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   one that failed yesterday and ran well today is told as the same call. One whose file `{date}` names has it.
 - **Binds** are what the SQL declares as its engine reads it (`toft.core.sql_text`, which db's
   screen reads with too): outside strings, comments and quoted names, `:name` on Oracle (in
-  any case) and SQLite, `%(name)s` on PostgreSQL.
+  any case) and SQLite, `%(name)s` on PostgreSQL, `$name` over the lakes.
+- **A query over the lakes** *(owner, ticket 158)*. Its `engine` is `lakes`, a word beside the platforms in
+  the column that was there: no migration, and a query of a platform is what it was, byte for byte. It is a
+  query as any other (revisions, binds, tags, drafts, search, presets). What differs:
+  - **It runs by dataset** with no profile: the fetch verbs make the call (`QueryFetch.made`), which is
+    `dataset.fetch_*` or `db.fetch_*`, and all else of them is one code. So it runs in main, in dataset's
+    sandbox, over this level's active lakes alone. A profile with it is `ENGINE_MISMATCH`; a query of a
+    platform with none is `PROFILE_NEEDED`.
+  - **A save doesn't look for its tables** *(call)*, as it doesn't at a database's: a query may be kept
+    before its table is there. A run tells one that is missing with the closest name, before it reads a row.
+  - **Its run keeps `read`**, the tables of the statement with their versions, as the run of a typed one does.
+  - **Who reads a table is asked, and no link is made for it.** `query.reads`, a hidden read, gives the
+    queries whose latest text names a table, or any table of a lake. It goes by the text, as the query plugin
+    has no driver: a name in a text or a comment doesn't count, a column that is called as a table is
+    (`sales.day` beside an alias `sales`) may. One too many is told rather than one too few. One that calls
+    `query` or `query_table` may read any table, and is told as one that may.
+  - **Left for later:** its rows into a lake table (ticket 159, `dataset.write_query`, which takes the same
+    `sql` and `binds`), and what the catalog page asks (tickets 192 and 171).
 - **Operations:**
   - `save(name, sql, engine, file=None, description=None)`, which registers a `query` artifact.
     The SQL is `sql` or in `file`, an outside path read as UTF-8 (`SQL_NOT_UTF8`), so that no
@@ -6929,7 +6956,7 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     from a tenant an outdated personal catalog;
   - `text(name, rev=None)`: hidden, child-only, for the pipeline planner. An unknown name or
     revision gives `QUERY_NOT_FOUND` (the old query module's code);
-  - `fetch_*(name, profile, binds={}, rev=None)` and the db verb's own params, which replaces
+  - `fetch_*(name, profile=None, binds={}, rev=None)` and the db verb's own params, which replaces
     `run`. It reads the SQL, holds `binds` to the declared bind names exactly
     (`BIND_MISMATCH`), refuses a profile on another platform (`ENGINE_MISMATCH`), then runs
     the same verb on db with it as `sql`, so db's screen refuses what is no plain query
@@ -7875,6 +7902,7 @@ recorded run.
     is its way out only when a query has the name now, which it says first: that one is run then.
     With none, a save is refused too, so it says how to bring the query back *(ticket 103)*.
   - **A draft is not pinned yet,** so its dry run reads each saved query's current revision.
+  - **One over the lakes** *(ticket 158)* is named and pinned the same way, with no profile.
 
 ### Expressions
 
@@ -8434,7 +8462,7 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
 
 | Step | Plans |
 |---|---|
-| `source(profile, query \| saved_query, binds)` | profile; `child db.fetch_all`. A saved query's SQL comes from `ask query.text(name, rev=<pinned rev>)` and goes into the child's params. |
+| `source(profile, query \| saved_query, binds)` | profile; `child db.fetch_all`. A saved query's SQL comes from `ask query.text(name, rev=<pinned rev>)` and goes into the child's params. With no profile, a saved query over the lakes: `child dataset.fetch_all`. |
 | `api(...)` source | profile; `child httpapi.fetch_all` |
 | `file(scope, path, format)` | `child files.fetch_all` |
 | lake read | `child dataset.fetch_all` |
@@ -8713,7 +8741,10 @@ can, otherwise in their own runtime.
     (see "Which pipelines are behind") *(ticket 129)*;
   - the direct functions.
 - **`run`:** in main when every step can, otherwise in the pipeline's runtime; a saved
-  revision or, in a dry run, a draft.
+  revision or, in a dry run, a draft. A `source` needs a runtime for its profile's driver, so one of a
+  query over the lakes needs none (`Op.needs_runtime`), and goes along in a job when another step makes one
+  *(ticket 158)*. SQL over the lakes that is typed into a `source` is refused, with the way to save it
+  *(call)*: for a pipeline's own, a `lake` step and an `sql` step are there.
 
 ### Which pipelines are behind *(ticket 129)*
 
@@ -8748,6 +8779,10 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
 - **Not known** are a database, an address, a file, a lookup, a table whose log can't be read, a slice
   that the run was given the value of, and a step with an op, an argument or an expression that this
   toft can't read. It is said beside whatever is newer, and it wins over "no input is newer".
+- **What a saved query over the lakes read** *(ticket 158)* is kept with its step as `query_read`: each
+  table that the text names, with its version and `version_id`. Any of them can be newer, and two steps that
+  read two versions of one are told (`TWO_VERSIONS_READ`). It is "not known" when the last good run had another
+  text of the query, and when the text may read a table that it doesn't name.
 - **A contract that can't be tested** *(call)*: a pipeline that writes a table whose contract needs one
   that is gone would be refused, so it is "not known" too. A table that only a contract looks at is no
   input: new rows in it change nothing in what the pipeline writes.
@@ -8775,6 +8810,9 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
   before a lake goes to the trash (`storage.trash`) or gets another alias (`storage.mark`), and before a
   query is renamed, archived or superseded, as a pipeline finds a query by its name while that is
   active. Archiving a lake table's artifact changes nothing for a run, so it asks nothing.
+- **Through a saved query over the lakes** *(ticket 158)*. `uses` asks `query.reads`, and names the queries
+  that read the table beside the pipelines; a pipeline that runs one uses the table by the text that it was
+  saved with (its `sha256`), whatever the query is by now. The same questions say it.
 - **Through a contract.** A write is refused when its contract looks at a table that is gone. So whoever
   writes `sales.facts` uses the table its contract looks at, and the contract is named by itself when no
   pipeline writes there. A tenant can't ask for personal's contracts, and says so.
@@ -10015,8 +10053,8 @@ criteria of the tickets that were still open.
 - **A Scratch page for each level** (screen 21) holds SQL that has no name: several statements in one
   text, kept as it is typed, on a profile or on the level's lake tables. It only reads. A change to
   data stays an operation with a form, which asks twice. While production is open, a red band over the
-  box says until when, with "Ask again from now on". A statement on the lakes can't be saved as a query
-  yet: the button is grey and says why *(owner, ticket 112)*.
+  box says until when, with "Ask again from now on". A statement on the lakes is saved as a query over the
+  lakes *(ticket 158; until then its button was grey, owner, ticket 112)*.
 - **Rows leave the grid:** Ctrl+C copies the cells that are picked, a button copies them with their
   column names, and "Save all rows" opens the download's form, filled in. Where Excel would round a
   number (more than 15 digits), the notice says so. Find and sort work on the rows that came, and
@@ -10551,7 +10589,9 @@ kept with it, never a value.
   a text that held one is another text now: it stands there, and can't be put back in the box *(call)*.
   They are walked as every list is, but Enter puts the text in the box where it opens a link elsewhere: a
   row here has no link *(call)*.
-- **The lakes** ask no question: they are the level's own files, and nothing on this page changes them.
+- **The lakes** ask no question: they are the level's own files, and nothing on this page changes them. A
+  statement over them has a field for each `$name`, and its rows are saved with the values *(ticket 158)*.
+  A query's page says "The lakes of acme" where the profile stands, for a query over them.
 - **A statement from a table's page *(ticket 124)*.** "Query it", "Read these rows" of an older version, and
   "Query them" of the rows that break a rule open this page with a statement. It is handed over in the page's memory alone, so it stands in no address,
   no storage of the browser and no log, and only for the Scratch page of that level that opens next.
@@ -10811,7 +10851,8 @@ kept with it, never a value.
 
 `pipeline.new`, and **New pipeline** (`Alt`+`N`) on the Pipelines screen, take a name, a source and a target
 table and write `notebooks/NAME.ipynb`: the session, the source, a place for steps, the rules with the
-table, a dry run, and the save. The source is a saved query with a profile, or a scope with a file.
+table, a dry run, and the save. The source is a saved query with a profile, or a scope with a file. A query
+over the lakes has no profile *(ticket 158)*: the field stays empty.
 
 - **It saves no pipeline and starts nothing.** `Run all` ends with `p.save()`, so it keeps revision 1 and
   has read the source, but writes no row: `p.run()`, which writes, is only named in the text.

@@ -5,7 +5,7 @@ profile.
 
 **Blocked by:** nothing
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "A query over lake tables" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
@@ -13,13 +13,13 @@ profile.
 
 ## Acceptance criteria
 
-- [ ] `toft query save NAME --engine lakes`, run, diff, revise, rename, trash, and a preset of it: each does what it does for a profile's query.
-- [ ] Its parameters are bound by DuckDB and never put into the text; `dataset.fetch_*` takes `binds`. A value is in no run, log or error.
-- [ ] A table that isn't there is told with the closest name, before anything is read.
-- [ ] Lineage and "who uses this table" know it. A pipeline step can name it.
-- [ ] Scratch keeps a statement over the lakes as such a query; the Queries page shows "lakes" where a profile stands.
-- [ ] An older toft's catalog opens, and a query that names a profile is not changed by one byte.
-- [ ] The README, the help text and the design where this makes it false are updated, and this ticket's status (`Status: done`,
+- [x] `toft query save NAME --engine lakes`, run, diff, revise, rename, trash, and a preset of it: each does what it does for a profile's query.
+- [x] Its parameters are bound by DuckDB and never put into the text; `dataset.fetch_*` takes `binds`. A value is in no run, log or error.
+- [x] A table that isn't there is told with the closest name, before anything is read.
+- [x] Lineage and "who uses this table" know it. A pipeline step can name it.
+- [x] Scratch keeps a statement over the lakes as such a query; the Queries page shows "lakes" where a profile stands.
+- [x] An older toft's catalog opens, and a query that names a profile is not changed by one byte.
+- [x] The README, the help text and the design where this makes it false are updated, and this ticket's status (`Status: done`,
       criteria ticked).
 
 ## Comments
