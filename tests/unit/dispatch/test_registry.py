@@ -16,14 +16,14 @@ from toft.dispatch import (
     HandlerError,
     ModuleSpec,
     NameSource,
-    Outcome,
-    Request,
     Shortcut,
     Tallied,
     connector_schema_handler,
 )
 from toft.dispatch._registry import Registry
 from toft.dispatch.grants import IN_MAIN, CallRules
+
+from .conftest import op
 
 
 class Lock:
@@ -49,19 +49,6 @@ def registry(
     for spec in specs:
         made.register(spec)
     return made
-
-
-def op(name: str, **declared: object) -> type[Handler]:
-    """A handler named `name`, of the module that the name begins with unless it is `declared`."""
-
-    def on_handle(self: Handler, request: Request) -> Outcome:
-        return Outcome()
-
-    body = {
-        "__doc__": f"What {name} does.", "name": name, "module": name.partition(".")[0],
-        "safety_tier": "S0", "on_handle": on_handle,
-    }  # fmt: skip
-    return type("Op", (Handler,), body | declared)
 
 
 def module(name: str, *handlers: type[Handler], **said: object) -> ModuleSpec:

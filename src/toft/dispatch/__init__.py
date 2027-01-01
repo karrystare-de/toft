@@ -3,6 +3,17 @@
 from __future__ import annotations
 
 from toft.core.errors import HandlerError
+from toft.dispatch._history import (
+    EXECUTOR_HISTORY_KEYS,
+    HISTORY_TEXT_MAX,
+    Level,
+    NullRunStore,
+    OpenedBy,
+    Opener,
+    RunStart,
+    RunStore,
+    runs_told,
+)
 from toft.dispatch._registry import CLI_COMMANDS, RUNTIMES_FOLDER
 from toft.dispatch.apply import apply_result
 from toft.dispatch.asking import (
@@ -13,18 +24,10 @@ from toft.dispatch.asking import (
 )
 from toft.dispatch.connectors import connector_schema_handler, platform_owner
 from toft.dispatch.dispatcher import (
-    EXECUTOR_HISTORY_KEYS,
-    HISTORY_TEXT_MAX,
     SESSION_CALLER,
     SESSIONS_MODULE,
     Dispatcher,
     FinishedJob,
-    Level,
-    NullRunStore,
-    OpenedBy,
-    Opener,
-    RunStart,
-    RunStore,
     cancelled_run,
     ended_run,
     failed_result,
@@ -32,7 +35,6 @@ from toft.dispatch.dispatcher import (
     refuse_unless_caller,
     refuse_unless_session,
     refuse_unless_sessions_module,
-    runs_told,
 )
 from toft.dispatch.doctor import DOCTOR, DoctorNote, is_doctor, notes_of
 from toft.dispatch.downloads import Delivery
