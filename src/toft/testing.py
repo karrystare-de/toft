@@ -1542,6 +1542,7 @@ class FakeServer:
 
 
 KERNEL_S = 60.0  # how long a real kernel has to answer
+STARTS = 3  # how many times one is started at most, while others take its ports
 
 
 class _PortTaken(RuntimeError):
@@ -1552,11 +1553,11 @@ def start_kernel(**how: Any) -> tuple[KernelManager, BlockingKernelClient]:
     """A real kernel that answers, as `start_new_kernel` of jupyter_client gives one (`how`: its
     `cwd`, its `env`). That picks the ports before the kernel has them. Where another program took
     one meanwhile the kernel says so, and ends, or hangs, or lacks a part: then, and only then, it
-    is started once more, with other ports."""
-    try:
-        return _kernel(how)
-    except _PortTaken:
-        return _kernel(how)
+    is started again, with other ports, up to three times in all."""
+    for _ in range(STARTS - 1):
+        with contextlib.suppress(_PortTaken):
+            return _kernel(how)
+    return _kernel(how)
 
 
 def _kernel(how: Mapping[str, Any]) -> tuple[KernelManager, BlockingKernelClient]:
