@@ -10,12 +10,15 @@ from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from enum import StrEnum
+from pathlib import Path
 from typing import Any, Literal, Self
 
 from toft.core import ages
 from toft.core.catalog import Catalog, CatalogPaths
 from toft.core.classification import Classification
+from toft.core.paths import TRASH
 from toft.core.tenant import TenantContext
+from toft.storage.temp_folders import SCOPES
 
 Kind = Literal["folder", "project", "lake", "runtime", "store", "temp"]
 Status = Literal["open", "done", "archived"]
@@ -255,6 +258,16 @@ class StorageCatalog(Catalog):
             self.execute("DELETE FROM scopes WHERE kind = 'temp'")
             self.take_rows(today, "trash")
             self.take_rows(today, "scopes", "kind = 'temp'")
+
+    def forget_gone(self, temp: Path) -> None:
+        """Of the trash and the temp scopes, those go whose folder is not in `temp`."""
+        with self.transaction():
+            for entry in self.trash_items():
+                if not (temp / TRASH / entry.id).exists():
+                    self.untrashed(entry.id)
+            for scope in self.temps():
+                if not (temp / SCOPES / scope.name).exists():
+                    self.removed(scope.name)
 
     def scope(self, name: str) -> ScopeRow | None:
         return self.one(f"SELECT {SCOPE_COLUMNS} FROM scopes WHERE name = ?", (name,), row=ScopeRow)

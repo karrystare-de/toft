@@ -275,6 +275,11 @@ class Catalog:
         tenant's `temp/` and whatever runs as they are, so a catalog with rows about those
         takes them from `today`, and settles what a backup can't know. Nothing, by default."""
 
+    def forget_gone(self, temp: Path) -> None:
+        """What a restore does after `carry_over(None)`: a backup has the rows about what lay in the
+        level's `temp/`, and holds none of it, so those of what is not in `temp`, the level's own
+        now, go. Nothing, by default."""
+
     def take_rows(
         self,
         today: Self,

@@ -33,13 +33,12 @@ from typing import Any
 from toft.core.catalog import brief_waits, held_catalog
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.paths import long_form, one_wait, when_let_go, write_atomic
+from toft.core.paths import TRASH, long_form, one_wait, when_let_go, write_atomic
 from toft.core.tenant import TenantContext
 from toft.storage import temp_folders
 from toft.storage.catalog import ScopeRow, StorageCatalog, TrashRow
 
 MOVES = "moves"  # temp/moves/: a note of each move under way
-TRASH = "trash"  # temp/trash/: one slot per entry
 DATA = "data"  # in a slot: what went, as it was
 ORIGIN = "origin.json"  # and beside it, for who looks in the slot: where it came from
 WAIT_MS = 1000  # how long a call waits for a move under way before it reads the rows as they are

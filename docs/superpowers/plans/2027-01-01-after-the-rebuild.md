@@ -62,6 +62,9 @@ The structure work (144 to 151) has two lanes: 145, 147, 149 and 151 are all in 
 | 176 | [The Running page](2027-01-01-after-the-rebuild/176-the-running-page.md) | 152, 175 | One page that shows it all, in a level and at Global. |
 | 177 | [The Notepad: its document](2027-01-01-after-the-rebuild/177-the-notepad-its-document.md) | none | One notepad in each level, made at the first letter, and out of it a document, task, query, capture or diary line. |
 | 178 | [The Notepad page](2027-01-01-after-the-rebuild/178-the-notepad-page.md) | 152, 177 | After G: Z. A page to write on before things have a place. |
+| 179 | [draw.io on this computer, in a frame of its own](2027-01-01-after-the-rebuild/179-draw-io-on-this-computer-in-a-frame-of-its-own.md) | none | draw.io is fetched once, checked file by file, and served apart from toft's page. |
+| 180 | [A diagram: kept, versioned, shown in documents](2027-01-01-after-the-rebuild/180-a-diagram-kept-versioned-shown-in-documents.md) | none | The artifact type `diagram`, with versions, search, pictures and `![[title]]`. |
+| 181 | [The diagram's page](2027-01-01-after-the-rebuild/181-the-diagrams-page.md) | 152, 179, 180 | Draw in toft, save in Knowledge or a design, give the picture away. |
 
 ## Part 4: sharing between computers
 
