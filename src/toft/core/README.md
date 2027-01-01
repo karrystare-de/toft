@@ -617,8 +617,9 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
 - **A catalog that a restore replaced.** A backup's copy takes the catalog's place, and the
   tenant's `temp/` and whatever runs stay as they are. A catalog with rows about those (what is
   in the trash, which sessions are open, which runs still run) defines `carry_over(today)`: it
-  is called on the copy before it goes in, with today's catalog, or None when that can't be
-  read. `take_rows(today, table, where)` copies rows from it. So does one that keeps what a change
+  is called on the copy before it goes in, with today's catalog, or None when there is none that can
+  be read. After a None its rows about `temp/` are the backup's, which holds no `temp/`: where it has
+  any, it defines `forget_gone(temp)` too, which drops those of what is not there. `take_rows(today, table, where)` copies rows from it. So does one that keeps what a change
   replaced, for undo: no undo reaches over a restore. Storage's, sessions', runs', artifacts', the
   datasets', the pipelines', docs' and the tasks' do. Name the class in the module's
   `ModuleSpec.catalog`: a backup's catalogs are migrated and handed over by it.

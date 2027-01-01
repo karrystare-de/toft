@@ -1283,6 +1283,11 @@ class Trash(Catalog):
             self.execute("DELETE FROM trash")
             self.take_rows(today, "trash")
 
+    def forget_gone(self, temp):
+        for (thing,) in [tuple(row.values()) for row in self.query("SELECT id FROM trash")]:
+            if not (temp / thing).exists():
+                self.execute("DELETE FROM trash WHERE id = ?", (thing,))
+
 
 @pytest.fixture
 def backed_up(tmp_path) -> Path:
@@ -1368,10 +1373,19 @@ def test_what_is_about_temp_stays_today_s(tmp_path):
     assert rows(stage / "trash.sqlite") == ["now"]
 
 
-def test_today_s_catalog_may_be_damaged(tmp_path):
-    """The very reason for many a restore: the backup's copy goes in as it is, and it is told."""
+def test_where_the_level_is_gone_nothing_is_about_temp(tmp_path):
     with Trash(tmp_path / "stage/trash.sqlite") as trash:
         trash.execute("INSERT INTO trash (id) VALUES ('then')")
+    assert level_copy.carry_over(tmp_path / "stage", tmp_path / "today", {"trash": Trash}) == []
+    assert rows(tmp_path / "stage/trash.sqlite") == []
+
+
+def test_today_s_catalog_may_be_damaged(tmp_path):
+    """The very reason for many a restore: it is told, and of what the backup says about `temp/`
+    that holds which is still there."""
+    with Trash(tmp_path / "stage/trash.sqlite") as trash:
+        trash.execute("INSERT INTO trash (id) VALUES ('then'), ('emptied since')")
+    write(tmp_path / "temp/then", b"")
     write(tmp_path / "today/trash.sqlite", b"nonsense" * 1000)
     named = level_copy.carry_over(tmp_path / "stage", tmp_path / "today", {"trash": Trash})
     assert named == ["trash"] and rows(tmp_path / "stage/trash.sqlite") == ["then"]

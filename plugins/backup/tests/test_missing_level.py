@@ -75,6 +75,18 @@ def test_a_restore_brings_the_level_back(filled, name, gone, secrets):
         assert ok(s.dispatch("lookups.get", name="currency"))["value"] == "VND"
 
 
+def test_what_lay_in_the_trash_is_not_listed_once_it_is_gone(filled, tmp_path):
+    """A backup holds no `temp/`, where the trash lies, and it went with the level's folder."""
+    ok(filled.dispatch("storage.trash", scope="raw", path="one.txt"))
+    name = back_up(filled)
+    filled.close()
+    level().rename(tmp_path / "away")
+    with command(filled) as s:
+        ok(restore(s, name))
+        assert ok(s.dispatch("storage.trash_list"))["trash"] == []
+        assert s.dispatch("storage.doctor").warnings == ()
+
+
 def test_a_restore_that_is_refused_leaves_no_folder_behind(filled, name, gone):
     """It would be in the way of the one that is put back."""
     with command(filled) as s:
