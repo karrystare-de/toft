@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from toft import modules
 from toft.console.changing import ENDS, is_change
 from toft.console.levels import problem_shown
 from toft.contracts import Issue
@@ -78,4 +79,4 @@ def test_a_page_is_told_that_it_is_an_end_and_of_no_other(code, over):
     ],
 )
 def test_what_counts_as_a_change(operation, params, report, changes):
-    assert is_change(operation, params, report) is changes
+    assert is_change(operation, params, report, modules.MODULES) is changes

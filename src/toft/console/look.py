@@ -16,13 +16,14 @@ toft, which goes one way. A console that was started since has the computer's lo
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 
 from toft.console.levels import Calls, Levels
 from toft.console.pages import LOOKS
 from toft.console.screens.asleft import EVERYWHERE, WAIT_MS
 from toft.core.catalog import brief_waits
 from toft.core.personal import PERSONAL
+from toft.dispatch import ModuleSpec
 from toft.session import as_it_stands
 
 FIRST_S = 1.5  # what a page waits for the first one: a console that has just started is slow
@@ -58,8 +59,8 @@ class Look:
         return self._last
 
 
-def kept_in(levels: Levels) -> Callable[[], Awaitable[str]]:
-    """Reads it beside what the level's session does."""
+def kept_in(levels: Levels, specs: Sequence[ModuleSpec]) -> Callable[[], Awaitable[str]]:
+    """Reads it beside what the level's session does, by the console's modules, `specs`."""
 
     def kept(there: Calls) -> str:
         with brief_waits(WAIT_MS):
@@ -68,6 +69,8 @@ def kept_in(levels: Levels) -> Callable[[], Awaitable[str]]:
 
     async def read() -> str:
         nobody_leaves: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        return await levels.across(kept, nobody_leaves, PERSONAL, lambda: as_it_stands(PERSONAL))
+        return await levels.across(
+            kept, nobody_leaves, PERSONAL, lambda: as_it_stands(PERSONAL, specs)
+        )
 
     return read

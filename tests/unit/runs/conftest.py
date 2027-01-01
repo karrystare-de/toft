@@ -23,7 +23,6 @@ from typing import Any, ClassVar
 
 import pytest
 
-import toft
 from toft import modules
 from toft.contracts import ErrorCategory, Issue, Status
 from toft.core.config import Config, ModuleConfig
@@ -232,10 +231,11 @@ PROBE = ModuleSpec(
 )
 
 
-@pytest.fixture(autouse=True)
-def probe(monkeypatch) -> ModuleSpec:
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, PROBE), raising=False)
-    return PROBE
+@pytest.fixture
+def specs() -> tuple[ModuleSpec, ...]:
+    """The modules of each session and command here: toft's own and the probe. A file that needs
+    another module has a `specs` of its own."""
+    return (*modules.MANAGING, PROBE)
 
 
 @pytest.fixture
@@ -245,9 +245,9 @@ def home(create) -> Path:
 
 
 @pytest.fixture
-def s(home) -> Iterator[Session]:
-    """A session in acme, current, with a token."""
-    with toft.init(tenant="acme") as session:
+def s(home, specs) -> Iterator[Session]:
+    """A session in acme, with a token."""
+    with Session("acme", specs=specs) as session:
         yield session
 
 

@@ -12,9 +12,7 @@ from dataclasses import dataclass, field
 import pyarrow as pa
 import pytest
 
-from toft import modules
 from toft.artifacts import MODULE as ARTIFACTS
-from toft.cli.main import main
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import (
@@ -82,11 +80,15 @@ class Named(Handler):
 REMOTE = ModuleSpec("remote", ModuleConfig, (Named,))
 
 
+@pytest.fixture
+def specs() -> tuple[ModuleSpec, ...]:
+    """toft's modules (artifacts too: a scope is one), the files source and an inline runtime."""
+    return (*OTHERS, ARTIFACTS, FILES, REMOTE, INLINE_RUNTIMES)
+
+
 @pytest.fixture(autouse=True)
-def files(demo, monkeypatch, acme, run) -> None:
-    """toft's modules (artifacts too: a scope is one), the files source and an inline
-    runtime, and a scope `landing`."""
-    monkeypatch.setattr(modules, "MODULES", (*OTHERS, ARTIFACTS, FILES, REMOTE, INLINE_RUNTIMES))
+def landing(acme, run) -> None:
+    """A scope `landing`."""
     assert run("storage", "create", "landing")[0] == 0
 
 
@@ -166,9 +168,9 @@ def test_an_option_block_takes_json_and_a_list_for_a_tuple(run):
     assert options["delimiter"] == ";" and options["null_values"] == ["", "NA"]
 
 
-def test_the_help_names_the_file_params_and_json_opts(capsys):
+def test_the_help_names_the_file_params_and_json_opts(run, capsys):
     with pytest.raises(SystemExit) as e:
-        main(["files", "fetch-all", "--help"])
+        run("files", "fetch-all", "--help")
     assert e.value.code == 0
     out = " ".join(capsys.readouterr().out.split())
     for word in ("SCOPE", "NAME", "DIR/NAME", "--dir", "--outside", "--csv", "--json-opts"):
@@ -202,9 +204,8 @@ class Shout(Handler):
         return Outcome()
 
 
-def test_any_other_param_named_like_a_global_flag_is_param_name_reserved(run, monkeypatch):
+def test_any_other_param_named_like_a_global_flag_is_param_name_reserved(run, specs):
     loud = ModuleSpec("loud", ModuleConfig, (Shout,))
-    monkeypatch.setattr(modules, "MODULES", (*OTHERS, ARTIFACTS, FILES, INLINE_RUNTIMES, loud))
-    code, out, err = run("storage", "list", "--json")
+    code, out, err = run("storage", "list", "--json", specs=(*specs, loud))
     assert code != 0
     assert "PARAM_NAME_RESERVED" in out + err and "loud.shout" in out + err

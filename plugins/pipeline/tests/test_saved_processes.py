@@ -82,8 +82,8 @@ class Register(real):
 
 handlers = tuple(Register if h is real else h for h in artifacts.handlers)
 broken = dataclasses.replace(artifacts, handlers=handlers)
-modules.MODULES = tuple(broken if m is artifacts else m for m in modules.MODULES)
-with inline_session() as s:
+specs = tuple(broken if m is artifacts else m for m in modules.MODULES)
+with inline_session(specs=specs) as s:
     s.dispatch("pipeline.save", document=document("orders", "amount > 1"))
 """
 )

@@ -69,8 +69,7 @@ FULL = {"host": "db1", "user": "reader"}
 
 @pytest.fixture
 def cli(capsys, monkeypatch) -> Cli:
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, SHOP))
-    return tenant_cli(capsys, monkeypatch, SHOP)
+    return tenant_cli(capsys, monkeypatch, specs=(*modules.MANAGING, SHOP))
 
 
 @pytest.fixture

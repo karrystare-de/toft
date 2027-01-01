@@ -10,24 +10,28 @@ from typing import Any
 
 import pytest
 
-import toft
-from toft import modules
 from toft.cli import main
 from toft.contracts import Status
 from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext
+from toft.dispatch import ModuleSpec
 from toft.runs import doctor
 from toft.runs.catalog import RunHistory, RunsConfig
 from toft.runs.doctor import REPAIR
 from toft.session import Session
 
-from .conftest import PROBE, err, ok, rows, show
-from .test_cleaning import aged, gc, ids, maker, ran
+from .conftest import err, ok, rows, show
+from .test_cleaning import MAKER, aged, gc, ids, ran
 from .test_session_finished import ENDS, KEPT, started
 
-__all__ = ["maker"]  # a fixture: it adds an operation that changes what it is told to
 NOBODY = 4_000_000  # the pid of no process
 LOST = "01J00000000000000000000GNE"  # a session that no record names, as a command's is
+
+
+@pytest.fixture
+def specs(specs) -> tuple[ModuleSpec, ...]:
+    """With an operation that changes what it is told to."""
+    return (*specs, MAKER)
 
 
 def change(home: Path, sql: str, *args: Any) -> None:
@@ -84,10 +88,9 @@ def test_a_run_whose_process_was_killed_gets_its_end(s, home):
     assert run["finished_at"] >= show(s, child)["finished_at"]
 
 
-def test_what_keeps_how_a_run_ends_is_told(home, monkeypatch):
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, PROBE, KEPT))
+def test_what_keeps_how_a_run_ends_is_told(home, specs):
     ENDS.clear()
-    with toft.init(tenant="acme") as s:
+    with Session("acme", specs=(*specs, KEPT)) as s:
         history = RunHistory(TenantContext.at(home, "acme"), RunsConfig())
         one = left(home, started(history, LOST, operation="kept.work"))
         dry = left(home, started(history, LOST, operation="kept.work", dry_run=True))
@@ -141,7 +144,7 @@ BROKEN = {
 
 
 @pytest.mark.parametrize("how", BROKEN)
-def test_an_index_out_of_step_is_made_anew_and_no_run_is_deleted_before(maker, s, home, how):
+def test_an_index_out_of_step_is_made_anew_and_no_run_is_deleted_before(s, home, how):
     first, last = (ran(s, "maker.write", text="A1") for _ in range(2))
     before = rows(home, "SELECT * FROM touched ORDER BY 1, 2, 3")
     aged(home)
@@ -184,8 +187,8 @@ def test_from_a_tenant_personal_is_looked_at_and_not_mended(s, home):
     assert refused.value.code == "PERSONAL_READ_ONLY"
 
 
-def test_from_a_tenant_why_personal_s_runs_can_t_be_read(s, home):
-    with Session("personal", opened_by="script") as mine:
+def test_from_a_tenant_why_personal_s_runs_can_t_be_read(s, home, specs):
+    with Session("personal", opened_by="script", specs=specs) as mine:
         ok(mine.dispatch("probe.ok"))
     assert found(s) == []
     file = home / "tenants/personal/catalogs/runs.sqlite"
@@ -195,18 +198,18 @@ def test_from_a_tenant_why_personal_s_runs_can_t_be_read(s, home):
     assert one["code"] == "CATALOG_OUTDATED" and "toft --tenant personal runs presets" in one["fix"]
 
 
-def test_an_archived_tenant_is_looked_at_and_not_mended(s, home, capsys):
+def test_an_archived_tenant_is_looked_at_and_not_mended(s, home, capsys, specs):
     left(home, ran(s))
     s.close()
-    assert main(["tenant", "archive", "acme"]) == 0
-    assert main(["--tenant", "acme", "runs", "doctor"]) == 0
+    assert main(["tenant", "archive", "acme"], specs) == 0
+    assert main(["--tenant", "acme", "runs", "doctor"], specs) == 0
     assert "RUNS_INTERRUPTED" in "".join(capsys.readouterr())
-    assert main(["--tenant", "acme", "runs", "doctor", "--repair"]) != 0
+    assert main(["--tenant", "acme", "runs", "doctor", "--repair"], specs) != 0
     assert "TENANT_ARCHIVED" in "".join(capsys.readouterr())
 
 
-def test_toft_doctor_gathers_it(s, home, capsys):
+def test_toft_doctor_gathers_it(s, home, capsys, specs):
     run = left(home, ran(s))
-    assert main(["--tenant", "acme", "doctor"]) == 5
+    assert main(["--tenant", "acme", "doctor"], specs) == 5
     said = capsys.readouterr().out
     assert "RUNS_INTERRUPTED" in said and run in said and REPAIR.removeprefix("toft ") in said

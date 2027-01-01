@@ -3,11 +3,10 @@ back. One rule for the answer that a page gets of what it did and for what run h
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
-from toft import modules
-from toft.dispatch import Handler
+from toft.dispatch import Handler, ModuleSpec
 
 # what a report says, under these, of whether the call changed anything
 FLAGS = ("changed", "new", "made", "added", "moved")
@@ -35,16 +34,21 @@ ENDS = frozenset({
 })  # fmt: skip
 
 
-def handler_of(operation: str) -> type[Handler] | None:
-    """Its handler; None of a module that is not installed any more."""
-    named = (h for m in modules.MODULES for h in m.handlers if h.name == operation)
+def handler_of(operation: str, specs: Iterable[ModuleSpec]) -> type[Handler] | None:
+    """Its handler among the modules `specs`; None of a module that is not installed any more."""
+    named = (h for m in specs for h in m.handlers if h.name == operation)
     return next(named, None)
 
 
-def is_change(operation: str, params: Mapping[str, Any], report: Mapping[str, Any]) -> bool:
+def is_change(
+    operation: str,
+    params: Mapping[str, Any],
+    report: Mapping[str, Any],
+    specs: Iterable[ModuleSpec],
+) -> bool:
     """Whether a call that ended well changed something: by what its operation does, as every page
     says it (`screens/commands.py`, `does`), and by its own report, that nothing changed."""
-    handler = handler_of(operation)
+    handler = handler_of(operation, specs)
     if handler is None:
         return True
     if operation in STARTS:

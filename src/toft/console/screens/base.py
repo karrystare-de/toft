@@ -13,7 +13,6 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from toft import modules
 from toft.cli.complete import LazyRunner, NameFinder
 from toft.console.backs import Backs, reads_in
 from toft.console.columns import Columns
@@ -29,7 +28,7 @@ from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import HandlerError
 from toft.core.params import FieldInfo
 from toft.core.personal import PERSONAL, PREFIX
-from toft.dispatch import OperationInfo
+from toft.dispatch import ModuleSpec, OperationInfo
 from toft.session import resolve_shortcuts, shortcuts_of
 
 type Report = dict[str, Any]
@@ -55,6 +54,7 @@ class Place:
     held: Callable[[], AbstractContextManager[None]]  # nothing of the console's opens it meanwhile
     backs: Backs  # what takes back the changes it made
     yeses: Yeses  # those to production that hold for a while
+    modules: Sequence[ModuleSpec]  # of each session of the console
     of_tenants: bool = False  # what is asked is about the tenants themselves, in no level
     untidied: Issue | None = None  # why `docs.gc` failed here as the console started
 
@@ -101,7 +101,7 @@ class Asked:
     def meant(self, info: OperationInfo, params: Mapping[str, Any]) -> dict[str, Any]:
         """The params of a call of `info`, each shortcut word (`@last`) as the name it stands for
         now, as the session itself would find it."""
-        return resolve_shortcuts(info, params, self._session.read, shortcuts_of(modules.MODULES))
+        return resolve_shortcuts(info, params, self._session.read, shortcuts_of(self.modules))
 
     def personal(self, operation: str, /, **params: Any) -> Report:
         """The report of a read of personal, as the level reaches it."""
@@ -150,6 +150,11 @@ class Asked:
         """The last look of Doctor at the level."""
         return self._place.doctors.last(self.level)
 
+    @property
+    def modules(self) -> Sequence[ModuleSpec]:
+        """The modules that the console has."""
+        return self._place.modules
+
     def operations(self) -> list[OperationInfo]:
         """Every operation a call here may name, as its module declares it."""
         return self._session.operations()
@@ -158,7 +163,7 @@ class Asked:
         """The names a field takes, as the shell completes them; none when they can't be listed.
         They are listed as a Tab press lists them, by a session that records nothing."""
         reader = LazyRunner(lambda: self._place.open_reader(self._place.level))
-        finder = NameFinder(modules.MODULES, self.operations(), in_tenant=reader, tenantless=reader)
+        finder = NameFinder(self.modules, self.operations(), in_tenant=reader, tenantless=reader)
         try:
             return finder.names(f.listed, given, typed)
         finally:

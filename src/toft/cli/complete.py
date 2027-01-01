@@ -7,7 +7,7 @@ names."""
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -71,7 +71,7 @@ class NameFinder:
         self._sources: dict[str, NameSource] = {k: n for s in specs for k, n in s.names.items()}
         self._needs_tenant = {o.name: o.needs_tenant for o in ops}
         self._in_tenant = in_tenant
-        self._tenantless = tenantless if tenantless is not None else LazyRunner(TenantCommands)
+        self._tenantless = tenantless or LazyRunner(lambda: TenantCommands(specs=specs))
         self.shortcuts = shortcuts_of(specs)
         self.beside_at_tab: dict[str, str] = {}  # of the names that Tab was offered last
 
@@ -357,13 +357,13 @@ def _for_operation(
 
 
 def complete(
-    words: list[str], ops: list[OperationInfo], specs: Iterable[ModuleSpec]
+    words: list[str], ops: list[OperationInfo], specs: Sequence[ModuleSpec]
 ) -> dict[str, str]:
     """`toft _complete WORDS...`: the candidates, each with what an id is of, or "". They are read
     in a session that records no run and no record of itself, opened only when a name list needs a
-    tenant."""
+    tenant. `ops` are the operations of the modules `specs`."""
     tenant = typed_tenant(words)
-    session = LazyRunner(lambda: Session(tenant, record=False, runs=False))
+    session = LazyRunner(lambda: Session(tenant, record=False, runs=False, specs=specs))
     finder = NameFinder(specs, ops, in_tenant=session)
     try:
         return {c: finder.beside_at_tab.get(c, "") for c in candidates(words, ops, finder)}

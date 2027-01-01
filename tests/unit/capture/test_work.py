@@ -3,12 +3,14 @@ and the same capture as the console's box."""
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from collections.abc import Iterator
 from dataclasses import replace
 
 import pytest
 
+from toft import modules
 from toft.capture.thoughts import File, Thought, new_id
 from toft.capture.work import ASKS_ABOVE, Home, Worker
 from toft.core import terminal
@@ -51,6 +53,14 @@ def test_a_task_is_captured_with_what_its_line_says(home):
     assert captured.report["name"] == "Ask the DBA" and captured.run_id
     assert waiting() == [("task", "Ask the DBA")]
     assert drafts() == []
+
+
+def test_it_has_the_modules_it_is_given_and_no_other(home):
+    with contextlib.closing(Home(toft_home(), modules.MANAGING)) as without:
+        with pytest.raises(HandlerError) as refused_:
+            without.read("acme", "Call Anna", "task", ())
+        assert refused_.value.code == "UNKNOWN_OPERATION"  # the plugin `inbox` is not among them
+    assert home.read("acme", "Call Anna", "task", ()).title == "Call Anna"
 
 
 def test_the_same_one_sent_again_is_there_once_and_one_that_was_changed_is_another(home):

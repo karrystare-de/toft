@@ -9,13 +9,11 @@ from pathlib import Path
 import pytest
 from toft_kit import downloads
 
-from toft import modules
 from toft.dispatch import running
 from toft.session import Session
 from toft.testing import FakePrograms, TenantCli, inline_session, tenant_cli
-from toft_toolkit.module import module_of
 
-from .toolkit_helpers import ok
+from .toolkit_helpers import ok, with_kits
 from .zip_helpers import SYSTEMS, Releases, demo_kit, uv_makes
 
 
@@ -28,14 +26,12 @@ def kits(tmp_path) -> Path:
 
 
 @pytest.fixture
-def start(kits, monkeypatch) -> Iterator[Callable[[], Session]]:
+def start(kits) -> Iterator[Callable[[], Session]]:
     """Open the session, its toolkit the kits made so far, with the scopes `raw` and `work`."""
     opened: list[Session] = []
 
     def open_() -> Session:
-        others = tuple(m for m in modules.MODULES if m.name != "toolkit")
-        monkeypatch.setattr(modules, "MODULES", (*others, module_of(kits)), raising=False)
-        session = inline_session()
+        session = inline_session(specs=with_kits(kits))
         opened.append(session)
         for scope in ("raw", "work"):
             ok(session.dispatch("storage.create", scope=scope))

@@ -26,8 +26,16 @@ edits, so a reviewer reads the first with `git show --color-moved=dimmed-zebra`.
 - [ ] Two threads that close one result: its run ends once. A result whose close fails ends its run as failed, and is gone.
 - [ ] `_close_open`, `_cursor_step` and `_executor_step` keep their marks; each taken off on purpose, a test fails (say which).
 - [ ] `tests/unit/runtimes/test_cursors.py`, which reaches for `d._executor`, is not edited.
+- [ ] `History.end` looks up the operation's `history_keys` and `result_names` itself, as `take` does; nobody hands it either. A test: a name that a
+      result says, and that holds a secret's letters, is kept as it is for a call at another level and for a result that was open, as for any other.
 - [ ] The pull request has the label `macos` from its first commit.
 - [ ] No new module in `toft.core`, and no new operation, param, error code, message or config field.
 - [ ] The README of each package that is touched, and this ticket's status, are updated (`Status: done`, criteria ticked).
 
 ## Comments
+
+- From 147's review: `History.take` finds an operation's `history_keys` and `result_names` by its name, but `History.end` is handed them, and the line
+  that looks them up stands twice (`History._imported`, `Dispatcher.finish_job`). Two callers leave out the names: `_recorded_here` and `_step`. So a
+  table name that holds a secret's letters stays in history for a call here, and is redacted for the same call at another level and for a result that was
+  open. It was so before 147 too. Have `end` look both up by `result.operation`. What history keeps changes with it, so it is a commit of its own, with
+  the test that the criterion names.

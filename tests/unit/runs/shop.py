@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from toft import modules
 from toft.contracts import ErrorCategory, Issue
 from toft.core.config import Config, ModuleConfig
 from toft.core.errors import HandlerError
@@ -240,3 +241,4 @@ HANDLERS = (
     Tool, AnyValues, Editor,
 )  # fmt: skip
 SHOP = ModuleSpec("shop", ModuleConfig, HANDLERS)
+WITH_SHOP = (*modules.MANAGING, SHOP)  # toft's own modules and this one

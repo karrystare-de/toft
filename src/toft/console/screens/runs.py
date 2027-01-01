@@ -56,14 +56,14 @@ def run(asked: Asked) -> Report:
         "no_rerun": not_here(asked, shown),
         "asks_for": dropped(asked, shown),
         "undo": can_be_undone(asked, shown),
-        "dates": _dates(shown),
+        "dates": _dates(asked, shown),
     }
 
 
-def _dates(run: Report) -> list[Report]:
+def _dates(asked: Asked, run: Report) -> list[Report]:
     """The day of each date word in the params of `run`: its report says them only as it ends, and
     history keeps no list of a report."""
-    params, handler = run.get("params"), handler_of(run["operation"])
+    params, handler = run.get("params"), handler_of(run["operation"], asked.modules)
     if handler is None or not isinstance(params, Mapping):
         return []
     return [one.to_dict() for one in dates_in(handler.params_cls, params)]

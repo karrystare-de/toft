@@ -8,8 +8,8 @@ import os
 import subprocess
 import sys
 import threading
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from typing import Any
 
 import pytest
@@ -21,10 +21,9 @@ from toft.session import Session
 from toft.testing import FakeRun, clock_at, inline_session
 from toft_toolkit import getting, kept_zips
 
-from .toolkit_helpers import error, folder, ok, temp_scopes
+from .toolkit_helpers import error, folder, ok, temp_scopes, with_kits
 from .zip_helpers import LAST_S, MONDAY, kept, on_its_way, uv_makes
 
-BUNDLE = "toolkit.bundle"
 WAITS = "import time; print('up', flush=True); time.sleep(600)"
 
 
@@ -33,27 +32,35 @@ def s(demo, uv, start) -> Session:
     return start()
 
 
-@contextmanager
-def another(**call: Any) -> Iterator[list[ExecutionResult | str]]:
+type Came = list[ExecutionResult | str]
+
+
+@pytest.fixture
+def another(kits) -> Callable[..., AbstractContextManager[Came]]:
     """`toolkit.zip` in a session and a thread of its own; what came of it, once the block is
     over."""
-    came: list[ExecutionResult | str] = []
-    session = inline_session()
 
-    def run() -> None:
+    @contextmanager
+    def begin(operation: str = "toolkit.zip", **call: Any) -> Iterator[Came]:
+        came: Came = []
+        session = inline_session(specs=with_kits(kits))
+
+        def run() -> None:
+            try:
+                came.append(session.dispatch(operation, **call))
+            except KeyboardInterrupt:
+                came.append("stopped")
+
+        thread = threading.Thread(target=run)
+        thread.start()
         try:
-            came.append(session.dispatch("toolkit.zip", name="demo", **call))
-        except KeyboardInterrupt:
-            came.append("stopped")
+            yield came
+        finally:
+            thread.join(LAST_S)
+            session.close()
+        assert not thread.is_alive()
 
-    thread = threading.Thread(target=run)
-    thread.start()
-    try:
-        yield came
-    finally:
-        thread.join(LAST_S)
-        session.close()
-    assert not thread.is_alive()
+    return begin
 
 
 def until(look: Any) -> Any:
@@ -73,9 +80,9 @@ def run_of(s: Session) -> str:
     return next(r["run_id"] for r in runs if r["status"] == "running")
 
 
-def test_it_says_what_comes_and_how_much_of_it_is_here(s, releases):
+def test_it_says_what_comes_and_how_much_of_it_is_here(s, another, releases):
     releases.holds = True
-    with another(size="package", system="windows"):
+    with another(name="demo", size="package", system="windows"):
         assert releases.half.wait(LAST_S)
         half = len(releases.archives["windows"]) // 2
         seen = until(lambda: (m := making(s)) and m["parts"][0]["got"] and m)
@@ -94,11 +101,11 @@ def test_it_says_what_comes_and_how_much_of_it_is_here(s, releases):
     assert making(s) is None
 
 
-def test_two_calls_for_one_zip_make_it_once(s, releases, capsys):
+def test_two_calls_for_one_zip_make_it_once(s, another, releases, capsys):
     releases.holds = True
-    with another(system="windows") as first:
+    with another(name="demo", system="windows") as first:
         assert releases.half.wait(LAST_S)
-        with another(system="windows") as second:
+        with another(name="demo", system="windows") as second:
             until(lambda: "another call builds a zip" in capsys.readouterr().err)
             busy = error(s.dispatch("toolkit.cache", clean="all"), "CACHE_BUSY")
             assert "being built" in busy.message
@@ -109,27 +116,22 @@ def test_two_calls_for_one_zip_make_it_once(s, releases, capsys):
     assert releases.asked == ["windows"] and len(kept(s)) == 3 and temp_scopes(s) == []
 
 
-def test_a_bundle_waits_for_it_as_both_use_the_cache(s, releases, capsys):
+def test_a_bundle_waits_for_it_as_both_use_the_cache(s, another, releases, capsys):
     releases.holds = True
-    came: list[ExecutionResult] = []
-    with another(system="windows"):
+    bundle = {"names": ["demo"], "mode": "box", "target": "windows", "to_scope": "raw"}
+    with another(name="demo", system="windows"):
         assert releases.half.wait(LAST_S)
-        session = inline_session()
-        call = {"names": ["demo"], "mode": "box", "target": "windows", "to_scope": "raw"}
-        thread = threading.Thread(target=lambda: came.append(session.dispatch(BUNDLE, **call)))
-        thread.start()
-        until(lambda: "another call builds a zip" in capsys.readouterr().err)
-        releases.go.set()
-        thread.join(LAST_S)
-        session.close()
+        with another("toolkit.bundle", **bundle) as came:
+            until(lambda: "another call builds a zip" in capsys.readouterr().err)
+            releases.go.set()
     assert ok(came[0]).report["count"] == 1 and releases.asked == ["windows"]
 
 
-def test_who_waits_too_long_is_told_what_to_do(s, releases, monkeypatch):
+def test_who_waits_too_long_is_told_what_to_do(s, another, releases, monkeypatch):
     monkeypatch.setattr(getting, "WAIT_S", 0.1)
     monkeypatch.setattr(kept_zips, "WAIT_S", 0.1)
     releases.holds = True
-    with another(system="windows"):
+    with another(name="demo", system="windows"):
         assert releases.half.wait(LAST_S)
         busy = error(s.dispatch("toolkit.zip", name="demo", system="linux"), "CACHE_BUSY")
         assert "toft runs list" in busy.hint
@@ -142,18 +144,18 @@ def test_who_waits_too_long_is_told_what_to_do(s, releases, monkeypatch):
     ok(s.dispatch("toolkit.zip_delete", zip=made["id"]))
 
 
-def test_slim_waits_for_nobody(s, releases):
+def test_slim_waits_for_nobody(s, another, releases):
     releases.holds = True
-    with another(system="windows"):
+    with another(name="demo", system="windows"):
         assert releases.half.wait(LAST_S)
         assert ok(s.dispatch("toolkit.zip", name="demo", size="slim")).report["already"] is False
         assert ok(s.dispatch("toolkit.gc", dry_run=True)).report["halves"] is False  # it goes on
         releases.go.set()
 
 
-def test_cancel_ends_a_download_that_hangs_and_leaves_nothing_half(s, releases):
+def test_cancel_ends_a_download_that_hangs_and_leaves_nothing_half(s, another, releases):
     releases.holds = True
-    with another(system="windows") as came:
+    with another(name="demo", system="windows") as came:
         assert releases.half.wait(LAST_S)
         ok(s.dispatch("runs.cancel", run_id=run_of(s)))
     assert came == ["stopped"]
@@ -162,7 +164,7 @@ def test_cancel_ends_a_download_that_hangs_and_leaves_nothing_half(s, releases):
     assert kept(s) == [] and temp_scopes(s) == [] and on_its_way(s) == [] and making(s) is None
 
 
-def test_after_a_stop_only_what_is_missing_is_downloaded(s, uv, releases):
+def test_after_a_stop_only_what_is_missing_is_downloaded(s, another, uv, releases):
     begun = threading.Event()
 
     def holds(run: FakeRun) -> int | list[str]:
@@ -172,7 +174,7 @@ def test_after_a_stop_only_what_is_missing_is_downloaded(s, uv, releases):
         return [sys.executable, "-c", WAITS]  # a real program, which ends with the call
 
     uv.runs = holds
-    with another(size="package", system="windows") as came:
+    with another(name="demo", size="package", system="windows") as came:
         assert begun.wait(LAST_S)
         ok(s.dispatch("runs.cancel", run_id=run_of(s)))
     assert came == ["stopped"] and kept(s) == [] and on_its_way(s) == []
@@ -198,12 +200,12 @@ def test_ctrl_c_ends_it_and_leaves_nothing_half(s, uv):
     assert kept(s) == [] and temp_scopes(s) == [] and making(s) is None
 
 
-def test_a_call_that_waits_for_another_can_be_cancelled(s, releases, capsys):
+def test_a_call_that_waits_for_another_can_be_cancelled(s, another, releases, capsys):
     releases.holds = True
-    with another(system="windows") as first:
+    with another(name="demo", system="windows") as first:
         assert releases.half.wait(LAST_S)
         before = run_of(s)
-        with another(system="windows") as second:
+        with another(name="demo", system="windows") as second:
             until(lambda: "another call builds a zip" in capsys.readouterr().err)
             assert (mine := run_of(s)) != before
             ok(s.dispatch("runs.cancel", run_id=mine))
@@ -218,7 +220,7 @@ APART = """
 import json, sys
 from pathlib import Path
 
-from toft import modules
+from toft.modules import MODULES
 from toft.testing import inline_session
 from toft_kit import downloads
 from toft_toolkit.module import module_of
@@ -226,9 +228,8 @@ from toft_toolkit.module import module_of
 given = json.loads(sys.argv[1])
 downloads.UV_RELEASES = given["url"]
 downloads.UV_SHA256.update(given["sums"])
-others = [m for m in modules.MODULES if m.name != "toolkit"]
-modules.MODULES = (*others, module_of(Path(given["root"])))
-with inline_session() as s:
+others = [m for m in MODULES if m.name != "toolkit"]
+with inline_session(specs=(*others, module_of(Path(given["root"])))) as s:
     done = s.dispatch("toolkit.zip", name="demo", **given["call"])
     print(json.dumps({"errors": [str(e) for e in done.errors], **done.report}))
 """

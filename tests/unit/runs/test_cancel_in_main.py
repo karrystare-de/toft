@@ -9,7 +9,7 @@ import os
 import sqlite3
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -18,7 +18,6 @@ from typing import ClassVar
 
 import pytest
 
-from toft import modules
 from toft.contracts import ErrorCategory
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
@@ -27,7 +26,7 @@ from toft.dispatch import Handler, ModuleSpec, Outcome, Request, programs
 from toft.session import Session
 from toft.storage.projects import spawn_hiding
 
-from .conftest import PROBE, err, ok, show
+from .conftest import err, ok, show
 
 WAIT_S = 30
 WAITS = "import sys, time; print('up', flush=True); time.sleep(float(sys.argv[1]))"
@@ -71,20 +70,25 @@ class Holds(Handler):
         return Outcome()
 
 
+@pytest.fixture
+def specs(specs) -> tuple[ModuleSpec, ...]:
+    return (*specs, ModuleSpec("main", ModuleConfig, (Program, Holds, Keeps, Gap)))
+
+
 @pytest.fixture(autouse=True)
-def program(home, monkeypatch) -> None:
-    spec = ModuleSpec("main", ModuleConfig, (Program, Holds, Keeps, Gap))
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, PROBE, spec), raising=False)
+def program(home) -> None:
     Program.starts, Program.began, Program.went_on = (), Queue(), []
 
 
 @contextmanager
-def running(operation: str = "main.program") -> Iterator[tuple[Session, str, list[str]]]:
+def running(
+    specs: Sequence[ModuleSpec], operation: str = "main.program"
+) -> Iterator[tuple[Session, str, list[str]]]:
     """A call in a session of its own, waiting for its program, and another session."""
     ended: list[str] = []
 
     def run() -> None:
-        with Session("acme", opened_by="console") as own:
+        with Session("acme", specs=specs, opened_by="console") as own:
             try:
                 own.dispatch(operation)
             except KeyboardInterrupt:
@@ -93,7 +97,7 @@ def running(operation: str = "main.program") -> Iterator[tuple[Session, str, lis
     thread = threading.Thread(target=run)
     thread.start()
     Program.began.get(timeout=WAIT_S)
-    with Session("acme", opened_by="console") as other:
+    with Session("acme", specs=specs, opened_by="console") as other:
         run_id = ok(other.read("runs.list", operation=operation))["runs"][0]["run_id"]
         while "up" not in (ok(other.read("runs.log", run_id=run_id))["log"] or ""):
             assert thread.is_alive()
@@ -103,36 +107,36 @@ def running(operation: str = "main.program") -> Iterator[tuple[Session, str, lis
 
 
 @pytest.mark.parametrize("operation", ["main.program", "main.holds"])
-def test_the_program_ends_and_the_run_is_recorded_cancelled(operation):
-    with running(operation) as (other, run_id, ended):
+def test_the_program_ends_and_the_run_is_recorded_cancelled(operation, specs):
+    with running(specs, operation) as (other, run_id, ended):
         assert show(other, run_id)["can_cancel"] is True
         offered = ok(other.read("runs.cancellable"))["runs"]  # by a terminal, for `runs cancel`
         assert [(r["run_id"], r["operation"]) for r in offered] == [(run_id, operation)]
         got = ok(other.dispatch("runs.cancel", run_id=run_id))
         assert (got["run_id"], got["status"], got["ticket_id"]) == (run_id, "cancelled", None)
     assert ended == ["interrupted"] and Program.went_on == []
-    with Session("acme") as after:
+    with Session("acme", specs=specs) as after:
         shown = show(after, run_id)
         assert shown["status"] == "cancelled" and shown["can_cancel"] is False
         assert ok(after.read("runs.log", run_id=run_id))["log"] == "up\n"
         assert err(after.dispatch("runs.cancel", run_id=run_id)).code == "NOT_A_RUNNING_JOB"
 
 
-def test_what_the_program_started_ends_with_it():
+def test_what_the_program_started_ends_with_it(specs):
     """Else the call goes on: what is left holds the pipe that toft reads the output from."""
     Program.starts = (STARTS,)
-    with running() as (other, run_id, ended):
+    with running(specs) as (other, run_id, ended):
         ok(other.dispatch("runs.cancel", run_id=run_id))
     assert ended == ["interrupted"] and Program.went_on == []
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no signal to ask with")
-def test_one_that_does_not_end_when_asked_is_ended(monkeypatch):
+def test_one_that_does_not_end_when_asked_is_ended(monkeypatch, specs):
     monkeypatch.setattr("toft.dispatch.running.STOPS_WITHIN_S", 0.2)
     deaf = "import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
     Program.starts = (deaf + STARTS,)
     monkeypatch.setitem(globals(), "WAITS", deaf + WAITS)
-    with running() as (other, run_id, ended):
+    with running(specs) as (other, run_id, ended):
         ok(other.dispatch("runs.cancel", run_id=run_id))
     assert ended == ["interrupted"]
 
@@ -256,12 +260,12 @@ class Keeps(Handler):
         return Outcome()
 
 
-def test_a_run_whose_program_goes_on_says_why_and_ends_by_itself():
+def test_a_run_whose_program_goes_on_says_why_and_ends_by_itself(specs):
     Keeps.began, Keeps.go = threading.Event(), threading.Event()
-    thread = threading.Thread(target=lambda: _dispatched("main.keeps"))
+    thread = threading.Thread(target=lambda: _dispatched(specs, "main.keeps"))
     thread.start()
     assert Keeps.began.wait(WAIT_S)
-    with Session("acme", opened_by="console") as other:
+    with Session("acme", opened_by="console", specs=specs) as other:
         run_id = ok(other.read("runs.list", operation="main.keeps"))["runs"][0]["run_id"]
         assert show(other, run_id)["can_cancel"] is False
         e = err(other.dispatch("runs.cancel", run_id=run_id))
@@ -272,8 +276,8 @@ def test_a_run_whose_program_goes_on_says_why_and_ends_by_itself():
         assert not thread.is_alive() and show(other, run_id)["status"] == "success"
 
 
-def _dispatched(operation: str) -> None:
-    with Session("acme", opened_by="console") as own:
+def _dispatched(specs: Sequence[ModuleSpec], operation: str) -> None:
+    with Session("acme", opened_by="console", specs=specs) as own:
         ok(own.dispatch(operation))
 
 
@@ -294,12 +298,12 @@ class Gap(Handler):
         return Outcome(report={"done": True})
 
 
-def test_a_call_that_came_to_its_end_first_is_said_to_have_ended():
+def test_a_call_that_came_to_its_end_first_is_said_to_have_ended(specs):
     Gap.began = threading.Event()
-    thread = threading.Thread(target=lambda: _dispatched("main.gap"))
+    thread = threading.Thread(target=lambda: _dispatched(specs, "main.gap"))
     thread.start()
     assert Gap.began.wait(WAIT_S)
-    with Session("acme", opened_by="console") as other:
+    with Session("acme", opened_by="console", specs=specs) as other:
         run_id = ok(other.read("runs.list", operation="main.gap"))["runs"][0]["run_id"]
         got = ok(other.dispatch("runs.cancel", run_id=run_id))
         assert (got["status"], got["stopped"]) == ("success", False)
@@ -332,8 +336,8 @@ def test_a_run_of_another_process_says_where_it_can_be_stopped(s, home, opener, 
     assert "runs in another process" in e.message
 
 
-def test_a_run_that_is_part_of_another_names_that_one():
-    with running("main.holds") as (other, run_id, _):
+def test_a_run_that_is_part_of_another_names_that_one(specs):
+    with running(specs, "main.holds") as (other, run_id, _):
         child = show(other, run_id)["children"][0]["run_id"]
         e = err(other.dispatch("runs.cancel", run_id=child))
         assert f"is part of run {run_id}" in e.message

@@ -147,7 +147,7 @@ def examine(asked: Action) -> Report:
     once = asked.given.get("once")
     if not (isinstance(once, str) and 0 < len(once) <= ONCE_MAX):
         raise invalid("a look of Doctor needs `once`", "Reload the page.")
-    ops, level, environment = operations(), asked.level, asked.environment
+    ops, level, environment = operations(asked.modules), asked.level, asked.environment
 
     def tell(result: ExecutionResult) -> Report:
         return _told(result, ops, level, environment)

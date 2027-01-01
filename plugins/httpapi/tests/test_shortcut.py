@@ -113,11 +113,10 @@ def test_what_main_can_know_is_refused_before_a_request(s, server, crm, params, 
     assert server.sent == [] and temp_scopes() == []
 
 
-def test_without_the_files_plugin_a_shortcut_says_what_it_needs(server, monkeypatch):
+def test_without_the_files_plugin_a_shortcut_says_what_it_needs(server):
     import toft_httpapi
 
-    monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)
-    with inline_session(modules=(toft_httpapi.MODULE,)) as s:
+    with inline_session(modules=(toft_httpapi.MODULE,), specs=modules.MANAGING) as s:
         add_http(s, "crm")
         res = s.dispatch("httpapi.fetch_all", profile="crm", path="/o", format="csv")
         server.on("/base/o", answer([{"id": 1}]))  # JSON pages need no other plugin

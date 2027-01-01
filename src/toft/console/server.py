@@ -74,6 +74,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.jupyter import Server as JupyterLab
 from toft.core.personal import PERSONAL
 from toft.core.tenant import locked_tenant
+from toft.dispatch import ModuleSpec
 
 API = "/api/"
 LEVELS = "/api/levels/"
@@ -195,6 +196,7 @@ class Console:
     def __init__(
         self,
         *,
+        specs: Sequence[ModuleSpec],  # the modules of every session that these open
         open_session: OpenSession,
         open_reader: OpenReader,
         open_passing: OpenSession,
@@ -214,6 +216,7 @@ class Console:
         look: Look | None = None,  # of its pages, else the one that Personal keeps
     ) -> None:
         self.pages, self.selected, self.limits, self.routes = pages, selected, limits, routes
+        self.modules = tuple(specs)
         self.at = at or Address(listen())
         self._socket = self.at.socket
         self.address: tuple[str, int] = self._socket.getsockname()
@@ -221,10 +224,10 @@ class Console:
         self.toft = toft  # what a command line starts with, as the owner types it
         waits = {"busy_s": limits.busy_s, "alone_s": limits.alone_s}
         self.levels = Levels(open_session, open_reader, open_passing, open_commands, **waits)
-        self.look = look or Look(kept_in(self.levels))
+        self.look = look or Look(kept_in(self.levels, self.modules))
         self.answered = answered or Answered()
         self.worked = Worked(worked)
-        self.backs = Backs()
+        self.backs = Backs(self.modules)
         self.starts = Starts(open_session, open_in, self.backs)
         self.cursors = Cursors(open_in)
         self.yeses = Yeses()
@@ -365,6 +368,7 @@ class Console:
             lambda: self._held(level or PERSONAL),
             self.backs,
             self.yeses,
+            self.modules,
             of_tenants=level is None,
             untidied=self.tidy.failed.get(level or PERSONAL) if self.tidy is not None else None,
         )

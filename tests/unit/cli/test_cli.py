@@ -28,7 +28,10 @@ from toft.core.params import Params
 from toft.core.tenant import toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, Shortcut
 
-from .conftest import DEMO, fill_shortcut
+from .conftest import DEMO, keeper
+
+SAY = ("demo", "say", "hi", "--color", "red")
+WITH_RUNS = (*modules.MANAGING, DEMO)  # the modules of a command that keeps its run
 
 # -- commands generated from params -------------------------------------------------------------
 
@@ -41,9 +44,9 @@ def test_a_command_is_generated_from_its_params(acme, run):
     assert "text: hi" in out and "times: 2" in out and "tenant: acme" in out
 
 
-def test_an_operation_s_help_shows_every_field_s_help(capsys):
+def test_an_operation_s_help_shows_every_field_s_help(run, capsys):
     with pytest.raises(SystemExit) as e:
-        main(["demo", "say", "--help"])
+        run("demo", "say", "--help")
     assert e.value.code == 0
     out = " ".join(capsys.readouterr().out.split())
     assert "Echo text back." in out
@@ -54,9 +57,9 @@ def test_an_operation_s_help_shows_every_field_s_help(capsys):
     assert "API token. (a secret; pass - to type it hidden)" in out
 
 
-def test_toft_help_lists_every_group_and_operation(capsys):
+def test_toft_help_lists_every_group_and_operation(run, capsys):
     with pytest.raises(SystemExit) as e:
-        main(["--help"])
+        run("--help")
     assert e.value.code == 0
     out = capsys.readouterr().out
     for word in ("tenant", "sessions", "demo", "--tenant", "--environment", "--json"):
@@ -64,7 +67,7 @@ def test_toft_help_lists_every_group_and_operation(capsys):
     commands = "archive, create, list, overview, promote, set_colour, set_promote_words, settings"
     assert f"tenant {commands}" in " ".join(out.split())
     with pytest.raises(SystemExit):
-        main(["tenant", "--help"])
+        run("tenant", "--help")
     out = " ".join(capsys.readouterr().out.split())
     assert "create Create a tenant with its folders" in out and "unarchive" in out
 
@@ -83,36 +86,35 @@ class Share(Handler):
     safety_tier = "S0"
 
 
-def test_a_percent_sign_in_help_shows_as_typed(capsys, monkeypatch):
+def test_a_percent_sign_in_help_shows_as_typed(run, capsys):
     """argparse fills `%(...)s` in an operation's and a field's help: a `%` there is kept,
     in the group's list and the operation's own help."""
     pct = ModuleSpec("pct", ModuleConfig, (Share,))
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, pct), raising=False)
     for argv, shown in (
         (["pct", "--help"], "share Give 50% of the rows."),
         (["pct", "share", "--help"], "How much, in % of the rows (100% is all). (default: 50)"),
     ):
         with pytest.raises(SystemExit) as e:
-            main(argv)
+            run(*argv, specs=(*modules.MANAGING, pct))
         assert e.value.code == 0
         assert shown in " ".join(capsys.readouterr().out.split())
 
 
-def test_a_required_positional_shows_bare_in_usage_an_optional_one_in_brackets(capsys):
+def test_a_required_positional_shows_bare_in_usage_an_optional_one_in_brackets(run, capsys):
     with pytest.raises(SystemExit):
-        main(["demo", "say", "--help"])
+        run("demo", "say", "--help")
     usage = " ".join(capsys.readouterr().out.split("\n\n")[0].split())
     assert " TEXT" in usage and "[TEXT]" not in usage
     with pytest.raises(SystemExit):
-        main(["demo", "install", "--help"])
+        run("demo", "install", "--help")
     usage = " ".join(capsys.readouterr().out.split("\n\n")[0].split())
     assert " NAME" in usage and "[NAME]" not in usage and "[FEATURES ...]" in usage
 
 
-def test_a_command_that_runs_in_no_tenant_leaves_the_tenant_flags_out_of_its_help(capsys):
+def test_a_command_that_runs_in_no_tenant_leaves_the_tenant_flags_out_of_its_help(run, capsys):
     def helped(*argv: str) -> str:
         with pytest.raises(SystemExit):
-            main([*argv, "--help"])
+            run(*argv, "--help")
         return capsys.readouterr().out
 
     out = helped("tenant", "list")
@@ -152,7 +154,7 @@ def test_hidden_and_child_only_operations_are_not_offered(acme, run, capsys):
     code, _, err = run("sessions", "open")  # the session's own bookkeeping
     assert code == 2 and "INVALID_ARGS" in err
     with pytest.raises(SystemExit):
-        main(["demo", "--help"])
+        run("demo", "--help")
     out = capsys.readouterr().out
     assert "say" in out and "peek" not in out and "helper" not in out
 
@@ -231,11 +233,11 @@ def test_plain_output_is_a_table_or_key_value_lines_never_a_raw_dict(acme, run):
         assert "{" not in listing and "'" not in listing
 
 
-def test_text_the_output_cannot_carry_is_escaped_never_a_crash(acme, monkeypatch):
+def test_text_the_output_cannot_carry_is_escaped_never_a_crash(acme, monkeypatch, specs):
     """A Windows pipe takes the locale's code page (cp1252), which has no snowman."""
     stream = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
     monkeypatch.setattr(sys, "stdout", stream)
-    assert main(["demo", "say", "snow \u2603", "--color", "red"]) == 0
+    assert main(["demo", "say", "snow \u2603", "--color", "red"], specs) == 0
     stream.flush()
     assert "text: snow \\u2603" in stream.buffer.getvalue().decode("cp1252")
 
@@ -462,10 +464,10 @@ def test_at_last_in_a_field_marked_complete_is_not_available_yet(acme, run):
     assert code == 3 and "NOT_AVAILABLE" in err
 
 
-def test_at_last_is_resolved_through_the_hook_once_a_module_fills_it(acme, run, monkeypatch):
+def test_at_last_is_resolved_through_the_hook_once_a_module_fills_it(acme, run, specs):
     newest = Shortcut({"table"}, lambda dispatch, complete: f"newest-{complete}")
-    fill_shortcut(monkeypatch, "@last", newest)
-    code, out, err = run("demo", "say", "@last", "--color", "red", "--table", "@last", "--json")
+    words = ("demo", "say", "@last", "--color", "red", "--table", "@last", "--json")
+    code, out, err = run(*words, specs=(*specs, keeper("@last", newest)))
     report = json.loads(out)["report"]
     assert code == 0 and report["table"] == "newest-table"
     assert report["text"] == "@last"  # TEXT is no name: kept as typed
@@ -522,12 +524,11 @@ def interrupted(monkeypatch):
 
 def test_history_knows_whether_anybody_saw_what_a_command_answered(acme, run, monkeypatch):
     """Whether its stdin or its stdout is a terminal says nothing of that: errors go to stderr."""
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, DEMO), raising=False)
     history = toft_home() / "tenants" / "acme" / "catalogs" / "runs.sqlite"
 
     def typed() -> list[int | None]:
-        run("demo", "say", "hi", "--color", "red")
-        run("tenant", "archive", "acme"), run("tenant", "unarchive", "acme")
+        for words in (SAY, ("tenant", "archive", "acme"), ("tenant", "unarchive", "acme")):
+            run(*words, specs=WITH_RUNS)
         with closing(sqlite3.connect(history)) as con:
             return [one for (one,) in con.execute("SELECT typed FROM runs ORDER BY rowid")][-3:]
 
@@ -604,12 +605,11 @@ def test_ctrl_c_that_came_too_late_for_a_call_gives_how_that_ended(acme, run, pr
 
 
 def test_ctrl_c_that_came_too_late_for_a_re_run_gives_how_the_call_ended_that_it_made(
-    acme, run, monkeypatch, pressed_as_it_ends
+    acme, run, pressed_as_it_ends
 ):
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, DEMO), raising=False)
-    first = json.loads(run("demo", "say", "hi", "--color", "red", "--json")[1])["run_id"]
+    first = json.loads(run(*SAY, "--json", specs=WITH_RUNS)[1])["run_id"]
     with pressed_as_it_ends():
-        code, out, _ = run("runs", "rerun", first, "--json")
+        code, out, _ = run("runs", "rerun", first, "--json", specs=WITH_RUNS)
         said = json.loads(out)
         assert code == 130 and (said["operation"], said["status"]) == ("demo.say", "success")
         assert said["run_id"] != first and said["errors"] == []
@@ -619,19 +619,18 @@ def test_ctrl_c_that_came_too_late_for_a_re_run_gives_how_the_call_ended_that_it
 @pytest.mark.parametrize(
     "words",
     [
-        ("demo", "say", "hi", "--color", "red"),
+        SAY,
         ("storage", "show", "x"),
         ("runs", "rerun", "x"),  # refused before there is a call
     ],
 )
 def test_a_stop_after_the_answer_adds_no_second_one(
-    acme, run, monkeypatch, pressed_as_it_closes, words, sent, code
+    acme, run, pressed_as_it_closes, words, sent, code
 ):
     """A script got two JSON documents, and the second said "Nothing ran: run the command again" of
     a call that had gone through."""
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, DEMO), raising=False)
     pressed = pressed_as_it_closes(sent)
-    ended, out, err = run(*words, "--json")
+    ended, out, err = run(*words, "--json", specs=WITH_RUNS)
     assert pressed and ended == code
     assert json.loads(out)["status"] == ("success" if words[0] == "demo" else "failed")
     assert err.strip() == ("interrupted" if sent is signal.SIGINT else "terminated")
@@ -695,15 +694,14 @@ def test_sigterm_is_put_back_after_the_command(acme, run):
     assert signal.getsignal(signal.SIGTERM) is before
 
 
-def test_a_broken_module_is_an_error_with_its_fix_not_a_traceback(run, monkeypatch):
+def test_a_broken_module_is_an_error_with_its_fix_not_a_traceback(run):
     from .conftest import Say
 
     class Twice(Say):
         name = "demo.say"  # the same operation twice
 
     broken = ModuleSpec("demo", ModuleConfig, (Say, Twice))
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, broken), raising=False)
-    code, _, err = run("tenant", "list")
+    code, _, err = run("tenant", "list", specs=(*modules.MANAGING, broken))
     assert code == 1 and "error OPERATION_EXISTS" in err and "hint: " in err
 
 
@@ -711,11 +709,10 @@ def test_a_broken_module_is_an_error_with_its_fix_not_a_traceback(run, monkeypat
 
 
 @pytest.mark.parametrize("name", ["doctor", "completion", "console", "use"])
-def test_a_plugin_named_like_a_command_of_toft_s_own_is_refused_not_a_crash(run, monkeypatch, name):
+def test_a_plugin_named_like_a_command_of_toft_s_own_is_refused_not_a_crash(run, specs, name):
     clash = ModuleSpec(name, ModuleConfig, ())
-    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, clash), raising=False)
     for argv in (["--help"], ["tenant", "list"], [name]):
-        code, out, err = run(*argv)
+        code, out, err = run(*argv, specs=(*specs, clash))
         assert code != 0 and "error MODULE_NAME_RESERVED" in err and "Traceback" not in err
         assert f"toft {name}" in err
 

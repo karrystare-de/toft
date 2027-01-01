@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from toft import modules
 from toft.capture import __main__ as by_shortcut
 from toft.capture import start
 from toft.capture.__main__ import main
+from toft.capture.work import Home
 from toft.core.errors import HandlerError
 from toft.core.tenant import toft_home
 
@@ -58,6 +61,21 @@ def test_with_no_screen_it_says_so_and_what_to_do(no_screen):
         start.run(toft_home())
     assert refused.value.code == "NO_WINDOW" and "toft capture TEXT" in refused.value.hint
     assert not list(toft_home().glob("capture-window*"))  # and the next one can start
+
+
+def test_it_captures_with_the_modules_it_is_given(no_screen, monkeypatch):
+    tenant("create", "acme")
+    given: list[object] = []
+
+    def home(at: Path, specs: object = None) -> Home:
+        given.append(specs)
+        return Home(at, specs)
+
+    monkeypatch.setattr(start, "Home", home)
+    for its in (modules.MANAGING, None):
+        with pytest.raises(HandlerError):
+            start.run(toft_home(), None, its)
+    assert given == [modules.MANAGING, None]
 
 
 def test_a_level_that_is_not_there_is_refused_before_anything_shows(no_screen, capsys):
