@@ -106,12 +106,12 @@ address for good, stop the console and delete `console.json`.
   to mend it.
   Before you type it has the level's pinned views and artifacts and those opened last, by whatever
   way. A page counts as opened once it was open for two seconds, so a walk through a list leaves no
-  trail. The arrows move, `Enter` opens, `Ctrl`+`Enter` opens in a
+  trail. One that you come back to counts again, so a tab that is open for days was opened on each of them. The arrows move, `Enter` opens, `Ctrl`+`Enter` opens in a
   tab, `Alt`+`Enter` beside the page, `Esc` closes.
   **Pin** (`Alt`+`P`) on the page of a document, a query, a lake table, a pipeline, a task, a project, a file, a
   preset or an initiative puts it there, for the level you are in; **Unpin** takes it out again, and so does
   Undo. One of Personal's can be pinned in a tenant. Twelve can be pinned. What is in the trash is in neither
-  list, and is back with its **Restore**; a pin of what is gone for good says so.
+  list, and is back with its **Restore**; a pin of what is gone for good stays, here and on the Knowledge home, with the word **gone**, until you take it off.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
   - *It looks deeper than names*, a moment after you stop typing (from two letters on): into the SQL of
     saved queries, into tasks (title and description, those left to do first) and into the columns of lake tables,
@@ -1633,9 +1633,10 @@ There are two ways to have one undone:
   `<module>.undoable`, which lists the runs that can still be taken back. This one also works in a terminal
   and after the console was started again.
 - **The console remembers it.** A row in `BACKS` (`backs.py`) says how the thing is read (by its id), and
-  which call puts back what was. The console reads it before and after the change, and once more
+  which call puts back what was. An operation that does several things has a row for each (`row_of`), as `artifacts.views` has. The console reads it before and after the change, and once more
   right before the undo. When what the change changed is not as it left it, that is `CHANGED_SINCE`;
-  with `whole=True` nothing at all of it may have changed, as for what then goes to the trash. It is kept
+  with `whole=True` nothing at all of it may have changed, as for what then goes to the trash; with `whatever=True` anything may, as Recent
+  grows all the time. It is kept
   in memory, for an hour and never on disk: the next request of any page after that hour drops it. Where the call would refuse what was, as a later toft wrote it,
   `calls` gives None, and no Undo is offered: what the thing's own read says of that is in `Thing.more`.
 

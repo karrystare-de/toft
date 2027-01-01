@@ -13,14 +13,14 @@ from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, get_args, get_type_hints
 
 import pyarrow as pa
 import pytest
 
 from toft import modules, testing
 from toft.console import backs, changing
-from toft.console.backs import BACKS, Backs
+from toft.console.backs import BACKS, Backs, row_of
 from toft.console.screens import ROUTES
 from toft.console.screens.base import Action, Report, Route
 from toft.core.errors import ErrorCategory, HandlerError
@@ -67,7 +67,7 @@ def page(monkeypatch: pytest.MonkeyPatch) -> Iterator[Browser]:
 def make(asked: Action) -> Report:
     """As a screen does it: what may wait long is started, and followed."""
     operation, params = asked.path["operation"], asked.given["params"]
-    if BACKS[operation].waits:
+    if BACKS[row_of(operation, params)].waits:
         given = {k: json.dumps(v) if k == "rules" else v for k, v in params.items()}
         return {"started": asked.start(operation, given, new_id()).id}
     return asked.do(operation, from_cli=False, **params)
@@ -396,6 +396,15 @@ KINDS: dict[str, Kind] = {
         since=lambda s: pinned(s, FAILED),
         first=("artifacts.views", {"action": "rename", "page": FAILED, "name": "Mine"}),
     ),
+    "a thing's pin taken off by the address of its page": Kind(
+        ("artifacts.views", {"action": "unpin", "page": "storage/scopes/x"}), pins,
+        before=lambda s: [
+            ok(s.dispatch("storage.create", scope="x")),
+            do(s, "artifacts.views", action="pin", id="x"),
+        ],
+        since=lambda s: do(s, "artifacts.views", action="pin", id="x"),
+        first=("artifacts.views", {"action": "pin", "page": "runs"}),
+    ),
     "a pin with a name of its own": Kind(
         ("artifacts.views", {"action": "rename", "page": FAILED, "name": "Broken"}), pins,
         before=lambda s: pinned(s, FAILED),
@@ -698,9 +707,11 @@ def test_a_field_that_was_cleared_comes_back_though_its_template_lost_it(page, h
 
 def test_every_kind_names_operations_and_params_there_are():
     infos = {info.name: info for info in operations()}
-    for operation, back in BACKS.items():
-        fields = {field.name for field in dataclasses.fields(infos[operation].params_cls)}
-        assert {back.given, back.only} - {None} <= fields, operation
+    for row, back in BACKS.items():
+        operation, _, action = row.partition(" ")
+        takes = get_type_hints(infos[operation].params_cls)
+        assert {one for one in (back.given, back.only) if isinstance(one, str)} <= set(takes), row
+        assert not action or action in get_args(takes["action"]), row
 
 
 def test_what_changed_nothing_is_no_change(page, hand):
