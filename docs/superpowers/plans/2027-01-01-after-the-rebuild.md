@@ -1,0 +1,80 @@
+# After the rebuild: tickets
+
+Designs: `docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md` and
+`docs/superpowers/specs/2027-01-01-sharing-between-computers-design.md`. The owner confirmed what is built, and its four parts in
+this order, on 1 January 2027.
+
+- **Numbers go on from the first plan's** (`2026-12-14-toft-rebuild.md`, 01 to 143), so that "ticket 79" in the code and the designs is
+  one ticket.
+- **Slices, blockers and status** are as there and in `docs/agents/issue-tracker.md`.
+- **No screen before its mockup:** every ticket with a screen waits for 152, which is the owner's. All others can start.
+- **Each part is whole without the next one.** Within a part, what can run at once runs at once, two builders at a time.
+
+## Part 1: the inside, the menus, pinned and recent, three small things
+
+| # | Ticket | Blocked by | What it delivers |
+|---|---|---|---|
+| 144 | [One clock](2027-01-01-after-the-rebuild/144-one-clock.md) | none | One `now()` in `toft.core.ages` that every module's clock asks, and one clock for a whole test. |
+| 145 | [The Dispatcher's registry](2027-01-01-after-the-rebuild/145-the-dispatchers-registry.md) | none | What is registered, and every rule a module's spec is checked by, in a file of its own. |
+| 146 | [The one clock everywhere](2027-01-01-after-the-rebuild/146-the-one-clock-everywhere.md) | 144 | The other places that read the system's clock ask `ages.now()` too, and ruff refuses a new one. |
+| 147 | [Run history as a part of its own](2027-01-01-after-the-rebuild/147-run-history-as-a-part-of-its-own.md) | 144, 145 | How a run is written, and what happens when the store fails, in a file of its own. |
+| 148 | [The list of modules is handed in](2027-01-01-after-the-rebuild/148-the-list-of-modules-is-handed-in.md) | none | CLI, tenant commands and console take the list of modules; 77 patches in tests become about 30. |
+| 149 | [Calls in progress as a part of their own](2027-01-01-after-the-rebuild/149-calls-in-progress-as-a-part-of-their-own.md) | 147 | Which thread and context belongs to which call, in a file of its own. |
+| 150 | [uv and git behind one seam](2027-01-01-after-the-rebuild/150-uv-and-git-behind-one-seam.md) | none | Storage finds and runs uv and git through one interface with a test's adapter. |
+| 151 | [Open results as a part of their own](2027-01-01-after-the-rebuild/151-open-results-as-a-part-of-their-own.md) | 149 | Everything about a result that stays open, and that its run ends once, in a file of its own. |
+| 152 | [The mockups of January approved](2027-01-01-after-the-rebuild/152-the-mockups-of-january-approved.md) | none | The owner's yes to each new screen, one by one. |
+| 153 | [A tool's zip is kept for seven days](2027-01-01-after-the-rebuild/153-a-tools-zip-is-kept-for-seven-days.md) | none | `toolkit.zip`: a kit as a zip that toft keeps for 7 days and then deletes. |
+| 154 | [Get as zip, on Tools](2027-01-01-after-the-rebuild/154-get-as-zip-on-tools.md) | 152, 153 | A button on a kit's page and in its row that saves the kit as a zip. |
+| 155 | [Pages seen and pinned](2027-01-01-after-the-rebuild/155-pages-seen-and-pinned.md) | none | toft remembers the pages that were open and the ones that are pinned, for each level and for Global. |
+| 156 | [The menus, Pinned and Recent](2027-01-01-after-the-rebuild/156-the-menus-pinned-and-recent.md) | 152, 155 | A level's menu without Global, Global's menu of five entries and the levels, and the two short lists on top. |
+| 157 | [The Global dashboard](2027-01-01-after-the-rebuild/157-the-global-dashboard.md) | 152, 156 | Overview at Global: what needs a look, a card for each level, the week; the comparisons in a second tab. |
+| 158 | [A saved query over lake tables](2027-01-01-after-the-rebuild/158-a-saved-query-over-lake-tables.md) | none | `query.save(engine="lakes")`: a saved query that needs no profile. |
+| 159 | [A query's rows into a lake table](2027-01-01-after-the-rebuild/159-a-querys-rows-into-a-lake-table.md) | 158 | `dataset.write_query`: the rows of a statement become a version of a lake table. |
+| 160 | [Today leaves out a mended failure](2027-01-01-after-the-rebuild/160-today-leaves-out-a-mended-failure.md) | none | A run that failed and ran well since is no longer among Today's failures. |
+
+The structure work (144 to 151) has two lanes: 145, 147, 149 and 151 are all in `dispatcher.py` and go one after the other; 144, 146, 148 and
+150 go beside them. Left out on purpose: `_dispatch` itself in three steps.
+
+## Part 2: parcels, the Queries catalog, the quick panel
+
+| # | Ticket | Blocked by | What it delivers |
+|---|---|---|---|
+| 161 | [A parcel: the file, its password, and documents](2027-01-01-after-the-rebuild/161-a-parcel-the-file-its-password-and-documents.md) | none | The plugin `toft-parcel`: documents go into one file and come out in another toft. |
+| 162 | [In a parcel: queries, pipelines, presets, lookups, profiles](2027-01-01-after-the-rebuild/162-in-a-parcel-queries-pipelines-presets-lookups-profiles.md) | 161 | What runs can be carried, with what it needs. |
+| 163 | [In a parcel: tasks, initiatives, templates, library files, notebooks](2027-01-01-after-the-rebuild/163-in-a-parcel-tasks-initiatives-templates-library-files-notebooks.md) | 161 | The rest of daily work can be carried. |
+| 164 | [In a parcel: lake tables and projects](2027-01-01-after-the-rebuild/164-in-a-parcel-lake-tables-and-projects.md) | 161 | The large things can be carried, and toft asks before it takes 20 GB along. |
+| 165 | [Names that are taken, and what came home changed](2027-01-01-after-the-rebuild/165-names-that-are-taken-and-what-came-home-changed.md) | 162, 163, 164 | A parcel's things find their place: another name goes through everything, a changed thing comes on top or beside. |
+| 166 | [A whole tenant in one file](2027-01-01-after-the-rebuild/166-a-whole-tenant-in-one-file.md) | 161 | Export and attach a tenant; export personal. |
+| 167 | [Detach, and bring back](2027-01-01-after-the-rebuild/167-detach-and-bring-back.md) | 166 | A tenant leaves this toft in a file that was read again to its last byte, and can come back for 30 days without it. |
+| 168 | [A parcel for someone else](2027-01-01-after-the-rebuild/168-a-parcel-for-someone-else.md) | 165, 166 | What may not leave stays here, is named here, and not there. |
+| 169 | [Parcels in the console](2027-01-01-after-the-rebuild/169-parcels-in-the-console.md) | 152, 167, 168 | Export, Detach and Attach on the pages, with what stays and what is missing in plain sight. |
+| 170 | [As a file: the Share sheet's first tile](2027-01-01-after-the-rebuild/170-as-a-file-the-share-sheets-first-tile.md) | 152, 168 | Share on every thing, with one tile: a file. |
+| 171 | [The Queries catalog](2027-01-01-after-the-rebuild/171-the-queries-catalog.md) | 152, 158, 159 | G Q: all saved queries on the left, the one in focus on the right, its rows when it is run. |
+| 172 | [The quick panel](2027-01-01-after-the-rebuild/172-the-quick-panel.md) | 152, 155 | Ctrl+`: a query, a login, a table, a preset or a tool, without leaving the page. |
+
+## Part 3: Running, the Notepad, diagrams
+
+| # | Ticket | Blocked by | What it delivers |
+|---|---|---|---|
+| 173 | [A limit for lake queries in main](2027-01-01-after-the-rebuild/173-a-limit-for-lake-queries-in-main.md) | none | A query over the lakes takes 2 GiB and 4 threads at most, and writes to disk past that. |
+| 174 | [Open results close by a clock](2027-01-01-after-the-rebuild/174-open-results-close-by-a-clock.md) | 151 | A result unused for 10 minutes closes by itself, in main as in a worker; a session that was dropped is closed. |
+| 175 | [Who is running, and Stop](2027-01-01-after-the-rebuild/175-who-is-running-and-stop.md) | 174 | `sessions.running`: all that toft has going on, in every process, and a way to end each. |
+| 176 | [The Running page](2027-01-01-after-the-rebuild/176-the-running-page.md) | 152, 175 | One page that shows it all, in a level and at Global. |
+| 177 | [The Notepad: its document](2027-01-01-after-the-rebuild/177-the-notepad-its-document.md) | none | One notepad in each level, made at the first letter, and out of it a document, task, query, capture or diary line. |
+| 178 | [The Notepad page](2027-01-01-after-the-rebuild/178-the-notepad-page.md) | 152, 177 | After G: Z. A page to write on before things have a place. |
+| 179 | [draw.io on this computer, in a frame of its own](2027-01-01-after-the-rebuild/179-draw-io-on-this-computer-in-a-frame-of-its-own.md) | none | draw.io is fetched once, checked file by file, and served apart from toft's page. |
+| 180 | [A diagram: kept, versioned, shown in documents](2027-01-01-after-the-rebuild/180-a-diagram-kept-versioned-shown-in-documents.md) | none | The artifact type `diagram`, with versions, search, pictures and `![[title]]`. |
+| 181 | [The diagram's page](2027-01-01-after-the-rebuild/181-the-diagrams-page.md) | 152, 179, 180 | Draw in toft, save in Knowledge or a design, give the picture away. |
+
+## Part 4: sharing between computers
+
+| # | Ticket | Blocked by | What it delivers |
+|---|---|---|---|
+| 182 | [The share door and known computers](2027-01-01-after-the-rebuild/182-the-share-door-and-known-computers.md) | 168 | Two tofts that know each other's key move a parcel, in the terminal. |
+| 183 | [The PIN](2027-01-01-after-the-rebuild/183-the-pin.md) | 182 | A computer that isn't known gets one parcel with six digits that are new every 30 seconds. |
+| 184 | [Arrivals](2027-01-01-after-the-rebuild/184-arrivals.md) | 182 | What comes in waits, is looked at, and is accepted into a level or refused. |
+| 185 | [A security review of the door, the PIN and Arrivals](2027-01-01-after-the-rebuild/185-a-security-review-of-the-door-the-pin-and-arrivals.md) | 183, 184 | Someone who didn't build them tries to get in, and what they find is mended before any page is built. |
+| 186 | [The Share sheet](2027-01-01-after-the-rebuild/186-the-share-sheet.md) | 152, 170, 185 | Pick who gets it, press Send. |
+| 187 | [Known computers and Arrivals, the pages](2027-01-01-after-the-rebuild/187-known-computers-and-arrivals-the-pages.md) | 152, 185 | Two pages at Global: who I know, and what came. |
+| 188 | [Computers nearby](2027-01-01-after-the-rebuild/188-computers-nearby.md) | 186 | A computer that can be reached shows itself on the local network, and the sheet has a tile for it. |
+| 189 | [Sharing from a notebook, and a whole tenant](2027-01-01-after-the-rebuild/189-sharing-from-a-notebook-and-a-whole-tenant.md) | 186, 187 | `toft.share(…)` in one line, and a tenant as a thing that can be shared. |

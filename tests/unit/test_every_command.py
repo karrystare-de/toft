@@ -35,6 +35,16 @@ NOT_TOFTS = {
     (DESIGN, "toft backup doctor --repair"): "an option that was not taken",
     (CLI, 'toft tenant create acme --dispay-name "Acme Corp"'): "a word mistyped on purpose",
 }
+PARCELS = "docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md"
+SHARING = "docs/superpowers/specs/2027-01-01-sharing-between-computers-design.md"
+# what these designs name and a ticket will build: once it is there, it leaves this list
+TO_COME = {
+    (PARCELS, "toft docs get-drawio"): "ticket 179",
+    (SHARING, "toft share send THING… --to NAME"): "ticket 182",
+    (SHARING, "toft share receive"): "ticket 182",
+    (SHARING, "toft share new-key"): "ticket 182",
+    (SHARING, "toft.share('sales.orders', to=\"Anna's laptop\")"): "ticket 189",
+}
 # the kits' READMEs are generated from the kits, and name no command of toft's
 KIT = re.compile(r"toolkit/(?:tools|utils)/[^/]+/")  # the folder of one, whose README is generated
 PLANS = "docs/superpowers/plans/"  # what was to be built, as it was said then
@@ -173,14 +183,20 @@ def documents() -> list[str]:
     return [f for f in files("*.md") if not f.startswith(PLANS) and not KIT.match(f)]
 
 
+def not_there(document: str) -> Iterator[tuple[int, str, str]]:
+    """Each command that a document shows and toft would refuse: the line, the command and why."""
+    for line, piece in code((ROOT / document).read_text("utf-8")):
+        for at, shown, why in wrong(piece):
+            if BEFORE.search(piece[:at]) or not is_a_sentence(piece, at, why):
+                yield line, shown, why
+
+
 @pytest.mark.parametrize("document", documents())
 def test_a_command_a_document_shows_is_one_that_there_is(document):
     said = [
         f"{document}:{line}: {why}: {shown}"
-        for line, piece in code((ROOT / document).read_text("utf-8"))
-        for at, shown, why in wrong(piece)
-        if (document, shown) not in NOT_TOFTS
-        if BEFORE.search(piece[:at]) or not is_a_sentence(piece, at, why)
+        for line, shown, why in not_there(document)
+        if (document, shown) not in {*NOT_TOFTS, *TO_COME}
     ]
     assert said == []
 
@@ -289,12 +305,27 @@ def session(tmp_path_factory) -> Iterator[Session]:
             yield s
 
 
+def calls_not_there(document: str, session: Session) -> Iterator[tuple[str, str]]:
+    """Each call in a document's Python that toft would refuse, and why."""
+    for block in python_blocks((ROOT / document).read_text("utf-8")):
+        for parts, call in calls(block):
+            if why := wrong_call(parts, call, session):
+                yield ast.unparse(call), why
+
+
 @pytest.mark.parametrize("document", documents())
 def test_a_call_in_a_python_example_is_one_that_there_is_with_its_params(document, session):
     said = [
-        f"{document}: {why}: {ast.unparse(call)}"
-        for block in python_blocks((ROOT / document).read_text("utf-8"))
-        for parts, call in calls(block)
-        if (why := wrong_call(parts, call, session))
+        f"{document}: {why}: {shown}"
+        for shown, why in calls_not_there(document, session)
+        if (document, shown) not in TO_COME
     ]
     assert said == []
+
+
+def test_what_is_to_come_leaves_the_list_once_it_is_there(session):
+    for document in sorted({document for document, _ in TO_COME}):
+        listed = {shown for of, shown in TO_COME if of == document}
+        missing = {shown for _, shown, _ in not_there(document)}
+        missing |= {shown for shown, _ in calls_not_there(document, session)}
+        assert listed <= missing, "built by now, or no longer in the document"
