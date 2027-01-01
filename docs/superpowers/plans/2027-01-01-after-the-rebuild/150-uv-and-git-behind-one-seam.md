@@ -5,7 +5,7 @@
 
 **Blocked by:** nothing
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The inside" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
