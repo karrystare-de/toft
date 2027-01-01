@@ -332,6 +332,7 @@ def wide(levels: Levels, found: Found) -> Report:
         "unsorted": found.row.unsorted,
         "created_at": found.row.created_at,
         "updated_at": found.row.updated_at,
+        "mark": found.row.mark,
     }
 
 

@@ -16,10 +16,10 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator, Mapping
-from datetime import UTC, datetime
 from typing import Any
 
 from toft.contracts import Issue
+from toft.core import ages
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.redact import holds_unmistakable_credential
 from toft.core.rules import refuse_not_finite
@@ -289,7 +289,7 @@ def _holds_credential(where: str, kept: str) -> HandlerError:
 
 
 def _now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
+    return ages.now().isoformat(timespec="seconds")
 
 
 HANDLERS: tuple[type[Handler], ...] = (Annotate, Contract, ContractRules)

@@ -171,7 +171,7 @@ def unreadable(how: str, level: str, module: str = "runs") -> Iterator[None]:
     ],
 )
 def test_a_history_that_can_t_be_read_takes_no_list_down(
-    s, personal, monkeypatch, level, how, code, mends
+    s, personal, clock, monkeypatch, level, how, code, mends
 ):
     """What moved last is then told by when things were linked, and which history it is is said."""
     if (level, how) == ("t", "older"):
@@ -180,9 +180,12 @@ def test_a_history_that_can_t_be_read_takes_no_list_down(
     monkeypatch.setattr(catalog_module, "MIGRATE_WAIT_S", 0)
     billing = start(s, "Billing")
     mine, own = new(personal, "Read the book"), new(s, "Load erp")
+    clock.move(seconds=1)
     link(s, billing, f"personal:{mine}", own)
     run = rows("SELECT max(id) FROM runs", module="runs")[0][0]
+    clock.move(seconds=1)
     link(s, billing, f"run:{run}")
+    clock.move(seconds=1)
     done(personal, mine)
     done(s, own)
     with unreadable(how, level):
@@ -216,10 +219,12 @@ def test_personal_s_tasks_that_can_t_be_read_take_no_page_down(s, personal):
     assert {one.code for one in (*page.warnings, *many.warnings)} == {"CATALOG_CORRUPT"}
 
 
-def test_the_commands_that_are_named_do_bring_personal_up_to_date(s, personal, typed):
+def test_the_commands_that_are_named_do_bring_personal_up_to_date(s, personal, clock, typed):
     """A home of the toft before, whose owner only worked in the tenant since."""
     billing = start(s, "Billing")
+    clock.move(seconds=1)
     mine = f"personal:{new(personal, 'Read the book')}"
+    clock.move(seconds=1)
     link(s, billing, mine)
     personal.close()
     touched = ("TABLE touched", "TRIGGER runs_touched_new", "TRIGGER runs_touched_ended")

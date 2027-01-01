@@ -20,10 +20,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue, Status
+from toft.core import ages
 from toft.core import rules as core_rules
 from toft.core.classification import Classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError
@@ -141,7 +141,7 @@ class Check(DatasetHandler):
             tested.rules,
             tested.targets,
             spill=_spill(request),
-            now=datetime.now(UTC),
+            now=ages.now(),
             sample=self.context.config.sample_rows,
             kept=kept,
         )
@@ -175,9 +175,7 @@ class RuleQuery(DatasetHandler):
         tested = contract_of(ask, found.ref, found.lake_id)
         if not 0 < p.place <= len(tested.rules):
             raise _another_contract(name)
-        told = duckdb_engine().finds(
-            found, p.place, tested.rules, tested.targets, now=datetime.now(UTC)
-        )
+        told = duckdb_engine().finds(found, p.place, tested.rules, tested.targets, now=ages.now())
         if checked_as(tested.contract_id, *told.version) != p.checked_as:
             raise _another_contract(name)
         if told.sql is None:

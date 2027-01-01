@@ -116,9 +116,9 @@ def test_a_damaged_revision_before_it_stops_no_save(s):
 def test_a_wide_list_and_search_say_the_last_change(s):
     save(s, sql=FIRST)
     save(s, sql=SECOND)
-    (plain,) = ok(s.dispatch("query.list"))["queries"]
+    (plain,) = ok(s.dispatch("query.list", brief=True))["queries"]
     assert "changed" not in plain
-    (listed,) = ok(s.dispatch("query.list", wide=True))["queries"]
+    (listed,) = ok(s.dispatch("query.list", wide=True, brief=True))["queries"]
     (hit,) = ok(s.dispatch("query.search", text="amount", wide=True))["queries"]
     assert hit.pop("snippet") and hit.pop("found_in") == ["sql"]
     assert (hit.pop("line"), hit.pop("in_line")) == (1, "SELECT id, **amount**")

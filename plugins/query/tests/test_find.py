@@ -17,6 +17,7 @@ from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.testing import inline_session
 from toft_query import listing
+from toft_query.usage import COLUMNS
 
 from .conftest import MODULES, ORDERS, folder, names, ok, refused, save
 
@@ -149,7 +150,7 @@ def test_list_gives_each_query_by_name(s):
     made = save(s, name="customers", sql=CUSTOMERS, engine="oracle")
     rows = ok(s.dispatch("query.list"))["queries"]
     assert [r["name"] for r in rows] == ["customers", "orders"]
-    assert rows[0] == {
+    itself = {
         "name": "customers",
         "engine": "oracle",
         "rev": 1,
@@ -158,6 +159,9 @@ def test_list_gives_each_query_by_name(s):
         "updated": made["saved_at"],
         "id": made["id"],
     }
+    never_ran = dict.fromkeys(COLUMNS) | {"pinned": False, "runs_30d": 0}
+    assert rows[0] == {**itself, **never_ran}
+    assert ok(s.dispatch("query.list", brief=True))["queries"][0] == itself
     assert s.query.list().to_arrow().num_rows == 2
 
 

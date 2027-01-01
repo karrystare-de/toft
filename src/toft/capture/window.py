@@ -52,6 +52,7 @@ from toft.capture.words import (
     stay_words,
     visible,
 )
+from toft.core import ages
 
 KEEP_MS = 1000  # after a change that is no draft yet
 AGAIN_MS = 5000  # after a draft that could not be written
@@ -182,7 +183,7 @@ class Window:
         toft: Toft,
         level: Level,
         levels: Sequence[Level],
-        now: Callable[[], datetime] = datetime.now,
+        now: Callable[[], datetime] = lambda: ages.now().astimezone(),
     ) -> None:
         self.stays_open = False
         self._screen, self._asks, self._toft, self._now = screen, asks, toft, now

@@ -81,7 +81,7 @@ class Write(Handler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: WriteParams = request.params
-        now = datetime.now().astimezone()
+        now = self.context.called_at
         name = _file_name(p, run_id=request.run_id, now=now)
         folder = fill_dir_template(p.to_dir, run_id=request.run_id, now=now)
         check_folder(folder, "to_dir")

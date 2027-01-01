@@ -19,9 +19,9 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any, Self
 
+from toft.core import ages
 from toft.core.ages import stamp
 from toft.core.catalog import Catalog
 from toft.core.errors import HandlerError
@@ -179,7 +179,7 @@ class PipelineCatalog(Catalog):
         sha256 = digest(text.encode("utf-8"))
         held = self.holding(pipeline_id, sha256)
         rev = held if held is not None else self.next_rev(pipeline_id)
-        now = stamp(datetime.now(UTC))
+        now = stamp(ages.now())
         self.execute(
             "INSERT INTO pipelines (id, latest, created_at) VALUES (?, ?, ?)"
             " ON CONFLICT (id) DO UPDATE SET latest = excluded.latest"
@@ -285,7 +285,7 @@ class PipelineCatalog(Catalog):
         self.execute(
             "INSERT INTO runs (run_id, pipeline_id, rev, status, started_at)"
             " VALUES (?, ?, ?, ?, ?) ON CONFLICT (run_id) DO NOTHING",
-            (run_id, pipeline_id, rev, RUNNING, stamp(datetime.now(UTC))),
+            (run_id, pipeline_id, rev, RUNNING, stamp(ages.now())),
         )
 
     def run_went_on(
@@ -306,7 +306,7 @@ class PipelineCatalog(Catalog):
         ended = self.execute(
             "UPDATE runs SET status = ?, finished_at = ?, error = ?"
             " WHERE run_id = ? AND finished_at IS NULL RETURNING run_id",
-            (status, stamp(datetime.now(UTC)), None if error is None else _json(error), run_id),
+            (status, stamp(ages.now()), None if error is None else _json(error), run_id),
         )
         return bool(ended)
 

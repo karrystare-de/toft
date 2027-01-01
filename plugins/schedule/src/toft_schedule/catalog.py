@@ -162,8 +162,8 @@ class Journal:
     (`rows`), and its `edit` before and after (`edits`); per entry each of its changed days it
     wrote, before and after, None for one that is as the series, or all of them when it changed
     when the series is (`days`); per entry the date that its meeting notes were by and are by now,
-    each by its document (`notes`); each title, before and after, and when its artifact was last
-    changed before and after that (`at`); the status its artifact had and has (`stages`); the links
+    each by its document (`notes`); each title, before and after, and the marks of its artifact
+    before and after that (`at`); the status its artifact had and has (`stages`); the links
     it made and took away, as `artifacts.relink` reports them (`links`); and those it made, each
     with what artifacts held on it then (`Entries.marks`)."""
 
@@ -191,8 +191,8 @@ class Journal:
 class Left:
     """What there is to do with artifacts for a change whose rows are not written, or are taken
     back (`toft_schedule.halfway`): the titles of what it was making, the artifacts that go, per
-    entry the title it may have now and the one it is to have, with when its artifact was last
-    changed before and after the title that is taken back (`at`), and per entry the status it may
+    entry the title it may have now and the one it is to have, with the marks of its artifact
+    before and after the title that is taken back (`at`), and per entry the status it may
     have and the one it is to have (`stages`), and the links to put back (`links`)."""
 
     making: list[str] = field(default_factory=list)

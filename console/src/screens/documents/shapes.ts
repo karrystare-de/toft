@@ -14,6 +14,8 @@ export interface Line {
   draft: boolean
   status: string
   updated: string
+  /** Of its last change, as an artifact's line has it. */
+  mark: string
   /** Until when one in the trash can be brought back. */
   restore_by: string | null
   level: string

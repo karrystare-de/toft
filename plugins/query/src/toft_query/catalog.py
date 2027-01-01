@@ -38,9 +38,9 @@ import hashlib
 import json
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, fields, replace
-from datetime import UTC, datetime
 from typing import Any, Self
 
+from toft.core import ages
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
 from toft.core.redact import is_secret_name
@@ -539,7 +539,7 @@ class QueryCatalog(IndexedCatalog):
         latest from now on, the one a search reads (unless not `indexed`: the search index is
         broken) and whose binds are the query's (`bind`, which takes `marked`). Runs in the
         caller's transaction, so two saves at once take two numbers."""
-        at = stamp(datetime.now(UTC))
+        at = stamp(ages.now())
         ((num,),) = (
             tuple(row.values())
             for row in self.execute(

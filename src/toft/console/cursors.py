@@ -29,6 +29,7 @@ from typing import Any, Literal, Protocol
 from toft.console.levels import LevelSession, bug, stopping
 from toft.console.rows import Page, page_of
 from toft.contracts import ExecutionResult, Issue
+from toft.core import ages
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.terminal import unattended
@@ -395,7 +396,7 @@ class Cursors:
         open_session: OpenIn,
         *,
         times: Times = Times(),  # noqa: B008 -- it is frozen
-        wall: Callable[[], float] = time.time,
+        wall: Callable[[], float] = lambda: ages.now().timestamp(),
     ) -> None:
         self._open_session = open_session
         self._times, self._wall = times, wall
