@@ -11,6 +11,7 @@ platform, outside strings, comments and quoted names:
 | Oracle | `:region`, in any case, and `: region` | a colon after a string: `JSON_OBJECT('id':id)` |
 | PostgreSQL | `%(region)s` (or `b`, `t`): psycopg's form | `:region`, `day::date`, `a[1:2]` |
 | SQLite | `:region`, `@region`, `$region` | `day::date` |
+| DuckDB (a query over the lakes) | `$region`, in any case | `:region`, `day::date`, `l[1:n]` |
 
 A text whose binds can't be read is refused with SQL_UNREADABLE: a quote, a quoted name or a
 comment that never ends; a bind with no plain name (`?`, `:1`, `:"Region"`, `%s`,
@@ -47,6 +48,7 @@ ORACLE = "oracle"
 POSTGRES = "postgres"
 SQLITE = "sqlite"
 DUCKDB = "duckdb"  # the SQL toft runs itself; no server's
+LAKES = "lakes"  # what a saved query over the lake tables is written for: DuckDB's SQL too
 SQL_UNREADABLE = "SQL_UNREADABLE"
 _CLOSE = "Close it: what follows it is read as part of it."
 
@@ -112,12 +114,15 @@ _DIALECTS = {
     DUCKDB: _Dialect(  # PostgreSQL's parser once, with quoted names of its own
         re.compile(r"[^\W\d][\w$]*"),
         {'"': '"', "`": "`"},
+        bind=re.compile(r"\$(?P<name>\w+)|(?P<unnamed>\?)"),
         line_end=re.compile(r"[\r\n]"),
         nested_comments=True,
         e_strings=True,
         dollar_quotes=True,
     ),
 }
+_DIALECTS[LAKES] = _DIALECTS[DUCKDB]
+_ANY_CASE = frozenset({ORACLE, DUCKDB, LAKES})  # where `region` and `REGION` are one bind
 _SQLITE = _Dialect(
     _ANY_WORD,
     {'"': '"', "`": "`", "[": "]"},
@@ -241,8 +246,9 @@ def certain_binds(sql: str) -> frozenset[str]:
 
 
 def bind_key(name: str, platform: str) -> str:
-    """What makes two bind names one: Oracle reads them in any case, the others as written."""
-    return name.upper() if platform == ORACLE else name
+    """What makes two bind names one: Oracle and DuckDB read them in any case, the others as
+    written."""
+    return name.upper() if platform in _ANY_CASE else name
 
 
 def bind_label(name: object, place: int) -> str:
@@ -255,10 +261,10 @@ def bind_label(name: object, place: int) -> str:
 def match_binds(
     declared: Iterable[str], given: Mapping[str, Any], *, platform: str, of: str
 ) -> dict[str, Any]:
-    """The given values under the names the SQL of `of` declares them by (Oracle takes a name in
-    any case). BIND_MISMATCH when they are not exactly the declared ones: it names binds, never a
-    value, and a given name that is no bind's, which may be a value typed in its place, by its
-    place."""
+    """The given values under the names the SQL of `of` declares them by (Oracle and DuckDB take a
+    name in any case). BIND_MISMATCH when they are not exactly the declared ones: it names binds,
+    never a value, and a given name that is no bind's, which may be a value typed in its place, by
+    its place."""
     names = {bind_key(name, platform): name for name in declared}
     values: dict[str, Any] = {}
     wrong: list[str] = []
@@ -292,12 +298,14 @@ def _first(texts: list[str]) -> list[str]:
 def _match_hint(names: list[str], platform: str, *, unknown: bool) -> str:
     if names:
         listed = ", ".join(_first([f"`{name}`" for name in names]))
-        case = ", in any case" if platform == ORACLE else ""
+        case = ", in any case" if platform in _ANY_CASE else ""
         hint = f"Give a value for each bind and no other: its SQL declares {listed}{case}."
     else:
         hint = "Leave binds out: its SQL declares none."
     if unknown and platform == POSTGRES:
         hint += " On PostgreSQL a bind is written %(name)s: `:name` is none."
+    if unknown and platform in (DUCKDB, LAKES):
+        hint += " Over the lakes a bind is written $name: `:name` is none."
     return hint
 
 
@@ -316,8 +324,8 @@ def refuse_other_platform(query: str, engine: str, profile: str, platform: str) 
 
 
 def _marked_binds(sql: str, platform: str) -> dict[int, str]:
-    """Oracle's and SQLite's binds: a mark, then the name right after it. Each name, by the place
-    of its mark."""
+    """Oracle's, SQLite's and DuckDB's binds: a mark, then the name right after it. Each name, by
+    the place of its mark."""
     dialect = _DIALECTS.get(platform, _SQLITE)
     assert dialect.bind is not None
     names: dict[int, str] = {}
@@ -339,10 +347,13 @@ def _marked_binds(sql: str, platform: str) -> dict[int, str]:
             name = found["name"]
             plain = name is not None and BIND_NAME.fullmatch(name)
             if not plain or (platform == ORACLE and name.startswith("_")):
+                of_ours = platform in (DUCKDB, LAKES)
+                such = "?, $1 ..." if of_ours else '?, :1, :"Region" ...'
                 raise _unreadable(
-                    'the SQL holds a bind with no plain name (?, :1, :"Region" ...), so no '
-                    "call can give it a value",
-                    "Name each bind with a letter, then letters, digits and _: :region.",
+                    f"the SQL holds a bind with no plain name ({such}), so no call can give it a "
+                    "value",
+                    "Name each bind with a letter, then letters, digits and _: "
+                    f"{'$' if of_ours else ':'}region.",
                 )
             names[token.start] = name
             past = found.end()

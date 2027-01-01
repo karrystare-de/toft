@@ -20,10 +20,12 @@ from typing import TYPE_CHECKING, Any
 from toft.contracts import Issue, Status
 from toft.core import rules as core_rules
 from toft.core.classification import Classification, check_classification, strictest
+from toft.core.days import DATE_NAMES, DATES, Dated
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.interrupts import say_committed
 from toft.core.scoped_paths import ScopedPath
+from toft.core.sql_text import DUCKDB
 from toft.dispatch import (
     HISTORY_TEXT_MAX,
     FetchHandler,
@@ -32,6 +34,7 @@ from toft.dispatch import (
     Outcome,
     Request,
 )
+from toft.dispatch.binds import told_days, validate_binds, with_days
 from toft.dispatch.calls import OwnTemp, own_temp
 from toft.dispatch.fetch import LAKE_TABLE, Ask, Asking
 from toft.dispatch.values import shared_file
@@ -927,6 +930,8 @@ class History(DatasetHandler):
 class _TableRows:
     """What `Rows` reads for `table=`: one lake table, at its latest version or at @N."""
 
+    dates: Sequence[Dated] = ()  # a table takes no binds
+
     def __init__(self, ref: refs.TableRef) -> None:
         self.ref = ref
         self.level: Classification | None = None  # the table's lake's, once it is found
@@ -964,10 +969,12 @@ class _TableRows:
 class _QueryRows:
     """What `Rows` reads for `sql=`: one SELECT over every active lake's tables, read where
     the call runs (in main for a call from main), on a DuckDB connection of the call's own
-    that spills into a folder of the call's own."""
+    that spills into a folder of the call's own. Its `binds` have the day of each date word."""
 
-    def __init__(self, sql: str) -> None:
-        self.sql = sql
+    def __init__(self, params: RowsParams) -> None:
+        validate_binds(params.binds, sql=params.sql, platform=DUCKDB)
+        params, self.dates = with_days(params)
+        self.sql, self.binds = params.sql, params.binds
         self.level: Classification | None = None  # the strictest visible lake's
         self._strictest: str | None = None  # that lake, by alias
         self._query: Any = None  # engine.Query once it runs: its versions and skipped tables
@@ -990,7 +997,9 @@ class _QueryRows:
         with own_temp(context, request, purpose="query") as spill:
             self._spill = spill
             size = context.config.fetch_size
-            self._query = duckdb_engine().Query(self.sql, lakes, spill=spill.folder, size=size)
+            self._query = duckdb_engine().Query(
+                self.sql, lakes, binds=self.binds, spill=spill.folder, size=size
+            )
             yield from self._query.batches()
 
     def report(self) -> dict[str, Any]:
@@ -1023,7 +1032,7 @@ def _said_read(names: Sequence[str], versions: Mapping[str, int]) -> str:
 def source_of(params: RowsParams) -> _TableRows | _QueryRows:
     """The one source a call reads, a table or a query, chosen once."""
     if params.sql is not None:
-        return _QueryRows(params.sql)
+        return _QueryRows(params)
     if params.table is not None:
         return _TableRows(refs.parse_table(params.table))
     raise table_or_sql(params)  # never: the params refused it as they parsed
@@ -1033,6 +1042,9 @@ class Rows(FetchHandler):
     """A lake table's rows, at its latest version or at alias.table@N; or the rows of one
     SELECT over every active lake's tables (sql=...), each a view "alias"."table" of its latest
     version. A query names an older one as "alias"."table@N", and is refused when it can't be read.
+
+    A query's values go in `binds`, each for its `$name` in the text, and reach only DuckDB. A
+    date word there (`@last-month`) is the day it is, and the report says which (`dates`).
 
     A query runs in a DuckDB sandbox: one SELECT only (READ_ONLY_SQL), no file, extension or
     database (SQL_SANDBOX_REFUSED), timestamps in UTC. Its result is as strict as the
@@ -1047,11 +1059,14 @@ class Rows(FetchHandler):
     runs_in = "main"  # a notebook's read starts no worker (ADR 0004)
     child_in_runtime = True  # and a job reads a lake itself
     history_keys = ("table", "version", "read")
+    tables = {"dates": DATES}
+    result_names = DATE_NAMES
     reports_at_once = True
 
     def __init__(self) -> None:
         super().__init__()
         self._source: _TableRows | _QueryRows | None = None  # the call's, from its start
+        self._days: dict[str, Any] = {}  # what its date words became
 
     @classmethod
     def plan(cls, params: RowsParams, planner: Planner) -> None:
@@ -1062,10 +1077,11 @@ class Rows(FetchHandler):
         """The call's source, chosen as the call opens it (before any row is read, so its
         report and level are never an earlier call's), and its rows."""
         self._source = source_of(params)
+        self._days = told_days(context, self._source.dates)
         return self._source.batches(context, self.request)
 
     def source_report(self) -> Mapping[str, Any]:
-        return {} if self._source is None else self._source.report()
+        return {} if self._source is None else {**self._source.report(), **self._days}
 
     def source_warnings(self) -> Sequence[Issue]:
         return () if self._source is None else self._source.warnings()

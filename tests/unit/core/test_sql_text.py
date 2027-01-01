@@ -16,6 +16,7 @@ import pytest
 from toft.core.errors import ErrorCategory, HandlerError, Place
 from toft.core.sql_text import (
     DUCKDB,
+    LAKES,
     NO_BRACKET,
     NO_COLUMN,
     NOT_READ,
@@ -71,6 +72,13 @@ MARKER = "hunter2_Marker"
         (SQLITE, "SELECT 1 -- :no\r, :no", ()),  # and here none does
         (POSTGRES, "SELECT 7 % (3) s, 7 % s, 7 %span, 7 %(3) FROM t", ()),  # modulo, each one
         (POSTGRES, "SELECT '%s', $$%(order-id)s$$ /* %b */ WHERE n LIKE '%s'", ()),  # text
+        (DUCKDB, "SELECT id FROM s.t WHERE a = $region AND d > $since", ("region", "since")),
+        (DUCKDB, "SELECT $Region, $REGION, $b", ("Region", "b")),  # one bind there, in any case
+        (DUCKDB, "SELECT $a::date, l[$b:$c], x$d, [$e] FROM t", ("a", "b", "c", "e")),
+        (DUCKDB, "SELECT '$no', $$ $no $$, $t$ $no $t$, \"$no\", `$no` -- $no", ()),
+        (DUCKDB, "SELECT /* /* $no */ $no */ E'\\'$no', $yes", ("yes",)),
+        (DUCKDB, "SELECT :region, {'k':region}, day::date, l[1:n], x: 1", ()),  # its own colons
+        (LAKES, "SELECT $Region, ':no', $REGION", ("Region",)),  # a saved query's name for it
     ],
 )
 def test_the_binds_a_text_declares(platform, sql, names):
@@ -121,6 +129,10 @@ def test_the_binds_that_a_colon_makes_whatever_the_platform(sql, names):
         (POSTGRES, f"SELECT 1 /* {MARKER}", "a comment that never ends"),
         (SQLITE, f"SELECT [{MARKER}", "a quoted name that never ends"),
         (POSTGRES, f"SELECT $a$ {MARKER} $b$", "a $-quoted string that never ends"),
+        (DUCKDB, "SELECT $1", "a bind with no plain name (?, $1 ...)"),
+        (DUCKDB, f"SELECT '{MARKER}' WHERE id = ?", "a bind with no plain name (?, $1 ...)"),
+        (DUCKDB, f"SELECT ${MARKER}é", "a bind with no plain name"),
+        (LAKES, f"SELECT '{MARKER}", "a quote that never ends"),
     ],
 )
 def test_a_text_whose_binds_can_not_be_read_is_refused_without_its_words(platform, sql, said):
@@ -279,7 +291,7 @@ def test_a_refusal_says_the_line_and_the_word(sql, place, said):
         (SQLITE, "SELECT ^@region FROM t", "@region", 7),
         (POSTGRES, "SELECT ^%(region)s FROM t", "%(region)s", 10),
         (POSTGRES, "SELECT 7 ^% 2 FROM t", "`%`", 1),
-        (DUCKDB, "SELECT ^$region FROM t", "", 1),
+        (DUCKDB, "SELECT ^$region FROM t", "$region", 7),
     ],
 )
 def test_a_refusal_says_the_bind_and_its_place_is_all_of_it(platform, sql, word, length):
