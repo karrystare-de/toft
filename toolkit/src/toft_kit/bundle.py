@@ -22,6 +22,7 @@ import os
 import subprocess
 import sys
 import zipfile
+import zlib
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -30,7 +31,7 @@ from typing import TYPE_CHECKING, Literal
 from toft_kit import __version__
 from toft_kit.atomic import write_text_atomic
 from toft_kit.catalog import Kit
-from toft_kit.downloads import PYTHON_VERSION
+from toft_kit.downloads import PYTHON_PATCH, PYTHON_VERSION, UV_VERSION
 from toft_kit.envfile import parse_env
 from toft_kit.errors import InvalidInput, check_choice
 from toft_kit.programs import find_program
@@ -378,6 +379,24 @@ def sha256_file(path: Path) -> str:
     with path.open("rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _own_files(kit: Kit) -> tuple[str, ...]:
+    return ".env", kit.script, "pyproject.toml", *kit.other_files
+
+
+def packed_size(kit: Kit) -> int:
+    """About how large the kit's own files are in a zip."""
+    return sum(len(zlib.compress((kit.path / name).read_bytes())) for name in _own_files(kit))
+
+
+def source_sha256(kit: Kit) -> str:
+    """One hash over what a zip of ``kit`` is made from: its files as they are now, and which uv
+    and Python go with them."""
+    digest = hashlib.sha256(f"{__version__} {UV_VERSION} {PYTHON_PATCH}\0".encode())
+    for name in _own_files(kit):
+        digest.update(f"{name}\0{sha256_file(kit.path / name)}\0".encode())
     return digest.hexdigest()
 
 

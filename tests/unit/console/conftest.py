@@ -263,7 +263,7 @@ def until[T](true: Callable[[], T]) -> T:
     return found
 
 
-type Tells = Callable[[str, Issue], None]
+type Tells = Callable[[str, Issue, str | None], None]
 
 
 def _tidy(tidies: bool | Tells, open_commands, open_reader, open_session) -> Tidy | None:
@@ -271,7 +271,7 @@ def _tidy(tidies: bool | Tells, open_commands, open_reader, open_session) -> Tid
     sessions of its own, which no other test counts on."""
     if tidies is False:
         return None
-    tell = (lambda level, issue: None) if tidies is True else tidies
+    tell = (lambda level, issue, gc: None) if tidies is True else tidies
     return Tidy(open_commands, open_reader, open_session, tell)
 
 

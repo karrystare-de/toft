@@ -1,11 +1,13 @@
 """What the console does by itself as it starts: `docs.gc`, which deletes for good the documents
-and library files whose 30 days in the trash are over, of personal and of each tenant that is not
-archived; with `TOFT_TENANT`, of its tenant alone, as the others are out of reach.
+and library files whose 30 days in the trash are over, and `toolkit.gc`, which deletes the kits'
+zips after their seven, of personal and of each tenant that is not archived; with `TOFT_TENANT`, of
+its tenant alone, as the others are out of reach.
 
 It has a thread and sessions of its own, once the console answers, so nobody waits for it. It
 looks first, which leaves nothing in the level: only where the time of one is over does it make
 the change, a run like any other. A level where that fails stops neither the console nor the
-other levels: it is told in the terminal, on the Knowledge home's trash and on the library's. A
+other levels: it is told in the terminal, and of documents on the Knowledge home's trash and on
+the library's. A
 restore waits until the level it is in is done, and it goes on with the next when the restore is
 over (`held`)."""
 
@@ -24,18 +26,19 @@ from toft.core.tenant import locked_tenant
 from toft.core.terminal import unattended
 
 GC = "docs.gc"
+ZIPS = "toolkit.gc"
 
 
 class Tidy:
-    """`failed` holds why it did not go, by level ("" when the levels could not be listed);
-    `tell` is given the same as it happens."""
+    """`failed` holds why `docs.gc` did not go, by level ("" when the levels could not be listed);
+    `tell` is given the same as it happens, for each operation (None for the levels)."""
 
     def __init__(
         self,
         open_commands: OpenCommands,
         open_reader: OpenSession,
         open_session: OpenSession,
-        tell: Callable[[str, Issue], None],
+        tell: Callable[[str, Issue, str | None], None],
     ) -> None:
         self._open_commands, self._open_reader = open_commands, open_reader
         self._open_session, self._tell = open_session, tell
@@ -81,20 +84,22 @@ class Tidy:
     def _run(self) -> None:
         with unattended():
             levels: list[str] = []
-            self._try("", lambda: levels.extend(self._levels()))
+            self._try("", None, lambda: levels.extend(self._levels()))
             for level in levels:
                 with self._in_level:
-                    if not self._stopped:
-                        self._try(level, functools.partial(self._empty, level))
+                    for gc in (GC, ZIPS):
+                        if not self._stopped:
+                            self._try(level, gc, functools.partial(self._empty, level, gc))
 
-    def _try(self, level: str, work: Callable[[], Issue | None]) -> None:
+    def _try(self, level: str, gc: str | None, work: Callable[[], Issue | None]) -> None:
         try:
             issue = work()
         except Exception as exc:  # a boundary: the other levels go on
             issue = Issue.from_error(exc if isinstance(exc, HandlerError) else bug(exc))
         if issue is not None:
-            self.failed[level] = issue
-            self._tell(level, issue)
+            if gc != ZIPS:
+                self.failed[level] = issue
+            self._tell(level, issue, gc)
 
     def _levels(self) -> list[str]:
         with self._open(self._open_commands()) as commands:
@@ -106,14 +111,14 @@ class Tidy:
             if level["status"] != "archived" and held_to in (None, level["name"])
         ]
 
-    def _empty(self, level: str) -> Issue | None:
-        """Delete them; why some stayed, when it says so."""
+    def _empty(self, level: str, gc: str) -> Issue | None:
+        """Delete what `gc` deletes; why some stayed, when it says so."""
         with self._open(self._open_reader(level)) as looks:
-            waiting = looks.dispatch(GC, dry_run=True).raise_for_error().report
-        if not (waiting["deleted"] or waiting["files"]) or self._stopped:
+            waiting = looks.dispatch(gc, dry_run=True).raise_for_error().report
+        if not any(waiting.get(key) for key in ("deleted", "files", "halves")) or self._stopped:
             return None
         with self._open(self._open_session(level)) as session:
-            done = session.dispatch(GC)
+            done = session.dispatch(gc)
             self.made(level, done.run_id)
             done.raise_for_error()
         return next(iter((*done.errors, *done.warnings)), None)

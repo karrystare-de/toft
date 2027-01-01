@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import gzip
 import hashlib
 import io
+import subprocess
 import sys
 import tarfile
 import time
@@ -12,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from toft_kit.downloads import CachedDownloads, default_cache_dir, run_checked
+from toft_kit.downloads import CachedDownloads, default_cache_dir, fetch_apart, run_checked
 from toft_kit.errors import ExecutionFailed
 
 NEEDS_SYMLINKS = pytest.mark.skipif(
@@ -696,3 +698,54 @@ def test_another_way_to_run_a_command_has_the_same_words_for_what_went_wrong():
     run_checked(["uv", "python"], lambda cmd: (0, "fine"))
     assert (gone.value.code, bad.value.code) == ("COMMAND_MISSING", "COMMAND_FAILED")
     assert "https://***@h.example/x" in bad.value.message and "s3cret" not in bad.value.message
+
+
+# -- a download in a program of its own ------------------------------------------------------------
+
+
+@pytest.fixture
+def server(request):
+    """A server on this computer: `/whole` answers, `/gone` is not there."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    class Answers(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200 if self.path == "/whole" else 404)
+            self.send_header("Content-Length", "5")
+            self.end_headers()
+            self.wfile.write(b"bytes")
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Answers) as up:
+        Thread(target=up.serve_forever, daemon=True).start()
+        yield f"http://127.0.0.1:{up.server_port}"
+        up.shutdown()
+
+
+def test_a_download_can_be_a_program_that_its_caller_runs(server, tmp_path):
+    ran: list[list[str]] = []
+
+    def run(cmd):
+        ran.append(cmd)
+        done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+        return done.returncode, done.stderr
+
+    fetch_apart(f"{server}/whole", tmp_path / "a", run)
+    assert (tmp_path / "a").read_bytes() == b"bytes" and ran[0][0] == sys.executable
+    with pytest.raises(ExecutionFailed) as e:
+        fetch_apart(f"{server}/gone", tmp_path / "b", run)
+    assert e.value.code == "DOWNLOAD_FAILED"
+    assert e.value.message == f"could not download {server}/gone (HTTPError)"
+
+
+def test_a_download_onto_a_full_disk_says_so(tmp_path):
+    full = (1, f"OSError {errno.ENOSPC}\n")
+    with pytest.raises(OSError) as e:
+        fetch_apart("http://127.0.0.1/x", tmp_path / "a", lambda cmd: full)
+    assert e.value.errno == errno.ENOSPC
+    with pytest.raises(ExecutionFailed) as other:  # it was ended, or broke: none of its words
+        fetch_apart("http://127.0.0.1/x", tmp_path / "a", lambda cmd: (3, "me:s3cret@ x"))
+    assert "s3cret" not in other.value.message

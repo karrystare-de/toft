@@ -9,6 +9,7 @@ a killed process. Tests inject ``fetch`` and ``run`` so they never touch the net
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import re
@@ -20,7 +21,7 @@ import tempfile
 import urllib.request
 import zipfile
 from collections.abc import Callable, Mapping
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager, nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -33,6 +34,8 @@ if TYPE_CHECKING:
     from toft_kit.catalog import Kit
 
 UV_VERSION = "0.11.32"
+NO_CACHE = Path(os.devnull)  # a cache that has nothing, for who only looks
+UV_RELEASES = "https://github.com/astral-sh/uv/releases/download"
 # SHA-256 of each uv release archive, pinned here rather than read from the same release.
 UV_SHA256: dict[str, str] = {
     "linux": "aab924fd522efd06f1c5f3b93a243864fc453132c94b2dc49f1371b528a4b967",
@@ -109,17 +112,37 @@ def default_cache_dir() -> Path:
 CLEAN = "Run `kit cache clean` and try again."
 
 
+def copy_url(url: str, dest: Path) -> None:
+    with urllib.request.urlopen(url, timeout=60) as response, dest.open("wb") as out:
+        shutil.copyfileobj(response, out, 64 * 1024)  # so who looks sees it grow
+
+
+def _not_downloaded(url: str, why: str) -> ExecutionFailed:
+    return ExecutionFailed(
+        "DOWNLOAD_FAILED",
+        f"could not download {url} ({why})",
+        hint="Check the network and the proxy (HTTPS_PROXY); `kit doctor` checks both.",
+    )
+
+
 def http_fetch(url: str, dest: Path) -> None:
     """Download ``url`` to ``dest``. Honours HTTPS_PROXY and friends."""
     try:
-        with urllib.request.urlopen(url, timeout=60) as response, dest.open("wb") as out:
-            shutil.copyfileobj(response, out)
+        copy_url(url, dest)
     except OSError as exc:
-        raise ExecutionFailed(
-            "DOWNLOAD_FAILED",
-            f"could not download {url} ({type(exc).__name__})",
-            hint="Check the network and the proxy (HTTPS_PROXY); `kit doctor` checks both.",
-        ) from None
+        raise _not_downloaded(url, type(exc).__name__) from None
+
+
+def fetch_apart(url: str, dest: Path, run: Callable[[list[str]], tuple[int, str]]) -> None:
+    """``http_fetch`` in a program of its own (``toft_kit.fetch``), which ``run`` runs to its end
+    and may end before. An OSError when the disk is full."""
+    code, said = run([sys.executable, "-I", "-m", "toft_kit.fetch", url, str(dest)])
+    if not code:
+        return
+    found = re.fullmatch(r"(\w+) (\d+)\s*", said)
+    if found and int(found[2]) == errno.ENOSPC:
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(dest))
+    raise _not_downloaded(url, found[1] if found else "it ended early")
 
 
 # A URL's user and password (scheme://user:password@host), up to the last @ before the path.
@@ -369,6 +392,15 @@ class CachedDownloads:
             tmp.unlink(missing_ok=True)
         return dest
 
+    def on_its_way(self) -> int:
+        """The bytes that lie in `part` just now."""
+        size = 0
+        for here, _, files in os.walk(self._part or NO_CACHE):
+            for name in files:
+                with suppress(OSError):  # it was moved to its place
+                    size += os.stat(os.path.join(here, name)).st_size
+        return size
+
     def needs(self, kit: Kit, mode: Mode, target: Target) -> list[Part]:
         """What a bundle is made from, in the order it is got. A look: it downloads nothing, and
         compares no hash."""
@@ -433,10 +465,7 @@ class CachedDownloads:
 
     def _get_uv(self, target: Target, exe: Path) -> Path:
         ext = "zip" if target == "windows" else "tar.gz"
-        url = (
-            f"https://github.com/astral-sh/uv/releases/download/{UV_VERSION}/"
-            f"uv-{TRIPLES[target]}.{ext}"
-        )
+        url = f"{UV_RELEASES}/{UV_VERSION}/uv-{TRIPLES[target]}.{ext}"
         with self._scratch() as scratch:
             expected = self._uv_sha256.get(target)
             if expected is None:  # a uv version without a pinned checksum

@@ -11,6 +11,7 @@ from contextlib import closing
 
 import pytest
 
+from toft.console.command import _untidied
 from toft.console.server import Limits
 from toft.console.tidy import Tidy
 from toft.contracts import ExecutionResult, Issue, Status
@@ -20,7 +21,7 @@ from toft.session import Session, TenantCommands
 
 from .conftest import START_S, Browser, failed, make_tenants, over_own_sessions, result
 
-GC = "docs.gc"
+GC, ZIPS = "docs.gc", "toolkit.gc"
 
 
 def went(console) -> None:
@@ -138,7 +139,7 @@ def test_a_level_where_it_fails_stops_neither_the_console_nor_the_others(start):
 
     up = start(
         {GC: gc, "docs.list": {"documents": []}},
-        tidies=lambda level, issue: told.append((level, issue.code)),
+        tidies=lambda level, issue, gc: told.append((level, issue.code)),
     )
     went(up.console)
     assert done == [("beta", True), ("beta", False)]
@@ -155,15 +156,42 @@ def test_a_level_where_only_some_of_it_went_is_told_why(start):
     told = []
     error = Issue("CATALOG_BUSY", "locked", "Try again.", ErrorCategory.RESOURCE)
     some = result(GC, {"deleted": 1, "files": 0}, status=Status.PARTIAL, errors=(error,))
-    up = start({GC: some}, tidies=lambda level, issue: told.append((level, issue.code)))
+    up = start({GC: some}, tidies=lambda level, issue, gc: told.append((level, issue.code)))
     went(up.console)
     assert set(told) == {(level, "CATALOG_BUSY") for level in ("personal", "acme", "beta")}
+
+
+def test_the_zips_whose_days_are_over_go_too_and_their_fault_is_not_the_trashs(start):
+    told, done = [], []
+
+    def zips(s, dry_run=False):
+        if s.level == "acme":
+            return failed(ZIPS, "ZIP_IN_USE", ErrorCategory.RESOURCE, "in use", "Later.")
+        done.append((s.level, dry_run))
+        return {"deleted": int(s.level == "beta"), "halves": s.level == "personal"}
+
+    answers = {GC: {"deleted": 0, "files": 0}, ZIPS: zips, "docs.list": {"documents": []}}
+    up = start(answers, tidies=lambda level, issue, gc: told.append((level, issue.code, gc)))
+    went(up.console)
+    assert done == [("personal", True), ("personal", False), ("beta", True), ("beta", False)]
+    assert told == [("acme", "ZIP_IN_USE", ZIPS)] and up.console.tidy.failed == {}
+    said = up.browser.get("/api/levels/acme/documents?status=trashed")
+    assert said.json()["warnings"] == []
+
+
+def test_what_is_told_in_the_terminal_names_what_stayed(capsys):
+    why = Issue("CATALOG_BUSY", "locked", "Try again.", ErrorCategory.RESOURCE)
+    _untidied("acme", why, GC)
+    assert "documents of acme" in capsys.readouterr().err
+    _untidied("acme", why, ZIPS)
+    told = capsys.readouterr().err
+    assert "zips of kits of acme" in told and "documents" not in told and "CATALOG_BUSY" in told
 
 
 def test_levels_that_cannot_be_listed_are_told_too(start):
     told = []
     listed = failed("tenant.list", "CATALOG_BUSY", ErrorCategory.RESOURCE)
-    up = start(tenants=listed, tidies=lambda level, issue: told.append((level, issue.code)))
+    up = start(tenants=listed, tidies=lambda level, issue, gc: told.append((level, issue.code)))
     went(up.console)
     assert told == [("", "CATALOG_BUSY")]
     assert up.browser.get("/").status == 200
@@ -250,7 +278,7 @@ def test_a_restore_waits_for_the_level_it_is_in_and_it_waits_for_the_restore():
             assert go.wait(START_S)
         return Session(level, record=False, runs=False)
 
-    tidy = Tidy(TenantCommands, look, Session, lambda level, why: None)
+    tidy = Tidy(TenantCommands, look, Session, lambda level, why, gc: None)
     tidy.start()
     assert in_acme.wait(START_S)
     restores = threading.Event()

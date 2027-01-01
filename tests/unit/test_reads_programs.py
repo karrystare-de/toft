@@ -25,6 +25,11 @@ FACTS = "git's answer to one question of toft's, in UTF-8: paths, a commit, its 
 OWN = "a script of toft's own: each word that it says is one of a few"
 HANDED_ON = "it hands on what its caller gave, who stands here too"
 VERSION = "uv's answer to `uv --version`"
+FOR_WHO_ASKED = (
+    "it ends in the report alone: no error and no run in history has it "
+    "(`test_what_a_program_said_of_a_bundle_is_in_the_report_alone`, "
+    "`test_what_a_program_says_is_for_who_asked_alone`)"
+)
 READS = {
     "storage/projects.py spawn": PRINTED,
     "worker/__main__.py _scrubbed_log": PRINTED,
@@ -48,8 +53,8 @@ READS = {
     "storage/envs.py EnvOps.doctor": "a worker's doctor: one JSON object of its shape, or nothing",
     "toft_kit/api.py doctor": VERSION,
     "toft_kit/bundle.py git_state": "a commit, and whether git names a changed file",
-    "toft_kit/downloads.py run_checked": "it ends in the report alone, for who asked: no error and "
-    "no run in history has it (`test_what_a_program_said_of_a_bundle_is_in_the_report_alone`)",
+    "toft_kit/downloads.py _ran": FOR_WHO_ASKED,
+    "toft_toolkit/getting.py Getting._ran": FOR_WHO_ASKED,
 }
 
 

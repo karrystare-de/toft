@@ -133,9 +133,19 @@ def _console(args: argparse.Namespace) -> Console:
     )
 
 
-def _untidied(level: str, why: Issue) -> None:
-    """Say in the terminal that the trash of a level stayed as it was."""
+def _untidied(level: str, why: Issue, gc: str | None) -> None:
+    """Say in the terminal that the trash of a level stayed as it was, or its old zips."""
+    from toft.console.tidy import ZIPS
+
     of = f" of {level}" if level else ""
+    if gc == ZIPS:
+        print(
+            f"warning: zips of kits{of} whose seven days are over were not deleted "
+            f"({why.code}: {why.message}). The next toft toolkit zip deletes them.",
+            file=sys.stderr,
+            flush=True,
+        )
+        return
     again = f"toft --tenant {level} docs gc" if level else "toft docs gc, in each tenant"
     print(
         f"warning: documents{of} whose 30 days in the trash are over were not deleted "
