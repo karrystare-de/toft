@@ -5,7 +5,7 @@ Pinned and Recent, with `pin` on every page that has a title.
 
 **Blocked by:** 152 The mockups of January approved, 155 Pages seen and pinned
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The menus and the Global dashboard", "Pinned and recent" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
