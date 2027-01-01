@@ -13,21 +13,24 @@ from .test_every_command import PLANS, ROOT, documents, texts
 
 # avoided in one sense of theirs, and right in another one
 EVERYDAY = """
-archive, asset, attachment, backlog, behind, bus, call, check, client, clip, clone, connection,
-console, container, core, daily log, database, dictionary, directory, disk, dismissed, draft, DSN,
-dump, edge, env, environment, event, execution, export, extension, extra, extract, file path,
-filesystem, flow, folder, form, helper, home, host, import, index, install, instance, issue, item,
-job, kernel, keywords, layout, library, login, macro, missed, node, note, object, old level, org,
-output, overview, package, page, parameter, path, phase, placeholder, profile, project, publish,
-queue, reference, registry, reminder, repeat, replay, repo, resolved, resource, retry, rollback,
-router, sandbox, saved query, scheduler, script, selection, share, shortcut, snapshot, stage,
-status, subset, sync, task, template, test, ticket, tool, trace, unsaved changes, upload, utility,
-validation, venv, view, weekly review, workflow, workspace, worksheet
+archive, asset, attachment, backlog, backup, behind, bundle, bus, call, chart, check, client, clip,
+clone, code, connection, console, container, core, daily log, database, device, dictionary,
+directory, disk, dismissed, downloads, draft, drawing, DSN, dump, edge, env, environment, event,
+execution, export, extension, extra, extract, file path, filesystem, flow, folder, form, helper,
+history, home, host, image, import, inbox, index, install, instance, issue, item, job, kernel,
+keywords, launcher, layout, library, login, macro, missed, node, note, object, old level, org,
+output, overview, package, page, parameter, password, path, phase, placeholder, profile, project,
+promote, publish, queue, reference, registry, reminder, remove, repeat, replay, repo, resolved,
+resource, restore, retry, rollback, router, sandbox, saved query, scheduler, scratch, script,
+search, selection, share, shortcut, snapshot, stage, status, subset, sync, task, template, test,
+ticket, token, tool, trace, unsaved changes, upload, utility, validation, venv, view, weekly review,
+workflow, worksheet, workspace
 """
 DUE = "`toft work list --due overdue`: a value of a filter, which `late` is another one of"
 # (file, word) -> why it is right there
 RIGHT = {
     ("src/toft/capture/drawn.py", "UI"): "the name of a font",
+    ("src/toft/console/address.py", "bookmarks"): "the browser's own",
     ("src/toft/core/redact.py", "todo"): "a word somebody puts where a secret should stand",
     ("src/toft/runtimes/ensure.py", "todo"): "a name in the code",
     ("src/toft/tenants/addresses.py", "portal"): "the first word of a host's name",
