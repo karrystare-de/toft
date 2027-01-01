@@ -2064,7 +2064,8 @@ after it.
     `oracle/performance`), classification, status (`active|archived|superseded`),
     superseded_by, archived_because (`chosen`, or `gone` when its module's thing went: doctor
     makes only those active again), stage (below; empty for types without one), unsorted (set
-    while the item waits in the inbox), created_at, updated_at;
+    while the item waits in the inbox), created_at, updated_at, last_change (the id of the change
+    that was last, as two can be of one millisecond; empty until the first) *(ticket 191)*;
   - **Names** are kept in NFC, as scope names are, and are unique per type among active
     artifacts by their `casefold()`: `Report` and `report` are one name, and so are NFC and
     NFD `café` *(call)*. A module can let the artifacts of a type share names
@@ -2165,7 +2166,7 @@ after it.
     *(ticket 64)*.
   - **Many at once *(ticket 138)*.** One call, one transaction, one run and one undo for up to 200
     artifacts of any type, each with `dry_run`. Two rules, as for tasks: those named by hand change all or
-    none; those picked from a list come with how they were seen (`seen`, each id with its `updated_at`),
+    none; those picked from a list come with how they were seen (`seen`, each id with its `mark`),
     and one that changed since is left and told while the rest goes through. The undo is all or
     nothing: one that a later change went over refuses it, and is named. One that was removed for good
     since is passed over and counted (`gone`), as nothing can bring that one back. A document's kind is
@@ -2180,7 +2181,12 @@ after it.
     a secret typed by mistake, so the catalog overwrites what it drops. The first change to the
     level's artifacts after the hour drops it, never a read, as a read writes nothing *(call,
     2026-12-25)*. `artifacts.undo` puts it back in one transaction, and is `CHANGED_SINCE` once
-    a later change set the same thing: it takes back one change, never two. Tasks, initiatives and
+    a later change set the same thing: it takes back one change, never two. Which change was last is
+    told by its **mark**, `updated_at` and `last_change` together: the time alone is the same for
+    two changes in one step of the clock, 16 ms on Windows. `ArtifactCatalog.change` gives each
+    change its mark and nothing else does, every undo compares marks, and a time that is shown stays
+    the true one. What an older toft kept has the time alone, which is the mark of an artifact that
+    it changed last *(call, ticket 191)*. Tasks, initiatives and
     entries keep theirs in their module's catalog by the same rules, with one class of the core
     (`toft.core.undo_store`), as each is written in two catalogs *(2026-12-27)*.
 - **Types registered by modules:**

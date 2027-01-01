@@ -122,7 +122,7 @@ const HEADS: [string, string][] = [['name', 'Name']]
 /** Why one can't be ticked. */
 const fixed = (line: Line): string | null =>
   (line.level === 'personal' && inTenant.value ? `Personal’s is read-only in ${name.value}` : notActive(props.level))
-const asRow = ({ id, type, name: called, kind, status, stage, tags: all, updated_at: at }: Line): Row => ({ id, type, name: called, kind, status, stage, tags: tagsOf(all), at })
+const asRow = ({ id, type, name: called, kind, status, stage, tags: all, mark }: Line): Row => ({ id, type, name: called, kind, status, stage, tags: tagsOf(all), mark })
 const tickable = computed(() => rows.value.filter((line) => !fixed(line)).map(asRow))
 const ticks = useTicks(() => tickable.value, () => JSON.stringify({ ...questionOf(filters.value), sort: null }))
 const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, string] => [column, COLUMNS[column] ?? column])])
