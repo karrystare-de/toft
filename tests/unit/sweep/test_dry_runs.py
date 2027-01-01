@@ -77,6 +77,7 @@ OWN = re.compile(
 # what a dry run says otherwise than the call, by why
 OTHERWISE = {
     "backup.create.bytes": "about how large it will be",
+    "backup.create.size": "the same, as people read it",
     "pipeline.run.samples": "the first rows of each step, which are kept of no real run",
     "runs.gc.before": "90 days before now",
     "runs.gc.size_was": "the dry run is in the history too, which may be a page larger by then",
@@ -134,6 +135,6 @@ def test_each_that_changes_nothing_is_of_the_first_tier():
 
 
 def test_each_reason_is_of_a_field_there_is():
-    named = ("bytes", "samples", "packages", "edit", "before", "size_was")
+    named = ("bytes", "size", "samples", "packages", "edit", "before", "size_was")
     fields = {f"{o.name}.{f}" for o in DRY for f in named}
     assert OTHERWISE.keys() <= fields
