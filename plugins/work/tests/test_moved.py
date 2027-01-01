@@ -8,8 +8,9 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from toft.core import ages
 from toft.core.ages import stamp
-from toft.core.ids import new_id
+from toft.core.ids import made_at, new_id
 
 from .conftest import (
     OSLO,
@@ -53,7 +54,7 @@ def moved(s, ref: str) -> str:
 def a_run(operation: str, *changed: str, status: str = "success", at: str | None = None,
           status_: str | None = None, **report) -> str:  # fmt: skip
     """A run of another module's, as run history keeps it."""
-    id_, at = new_id(), at or stamp(datetime.now(OSLO))
+    id_, at = new_id(), at or stamp(ages.now())
     said = json.dumps({"report": {"changed": 1, "status": status_, **report}})
     rows(
         "INSERT INTO runs (id, operation, module, safety_tier, level, status, started_at, "
@@ -130,7 +131,7 @@ def test_a_subtask_s_work_moves_the_initiative_of_its_task(s, billing):
 
 def test_a_quiet_initiative_is_quiet_no_more_when_a_subtask_is_done(s, billing, clock):
     sub = new(s, "Part", parent=new(s, "Backfill", initiative=billing))
-    clock.at = datetime.now(OSLO) + timedelta(days=7)  # its runs so far are of the real clock
+    clock.move(days=7)
     assert initiatives(s)[0]["quiet"]
     a_run("work.set_status", sub, at=stamp(clock.at), status_="done")
     (line,) = initiatives(s)
@@ -400,4 +401,4 @@ def test_one_that_history_and_links_say_nothing_of_moved_when_it_was_made(s):
     page = initiative(s, billing)
     (line,) = page["moves"]
     assert (line["what"], line["run_id"]) == ("Made", None)
-    assert line["at"][:19] == page["created_at"][:19]
+    assert line["at"] == stamp(made_at(billing))  # which is on the computer's clock

@@ -236,14 +236,14 @@ def test_a_finish_that_was_refused_is_no_failure_of_the_week(s):
 
 
 @pytest.mark.parametrize("fails", [False, True])
-def test_a_review_says_that_runs_of_its_week_were_deleted(s, clock, monkeypatch, fails):
+def test_a_review_says_that_runs_of_its_week_were_deleted(s, clock, fails):
     held_since(s, "2026-12-14T09:00:00.000+00:00")
     for day in ("2026-12-15T10:00", "2026-12-15T11:00", *(["2026-12-20T20:00"] if fails else [])):
         at(clock, day)
         ran(s, clock)
     at(clock, "2026-12-21T09:00")
     ran(s, clock)
-    clean_up(s, clock, monkeypatch, "2d")
+    clean_up(s, "2d")
     text = show(s, finish(s, "last", notes="x")["id"])["text"]
     told = text.partition("## Failed\n")[2].partition("\n## ")[0]
     assert "toft runs gc" in told and "No run failed" not in told

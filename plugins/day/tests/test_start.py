@@ -104,7 +104,7 @@ def went_through(s: Any, monkeypatch: Any, *names: str) -> None:
         ok(s.dispatch("vault.test", name=name))
 
 
-def test_a_profile_lacks_nothing_once_a_test_went_through(s, monkeypatch):
+def test_a_profile_lacks_nothing_once_a_test_went_through(s, monkeypatch, clock):
     for name in ("bank", "crm", "erp"):
         add_profile(s, name, "sqlite", settings={"path": "files:x.db"})
     went_through(s, monkeypatch, "bank", "crm")
@@ -114,6 +114,7 @@ def test_a_profile_lacks_nothing_once_a_test_went_through(s, monkeypatch):
     went_through(s, monkeypatch, "erp")
     said = line(s, "profile")
     assert (said["names"], said["lacks"]) == (["bank (sqlite)", "crm (sqlite)"], None)
+    clock.later(seconds=1)
     ok(s.dispatch("vault.edit", name="erp", settings={"path": "files:y.db"}))
     assert line(s, "profile")["lacks"] == "erp (changed since its last test)"
 
@@ -127,7 +128,7 @@ def test_a_history_that_can_t_be_read_is_not_said_to_have_no_test(s, breaks, mon
     assert said["lacks"] == "erp (whether a test went through can't be read)"
 
 
-def test_a_profile_whose_secret_is_gone_or_whose_test_failed_says_so():
+def test_a_profile_whose_secret_is_gone_or_whose_test_failed_says_so(clock):
     secrets = MemorySecrets()
     config = VaultConfig(secret_store=secrets)
     with inline_session(modules=MODULES, vault=config) as s:
@@ -135,6 +136,7 @@ def test_a_profile_whose_secret_is_gone_or_whose_test_failed_says_so():
         add_profile(s, "erp", "sftp", secret="not a real one", settings=at)
         assert s.dispatch("vault.test", name="erp").status is Status.FAILED
         assert line(s, "profile")["names"] == ["erp (sftp, its last test failed)"]
+        clock.later(seconds=1)
         ok(s.dispatch("vault.edit", name="erp", settings={"user": "bo"}))
         changed = "erp (sftp, changed since its last test)"  # that test was of the one before
         assert line(s, "profile")["names"] == [changed]
