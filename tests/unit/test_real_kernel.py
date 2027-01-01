@@ -15,6 +15,7 @@ import pytest
 from jupyter_client.connect import LocalPortCache
 from jupyter_client.manager import KernelManager
 
+from toft import testing
 from toft.testing import KERNEL_S, _PortTaken, start_kernel
 
 
@@ -79,6 +80,19 @@ def test_a_kernel_whose_port_was_taken_is_started_again(picked, which, starts, t
         client.stop_channels()
         manager.shutdown_kernel(now=True)
     assert "2\n" in said and len(ports) == 5 * (starts + 1)
+
+
+def test_one_without_a_heartbeat_is_started_again_though_it_never_says_why(
+    picked, tmp_path, monkeypatch
+):
+    """A kernel takes its stderr over for its cells as it starts. On a slow computer the thread of
+    its heartbeat ends after that, and says so to them."""
+    ports = picked(3, 1)
+    monkeypatch.setattr(testing, "_hear", lambda stream, said: stream.read())
+    manager, client = start_kernel(cwd=str(tmp_path))
+    client.stop_channels()
+    manager.shutdown_kernel(now=True)
+    assert len(ports) == 10
 
 
 def test_a_kernel_that_loses_a_port_three_times_is_given_up(picked, tmp_path, monkeypatch):
