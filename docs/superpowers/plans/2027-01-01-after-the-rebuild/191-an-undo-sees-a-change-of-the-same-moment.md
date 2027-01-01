@@ -5,7 +5,7 @@ about 16 ms: a change in the same step as the one that is undone would be taken 
 
 **Blocked by:** 144 One clock
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The inside", 1 (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
