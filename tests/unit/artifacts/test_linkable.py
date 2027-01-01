@@ -58,7 +58,7 @@ def test_what_begins_so_comes_first_and_the_name_itself_before_all(s):
 
 def test_what_was_opened_last_comes_first_and_without_a_word_the_newest_after_it(s):
     old, *_ = [reg(s, f"Orders {n}") for n in range(4)]
-    ok(s.dispatch("artifacts.visit", id=old))
+    ok(s.dispatch("artifacts.visit", page=f"artifacts/{old}"))
     assert links(s, "orders")[0] == "Orders 0"
     assert links(s) == ["Orders 0", "Orders 3", "Orders 2", "Orders 1"]
     assert links(s, limit=2) == ["Orders 0", "Orders 3"]

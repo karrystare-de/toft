@@ -572,7 +572,7 @@ describe('beside it', () => {
     expect(others).toContain('load <b>2.ipynb')
     expect(others).toContain('3 more')
     expect(page.link('All sessions and jobs').getAttribute('href')).toBe('/l/acme/sessions')
-    expect(page.asked.filter(({ method }) => method === 'POST')).toEqual([]) // it recorded nothing
+    expect(page.asked.filter(({ method }) => method === 'POST').map(({ path }) => path)).toEqual(['/api/levels/acme/pages/visit']) // that it was open, which is no run
   })
   it('one that runs is cancelled once that is confirmed', async () => {
     const page = await go('/l/acme/notebooks', levels({ on: ['acme'], jobs, more: { [`POST ${at()}/runs/${RUN.run_id}/cancel`]: { run_id: RUN.run_id, operation: RUN.operation, status: 'cancelled' } } }))

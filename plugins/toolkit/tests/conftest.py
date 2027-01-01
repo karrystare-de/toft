@@ -7,11 +7,14 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+from toft_kit import downloads
 
+from toft.dispatch import outside_programs
 from toft.session import Session
-from toft.testing import TenantCli, inline_session, tenant_cli
+from toft.testing import FakePrograms, TenantCli, inline_session, tenant_cli
 
 from .toolkit_helpers import ok, with_kits
+from .zip_helpers import SYSTEMS, Releases, demo_kit, uv_makes
 
 
 @pytest.fixture
@@ -43,3 +46,33 @@ def start(kits) -> Iterator[Callable[[], Session]]:
 def cli(monkeypatch, capsys) -> TenantCli:
     """`toft ...` in a new tenant, its jobs run inline: (exit code, stdout, stderr)."""
     return tenant_cli(capsys, monkeypatch)
+
+
+# -- a kit as a zip (`zip_helpers`) ----------------------------------------------------------------
+
+
+@pytest.fixture
+def demo(kits) -> Path:
+    return demo_kit(kits)
+
+
+@pytest.fixture
+def releases(monkeypatch) -> Iterator[Releases]:
+    up = Releases()
+    monkeypatch.setattr(downloads, "UV_RELEASES", up.url)
+    monkeypatch.setattr(downloads, "find_program", lambda name: f"/usr/bin/{name}")
+    for system in SYSTEMS:
+        monkeypatch.setitem(downloads.UV_SHA256, system, up.sums[system])
+        monkeypatch.setitem(downloads.UV_BYTES, system, len(up.archives[system]))
+    yield up
+    up.close()
+
+
+@pytest.fixture
+def uv(releases) -> Iterator[FakePrograms]:
+    """This computer's uv, which makes up what it gets; toft's own download runs as it is."""
+    fake = FakePrograms(outside_programs.current())
+    fake.runs = uv_makes
+    real = outside_programs.use(fake)
+    yield fake
+    outside_programs.use(real)

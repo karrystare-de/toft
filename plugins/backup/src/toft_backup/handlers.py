@@ -35,9 +35,9 @@ class Create(BackupHandler):
     The passphrase encrypts them, and toft keeps it nowhere. Whoever can read the backup's folder
     can read the rest: the files, each query's SQL, and the hosts and users of the profiles.
     Its settings (the promote word list) are in it too. What toft or a project's own tools make
-    again is skipped: runtimes (but for their runtime.toml), the package store, temp scopes,
-    .venv, node_modules and __pycache__. So are the folders, files and lake tables in the trash; a
-    document in the trash is in the backup, with its text."""
+    again is skipped: runtimes (but for their runtime.toml), the package store, temp scopes, the
+    toolkit's zips and cache, .venv, node_modules and __pycache__. So are the folders, files and
+    lake tables in the trash; a document in the trash is in the backup, with its text."""
 
     name = "backup.create"
     params_cls = CreateParams
@@ -47,7 +47,7 @@ class Create(BackupHandler):
     def on_handle(self, request: Request[CreateParams]) -> Outcome:
         p = request.params
         level, scopes = self.level(), self.scopes()
-        skips = skips_of(scopes)
+        skips = skips_of(scopes, self.context.dispatcher.modules())
         measured = level.measure(skips, opened=p.dry_run)
         report = {
             "level": level.name,

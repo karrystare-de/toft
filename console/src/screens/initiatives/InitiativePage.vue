@@ -25,7 +25,6 @@ import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import TagsRow from '../artifacts/TagsRow.vue'
 import PinButton from '../artifacts/PinButton.vue'
-import { useVisit } from '../artifacts/visit'
 import CallBox from '../search/CallBox.vue'
 import { type Added, isClosed, isPersonals, saidOfAdded, saidOfStatus as saidOfTasks, type StatusSet as TasksSet, type Typed } from '../tasks/tasks'
 import {
@@ -54,7 +53,6 @@ const gone = computed(() => (GONE.includes(failure.value?.code ?? '') ? failure.
 const one = computed(() => (gone.value ? null : found.value))
 const title = computed(() => (one.value ? nameOf(one.value) : ''))
 useTitle(() => title.value || undefined)
-const visit = useVisit(props.level, () => one.value?.id)
 
 const personal = computed(() => !!one.value && isPersonals(one.value))
 const bare = computed(() => one.value?.id.replace(/^personal:/, '') ?? '')
@@ -146,7 +144,7 @@ const facts = computed(() => {
           <p class="the-goal">{{ visible(one.goal) }}</p>
         </div>
         <KeyButton ref="editButton" act="edit" :unavailable="fixed" @press="editing = true">Edit…</KeyButton>
-        <PinButton :level="level" :of="{ id: one.id, name: title }" :visit="visit" />
+        <PinButton :level="level" :of="{ id: one.id, name: title }" />
         <KeyButton act="copyLink" @press="copyLink">Copy link</KeyButton>
         <KeyButton v-if="!one.archived" ref="awayButton" act="remove" :unavailable="stopped ?? making" @press="archive">Archive</KeyButton>
       </div>

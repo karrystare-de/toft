@@ -15,7 +15,7 @@ const AT = `${LEVEL}/artifacts/${artifact.id}`
 const RUN = REAL.changed.runs_made?.[0]?.run_id ?? ''
 const ANSWERS: Answers = {
   [`${LEVEL}/artifacts`]: REAL.artifacts, [`${LEVEL}/artifacts/counts`]: REAL.artifact_counts, [`${LEVEL}/artifacts/words`]: REAL.words,
-  [`${LEVEL}/views`]: REAL.views, [AT]: artifactOf('linked'), [`${AT}/runs`]: REAL.touched, [`POST ${AT}/visit`]: {},
+  [`${LEVEL}/views`]: REAL.views, [AT]: artifactOf('linked'), [`${AT}/runs`]: REAL.touched,
   [`POST ${AT}/status`]: REAL.changed, [`POST ${LEVEL}/changes/${RUN}/undo`]: {},
 }
 type Page = Awaited<ReturnType<typeof open>>

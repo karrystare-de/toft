@@ -54,7 +54,6 @@ function served(more: Answers = {}): Answers {
       [`${AT}/${id}/versions`]: DOCS.versions,
       [`${AT}/${id}/diff`]: DOCS.diff,
       [`POST ${AT}/${id}/follow`]: { names: { ...DOCS.followed.names, id: ONE, heading: null }, warnings: [] },
-      [`POST /api/levels/acme/artifacts/${id}/visit`]: {},
       [`/api/levels/acme/artifacts/${id}`]: { ...artifactOf('linked'), artifact: { ...artifactOf('linked').artifact, id, type: 'document' } },
     })
   }

@@ -8,7 +8,7 @@ moves with you from job to job, is in the level **personal**. You work in a note
 or in the **console**, toft's web app: all three run the same operations, and toft records each run,
 so you can look up later what ran and run it again.
 
-toft has no account. All of it runs on your computer, and keeps files and SQLite databases there.
+toft has no account and needs [no administrator rights](docs/without-administrator-rights.md). All of it runs on your computer, and keeps files and SQLite databases there.
 
 ## Install
 

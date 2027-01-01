@@ -52,7 +52,6 @@ function served(text: string, more: Answers = {}, plan: (file: Offered) => Parti
     [`POST ${LEVEL}/documents/${ID}/draft`]: take,
     [`POST ${LEVEL}/documents/${ID}/save`]: take,
     [`POST ${LEVEL}/documents/${ID}/shown`]: ({ body }: Asked) => ({ shown: Object.fromEntries((body as { links: string[] }).links.map((link) => [link, SHOWN[link] ?? null])) }),
-    [`POST ${LEVEL}/artifacts/${ID}/visit`]: {},
     [`${LEVEL}/artifacts/${ID}`]: { ...artifactOf('linked'), artifact: { ...artifactOf('linked').artifact, id: ID, type: 'document' } },
     [`POST ${LEVEL}/library/plan`]: ({ body }: Asked) => ({ files: (body as { files: Offered[] }).files.map((file) => planned(file, plan(file))), most: 5 * 2 ** 30, asks_above: 2 ** 30 }),
     [`POST ${LEVEL}/library/send`]: ({ body }: Asked) => {

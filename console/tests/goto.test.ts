@@ -105,7 +105,7 @@ describe('a screen is found', () => {
 describe('Ctrl+K', () => {
   const hit = (name: string, more = {}) => ({ ...REAL.search.artifacts[0], id: `ID-${name}`, name, snippet: '', ...more })
   const ANSWERS: Answers = {
-    [`${LEVEL}/views`]: REAL.views, [`${LEVEL}/commands`]: { operations: REAL.operations }, [`${LEVEL}/search`]: { artifacts: [hit('queries of May'), hit('query', { type: 'scope' })], more: false },
+    [`${LEVEL}/views`]: REAL.views, [`${LEVEL}/pages`]: REAL.pages, [`${LEVEL}/commands`]: { operations: REAL.operations }, [`${LEVEL}/search`]: { artifacts: [hit('queries of May'), hit('query', { type: 'scope' })], more: false },
   }
   const groups = (page: ShownPage) => page.all('.palette-group').map((one) => one.textContent)
   async function look(page: ShownPage, text: string, ms = 100): Promise<void> {

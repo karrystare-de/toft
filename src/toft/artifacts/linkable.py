@@ -126,8 +126,8 @@ def offered(levels: Levels, typed: Typed, type_: str | None, limit: int) -> list
     tenant, of personal's."""
     if typed.type not in (None, type_):  # a file is shown, and another type is typed
         return []
-    views = levels.own.views("recent") if levels.own is not None else []
-    opened = {str(one.artifact): place for place, one in enumerate(views)}
+    recent = levels.own.pages("recent") if levels.own is not None else []
+    opened = {one.artifact: place for place, one in enumerate(recent) if one.artifact is not None}
     found: list[tuple[tuple[int, int, bool, bool], Found]] = []
     for at in levels.readable("personal" if typed.personal else None):
         for one in near(at, typed.words, Filter(type=type_), opened, limit):

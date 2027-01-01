@@ -1,0 +1,324 @@
+"""`toolkit.zip` while something else goes on: another call for the same zip, Cancel, Ctrl-C, a
+process that is killed, and somebody who looks how far it is."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import zipfile
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
+from typing import Any
+
+import pytest
+
+from toft.contracts import ExecutionResult, Status
+from toft.core.locks import LockFolder, unlock, wait_for
+from toft.core.tenant import toft_home
+from toft.dispatch import programs
+from toft.session import Session
+from toft.testing import FakeRun, clock_at, inline_session
+from toft_toolkit import cache, kept_zips
+
+from .toolkit_helpers import error, folder, make_kit, ok, temp_scopes, with_kits
+from .zip_helpers import LAST_S, MONDAY, kept, on_its_way, uv_makes
+
+WAITS = "import time; print('up', flush=True); time.sleep(600)"
+
+
+@pytest.fixture
+def s(kits, demo, uv, start) -> Session:
+    make_kit(kits, "other", "print('other')\n", where="tools")
+    return start()
+
+
+type Came = list[ExecutionResult | str]
+
+
+@pytest.fixture
+def another(kits) -> Callable[..., AbstractContextManager[Came]]:
+    """`toolkit.zip` in a session and a thread of its own; what came of it, once the block is
+    over."""
+
+    @contextmanager
+    def begin(operation: str = "toolkit.zip", **call: Any) -> Iterator[Came]:
+        came: Came = []
+        session = inline_session(specs=with_kits(kits))
+
+        def run() -> None:
+            try:
+                came.append(session.dispatch(operation, **call))
+            except KeyboardInterrupt:
+                came.append("stopped")
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        try:
+            yield came
+        finally:
+            thread.join(LAST_S)
+            session.close()
+        assert not thread.is_alive()
+
+    return begin
+
+
+def until(look: Any) -> Any:
+    """What `look` gives once it gives something."""
+    found = wait_for(lambda: look() or None, wait_s=LAST_S, every_s=0.02)
+    assert found is not None
+    return found
+
+
+def making(s: Session) -> dict[str, Any] | None:
+    return ok(s.dispatch("toolkit.zips")).report.get("making")
+
+
+def run_of(s: Session) -> str:
+    """The run of the `toolkit.zip` that goes on."""
+    runs = ok(s.dispatch("runs.list", operation="toolkit.zip")).report["runs"]
+    return next(r["run_id"] for r in runs if r["status"] == "running")
+
+
+def test_it_says_what_comes_and_how_much_of_it_is_here(s, another, releases):
+    releases.holds = True
+    with another(name="demo", size="package", system="windows"):
+        assert releases.half.wait(LAST_S)
+        half = len(releases.archives["windows"]) // 2
+        seen = until(lambda: (m := making(s)) and m["parts"][0]["got"] and m)
+        assert {k: seen[k] for k in ("kit", "size", "system", "step")} == {
+            "kit": "demo", "size": "package", "system": "windows", "step": "downloading",
+        }  # fmt: skip
+        uv, *rest = seen["parts"]
+        assert 0 < uv.pop("got") <= half
+        size = len(releases.archives["windows"])
+        assert uv == {"part": "uv", "system": "windows", "bytes": size, "state": "coming"}
+        assert [(p["part"], p["state"], p["got"]) for p in rest] == [
+            ("python", "waits", 0), ("wheels", "waits", 0),
+        ]  # fmt: skip
+        assert ok(s.dispatch("toolkit.zips", kit="other")).report.get("making") is None
+        releases.go.set()
+    assert making(s) is None
+
+
+def test_two_calls_for_one_zip_make_it_once(s, another, releases, capsys):
+    releases.holds = True
+    with another(name="demo", system="windows") as first:
+        assert releases.half.wait(LAST_S)
+        with another(name="demo", system="windows") as second:
+            until(lambda: "another call builds a zip" in capsys.readouterr().err)
+            busy = error(s.dispatch("toolkit.cache", clean="all"), "CACHE_BUSY")
+            assert "being built" in busy.message
+            releases.go.set()
+    reports = [ok(done).report for done in (*first, *second)]
+    assert sorted(r["already"] for r in reports) == [False, True]
+    assert len({r["id"] for r in reports}) == 1
+    assert releases.asked == ["windows"] and len(kept(s)) == 3 and temp_scopes(s) == []
+
+
+def test_a_bundle_waits_for_it_as_both_use_the_cache(s, another, releases, capsys):
+    releases.holds = True
+    bundle = {"names": ["demo"], "mode": "box", "target": "windows", "to_scope": "raw"}
+    with another(name="demo", system="windows"):
+        assert releases.half.wait(LAST_S)
+        with another("toolkit.bundle", **bundle) as came:
+            until(lambda: "another call builds a zip" in capsys.readouterr().err)
+            releases.go.set()
+    assert ok(came[0]).report["count"] == 1 and releases.asked == ["windows"]
+
+
+def test_who_waits_too_long_is_told_what_to_do(s, another, releases, monkeypatch):
+    monkeypatch.setattr(cache, "WAIT_S", 0.1)
+    monkeypatch.setattr(kept_zips, "WAIT_S", 0.1)
+    releases.holds = True
+    with another(name="demo", system="windows"):
+        assert releases.half.wait(LAST_S)
+        busy = error(s.dispatch("toolkit.zip", name="demo", system="linux"), "CACHE_BUSY")
+        assert "Ctrl-C in its terminal" in busy.hint and "toft runs" not in busy.hint
+        releases.go.set()
+    made = ok(s.dispatch("toolkit.zip", name="demo", size="slim")).report
+    moving = LockFolder.of(s.context, "toolkit", "zips").take("kept")  # another call's
+    assert moving is not None
+    error(s.dispatch("toolkit.zip_delete", zip=made["id"]), "ZIP_IN_USE")
+    unlock(moving)
+    ok(s.dispatch("toolkit.zip_delete", zip=made["id"]))
+
+
+def test_slim_waits_for_nobody(s, another, releases):
+    releases.holds = True
+    with another(name="demo", system="windows"):
+        assert releases.half.wait(LAST_S)
+        assert ok(s.dispatch("toolkit.zip", name="demo", size="slim")).report["already"] is False
+        assert ok(s.dispatch("toolkit.gc", dry_run=True)).report["halves"] is False  # it goes on
+        releases.go.set()
+
+
+def test_cancel_ends_a_download_that_hangs_and_leaves_nothing_half(s, another, releases):
+    releases.holds = True
+    with another(name="demo", system="windows") as came:
+        assert releases.half.wait(LAST_S)
+        ok(s.dispatch("runs.cancel", run_id=run_of(s)))
+    assert came == ["stopped"]
+    shown = ok(s.dispatch("runs.list", operation="toolkit.zip")).report["runs"]
+    assert [r["status"] for r in shown] == ["cancelled"]
+    assert kept(s) == [] and temp_scopes(s) == [] and on_its_way(s) == [] and making(s) is None
+
+
+def test_after_a_stop_only_what_is_missing_is_downloaded(s, another, uv, releases):
+    begun = threading.Event()
+
+    def holds(run: FakeRun) -> int | list[str]:
+        if "compile" not in run.argv:
+            return uv_makes(run)
+        begun.set()
+        return [sys.executable, "-c", WAITS]  # a real program, which ends with the call
+
+    uv.runs = holds
+    with another(name="demo", size="package", system="windows") as came:
+        assert begun.wait(LAST_S)
+        ok(s.dispatch("runs.cancel", run_id=run_of(s)))
+    assert came == ["stopped"] and kept(s) == [] and on_its_way(s) == []
+    uv.runs = uv_makes
+    row = next(
+        r for r in ok(s.dispatch("toolkit.zip_sizes", name="demo")).report["sizes"]
+        if (r["size"], r["system"]) == ("package", "windows")
+    )  # fmt: skip
+    assert [p["there"] for p in row["parts"]] == [True, True, False]  # uv, Python, the packages
+    ran: list[list[str]] = []
+    uv.runs = lambda run: ran.append(run.argv) or uv_makes(run)
+    ok(s.dispatch("toolkit.zip", name="demo", size="package", system="windows"))
+    assert releases.asked == ["windows"] and not any("--install-dir" in argv for argv in ran)
+
+
+def test_cancel_as_it_is_packed_stops_at_the_next_file(s, releases, monkeypatch):
+    """No program runs then that it could end."""
+    packed: list[str] = []
+    real = zipfile.ZipFile.writestr
+
+    def writestr(self: zipfile.ZipFile, info: zipfile.ZipInfo, data: bytes) -> None:
+        packed.append(info.filename)
+        real(self, info, data)
+        if info.filename.endswith("python.exe"):
+            assert programs.cancel(run_of(s)) is not None
+
+    monkeypatch.setattr(zipfile.ZipFile, "writestr", writestr)
+    with pytest.raises(KeyboardInterrupt):
+        s.dispatch("toolkit.zip", name="demo", size="package", system="windows")
+    assert packed[-1].endswith("python.exe") and kept(s) == [] and temp_scopes(s) == []
+
+
+def test_ctrl_c_ends_it_and_leaves_nothing_half(s, uv):
+    def pressed(run: FakeRun) -> int | list[str]:
+        raise KeyboardInterrupt
+
+    uv.runs = pressed
+    with pytest.raises(KeyboardInterrupt):
+        s.dispatch("toolkit.zip", name="demo", system="windows")
+    assert kept(s) == [] and temp_scopes(s) == [] and making(s) is None
+
+
+def test_a_call_that_waits_for_another_can_be_cancelled(s, another, releases, capsys):
+    releases.holds = True
+    with another(name="demo", system="windows") as first:
+        assert releases.half.wait(LAST_S)
+        before = run_of(s)
+        with another(name="demo", system="windows") as second:
+            until(lambda: "another call builds a zip" in capsys.readouterr().err)
+            assert (mine := run_of(s)) != before
+            ok(s.dispatch("runs.cancel", run_id=mine))
+        assert second == ["stopped"]
+        releases.go.set()
+    assert ok(first[0]).report["already"] is False
+
+
+# -- in processes of their own -----------------------------------------------------------------
+
+APART = """
+import json, sys
+from pathlib import Path
+
+from toft.modules import MODULES
+from toft.testing import inline_session
+from toft_kit import downloads
+from toft_toolkit.module import module_of
+
+given = json.loads(sys.argv[1])
+downloads.UV_RELEASES = given["url"]
+downloads.UV_SHA256.update(given["sums"])
+others = [m for m in MODULES if m.name != "toolkit"]
+with inline_session(specs=(*others, module_of(Path(given["root"])))) as s:
+    done = s.dispatch("toolkit.zip", name="demo", **given["call"])
+    print(json.dumps({"errors": [str(e) for e in done.errors], **done.report}))
+"""
+
+
+@pytest.fixture
+def apart(kits, releases) -> Iterator[Any]:
+    """Start `toolkit.zip` in a process of its own; one that still runs at the end is killed."""
+    procs: list[subprocess.Popen[str]] = []
+
+    def begin(**call: Any) -> subprocess.Popen[str]:
+        given = {"url": releases.url, "sums": releases.sums, "root": str(kits), "call": call}
+        proc = subprocess.Popen(
+            [sys.executable, "-c", APART, json.dumps(given)],
+            env={**os.environ, "TOFT_HOME": str(toft_home())},
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+        )  # fmt: skip
+        procs.append(proc)
+        return proc
+
+    yield begin
+    for proc in procs:
+        if proc.poll() is None:
+            proc.kill()
+        proc.communicate(timeout=LAST_S)
+
+
+@pytest.mark.parametrize("size", ["slim", "box"])
+def test_two_processes_that_make_one_zip_get_the_same_one(s, apart, releases, size):
+    procs = [apart(size=size, system="windows") for _ in range(3)]
+    said = [proc.communicate(timeout=LAST_S) for proc in procs]
+    reports = [json.loads(out.splitlines()[-1]) for out, _ in said]
+    assert [r["errors"] for r in reports] == [[], [], []], said
+    assert len({(r["id"], r["sha256"]) for r in reports}) == 1
+    assert sorted(r["already"] for r in reports) == [False, True, True]
+    assert len(kept(s)) == 3 and len(releases.asked) == (0 if size == "slim" else 1)
+
+
+def test_what_a_killed_process_left_goes_at_the_next_cleaning(s, apart, releases):
+    releases.holds = True
+    proc = apart(system="windows")
+    assert releases.half.wait(LAST_S)
+    until(lambda: making(s))
+    proc.kill()
+    proc.communicate(timeout=LAST_S)
+    releases.holds = False
+    releases.go.set()
+    until(lambda: making(s) is None)  # its word is still there, and counts no more
+    assert ok(s.dispatch("toolkit.zips")).report["zips"] == []
+    assert ok(s.dispatch("toolkit.gc", dry_run=True)).report["halves"] is True
+    assert ok(s.dispatch("toolkit.gc")).report["deleted"] == 0
+    assert on_its_way(s) == [] and kept(s) == []
+    assert ok(s.dispatch("toolkit.gc", dry_run=True)).report["halves"] is False
+    made = ok(s.dispatch("toolkit.zip", name="demo", system="windows"))
+    assert made.status is Status.SUCCESS and made.report["already"] is False
+
+
+def test_one_that_a_killed_process_left_is_in_nobodys_way(s, apart, releases):
+    """The next zip cleans up too."""
+    releases.holds = True
+    proc = apart(system="windows")
+    assert releases.half.wait(LAST_S)
+    until(lambda: on_its_way(s))
+    proc.kill()
+    proc.communicate(timeout=LAST_S)
+    left = {p.name for p in on_its_way(s)}
+    releases.holds = False
+    releases.go.set()
+    with clock_at(MONDAY):
+        ok(s.dispatch("toolkit.zip", name="demo", system="linux"))
+    assert left and not left & {p.name for p in on_its_way(s)}
+    assert (folder(s, "toolkit") / "zips").is_dir() and len(kept(s)) == 3

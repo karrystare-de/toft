@@ -48,7 +48,7 @@ const openIs = (more: object): Answers => ({ ...A_WEEK, [`${LEVEL}/review/this/o
 const chores = ['Ask for leave', 'Ask for keys'].map((title, at) => ({ ...grant, title, id: `W${at}`, steps: [] }))
 const given = (type: string, more: object = {}): Answers => ({
   [`${LEVEL}/artifacts/${ID}`]: { ...linked, artifact: { ...linked.artifact, type, tags: ['one', 'two'] }, links }, [`${LEVEL}/artifacts/words`]: REAL.words,
-  [`POST ${LEVEL}/artifacts/${ID}/visit`]: {}, [`${LEVEL}/initiatives/of/${ID}`]: { id: ID, initiatives: its }, ...more,
+  [`${LEVEL}/initiatives/of/${ID}`]: { id: ID, initiatives: its }, ...more,
 })
 const failed = ['one', 'other'].map((about) => ({ ...REAL.today.whole.failures.failures?.runs[0], operation: 'query.run', about, run_id: about }))
 const theTasks = (body: object) => (body as { tasks: string[] }).tasks[0]
@@ -96,7 +96,7 @@ const LISTS: List[] = [
   {
     name: 'the texts that say a document’s title', at: `documents/${PAPER.id}`, answers: {
       [`${LEVEL}/documents/words`]: REAL.documents.words, [`${LEVEL}/documents/${PAPER.id}`]: PAPER, [`${LEVEL}/artifacts/${PAPER.id}`]: REAL.documents.linked,
-      [`POST ${LEVEL}/artifacts/${PAPER.id}/visit`]: {}, [`${LEVEL}/documents/${PAPER.id}/unlinked`]: { ...REAL.documents.unlinked, documents: ['Plan', 'Runbook'].map((title, at) => ({ ...saying, title, id: `U${at}`, places: saying?.places.slice(0, 1) })) },
+      [`${LEVEL}/documents/${PAPER.id}/unlinked`]: { ...REAL.documents.unlinked, documents: ['Plan', 'Runbook'].map((title, at) => ({ ...saying, title, id: `U${at}`, places: saying?.places.slice(0, 1) })) },
     },
     go: (page) => page.press('Alt+B'), says: ['Link it in Plan', 'Link it in Runbook'], sends: [`${LEVEL}/documents/U0/link_mention`, `${LEVEL}/documents/U1/link_mention`], told: REAL.documents.mentioned,
   },
@@ -106,7 +106,7 @@ const LISTS: List[] = [
   ].map(({ broken, says: [first = '', second = ''], sends: [one = '', other = ''], ...list }): List => ({
     ...list, says: [first, second], sends: [one, other], at: `documents/${PAPER.id}`, answers: {
       [`${LEVEL}/documents/words`]: REAL.documents.words, [`${LEVEL}/documents/${PAPER.id}`]: { ...PAPER, draft: false }, [`${LEVEL}/artifacts/${PAPER.id}`]: REAL.documents.linked,
-      [`POST ${LEVEL}/artifacts/${PAPER.id}/visit`]: {}, [`${LEVEL}/documents/${PAPER.id}/broken_links`]: { edit: PAPER.edit, places: broken, more: 0 },
+      [`${LEVEL}/documents/${PAPER.id}/broken_links`]: { edit: PAPER.edit, places: broken, more: 0 },
     },
     go: (page) => page.press('Alt+L'), told: REAL.documents.made,
   })),

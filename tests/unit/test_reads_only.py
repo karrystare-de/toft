@@ -56,7 +56,9 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.named": {"ids": ["{artifact}", "01MAENN4PR486KWMXGZ5NGHNR0"]},
     "artifacts.names": {},
     "artifacts.needs_runs": {},
+    "artifacts.pages": {},
     "artifacts.recent": {},
+    "artifacts.visits": {},
     "artifacts.related": {"id": "{artifact}", "depth": 2},
     "artifacts.saved": {"counted": True},
     "artifacts.screen": {"screen": "runs"},
@@ -77,7 +79,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "dataset.rule_query": {"table": "sales.orders", "place": 1, "checked_as": "{checked}"},
     "dataset.show": {"table": "sales.orders"},
     "dataset.tables": {},
-    "dataset.whereabouts": {"id": "{artifact}"},
+    "dataset.whereabouts": {"ids": ["{artifact}"]},
     "day.needs_runs": {},
     "db.needs_runs": {},
     "day.show": {"wide": True, "parts": [*day.PARTS, *day.NAMED]},
@@ -124,7 +126,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.undoable": {},
     "docs.unfinished": {"id": "{design}"},
     "docs.versions": {"doc": "{document}"},
-    "docs.whereabouts": {"id": "{document}"},
+    "docs.whereabouts": {"ids": ["{document}"]},
     "docs.written": {"first": "2026-12-01", "last": "2026-12-31"},
     "httpapi.connector_schema": {"platform": "http"},
     "inbox.list": {},
@@ -181,6 +183,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     },
     "runtimes.overview": {},
     "runtimes.show": "one there is, and none, in tests/unit/runtimes/test_overview.py",
+    "runtimes.whereabouts": {"names": ["default"]},
     "sessions.jobs": {"token": "{session}"},
     "sessions.list": {},
     "sessions.waiting_jobs": {},
@@ -203,7 +206,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "storage.since_made": "a child of docs.start_project and docs.undo",
     "storage.trash_list": {},
     "storage.trash_place": {"trash_id": "{trashed}"},
-    "storage.whereabouts": {"id": "{artifact}"},
+    "storage.whereabouts": {"ids": ["{artifact}"]},
     "tenant.list": {},
     "tenant.overview": "through a gateway, by itself: tests/unit/test_overview.py",
     "tenant.week": "the same: tests/unit/test_week.py",
@@ -214,6 +217,9 @@ CASES: dict[str, dict[str, Any] | str] = {
     "tenant.show": {"name": "acme"},
     "toolkit.connector_schema": {"platform": "netpath"},
     "toolkit.list": {"kind": "utility", "ready": True},
+    "toolkit.zip_open": {"zip": "{zip}"},
+    "toolkit.zip_sizes": {"name": "sqlite"},
+    "toolkit.zips": {},
     "transfer.connector_schema": {"platform": "sftp"},
     "vault.asks": {"platform": "sqlite", "name": "new"},
     "vault.copied": {},
@@ -224,7 +230,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "vault.named_by": {"name": "app"},
     "vault.overview": {},
     "vault.platforms": {},
-    "vault.whereabouts": {"id": "{artifact}"},
+    "vault.whereabouts": {"ids": ["{artifact}"]},
     "vault.resolve": "a child of runtimes.explain",
     "vault.show": {"name": "app"},
     "vault.secrets_here": "a child of backup.restore, whose dry run its own tests run",
@@ -381,11 +387,12 @@ def filling(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         s.dispatch("storage.create", scope="old", kind="folder").raise_for_error()
         trashed = s.dispatch("storage.trash", scope="old").raise_for_error().report["trash_id"]
         s.dispatch("backup.create", passphrase="a passphrase").raise_for_error()
+        zipped = s.dispatch("toolkit.zip", name="sqlite", size="slim").raise_for_error().report
         hours_later()
         job = start_job(s)
         ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
         ids |= {"query": query, "design": made_design, "entry": entry}
-        ids |= {"initiative": billing, "task_made_by": created.run_id}
+        ids |= {"initiative": billing, "task_made_by": created.run_id, "zip": zipped["id"]}
         ids["checked"] = promised["contract"]["checked_as"]
         ids |= {"library_file": added.artifacts[0], "file": str(paper), "trashed": trashed}
         yield ids | {"run": made.run_id, "job": job.run_id, "session": str(s.token)}
@@ -476,7 +483,7 @@ def test_a_look_at_a_runtime_changes_nothing():
         ("artifacts.doctor", {}),
         ("artifacts.keep_screen", {"screen": "runs", "changed": {}}),
         ("artifacts.views", {}),
-        ("artifacts.visit", {"id": "x"}),
+        ("artifacts.visit", {"page": "runs"}),
         ("notebook.stop", {}),
         ("sessions.finish", {"token": "x"}),
         ("storage.open", {"scope": "raw"}),

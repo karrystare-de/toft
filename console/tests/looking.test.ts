@@ -49,7 +49,7 @@ describe('what it says', () => {
 async function show(more: Answers = {}, text = 'See [[Orders#Set up]].\n'): Promise<{ page: ShownPage; view: EditorView }> {
   const page = await open(`/l/acme/documents/${ID}`, {
     [`${LEVEL}/documents/words`]: DOCS.words, [`${LEVEL}/documents/${ID}`]: { ...DOCS.document, text, draft: false } as Document,
-    [`${LEVEL}/artifacts/${ID}`]: DOCS.linked, [`POST ${LEVEL}/artifacts/${ID}/visit`]: {}, [PREVIEW]: DOCS.preview, ...more,
+    [`${LEVEL}/artifacts/${ID}`]: DOCS.linked, [PREVIEW]: DOCS.preview, ...more,
   })
   const find = () => EditorView.findFromDOM(page.all('.editor')[0]?.shadowRoot?.querySelector('.cm-content') as HTMLElement)
   await vi.waitFor(async () => { await settled(); expect(find()).toBeTruthy() }, { timeout: 5000 })

@@ -560,7 +560,8 @@ At a terminal `gc` shows what would go and asks before it deletes; `--confirm` l
 
 A scope's artifact is archived while the scope is in the trash, and only its restore makes it active
 again: `toft artifacts set-status ID active` is `ARTIFACT_TRASHED`, with the restore's command as its
-hint. (`storage.whereabouts` tells artifacts where a scope is, by its id.)
+hint. (`storage.whereabouts` tells artifacts where scopes are, by their ids, and the dataset module what
+became of a table, by its entry in the trash.)
 
 `toft storage trash` with nothing after it is `trash_list`: every entry of the trash, oldest first,
 as `gc` lists one (its id, scope, path, kind, size and age), and `trash_days`, how long the trash keeps
@@ -1239,7 +1240,7 @@ with its optional locks off.
 ended with `runs.cancel` from another session of the same process, as a page of the console does. The
 program ends with whatever it started: on Windows uv starts a project's command as a program that
 would go on without it, so each runs in a job object of its own from its first moment
-(`procs.Together`), and ends at once. Elsewhere it is told to stop first.
+(`toft.dispatch.outside_programs.Together`), and ends at once. Elsewhere it is told to stop first.
 
 - **The project is as it was.** When uv is ended while it changes the project, by a cancel or by
   Ctrl-C, toft puts `pyproject.toml`, `uv.lock` and `.python-version` back (`putback.py`). A file that
@@ -1261,9 +1262,9 @@ would go on without it, so each runs in a job object of its own from its first m
   and holds its port (`DEBUG_PORT_BUSY`). Attach from VS Code and stop it there, or end it by its
   process id: `lsof -i :PORT`, then `kill ID`.
 
-**uv, git and VS Code are reached in one place**, `programs.py`: `find` tells where one is, `run` runs
+**uv, git and VS Code are reached in one place**, `toft.dispatch.outside_programs`: `find` tells where one is, `run` runs
 one to its end, or until it is told to end, and `ask` asks it one short question. Code in storage goes
-through `programs.current()` and never starts one itself; a runtime's worker (`procs.start`) and VS
+through `outside_programs.current()` and never starts one itself; a runtime's worker (`procs.start`) and VS
 Code's window (`toft.core.jupyter.launch`) are started elsewhere, as they go on. `projects.spawn` takes
 the secrets out of what a program prints, above it. A test says what uv, git or `code` do with
 `toft.testing.FakePrograms`, which the `programs` fixture of `tests/unit/storage` puts in their place;

@@ -146,7 +146,9 @@ def test_the_artifact_of_an_archived_profile_is_made_active_by_nobody(s):
 
 
 def test_where_a_profile_is_makes_no_vault(s):
-    assert read(s, "vault.whereabouts", id="01JF3ZK8Q2N4V6W8Y0A2C4E6G8")["state"] == "gone"
+    id_ = "01JF3ZK8Q2N4V6W8Y0A2C4E6G8"
+    said = read(s, "vault.whereabouts", ids=[id_], names=["erp"])
+    assert (said["ids"][id_]["state"], said["names"]["erp"]["state"]) == ("gone", "gone")
     assert not list(toft_home().rglob("vault.sqlite"))
 
 

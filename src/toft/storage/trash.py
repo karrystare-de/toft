@@ -754,17 +754,24 @@ def holds_scope(cat: StorageCatalog, scope_id: str) -> bool:
     return any(r.kind == TrashKind.SCOPE and _scope_id(r) == scope_id for r in cat.trash_items())
 
 
-def whereabouts(cat: StorageCatalog, scope_id: str, keeps: timedelta) -> Whereabouts:
-    """Where the scope with that id is, in a trash that keeps things for `keeps`."""
-    if cat.scope_with_id(scope_id) is not None:
-        return Whereabouts(Where.THERE)
-    for row in cat.trash_items():
-        if row.kind == TrashKind.SCOPE and _scope_id(row) == scope_id:
-            until = stamp(datetime.fromisoformat(row.deleted_at) + keeps)
-            back = _restored_by(row, json.loads(row.snapshot or "{}"))
-            restore = None if back is None else f"toft {back} restore {row.id}"
-            return Whereabouts(Where.TRASH, until, restore)
-    return Whereabouts(Where.GONE)
+def whereabouts(cat: StorageCatalog, keeps: timedelta) -> dict[str, Whereabouts]:
+    """Where each thing in the trash is, which keeps things for `keeps`: by the id of its entry, and
+    a whole scope by its own id and its name too, a lake by `lake:ALIAS`, and anything in a scope by
+    `SCOPE/PATH`. Of two that had one name, the newer."""
+    held: dict[str, Whereabouts] = {}
+    for row in cat.trash_items():  # oldest first
+        until = stamp(datetime.fromisoformat(row.deleted_at) + keeps)
+        was = json.loads(row.snapshot or "{}")
+        back = _restored_by(row, was)
+        restore = None if back is None else f"toft {back} restore {row.id}"
+        keys = [row.id]
+        if row.kind == TrashKind.SCOPE:
+            keys += [row.scope, was.get("id", "")]
+            keys += [f"lake:{was['alias']}"] if was.get("alias") else []
+        else:
+            keys.append(f"{row.scope}/{row.relative_path}")
+        held |= dict.fromkeys(keys, Whereabouts(Where.TRASH, until, restore))
+    return held
 
 
 def _scope_id(row: TrashRow) -> str | None:

@@ -23,7 +23,6 @@ async function show(more: Answers = {}, text = 'See it.\n'): Promise<{ page: Sho
     [`${LEVEL}/documents/words`]: DOCS.words,
     [`${LEVEL}/documents/${ID}`]: { ...DOCS.document, text, draft: false } as Document,
     [`${LEVEL}/artifacts/${ID}`]: DOCS.linked,
-    [`POST ${LEVEL}/artifacts/${ID}/visit`]: {},
     [`POST ${LEVEL}/documents/${ID}/draft`]: DOCS.drafted,
     [`POST ${LEVEL}/documents/${ID}/linkable`]: DOCS.linkable,
     ...more,

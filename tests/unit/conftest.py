@@ -58,6 +58,26 @@ from toft.testing import closed, folder_link
 # Windows has junctions as well as symlinks; a planted link of either kind must be caught.
 LINK_KINDS = ("symlink", "junction") if sys.platform == "win32" else ("symlink",)
 
+WAIT_S = 60  # how long a test waits on a real process before it fails
+
+# the grandchild: prints its pid, then adds a line to the file `ticks` every 50 ms (so a test
+# sees it still runs) until it is killed
+GRANDCHILD = """
+import os, time
+print(os.getpid(), flush=True)
+while True:
+    with open("ticks", "a", encoding="utf-8") as ticks:
+        ticks.write("t\\n")
+    time.sleep(0.05)
+"""
+# prints its own pid and the grandchild's, then waits to be killed
+PARENT = f"""
+import os, subprocess, sys, time
+child = subprocess.Popen([sys.executable, "-I", "-c", {GRANDCHILD!r}], stdout=subprocess.PIPE)
+print(os.getpid(), child.stdout.readline().decode().strip(), flush=True)
+time.sleep(600)
+"""
+
 
 @pytest.fixture
 def link() -> Callable[..., None]:
@@ -400,6 +420,16 @@ def started_by(pid: int) -> list[int]:
         found += children
         look += children
     return found
+
+
+def ticks_after(folder: Path) -> None:
+    """Wait until the grandchild adds a line to `ticks` (PARENT): it still runs now."""
+    ticks = folder / "ticks"
+    before = ticks.stat().st_size if ticks.exists() else 0
+    deadline = time.monotonic() + WAIT_S
+    while not ticks.exists() or ticks.stat().st_size <= before:
+        assert time.monotonic() < deadline, "the grandchild stopped"
+        time.sleep(0.05)
 
 
 def _is_child(pid: int, parent: int) -> bool:

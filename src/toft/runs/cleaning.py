@@ -45,6 +45,7 @@ KEEPS_SIZE = "HISTORY_KEEPS_SIZE"
 READ = "another program reads it just now"
 LATER = "Run toft runs gc again later."
 LAST = "the last run of an operation or a preset, or the last to change an artifact"
+ZIPS = "toolkit.gc"  # the kits' zips after their seven days: an age of their own
 NO_END = "it has no end: it still runs, or it was cut short (toft runs doctor)"
 
 
@@ -104,9 +105,14 @@ class _Chosen:
             "stays": [{"why": why, "runs": runs} for why, runs in self.stays.items()],
         }
 
-    def nothing(self, older_than: str, logs: int) -> str:
+    def nothing(self, older_than: str, logs: int, zips: int) -> str:
         """What is said when no run goes, before it and after it."""
-        but = f" but {logs:,} old log{'' if logs == 1 else 's'}" if logs else ""
+        old_ones = [
+            f"{count:,} old {what}{'' if count == 1 else 's'}"
+            for what, count in (("log", logs), ("zip", zips))
+            if count
+        ]
+        but = f" but {' and '.join(old_ones)}" if old_ones else ""
         old = len(self.runs) + sum(self.stays.values())
         if not old:
             why = f"no run is older than {older_than}"
@@ -125,7 +131,7 @@ class Gc(Handler):
     preset, pipeline, saved query and profile's test, the last that changed each artifact, and
     runs that something links to. toft never does this by itself. Afterwards the file of the
     history gets smaller, when that is worth it. A module that can't say what it needs ends it, and
-    nothing goes."""
+    nothing goes. The toolkit's zips whose seven days are over go too, as they do anyway."""
 
     name = GC
     module = "runs"
@@ -165,10 +171,16 @@ class Gc(Handler):
             needed = self.needed(cat)
             chosen = _chosen(cat, before, needed)
             report |= {"size_was": human_size(cat.size()), **chosen.report()}
+            zips, warned = self.zips(dry_run=p.dry_run)
+            report |= zips
             if p.dry_run:
                 logs, would = _old_logs(cat, logs_before), len(chosen.runs)
-                nothing = {} if would else {"hint": chosen.nothing(p.older_than, logs)}
-                return Outcome(report={"would_remove": would, "logs": logs, **report, **nothing})
+                hint = chosen.nothing(p.older_than, logs, zips.get("zips", 0))
+                nothing = {} if would else {"hint": hint}
+                return Outcome(
+                    report={"would_remove": would, "logs": logs, **report, **nothing},
+                    warnings=warned,
+                )
             removed, failed = self.remove(cat, chosen.goes, needed)
             logs = _prune(cat, logs_before)
             cat.empty_log()
@@ -177,13 +189,23 @@ class Gc(Handler):
             size = cat.path.stat().st_size if cat.log_is_due else cat.size()
             report |= {"logs": logs, "size": human_size(size)}
             if not removed and not failed:
-                report["hint"] = chosen.nothing(p.older_than, logs)
+                report["hint"] = chosen.nothing(p.older_than, logs, zips.get("zips", 0))
         return Outcome(
             Status.PARTIAL if failed else Status.SUCCESS,
             {"removed": removed, **report},
-            (said,) if said else (),
+            (*warned, *([said] if said else ())),
             (failed,) if failed else (),
         )
+
+    def zips(self, *, dry_run: bool) -> tuple[Report, tuple[Issue, ...]]:
+        """Delete the zips of the toolkit's kits whose last day is over, where there are some: how
+        many, and why some stay. They are in nobody's way: no run is kept for it."""
+        names = {h.name for spec in self.context.dispatcher.modules() for h in spec.handlers}
+        if ZIPS not in names:
+            return {}, ()
+        done = self.context.dispatch(ZIPS, check=False, dry_run=dry_run)
+        gone = done.report.get("deleted", 0)
+        return {"zips": gone} if gone else {}, (*done.errors, *done.warnings)
 
     def remove(
         self, cat: RunCatalog, trees: Sequence[Tree], first: Mapping[str, str]
