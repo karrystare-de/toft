@@ -149,6 +149,7 @@ class LastRun:
 
 _COLUMNS = ("pipeline_id", "rev", "sha256", "saved_at", "schema_version", "ops", "description")
 _REVISION = ", ".join(f"r.{name}" for name in _COLUMNS)
+_RUN = "run_id, pipeline_id, rev, status, started_at, finished_at, steps, writes, error"
 _NUMBERS = (
     RevNumbers("pipelines", "id", "latest"),
     RevNumbers("revisions", "pipeline_id", "rev"),
@@ -319,11 +320,44 @@ class PipelineCatalog(Catalog):
 
     def _runs(self, where: str, *args: Any) -> list[RunRow]:
         return self.query(
-            "SELECT run_id, pipeline_id, rev, status, started_at, finished_at, steps, writes,"
-            f" error FROM runs WHERE {where}",
+            f"SELECT {_RUN} FROM runs WHERE {where}",
             args,
             row=RunRow.read,
         )
+
+    def revisions_run(self, arg: str) -> list[RevisionRow]:
+        """The revisions that ever ran, of those whose document has the word `arg` between quotes,
+        as it names an argument: whether a step has that one, the document says."""
+        return self._revisions(
+            "instr(r.document, ?) AND EXISTS (SELECT 1 FROM runs"
+            " WHERE pipeline_id = r.pipeline_id AND rev = r.rev)",
+            f'"{arg}"',
+        )
+
+    def runs_with(
+        self, pipeline_id: str, rev: int, record: str, *, since: str, limit: int
+    ) -> tuple[int, list[tuple[int, RunRow]]]:
+        """Of a revision's runs, those with a step whose record begins so: how many began `since`
+        then, and the newest up to `limit`, each with its row's number, which says who came last."""
+        these = "pipeline_id = ? AND rev = ?"
+        count = self.one(
+            f"SELECT count(*) AS n FROM runs WHERE {these} AND started_at >= ? AND instr(steps, ?)",
+            (pipeline_id, rev, since, record),
+        )
+
+        def newest(having: str, *args: Any) -> list[dict[str, Any]]:
+            return self.query(
+                f"SELECT rowid AS came, {_RUN} FROM runs WHERE rowid IN (SELECT rowid FROM runs"
+                f" WHERE {these}{having} ORDER BY rowid DESC LIMIT ?) ORDER BY rowid DESC",
+                (pipeline_id, rev, *args, limit),
+            )
+
+        # almost every run came to the step, so the last ones are looked at before all of them are
+        rows = newest("")
+        if any(record not in row["steps"] for row in rows):
+            rows = newest(" AND instr(steps, ?)", record)
+        told = [(row.pop("came"), RunRow.read(**row)) for row in rows]
+        return 0 if count is None else count["n"], told
 
     def runs_needed(self) -> list[str]:
         """Each pipeline's last run, and those whose end the index was not told: only run history

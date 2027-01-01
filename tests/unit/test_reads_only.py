@@ -143,6 +143,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "pipeline.needs_runs": {},
     "pipeline.new_look": {"name": "daily_2", "table": "raw.b"},
     "pipeline.overview": {},
+    "pipeline.ran_queries": {"last": 5},
     "pipeline.runs": {"name": "daily"},
     "pipeline.show": {"name": "daily"},
     "pipeline.uses": {"table": "raw.b"},
