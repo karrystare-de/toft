@@ -1636,7 +1636,8 @@ There are two ways to have one undone:
   and after the console was started again.
 - **The console remembers it.** A row in `BACKS` (`backs.py`) says how the thing is read (by its id), and
   which call puts back what was. An operation that does several things has a row for each (`row_of`), as `artifacts.views` has. The console reads it before and after the change, and once more
-  right before the undo. When what the change changed is not as it left it, that is `CHANGED_SINCE`;
+  right before the undo. When what the change changed is not as it left it, that is `CHANGED_SINCE`; a
+  time among the facts of a thing has to be an `ages.own_stamp`, or two changes of one moment look alike;
   with `whole=True` nothing at all of it may have changed, as for what then goes to the trash; with `whatever=True` anything may, as Recent
   grows all the time. It is kept
   in memory, for an hour and never on disk: the next request of any page after that hour drops it. Where the call would refuse what was, as a later toft wrote it,

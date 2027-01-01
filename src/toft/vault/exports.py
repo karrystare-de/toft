@@ -23,6 +23,8 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from toft.contracts import Issue, Status
+from toft.core import ages
+from toft.core.ages import stamp
 from toft.core.descriptions import refuse_secret
 from toft.core.errors import ErrorCategory, HandlerError, add_hint
 from toft.core.params import Params
@@ -72,7 +74,7 @@ class Export(VaultHandler):
             check_new_file(p.path)  # refused before any secret is read
         with VaultCatalog.for_tenant(self.tenant) as cat:
             entries = [self.entry(row) for row in cat.all()]
-        plaintext = portable.document(entries, exported_at=profiles.timestamp())
+        plaintext = portable.document(entries, exported_at=stamp(ages.now()))
         blob = portable.seal(plaintext, p.passphrase)
         if p.path is not None:
             write_new(p.path, blob)

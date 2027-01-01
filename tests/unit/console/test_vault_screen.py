@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -15,7 +16,13 @@ from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
 from toft.runs.catalog import RunCatalog
 from toft.session import Session, TenantCommands
-from toft.testing import MemoryClipboard, MemorySecrets, inline_session, make_tenants
+from toft.testing import (
+    MemoryClipboard,
+    MemorySecrets,
+    clock_at,
+    inline_session,
+    make_tenants,
+)
 from toft.vault.configs import VaultConfig
 
 from ..vault.test_asks import SHOP
@@ -182,6 +189,17 @@ def test_an_archive_that_took_no_millisecond_is_among_the_profile_s_runs(page):
     was, now = (said(page.get(f"{VAULT}/profile/{one}")) for one in (old, "erp"))
     assert [run["operation"] for run in was["runs"]] == ["vault.archive", "vault.add"]
     assert [run["operation"] for run in now["runs"]] == ["vault.add"]
+
+
+def test_a_profile_added_in_the_moment_the_last_one_was_archived_has_its_adding(page):
+    with clock_at(datetime(2026, 12, 1, 9, tzinfo=UTC)):
+        for name in ("erp", "crm", "shop", "bank"):  # as by lot one may pass
+            old = add(page, name)["id"]
+            archive(page, name)
+            add(page, name)
+            was, now = (said(page.get(f"{VAULT}/profile/{one}")) for one in (old, name))
+            assert now["runs"][0]["operation"] == "vault.add"
+            assert "vault.archive" in [run["operation"] for run in was["runs"]]
 
 
 # -- what is done with one -------------------------------------------------------------------------

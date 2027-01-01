@@ -1,11 +1,13 @@
 """toft's one clock (`now`), ages such as `2d`, `12h`, `30m` or `90s` (gc, search, run-history
 filters, rule freshness), moments (an age back from now, or an ISO time), `stamp`, the one form
-a catalog stores a time in, and `zone_names`, what a Linux or a macOS calls its time zone."""
+a catalog stores a time in (`own_stamp`: one that also tells a change from every other), and
+`zone_names`, what a Linux or a macOS calls its time zone."""
 
 from __future__ import annotations
 
 import os
 import re
+import secrets
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
@@ -13,6 +15,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 
 AGE = re.compile(r"^([0-9]{1,5})([smhd])$")  # at most 5 ASCII digits: no date sum overflows
 AGE_UNITS = {"d": "days", "h": "hours", "m": "minutes", "s": "seconds"}
+UTC_IS = "+00:00"  # how each stamp ends
 
 # not a ContextVar: a thread that a test did not start itself is to have the test's clock too
 _CLOCK: list[Callable[[], datetime]] = [lambda: datetime.now(UTC)]  # noqa: TID251  # this is it
@@ -69,6 +72,24 @@ def stamp(moment: datetime) -> str:
     """`moment` as a catalog stores it: in UTC, to the millisecond, one fixed form, so stored
     times compare as text (`2026-12-01T09:30:00.000+00:00`)."""
     return moment.astimezone(UTC).isoformat(timespec="milliseconds")
+
+
+def own_stamp(moment: datetime) -> str:
+    """`stamp`, for a time that is held against the one somebody saw, to tell whether the thing was
+    changed since. Two changes may have one time: a clock takes steps of up to 16 ms, and it may be
+    put back. So six digits follow the milliseconds that are no time, but drawn by lot: two changes
+    of the same millisecond get the same ones once in a million. They need no memory of the last
+    time, which goes with a row that is deleted, or that a restore clears. Whatever reads a time
+    reads this one (an older toft, SQLite, a browser), and as text it stands among the stamps where
+    its millisecond does, after it."""
+    at = stamp(moment)
+    return f"{at[: -len(UTC_IS)]}{secrets.randbelow(1_000_000):06}{UTC_IS}"
+
+
+def time_of(own: str) -> str:
+    """The time of an `own_stamp` alone, as `stamp` has it: for what is held against the time of
+    something else, and for people."""
+    return stamp(datetime.fromisoformat(own))
 
 
 LOCALTIME = "/etc/localtime"  # a link to the file of the computer's zone, on Linux and macOS

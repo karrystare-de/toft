@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from toft.contracts import Issue
-from toft.core.ages import stamp
+from toft.core.ages import own_stamp, stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sizes import human_size
 from toft.dispatch import HandlerContext, Outcome, Request
@@ -42,7 +42,7 @@ class LibraryDelete(LibraryChange):
             self.documents.left.titles.add(found.title)
             report["note"] = "it had no file (adding it stopped halfway), so it is gone"
             return Outcome(report=report)
-        at = stamp(clock.now())
+        at = own_stamp(clock.now())
         with self.library.to_write() as catalog:
             catalog.set_library_trashed(found.id, at)
         if found.about["status"] == "active":

@@ -429,7 +429,7 @@ put back ends before it began by them: it has no duration.
 | `CONFIRM_REQUIRED`, `NOT_CONFIRMED` | The call deletes, stops or replaces something, and nobody said yes. | `--confirm`, or answer `y`. |
 | `PRESET_NOT_FOUND` | No preset has that name; the closest one is named. | `toft runs presets`. |
 | `PRESET_EXISTS` | The name is taken. | Another name, or `--if-exists overwrite`. |
-| `PRESET_CHANGED` | The preset was saved again after the time the call gave (`saved_at`), so it may make another call. | `toft runs preset_show NAME`, then run what it calls now; in the console, reload the page. |
+| `PRESET_CHANGED` | The preset was saved again since the save that the call names (`saved_at`), so it may make another call. | `toft runs preset_show NAME`, then run what it calls now; in the console, reload the page. |
 | `PRESET_VALUE_REFUSED` | A warning: a value the preset has is one its operation takes no longer. | What it takes now; give another with the run, or save the preset again. |
 | `PERSONAL_NOT_COPIED` | Personal's preset was run in a tenant. | Take a copy, and run that: `toft use personal:NAME`. |
 | `SECRET_IN_TEXT` | A preset's name or description holds a secret or a bound value of its call. | Leave it out. |

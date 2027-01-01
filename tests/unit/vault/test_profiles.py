@@ -9,6 +9,7 @@ import json
 import pytest
 
 from toft.contracts import Status
+from toft.core.ages import time_of
 from toft.testing import MemorySecrets, add_profile
 
 from .conftest import SECRET, failed, ok, run_rows, session, taken_artifact_name
@@ -46,6 +47,7 @@ def test_add_show_list_and_archive(s):
     assert [r["name"] for r in ok(s.dispatch("vault.list"))["profiles"]] == ["warehouse"]
     e = failed(s.dispatch("vault.show", name="erp-dev"), "PROFILE_ARCHIVED")
     assert "toft vault add erp-dev --platform echo" in e.hint
+    assert f"({time_of(gone['archived_at'])})" in e.message  # with no digits that are no time
     found = ok(s.dispatch("artifacts.find", type="profile", status="all"))["artifacts"]
     assert {(a["name"], a["status"]) for a in found} == {
         ("erp-dev", "archived"),

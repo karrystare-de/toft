@@ -2204,7 +2204,21 @@ after it.
       put back;
     - the inbox's, of a call that was killed, compares the time and then asks run history whether
       that call was the last to change it;
-    - the console's own (`toft.console.backs`) compare what each of them reads, which may be a time.
+    - the console's own (`toft.console.backs`) compare what each of them reads, which may be a time:
+      then it is an **own stamp**.
+
+  - **Own stamps *(call, 2027-01-02)*.** A time that is held against the one somebody saw, to tell
+    whether the thing was changed since, is an `ages.own_stamp`: the true time to the millisecond, then
+    six digits that are no time but drawn by lot, so two changes of one moment differ, and one made
+    once the clock was put back differs from those before. These are a preset's `saved_at`, a
+    profile's `created_at`, `updated_at` and `archived_at`, when a table's note or contract was set,
+    when a document or a library file went to the trash (`deleted_at`), and a tenant's
+    `archived_at`. It needs no column, no new version of a catalog and no memory of the time before,
+    which a restore, an unarchive and a note that is taken away all forget; so "one step later than
+    the last time", and an artifact's mark, which asks for the id of the change beside it, would not
+    have done for these. An older toft reads it as the time it is. What came first, a test of a
+    profile or a change of it, is told by the order of their runs in the history, and by the times
+    only where a run names no profile (an import, a restore).
 
     Tasks, initiatives and entries keep theirs in their module's catalog by the same rules, with one class of the core
     (`toft.core.undo_store`), as each is written in two catalogs *(2026-12-27)*.
