@@ -209,6 +209,35 @@ def test_what_a_tenant_s_setting_replaced_is_kept_for_an_hour_of_it():
         assert undo() is None
 
 
+def test_a_name_has_the_day_its_call_was_made_when_midnight_passes_meanwhile(monkeypatch):
+    """The first call of an operation sets its handler up first: the day is over by then."""
+    rows, days = pa.table({"id": [1]}), []
+    with clock_at(LATE) as clock, inline_session() as s:
+        ok(s.dispatch("storage.create", scope="lake", kind="lake"))
+        ok(s.dispatch("dataset.write", rows, table="lake.orders"))
+        ok(s.dispatch("storage.create", scope="out"))
+        monkeypatch.setattr(Handler, "on_init", lambda self, context: clock.move(days=1))
+
+        def made(operation: str, *value: Any, **params: Any) -> str:
+            """The day a call is made, which names its folder."""
+            days.append(f"{clock.at:%Y-%m-%d}")
+            ok(s.dispatch(operation, *value, to_scope="out", to_dir="{date}", **params))
+            assert f"{clock.at:%Y-%m-%d}" > days[-1]
+            return days[-1]
+
+        first = made("files.write", rows, format="csv", to_name="w_{date}.csv")
+        made("dataset.download", table="lake.orders", to_name="r_{date}.parquet")
+        third = made("files.pack", scope="out", dir=first, names=[f"w_{first}.csv"],
+                     to_name="p_{date}.zip")  # fmt: skip
+        last = made("files.unpack", scope="out", dir=third, name=f"p_{third}.zip")
+        out = Path(ok(s.dispatch("storage.path", scope="out")).report["path"])
+        found = {file.relative_to(out).as_posix() for file in out.rglob("*") if file.is_file()}
+    assert found == {
+        f"{first}/w_{first}.csv", f"{days[1]}/r_{days[1]}.parquet", f"{third}/p_{third}.zip",
+        f"{last}/w_{first}.csv",
+    }  # fmt: skip
+
+
 def test_a_server_s_date_is_waited_for_by_it():
     with clock_at(NINE):
         assert retry_after("Tue, 06 May 2031 09:00:30 GMT") == 30

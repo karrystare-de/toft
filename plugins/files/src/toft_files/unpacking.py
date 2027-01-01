@@ -11,7 +11,6 @@ from contextlib import ExitStack
 from typing import Any
 
 from toft.contracts import Issue, Status
-from toft.core import ages
 from toft.core.classification import Classification
 from toft.core.errors import HandlerError
 from toft.core.shell import word
@@ -72,7 +71,7 @@ class Unpack(Handler):
         source.check()  # a name that is empty, or holds a folder
         if archives.kind_of(p.name) is None:
             raise archives.not_an_archive(sources.relative(source))
-        folder = fill_dir_template(p.to_dir, run_id=request.run_id, now=ages.now().astimezone())
+        folder = fill_dir_template(p.to_dir, run_id=request.run_id, now=self.context.called_at)
         check_folder(folder, "to_dir")
         # what storage says of the target and the source, before the archive is read
         locator = Locating(self.context)
