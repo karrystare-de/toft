@@ -23,6 +23,8 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from toft.contracts import Issue, Status
+from toft.core import ages
+from toft.core.ages import stamp, time_of
 from toft.core.descriptions import refuse_secret
 from toft.core.errors import ErrorCategory, HandlerError, add_hint
 from toft.core.params import Params
@@ -72,7 +74,7 @@ class Export(VaultHandler):
             check_new_file(p.path)  # refused before any secret is read
         with VaultCatalog.for_tenant(self.tenant) as cat:
             entries = [self.entry(row) for row in cat.all()]
-        plaintext = portable.document(entries, exported_at=profiles.timestamp())
+        plaintext = portable.document(entries, exported_at=stamp(ages.now()))
         blob = portable.seal(plaintext, p.passphrase)
         if p.path is not None:
             write_new(p.path, blob)
@@ -393,7 +395,7 @@ class Import(VaultHandler):
             if secret is None:  # its entry is gone too: the new one still needs a secret
                 step = replace(step, carries=False)
         when = profiles.timestamp()
-        cat.update(old.id, archived_at=when, updated_at=when)
+        cat.update(old.id, archived_at=time_of(when), updated_at=when)
         archived = False
         try:
             if old.artifact_id is not None:  # first: the new artifact takes its name

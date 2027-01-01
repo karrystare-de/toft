@@ -70,7 +70,8 @@ def test_ctrl_c_once_its_call_had_ended_says_so_and_what_it_gave(s, monkeypatch,
 
         def at(steps=steps, step=step) -> bool:  # in the call itself and what makes it
             code = sys._getframe(1).f_locals["code"]
-            within = Path(code.co_filename).stem in ("dispatcher", "_history", "again")
+            parts = ("dispatcher", "_history", "_frames", "again")
+            within = Path(code.co_filename).stem in parts
             return bool(ended) and within and next(steps) == step
 
         with ctrl_c_at(at) as got:

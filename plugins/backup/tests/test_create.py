@@ -120,8 +120,8 @@ def test_what_a_module_makes_again_is_skipped_and_a_restore_works_without_it(fil
     dry = ok(filled.dispatch("backup.create", dry_run=True))
     assert dry["skips"]["rebuilt"] == ["toolkit/cache", "toolkit/zips"]
     name = back_up(filled)
-    held = [n for n in tree(place() / name / "files") if n.startswith("toolkit/")]
-    assert held == ["toolkit/dist/sqlite-slim.zip", "toolkit/dist/sqlite-slim.zip.sha256"]
+    held = {n for n in tree(place() / name / "files") if n.startswith("toolkit/")}
+    assert held == {"toolkit/dist/sqlite-slim.zip", "toolkit/dist/sqlite-slim.zip.sha256"}
     ok(restore(filled, name))
     assert ok(filled.dispatch("toolkit.zips"))["zips"] == []
     again = ok(filled.dispatch("toolkit.zip", **zip_))
