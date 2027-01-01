@@ -224,6 +224,19 @@ def test_a_thing_that_is_no_artifact_is_called_as_its_page_calls_it(s):
     err(s.dispatch("artifacts.visit", page="templates/decision"), "PAGE_NOT_FOUND")
 
 
+def test_what_its_module_archived_as_gone_and_says_no_more_of_is_marked(s):
+    """As a notebook whose file is not there, until the notebook module finds it again."""
+    note = reg(s, "n", type_="note")
+    visit(s, f"artifacts/{note}")
+    views(s, action="pin", id=note)
+    for status, because, where in (
+        ("archived", "gone", ([True], [])),
+        ("active", "chosen", ([False], [note])),
+    ):
+        ok(as_(s, "maker", "artifacts.set_status", id=note, status=status, because=because))
+        assert ([pin["gone"] for pin in menu(s)["pins"]], recent(s, by_day=True)) == where
+
+
 def test_what_became_an_artifact_since_is_opened_and_pinned_as_that(s):
     """A template that toft has built in, until its owner writes their own."""
     with clock_at(datetime(2027, 1, 4, 9).astimezone()):

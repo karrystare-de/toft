@@ -71,7 +71,6 @@ def brought_back(s: Session, doc: str) -> None:
 
 
 def s_catalog() -> Path:
-
     return TenantContext.at(toft_home(), "acme").root / "catalogs" / "artifacts.sqlite"
 
 

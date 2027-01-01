@@ -62,7 +62,8 @@ def test_the_page_of_each_kind_of_thing_is_kept_as_its_artifact(s, at, type_):
     ok(s.dispatch("artifacts.set_status", id=id_, status="archived"))
     if named is None:  # an id is its alone
         assert visit(s, page)["id"] == id_
-    else:  # the name is free for another
+    else:  # the name is free for another: it is no page of that one any more
+        err(s.dispatch("artifacts.visit", page=page), "PAGE_NOT_FOUND")
         newer = made(s, name, type_)
         assert visit(s, page)["id"] == newer
 
@@ -129,6 +130,16 @@ def test_of_what_is_picked_the_rest_stays_when_one_was_typed(s, there):
     said = visit(s, page, f"Runs and jobs: Status failed, {TYPED[0]} · Module {TYPED[0]}")
     assert said["page"] == "runs?status=failed&opened_by=cli"
     assert said["name"] == "Runs and jobs: status failed · opened_by cli"
+
+
+def test_what_was_typed_does_not_come_back_with_what_was_forgotten(s, there):
+    """A row that the console keeps for its Undo is held to what a page that is opened is."""
+    visit(s, "runs?status=failed", "Runs and jobs: Status failed")
+    (row,) = ok(s.read("artifacts.visits"))["visits"]
+    views(s, action="forget")
+    rows = [row, *({**row, "page": f"runs?status={quote(typed)}"} for typed in TYPED)]
+    ok(s.dispatch("artifacts.visit_again", visits=rows))
+    assert recent(s, by_day=True) == ["runs?status=failed"]
 
 
 def test_an_id_is_that_of_a_thing_there_is_and_no_name_is_one(s, there):
