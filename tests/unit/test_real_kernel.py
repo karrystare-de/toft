@@ -6,14 +6,12 @@ from __future__ import annotations
 
 import random
 import socket
-import threading
 import time
 from collections.abc import Callable, Iterator
 from subprocess import Popen
-from typing import IO, Any
+from typing import Any
 
 import pytest
-from jupyter_client.blocking import BlockingKernelClient
 from jupyter_client.connect import LocalPortCache
 from jupyter_client.manager import KernelManager
 
@@ -84,31 +82,17 @@ def test_a_kernel_whose_port_was_taken_is_started_again(picked, which, starts, t
     assert "2\n" in said and len(ports) == 5 * (starts + 1)
 
 
-def test_one_without_a_heartbeat_is_none_though_it_says_so_only_after_its_first_answer(
+def test_one_without_a_heartbeat_is_started_again_though_it_never_says_why(
     picked, tmp_path, monkeypatch
 ):
-    """Its heartbeat is a thread of its own, so on a slow computer the kernel has answered before
-    what the thread said has come here."""
-    ports, hear, is_silent = picked(3, 1), testing._hear, testing._is_silent
-    answered = threading.Event()
-
-    def heard_late(stream: IO[bytes], said: list[str]) -> None:
-        answered.wait(KERNEL_S)
-        time.sleep(0.5)
-        hear(stream, said)
-
-    def asked(client: BlockingKernelClient) -> bool:
-        if silent := is_silent(client):
-            return silent
-        answered.set()
-        return False
-
-    monkeypatch.setattr(testing, "_hear", heard_late)
-    monkeypatch.setattr(testing, "_is_silent", asked)
+    """A kernel takes its stderr over for its cells as it starts. On a slow computer the thread of
+    its heartbeat ends after that, and says so to them."""
+    ports = picked(3, 1)
+    monkeypatch.setattr(testing, "_hear", lambda stream, said: stream.read())
     manager, client = start_kernel(cwd=str(tmp_path))
     client.stop_channels()
     manager.shutdown_kernel(now=True)
-    assert answered.is_set() and len(ports) == 10
+    assert len(ports) == 10
 
 
 def test_a_kernel_that_loses_a_port_three_times_is_given_up(picked, tmp_path, monkeypatch):

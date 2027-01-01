@@ -1601,6 +1601,7 @@ class FakeServer:
 
 
 KERNEL_S = 60.0  # how long a real kernel has to answer
+BEAT_S = 5  # and its heartbeat, once it has answered
 STARTS = 3  # how many times one is started at most, while others take its ports
 
 
@@ -1631,15 +1632,15 @@ def _kernel(how: Mapping[str, Any]) -> tuple[KernelManager, BlockingKernelClient
     hears.start()
     client.start_channels()
     ends = time.monotonic() + KERNEL_S
-    while silent := _is_silent(client) or not _beats(client):
+    while silent := _is_silent(client):
         if _port_taken(said) or not manager.is_alive() or time.monotonic() > ends:
             break
-    if not silent and not _port_taken(said):
+    if not silent and not _port_taken(said) and _beats(client):
         return manager, client
     client.stop_channels()
     manager.shutdown_kernel(now=True)
     hears.join(5)  # to its last word
-    why = _PortTaken if _port_taken(said) else RuntimeError
+    why = RuntimeError if silent and not _port_taken(said) else _PortTaken
     raise why(f"the kernel {'did not answer' if silent else 'lacks a port'}:\n{''.join(said)}")
 
 
@@ -1652,12 +1653,13 @@ def _is_silent(client: BlockingKernelClient) -> bool:
 
 
 def _beats(client: BlockingKernelClient) -> bool:
-    """Its heartbeat is a thread of its own. Without its port that ends, and the kernel answers all
-    the same, maybe before what the thread said of it has been read."""
+    """Its heartbeat is a thread of its own: without its port that ends, and the kernel answers all
+    the same. What the thread says of it may never come to stderr, which the kernel takes over for
+    its cells at about that time."""
     with client.connect_hb() as heart:
         heart.linger = 0
         heart.send(b"ping")
-        return bool(heart.poll(1000))
+        return bool(heart.poll(BEAT_S * 1000))
 
 
 def _port_taken(said: Sequence[str]) -> bool:
