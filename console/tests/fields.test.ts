@@ -6,12 +6,19 @@
 // - to its session files, as each page is left, to fill the field again after Back or a restart.
 //   That it doesn't do for a field of a form with `autocomplete=off`: `nowhere`, in App.vue. A
 //   password is never in these.
+//
+// And Edge as it comes asks Microsoft while one types, in any field where its spell help is on. The page
+// says at its root that it is off, which holds for all that is in it, a shadow tree too; the editor of a
+// document alone says otherwise.
 import type { ElementNode, TemplateChildNode } from '@vue/compiler-core'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parse } from 'vue/compiler-sfc'
-import { close, open } from './page'
+import root from '../index.html?raw'
+import { addresses } from './addresses'
+import { close, open, settled } from './page'
 
 const FILES = import.meta.glob<string>('../src/**/*.vue', { query: '?raw', import: 'default', eager: true })
+const SCRIPTS = import.meta.glob<string>('../src/**/*.ts', { query: '?raw', import: 'default', eager: true })
 const NO_TEXT = ['checkbox', 'radio']
 
 /** The fields of a template that take a text and may be kept: the line of each. */
@@ -52,4 +59,36 @@ it('the form they are of keeps nothing, and sends nothing when Enter is pressed 
   const form = document.querySelector<HTMLFormElement>('form#nowhere')
   expect(form?.getAttribute('autocomplete')).toBe('off')
   expect(form?.dispatchEvent(new Event('submit', { cancelable: true }))).toBe(false)
+})
+
+describe('the browser’s spell help', () => {
+  /** Where a source says anything of it but that it is off: the line of each. */
+  const saysMore = (source: string) => [...source.matchAll(/spell-?check(?!="false"|: 'false')/gi)].map(({ index }) => source.slice(0, index).split('\n').length)
+  const placesIn = (files: Record<string, string>) => Object.entries(files).flatMap(([file, source]) => saysMore(source).map((line) => `${file}:${line} ${source.split('\n')[line - 1]?.trim()}`))
+
+  it('is off for the whole page, and no file but the editor’s says otherwise', () => {
+    expect(new DOMParser().parseFromString(root, 'text/html').documentElement.getAttribute('spellcheck')).toBe('false')
+    expect(Object.keys(SCRIPTS).length).toBeGreaterThan(200)
+    const [its, ...others] = placesIn({ ...FILES, ...SCRIPTS })
+    expect(its).toMatch(/^\.\.\/src\/editor\/editor\.ts:\d+ /)
+    expect(others).toEqual([])
+  })
+  it('a place that says otherwise is found, in a template and in a script', () => {
+    expect(saysMore(`<input spellcheck="false">
+<input spellcheck><textarea spellcheck="true" /><p contenteditable :spellcheck="isText">
+field.spellcheck = true
+const no = { spellcheck: 'false' }
+const attributes = { spellcheck: 'true' }
+field.setAttribute('spellcheck', '')`)).toEqual([2, 2, 2, 3, 5, 6])
+  })
+  it.each([
+    ['documents/:id', 'true'], ['design/:id', 'true'], ['daily', 'true'],
+    ['templates/:name', 'false'], ['projects/:name', 'false'], ['queries/:name', 'false'], ['scratch', 'false'],
+  ])('in the text of %s is it on: %s', async (path, want) => {
+    const { address, answers, typed } = addresses.find((one) => one.path === path) ?? {}
+    const page = await open(address ?? '', answers, typed)
+    const texts = () => page.all('*').flatMap((one) => one.shadowRoot?.querySelector('.cm-content') ?? [])
+    await vi.waitFor(async () => { await settled(); expect(texts()).not.toEqual([]) }, { timeout: 5000 })
+    expect(texts().map((one) => one.getAttribute('spellcheck'))).toEqual([want])
+  })
 })
