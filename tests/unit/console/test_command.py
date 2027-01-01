@@ -33,7 +33,7 @@ from toft.session import Session
 from toft.sessions.catalog import SessionsCatalog
 from toft.testing import add_profile, make_tenants, refused_imports
 
-from ..runs.shop import SEEN, WITH_SHOP
+from ..stock import ORDERED, STOCKED
 from .conftest import START_S, Browser, until
 from .test_commands import begin, ended
 
@@ -126,32 +126,31 @@ def test_it_opens_the_browser_at_its_link_and_ctrl_c_closes_its_sessions(visit, 
 
 
 def test_its_sessions_and_its_screens_have_the_modules_that_the_command_was_given(visit):
-    """`shop` is no module of toft's own list, and that list's `dataset` is not in this one. Each
-    kind of session that the console opens is asked: a level's own, a reader, one that passes, one
-    of a started call, and the tenant commands."""
-    SEEN.clear()
+    """`stock` and `shelf` are no modules of toft's own list, and that list's `dataset` is not in
+    this one. Each kind of session that the console opens is asked: a level's own, a reader (the
+    names), one of a started call, and for the doctors one that passes and the tenant commands."""
+    ORDERED.clear()
 
     def ask(browser: Browser) -> object:
         level = "/api/levels/acme"
-        form = browser.get(f"{level}/commands/shop.order").json()
+        form = browser.get(f"{level}/commands/stock.order").json()
         unknown = browser.get(f"{level}/commands/dataset.tables").error["code"]
-        names = browser.get(f"{level}/commands/runs.preset_show/names?field=name").json()["names"]
+        names = [
+            browser.get(f"{level}/commands/stock.order/names?field={one}").json()["names"]
+            for one in ("good", "shelf")
+        ]
         browser.post(f"{level}/storage/doctor", {"once": "1"})
         look = until(lambda: _ended_look(browser.get(f"{level}/storage/doctor").json()))
-        begun = begin(browser, "shop.order", name="pens").json()
-        said = ended(browser, begun["started"])
-        tenants = browser.get("/api/tenants").json()["tenants"]
-        doctors = {one["operation"].partition(".")[0] for one in look["doctors"]}
-        return form["name"], unknown, names, doctors, said["status"], len(tenants)
+        said = ended(browser, begin(browser, "stock.order", good="pens").json()["started"])
+        states = {one["operation"]: one["state"] for one in look["doctors"]}
+        return form["name"], unknown, names, states, said["status"]
 
-    with Session("acme", specs=WITH_SHOP) as s:
-        kept = {"name": "pens", "operation": "shop.order", "params": {"name": "pens"}}
-        s.dispatch("runs.preset_save", **kept).raise_for_error()
-    ((form, unknown, names, doctors, status, tenants),) = visit(ask=ask, specs=WITH_SHOP).got
-    assert (form, unknown, names) == ("shop.order", "UNKNOWN_OPERATION", ["pens"])
-    assert doctors <= {spec.name for spec in WITH_SHOP} and "runs" in doctors
-    assert (status, tenants) == ("success", 3)
-    assert [operation for operation, _ in SEEN] == ["shop.order"]
+    ((form, unknown, names, states, status),) = visit(ask=ask, specs=STOCKED).got
+    assert (form, unknown) == ("stock.order", "UNKNOWN_OPERATION")
+    assert names == [["pens"], ["upper"]]
+    assert (states["stock.doctor"], states["shelf.doctor"]) == ("ok", "ok")
+    assert "dataset.doctor" not in states
+    assert (status, ORDERED) == ("success", ["pens"])
 
 
 def _ended_look(said: dict) -> dict | None:
