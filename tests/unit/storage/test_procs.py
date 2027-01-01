@@ -27,7 +27,8 @@ import pytest
 from toft.core import processes
 from toft.core.errors import HandlerError
 from toft.core.interrupts import finishes, interruptible
-from toft.storage import procs, programs, projects
+from toft.dispatch import running
+from toft.storage import procs, projects
 from toft.testing import ctrl_c_at
 
 from ..conftest import started_by
@@ -576,10 +577,10 @@ def _said(main: subprocess.Popen[bytes]) -> list[str]:
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows has job objects")
 def test_a_program_runs_nothing_before_it_is_in_its_job(monkeypatch):
     """What it started before would be in no job, and outlive a cancel."""
-    let_run = procs.job_objects.run
+    let_run = running.job_objects.run
     held: list[int] = []
-    monkeypatch.setattr(procs.job_objects, "run", held.append)
-    process = procs.Together().start([sys.executable, "-I", "-c", "pass"])
+    monkeypatch.setattr(running.job_objects, "run", held.append)
+    process = running.Together().start([sys.executable, "-I", "-c", "pass"])
     try:
         with pytest.raises(subprocess.TimeoutExpired):
             process.wait(1)
@@ -602,9 +603,9 @@ def test_a_program_that_can_not_be_let_run_is_no_process_left(monkeypatch):
         raise OSError("Windows refused")
 
     monkeypatch.setattr(procs.subprocess, "Popen", starts)
-    monkeypatch.setattr(procs.job_objects, "run", refuses)
+    monkeypatch.setattr(running.job_objects, "run", refuses)
     with pytest.raises(OSError, match="refused"):
-        procs.Together().start([sys.executable, "-I", "-c", "pass"])
+        running.Together().start([sys.executable, "-I", "-c", "pass"])
     assert started[0].wait(WAIT_S) != 0
 
 
@@ -632,7 +633,7 @@ def test_what_a_program_leaves_running_goes_on_as_in_a_terminal(tmp_path, flag):
     """A server a task started, say; and one that asks to leave the job object may."""
     base = getattr(sys, "_base_executable", sys.executable)  # a venv's one has a job of its own
     flags = str(getattr(subprocess, flag) if flag else 0)
-    program = procs.Together()
+    program = running.Together()
     process = program.start([base, "-I", "-c", LEAVES, flags, LEFT, str(tmp_path)])
     assert process.wait(WAIT_S) == 0
     del program, process  # and the handle of its job object
@@ -648,8 +649,8 @@ def test_what_a_program_leaves_running_goes_on_as_in_a_terminal(tmp_path, flag):
 # without warning once it is told to be
 RUNS = """
 import os, signal, sys
-from toft.storage import procs
-program = procs.Together()
+from toft.dispatch import running
+program = running.Together()
 process = program.start([sys.executable, "-I", "-c", sys.argv[1]], stdout=-1)
 print(process.stdout.readline().decode().strip(), flush=True)
 sys.stdin.readline()
@@ -678,7 +679,7 @@ def test_a_program_ends_with_a_main_that_is_killed(tmp_path, process_watch):
 
 
 def test_a_program_that_was_to_end_before_it_started_ends():
-    program = procs.Together()
+    program = running.Together()
     program.end()
     process = program.start([sys.executable, "-I", "-c", "import time; time.sleep(600)"])
     try:
@@ -693,7 +694,7 @@ def test_ctrl_c_wherever_it_comes_leaves_no_program(tmp_path):
     python = getattr(sys, "_base_executable", sys.executable)  # one process, not a venv's two
     waits = [python, "-I", "-S", "-c", "print(1, flush=True); import time; time.sleep(600)"]
     before = set(started_by(os.getpid()))
-    looked_at = {module.__file__ for module in (procs, programs, projects, subprocess)}
+    looked_at = {module.__file__ for module in (procs, running, projects, subprocess)}
     for step in itertools.count():
         steps, said = itertools.count(), []
 

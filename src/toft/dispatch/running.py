@@ -1,4 +1,4 @@
-"""What storage uses of the computer's programs (uv, git, VS Code's `code`), behind one interface
+"""What toft uses of the computer's programs (uv, git, VS Code's `code`), behind one interface
 (`Programs`): where one is, one run to its end, and one that is asked a short question. Whoever
 needs one asks `current()`; a test puts a `toft.testing.FakePrograms` in its place (`use`).
 
@@ -10,15 +10,22 @@ from __future__ import annotations
 
 import contextlib
 import subprocess
+import sys
+import weakref
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import IO, Protocol
+from typing import IO, Any, Protocol
 
 from toft.core import jupyter
+from toft.core.interrupts import unbroken
+from toft.core.processes import end, kernel32, started_by
 from toft.core.programs import find_program
-from toft.storage import procs
 
+if sys.platform == "win32":
+    from toft.dispatch import job_objects
+
+STOPS_WITHIN_S = 5  # a program that was asked to end, before it is made to
 # told how to end the program, it is the block that the program runs in: `HandlerContext.waits_for`
 type WaitsFor = Callable[[Callable[[], None]], AbstractContextManager[None]]
 
@@ -28,7 +35,7 @@ class NotThere(FileNotFoundError):
 
 
 class Programs(Protocol):
-    """The computer's programs, as storage sees them."""
+    """The computer's programs, as toft sees them."""
 
     def find(self, name: str) -> str | None:
         """The program `name` (`uv`, `git`, `code`), or None when it is not installed."""
@@ -61,6 +68,65 @@ class Programs(Protocol):
         ...
 
 
+class Together:
+    """A program of a project, with what it starts, for whoever ends it: uv starts a project's
+    command as a program of its own, which on Windows goes on without uv, and still writes to the
+    pipe that toft reads. There the program runs nothing before it is in a job object, so whatever
+    it starts is in it too, and ends with a toft that is killed. Once toft is through with it, what
+    it left running goes on."""
+
+    def __init__(self) -> None:
+        self._process: subprocess.Popen[Any] | None = None
+        self._job: int | None = None
+        self._ended = False
+
+    @unbroken  # `Popen` drops what it made as a press comes, and nobody else knows of that
+    def start(self, argv: Sequence[str], **options: Any) -> subprocess.Popen[Any]:
+        """Start it, as `subprocess.Popen` does with `options`. One that `end` came for before is
+        ended at once. A Ctrl-C is raised as this returns: the caller ends it then."""
+        if sys.platform == "win32":
+            options["creationflags"] = options.get("creationflags", 0) | job_objects.SUSPENDED
+        process = subprocess.Popen(list(argv), **options)
+        try:
+            if sys.platform == "win32":
+                handle = int(process._handle)  # type: ignore[attr-defined]
+                with contextlib.suppress(OSError):  # a job with limits may take no other in it
+                    self._job = job_objects.around(handle)
+                    weakref.finalize(self, job_objects.leave, self._job)
+                job_objects.run(handle)
+            self._process = process
+        except BaseException:  # it would wait for good
+            process.kill()
+            raise
+        if self._ended:
+            self.end()
+        return process
+
+    def end(self) -> None:
+        """End them. They are asked first, as uv passes that on to the command; Windows has no
+        asking. Harmless before it started and once they have ended, and from any thread."""
+        self._ended = True  # first: `start` looks at it once there is a process to end
+        if self._process is None:
+            return
+        if self._job is not None:
+            kernel32().TerminateJobObject(self._job, 1)
+            return
+        started = [] if sys.platform == "win32" else started_by(self._process.pid)
+        self._process.terminate()
+        try:
+            self._process.wait(STOPS_WITHIN_S)
+        except subprocess.TimeoutExpired:
+            self._process.kill()
+        for one in started:
+            end(one)
+
+    def close(self) -> None:
+        """Wait until it is over, and close its pipes. Harmless before it started."""
+        if self._process is not None:
+            with self._process:
+                pass
+
+
 class LocalPrograms:
     """The programs of the computer that toft runs on."""
 
@@ -77,7 +143,7 @@ class LocalPrograms:
         stdout: IO[bytes] | None = None,
         waits_for: WaitsFor = contextlib.nullcontext,
     ) -> int:
-        program = procs.Together()
+        program = Together()
         with waits_for(program.end):  # before it starts, as an end may come first
             try:
                 try:
@@ -113,7 +179,7 @@ _CURRENT: list[Programs] = [LocalPrograms()]
 
 
 def current() -> Programs:
-    """The programs that storage uses: the computer's, or those a test put in their place."""
+    """The programs that toft uses: the computer's, or those a test put in their place."""
     return _CURRENT[0]
 
 

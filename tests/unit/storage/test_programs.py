@@ -1,4 +1,4 @@
-"""The computer's programs as storage finds and runs them (`toft.storage.programs`), and a test's in
+"""The computer's programs as storage finds and runs them (`toft.dispatch.running`), and a test's in
 their place (`toft.testing.FakePrograms`): what toft does with what one prints is toft's own code
 with either. Ctrl-C at each moment of a real one's start is `test_procs.py`'s."""
 
@@ -21,8 +21,8 @@ import pytest
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher
+from toft.dispatch import running as seam
 from toft.storage import MODULE as STORAGE
-from toft.storage import programs as seam
 from toft.storage import projects
 from toft.testing import FakePrograms, FakeRun
 
@@ -220,7 +220,7 @@ def test_no_program_of_a_project_is_the_owners_vs_code(d, programs, uv, tmp_path
 FINDS = {"find_program", "find_code"}
 RUNS = {"run", "call", "check_call", "check_output", "Popen"}  # of `subprocess`
 STARTS = re.compile(r"system|popen|startfile|exec\w*|(posix_)?spawn\w*")  # of `os`
-HAVE = {"subprocess", "os", "toft.storage.programs"}  # asked by their own names alone
+HAVE = {"subprocess", "os", "toft.dispatch.running"}  # asked by their own names alone
 
 
 def named(code: str) -> set[str]:
@@ -235,9 +235,9 @@ def named(code: str) -> set[str]:
                 found.add(f"subprocess.{name}")
             case ast.Attribute(value=ast.Name(id="os"), attr=name) if STARTS.fullmatch(name):
                 found.add(f"os.{name}")
-            case ast.Attribute(value=ast.Name(id="programs"), attr="current"):
+            case ast.Attribute(value=ast.Name(id="running"), attr="current"):
                 if node not in chained:  # `test_reads_programs.py` would not see its use
-                    found.add("programs.current() in a name of its own")
+                    found.add("running.current() in a name of its own")
             case ast.Import(names=names) | ast.ImportFrom(names=names):
                 of = getattr(node, "module", None)
                 whole = {f"{of}.{n.name}" if of else n.name for n in names if n.asname}
@@ -247,11 +247,14 @@ def named(code: str) -> set[str]:
 
 def test_nothing_else_in_storage_finds_or_starts_one():
     """But a runtime's worker, whose start is `procs`' too, and `envhandlers` names its type."""
-    folder = Path(seam.__file__).parent
+    folder = Path(projects.__file__).parent
     found = {p.relative_to(folder).as_posix(): names for p in folder.rglob("*.py")
              if (names := named(p.read_text("utf-8")))}  # fmt: skip
     assert found.pop("procs.py") == found.pop("envhandlers.py") == {"subprocess.Popen"}
-    assert found == {"programs.py": {*FINDS, "subprocess.run"}}
+    assert found == {}
+    assert named(Path(seam.__file__).read_text("utf-8")) == {
+        *FINDS, "subprocess.run", "subprocess.Popen",
+    }  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -265,17 +268,15 @@ def test_nothing_else_in_storage_finds_or_starts_one():
         "os.popen('git status')",
         "os.spawnv(os.P_WAIT, git, argv)",
         "from os import system",
-        "own = programs.current()",
-        "tell(programs.current)",
-        "from toft.storage.programs import current",
-        "from toft.storage import programs as own",
+        "own = running.current()",
+        "tell(running.current)",
+        "from toft.dispatch.running import current",
+        "from toft.dispatch import running as own",
     ],
 )
 def test_another_way_to_one_is_seen(code):
     assert named(code)
-    assert (
-        named("import os, subprocess\nprograms.current().ask(argv, timeout=os.getpid())") == set()
-    )
+    assert named("import os, subprocess\nrunning.current().ask(argv, timeout=os.getpid())") == set()
 
 
 PAST = {"spawn", "find_uv", "find_git", "find_code", "git_output"}

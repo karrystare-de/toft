@@ -3552,7 +3552,7 @@ Running a call in a worker; cursors are 15c.
   110: it was created suspended, put in the job, then resumed, and main killed in between left
   it suspended for good.)* Windows puts it there as it creates it
   (`PROC_THREAD_ATTRIBUTE_JOB_LIST`, Windows 10 and Server 2016 or later), which Python's own
-  `CreateProcess` can't ask for, so toft makes that one call itself (`storage.job_objects`),
+  `CreateProcess` can't ask for, so toft makes that one call itself (`dispatch.job_objects`),
   in the place of the private method in which `subprocess.Popen` makes it *(call)*. Everything
   else (the pipes, `poll`, `wait`) stays Python's. A `Popen` that calls that method in another
   way than CPython 3.12.15 does is refused before a process is made (`PYTHON_NOT_SUPPORTED`),

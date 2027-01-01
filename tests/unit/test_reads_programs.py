@@ -37,9 +37,9 @@ READS = {
     "vault/types/clipboard/holder.py osascript": "what a script of toft's own says, a number",
     "core/jupyter.py popen": "JupyterLab's log, a file: its end is shown when it does not start",
     "storage/projects.py ask_git": HANDED_ON,
-    "storage/programs.py LocalPrograms.run": HANDED_ON,
-    "storage/programs.py LocalPrograms.ask": HANDED_ON,
-    "storage/procs.py Together.start": HANDED_ON,
+    "dispatch/running.py LocalPrograms.run": HANDED_ON,
+    "dispatch/running.py LocalPrograms.ask": HANDED_ON,
+    "dispatch/running.py Together.start": HANDED_ON,
     "storage/envhandlers.py EnvHandler.spawn_in": HANDED_ON,
     "storage/envuv.py _Kept.spawn_in": HANDED_ON,
     "storage/uv.py run_uv": HANDED_ON,
@@ -87,7 +87,7 @@ def gives(node: ast.AST, starting: set[str]) -> bool:
         case ast.Call(func=ast.Attribute(value=ast.Name(id="os"), attr="pipe" | "popen")):
             return True
         case ast.Attribute(value=ast.Call(func=ast.Attribute(attr="current")), attr="run" | "ask"):
-            return True  # of `toft.storage.programs`
+            return True  # of `toft.dispatch.running`
         case ast.keyword(arg="capture_output", value=ast.Constant(value=True)):
             return True
         case ast.Call(func=func, keywords=given):
@@ -190,8 +190,8 @@ def test_each_that_reads_a_programs_output_takes_the_secrets_out_or_says_why_not
         "start(argv, **options)",
         "sp.Popen(argv, **options)",
         "client.exec_command(line)",
-        "programs.current().run(argv, read=say)",
-        "programs.current().ask(argv, timeout=9)",
+        "running.current().run(argv, read=say)",
+        "running.current().ask(argv, timeout=9)",
         "ask_git(git, root, env, 'log')",
         "await asyncio.create_subprocess_exec(*argv)",
     ],

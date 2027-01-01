@@ -1623,8 +1623,8 @@ class FakeRun:
 
 
 class FakePrograms:
-    """uv, git and VS Code's `code`, as storage asks for them: `toft.storage.programs.Programs`,
-    put in the computer's place with `programs.use`. `found` has where a program is, or None for
+    """uv, git and VS Code's `code`, as storage asks for them: `toft.dispatch.running.Programs`,
+    put in the computer's place with `running.use`. `found` has where a program is, or None for
     one that is not installed. `runs(run)` is what one does that is run to its end: it gives its
     exit code, or the argv of a real program to run for it. `asks` answers a question, as `ask`
     does. What a test says nothing of is `real`'s; with none, it fails the test.
