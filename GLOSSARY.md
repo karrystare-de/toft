@@ -369,7 +369,7 @@ _Avoid_: acknowledged, dismissed, resolved (the failure may still be there)
 **Mended** (of a failure):
 The same call went well after it. Today leaves it out and says how many such there are ("2 failed and
 ran well since"); a week's review lists it and says so.
-_Avoid_: fixed, resolved, recovered
+_Avoid_: resolved, healed
 
 **Draft**:
 What was typed and not saved yet, kept by toft so that no crash loses it: of a document, a query, a
