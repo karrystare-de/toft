@@ -36,17 +36,16 @@ from toft.dispatch.files import (
     fill_dir_template,
 )
 from toft_toolkit import inputs
-from toft_toolkit.getting import PART, cache_held, locks, say
+from toft_toolkit.cache import CACHE, PART, cache_busy, cache_held, locks
 from toft_toolkit.inputs import invalid
 from toft_toolkit.kits import MODULE, Kit
-from toft_toolkit.package import KIT_FIELD, SEE_KITS, CatalogHandler, toft_kit
+from toft_toolkit.package import KIT_FIELD, SEE_KITS, CatalogHandler, Size, System, say, toft_kit
 from toft_toolkit.placing import when_of
 
 if TYPE_CHECKING:
     from toft.core.scoped_paths import ScopedPath
 
 DIST = "dist"  # in the toolkit's own scope: its bundles
-CACHE = "cache"  # and what they were built from
 CacheTarget = Literal["all", "uv", "python", "wheels", "instantclient"]
 
 
@@ -67,14 +66,14 @@ class BundleParams(Params):
     kind: Literal["tool", "utility"] | None = field(
         default=None, metadata={"help": "With --all, only the tools or the utilities."}
     )
-    mode: Literal["slim", "box", "package"] = field(
+    mode: Size = field(
         default="slim",
         metadata={
             "help": "slim: the kit alone. box: with uv, which downloads the rest there. "
             "package: with uv, Python and every package, for a machine with no network."
         },
     )
-    target: Literal["linux", "windows"] | None = field(
+    target: System | None = field(
         default=None,
         metadata={"help": "The system a box or a package is for (default: this one's)."},
     )
@@ -388,7 +387,7 @@ class Cache(CatalogHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: CacheParams = request.params
-        there = self._is_there(CACHE)
+        there = self._to_read(CACHE) is not None
         with toft_kit() as api:
             report: dict[str, Any] = {}
             if there:
@@ -411,20 +410,11 @@ class Cache(CatalogHandler):
     def _clean(self, api: Any, what: str, root: Path) -> int:
         gate = wait_for(locks(self.context).take_gate, wait_s=1)  # a look holds it a moment too
         if gate is None:
-            raise _cache_busy("a zip is being built from the cache, so nothing of it was deleted")
+            raise cache_busy("a zip is being built from the cache, so nothing of it was deleted")
         try:
             return api.cache_clean(what, root)["bytes"]
         except OSError as exc:
             why = f"a file of the cache could not be deleted ({type(exc).__name__})"
-            raise _cache_busy(why) from None
+            raise cache_busy(why) from None
         finally:
             unlock(gate)
-
-
-def _cache_busy(why: str) -> HandlerError:
-    return HandlerError(
-        ErrorCategory.RESOURCE,
-        "CACHE_BUSY",
-        why,
-        "Something may have it open, such as a bundle being built: try again once it is done.",
-    )

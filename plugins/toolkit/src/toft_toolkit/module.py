@@ -62,7 +62,8 @@ def module_of(root: Path | None) -> ModuleSpec:
     zips = NameSource("toolkit.zips", key="zips", field="file", beside="last_day", said="zip")
     return ModuleSpec(
         NAME, ToolkitConfig, handlers,
-        owns_scope=True, connector_configs=platforms, names={KEPT_ZIP: zips},
+        owns_scope=True,
+        connector_configs=platforms, names={KEPT_ZIP: zips},
     )  # fmt: skip
 
 

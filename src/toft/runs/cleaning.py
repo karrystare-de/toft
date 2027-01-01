@@ -105,9 +105,14 @@ class _Chosen:
             "stays": [{"why": why, "runs": runs} for why, runs in self.stays.items()],
         }
 
-    def nothing(self, older_than: str, logs: int) -> str:
+    def nothing(self, older_than: str, logs: int, zips: int) -> str:
         """What is said when no run goes, before it and after it."""
-        but = f" but {logs:,} old log{'' if logs == 1 else 's'}" if logs else ""
+        old_ones = [
+            f"{count:,} old {what}{'' if count == 1 else 's'}"
+            for what, count in (("log", logs), ("zip", zips))
+            if count
+        ]
+        but = f" but {' and '.join(old_ones)}" if old_ones else ""
         old = len(self.runs) + sum(self.stays.values())
         if not old:
             why = f"no run is older than {older_than}"
@@ -170,7 +175,8 @@ class Gc(Handler):
             report |= zips
             if p.dry_run:
                 logs, would = _old_logs(cat, logs_before), len(chosen.runs)
-                nothing = {} if would else {"hint": chosen.nothing(p.older_than, logs)}
+                hint = chosen.nothing(p.older_than, logs, zips.get("zips", 0))
+                nothing = {} if would else {"hint": hint}
                 return Outcome(
                     report={"would_remove": would, "logs": logs, **report, **nothing},
                     warnings=warned,
@@ -183,7 +189,7 @@ class Gc(Handler):
             size = cat.path.stat().st_size if cat.log_is_due else cat.size()
             report |= {"logs": logs, "size": human_size(size)}
             if not removed and not failed:
-                report["hint"] = chosen.nothing(p.older_than, logs)
+                report["hint"] = chosen.nothing(p.older_than, logs, zips.get("zips", 0))
         return Outcome(
             Status.PARTIAL if failed else Status.SUCCESS,
             {"removed": removed, **report},

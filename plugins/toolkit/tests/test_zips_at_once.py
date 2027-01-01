@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import threading
+import zipfile
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from typing import Any
@@ -17,9 +18,10 @@ import pytest
 from toft.contracts import ExecutionResult, Status
 from toft.core.locks import LockFolder, unlock, wait_for
 from toft.core.tenant import toft_home
+from toft.dispatch import programs
 from toft.session import Session
 from toft.testing import FakeRun, clock_at, inline_session
-from toft_toolkit import getting, kept_zips
+from toft_toolkit import cache, kept_zips
 
 from .toolkit_helpers import error, folder, make_kit, ok, temp_scopes, with_kits
 from .zip_helpers import LAST_S, MONDAY, kept, on_its_way, uv_makes
@@ -129,13 +131,13 @@ def test_a_bundle_waits_for_it_as_both_use_the_cache(s, another, releases, capsy
 
 
 def test_who_waits_too_long_is_told_what_to_do(s, another, releases, monkeypatch):
-    monkeypatch.setattr(getting, "WAIT_S", 0.1)
+    monkeypatch.setattr(cache, "WAIT_S", 0.1)
     monkeypatch.setattr(kept_zips, "WAIT_S", 0.1)
     releases.holds = True
     with another(name="demo", system="windows"):
         assert releases.half.wait(LAST_S)
         busy = error(s.dispatch("toolkit.zip", name="demo", system="linux"), "CACHE_BUSY")
-        assert "toft runs list" in busy.hint
+        assert "Ctrl-C in its terminal" in busy.hint and "toft runs" not in busy.hint
         releases.go.set()
     made = ok(s.dispatch("toolkit.zip", name="demo", size="slim")).report
     moving = LockFolder.of(s.context, "toolkit", "zips").take("kept")  # another call's
@@ -189,6 +191,23 @@ def test_after_a_stop_only_what_is_missing_is_downloaded(s, another, uv, release
     uv.runs = lambda run: ran.append(run.argv) or uv_makes(run)
     ok(s.dispatch("toolkit.zip", name="demo", size="package", system="windows"))
     assert releases.asked == ["windows"] and not any("--install-dir" in argv for argv in ran)
+
+
+def test_cancel_as_it_is_packed_stops_at_the_next_file(s, releases, monkeypatch):
+    """No program runs then that it could end."""
+    packed: list[str] = []
+    real = zipfile.ZipFile.writestr
+
+    def writestr(self: zipfile.ZipFile, info: zipfile.ZipInfo, data: bytes) -> None:
+        packed.append(info.filename)
+        real(self, info, data)
+        if info.filename.endswith("python.exe"):
+            assert programs.cancel(run_of(s)) is not None
+
+    monkeypatch.setattr(zipfile.ZipFile, "writestr", writestr)
+    with pytest.raises(KeyboardInterrupt):
+        s.dispatch("toolkit.zip", name="demo", size="package", system="windows")
+    assert packed[-1].endswith("python.exe") and kept(s) == [] and temp_scopes(s) == []
 
 
 def test_ctrl_c_ends_it_and_leaves_nothing_half(s, uv):

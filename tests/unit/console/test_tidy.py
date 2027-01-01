@@ -13,7 +13,8 @@ import pytest
 
 from toft.console.command import _untidied
 from toft.console.server import Limits
-from toft.console.tidy import Tidy
+from toft.console.tidy import TRASH, Tidy
+from toft.console.tidy import ZIPS as CLEANS_ZIPS
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory
 from toft.core.tenant import toft_home
@@ -168,10 +169,12 @@ def test_the_zips_whose_days_are_over_go_too_and_their_fault_is_not_the_trashs(s
         if s.level == "acme":
             return failed(ZIPS, "ZIP_IN_USE", ErrorCategory.RESOURCE, "in use", "Later.")
         done.append((s.level, dry_run))
-        return {"deleted": int(s.level == "beta"), "halves": s.level == "personal"}
+        return {"deleted": 0, "halves": s.level == "personal", "anew": int(s.level == "beta")}
 
     answers = {GC: {"deleted": 0, "files": 0}, ZIPS: zips, "docs.list": {"documents": []}}
-    up = start(answers, tidies=lambda level, issue, gc: told.append((level, issue.code, gc)))
+    up = start(
+        answers, tidies=lambda level, issue, gc: told.append((level, issue.code, gc.operation))
+    )
     went(up.console)
     assert done == [("personal", True), ("personal", False), ("beta", True), ("beta", False)]
     assert told == [("acme", "ZIP_IN_USE", ZIPS)] and up.console.tidy.failed == {}
@@ -181,11 +184,14 @@ def test_the_zips_whose_days_are_over_go_too_and_their_fault_is_not_the_trashs(s
 
 def test_what_is_told_in_the_terminal_names_what_stayed(capsys):
     why = Issue("CATALOG_BUSY", "locked", "Try again.", ErrorCategory.RESOURCE)
-    _untidied("acme", why, GC)
+    _untidied("acme", why, TRASH)
     assert "documents of acme" in capsys.readouterr().err
-    _untidied("acme", why, ZIPS)
+    _untidied("acme", why, CLEANS_ZIPS)
     told = capsys.readouterr().err
     assert "zips of kits of acme" in told and "documents" not in told and "CATALOG_BUSY" in told
+    stays = Issue("ZIP_FOLDER_STAYS", "a zip is deleted, and its folder X stays", "Delete it.")
+    _untidied("acme", stays, CLEANS_ZIPS)
+    assert capsys.readouterr().err == f"warning: {stays.message}. Delete it.\n"
 
 
 def test_levels_that_cannot_be_listed_are_told_too(start):

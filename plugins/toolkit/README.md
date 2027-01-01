@@ -141,17 +141,28 @@ toft toolkit zip-delete csvdoctor-box-windows.zip           # before its last da
 - `zip` says where the file is (`path`) and what to type on the other computer (`run`). The sizes are
   those of a bundle: `slim` is the tool alone, which needs uv there and is one file for both systems;
   `box` brings uv, which downloads the rest there; `package` brings Python and the packages too.
-- **The same zip again.** While the kit's files, the size and the system are the same you get the
-  file that is there (`already: yes`, and since when: `made_at`). A kit that changed gives another one.
+- **The same zip again.** While the kit's name and files, the size and the system are the same you get
+  the file that is there (`already: yes`, and since when: `made_at`). A kit that changed gives another
+  one, and so does one that is no longer what its `sha256` says.
 - **Seven days.** It stays to the end of its `last_day`, then it is deleted with its `.sha256`: by the
-  next `toft toolkit zip`, by `toft runs gc`, and by the console as it starts. One that somebody
-  reads just then stays till the next time. What you bundled into a scope is yours and stays.
+  next `toft toolkit zip`, by `toft runs gc`, and by the console as it starts. One that another
+  program has open then stays till the next time. What you bundled into a scope is yours and stays. One
+  that was made later than now, as the computer's clock was put back, has its seven days from the day
+  a cleaning first sees it so.
+- **Each zip lies in a folder of its own**, and only what toft put there is deleted: the zip, its
+  `.sha256` and `zip.json`. When you unpack one where it lies, that stays with its folder, and a
+  warning (`ZIP_FOLDER_STAYS`) says which folder it is. From then on it is yours.
 - **What it is made from** is kept in the cache that bundles use, and each part is compared with its
-  hash before it goes into a zip: one that is damaged is downloaded again. `Ctrl`+`C` and
-  `toft runs cancel` leave no half zip, and the parts that came whole stay, so the next call goes on
-  from there. One call at a time builds from the cache. A second one waits, and says so.
+  hash before it goes into a zip: one that is damaged is downloaded again, and one that a program
+  changes while the others still come ends the call (`PART_CHANGED`). `Ctrl`+`C` in its terminal leaves
+  no half zip, and the parts that came whole stay, so the next call goes on from there. So does Cancel
+  in the console, for a zip that was asked for there: `toft runs cancel` in another terminal can't
+  stop one. One call at a time builds from the cache. A second one waits, and says so.
 - **The sizes are about right**, and nothing is asked of the network for them: the packages' size is
   that of toft's own `uv.lock`, and a package it does not know makes it `at least`.
-- It holds no value: a kit whose `.env` has one is refused (`ENV_NOT_PLACEHOLDER`), also when it gets
-  there while the zip is made.
+- **No value of a settings file is in it.** A kit whose `.env` has one is refused
+  (`ENV_NOT_PLACEHOLDER`), also when it gets there while the zip is made, and so is one with a value in
+  a comment: `# KEY=value`, or `KEY=  # value`. What is not looked at, and goes into the zip as it is:
+  the words of a comment that is a sentence, the kit's script and README, and the data files that it
+  declares (`data` in its `[tool.kit]`).
 <!-- notes: end -->

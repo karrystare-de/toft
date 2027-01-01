@@ -16,7 +16,8 @@ if TYPE_CHECKING:
     from toft_kit.catalog import Kit as Source
     from toft_kit.downloads import CachedDownloads, Part
 
-    from toft_toolkit.kept_zips import KeptZip, Size, System
+    from toft_toolkit.kept_zips import KeptZip
+    from toft_toolkit.package import Size, System
 
 NAMES = {"uv": "uv", "python": "Python", "wheels": "the packages"}
 LOCKED_IN = "toft-toolkit"  # the package of uv.lock that has an extra for each kit

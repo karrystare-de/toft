@@ -18,9 +18,10 @@ from toft.core.sizes import watched
 from toft.core.tenant import toft_home
 from toft.session import Session
 from toft.testing import FakeRun, clock_at, fill_disk, inline_session, read_all
+from toft_toolkit.package import SIZES, SYSTEMS
 
 from .toolkit_helpers import error, folder, left_nothing, make_kit, ok, temp_scopes, with_kits
-from .zip_helpers import LOCK, MONDAY, SYSTEMS, kept, on_its_way, uv_makes
+from .zip_helpers import LOCK, MONDAY, kept, on_its_way, uv_makes
 
 MARK = "a-value-of-the-owners"
 
@@ -81,6 +82,11 @@ def test_the_same_zip_is_had_again_and_it_says_since_when(s, demo, releases):
     assert len(ok(s.dispatch("toolkit.zips")).report["zips"]) == 4  # the one before stays too
 
 
+def test_the_sizes_and_systems_are_the_toolkits_own():
+    """They are named twice, as main may lack `toft_kit`."""
+    assert (SIZES, {*SYSTEMS}) == (bundle.MODES, {*bundle.TARGETS})
+
+
 def test_slim_is_one_file_for_both_systems(s):
     first = ok(s.dispatch("toolkit.zip", name="demo", size="slim", system="linux")).report
     again = ok(s.dispatch("toolkit.zip", name="demo", size="slim", system="windows")).report
@@ -129,7 +135,7 @@ def test_after_its_last_day_it_goes_with_its_sha256_and_one_in_a_scope_stays(s):
         assert ok(s.dispatch("toolkit.gc", dry_run=True)).report["deleted"] == 1
         assert len(kept(s)) == 3
         gone = ok(s.dispatch("toolkit.gc")).report
-        assert gone == {"deleted": 1, "halves": False, "dry_run": False}
+        assert gone == {"deleted": 1, "anew": 0, "halves": False, "dry_run": False}
     assert kept(s) == [] and temp_scopes(s) == []
     left = {p.name for p in folder(s, "raw").rglob("*") if p.is_file()}
     assert left == {"demo-slim.zip", "demo-slim.zip.sha256"}
@@ -149,8 +155,12 @@ def test_the_cleaning_up_of_runs_takes_the_old_ones_too(s):
         ok(s.dispatch("toolkit.zip", name="demo", size="slim"))
         assert "zips" not in ok(s.dispatch("runs.gc")).report
         clock.move(days=8)
-        assert ok(s.dispatch("runs.gc", dry_run=True)).report["zips"] == 1 and len(kept(s)) == 3
-        assert ok(s.dispatch("runs.gc")).report["zips"] == 1 and kept(s) == []
+        would = ok(s.dispatch("runs.gc", dry_run=True)).report
+        assert would["zips"] == 1 and len(kept(s)) == 3
+        done = ok(s.dispatch("runs.gc")).report
+        assert done["zips"] == 1 and kept(s) == []
+        for said in (would["hint"], done["hint"]):
+            assert said.startswith("Nothing to delete but 1 old zip: no run is older")
 
 
 def test_a_clock_that_was_put_back_keeps_none_for_longer(s):
@@ -169,7 +179,7 @@ def test_a_clock_that_was_put_back_keeps_none_for_longer(s):
     assert kept(s) == []
 
 
-def test_one_that_is_read_is_not_deleted_under_it(s):
+def test_who_downloads_one_reads_it_to_its_end_though_it_goes_meanwhile(s):
     with clock_at(MONDAY) as clock:
         made = ok(s.dispatch("toolkit.zip", name="demo", size="slim")).report
         opened = ok(s.dispatch("toolkit.zip_open", zip=made["id"]))
@@ -183,10 +193,7 @@ def test_one_that_is_read_is_not_deleted_under_it(s):
             done = ok(s.dispatch("toolkit.gc"))
             whole = head + reads.read()
         assert hashlib.sha256(whole).hexdigest() == made["sha256"]
-        if sys.platform == "win32":  # elsewhere a file that is open can go
-            assert done.report["deleted"] == 0 and len(kept(s)) == 3
-            assert [w.code for w in done.warnings] == ["ZIP_IN_USE"]
-            assert ok(s.dispatch("toolkit.gc")).report["deleted"] == 1
+        assert done.report["deleted"] == 1 and done.warnings == ()
     assert kept(s) == [] and temp_scopes(s) == []
 
 
@@ -214,7 +221,7 @@ def test_one_that_is_not_what_its_hash_says_is_made_again(s):
     whole = Path(made["path"]).read_bytes()
     Path(made["path"]).write_bytes(whole[:-1] + bytes([whole[-1] ^ 1]))
     again = ok(s.dispatch("toolkit.zip", name="demo", size="slim")).report
-    assert again["already"] is False and again["id"] == made["id"]
+    assert again["already"] is False and again["id"] != made["id"]
     assert hashlib.sha256(Path(again["path"]).read_bytes()).hexdigest() == again["sha256"]
     Path(again["path"]).write_bytes(b"cut short")  # as a full disk leaves one
     assert ok(s.dispatch("toolkit.zip", name="demo", size="slim")).report["already"] is False
@@ -370,6 +377,60 @@ def test_a_part_that_is_damaged_is_downloaded_again(s, releases, capsys):
     again = ok(s.dispatch("toolkit.zip", name="demo", system="windows")).report
     assert again["sha256"] == made["sha256"] and releases.asked == ["windows", "windows"]
     assert "is damaged: downloading it again" in capsys.readouterr().err
+
+
+def test_a_part_whose_hash_alone_is_left_is_said_to_be_downloaded(s, releases):
+    ok(s.dispatch("toolkit.zip", name="demo", size="package", system="windows"))
+    cache = folder(s, "toolkit") / "cache"
+    next(cache.rglob("uv.exe")).unlink()
+    for gone in (cache / "python", cache / "wheels"):
+        shutil.rmtree(next(p for p in gone.rglob("windows") if p.is_dir()))
+    row = parts(s, size="package", system="windows")
+    assert [p["there"] for p in parts(s, size="box", system="windows")["parts"]] == [False]
+    assert row["id"] is not None
+    ok(s.dispatch("toolkit.zip_delete", zip=row["id"]))
+    row = parts(s, size="package", system="windows")
+    assert [p["there"] for p in row["parts"]] == [False] * 3 and "uv (" in row["downloads"]
+
+
+def test_a_part_that_changes_while_the_others_come_is_in_no_zip(s, uv, releases):
+    """uv is compared first, and the packages can take minutes."""
+
+    def changes(run: FakeRun) -> int | list[str]:
+        if "download" in run.argv:
+            exe = next((folder(s, "toolkit") / "cache" / "uv").rglob("uv.exe"))
+            exe.write_bytes(b"something else")
+        return uv_makes(run)
+
+    uv.runs = changes
+    package = {"name": "demo", "size": "package", "system": "windows"}
+    refused = error(s.dispatch("toolkit.zip", **package), "PART_CHANGED")
+    assert "uv.exe" in refused.message and "again" in refused.hint
+    assert kept(s) == [] and temp_scopes(s) == []
+    uv.runs = uv_makes
+    with zipfile.ZipFile(ok(s.dispatch("toolkit.zip", **package)).report["path"]) as z:
+        assert z.read("demo/uv.exe") != b"something else"
+    assert releases.asked == ["windows", "windows"]
+
+
+@pytest.mark.parametrize(
+    ("env", "code"),
+    [
+        (f"DEMO_VALUE=\n# DEMO_VALUE={MARK}\n".encode(), "ENV_NOT_PLACEHOLDER"),
+        (f"DEMO_VALUE=<value>  # {MARK}\n".encode(), "ENV_NOT_PLACEHOLDER"),
+        (f"DEMO_VALUE={MARK}\n".encode("utf-16"), "ENV_NOT_UTF8"),
+    ],
+)
+def test_a_value_where_nobody_looks_for_one_gets_into_none(s, demo, env, code):
+    (demo / ".env").write_bytes(env)
+    for operation, given in (
+        ("toolkit.zip", {"name": "demo", "size": "slim"}),
+        ("toolkit.bundle", {"names": ["demo"]}),
+    ):
+        refused = error(s.dispatch(operation, **given), code)
+        assert "demo/.env" in refused.message and MARK not in str(refused) and refused.hint
+    left_nothing(s, MARK)
+    assert kept(s) == []
 
 
 def test_a_download_that_is_not_what_was_released_is_refused(s, releases):
