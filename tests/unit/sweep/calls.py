@@ -231,6 +231,8 @@ CALLS: dict[str, dict[str, Any]] = {
     "toolkit.doctor": {},
     "toolkit.show": {"name": "csvdoctor"},
     "toolkit.verify": {"zip": "{bundle}"},
+    "toolkit.zip": {"name": "sqlite", "size": "slim"},
+    "toolkit.zip_delete": {"zip": "{zip}"},
     "transfer.download": {"profile": "bank", "dir": "out", "name": "orders.csv",
                           "to_scope": "exports"},
     "transfer.fetch_all": {"profile": "bank", "dir": "out", "name": "orders.csv"},

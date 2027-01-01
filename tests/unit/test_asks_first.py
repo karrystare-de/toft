@@ -197,6 +197,7 @@ NEEDS_NO_QUESTION |= {
     "toolkit.doctor": FINDS,
     "toolkit.show": FINDS,
     "toolkit.verify": FINDS,
+    "toolkit.zip": MAKES,
     "vault.copy": "it replaces what is on the clipboard, as every copy does",
     "schedule.create": MAKES,
     "schedule.import": MAKES,
@@ -256,6 +257,7 @@ NO_QUESTION_IN_A_TERMINAL = {
     "storage.git": TOOLS,
     "storage.project_reset": MADE_AGAIN,
     "storage.trash": KEPT,
+    "toolkit.zip_delete": MADE_AGAIN,
     "vault.edit": EDIT,
 }
 # the same of a field's value: whatever operation has it, or of one operation's field alone

@@ -67,6 +67,29 @@ def test_unreadable_env_line_is_refused(make_kit, tmp_path):
     assert err.value.code == "ENV_NOT_UNDERSTOOD" and "2" in err.value.message
 
 
+@pytest.mark.parametrize("line", ["# DEMO_VALUE=hunter2", "DEMO_VALUE=<value>  # hunter2"])
+def test_a_value_in_a_comment_of_env_is_in_no_zip(make_kit, tmp_path, line):
+    kit = make_kit()
+    (kit / ".env").write_text(f"DEMO_VALUE=\n{line}\n", encoding="utf-8")
+    with pytest.raises(InvalidInput) as err:
+        api.bundle_kit("demo", kits_dir=kit.parent, out_dir=tmp_path / "d")
+    assert err.value.code == "ENV_NOT_PLACEHOLDER" and "line 2" in err.value.message
+    assert "hunter2" not in err.value.message + err.value.hint and not (tmp_path / "d").exists()
+
+
+def test_a_utf_16_env_is_in_no_zip(make_kit, tmp_path):
+    """What Notepad saves as "Unicode": its values can't be looked over."""
+    kit = make_kit()
+    (kit / ".env").write_bytes("DEMO_VALUE=\n".encode("utf-16"))
+    for call in (
+        lambda: api.bundle_kit("demo", kits_dir=kit.parent, out_dir=tmp_path / "d"),
+        lambda: api.show_kit("demo", kits_dir=kit.parent),
+    ):
+        with pytest.raises(InvalidInput) as err:
+            call()
+        assert err.value.code == "ENV_NOT_UTF8" and "demo/.env" in err.value.message
+
+
 def test_bundle_several_and_all(make_kit, tmp_path, capsys):
     make_kit("a")
     make_kit("b")
@@ -110,11 +133,11 @@ def test_verify_flags_real_values_and_foreign_zips(tmp_path):
 
 
 def test_verify_reads_env_as_the_bundle_does(tmp_path):
-    """A quoted placeholder and a trailing comment are fine; a line the script would skip is
+    """A quoted placeholder and one in a trailing comment are fine; a line the script would skip is
     not, since a value there shipped unchecked."""
     path = tmp_path / "x.zip"
     with zipfile.ZipFile(path, "w") as z:
-        z.writestr("t/.env", 'T_HOST="<host>"\nT_PORT=  # default 1\nT_PASSWORD hunter2\n')
+        z.writestr("t/.env", 'T_HOST="<host>"\nT_PORT=  # <port>\nT_PASSWORD hunter2\n')
         z.comment = b"kit:t mode=slim target=- commit=- dirty=false kit=0.1.0"
     data = api.verify_zip(path, kits_dir=tmp_path)
     assert data["problems"] == [".env line 3 is not KEY=VALUE or a comment"]

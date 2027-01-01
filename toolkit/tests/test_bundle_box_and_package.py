@@ -252,3 +252,36 @@ def test_wrapper_sh_is_valid_shell(tmp_path):
     script = tmp_path / "run.sh"
     script.write_text(wrapper_sh("a.py", "box", ("x>=1", "it's<2"), "a"), encoding="utf-8")
     assert subprocess.run(["sh", "-n", str(script)], check=False).returncode == 0
+
+
+def test_a_value_filled_in_while_the_parts_come_is_in_no_zip(oracle_kit, tmp_path, fake_downloads):
+    """A package takes minutes to get, and its .env is written last."""
+    env, getting = oracle_kit.path / ".env", fake_downloads.uv_binary
+
+    def meanwhile(target):
+        env.write_text(
+            env.read_text(encoding="utf-8") + "ORACLE_DSN=kork-ulme-77\n", encoding="utf-8"
+        )
+        return getting(target)
+
+    fake_downloads.uv_binary = meanwhile
+    with pytest.raises(InvalidInput) as e:
+        build(oracle_kit, mode="box", target="linux", out_dir=tmp_path, downloads=fake_downloads)
+    assert e.value.code == "ENV_NOT_PLACEHOLDER" and "kork" not in e.value.message + e.value.hint
+    assert not list(tmp_path.glob("*.zip*"))
+
+
+def test_who_packs_can_be_stopped_between_two_files(oracle_kit, tmp_path, fake_downloads):
+    """Packing a Python of thousands of files takes a while too."""
+    packed: list[int] = []
+
+    def added(size: int) -> None:
+        packed.append(size)
+        if len(packed) == 3:
+            raise KeyboardInterrupt
+
+    asked = {"mode": "box", "target": "linux", "out_dir": tmp_path, "downloads": fake_downloads}
+    with pytest.raises(KeyboardInterrupt):
+        build(oracle_kit, **asked, added=added)
+    assert packed[0] == (oracle_kit.path / ".env").stat().st_size
+    assert not list(tmp_path.glob("*.zip*"))

@@ -31,6 +31,7 @@ NO_THING = {
     "feature": "toft's own",
     "file": "a file, in the scope that is named beside it",
     "in_environment_in_runs": "a filter over the history of its level alone",
+    "kept_zip": "toft keeps one for seven days, in its level alone",
     "link_type": "every level has them",
     "module_in_runs": "a filter over the history of its level alone",
     "operation": "toft's own",

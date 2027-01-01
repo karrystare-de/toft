@@ -301,6 +301,7 @@ def _more(s: Session, folder: Path, there: dict[str, str]) -> dict[str, Any]:
     ids["link"] = linked.report["link_id"]
     ids["todo"] = made("work.create", title=f"{WORD} todo")
     ids["meeting"] = made("schedule.create", title=f"{WORD} meeting", day="2027-01-08", at="9:00")
+    ids["zip"] = do("toolkit.zip", name="csvdoctor", size="slim").report["file"]
     ids["failed"] = s.dispatch("dataset.show", table="sales.none").run_id
     ids["listed"] = do("storage.list").run_id
     (folder / "days.ics").write_text(ICS, "utf-8", newline="\r\n")
