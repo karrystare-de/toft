@@ -21,7 +21,7 @@ from toft.dispatch import (
     Outcome,
     Request,
     Shortcut,
-    dispatcher,
+    _registry,
     is_doctor,
 )
 
@@ -78,7 +78,7 @@ def test_a_handler_is_checked_once_and_a_bad_one_refused_each_time(monkeypatch):
     """Each session registers toft's hundreds of handlers more than once, so what is found of a
     class is kept."""
     checked: list[str] = []
-    monkeypatch.setattr(dispatcher, "refuse_reserved_params", lambda name, _: checked.append(name))
+    monkeypatch.setattr(_registry, "refuse_reserved_params", lambda name, _: checked.append(name))
     good = ModuleSpec("y", ModuleConfig, (handler(),))
     for _ in range(3):
         Dispatcher(None, {}, NullRunStore()).register(good)
