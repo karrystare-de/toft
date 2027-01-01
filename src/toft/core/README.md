@@ -1255,11 +1255,16 @@ print(is_terminal(sys.stdin))  # False when stdin is a pipe, a file or < NUL
   and gives back the override to record (`{"value", "scope", "allowed"}`). What a query over the
   lakes gives is as strict as the strictest lake it can see, whether it reads that one or not:
   `lakes_seen` are those (all but the archived), and `strictest_lake` is the level, with the lake.
-- **The time** is `ages.now()`, in UTC, and never `datetime.now()`: then a test that sets the clock has
-  set it for all of toft (`toft.testing.clock_at`), in every thread, but for the places that ticket 146
-  lists. `now().astimezone()` is the owner's own time; a handler that means the day of its call takes
-  `context.called_at`. New ids (`new_id`), waits (`time.monotonic`), files' own times and worker
-  processes stay on the computer's clock, whatever a test sets.
+- **The time** is `ages.now()`, in UTC, and never `datetime.now()`: then a test that sets the clock
+  (`toft.testing.clock_at`) has set it for all of toft in its process, in every thread.
+  `now().astimezone()` is the owner's own time, and `.date()` of that their day; a handler that means the
+  day of its call takes `context.called_at`. What stays on the computer's clock all the same, and where
+  such a test mixes the two, stands in the text of `clock_at`.
+- **Ruff refuses another clock** (`TID251`) in toft and its plugins: `datetime.now()`, `date.today()`,
+  `time.time()`, and what reads the clock when it is given no moment, as `time.localtime()`. A line that
+  means the computer's own, or gives the moment, says so: `# noqa: TID251`, and why. Ruff can't see the
+  class once a variable holds it (`D = datetime`, `type(at).now()`) or another clock put into
+  `ages._CLOCK`, and in tests it refuses none of this, `use_clock` neither.
 - **Ages** are a whole number of up to 5 digits and a unit: `s`, `m`, `h` or `d`. Anything
   else is `INVALID_PARAMS`, with examples in the hint. A **moment** (`--since`, `--before`) is
   an age back from now or an ISO time (`2026-12-01`, `2026-12-01T09:30`), in local time

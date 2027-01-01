@@ -8,12 +8,13 @@ a download, and a text is read here and sent as text, whatever it is."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
 from toft.console.screens.base import MOST, Action, Asked, Report, Route, warn_not_emptied
 from toft.console.screens.commands import once_of
 from toft.console.transfers import Going
+from toft.core import ages
 from toft.core.errors import ErrorCategory, HandlerError
 
 DETAILS = ("title", "source", "tags", "description", "take_over")
@@ -35,7 +36,7 @@ def found(asked: Asked) -> Report:
 
 
 def is_over(restore_by: str) -> bool:
-    return datetime.fromisoformat(restore_by) < datetime.now(UTC)
+    return datetime.fromisoformat(restore_by) < ages.now()
 
 
 def file(asked: Asked) -> Report:

@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from toft.contracts import Issue
+from toft.core import ages
 from toft.core.ages import stamp
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
@@ -587,7 +588,7 @@ def gc(
     its row dropped, then its files removed through the guarded delete; a slot another
     program holds a file in stays, with a warning, and what stays of one that was taken out goes
     with the next gc. `emptied` are those that are wholly gone, and `total_bytes` theirs."""
-    moment = datetime.now(UTC)
+    moment = ages.now()
     rows = cat.trash_items()
     wanted = {r.id for r in rows} if only is None else {i.upper() for i in only}
     items = [
@@ -723,7 +724,7 @@ def trash_list(cat: StorageCatalog, keeps: timedelta) -> list[dict[str, Any]]:
     and the alias of its lake; the id of the scope it is, or was in, as a name can be used again;
     the days until a gc of what is older than `keeps` takes it, a day that has begun among them,
     none once it would; and the module whose `restore` brings it back for the user."""
-    moment = datetime.now(UTC)
+    moment = ages.now()
     items = []
     for r in cat.trash_items():
         was = json.loads(r.snapshot or "{}")  # its scope's row, as it was

@@ -21,6 +21,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
+from toft.core import ages
 from toft.storage.configs import ProjectConfig, ProjectKind
 from toft.storage.own_settings import BUILD_BACKEND, OwnSettings
 from toft.storage.scopes import toml_str
@@ -142,7 +143,7 @@ class Template:
     tenant: str
     toft_home: Path | None = None
     platform: str = sys.platform
-    today: date = field(default_factory=date.today)
+    today: date = field(default_factory=lambda: ages.now().astimezone().date())
     places: tuple[str, ...] | None = None
     settings: OwnSettings = OwnSettings()
     taken_over: bool = False

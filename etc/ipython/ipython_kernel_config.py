@@ -52,7 +52,7 @@ def put_aside(file):
     from datetime import date
     from itertools import count
 
-    name = f"{file.stem}-damaged-{date.today()}"
+    name = f"{file.stem}-damaged-{date.today()}"  # noqa: TID251  # toft is not imported here
     names = (name if n == 1 else f"{name}-{n}" for n in count(1))
     aside = next(at for one in names if not (at := file.with_name(one + file.suffix)).exists())
     file.rename(aside)

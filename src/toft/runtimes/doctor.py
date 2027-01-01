@@ -15,10 +15,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
 from toft.contracts import Issue
+from toft.core import ages
 from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.core.shell import quoted
@@ -162,7 +163,7 @@ class Doctor(Findings, RuntimeUse):
     def run(self, cat: RuntimeCatalog, p: DoctorParams) -> Outcome:
         if p.name is not None:
             return self.doctor_in(cat, p.name)
-        now = datetime.now(UTC)
+        now = ages.now()
         every = cat.all()
         found = [finding for row in every for finding in self.looked_at(cat, row, now)]
         size, store = self.store()
@@ -229,7 +230,7 @@ class Overview(Findings, CatalogLook):
     recorded = False
 
     def run(self, cat: RuntimeCatalog | None, p: OverviewParams) -> dict[str, Any]:
-        now = datetime.now(UTC)
+        now = ages.now()
         if cat is None:
             every = []
         elif p.name is None:

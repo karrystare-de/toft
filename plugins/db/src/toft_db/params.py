@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Any, Literal
 
+from toft.core import ages
 from toft.core.days import BIND_WORDS_HELP, TODAY_HELP, refuse_today
 from toft.core.ids import new_id
 from toft.core.params import Params
@@ -175,7 +175,7 @@ class DownloadParams(SourceParams, DownloadInto):
             return
         # the plan fills the name with its own run id and time; any of each finds its faults
         example = f"orders_{{date}}.{self.format}"
-        own_name(self.to_name, run_id=new_id(), now=datetime.now(), example=example)
+        own_name(self.to_name, run_id=new_id(), now=ages.now().astimezone(), example=example)
         refuse_other_format(self.to_name, self.format, writes=ROW_FORMATS, others=("sql",))
 
 
