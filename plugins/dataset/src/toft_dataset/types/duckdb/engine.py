@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import functools
 import re
-from collections.abc import Container, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Container, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import datetime
@@ -506,6 +506,44 @@ def reconcile(
         return lefts.version, rights.version, got
 
 
+class Reads(NamedTuple):
+    """What a statement reads, by its text alone: the lakes, by alias, and the tables that it names,
+    each as it names it, folded (`sales.orders`, `sales.orders@3`). `all`: it may read any other
+    too, and the lakes are all there are."""
+
+    lakes: tuple[str, ...]
+    tables: frozenset[str]
+    all: bool
+
+    def newest_of(self, table: str) -> bool:
+        """Whether it may read `table` as it is now."""
+        return self.all or table in self.tables
+
+
+def reads(sql: str, lakes: Collection[str]) -> Reads:
+    """What `sql` reads of `lakes`, which are all that it can see, by their aliases. No lake is
+    looked into; a text that is not one SELECT is refused."""
+    with connected(None, errors_as_data=True) as con:
+        _one_select(con, sql)
+        return _reads(con, sql, lakes)
+
+
+def _reads(con: Lake, sql: str, lakes: Collection[str]) -> Reads:
+    named = [(schema.casefold(), name.casefold()) for schema, name in tables_read(con, sql)]
+    every = not reads_only_named(con, sql, lakes)
+    seen = sorted(lakes) if every else sorted({schema for schema, _ in named} & set(lakes))
+    return Reads(tuple(seen), frozenset(f"{schema}.{name}" for schema, name in named), every)
+
+
+def _one_select(con: core_sql.Stoppable[Any], sql: str) -> None:
+    """Refuse a `sql` that DuckDB cannot read, with the place, or that is not one SELECT."""
+    try:
+        con.extract_statements(sql)
+    except duckdb(FOR_SQL).ParserException as exc:
+        raise refused.unread(exc, sql) from None
+    single_select(con, sql, instead=INSTEAD)
+
+
 class Query:
     """One SELECT over the tables of `lakes`, each that it names a view "<alias>"."<table>" at
     its latest version, on a sandboxed connection of its own that spills into `spill`; and over
@@ -522,13 +560,14 @@ class Query:
         lakes: Sequence[VisibleLake],
         *,
         binds: Mapping[str, Any],
-        spill: ScopedPath,
+        spill: ScopedPath | None,
         size: int,
     ) -> None:
         self.sql = sql
         self.binds = binds  # by the names the caller gave, and as the text declares them once run
         self.lakes = lakes
-        self.spill = spill  # a folder of the call's own: DuckDB's only files, its spill files
+        # a folder of the call's own: DuckDB's only files, its spill files. None: it makes no row
+        self.spill = spill
         self.size = size
         # "alias.table", or "alias.table@N" where the statement names N: the version its view reads
         self.versions: dict[str, int] = {}
@@ -542,34 +581,55 @@ class Query:
         """The rows in batches of up to `size`; one empty batch with the columns when there
         are none. The statement test runs first, on the query's own connection; the reader
         and then the connection close when this generator does, on every path."""
+        with self._asked(self._reader) as (con, reader):
+            try:
+                yield from self._rows(duckdb(FOR_SQL), con, reader)
+            finally:
+                con.run(lambda _: reader.close())
+
+    def columns(self) -> pa.Schema:
+        """The columns of its rows, each with the type that a batch has it in. It makes no row, and
+        fails where `batches` would before its first one."""
+        with self._asked(self._columns) as (_, found):
+            return found
+
+    @contextmanager
+    def _asked[T](self, ask: Callable[[Any], T]) -> Iterator[tuple[core_sql.Stoppable[Any], T]]:
+        """What `ask` gives of DuckDB's connection once the query can run on it: it is one SELECT,
+        its binds have their values, and its tables are there. An error of `ask` is the query's."""
         import pyarrow as pa
 
         db = duckdb(FOR_SQL)
         tables.deltalake()  # NOT_INSTALLED now, not as a skipped table for every table
         # the place of a mistake in a person's SQL is only in an error that comes as data
         with connected(self.spill, errors_as_data=True) as con:
-            try:
-                con.extract_statements(self.sql)
-            except db.ParserException as exc:
-                raise refused.unread(exc, self.sql) from None
-            # before any lake is read: refused, nothing opened
-            single_select(con, self.sql, instead=INSTEAD)
+            _one_select(con, self.sql)  # before any lake is read: refused, nothing opened
             names = bind_names(self.sql, DUCKDB)
             self.binds = match_binds(names, self.binds, platform=DUCKDB, of="the query")
             views = self._views(con)
             try:
-                reader = con.run(self._reader)
+                given = con.run(ask)
             except (db.Error, pa.ArrowException, OSError) as exc:
                 raise self._unread(exc) or self._wrong(db, con, exc, views) from None
-            try:
-                yield from self._rows(db, con, reader)
-            finally:
-                con.run(lambda _: reader.close())
+            yield con, given
+
+    def _relation(self, db: Any) -> Any:
+        values = {"params": dict(self.binds)} if self.binds else {}
+        return db.sql(self.sql, **values)
 
     def _reader(self, db: Any) -> pa.RecordBatchReader:
         """The rows as DuckDB makes them, none before it is asked for."""
-        values = {"params": dict(self.binds)} if self.binds else {}
-        return db.sql(self.sql, **values).to_arrow_reader(self.size)
+        return self._relation(db).to_arrow_reader(self.size)
+
+    def _columns(self, db: Any) -> pa.Schema:
+        """DuckDB makes none of the rows of a `LIMIT 0`. It names the second column of a name
+        otherwise in one, which `batches` gives as the query does."""
+        import pyarrow as pa
+
+        query = self._relation(db)
+        with closing(query.limit(0).to_arrow_reader(1)) as reader:
+            fields = zip(query.columns, reader.schema, strict=True)
+            return pa.schema([field.with_name(name) for name, field in fields])
 
     def _error(self, exc: BaseException) -> HandlerError:
         return sql_error(exc, self.sql, self.binds.values())
@@ -638,11 +698,11 @@ class Query:
         found: list[Located] = []
         older: dict[str, Located] = {}
         read_by_name = tables_read(con, self.sql)
-        named = {f"{schema}.{name}".casefold() for schema, name in read_by_name}
-        every = not reads_only_named(con, self.sql, {lake.alias for lake in self.lakes})
+        read = _reads(con, self.sql, {lake.alias for lake in self.lakes})
+        named = set(read.tables)
 
         def needed(ref: TableRef) -> bool:
-            return every or ref.name.casefold() in named
+            return read.newest_of(ref.name.casefold())
 
         for lake in self.lakes:
             names, skipped = scan(lake.root)
@@ -654,18 +714,18 @@ class Query:
             con.execute(f"CREATE SCHEMA {ident(alias)}")
         opened: dict[str, tables.Whole] = {}
         for n, (name, table) in enumerate(older.items(), start=len(found)):
-            read = self._made[f"__lake_{n}"] = self._view_of_older(con, table, f"__lake_{n}", name)
-            opened[f"{table.ref.name}@{read.version}"] = read
+            whole = self._made[f"__lake_{n}"] = self._view_of_older(con, table, f"__lake_{n}", name)
+            opened[f"{table.ref.name}@{whole.version}"] = whole
         for n, table in enumerate(found):
             if not needed(table.ref):
                 continue
             try:
-                read = self._made[f"__lake_{n}"] = _view(con, table, f"__lake_{n}")
-                opened[table.ref.name] = read
+                whole = self._made[f"__lake_{n}"] = _view(con, table, f"__lake_{n}")
+                opened[table.ref.name] = whole
             except unreadable as exc:
                 self.skipped.append(_skipped(table.ref, exc))
                 unread.add(table.ref)
-        self.versions = {name: read.version for name, read in opened.items()}
+        self.versions = {name: whole.version for name, whole in opened.items()}
         named |= {f"{x.ref.name}@{x.ref.version}" for x in older.values()}  # written `orders@01`
         self.read = tuple(name for name in sorted(self.versions) if name in named)
         self.version_ids = {name: _version_id(opened[name]) for name in self.read}

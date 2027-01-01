@@ -91,11 +91,13 @@ def parse_table(text: str) -> TableRef:
             f"table. See the lakes and their aliases with: {LIST_LAKES}",
         )
     if not is_table_name(table):
+        # on Windows it would be the folder of the table that is named so
+        small = f"Did you mean `{alias}.{table.lower()}`? " if is_table_name(table.lower()) else ""
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "INVALID_NAME",
             f"{table!r} is not a table name",
-            "Table names are 1-100 characters of a-z, 0-9, '_' or '-', start with a letter "
+            f"{small}Table names are 1-100 characters of a-z, 0-9, '_' or '-', start with a letter "
             f"or digit, and are not a name Windows reserves ({RESERVED_TEXT}).",
         )
     if not at:

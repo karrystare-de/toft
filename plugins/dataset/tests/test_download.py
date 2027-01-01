@@ -92,7 +92,7 @@ def test_rows_stricter_than_the_scope_are_refused_before_one_is_read(t, out, mon
     ok(t.dispatch("storage.create", scope="work/hr", kind="lake", classification="restricted"))
     ok(write(t, "hr.pay", orders()))
     with monkeypatch.context() as m:
-        for source in (handlers._TableRows, handlers._QueryRows):
+        for source in (handlers._TableRows, handlers.QueryRows):
             m.setattr(source, "batches", lambda *_: pytest.fail("a row was read"))
         refused = error(download(t, "hr.pay"))
         assert refused.code == "CLASSIFICATION_BLOCKED"
@@ -231,7 +231,7 @@ def test_a_lake_made_stricter_since_it_was_looked_at_makes_the_file_stricter(
     t, out, monkeypatch, sql
 ):
     """Somebody marks it between the look, which its scope passed, and the read of its rows."""
-    source = handlers._TableRows if sql is None else handlers._QueryRows
+    source = handlers._TableRows if sql is None else handlers.QueryRows
     read = source.batches
 
     def marked_first(self: Any, *args: Any) -> Any:

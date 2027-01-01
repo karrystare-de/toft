@@ -256,6 +256,14 @@ class WriteParams(Params):
             "internal": True,
         },
     )
+    onto: str | None = field(
+        default=None,
+        metadata={
+            "help": "What the rows are made for: a version of the table, by its version_id, none "
+            "(no table yet) or any (a table that is there). Anything else is refused.",
+            "internal": True,  # set by the calling operation (write_query)
+        },
+    )
     parquet: str | None = field(
         default=None,
         metadata={
@@ -263,6 +271,105 @@ class WriteParams(Params):
             "calling operation, as a path inside it.",
             "internal": True,  # set by the calling operation (a pipeline's write step)
         },
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class WriteQueryParams(Params):
+    """`dataset.write_query`'s: one SELECT over the lakes, by its text or a saved one by its name,
+    with its binds, and the lake table its rows go to."""
+
+    table: str = field(
+        metadata={
+            "help": f"{_TABLE}, for the query's rows. The query may read it too.",
+            "positional": True,
+            "complete": LAKE_TABLE,
+            "makes": True,
+        }
+    )
+    mode: Literal["replace", "append", "new"] = field(
+        metadata={
+            "help": "replace takes the query's rows and columns in place of the table's (older "
+            "versions stay readable); append adds the rows to it; new makes a table that is not "
+            "there."
+        }
+    )
+    sql: str | None = field(
+        default=None,
+        metadata={
+            "help": "One SELECT over every active lake's tables, each a view "
+            '"alias"."table", as dataset fetch-all --sql takes it. Its values go in binds, as '
+            "$name. Not with saved_query. Run history keeps it, with any token, password or "
+            "connection string in it hidden.",
+            "piped": True,
+            "ask": True,
+            "ask_unless": ("saved_query",),
+        },
+    )
+    saved_query: str | None = field(
+        default=None,
+        metadata={
+            "help": "A saved query over the lakes, by its name, instead of sql.",
+            "complete": "query",
+        },
+    )
+    rev: int | None = field(
+        default=None,
+        metadata={
+            "help": "Revision N of the saved query (default: the one saved last).",
+            "revision_of": "saved_query",
+        },
+    )
+    binds: Mapping[str, Any] = field(
+        default_factory=dict, metadata={"help": BINDS_HELP, "day_words": "today"}
+    )
+    today: str | None = field(default=None, metadata={"help": TODAY_HELP})
+    dry_run: bool = field(
+        default=False,
+        metadata={
+            "help": "Say the columns, their types and what the write would do to the table; make "
+            "no row and write nothing."
+        },
+    )
+    allow_classification: Classification | None = field(
+        default=None,
+        metadata={
+            "help": "Write rows up to this classification into a lake that holds less strict ones."
+        },
+    )
+
+    def __post_init__(self) -> None:
+        refuse_today(self.today)
+        if (self.sql is None) == (self.saved_query is None):
+            raise _one_query_only(both=self.sql is not None)
+        if self.sql is not None and not self.sql.strip():
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "`sql` is empty",
+                "Pass one SELECT, e.g. sql='SELECT * FROM sales.orders'.",
+                param="sql",
+            )
+        if self.rev is not None and self.saved_query is None:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "`rev` is a revision of a saved query, and `sql` holds the text itself",
+                "Leave it out, or name the query with saved_query.",
+                param="rev",
+            )
+
+
+def _one_query_only(*, both: bool) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "INVALID_PARAMS",
+        "it takes the query's text (`sql`) or the name of a saved one (`saved_query`)"
+        + (", and was given both" if both else ""),
+        "For a text: toft dataset write-query sales.by_region --mode new --sql 'SELECT region, "
+        "count(*) AS orders FROM sales.orders GROUP BY region'. For a saved query over the lakes: "
+        "--saved-query NAME (toft query list).",
+        param="sql",
     )
 
 
