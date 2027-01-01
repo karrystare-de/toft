@@ -1631,7 +1631,7 @@ def _kernel(how: Mapping[str, Any]) -> tuple[KernelManager, BlockingKernelClient
     hears.start()
     client.start_channels()
     ends = time.monotonic() + KERNEL_S
-    while silent := _is_silent(client):
+    while silent := _is_silent(client) or not _beats(client):
         if _port_taken(said) or not manager.is_alive() or time.monotonic() > ends:
             break
     if not silent and not _port_taken(said):
@@ -1649,6 +1649,15 @@ def _is_silent(client: BlockingKernelClient) -> bool:
     except RuntimeError:
         return True
     return False
+
+
+def _beats(client: BlockingKernelClient) -> bool:
+    """Its heartbeat is a thread of its own. Without its port that ends, and the kernel answers all
+    the same, maybe before what the thread said of it has been read."""
+    with client.connect_hb() as heart:
+        heart.linger = 0
+        heart.send(b"ping")
+        return bool(heart.poll(1000))
 
 
 def _port_taken(said: Sequence[str]) -> bool:
