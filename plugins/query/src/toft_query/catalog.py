@@ -38,7 +38,7 @@ import hashlib
 import json
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, fields, replace
-from typing import Any, Self
+from typing import Any, NamedTuple, Self
 
 from toft.core import ages
 from toft.core.ages import stamp
@@ -154,9 +154,9 @@ _DRAFT = "of, edit, writer, number, typed_at, sql, after, rev, name, engine, des
 _NUMBERS = (RevNumbers("queries", "id", "latest"), RevNumbers("revisions", "query_id", "rev"))
 
 
-@dataclass(frozen=True, kw_only=True)
-class QueryRow:
-    """A query: its engine, and the number of the revision saved last."""
+class QueryRow(NamedTuple):
+    """A query: its engine, and the number of the revision saved last. A plain tuple, as
+    a list has one for every query."""
 
     id: str
     engine: str
@@ -174,6 +174,18 @@ class Change:
 
 
 NO_CHANGE = Change()
+
+
+class LatestRow(NamedTuple):
+    """A query with its latest revision: when that one was saved last, and what it changed."""
+
+    id: str
+    engine: str
+    latest: int
+    updated_at: str
+    added: int | None
+    removed: int | None
+    changed: str | None
 
 
 @dataclass(frozen=True)
@@ -298,13 +310,14 @@ class QueryCatalog(IndexedCatalog):
         one changed."""
         rows = self.query(
             "SELECT id, engine, latest, updated_at, added, removed, changed FROM queries"
-            " LEFT JOIN revisions ON query_id = id AND rev = latest"
+            " LEFT JOIN revisions ON query_id = id AND rev = latest",
+            row=LatestRow,
         )
         return {
-            r["id"]: (
-                QueryRow(id=r["id"], engine=r["engine"], latest=r["latest"]),
-                r["updated_at"],
-                Change(r["added"], r["removed"], r["changed"]),
+            r.id: (
+                QueryRow(r.id, r.engine, r.latest),
+                r.updated_at,
+                Change(r.added, r.removed, r.changed),
             )
             for r in rows
         }
@@ -391,9 +404,12 @@ class QueryCatalog(IndexedCatalog):
         rows = self.query("SELECT of, profile FROM remembered WHERE profile IS NOT NULL")
         return {row["of"]: row["profile"] for row in rows}
 
-    def every_remembered(self) -> dict[str, Given]:
-        """What the runs of each query were last given, by its id."""
-        rows = self.query("SELECT of, profile, size, kinds FROM remembered")
+    def every_remembered(self, only: str | None = None) -> dict[str, Given]:
+        """What the runs of each query, or of the one that is asked for, were last given, by its
+        id."""
+        rows = self.query(
+            "SELECT of, profile, size, kinds FROM remembered WHERE of = coalesce(?, of)", (only,)
+        )
         return {row.pop("of"): Given(**{**row, "kinds": json.loads(row["kinds"])}) for row in rows}
 
     def every_bind(self, only: str | None = None) -> dict[str, list[BindRow]]:

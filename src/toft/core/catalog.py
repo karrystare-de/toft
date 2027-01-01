@@ -900,6 +900,8 @@ def _typed(found: Sequence[sqlite3.Row], row: Callable[..., Any] | None) -> list
     """The rows as dicts, or as `row(**columns)`. Their names are taken once: a `sqlite3.Row` looks
     for each value by its column's name, which a list of thousands feels."""
     names = found[0].keys() if found else []
+    if getattr(row, "_fields", None) == tuple(names):  # a plain tuple takes them as they are
+        return [row._make(one) for one in found]
     once = len(set(names)) == len(names)  # of two columns of one name the first is meant
     columns = (dict(zip(names, one, strict=True)) if once else dict(one) for one in found)
     return list(columns) if row is None else [row(**one) for one in columns]

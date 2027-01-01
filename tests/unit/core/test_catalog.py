@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import IO
+from typing import IO, NamedTuple
 
 import pytest
 
@@ -1563,6 +1563,28 @@ def test_query_and_one_give_dicts_or_the_row_type_asked_for(path):
         assert cat.one("SELECT id, v FROM a WHERE id = ?", (2,), row=ARow) == ARow(2, None)
         assert cat.one("SELECT id, v FROM a WHERE id = ?", (3,)) is None
         assert cat.one("SELECT id, v FROM a WHERE id = ?", (3,), row=ARow) is None
+
+
+class Pair(NamedTuple):
+    a: int
+    b: str = "none"
+
+
+@pytest.mark.parametrize(
+    ("columns", "pair"),
+    [("1 AS a, 'x' AS b", Pair(1, "x")), ("'x' AS b, 1 AS a", Pair(1, "x")), ("1 AS a", Pair(1))],
+)
+def test_a_row_is_a_plain_tuple_by_the_names_of_its_columns(path, columns, pair):
+    """Whatever their order is: the one of its fields is only the quicker."""
+    with Probe(path) as cat:
+        assert cat.query(f"SELECT {columns}", row=Pair) == [pair]
+        assert cat.one(f"SELECT {columns}", row=Pair) == pair
+        assert cat.query(f"SELECT {columns} WHERE false", row=Pair) == []
+
+
+def test_of_two_columns_with_one_name_a_row_has_the_first(path):
+    with Probe(path) as cat:
+        assert cat.query("SELECT 1 AS a, 2 AS a") == [{"a": 1}]
 
 
 def test_execute_gives_the_rows_a_write_returns(path):

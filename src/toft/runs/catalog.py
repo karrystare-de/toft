@@ -72,6 +72,8 @@ def _text_at(column: str, key: str) -> str:
 # keeps them. An index has it, so a statement says it in the same words (SQLite compares them).
 OF = f"coalesce({_text_at('result_json', '$.report.id')}, {_text_at('params_json', '$.name')})"
 
+BEGAN = "unixepoch(started_at)"
+
 
 def _touched(name: str, when: str, *, before: str = "") -> str:
     """The trigger that keeps `touched` when a run's artifacts, or its times, are written."""
@@ -198,8 +200,9 @@ MIGRATIONS = (
     # (0: a script, a notebook, or a command that nobody sees; NULL: a run kept before this)
     "ALTER TABLE runs ADD COLUMN typed INTEGER",
     # what each run was of (`runs.ran`) and the notebook that made it, so that a list of thousands
-    # of things says how often each ran, when last and from where, without a look at every run
-    f"CREATE INDEX runs_of ON runs (operation, {OF}, notebook)",
+    # of things says how often each ran, when last and from where, without a look at every run.
+    # When it began is a number there: a sixth of what its text takes
+    f"CREATE INDEX runs_of ON runs (operation, {OF}, notebook, {BEGAN})",
 )
 
 

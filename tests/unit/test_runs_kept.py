@@ -36,6 +36,7 @@ from toft.storage.catalog import OutdatedThen, StorageCatalog, TaskResult
 from toft.testing import make_tenants
 from toft_pipeline.catalog import PipelineCatalog
 from toft_query.runs_needed import FETCHES as OF_QUERIES
+from toft_query.usage import LAST_RUNS as LAST_RUNS_OF_A_QUERY
 from toft_schedule import clock
 from toft_work.moved import ASKED_FOR, UPKEEP
 
@@ -238,7 +239,8 @@ def runs_linked() -> set[str]:
 
 
 def ran_long_ago(ids: dict[str, str]) -> tuple[set[str], set[str]]:
-    """Runs of a hundred days ago of each thing whose page shows its last one, and of another thing
+    """Runs of a hundred days ago of each thing whose page shows its last one (of a query: its last
+    five), and of another thing
     after them, so none of these is the last of its operation: those that are needed, and the ones
     before them, which nobody needs."""
     needed, before = set(), set()
@@ -277,7 +279,8 @@ def ran_long_ago(ids: dict[str, str]) -> tuple[set[str], set[str]]:
             ("storage.outdated", {}),
         ):
             before.add(had(cat, operation, report))
-            needed.add(run := had(cat, operation, report))
+            shown = LAST_RUNS_OF_A_QUERY if operation == "query.fetch_all" else 1
+            needed |= {run := had(cat, operation, report) for _ in range(shown)}
             ran_as = {operation: run}
             other_one = dict.fromkeys(("id", "name", "table", "table_id", "checked_as"), "other")
             had(cat, operation, {**report, **{k: other_one[k] for k in report if k in other_one}})

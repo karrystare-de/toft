@@ -22,15 +22,15 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from functools import cache, cached_property
+from functools import cache
 from itertools import chain
 from typing import Any, NamedTuple
 
 from toft.core import ages
 from toft.core.params import Params
-from toft.runs.catalog import INTERRUPTED, OF, RUNNING, RunCatalog, process_runs, status_of
+from toft.runs.catalog import BEGAN, INTERRUPTED, OF, RUNNING, RunCatalog, process_runs, status_of
 from toft.runs.listing import HISTORY_KEY
 from toft.runs.presets import Presets
 from toft.runs.reading import Read, Report, invalid
@@ -66,6 +66,18 @@ class RanParams(Params):
     )
 
 
+class CameRow(NamedTuple):
+    """The runs of one thing that were made in one place. `newest`: the row of the last one;
+    `came`: those of all, as one text, when more than the last one are to be told."""
+
+    of: str
+    notebook: str | None
+    newest: int
+    came: str | None
+    runs: int
+    lately: int
+
+
 class RanRow(NamedTuple):
     """A run, and how the one stands that did its work: the run it handed it to, or itself. A plain
     tuple, as a list has thousands."""
@@ -98,23 +110,23 @@ class Ran(Read):
         _check(p)
         if cat is None:
             return {"ran": [], "presets": []}
-        since = _since(cat, p.days)
         ran = _ran(cat, p)
+        told = [(one, one.came[: p.last]) for one in ran]
         processes = cache(process_runs)
-        rows = _rows(cat, [came for one in ran for came in one.came[: p.last]], p.tell)
+        rows = _rows(cat, [came for _, its in told for came in its], p.tell)
         return {
             "ran": [
                 {
                     "of": one.of,
-                    "times": one.times(since),
+                    "times": one.times,
                     "runs": [  # one that was cleaned away since is not told
                         _told(row, processes, p.tell)
-                        for came in one.came[: p.last]
+                        for came in its
                         if (row := rows.get(came)) is not None
                     ],
                     "notebooks": one.notebooks,
                 }
-                for one in ran
+                for one, its in told
             ],
             "presets": self.presets(cat, p),
         }
@@ -148,26 +160,36 @@ def _of(params: Mapping[str, Any]) -> str | None:
     return of if isinstance(of, str) else None
 
 
-@dataclass
 class RanOf:
-    """The runs of one thing, by their rows, in each notebook that made some (None: in none)."""
+    """The runs of one thing: in each notebook that made some, and in none (None)."""
 
-    of: str
-    made_in: dict[str | None, list[int]] = field(default_factory=dict)
+    def __init__(self, of: str) -> None:
+        self.of = of
+        self._rows: list[CameRow] = []
 
-    @cached_property
+    def add(self, row: CameRow) -> None:
+        self._rows.append(row)
+
+    @property
     def came(self) -> list[int]:
-        """All of them, the newest first."""
-        return sorted(chain.from_iterable(self.made_in.values()), reverse=True)
+        """The rows of its runs, the newest first: of all of them, or only of the last one."""
+        rows = (row.came.split(",") if row.came else [row.newest] for row in self._rows)
+        return sorted(map(int, chain.from_iterable(rows)), reverse=True)
 
-    def times(self, since: int | None) -> int:
-        return 0 if since is None else sum(came >= since for came in self.came)
+    @property
+    def newest(self) -> int:
+        return max(row.newest for row in self._rows)
+
+    @property
+    def times(self) -> int:
+        """How many of its runs began in the days that are counted."""
+        return sum(row.lately for row in self._rows)
 
     @property
     def notebooks(self) -> dict[str, int]:
         """How many each notebook made, the one that did last first."""
-        made = [(max(came), name, len(came)) for name, came in self.made_in.items() if name]
-        return {name: runs for _, name, runs in sorted(made, reverse=True)}
+        made = sorted(((row.newest, row.notebook, row.runs) for row in self._rows), reverse=True)
+        return {name: runs for _, name, runs in made if name}
 
 
 def _check(p: RanParams) -> None:
@@ -191,35 +213,42 @@ def _which(p: RanParams) -> tuple[str, tuple[str, ...]]:
     return f"{where} AND {OF} IN ({', '.join('?' * len(these))})", (*operations, *these)
 
 
-def _since(cat: RunCatalog, days: int) -> int | None:
-    """The row of the first run of the last `days`; None when none began in them."""
-    began = ages.stamp(ages.now() - timedelta(days=days))
-    first = cat.query(
-        "SELECT rowid AS came FROM runs WHERE started_at >= ? ORDER BY started_at LIMIT 1", (began,)
-    )
-    return first[0]["came"] if first else None
-
-
 def _ran(cat: RunCatalog, p: RanParams) -> list[RanOf]:
-    """Each thing that ran, the one that ran last first: all of it in one look at the index, which
-    is taken from it first (MATERIALIZED), as SQLite would read each run again to group by it. The
-    rows come as one text: thousands of them one by one take twice as long."""
+    """Each thing that ran, the one that ran last first."""
+    since = int((ages.now() - timedelta(days=p.days)).timestamp())
     where, values = _which(p)
-    rows = cat.query(
-        f"WITH told AS MATERIALIZED (SELECT {OF} AS of, notebook, rowid AS came FROM runs"
-        f" WHERE {where}) SELECT of, notebook, group_concat(came) AS came FROM told"
-        " GROUP BY of, notebook",
-        values,
-    )
     ran: dict[str, RanOf] = {}
-    for row in rows:
-        of, came = row["of"], [int(came) for came in row["came"].split(",")]
-        if of in p.after:
-            first = cat.one("SELECT rowid AS came FROM runs WHERE id > ? LIMIT 1", (p.after[of],))
-            came = [] if first is None else [one for one in came if one >= first["came"]]
-        if came:
-            ran.setdefault(of, RanOf(of)).made_in[row["notebook"]] = came
-    return sorted(ran.values(), key=lambda one: one.came[0], reverse=True)
+    older = set()  # has runs by a name, maybe of a thing that had it before
+    for row in _grouped(cat, where, values, since, p.last):
+        if row.of in p.after:
+            older.add(row.of)
+        else:
+            ran.setdefault(row.of, RanOf(row.of)).add(row)
+    for of in older:
+        first = cat.one("SELECT rowid AS came FROM runs WHERE id > ? LIMIT 1", (p.after[of],))
+        if first is None:
+            continue
+        its, given = _which(replace(p, of=[of]))
+        for row in _grouped(cat, f"{its} AND rowid >= ?", (*given, first["came"]), since, p.last):
+            ran.setdefault(of, RanOf(of)).add(row)
+    return sorted(ran.values(), key=lambda one: one.newest, reverse=True)
+
+
+def _grouped(
+    cat: RunCatalog, where: str, values: Sequence[Any], since: int, last: int
+) -> list[CameRow]:
+    """All that is asked of the runs in one look at the index, which is taken from it first
+    (MATERIALIZED), as SQLite would read each run again to group by it. Their rows come as one
+    text: thousands of them one by one take twice as long. `since`: when the days that are counted
+    began, as a run's own start says it: the clock may have been wrong for a while."""
+    return cat.query(
+        f"WITH told AS MATERIALIZED (SELECT {OF} AS of, notebook, rowid AS came, {BEGAN} AS began"
+        f" FROM runs WHERE {where}) SELECT of, notebook, max(came) AS newest,"
+        f" {'group_concat(came)' if last > 1 else 'NULL'} AS came, count(*) AS runs,"
+        " count(*) FILTER (WHERE began >= ?) AS lately FROM told GROUP BY of, notebook",
+        (*values, since),
+        row=CameRow,
+    )
 
 
 # of a result as history keeps it, and of none

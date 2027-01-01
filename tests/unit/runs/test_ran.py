@@ -19,7 +19,7 @@ from toft.core import ages
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext
 from toft.dispatch import ModuleSpec, Opener, RunStart
-from toft.runs.catalog import MIGRATIONS, OF, RunCatalog, RunHistory, RunsConfig
+from toft.runs.catalog import BEGAN, MIGRATIONS, OF, RunCatalog, RunHistory, RunsConfig
 from toft.testing import clock_at
 
 from .conftest import MARKER, catalog_bytes, err, ok
@@ -91,6 +91,18 @@ def test_each_thing_has_its_newest_run_and_how_often_it_ran_in_the_last_days(s, 
     assert {of: one["times"] for of, one in found.items()} == {ORDERS: 2, LATE: 0}
     assert [run["run_id"] for run in found[ORDERS]["runs"]] == [newest]
     assert ran(s, days=40)[ORDERS]["times"] == 3
+
+
+def test_a_run_counts_by_when_it_began_also_when_the_clock_was_wrong(s, home, clock):
+    """It is the last one by when it came, as everywhere in run history."""
+    record(home)
+    clock.move(days=-400)
+    while_wrong = record(home)
+    clock.move(days=400)
+    assert ran(s)[ORDERS]["times"] == 1
+    assert ran(s)[ORDERS]["runs"][0]["run_id"] == while_wrong
+    record(home)
+    assert ran(s)[ORDERS]["times"] == 2
 
 
 def test_one_thing_has_its_last_runs_the_newest_first(s, home):
@@ -224,10 +236,13 @@ def test_the_index_has_names_and_ids_alone_and_never_a_bound_value(s, home):
     s.dispatch("probe.ok", text="x", token=MARKER, binds={"name": MARKER, "id": MARKER})
     with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat:
         columns = [row["name"] for row in cat.query("PRAGMA index_info(runs_of)")]
-        held = {row["of"] for row in cat.query(f"SELECT {OF} AS of FROM runs")}
-    # None: the expression, which is `OF`; a notebook is the name of its file, without its folders
-    assert columns == ["operation", None, "notebook"]
-    assert held == {ORDERS, None}
+        (made,) = cat.query("SELECT sql FROM sqlite_schema WHERE name = 'runs_of'")
+        held = cat.query(f"SELECT {OF} AS of, {BEGAN} AS began FROM runs")
+    # None: an expression; a notebook is the name of its file, without its folders
+    assert columns == ["operation", None, "notebook", None]
+    assert made["sql"].endswith(f"(operation, {OF}, notebook, {BEGAN})")
+    assert {row["of"] for row in held} == {ORDERS, None}
+    assert {type(row["began"]) for row in held} == {int}
 
 
 def test_what_history_keeps_of_a_call_s_binds_is_in_no_byte_of_the_file(s, home):

@@ -83,15 +83,16 @@ class Overview(QueryHandler):
         catalog = level.catalog
         if catalog is None:
             return []
+        alone = queries[0].artifact.id if len(queries) == 1 else None
         try:
-            texts = catalog.texts(SQL_MAX)
+            texts = catalog.texts(SQL_MAX, alone)
         except HandlerError as exc:
             if not may_be_the_index(exc):
                 raise
             texts = {}
             warnings.append(Issue.from_error(exc))
-        binds = catalog.every_bind()
-        given = {} if level.personal else catalog.every_remembered()
+        binds = catalog.every_bind(alone)
+        given = {} if level.personal else catalog.every_remembered(alone)
         lines = []
         for one in queries:
             id_, sql = one.artifact.id, texts.get(one.artifact.id)

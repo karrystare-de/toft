@@ -130,6 +130,19 @@ def test_a_query_over_the_lakes_runs_on_no_profile(s, local):
     assert (line["engine"], line["profile"], line["environment"]) == ("lakes", None, None)
 
 
+def test_a_clean_up_of_run_history_leaves_the_five_runs_that_are_shown(s, local):
+    save(s), save(s, "other")
+    for name in ("orders", "other"):
+        for _ in range(7):
+            fetch(s, name)
+    was = {name: shown(s, name)["runs"] for name in ("orders", "other")}
+    with clock_at(ages.now() + timedelta(days=200)):
+        removed = ok(s.dispatch("runs.gc"))["removed"]
+        assert removed >= 4
+        assert {name: shown(s, name)["runs"] for name in was} == was
+        assert len(was["orders"]) == 5 and listed(s)["runs_30d"] == 0
+
+
 # -- pinned, and who uses it -----------------------------------------------------------------------
 
 
