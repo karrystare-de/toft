@@ -5,7 +5,7 @@ makes on its call (secrets, names, what is open). `HandlerContext` still asks th
 
 **Blocked by:** 147 Run history as a part of its own
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The inside" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
