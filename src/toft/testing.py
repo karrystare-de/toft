@@ -71,7 +71,7 @@ from urllib.parse import parse_qsl
 
 from toft import modules as known_modules
 from toft.contracts import ExecutionResult, Issue, Status
-from toft.core.ages import use_clock
+from toft.core.ages import use_clock  # noqa: TID251  # for `clock_at`
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
@@ -614,10 +614,18 @@ def clock_at(at: datetime | StillClock) -> Iterator[StillClock]:
     `at` may be a clock of the test's own too (a `TickingClock`, or one with more to it).
 
     **What it does not reach** stays on the computer's clock: new ids, waits, files' own times, what
-    a library writes by itself (the time of a version in a lake table's log), and every other
-    process: a worker, a job, a program that toft starts. Where toft compares its own time with one
-    of these, a test that sets the clock mixes two, and has to put the other one right itself:
+    a library asks by itself (the time of a version in a lake table's log, and `now()` and
+    `current_date` in the SQL that DuckDB runs), and every other process: a worker, a job, a program
+    that toft starts. But what main plans for a worker or a job has the test's day there too: the
+    call's `called_at`, and the names and the words for a day that are filled from it.
 
+    Where toft compares its own time with one of these, a test that sets the clock mixes two, and
+    has to put the other one right itself:
+
+    - a worker's: history keeps the times of its runs within those of the call (`toft.dispatch`),
+      so they have the test's day, and say nothing of how long the runs took;
+    - DuckDB's: a rule's `freshness` goes by toft's clock, and its `sql` by DuckDB's own: for a row
+      of a test's day in 2031 `seen > now()` holds (`toft_dataset.quality`);
     - a file's own time: `storage.search` by age (`toft.storage.reading`), a wheel of the package
       store that no record names (`toft.storage.envgc`), and a file that an adding to the library
       left (`toft_docs.library_doctor`);
@@ -626,9 +634,9 @@ def clock_at(at: datetime | StillClock) -> Iterator[StillClock]:
       document or a task was made (`Span.made_on`: `toft_docs.tally`, `toft_work.tally`);
     - a lake table's own log: whether a table is newer than a pipeline's last run
       (`toft_pipeline.inputs`), and how large a lake was on a day (`toft_dataset.tally`);
-    - another program: when somebody last worked in a level, which the browser says
-      (`toft.console.worked`), and how long a server asks to wait (`retry_after` of
-      `toft.dispatch.http`)."""
+    - another program's: when somebody last worked in a level, which the browser says
+      (`toft.console.worked`), how long a server asks to wait (`retry_after` of
+      `toft.dispatch.http`), and when it received a message, for `since` (`toft_mail`)."""
     clock = at if isinstance(at, StillClock) else StillClock(at)
     replaced = use_clock(clock)
     try:
@@ -1783,7 +1791,7 @@ def server_certificate(folder: Path, name: str, ip: str) -> tuple[Path, ssl.SSLC
 
     key = ec.generate_private_key(ec.SECP256R1())
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
-    now = datetime.now(UTC)
+    now = datetime.now(UTC)  # noqa: TID251  # TLS looks at the real day
     names = x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(ip))])
     made = (
         x509.CertificateBuilder()

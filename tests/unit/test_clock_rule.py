@@ -3,7 +3,6 @@ that sets toft's (`toft.testing.clock_at`)."""
 
 from __future__ import annotations
 
-import ast
 import json
 import subprocess
 import sys
@@ -12,7 +11,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parents[2]
-NEW = ("src/toft/storage/new.py", "plugins/work/src/toft_work/types/new.py")  # neither is there
+NEW = (  # none is there
+    "src/toft/storage/new.py",
+    "plugins/work/src/toft_work/types/new.py",
+    "etc/ipython/new.py",  # the wheel installs it
+)
 WAYS = """\
 import datetime
 import datetime as dt
@@ -21,6 +24,7 @@ import time as clock
 from datetime import date
 from datetime import date as day
 from datetime import datetime as moment
+from email import utils
 from time import time as seconds
 from time import time_ns
 
@@ -35,6 +39,12 @@ ways = [
     day.today(),
     time.time(),
     clock.time_ns(),
+    time.localtime(),
+    time.gmtime(),
+    time.ctime(),
+    time.asctime(),
+    clock.strftime("%Y-%m-%d"),
+    utils.localtime(),
 ]
 """
 ALLOWED = """\
@@ -53,6 +63,11 @@ from toft.core import ages
 from toft.core.ages import use_clock as put
 
 ages.use_clock(None)
+"""
+OF_TESTS = """\
+import toft.testing
+from toft import testing
+from toft.testing import clock_at
 """
 
 
@@ -87,27 +102,17 @@ def test_a_new_module_can_t_set_the_clock(path):
 
 
 @pytest.mark.parametrize("path", NEW)
+def test_a_new_module_can_t_import_what_is_for_tests(path):
+    assert set(refused(OF_TESTS, path)) == {1, 2, 3}
+
+
+@pytest.mark.parametrize("path", NEW)
 def test_what_measures_and_what_reads_a_time_is_not_refused(path):
     assert refused(ALLOWED, path) == {}
 
 
-@pytest.mark.parametrize("path", ("tests/unit/work/test_new.py", "plugins/work/tests/test_new.py"))
+@pytest.mark.parametrize(
+    "path", ("tests/unit/work/test_new.py", "plugins/work/tests/test_new.py", "conftest.py")
+)
 def test_a_test_may_look_at_the_real_day(path):
-    assert refused(WAYS + SETS, path) == {}
-
-
-def test_two_places_of_toft_ask_the_computer_for_the_day():
-    """Which ones may stands in `pyproject.toml`, by file. So here: where in them it is."""
-    asks = {}
-    for name in ("core/ages.py", "testing.py"):
-        tree = ast.parse((ROOT / "src/toft" / name).read_text(encoding="utf-8"))
-        asks[name] = [
-            getattr(top, "name", "_CLOCK")
-            for top in tree.body
-            for one in ast.walk(top)
-            if isinstance(one, ast.Attribute)
-            and one.attr in ("now", "utcnow", "today", "time", "time_ns")
-            and isinstance(one.value, ast.Name)
-            and one.value.id in ("datetime", "date", "time")
-        ]
-    assert asks == {"core/ages.py": ["_CLOCK"], "testing.py": ["server_certificate"]}
+    assert refused(WAYS + SETS + OF_TESTS, path) == {}

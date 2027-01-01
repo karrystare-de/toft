@@ -37,11 +37,16 @@ edits, so a reviewer reads the first with `git show --color-moved=dimmed-zebra`.
 
 **Done, 2 January 2027.** Five places more than the list above read the computer's clock, and ask toft's now: `capture/window.py` (its default
 clock), `storage/template.py` (`date.today`, the day of a project's first version), and the default clocks of `console/cursors.py`, `worked.py`
-and `yeses.py` (`time.time`). Ruff therefore refuses `date.today`, `datetime.utcnow`, `datetime.today`, `time.time` and `time.time_ns` too.
+and `yeses.py` (`time.time`). Ruff therefore refuses `date.today`, `time.time` and their like too, and the functions of `time` that read the
+clock when they are given no moment.
 
-Five lines keep the computer's clock and say why in a `noqa`, as they make an id (`core/ids.py`) or read a file's own time (`core/paths.py`
-twice, `dispatch/loaded.py`, dataset's `types/delta/commits.py`). The places that mix two clocks in a test that sets one are in the text of
-`toft.testing.clock_at`.
+Each line that keeps the computer's clock says why in a `noqa`: the clock itself (`core/ages.py`), the certificate for TLS (`testing.py`), a new
+id (`core/ids.py`), and what reads a file's own time (`core/paths.py` twice, `dispatch/loaded.py`, dataset's `types/delta/commits.py`).
+`etc/ipython/ipython_kernel_config.py` does too, as it imports nothing of toft. The places that mix two clocks in a test that sets
+one are in the text of `toft.testing.clock_at`.
+
+GitHub's computers are in UTC, where a local time made UTC shows nowhere. So the tests of the places that show a local time run once more, in a
+process 14 hours ahead (`test_one_clock.py`).
 
 In `test_answers.py` the two daily logs' runs are dated back to the real now after the two days in December: with one clock they were of no
 last hour, and the list of changes would have lost them.

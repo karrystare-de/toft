@@ -3,6 +3,8 @@ module keeps are of its day, whichever thread writes them."""
 
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
 import threading
 from collections.abc import Callable, Iterator
@@ -26,6 +28,16 @@ from toft.runtimes.common import timestamp
 from toft.session import TenantCommands
 from toft.testing import TickingClock, add_profile, clock_at, inline_session, ok
 
+ROOT = Path(__file__).parents[2]
+LOCAL = (  # the first: files.write, .pack and .unpack, and dataset.download
+    "tests/unit/test_one_clock.py::test_a_name_is_filled_with_the_owner_s_own_day_and_time",
+    "tests/unit/capture/test_clipboard.py::test_a_picture_is_named_by_the_owner_s_own_time",
+    "tests/unit/capture/test_window.py"
+    "::test_which_day_it_is_toft_s_clock_says_in_the_owner_s_own_time",
+    "tests/unit/storage/test_project_template.py::test_a_library_is_ready_to_build_and_version",
+    "plugins/toolkit/tests/test_running.py"
+    "::test_history_does_not_say_which_value_stands_in_a_kit_s_file_s_name",
+)
 NINE = datetime(2031, 5, 6, 9, tzinfo=UTC)
 # the computer's own time, as none is named: another hour in UTC, and east of it the day before
 LATE, EARLY = datetime(2031, 5, 6, 23, 45, 10), datetime(2031, 5, 6, 0, 5, 10)
@@ -203,6 +215,18 @@ def test_a_name_is_filled_with_the_owner_s_own_day_and_time(at):
         f"{day}/written_{when}.csv", f"{day}/read_{when}.parquet", f"{day}/packed_{when}.zip",
         f"all_{when}/written_{when}.csv",
     }  # fmt: skip
+
+
+def test_a_local_time_is_the_computer_s_own_where_that_is_far_from_utc():
+    """A computer in UTC, as CI's are, can't tell the two apart: so these run again in a process
+    that is 14 hours ahead of it, where the day is another one. Each place that shows a local time
+    or writes one into a name has its test here."""
+    env = {**os.environ, "TZ": "TST-14"}  # POSIX writes east of Greenwich with a minus
+    ran = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--color=no", *LOCAL],
+        cwd=ROOT, env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=170,
+    )  # fmt: skip
+    assert ran.returncode == 0, ran.stdout[-3000:] + ran.stderr[-1000:]
 
 
 def test_what_a_tenant_s_setting_replaced_is_kept_for_an_hour_of_it():

@@ -575,7 +575,7 @@ def _changed(label: str) -> HandlerError:
 def _stamp(mtime: float) -> tuple[int, int, int, int, int, int]:
     """A zip entry's date and time, from 1980 to 2107 (all a zip holds), as
     ZipInfo.from_file(strict_timestamps=False) makes it."""
-    when = time.localtime(mtime)
+    when = time.localtime(mtime)  # noqa: TID251  # the file's own time
     if when.tm_year < 1980:
         return (1980, 1, 1, 0, 0, 0)
     if when.tm_year > 2107:

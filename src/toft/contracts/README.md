@@ -141,8 +141,6 @@ compact JSON in ASCII) and back (`from_bytes()`), so main and a runtime can send
 and a test can check it with no process.
 
 ```python
-from datetime import datetime
-
 from toft.contracts import (
     Answer,
     BatchRequest,
@@ -154,6 +152,7 @@ from toft.contracts import (
     Status,
     Ticket,
 )
+from toft.core import ages
 from toft.core.errors import HandlerError
 
 ticket = Ticket(
@@ -170,7 +169,7 @@ ticket = Ticket(
     answers=(Answer(Call("db", "vault.secret", {"name": "warehouse"}), {"password": "<pw>"}),),
     deferred=(DeferredGrant(Call("db", "storage.write_file", {}), path_under="files/out"),),
     temp="tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000",
-    planned_at=datetime.now().astimezone(),
+    planned_at=ages.now().astimezone(),
 )
 print(ticket)
 print(Ticket.from_bytes(ticket.to_bytes()) == ticket)
@@ -266,7 +265,7 @@ which JSON cannot carry`), so a plan and the ticket it builds refuse alike.
 
 ```python
 try:
-    Call("db", "db.fetch_all", {"since": datetime.now()}).to_bytes()
+    Call("db", "db.fetch_all", {"since": ages.now()}).to_bytes()
 except HandlerError as e:
     print(e.code, e.message)
 ```
