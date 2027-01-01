@@ -287,8 +287,8 @@ CHANGES = {  # every way that a route has of changing something, or of starting 
 }
 # what only reads, or is the console's own memory of now, where the same again is no more
 READS = {
-    "backs", "began", "changes", "columns", "cursor", "environment", "file", "given",
-    "kept_as", "leaving", "left", "level", "looked", "meant", "names", "opened", "operations",
+    "backs", "began", "changes", "columns", "cursor", "environment", "file", "given", "kept_as",
+    "leaving", "left", "level", "looked", "meant", "modules", "names", "opened", "operations",
     "path", "personal", "read", "read_in", "run_id", "runs_made", "sizes", "started", "starts",
     "taken", "undoing", "untidied", "warnings", "yeses",
 }  # fmt: skip

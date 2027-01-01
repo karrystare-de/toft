@@ -13,7 +13,6 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from toft import modules
 from toft.api import cell
 from toft.cli.flags import PASS_ON, flag, is_bool
 from toft.console.levels import problem_shown
@@ -32,24 +31,28 @@ from toft.core.params import (
     pairs_type,
 )
 from toft.core.scoped_paths import OutsidePath
-from toft.dispatch import OPERATION_NAMES, OperationInfo
+from toft.dispatch import OPERATION_NAMES, ModuleSpec, OperationInfo
 
 Report = dict[str, Any]
 _DRY_RUN = "dry_run"  # a form has a button for it, and it tries what is typed
 
 
-def fields_of(fields: Sequence[FieldInfo]) -> list[Report]:
-    """The fields as a form shows them. `stood_in_by`: the flags that a form puts the field away
-    for, as a terminal does not ask for it when one is given (`ask_unless`)."""
+def fields_of(fields: Sequence[FieldInfo], specs: Sequence[ModuleSpec]) -> list[Report]:
+    """The fields as a form shows them, the names that one takes listed by a module of `specs`.
+    `stood_in_by`: the flags that a form puts the field away for, as a terminal does not ask for
+    it when one is given (`ask_unless`)."""
     flags = {f.name for f in fields if kind_of(f) == "flag" and f.name != _DRY_RUN}
-    return [{**field_of(f), "stood_in_by": [n for n in f.ask_unless if n in flags]} for f in fields]
+    return [
+        {**field_of(f, specs), "stood_in_by": [n for n in f.ask_unless if n in flags]}
+        for f in fields
+    ]
 
 
-def field_of(f: FieldInfo) -> Report:
+def field_of(f: FieldInfo, specs: Sequence[ModuleSpec]) -> Report:
     """A field as a form shows it. `kind` is how it is typed: `text`, a `choice`, a `flag`
     (off until it is set), a `list` (one text for each value) or `pairs` (a KEY=VALUE for
     each)."""
-    source = next((m.names[f.listed] for m in modules.MODULES if f.listed in m.names), None)
+    source = next((m.names[f.listed] for m in specs if f.listed in m.names), None)
     return {
         "name": f.name,
         "flag": flag(f),

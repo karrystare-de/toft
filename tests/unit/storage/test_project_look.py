@@ -203,9 +203,9 @@ def test_a_level_without_projects_has_none(home):
 # -- one project ---------------------------------------------------------------------------------
 
 
-def test_a_look_shows_what_status_shows_but_asks_no_network(d, project, monkeypatch):
+def test_a_look_shows_what_status_shows_but_asks_no_network(d, project, programs):
     synced(project)
-    monkeypatch.setattr(projects, "spawn", lambda *a, **k: pytest.fail("a look started uv"))
+    programs.runs = lambda run: pytest.fail("a look started uv")
     shown, warned = look(d)
     assert shown["python"] == {"pinned": "3.12", "venv": "3.12.4"}
     assert shown["packages"] == [{"name": "six", "version": "1.16.0"}]
@@ -284,12 +284,12 @@ def test_a_repository_without_a_commit_and_one_on_no_branch_are_told_apart(d, pr
     assert (state["branch"], state["last"]) == ("fresh", None) and state["changed"] > 5
 
 
-def test_without_git_and_without_a_repository_the_rest_still_shows(d, project, monkeypatch):
+def test_without_git_and_without_a_repository_the_rest_still_shows(d, project, programs):
     (project / ".git").rename(project / "was-git")
     shown, warned = look(d)
     assert shown["git"] is None and "git" in warned["NOT_A_REPOSITORY"].hint
     assert shown["tasks"]
-    monkeypatch.setattr(projects, "find_git", lambda: None)
+    programs.found["git"] = None
     shown, warned = look(d)
     assert shown["git"] is None and warned["NOT_INSTALLED"].hint and shown["readme"]
 
@@ -446,12 +446,10 @@ def test_a_file_git_keeps_though_it_ignores_its_name_is_listed(d, project):
     assert "kept.log" in names(ok(d.read("storage.project_files", scope="p")))
 
 
-def test_without_git_the_files_show_and_a_warning_says_that_ignored_ones_may(
-    d, project, monkeypatch
-):
+def test_without_git_the_files_show_and_a_warning_says_that_ignored_ones_may(d, project, programs):
     put(project / "ignored.log")
     put(project / ".gitignore", "*.log\n")
-    monkeypatch.setattr(projects, "find_git", lambda: None)
+    programs.found["git"] = None
     result = d.read("storage.project_files", scope="p")
     assert "ignored.log" in names(ok(result)) and ".git/" not in names(ok(result))
     assert result.warnings[0].code == "NOT_INSTALLED"
@@ -502,9 +500,9 @@ def test_the_lock_is_read_as_status_reads_it(d, project):
 
 
 @pytest.fixture
-def fake(monkeypatch) -> FakeUv:
+def fake(programs) -> FakeUv:
     recorder = FakeUv()
-    monkeypatch.setattr(projects, "spawn", recorder)
+    programs.runs = recorder.runs
     return recorder
 
 

@@ -379,8 +379,8 @@ def test_a_sweep_that_ran_out_of_time_is_a_finding_until_one_finishes(d, home, m
     assert not found.warnings and found.report["temp_backlog"] is None
 
 
-def test_a_project_s_temp_folder_the_sweep_left_is_a_finding(d, home, monkeypatch):
-    live = make_project(d, home, monkeypatch)
+def test_a_project_s_temp_folder_the_sweep_left_is_a_finding(d, home, uv, monkeypatch):
+    live = make_project(d, home)
     gone = projects_folder(home) / new_id()  # its project is gone
     gone.mkdir()
     (gone / "held.bin").write_bytes(b"x")

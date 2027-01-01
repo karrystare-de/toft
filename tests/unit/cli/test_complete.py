@@ -11,21 +11,20 @@ from typing import Any
 
 import pytest
 
-from toft import modules
 from toft.cli.complete import LazyRunner, NameFinder
 from toft.contracts import ExecutionResult
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import ModuleSpec, NameSource, RunLog, RunStart, Shortcut
 
-from .conftest import DEMO, MANAGING, fill_shortcut
+from .conftest import keeper
 from .test_tab import BREAKS
 
 
 @pytest.fixture
 def complete(run):
-    def offered(*words: str) -> list[str]:
-        code, out, err = run("_complete", *words)
+    def offered(*words: str, **given) -> list[str]:
+        code, out, err = run("_complete", *words, **given)
         assert code == 0 and err == ""
         return out.split()
 
@@ -105,11 +104,11 @@ def test_names_that_need_a_tenant_are_none_when_no_tenant_is_found(run, complete
     assert complete("--tenant", "nope", "demo", "say", "--table", "") == []
 
 
-def test_a_shortcut_is_offered_where_it_is_filled(acme, complete, monkeypatch):
-    fill_shortcut(monkeypatch, "@last", Shortcut({"table"}, lambda d, c: "t"))
-    assert complete("demo", "say", "--table", "") == ["customers", "orders", "@last"]
-    assert complete("demo", "say", "--table", "@") == ["@last"]
-    assert "@last" not in complete("tenant", "show", "")  # it names no tenant
+def test_a_shortcut_is_offered_where_it_is_filled(acme, complete, specs):
+    given = {"specs": (*specs, keeper("@last", Shortcut({"table"}, lambda d, c: "t")))}
+    assert complete("demo", "say", "--table", "", **given) == ["customers", "orders", "@last"]
+    assert complete("demo", "say", "--table", "@", **given) == ["@last"]
+    assert "@last" not in complete("tenant", "show", "", **given)  # it names no tenant
 
 
 class Store:
@@ -130,14 +129,13 @@ class Store:
         pass
 
 
-def test_completion_records_no_run_and_writes_nothing(acme, complete, monkeypatch, tmp_path):
+def test_completion_records_no_run_and_writes_nothing(acme, complete, specs, tmp_path):
     store = Store()
     history = ModuleSpec("history", ModuleConfig, (), run_store=lambda tenant, config: store)
-    monkeypatch.setattr(modules, "MODULES", (*MANAGING, DEMO, history), raising=False)
     home = tmp_path / "toft_home"
     before = sorted(p.relative_to(home).as_posix() for p in home.rglob("*"))
     for words in (("",), ("tenant", "show", ""), ("--tenant", ""), ("demo", "say", "--table", "")):
-        complete(*words)
+        complete(*words, specs=(*specs, history))
     assert store.operations == []
     assert sorted(p.relative_to(home).as_posix() for p in home.rglob("*")) == before
 

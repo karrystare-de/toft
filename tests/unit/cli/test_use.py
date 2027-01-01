@@ -8,17 +8,16 @@ import json
 import pytest
 
 from toft import modules
-from toft.cli.main import main
+from toft.dispatch import ModuleSpec
 from toft.testing import answer_prompts
 
 from .conftest import DEMO, MARKER
 
-EVERY = modules.MODULES  # the tests beside these run without the plugins
 
-
-@pytest.fixture(autouse=True)
-def every_module(demo, monkeypatch) -> None:
-    monkeypatch.setattr(modules, "MODULES", (*EVERY, DEMO))
+@pytest.fixture
+def specs() -> tuple[ModuleSpec, ...]:
+    """Every module: the tests beside these run without the plugins."""
+    return (*modules.MODULES, DEMO)
 
 
 @pytest.fixture
@@ -53,10 +52,10 @@ def test_the_word_runs_the_operation(run, personal):
     assert code == 0 and "hello" in out
 
 
-def test_its_help_is_the_operation_s(capsys):
+def test_its_help_is_the_operation_s(run, capsys):
     def help_of(*argv: str) -> str:
         with pytest.raises(SystemExit) as e:
-            main([*argv, "--help"])
+            run(*argv, "--help")
         assert e.value.code == 0
         return " ".join(capsys.readouterr().out.split())
 

@@ -8,8 +8,9 @@ import json
 
 import pytest
 
-from toft import modules
 from toft.core import terminal
+from toft.dispatch import ModuleSpec
+from toft.runs import again
 from toft.runs.presets import PresetRun
 from toft.testing import act_before, answer_prompts, run_cli
 
@@ -19,14 +20,14 @@ from .test_presets import save
 from .test_rerun import DROPPED, MARK, edit, order
 
 
-@pytest.fixture(autouse=True)
-def shop(monkeypatch, probe) -> None:
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, probe, SHOP), raising=False)
+@pytest.fixture
+def specs(specs) -> tuple[ModuleSpec, ...]:
     SEEN.clear()
+    return (*specs, SHOP)
 
 
 @pytest.fixture
-def toft_(s, capsys, monkeypatch):
+def toft_(s, capsys, monkeypatch, specs):
     """`toft_(*words, tty=False)`: a command on acme, its exit code, stdout and stderr. What a
     terminal types hidden comes from `hidden`, in order."""
     hidden: list[str] = []
@@ -44,9 +45,9 @@ def toft_(s, capsys, monkeypatch):
         hidden[:] = secrets
         monkeypatch.setattr(terminal.sys.stderr, "isatty", lambda: tty, raising=False)
         monkeypatch.setattr("toft.cli.prompts.is_terminal", lambda _stream: tty)
-        monkeypatch.setattr("toft.runs.again.interactive", lambda: tty)
+        monkeypatch.setattr(again, "interactive", lambda: tty)
         whole = words if words[0] == "_complete" else ("--tenant", "acme", *words)
-        return run_cli(whole, capsys, monkeypatch, tty=tty)
+        return run_cli(whole, capsys, monkeypatch, tty=tty, specs=specs)
 
     return run
 
@@ -125,16 +126,16 @@ def test_words_a_tool_takes_go_after_the_double_dash(s, toft_):
     assert code != 0 and f"toft --tenant acme runs rerun {first} NAME -- WORDS" in err
 
 
-def test_a_tenant_that_is_named_last_is_in_the_hint_too(home, s, capsys, monkeypatch):
+def test_a_tenant_that_is_named_last_is_in_the_hint_too(home, s, capsys, monkeypatch, specs):
     """A second preset of the name is refused, and what replaces it is typed as it stands there."""
     first = order(s, "shop.tool")
     save = ("runs", "preset_save", "pens", "shop.order", "pen", "--tenant", "acme")
-    run_cli(save, capsys, monkeypatch, tty=False)
+    run_cli(save, capsys, monkeypatch, tty=False, specs=specs)
     for words, says in (
         (save, "preset_save --if-exists overwrite pens shop.order"),
         (("runs", "rerun", first, "--force", "--tenant", "acme"), f"rerun {first} NAME -- WORDS"),
     ):
-        code, _, err = run_cli(words, capsys, monkeypatch, tty=False)
+        code, _, err = run_cli(words, capsys, monkeypatch, tty=False, specs=specs)
         assert code != 0 and f"toft --tenant acme runs {says}" in err
 
 
@@ -189,10 +190,10 @@ def test_a_flag_it_does_not_take_is_refused_as_its_own_command_refuses_it(s, tof
     assert says in f"{error['message']} {error['hint']}"
 
 
-def test_the_flags_of_toft_may_come_after_it_too(home, s, toft_, capsys, monkeypatch):
+def test_the_flags_of_toft_may_come_after_it_too(home, s, toft_, capsys, monkeypatch, specs):
     first = order(s)
     words = ("runs", "rerun", first, "--count", "7", "--tenant", "acme", "--json")
-    code, out, err = run_cli(words, capsys, monkeypatch, tty=False)
+    code, out, err = run_cli(words, capsys, monkeypatch, tty=False, specs=specs)
     assert code == 0 and reported(out)["rerun_of"] == first, err
     assert SEEN[-1][1].count == 7
 

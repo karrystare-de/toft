@@ -61,9 +61,9 @@ MAKER = ModuleSpec(
 )
 
 
-@pytest.fixture(autouse=True)
-def maker(monkeypatch) -> None:
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, MAKER), raising=False)
+@pytest.fixture
+def specs() -> tuple[ModuleSpec, ...]:
+    return (*modules.MANAGING, MAKER)
 
 
 def make(s, *ids: str, by: str = "write", **given) -> str:
@@ -194,10 +194,10 @@ def test_a_child_that_does_not_count_leaves_its_parent_to_tell_it(s, home):
     }
 
 
-def test_personal_s_runs_are_read_from_a_tenant(home):
-    with Session("personal") as mine:
+def test_personal_s_runs_are_read_from_a_tenant(home, specs):
+    with Session("personal", specs=specs) as mine:
         own = make(mine, "A")
-    with Session("acme") as s:
+    with Session("acme", specs=specs) as s:
         make(s, "A")
         assert touching(s, {"g": ["personal:A"]}) == {"g": [(f"personal:{own}", ["personal:A"])]}
         named = ok(s.read("runs.named", ids=[f"personal:{own}"]))["runs"]
@@ -254,7 +254,7 @@ def test_thousands_of_artifacts_are_read_quickly_from_a_long_history(s, home):
 
 
 @pytest.fixture
-def older(home, s) -> Iterator[Session]:
+def older(home, s, specs) -> Iterator[Session]:
     """The history of a toft that kept no list of what its runs changed."""
     import sqlite3
     from contextlib import closing
@@ -267,7 +267,7 @@ def older(home, s) -> Iterator[Session]:
             "DROP TRIGGER runs_touched_new; DROP TRIGGER runs_touched_ended; "
             "DROP TABLE touched; ALTER TABLE runs DROP COLUMN typed; PRAGMA user_version = 7;"
         )
-    with Session("acme") as again:
+    with Session("acme", specs=specs) as again:
         yield again
 
 
@@ -283,13 +283,13 @@ def ended(s, **params) -> list[str]:
     return [one["run_id"] for one in ok(s.read("runs.ended", **{"since": "1h", **params}))["runs"]]
 
 
-def test_the_runs_that_ended_well_are_told_the_last_to_end_first(s, home):
+def test_the_runs_that_ended_well_are_told_the_last_to_end_first(s, home, specs):
     first = make(s, "A", says={"changed": 0, "other": "y"}, dry_run=False)
     make(s, "A", dry_run=True)
     partly = make(s, "B", fails=True)
     err(s.dispatch("maker.write", ids="not a list"))
     parent = make(s, of_child=["C"])
-    with Session("acme", opened_by="console") as console:
+    with Session("acme", opened_by="console", specs=specs) as console:
         page = make(console, "D", by="read")
     assert ended(s) == [page, parent, partly, first]  # the child is a part of its parent
     assert ended(s, opened_by="console") == [page] and ended(s, limit=2) == [page, parent]

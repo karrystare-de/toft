@@ -204,8 +204,8 @@ def test_a_line_too_long_for_a_program_is_refused():
         command(INFO, {"name": "a", "text": "x" * 9_000}, hard=BATCH)
 
 
-def test_every_operation_of_toft_can_be_written_with_nothing_known():
-    for info in operations():
+def test_every_operation_of_toft_can_be_written_with_nothing_known(specs):
+    for info in operations(specs):
         if not (info.hidden or info.child_only):
             fields = info.params_cls.__dataclass_fields__.values()
             asked = [f.name for f in fields if not f.metadata.get("internal")]

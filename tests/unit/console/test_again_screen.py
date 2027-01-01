@@ -15,7 +15,6 @@ from urllib.parse import quote
 
 import pytest
 
-from toft import modules
 from toft.console import run_script
 from toft.console.screens import again
 from toft.console.screens.again import not_here
@@ -23,7 +22,7 @@ from toft.core.tenant import toft_home
 from toft.session import Session, TenantCommands, operations
 from toft.testing import make_tenants, run_cli
 
-from ..runs.shop import SEEN, SHOP
+from ..runs.shop import SEEN, WITH_SHOP
 from .conftest import Browser, kept_under, over_own_sessions
 from .test_commands import ended
 
@@ -33,17 +32,16 @@ DROPPED = {"token": MARK, "binds": {"id": MARK}, "tags": [MARK]}
 
 
 @pytest.fixture
-def browser(monkeypatch) -> Iterator[Browser]:
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, SHOP), raising=False)
+def browser() -> Iterator[Browser]:
     SEEN.clear()
     make_tenants("acme", "beta")
-    with over_own_sessions() as found:
+    with over_own_sessions(specs=WITH_SHOP) as found:
         yield found
 
 
 @pytest.fixture
 def s(browser) -> Iterator[Session]:
-    with Session("acme", opened_by="script") as session:
+    with Session("acme", opened_by="script", specs=WITH_SHOP) as session:
         yield session
 
 
@@ -297,7 +295,7 @@ def test_a_runs_page_knows_that_the_console_never_makes_its_call_again(
     )
     assert f"toft runs rerun {rows}" in refused(browser.get(f"{ACME}runs/{rows}/rerun"))["hint"]
     typed = ["--tenant", "acme", "runs", "rerun", rows]
-    code, out, _ = run_cli(typed, capsys, monkeypatch, tty=False)
+    code, out, _ = run_cli(typed, capsys, monkeypatch, tty=False, specs=WITH_SHOP)
     assert code == 0 and "new_run" in out
     assert "terminal" not in str(said(ordered(s, "shop.batches")))  # no cursor lives that long
     call = {"operation": "shop.rows", "params": {"name": "pens"}}
@@ -347,7 +345,7 @@ def test_a_run_is_saved_as_a_preset_and_run_through_its_form(browser, s):
 
 def test_a_run_of_another_environment_or_level_is_not_saved_as_a_preset_here(browser, s):
     """A preset keeps neither: here it would make another call, as a re-run would."""
-    with Session("acme", "prod", opened_by="script") as prod:
+    with Session("acme", "prod", opened_by="script", specs=WITH_SHOP) as prod:
         there = ordered(prod)
     theirs = s.personal.dispatch("shop.look", name="pens").run_id
     for run, says, where in (
@@ -438,7 +436,7 @@ def test_a_name_that_is_taken_and_a_run_that_is_no_whole_call_are_refused(browse
 
 
 def test_personals_presets_are_listed_and_run_only_as_a_copy(browser, s):
-    with Session("personal", opened_by="script") as mine:
+    with Session("personal", opened_by="script", specs=WITH_SHOP) as mine:
         mine.dispatch(
             "runs.preset_save", name="daily", operation="shop.order",
             params={"name": "ink", "token": MARK},
@@ -459,7 +457,7 @@ def test_personals_presets_are_listed_and_run_only_as_a_copy(browser, s):
 
 def test_an_archived_tenants_run_is_refused_by_the_operations_own_tier(browser, s):
     changes, looks = ordered(s), ordered(s, "shop.look")
-    with TenantCommands() as commands:
+    with TenantCommands(specs=WITH_SHOP) as commands:
         commands.dispatch("tenant.archive", name="acme").raise_for_error()
     done = ended(browser, begin(browser, f"runs/{changes}/rerun", "k1")["started"])
     assert [e["code"] for e in done["errors"]] == ["TENANT_ARCHIVED"]
@@ -478,7 +476,7 @@ def test_the_command_of_a_run_makes_the_same_call(browser, s, capsys, monkeypatc
     assert answer["lacks"] == [] and answer["folder"] is False
     assert answer["command"].startswith("toft --escaped --tenant acme shop order ")
     toft, *words = shlex.split(answer["command"])
-    code, _, err = run_cli(words, capsys, monkeypatch, tty=False)
+    code, _, err = run_cli(words, capsys, monkeypatch, tty=False, specs=WITH_SHOP)
     assert (toft, code) == ("toft", 0), err
     assert len(SEEN) == 2 and SEEN[1] == SEEN[0]
 
@@ -493,7 +491,7 @@ def test_what_was_dropped_is_a_placeholder_in_the_command(browser, s):
 
 
 def test_a_command_is_for_the_environment_and_the_level_of_its_run(browser):
-    with Session("acme", "prod", opened_by="script") as s:
+    with Session("acme", "prod", opened_by="script", specs=WITH_SHOP) as s:
         command = got(browser, f"runs/{ordered(s)}/command")["command"]
         assert command == "toft --tenant acme --environment prod shop order pens"
 

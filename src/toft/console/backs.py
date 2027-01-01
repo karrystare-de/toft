@@ -38,6 +38,7 @@ from toft.core.mentions import mentions_in
 from toft.core.personal import own_part
 from toft.core.tenant import TenantColour
 from toft.core.titles import checked_title
+from toft.dispatch import ModuleSpec
 
 KEPT_S = 60 * 60  # as long as a module keeps what a change replaced
 KEPT_MOST = 500  # changes, of every level together
@@ -672,10 +673,13 @@ class Kept:
 
 
 class Backs:
-    """What the console keeps of the changes it made, by their runs."""
+    """What the console keeps of the changes it made, by their runs. `specs`: its modules, which say
+    what a change is."""
 
-    def __init__(self, now: Callable[[], float] = time.monotonic) -> None:
-        self._now = now
+    def __init__(
+        self, specs: Sequence[ModuleSpec], now: Callable[[], float] = time.monotonic
+    ) -> None:
+        self._specs, self._now = specs, now
         self._lock = threading.Lock()
         self._kept: OrderedDict[str, Kept] = OrderedDict()
 
@@ -709,6 +713,12 @@ class Backs:
             self._keep(result.run_id, kept)
         return result
 
+    def is_change(
+        self, operation: str, params: Mapping[str, Any], report: Mapping[str, Any]
+    ) -> bool:
+        """Whether a call that ended well changed something, by what its module says of it."""
+        return is_change(operation, params, report, self._specs)
+
     def change_of(
         self,
         level: str | None,
@@ -719,7 +729,7 @@ class Backs:
         """What a page is told of the change that a call made, for Ctrl+Z: its run, and whether
         something takes it back. None when it changed nothing."""
         report, run_id = result.report, result.run_id
-        if result.status not in ENDED_WELL or not is_change(operation, params, report):
+        if result.status not in ENDED_WELL or not self.is_change(operation, params, report):
             return None
         kept = self.of(run_id)
         if kept is not None and (kept.same or kept.undoes is not None):

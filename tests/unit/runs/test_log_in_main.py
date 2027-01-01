@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from queue import Queue
@@ -14,12 +14,11 @@ from typing import Any, ClassVar
 
 import pytest
 
-from toft import modules
 from toft.core.config import ModuleConfig
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request, runlog
 from toft.session import Session
 
-from .conftest import MARKER, PROBE, ok
+from .conftest import MARKER, ok
 
 SECRET = "LEAKMARK-of-this-call-0123456789"
 WAIT_S = 30
@@ -65,26 +64,29 @@ class Call:
         return ok(self.reader.read("runs.log", run_id=self.run_id, **bounds))
 
 
+@pytest.fixture
+def specs(specs) -> tuple[ModuleSpec, ...]:
+    return (*specs, ModuleSpec("main", ModuleConfig, (Held,)))
+
+
 @pytest.fixture(autouse=True)
-def held(home, monkeypatch) -> None:
-    spec = ModuleSpec("main", ModuleConfig, (Held,))
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, PROBE, spec), raising=False)
+def held(home) -> None:
     Held.told, Held.wrote = Queue(), Queue()
 
 
 @contextmanager
-def calling() -> Iterator[Call]:
+def calling(specs: Sequence[ModuleSpec]) -> Iterator[Call]:
     """A held call in a session of its own, and another session that reads. Made in the test
     itself: pytest puts another stderr in after the fixtures."""
 
     def run() -> None:
-        with Session("acme", opened_by="console") as own:
+        with Session("acme", specs=specs, opened_by="console") as own:
             own.dispatch("main.held").raise_for_error()
 
     thread = threading.Thread(target=run)
     thread.start()
     run_id = Held.wrote.get(timeout=WAIT_S)
-    with Session("acme", opened_by="console") as reader:
+    with Session("acme", specs=specs, opened_by="console") as reader:
         made = Call(run_id, reader, thread)
         try:
             yield made
@@ -93,8 +95,8 @@ def calling() -> Iterator[Call]:
                 made.ends()
 
 
-def test_a_call_in_main_is_followed_while_it_runs_and_read_once_it_ended():
-    with calling() as call:
+def test_a_call_in_main_is_followed_while_it_runs_and_read_once_it_ended(specs):
+    with calling(specs) as call:
         assert call.part(limit=1000) == {
             "run_id": call.run_id, "operation": "main.held", "live": True, "log": None,
             "note": "it is still running, and has written nothing yet",
@@ -112,15 +114,15 @@ def test_a_call_in_main_is_followed_while_it_runs_and_read_once_it_ended():
         assert kept["live"] is False and kept["log"] == "syncing\nrow 1\nrow 2\n"
 
 
-def test_a_childs_lines_are_in_it_too():
-    with calling() as call:
+def test_a_childs_lines_are_in_it_too(specs):
+    with calling(specs) as call:
         call.writes("mine\n")
         call.writes(">the child's")
         assert call.part()["log"] == "mine\nthe child's\n"
 
 
-def test_no_part_of_a_live_log_has_a_secret_of_the_call_nor_what_looks_like_one():
-    with calling() as call:
+def test_no_part_of_a_live_log_has_a_secret_of_the_call_nor_what_looks_like_one(specs):
+    with calling(specs) as call:
         call.writes(f"with {SECRET[:12]}")
         held = call.part(limit=1000)
         call.writes(f"{SECRET[12:]} and PGPASSWORD={MARKER}\n")
@@ -130,8 +132,8 @@ def test_no_part_of_a_live_log_has_a_secret_of_the_call_nor_what_looks_like_one(
         assert "LEAKMARK" not in text and MARKER not in text and "this-call" not in text
 
 
-def test_a_line_of_it_is_found_while_it_runs_and_no_secret_is():
-    with calling() as call:
+def test_a_line_of_it_is_found_while_it_runs_and_no_secret_is(specs):
+    with calling(specs) as call:
 
         def found(text: str, **bounds: Any) -> dict[str, Any]:
             return ok(call.reader.read("runs.log_find", run_id=call.run_id, text=text, **bounds))
@@ -148,8 +150,8 @@ def test_a_line_of_it_is_found_while_it_runs_and_no_secret_is():
         assert found("row 2")["live"] is False
 
 
-def test_a_line_of_a_long_one_is_found_in_what_is_still_held():
-    with calling() as call:
+def test_a_line_of_a_long_one_is_found_in_what_is_still_held(specs):
+    with calling(specs) as call:
         call.writes("".join(f"line {n:07}\n" for n in range(250_000)))
         reads = {"run_id": call.run_id, "text": "line"}
         said = ok(call.reader.read("runs.log_find", **reads))
@@ -160,16 +162,16 @@ def test_a_line_of_a_long_one_is_found_in_what_is_still_held():
         assert last["found"] is None and last["done"]
 
 
-def test_a_call_that_ended_or_runs_in_another_process_is_not_followed():
-    with calling() as call:
+def test_a_call_that_ended_or_runs_in_another_process_is_not_followed(specs):
+    with calling(specs) as call:
         call.writes("a\n")
         call.ends()
         assert runlog.running(call.run_id) is None and call.part(limit=10)["live"] is False
 
 
-def test_a_long_one_is_read_from_where_what_is_held_of_it_begins():
+def test_a_long_one_is_read_from_where_what_is_held_of_it_begins(specs):
     """Bounds from before that, of a reader who came early, give its first lines."""
-    with calling() as call:
+    with calling(specs) as call:
         call.writes("".join(f"line {n:07}\n" for n in range(250_000)))  # 3,250,000 bytes
         end = call.part(limit=100)
         first = end["first"]

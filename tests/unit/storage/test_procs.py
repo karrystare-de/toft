@@ -27,7 +27,7 @@ import pytest
 from toft.core import processes
 from toft.core.errors import HandlerError
 from toft.core.interrupts import finishes, interruptible
-from toft.storage import procs, projects
+from toft.storage import procs, programs, projects
 from toft.testing import ctrl_c_at
 
 from ..conftest import started_by
@@ -693,7 +693,7 @@ def test_ctrl_c_wherever_it_comes_leaves_no_program(tmp_path):
     python = getattr(sys, "_base_executable", sys.executable)  # one process, not a venv's two
     waits = [python, "-I", "-S", "-c", "print(1, flush=True); import time; time.sleep(600)"]
     before = set(started_by(os.getpid()))
-    looked_at = {module.__file__ for module in (procs, projects, subprocess)}
+    looked_at = {module.__file__ for module in (procs, programs, projects, subprocess)}
     for step in itertools.count():
         steps, said = itertools.count(), []
 

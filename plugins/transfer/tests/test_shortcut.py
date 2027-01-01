@@ -162,11 +162,11 @@ def test_a_file_that_breaks_off_leaves_the_table_as_it_was(s, server):
     assert ok(s.dispatch("dataset.fetch_all", table="sales.orders")).value.num_rows == 50
 
 
-def test_a_fetch_without_the_files_plugin_says_so_before_the_server_is_asked(server, monkeypatch):
+def test_a_fetch_without_the_files_plugin_says_so_before_the_server_is_asked(server):
     import toft_transfer
 
-    monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)
-    with inline_session(tenant="plain", modules=(toft_transfer.MODULE,)) as alone:
+    given = {"modules": (toft_transfer.MODULE,), "specs": modules.MANAGING}
+    with inline_session(tenant="plain", **given) as alone:
         add_sftp(alone, "bank")
         failed(fetch(alone, "orders_1.csv"), "NEEDS_FILES")
     assert server.seen == []

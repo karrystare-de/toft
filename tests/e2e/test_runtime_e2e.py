@@ -39,6 +39,7 @@ pytestmark = pytest.mark.e2e
 MARKER = "E2E-T0KEN-MARKER-5"
 PROFILE_MARKER = "E2E-PROFILE-SECRET-MARKER-7"  # a profile's secret, from the vault
 DEAD = "http://127.0.0.1:9"  # the discard port: nothing listens, so a download fails at once
+WITH_ECHO = (*modules.MODULES, toft_echo.MODULE)
 PROXIES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
 
 
@@ -80,11 +81,10 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
         mp.setenv("TOFT_HOME", str(home))
         mp.delenv("TOFT_TENANT", raising=False)
         mp.delenv("TOFT_ENVIRONMENT", raising=False)
-        mp.setattr(modules, "MODULES", (*modules.MODULES, toft_echo.MODULE))
         with TenantCommands() as admin:
             ok(admin.dispatch("tenant.create", name="acme"))
         vault = VaultConfig(secret_store=MemorySecrets())  # never the real keychain
-        with Session("acme", configs={"vault": vault}) as s:
+        with Session("acme", configs={"vault": vault}, specs=WITH_ECHO) as s:
             start = time.perf_counter()
             downloaded = ok(s.dispatch("runtimes.download", features=["echo"])).report
             seconds["download"] = time.perf_counter() - start

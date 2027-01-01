@@ -1807,47 +1807,44 @@ YARD = "/api/levels/yard/"
 QUAY = "/api/levels/quay/"
 
 
-def runtimes_of(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+def runtimes_of() -> dict[str, Any]:
     """What is said of runtimes, in a tenant of its own, over a fake storage (no uv, no wheel): the
     default one, one that is stale with a package nothing pins, a pipeline's own, and one that
     expired."""
     state = FakeStorage()
-    specs = [m for m in modules.MODULES if m.name != "storage"]
+    others = [m for m in modules.MODULES if m.name != "storage"]
+    specs = (executor_storage(state, Spawns()), *others)
     make_tenants("yard")
-    with monkeypatch.context() as patched:  # what follows has the real storage
-        patched.setattr(modules, "MODULES", (executor_storage(state, Spawns()), *specs))
-        with Session("yard") as s:
+    with Session("yard", specs=specs) as s:
 
-            def do(operation: str, **params: Any) -> Any:
-                return s.dispatch(operation, **params).raise_for_error()
+        def do(operation: str, **params: Any) -> Any:
+            return s.dispatch(operation, **params).raise_for_error()
 
-            for name in ("default", "dev", "old", "pipeline-sales"):
-                do("runtimes.create", name=name, features=["db"])
-            do("runtimes.install", name="dev", package=["polars==1.9.0"])
-            state.stale["runtimes/dev"] = {"plugins/db": {"runtime": "a", "main": "b"}}
-            level = TenantContext.at(toft_home(), "yard")
-            with RuntimeCatalog.for_tenant(level) as rows:
-                rows.update("old", status="expired", expires_at="2026-12-20T10:00:00+00:00")
-                rows.update("pipeline-sales", made_by="pipeline", made_for="draft:sales")
-        state.sizes = {
-            STORE: 3 * 1024**3,
-            "runtimes/dev": 200 * 1024**2,
-            "runtimes/default": 1024**2,
+        for name in ("default", "dev", "old", "pipeline-sales"):
+            do("runtimes.create", name=name, features=["db"])
+        do("runtimes.install", name="dev", package=["polars==1.9.0"])
+        state.stale["runtimes/dev"] = {"plugins/db": {"runtime": "a", "main": "b"}}
+        level = TenantContext.at(toft_home(), "yard")
+        with RuntimeCatalog.for_tenant(level) as rows:
+            rows.update("old", status="expired", expires_at="2026-12-20T10:00:00+00:00")
+            rows.update("pipeline-sales", made_by="pipeline", made_for="draft:sales")
+    state.sizes = {
+        STORE: 3 * 1024**3,
+        "runtimes/dev": 200 * 1024**2,
+        "runtimes/default": 1024**2,
+    }
+    with over_own_sessions(specs=specs) as browser:
+
+        def get(path: str) -> Any:
+            return browser.get(f"{YARD}{path}").json()
+
+        return {
+            "list": get("runtimes"),
+            "count": get("runtimes/count"),
+            "one": {name: get(f"runtimes/runtime/{name}") for name in ("default", "dev")},
+            "gone": get("runtimes/runtime/devv"),
+            "sizes": until(lambda: now if (now := get("runtimes/sizes"))["left"] == 0 else None),
         }
-        with over_own_sessions() as browser:
-
-            def get(path: str) -> Any:
-                return browser.get(f"{YARD}{path}").json()
-
-            return {
-                "list": get("runtimes"),
-                "count": get("runtimes/count"),
-                "one": {name: get(f"runtimes/runtime/{name}") for name in ("default", "dev")},
-                "gone": get("runtimes/runtime/devv"),
-                "sizes": until(
-                    lambda: now if (now := get("runtimes/sizes"))["left"] == 0 else None
-                ),
-            }
 
 
 def resetting(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
@@ -2607,7 +2604,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "many": many_of(browser),
                 "use": used_here(browser),
                 "projects": projects_of(monkeypatch),
-                "runtimes": runtimes_of(monkeypatch) | {"resetting": resetting(monkeypatch)},
+                "runtimes": runtimes_of() | {"resetting": resetting(monkeypatch)},
                 "new_task": new_task_of(browser),
                 "trash": trash_of(browser),
                 "scratch": scratch_of(tmp_path / "scratch"),

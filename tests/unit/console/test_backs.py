@@ -18,7 +18,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from toft import testing
+from toft import modules, testing
 from toft.console import backs, changing
 from toft.console.backs import BACKS, Backs
 from toft.console.screens import ROUTES
@@ -716,7 +716,7 @@ def test_what_changed_nothing_is_no_change(page, hand):
 
 
 def takes_dry_run(kind: Kind) -> bool:
-    handler = changing.handler_of(kind.make[0])
+    handler = changing.handler_of(kind.make[0], modules.MODULES)
     assert handler is not None
     return "dry_run" in {field.name for field in dataclasses.fields(handler.params_cls)}
 
@@ -1192,7 +1192,7 @@ def test_a_view_may_have_any_name(page, hand, name):
 
 def test_it_is_kept_for_an_hour_in_one_console_and_never_more_than_so_many(monkeypatch):
     now = [0.0]
-    kept = Backs(lambda: now[0])
+    kept = Backs(modules.MODULES, lambda: now[0])
     things = {"doc": "one"}
 
     class Fake:
