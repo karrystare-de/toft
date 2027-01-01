@@ -21,14 +21,15 @@ from toft.session import Session
 from toft.testing import FakeRun, clock_at, inline_session
 from toft_toolkit import getting, kept_zips
 
-from .toolkit_helpers import error, folder, ok, temp_scopes, with_kits
+from .toolkit_helpers import error, folder, make_kit, ok, temp_scopes, with_kits
 from .zip_helpers import LAST_S, MONDAY, kept, on_its_way, uv_makes
 
 WAITS = "import time; print('up', flush=True); time.sleep(600)"
 
 
 @pytest.fixture
-def s(demo, uv, start) -> Session:
+def s(kits, demo, uv, start) -> Session:
+    make_kit(kits, "other", "print('other')\n", where="tools")
     return start()
 
 
