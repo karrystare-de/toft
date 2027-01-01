@@ -13,7 +13,7 @@ which a command that needs no tenant lists; `demo.import` is a Python keyword;
 from __future__ import annotations
 
 import signal
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -371,19 +371,24 @@ def no_tty(terminal) -> None:
 
 
 @pytest.fixture
-def pressed_as_it_closes(monkeypatch) -> Callable[[int], list[int]]:
-    """Sends a signal as the command's session closes, its answer printed by then: what it sent."""
+def pressed_as_it_closes(monkeypatch) -> Iterator[Callable[[int], list[int]]]:
+    """Sends a signal as the command's session closes, its answer printed by then: what it sent.
+    The session is closed after the test, as the command's process would end here."""
+    real, stopped = Session.close, []
 
     def sends(signum: int) -> list[int]:
-        real, sent = Session.close, []
+        sent = []
 
         def close(self) -> None:
             if not sent:
                 sent.append(signum)
+                stopped.append(self)
                 signal.raise_signal(signum)
             real(self)
 
         monkeypatch.setattr(Session, "close", close)
         return sent
 
-    return sends
+    yield sends
+    for session in stopped:
+        real(session)
