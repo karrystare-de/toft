@@ -21,3 +21,29 @@
       criteria ticked).
 
 ## Comments
+
+**What the rule is**, where the criteria leave it open:
+
+- **Midnight plays no part.** Whatever later run of the same call went well mends the failure, also on
+  the next day. Only where a call's file has the day in its name are two days two calls, as `runs.failures` had it: a good
+  file of today is not the one that yesterday lacks. Both counts are of the same days: the last three, or back to the visit before a longer time away.
+- **One that went well and then failed again** is a failure. The one before the good run is counted as mended.
+- **Cancelled, interrupted, partly done or still running** later runs mend nothing, and neither does a dry run.
+  So a *dry run that failed* stays until it was seen or is three days old, also when the same dry run went well later.
+- **What was seen is seen first**: it is in neither number, and comes back to the one it belongs to with the Undo.
+  "Seen" can be said to a mended one as well.
+- **A mended one holds no time away open**, as nobody says "Seen" to what is not shown.
+
+**Who asks `runs.failures`, and whether they go by the rule:**
+
+| Who | Leaves them out |
+|---|---|
+| Today's page, `toft today`, its `--json`, Global's counts (all `day.show`) | yes |
+| `day.seen` ("left"), `day.visit` (is the time away over), `day.unseen` (the question and Tab) | yes |
+| `day.seen`, is this id a failure | no: a mended one may be marked too |
+| `day.needs_runs`, what `runs.gc` keeps | no: it keeps both runs, or the failure would be back |
+| `day.week` and the review's text | lists them, as it looks back, and says "ran well since" of each by the same rule |
+
+**There is no dot for failures in the menu.** The menu has numbers for running jobs and for what the Doctor found,
+and neither asks `runs.failures`. What the menu is to say of failures later (tickets 156 and 157) asks `day.show`
+or `runs.failures` with `mended=False`, and has the rule with it.

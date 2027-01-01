@@ -12296,7 +12296,7 @@ starts that time again *(owner, ticket 56)*.
     however many are newer: nobody could say "Seen" to them else. What Today itself refused, such as a tick of
     a line that changed, was told as it was pressed, so it is none. `toft day seen` asks with the failures
     that show, of which several are picked by their numbers (`1 3`), as at each question for a list, or
-    typed with a comma between. When none shows it asks nothing and says since when nothing failed. It names each id that is none of them, or no run
+    typed with a comma between. When none shows it asks nothing and says since when nothing is left to look at. It names each id that is none of them, or no run
     of this level *(2026-12-29, ticket 99)*.
   - **What a person typed and toft refused before anything ran is no failure** *(2026-12-29, ticket 99)*:
     a wrong name, one that is taken, a value that won't do. They read why at once, in a terminal or on the

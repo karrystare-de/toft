@@ -270,7 +270,9 @@ address for good, stop the console and delete `console.json`.
   - *A running job* shows the end of its log as it is written; `Alt`+`C` cancels it, after a question.
   - *Failures* are those of the last three days. When you were away for longer, they go back to your last
     visit. **Seen** takes one away, from the counts too, and **All seen** the older ones that stand there,
-    and no other. What you typed and toft refused at once, such as a wrong name, is none: a line
+    and no other. One after which the same call went well is not in the list: the line under the title says
+    how many such there are ("2 failed and ran well since"), and a press on that shows them below the
+    others, or puts them away. What you typed and toft refused at once, such as a wrong name, is none: a line
     says how many such calls there were, and opens the failed runs, which they are among.
     `Alt`+`R` runs one again, and **Note in log** begins a line about it.
   - *What it shows may be a little old:* a task or an entry 30 seconds, the pipelines 5 minutes, the backup 10. A part

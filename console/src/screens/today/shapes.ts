@@ -72,20 +72,22 @@ export interface Log {
 
 export interface Going extends RunRow { /** null: not known. */ can_cancel: boolean | null; progress: Record<string, unknown> | null; usually_takes: string | null }
 export interface Running { runs: Going[]; total: number; hint?: string }
-/** `ran_well`: the same call went well since, and by which run. `older`: it ended before the last three
+/** `ran_well`: the same call went well since, and by which run; only those of `mended_runs` have it. `older`: it ended before the last three
  * days, and shows until it was seen. */
 export interface Failed extends Omit<RunRow, 'parent' | 'parent_operation'> { ended_at: string | null; ran_well: { run_id: string; at: string } | null; older: boolean }
 export interface Failures {
   runs: Failed[]
+  /** How many there are to look at: none that ran well since. */
   total: number
-  /** Without those that show and ran well since. */
-  to_look_at: number
   /** Every failure since then shows. */
   since: string
   /** When the day was looked at last, when that is longer ago. */
   back_to: string | null
   /** How many of them ended before the last three days. */
   older: number
+  /** How many failed and ran well since, and the last of them; left out when there are none. */
+  mended?: number
+  mended_runs?: Failed[]
   /** Calls that were refused as they were typed, which are no failures; left out when there are none. */
   refused?: number
   hint?: string
