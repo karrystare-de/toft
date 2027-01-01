@@ -98,9 +98,11 @@ def zip_name(kit: str, mode: Mode, target: Target | None) -> str:
 
 
 def run_command(kit: Kit, mode: Mode, target: Target | None) -> str:
+    """What starts it, typed in its folder. PowerShell runs no program of that folder by its name
+    alone, so ``run.cmd`` has the folder before it, which cmd takes too."""
     if mode == "slim":
         return f"uv run {kit.script}"
-    return "run.cmd" if target == "windows" else "./run.sh"
+    return r".\run.cmd" if target == "windows" else "./run.sh"
 
 
 def git_state(path: Path) -> tuple[str | None, bool]:

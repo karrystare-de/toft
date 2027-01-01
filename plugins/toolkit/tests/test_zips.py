@@ -228,6 +228,22 @@ def test_one_that_is_not_what_its_hash_says_is_made_again(s):
     assert len(kept(s)) == 3 and temp_scopes(s) == []
 
 
+def test_one_that_is_not_what_its_hash_says_is_given_to_nobody(s):
+    made = ok(s.dispatch("toolkit.zip", name="demo", size="box", system="linux")).report
+    given = s.read("toolkit.zip_open", zip=made["id"])
+    assert ok(given).report["name"] == "demo-box-linux.zip"
+    data = Path(made["path"]).read_bytes()
+    Path(made["path"]).write_bytes(b"x" + data[1:])
+    refused = s.read("toolkit.zip_open", zip=made["id"])
+    assert refused.value is None
+    why = error(refused, "ZIP_NOT_WHOLE")
+    assert "toft toolkit zip demo --size box --system linux" in why.hint
+    slim = ok(s.dispatch("toolkit.zip", name="demo", size="slim")).report
+    Path(slim["path"]).write_bytes(b"x" * slim["bytes"])
+    why = error(s.read("toolkit.zip_open", zip=slim["id"]), "ZIP_NOT_WHOLE")
+    assert why.hint.endswith("toft toolkit zip demo --size slim")
+
+
 def test_one_that_can_not_be_read_just_now_is_not_taken_for_a_damaged_one(s, monkeypatch):
     made = ok(s.dispatch("toolkit.zip", name="demo", size="slim")).report
     with monkeypatch.context() as held:

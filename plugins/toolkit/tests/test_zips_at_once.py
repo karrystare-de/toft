@@ -89,8 +89,9 @@ def test_it_says_what_comes_and_how_much_of_it_is_here(s, another, releases):
         assert releases.half.wait(LAST_S)
         half = len(releases.archives["windows"]) // 2
         seen = until(lambda: (m := making(s)) and m["parts"][0]["got"] and m)
-        assert {k: seen[k] for k in ("kit", "size", "system", "step")} == {
+        assert {k: seen[k] for k in ("kit", "size", "system", "step", "run_id")} == {
             "kit": "demo", "size": "package", "system": "windows", "step": "downloading",
+            "run_id": run_of(s),
         }  # fmt: skip
         uv, *rest = seen["parts"]
         assert 0 < uv.pop("got") <= half
