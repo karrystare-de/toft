@@ -8,7 +8,7 @@ tickets build all of it, in the phases of the design's "Build order".
 - **Blocked by** lists the tickets that must land first. A ticket whose blockers are all done
   can start; several can run at once.
 - **debox Task N** names the debox plan task whose code and tests the ticket ports, changed
-  to toft's names and to this design (see AGENTS.md, "debox is the reference").
+  to toft's names and to this design (see AGENTS.md, "debox answers how something was meant").
 - **(owner)** marks a ticket that needs the owner in the loop (mockup review). Every other
   ticket can be done by an agent.
 - Each ticket's file holds its acceptance criteria and its `Status` (see
