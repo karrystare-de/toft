@@ -808,7 +808,8 @@ def test_few_wide_rows_are_read_ahead_of_who_takes_them(wide, scans, sql):
         f"SELECT {', '.join(f'sum(n{n})' for n in range(60))} FROM sales.wide",
         "SELECT * FROM sales.wide ORDER BY n0 LIMIT 10",
         "SELECT DISTINCT * FROM sales.wide",
-        "SELECT * FROM (SELECT 1 AS n0) JOIN (SELECT DISTINCT * FROM sales.wide) USING (n0)",
+        # the join holds all of the table's rows first, as those of `range` are more
+        "SELECT w.* FROM range(1000000) r(n0) JOIN sales.wide w USING (n0)",
     ],
 )
 def test_rows_that_are_taken_as_fast_as_they_come_are_read_as_arrow_does(wide, scans, sql):

@@ -1065,13 +1065,11 @@ def require_onto(found: Located, onto: Onto | None, version: int | None) -> None
         raise table_gone(found)
     if onto.what == "any_version":
         return
-    if onto.what == "no_table":
-        raise table_changed(found, files_left=False)
     try:
         entry = commits.info(found.path, version)
     except (OSError, ValueError) as exc:
         raise damage.why_unopened(found, exc) from None
-    if entry is None or entry[1] != onto.version_id:
+    if entry is None or entry[1] != onto.version_id:  # also when they are for no table
         raise table_changed(found, files_left=False)
 
 
