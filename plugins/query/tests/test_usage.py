@@ -209,6 +209,22 @@ def test_a_notebook_that_ran_it_uses_it(s, local, monkeypatch):
     assert run["opener"] == "late.ipynb"
 
 
+def test_a_notebook_whose_run_was_refused_is_told_beside_the_one_that_got_rows(
+    s, local, monkeypatch
+):
+    """History knows the one by the query's name alone, and the other by its id."""
+    save(s)
+    for notebook, binds in (("rows", {"region": "EU"}), ("refused", {}), ("rows", {})):
+        with monkeypatch.context() as patch:
+            patch.setenv(JUPYTERLAB_NOTEBOOK, f"D:/work/{notebook}.ipynb")
+            with inline_session(modules=ALL) as at:
+                at.dispatch("query.fetch_one", name="orders", profile="local", binds=binds)
+    assert sorted(users(s)) == [
+        ("notebook", "refused.ipynb", "ran it once"),
+        ("notebook", "rows.ipynb", "ran it 2 times"),
+    ]
+
+
 # -- the levels, and what is asked for less --------------------------------------------------------
 
 

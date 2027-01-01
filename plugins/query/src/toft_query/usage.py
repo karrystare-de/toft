@@ -18,6 +18,7 @@ has nothing to tell of it but whether it is pinned there."""
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -271,11 +272,11 @@ class Usage:
     ) -> None:
         """The notebooks that ran it, as far back as run history goes. A run knows the name of the
         notebook's file and none of the folders it is in, so one whose name two have has no id."""
-        made = {
-            id_: of["notebooks"]
-            for of in ran
-            if of["notebooks"] and (id_ := of["of"] if of["of"] in used else names.get(of["of"]))
-        }
+        made: dict[str, Counter[str]] = {}
+        for of in ran:  # twice for a query of which some runs are known by its name alone
+            id_ = of["of"] if of["of"] in used else names.get(of["of"])
+            if of["notebooks"] and id_ is not None:
+                made.setdefault(id_, Counter()).update(of["notebooks"])
         if not made:
             return
         found = self._ask(
