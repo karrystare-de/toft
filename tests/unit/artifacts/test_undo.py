@@ -3,16 +3,19 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+import json
+from dataclasses import asdict
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 
-from toft.artifacts.catalog import CHANGES_KEPT, UNDO_FOR, ArtifactCatalog, Journal
+from toft.artifacts.catalog import CHANGES_KEPT, MIGRATIONS, UNDO_FOR, ArtifactCatalog, Journal
 from toft.cli.main import main
 from toft.core.ages import stamp
 from toft.core.tenant import TenantContext, toft_home
 from toft.session import Session
+from toft.testing import clock_at
 
 from .conftest import MARKER, as_, catalog_bytes, err, ok, reg
 
@@ -130,6 +133,65 @@ def test_another_change_since_stays_and_does_not_stop_it(s, a):
     ok(s.dispatch("artifacts.tag", id=a, tags=["Q3"]))  # back already, by another hand
     ok(s.dispatch("artifacts.undo", run_id=gone.run_id))
     assert state(s, a)["tags"] == ["later", "Q3", "finance"]
+
+
+@pytest.mark.parametrize("change", CHANGES)
+def test_an_undo_leaves_when_it_was_changed_to_a_change_of_the_same_moment(s, a, change):
+    """Its module takes it back only as it made it (`artifacts.marks`): what somebody did to it in
+    the millisecond of the change that is undone is not hidden by that undo."""
+    reg(s, "b")
+    operation, params = CHANGES[change]
+    marks = lambda: ok(s.dispatch("artifacts.marks", ids=[a]))["artifacts"]  # noqa: E731
+    with clock_at(datetime(2031, 5, 6, 9, tzinfo=UTC)):
+        was = marks()
+        made = s.dispatch(operation, id=a, **params)
+        ok(s.dispatch("artifacts.undo", run_id=ok(made)["undo"]))
+        assert marks() == was  # nobody did anything else
+        made = s.dispatch(operation, id=a, **params)
+        since, how = CHANGES["describe" if "tag" in change else "tag"]
+        ok(s.dispatch(since, id=a, **how))
+        ok(s.dispatch("artifacts.undo", run_id=ok(made)["undo"]))
+        assert marks() != was
+
+
+def test_what_a_toft_before_the_mark_changed_is_undone_as_it_would_have_been(home):
+    """A row that it changed last, and each change that it kept, has the time of that change alone:
+    so nobody else changed it since. What is changed by this toft has a mark, also in the same
+    moment."""
+    nine = datetime(2031, 5, 6, 9, tzinfo=UTC)
+    at = [stamp(nine + timedelta(minutes=minute)) for minute in range(3)]
+
+    class Before(ArtifactCatalog):
+        MIGRATIONS = MIGRATIONS[:9]
+
+    with Before(home / "tenants" / "acme" / "catalogs" / "artifacts.sqlite") as old:
+        for id_ in ("01A", "01B"):
+            old.execute(
+                "INSERT INTO artifacts (id, type, module, name, name_key, description, created_at, "
+                "updated_at) VALUES (?, 'report', 'maker', ?, ?, 'two', ?, ?)",
+                (id_, id_, id_.lower(), at[0], at[2]),
+            )
+            for n, (was, now) in enumerate((("none", "one"), ("one", "two"))):
+                what = Journal({id_: {"description": [was, now]}}, {id_: [at[n], at[n + 1]]})
+                old.execute(
+                    "INSERT INTO changes (run_id, operation, artifact, made_at, what) "
+                    "VALUES (?, 'artifacts.describe', ?, ?, ?)",
+                    (f"{id_}{n}", id_, at[n + 1], json.dumps(asdict(what))),
+                )
+
+    def changed() -> dict[str, str]:
+        marks = ok(s.dispatch("artifacts.marks", ids=["01A", "01B"]))["artifacts"]
+        return {one["id"]: one["changed"] for one in marks}
+
+    with clock_at(nine + timedelta(minutes=2)), Session("acme") as s:
+        assert changed() == {"01A": at[2], "01B": at[2]}
+        ok(s.dispatch("artifacts.tag", id="01B", tags=["mine"]))
+        for n in (1, 0):
+            for id_ in ("01A", "01B"):
+                ok(s.dispatch("artifacts.undo", run_id=f"{id_}{n}"))
+            assert changed()["01A"] == at[n]
+            assert changed()["01B"] not in at
+        assert ok(s.dispatch("artifacts.get", id="01B"))["description"] == "none"
 
 
 @pytest.mark.parametrize("last", [*CHANGES, "link"])

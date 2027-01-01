@@ -17,14 +17,14 @@ import toft_schedule
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.tenant import toft_home
 from toft.session import Session
-from toft.testing import TenantCli, TickingClock, clock_at, inline_session, tenant_cli
+from toft.testing import StillClock, TenantCli, clock_at, inline_session, tenant_cli
 
 from .files import CUSTOM, OSLO, calendar, saved
 
 MODULES = (toft_schedule.MODULE,)
 
 
-class Clock(TickingClock):
+class Clock(StillClock):
     """toft's clock and the computer's time zone, where a test puts them."""
 
     def __init__(self) -> None:
@@ -34,7 +34,7 @@ class Clock(TickingClock):
     def on(self, day: str, at: str = "09:00") -> None:
         self.at = datetime.fromisoformat(f"{day}T{at}").replace(tzinfo=self.zone)
 
-    later = TickingClock.move
+    later = StillClock.move
 
     def travel(self, zone: str) -> None:
         """The computer is in another zone from now on."""

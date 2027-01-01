@@ -20,7 +20,7 @@ from typing import Any
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import HandlerContext, Outcome, Request
-from toft_inbox.base import DOCUMENT, FILE, InboxHandler, InboxRead, as_it_is, changed_at, conflict
+from toft_inbox.base import DOCUMENT, FILE, InboxHandler, InboxRead, as_it_is, conflict, marks_of
 from toft_inbox.catalog import ChangeRow, InboxCatalog, Step
 from toft_inbox.params import UndoParams
 from toft_inbox.stopped import TOLD, settled
@@ -241,8 +241,8 @@ class Undo(TakesBack):
         first = kept.artifact or next(iter(captures), None)
         if refused := self.look(steps):
             raise changed_since([why for _, why in refused.values()], len(captures))
-        left = changed_at(self.context, kept.changed)
-        as_left = {id_: at for id_, (_, at) in kept.changed.items() if left.get(id_) == at}
+        left = marks_of(self.context, kept.changed)
+        as_left = {id_: mark for id_, (_, mark) in kept.changed.items() if left.get(id_) == mark}
         try:
             go_back(self.context, steps, 0, partial(self.keep, kept, steps))
         except HandlerError as exc:
@@ -250,7 +250,7 @@ class Undo(TakesBack):
                 raise
             still = {step["of"] for step in steps}
             raise in_part(kept, len(captures - still), len(captures), exc) from exc
-        self.times_back(kept, as_left)
+        self.marks_back(kept, as_left)
         self.keep(kept, [])
         report = {"undone": kept.operation, "run_id": run_id, "steps": many}
         touched = (first,) if first else ()
@@ -266,11 +266,11 @@ class Undo(TakesBack):
             raise no_change()
         return kept
 
-    def times_back(self, kept: ChangeRow, as_left: dict[str, str]) -> None:
-        """Those that nothing else changed since are last changed when they were before, so the
-        change before this one finds them as it left them and can be undone next."""
-        now = changed_at(self.context, as_left)
-        back = {id_: [kept.changed[id_][0], at] for id_, at in now.items()}
+    def marks_back(self, kept: ChangeRow, as_left: dict[str, str]) -> None:
+        """Those that nothing else changed since have the mark they had before, so the change before
+        this one finds them as it left them and can be undone next."""
+        now = marks_of(self.context, as_left)
+        back = {id_: [kept.changed[id_][0], mark] for id_, mark in now.items()}
         if back:
             self.context.dispatch("artifacts.relink", check=False, takes_back=back)
 

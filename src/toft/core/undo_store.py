@@ -11,6 +11,9 @@ transaction that writes its rows ends the record: while it is there, no row was 
 with `back` is of a change that is taken back, and stays until the other catalog is put back too: an
 undo writes it in the transaction that puts the rows back.
 
+Whether somebody changed a thing since is told by the **mark** of its artifact (`marked`): when it
+was changed last, and by which change, as a clock goes in steps and two changes may have one time.
+
 An `UndoStore` is a catalog with both. What a change replaces, what is left to do with artifacts
 and how each is held against what is there now are the module's own: its `JOURNAL`, its `LEFT` and
 its undo."""
@@ -47,9 +50,28 @@ UNDO_TABLES = """CREATE TABLE changes (
     ) STRICT;"""
 
 
+def marked(at: str, change: str) -> str:
+    """The mark of an artifact that was changed last `at` that time, by the change with that id."""
+    return f"{at} {change}" if change else at
+
+
+def parts_of(mark: str) -> tuple[str, str]:
+    """The time and the id that `marked` made a mark of. A mark from before changes had an id, which
+    is what an older toft kept, is the time alone: its id is empty."""
+    at, _, change = mark.partition(" ")
+    return at, change
+
+
+def is_as_seen(seen: str, mark: str) -> bool:
+    """Whether a thing with this `mark` is as somebody saw it who says `seen` of it: its mark then.
+    Its time does too, from a page that was open before things had a mark, and a script of then;
+    that says nothing of two changes in one millisecond."""
+    return seen in (mark, parts_of(mark)[0])
+
+
 class Replaced(Protocol):
     """What a change replaced: a dataclass of what JSON holds, true when it holds anything. `at`:
-    per thing, when its artifact was last changed before the change and by it."""
+    per thing, the mark of its artifact before the change and after it."""
 
     at: dict[str, list[str]]
 
@@ -220,14 +242,14 @@ class UndoStore[J: Replaced, L](Catalog):
         """Those that can still be undone, the newest first."""
         return self.changes("made_at > ? AND operation != ?", self._undoable())
 
-    def keep_times(self, run_id: str, times: Mapping[str, list[str]]) -> None:
-        """Keep with a change when the artifacts of what it changed were last changed, before it
-        and by it: that is told once the change is made."""
+    def keep_marks(self, run_id: str, marks: Mapping[str, list[str]]) -> None:
+        """Keep with a change the marks of the artifacts of what it changed, before it and after
+        it: they are told once the change is made."""
         kept = self._kept_change(run_id)
         if kept is None:  # it changed nothing, or can't be undone
             return
         what = kept.journal
-        for id_, (before, after) in times.items():
+        for id_, (before, after) in marks.items():
             had = what.at.get(id_)  # it got another title first
             what.at[id_] = [had[0] if had and had[1] == before else before, after]
         self.keep_again(run_id, what)

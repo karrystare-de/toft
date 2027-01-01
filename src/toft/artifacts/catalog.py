@@ -26,6 +26,7 @@ from toft.artifacts.nearness import name_near
 from toft.core import ages
 from toft.core.ages import stamp
 from toft.core.catalog import Row
+from toft.core.ids import new_id
 from toft.core.search import (
     INDEX_STALE,
     IndexedCatalog,
@@ -34,6 +35,7 @@ from toft.core.search import (
     holds_words,
     index_text,
 )
+from toft.core.undo_store import marked, parts_of
 
 ArtifactStatus = Literal["active", "archived", "superseded"]
 Stage = Literal[
@@ -279,6 +281,13 @@ MIGRATIONS = (
         updated_at TEXT NOT NULL
     ) STRICT
     """,
+    # 10: which change was the last of an artifact, as two may be made in one millisecond; empty
+    # for a change that an older toft made
+    """
+    ALTER TABLE artifacts ADD COLUMN last_change TEXT NOT NULL DEFAULT '';
+    DROP INDEX artifacts_newest;
+    CREATE INDEX artifacts_newest ON artifacts (updated_at, id, last_change)
+    """,
 )
 type Texts = dict[str, str | list[str]]  # what was typed for an operation's params, by their names
 
@@ -294,7 +303,8 @@ class ArtifactRow:
     `kind` is what its module calls it within its type (a document's `design`), if anything;
     `made_in` is `main` or the id of the project it was made in; `prior_stage` is the stage
     it had before it was archived, where leaving `archived` returns it. `shared_name`: other
-    active ones of its type may have its name."""
+    active ones of its type may have its name. `last_change`: the id of the change that was made
+    at `updated_at`, its own when that was its making; empty when an older toft made that change."""
 
     id: str
     type: str
@@ -315,12 +325,20 @@ class ArtifactRow:
     shared_name: bool
     created_at: str
     updated_at: str
+    last_change: str = ""
 
     def __post_init__(self) -> None:
         if isinstance(self.tags, str):
             object.__setattr__(self, "tags", tuple(json.loads(self.tags)))
         for yes_no in ("unsorted", "shared_name"):
             object.__setattr__(self, yes_no, bool(getattr(self, yes_no)))
+
+    @property
+    def mark(self) -> str:
+        """What is another after each change of it, and what it was again once that is undone: when
+        it was changed last, and by which change. So whoever asks "did anybody change it since?"
+        compares this and never the time, which two changes may share: a clock goes in steps."""
+        return marked(self.updated_at, self.last_change)
 
     def report(self) -> dict[str, Any]:
         """What a person sees of it: every field but those kept for toft's own use."""
@@ -337,8 +355,9 @@ class ArtifactRow:
 
 
 COLUMNS = tuple(f.name for f in fields(ArtifactRow))
+KEPT_BACK = ("name_key", "prior_stage", "shared_name", "last_change")
 # the columns a person sees, and a saved view shows and sorts on
-SHOWN = tuple(c for c in COLUMNS if c not in ("name_key", "prior_stage", "shared_name"))
+SHOWN = tuple(c for c in COLUMNS if c not in KEPT_BACK)
 
 
 class NodeRow(NamedTuple):
@@ -393,7 +412,7 @@ class ViewRow:
 @dataclass
 class Journal:
     """What a change replaced: per artifact, each column it set with its value before and after
-    (as the row stores them), and when the artifact was last changed before it and by it (`at`);
+    (as the row stores them), and the artifact's mark before it and after it (`at`);
     and the links it added and dropped. Of several, one that was removed for good since has no
     column any more."""
 
@@ -810,15 +829,18 @@ class ArtifactCatalog(IndexedCatalog):
         )
 
     def add(self, row: ArtifactRow) -> None:
-        values = row.stored()
+        """Add a new one. Its making is its first change and goes by its own id, so that it has a
+        mark that no change of the same moment has too."""
+        values = row.stored() | {"last_change": row.id}
         marks = ", ".join("?" * len(values))
         self.execute(
             f"INSERT INTO artifacts ({', '.join(values)}) VALUES ({marks})", tuple(values.values())
         )
 
     def change(self, artifact_id: str, **changes: Any) -> None:
-        """Set `changes` (column: value) on the artifact, and its updated_at."""
-        at = now()
+        """Set `changes` (column: value) on the artifact, and when it was changed and by what: no
+        caller has to remember it."""
+        at, change = now(), new_id()
         if "tags" in changes:
             changes["tags"] = json.dumps(list(changes["tags"]))
         if "unsorted" in changes:
@@ -829,18 +851,20 @@ class ArtifactCatalog(IndexedCatalog):
             for column, value in changes.items():
                 kept[column] = [kept[column][0] if column in kept else before[column], value]
             self.journal.at[artifact_id] = [
-                self.journal.at.get(artifact_id, [row.updated_at])[0], at,
+                self.journal.at.get(artifact_id, [row.mark])[0], marked(at, change),
             ]  # fmt: skip
         sets = ", ".join(f"{column} = ?" for column in changes)
         self.execute(
-            f"UPDATE artifacts SET {sets}, updated_at = ? WHERE id = ?",
-            (*changes.values(), at, artifact_id),
+            f"UPDATE artifacts SET {sets}, updated_at = ?, last_change = ? WHERE id = ?",
+            (*changes.values(), at, change, artifact_id),
         )
 
-    def changed_at(self, artifact_id: str, at: str) -> None:
-        """Its last change was taken back, and nothing changed it since: it is last changed when it
-        was before, so an earlier change finds what it left as it left it."""
-        self.execute("UPDATE artifacts SET updated_at = ? WHERE id = ?", (at, artifact_id))
+    def set_mark(self, artifact_id: str, mark: str) -> None:
+        """Its last change was taken back, and nothing changed it since: it has the `mark` of before
+        that change again, and its time, so an earlier change finds what it left as it left it."""
+        at, change = parts_of(mark)
+        sql = "UPDATE artifacts SET updated_at = ?, last_change = ? WHERE id = ?"
+        self.execute(sql, (at, change, artifact_id))
 
     def delete(self, artifact_id: str) -> None:
         """Remove the artifact, the links it makes, the names it had, its pin and recent rows, its
@@ -970,12 +994,13 @@ class ArtifactCatalog(IndexedCatalog):
 
     def version(self) -> str:
         """Another text after each change to an artifact or a link, and else the same, at the cost
-        of two indexes: each artifact with when it changed (the newest time alone would miss a
-        second one in the same millisecond), and how many links there are with the last ones, as
-        a link comes or goes and is never changed."""
+        of two indexes: the last change of each artifact by its id, which no other change has (the
+        newest time alone would miss a second one in the same millisecond), and how many links
+        there are with the last ones, as a link comes or goes and is never changed."""
         found = self.one(
-            "SELECT (SELECT group_concat(id || updated_at) "
-            "FROM (SELECT id, updated_at FROM artifacts ORDER BY updated_at, id)) AS artifacts, "
+            "SELECT (SELECT group_concat(iif(last_change = '', id || updated_at, last_change)) "
+            "FROM (SELECT id, updated_at, last_change FROM artifacts ORDER BY updated_at, id)) "
+            "AS artifacts, "
             "(SELECT count(*) FROM links) AS links, (SELECT max(id) FROM links) AS newest, "
             "(SELECT id || ' ' || rowid FROM links ORDER BY rowid DESC LIMIT 1) AS last"
         )

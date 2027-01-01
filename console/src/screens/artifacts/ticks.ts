@@ -15,14 +15,14 @@ export interface Row {
   status: string
   stage: string | null
   tags: string[]
-  /** When it was last changed, as the list says it. */
-  at: string
+  /** The mark of its last change, as the list says it. */
+  mark: string
 }
 /** As many as one change takes: `AT_ONCE` in `toft.artifacts.many`. */
 export const MOST_AT_ONCE = 200
 
-/** All that a row says of itself, but when it was changed. */
-const says = (row: Row): string => JSON.stringify({ ...row, at: '' })
+/** All that a row says of itself, but that it was changed. */
+const says = (row: Row): string => JSON.stringify({ ...row, mark: '' })
 
 /** `rows`: those that show and can be ticked. `of`: what the list is asked for; with other filters nothing
  * is ticked any more. */
@@ -36,7 +36,7 @@ export function useTicks(rows: () => Row[], of: () => string) {
     // One that has another name, kind or tag by now is not: the server is told of it as it was.
     const moved = now.filter((row) => {
       const was = ticked.value.get(row.id)
-      return was && was.at !== row.at && says(was) === says(row)
+      return was && was.mark !== row.mark && says(was) === says(row)
     })
     if (moved.length) ticked.value = new Map([...ticked.value, ...moved.map((row): [string, Row] => [row.id, row])])
   })

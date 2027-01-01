@@ -753,13 +753,26 @@ def test_what_changes_in_personal_is_seen_from_a_tenant(personal_pair):
 
 def test_a_change_at_the_same_moment_as_the_last_one_is_seen(s, monkeypatch):
     """Times are to the millisecond: the newest of them does not say that a second artifact
-    changed in it."""
+    changed in it, nor that one changed twice."""
     a, b = reg(s, "a"), reg(s, "b")
     monkeypatch.setattr("toft.artifacts.catalog.now", lambda: "2030-01-01T00:00:00.000+00:00")
     ok(s.dispatch("artifacts.tag", id=a, tags=["q3"]))
     state, _ = state_of(s)
-    ok(s.dispatch("artifacts.tag", id=b, tags=["q3"]))
-    assert state_of(s, state)[1] is False
+    for id_, tag in ((b, "q3"), (b, "q4"), (a, "q4")):
+        ok(s.dispatch("artifacts.tag", id=id_, tags=[tag]))
+        state, same = state_of(s, state)
+        assert not same
+
+
+def test_artifacts_that_an_older_toft_changed_are_told_apart_by_their_times(s, home):
+    """As after the restore of an older backup: as many as there were, and others."""
+    reg(s, "a")
+    states = set()
+    for at in ("2026-12-01", "2026-12-02"):
+        with ArtifactCatalog.for_tenant(TenantContext.at(home, "acme")) as cat:
+            cat.execute("UPDATE artifacts SET last_change = '', updated_at = ?", (at,))
+        states.add(state_of(s)[0])
+    assert len(states) == 2
 
 
 def test_as_many_questions_to_the_catalog_for_a_hub_as_for_one_link(s, monkeypatch):

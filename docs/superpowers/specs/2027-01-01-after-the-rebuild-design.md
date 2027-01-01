@@ -502,6 +502,8 @@ the next, its modules, configs and run store, goes through the constructor.
    `datetime.now` ask it, and ruff refuses a new one. A test sets one clock for all of toft (`toft.testing.clock_at`). On 1 January 2027 eight
    tests broke for want of it. *Chosen over* a clock handed down as a param: about 190 places have no context to get it from. A call's day
    stays the call's own (`HandlerContext.called_at`). Waits, file times, new ids and other processes stay on the real clock.
+   A clock that stands still showed that an undo did not see a change of the same moment: each change of an artifact has an id beside
+   its time since, and both are compared (ticket 191; "Undo" under the artifacts, in the first design).
 2. **The list of modules is handed in** to the CLI, the tenant commands and the console, as `Session(specs=...)` lets one today; with none
    given it is `modules.MODULES`, read as late as now. `toft.init()` gets no new keyword.
 3. **uv and git behind one seam** in storage: `Programs` with `find`, `run` and `ask`, the computer's and a test's
