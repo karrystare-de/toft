@@ -60,7 +60,7 @@ def test_a_level_s_menu_comes_with_what_is_pinned_and_recent_there(start):
     )
     said = up.browser.get(f"{ACME}screens/menu").json()
     assert said["pages"] == {"pins": [], "recent": [], "opened": 3}
-    assert ("read", "artifacts.pages", {"limit": 100}) in up.session("acme").calls
+    assert ("read", "artifacts.pages", {"limit": 20}) in up.session("acme").calls
     assert "pages" not in up.browser.get(f"{PERSONAL}screens/global-menu").json()
     assert "pages" not in up.browser.get(f"{ACME}screens/runs").json()
 
