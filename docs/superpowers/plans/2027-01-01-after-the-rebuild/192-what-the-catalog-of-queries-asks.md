@@ -4,7 +4,7 @@
 
 **Blocked by:** 158 A saved query over lake tables
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Queries, as a catalog" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
