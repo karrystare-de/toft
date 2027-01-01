@@ -56,8 +56,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   ```sh
   toft query save orders --file orders.sql --engine postgres --description "Orders of a region"
   toft query save today "SELECT count(*) FROM orders" --engine postgres
-  toft query show orders                       # its SQL, its binds, its revisions (--rev 1)
-  toft query list
+  toft query show orders                       # its SQL, its binds, its last runs, its revisions (--rev 1)
+  toft query list                              # each with how its last run went, and how often it ran
   toft query search "region amount"            # every word: a name first, then what it says
   toft query search --sql "customer_id"        # in the SQL alone, with the number of the line that has it
   toft query search --sql "customer_id" --wide # and with that line
@@ -169,8 +169,31 @@ Plugin `toft-query` (import `toft_query`), module `query`.
     from a tenant but not changed there.
   - **A query that was archived or deleted** keeps its draft: the doctor notes it (`DRAFT_LEFT`), and
     how to read it and throw it away.
-- **What a query was run with last**: the console's page keeps the profile, the rows at a time, and
-  what was typed for each bind, so that it all stands there the next day. It makes no revision and no run.
+- **How a query is used.** `list` says of each what it runs on (`profile`, and the `environment` of
+  that), how its last run went (`last_status`, `last_run_at`, `last_rows`, `last_seconds`, `last_code`,
+  `last_from`), how often it ran in the last 30 days (`runs_30d`) and whether it is `pinned`. `show` says
+  that too, with its last five `runs` and who uses it (`used_by`): pipelines and presets that run it,
+  notebooks that did, and documents, tasks and other things that link to it.
+
+  ```sh
+  toft query list --brief                      # only the queries: it asks nobody how they are used
+  toft query list --wide                       # every column, in a narrow terminal too
+  ```
+
+  - **A narrow terminal** has the columns that matter most, as many as fit, and a hint names the others.
+    A pipe and `--json` have them all.
+  - **A pipeline's runs count.** A step that ran the text of a query is a run of it. A dry run is none.
+  - **The profile** is the one that its page was given last, else that of its last run.
+  - **What nobody can tell is said:** a pipeline that can't be read may run any query, so that is a
+    warning (`USES_UNSURE`). Of one of personal's a tenant knows only whether it is pinned there: it runs
+    in personal alone.
+  - **`toft runs gc` leaves the last five fetches of each query,** and the last run of each pipeline. It
+    takes runs of the last 30 days only when you tell it a shorter time; `runs_30d` counts what is there.
+- **Where a search found it.** `found_in` says for each hit which of `name`, `tags`, `description` and
+  `sql` has the words.
+- **What a query was run with last**: toft keeps the profile, the rows at a time, and what was typed for
+  each bind, so that it all stands on the query's page the next day. It makes no revision and no run. The
+  page in `toft console` gives no value yet; the one that lists the queries as a catalog will.
 
   ```sh
   toft query show orders                       # `values`: what was typed for each bind last

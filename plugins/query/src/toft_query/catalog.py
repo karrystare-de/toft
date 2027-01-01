@@ -23,11 +23,11 @@ What was typed and is not saved is a row of `drafts` (`toft_query.drafts`): one 
 its id, one for the query that is not there yet, and one for the console's Scratch page. The row
 stays when its text is dropped, so `edit` only goes up and no old text is taken for a newer one. A
 text that is dropped, or a draft that began a password, is overwritten in the file too
-(`SECURE_DELETE`). `remembered` has what the query's runs were last given in the console, but for
-the values.
+(`SECURE_DELETE`). `remembered` has the profile, the size and the kinds of value that the query's
+runs were last given in the console. No value is there.
 
-Those are in `binds` (`toft_query.given`): the binds of each query's latest revision, in the order
-the SQL names them, each with whether it is secret and, unless it is, the value that was typed for
+The values are in `binds` (`toft_query.given`): the binds of each query's latest revision, in the
+order the SQL names them, each with whether it is secret and, unless it is, the value that was typed for
 it last. The save that makes a revision the latest writes them, and `bound` says whose they are, so
 a list of thousands has every query's without reading its SQL. A bind that was marked secret keeps
 its row, with no place, when the SQL loses it: one of that name that comes back is secret too."""
