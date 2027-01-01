@@ -1,6 +1,6 @@
 """Running things in a project from main: its tasks (`storage.run`, `lint`, `format`,
 `test`) and git (`storage.git`), each with a clean set of variables. uv is never run: a
-recorder stands in for `projects.spawn`, except where a real process proves the boundary
+recorder stands in for it, except where a real process proves the boundary
 (a stdlib venv stands in for the one uv makes). Git is real where it needs no network."""
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import sys
 import venv
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -28,19 +28,11 @@ from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import projects
 from toft.storage.catalog import ScopeRow, StorageCatalog, now
+from toft.testing import FakeRun
 
 from .conftest import Store, err, ok, on_windows
 
 OWN_BIN = Path(sys.prefix) / ("Scripts" if os.name == "nt" else "bin")
-
-
-@dataclass
-class Spawned:
-    argv: list[str]
-    cwd: Path
-    env: dict[str, str]
-    hide: tuple[str, ...] = ()
-    keeps: str | None = None  # why it can't be cancelled
 
 
 SYNC_STEPS = ("sync", "pip")  # the commands of toft's own sync
@@ -48,34 +40,30 @@ SYNC_STEPS = ("sync", "pip")  # the commands of toft's own sync
 
 @dataclass
 class Recorder:
-    """What `projects.spawn` was asked to run; toft's sync (its `uv sync` and `uv pip install`
+    """What uv and git were asked to run; toft's sync (its `uv sync` and `uv pip install`
     steps) exits with `sync_exit_code`, every other call with `exit_code`."""
 
-    calls: list[Spawned] = field(default_factory=list)
+    calls: list[FakeRun] = field(default_factory=list)
     exit_code: int = 0
     sync_exit_code: int = 0
     output: tuple[str, ...] = ()  # the lines every other call shows
 
-    def __call__(
-        self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None, show=None
-    ) -> int:
-        keeps = waits_for.keywords["keeps"]  # of `HandlerContext.waits_for`
-        self.calls.append(Spawned(list(argv), Path(cwd), dict(env), tuple(hide), keeps))
-        if argv[1] in SYNC_STEPS:
+    def __call__(self, run: FakeRun) -> int:
+        self.calls.append(run)
+        if run.argv[1] in SYNC_STEPS:
             return self.sync_exit_code
-        if tail is not None:
-            tail.extend(self.output)
+        run.says("".join(f"{line}\n" for line in self.output))
         return self.exit_code
 
     @property
-    def last(self) -> Spawned:
+    def last(self) -> FakeRun:
         return self.calls[-1]
 
 
 @pytest.fixture
-def spawned(monkeypatch) -> Recorder:
+def spawned(programs) -> Recorder:
     recorder = Recorder()
-    monkeypatch.setattr(projects, "spawn", recorder)
+    programs.runs = recorder
     return recorder
 
 
@@ -87,7 +75,7 @@ def project(d, files, uv) -> Path:
     return files / "p"
 
 
-def task_words(call: Spawned, root: Path, uv: Path) -> list[str]:
+def task_words(call: FakeRun, root: Path, uv: Path) -> list[str]:
     """The words after `uv run --no-sync --project ROOT --`, checking those: toft's own
     `uv sync` made the venv just before."""
     assert call.argv[:6] == [str(uv), "run", "--no-sync", "--project", str(root), "--"]
@@ -217,8 +205,8 @@ def test_a_hand_edited_pyproject_that_breaks_the_rules_is_bad_project(
     assert not spawned.calls
 
 
-def test_without_uv_a_run_is_not_installed(d, project, spawned, monkeypatch):
-    monkeypatch.setattr(projects, "find_uv", lambda: None)
+def test_without_uv_a_run_is_not_installed(d, project, spawned, programs):
+    programs.found["uv"] = None
     e = err(d.dispatch("storage.test", scope="p"), "NOT_INSTALLED")
     assert "uv" in e.message and "docs.astral.sh/uv" in e.hint
 
@@ -286,23 +274,20 @@ Installed 1 package in 12ms
 
 
 @pytest.fixture
-def uv_says(monkeypatch, project) -> dict[str, Any]:
+def uv_says(programs, project) -> dict[str, Any]:
     """uv that says WORDS, or what a test puts there; `failing` is the step that fails, and `lock`
     is written by the first one."""
-    real_spawn, says = projects.spawn, {**WORDS, "failing": None, "lock": None}
+    says = {**WORDS, "failing": None, "lock": None}
 
-    def uv(argv, *, cwd, env, **kwargs):
-        own = "--no-build-isolation" in argv
-        step = {"sync": "itself" if own else "packages", "pip": "backend"}.get(argv[1], "task")
+    def uv(run: FakeRun) -> int:
+        own = "--no-build-isolation" in run.argv
+        step = {"sync": "itself" if own else "packages", "pip": "backend"}.get(run.argv[1], "task")
         if step == "packages" and says["lock"]:
             (project / "uv.lock").write_text(says["lock"], "utf-8")
-        said = says.get(step, "the task's own words\n")
-        code = (
-            f"import sys; print({said!r}, end=''); sys.exit({2 if step == says['failing'] else 0})"
-        )
-        return real_spawn([sys.executable, "-c", code], cwd=cwd, env=env, **kwargs)
+        run.says(says.get(step, "the task's own words\n"))
+        return 2 if step == says["failing"] else 0
 
-    monkeypatch.setattr(projects, "spawn", uv)
+    programs.runs = uv
     return says
 
 
@@ -385,12 +370,11 @@ def test_index_variables_reach_toft_s_own_sync_and_never_a_task(d, project, spaw
     assert "s3cret" not in json.dumps(ok(d.dispatch("storage.run", scope="p", task="load")))
 
 
-def test_the_syncs_output_never_shows_an_index_url(d, project, monkeypatch, capsys):
+def test_the_syncs_output_never_shows_an_index_url(d, project, programs, monkeypatch, capsys):
     """A real process stands in for `uv sync`: it prints the index variables, then fails.
     Each URL is hidden whole (a token may sit in its path), and a login wherever it shows."""
     for name, value in INDEX.items():
         monkeypatch.setenv(name, value)
-    real_spawn = projects.spawn
     show = (
         "import os\n"
         "for name in sorted(os.environ):\n"
@@ -399,11 +383,11 @@ def test_the_syncs_output_never_shows_an_index_url(d, project, monkeypatch, caps
         "raise SystemExit(3)\n"
     )
 
-    def uv_sync(argv, *, cwd, env, **kwargs):
-        assert argv[1] == "sync"
-        return real_spawn([sys.executable, "-c", show], cwd=cwd, env=env, **kwargs)
+    def uv_sync(run: FakeRun) -> list[str]:
+        assert run.argv[1] == "sync"
+        return [sys.executable, "-c", show]
 
-    monkeypatch.setattr(projects, "spawn", uv_sync)
+    programs.runs = uv_sync
     capsys.readouterr()
     e = err(d.dispatch("storage.test", scope="p"), "SYNC_FAILED")
     shown = capsys.readouterr().err
@@ -427,7 +411,7 @@ def project_bin(home: Path) -> Path:
 
 
 def test_a_folder_holding_toft_is_left_off_path_with_a_warning(
-    d, home, project, spawned, monkeypatch, tmp_path
+    d, home, project, spawned, programs, monkeypatch, tmp_path
 ):
     """With toft installed as a uv tool, `~/.local/bin` holds toft and uv: the folder is left
     off, so a run gets uv (and git) through toft's own folder in the project's temp."""
@@ -436,8 +420,7 @@ def test_a_folder_holding_toft_is_left_off_path_with_a_warning(
         folder.mkdir()
     for name in ("toft", "mytool", "uv", "git"):
         (userbin / exe(name)).write_bytes(name.encode())
-    monkeypatch.setattr(projects, "find_uv", lambda: str(userbin / exe("uv")))
-    monkeypatch.setattr(projects, "find_git", lambda: str(userbin / exe("git")))
+    programs.found |= {name: str(userbin / exe(name)) for name in ("uv", "git")}
     monkeypatch.setenv("PATH", os.pathsep.join([str(OWN_BIN), str(userbin), str(other)]))
     result = d.dispatch("storage.test", scope="p")
     ok(result)
@@ -458,7 +441,7 @@ def test_a_folder_holding_toft_is_left_off_path_with_a_warning(
 
 @on_windows
 def test_a_run_has_the_old_uv_until_the_new_one_is_there(
-    d, home, project, spawned, monkeypatch, tmp_path, scanner, no_time
+    d, home, project, spawned, programs, monkeypatch, tmp_path, scanner, no_time
 ):
     """Another uv than at the last run: its link in toft's own folder is made anew, and a run beside
     this one, or the next after a kill, finds one or the other."""
@@ -468,7 +451,7 @@ def test_a_run_has_the_old_uv_until_the_new_one_is_there(
         folder.mkdir()
         for tool in (exe("toft"), exe("uv")):
             (folder / tool).write_bytes(name.encode())
-        monkeypatch.setattr(projects, "find_uv", lambda: str(Path(os.environ["PATH"]) / exe("uv")))
+        programs.found["uv"] = str(folder / exe("uv"))
         monkeypatch.setenv("PATH", str(folder))
         ok(d.dispatch("storage.test", scope="p"))
         assert (project_bin(home) / exe("uv")).read_bytes() == name.encode()
@@ -551,22 +534,26 @@ def test_every_run_gets_a_clean_set_of_variables(
 
 
 @pytest.fixture
-def venv_uv(monkeypatch, tmp_path):
+def venv_uv(programs, tmp_path):
     """uv as a stdlib venv plays it: a task's `python` is a venv's of its own (toft is not
     in it), run for real; a sync does nothing."""
     project_venv = tmp_path / "project-venv"
     venv.EnvBuilder(with_pip=False).create(project_venv)
     python = project_venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    real_spawn = projects.spawn
+    programs.runs = tasks_on(python)
 
-    def uv(argv, *, cwd, env, **kwargs):
-        if argv[1] in SYNC_STEPS:
+
+def tasks_on(python: str | Path) -> Callable[[FakeRun], int | list[str]]:
+    """uv (`programs.runs`) whose tasks run for real on `python`; toft's own sync does nothing."""
+
+    def uv(run: FakeRun) -> int | list[str]:
+        if run.argv[1] in SYNC_STEPS:
             return 0
-        words = argv[argv.index("--") + 1 :]
-        assert argv[1] == "run" and words[0] == "python", argv
-        return real_spawn([str(python), *words[1:]], cwd=cwd, env=env, **kwargs)
+        words = run.argv[run.argv.index("--") + 1 :]
+        assert run.argv[1] == "run" and words[0] == "python", run.argv
+        return [str(python), *words[1:]]
 
-    monkeypatch.setattr(projects, "spawn", uv)
+    return uv
 
 
 def task_output(capsys) -> dict:
@@ -797,8 +784,8 @@ def test_git_refuses_an_option_first(d, project, spawned, args):
     assert not spawned.calls
 
 
-def test_without_git_storage_git_is_not_installed(d, project, monkeypatch):
-    monkeypatch.setattr(projects, "find_git", lambda: None)
+def test_without_git_storage_git_is_not_installed(d, project, programs):
+    programs.found["git"] = None
     e = err(d.dispatch("storage.git", scope="p", args=("status",)), "NOT_INSTALLED")
     assert "git" in e.message and "git-scm.com" in e.hint
 

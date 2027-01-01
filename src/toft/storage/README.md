@@ -1261,6 +1261,14 @@ would go on without it, so each runs in a job object of its own from its first m
   and holds its port (`DEBUG_PORT_BUSY`). Attach from VS Code and stop it there, or end it by its
   process id: `lsof -i :PORT`, then `kill ID`.
 
+**uv, git and VS Code are reached in one place**, `programs.py`: `find` tells where one is, `run` runs
+one to its end, or until it is told to end, and `ask` asks it one short question. Code in storage goes
+through `programs.current()` and never starts one itself; a runtime's worker (`procs.start`) and VS
+Code's window (`toft.core.jupyter.launch`) are started elsewhere, as they go on. `projects.spawn` takes
+the secrets out of what a program prints, above it. A test says what uv, git or `code` do with
+`toft.testing.FakePrograms`, which the `programs` fixture of `tests/unit/storage` puts in their place;
+what it says nothing of is this computer's own.
+
 **`project_reset`** removes `.pytest_cache`, `.ruff_cache` and every `__pycache__` (a link named as one
 is removed as itself, never followed), moves `.venv` to the project's temp folder, and runs toft's own
 sync, which makes the venv from `uv.lock`. Once the new venv is whole the old one is deleted; when it

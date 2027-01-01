@@ -1,7 +1,7 @@
 """A project's life from main, through storage: a debug run VS Code attaches to
 (`storage.debug`), where the project stands (`project_status`), a rebuilt venv
 (`project_reset`), its distributions (`build`), main's escape hatch (`command`) and opening
-it in VS Code (`open`). A recorder stands in for uv (`projects.spawn`); a real debugpy
+it in VS Code (`open`). A recorder stands in for uv; a real debugpy
 listening on 127.0.0.1 alone is `tests/e2e/test_project_debug.py`'s. Approving secrets is
 `test_project_secrets.py`'s; `project_update` is `test_project_update.py`'s.
 
@@ -70,9 +70,9 @@ def d(home) -> Iterator[Dispatcher]:
 
 
 @pytest.fixture
-def spawned(monkeypatch) -> Recorder:
+def spawned(programs) -> Recorder:
     recorder = Recorder()
-    monkeypatch.setattr(projects, "spawn", recorder)
+    programs.runs = recorder
     return recorder
 
 
@@ -298,9 +298,9 @@ source = { registry = "https://pypi.org/simple" }
 
 
 @pytest.fixture
-def fake(monkeypatch) -> FakeUv:
+def fake(programs) -> FakeUv:
     recorder = FakeUv()
-    monkeypatch.setattr(projects, "spawn", recorder)
+    programs.runs = recorder.runs
     return recorder
 
 
@@ -381,14 +381,14 @@ def test_status_shows_the_last_lint_and_test_toft_ran(recorded, project, fake):
     assert lint["finished_at"] and set(report["last"]) == {"lint", "test"}
 
 
-def test_status_without_a_venv_or_git_says_so_and_shows_the_rest(d, project, fake, monkeypatch):
+def test_status_without_a_venv_or_git_says_so_and_shows_the_rest(d, project, fake, programs):
     result = d.dispatch("storage.project_status", scope="p")
     report = ok(result)
     assert report["python"]["venv"] is None and report["outdated"] is None
     assert report["packages"] is None  # no uv.lock yet
     codes = {w.code for w in result.warnings}
     assert {"VENV_MISSING", "NOT_LOCKED"} <= codes
-    monkeypatch.setattr(projects, "find_git", lambda: None)
+    programs.found["git"] = None
     result = d.dispatch("storage.project_status", scope="p")
     assert ok(result)["git"] is None
     (missing,) = [w for w in result.warnings if w.code == "NOT_INSTALLED"]
@@ -930,11 +930,11 @@ SCRIPTS = Path(sysconfig.get_path("scripts"))  # main's venv's: where `uv run to
 
 
 @pytest.fixture
-def code(monkeypatch) -> Code:
+def code(monkeypatch, programs) -> Code:
     from toft.core import jupyter
 
     launched = Code()
-    monkeypatch.setattr(jupyter, "find_code", lambda: CODE)
+    programs.found["code"] = CODE
     monkeypatch.setattr(jupyter, "launch", launched)
     return launched
 
@@ -1006,10 +1006,8 @@ def test_open_warns_when_its_buttons_would_find_no_toft(
     assert code.launches  # VS Code still opens: only its buttons need toft
 
 
-def test_without_code_open_is_not_installed_and_the_rest_still_works(d, project, monkeypatch):
-    from toft.core import jupyter
-
-    monkeypatch.setattr(jupyter, "find_code", lambda: None)
+def test_without_code_open_is_not_installed_and_the_rest_still_works(d, project, programs):
+    programs.found["code"] = None
     e = err(d.dispatch("storage.open", scope="p"), "NOT_INSTALLED")
     assert "code" in e.message and "PATH" in e.hint and "toft storage path p" in e.hint
     ok(d.dispatch("storage.project_status", scope="p"))
