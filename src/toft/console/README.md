@@ -1599,6 +1599,11 @@ ROUTES = (
 )
 ```
 
+Which modules there are, a screen asks `asked.modules`, and the operations of them all are
+`operations(asked.modules)`: never `toft.modules.MODULES`, and never `operations()` alone. The
+console is given one list as it is made (`Console(specs=...)`), and its sessions are opened with the
+same one. A screen with another list would offer a form that no session knows.
+
 The first route that fits an address answers it: `notebooks/counts` goes before `notebooks/{id}`, or
 it is the notebook named `counts`.
 
@@ -1930,7 +1935,7 @@ It is for the console's own page, which is built with it, and changes with it.
 
 | File | What it has |
 | --- | --- |
-| `command.py` | `toft console`: opening the browser, printing its links, stopping on a signal. |
+| `command.py` | `toft console`: making the console and what opens its sessions, both with the modules that the command has; opening the browser, printing its links, stopping on a signal. |
 | `run_script.py` | What the run scripts ask: no home in the checkout, and hints with a command as the owner types it. |
 | `server.py` | The HTTP server (Tornado): one handler, which asks the guard first. |
 | `guard.py` | Which requests are answered, the link and the cookie; and which on JupyterLab's addresses. |

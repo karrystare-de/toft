@@ -1016,9 +1016,9 @@ gets its own temp scope from storage (`storage.temp_create`) and gives it back w
 result go through their bytes on the way, as with a real runtime. In-process values pass
 straight through, and no report names a runtime.
 
-`toft.testing.inline_session(tenant="t", *, modules=(), environment=None, **configs)` is how
-a test uses it: a session for `tenant` (made in `TOFT_HOME` if missing) with every module
-`toft.modules` lists, the given `modules`, and a stand-in `runtimes` module whose executor is
+`toft.testing.inline_session(tenant="t", *, modules=(), specs=None, environment=None, **configs)` is
+how a test uses it: a session for `tenant` (made in `TOFT_HOME` if missing) with every module
+`toft.modules` lists (or `specs`, in their place), the given `modules`, and a stand-in `runtimes` module whose executor is
 the inline one. A module of a listed name that is not the listed one is `MODULE_EXISTS`.
 
 ```python

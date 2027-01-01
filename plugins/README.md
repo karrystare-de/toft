@@ -464,6 +464,10 @@ def list_files(profile, secret, context, transport):
 
   A call the plugin's `plan()` did not declare is `NOT_GRANTED` here as in a runtime, so
   the test also proves the plan. See `src/toft/dispatch/README.md`, "Inside a runtime".
+- A test of toft without another plugin, or with a module of its own in a command, gives the list:
+  `inline_session(specs=toft.modules.MANAGING, ...)`, `Session(..., specs=...)`,
+  `TenantCommands(specs=...)`, `run_cli(..., specs=...)` and `tenant_cli(..., specs=...)` take one.
+  Never patch `toft.modules.MODULES` for it: only `toft.init()`, which has no such keyword, needs that.
 - The root `conftest.py` gives every test, plugin tests included, a temporary `TOFT_HOME`
   and no `TOFT_TENANT`.
 - `toft.testing` has what plugins' tests share: `add_profile` and `MemorySecrets` (a vault with

@@ -9,7 +9,7 @@ toft [--tenant T] [--environment E] [--json] <module> <operation> [--field value
 
 | File | What it does |
 |---|---|
-| `main.py` | `main()`: builds the parser from `Dispatcher.operations()`, runs the command, closes its session, and reports Ctrl-C and SIGTERM. |
+| `main.py` | `main(argv, specs)`: builds the parser from `Dispatcher.operations()`, runs the command, closes its session, and reports Ctrl-C and SIGTERM. `specs` are the modules toft has, as `Session(specs=...)` takes them; with none given they are `toft.modules.MODULES`. They are read here alone, and everything below is handed them, so a test gives a list of its own (`toft.testing.run_cli(..., specs=...)`) and patches nothing. |
 | `flags.py` | How the CLI spells things: the global flags (one table the parser, the hints and completion read), a field as `--flag` or `NAME`, and the flags each operation takes. |
 | `deleting.py` | The question before a command that deletes for good, and what it shows first. |
 | `on_level.py` | The level that was typed, put into each command that an answer names. |
