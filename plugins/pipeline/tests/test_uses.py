@@ -139,7 +139,7 @@ def test_queries_that_can_t_be_asked_about_are_no_none(lakes, monkeypatch):
         raise RuntimeError("the catalog is gone")
 
     with monkeypatch.context() as patch:
-        patch.setattr("toft_query.over_lakes.Reads.on_handle", broken)
+        patch.setattr("toft_query.reads.Reads.on_handle", broken)
         assert may(lakes, table="sales.orders") == ["asks"]
         assert ok(lakes.read("pipeline.uses", table="sales.orders"))["queries"] is None
 
