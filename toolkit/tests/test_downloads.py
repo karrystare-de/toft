@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import contextlib
+import errno
 import gzip
 import hashlib
 import io
+import itertools
+import shutil
+import subprocess
 import sys
 import tarfile
 import time
@@ -11,7 +16,14 @@ from pathlib import Path
 
 import pytest
 
-from toft_kit.downloads import CachedDownloads, default_cache_dir, run_checked
+from toft_kit.bundle import build
+from toft_kit.downloads import (
+    UV_VERSION,
+    CachedDownloads,
+    default_cache_dir,
+    fetch_apart,
+    run_checked,
+)
 from toft_kit.errors import ExecutionFailed
 
 NEEDS_SYMLINKS = pytest.mark.skipif(
@@ -455,3 +467,341 @@ def test_each_uv_like_line_loses_its_credentials(line):
     redacted = redact_urls(line)
     assert "s3cret" not in redacted and "s3cr%40t" not in redacted and "alice" not in redacted
     assert "example.com/simple" in redacted
+
+
+# -- what the cache has, and what is on its way ---------------------------------------------------
+
+CLIENT_URL = "https://example.invalid/ic-linux.zip"
+
+
+def client_zip() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("instantclient_23_9/libclntsh.so", "lib")
+    return buf.getvalue()
+
+
+@pytest.fixture
+def gets(tmp_path, oracle_kit, monkeypatch):
+    """A cache, and how often each of its parts came from elsewhere."""
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: f"/usr/bin/{name}")
+    run, said = RecordRun(), []
+    fetch = FakeFetch(payloads={CLIENT_URL: client_zip()})
+    sources = {"linux": (CLIENT_URL, hashlib.sha256(client_zip()).hexdigest())}
+    cache = CachedDownloads(
+        tmp_path / "cache", fetch=fetch, run=run, notice=said.append, uv_sha256={},
+        instant_client_sources=sources,
+    )  # fmt: skip
+    get = {
+        "python": lambda: cache.python_dir("linux"),
+        "wheels": lambda: cache.wheels(oracle_kit, "linux"),
+        "instantclient": lambda: cache.instant_client("linux"),
+    }
+    return get, lambda: len(run.calls) + len(fetch.calls), said
+
+
+@pytest.mark.parametrize("damage", ["torn", "gone", "another", "no record"])
+@pytest.mark.parametrize("part", ["python", "wheels", "instantclient"])
+def test_a_part_that_is_not_as_it_was_downloaded_is_downloaded_again(gets, part, damage):
+    get, times, said = gets
+    folder = get[part]()
+    first, whole = times(), {p.relative_to(folder): p.read_bytes() for p in files_in(folder)}
+    assert get[part]() == folder and times() == first  # it is there
+    said.clear()
+    one = files_in(folder)[0]
+    if damage == "torn":
+        one.write_bytes(one.read_bytes()[:1])
+    elif damage == "gone":
+        one.unlink()
+    elif damage == "another":
+        one.with_name("another").write_bytes(b"x")
+    else:  # a cache an older kit made
+        folder.with_name(folder.name + ".sha256").unlink()
+    assert get[part]() == folder and times() > first
+    assert {p.relative_to(folder): p.read_bytes() for p in files_in(folder)} == whole
+    assert len(said) == 1 and "downloading it again" in said[0]
+    again = times()
+    assert get[part]() == folder and times() == again
+
+
+def files_in(folder: Path) -> list[Path]:
+    return sorted(p for p in folder.rglob("*") if p.is_file())
+
+
+@pytest.mark.parametrize(
+    ("part", "change"),
+    [("uv", "torn"), *itertools.product(["python", "wheels"], ["torn", "another", "gone"])],
+)
+def test_what_is_packed_is_what_was_compared(tmp_path, oracle_kit, monkeypatch, part, change):
+    """A package takes minutes to get, and its first part is compared at the start of them."""
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: f"/usr/bin/{name}")
+    cache = tmp_path / "cache"
+
+    class Meanwhile(CachedDownloads):
+        changes = True
+
+        def wheels(self, kit, target):
+            folder = super().wheels(kit, target)
+            if self.changes:
+                one = files_in(next((cache / part).rglob("linux")))[0]
+                if change == "torn":
+                    one.write_bytes(b"another program")
+                elif change == "another":
+                    one.with_name("another").write_bytes(b"x")
+                else:
+                    one.unlink()
+            return folder
+
+    gets = Meanwhile(cache, fetch=FakeFetch(), run=RecordRun(), uv_sha256={}, notice=lambda m: None)
+    out = tmp_path / "out"
+
+    def package():
+        return build(oracle_kit, mode="package", target="linux", out_dir=out, downloads=gets)
+
+    if change != "another":  # one that was not compared is no part of it
+        with pytest.raises(ExecutionFailed) as err:
+            package()
+        assert err.value.code == "PART_CHANGED" and "run it again" in err.value.hint.lower()
+        assert not list(out.glob("*"))
+        gets.changes = False  # what was changed comes again
+    with zipfile.ZipFile(package().path) as z:
+        names = [name.removeprefix("oracle/") for name in z.namelist()]
+        assert z.read("oracle/uv").endswith(b"echo fake uv\n")
+        assert z.read("oracle/python/cpython-3.12.13-fake/python") == b"fake"
+    assert [n for n in names if n.startswith("wheels/o")] and "another" not in str(names)
+
+
+def test_a_python_with_uvs_link_to_it_is_downloaded_once(tmp_path, monkeypatch):
+    """uv makes `cpython-3.12-...`, a link (a junction on Windows) to where it put the Python: after
+    the folder is moved it leads nowhere there."""
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: "/usr/bin/uv")
+
+    class Run(RecordRun):
+        def __call__(self, cmd):
+            super().__call__(cmd)
+            (real,) = Path(cmd[cmd.index("--install-dir") + 1]).iterdir()
+            link = real.with_name("cpython-3.12-fake")
+            if sys.platform == "win32":
+                import _winapi
+
+                _winapi.CreateJunction(str(real), str(link))
+            else:
+                link.symlink_to(real)
+
+    run, said = Run(), []
+    gets = CachedDownloads(tmp_path / "c", fetch=no_fetch, run=run, notice=said.append)
+    folder = gets.python_dir("windows")
+    assert gets.python_dir("windows") == folder and len(run.calls) == 1 and said == []
+    (folder / "cpython-3.12.13-fake" / "python").write_bytes(b"torn")
+    gets.python_dir("windows")
+    assert len(run.calls) == 2
+
+
+def test_a_kit_without_dependencies_is_resolved_once(tmp_path, make_kit, monkeypatch):
+    from toft_kit.catalog import KitSource, get_kit
+
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: f"/usr/bin/{name}")
+    kit, run = get_kit(KitSource(make_kit().parent, "override"), "demo"), EmptyRun()
+    cache = CachedDownloads(tmp_path / "cache", fetch=no_fetch, run=run)
+    assert cache.wheels(kit, "linux") == cache.wheels(kit, "linux")
+    assert run.calls == 1
+
+
+class EmptyRun:
+    """uv, for a kit that needs nothing."""
+
+    calls = 0
+
+    def __call__(self, cmd: list[str]) -> None:
+        self.calls += 1
+        Path(cmd[cmd.index("-o") + 1]).write_text("", encoding="utf-8")
+
+
+def test_what_is_on_its_way_lies_in_the_folder_given(tmp_path, oracle_kit, monkeypatch):
+    """So whoever holds the cache finds in one place what a killed process left."""
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: f"/usr/bin/{name}")
+    cache, part, seen = tmp_path / "cache", tmp_path / "cache" / "part", []
+
+    def look() -> None:
+        made = {p for p in cache.rglob("*") if p.is_file() and part not in p.parents}
+        seen.append({p.relative_to(cache).as_posix() for p in made})
+
+    class Run(RecordRun):
+        def __call__(self, cmd):
+            super().__call__(cmd)
+            given = [Path(a) for a in cmd if str(tmp_path) in a and "pyproject" not in a]
+            assert given and all(part in p.parents for p in given)
+            look()
+
+    class Fetch(FakeFetch):
+        def __call__(self, url, dest):
+            super().__call__(url, dest)
+            assert part in dest.parents
+            look()
+
+    sources = {"linux": (CLIENT_URL, hashlib.sha256(client_zip()).hexdigest())}
+    gets = CachedDownloads(
+        cache, fetch=Fetch(payloads={CLIENT_URL: client_zip()}), run=Run(), uv_sha256={},
+        notice=lambda m: None, instant_client_sources=sources, part=part,
+    )  # fmt: skip
+    gets.uv_binary("linux")
+    assert seen[-1] == set()
+    gets.python_dir("linux")
+    gets.wheels(oracle_kit, "linux")
+    gets.instant_client("linux")
+    assert list(part.iterdir()) == []
+
+
+@pytest.mark.parametrize("part", ["uv", "python", "wheels"])
+def test_a_stop_leaves_nothing_on_its_way(tmp_path, oracle_kit, monkeypatch, part):
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: f"/usr/bin/{name}")
+
+    def stopped(what, *more) -> None:
+        if more:
+            more[0].write_bytes(b"half")
+        else:
+            RecordRun()(what)
+        raise KeyboardInterrupt
+
+    cache = tmp_path / "cache"
+    gets = CachedDownloads(cache, fetch=stopped, run=stopped, part=cache / "part")
+    get = {
+        "uv": lambda: gets.uv_binary("linux"),
+        "python": lambda: gets.python_dir("linux"),
+        "wheels": lambda: gets.wheels(oracle_kit, "linux"),
+    }
+    with pytest.raises(KeyboardInterrupt):
+        get[part]()
+    assert files_in(cache) == []
+
+
+def test_what_a_bundle_needs_says_what_is_there_and_how_much_is_not(
+    tmp_path, oracle_kit, monkeypatch
+):
+    from toft_kit.downloads import PYTHON_BYTES, UV_BYTES
+
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: f"/usr/bin/{name}")
+    gets = CachedDownloads(tmp_path / "c", fetch=FakeFetch(), run=RecordRun(), uv_sha256={})
+
+    def needs(mode: str) -> list[tuple]:
+        return [(p.name, p.bytes, p.there) for p in gets.needs(oracle_kit, mode, "linux")]
+
+    assert needs("slim") == [] and not (tmp_path / "c").exists()
+    assert needs("box") == [("uv", UV_BYTES["linux"], False)]
+    python = ("python", PYTHON_BYTES["linux"], False)
+    assert needs("package") == [*needs("box"), python, ("wheels", None, False)]
+    gets.uv_binary("linux")
+    gets.wheels(oracle_kit, "linux")
+    had = ("uv", UV_BYTES["linux"], True)
+    assert needs("box") == [had]
+    assert needs("package") == [had, python, ("wheels", 3, True)]
+    (tmp_path / "c" / "uv" / UV_VERSION / "linux" / "uv").unlink()  # its hash is still there
+    for folder in (tmp_path / "c" / "wheels").glob("*/linux"):
+        shutil.rmtree(folder)
+    assert needs("package") == [("uv", UV_BYTES["linux"], False), python, ("wheels", None, False)]
+
+
+def test_a_computer_without_uv_needs_one_of_its_own_to_get_the_rest(
+    tmp_path, oracle_kit, monkeypatch
+):
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: None)
+    monkeypatch.setattr("toft_kit.bundle.default_target", lambda: "windows")
+    gets = CachedDownloads(tmp_path, fetch=FakeFetch(), run=RecordRun(), uv_sha256={})
+
+    def needs(mode: str, target: str) -> list[tuple[str, str]]:
+        return [(p.name, p.target) for p in gets.needs(oracle_kit, mode, target)]
+
+    assert needs("box", "linux") == [("uv", "linux")]
+    assert needs("package", "windows")[:2] == [("uv", "windows"), ("python", "windows")]
+    assert needs("package", "linux")[:2] == [("uv", "linux"), ("uv", "windows")]
+    gets.python_dir("linux")  # which that uv got
+    there = [p.there for p in gets.needs(oracle_kit, "package", "linux")]
+    assert there == [False, True, True, False]
+    gets.wheels(oracle_kit, "linux")
+    assert [n for n, _ in needs("package", "linux")] == ["uv", "python", "wheels"]
+
+
+def test_who_gets_a_part_is_told_which_while_it_comes_from_elsewhere(
+    tmp_path, oracle_kit, monkeypatch
+):
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: f"/usr/bin/{name}")
+    told: list[str] = []
+
+    @contextlib.contextmanager
+    def getting(part, target):
+        told.append(f"{part} {target}")
+        yield
+        told.append("whole")
+
+    gets = CachedDownloads(
+        tmp_path, fetch=FakeFetch(), run=RecordRun(), uv_sha256={}, getting=getting
+    )
+    for _ in range(2):
+        gets.uv_binary("windows")
+        gets.python_dir("windows")
+        gets.wheels(oracle_kit, "windows")
+    assert told == ["uv windows", "whole", "python windows", "whole", "wheels windows", "whole"]
+
+
+def test_another_way_to_run_a_command_has_the_same_words_for_what_went_wrong():
+    def missing(cmd):
+        raise FileNotFoundError(cmd[0])
+
+    with pytest.raises(ExecutionFailed) as gone:
+        run_checked(["uv", "python"], missing)
+    with pytest.raises(ExecutionFailed) as bad:
+        run_checked(["uv", "python"], lambda cmd: (2, "no\n\nhttps://me:s3cret@h.example/x"))
+    run_checked(["uv", "python"], lambda cmd: (0, "fine"))
+    assert (gone.value.code, bad.value.code) == ("COMMAND_MISSING", "COMMAND_FAILED")
+    assert "https://***@h.example/x" in bad.value.message and "s3cret" not in bad.value.message
+
+
+# -- a download in a program of its own ------------------------------------------------------------
+
+
+@pytest.fixture
+def server(request):
+    """A server on this computer: `/whole` answers, `/gone` is not there."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    class Answers(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200 if self.path == "/whole" else 404)
+            self.send_header("Content-Length", "5")
+            self.end_headers()
+            self.wfile.write(b"bytes")
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Answers) as up:
+        Thread(target=up.serve_forever, daemon=True).start()
+        yield f"http://127.0.0.1:{up.server_port}"
+        up.shutdown()
+
+
+def test_a_download_can_be_a_program_that_its_caller_runs(server, tmp_path):
+    ran: list[list[str]] = []
+
+    def run(cmd):
+        ran.append(cmd)
+        done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+        return done.returncode, done.stderr
+
+    fetch_apart(f"{server}/whole", tmp_path / "a", run)
+    assert (tmp_path / "a").read_bytes() == b"bytes" and ran[0][0] == sys.executable
+    with pytest.raises(ExecutionFailed) as e:
+        fetch_apart(f"{server}/gone", tmp_path / "b", run)
+    assert e.value.code == "DOWNLOAD_FAILED"
+    assert e.value.message == f"could not download {server}/gone (HTTPError)"
+
+
+def test_a_download_onto_a_full_disk_says_so(tmp_path):
+    full = (1, f"OSError {errno.ENOSPC}\n")
+    with pytest.raises(OSError) as e:
+        fetch_apart("http://127.0.0.1/x", tmp_path / "a", lambda cmd: full)
+    assert e.value.errno == errno.ENOSPC
+    with pytest.raises(ExecutionFailed) as other:  # it was ended, or broke: none of its words
+        fetch_apart("http://127.0.0.1/x", tmp_path / "a", lambda cmd: (3, "me:s3cret@ x"))
+    assert "s3cret" not in other.value.message

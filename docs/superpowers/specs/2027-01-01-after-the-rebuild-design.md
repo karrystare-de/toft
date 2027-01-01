@@ -254,9 +254,17 @@ On a kit's page and in its row's menu on Tools: **Get as zip**.
   time. It goes on when one leaves the page. Then the page says what to type on the other computer.
 - **Keys:** Alt+B *Get as zip*, Alt+Y copies what to type there.
 - **The zip stays in toft for 7 days** and can be had again from the kit's page, or deleted earlier under the list of tools; then it is deleted, with its
-  `.sha256`, by the cleaning up that runs are cleaned up by. Made again from the same kit at the same version, the same
+  `.sha256`: by the cleaning up that runs are cleaned up by (`runs gc`), and, as that runs only when somebody types it, by the next zip and by the
+  console as it starts *(ticket 153)*. Made again from the same kit at the same version, the same
   file is given. Zips that were bundled into a scope of the owner's are theirs and stay.
-- Its settings file holds names and no values, as every bundle's.
+- Its settings file holds names and no values, as every bundle's. Its comments go into the zip too: `# KEY=value` and a value after a value's own
+  `#` are refused as the line without its `#` would be *(ticket 153)*.
+
+What the page calls *(ticket 153)*: `toolkit.zip_sizes(name)` before one asks; `toolkit.zip(name, size, system)`, and `runs.cancel` of its run for
+Stop, which works in the process that makes it alone; `toolkit.zips(kit=None)` for those that are there, with `making`, what comes just now and how much
+of it; `toolkit.zip_open(zip)`, hidden, for the file itself, to read; `toolkit.zip_delete(zip)`. Each zip has a folder of its own in the
+toolkit's scope (`zips/<id>/`), named by an id and not by what is in it: one that a program still has open, or one that is damaged, is so in
+nobody's way. Only what toft put there is deleted. A folder in which something else lies stays, and is named.
 
 ## Diagrams *(owner)*
 
@@ -508,9 +516,11 @@ the next, its modules, configs and run store, goes through the constructor.
    its time since, and both are compared (ticket 191; "Undo" under the artifacts, in the first design).
 2. **The list of modules is handed in** to the CLI, the tenant commands and the console, as `Session(specs=...)` lets one today; with none
    given it is `modules.MODULES`, read as late as now. `toft.init()` gets no new keyword.
-3. **uv and git behind one seam** in storage: `Programs` with `find`, `run` and `ask`, the computer's and a test's
+3. **uv and git behind one seam**, `outside_programs` in `toft.dispatch`: `Programs` with `find`, `run` and `ask`, the computer's and a test's
    (`toft.testing.FakePrograms`). Secrets are taken out above it, so toft's own code for that runs in the tests too.
-   *Chosen over* a seam in `toft.core`: nobody outside storage runs them, and it would take the Windows job objects into core.
+   It was built in storage, as nobody outside it ran them. Since ticket 153 the toolkit does too: uv and toft's own download for a
+   zip, which Ctrl-C and Cancel end as they end a project's. A plugin imports no module, so the seam moved to where both can reach it.
+   *Chosen over* a seam in `toft.core`, which would take the Windows job objects into core.
 4. **The Dispatcher in parts**, private files of `toft.dispatch`, each with what it hides: `Registry` (the rules a module's spec is checked
    by), `History` (how a run is written, and a store that fails), `Frames` (which thread and context belongs to which call), `Cursors` (open
    results, and that a run ends once). One lock, the Dispatcher's, for all. It goes from 97 methods to about 70, as its 41 public ones

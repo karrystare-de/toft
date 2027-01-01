@@ -199,7 +199,11 @@ class Manifest:
                 catalogs=tuple(_catalog(c) for c in _items(read["catalogs"])),
                 files=_count(read["files"]),
                 bytes=_count(read["bytes"]),
-                skips=Skips(**{k: _scopes(read["skips"][k]) for k in _SKIPS}),
+                skips=Skips(
+                    **{k: _scopes(read["skips"][k]) for k in _SKIPS},
+                    # a path in a scope, as a scope's name is one; an older toft's has none
+                    made_again=_scopes(read["skips"].get("made_again", [])),
+                ),
                 with_secret=_names(read["with_secret"]),
                 needs_secret=_names(read["needs_secret"]),
                 settings={_text(k): _count(v) for k, v in read["settings"].items()},

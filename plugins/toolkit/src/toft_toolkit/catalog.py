@@ -21,6 +21,7 @@ from toft_toolkit.bundling import Bundle, Cache, Verify
 from toft_toolkit.kits import MODULE, Kit, Kits
 from toft_toolkit.package import KIT_FIELD, CatalogHandler, toft_kit
 from toft_toolkit.script import script_of, slip
+from toft_toolkit.zips import ZIP_HANDLERS
 
 
 def _about(kit: Kit) -> dict[str, Any]:
@@ -214,7 +215,7 @@ class Doctor(CatalogHandler):
         ]
 
 
-_HANDLERS = (ListKits, ShowKit, Bundle, Verify, Cache, Doctor)
+_HANDLERS = (ListKits, ShowKit, Bundle, Verify, Cache, *ZIP_HANDLERS, Doctor)
 
 
 def catalog_of(kits: Kits, root: Path | None) -> tuple[type[Handler], ...]:

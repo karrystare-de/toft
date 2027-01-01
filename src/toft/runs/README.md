@@ -293,6 +293,9 @@ of a plugin that is not installed (`RUNS_NEEDED_UNKNOWN`). It deletes a part at 
 go on meanwhile, and one that is killed half way leaves no half run: start it again. Then the file is
 made smaller, when that is worth it.
 
+The toolkit's zips whose seven days are over go with it (`zips` says how many), as they also do by
+themselves. They have an age of their own: `--older-than` is the runs'.
+
 ## The doctor
 
 `toft runs doctor` looks at the history of its level and changes nothing; `--repair` mends what it can.

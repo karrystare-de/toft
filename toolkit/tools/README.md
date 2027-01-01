@@ -99,7 +99,8 @@ learn one tool and know them all.
      `*_ALLOW_PLAIN=1`.
    - Errors raised by you use `bad_setting(...)` (exit 2) or `CheckError(code, exit, ...)`.
      Messages never contain passwords, tokens, connection strings or bind values.
-5. **Write `.env`** with a comment above every key, empty values or `<placeholders>`.
+5. **Write `.env`** with a comment above every key, empty values or `<placeholders>`. The comment is
+   a sentence: `# KEY=value` and `KEY=  # value` are values, and refused.
 6. **Add the tool to the Tools table** in [`../README.md`](../README.md). The README generator
    reads its "Probes" and "Also covers" columns.
 7. **Generate the README:** `uv run python template/gen_readmes.py`. Then add 3 to 5

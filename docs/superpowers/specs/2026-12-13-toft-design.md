@@ -972,6 +972,7 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`, with:
 - `owns_scope` and `scope` (its scope's top-level name, by default its name; `notebooks` for
   `notebook`). A scope at or under `runtimes` is refused (`MODULE_SCOPE_RESERVED`): that
   folder only groups the runtimes and the store;
+- `made_again`: the folders in that scope that it makes again, which no backup has *(ticket 153)*;
 - `artifact_types`: the artifact types it registers, and `shared_names`: those of them whose
   active artifacts may share a name *(ticket 57)*;
 - `stages`: those of them whose artifacts have a stage, each with the kinds that do and the hidden
@@ -2460,7 +2461,7 @@ after it.
 ### Cleaning up run history *(ticket 99)*
 
 `toft runs gc` deletes old runs for good. Nothing deletes one by itself: only their logs go after
-`keep_log_days`, as before. It takes the runs of its own level that ended longer ago than
+`keep_log_days`, as before. The toolkit's zips whose seven days are over go with it *(ticket 153)*. It takes the runs of its own level that ended longer ago than
 `--older-than` (90 days unless said otherwise). `--dry-run` says what would go, or plainly that nothing
 would, and what stays and why. The console asks before it deletes, and so does a terminal ("A command
 that deletes for good asks first"). Nobody is asked when only old logs would go, as those go by
@@ -3591,7 +3592,7 @@ Running a call in a worker; cursors are 15c.
   110: it was created suspended, put in the job, then resumed, and main killed in between left
   it suspended for good.)* Windows puts it there as it creates it
   (`PROC_THREAD_ATTRIBUTE_JOB_LIST`, Windows 10 and Server 2016 or later), which Python's own
-  `CreateProcess` can't ask for, so toft makes that one call itself (`storage.job_objects`),
+  `CreateProcess` can't ask for, so toft makes that one call itself (`dispatch.job_objects`),
   in the place of the private method in which `subprocess.Popen` makes it *(call)*. Everything
   else (the pipes, `poll`, `wait`) stays Python's. A `Popen` that calls that method in another
   way than CPython 3.12.15 does is refused before a process is made (`PYTHON_NOT_SUPPORTED`),
@@ -7462,7 +7463,7 @@ storage, runs the process, and storage puts the repaired file in `clean`.
 ### The toolkit plugin (`toft-toolkit`)
 
 - **Catalog operations, in main:** `list`, `show`, `bundle`, `verify`, `cache` and `doctor`,
-  ported from the old toolkit operations. `bundle` was `fetch` *(call: "fetch" now means
+  ported from the old toolkit operations, and `zip`, `zips`, `zip_sizes` and `zip_delete` *(ticket 153)*. `bundle` was `fetch` *(call: "fetch" now means
   fetch_*)*.
 - **One operation per kit:** `toolkit.<kit>`, in main or in a runtime (see "How toft runs a
   kit").
@@ -7473,6 +7474,17 @@ storage, runs the process, and storage puts the repaired file in `clean`.
     `kit` command, which knows no tenant, and never this one.
   - Zips go to `dist/` in that scope, or to a user scope through `storage.write_file`.
   - Both stay under `TOFT_HOME`.
+  - Each part has its hash beside it in the cache and is compared with it before it is used. One call at a
+    time builds from it, as a bundle and a zip of several processes do. *(ticket 153)*
+- **Zips that toft keeps** *(owner, ticket 153)*. `toolkit.zip` makes the same zips with no place to put them: in
+  `zips/` of that scope, one folder for each, named by what the zip is made from (the kit's files as they are, whether
+  git has them, the size, the system). So the same call gives the same file. Each has its `.sha256` and a `zip.json`.
+  - It goes after seven days, by `toolkit.gc`, which each `toolkit.zip`, `runs.gc` and the console as it starts call.
+    *(call)* `runs.gc` alone would not do: it runs only when somebody types it.
+  - A folder comes and goes by one move, so nobody finds half a zip. On Windows a folder with an open file can't be
+    moved: a zip that is being read stays until the next cleaning.
+  - What is on its way lies in `part/` of the cache, with a word on how far it is (`making.json`), which
+    `toolkit.zips` gives the page. Each download is a program of its own that ends with the call.
 - **The tool catalog *(owner)*.** The console's Tools screen lists every operation
   (`Dispatcher.operations`) and every kit, each with a run form built from its typed params
   (`params.describe`), and the presets saved for it (see "Runs"). Only kits that fit a
@@ -8890,7 +8902,9 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
     it was built (Task 17b)", the restore path);
   - runtime scopes, the package store, temp scopes and `temp/` are skipped. They are
     rebuildable or throwaway, and each `runtime.toml` is kept *(call)*. In a project,
-    `.venv`, `node_modules` and `__pycache__` are skipped for the same reason;
+    `.venv`, `node_modules` and `__pycache__` are skipped for the same reason, and so are the
+    folders that a module makes again in its own scope (`ModuleSpec.made_again`): the toolkit's
+    `cache` and the zips it keeps for seven days *(ticket 153)*;
   - `tenants.sqlite` is no part of a level, but for the tenant's own settings, of which a
     backup has a copy *(ticket 94)*. A tenant that is not in the tenant list has no
     backups to list or restore until `toft tenant create NAME` adds it again. A backup goes
@@ -12657,7 +12671,7 @@ Writing the tickets raised these questions; the owner accepted each answer.
   `docs.gc` deletes the document, its words in the search index and its artifact; its outgoing links
   go with it. An incoming `mentions` link that `docs` wrote goes too, as its text names nothing any
   more, and any other becomes a broken link *(ticket 52)*. `docs.doctor` only says how many wait for
-  it, as a doctor changes nothing unasked; the console runs `docs.gc` when it starts, in personal
+  it, as a doctor changes nothing unasked; the console runs `docs.gc` (and `toolkit.gc`) when it starts, in personal
   and each tenant that is not archived *(ticket 111)*. It looks first, so only a level where
   something is deleted has a run of it, and one that fails is told and stops neither the console nor
   the other levels.

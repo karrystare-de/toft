@@ -30,6 +30,7 @@ from toft.session import Session, TenantCommands
 
 if TYPE_CHECKING:
     from toft.console.server import Console
+    from toft.console.tidy import Cleaning
 
 COMMAND = "console"
 HELP = "start the console, toft's web app, and open it in your browser"
@@ -138,16 +139,9 @@ def _console(args: argparse.Namespace, specs: Sequence[ModuleSpec]) -> Console:
     )
 
 
-def _untidied(level: str, why: Issue) -> None:
-    """Say in the terminal that the trash of a level stayed as it was."""
-    of = f" of {level}" if level else ""
-    again = f"toft --tenant {level} docs gc" if level else "toft docs gc, in each tenant"
-    print(
-        f"warning: documents{of} whose 30 days in the trash are over were not deleted "
-        f"({why.code}: {why.message}). {why.hint or ''} Then: {again}",
-        file=sys.stderr,
-        flush=True,
-    )
+def _untidied(level: str, why: Issue, cleaning: Cleaning) -> None:
+    """Say in the terminal that what a cleaning would delete of a level stayed."""
+    print(f"warning: {cleaning.says(level, why)}", file=sys.stderr, flush=True)
 
 
 def _unkept(level: str, id_: str, why: Issue) -> None:
