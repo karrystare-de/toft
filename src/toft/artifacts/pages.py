@@ -187,9 +187,7 @@ def by_address(context: HandlerContext, address: Address, asked: Asked) -> Where
     thing, name = address.thing, str(address.name)
     if thing is None or thing.type in (DAY, WEEK, RUN, TENANT):
         return Where.THERE
-    if (
-        thing.by_name
-    ):  # no module says where a query, a pipeline or a preset is: each is an artifact
+    if thing.by_name:  # of a query, a pipeline and a preset no module says it: each is an artifact
         at = asked.named(thing.artifacts[0], name)
         return Where.GONE if at is None else at.state
     handlers = (one.name for module in context.dispatcher.modules() for one in module.handlers)
