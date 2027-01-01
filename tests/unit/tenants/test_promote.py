@@ -58,7 +58,8 @@ def note(s: Session, title: str = "Order rules", text: str = "# Rules\n", **more
 
 
 def query(s: Session, name: str = "orders", sql: str = "SELECT 1", **more: Any) -> str:
-    return ok(s.dispatch("query.save", name=name, sql=sql, engine="sqlite", **more)).report["id"]
+    more = {"engine": "sqlite", **more}
+    return ok(s.dispatch("query.save", name=name, sql=sql, **more)).report["id"]
 
 
 def pipeline(s: Session, name: str = "daily", **step: Any) -> str:
@@ -708,6 +709,26 @@ def test_a_pipeline_comes_along_with_the_query_it_runs(s, personal, first):
     kept = ok(personal.dispatch("query.show", name="orders")).report
     assert step["args"] == {**args, "rev": 1, "sha256": kept["sha256"]}
     assert kept["sql"] == "SELECT :day"
+
+
+@pytest.mark.parametrize("first", ["query:eu", "pipeline:daily"])
+def test_a_pipeline_comes_along_with_its_query_over_the_lakes(s, personal, first):
+    """Its step names no profile, which SQL of its own would need."""
+    sql = "SELECT * FROM sales.orders WHERE region = $region"
+    query(s, "eu", sql, engine="lakes")
+    args = {"saved_query": "eu", "binds": {"region": "EU"}}
+    reads(s, ("source", args))
+    items = sorted(["query:eu", "pipeline:daily"], key=lambda item: item != first)
+    copies = {c["type"]: c for c in looked(s, *items)["copies"].values()}
+    assert copies["pipeline"]["problem"] is None
+    assert "query eu, which comes along" in " ".join(copies["pipeline"]["notes"])
+    assert not [note for note in copies["pipeline"]["notes"] if "profile" in note]
+    done = ok(promote(s, *items, confirm=True))
+    assert done.report["copied"] == 2 and done.warnings == ()
+    (step,) = ok(personal.dispatch("pipeline.load", name="daily")).report["document"]["steps"]
+    kept = ok(personal.dispatch("query.show", name="eu")).report
+    assert step["args"] == {**args, "rev": 1, "sha256": kept["sha256"]}
+    assert (kept["engine"], kept["sql"]) == ("lakes", sql)
 
 
 def test_a_pipeline_whose_query_stays_needs_one_of_personal_s(s, personal):
