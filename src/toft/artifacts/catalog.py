@@ -1,8 +1,9 @@
 """The artifacts catalog (`catalogs/artifacts.sqlite`): one row per artifact, the typed links
-between artifacts (and from an artifact to a run or a personal artifact), the saved views,
-pins and recent artifacts of the level it belongs to, the owner's last changes with what they
-replaced (`artifacts.undo`), the names an artifact had before (a text may say one still), what was
-typed and is not saved (`toft.artifacts.drafts`), how each screen of the console was left
+between artifacts (and from an artifact to a run or a personal artifact), the saved views of the
+level it belongs to, what is pinned and what was opened last there, things and pages of the console
+alike (`toft.artifacts.pages`), the owner's last changes with what they replaced
+(`artifacts.undo`), the names an artifact had before (a text may say one still), what was typed
+and is not saved (`toft.artifacts.drafts`), how each screen of the console was left
 (`toft.artifacts.screens`), and the search index over the artifacts' names, descriptions and tags.
 Every statement on its tables is a method here.
 
@@ -26,6 +27,7 @@ from toft.artifacts.nearness import name_near
 from toft.core import ages
 from toft.core.ages import stamp
 from toft.core.catalog import Row
+from toft.core.ids import new_id
 from toft.core.search import (
     INDEX_STALE,
     IndexedCatalog,
@@ -34,6 +36,7 @@ from toft.core.search import (
     holds_words,
     index_text,
 )
+from toft.core.undo_store import marked, parts_of
 
 ArtifactStatus = Literal["active", "archived", "superseded"]
 Stage = Literal[
@@ -49,7 +52,7 @@ LinkType = Literal[
     "part_of", "supersedes", "related_to", "implements", "used_by", "alternative_to",
     "solves", "validates", "mentions",
 ]  # fmt: skip
-ViewKind = Literal["view", "pin", "recent"]
+PageList = Literal["pin", "recent"]
 
 STATUSES: tuple[str, ...] = get_args(ArtifactStatus)
 STAGES: tuple[str, ...] = get_args(Stage)
@@ -279,6 +282,61 @@ MIGRATIONS = (
         updated_at TEXT NOT NULL
     ) STRICT
     """,
+    # 10: which change was the last of an artifact, as two may be made in one millisecond; empty
+    # for a change that an older toft made
+    """
+    ALTER TABLE artifacts ADD COLUMN last_change TEXT NOT NULL DEFAULT '';
+    DROP INDEX artifacts_newest;
+    CREATE INDEX artifacts_newest ON artifacts (updated_at, id, last_change)
+    """,
+    # 11: what is pinned and Recent, each a thing (`artifact`) or a page of the console (`page`: its
+    # address without the level), and the saved views without them. What is in Recent has a row for
+    # each `day` that it was open, in the owner's own time; what there is has one, of the last.
+    # The pins that there are stay in the order they were shown in, the newest first; a name of
+    # personal's is not known here, and stands in no tenant's catalog
+    """
+    CREATE TABLE pages (
+        id TEXT PRIMARY KEY,
+        list TEXT NOT NULL CHECK (list IN ('pin', 'recent')),
+        artifact TEXT,
+        page TEXT,
+        type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        name TEXT,
+        place INTEGER,
+        at TEXT NOT NULL,
+        day TEXT,
+        CHECK ((artifact IS NULL) != (page IS NULL)),
+        CHECK ((list = 'pin') = (place IS NOT NULL)),
+        CHECK ((list = 'recent') = (day IS NOT NULL)),
+        CHECK (name IS NULL OR (list = 'pin' AND page IS NOT NULL))
+    ) STRICT;
+    CREATE UNIQUE INDEX pages_once ON pages (list, coalesce(artifact, page), coalesce(day, ''));
+    INSERT INTO pages (id, list, artifact, type, title, place, at, day)
+        SELECT v.id, v.kind, v.artifact, coalesce(a.type, ''), coalesce(a.name, ''),
+            CASE v.kind WHEN 'pin' THEN
+                row_number() OVER (PARTITION BY v.kind ORDER BY v.rowid DESC) END,
+            v.updated_at,
+            CASE v.kind WHEN 'recent' THEN
+                coalesce(date(v.updated_at, 'localtime'), substr(v.updated_at, 1, 10)) END
+        FROM views v LEFT JOIN artifacts a ON a.id = v.artifact
+        WHERE v.kind != 'view' ORDER BY v.rowid;
+    ALTER TABLE views RENAME TO views_before;
+    CREATE TABLE views (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE,
+        filter TEXT NOT NULL DEFAULT '{}',
+        columns TEXT NOT NULL DEFAULT '[]',
+        sort TEXT,
+        pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    ) STRICT;
+    INSERT INTO views (id, name, filter, columns, sort, pinned, created_at, updated_at)
+        SELECT id, name, filter, columns, sort, pinned, created_at, updated_at
+        FROM views_before WHERE kind = 'view' ORDER BY rowid;
+    DROP TABLE views_before
+    """,
 )
 type Texts = dict[str, str | list[str]]  # what was typed for an operation's params, by their names
 
@@ -294,7 +352,8 @@ class ArtifactRow:
     `kind` is what its module calls it within its type (a document's `design`), if anything;
     `made_in` is `main` or the id of the project it was made in; `prior_stage` is the stage
     it had before it was archived, where leaving `archived` returns it. `shared_name`: other
-    active ones of its type may have its name."""
+    active ones of its type may have its name. `last_change`: the id of the change that was made
+    at `updated_at`, its own when that was its making; empty when an older toft made that change."""
 
     id: str
     type: str
@@ -315,12 +374,20 @@ class ArtifactRow:
     shared_name: bool
     created_at: str
     updated_at: str
+    last_change: str = ""
 
     def __post_init__(self) -> None:
         if isinstance(self.tags, str):
             object.__setattr__(self, "tags", tuple(json.loads(self.tags)))
         for yes_no in ("unsorted", "shared_name"):
             object.__setattr__(self, yes_no, bool(getattr(self, yes_no)))
+
+    @property
+    def mark(self) -> str:
+        """What is another after each change of it, and what it was again once that is undone: when
+        it was changed last, and by which change. So whoever asks "did anybody change it since?"
+        compares this and never the time, which two changes may share: a clock goes in steps."""
+        return marked(self.updated_at, self.last_change)
 
     def report(self) -> dict[str, Any]:
         """What a person sees of it: every field but those kept for toft's own use."""
@@ -337,8 +404,9 @@ class ArtifactRow:
 
 
 COLUMNS = tuple(f.name for f in fields(ArtifactRow))
+KEPT_BACK = ("name_key", "prior_stage", "shared_name", "last_change")
 # the columns a person sees, and a saved view shows and sorts on
-SHOWN = tuple(c for c in COLUMNS if c not in ("name_key", "prior_stage", "shared_name"))
+SHOWN = tuple(c for c in COLUMNS if c not in KEPT_BACK)
 
 
 class NodeRow(NamedTuple):
@@ -372,13 +440,10 @@ class LinkRow:
 
 @dataclass(frozen=True)
 class ViewRow:
-    """A saved view (`name`, `filter`, `columns`, `sort`), or a pin or a recent artifact
-    (`artifact`)."""
+    """A saved view: a filter of `artifacts.find`, with the columns and the sort of its list."""
 
     id: str
-    kind: ViewKind
-    name: str | None
-    artifact: str | None
+    name: str
     filter: str
     columns: str
     sort: str | None
@@ -390,10 +455,38 @@ class ViewRow:
         object.__setattr__(self, "pinned", bool(self.pinned))
 
 
+OF_PAGE = "SELECT * FROM pages WHERE coalesce(artifact, page) = ?"
+
+
+@dataclass(frozen=True)
+class PageRow:
+    """A pin, or what was opened last: a thing (`artifact`, its id or `personal:<id>`) or a page of
+    the console (`page`, its address without the level). `title`: what it was called when it was
+    kept last, '' for one of personal's; `name`: a pin's own, which its owner gave it; `place`: of
+    a pin among the others; `at`: when it was opened, or pinned; `day`: of what was opened, which
+    has a row for each: the one of `at` in the owner's own time."""
+
+    id: str
+    list: PageList
+    artifact: str | None
+    page: str | None
+    type: str
+    title: str
+    at: str
+    name: str | None = None
+    place: int | None = None
+    day: str | None = None
+
+    @property
+    def key(self) -> str:
+        """What it is of: the id of an artifact, or an address."""
+        return str(self.artifact or self.page)
+
+
 @dataclass
 class Journal:
     """What a change replaced: per artifact, each column it set with its value before and after
-    (as the row stores them), and when the artifact was last changed before it and by it (`at`);
+    (as the row stores them), and the artifact's mark before it and after it (`at`);
     and the links it added and dropped. Of several, one that was removed for good since has no
     column any more."""
 
@@ -810,15 +903,18 @@ class ArtifactCatalog(IndexedCatalog):
         )
 
     def add(self, row: ArtifactRow) -> None:
-        values = row.stored()
+        """Add a new one. Its making is its first change and goes by its own id, so that it has a
+        mark that no change of the same moment has too."""
+        values = row.stored() | {"last_change": row.id}
         marks = ", ".join("?" * len(values))
         self.execute(
             f"INSERT INTO artifacts ({', '.join(values)}) VALUES ({marks})", tuple(values.values())
         )
 
     def change(self, artifact_id: str, **changes: Any) -> None:
-        """Set `changes` (column: value) on the artifact, and its updated_at."""
-        at = now()
+        """Set `changes` (column: value) on the artifact, and when it was changed and by what: no
+        caller has to remember it."""
+        at, change = now(), new_id()
         if "tags" in changes:
             changes["tags"] = json.dumps(list(changes["tags"]))
         if "unsorted" in changes:
@@ -829,26 +925,34 @@ class ArtifactCatalog(IndexedCatalog):
             for column, value in changes.items():
                 kept[column] = [kept[column][0] if column in kept else before[column], value]
             self.journal.at[artifact_id] = [
-                self.journal.at.get(artifact_id, [row.updated_at])[0], at,
+                self.journal.at.get(artifact_id, [row.mark])[0], marked(at, change),
             ]  # fmt: skip
         sets = ", ".join(f"{column} = ?" for column in changes)
         self.execute(
-            f"UPDATE artifacts SET {sets}, updated_at = ? WHERE id = ?",
-            (*changes.values(), at, artifact_id),
+            f"UPDATE artifacts SET {sets}, updated_at = ?, last_change = ? WHERE id = ?",
+            (*changes.values(), at, change, artifact_id),
         )
 
-    def changed_at(self, artifact_id: str, at: str) -> None:
-        """Its last change was taken back, and nothing changed it since: it is last changed when it
-        was before, so an earlier change finds what it left as it left it."""
-        self.execute("UPDATE artifacts SET updated_at = ? WHERE id = ?", (at, artifact_id))
+    def set_mark(self, artifact_id: str, mark: str) -> None:
+        """Its last change was taken back, and nothing changed it since: it has the `mark` of before
+        that change again, and its time, so an earlier change finds what it left as it left it."""
+        at, change = parts_of(mark)
+        sql = "UPDATE artifacts SET updated_at = ?, last_change = ? WHERE id = ?"
+        self.execute(sql, (at, change, artifact_id))
 
     def delete(self, artifact_id: str) -> None:
-        """Remove the artifact, the links it makes, the names it had, its pin and recent rows, its
-        drafts, and what its last changes replaced."""
+        """Remove the artifact, the links it makes, the names it had, its rows in Recent, its drafts
+        and what its last changes replaced. A pin of it stays, by the name it had: whoever opens it
+        is told that it is gone."""
         self._forget_replaced(artifact_id)
         self.execute("DELETE FROM links WHERE source_id = ?", (artifact_id,))
         self.execute("DELETE FROM former_names WHERE artifact_id = ?", (artifact_id,))
-        self.execute("DELETE FROM views WHERE artifact = ?", (artifact_id,))
+        self.execute("DELETE FROM pages WHERE list = 'recent' AND artifact = ?", (artifact_id,))
+        self.execute(
+            "UPDATE pages SET type = a.type, title = a.name FROM artifacts a "
+            "WHERE a.id = pages.artifact AND a.id = ?",
+            (artifact_id,),
+        )
         self.execute("DELETE FROM drafts WHERE of = ?", (artifact_id,))
         self.execute("DELETE FROM artifacts WHERE id = ?", (artifact_id,))
 
@@ -970,12 +1074,13 @@ class ArtifactCatalog(IndexedCatalog):
 
     def version(self) -> str:
         """Another text after each change to an artifact or a link, and else the same, at the cost
-        of two indexes: each artifact with when it changed (the newest time alone would miss a
-        second one in the same millisecond), and how many links there are with the last ones, as
-        a link comes or goes and is never changed."""
+        of two indexes: the last change of each artifact by its id, which no other change has (the
+        newest time alone would miss a second one in the same millisecond), and how many links
+        there are with the last ones, as a link comes or goes and is never changed."""
         found = self.one(
-            "SELECT (SELECT group_concat(id || updated_at) "
-            "FROM (SELECT id, updated_at FROM artifacts ORDER BY updated_at, id)) AS artifacts, "
+            "SELECT (SELECT group_concat(iif(last_change = '', id || updated_at, last_change)) "
+            "FROM (SELECT id, updated_at, last_change FROM artifacts ORDER BY updated_at, id)) "
+            "AS artifacts, "
             "(SELECT count(*) FROM links) AS links, (SELECT max(id) FROM links) AS newest, "
             "(SELECT id || ' ' || rowid FROM links ORDER BY rowid DESC LIMIT 1) AS last"
         )
@@ -1042,28 +1147,17 @@ class ArtifactCatalog(IndexedCatalog):
         """Drop the `supersedes` links to `target`: it is superseded by none of them now."""
         self._drop_links("type = 'supersedes' AND target = ?", (target,))
 
-    # -- views, pins and recent artifacts -----------------------------------------------------
+    # -- saved views, pins and Recent -----------------------------------------------------------
 
-    def views(self, kind: ViewKind) -> list[ViewRow]:
-        """The rows of `kind`: the views by name, the pinned ones first; the pins and the recent
-        artifacts by when they were made, the newest first: not by their ids, which have the time in
-        front, as the clock may have been put back."""
-        order = "pinned DESC, name" if kind == "view" else "rowid DESC"
-        return self.query(
-            f"SELECT * FROM views WHERE kind = ? ORDER BY {order}", (kind,), row=ViewRow
-        )
+    def views(self) -> list[ViewRow]:
+        """The saved views by name, the pinned ones first."""
+        return self.query("SELECT * FROM views ORDER BY pinned DESC, name", row=ViewRow)
 
-    def view(self, kind: ViewKind, key: str) -> ViewRow | None:
-        column = "name" if kind == "view" else "artifact"
-        return self.one(
-            f"SELECT * FROM views WHERE kind = ? AND {column} = ?", (kind, key), row=ViewRow
-        )
+    def view(self, name: str) -> ViewRow | None:
+        return self.one("SELECT * FROM views WHERE name = ?", (name,), row=ViewRow)
 
     def add_view(self, row: ViewRow) -> None:
-        names = [f.name for f in fields(ViewRow)]
-        values = tuple(getattr(row, n) for n in names)
-        marks = ", ".join("?" * len(names))
-        self.execute(f"INSERT INTO views ({', '.join(names)}) VALUES ({marks})", values)
+        self._add("views", asdict(row))
 
     def change_view(self, view_id: str, **changes: Any) -> None:
         sets = ", ".join(f"{column} = ?" for column in changes)
@@ -1075,12 +1169,44 @@ class ArtifactCatalog(IndexedCatalog):
     def drop_view(self, view_id: str) -> None:
         self.execute("DELETE FROM views WHERE id = ?", (view_id,))
 
-    def trim(self, kind: ViewKind, keep: int) -> None:
-        """Keep only the newest `keep` rows of `kind`."""
+    def pages(self, of: PageList) -> list[PageRow]:
+        """The pins in their order; Recent the newest first: not by its time, nor by its id,
+        which has the time in front, as the clock may have been put back."""
+        order = "place" if of == "pin" else "rowid DESC"
+        return self.query(
+            f"SELECT * FROM pages WHERE list = ? ORDER BY {order}", (of,), row=PageRow
+        )
+
+    def pin(self, key: str) -> PageRow | None:
+        """The pin of `key`: an artifact's id, or an address."""
+        return self.one(f"{OF_PAGE} AND list = 'pin'", (key,), row=PageRow)
+
+    def visits(self, key: str) -> list[PageRow]:
+        """`key` in Recent, once for each day."""
+        return self.query(f"{OF_PAGE} AND list = 'recent'", (key,), row=PageRow)
+
+    def add_page(self, row: PageRow) -> None:
+        self._add("pages", asdict(row))
+
+    def change_page(self, page_id: str, **changes: Any) -> None:
+        sets = ", ".join(f"{column} = ?" for column in changes)
+        self.execute(f"UPDATE pages SET {sets} WHERE id = ?", (*changes.values(), page_id))
+
+    def drop_page(self, page_id: str) -> None:
+        self.execute("DELETE FROM pages WHERE id = ?", (page_id,))
+
+    def keep_recent(self, most: int) -> None:
+        """Keep only the newest `most` of Recent."""
         self.execute(
-            "DELETE FROM views WHERE kind = ? AND id NOT IN (SELECT id FROM views WHERE kind = ? "
-            "ORDER BY rowid DESC LIMIT ?)",
-            (kind, kind, keep),
+            "DELETE FROM pages WHERE list = 'recent' AND id NOT IN "
+            "(SELECT id FROM pages WHERE list = 'recent' ORDER BY rowid DESC LIMIT ?)",
+            (most,),
+        )
+
+    def _add(self, table: str, values: dict[str, Any]) -> None:
+        marks = ", ".join("?" * len(values))
+        self.execute(
+            f"INSERT INTO {table} ({', '.join(values)}) VALUES ({marks})", tuple(values.values())
         )
 
     # -- what was typed and is not saved --------------------------------------------------------
@@ -1188,7 +1314,7 @@ class ArtifactCatalog(IndexedCatalog):
         )
         self.execute(
             "DELETE FROM changes WHERE run_id NOT IN "
-            "(SELECT run_id FROM changes ORDER BY rowid DESC LIMIT ?)",  # as `views` are
+            "(SELECT run_id FROM changes ORDER BY rowid DESC LIMIT ?)",  # as `pages` are
             (CHANGES_KEPT,),
         )
 

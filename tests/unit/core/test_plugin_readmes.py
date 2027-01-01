@@ -44,8 +44,8 @@ def test_the_operations_a_plugin_makes_for_each_kit_are_one_row():
     rows = gen.operation_rows("toolkit", {"name": "<kit>", "help": "One | each."})
     (made,) = [r for r in rows if "<kit>" in r]
     assert made == "| `toolkit.<kit>` | main or runtime | S0 or S1 | One \\| each. |"
-    assert rows[-1] == made and "| `toolkit.list` | main | S0 |" in rows[4]
-    assert len(rows) == len([h for h in rows if h.startswith("| `toolkit.")]) < 12
+    assert rows[-1] == made and "| `toolkit.list` | main | S0 |" in rows[5]
+    assert len(rows) == len([h for h in rows if h.startswith("| `toolkit.")]) < 18
     assert len(gen.operation_rows("toolkit")) > 180  # nothing says what to call them
 
 

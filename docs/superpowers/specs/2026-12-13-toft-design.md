@@ -801,7 +801,8 @@ toft code a module or plugin may import.
     ticket 65)*. Also what becomes of a change that is written in two catalogs and stops in between,
     the same for work and the schedule *(2026-12-27)*.
   - **`toft.core.undo_store`:** a catalog that keeps what its last changes replaced, for an undo, and
-    which of them a kill stopped halfway. Work and the schedule are on it; docs has a store of its own
+    which of them a kill stopped halfway; and how an artifact's mark is written (see "Undo" under
+    the artifacts). Work and the schedule are on it; docs has a store of its own
     and takes its `CHANGED_SINCE` *(after ticket 65)*.
 - **Shared by dataset and pipeline** *(owner)*, built in Phase 6 and ported from the old code.
   They are pure Python and import no driver. Both plugins import them from core, which the
@@ -971,6 +972,7 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`, with:
 - `owns_scope` and `scope` (its scope's top-level name, by default its name; `notebooks` for
   `notebook`). A scope at or under `runtimes` is refused (`MODULE_SCOPE_RESERVED`): that
   folder only groups the runtimes and the store;
+- `made_again`: the folders in that scope that it makes again, which no backup has *(ticket 153)*;
 - `artifact_types`: the artifact types it registers, and `shared_names`: those of them whose
   active artifacts may share a name *(ticket 57)*;
 - `stages`: those of them whose artifacts have a stage, each with the kinds that do and the hidden
@@ -2064,7 +2066,9 @@ after it.
     `oracle/performance`), classification, status (`active|archived|superseded`),
     superseded_by, archived_because (`chosen`, or `gone` when its module's thing went: doctor
     makes only those active again), stage (below; empty for types without one), unsorted (set
-    while the item waits in the inbox), created_at, updated_at;
+    while the item waits in the inbox), created_at, updated_at, last_change (the id of the change
+    that was last, its own id when that was its making, as two can be of one millisecond; empty
+    when an older toft made that change) *(ticket 191)*;
   - **Names** are kept in NFC, as scope names are, and are unique per type among active
     artifacts by their `casefold()`: `Report` and `report` are one name, and so are NFC and
     NFD `café` *(call)*. A module can let the artifacts of a type share names
@@ -2080,8 +2084,12 @@ after it.
     one artifact's alone, also while it is put away (`instead_of` of `artifacts.register` and
     `artifacts.rename`: the library's files), a row whose artifact has that very name says that
     another took it *(ticket 53)*;
-  - **`views`:** saved views (a name, a filter, columns and a sort), pins and recent items,
-    per level *(call)*;
+  - **`views`:** saved views (a name, a filter, columns and a sort), per level *(call)*;
+  - **`pages`:** what is pinned (12 at most, in the owner's order) and Recent, what was opened last (100 rows, one for
+    each day of a page, in the owner's own time), per level: each an artifact by its id, or a page of the console by its
+    address without the level, which has nothing in it that was typed: a filter is kept with a value that can be picked
+    from its list, and else left out. What was opened and is forgotten is in no file any
+    more: the console alone keeps it, in memory and for an hour, for its Undo *(ticket 155)*;
   - **`screens`:** what each screen of the console was left with in the level: names and values, never a
     word that was typed *(ticket 135)*. `artifacts.screen` and `artifacts.keep_screen` (both hidden) read
     and merge it, and neither is a run.
@@ -2104,9 +2112,11 @@ after it.
     `archived_because = gone` alone needs no read, but misses each one that was archived by hand or
     superseded before it went to the trash, and a dropped table, and has no date and no command. To
     let Unarchive restore it would make one key do two things, and a restore may have to ask (a
-    taken name, a scope that is in the trash too). The read costs one call for each page. A runtime
-    needs none: its artifact goes with it. One of personal's, seen from a tenant, goes by its own
-    row, as a tenant reads no trash of personal's.
+    taken name, a scope that is in the trash too). The read costs one call for each page, and
+    one for each module, whatever the number of things, where a list asks *(ticket 155)*. A runtime's
+    artifact goes with it, and its module says so for a page that is pinned. One of personal's, seen
+    from a tenant, is asked about in personal's own catalog, read-only *(ticket 155; before, it went by
+    its row, so a pin of it could not tell the trash from gone for good)*.
   - **"Nothing found" is true** *(call, 2026-12-26)*, in the search of artifacts, documents,
     queries and lookups. FTS5 takes many a page that was overwritten for one without the word. So a
     search that found nothing reads the pages its words are looked up in, and is
@@ -2165,7 +2175,7 @@ after it.
     *(ticket 64)*.
   - **Many at once *(ticket 138)*.** One call, one transaction, one run and one undo for up to 200
     artifacts of any type, each with `dry_run`. Two rules, as for tasks: those named by hand change all or
-    none; those picked from a list come with how they were seen (`seen`, each id with its `updated_at`),
+    none; those picked from a list come with how they were seen (`seen`, each id with its `mark`),
     and one that changed since is left and told while the rest goes through. The undo is all or
     nothing: one that a later change went over refuses it, and is named. One that was removed for good
     since is passed over and counted (`gone`), as nothing can bring that one back. A document's kind is
@@ -2180,9 +2190,38 @@ after it.
     a secret typed by mistake, so the catalog overwrites what it drops. The first change to the
     level's artifacts after the hour drops it, never a read, as a read writes nothing *(call,
     2026-12-25)*. `artifacts.undo` puts it back in one transaction, and is `CHANGED_SINCE` once
-    a later change set the same thing: it takes back one change, never two. Tasks, initiatives and
-    entries keep theirs in their module's catalog by the same rules, with one class of the core
+    a later change set the same thing: it takes back one change, never two. Which change was last is
+    told by its **mark**, `updated_at` and `last_change` together: the time alone is the same for
+    two changes in one step of the clock, 16 ms on Windows. `ArtifactCatalog` gives each change its
+    mark (`change`, and `add` for the making) and nothing else does, and a time that is shown stays
+    the true one. What an older toft kept has the time alone, which is the mark of an artifact that
+    it changed last *(call, ticket 191)*. Where an undo of work, schedule, inbox or docs asks whether
+    anybody changed an artifact since, it compares the marks. Not every undo asks that:
+    - `artifacts.undo` compares what the change set, column by column, and gives the former mark
+      back where the change was the last;
+    - the undos of "still right" and of a design's ticks and baseline compare what is held, which
+      is in no artifact, and look for a later change that made the same. Which one is later says a
+      number of the docs catalog (`came`): a run's id and its time are the clock's, which may be
+      put back;
+    - the inbox's, of a call that was killed, compares the time and then asks run history whether
+      that call was the last to change it;
+    - the console's own (`toft.console.backs`) compare what each of them reads, which may be a time:
+      then it is an **own stamp**.
+
+    Tasks, initiatives and entries keep theirs in their module's catalog by the same rules, with one class of the core
     (`toft.core.undo_store`), as each is written in two catalogs *(2026-12-27)*.
+  - **Own stamps *(call, 2027-01-02)*.** A time that is held against the one somebody saw, to tell
+    whether the thing was changed since, is an `ages.own_stamp`: the true time to the millisecond, then
+    six digits that are no time but drawn by lot, so two changes of one moment differ, and one made
+    once the clock was put back differs from those before. These are a preset's `saved_at`, a
+    profile's `created_at` and `updated_at`, when a table's note or contract was set,
+    when a document or a library file went to the trash (`deleted_at`), and a tenant's
+    `archived_at`. It needs no column, no new version of a catalog and no memory of the time before,
+    which a restore, an unarchive and a note that is taken away all forget; so "one step later than
+    the last time", and an artifact's mark, which asks for the id of the change beside it, would not
+    have done for these. An older toft reads it as the time it is. What came first, a test of a
+    profile or a change of it, is told by the order of their runs in the history, and by the times
+    only where a run names no profile (an import, a restore).
 - **Types registered by modules:**
   - `scope`, `project`, `lake` (storage);
   - `lake_table` (dataset);
@@ -2421,7 +2460,7 @@ after it.
 ### Cleaning up run history *(ticket 99)*
 
 `toft runs gc` deletes old runs for good. Nothing deletes one by itself: only their logs go after
-`keep_log_days`, as before. It takes the runs of its own level that ended longer ago than
+`keep_log_days`, as before. The toolkit's zips whose seven days are over go with it *(ticket 153)*. It takes the runs of its own level that ended longer ago than
 `--older-than` (90 days unless said otherwise). `--dry-run` says what would go, or plainly that nothing
 would, and what stays and why. The console asks before it deletes, and so does a terminal ("A command
 that deletes for good asks first"). Nobody is asked when only old logs would go, as those go by
@@ -3552,7 +3591,7 @@ Running a call in a worker; cursors are 15c.
   110: it was created suspended, put in the job, then resumed, and main killed in between left
   it suspended for good.)* Windows puts it there as it creates it
   (`PROC_THREAD_ATTRIBUTE_JOB_LIST`, Windows 10 and Server 2016 or later), which Python's own
-  `CreateProcess` can't ask for, so toft makes that one call itself (`storage.job_objects`),
+  `CreateProcess` can't ask for, so toft makes that one call itself (`dispatch.job_objects`),
   in the place of the private method in which `subprocess.Popen` makes it *(call)*. Everything
   else (the pipes, `poll`, `wait`) stays Python's. A `Popen` that calls that method in another
   way than CPython 3.12.15 does is refused before a process is made (`PYTHON_NOT_SUPPORTED`),
@@ -7478,7 +7517,7 @@ storage, runs the process, and storage puts the repaired file in `clean`.
 ### The toolkit plugin (`toft-toolkit`)
 
 - **Catalog operations, in main:** `list`, `show`, `bundle`, `verify`, `cache` and `doctor`,
-  ported from the old toolkit operations. `bundle` was `fetch` *(call: "fetch" now means
+  ported from the old toolkit operations, and `zip`, `zips`, `zip_sizes` and `zip_delete` *(ticket 153)*. `bundle` was `fetch` *(call: "fetch" now means
   fetch_*)*.
 - **One operation per kit:** `toolkit.<kit>`, in main or in a runtime (see "How toft runs a
   kit").
@@ -7489,6 +7528,17 @@ storage, runs the process, and storage puts the repaired file in `clean`.
     `kit` command, which knows no tenant, and never this one.
   - Zips go to `dist/` in that scope, or to a user scope through `storage.write_file`.
   - Both stay under `TOFT_HOME`.
+  - Each part has its hash beside it in the cache and is compared with it before it is used. One call at a
+    time builds from it, as a bundle and a zip of several processes do. *(ticket 153)*
+- **Zips that toft keeps** *(owner, ticket 153)*. `toolkit.zip` makes the same zips with no place to put them: in
+  `zips/` of that scope, one folder for each, named by what the zip is made from (the kit's files as they are, whether
+  git has them, the size, the system). So the same call gives the same file. Each has its `.sha256` and a `zip.json`.
+  - It goes after seven days, by `toolkit.gc`, which each `toolkit.zip`, `runs.gc` and the console as it starts call.
+    *(call)* `runs.gc` alone would not do: it runs only when somebody types it.
+  - A folder comes and goes by one move, so nobody finds half a zip. On Windows a folder with an open file can't be
+    moved: a zip that is being read stays until the next cleaning.
+  - What is on its way lies in `part/` of the cache, with a word on how far it is (`making.json`), which
+    `toolkit.zips` gives the page. Each download is a program of its own that ends with the call.
 - **The tool catalog *(owner)*.** The console's Tools screen lists every operation
   (`Dispatcher.operations`) and every kit, each with a run form built from its typed params
   (`params.describe`), and the presets saved for it (see "Runs"). Only kits that fit a
@@ -8906,7 +8956,9 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
     it was built (Task 17b)", the restore path);
   - runtime scopes, the package store, temp scopes and `temp/` are skipped. They are
     rebuildable or throwaway, and each `runtime.toml` is kept *(call)*. In a project,
-    `.venv`, `node_modules` and `__pycache__` are skipped for the same reason;
+    `.venv`, `node_modules` and `__pycache__` are skipped for the same reason, and so are the
+    folders that a module makes again in its own scope (`ModuleSpec.made_again`): the toolkit's
+    `cache` and the zips it keeps for seven days *(ticket 153)*;
   - `tenants.sqlite` is no part of a level, but for the tenant's own settings, of which a
     backup has a copy *(ticket 94)*. A tenant that is not in the tenant list has no
     backups to list or restore until `toft tenant create NAME` adds it again. A backup goes
@@ -9847,8 +9899,8 @@ a field, an editor, a grid or a box is never the way to another screen, and a ju
   with the shortest first word is on top, so "run" is Runs and jobs and not Runtimes. A screen that is not
   built yet is found but never first, or Enter would open a page that only says so.
 - With nothing typed, what is pinned and what was used last come first, as before. What was used last is what
-  was opened, by whatever way: its page says so once, which is no run and asks for nothing. A runtime and a
-  scope count when Ctrl+K opens them, as their pages don't know which artifact they show.
+  was opened, by whatever way: the console tells of each page that was open for two seconds, which is no run
+  *(ticket 155)*. A project, runtime or profile of Personal's opens in Personal, and counts there.
 - **Each type has one place where it opens,** and one table says it for Ctrl+K, a link in a document, what
   a run touched, a graph, a list and every other link. A test goes through the types that toft knows, so a
   new one can't be left out, and another through the console's sources, so no page makes
@@ -10037,8 +10089,9 @@ criteria of the tickets that were still open.
     earlier revision, where the one that was the latest before is it again, and a first save archives the
     query; a query's name; a saved view; a table's note and contract; a preset, where the one it replaced comes
     back; a tenant that was archived or brought back; a backup that was just made; a copy that Use here
-    took of something of personal's, which is archived; and *(ticket 130)* what was restored from the trash,
-    which goes there again, and a lake table that a page dropped.
+    took of something of personal's, which is archived; *(ticket 130)* what was restored from the trash,
+    which goes there again, and a lake table that a page dropped; and *(ticket 155)* a pin, its place and its
+    name, and Recent that is forgotten, which comes back behind what was opened since.
   - **What is asked before it.** The console reads the thing again right before, by its id, and refuses
     with `CHANGED_SINCE` when what the change changed is no longer as it left it. When taking it back puts
     the whole thing away, all of it must be so: a document that was written in since stays, and so does a
@@ -11225,9 +11278,9 @@ else. Pressed again, as **Unpin**, it takes that back.
 - **It is a change like any other:** a run (`artifacts.views`), a notice, and Undo. *(A: a press that says nothing,
   as the button itself turns. B, taken: Alt+P was another key's on four of these pages, so a hand that is used to
   that one has to be told what it did.)*
-- **The page asks nothing more for it.** The visit that every page tells of anyway answers whether the thing is pinned.
-- **A thing in the trash keeps its pin,** and has it when it comes back; one that is gone for good has none. The lists of
-  pins say "in the trash" of it, not that it is archived, which it is too.
+- **Whether the thing is pinned is in the one list of pins,** which a page asks for once and everything that shows it shares.
+- **A thing in the trash keeps its pin,** and has it when it comes back; meanwhile it is in no list. The pin of one that is
+  gone for good stays and says so, until it is taken off *(ticket 155)*.
 - **The daily log and the weekly review have none:** a day is found by its date, and Alt+P goes to the day before there.
   The document that a log is has one on its own page, as any document.
 - **It says the same everywhere at once:** on both sides of the window, and in the list of the Knowledge home beside it.
@@ -11239,8 +11292,8 @@ else. Pressed again, as **Unpin**, it takes that back.
 **The Knowledge home's own places** *(calls, ticket 138)*.
 
 - **Beside its list stand what is pinned and what was opened last,** in place of "Recently changed", which said the
-  first rows of the list again. They are things of any type, as in Ctrl+K: twelve that are pinned, then the eight
-  opened last that are not. What is gone for good is left out. *(A: documents alone. B, taken: what is used daily is
+  first rows of the list again. They are things of any type, as in Ctrl+K: what is pinned, twelve at most, then the eight
+  opened last that are not. *(A: documents alone. B, taken: what is used daily is
   a query and two tables beside a note, and this page is where the day's reading begins.)* A level that has pinned
   nothing says there how that is done.
 - **A saved view of the Knowledge home is one of Artifacts,** of documents alone. There is one set of views by one
@@ -12672,7 +12725,7 @@ Writing the tickets raised these questions; the owner accepted each answer.
   `docs.gc` deletes the document, its words in the search index and its artifact; its outgoing links
   go with it. An incoming `mentions` link that `docs` wrote goes too, as its text names nothing any
   more, and any other becomes a broken link *(ticket 52)*. `docs.doctor` only says how many wait for
-  it, as a doctor changes nothing unasked; the console runs `docs.gc` when it starts, in personal
+  it, as a doctor changes nothing unasked; the console runs `docs.gc` (and `toolkit.gc`) when it starts, in personal
   and each tenant that is not archived *(ticket 111)*. It looks first, so only a level where
   something is deleted has a run of it, and one that fails is told and stops neither the console nor
   the other levels.

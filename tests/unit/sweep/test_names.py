@@ -92,6 +92,7 @@ NO_SHORTCUT = {
     "tenant": OTHER_LEVEL,
     "backup": "toft's folder of backups is no level's",
     "document_template": "a level has a few, each by its title",
+    "kept_zip": "toft keeps it for seven days, and it is no artifact",
     "lake": "it narrows a list, and a level has one or two",
     "lookup": "it is kept beside the artifacts, and is none",
     "pipeline_revision": "the latest is taken when none is given",

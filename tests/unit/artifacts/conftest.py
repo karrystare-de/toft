@@ -2,10 +2,11 @@
 with two stand-ins registered beside them, and a session in acme.
 
 - `maker` declares the artifact types `report`, `note` and `entry` (whose names may be shared),
-  `other` declares `report`, and `writer` declares `document`, as docs does. A `report` has a
-  stage, and of the documents a `design` has one;
+  `other` declares `report`, and `writer` `document`, `template` and `initiative`, as docs does. A
+  `report` has a stage, and of the documents a `design` has one;
   `<module>.call` child-dispatches any operation (`op`, `args`), so its caller is real. `writer`
-  says where the thing of a document is, as `THINGS` has it by the artifact's id.
+  says where a document or a template is, as `THINGS` has it by the artifact's id, or by the
+  template's name.
 - `maker.touch` reports the artifacts it is given as touched (`ids`), as an operation that
   reads or writes them does: an S0 read, so it also runs at personal from a tenant session.
 
@@ -95,7 +96,9 @@ MAKER = stand_in(
 )
 OTHER = stand_in("other", ("report",), stages={"report": Staged()})
 WRITER = stand_in(
-    "writer", ("document", "library_file"), stages={"document": Staged(kinds=("design",))}
+    "writer",
+    ("document", "library_file", "template", "initiative"),
+    stages={"document": Staged(kinds=("design",))},
 )
 THINGS: dict[str, Whereabouts | None] = {}  # None: the module can't read its trash
 
@@ -107,16 +110,19 @@ class WhereIs(Handler):
     safety_tier = "S0"
 
     def on_handle(self, request: Request) -> Outcome:
-        at = THINGS.get(request.params.id, Whereabouts(Where.THERE))
-        if at is None:
+        p: WhereaboutsParams = request.params
+        at = {one: THINGS.get(one, Whereabouts(Where.THERE)) for one in (*p.ids, *p.names)}
+        if None in at.values():
             raise HandlerError(
                 ErrorCategory.INTERNAL, "CATALOG_CORRUPT", "it is damaged", "Mend it."
             )
-        return Outcome(report=at.report())
+        return Outcome(report=p.told(at.__getitem__, at.__getitem__))
 
 
 WRITER = replace(
-    WRITER, handlers=(*WRITER.handlers, WhereIs), whereabouts={"document": WhereIs.name}
+    WRITER,
+    handlers=(*WRITER.handlers, WhereIs),
+    whereabouts=dict.fromkeys(("document", "template"), WhereIs.name),
 )
 
 

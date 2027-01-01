@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from toft.core import ages
-from toft.core.ages import stamp
+from toft.core.ages import own_stamp
 from toft.core.classification import Classification, strictest
 from toft.core.descriptions import refuse_secret
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
@@ -36,8 +36,9 @@ _CREDENTIAL_PARTS = ("secret", "token")
 
 
 def timestamp() -> str:
-    """Now, as run history writes when a run began, so a test is told from a later change."""
-    return stamp(ages.now())
+    """Now, for a change of a profile: it tells this one from every other, and its time is as run
+    history writes when a run began (`ages.time_of`), so a test is told from a later change."""
+    return own_stamp(ages.now())
 
 
 def _invalid(code: str, message: str, hint: str) -> HandlerError:

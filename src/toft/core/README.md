@@ -16,7 +16,7 @@ tenant a call runs in:
 | `descriptions.py` | What a person says a thing is for: `description` (the text an artifact keeps, or its refusal: over 2,000 characters, or `SECRET_IN_TEXT`), so that a module refuses a bad one before it makes anything; `looks_secret` and `refuse_secret`, the rule for any text an artifact keeps; and `shows`, whether every character of a name or a word can be seen. |
 | `titles.py` | What the owner calls a document or a task: `checked_title` (one line of 1-200 characters that show, in NFC, that no `personal:` or `@` starts), `closest` (which title may be meant, for a hint) and `of_title` (what artifacts refused of a name, said of a title). |
 | `titled.py` | A thing that the owner calls by a title, as a call names it: by the title in any case, by its id, or with `personal:` before either, from a tenant. `Reached` finds one by its id, at the call's level or personal's, and keeps the owner's words out of run history; `Titled`, over it, finds one by its title too, which need not be its own: several tasks or entries may have one, and then it names the one still to do or to come, or is `..._AMBIGUOUS`. It has `..._NOT_FOUND` with the closest title, and what artifacts keep of them (register, rename, marks). An initiative's name is its own among the active ones, so initiatives are over `Titled` with a `titled` of their own. `Words` are what the messages call it; `Held` is one that was found, `HeldRow` one with its row of the module's catalog. What a module has of its own is a method of its class. `Making`, `settle` and `stopped`: a change that is written in the module's catalog and in artifacts', and what becomes of one that stops in between. |
-| `undo_store.py` | `UndoStore`, a catalog that keeps what its last changes replaced, for the module's undo (`changing`, the last 100, for an hour), and what a change is about to do in the artifacts catalog (`begin`, `end`, `take_back`), so that a repair can end one that was killed. `UNDO_TABLES`, its two tables; `no_change` and `changed_since`, the two errors of an undo. What a change replaces and how it is put back are the module's own. Work and the schedule are on it; artifacts and docs keep other columns, in stores of their own, and take `changed_since`. |
+| `undo_store.py` | `UndoStore`, a catalog that keeps what its last changes replaced, for the module's undo (`changing`, the last 100, for an hour), and what a change is about to do in the artifacts catalog (`begin`, `end`, `take_back`), so that a repair can end one that was killed. `UNDO_TABLES`, its two tables; `no_change` and `changed_since`, the two errors of an undo. `marked`, `parts_of` and `is_as_seen`: an artifact's mark, which says when it was changed last and by which change. What a change replaces and how it is put back are the module's own. Work and the schedule are on it; artifacts and docs keep other columns, in stores of their own, and take `changed_since`. |
 | `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
 | `names.py` | The name rules: `validate_segment` (a segment of a scope's name), `validate_scope_name` (a whole one; `is_scope_name` and `is_segment` for a name read from a file, which may be anything), `validate_tenant_name` (tenants, environments), `validate_row_name` (a catalog row's name, such as a lookup's: the segment's pattern alone, as it is no file), `is_reserved`, `slug` and `tenant_slug` (the closest name that follows the rule), `kebab` (a title in kebab case). |
@@ -1216,7 +1216,7 @@ one holds needs a new version.
 ```python
 import sys
 
-from toft.core.ages import now, parse_age, parse_moment, stamp
+from toft.core.ages import now, own_stamp, parse_age, parse_moment, stamp
 from toft.core.ids import new_id
 from toft.core.names import validate_segment, slug
 from toft.core.sizes import human_size
@@ -1230,6 +1230,7 @@ print(now().tzname())  # UTC
 print(parse_age("2d", "since"))  # 2 days, 0:00:00
 print(parse_moment("2026-12-01T10:30+01:00", "since"))  # 2026-12-01 09:30:00+00:00
 print(stamp(parse_moment("2026-12-01T10:30+01:00", "since")))  # 2026-12-01T09:30:00.000+00:00
+print(own_stamp(now()) == own_stamp(now()))  # False, in the same moment too
 print(is_terminal(sys.stdin))  # False when stdin is a pipe, a file or < NUL
 ```
 
@@ -1255,11 +1256,19 @@ print(is_terminal(sys.stdin))  # False when stdin is a pipe, a file or < NUL
   and gives back the override to record (`{"value", "scope", "allowed"}`). What a query over the
   lakes gives is as strict as the strictest lake it can see, whether it reads that one or not:
   `lakes_seen` are those (all but the archived), and `strictest_lake` is the level, with the lake.
-- **The time** is `ages.now()`, in UTC, and never `datetime.now()`: then a test that sets the clock has
-  set it for all of toft (`toft.testing.clock_at`), in every thread, but for the places that ticket 146
-  lists. `now().astimezone()` is the owner's own time; a handler that means the day of its call takes
-  `context.called_at`. New ids (`new_id`), waits (`time.monotonic`), files' own times and worker
-  processes stay on the computer's clock, whatever a test sets.
+- **The time** is `ages.now()`, in UTC, and never `datetime.now()`: then a test that sets the clock
+  (`toft.testing.clock_at`) has set it for all of toft in its process, in every thread.
+  `now().astimezone()` is the owner's own time, and `.date()` of that their day; a handler that means the
+  day of its call takes `context.called_at`. A catalog keeps a time as `stamp(now())`. One that is
+  compared later, to tell whether the thing was changed since it was seen, is an `own_stamp(now())`:
+  the same time, with six digits more that tell it from every other, as two changes may come in one step
+  of the clock, and a clock may be put back. `time_of` gives the time of one alone. What stays on the computer's clock all the same, and where
+  such a test mixes the two, stands in the text of `clock_at`.
+- **Ruff refuses another clock** (`TID251`) in toft and its plugins: `datetime.now()`, `date.today()`,
+  `time.time()`, and what reads the clock when it is given no moment, as `time.localtime()`. A line that
+  means the computer's own, or gives the moment, says so: `# noqa: TID251`, and why. Ruff can't see the
+  class once a variable holds it (`D = datetime`, `type(at).now()`) or another clock put into
+  `ages._CLOCK`, and in tests it refuses none of this, `use_clock` neither.
 - **Ages** are a whole number of up to 5 digits and a unit: `s`, `m`, `h` or `d`. Anything
   else is `INVALID_PARAMS`, with examples in the hint. A **moment** (`--since`, `--before`) is
   an age back from now or an ISO time (`2026-12-01`, `2026-12-01T09:30`), in local time

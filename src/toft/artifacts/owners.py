@@ -115,7 +115,7 @@ class UpdateParams(IdParams):
     last: str | None = field(
         default=None,
         metadata={
-            "help": "Only when it was last changed then: `at` of the report of the change that "
+            "help": "Only when nothing changed it since: `at` of the report of the change that "
             "this one takes back.",
             "internal": True,
         },
@@ -145,8 +145,8 @@ class RenameParams(Params):
     takes_back: list[str] | None = field(
         default=None,
         metadata={
-            "help": "The `times` of the change that this one takes back: when nothing changed it "
-            "since, it is last changed when it was before that.",
+            "help": "The `marks` of the change that this one takes back: when nothing changed it "
+            "since, it has the one it had before that.",
             "internal": True,
         },
     )
@@ -332,31 +332,31 @@ class Update(ArtifactsHandler):
         with cat.transaction():
             row = self.changeable(levels, p.id).row
             owned(row, r.caller)
-            if p.last in (None, row.updated_at):
+            if p.last in (None, row.mark):
                 change(cat, row, **({"kind": row.kind} | its))  # which notes when it changed
             now = cat.artifact(row.id) or row
         report: Report = {"id": row.id, "kind": now.kind}
         if p.made_as:
-            report |= {"at": now.updated_at, "was": {name: getattr(row, name) for name in its}}
+            report |= {"at": now.mark, "was": {name: getattr(row, name) for name in its}}
         return report
 
 
 TAKES_BACK = {
-    "help": "Per artifact the `times` of the change of it that is taken back now: when nothing "
-    "changed it since, it is last changed when it was before that."
+    "help": "Per artifact the `marks` of the change of it that is taken back now: when nothing "
+    "changed it since, it has the one it had before that."
 }
 
 
-def changed_at(
+def marks_of(
     cat: ArtifactCatalog, was: ArtifactRow, takes_back: Mapping[str, Sequence[str]]
 ) -> list[str]:
-    """When an artifact that was just changed was last changed before that, and when now: when it
-    was at first, once what changed it is taken back."""
+    """The mark that an artifact that was just changed had before that, and the one it has now: the
+    one it had at first, once what changed it is taken back."""
     before, after = takes_back.get(was.id, (None, None))
-    if before is not None and was.updated_at in (before, after):
-        cat.changed_at(was.id, before)
+    if before is not None and was.mark in (before, after):
+        cat.set_mark(was.id, before)
     now = cat.artifact(was.id) or was
-    return [was.updated_at, now.updated_at]
+    return [was.mark, now.mark]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -366,7 +366,7 @@ class TouchParams(IdsParams):
 
 class Touch(ArtifactsHandler):
     """Say that what several artifacts stand for changed: `update` of each at once (their module
-    only). Its `times` say when each was last changed before, and when now."""
+    only). Its `marks`: the one that each had before (`ArtifactRow.mark`), and has now."""
 
     name = "artifacts.touch"
     params_cls = TouchParams
@@ -378,13 +378,13 @@ class Touch(ArtifactsHandler):
         found = [self.changeable(levels, id_).row for id_ in dict.fromkeys(p.ids)]
         for row in found:
             owned(row, r.caller)
-        cat, times = self.catalog(levels), dict[str, list[str]]()
+        cat, marks = self.catalog(levels), dict[str, list[str]]()
         with cat.transaction():
             for row in found:
                 was = cat.artifact(row.id) or row
                 change(cat, was, kind=was.kind)  # which notes when it changed
-                times[row.id] = changed_at(cat, was, p.takes_back)
-        return {"touched": len(found), "times": times}
+                marks[row.id] = marks_of(cat, was, p.takes_back)
+        return {"touched": len(found), "marks": marks}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -400,8 +400,8 @@ class KindsParams(Params):
 
 class SetKinds(ArtifactsHandler):
     """Set the kind and the stage of several artifacts, all or none (their module only). Refused
-    when one is another kind by now, or at another stage, than it was. Its `times` say when each
-    was last changed before, and when now."""
+    when one is another kind by now, or at another stage, than it was. Its `marks`: the one that
+    each had before, and has now."""
 
     name = "artifacts.set_kinds"
     params_cls = KindsParams
@@ -410,7 +410,7 @@ class SetKinds(ArtifactsHandler):
     touches = False
 
     def run(self, levels: Levels, p: KindsParams, r: Request) -> Report:
-        cat, times = self.catalog(levels), dict[str, list[str]]()
+        cat, marks = self.catalog(levels), dict[str, list[str]]()
         with cat.transaction():
             for id_, its in p.kinds.items():
                 row = self.changeable(levels, id_).row
@@ -423,8 +423,8 @@ class SetKinds(ArtifactsHandler):
                         f"See it: toft artifacts get {row.id}. Then do it again.",
                     )
                 change(cat, row, kind=fields.kind(its["now"]["kind"]), stage=its["now"]["stage"])
-                times[row.id] = changed_at(cat, row, p.takes_back)
-        return {"set": len(p.kinds), "times": times}
+                marks[row.id] = marks_of(cat, row, p.takes_back)
+        return {"set": len(p.kinds), "marks": marks}
 
 
 class Rename(ArtifactsHandler):
@@ -459,15 +459,15 @@ class Rename(ArtifactsHandler):
                 take_name(cat, renamed, p.instead_of)
             if p.active and row.status != "active":
                 move(cat, renamed, writer(r), status="active")
-            if p.takes_back is not None and row.updated_at == p.takes_back[1]:
-                cat.changed_at(row.id, p.takes_back[0])
+            if p.takes_back is not None and row.mark == p.takes_back[1]:
+                cat.set_mark(row.id, p.takes_back[0])
             now = cat.artifact(row.id) or row
-        times = [row.updated_at, now.updated_at]
-        return {"id": row.id, "from": row.name, "to": name, "times": times}
+        marks = [row.mark, now.mark]
+        return {"id": row.id, "from": row.name, "to": name, "marks": marks}
 
 
 class Marks(Read):
-    """What tells whether anyone did anything to each artifact: when it was last changed, the ids
+    """What tells whether anyone did anything to each artifact: the mark of its last change, the ids
     of its links both ways, whether it is pinned, and whether something typed for it is not saved.
 
     A module that made an artifact and is asked to take it back holds this against what it was
@@ -488,9 +488,9 @@ class Marks(Read):
             "artifacts": [
                 {
                     "id": row.id,
-                    "changed": row.updated_at,
+                    "changed": row.mark,
                     "links": sorted(k.id for k in cat.links_from(row.id) + cat.links_to(row.id)),
-                    "pinned": cat.view("pin", row.id) is not None,
+                    "pinned": cat.pin(row.id) is not None,
                     **({"typed": True} if cat.has_draft(row.id) else {}),
                 }
                 for row in rows

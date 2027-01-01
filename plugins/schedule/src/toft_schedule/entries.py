@@ -144,7 +144,8 @@ class Entries(Titled[Entry, ScheduleCatalog]):
     def where(self, document: str) -> dict[str, Any]:
         """Whether a document is there, in the trash or gone, and what brings it back: an archived
         one is there."""
-        return dict(self.context.dispatch("docs.whereabouts", id=document).report)
+        said = self.context.dispatch("docs.whereabouts", ids=[document]).report
+        return dict(said["ids"][document])
 
     def register_all(self, titles: Sequence[str]) -> list[str]:
         """Make an artifact for each of `titles`, all or none; their ids."""
@@ -156,9 +157,9 @@ class Entries(Titled[Entry, ScheduleCatalog]):
         return list(made.report["ids"])
 
     def set_stage(self, id_: str, status: str, takes_back: list[str] | None = None) -> list[str]:
-        """Remove an entry or bring it back: its artifact's `status` (archived, active). When that
-        was last changed before, and when now. `takes_back`: those of the change that this one
-        undoes; nothing changed it since, so it is last changed when it was before that."""
+        """Remove an entry or bring it back: its artifact's `status` (archived, active). The
+        mark of that before, and now. `takes_back`: those of the change that this one undoes;
+        nothing changed it since, so it has the one it had before that."""
         before = self.marks([id_]).get(id_, {}).get("changed", "")
         self.context.dispatch("artifacts.set_status", id=id_, status=status)
         after = self.marks([id_]).get(id_, {}).get("changed", "")
@@ -191,7 +192,7 @@ class Entries(Titled[Entry, ScheduleCatalog]):
         self, ids: Sequence[str], run_id: str, takes_back: Mapping[str, list[str]] | None = None
     ) -> tuple[Issue, ...]:
         """Say that the run changed these, so each is the first of a list by its last change; or
-        that it took back the change of the times `takes_back`, so each is where it was, when
+        that it took back the change of the marks `takes_back`, so each is where it was, when
         nothing else changed it since. They are changed already: a failure is a warning."""
         if not ids:
             return ()
@@ -200,10 +201,10 @@ class Entries(Titled[Entry, ScheduleCatalog]):
         )
         said = "made, but a list by the last change has it where it was"
         failed = [(said, error) for error in told.errors]
-        if takes_back is None and told.report.get("times"):
+        if takes_back is None and told.report.get("marks"):
             try:
                 with self.to_write() as catalog, catalog.transaction():
-                    catalog.keep_times(run_id, told.report["times"])
+                    catalog.keep_marks(run_id, told.report["marks"])
             except HandlerError as exc:
                 said = "made, but a list by the last change has it first after an undo too"
                 failed.append((said, Issue.from_error(exc)))

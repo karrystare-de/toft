@@ -26,6 +26,7 @@ from toft.dispatch import (
     Handler,
     ModuleSpec,
     Outcome,
+    _frames,
     cancelled_run,
     dispatcher,
     ended_run,
@@ -326,8 +327,11 @@ def test_how_a_planned_call_ended_is_written_whole(operation, ended):
     assert Kept.ends == [(run["run_id"], ended)]
 
 
-# where the Dispatcher holds a planned call's handler to its plan, and lets it go
-HOLDS = ("_run_planned", "_held_to", "_in", "_outcome", "_end")
+# where the Dispatcher holds a planned call's handler to its plan, and lets it go, by file
+HOLDS = {
+    dispatcher.__file__: ("_run_planned", "_held_to", "_outcome", "_end"),
+    _frames.__file__: ("running", "now"),
+}
 
 
 def holds_the_call() -> bool:
@@ -335,7 +339,7 @@ def holds_the_call() -> bool:
     and for no call that one makes."""
     stack = [frame.f_code for frame, _ in traceback.walk_stack(sys._getframe())]
     code = next(c for c in stack if c.co_filename not in (__file__, testing.__file__))
-    own = code.co_filename == dispatcher.__file__ and code.co_name in HOLDS
+    own = code.co_name in HOLDS.get(code.co_filename, ())
     return own and sum(c.co_name == "_dispatch" for c in stack) == 1
 
 

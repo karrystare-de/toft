@@ -19,14 +19,15 @@ be opened, and open itself again every few seconds, with no secret read for it."
 
 from __future__ import annotations
 
-from collections.abc import Container, Iterable, Mapping
+from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
 from toft.contracts import Issue
+from toft.core.ages import time_of
 from toft.core.params import Params
+from toft.core.personal import PERSONAL, level_catalog
 from toft.dispatch import (
     Handler,
     HandlerContext,
@@ -42,9 +43,12 @@ from toft.vault.catalog import Profile, ProfileRow, VaultCatalog
 from toft.vault.handlers import NAMED_BY, NameParams, NoParams, VaultHandler, refuse_taken
 from toft.vault.profiles import check_settings, lacking, merged
 
-TEST = "vault.test"
-LAST_TESTS = {"operations": [TEST], "key": "name", "param": "name"}  # of `runs.latest`
+TEST, ADD, EDIT = "vault.test", "vault.add", "vault.edit"
+BY_NAME = {"key": "name", "param": "name"}  # how `runs.latest` finds the runs of each profile
+LAST_TESTS = {"operations": [TEST], **BY_NAME}
+UPGRADE = f"toft --tenant {PERSONAL} vault list"  # brings personal's catalog up to date
 LOST = "SECRET_UNAVAILABLE"  # what a call is refused with when the keyring has no entry
+Ran = Mapping[str, Any]  # a run, as `runs.latest` tells of it
 
 
 class SecretState(StrEnum):
@@ -110,21 +114,34 @@ class Overview(_PageRead):
             return Outcome(report={"profiles": [], "tests_known": True})
         with cat:
             rows = cat.every()
-        tests = _last_tests(self.context)
+        tests = _last(self.context, TEST)
+        # the changes are held against the tests, so with no test none is asked for
+        ran = [tests, *(_last(self.context, one) for one in (ADD, EDIT))] if tests else []
         asked = {row.platform for row in rows if row.archived_at is None or not row.has_secret}
         forms = {one["name"]: one["form"] for one in forms_of(self.context, only=asked)}
-        last = {} if tests is None else tests
-        lines = [_line(row, last.get(row.name.lower()), forms.get(row.platform)) for row in rows]
+        lines = [
+            _line(row, forms.get(row.platform), *((of or {}).get(row.name.lower()) for of in ran))
+            for row in rows
+        ]
         report = {"profiles": [asdict(line) for line in lines], "tests_known": tests is not None}
         return Outcome(report=report)
 
 
-def _line(row: ProfileRow, test: LastTest | None, form: Mapping[str, Any] | None) -> ProfileLine:
+def _line(
+    row: ProfileRow,
+    form: Mapping[str, Any] | None,
+    tested: Ran | None = None,
+    added: Ran | None = None,
+    edited: Ran | None = None,
+) -> ProfileLine:
+    """`tested`, `added` and `edited`: the newest run of each that names the profile."""
     # a test before the profile was added was of another, whose name it has; and what an
     # archived one's last test said is of no use: a newer profile may have the name
-    if row.archived_at is not None or (test and _moment(test.started_at) < _moment(row.created_at)):
-        test = None
-    changed = test is not None and _moment(test.started_at) < _moment(row.updated_at)
+    if row.archived_at is not None or _came_first(tested, row.created_at, added):
+        tested = None
+    last = max((run for run in (added, edited) if run), key=lambda run: run["came"], default=None)
+    changed = _came_first(tested, row.updated_at, last)
+    test = None if tested is None else _as_test(tested)
     if row.archived_at is not None:
         secret = SecretState.DELETED if row.has_secret else SecretState.NOT_SET
     elif not row.has_secret:
@@ -152,27 +169,40 @@ def _line(row: ProfileRow, test: LastTest | None, form: Mapping[str, Any] | None
     )
 
 
-def _moment(text: str) -> datetime:
-    return datetime.fromisoformat(text)
+def _came_first(test: Ran | None, at: str, change: Ran | None) -> bool:
+    """Whether there is a test, and it began before the profile was changed, which was `at`.
+
+    Of the two runs history says which came first, whatever the clock said: it may have stood still,
+    or been put back. `change` is the run that changed the profile when that was while it ran. Else
+    the change is of no run that names the profile (an import, a restore), or its run is not kept
+    any more, and the times say it: in the moment of the test it counts as later, so that the
+    profile is tested again."""
+    if test is None:
+        return False
+    if change is not None and _runs_at(change, time_of(at)):
+        return test["came"] < change["came"]
+    return test["started_at"] < at
 
 
-def _last_tests(context: HandlerContext) -> dict[str, LastTest] | None:
-    """The newest test of each profile, by its name in lower case; a failed one is found by its
-    param, as it kept no report. None when the history can't be read: a page has its other facts."""
-    found = context.read("runs.latest", check=False, **LAST_TESTS)
+def _runs_at(run: Ran, at: str) -> bool:
+    return run["finished_at"] is not None and run["started_at"] <= at <= run["finished_at"]
+
+
+def _as_test(run: Ran) -> LastTest:
+    said = {key: run[key] for key in ("run_id", "status", "started_at", "finished_at")}
+    return LastTest(**said, code=next(iter(run["codes"]), None))
+
+
+def _last(context: HandlerContext, operation: str) -> dict[str, Ran] | None:
+    """The newest run of the operation for each profile, by its name in lower case; a failed one is
+    found by its param, as it kept no report. None when the history can't be read: a page has its
+    other facts."""
+    found = context.read("runs.latest", check=False, operations=[operation], **BY_NAME)
     if not found.ok:
         return None
-    newest: dict[str, LastTest] = {}
     ran = (*found.report["latest"], *found.report["by_param"])
-    for one in sorted(ran, key=lambda run: run["came"]):  # the last one stays
-        newest[one["value"].lower()] = LastTest(
-            run_id=one["run_id"],
-            status=one["status"],
-            started_at=one["started_at"],
-            finished_at=one["finished_at"],
-            code=next(iter(one["codes"]), None),
-        )
-    return newest
+    # the last one stays
+    return {one["value"].lower(): one for one in sorted(ran, key=lambda run: run["came"])}
 
 
 class NeedsRunsOfTests(NeedsRuns):
@@ -316,7 +346,7 @@ class CheckSettings(_PageRead):
 
 
 class WhereIs(_PageRead):
-    """Where the profile of an artifact is: there, or gone since it was archived.
+    """Where profiles are: each there, or gone since it was archived.
 
     Its secret was deleted then, so nothing makes that profile active again."""
 
@@ -325,15 +355,18 @@ class WhereIs(_PageRead):
     recorded = False
 
     def on_handle(self, request: Request) -> Outcome:
-        id_ = request.params.id
-        cat = VaultCatalog.existing(self.tenant)
+        p: WhereaboutsParams = request.params
+        cat = level_catalog(VaultCatalog, self.tenant, UPGRADE, personal=p.personal)
         rows: list[ProfileRow] = []
         if cat is not None:
             with cat:
-                rows = cat.every()
-        there = any(row.artifact_id == id_ and row.archived_at is None for row in rows)
-        at = Whereabouts(Where.THERE if there else Where.GONE)
-        return Outcome(report={"id": id_, **at.report()})
+                rows = cat.all()
+
+        def where(there: Container[str | None]) -> Callable[[str], Whereabouts]:
+            return lambda one: Whereabouts(Where.THERE if one in there else Where.GONE)
+
+        ids, names = {row.artifact_id for row in rows}, {row.name for row in rows}
+        return Outcome(report=p.told(where(ids), where(names)))
 
 
 HANDLERS: tuple[type[Handler], ...] = (

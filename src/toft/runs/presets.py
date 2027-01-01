@@ -22,12 +22,12 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
 from functools import cache
 from typing import Any, Literal, cast
 
 from toft.contracts import Issue
-from toft.core.ages import stamp
+from toft.core import ages
+from toft.core.ages import own_stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.kept import (
     CONFIRM,
@@ -263,7 +263,7 @@ class Presets:
         ):
             row = PresetRow(
                 id=held.id, operation=call.operation, params_json=call.params_json,
-                saved_at=stamp(datetime.now(UTC)),
+                saved_at=own_stamp(ages.now()),
             )  # fmt: skip
             kept = catalog.save_preset(row, replace=replace)
         if not kept:  # after the block, whose hint is for a name no save has completed

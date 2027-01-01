@@ -18,7 +18,6 @@ import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import type { ArtifactPage } from '../artifacts/shapes'
 import PinButton from '../artifacts/PinButton.vue'
-import { useVisit } from '../artifacts/visit'
 import { type Call, useCalls } from '../calls/calls'
 import CallsCard from '../calls/CallsCard.vue'
 import DryRunBox from '../calls/DryRunBox.vue'
@@ -48,7 +47,6 @@ const { failure, warnings, now } = usePoll<Project>({
 const GONE = ['SCOPE_NOT_FOUND', 'NOT_A_PROJECT', 'SCOPE_FOLDER_MISSING']
 const gone = computed(() => (failure.value && GONE.includes(failure.value.code) ? failure.value : null))
 useTitle(() => page.value?.scope)
-const visit = useVisit(props.level, () => page.value?.id)
 
 const artifact = shallowRef<ArtifactPage | null>(null)
 useKept('artifact', artifact)
@@ -103,7 +101,7 @@ const told = (call: Call) => toldOf(call)
           </div>
           <p v-if="page.purpose" class="muted">{{ visible(page.purpose) }}</p>
         </div>
-        <PinButton :level="level" :of="{ id: page.id, name: page.scope }" :visit="visit" />
+        <PinButton :level="level" :of="{ id: page.id, name: page.scope }" />
         <KeyButton act="openInCode" look="main" :unavailable="calls.busy('storage.open')" @press="open">Open in VS Code</KeyButton>
       </div>
       <ActionsCard :project="page" :calls="calls" @form="form = $event" @would="would = $event" />

@@ -7,10 +7,11 @@ tenant's, and finding nothing there says so (`elsewhere`)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
 from toft.contracts import Issue
+from toft.core import ages
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id, made_at
@@ -73,7 +74,7 @@ def duration(row: RunRow, status: str) -> str | None:
     clock was put back meanwhile, so that it ended before it began."""
     if status == INTERRUPTED:
         return None
-    end = datetime.fromisoformat(row.finished_at) if row.finished_at else datetime.now(UTC)
+    end = datetime.fromisoformat(row.finished_at) if row.finished_at else ages.now()
     seconds = (end - datetime.fromisoformat(row.started_at)).total_seconds()
     return None if seconds < 0 else lasting(seconds)
 

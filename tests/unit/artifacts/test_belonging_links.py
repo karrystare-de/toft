@@ -5,12 +5,14 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import closing
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
 from toft.core.tenant import toft_home
 from toft.session import Session
+from toft.testing import clock_at
 
 from .conftest import as_, err, ok, reg
 
@@ -104,20 +106,23 @@ def test_a_look_refuses_what_the_change_would_be_and_changes_nothing(s):
 
 
 def test_a_change_that_is_taken_back_is_as_if_it_had_not_been(s):
+    """But for one that was changed since, in the same moment too."""
     a, b = reg(s, "a"), reg(s, "b")
 
     def changed() -> dict[str, str]:
-        return dict(rows("SELECT id, updated_at FROM artifacts"))
+        marks = ok(s.dispatch("artifacts.marks", ids=[a, b]))["artifacts"]
+        return {one["id"]: one["changed"] for one in marks}
 
-    before = changed()
-    ok(relink(s, unsort=[a, b]))
-    left = changed()
-    assert left[a] > before[a] and left[b] > before[b]
-    times = {id_: [before[id_], left[id_]] for id_ in (a, b)}
-    ok(s.dispatch("artifacts.tag", id=b, tags=["later"]))  # b was changed since
-    later = changed()[b]
-    ok(relink(s, sort=[a], takes_back=times))
-    assert changed() == before | {b: later}
+    with clock_at(datetime(2031, 5, 6, 9, tzinfo=UTC)):
+        before = changed()
+        ok(relink(s, unsort=[a, b]))
+        left = changed()
+        assert left[a] != before[a] and left[b] != before[b]
+        times = {id_: [before[id_], left[id_]] for id_ in (a, b)}
+        ok(s.dispatch("artifacts.tag", id=b, tags=["later"]))  # b was changed since
+        later = changed()[b]
+        ok(relink(s, sort=[a], takes_back=times))
+        assert changed() == before | {b: later} and later not in times[b]
 
 
 def test_a_link_that_is_there_is_not_made_twice(s):

@@ -90,6 +90,22 @@ def test_the_last_document_is_at_last_and_its_title_completes(cli):
     assert "meeting notes" in out
 
 
+@pytest.mark.parametrize("words", [("docs", "list"), ("artifacts", "find", "--wide")])
+def test_the_mark_of_a_last_change_is_for_programs(cli, words):
+    """A list on a screen says when that was, and an id beside it would tell nobody anything."""
+    cli("docs", "new", "Kafka naming")
+    cli(
+        "artifacts", "tag", "Kafka naming", "kafka"
+    )  # its making goes by its own id, which is shown
+    said = report(cli(*words, "--json"))
+    (line,) = said[words[0] if words[0] == "artifacts" else "documents"]
+    at, _, change = line["mark"].partition(" ")
+    assert at.startswith(line["updated"].replace(" ", "T")) and change
+    _, out, _ = cli(*words)
+    assert "updated" in out.splitlines()[0]
+    assert "mark" not in out.splitlines()[0] and change not in out
+
+
 def test_tab_offers_what_is_put_away_by_its_title_and_an_id_where_that_says_too_little(cli):
     def at(*words: str) -> list[str]:
         return cli("_complete", "--tenant", "acme", "docs", *words)[1].splitlines()

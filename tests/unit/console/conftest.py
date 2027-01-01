@@ -69,7 +69,7 @@ def _none(session: FakeSession, **_: Any) -> ExecutionResult:
 
 
 DOCUMENT = {
-    "id": "D1", "title": "A document", "kind": "note", "status": "active", "restore_by": None,
+    "id": "D1", "title": "A document", "kind": "note", "status": "active", "deleted_at": None,
     "tags": [], "description": None, "fields": {}, "own_fields": {}, "text": "",
 }  # fmt: skip
 # what a level with no runs, no profile and no other session answers, and none of the things that a
@@ -83,7 +83,9 @@ NOTHING: Mapping[str, Answer] = {
     "storage.trash_list": {"trash": [], "trash_days": 7},
     "vault.list": {"profiles": []},
     "runs.ended": {"runs": []},
-    "artifacts.saved": {"views": [], "pins": [], "recent": []},
+    "artifacts.saved": {"views": []},
+    "artifacts.pages": {"pins": [], "recent": [], "opened": 0},
+    "artifacts.visits": {"visits": []},
     "artifacts.get": {"kind": DOCUMENT["kind"]},
     "backup.list": {"backups": []},
     "dataset.tables": {"tables": []},
@@ -263,7 +265,7 @@ def until[T](true: Callable[[], T]) -> T:
     return found
 
 
-type Tells = Callable[[str, Issue], None]
+type Tells = Callable[[str, Issue, str | None], None]
 
 
 def _tidy(tidies: bool | Tells, open_commands, open_reader, open_session) -> Tidy | None:
@@ -271,7 +273,7 @@ def _tidy(tidies: bool | Tells, open_commands, open_reader, open_session) -> Tid
     sessions of its own, which no other test counts on."""
     if tidies is False:
         return None
-    tell = (lambda level, issue: None) if tidies is True else tidies
+    tell = (lambda level, issue, gc: None) if tidies is True else tidies
     return Tidy(open_commands, open_reader, open_session, tell)
 
 

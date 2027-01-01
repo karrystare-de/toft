@@ -13,6 +13,7 @@ import pytest
 
 import toft_docs.trash
 from toft.contracts import ExecutionResult, Status
+from toft.core.ages import time_of
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.handler import HandlerContext
 from toft.testing import act_before
@@ -110,8 +111,11 @@ def test_a_document_can_be_restored_for_thirty_days_and_no_longer(s, clock):
 
 
 def test_the_time_in_the_trash_is_kept_in_utc(s, clock):
-    ok(s.dispatch("docs.delete", doc=new(s)))
-    assert rows("SELECT trashed_at FROM documents") == [("2026-03-01T12:00:00.000+00:00",)]
+    doc = new(s)
+    ok(s.dispatch("docs.delete", doc=doc))
+    ((at,),) = rows("SELECT trashed_at FROM documents")
+    assert at.endswith("+00:00") and time_of(at) == "2026-03-01T12:00:00.000+00:00"
+    assert show(s, doc)["deleted_at"] == at
 
 
 def test_restoring_a_document_whose_title_was_taken_needs_another(s):

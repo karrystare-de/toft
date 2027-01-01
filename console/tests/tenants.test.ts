@@ -117,7 +117,7 @@ describe('the tenants', () => {
     expect(card.textContent).toMatch(/There is no\s+setting that changes this/)
     expect(card.querySelectorAll('button, input, select, textarea')).toHaveLength(0)
     await later(40_000)
-    expect(page.asked.filter(({ method }) => method !== 'GET')).toEqual([])
+    expect(page.asked.filter(({ method }) => method !== 'GET').map(({ path }) => path)).toEqual(['/api/levels/personal/pages/visit']) // that it was open, which is no run
     expect(page.of('/api/tenants').length).toBeGreaterThan(2)
   })
   it('kept from before a name had a limit are cut to it', async () => {

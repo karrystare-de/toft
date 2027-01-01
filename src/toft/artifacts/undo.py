@@ -202,8 +202,8 @@ def take_one_back(
             back[column] = before
     put_back(cat, row, back)
     before, after = what.at.get(artifact_id, (None, None))
-    if before is not None and row.updated_at == after:
-        cat.changed_at(artifact_id, before)
+    if before is not None and row.mark == after:
+        cat.set_mark(artifact_id, before)
 
 
 def put_back(cat: ArtifactCatalog, row: ArtifactRow, back: dict[str, object]) -> None:

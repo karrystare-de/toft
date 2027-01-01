@@ -21,6 +21,8 @@ export interface Line {
   unsorted: boolean
   created_at: string
   updated_at: string
+  /** Of its last change, which its time alone does not say: two may be of one millisecond. */
+  mark: string
 }
 export interface Found { artifacts: Line[]; more: boolean }
 export interface ArtifactCount extends Omit<Count, 'runs'> { artifacts: number }
@@ -44,16 +46,6 @@ export interface Hit {
 }
 export interface Hits { artifacts: Hit[]; more: boolean }
 
-export interface Kept {
-  id: string
-  type: string
-  name: string
-  status: string
-  kind: string | null
-  at: string
-  /** Whether it is in the trash, or was removed. */
-  gone?: boolean
-}
 export interface View {
   name: string
   filter: Record<string, unknown>
@@ -63,7 +55,7 @@ export interface View {
   /** How many it shows; null for one this toft can't run any more. */
   artifacts?: number | null
 }
-export interface Saved { views: View[]; pins: Kept[]; recent: Kept[] }
+export interface Saved { views: View[] }
 
 export interface Artifact {
   id: string

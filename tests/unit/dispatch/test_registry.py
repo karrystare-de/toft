@@ -23,20 +23,7 @@ from toft.dispatch import (
 from toft.dispatch._registry import Registry
 from toft.dispatch.grants import IN_MAIN, CallRules
 
-from .conftest import op
-
-
-class Lock:
-    """The lock a registry is given, which counts how often it is taken. Like the Dispatcher's it
-    may be taken by who has it."""
-
-    taken = 0
-
-    def __enter__(self) -> None:
-        self.taken += 1
-
-    def __exit__(self, *exc_info: object) -> None:
-        pass
+from .conftest import Lock, op
 
 
 def registry(

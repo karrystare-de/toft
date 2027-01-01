@@ -5,10 +5,11 @@ operations."""
 from __future__ import annotations
 
 import re
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, get_args
 
 from toft.core.checkout import INSTALL
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
@@ -18,8 +19,19 @@ from toft_toolkit.kits import MODULE, Kit, Kits, as_now
 if TYPE_CHECKING:
     from toft.core.scoped_paths import ScopedPath
 
+# how much goes with a kit in its zip, and the system that what goes with it is for: what
+# `toft_kit.bundle` calls Mode and Target, which main may lack
+Size = Literal["slim", "box", "package"]
+System = Literal["windows", "linux"]
+SIZES, SYSTEMS = get_args(Size), get_args(System)
 KIT_FIELD = {"positional": True, "complete": "kit"}
 SEE_KITS = "The kits: toft toolkit list"
+
+
+def say(message: str) -> None:
+    """One line on stderr of what is being done, which can take minutes: `toolkit: getting
+    wheels for linux`."""
+    print(f"toolkit: {message}", file=sys.stderr, flush=True)
 
 
 @contextmanager
@@ -109,13 +121,13 @@ class CatalogHandler(Handler):
             raise _not_a_folder(name) from None
         return folder
 
-    def _is_there(self, name: str) -> bool:
-        """Whether the toolkit's own scope and its folder `name` are made: a look makes neither.
-        NOT_A_FOLDER when a file lies there."""
-        seen = self.context.dispatch("storage.path", check=False, scope=MODULE, relative=name)
+    def _to_read(self, name: str) -> ScopedPath | None:
+        """Folder `name` of the toolkit's own scope, to look into; None while nobody has made the
+        scope or the folder: a look makes neither. NOT_A_FOLDER when a file lies there."""
+        seen = self.context.dispatch("storage.read_path", check=False, scope=MODULE, relative=name)
         if not seen.ok and seen.errors[0].code == "SCOPE_NOT_FOUND":
-            return False
-        folder = seen.raise_for_error().value
+            return None
+        folder: ScopedPath = seen.raise_for_error().value
         if folder.is_file():
             raise _not_a_folder(name)
-        return bool(folder.is_dir())
+        return folder if folder.is_dir() else None

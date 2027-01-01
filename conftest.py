@@ -336,8 +336,28 @@ def _doctors_fixes_open(monkeypatch) -> Iterator[None]:
     assert not bad, f"the console can't open these commands of a doctor's fix: {bad}"
 
 
+def _sessions_open() -> int:
+    """How many sessions of this process are open and keep logs: each holds the tee on stderr."""
+    runlog = sys.modules.get("toft.dispatch.runlog")  # never imported: no session was opened
+    return 0 if runlog is None else runlog._STDERR._holders
+
+
 @pytest.fixture(autouse=True)
-def _no_current_session() -> Iterator[None]:
+def _no_session_stays_open() -> Iterator[None]:
+    """A test that leaves a session open fails, by its own name: that session keeps toft's tee on
+    `sys.stderr`, and a later test of this process that looks at it would fail in its place, when
+    the two happen to run in one process."""
+    before = _sessions_open()
+    yield
+    left = _sessions_open() - before
+    assert left <= 0, (
+        f"this test leaves {left} of its sessions open (close each: Session.close), or of its "
+        "calls half ended by a press of Ctrl-C"
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_current_session(_no_session_stays_open) -> Iterator[None]:  # it looks after this
     """Every test starts without a current session (`toft.init()`) and with no tenant fixed
     for the process: the session it opened is closed after it, so no test inherits another's
     tenant or token."""

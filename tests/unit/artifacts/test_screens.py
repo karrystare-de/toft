@@ -66,7 +66,7 @@ def test_no_run_has_it_and_nothing_is_recent(s):
     runs = ok(s.dispatch("runs.list", all=True))["runs"]
     assert not {run["operation"] for run in runs} & {KEEP, LEFT}
     assert ok(s.dispatch("artifacts.recent"))["artifacts"] == recent
-    assert ok(s.dispatch("artifacts.saved"))["recent"] == []
+    assert ok(s.dispatch("artifacts.pages"))["recent"] == []
 
 
 @pytest.mark.parametrize(

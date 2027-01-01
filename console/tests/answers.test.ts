@@ -51,7 +51,7 @@ describe('what the server really answers', () => {
   it.each(Object.keys(REAL.artifact) as (keyof typeof REAL.artifact)[])('shows as the page of an artifact: %s', async (name) => {
     const shown = artifactOf(name)
     const at = `${LEVEL}/artifacts/${shown.artifact.id}`
-    const page = await open(`/l/acme/artifacts/${shown.artifact.id}`, { [at]: shown, [`${at}/runs`]: REAL.touched, [`${LEVEL}/artifacts/words`]: REAL.words, [`POST ${at}/visit`]: {} })
+    const page = await open(`/l/acme/artifacts/${shown.artifact.id}`, { [at]: shown, [`${at}/runs`]: REAL.touched, [`${LEVEL}/artifacts/words`]: REAL.words, })
     expect(page.the('h1', '').textContent).toBe(shown.artifact.name)
     expect(page.all('.link')).toHaveLength(shown.links.length)
     expect(page.text).not.toMatch(/null|undefined/)

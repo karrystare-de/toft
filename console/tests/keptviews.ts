@@ -4,7 +4,7 @@ import { type Answers, type Asked, refused, undoneBy } from './page'
 
 const AT = '/api/levels/acme'
 /** A server that keeps views. */
-export function keeping(first: object[], besides: object = {}) {
+export function keeping(first: object[]) {
   const kept = new Map(first.map((view) => [(view as { name: string }).name, view]))
   const [views] = REAL.views.views
   const took = (body: unknown) => body as { name: string }
@@ -23,7 +23,7 @@ export function keeping(first: object[], besides: object = {}) {
   return {
     kept,
     answers: {
-      [`${AT}/views`]: () => ({ views: [...kept.values()], pins: [], recent: [], ...besides }),
+      [`${AT}/views`]: () => ({ views: [...kept.values()] }),
       [`POST ${AT}/views/save`]: ({ body }: Asked) => {
         const pinned = (kept.get(took(body).name) as { pinned?: boolean } | undefined)?.pinned ?? false
         return doing(took(body).name, { ...views, ...took(body), pinned })

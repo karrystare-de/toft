@@ -19,6 +19,7 @@ from toft.cli import spell
 from toft.console.screens.again import started_by
 from toft.console.screens.base import Action, Asked, Report, Route
 from toft.console.screens.fields import invalid
+from toft.core.ages import time_of
 from toft.core.errors import ErrorCategory, HandlerError, with_names
 
 RUNS = 5  # a profile's page shows
@@ -97,7 +98,7 @@ def _runs(asked: Asked, one: Report, every: Sequence[Report]) -> list[Report]:
     has had it since, are not its own."""
     name = one["name"].lower()
     ended = [other["archived_at"] for other in every if other["name"].lower() == name]
-    since = max((at for at in ended if at and at < one["created_at"]), default="")
+    since = max((at for at in ended if at and at < time_of(one["created_at"])), default="")
     until = one["archived_at"]
     listed = asked.read("runs.list", operation=MODULE, find=one["name"], wide=True, limit=LOOKED_AT)
     return [

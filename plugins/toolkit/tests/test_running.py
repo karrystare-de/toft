@@ -13,8 +13,9 @@ import pytest
 
 from toft.api import Item
 from toft.contracts import Status
+from toft.dispatch import Handler
 from toft.session import operations
-from toft.testing import plan_of
+from toft.testing import clock_at, plan_of
 from toft_toolkit import placing
 from toft_toolkit.module import module_of
 
@@ -721,16 +722,31 @@ def test_a_value_may_stand_in_a_name_the_plan_knew_and_in_where_the_kit_wrote(
 def test_history_does_not_say_which_value_stands_in_a_kit_s_file_s_name(
     kits, start, needs, to_dir, to_name, beside
 ):
-    """The words `beside` it would, as the template is in history too."""
-    today = f"{datetime.now():%Y-%m-%d}"
-    s, look = looked(kits, start, needs, today, to_dir=to_dir, to_name=to_name)
-    ok(look())
-    there = f"{to_dir}/{to_name}".replace("{date}", today)
-    assert there in error(look(), "FILE_EXISTS").message
-    runs = ok(s.dispatch("runs.list", all=True, limit=50)).report["runs"]
-    for run in runs:
-        kept = json.dumps(ok(s.dispatch("runs.show", run_id=run["run_id"])).report, default=dict)
-        assert beside not in kept.replace(to_name, "").replace(to_dir, ""), run["operation"]
+    """The words `beside` it would, as the template is in history too. The day is the owner's."""
+    five_past = datetime(2031, 5, 6, 0, 5)  # the computer's own time: in UTC maybe the 5th
+    with clock_at(five_past):
+        s, look = looked(kits, start, needs, "2031-05-06", to_dir=to_dir, to_name=to_name)
+        ok(look())
+        there = f"{to_dir}/{to_name}".replace("{date}", "2031-05-06")
+        assert there in error(look(), "FILE_EXISTS").message
+        runs = ok(s.dispatch("runs.list", all=True, limit=50)).report["runs"]
+        shown = [ok(s.dispatch("runs.show", run_id=run["run_id"])).report for run in runs]
+    for report in shown:
+        kept = json.dumps(report, default=dict)
+        said = kept.replace(to_name, "").replace(to_dir, "")
+        assert beside not in said, report["operation"]
+
+
+@PLACES
+def test_a_kit_s_file_has_the_day_its_call_was_made_when_midnight_passes_meanwhile(
+    kits, start, needs, monkeypatch
+):
+    with clock_at(datetime(2031, 5, 6, 23, 59, 59)) as clock:  # the computer's own time
+        s, look = looked(kits, start, needs, "7", to_dir="{date}", to_name="{date}.txt")
+        monkeypatch.setattr(Handler, "on_init", lambda self, context: clock.move(seconds=2))
+        ok(look())
+        assert clock.at.day == 7
+    assert tree(folder(s, "work")) == {"2031-05-06/2031-05-06.txt": "abc"}
 
 
 def test_a_value_in_a_name_only_the_kit_knew_keeps_the_file_out(kits, start):

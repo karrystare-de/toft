@@ -37,7 +37,7 @@ const refused = computed(() => (failure.value && !noForm.value && (tools.value |
 const about = computed(() => tool.value ?? form.value)
 const presets = useTemplateRef('presets')
 const last = useTemplateRef('last')
-useTitle(() => props.operation)
+useTitle(() => about.value && props.operation)
 </script>
 
 <template>

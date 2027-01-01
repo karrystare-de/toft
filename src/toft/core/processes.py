@@ -19,7 +19,7 @@ of the job object it runs in.
 - `started_by(pid)` (POSIX): what a process started and what that started, each by its
   identity, for one that ends them with it.
 - `kernel32()` (Windows): toft's one set of kernel32 bindings, for this module,
-  `storage.procs` and `storage.job_objects`.
+  `storage.procs`, `dispatch.outside_programs` and `dispatch.job_objects`.
 
 A job's worker is named this way in its grant record (the `sessions` catalog), so any
 session, or the CLI, can tell whether it still runs and cancel it; and a run's process in run
@@ -267,7 +267,7 @@ def _macos_started(pid: int) -> str | None:
         raise StartUnknown(f"process {pid}: sysctl does not tell of it")
     if rows[0].state == _ZOMBIE:
         return None
-    return " ".join(time.asctime(time.gmtime(rows[0].started)).split())
+    return " ".join(time.asctime(time.gmtime(rows[0].started)).split())  # noqa: TID251  # of then
 
 
 # -- Windows ----------------------------------------------------------------------------------

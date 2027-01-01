@@ -24,9 +24,9 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
 from typing import Any, NamedTuple
 
+from toft.core import ages
 from toft.core.ages import stamp
 from toft.core.search import folded
 
@@ -138,7 +138,7 @@ class Columns:
         if not mine.todo:
             if turn < mine.again:
                 return
-            mine.began, mine.spent = stamp(datetime.now(UTC)), 0.0
+            mine.began, mine.spent = stamp(ages.now()), 0.0
             listed = {row["table"]: row["artifact_id"] for row in read("dataset.tables")["tables"]}
             mine.tables = {
                 name: _with_id(mine.tables.get(name) or Table(name), id_)

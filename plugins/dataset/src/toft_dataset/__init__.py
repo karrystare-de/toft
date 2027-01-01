@@ -21,6 +21,7 @@ from toft_dataset.configs import DatasetConfig
 from toft_dataset.facade import DatasetFacade
 from toft_dataset.runs_needed import NeedsRunsOfTables
 from toft_dataset.tally import TALLIED, TallyTables
+from toft_dataset.whereabouts import WhereIs
 
 # owns_scope=False: lakes are storage scopes of kind `lake`, which storage gives the dataset
 # module to write (its LAKE_OWNER); the module has no scope of its own
@@ -37,10 +38,11 @@ MODULE = ModuleSpec(
         *contracts.HANDLERS,
         TallyTables,
         NeedsRunsOfTables,
+        WhereIs,
         *doctor.HANDLERS,
     ),
     artifact_types=(LAKE_TABLE,),
-    whereabouts={LAKE_TABLE: manage.WhereIs.name},
+    whereabouts={LAKE_TABLE: WhereIs.name},
     catalog=DatasetCatalog,
     loads=(
         "toft_dataset.types.delta.tables",

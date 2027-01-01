@@ -390,9 +390,9 @@ class Titled[T: Held, C: Catalog](Reached[T, C]):
     def rename(
         self, id_: str, title: str, was: str, takes_back: list[str] | None = None
     ) -> list[str]:
-        """Give the one that has the title `was` another; when its artifact was last changed before
-        that, and when now: what `takes_back` is of the rename that this one undoes. `..._RENAMED`
-        when someone else did meanwhile: theirs stays."""
+        """Give the one that has the title `was` another; the mark of its artifact before that, and
+        now: what `takes_back` is of the rename that this one undoes. `..._RENAMED` when someone
+        else did meanwhile: theirs stays."""
         self.unsaid(title, was)
         try:
             done = self.context.dispatch(
@@ -409,7 +409,7 @@ class Titled[T: Held, C: Catalog](Reached[T, C]):
                 "that one",
                 f"See the {words.called} it has: {words.show} {id_}",
             ) from None
-        return list(done.report["times"])
+        return list(done.report["marks"])
 
     def recover(
         self, id_: str, made: Mapping[str, str], rekey: Callable[[C, str, str], object]

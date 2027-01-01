@@ -105,11 +105,13 @@ address for good, stop the console and delete `console.json`.
   of the two searches fails, the other's matches show, and a line says which part is missing and how
   to mend it.
   Before you type it has the level's pinned views and artifacts and those opened last, by whatever
-  way (a runtime and a scope: from here). The arrows move, `Enter` opens, `Ctrl`+`Enter` opens in a
+  way. A page counts as opened once it was open for two seconds, so a walk through a list leaves no
+  trail. One that you come back to counts again, so a tab that is open for days was opened on each of them. The arrows move, `Enter` opens, `Ctrl`+`Enter` opens in a
   tab, `Alt`+`Enter` beside the page, `Esc` closes.
   **Pin** (`Alt`+`P`) on the page of a document, a query, a lake table, a pipeline, a task, a project, a file, a
   preset or an initiative puts it there, for the level you are in; **Unpin** takes it out again, and so does
-  Undo. One of Personal's can be pinned in a tenant. One that is in the trash says so in the list.
+  Undo. One of Personal's can be pinned in a tenant. Twelve can be pinned. What is in the trash is in neither
+  list, and is back with its **Restore**; a pin of what is gone for good stays, here and on the Knowledge home, with the word **gone**, until you take it off.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
   - *It looks deeper than names*, a moment after you stop typing (from two letters on): into the SQL of
     saved queries, into tasks (title and description, those left to do first) and into the columns of lake tables,
@@ -1633,10 +1635,12 @@ There are two ways to have one undone:
   `<module>.undoable`, which lists the runs that can still be taken back. This one also works in a terminal
   and after the console was started again.
 - **The console remembers it.** A row in `BACKS` (`backs.py`) says how the thing is read (by its id), and
-  which call puts back what was. The console reads it before and after the change, and once more
-  right before the undo. When what the change changed is not as it left it, that is `CHANGED_SINCE`;
-  with `whole=True` nothing at all of it may have changed, as for what then goes to the trash. It is kept
-  in memory, for an hour and never on disk. Where the call would refuse what was, as a later toft wrote it,
+  which call puts back what was. An operation that does several things has a row for each (`row_of`), as `artifacts.views` has. The console reads it before and after the change, and once more
+  right before the undo. When what the change changed is not as it left it, that is `CHANGED_SINCE`; a
+  time among the facts of a thing has to be an `ages.own_stamp`, or two changes of one moment look alike;
+  with `whole=True` nothing at all of it may have changed, as for what then goes to the trash; with `whatever=True` anything may, as Recent
+  grows all the time. It is kept
+  in memory, for an hour and never on disk: the next request of any page after that hour drops it. Where the call would refuse what was, as a later toft wrote it,
   `calls` gives None, and no Undo is offered: what the thing's own read says of that is in `Thing.more`.
 
 `tests/unit/console/test_backs.py` has one table of the rows, and each is tried with the thing changed
@@ -1760,7 +1764,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/inbox/left` | `artifacts.drafts`: what was sent from a page that is gone, and is not captured. No run |
 | `POST …/inbox/sort`, `…/inbox/delete` | `inbox.sort`, `inbox.delete`: of one or several, and their dry run |
 | `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get`, `artifacts.related` and `artifacts.whereabouts`; `runs.list`, the last 10 |
-| `POST …/artifacts/ID/WHAT` | `visit`, `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |
+| `POST …/artifacts/ID/WHAT` | `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |
 | `POST …/links/LINK_ID/unlink` | `artifacts.unlink` |
 | `GET …/drafts/SAVE:OF/typed` | `artifacts.typed`: what is typed and not saved for the operation SAVE (`work.update`) on the artifact or table OF (a table by its `delta_id`; by its name of then, the last one typed for such a table); without `:OF`, for what SAVE would make. `is_saved`: the run that was to save it did, so there is none |
 | `POST …/drafts/SAVE:OF/draft`, `…/drafts/SAVE:OF/left` | `artifacts.draft`: the `texts` by param, and what they said before (`was`), or without them a discard; what a closing page had. No run |
@@ -1772,7 +1776,10 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/graph` | `artifacts.graph` with its counts: at most 500 artifacts and the newest 4,000 links between them (`more_links` says that they have more); with `id`, its neighbours to a `depth` |
 | `GET …/screens/SCREEN`, `POST` the same | `artifacts.screen`: what the screen was `kept` with, but for what is `gone` since, which it says (`artifacts.find`, `artifacts.named`, `docs.kinds` or `docs.design_list` tell), and the `names` of ids. `artifacts.keep_screen` for what `changed`. The menu's groups are the screen `menu`, and what every level shares is Personal's `everywhere`. No run |
 | `POST …/many/WHAT` | One change to all that a list ticks, each as the page saw it: `tag`, `untag` and `archive` are `artifacts.tag_many`, `artifacts.untag_many` and `artifacts.archive_many`, `kind` is `docs.set_kind_many`. With `dry_run`, what it would do |
-| `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` |
+| `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` a saved view by its `name` |
+| `GET …/pages` | `artifacts.pages`: what is pinned and Recent, things and pages alike, in one answer (`limit`, `text`; `by_day` for each day that one was open, and with what is pinned). No run |
+| `POST …/pages/visit` | `artifacts.visit`: the `page`, its address after the level, was open for two seconds, and calls itself `title`. No run |
+| `POST …/pages/WHAT` | `artifacts.views` to `pin`, `unpin`, `move` (to a `place`), `rename` (a `name`), each of an artifact (`id`) or a `page`, and to `forget` Recent. Each has its Undo, and none asks first |
 | `GET …/runs/RUN_ID/rerun`, `POST` the same | `runs.kept` for the form; `runs.rerun`, once it is valid and, where it asks, confirmed |
 | `GET …/runs/RUN_ID` (its `asks_for`), `…/command` | `runs.kept`: the call as a command |
 | `GET …/presets`, `…/presets/NAME` | `runs.presets`, `runs.preset_show` |
@@ -1957,7 +1964,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `backs.py` | What takes back a change whose module keeps nothing of it, and what the console remembers for that. |
 | `leaving.py` | What a page sent as it closed and could not be kept at once: tried again until it is. |
 | `transfers.py` | Files that go through the console: one that a page sends, and one that it is given. |
-| `tidy.py` | `docs.gc` as the console starts, in a thread of its own: looked at first, and a run only where something goes. With `TOFT_TENANT`, in that tenant alone. |
+| `tidy.py` | `docs.gc` and `toolkit.gc` (the kits' zips after their seven days) as the console starts, in a thread of its own: looked at first, and a run only where something goes. With `TOFT_TENANT`, in that tenant alone. |
 | `screens/` | What each screen may ask: its routes. |
 | `pages.py` | The built page, read once at the start and answered by exact path; and the look that is written into it. |
 | `look.py` | Which look a page gets, before it is drawn. |

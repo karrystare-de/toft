@@ -12,21 +12,22 @@ import unicodedata
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, get_args, get_type_hints
 
 import pyarrow as pa
 import pytest
 
 from toft import modules, testing
 from toft.console import backs, changing
-from toft.console.backs import BACKS, Backs
+from toft.console.backs import BACKS, Backs, row_of
 from toft.console.screens import ROUTES
 from toft.console.screens.base import Action, Report, Route
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.tenant import toft_home
 from toft.session import Session, TenantCommands, operations
-from toft.testing import inline_session, ok
+from toft.testing import clock_at, inline_session, ok
 
 from .conftest import Browser, over_own_sessions, until
 
@@ -66,7 +67,7 @@ def page(monkeypatch: pytest.MonkeyPatch) -> Iterator[Browser]:
 def make(asked: Action) -> Report:
     """As a screen does it: what may wait long is started, and followed."""
     operation, params = asked.path["operation"], asked.given["params"]
-    if BACKS[operation].waits:
+    if BACKS[row_of(operation, params)].waits:
         given = {k: json.dumps(v) if k == "rules" else v for k, v in params.items()}
         return {"started": asked.start(operation, given, new_id()).id}
     return asked.do(operation, from_cli=False, **params)
@@ -167,8 +168,25 @@ def queries(s: Hand) -> list[Any]:
 
 
 def views(s: Hand) -> Any:
-    saved = s.read("artifacts.saved").report
-    return saved["views"], [one["id"] for one in saved["pins"]]
+    return s.read("artifacts.saved").report["views"]
+
+
+def pins(s: Hand) -> list[Any]:
+    shown = s.read("artifacts.pages").report["pins"]
+    return [[one[key] for key in ("id", "page", "name", "own_name", "place")] for one in shown]
+
+
+def opened(s: Hand) -> list[Any]:
+    shown = s.read("artifacts.pages", by_day=True).report["recent"]
+    return [[one[key] for key in ("page", "name", "at", "day")] for one in shown]
+
+
+FAILED = "runs?status=failed"
+
+
+def pinned(s: Hand, *pages: str) -> None:
+    for page in pages:
+        do(s, "artifacts.views", action="pin", page=page, title=page.title())
 
 
 def presets(s: Hand) -> list[Any]:
@@ -358,9 +376,52 @@ KINDS: dict[str, Kind] = {
         first=("artifacts.views", {"action": "save", "name": WHO, "filter": {"tags": ["y"]}}),
     ),
     "an artifact pinned": Kind(
-        ("artifacts.views", {"action": "pin", "id": "x"}), views,
+        ("artifacts.views", {"action": "pin", "id": "x"}), pins,
         before=lambda s: ok(s.dispatch("storage.create", scope="x")),
         since=lambda s: do(s, "artifacts.views", action="unpin", id="x"),
+        first=("artifacts.views", {"action": "pin", "page": "runs"}),
+    ),
+    "a page pinned": Kind(
+        ("artifacts.views", {"action": "pin", "page": FAILED, "title": "Runs: Failed"}), pins,
+        before=lambda s: pinned(s, "runs", "tasks"),
+        since=lambda s: do(s, "artifacts.views", action="rename", page=FAILED, name="Broken"),
+        first=("artifacts.views", {"action": "unpin", "page": "runs"}),
+    ),
+    "a pin taken off": Kind(
+        ("artifacts.views", {"action": "unpin", "page": FAILED}), pins,
+        before=lambda s: [
+            pinned(s, "runs", FAILED, "tasks"),
+            do(s, "artifacts.views", action="rename", page=FAILED, name="Broken"),
+        ],
+        since=lambda s: pinned(s, FAILED),
+        first=("artifacts.views", {"action": "rename", "page": FAILED, "name": "Mine"}),
+    ),
+    "a thing's pin taken off by the address of its page": Kind(
+        ("artifacts.views", {"action": "unpin", "page": "storage/scopes/x"}), pins,
+        before=lambda s: [
+            ok(s.dispatch("storage.create", scope="x")),
+            do(s, "artifacts.views", action="pin", id="x"),
+        ],
+        since=lambda s: do(s, "artifacts.views", action="pin", id="x"),
+        first=("artifacts.views", {"action": "pin", "page": "runs"}),
+    ),
+    "a pin with a name of its own": Kind(
+        ("artifacts.views", {"action": "rename", "page": FAILED, "name": "Broken"}), pins,
+        before=lambda s: pinned(s, FAILED),
+        since=lambda s: do(s, "artifacts.views", action="rename", page=FAILED, name="Mine"),
+        first=("artifacts.views", {"action": "pin", "page": "tasks"}),
+    ),
+    "a pin moved": Kind(
+        ("artifacts.views", {"action": "move", "page": "tasks", "place": 1}), pins,
+        before=lambda s: pinned(s, "runs", "lakes", "tasks"),
+        since=lambda s: do(s, "artifacts.views", action="move", page="tasks", place=2),
+        first=("artifacts.views", {"action": "move", "page": "tasks", "place": 2}),
+    ),
+    "Recent forgotten": Kind(
+        ("artifacts.views", {"action": "forget"}), opened,
+        before=lambda s: [
+            do(s, "artifacts.visit", page=page, title=page.title()) for page in ("runs", FAILED)
+        ],
     ),
     "a note": Kind(
         ("dataset.annotate", {"table": TABLE, "note": "Mine"}), table,
@@ -542,6 +603,52 @@ def test_what_was_changed_since_stays(page, hand, kind):
     refused_and_left(page, hand, one, run)
 
 
+def again(operation: str, back: str, param: str, its: Callable[[Hand], str]) -> Any:
+    """Another hand takes the change back, and makes it anew."""
+
+    def since(s: Hand) -> None:
+        id_ = its(s)
+        for one in (back, operation):
+            do(s, one, **{param: id_})
+
+    return since
+
+
+IN_TRASH = {
+    "docs.delete": again(
+        "docs.delete", "docs.restore", "doc", lambda s: documents(s, "trashed")[0][0]
+    ),
+    "docs.library_delete": again(
+        "docs.library_delete", "docs.library_restore", "file", lambda s: files(s)[0][0]
+    ),
+}
+
+
+@pytest.mark.parametrize("later", [0, 3600, -3600])  # as the clock has it
+@pytest.mark.parametrize("archived", [False, True])  # on purpose, before it was deleted
+@pytest.mark.parametrize("kind", ["a document in the trash", "a file in the trash"])
+def test_what_another_hand_put_in_the_trash_again_stays_there(page, hand, kind, archived, later):
+    """That is another deletion, in the same moment too. The one that the page made can be taken
+    back for as long as it is the last."""
+    one = KINDS[kind]
+    operation, given_ = one.make
+    with clock_at(datetime(2026, 12, 1, 9, tzinfo=UTC)) as clock:
+        its = one.before(hand)
+        if archived:
+            put = "docs.archive" if operation == "docs.delete" else "artifacts.set_status"
+            how = {"doc": its} if operation == "docs.delete" else {"id": its, "status": "archived"}
+            do(hand, put, **how)
+        was = one.state(hand)
+        assert undo(page, change(page, operation, **given_)) is None and one.state(hand) == was
+        run = change(page, operation, **given_)
+        clock.move(seconds=later)
+        if later:
+            IN_TRASH[operation](hand)
+            clock.move(seconds=-later)
+        IN_TRASH[operation](hand)
+        refused_and_left(page, hand, one, run)
+
+
 BY_ID = ("a document's kind", "a document's field", "a version restored", "sections added")
 
 
@@ -646,9 +753,11 @@ def test_a_field_that_was_cleared_comes_back_though_its_template_lost_it(page, h
 
 def test_every_kind_names_operations_and_params_there_are():
     infos = {info.name: info for info in operations()}
-    for operation, back in BACKS.items():
-        fields = {field.name for field in dataclasses.fields(infos[operation].params_cls)}
-        assert {back.given, back.only} - {None} <= fields, operation
+    for row, back in BACKS.items():
+        operation, _, action = row.partition(" ")
+        takes = get_type_hints(infos[operation].params_cls)
+        assert {one for one in (back.given, back.only) if isinstance(one, str)} <= set(takes), row
+        assert not action or action in get_args(takes["action"]), row
 
 
 def test_what_changed_nothing_is_no_change(page, hand):
@@ -826,6 +935,21 @@ def test_a_tenant_goes_back_by_the_one_it_was_and_as_it_was(page, act):
         assert tenant() == now
     error = undo(page, new_id(), of=TENANTS)
     assert error is not None and error["code"] == "CHANGE_NOT_FOUND"
+
+
+@pytest.mark.parametrize("later", [0, 3600, -3600])  # as the clock has it
+def test_a_tenant_that_another_hand_archived_again_stays_archived(page, later):
+    """In the same moment too, and however the clock was put meanwhile."""
+    with clock_at(datetime(2026, 12, 1, 9, tzinfo=UTC)) as clock, TenantCommands() as commands:
+        ok(commands.dispatch("tenant.create", name="beta"))
+        (made,) = page.post(f"{TENANTS}beta/archive", {}).json()["runs_made"]
+        for seconds in (later, -later) if later else (0,):
+            clock.move(seconds=seconds)
+            ok(commands.dispatch("tenant.unarchive", name="beta"))
+            ok(commands.dispatch("tenant.archive", name="beta"))
+        error = undo(page, made["run_id"], of=TENANTS)
+        assert error is not None and error["code"] == "CHANGED_SINCE"
+        assert commands.read("tenant.show", name="beta").report["status"] == "archived"
 
 
 def test_a_swap_of_two_colours_goes_back_until_another_tenant_takes_part(page):
@@ -1016,8 +1140,8 @@ def test_a_change_is_not_taken_back_in_another_level_than_its_own(page, hand):
         do(beta, "artifacts.views", action="save", name=WHO)
         error = undo(page, run, of="/api/levels/beta/")
         assert error is not None and error["code"] == "CHANGE_NOT_FOUND"
-        assert len(views(beta)[0]) == 1
-    assert len(views(hand)[0]) == 1 and undo(page, run) is None and views(hand)[0] == []
+        assert len(views(beta)) == 1
+    assert len(views(hand)) == 1 and undo(page, run) is None and views(hand) == []
 
 
 @pytest.mark.parametrize("kind", [name for name in KINDS if name.startswith("a copy of")])
@@ -1056,6 +1180,88 @@ def test_an_undo_that_takes_long_and_is_asked_for_twice_is_one(page, hand, monke
     assert hand.read("backup.list").report["backups"] == []
 
 
+def test_an_undo_of_one_pin_says_nothing_of_another(page, hand):
+    """Each is there or not: that must not make two of them one."""
+    one = change(page, "artifacts.views", action="pin", page="runs")
+    other = change(page, "artifacts.views", action="pin", page="tasks")
+    assert undo(page, other) is None
+    do(hand, "artifacts.views", action="unpin", page="runs")
+    assert pins(hand) == []
+    error = undo(page, one)
+    assert error is not None and error["code"] == "CHANGED_SINCE"
+    assert "the pins were changed since" in error["message"]
+
+
+def test_a_pin_goes_back_whatever_was_pinned_since(page, hand):
+    run = change(page, "artifacts.views", action="pin", page="runs")
+    pinned(hand, "tasks", "lakes")
+    assert undo(page, run) is None
+    assert [one[1] for one in pins(hand)] == ["tasks", "lakes"]
+
+
+def test_a_pin_is_told_by_what_its_address_is_of(page, hand):
+    """The address of a thing's page, and the thing: pinned by one it is pinned by the other."""
+    doc = note(hand)
+    change(page, "artifacts.views", action="pin", id=doc)
+    said = page.post(f"{ACME}pages/pin", {"page": f"documents/{doc}"})
+    assert said.status == 200 and "runs_made" not in said.json()
+    run = change(page, "artifacts.views", action="unpin", page=f"documents/{doc}")
+    assert pins(hand) == [] and undo(page, run) is None
+    assert [one[0] for one in pins(hand)] == [doc]
+
+
+def test_the_pin_of_what_is_gone_for_good_is_not_taken_back(page, hand):
+    doc = note(hand)
+    do(hand, "artifacts.views", action="pin", id=doc)
+    later("artifacts", "DELETE FROM artifacts WHERE id = ?", doc)
+    asked = {"params": {"action": "unpin", "id": doc}}
+    (made,) = page.post(f"{ACME}make/artifacts.views", asked).json()["runs_made"]
+    assert pins(hand) == [] and not made["undoable"]
+
+
+def test_what_was_forgotten_comes_back_whatever_was_seen_since(page, hand):
+    """One opens pages all the time: what was opened since stays in front, and keeps nothing from
+    coming back. Neither does a second forget, which has an undo of its own."""
+    with clock_at(datetime(2027, 1, 4, 9).astimezone()) as clock:
+        for at in ("runs", "tasks"):
+            do(hand, "artifacts.visit", page=at)
+        (was_tasks, was_runs), run = opened(hand), ""
+        for _ in range(2):
+            clock.move(minutes=1)
+            before, run = run, change(page, "artifacts.views", action="forget")
+            assert opened(hand) == []
+            do(hand, "artifacts.visit", page="tasks")
+        now = opened(hand)
+        assert undo(page, run) is None
+        assert undo(page, before) is None
+        assert opened(hand) == [*now, was_runs] and was_tasks not in now
+    assert listed(page) == []
+
+
+def test_a_forget_of_nothing_is_no_change(page, hand):
+    said = page.post(f"{ACME}make/artifacts.views", {"params": {"action": "forget"}}).json()
+    assert not said.get("runs_made") and listed(page) == []
+
+
+def test_what_is_kept_is_dropped_after_its_hour_by_the_next_request(page, hand, monkeypatch):
+    """Of what was forgotten nothing is left in the console either, though nobody changes more."""
+    do(hand, "artifacts.visit", page="runs")
+    run = change(page, "artifacts.views", action="forget")
+    backs_of = page.console.backs
+    began = backs_of._now()
+    monkeypatch.setattr(backs_of, "_now", lambda: began + backs.KEPT_S + 1)
+    assert run in backs_of._kept
+    page.get(f"{ACME}pages")
+    assert run not in backs_of._kept
+    assert (undo(page, run) or {})["code"] == "CHANGE_NOT_FOUND" and opened(hand) == []
+
+
+@pytest.mark.parametrize("name", ["the pins", "the place of x", "Recent"])
+def test_a_view_may_have_any_name(page, hand, name):
+    run = change(page, "artifacts.views", action="save", name=name, sort="name")
+    assert undo(page, run) is None and views(hand) == []
+
+
 def test_it_is_kept_for_an_hour_in_one_console_and_never_more_than_so_many(monkeypatch):
     now = [0.0]
     kept = Backs(modules.MODULES, lambda: now[0])
@@ -1069,7 +1275,7 @@ def test_it_is_kept_for_an_hour_in_one_console_and_never_more_than_so_many(monke
     def read(operation: str, **params: Any) -> Any:
         shows = {"filter": things["doc"], "columns": [], "sort": None}
         views = [{"name": "v", "pinned": False, "valid": True, **shows}]
-        return {"views": views, "pins": []}
+        return {"views": views}
 
     def make() -> Any:
         things["doc"] += "+"

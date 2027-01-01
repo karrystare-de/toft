@@ -66,7 +66,7 @@ const name = computed(() => visible(labelOf(props.level)))
 
 const first = wasMadeNow(props.id)
 const heading = openedAt(props.id)
-const { words, document, keeper, elsewhere, failure, now, title, gone, personal, trashed, fixed, letGo, isOnItsWay, findSoon, visit } =
+const { words, document, keeper, elsewhere, failure, now, title, gone, personal, trashed, fixed, letGo, isOnItsWay, findSoon } =
   useDocument({ level: props.level, id: props.id, isMine: () => acts.isRewriting(), hasCarried: (edit) => acts.hasPut(edit) })
 useKey(() => (isOnItsWay.value ? 'find' : undefined), findSoon, { does: () => 'Find in the text' })
 useText(() => !!keeper.value || (!gone.value && !failure.value))
@@ -203,7 +203,7 @@ const size = computed(() => {
           <SaveVersion :keeper="keeper" :fixed="fixed" @saved="now" />
           <FocusButton v-if="keeper" :text="() => editorBox" />
           <ProjectButton v-if="isDesign && !trashed && !focusing" :level="level" :acts="design" :projects="projects" :fixed="fixed" :change="changeArtifact" :making="linking" :keyless="!keeper || ['failing', 'apart'].includes(keeper.state.phase)" @links="showPanel('links')" />
-          <PinButton v-if="!trashed && !focusing" :level="level" :of="{ id: document.id, name: title }" :visit="visit" />
+          <PinButton v-if="!trashed && !focusing" :level="level" :of="{ id: document.id, name: title }" />
           <MoreMenu v-if="!trashed && !focusing" ref="more" :level="level" :document="document" :fixed="fixed" :making="making" :todo="() => editorBox?.todo() ?? null" @rename="renaming = true" @sections="addingSections = true" @task="acts.makeTask" @print="editorBox?.print()" @copy="copyLink" @archive="acts.toggleArchive" @trash="acts.trash" />
         </div>
       </div>

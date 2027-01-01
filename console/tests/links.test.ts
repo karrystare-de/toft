@@ -30,8 +30,7 @@ function answers(more: Answers = {}): Answers {
     [`${LEVEL}/documents/${OTHER}`]: document_({ id: OTHER, title: 'Orders', text: ORDERS }),
     [`${LEVEL}/artifacts/${ID}`]: DOCS.linked,
     [`${LEVEL}/artifacts/${OTHER}`]: linked([]),
-    [`POST ${LEVEL}/artifacts/${ID}/visit`]: {},
-    [`POST ${LEVEL}/artifacts/${OTHER}/visit`]: {},
+
     [`POST ${LEVEL}/documents/${ID}/follow`]: names({ id: OTHER, heading: 'Set up' }),
   }, more)
 }

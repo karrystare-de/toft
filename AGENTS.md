@@ -121,8 +121,8 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
   `types/`) imports with only `toft` installed (`tests/unit/core/test_light_main.py`, which CI
   runs with no extras installed at all).
 - The `toolkit` plugin alone imports one package more: `toft_kit`, the toolkit's own, behind the
-  `kit` command, when `show`, `bundle`, `verify`, `cache` or `doctor` needs it. What its extra
-  for a kit installs, only the kit's own script imports.
+  `kit` command, when `show`, `bundle`, `zip`, `zip_sizes`, `verify`, `cache` or `doctor` needs
+  it. What its extra for a kit installs, only the kit's own script imports.
 - Drivers (`oracledb psycopg paramiko exchangelib keyring deltalake duckdb`) are imported only
   in a plugin's `plugins/<name>/src/toft_<name>/types/<engine>/`, lazily. Main imports no
   driver but `keyring`, only in `src/toft/vault/types/<engine>/`; `deltalake` and `duckdb`
@@ -165,7 +165,9 @@ QoL as a finding.**
 ## Coding standards
 
 - Python 3.12 only (`>=3.12,<3.13`). `from __future__ import annotations` at the top.
-- `ruff` is the law: line length 100, rules `E F I B UP SIM`. Format with `ruff format`.
+- `ruff` is the law: line length 100, rules `E F I B UP SIM` and `TID251`. Format with `ruff format`.
+- The time is `toft.core.ages.now()`, never `datetime.now()` (`TID251` refuses it): then a test that
+  sets the clock (`toft.testing.clock_at`) has set it for all of toft in its process.
 - Type every public function. Prefer `dataclass`, `StrEnum`, `Protocol` and `Path` over
   dicts, bare strings and `str` paths.
 - Small functions with one job. Name things after what they mean in the domain

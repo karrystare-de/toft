@@ -17,7 +17,7 @@ from toft.dispatch import Handler, ModuleSpec, Outcome, Request, connector_schem
 from toft.dispatch.profiles import NAMED_SHOWN, NamesProfile, Naming, Unread
 from toft.runs.latest import LatestRuns
 from toft.session import Session
-from toft.testing import MemorySecrets, add_profile, inline_session
+from toft.testing import MemorySecrets, add_profile, clock_at, inline_session
 
 from .conftest import SECRET, failed, ok, run_rows, session
 
@@ -146,7 +146,9 @@ def test_the_artifact_of_an_archived_profile_is_made_active_by_nobody(s):
 
 
 def test_where_a_profile_is_makes_no_vault(s):
-    assert read(s, "vault.whereabouts", id="01JF3ZK8Q2N4V6W8Y0A2C4E6G8")["state"] == "gone"
+    id_ = "01JF3ZK8Q2N4V6W8Y0A2C4E6G8"
+    said = read(s, "vault.whereabouts", ids=[id_], names=["erp"])
+    assert (said["ids"][id_]["state"], said["names"]["erp"]["state"]) == ("gone", "gone")
     assert not list(toft_home().rglob("vault.sqlite"))
 
 
@@ -239,6 +241,57 @@ def test_the_last_test_is_told_and_that_the_profile_changed_since(s):
     assert overview(s)["erp"]["changed"] is True
     s.dispatch("vault.test", name="erp")
     assert overview(s)["erp"]["changed"] is False
+
+
+NINE = datetime(2026, 12, 1, 9, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("platform", ["echo", "bad"])  # a test that ends well, and one that fails
+@pytest.mark.parametrize("later", [0, 3600, -3600])  # as the clock has it
+def test_which_came_first_the_test_or_the_change_is_told_whatever_the_clock_says(
+    s, platform, later
+):
+    with clock_at(NINE) as clock:
+        add_profile(s, "erp", platform, secret=SECRET)
+        s.dispatch("vault.test", name="erp")
+        assert overview(s)["erp"]["changed"] is False
+        clock.move(seconds=later)
+        ok(s.dispatch("vault.edit", name="ERP", settings={"host": "db2"}))
+        assert overview(s)["erp"]["changed"] is True
+        clock.move(seconds=-later)
+        s.dispatch("vault.test", name="erp")
+        assert overview(s)["erp"]["changed"] is False
+
+
+@pytest.mark.parametrize("later", [0, 3600, -3600])
+def test_a_test_of_another_is_told_whatever_the_clock_says(s, later):
+    with clock_at(NINE) as clock:
+        add_profile(s, "erp", "echo", secret=SECRET)
+        s.dispatch("vault.test", name="erp")
+        ok(s.dispatch("vault.archive", name="erp"))
+        clock.move(seconds=later)
+        add_profile(s, "erp", "echo")
+        ok(s.dispatch("vault.edit", name="erp", settings={"host": "db2"}))
+        assert [one["last_test"] for one in read(s, "vault.overview")["profiles"]] == [None, None]
+        clock.move(seconds=-later)
+        s.dispatch("vault.test", name="erp")
+        one, _ = read(s, "vault.overview")["profiles"]  # the archived one is the second
+        assert one["last_test"] is not None and one["changed"] is False
+
+
+@pytest.mark.parametrize("later", [0, 1])
+def test_a_profile_that_an_import_put_in_its_place_has_no_test_yet(s, tmp_path, later):
+    """The import's run names no profile, and the run that added the old one says nothing of it."""
+    given = {"path": str(tmp_path / "v.bin"), "passphrase": "one two three four"}
+    with clock_at(NINE) as clock:
+        add_profile(s, "erp", "echo", secret=SECRET)
+        ok(s.dispatch("vault.export", **given))
+        clock.move(seconds=1)
+        s.dispatch("vault.test", name="erp")
+        clock.move(seconds=later)
+        ok(s.dispatch("vault.import", on_conflict="replace", **given))
+        new, _ = read(s, "vault.overview")["profiles"]  # the archived one is the second
+    assert new["archived_at"] is None and new["last_test"] is None
 
 
 def test_a_test_that_failed_is_the_last_one_with_its_code(s):

@@ -13,8 +13,8 @@ Ported from debox dc3289409f21: src/debox/toolkit/handlers.py, with its `fetch` 
 from __future__ import annotations
 
 import errno
-import sys
 from collections.abc import Iterable, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any, Literal, get_args
@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 from toft.contracts import Issue, Status
 from toft.core.classification import DEFAULT_LEVEL, Classification
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.locks import unlock, wait_for
 from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath, scope_path
 from toft.dispatch import Outcome, Request
@@ -35,16 +36,16 @@ from toft.dispatch.files import (
     fill_dir_template,
 )
 from toft_toolkit import inputs
+from toft_toolkit.cache import CACHE, PART, cache_busy, cache_held, locks
 from toft_toolkit.inputs import invalid
 from toft_toolkit.kits import MODULE, Kit
-from toft_toolkit.package import KIT_FIELD, SEE_KITS, CatalogHandler, toft_kit
+from toft_toolkit.package import KIT_FIELD, SEE_KITS, CatalogHandler, Size, System, say, toft_kit
 from toft_toolkit.placing import when_of
 
 if TYPE_CHECKING:
     from toft.core.scoped_paths import ScopedPath
 
 DIST = "dist"  # in the toolkit's own scope: its bundles
-CACHE = "cache"  # and what they were built from
 CacheTarget = Literal["all", "uv", "python", "wheels", "instantclient"]
 
 
@@ -56,12 +57,6 @@ def _inside(exc: OSError, folder: Path) -> str | None:
         return None
 
 
-def _say(message: str) -> None:
-    """One line on stderr of what is being done, which can take minutes: `toolkit: getting
-    wheels for linux`."""
-    print(f"toolkit: {message}", file=sys.stderr, flush=True)
-
-
 @dataclass(frozen=True, kw_only=True)
 class BundleParams(Params):
     names: tuple[str, ...] = field(
@@ -71,14 +66,14 @@ class BundleParams(Params):
     kind: Literal["tool", "utility"] | None = field(
         default=None, metadata={"help": "With --all, only the tools or the utilities."}
     )
-    mode: Literal["slim", "box", "package"] = field(
+    mode: Size = field(
         default="slim",
         metadata={
             "help": "slim: the kit alone. box: with uv, which downloads the rest there. "
             "package: with uv, Python and every package, for a machine with no network."
         },
     )
-    target: Literal["linux", "windows"] | None = field(
+    target: System | None = field(
         default=None,
         metadata={"help": "The system a box or a package is for (default: this one's)."},
     )
@@ -106,7 +101,48 @@ class BundleParams(Params):
     )
 
 
-class Bundle(CatalogHandler):
+def uncommitted(kit: str, what: str) -> Issue:
+    return Issue(
+        "UNCOMMITTED_CHANGES",
+        f"kit {kit} has changes git does not have, and the {what} has them",
+        f"Commit them and make it again, so that the {what} says which commit it is.",
+    )
+
+
+class Builder(CatalogHandler):
+    """Base of what builds a zip from the cache."""
+
+    def not_built(self, kit: Kit, exc: OSError, what: str = "the bundle") -> HandlerError:
+        """Why a file kept `what`, of `kit`, from being built: one of the cache, of the kit or of
+        itself, named from its folder on, and never as Windows or Linux says it."""
+        if exc.errno == errno.ENOSPC:
+            return disk_full(what)
+        cache = self._own_folder(CACHE).os_path_to_read()
+        inside = _inside(exc, cache)
+        if inside is not None:
+            where = f"{MODULE}:{CACHE}/{inside}"
+        else:
+            of_kit = _inside(exc, kit.script.parent)
+            folder = kit.shown.rpartition("/")[0]
+            where = f"a file of kit {kit.name}" if of_kit is None else f"{folder}/{of_kit}"
+        found = inputs.unreadable(exc, where)
+        if found is not None or inside is None:
+            return found or HandlerError(
+                ErrorCategory.EXTERNAL,
+                "BUNDLE_NOT_BUILT",
+                f"{where} could not be read or written ({type(exc).__name__})",
+                "Look at the kit's folder and at the disk that holds TOFT_HOME, then run it again.",
+            )
+        return HandlerError(
+            ErrorCategory.CONFLICT,
+            "CACHE_NOT_USABLE",
+            f"{where} is not what the cache keeps there ({type(exc).__name__})",
+            "Delete the cache, and the next bundle downloads what it needs again: toft toolkit "
+            "cache --clean all",
+        )
+
+
+class Bundle(Builder):
     """Build a zip of a kit for another machine, where it runs without toft.
 
     Each has its checksum in a .sha256 file next to it, for `toft toolkit verify`. A box and a
@@ -126,7 +162,9 @@ class Bundle(CatalogHandler):
         if p.dry_run:
             rows = [{"to_scope": scope, "to_dir": folder, "to_name": n} for n in names]
             return Outcome(report={"dry_run": True, "count": len(kits), "would_write": rows})
-        with own_temp(self.context, request, purpose="bundle") as temp:
+        slim = p.mode == "slim"
+        alone = nullcontext() if slim else cache_held(self.context, self._own_folder(CACHE))
+        with alone, own_temp(self.context, request, purpose="bundle") as temp:
             outcome = self._bundle(p, kits, scope, folder, temp.folder / DIST)
         warnings = (*outcome.warnings, *temp.left)
         return Outcome(outcome.status, outcome.report, warnings=warnings, errors=outcome.errors)
@@ -160,7 +198,7 @@ class Bundle(CatalogHandler):
             if not p.dry_run:
                 self._own_folder(DIST)
             return MODULE, DIST
-        folder = fill_dir_template(p.to_dir, **when_of(request))
+        folder = fill_dir_template(p.to_dir, **when_of(self.context, request))
         check_folder(folder, "to_dir")
         return p.to_scope, folder
 
@@ -203,7 +241,7 @@ class Bundle(CatalogHandler):
         errors: list[Issue] = []
         for kit in kits:
             if len(kits) > 1:
-                _say(kit.name)
+                say(kit.name)
             found, problem, said = self._build(p, kit, staged)
             if problem is None:
                 made.append(found)
@@ -228,15 +266,7 @@ class Bundle(CatalogHandler):
                 for name in [path.rpartition("/")[2]]
             ]  # fmt: skip
         report |= {"bundles": made, "failed": failed}
-        warnings = tuple(
-            Issue(
-                "UNCOMMITTED_CHANGES",
-                f"kit {b['kit']} has changes git does not have, and the bundle has them",
-                "Commit them and bundle it again, so that the bundle says which commit it is.",
-            )
-            for b in made
-            if b["dirty"]
-        )
+        warnings = tuple(uncommitted(b["kit"], "bundle") for b in made if b["dirty"])
         status = Status.SUCCESS if not errors else Status.PARTIAL if made else Status.FAILED
         return Outcome(status, report=report, warnings=warnings, errors=tuple(errors))
 
@@ -258,7 +288,7 @@ class Bundle(CatalogHandler):
                         with_client=p.with_client,
                         cwd=self._where(),
                         downloads=self._downloads(p),
-                        progress=_say,
+                        progress=say,
                     )
                 except KitError as exc:
                     said = exc.message
@@ -266,39 +296,10 @@ class Bundle(CatalogHandler):
         except HandlerError as exc:
             return {}, exc, said
         except OSError as exc:
-            return {}, self._not_built(kit, exc), ""
+            return {}, self.not_built(kit, exc), ""
         keep = ("kit", "mode", "target", "files", "bytes", "commit", "dirty", "run_command")
         zip_ = PurePath(found["path"]).name
         return {**{k: found[k] for k in keep}, "zip": zip_, "sha256": found["sha256"]}, None, ""
-
-    def _not_built(self, kit: Kit, exc: OSError) -> HandlerError:
-        """Why a file kept `kit`'s bundle from being built: of the cache, of the kit or of the
-        bundle itself, named from its folder on, and never as Windows or Linux says it."""
-        if exc.errno == errno.ENOSPC:
-            return disk_full("the bundle")
-        cache = self._own_folder(CACHE).os_path_to_read()
-        inside = _inside(exc, cache)
-        if inside is not None:
-            where = f"{MODULE}:{CACHE}/{inside}"
-        else:
-            of_kit = _inside(exc, kit.script.parent)
-            folder = kit.shown.rpartition("/")[0]
-            where = f"a file of kit {kit.name}" if of_kit is None else f"{folder}/{of_kit}"
-        found = inputs.unreadable(exc, where)
-        if found is not None or inside is None:
-            return found or HandlerError(
-                ErrorCategory.EXTERNAL,
-                "BUNDLE_NOT_BUILT",
-                f"{where} could not be read or written ({type(exc).__name__})",
-                "Look at the kit's folder and at the disk that holds TOFT_HOME, then run it again.",
-            )
-        return HandlerError(
-            ErrorCategory.CONFLICT,
-            "CACHE_NOT_USABLE",
-            f"{where} is not what the cache keeps there ({type(exc).__name__})",
-            "Delete the cache, and the next bundle downloads what it needs again: toft toolkit "
-            "cache --clean all",
-        )
 
     def _downloads(self, p: BundleParams) -> Any:
         """What a box and a package are built from, kept in the toolkit's cache."""
@@ -307,7 +308,8 @@ class Bundle(CatalogHandler):
         from toft_kit import downloads
 
         cache = self._own_folder(CACHE).os_path_to_write()
-        return downloads.CachedDownloads(cache, notice=_say)
+        part = (self._own_folder(CACHE) / PART).os_path_to_write()
+        return downloads.CachedDownloads(cache, notice=say, part=part)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -385,7 +387,7 @@ class Cache(CatalogHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: CacheParams = request.params
-        there = self._is_there(CACHE)
+        there = self._to_read(CACHE) is not None
         with toft_kit() as api:
             report: dict[str, Any] = {}
             if there:
@@ -405,15 +407,14 @@ class Cache(CatalogHandler):
             report |= {"dry_run": True, "would_remove_bytes": sum(part["bytes"] for part in parts)}
         return Outcome(report={**info, **report})
 
-    @staticmethod
-    def _clean(api: Any, what: str, root: Path) -> int:
+    def _clean(self, api: Any, what: str, root: Path) -> int:
+        gate = wait_for(locks(self.context).take_gate, wait_s=1)  # a look holds it a moment too
+        if gate is None:
+            raise cache_busy("a zip is being built from the cache, so nothing of it was deleted")
         try:
             return api.cache_clean(what, root)["bytes"]
         except OSError as exc:
-            raise HandlerError(
-                ErrorCategory.RESOURCE,
-                "CACHE_BUSY",
-                f"a file of the cache could not be deleted ({type(exc).__name__})",
-                "Something may have it open, such as a bundle being built: try again once it "
-                "is done.",
-            ) from None
+            why = f"a file of the cache could not be deleted ({type(exc).__name__})"
+            raise cache_busy(why) from None
+        finally:
+            unlock(gate)

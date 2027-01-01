@@ -8,7 +8,7 @@ import os
 import sqlite3
 import warnings
 from contextlib import closing
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -20,7 +20,7 @@ from toft.dispatch import Dispatcher, ModuleSpec
 from toft.runs import catalog as runs_catalog
 from toft.runs.catalog import RunCatalog
 from toft.session import Session, TenantCommands
-from toft.testing import act_before, ctrl_c_at, inline_session
+from toft.testing import act_before, clock_at, ctrl_c_at, inline_session
 
 from .conftest import catalog_bytes, err, ok, runs, show
 from .shop import SEEN, SHOP
@@ -87,6 +87,23 @@ def test_a_preset_that_was_saved_again_is_not_run_as_the_one_that_was_seen(s):
         assert (error.code, error.category) == ("PRESET_CHANGED", ErrorCategory.CONFLICT)
         assert "toft runs preset_show pens" in error.hint
     assert SEEN == []
+
+
+@pytest.mark.parametrize("how", ["again", "anew", "once the clock was put back"])
+def test_two_calls_saved_in_one_moment_are_told_apart(s, how):
+    with clock_at(datetime(2026, 12, 1, 9, tzinfo=UTC)) as clock:
+        made = ok(save(s, given={"name": "pens"}))
+        seen = ok(s.dispatch("runs.preset_show", name="pens"))["saved_at"]
+        if how == "anew":  # another preset has the name
+            ok(s.dispatch("artifacts.set_status", id=made["id"], status="archived"))
+        elif how != "again":
+            clock.move(seconds=1)
+            ok(save(s, given={"name": "blue"}, if_exists="overwrite"))
+            clock.move(seconds=-1)
+        ok(save(s, given={"name": "ink"}, if_exists="overwrite"))
+        SEEN.clear()
+        error = err(run(s, saved_at=seen, confirm=True))
+    assert error.code == "PRESET_CHANGED" and SEEN == []
 
 
 def test_an_override_replaces_the_saved_value_and_no_other(s):

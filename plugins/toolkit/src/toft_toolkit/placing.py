@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import PurePath
 from typing import TYPE_CHECKING, Any
 
@@ -90,11 +89,10 @@ class Target:
         return path_in_folder(folder, target_name(self.params, name, **self.when))
 
 
-def when_of(request: Request) -> dict[str, Any]:
+def when_of(context: HandlerContext, request: Request) -> dict[str, Any]:
     """The run id and the one time a call's names are filled in with: a job's plan's."""
-    if request.planned is not None:
-        return {"run_id": request.planned.run_id, "now": request.planned.at}
-    return {"run_id": request.run_id, "now": datetime.now().astimezone()}
+    named = request.run_id if request.planned is None else request.planned.run_id
+    return {"run_id": named, "now": context.called_at}
 
 
 @dataclass(frozen=True)

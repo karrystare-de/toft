@@ -67,6 +67,7 @@ A result shows as a table in a notebook and gives `to_arrow()`.
 | `show NAME` | S0 | The catalog row, whose it is (`owner`), whether it is the default one (`is_default`), then what storage reads from the runtime: its `runtime.toml` (its text in `definition`), the installed versions, each package `pinned` or `not pinned` by the workspace lock, and what no longer matches the checkout (`RUNTIME_STALE`); then its last 10 runs (`recent_runs`, from `runs.list --where runtime=NAME`). |
 | `doctor [NAME]` | S0 | Without a name: each runtime's first problem and the package store's size, each with the command that fixes it (see "Maintenance"). With a name: the worker's own doctor in that runtime (`storage.env_doctor`), under a use lock. |
 | `overview` | S0, hidden | Every runtime with whose it is, whether it is the default one and what `doctor` finds wrong with it, but for the sizes, which are slow to count: the console's list. `name` gives one alone. It records no run and makes no catalog. |
+| `whereabouts` | S0, hidden | Whether runtimes are there, by their names or the ids of their artifacts: what artifacts asks for a pin and for Recent. |
 | `test NAME PLUGIN` | S1 | Run a plugin's tests in the runtime (`storage.env_test`), under a use lock; the log goes to the tenant's temp folder. A plugin the checkout lacks is `FEATURE_UNKNOWN`, with the close names. |
 | `remove NAME [--dry-run]` | S2 | Trash the runtime: its scope, its store users, its test logs, its artifact and its row. Refuses `default` (`DEFAULT_RESET_ONLY`). |
 | `gc [--dry-run]` | S1 | Remove expired, unused and orphaned runtimes, finish a remove that stopped, and delete the store's wheels no runtime uses (see "Maintenance"). |
@@ -615,6 +616,7 @@ with storage's hint; see the storage README.
 | `doctor.py` | `runtimes doctor`: the findings, or one runtime's own doctor. |
 | `explain.py` | `runtimes explain`, on the dispatcher's explain mode (`toft.dispatch.explain`). |
 | `prepare.py` | The hidden `runtimes.ensure`, `runtimes.conflicts` and `runtimes.refusals` (`toft.dispatch.ahead`): what is done for a pipeline ahead of its run. |
+| `whereabouts.py` | The hidden `runtimes.whereabouts`. |
 | `locks.py` | A runtime's change gate and use locks (the files live in `toft.core.locks`). |
 | `processors.py` | The processor catalog: the plugins and kits a runtime can install, and checking the features a person names. |
 | `catalog.py` | `catalogs/runtimes.sqlite`: one row per runtime. |

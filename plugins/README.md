@@ -93,8 +93,8 @@ part with the drivers refused, and fails on a plugin laid out another way; CI ru
   view, in numbers alone. See "Numbers for the global view" in
   [dispatch](../src/toft/dispatch/README.md#numbers-for-the-global-view); one that has a catalog and
   nothing to tell says why in `tests/unit/test_overview.py`.
-- `plugins/toolkit` alone imports `toft_kit`, the toolkit's own package, for `bundle`, `verify`
-  and `cache`. `scripts/gen_kit_extras.py` writes its extras from the kits' `pyproject.toml`
+- `plugins/toolkit` alone imports `toft_kit`, the toolkit's own package, for `show`, `bundle`,
+  `zip`, `zip_sizes`, `verify`, `cache` and `doctor`. `scripts/gen_kit_extras.py` writes its extras from the kits' `pyproject.toml`
   files, the ones that clash into the root's `[tool.uv] conflicts`, and `toolkit/kits.json`, one
   index of the kits, which toft reads when it starts (and with it the extras of the other
   plugins: run it after you add one). CI runs it with `--check`.
@@ -473,7 +473,7 @@ def list_files(profile, secret, context, transport):
 - `toft.testing` has what plugins' tests share: `add_profile` and `MemorySecrets` (a vault with
   no keyring), `plan_of` (a call's plan), `ok` and `failed` (a result), `tenant_cli` (the plugin's
   commands on a tenant, as a person types them), `answer_prompts`, `clock_at` (one clock for all of
-  toft, where the test puts it: `plugins/day/tests/conftest.py`), `refused_imports` (a missing
+  toft, where the test puts it: `plugins/day/tests/conftest.py`; its text says what it does not reach), `refused_imports` (a missing
   driver), `RemoteBox` (a plugin with files to download), `FakeServer` (what a plugin's HTTP
   requests reach, with no network), `killed_mid_job` with `finish_left_jobs` (a job that
   outlives its kernel, for an operation whose job writes files), `start_kernel` (a real

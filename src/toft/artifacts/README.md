@@ -52,6 +52,7 @@ Every command takes `--json`, and the shell completes artifact names, tags and s
 | `stage` | Where the work is: `captured`, `researching`, `designed`, `building`, `validated`, `reusable`, `in_use` or `archived`, in any order (`set_stage`). Optional; it moves with the status (see Stages). |
 | `unsorted` | It waits in the Inbox, until it is sorted there (`inbox.sort`) or `sort` takes it out. |
 | `created_at`, `updated_at` | In UTC. `find` lists the newest change first. |
+| `mark` | Of its last change: when that was, and which change, as two can have one time (Windows' clock goes in steps of 16 ms). It says whether an artifact was changed since somebody looked, and nothing else. In `find --wide`. |
 
 Only its module **registers, updates, renames, removes or classifies** an artifact (a child
 call from that module; `update` gives it another kind, or says that what it stands for changed,
@@ -61,7 +62,7 @@ Everything else is open to anyone at the level. A module that finds its artifact
 then renames it passes that name as `expected`: when another call renamed the artifact
 meanwhile, the rename is `ARTIFACT_RENAMED` and changes nothing. `remove` deletes the links an
 artifact makes; links to it stay, broken, until `toft artifacts doctor --repair` drops them.
-A module that is asked to take back one it made holds `marks` of it (when it was last changed,
+A module that is asked to take back one it made holds `marks` of it (the `mark` of its last change,
 its links both ways, whether it is pinned) against what they were when it was made: anything
 else is something its owner did.
 
@@ -115,7 +116,7 @@ toft --tenant acme artifacts counts --level all --tags finance       # how many 
 tenant, and `--level personal` lists only those. `--sort COLUMN` sorts by any column an artifact
 has, and `--sort=-COLUMN` the last first; what has no value there goes last both ways, and a
 stage goes by its place in the list above. `--wide` adds the kind, the level, the classification,
-how many links it has and whether one of its own is broken. `counts` says how many artifacts each
+how many links it has and whether one of its own is broken, and with `--json` its `mark`. `counts` says how many artifacts each
 value of each filter would leave, given the other filters: what the console's Artifacts screen
 shows beside its list. `--no-trash` leaves out what is in the trash, as `graph` does.
 
@@ -280,7 +281,8 @@ Its module says where the thing is (`ModuleSpec.whereabouts`), and `artifacts.wh
 reads it for a page: `there`, in the `trash` (and until when), `gone`, or `away`, when the module
 has no trash to ask and archived it as its file went. The artifact of a profile that was archived
 in the vault is `gone` too: its secret was deleted, and nothing takes that back. One you archived
-yourself is `there`, and is made active as ever. One of personal's is asked about in personal.
+yourself is `there`, and is made active as ever. One of personal's is asked about in personal's own
+catalogs, which a tenant only reads, and its restore is a command of personal.
 
 **`[[Name]]` in a text** is a `mentions` link that the text's module writes, a document's today
 (`plugins/docs/README.md` says what may stand between the brackets). Two hidden operations are for
@@ -311,7 +313,7 @@ some links and takes others away, takes things out of the inbox or puts them bac
 other tags when it has those that its caller saw, all of it or none. Those links are the owner's
 (`written_by`), and `artifacts.undo` has nothing to do with them: the report holds what they replaced,
 and the module's own undo gives it back (`restore`, `unsort`, and `takes_back`, with which a thing that
-nobody changed since was last changed when it was before).
+nobody changed since has the time and the `mark` it had before).
 
 ## The graph
 
@@ -413,7 +415,9 @@ toft --tenant acme artifacts archive_many work/q3 work/q4
 - One that is so already (it has the tag, or is archived) is `unchanged`, which is no error.
 - **Named by hand**, all of them go through or none: the error says which one can't, by its place.
 - **Picked from a list**, you say how you saw them: `--seen '{"01K...": "2026-12-28T..."}'`, each id with
-  its `updated_at` from `toft --json artifacts find`. One that changed since, or is gone, is left as it is.
+  its `mark` from `toft --json artifacts find --wide`. One that changed since, or is gone, is left as it is.
+  An `updated_at` is taken in place of a `mark`, as toft asked for it before there were marks. It says
+  less: a second change in the same millisecond is not seen.
   The report says so (`left`, and `why` for each) with the warning `ARTIFACTS_LEFT`, and the rest goes
   through. The console does this with the rows you tick.
 - **One tag has one spelling.** `tag_many --tags Oracle` puts on `oracle` where the level has that, and
@@ -508,24 +512,72 @@ value that looks like a password is refused (`SECRET_IN_TEXT`), and so is what i
 a level keeps at most 60 screens (`TOO_MANY_SCREENS`), each at most 40 names. A backup has it, and a
 promote and a copy into another level leave it. An archived tenant keeps nothing new.
 
-## Views, pins and recent artifacts
+## Saved views
 
-`artifacts.views` keeps, per level, saved views (a `find` filter, the columns and the sort a
-list shows), pinned artifacts, and the 20 artifacts opened last. A view whose filter `find`
+`artifacts.views` keeps, per level, saved views: a `find` filter, the columns and the sort a
+list shows. A view whose filter `find`
 would refuse is refused, so a saved one always runs; saving a name again replaces it. Its columns
 may be those of a wide list too (`level`, `links`, `broken`), which the console shows. `pin NAME`
-pins a view (it goes before the others), `pin --id ID` an artifact. A pin goes with its artifact; one
-of Personal's that is gone reads `(gone)` in a tenant, and `unpin --id` takes it out by its id.
+pins a view: it goes before the others.
 
 ```sh
 toft --tenant acme artifacts views save weekly --filter type=scope --filter tags=finance \
   --columns name --columns stage --sort=-updated_at
 toft --tenant acme artifacts views pin weekly
-toft --tenant acme artifacts views pin --id work/q3
-toft --tenant acme artifacts views visit --id work/q3
 toft --tenant acme artifacts views                         # views, pins, recent
 toft --tenant acme artifacts views delete weekly           # a terminal asks first
 ```
+
+## Pinned, and Recent
+
+Two lists in each level, of artifacts and of pages of the console alike: at most 12 pins, in an order
+that you set, and Recent: what was open in the console for two seconds, the newest first. Of that the last 100 are kept,
+a page once for each day that it was open: what you had open on Monday is there, though you opened it again today. A
+tab that is left open counts again each time you come back to it and stay for two seconds, so also on the next day. A
+day is one of your own time, as your computer has it. The menu, Ctrl+K and `artifacts views` have each once, at its newest time.
+
+```sh
+toft --tenant acme artifacts views pin --id work/q3                       # an artifact
+toft --tenant acme artifacts views pin --page 'runs?status=failed'        # a page, by its address after the level
+toft --tenant acme artifacts views rename "Red runs" --page 'runs?status=failed'   # that of a filtered list
+toft --tenant acme artifacts views move --id work/q3 --place 1            # first, from now on
+toft --tenant acme artifacts views unpin --id work/q3
+toft --tenant acme artifacts views visit --page lakes/sales.orders        # as if it was open
+toft --tenant acme artifacts views forget                                 # empties Recent; the pins stay
+```
+
+- **A thing is one, whatever address it was opened at.** It is kept by its artifact's id, so a pin of it has the
+  name that it has now. A page that is of no artifact (a screen, a list with a filter, a run, a day) is kept by
+  its address, without the level.
+- **An address that is kept holds nothing that was typed.** A filter that is picked from a list is in it, with a value
+  that can be picked: a status of the list, a tag that the level has, a module that it has runs of. With any other value, as
+  one that was typed in the address bar, the page is kept without that filter, and its title without the words of it. A word to
+  look for, a filter over a table's rows, a tab and the day of a calendar are not in it: an address with one is
+  refused, and the refusal doesn't repeat it. Each screen's filters and what they take are in `addresses.py`, and
+  `picked.py` looks for what is in no fixed list. The page of a thing that isn't there
+  is not kept (`PAGE_NOT_FOUND`), as its address is what somebody typed.
+- **Only the pin of a filtered list takes a name,** of 60 characters at most. Without one it is called by its page and its filter.
+- **A thirteenth pin is refused** (`PINS_FULL`). One whose thing is in the trash takes no place meanwhile.
+- **What is in the trash is in neither list,** and is back in both with its restore, at its place. What is gone for
+  good is in Recent no more. A pin of it stays, with `gone`, until it is taken off. Each module says it of its own things, in
+  one call for all of them: a dropped table, and one whose lake is in the trash; a folder of a lake that toft did not write, by
+  its name; a removed runtime; a profile that was archived. A query, a pipeline and a preset have no trash: an archived one stays in
+  both. A notebook whose file is not there is marked too, until the notebook module finds it again.
+- **`forget` empties Recent.** In a terminal nothing takes that back, so it asks first. What is forgotten in
+  the console has an Undo for an hour, and the console asks nothing: it keeps the list in memory meanwhile, and no file has it.
+  What you opened since stays in front of what comes back.
+- **Each level has its own,** and a backup has them. A tenant may pin what it reads of Personal's, and its catalog then
+  has the id alone. What is pinned and was opened in Personal is told to no tenant: `artifacts.pages` and `artifacts.visits`
+  refuse it there (`PAGES_OF_PERSONAL`).
+
+`artifacts.pages` (hidden: for a page) gives both lists in one call, and is no run. `recent` has each once, without what is pinned;
+with `by_day` it has each once for each `day` it was open, what is pinned too. All of a day stand together there, also when
+the clock was put back: who shows them begins a day where `day` is another. `opened` is how many those are, whatever is asked for: the
+console's menu says it beside "All of them".
+`limit` is up to 100, and `text` finds by words of the name.
+Each pin says its `place`, its `title`, its `own_name` if it has one, and whether its thing is `gone`: none is opened for that. A row has an `id`
+when it is an artifact, and a `page` when it is not. `artifacts.visit` (hidden too) is what the console sends after two seconds. For its Undo of a `forget` it reads
+`artifacts.visits` before, and passes that to `artifacts.visit_again`, whose run keeps how many they were and no address.
 
 ## Scopes are artifacts
 
@@ -585,7 +637,10 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 | `ARTIFACTS_LEFT` | A warning: of the many that `tag_many`, `untag_many` or `archive_many` was given with `seen`, some changed meanwhile or are gone. They are as they were. |
 | `DESCRIPTION_CHANGED` | `describe` with `was`, and it says something else by now. |
 | `DRAFT_STALE` | `draft` of a text that was not made from the one there is. |
-| `VIEW_NOT_FOUND` | `views delete` or `unpin` of what is not there. |
+| `VIEW_NOT_FOUND` | `views delete`, `unpin`, `move` or `rename` of what is not there. |
+| `PINS_FULL` | `views pin` of a thirteenth artifact or page. |
+| `PAGE_NOT_FOUND` | `views pin` or `visit` of the page of something that is not there. |
+| `PAGES_OF_PERSONAL` | `artifacts.pages` or `artifacts.visits` of Personal from a tenant. |
 | `PERSONAL_READ_ONLY`, `TENANT_ARCHIVED` | A change to personal from a tenant, or in an archived tenant. |
 | `INVALID_PARAMS` | A type, stage, status, tag, column or filter it does not take; the hint has the closest. A name, tag or description with a character that shows nothing (a zero-width space). |
 | `GRAPH_CUT` | A warning: `graph` found more artifacts than `--limit` keeps. |
