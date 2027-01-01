@@ -25,8 +25,8 @@ from toft.core.tenant import toft_home
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.session import Session
 from toft.testing import (
+    StillClock,
     TenantCli,
-    TickingClock,
     clock_at,
     inline_commands,
     inline_session,
@@ -58,7 +58,7 @@ class Call(Handler):
 MAKER = ModuleSpec("maker", ModuleConfig, (Call,), artifact_types=("made",))
 
 
-class Clock(TickingClock):
+class Clock(StillClock):
     """toft's clock, where a test puts it, and the zone that the computer is in then."""
 
     def __init__(self) -> None:

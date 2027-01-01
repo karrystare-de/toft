@@ -198,7 +198,7 @@ class Bundle(Builder):
             if not p.dry_run:
                 self._own_folder(DIST)
             return MODULE, DIST
-        folder = fill_dir_template(p.to_dir, **when_of(request))
+        folder = fill_dir_template(p.to_dir, **when_of(self.context, request))
         check_folder(folder, "to_dir")
         return p.to_scope, folder
 

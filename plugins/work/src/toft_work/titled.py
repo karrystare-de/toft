@@ -87,16 +87,16 @@ class Titled[One: Held[Any]](titled.Titled[One, WorkCatalog]):
         self, ids: Sequence[str], run_id: str, takes_back: Mapping[str, list[str]] | None = None
     ) -> tuple[Issue, ...]:
         """Say that the run changed these, so each is the first of a list by its last change; or
-        that it took back the change of the times `takes_back`, so each is where it was, when
+        that it took back the change of the marks `takes_back`, so each is where it was, when
         nothing else changed it since. They are changed already: a failure is a warning."""
         if not ids:
             return ()
         told = self.context.dispatch(
             "artifacts.touch", check=False, ids=list(ids), takes_back=dict(takes_back or {})
         )
-        if takes_back is None and told.report.get("times"):
+        if takes_back is None and told.report.get("marks"):
             with self.to_write() as catalog, catalog.transaction():
-                catalog.keep_times(run_id, told.report["times"])
+                catalog.keep_marks(run_id, told.report["marks"])
         return tuple(
             Issue(e.code, f"it is changed, but lists show its old time: {e.message}", e.hint,
                   e.category)

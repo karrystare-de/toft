@@ -34,7 +34,7 @@ export const linesOf = (answer: Answer): One[] => answer.artifacts ?? answer.doc
 /** What is sent: each as its reader saw it, so that one that changed since is left. `to`: the tags or the kind. */
 export function bodyOf(what: What, those: readonly Row[], to: string): object {
   const ids = those.map(({ id }) => id)
-  const seen = Object.fromEntries(those.map(({ id, at }) => [id, at]))
+  const seen = Object.fromEntries(those.map(({ id, mark }) => [id, mark]))
   if (what === 'kind') return { docs: ids, seen, kind: to }
   return what === 'archive' ? { ids, seen } : { ids, seen, tags: tagsIn(to) }
 }

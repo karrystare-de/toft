@@ -66,7 +66,7 @@ def a_run(operation: str, *changed: str, status: str = "success", at: str | None
     return id_
 
 
-def test_each_kind_of_work_moves_it(s, billing):
+def test_each_kind_of_work_moves_it(s, clock, billing):
     assert moved(s, billing) == "Made"
     task = new(s, "Load erp", initiative=billing)
     assert moved(s, billing) == "“Load erp” was added"
@@ -82,6 +82,7 @@ def test_each_kind_of_work_moves_it(s, billing):
     assert moved(s, billing) == "Set to paused"
     run = a_run("dataset.write", scope := ok(s.dispatch("storage.create", scope="erp"))["id"])
     assert moved(s, billing) == "Set to paused"  # it is linked to nothing yet
+    clock.move(seconds=1)
     link(s, billing, "erp")
     assert moved(s, billing) == "erp belongs to it now"
     assert [one["run_id"] for one in initiative(s, billing)["moves"]].count(run) == 1
@@ -91,13 +92,15 @@ def test_each_kind_of_work_moves_it(s, billing):
     assert moved(s, billing) == "erp ran"
 
 
-def test_what_was_linked_together_is_one_move(s, billing):
+def test_what_was_linked_together_is_one_move(s, clock, billing):
     others = [new(s, title) for title in "abc"]
+    clock.move(seconds=1)
     link(s, billing, *others)
     assert moved(s, billing) == "“a” and 2 more belong to it now"
     ok(s.dispatch("work.set_status", status="done", tasks=others))
     assert moved(s, billing) == "“a” and 2 more are done"
     run = rows("SELECT max(id) FROM runs", module="runs")[0][0]
+    clock.move(seconds=1)
     link(s, billing, f"run:{run}")
     assert moved(s, billing) == "A run belongs to it now"
 
@@ -171,9 +174,10 @@ def test_a_subtask_of_personal_s_moves_a_tenant_s_initiative(s, personal, billin
     assert moved(s, billing) == "“Chapter 9” is done"
 
 
-def test_upkeep_moves_nothing(s, billing):
+def test_upkeep_moves_nothing(s, clock, billing):
     task = new(s, "Load erp", initiative=billing)
     ok(s.dispatch("storage.create", scope="erp"))
+    clock.move(seconds=1)
     link(s, billing, "erp")
     was = initiative(s, billing)["moved_at"]
     ok(s.dispatch("work.update", task=task, title="Load erp again"))
@@ -196,8 +200,9 @@ def test_upkeep_moves_nothing(s, billing):
     ["storage.doctor", "storage.sync_artifact", "storage.restore", "docs.rename", "dataset.gc",
      "artifacts.describe", "backup.restore", "runtimes.env_add"],
 )  # fmt: skip
-def test_upkeep_of_another_module_moves_nothing(s, billing, operation):
+def test_upkeep_of_another_module_moves_nothing(s, clock, billing, operation):
     scope = ok(s.dispatch("storage.create", scope="erp"))["id"]
+    clock.move(seconds=1)
     link(s, billing, scope)
     a_run(operation, scope)
     assert moved(s, billing) == "erp belongs to it now"
@@ -213,11 +218,14 @@ def test_a_change_that_was_undone_moved_nothing(s, billing):
     assert moved(s, billing) == "“Load erp” was added"
 
 
-def test_what_is_taken_out_takes_its_moves_along(s, billing):
+def test_what_is_taken_out_takes_its_moves_along(s, clock, billing):
     task = new(s, "Load erp", initiative=billing)
     unlink(s, billing, task)
     assert moved(s, billing) == "Made"
-    link(s, start(s, "Payroll"), task)  # what happened to it before comes along
+    clock.move(seconds=1)
+    payroll = start(s, "Payroll")
+    clock.move(seconds=1)
+    link(s, payroll, task)  # what happened to it before comes along
     assert [one["what"] for one in initiative(s, "Payroll")["moves"]] == [
         "“Load erp” belongs to it now", "Made", "“Load erp” was added",
     ]  # fmt: skip

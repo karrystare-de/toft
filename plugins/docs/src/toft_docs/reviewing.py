@@ -321,7 +321,8 @@ def refuse_not_reviewed(about: Mapping[str, Any]) -> None:
 def take_back_word(documents: Documents, done: KeptChange) -> Report:
     """Take back that it is still right, while nobody said so again."""
     with documents.to_write() as catalog, catalog.transaction():
-        if catalog.said_still_right().get(done.artifact_id) != done.became:
+        said = catalog.said_still_right().get(done.artifact_id)
+        if said != done.became or catalog.made_again(done):
             raise changed_since("it was said to be still right again since", "Undo that one first.")
         catalog.say_still_right(done.artifact_id, done.was)
         catalog.drop_kept_change(done.run_id)

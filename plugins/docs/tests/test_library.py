@@ -239,6 +239,7 @@ def test_an_older_level_gets_its_library_and_keeps_all_it_had(s):
     later_ones = ("starts", "places", *TEMPLATES_KEPT)
     assert [after.pop(name) for name in later_ones] == [[]] * len(later_ones)
     before["designs"] = [(*one, None) for one in before["designs"]]  # of the built-in template
+    before["design_changes"] = [(*one, 0) for one in before["design_changes"]]  # in no known order
     assert after == before
 
 

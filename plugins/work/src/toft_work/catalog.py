@@ -184,8 +184,8 @@ _ORDER = f"""ORDER BY t.closed_at IS NOT NULL, t.closed_at DESC, t.due IS NULL, 
 @dataclass
 class Journal:
     """What a change replaced: per task or initiative each column it set, with its value before
-    and after, and its `edit` before and after (`edits`); each title, before and after, and when
-    its artifact was last changed before and after that (`at`); those it made, each with what
+    and after, and its `edit` before and after (`edits`); each title, before and after, and the
+    marks of its artifact before and after that (`at`); those it made, each with what
     artifacts held on it then (`Titled.marks`); and the links it made and took away, with what
     left the inbox, as `artifacts.relink` reports them."""
 
@@ -204,8 +204,8 @@ class Journal:
 class Left:
     """What there is to do with artifacts for a change whose rows are not written, or are taken
     back (`toft_work.halfway`): the titles of what it was making, the artifacts that go, and per
-    task or initiative the title it may have now and the one it is to have, with when its artifact
-    was last changed before and after the title that is taken back (`at`); the links to take away
+    task or initiative the title it may have now and the one it is to have, with the marks of
+    its artifact before and after the title that is taken back (`at`); the links to take away
     and to make again, and what goes back into the inbox (`links`); and the type of all these, as
     one change is of tasks or of initiatives. `change`: the run another module named it by
     (`work.create_for`, `work.undo_for`)."""

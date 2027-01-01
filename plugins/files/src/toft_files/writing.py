@@ -15,7 +15,6 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, get_args
 
 from toft.contracts import Issue
-from toft.core import ages
 from toft.core.classification import DEFAULT_LEVEL
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import ScopedPath
@@ -82,7 +81,7 @@ class Write(Handler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: WriteParams = request.params
-        now = ages.now().astimezone()
+        now = self.context.called_at
         name = _file_name(p, run_id=request.run_id, now=now)
         folder = fill_dir_template(p.to_dir, run_id=request.run_id, now=now)
         check_folder(folder, "to_dir")

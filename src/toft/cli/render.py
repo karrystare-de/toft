@@ -163,6 +163,7 @@ def _reads_as_lines(value: Mapping[str, Any]) -> bool:
 FOR_PROGRAMS = {
     "bytes": "size",
     "inputs_detail": "inputs",
+    "mark": "updated",
     "at_least": "weighs",
     "download_bytes": "downloads",
     "parts": "downloads",

@@ -3,19 +3,22 @@ remove and set_classification (ticket 13, criteria 1 and 2)."""
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 
 import pytest
 
 from toft.artifacts.catalog import ArtifactCatalog
 from toft.core import catalog as core_catalog
-from toft.testing import act_before
+from toft.testing import act_before, clock_at
 
 from .conftest import as_, catalog_bytes, err, ok, reg
 
 ULID = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
+NOW = datetime(2031, 5, 6, 9, tzinfo=UTC)
 
 
 def test_an_artifact_has_every_field_the_design_names(s):
@@ -102,7 +105,7 @@ def test_a_module_says_that_what_its_artifact_stands_for_changed(s):
 
 
 def test_one_whose_making_stopped_gets_what_it_would_have_been_made_with(s):
-    """At once, and back again unless something changed it since."""
+    """At once, and back again unless something changed it since, in the same moment too."""
     a = reg(s, "a", "note", kind="note", tags=["old"], description="Before", stage="captured")
     seen = lambda: [  # noqa: E731
         ok(s.dispatch("artifacts.get", id=a))[name]
@@ -115,9 +118,10 @@ def test_one_whose_making_stopped_gets_what_it_would_have_been_made_with(s):
     assert seen() == ["idea", None, ["new", "x"], "Now", True] != before
     ok(as_(s, "maker", "artifacts.update", id=a, made_as=done["was"], last=done["at"]))
     assert seen() == before
-    done = ok(as_(s, "maker", "artifacts.update", id=a, made_as={"kind": "idea"}))
-    ok(s.dispatch("artifacts.tag", id=a, tags=["mine"]))
-    ok(as_(s, "maker", "artifacts.update", id=a, made_as=done["was"], last=done["at"]))
+    with clock_at(NOW):
+        done = ok(as_(s, "maker", "artifacts.update", id=a, made_as={"kind": "idea"}))
+        ok(s.dispatch("artifacts.tag", id=a, tags=["mine"]))
+        ok(as_(s, "maker", "artifacts.update", id=a, made_as=done["was"], last=done["at"]))
     assert seen()[:3] == ["idea", "captured", ["old", "mine"]]
 
 
@@ -125,7 +129,7 @@ def test_a_module_says_so_of_several_at_once_or_of_none(s):
     a, b, c = reg(s, "a", kind="note"), reg(s, "b"), reg(s, "c")
     names = lambda: [r["name"] for r in ok(s.dispatch("artifacts.find"))["artifacts"]]  # noqa: E731
     told = ok(as_(s, "maker", "artifacts.touch", ids=[a, b, a]))
-    assert told["touched"] == 2 and sorted(told["times"]) == sorted([a, b])
+    assert told["touched"] == 2 and sorted(told["marks"]) == sorted([a, b])
     assert sorted(names()[:2]) == ["a", "b"] and names()[2] == "c"
     assert ok(s.dispatch("artifacts.get", id=a))["kind"] == "note"
     ok(as_(s, "maker", "artifacts.touch", ids=[c]))
@@ -134,21 +138,45 @@ def test_a_module_says_so_of_several_at_once_or_of_none(s):
     assert names()[0] == "c"
 
 
-def test_a_change_that_is_taken_back_leaves_the_time_of_the_one_before(s):
+@pytest.fixture
+def still():
+    """Whatever the test does, it does in one moment: what tells two changes apart is no time."""
+    with clock_at(NOW):
+        yield
+
+
+def test_a_change_that_is_taken_back_leaves_the_time_of_the_one_before(s, still):
     """So what an earlier change made is as that left it, by `artifacts.marks` too: unless
     something else changed it since."""
     a = reg(s, "a")
     marks = lambda: ok(as_(s, "maker", "artifacts.marks", ids=[a]))["artifacts"]  # noqa: E731
     was = marks()
-    times = ok(as_(s, "maker", "artifacts.touch", ids=[a]))["times"]
-    renamed = ok(as_(s, "maker", "artifacts.rename", id=a, name="b"))["times"]
+    times = ok(as_(s, "maker", "artifacts.touch", ids=[a]))["marks"]
+    renamed = ok(as_(s, "maker", "artifacts.rename", id=a, name="b"))["marks"]
     assert times[a][1] == renamed[0] and marks() != was
     ok(as_(s, "maker", "artifacts.rename", id=a, name="a", takes_back=renamed))
     ok(as_(s, "maker", "artifacts.touch", ids=[a], takes_back=times))
     assert marks() == was
-    times = ok(as_(s, "maker", "artifacts.touch", ids=[a]))["times"]
+
+
+OVER_IT = {
+    "touch": {"ids": ["{a}"]},
+    "rename": {"id": "{a}", "name": "b"},
+    "set_kinds": {"kinds": {"{a}": {"was": {"kind": None, "stage": None},
+                                    "now": {"kind": None, "stage": None}}}},
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("what", OVER_IT)
+def test_a_change_since_keeps_its_time_when_the_one_before_it_is_taken_back(s, still, what):
+    """Also one of the same millisecond: what was made before both is not as it was."""
+    a = reg(s, "a")
+    marks = lambda: ok(as_(s, "maker", "artifacts.marks", ids=[a]))["artifacts"]  # noqa: E731
+    given = json.loads(json.dumps(OVER_IT[what]).replace("{a}", a))
+    was = marks()
+    times = ok(as_(s, "maker", f"artifacts.{what}", **given))["marks"]
     ok(s.dispatch("artifacts.tag", id=a, tags=["mine"]))
-    ok(as_(s, "maker", "artifacts.touch", ids=[a], takes_back=times))
+    ok(as_(s, "maker", f"artifacts.{what}", **given, takes_back=times))
     assert marks() != was
 
 
@@ -166,7 +194,7 @@ TOUCHED = {
 
 
 @pytest.mark.parametrize("by", TOUCHED)
-def test_a_module_can_tell_that_anyone_did_anything_to_its_artifact(s, by):
+def test_a_module_can_tell_that_anyone_did_anything_to_its_artifact(s, still, by):
     a, b = reg(s, "a", unsorted=True), reg(s, "b")
     link = ok(s.dispatch("artifacts.link", source=a, type="related_to", target=b))["link_id"]
     marks = lambda: ok(s.dispatch("artifacts.marks", ids=[a, "gone"]))["artifacts"]  # noqa: E731
