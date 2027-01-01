@@ -73,6 +73,9 @@ describe('the browser’s spell help', () => {
     expect(its).toMatch(/^\.\.\/src\/editor\/editor\.ts:\d+ /)
     expect(others).toEqual([])
   })
+  it('is asked for by the editor of documents, designs and the daily log alone', () => {
+    expect(Object.entries({ ...FILES, ...SCRIPTS }).flatMap(([file, source]) => (/\bspells:/.test(source) ? [file] : []))).toEqual(['../src/screens/documents/EditorBox.vue'])
+  })
   it('a place that says otherwise is found, in a template and in a script', () => {
     expect(saysMore(`<input spellcheck="false">
 <input spellcheck><textarea spellcheck="true" /><p contenteditable :spellcheck="isText">
