@@ -13,6 +13,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `module.py` | `ModuleSpec`: what every module and plugin exports as `MODULE`. |
 | `tally.py` | What a module tells the global view of a level: `Tallied`, `TallyHandler`, `Held`, `Daily`, `Span`, `Busy`. |
 | `dispatcher.py` | The `Dispatcher`, `RunStore`, `RunStart` and `NullRunStore`. |
+| `_registry.py` | `Registry` (private: the Dispatcher's): the modules registered with one Dispatcher and their operations, every rule that `register` refuses a spec by (the table of codes before "The Dispatcher"), and what an unknown name is told. It is given the Dispatcher's configs, its rules and its one lock. |
 | `scrubbing.py` | What of a result goes through the scrubber of its call's secrets, and the names that never do. |
 | `runlog.py` | `RunLog` and how a call's log is caught: what it writes to `sys.stderr`, redacted, its end kept. |
 | `programs.py` | The programs that calls in this process wait for (a project's tests): `HandlerContext.waits_for(stop, keeps=None)` around the start and the wait says how to end one, and `runs.cancel` from another session of the process does. With `keeps`, the reason why it can't be ended, a cancel is refused and says that: give it where a forced end would leave something half changed that the handler can't make good. A cancel holds for the whole call, so that its next program does not start. `cancel_all` ends them as the process is about to end. |
@@ -373,7 +374,8 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   offset), and so have its plan (`planner.planned_at`), its job's ticket and the reads it is planned by.
   A param that is the day of a call's date words (`day_words` names it) gets the day of that time before
   the first event, so history has it with the words, whatever refuses the call after that; when it can't
-  write that event, the call says so (`RUN_NOT_RECORDED`). A test patches `planner._local_now`.
+  write that event, the call says so (`RUN_NOT_RECORDED`). A test sets the time with
+  `toft.testing.clock_at`.
 - **A call's log.** While a recorded call runs, what it writes to `sys.stderr` still reaches
   the terminal and is copied to its log; its children's lines go to the same log. A session
   puts the tee on `sys.stderr` when it opens and takes it off when it closes (`runlog.hold`,

@@ -552,6 +552,10 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   `autocomplete="one-time-code" form="nowhere"`, and `tests/fields.test.ts` finds one that has not.
   It says why: with `autocomplete="off"`, or without the form (`App.vue`), Edge writes the text to
   its profile.
+- **The browser's spell help is off at the root** (`<html spellcheck="false">`, `index.html`), for all that is in the page,
+  a shadow tree too: a new field says nothing of it. Edge asks Microsoft while one types where it is on. An editor
+  that a document is written in turns it on for itself (`spells` of `Opening`), and no other: `tests/fields.test.ts`
+  names a file that does. A page in a frame has a root of its own.
 - **What a level alone may show is in the memory of the component that shows it**: a tenant's promote
   words are not given to `useKept`, which would hold them for Back in another level.
 - **Work that outlives its page is a store of its level** (`screens/promote/store.ts`): what is picked

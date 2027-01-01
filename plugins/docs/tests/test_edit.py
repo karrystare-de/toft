@@ -47,6 +47,10 @@ EDITORS = {
     "fails at once": "f.write_bytes(b'typed'); sys.exit(3)",
     "fails, nothing typed": "sys.exit(3)",
     "fails with utf-16": "f.write_bytes('typed'.encode('utf-16')); sys.exit(3)",
+    "fails halfway": "f.write_bytes(b''); sys.exit(3)",
+    "saves, then fails halfway": "f.write_bytes(b'typed'); wait_kept(); f.write_bytes(b'')\n"
+    "sys.exit(3)",
+    "empties": "f.write_bytes(b''); time.sleep(0.5)",
     "saves too much": "f.write_bytes(b'typed' * 9)",
     "removes it": "f.unlink()",
     "saves, then removes it": "f.write_bytes(b'typed'); wait_kept(); f.unlink()",
@@ -218,6 +222,51 @@ def test_leaving_a_text_that_can_not_be_kept_says_why_and_leaves_it_in_a_file(s,
     e = refused(s.dispatch("docs.edit", doc=id_), "FILE_NOT_UTF8")
     assert left_in(e.hint) == "typed".encode("utf-16")
     assert show(s, id_)["text"] == TEXT
+
+
+def test_a_file_that_the_editor_has_emptied_to_write_it_is_no_draft(
+    s, editor, terminal, monkeypatch
+):
+    """Most editors empty the file first. What they write then may be no text that can be kept."""
+
+    def caught_halfway(command, file, folder, meanwhile):
+        for written in (b"", "typed".encode("utf-16")):
+            (Path(folder) / file).write_bytes(written)
+            meanwhile()
+        return 0
+
+    monkeypatch.setattr("toft_docs.editing.run_editor", caught_halfway)
+    id_ = new(s)
+    editor("looks")
+    terminal("")  # end of input
+    e = refused(s.dispatch("docs.edit", doc=id_), "FILE_NOT_UTF8")
+    assert left_in(e.hint) == "typed".encode("utf-16")
+    assert show(s, id_)["text"] == TEXT
+
+
+def test_an_editor_that_ends_halfway_through_a_save_takes_nothing_that_was_saved_before(s, editor):
+    id_ = new(s)
+    editor("saves, then fails halfway")
+    e = refused(s.dispatch("docs.edit", doc=id_), "EDITOR_FAILED")
+    assert "left an empty file" in e.hint and "is the draft" in e.hint
+    assert show(s, id_)["text"] == "typed"
+
+
+def test_an_editor_that_ends_halfway_through_its_first_save_leaves_the_document_as_it_was(
+    s, editor
+):
+    id_ = new(s)
+    editor("fails halfway")
+    e = refused(s.dispatch("docs.edit", doc=id_), "EDITOR_FAILED")
+    assert "left an empty file" in e.hint and "draft" not in e.hint
+    assert show(s, id_)["text"] == TEXT
+
+
+def test_a_text_that_was_emptied_in_the_editor_is_a_version_when_it_ends(s, editor):
+    id_ = new(s)
+    editor("empties")
+    ok(s.dispatch("docs.edit", doc=id_))
+    assert (show(s, id_)["text"], show(s, id_)["versions"]) == ("", 2)
 
 
 def test_a_text_whose_file_can_not_be_moved_is_copied(s, editor, monkeypatch):

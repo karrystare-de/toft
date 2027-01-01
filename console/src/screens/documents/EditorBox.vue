@@ -159,7 +159,7 @@ onMounted(async () => {
   if (!comes && !isTextAwaited('find')) noText()
   try {
     editor = await openWhenLoaded(() => box.value && {
-      box: box.value, text: props.keeper.text(), name: `Text of ${props.title}`, readOnly: props.readOnly,
+      box: box.value, text: props.keeper.text(), name: `Text of ${props.title}`, readOnly: props.readOnly, spells: true,
       place: place.value ?? undefined, start: { kept: props.keeper.spot() ?? placeKept(props.keeper.level, props.keeper.id, props.kept), log: props.log }, moved, typed(made) { props.keeper.typed(mine, made); leftOut.value = editor?.leftOut() ?? null },
       untaken(is) { props.keeper.missed(is, mine) }, follow: (target) => emit('follow', target), naming: namingFor(props.keeper.level, props.keeper.id),
       peeks: { look: lookingFor(props.keeper.level, props.keeper.id), none: noLook, shows: (is) => { peeks.value = is } },

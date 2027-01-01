@@ -66,6 +66,7 @@ from toft.contracts import (
     RefusedCall,
     Ticket,
 )
+from toft.core import ages
 from toft.core.classification import Classification, check_classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
@@ -159,8 +160,9 @@ def _plugin_versions(*operations: str) -> dict[str, str]:
 
 
 def _local_now() -> datetime:
-    """Now, in main's local time zone, with its UTC offset (a test stands in for it)."""
-    return datetime.now().astimezone()
+    """Now, in main's local time zone, with its UTC offset, by toft's one clock (a test sets it
+    with `toft.testing.clock_at`)."""
+    return ages.now().astimezone()
 
 
 def local_now() -> datetime:

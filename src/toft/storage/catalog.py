@@ -9,11 +9,11 @@ import json
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal, Self
 
+from toft.core import ages
 from toft.core.catalog import Catalog, CatalogPaths
 from toft.core.classification import Classification
 from toft.core.paths import TRASH
@@ -34,7 +34,7 @@ SCOPE_COLUMNS = (
 
 def now() -> str:
     """The time a row records, to the second, in UTC."""
-    return datetime.now(UTC).isoformat(timespec="seconds")
+    return ages.now().isoformat(timespec="seconds")
 
 
 @dataclass(frozen=True)

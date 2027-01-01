@@ -19,6 +19,7 @@
 - [ ] `parcel.bring_back` within 30 days has the tenant back as it was, logins too, without the file. Its name taken meanwhile: it asks for another.
 - [ ] After 30 days it goes with its secrets, and not before; `parcel.doctor` says what is due. Killed at each step: the tenant is here, or detached, never neither.
 - [ ] personal can't be detached, and says why. The question names the tenant and how large it is, and wants its name typed.
+- [ ] `parcel.detached` says whether the parcel still lies where it was written, with its path.
 - [ ] The README, the help text and the design where this makes it false are updated, and this ticket's status (`Status: done`,
       criteria ticked).
 

@@ -443,6 +443,7 @@ def test_repair_spares_a_task_of_the_same_title_that_is_just_being_made(s, monke
 
     clock.at = datetime.now(UTC) - timedelta(minutes=2)
     with monkeypatch.context() as patch:
+        act_before(patch, Tasks, "register", lambda: clock.move(minutes=2))  # it took so long
         patch.setattr(Tasks, "marks", pressed)
         patch.setattr(Making, "take_back", lambda _: None)
         with pytest.raises(KeyboardInterrupt):

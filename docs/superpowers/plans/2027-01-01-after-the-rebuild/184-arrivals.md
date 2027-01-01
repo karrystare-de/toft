@@ -19,6 +19,7 @@
 - [ ] A name from outside is at most 40 characters, without control and direction characters, and is never formatted, in a terminal too.
 - [ ] Refused is deleted; unseen for 30 days it goes to the trash, and a password of toft's own goes from the keyring with it.
 - [ ] Nothing runs, no environment is made and nothing is opened by any of it.
+- [ ] A parcel that came as a file can be put into Arrivals, and is from someone else until the owner says at the look that it is theirs.
 - [ ] The README, the help text and the design where this makes it false are updated, and this ticket's status (`Status: done`,
       criteria ticked).
 

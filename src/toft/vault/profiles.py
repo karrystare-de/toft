@@ -7,9 +7,9 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
 from typing import Any
 
+from toft.core import ages
 from toft.core.ages import stamp
 from toft.core.classification import Classification, strictest
 from toft.core.descriptions import refuse_secret
@@ -37,7 +37,7 @@ _CREDENTIAL_PARTS = ("secret", "token")
 
 def timestamp() -> str:
     """Now, as run history writes when a run began, so a test is told from a later change."""
-    return stamp(datetime.now(UTC))
+    return stamp(ages.now())
 
 
 def _invalid(code: str, message: str, hint: str) -> HandlerError:
