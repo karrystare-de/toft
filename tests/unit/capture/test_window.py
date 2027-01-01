@@ -8,6 +8,8 @@ from datetime import datetime
 import pytest
 
 from toft.capture.thoughts import File, Kept, Line, Thought
+from toft.capture.window import Window
+from toft.testing import clock_at
 
 from .conftest import (
     ACME,
@@ -16,6 +18,7 @@ from .conftest import (
     PERSONAL,
     Desk,
     FakeToft,
+    Shown,
     refused,
 )
 
@@ -476,6 +479,18 @@ def test_a_text_that_was_left_says_from_when_and_can_be_emptied(toft):
     desk.wait(1100)
     assert (desk.toft.texts("acme"), desk.view.still_here) == ([], None)
     assert desk.screen.before == "Compare"
+
+
+def test_which_day_it_is_toft_s_clock_says_in_the_owner_s_own_time(toft):
+    typed_at = datetime(2031, 5, 5, 23, 50)
+    toft.drafts["acme"] = {"a": Thought(id="a", text="Compare", number=3, typed_at=typed_at)}
+    screen = Shown()
+    with clock_at(datetime(2031, 5, 6, 0, 5)):  # with no zone: the computer's own
+        screen.window = Window(
+            screen, lambda work, then, _: then(work()), toft, ACME, toft.levels()
+        )
+        screen.window.begin()
+    assert screen.view.still_here == "Still here from yesterday 23:50: it was not captured."
 
 
 def test_what_is_typed_before_toft_is_ready_stays_and_the_other_waits_below(toft):

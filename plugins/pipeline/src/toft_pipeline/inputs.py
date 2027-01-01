@@ -5,7 +5,9 @@ pipelines (`pipeline.list` and `pipeline.overview`). It looks, and starts nothin
 when the version there now is another one. No clock can hide that, nor a table that was put back or
 made anew. The versions that the run wrote itself are not newer than it. A run of an older toft
 kept no version: then an input that was committed after that run began is newer, and of any other
-nobody can tell, as a clock may have been wrong, or an older table of the name put back.
+nobody can tell, as a clock may have been wrong, or an older table of the name put back. Which
+tables a saved query over the lakes reads, its run kept too (`report.query_read`), and each of them
+is an input like any other.
 
 **What can't be known is said, and never taken for "nothing is newer".** toft knows no version of a
 database, an address, a file or a lookup, nor of a table whose log can't be read. A pipeline that
@@ -154,10 +156,34 @@ class _Ran:
 
     def __init__(self, line: PipelineLine, steps: Sequence[Step], run: RunRow | None) -> None:
         self.line, self.run = line, run
-        self.reads = [] if run is None else [(s.id, one) for s in steps for one in sources(s)]
+        self.reads = [(s.id, one) for s in steps for one in self._sources(s)]
         written = [name for step in steps if (name := touched(step).writes) is not None]
         self.writes = {_key(name): name for name in written}
         self.inputs = Inputs(state=InputState.NO_GOOD_RUN)
+
+    def _sources(self, step: Step) -> list[Source]:
+        """What a step reads, as its own run tells it of a query over the lakes: each table that
+        the query read; or the query itself, when the run does not tell, or was of a revision whose
+        query may have been another."""
+        if self.run is None:
+            return []
+        found = []
+        for source in sources(step):
+            read = None
+            if source.kind is SourceKind.QUERY and self.run.rev == self.line.rev:
+                read = self._query_read(step.id)
+            found += [source] if read is None else read
+        return found
+
+    def _query_read(self, step: str | None) -> list[Source] | None:
+        line = next((one for one in self.run.steps if one.get("id") == step), {})
+        kept = line.get("query_read")
+        if not isinstance(kept, list) or not all(map(_is_read, kept)):
+            return None
+        return [
+            Source(SourceKind.TABLE, one["table"], one["version"] if one.get("names") else None)
+            for one in kept
+        ]
 
     @property
     def goes_first(self) -> bool:
@@ -200,7 +226,7 @@ class _Ran:
         now = versions.at(source.name, source.version)
         if now is None or now["problem"] is not None:
             return replace(source, version=None)
-        reads = self._read(step, source.name)
+        reads = self._read(step, source)
         if reads is None:
             return _not_told(source)
         for read in reads:
@@ -212,7 +238,7 @@ class _Ran:
         told = _committed(source, now, self.run)  # another revision's run, which did not read it
         return told if isinstance(told, NewerTable) else None
 
-    def _read(self, step: str | None, table: str) -> list[Mapping[str, Any] | None] | None:
+    def _read(self, step: str | None, source: Source) -> list[Mapping[str, Any] | None] | None:
         """What the run kept of its reads of the table: the step's own when it ran these steps, and
         all of them when it ran another revision's. A None in it: the run kept no version, as an
         older toft didn't. None for it all: the step read nothing, as the run was given the value
@@ -221,14 +247,14 @@ class _Ran:
         if self.run.rev != self.line.rev:
             if not any("read" in line for line in lines):
                 return [None]
-            kept = [line["read"] for line in lines if _is_read(line.get("read"))]
-            return [one for one in kept if _key(one["table"]) == _key(table)]
+            kept = [one for line in lines for one in _reads_of(line)]
+            return [one for one in kept if _key(one["table"]) == _key(source.name)]
         line = next((one for one in lines if one.get("id") == step), None)
         if line is None or type(line.get("rows")) is not int:
             return None
         if "read" not in line:
             return [None]
-        return [line["read"]] if _is_read(line["read"]) else None
+        return [one for one in _reads_of(line) if _is_of(source, one)] or None
 
 
 def _newer_than(
@@ -350,6 +376,21 @@ def _told_after(ran: Sequence[_Ran], found: dict[str, Inputs]) -> None:
                 went_on = True
 
 
+def _reads_of(line: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """What a step's line keeps of the tables it read: one, or those of its query."""
+    of_query = line.get("query_read")
+    kept = [line.get("read"), *(of_query if isinstance(of_query, list) else ())]
+    return [one for one in kept if _is_read(one)]
+
+
+def _is_of(source: Source, read: Mapping[str, Any]) -> bool:
+    """Whether a step read this of `source`. A query may read a table as it is now and an older
+    version of it that it names, and each is an input of its own."""
+    if "names" in read and source.version != (read["version"] if read["names"] else None):
+        return False
+    return _key(read["table"]) == _key(source.name)
+
+
 def _is_read(kept: Any) -> bool:
     """Whether it is what a run keeps of a table it read; the catalog may hold anything."""
     return (
@@ -375,6 +416,7 @@ _KINDS = {
     SourceKind.DATABASE: "database {}",
     SourceKind.ADDRESS: "address {}",
     SourceKind.FILES: "files in {}",
+    SourceKind.QUERY: "the tables that query {} reads",
     SourceKind.LOOKUP: "lookup {}",
     SourceKind.CONTRACT: "the contract of {}, which can't be tested",
     SourceKind.OTHER: "step {}",

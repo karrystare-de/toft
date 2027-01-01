@@ -4,7 +4,7 @@
 // Only what is known is said: of a WITH, a sub-select or a table that nobody knows there are no columns.
 // It reads the text no better than that needs. What may run is the server's to say.
 import { folded } from '../marks'
-import { BIND } from './sql'
+import { bindOf } from './sql'
 import { bindIn, isReserved, isStrict, nameIn, readAs, wordsFor } from './sqlwords'
 import type { Statement } from './statements'
 import type { Token } from './tokens'
@@ -362,18 +362,20 @@ const VALUE = 'value'
 /** A result calls a column that has no name by what it computes: `COUNT(*)`. */
 const IS_NAME = /^[\p{L}_][\p{L}\p{M}\p{N}_$#]*(?: [\p{L}\p{M}\p{N}_$#]+)*$/u
 
-/** The `:day` or `%(day)s` of the text, but for the one that `but` is in. */
+/** The `:day`, `%(day)s` or `$day` of the text, but for the one that `but` is in. */
 function bindsOf({ sql, engine, tokens }: Text, but: number): string[] {
   const found = new Set<string>()
+  const bind = bindOf(engine)
   for (const { kind, from } of tokens) {
-    if (kind !== 'other' || (sql[from] !== ':' && sql[from] !== '%')) continue
-    BIND.lastIndex = from
-    const [text] = BIND.exec(sql) ?? []
-    if (text && (but <= from || but > from + text.length) && text.startsWith('%') === (engine === 'postgres')) found.add(text.replace(/^:|^%\(|\)s$/g, ''))
+    if (kind !== 'other') continue
+    bind.lastIndex = from
+    const [text] = bind.exec(sql) ?? []
+    if (text && (but <= from || but > from + text.length) && text.startsWith('%') === (engine === 'postgres')) found.add(text.replace(/^[:$]|^%\(|\)s$/g, ''))
   }
   return [...found]
 }
-const hasBinds = (engine: string): boolean => engine === 'oracle' || engine === 'postgres' || engine === 'sqlite'
+/** What a bind of an engine begins with. */
+const SIGNS: Record<string, string> = { oracle: ':', sqlite: ':', postgres: '%', duckdb: '$' }
 
 /** The names that the text has, but for the word at `but`, the engine's own words and an alias of one letter. */
 function ownNames({ sql, engine, tokens }: Text, but: number, own: ReadonlySet<string>): Offer[] {
@@ -410,7 +412,7 @@ function soughtIn(offer: Offer): Sought {
   const had = sought.get(offer)
   if (had) return had
   const { name, kind, by, its } = offer
-  const all = folded(by ?? (kind === VALUE ? name.replace(/^:|^%\(/, '') : name)).replace(/^["`[]/, '')
+  const all = folded(by ?? (kind === VALUE ? name.replace(/^[:$]|^%\(/, '') : name)).replace(/^["`[]/, '')
   const found = { all, its: its ? all.length - folded(its).length : 0 }
   sought.set(offer, found)
   return found
@@ -441,7 +443,7 @@ function wordsOf(engine: string) {
 }
 
 /** What may stand at `at`; null when that is nothing. `asked`: its reader asked for it. Else it is for a word
- * of two letters or more that is being typed at its end, or for what is behind a dot or a `:`, and not for a
+ * of two letters or more that is being typed at its end, or for what is behind a dot, a `:` or a `$`, and not for a
  * word that is there already. */
 export function namesAt(text: Text, at: number, known: Known, asked: boolean): Offered | null {
   const { sql, engine, tokens, statements } = text
@@ -462,11 +464,10 @@ export function namesAt(text: Text, at: number, known: Known, asked: boolean): O
   const answer = (offers: Offer[], end = to, says?: string): Offered | null =>
     narrowed({ from, to: end, typed, offers, ...(says && { says }) }, engine, asked, { before: behind.at(-1), isWord: wordsOf(engine).own.has(typed.toLowerCase()) })
 
-  const binds = () => (hasBinds(engine) ? [...new Set([...bindsOf(text, from), ...known.binds.filter((name) => name !== sql.slice(from, to))])] : [])
-  if (isBehind(':')) {
-    if (engine === 'postgres' || isBehind(':', last - 1, from - 1)) return null
-    return answer(binds().map((name) => ({ name: `:${name}`, text: name, kind: VALUE })))
-  }
+  const sign = SIGNS[engine]
+  const binds = () => (sign ? [...new Set([...bindsOf(text, from), ...known.binds.filter((name) => name !== sql.slice(from, to))])] : [])
+  if (isBehind(':') && (sign !== ':' || isBehind(':', last - 1, from - 1))) return null
+  if (sign && sign !== '%' && isBehind(sign)) return answer(binds().map((name) => ({ name: bindIn(engine, name), text: name, kind: VALUE })))
   if (engine === 'postgres' && isBehind('(') && isBehind('%', last - 1, from - 1)) {
     return answer(binds().map((name) => ({ name: bindIn(engine, name), text: `${name})s`, kind: VALUE })), to + (/^\)s?/.exec(sql.slice(to))?.[0].length ?? 0))
   }

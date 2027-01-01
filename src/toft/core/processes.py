@@ -267,7 +267,7 @@ def _macos_started(pid: int) -> str | None:
         raise StartUnknown(f"process {pid}: sysctl does not tell of it")
     if rows[0].state == _ZOMBIE:
         return None
-    return " ".join(time.asctime(time.gmtime(rows[0].started)).split())
+    return " ".join(time.asctime(time.gmtime(rows[0].started)).split())  # noqa: TID251  # of then
 
 
 # -- Windows ----------------------------------------------------------------------------------

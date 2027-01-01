@@ -30,6 +30,7 @@ describe('what is typed comes out as it was typed', () => {
     ['duckdb', "select o.order_id, c.name\nfrom sales.orders o\njoin sales.customers c on c.customer_id = o.customer_id\nwhere o.amount > 100 and c.region = 'north'\norder by o.ordered_at desc\nlimit 10;"],
     ['duckdb', 'select id\nfrom orders\nwhere or\nnot in\nand as\n\nselect cust\nfrom sales.\norders o\nwhere o.\namount > 1'],
     ['duckdb', 'with recent as (select * from sales.orders where ordered_at >= now() - interval 7 day)\nselect region, sum(amount) as total from recent group by all order by total'],
+    ['duckdb', 'select region, {id: order_id} as one, list[1:2]\nfrom sales.orders\nwhere region = $region and ordered_at >= cast($since as date)'],
     ['oracle', "SELECT NVL(shop_name, 'none') nam, TO_CHAR(day, 'YYYY-MM')\nFROM shops s\nWHERE s.day >= :since AND ROWNUM <= 10\nORDER BY nam"],
     ['oracle', 'select a, b from t\nwhere a = :a\nand b = :b\n/'],
     ['postgres', 'select "Order Date", count(*)\nfrom public.orders\nwhere day >= %(since)s and total::numeric > 5\ngroup by 1 -- by day, or\nfetch first 5 rows only'],

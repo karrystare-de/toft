@@ -23,10 +23,10 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from os.path import commonprefix
 
 from toft.contracts import Issue
+from toft.core import ages
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.named import NamedArtifact, ranges
@@ -169,7 +169,7 @@ def _put(catalog: QueryCatalog, row: DraftRow, typed: Typed | None, sent: Writin
     if typed == row.typed and sent.writer is None:
         return
     if typed != row.typed:
-        at = None if typed is None else stamp(datetime.now(UTC))
+        at = None if typed is None else stamp(ages.now())
         row = dataclasses.replace(row, edit=row.edit + 1, typed=typed, typed_at=at)
     if typed is not None or sent.writer is not None:
         row = dataclasses.replace(row, writer=sent.writer, number=sent.number)

@@ -129,6 +129,8 @@ def test_the_binds_of_a_statement_are_told_once_it_is_known_to_read(page):
     at = f"{SCRATCH}/binds"
     sql = "SELECT id FROM orders WHERE region = :region"
     assert page.post(at, {"profile": "erp", "sql": sql}).json()["binds"] == ["region"]
+    lakes = {"profile": None, "sql": "SELECT id FROM sales.orders WHERE region = $region"}
+    assert page.post(at, lakes).json()["binds"] == ["region"]
     refused = page.post(at, {"profile": "erp-prod", "sql": "DELETE FROM orders WHERE id = :id"})
     assert (refused.status, refused.error["code"]) == (400, "READ_ONLY_SQL")
     assert page.post(at, {"profile": "gone", "sql": sql}).error["code"] == "PROFILE_NOT_FOUND"
@@ -167,6 +169,25 @@ def test_the_lakes_of_the_level_are_read_with_no_profile_and_no_question(page):
     assert runs("dataset.fetch_many") == [None]
 
 
+def test_a_value_for_the_lakes_is_bound_and_no_run_keeps_it(page):
+    with session("acme") as s:
+        s.dispatch("storage.create", scope="sales", kind="lake").raise_for_error()
+        rows = pa.table({"id": [1, 2], "region": ["EU", "US"]})
+        s.dispatch("dataset.write", rows, table="sales.orders").raise_for_error()
+    sql = "SELECT id FROM sales.orders WHERE region = $region"
+    marker = "' OR 1 = 1 --"  # put into the text, it would find both
+    for value, found in ((marker, []), ("US", [["2"]])):
+        binds = [{"name": "region", "kind": "text", "value": value}]
+        now = when(page, run(page, sql, None, binds=binds)["started"], "ended")
+        assert now["batch"]["rows"] == found
+        with session("acme") as s:
+            shown = s.read("runs.show", run_id=now["run_id"]).report
+        assert shown["params"]["sql"] == sql and "1 = 1" not in str(shown)
+    wrong = [{"name": "region", "kind": "number", "value": "x"}]
+    told = run(page, sql, None, binds=wrong)
+    assert ([one["field"] for one in told["problems"]], told["started"]) == (["region"], None)
+
+
 def test_the_rows_say_which_version_of_each_lake_table_they_are_of(page):
     """From the first batch on, and a table's rows and a database's say none."""
     with session("acme") as s:
@@ -201,7 +222,7 @@ def test_what_names_no_profile_of_a_database_here_runs_nothing(page, name):
     [
         {"size": 7}, {"once": ""}, {"once": 3}, {"sql": ""}, {"sql": 7}, {"profile": 7},
         {"yes": 7}, {"yes": "x" * 101}, {"binds": {"a": 1}}, {"confirmed": [ASKS]},
-        {"profile": None, "binds": [{"name": "a", "kind": "text", "value": "b"}]},
+        {"profile": None, "binds": {"a": 1}},
     ],
 )  # fmt: skip
 def test_a_request_no_page_sends_is_refused(page, given):

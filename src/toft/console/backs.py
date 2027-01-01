@@ -24,13 +24,13 @@ import unicodedata
 from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
 from itertools import batched
 from typing import Any
 
 from toft.console.changing import FLAGS, is_change
 from toft.console.levels import Reads
 from toft.contracts import ExecutionResult, Status
+from toft.core import ages
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.mentions import mentions_in
@@ -674,7 +674,7 @@ class Backs:
             return None
         in_trash = operation not in BACKS and report.get("trash_id")  # a restore's has one too
         back = bool(report.get("undo") or in_trash) or self.can(run_id)
-        at = stamp(datetime.now(UTC))
+        at = stamp(ages.now())
         return {
             "run_id": run_id, "level": level, "operation": operation, "at": at, "undoable": back,
         }  # fmt: skip

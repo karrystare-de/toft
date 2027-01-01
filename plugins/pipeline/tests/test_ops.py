@@ -84,6 +84,8 @@ def test_the_arg_that_holds_sql_is_one_the_op_has():
     error = refused(replace(KEEP, name="fake_other", sql="exrp"))
     assert error.code == "INVALID_OP" and "`exrp`" in error.message
     assert "Did you mean `expr`?" in error.hint
+    error = refused(replace(KEEP, name="fake_other", runtime_arg="exrp"))
+    assert error.code == "INVALID_OP" and "which its `runtime_arg` names" in error.message
 
 
 def never(*_given):

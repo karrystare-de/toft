@@ -327,17 +327,21 @@ def test_text_windows_would_read_a_part_of_is_refused_unrepeated(where, tmp_path
 
 @windows
 def test_only_its_pipes_are_inherited(tmp_path):
-    """A handle main made inheritable for another process is not this one's too."""
+    """A handle main made inheritable for another process is not this one's too. That has files of
+    its own open, one of which may have the same number: so it says which file it finds there."""
     with (tmp_path / "other").open("wb") as other:
         handle = msvcrt.get_osfhandle(other.fileno())
         os.set_handle_inheritable(handle, True)
         code = (
-            "import ctypes, sys; "
-            "print(ctypes.WinDLL('kernel32').GetFileType(ctypes.c_void_p(int(sys.argv[1]))))"
+            "import msvcrt, os, sys\n"
+            "try:\n"
+            "    print(os.fstat(msvcrt.open_osfhandle(int(sys.argv[1]), os.O_RDONLY)).st_ino)\n"
+            "except OSError:\n"
+            "    print('none')\n"
         )
         proc = _start(code, tmp_path, str(handle))
         out, _ = proc.communicate(timeout=WAIT_S)
-    assert int(out) != 1  # FILE_TYPE_DISK: the file main has open
+        assert out.decode().strip() not in ("", str(os.fstat(other.fileno()).st_ino))
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows job objects kill on close")

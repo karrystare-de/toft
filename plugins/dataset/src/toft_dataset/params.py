@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from toft.core.classification import Classification
+from toft.core.days import BIND_WORDS_HELP, TODAY_HELP, refuse_today
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.rules import BOUND_KEYS
@@ -16,6 +18,10 @@ from toft.dispatch.fetch import LAKE_TABLE, WriteMode
 from toft.dispatch.files import CsvOptions, ParquetOptions
 
 _TABLE = "A lake table: alias.table (e.g. sales.orders)"
+BINDS_HELP = (
+    "The values of sql by name, e.g. region=EU for $region: text, numbers, true/false or null. "
+    f"DuckDB is given them beside the text, never in it. {BIND_WORDS_HELP}"
+)
 # how check and contract take their rules, the same fields in both
 _RULES = {
     "help": 'The rules, as a JSON list (e.g. \'[{"type": "not_null", "column": "id"}]\'). '
@@ -94,8 +100,9 @@ class ContractsParams(Params):
 @dataclass(frozen=True, kw_only=True)
 class RowsParams(Params):
     """What the fetch verbs read: one lake table, at its latest version or at `@N`, or one
-    SELECT over every active lake's tables. Exactly one of the two, refused otherwise as the
-    params parse: in main, and while a job is planned, before any runtime starts."""
+    SELECT over every active lake's tables, and its binds. Exactly one of the two, refused
+    otherwise as the params parse: in main, and while a job is planned, before any runtime
+    starts."""
 
     table: str | None = field(
         default=None,
@@ -115,14 +122,29 @@ class RowsParams(Params):
             'quotes, as in sales."orders@3". It reads no file, extension or '
             "database, and timestamps come back in UTC. The result is as strict as the "
             "strictest active lake. Not with table. Run history keeps it, with any token, "
-            "password or connection string in it hidden.",
+            "password or connection string in it hidden. Its values go in binds, as $name.",
             "piped": True,
         },
     )
+    binds: Mapping[str, Any] = field(
+        default_factory=dict, metadata={"help": BINDS_HELP, "day_words": "today"}
+    )
+    today: str | None = field(default=None, metadata={"help": TODAY_HELP})
 
     def __post_init__(self) -> None:
+        refuse_today(self.today)
         if (self.table is None) == (self.sql is None):
             raise table_or_sql(self)
+        if self.table is not None and self.binds:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "`binds` are the values of a query, and a table takes none",
+                "Leave binds out, or ask for the rows with sql=: "
+                "sql='SELECT * FROM sales.orders WHERE region = $region', "
+                "binds={'region': 'EU'}.",
+                param="binds",
+            )
         if self.sql is not None and not self.sql.strip():
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,

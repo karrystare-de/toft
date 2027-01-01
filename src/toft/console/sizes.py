@@ -11,11 +11,11 @@ import threading
 from collections.abc import Mapping
 from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
 from typing import Any
 
 from toft.console.levels import LevelSession, OpenSession, Worker, bug, problem_shown
 from toft.contracts import Issue
+from toft.core import ages
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
 
@@ -167,7 +167,7 @@ def _counted(session: LevelSession, name: str) -> Size:
 
 
 def _now() -> str:
-    return stamp(datetime.now(UTC))
+    return stamp(ages.now())
 
 
 def shown(size: Size | None) -> dict[str, Any]:

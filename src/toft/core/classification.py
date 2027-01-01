@@ -8,7 +8,9 @@ the data's level, which is then recorded as the call's override."""
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from enum import StrEnum
+from typing import Any, NamedTuple
 
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -31,6 +33,28 @@ def strictest(*levels: Classification | str | None) -> Classification:
     """The strictest of `levels`, None skipped; `internal` when none is left."""
     given = [Classification(level) for level in levels if level is not None]
     return max(given, key=LEVELS.index) if given else DEFAULT_LEVEL
+
+
+class StrictestLake(NamedTuple):
+    """The level of what a query over the lakes gives, and the lake that sets it (None: no lake)."""
+
+    level: Classification
+    alias: str | None
+
+
+def lakes_seen(lakes: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """Those of `storage.list(kind="lake")`'s rows that a query over the lakes can see: every one
+    but the archived ones."""
+    return [lake for lake in lakes if lake.get("status") != "archived"]
+
+
+def strictest_lake(levels: Mapping[str, Classification | str | None]) -> StrictestLake:
+    """The level of what a query over the lakes gives: the strictest of the lakes it can see
+    (`levels`, by alias), whether it reads them or not, and `internal` when there is none. The lake
+    that sets it is the first of those by alias."""
+    level = strictest(*levels.values())
+    at = (alias for alias, its in levels.items() if strictest(its) == level)
+    return StrictestLake(level, min(at, default=None))
 
 
 def check_classification(

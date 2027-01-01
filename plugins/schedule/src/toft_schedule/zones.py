@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from functools import cache, lru_cache
 from zoneinfo import ZoneInfo, available_timezones
 
+from toft.core import ages
 from toft.core.ages import zone_names
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -40,7 +41,7 @@ def this_zone() -> ZoneInfo:
     if fixed is not None:
         return _always(fixed)
     zone = None if name is None else named(name)
-    year = datetime.now(UTC).year
+    year = ages.now().year
     if zone is None or (sys.platform != "win32" and _offsets(zone, year) != _clock(year)):
         zone = _like(_clock(year), year)
     if zone is None:
@@ -156,7 +157,7 @@ def _always(offset: timedelta) -> ZoneInfo:
     for name in sorted(_known().values(), key=lambda name: (not name.startswith("Etc/"), name)):
         zone = _zone(name)
         if all(at.astimezone(zone).utcoffset() == offset for at in _moments(2020)) and all(
-            at.astimezone(zone).utcoffset() == offset for at in _moments(datetime.now(UTC).year)
+            at.astimezone(zone).utcoffset() == offset for at in _moments(ages.now().year)
         ):
             return zone
     raise HandlerError(

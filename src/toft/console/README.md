@@ -938,7 +938,7 @@ address for good, stop the console and delete `console.json`.
   - **What you type is kept,** as a query's is (below): it is there the next day. A value for a bind is
     not: it is on the page until you leave it.
   - **Save as query…** (`Ctrl`+`S`) asks for a name, and takes the statement at the cursor along. It
-    stays in the box too. One on the lakes can't be saved yet: a saved query runs on a profile.
+    stays in the box too. One on the lakes becomes a query over the lakes, which runs with no profile.
   - **The last texts that ran** stand below, the newest six. `Alt`+`Q` goes to the first, the arrows walk
     them, and `Enter` puts one at the end of the box and leaves the profile as it is; a button offers
     the one it ran on. **Undo** takes it out again.
@@ -957,6 +957,8 @@ address for good, stop the console and delete `console.json`.
   it or press **Discard it** (`Alt`+`L`). A query that is archived or superseded is among the artifacts
   only; the list names one that still has an edit.
 - **A query's page** has its SQL in an editor, with colours, kept to the letter as a document's is.
+  Where another has its profile, a query over the lakes says **The lakes**: it runs with none, and its
+  values are written `$region` in the SQL.
   It names the pipelines that run it, with the steps. So does the question before you rename, archive
   or supersede it: a pipeline finds a query by its name. The editor's keys stand under it:
   `Ctrl`+`/` comments lines in and out, `Ctrl`+`]` and `Ctrl`+`[` move lines in and out, `Enter`
@@ -975,8 +977,8 @@ address for good, stop the console and delete `console.json`.
     `Enter` starts a line and `Tab` leaves the box, as without a list. `Esc` closes the list, and nothing
     else with it: a second `Esc` closes the form.
   - **What is offered,** with what it is beside it: the SQL words and functions of the engine that is picked,
-    the tables and aliases of your text, the values it names (`:region`, never what you gave for one), and
-    the columns of the last result. On the lakes also every lake table of this level that is not in an
+    the tables and aliases of your text, the values it names (`:region`, `$region` on the lakes, never
+    what you gave for one), and the columns of the last result. On the lakes also every lake table of this level that is not in an
     archived lake, and its columns with their types: first the tables that the text names already. A column
     that two tables of the statement have goes with its table's name or alias (`o.customer_id`). On a
     profile its tables and views too, once you loaded their names.
@@ -1121,11 +1123,11 @@ address for good, stop the console and delete `console.json`.
   note or of a column's name. What the lakes hold shows a moment after their names. A lake shows 50
   tables at first, and more with **More tables**.
 - **A table's page** has its note, its columns, its contract, its history and its rows, and what it is
-  linked to. **What uses it** names the pipelines that read or write it, with the steps, and the
-  tables whose contract looks at it: a write to one of those is refused once this table is gone. The
-  question before a drop in **Commands** says the same, and the one before a lake goes to the trash or
-  gets another alias names the pipelines that use a table of it. Nothing on the page shows a file's
-  own smallest and largest values, or what an operation was given. **Edit the note** (`Alt`+`E`) and
+  linked to. **What uses it** names the pipelines that read or write it, with the steps, the saved
+  queries over the lakes that read it, and the tables whose contract looks at it: a write to one of
+  those is refused once this table is gone. The question before a drop in **Commands** says the same, and the one before a lake goes to the trash or
+  gets another alias names the pipelines and the saved queries that use a table of it. Nothing on the
+  page shows a file's own smallest and largest values, or what an operation was given. **Edit the note** (`Alt`+`E`) and
   **Set other rules** (`Alt`+`S`) change only the note or the contract that you saw: when it was
   changed meanwhile, what you typed stays and the page says so. Each has an **Undo**, which is a run
   of its own. A contract that is refused says why in its form, and nothing changes.
@@ -1865,7 +1867,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/pipelines`, `…/pipelines/count` | `pipeline.overview`: each pipeline with its last runs, personal's too; `pipeline.list`: how many, and how many failed, for Global |
 | `GET …/pipelines/new` | `pipeline.new_look`: what is known of the answers so far, what is wrong with each, and the `command` that does the same. `reads=file` when the form asks for a file; with `whole`, what is missing is wrong too |
 | `POST …/pipelines/new` | `pipeline.new`, a started call: makes the notebook, and drops the form's draft. The same `once` finds what an earlier request started |
-| `GET …/pipelines/uses` | `pipeline.uses`: the pipelines that use the `table` or the `query`, those that may, and the same in sentences (`said`) |
+| `GET …/pipelines/uses` | `pipeline.uses`: the pipelines that use the `table` or the `query`, those that may, the saved `queries` that read the table, and the same in sentences (`said`) |
 | `GET …/pipelines/pipeline/NAME` | `pipeline.show`, at the revision `rev`: `REVISION_NOT_FOUND` when the pipeline has no such one. Personal's is `personal:NAME` |
 | `GET …/pipelines/pipeline/NAME/revisions` | its newest revisions, `limit` of them |
 | `GET …/pipelines/pipeline/NAME/runs` | `pipeline.runs`, and `runs.list` for the dry ones, the newest first: `limit` of them |
@@ -1883,11 +1885,11 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/queries/ID/remember` | `query.remember`: the profile, the rows at a time and the kind of each value, never a value. No run |
 | `POST …/queries/binds`, `…/query/NAME/compare` | `query.binds`, `query.compare`: of an edited text, which only a body can hold. They read, and are no runs |
 | `POST …/query/NAME/save`, `…/query/NAME/rename` | `query.save`, `query.rename` |
-| `POST …/query/NAME/rows` | `query.fetch_many`, or `db.fetch_many` for an edited text, in a session and a thread of its own. It says the latest revision that the page shows (`seen`), or the one that was picked (`rev`) |
+| `POST …/query/NAME/rows` | `query.fetch_many`, or `db.fetch_many` for an edited text (`dataset.fetch_many` of a query over the lakes, whose `profile` is null), in a session and a thread of its own. It says the latest revision that the page shows (`seen`), or the one that was picked (`rev`) |
 | `GET …/scratch`, `POST …/scratch` | `vault.list`: the profiles the Scratch page can run on. A page that has a `yes` posts it, and hears for how long it holds. No run |
 | `GET …/scratch/ran` | `runs.latest`, `runs.show`: the last texts that ran and have no name |
 | `GET …/scratch/names` | `dataset.tables`, `dataset.columns`, `storage.list`: the lake tables with their columns, all in one answer, or that they are the `same` as those of the `mark` it is given. `left` says how many are still to be read. No run |
-| `POST …/scratch/binds` | `db.screen`, which refuses what does more than read, then `query.binds`. No run |
+| `POST …/scratch/binds` | `db.screen`, which refuses what does more than read, then `query.binds`; with no `profile`, for the lakes, that one alone. No run |
 | `POST …/scratch/rows` | `db.fetch_many`, or `dataset.fetch_many` with no `profile`: the first rows, or the question about production with the id that the yes to it names; and the profile as it is now |
 | `POST …/scratch/ask_again` | none: the console ends the `yes` that it holds |
 | `GET …/cursors/ID`, `POST …/cursors/ID/next`, `…/end`, `…/cells` | none: how those rows go and which day each date word is (`dates`), the next batch, its end, and the whole texts of cells that were cut. They are no runs |

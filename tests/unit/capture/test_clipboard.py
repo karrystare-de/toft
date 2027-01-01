@@ -6,11 +6,16 @@ import json
 import struct
 import sys
 import zlib
+from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from toft.capture import clipboard, drawn
 from toft.capture.clipboard import TEXT_MAX, as_typed, file_at, files_at, png, what_is
+from toft.capture.words import name_of_file
+from toft.testing import clock_at
 
 from .apart import run_apart
 
@@ -31,6 +36,17 @@ from .apart import run_apart
 )
 def test_what_a_clipboard_is_taken_for(there, what):
     assert what_is(there) == what
+
+
+def test_a_picture_is_named_by_the_owner_s_own_time(monkeypatch):
+    """The time has a zone since toft's clock gives it, and the name has none."""
+    names = []
+    monkeypatch.setattr(
+        clipboard, "read", lambda _, now: names.append(name_of_file("", True, now)) or ""
+    )
+    with clock_at(datetime(2031, 5, 6, 23, 45)):  # with no zone: the computer's own
+        drawn.Drawn._paste(SimpleNamespace(root=None), None)
+    assert names == ["2031-05-06 23.45.png"]
 
 
 def test_a_text_is_as_the_box_has_it_and_one_too_long_for_a_draft_is_refused():

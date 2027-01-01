@@ -11,13 +11,14 @@ another way: the settings of the level, by `tenant.undo_settings`, and what went
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from toft.console.backs import BACKS, reads_in
 from toft.console.screens.base import Action, Asked, Report, Route
 from toft.console.screens.fields import invalid
 from toft.contracts import Issue
+from toft.core import ages
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
@@ -36,7 +37,7 @@ def changes(asked: Asked) -> Report:
     """What the console's pages changed in the level in the last hour and is in effect, the newest
     first, each with whether it can be taken back: what Ctrl+Z goes back through. The list is
     whole, or this fails: a page that can't tell what is newest takes nothing back."""
-    since = stamp(datetime.now(UTC) - UNDO_FOR)
+    since = stamp(ages.now() - UNDO_FOR)
     ran = asked.read("runs.ended", since=since, opened_by="console")["runs"]
     mine = [run for run in in_effect(asked, ran) if run["operation"] not in (UNDO_WORDS,)]
     of = {run: thing for m in sorted(_modules(asked)) for run, thing in _of_module(asked, m)}
@@ -252,7 +253,7 @@ def _of_trash(asked: Asked) -> Iterable[str]:
     if not (kept := {one["trash_id"] for one in asked.read("storage.trash_list")["trash"]}):
         return []
     ran = asked.read("runs.latest", operations=[TRASH], key="trash_id")["latest"]
-    since = datetime.now(UTC) - UNDO_FOR
+    since = ages.now() - UNDO_FOR
     return [
         one["run_id"]
         for one in ran
