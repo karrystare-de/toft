@@ -1,4 +1,4 @@
-// What is pinned in a level and what was seen last there (`artifacts.pages`), things and pages alike: one
+// What is pinned in a level and what was opened last there (`artifacts.pages`), things and pages alike: one
 // list of each, whoever shows some of it. What one of them shows, all know; and what one of them changes,
 // each asks for again.
 import { computed, onBeforeUnmount, shallowReactive } from 'vue'
@@ -38,10 +38,10 @@ export const thingsOf = <T extends Kept>(rows: readonly T[]): Thing<T>[] =>
 /** What is to know of one before it is opened; '' for one in use. */
 export const stateOf = ({ status, gone }: { status: string; gone?: boolean }): string => (gone ? 'gone' : status === 'active' ? '' : status)
 
-const MOST = 100 // seen last: all that is kept, as some lists have things alone, and those may be the last of them
+const MOST = 100 // of Recent: all that is kept, as some lists have things alone, and those may be the last of them
 const known = shallowReactive(new Map<string, Pages>()) // by the level
 const users = new Set<{ level: () => string | null; now: () => Promise<void> }>()
-/** Have whoever shows a level's lists ask for them again: something was pinned or seen. */
+/** Have whoever shows a level's lists ask for them again: something was pinned or opened. */
 export const lookAgain = async (level: string): Promise<void> =>
   void (await Promise.all([...users].filter((one) => one.level() === level).map(({ now }) => now())))
 /** For a test: a page that starts anew knows nothing. */

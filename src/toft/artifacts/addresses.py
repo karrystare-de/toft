@@ -1,4 +1,4 @@
-"""The pages of the console that a level keeps among its pins and what was seen last there, each by
+"""The pages of the console that a level keeps among its pins and in Recent, each by
 its address without the level: `runs`, `runs?status=failed`, `lakes/sales.orders`.
 
 **An address that is kept holds nothing that somebody typed.** A filter is in it when it is picked

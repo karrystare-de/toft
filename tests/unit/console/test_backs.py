@@ -176,7 +176,7 @@ def pins(s: Hand) -> list[Any]:
     return [[one[key] for key in ("id", "page", "name", "own_name", "place")] for one in shown]
 
 
-def seen(s: Hand) -> list[Any]:
+def opened(s: Hand) -> list[Any]:
     shown = s.read("artifacts.pages", by_day=True).report["recent"]
     return [[one[key] for key in ("page", "name", "at", "day")] for one in shown]
 
@@ -408,8 +408,8 @@ KINDS: dict[str, Kind] = {
         since=lambda s: do(s, "artifacts.views", action="move", page="tasks", place=2),
         first=("artifacts.views", {"action": "move", "page": "tasks", "place": 2}),
     ),
-    "what was seen forgotten": Kind(
-        ("artifacts.views", {"action": "forget"}), seen,
+    "Recent forgotten": Kind(
+        ("artifacts.views", {"action": "forget"}), opened,
         before=lambda s: [
             do(s, "artifacts.visit", page=page, title=page.title()) for page in ("runs", FAILED)
         ],
@@ -1148,21 +1148,21 @@ def test_the_pin_of_what_is_gone_for_good_is_not_taken_back(page, hand):
 
 
 def test_what_was_forgotten_comes_back_whatever_was_seen_since(page, hand):
-    """One sees pages all the time: what was seen since stays in front, and keeps nothing from
+    """One opens pages all the time: what was opened since stays in front, and keeps nothing from
     coming back. Neither does a second forget, which has an undo of its own."""
     with clock_at(datetime(2027, 1, 4, 9).astimezone()) as clock:
         for at in ("runs", "tasks"):
             do(hand, "artifacts.visit", page=at)
-        (was_tasks, was_runs), run = seen(hand), ""
+        (was_tasks, was_runs), run = opened(hand), ""
         for _ in range(2):
             clock.move(minutes=1)
             before, run = run, change(page, "artifacts.views", action="forget")
-            assert seen(hand) == []
+            assert opened(hand) == []
             do(hand, "artifacts.visit", page="tasks")
-        now = seen(hand)
+        now = opened(hand)
         assert undo(page, run) is None
         assert undo(page, before) is None
-        assert seen(hand) == [*now, was_runs] and was_tasks not in now
+        assert opened(hand) == [*now, was_runs] and was_tasks not in now
     assert listed(page) == []
 
 
@@ -1181,10 +1181,10 @@ def test_what_is_kept_is_dropped_after_its_hour_by_the_next_request(page, hand, 
     assert run in backs_of._kept
     page.get(f"{ACME}pages")
     assert run not in backs_of._kept
-    assert (undo(page, run) or {})["code"] == "CHANGE_NOT_FOUND" and seen(hand) == []
+    assert (undo(page, run) or {})["code"] == "CHANGE_NOT_FOUND" and opened(hand) == []
 
 
-@pytest.mark.parametrize("name", ["the pins", "the place of x", "what was seen"])
+@pytest.mark.parametrize("name", ["the pins", "the place of x", "Recent"])
 def test_a_view_may_have_any_name(page, hand, name):
     run = change(page, "artifacts.views", action="save", name=name, sort="name")
     assert undo(page, run) is None and views(hand) == []

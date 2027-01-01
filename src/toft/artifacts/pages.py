@@ -1,4 +1,5 @@
-"""What is pinned in a level, and what was seen last there: things and pages of the console alike.
+"""What is pinned in a level, and Recent, what was opened last there: things and pages of the
+console alike.
 
 A thing is kept by its artifact's id, so it is one whatever address it was opened at, and has the
 name it has now. Any other page (a screen, a list with a filter, a run, a day) is kept by its
@@ -8,16 +9,16 @@ address without the level, which holds nothing that somebody typed (`toft.artifa
 show them. It says of each pin whether its thing is still there, and opens none:
 
 - what is in the trash is in neither list. Its row stays, so it is back with its Restore;
-- what is gone for good is not among what was seen any more, and a pin of it stays, marked `gone`,
-  until it is taken off: who opens it is told once;
+- what is gone for good is in Recent no more, and a pin of it stays, marked `gone`, until it is
+  taken off: who opens it is told once;
 - what can't be told (personal's, while personal can't be read) is not gone.
 
-`artifacts.visit` puts a page first among what was seen: the console tells of one that was open for
-two seconds (`console/src/seen.ts`). It is there once for each day that it was open, by its owner's
+`artifacts.visit` puts a page first in Recent: the console tells of one that was open for two
+seconds (`console/src/recent.ts`). It is there once for each day that it was open, by its owner's
 own time, so what was open on Monday is known although it was open again today; the menu has each
 once. Neither is a run: history holds work. Pins are changed by `artifacts.views`, as the saved
-views are, and what was seen is forgotten by it: the console reads it just before (`artifacts.seen`)
-and has it back for an hour (`artifacts.see_again`). No catalog keeps what was forgotten.
+views are, and Recent is emptied by it: the console reads it just before (`artifacts.visits`) and
+has it back for an hour (`artifacts.visit_again`). No catalog keeps what was forgotten.
 
 **Each level has its own**, in its own catalog, so a backup has it and a restore brings it back.
 What was opened in personal is not told to a tenant that reads personal's things, and the name of
@@ -46,7 +47,7 @@ from toft.core.personal import PERSONAL, own_part, personal_part
 from toft.core.search import check_limit, folded_words, holds_words
 from toft.dispatch import HandlerContext, Request, Where
 
-RECENT_KEPT = 100  # of what was seen, in a level
+RECENT_KEPT = 100  # in a level
 RECENT_SHOWN = 20  # of them, when nothing else is asked for
 PINS_MOST = 12  # that are in sight: what is in the trash takes no place
 PIN_NAME_MAX = 60  # characters of a pin's own name: it stands in a menu
@@ -72,7 +73,7 @@ TITLE: dict[str, Any] = {
 
 
 @dataclass(frozen=True)
-class Seen:
+class Kept:
     """A page as it is to be kept: of an artifact (`found`), or by its address. `title`: what it is
     called; `at`: the address it was given by, if it was."""
 
@@ -89,12 +90,12 @@ class Seen:
         at = now()
         return PageRow(
             id=new_id(), list=of, artifact=self.key if self.found is not None else None,
-            page=None if self.found is not None else self.at, type=self.type, title=self.kept,
+            page=None if self.found is not None else self.at, type=self.type, title=self.name_here,
             at=at, day=day_of(at) if of == "recent" else None, **more,
         )  # fmt: skip
 
     @property
-    def kept(self) -> str:
+    def name_here(self) -> str:
         """Its title as the catalog has it: the name of one of personal's stays in personal."""
         return "" if self.found is not None and self.found.personal else self.title
 
@@ -103,21 +104,21 @@ class Seen:
         return {"id" if self.found is not None else "page": self.key, "name": self.title}
 
 
-def of_artifact(found: Found, at: str | None = None) -> Seen:
-    return Seen(found.row.type, found.name, found, at)
+def of_artifact(found: Found, at: str | None = None) -> Kept:
+    return Kept(found.row.type, found.name, found, at)
 
 
-def page_seen(context: HandlerContext, levels: Levels, page: str, title: str | None) -> Seen:
+def page_kept(context: HandlerContext, levels: Levels, page: str, title: str | None) -> Kept:
     """What the page at the address `page` is, which calls itself `title`. PAGE_NOT_FOUND for the
     page of a thing that is not there: what stands in its address is what somebody typed."""
     address = Address.read(page)
     title = None if title is None else one_line(title, "title", NAME_MAX)
     thing, at = address.thing, address.text
     if thing is None:
-        return Seen(address.type, title or at, at=at)
+        return Kept(address.type, title or at, at=at)
     name = str(address.name)
     if thing.type in (DAY, WEEK):
-        return Seen(thing.type, address.dated(), at=at)
+        return Kept(thing.type, address.dated(), at=at)
     if thing.type == TENANT and name != levels.tenant.name:
         raise invalid(
             "the page of another level is not kept in this one",
@@ -127,14 +128,14 @@ def page_seen(context: HandlerContext, levels: Levels, page: str, title: str | N
         run = runs_of(context, [name]).get(name) if is_id(own_part(name)) else None
         if run is None or not run["operation"]:
             raise nothing_there()
-        return Seen(thing.type, run["operation"], at=at)
+        return Kept(thing.type, run["operation"], at=at)
     found = artifact_at(levels, address)
     if found is not None:
         return of_artifact(found, at)
     is_none = thing.by_name or not thing.artifacts  # it may be there, and be no artifact
     if title is None or not is_none or personal_part(name) is not None:
         raise nothing_there()
-    return Seen(thing.type, title, at=at)
+    return Kept(thing.type, title, at=at)
 
 
 def artifact_at(levels: Levels, address: Address) -> Found | None:
@@ -261,8 +262,8 @@ def both_lists(
     text: str | None = None,
     by_day: bool = False,
 ) -> Report:
-    """The pins in their order, and the `limit` newest of what was seen whose names have the words
-    of `text`: each once, at its newest time, without what is pinned; or, `by_day`, each once for
+    """The pins in their order, and the `limit` newest of Recent whose names have the words of
+    `text`: each once, at its newest time, without what is pinned; or, `by_day`, each once for
     each day that it was open, what is pinned too. `all`: how many that is, whatever is asked
     for."""
     cat = levels.own
@@ -304,46 +305,45 @@ def day_of(moment: str) -> str:
 # -- a change of them ------------------------------------------------------------------------------
 
 
-def see(cat: ArtifactCatalog, one: Seen) -> None:
-    """First among what was seen, at this moment, and once for this day; the oldest past
-    `RECENT_KEPT` goes."""
+def visit(cat: ArtifactCatalog, one: Kept) -> None:
+    """First in Recent, at this moment, and once for this day. The oldest past `RECENT_KEPT` go."""
     with cat.transaction():
         if one.found is not None and one.at is not None:
             _has_become(cat, one.at, one)
         row = one.row("recent")
-        for old in cat.seen(one.key):
+        for old in cat.visits(one.key):
             if old.day == row.day:
                 cat.drop_page(old.id)
         cat.add_page(row)
         cat.keep_recent(RECENT_KEPT)
         if (pin := cat.pin(one.key)) is not None:
-            cat.change_page(pin.id, type=one.type, title=one.kept)
+            cat.change_page(pin.id, type=one.type, title=one.name_here)
 
 
 def put_back(cat: ArtifactCatalog, rows: Iterable[PageRow]) -> int:
-    """What was forgotten, the newest first, each at the time it was seen and behind all that was
-    seen since; of one day of a page that is there again, that is the newer. Gives how many of them
-    are there now."""
+    """What was forgotten, the newest first, each at the time it was opened and behind all that was
+    opened since; of one day of a page that is there again, that is the newer. Gives how many of
+    them are there now."""
     with cat.transaction():
         since = cat.pages("recent")
         every: dict[tuple[str, str | None], PageRow] = {}
         for row in (*since, *rows):
             every.setdefault((row.key, row.day), row)
-        cat.keep_recent(0)  # what was seen last is what was added last
+        cat.keep_recent(0)  # what was opened last is what was added last
         newest = list(every.values())[:RECENT_KEPT]
         for row in reversed(newest):
             cat.add_page(row)
     return len(newest) - len(since)
 
 
-def _has_become(cat: ArtifactCatalog, at: str, one: Seen) -> None:
+def _has_become(cat: ArtifactCatalog, at: str, one: Kept) -> None:
     """What was kept by its address, while it was no artifact, is kept as the artifact it is now."""
-    days = {row.day for row in cat.seen(one.key)}
-    for old in cat.seen(at):
+    days = {row.day for row in cat.visits(one.key)}
+    for old in cat.visits(at):
         if old.day in days:
             cat.drop_page(old.id)
         else:
-            cat.change_page(old.id, artifact=one.key, page=None, type=one.type, title=one.kept)
+            cat.change_page(old.id, artifact=one.key, page=None, type=one.type, title=one.name_here)
     if (pin := cat.pin(at)) is not None:
         if cat.pin(one.key) is not None:
             cat.drop_page(pin.id)
@@ -361,7 +361,7 @@ class Pins:
         self._look = Look(context, levels, rows)
         self._away = {row.key for row in rows if self._look.line(row) is None}
 
-    def add(self, one: Seen, place: int | None, name: str | None, dry_run: bool) -> Report:
+    def add(self, one: Kept, place: int | None, name: str | None, dry_run: bool) -> Report:
         """Pin it, last or at its `place`; one that is pinned stays as it is."""
         name = own_name(name, one.type)
         if one.found is not None and self._cat.pin(one.key) is None:
@@ -479,29 +479,29 @@ def full() -> HandlerError:
 class PagesParams(Params):
     limit: int = field(
         default=RECENT_SHOWN,
-        metadata={"help": f"At most this many of what was seen last, of {RECENT_KEPT} kept."},
+        metadata={"help": f"At most this many of Recent, of {RECENT_KEPT} kept."},
     )
     text: str | None = field(
         default=None,
         metadata={
-            "help": "Only what was seen whose name has these words, in any case and with or "
+            "help": "Only what of Recent has these words in its name, in any case and with or "
             "without their marks."
         },
     )
     by_day: bool = field(
         default=False,
         metadata={
-            "help": "What was seen once for each day it was open, with what is pinned too. Else "
-            "each is there once, at its newest time, and what is pinned is not."
+            "help": "Recent with each once for each day it was open, and with what is pinned too. "
+            "Else each is there once, at its newest time, and what is pinned is not."
         },
     )
 
 
 @dataclass(frozen=True, kw_only=True)
-class SeeAgainParams(Params):
-    seen: list[dict[str, Any]] = field(
+class VisitAgainParams(Params):
+    visits: list[dict[str, Any]] = field(
         metadata={
-            "help": "What was seen, as artifacts.seen gave it before it was forgotten.",
+            "help": "What was opened, as artifacts.visits gave it before it was forgotten.",
             "unrecorded": True,
         }
     )
@@ -514,7 +514,7 @@ class VisitParams(Params):
 
 
 class Pages(Read):
-    """What is pinned in the level and what was seen last there, as the console shows both."""
+    """What is pinned in the level, and Recent, as the console shows both."""
 
     name = "artifacts.pages"
     params_cls = PagesParams
@@ -528,7 +528,7 @@ class Pages(Read):
 
 
 class Visit(ArtifactsHandler):
-    """Put a page of the console first among what was seen: it was open for two seconds."""
+    """Put a page of the console first in Recent: it was open for two seconds."""
 
     name = "artifacts.visit"
     params_cls = VisitParams
@@ -541,8 +541,8 @@ class Visit(ArtifactsHandler):
         return True
 
     def run(self, levels: Levels, p: VisitParams, r: Request) -> Report:
-        one = page_seen(self.context, levels, p.page, p.title)
-        see(self.catalog(levels), one)
+        one = page_kept(self.context, levels, p.page, p.title)
+        visit(self.catalog(levels), one)
         return {"id": None, "page": None, "type": one.type, **one.told()}
 
 
@@ -550,16 +550,16 @@ def refuse_elsewhere(levels: Levels) -> None:
     if levels.tenant.read_only:
         raise HandlerError(
             ErrorCategory.PERMISSION, "PAGES_OF_PERSONAL",
-            "what is pinned and was seen in personal is not told to another level",
+            "what is pinned and was opened in personal is not told to another level",
             f"See it in personal itself: toft --tenant {PERSONAL} artifacts views",
         )  # fmt: skip
 
 
-class SeenLast(Read):
-    """What was seen last in the level as it is kept, in the trash too: what the console reads
-    before it is forgotten, so that it can be seen again."""
+class Visits(Read):
+    """Recent as the level keeps it, with what is in the trash: what the console reads before it is
+    forgotten, so that its Undo can put it back."""
 
-    name = "artifacts.seen"
+    name = "artifacts.visits"
     hidden = True
     recorded = False
 
@@ -567,7 +567,7 @@ class SeenLast(Read):
         refuse_elsewhere(levels)
         rows = levels.own.pages("recent") if levels.own is not None else []
         return {
-            "seen": [
+            "visits": [
                 {
                     "id": row.artifact,
                     "page": row.page,
@@ -580,32 +580,32 @@ class SeenLast(Read):
         }
 
 
-class SeeAgain(ArtifactsHandler):
-    """Put back what was seen last in the level, after it was forgotten: the console's Undo."""
+class VisitAgain(ArtifactsHandler):
+    """Put back into Recent what was forgotten: the console's Undo."""
 
-    name = "artifacts.see_again"
-    params_cls = SeeAgainParams
+    name = "artifacts.visit_again"
+    params_cls = VisitAgainParams
     hidden = True
     touches = False
-    history_keys = ("seen",)
+    history_keys = ("visits",)
 
-    def run(self, levels: Levels, p: SeeAgainParams, r: Request) -> Report:
-        rows = [row for one in p.seen if (row := self.row(levels, one)) is not None]
-        return {"seen": put_back(self.catalog(levels), rows)}
+    def run(self, levels: Levels, p: VisitAgainParams, r: Request) -> Report:
+        rows = [row for one in p.visits if (row := self.row(levels, one)) is not None]
+        return {"visits": put_back(self.catalog(levels), rows)}
 
     @staticmethod
     def row(levels: Levels, one: Mapping[str, Any]) -> PageRow | None:
-        """It as a row again, held to what a page that is seen is. None for what is gone for good
+        """It as a row again, held to what a page that is opened is. None for what is gone for good
         since, and for a page that only another toft has."""
         artifact, page, title, at, day = map(one.get, ("id", "page", "title", "at", "day"))
         try:
             at, day = stamp(datetime.fromisoformat(at)), date.fromisoformat(day).isoformat()
         except (TypeError, ValueError):
-            raise not_seen() from None
+            raise not_visits() from None
         if isinstance(artifact, str) and page is None and is_id(own_part(artifact)):
             found = levels.find(artifact)
             if found is not None:
-                seen = of_artifact(found)
+                kept = of_artifact(found)
             elif not levels.unread(artifact):
                 return None
             else:
@@ -615,17 +615,17 @@ class SeeAgain(ArtifactsHandler):
                 address = Address.read(page)
             except HandlerError:
                 return None
-            seen = Seen(address.type, one_line(title, "title", NAME_MAX), at=address.text)
+            kept = Kept(address.type, one_line(title, "title", NAME_MAX), at=address.text)
         else:
-            raise not_seen()
-        return replace(seen.row("recent"), at=at, day=day)
+            raise not_visits()
+        return replace(kept.row("recent"), at=at, day=day)
 
 
-def not_seen() -> HandlerError:
+def not_visits() -> HandlerError:
     return invalid(
-        "what is to be seen again is not as it was kept",
-        "Only the console's Undo passes it, and it reads it from artifacts.seen.",
+        "what is to be put back into Recent is not as it was kept",
+        "Only the console's Undo passes it, and it reads it from artifacts.visits.",
     )
 
 
-HANDLERS = (Pages, Visit, SeenLast, SeeAgain)
+HANDLERS = (Pages, Visit, Visits, VisitAgain)

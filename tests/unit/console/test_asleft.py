@@ -319,7 +319,7 @@ PAGES = (
 
 def test_the_page_s_tests_have_what_the_server_knows_of_each_filter():
     """`kept.json`: which filters the server looks after (`STILL`), and the values that each of the
-    others can have. And what can be kept of a page's address when it is pinned or was seen, and
+    others can have. And what can be kept of a page's address when it is pinned or in Recent, and
     how one is written. `keeps.test.ts` holds the page's own table to it, both ways."""
     asked = {op for op, _ in VALUES.values()}
     of = {h.name: h for spec in MODULES for h in spec.handlers if h.name in asked}

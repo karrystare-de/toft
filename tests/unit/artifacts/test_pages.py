@@ -1,4 +1,4 @@
-"""What was seen and what is pinned in a level, things and pages of the console alike
+"""Recent and what is pinned in a level, things and pages of the console alike
 (`toft.artifacts.pages`, ticket 155): beside the artifacts, and in no other level."""
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ def views(s: Session, **kw) -> dict:
     return ok(s.dispatch("artifacts.views", **kw))
 
 
-def see(s: Session, page: str, title: str | None = None) -> dict:
+def visit(s: Session, page: str, title: str | None = None) -> dict:
     return ok(s.dispatch("artifacts.visit", page=page, title=title))
 
 
@@ -41,7 +41,7 @@ def menu(s: Session, **kw) -> dict:
 
 
 def recent(s: Session, **kw) -> list[str]:
-    """What was seen last, each as its address has it, or its artifact's id."""
+    """What was opened last, each as its address has it, or its artifact's id."""
     return [one["page"] or one["id"] for one in menu(s, **kw)["recent"]]
 
 
@@ -53,7 +53,7 @@ def by_day(s: Session) -> list[tuple[str, str]]:
 
 def kept(s: Session) -> list[dict]:
     """What the console keeps of it, to take a forget back."""
-    return ok(s.read("artifacts.seen"))["seen"]
+    return ok(s.read("artifacts.visits"))["visits"]
 
 
 def pinned(s: Session) -> list[str]:
@@ -82,10 +82,10 @@ def brought_back(s: Session, doc: str) -> None:
     ok(as_(s, "writer", "artifacts.set_status", id=doc, status="active"))
 
 
-# -- what was seen ---------------------------------------------------------------------------------
+# -- Recent ----------------------------------------------------------------------------------------
 
 
-def test_a_screen_a_list_and_a_thing_are_seen_each_once_the_newest_first(s):
+def test_a_screen_a_list_and_a_thing_are_opened_each_once_the_newest_first(s):
     doc = document(s, "Plan", kind="design")
     for page, title in (
         ("runs", "Runs and jobs"),
@@ -93,7 +93,7 @@ def test_a_screen_a_list_and_a_thing_are_seen_each_once_the_newest_first(s):
         (FAILED, "Runs and jobs: Status failed"),
         ("runs", "Runs and jobs"),
     ):
-        see(s, page, title)
+        visit(s, page, title)
     assert [
         (one["page"], one["id"], one["type"], one["kind"], one["name"]) for one in menu(s)["recent"]
     ] == [
@@ -105,9 +105,9 @@ def test_a_screen_a_list_and_a_thing_are_seen_each_once_the_newest_first(s):
 
 def test_it_counts_at_its_newest_time_by_the_day_it_was_here(s):
     with clock_at(datetime(2027, 1, 1, 9, tzinfo=UTC)) as clock:
-        see(s, "runs")
+        visit(s, "runs")
         clock.move(days=4)
-        see(s, "runs")
+        visit(s, "runs")
     (one,) = menu(s)["recent"]
     assert (one["at"][:16], one["day"]) == ("2027-01-05T09:00", "2027-01-05")
 
@@ -116,11 +116,11 @@ def test_all_of_them_has_a_page_once_for_each_day_it_was_open(s):
     """What was open on Monday is there though it was open on Tuesday too. The menu has it once."""
     with clock_at(datetime(2027, 1, 4, 9).astimezone()) as clock:
         for page in ("runs", "tasks", "runs"):
-            see(s, page)
+            visit(s, page)
             clock.move(minutes=1)
         clock.move(days=1)
         for page in ("runs", "inbox", "runs"):
-            see(s, page)
+            visit(s, page)
             clock.move(hours=1)
     monday, tuesday = "2027-01-04", "2027-01-05"
     assert by_day(s) == [
@@ -139,7 +139,7 @@ def test_all_of_them_has_a_page_once_for_each_day_it_was_open(s):
 def test_a_day_begins_at_midnight_where_its_owner_is(s):
     with clock_at(datetime(2027, 1, 4, 23, 58).astimezone()) as clock:
         for _ in range(4):  # 23:58, 23:59, 0:00 and 0:01
-            see(s, "runs")
+            visit(s, "runs")
             clock.move(minutes=1)
     assert by_day(s) == [("runs", "2027-01-05"), ("runs", "2027-01-04")]
 
@@ -174,7 +174,7 @@ def test_that_day_is_the_computer_s_own_and_not_utc_s(tmp_path, zone, days):
 def test_the_last_hundred_can_be_asked_for_with_a_filter_and_the_menu_s_few(s):
     made = [document(s, f"Paper {n}") for n in range(103)]
     for doc in made:
-        see(s, f"documents/{doc}")
+        visit(s, f"documents/{doc}")
     assert recent(s, limit=1000) == made[::-1][:100]
     assert recent(s, limit=8) == made[::-1][:8]
     assert len(recent(s)) == 20
@@ -191,7 +191,7 @@ def test_a_day_of_a_page_counts_among_the_last_hundred(s):
     with clock_at(datetime(2027, 1, 1, 9).astimezone()) as clock:
         for _ in range(4):
             for page in days:
-                see(s, page)
+                visit(s, page)
             clock.move(days=1)
     assert recent(s, limit=1000) == days[::-1]
     said = by_day(s)
@@ -202,7 +202,7 @@ def test_a_day_of_a_page_counts_among_the_last_hundred(s):
 def test_what_is_pinned_is_not_among_the_recent_but_when_all_are_asked_for(s):
     doc = document(s, "Plan")
     for page in ("runs", FAILED, f"documents/{doc}"):
-        see(s, page)
+        visit(s, page)
     views(s, action="pin", id=doc)
     views(s, action="pin", page=FAILED, title="Failed")
     assert recent(s) == ["runs"]
@@ -217,14 +217,14 @@ def test_what_is_pinned_is_not_among_the_recent_but_when_all_are_asked_for(s):
 def test_a_thing_is_one_whatever_address_it_was_opened_at(s):
     doc = document(s, "Plan", kind="design")
     for page in (f"documents/{doc}", f"design/{doc}", f"artifacts/{doc}", "documents/Plan"):
-        assert see(s, page)["id"] == doc
+        assert visit(s, page)["id"] == doc
     assert recent(s) == [doc]
 
 
 def test_each_thing_has_its_address_by_its_name_or_its_id(s):
     """`maker` and `writer` stand in for the modules: the pages are of any type they register."""
     note = reg(s, "n", type_="note")
-    assert see(s, f"artifacts/{note}")["id"] == note
+    assert visit(s, f"artifacts/{note}")["id"] == note
     err(s.dispatch("artifacts.visit", page=f"tasks/{note}"), "PAGE_NOT_FOUND")  # no task
     err(s.dispatch("artifacts.visit", page=f"documents/{new_id()}"), "PAGE_NOT_FOUND")
     assert recent(s) == [note]
@@ -233,7 +233,7 @@ def test_each_thing_has_its_address_by_its_name_or_its_id(s):
 def test_a_run_is_named_by_its_operation_and_what_it_was_about(s, home):
     """What it was about is run history's alone: it may be a param of the run."""
     run = s.dispatch("artifacts.find", text="ledger").run_id
-    see(s, f"runs/{run}", "what the page says")
+    visit(s, f"runs/{run}", "what the page says")
     (one,) = menu(s)["recent"]
     assert (one["page"], one["type"], one["id"]) == (f"runs/{run}", "run", None)
     assert one["name"] == "artifacts.find ledger"
@@ -244,17 +244,17 @@ def test_a_run_is_named_by_its_operation_and_what_it_was_about(s, home):
 
 
 def test_a_day_and_a_week_are_named_by_their_date(s):
-    see(s, "daily/2026-12-30", "Daily log, yesterday")
-    see(s, "review/2026-W53", "what the page says")
+    visit(s, "daily/2026-12-30", "Daily log, yesterday")
+    visit(s, "review/2026-W53", "what the page says")
     assert [(one["type"], one["name"]) for one in menu(s)["recent"]] == [
         ("week", "Weekly review, week 53 of 2026"), ("day", "Daily log, Wed 30 Dec 2026"),
     ]  # fmt: skip
 
 
 def test_a_thing_that_is_no_artifact_is_called_as_its_page_calls_it(s):
-    see(s, "storage/scopes/temp-of-a-run", "temp-of-a-run")
-    see(s, "commands/dataset.write", "dataset.write")
-    see(s, "templates/decision", "Decision template")
+    visit(s, "storage/scopes/temp-of-a-run", "temp-of-a-run")
+    visit(s, "commands/dataset.write", "dataset.write")
+    visit(s, "templates/decision", "Decision template")
     assert [(one["page"], one["type"], one["name"], one["gone"]) for one in menu(s)["recent"]] == [
         ("templates/decision", "template", "Decision template", False),
         ("commands/dataset.write", "operation", "dataset.write", False),
@@ -265,31 +265,31 @@ def test_a_thing_that_is_no_artifact_is_called_as_its_page_calls_it(s):
     err(s.dispatch("artifacts.visit", page="lakes/personal:a.b", title="a.b"), "PAGE_NOT_FOUND")
 
 
-def test_what_became_an_artifact_since_is_seen_and_pinned_as_that(s):
+def test_what_became_an_artifact_since_is_opened_and_pinned_as_that(s):
     """A template that toft has built in, until its owner writes their own."""
     with clock_at(datetime(2027, 1, 4, 9).astimezone()):
-        see(s, "templates/decision", "Decision template")
+        visit(s, "templates/decision", "Decision template")
         views(s, action="pin", page="templates/decision", title="Decision template")
         own = reg(s, "decision template", type_="note")
         with ArtifactCatalog(s_catalog()) as cat:
             cat.execute("UPDATE artifacts SET type = 'template' WHERE id = ?", (own,))
-        see(s, "templates/decision", "Decision template")
+        visit(s, "templates/decision", "Decision template")
     assert (pinned(s), recent(s, by_day=True)) == ([own], [own])
 
 
 def test_it_is_that_on_each_day_it_was_open(s):
     with clock_at(datetime(2027, 1, 4, 9).astimezone()) as clock:
         for _ in range(3):
-            see(s, "templates/decision", "Decision template")
+            visit(s, "templates/decision", "Decision template")
             clock.move(days=1)
         own = reg(s, "decision template", type_="note")
         with ArtifactCatalog(s_catalog()) as cat:
             cat.execute("UPDATE artifacts SET type = 'template' WHERE id = ?", (own,))
         clock.move(days=-1)
-        see(s, f"artifacts/{own}")  # on a day that the page has too
+        visit(s, f"artifacts/{own}")  # on a day that the page has too
         assert len(by_day(s)) == 4
         clock.move(days=1)
-        see(s, "templates/decision", "Decision template")
+        visit(s, "templates/decision", "Decision template")
     assert by_day(s) == [(own, f"2027-01-0{day}") for day in (7, 6, 5, 4)]
 
 
@@ -304,8 +304,8 @@ def test_a_visit_is_no_run_and_refused_where_a_change_is(home):
         mine = reg(me, "mine")
     with Session("acme") as s:
         before = ok(s.read("runs.list", all=True))["runs"]
-        see(s, "runs")
-        see(s, f"artifacts/personal:{mine}")
+        visit(s, "runs")
+        visit(s, f"artifacts/personal:{mine}")
         assert recent(s) == [f"personal:{mine}", "runs"]
         assert ok(s.read("runs.list", all=True))["runs"] == before
         err(s.personal.dispatch("artifacts.visit", page="runs"), "PERSONAL_READ_ONLY")
@@ -375,7 +375,7 @@ def test_only_the_pin_of_a_filtered_list_takes_a_name(s):
     views(s, action="rename", page=FAILED, name="  What broke ")
     (one,) = menu(s)["pins"]
     assert (one["name"], one["own_name"], one["page"]) == ("What broke", "What broke", FAILED)
-    see(s, FAILED, "Runs and jobs: Status went wrong")  # as a later toft calls that filter
+    visit(s, FAILED, "Runs and jobs: Status went wrong")  # as a later toft calls that filter
     assert menu(s)["pins"][0]["name"] == "What broke"
     views(s, action="rename", page=FAILED)  # left empty: its page and its filter again
     assert menu(s)["pins"][0]["name"] == "Runs and jobs: Status went wrong"
@@ -396,7 +396,7 @@ def test_only_the_pin_of_a_filtered_list_takes_a_name(s):
 
 def test_a_dry_run_says_what_then_happens_and_changes_nothing(s):
     doc = document(s, "Plan")
-    see(s, "tasks")
+    visit(s, "tasks")
     views(s, action="pin", page="runs")
     for given in (
         {"action": "pin", "page": FAILED, "title": "Failed"},
@@ -413,9 +413,9 @@ def test_a_dry_run_says_what_then_happens_and_changes_nothing(s):
         assert views(s, **given) == {**said, "dry_run": False} and menu(s) != before, given
 
 
-def test_forget_empties_what_was_seen_and_leaves_the_pins(s, home):
-    see(s, "runs", "Runs and jobs")
-    see(s, FAILED, "a title to forget")
+def test_forget_empties_recent_and_leaves_the_pins(s, home):
+    visit(s, "runs", "Runs and jobs")
+    visit(s, FAILED, "a title to forget")
     views(s, action="pin", page="runs")
     assert views(s, action="forget") == {"action": "forget", "dry_run": False, "forgotten": 2}
     said = menu(s, by_day=True)
@@ -424,16 +424,16 @@ def test_forget_empties_what_was_seen_and_leaves_the_pins(s, home):
     assert b"a title to forget" not in catalog_bytes(home)
 
 
-def test_what_was_forgotten_comes_back_at_its_times_behind_what_was_seen_since(s):
+def test_what_was_forgotten_comes_back_at_its_times_behind_what_was_opened_since(s):
     """What is in the trash too; but not what is gone for good since, and no day twice."""
     plan, thrown, gone = (document(s, name) for name in ("Plan", "Thrown", "Gone"))
     with clock_at(datetime(2027, 1, 4, 9).astimezone()) as clock:
         for page in ("runs", "tasks", *(f"documents/{one}" for one in (plan, thrown, gone))):
-            see(s, page, page.title())
+            visit(s, page, page.title())
             clock.move(minutes=1)
         put_away(s, thrown)
         clock.move(days=1)
-        see(s, FAILED, "Failed")
+        visit(s, FAILED, "Failed")
         was, rows = menu(s, by_day=True)["recent"], kept(s)
         assert [one["id"] or one["page"] for one in rows] == [
             FAILED, gone, thrown, plan, "tasks", "runs",
@@ -442,9 +442,9 @@ def test_what_was_forgotten_comes_back_at_its_times_behind_what_was_seen_since(s
         assert kept(s) == []
         ok(as_(s, "writer", "artifacts.remove", id=gone))
         clock.move(minutes=1)
-        see(s, FAILED, "Failed again")
-        see(s, "tasks", "Tasks")
-        assert ok(s.dispatch("artifacts.see_again", seen=rows)) == {"seen": 4}
+        visit(s, FAILED, "Failed again")
+        visit(s, "tasks", "Tasks")
+        assert ok(s.dispatch("artifacts.visit_again", visits=rows)) == {"visits": 4}
     tuesday, monday = "2027-01-05", "2027-01-04"
     assert by_day(s) == [
         ("tasks", tuesday), (FAILED, tuesday), (plan, monday), ("tasks", monday), ("runs", monday),
@@ -453,18 +453,18 @@ def test_what_was_forgotten_comes_back_at_its_times_behind_what_was_seen_since(s
     assert menu(s, by_day=True)["recent"][2:] == [one for one in was[1:] if one["id"] != gone]
     brought_back(s, thrown)
     assert (thrown, monday) in by_day(s)
-    assert ok(s.dispatch("artifacts.see_again", seen=rows)) == {"seen": 0}  # each is there
+    assert ok(s.dispatch("artifacts.visit_again", visits=rows)) == {"visits": 0}  # each is there
 
 
 def test_what_comes_back_is_no_more_than_the_last_hundred(s):
     for page in (f"daily/2026-{month:02}-{day:02}" for month in (8, 10) for day in range(1, 32)):
-        see(s, page)
+        visit(s, page)
     rows = kept(s)
     views(s, action="forget")
     for day in range(1, 32):
-        see(s, f"daily/2026-12-{day:02}")
-        see(s, f"daily/2026-05-{day:02}")
-    assert ok(s.dispatch("artifacts.see_again", seen=rows)) == {"seen": 38}
+        visit(s, f"daily/2026-12-{day:02}")
+        visit(s, f"daily/2026-05-{day:02}")
+    assert ok(s.dispatch("artifacts.visit_again", visits=rows)) == {"visits": 38}
     said = [page for page, _ in by_day(s)]
     assert len(said) == 100
     assert said[61:63] == ["daily/2026-12-01", "daily/2026-10-31"]
@@ -486,7 +486,7 @@ def test_what_comes_back_is_no_more_than_the_last_hundred(s):
 )
 def test_what_comes_back_is_held_to_what_can_be_kept(s, home, given):
     row = {"title": "x", "at": "2027-01-04T09:00:00.000+00:00", "day": "2027-01-04", **given}
-    said = s.dispatch("artifacts.see_again", seen=[row])
+    said = s.dispatch("artifacts.visit_again", visits=[row])
     assert MARKER not in str(said)
     assert [one.code for one in said.errors] in ([], ["INVALID_PARAMS"], ["SECRET_IN_TEXT"])
     assert kept(s) == []
@@ -499,15 +499,15 @@ def test_personal_s_things_come_back_with_no_name_though_it_can_t_be_read(home):
     with Session("personal") as me:
         mine = document(me, "What only I call it")
     with Session("acme", opened_by="script") as s:
-        err(s.personal.read("artifacts.seen"), "PAGES_OF_PERSONAL")
-        see(s, f"documents/personal:{mine}")
+        err(s.personal.read("artifacts.visits"), "PAGES_OF_PERSONAL")
+        visit(s, f"documents/personal:{mine}")
         rows = kept(s)
         assert [(one["id"], one["title"]) for one in rows] == [(f"personal:{mine}", "")]
         views(s, action="forget")
     catalog = home / "tenants" / "personal" / "catalogs" / "artifacts.sqlite"
     set_version(catalog, 1)
     with Session("acme", opened_by="script") as s:
-        assert ok(s.dispatch("artifacts.see_again", seen=rows)) == {"seen": 1}
+        assert ok(s.dispatch("artifacts.visit_again", visits=rows)) == {"visits": 1}
     set_version(catalog, len(ArtifactCatalog.MIGRATIONS))
     with Session("acme", opened_by="script") as s:
         assert recent(s) == [f"personal:{mine}"]
@@ -520,7 +520,7 @@ def test_personal_s_things_come_back_with_no_name_though_it_can_t_be_read(home):
 def test_what_is_in_the_trash_is_in_neither_list_and_comes_back_with_its_restore(s):
     kept, gone = document(s, "Kept"), document(s, "Thrown")
     for doc in (kept, gone):
-        see(s, f"documents/{doc}")
+        visit(s, f"documents/{doc}")
     views(s, action="pin", id=gone)
     views(s, action="pin", id=kept)
     for state in (Where.TRASH, Where.AWAY, None):  # its module can't say: it is no less gone
@@ -534,7 +534,7 @@ def test_each_day_of_a_thing_goes_to_the_trash_with_it_and_for_good(s):
     doc = document(s, "Plan")
     with clock_at(datetime(2027, 1, 4, 9).astimezone()) as clock:
         for _ in range(2):
-            see(s, f"documents/{doc}")
+            visit(s, f"documents/{doc}")
             clock.move(days=1)
     was = by_day(s)
     assert was == [(doc, "2027-01-05"), (doc, "2027-01-04")]
@@ -548,7 +548,7 @@ def test_each_day_of_a_thing_goes_to_the_trash_with_it_and_for_good(s):
 
 def test_a_renamed_thing_has_its_new_name(s):
     doc = document(s, "Plan")
-    see(s, f"documents/{doc}")
+    visit(s, f"documents/{doc}")
     views(s, action="pin", id=doc)
     ok(as_(s, "writer", "artifacts.rename", id=doc, name="Roadmap"))
     said = menu(s, by_day=True)
@@ -560,7 +560,7 @@ def test_a_renamed_thing_has_its_new_name(s):
 def test_what_is_gone_for_good_leaves_the_list_and_its_pin_says_so_until_it_is_taken_off(s, how):
     doc, after = document(s, "Plan"), document(s, "After")
     for one in (doc, after):
-        see(s, f"documents/{one}")
+        visit(s, f"documents/{one}")
         views(s, action="pin", id=one)
     ok(as_(s, "writer", "artifacts.rename", id=doc, name="Roadmap"))
     put_away(s, doc, Where.GONE)
@@ -579,7 +579,7 @@ def test_what_is_gone_for_good_leaves_the_list_and_its_pin_says_so_until_it_is_t
 def test_a_run_that_was_deleted_is_gone_for_good(s):
     runs = [s.dispatch("artifacts.find", text=text).run_id for text in "ab"]
     for run in runs:
-        see(s, f"runs/{run}")
+        visit(s, f"runs/{run}")
         views(s, action="pin", page=f"runs/{run}")
     with sqlite3.connect(s_catalog().with_name("runs.sqlite")) as con:
         con.execute("DELETE FROM runs WHERE id = ?", (runs[0],))
@@ -593,7 +593,7 @@ def test_a_run_that_was_deleted_is_gone_for_good(s):
 def test_the_initiative_of_a_filter_is_called_by_its_name_now(s):
     billing = reg(s, "Billing", type_="note")
     page = f"tasks?initiative={billing}"
-    see(s, page, f"Tasks: Initiative {billing}")
+    visit(s, page, f"Tasks: Initiative {billing}")
     views(s, action="pin", page=page, title=f"Tasks: Initiative {billing}")
     assert menu(s)["pins"][0]["name"] == "Tasks: Initiative Billing"
     ok(as_(s, "maker", "artifacts.rename", id=billing, name="Invoices"))
@@ -606,7 +606,7 @@ def test_personal_s_things_keep_no_name_in_a_tenant(home):
     with Session("personal") as me:
         mine = document(me, "What only I call it")
     with Session("acme") as s:
-        see(s, f"documents/personal:{mine}", "What only I call it")
+        visit(s, f"documents/personal:{mine}", "What only I call it")
         views(s, action="pin", id=f"personal:{mine}")
         (one,) = menu(s)["pins"]
         assert (one["id"], one["name"]) == (f"personal:{mine}", "personal:What only I call it")
@@ -623,7 +623,7 @@ def test_what_personal_has_is_not_gone_while_it_can_t_be_read(home):
     with Session("personal") as me:
         mine = document(me, "Mine")
     with Session("acme") as s:
-        see(s, f"documents/personal:{mine}")
+        visit(s, f"documents/personal:{mine}")
         views(s, action="pin", id=f"personal:{mine}")
     catalog = home / "tenants" / "personal" / "catalogs" / "artifacts.sqlite"
     set_version(catalog, 1)
@@ -639,17 +639,17 @@ def test_what_personal_has_is_not_gone_while_it_can_t_be_read(home):
 
 def test_each_level_has_its_own_and_none_can_ask_for_another_s(home):
     with Session("personal") as me:
-        see(me, "inbox", "Inbox")
+        visit(me, "inbox", "Inbox")
         views(me, action="pin", page="today")
     with Session("acme") as s:
-        see(s, "runs", "Runs and jobs")
+        visit(s, "runs", "Runs and jobs")
         err(s.personal.read("artifacts.pages"), "PAGES_OF_PERSONAL")
         listed = ok(s.personal.dispatch("artifacts.views"))
         assert (listed["pins"], listed["recent"]) == ([], [])
         for page in ("tenants/beta", "l/beta/runs", "global", "global/tasks", "/l/acme/runs"):
             refused = err(s.dispatch("artifacts.visit", page=page, title="x"), "INVALID_PARAMS")
             assert "beta" not in str(refused)
-        see(s, "tenants/acme", "acme")
+        visit(s, "tenants/acme", "acme")
         assert recent(s) == ["tenants/acme", "runs"]
         views(s, action="forget")
     with Session("beta") as other:
@@ -709,19 +709,19 @@ def test_a_secret_is_refused_in_a_filter_and_in_a_title(s, home):
 
 
 def test_an_address_is_kept_in_one_way_however_it_is_written(s):
-    assert see(s, "queries?tag=a%20b%2Fc", "Q")["page"] == "queries?tag=a%20b%2Fc"
-    assert see(s, "queries?tag=a+b/c", "Q")["page"] == "queries?tag=a%20b%2Fc"
-    see(s, "runs?module=docs&status=failed", "R")
-    see(s, "runs?status=failed&module=docs&runtime=", "R")
+    assert visit(s, "queries?tag=a%20b%2Fc", "Q")["page"] == "queries?tag=a%20b%2Fc"
+    assert visit(s, "queries?tag=a+b/c", "Q")["page"] == "queries?tag=a%20b%2Fc"
+    visit(s, "runs?module=docs&status=failed", "R")
+    visit(s, "runs?status=failed&module=docs&runtime=", "R")
     assert recent(s) == ["runs?status=failed&module=docs", "queries?tag=a%20b%2Fc"]
 
 
 def test_run_history_has_no_address_and_no_title_of_a_page(s, home):
     views(s, action="pin", page="queries?tag=whose-tag", title="whose title")
-    see(s, "queries?tag=whose-tag", "whose title")
+    visit(s, "queries?tag=whose-tag", "whose title")
     rows = kept(s)
     views(s, action="forget")
-    ok(s.dispatch("artifacts.see_again", seen=rows))
+    ok(s.dispatch("artifacts.visit_again", visits=rows))
     s.close()
     history = catalog_bytes(home, name="runs")
     assert not [word for word in (b"whose-tag", b"whose title") if word in history]
@@ -766,7 +766,7 @@ def test_two_that_pin_at_once_take_no_more_than_twelve_places(s):
     assert [one["place"] for one in menu(s)["pins"]] == list(range(1, 13))
 
 
-def test_two_that_see_and_move_at_once_lose_nothing(s):
+def test_two_that_visit_and_move_at_once_lose_nothing(s):
     pages = ["runs", "tasks", "lakes", "inbox"]
     for page in pages:
         views(s, action="pin", page=page)
@@ -774,9 +774,9 @@ def test_two_that_see_and_move_at_once_lose_nothing(s):
     def busy(own: Session, mine: str, other: str) -> None:
         for n in range(8):
             views(own, action="move", page=mine, place=n % 4 + 1)
-            see(own, mine)
-            see(own, "daily")  # which the two see at once
-            see(own, other)
+            visit(own, mine)
+            visit(own, "daily")  # which the two open at once
+            visit(own, other)
 
     with clock_at(datetime(2027, 1, 4, 9).astimezone()):
         both([lambda own: busy(own, "runs", "tasks"), lambda own: busy(own, "lakes", "inbox")])
@@ -786,7 +786,7 @@ def test_two_that_see_and_move_at_once_lose_nothing(s):
 
 
 def test_a_backup_has_both_lists_and_a_restore_brings_them_back(s, home, tmp_path):
-    see(s, FAILED, "Failed")
+    visit(s, FAILED, "Failed")
     views(s, action="pin", page="tasks?due=late", name="Late")
     catalogs = home / "tenants" / "acme" / "catalogs"
     s.close()
@@ -809,8 +809,8 @@ def test_the_pins_and_recents_of_an_older_toft_are_there(s, home, monkeypatch):
     s.close()
     catalog = home / "tenants" / "acme" / "catalogs" / "artifacts.sqlite"
     rows = [(f"P{n:02}", "pin", doc) for n, doc in enumerate(made)]
-    seen = [*made[:3], "personal:" + "A" * 26]
-    rows += [(f"R{n:02}", "recent", doc) for n, doc in enumerate(seen)]
+    opened = [*made[:3], "personal:" + "A" * 26]
+    rows += [(f"R{n:02}", "recent", doc) for n, doc in enumerate(opened)]
 
     class Older(ArtifactCatalog):
         MIGRATIONS = ArtifactCatalog.MIGRATIONS[:9]
@@ -837,7 +837,7 @@ def test_the_pins_and_recents_of_an_older_toft_are_there(s, home, monkeypatch):
     older.rename(catalog)
     with Session("acme", opened_by="script") as now:
         assert pinned(now) == made[::-1]
-        # each once, by the day it was seen last; and personal's is not there
+        # each once, by the day it was opened last; and personal's is not there
         assert by_day(now) == [(doc, "2026-12-20") for doc in made[:3][::-1]]
         assert menu(now)["pins"][0]["name"] == "d14"
         (view,) = views(now)["views"]

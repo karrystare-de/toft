@@ -85,7 +85,7 @@ NOTHING: Mapping[str, Answer] = {
     "runs.ended": {"runs": []},
     "artifacts.saved": {"views": []},
     "artifacts.pages": {"pins": [], "recent": [], "all": 0},
-    "artifacts.seen": {"seen": []},
+    "artifacts.visits": {"visits": []},
     "artifacts.get": {"kind": DOCUMENT["kind"]},
     "backup.list": {"backups": []},
     "dataset.tables": {"tables": []},

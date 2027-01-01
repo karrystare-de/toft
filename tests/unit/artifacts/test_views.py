@@ -1,5 +1,5 @@
-"""Saved views, pins and recent artifacts, kept per level (ticket 13, criterion 6). What is pinned
-and seen of pages, and what goes and comes back, is in `test_pages.py`."""
+"""Saved views, pins and recent artifacts, kept per level (ticket 13, criterion 6). Pages that are
+pinned and opened, and what goes and comes back, are in `test_pages.py`."""
 
 from __future__ import annotations
 

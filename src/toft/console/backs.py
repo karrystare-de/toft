@@ -182,17 +182,17 @@ def _query(read: Read, at: str) -> Thing:
     return Thing(now["name"], facts, {"draft": now["id"]})
 
 
-# what a call of `artifacts.views` is of when it is of no view: what was seen last, as it forgets
+# what a call of `artifacts.views` is of when it is of no view: Recent, as it forgets
 # that; the pins of the level; or the place of the pin that it moves (the id of its artifact or the
 # address of its page comes after that). No view is called so: the name of one begins with no tab
-PINS, PLACE, SEEN = "\tthe pins", "\tthe place of ", "\twhat was seen"
+PINS, PLACE, RECENT = "\tthe pins", "\tthe place of ", "\tRecent"
 
 
 def _no_view_of(params: Mapping[str, Any], said: Mapping[str, Any]) -> str | None:
-    """What was seen, the pins, or the place of the one that a move is of, as the call's params or
+    """Recent, the pins, or the place of the one that a move is of, as the call's params or
     its report (`said`) name it; None for a view."""
     if params.get("action") == "forget":
-        return SEEN
+        return RECENT
     its = said.get("id") or said.get("page")
     if its is None or not (params.get("id") or params.get("page")):
         return None
@@ -201,12 +201,12 @@ def _no_view_of(params: Mapping[str, Any], said: Mapping[str, Any]) -> str | Non
 
 def _view(read: Read, at: str) -> Thing:
     """A saved view, which has no id: what it shows is what it is. Or the pins of the level, by what
-    each is of: whether it is there, and its own name. Or the place of one. Or what was seen last,
-    by the days it was."""
-    if at == SEEN:
-        seen = read("artifacts.seen")["seen"]
-        facts = {f"{one['id'] or one['page']} {one['day']}": one["at"] for one in seen}
-        return Thing(at, {"id": SEEN, **facts}, {"seen": seen})
+    each is of: whether it is there, and its own name. Or the place of one. Or Recent, by the
+    days of each."""
+    if at == RECENT:
+        visits = read("artifacts.visits")["visits"]
+        facts = {f"{one['id'] or one['page']} {one['day']}": one["at"] for one in visits}
+        return Thing(at, {"id": RECENT, **facts}, {"visits": visits})
     if at.startswith((PINS, PLACE)):
         pins = {pin["id"] or pin["page"]: pin for pin in read("artifacts.pages", limit=1)["pins"]}
         if at == PINS:
@@ -483,8 +483,8 @@ def _view_back(did: Did) -> list[Call] | None:
     if did.was is None:
         return [("artifacts.views", {"action": "delete", "name": did.after().at})]
     was, name = did.was.facts, (did.left or did.was).at
-    if name == SEEN:
-        return [("artifacts.see_again", {"seen": list(did.was.more["seen"])})]
+    if name == RECENT:
+        return [("artifacts.visit_again", {"visits": list(did.was.more["visits"])})]
     if name.startswith(PLACE):
         its = {**_of_pin(name.removeprefix(PLACE)), "place": was.get("place")}
         return [("artifacts.views", {"action": "move", **its})] if was else None
@@ -837,7 +837,7 @@ def refuse_changed(did: Did, now: Thing | None, back: Back) -> None:
     """CHANGED_SINCE once the thing is another one, or something later changed what the call
     left: anything of it, when it goes (`whole`)."""
     left, found = _facts(did.left), _facts(now)
-    if left.get("id") == SEEN:  # one sees pages all the time: those stay, in front of what was
+    if left.get("id") == RECENT:  # one opens pages all the time: those stay in front of it
         return
     if left.get("id") != found.get("id") or bool(left) != bool(found):
         raise changed_since("another one has its name now, or it is gone" if left else

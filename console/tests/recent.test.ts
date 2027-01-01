@@ -1,10 +1,10 @@
-// What was open for two seconds was seen, and the level is told of it by its address (`src/seen.ts`): every
+// What was open for two seconds goes into Recent, and the level is told of it by its address (`src/recent.ts`): every
 // page there is, and nothing of what was typed on it.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KEEPS } from '../src/keeps'
 import { newRouter } from '../src/router'
 import { GROUPS } from '../src/screens'
-import { GOES_ON, pageAt } from '../src/seen'
+import { GOES_ON, pageAt } from '../src/recent'
 import { addresses, SAMPLES } from './addresses'
 import { REAL } from './answers'
 import kept from './kept.json'
@@ -114,7 +114,7 @@ describe('a page', () => {
     await later(5000)
     expect(page.asked.filter(({ path }) => path.endsWith('/visit'))).toEqual([])
   })
-  it('of Personal’s, opened there from a tenant, was seen in Personal', async () => {
+  it('of Personal’s, opened there from a tenant, is in Recent of Personal', async () => {
     const page = await open('/l/acme/runs', { ...SOME, '/api/levels/personal/projects/project/scn-extract': SAMPLES['projects/:name']?.answers[`${LEVEL}/projects/project/scn-extract`] as object })
     await goTo('/l/personal/projects/scn-extract')
     await vi.dynamicImportSettled()
@@ -127,7 +127,7 @@ describe('a page', () => {
     await later(2000)
     expect([pages(page), page.text, page.all('.notice').length]).toEqual([['documents/A'], before, 0])
   })
-  it('has the lists that show what was seen ask again', async () => {
+  it('has the lists that show Recent ask again', async () => {
     const page = await open('/l/acme/knowledge', SAMPLES.knowledge?.answers)
     const before = page.of('/pages').length
     await later(2000)
@@ -145,7 +145,7 @@ it('an entry that opens over the Schedule counts as its own page does', async ()
   expect(pages(page)).toEqual(['schedule'])
   await later(200)
   expect(told(page).at(-1)).toEqual({ page: expect.stringMatching(/^schedule\/\w{26}$/) as string, title: 'Grants review' })
-  await page.press('Esc') // what is under it was seen before
+  await page.press('Esc') // what is under it was told of before
   await later(5000)
   expect(pages(page)).toHaveLength(2)
 })
@@ -156,7 +156,7 @@ const KEPT = kept.pages
 /** What is in no address that is kept, put into each one that there is. */
 const TYPED = 'what-somebody-typed'
 const ODD = ['text', 'q', 'find', 'where', 'params', 'near', 'when', 'day', 'tab', 'of', 'about', 'picked', 'columns', 'sort', 'show', 'on', 'date', 'exact', 'secret']
-/** Screens that are still to come: there is nothing to be seen on them. */
+/** Screens that are still to come: they go into no list. */
 const COMING = SCREENS.filter((screen) => !screen.pages).map(({ path }) => path)
 const LEVELS = addresses.filter(({ address }) => address.startsWith('/l/acme/'))
 

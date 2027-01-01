@@ -1,4 +1,4 @@
-// What was open for two seconds was seen: the level keeps the last hundred (`artifacts.visit`), for Recent. That
+// What was open for two seconds goes first in Recent: the level keeps the last hundred (`artifacts.visit`). That
 // is no run, and nobody is told when it could not be kept. Who walks through a list, or turns a filter, leaves
 // no trail: each other address begins its two seconds anew, and a page in the background has none.
 //
@@ -12,9 +12,9 @@ import { type Keeps, KEEPS, lapsed, saidOf } from './keeps'
 import { levelNamed, notActive } from './levels'
 import { lookAgain } from './pages'
 
-const SEEN = 2000 // ms
+const OPEN = 2000 // ms
 const LONGEST = 200 // characters of a title
-/** The screens that go on to the document or the design that was changed last: that one is seen. */
+/** The screens that go on to the document or the design that was changed last: that one is told of. */
 export const GOES_ON: readonly string[] = ['documents', 'design']
 /** Of a screen, the filters that only a link sets and that name a thing, as what is picked does. */
 const BY_LINK: Record<string, Record<string, string>> = { runs: { artifact: 'Artifact' } }
@@ -65,9 +65,9 @@ function wordsOf(screen: string, filter: string, value: string, level: string): 
 }
 
 /** Tell of the pages of `router` that are open for two seconds. `title`: what the one that is open is called. */
-export const useSeen = (router: Router, title: Ref<string | null>): void => useSeenWhile(() => pageAt(router.currentRoute.value, title.value))
+export const useRecent = (router: Router, title: Ref<string | null>): void => useRecentWhile(() => pageAt(router.currentRoute.value, title.value))
 /** The same of what shows over a page and has one of its own, as an entry in the Schedule. */
-export function useSeenWhile(page: () => Page | null): void {
+export function useRecentWhile(page: () => Page | null): void {
   let timer: number | undefined
   let isTold = false
   const here = computed(page)
@@ -84,7 +84,7 @@ export function useSeenWhile(page: () => Page | null): void {
   function begin(): void {
     clearTimeout(timer)
     timer = undefined
-    if (!isTold && counts.value && !document.hidden) timer = window.setTimeout(tell, SEEN)
+    if (!isTold && counts.value && !document.hidden) timer = window.setTimeout(tell, OPEN)
   }
   watch(address, () => { isTold = false; begin() }, { immediate: true, flush: 'post' })
   watch(counts, begin, { flush: 'post' })

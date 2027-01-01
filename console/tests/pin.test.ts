@@ -144,7 +144,7 @@ describe('Pin', () => {
     await page.press('Alt+J')
     await settled()
     its.pins.add(DOCUMENT) // in another tab
-    await later(2000) // the page was seen: what is pinned is asked for again with that
+    await later(2000) // the page was open for two seconds: what is pinned is asked for again with that
     expect(page.all('.button').map(saysOf).filter((words) => ['Pin', 'Unpin'].includes(words))).toEqual(['Unpin', 'Unpin'])
   })
 })

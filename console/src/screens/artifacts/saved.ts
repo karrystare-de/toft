@@ -1,4 +1,4 @@
-// The saved views of a level, for the lists that open them. What is pinned and was seen last is in `pages.ts`.
+// The saved views of a level, for the lists that open them. What is pinned and was opened last is in `pages.ts`.
 import { computed, shallowRef } from 'vue'
 import { get, inLevel } from '../../api'
 import { usePoll } from '../../poll'

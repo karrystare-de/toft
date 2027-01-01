@@ -1,6 +1,6 @@
 """The artifacts catalog (`catalogs/artifacts.sqlite`): one row per artifact, the typed links
 between artifacts (and from an artifact to a run or a personal artifact), the saved views of the
-level it belongs to, what is pinned and what was seen last there, things and pages of the console
+level it belongs to, what is pinned and what was opened last there, things and pages of the console
 alike (`toft.artifacts.pages`), the owner's last changes with what they replaced
 (`artifacts.undo`), the names an artifact had before (a text may say one still), what was typed
 and is not saved (`toft.artifacts.drafts`), how each screen of the console was left
@@ -280,9 +280,9 @@ MIGRATIONS = (
         updated_at TEXT NOT NULL
     ) STRICT
     """,
-    # 10: what is pinned and what was seen last, each a thing (`artifact`) or a page of the console
-    # (`page`: its address without the level), and the saved views without them. What was seen has a
-    # row for each `day` that it was, in the owner's own time; what there is has one, of the last.
+    # 10: what is pinned and Recent, each a thing (`artifact`) or a page of the console (`page`: its
+    # address without the level), and the saved views without them. What is in Recent has a row for
+    # each `day` that it was open, in the owner's own time; what there is has one, of the last.
     # The pins that there are stay in the order they were shown in, the newest first; a name of
     # personal's is not known here, and stands in no tenant's catalog
     """
@@ -441,11 +441,11 @@ OF_PAGE = "SELECT * FROM pages WHERE coalesce(artifact, page) = ?"
 
 @dataclass(frozen=True)
 class PageRow:
-    """A pin, or what was seen last: a thing (`artifact`, its id or `personal:<id>`) or a page of
+    """A pin, or what was opened last: a thing (`artifact`, its id or `personal:<id>`) or a page of
     the console (`page`, its address without the level). `title`: what it was called when it was
     kept last, '' for one of personal's; `name`: a pin's own, which its owner gave it; `place`: of
-    a pin among the others; `at`: when it was seen, or pinned; `day`: of what was seen, which has a
-    row for each: the one of `at` in the owner's own time."""
+    a pin among the others; `at`: when it was opened, or pinned; `day`: of what was opened, which
+    has a row for each: the one of `at` in the owner's own time."""
 
     id: str
     list: PageList
@@ -917,7 +917,7 @@ class ArtifactCatalog(IndexedCatalog):
         self.execute("UPDATE artifacts SET updated_at = ? WHERE id = ?", (at, artifact_id))
 
     def delete(self, artifact_id: str) -> None:
-        """Remove the artifact, the links it makes, the names it had, that it was seen, its drafts,
+        """Remove the artifact, the links it makes, the names it had, its rows in Recent, its drafts
         and what its last changes replaced. A pin of it stays, by the name it had: whoever opens it
         is told that it is gone."""
         self._forget_replaced(artifact_id)
@@ -1122,7 +1122,7 @@ class ArtifactCatalog(IndexedCatalog):
         """Drop the `supersedes` links to `target`: it is superseded by none of them now."""
         self._drop_links("type = 'supersedes' AND target = ?", (target,))
 
-    # -- saved views, pins and what was seen last -----------------------------------------------
+    # -- saved views, pins and Recent -----------------------------------------------------------
 
     def views(self) -> list[ViewRow]:
         """The saved views by name, the pinned ones first."""
@@ -1145,7 +1145,7 @@ class ArtifactCatalog(IndexedCatalog):
         self.execute("DELETE FROM views WHERE id = ?", (view_id,))
 
     def pages(self, of: PageList) -> list[PageRow]:
-        """The pins in their order; what was seen the newest first: not by its time, nor by its id,
+        """The pins in their order; Recent the newest first: not by its time, nor by its id,
         which has the time in front, as the clock may have been put back."""
         order = "place" if of == "pin" else "rowid DESC"
         return self.query(
@@ -1156,8 +1156,8 @@ class ArtifactCatalog(IndexedCatalog):
         """The pin of `key`: an artifact's id, or an address."""
         return self.one(f"{OF_PAGE} AND list = 'pin'", (key,), row=PageRow)
 
-    def seen(self, key: str) -> list[PageRow]:
-        """`key` among what was seen, once for each day."""
+    def visits(self, key: str) -> list[PageRow]:
+        """`key` in Recent, once for each day."""
         return self.query(f"{OF_PAGE} AND list = 'recent'", (key,), row=PageRow)
 
     def add_page(self, row: PageRow) -> None:
@@ -1171,7 +1171,7 @@ class ArtifactCatalog(IndexedCatalog):
         self.execute("DELETE FROM pages WHERE id = ?", (page_id,))
 
     def keep_recent(self, most: int) -> None:
-        """Keep only the newest `most` of what was seen."""
+        """Keep only the newest `most` of Recent."""
         self.execute(
             "DELETE FROM pages WHERE list = 'recent' AND id NOT IN "
             "(SELECT id FROM pages WHERE list = 'recent' ORDER BY rowid DESC LIMIT ?)",

@@ -524,10 +524,10 @@ toft --tenant acme artifacts views                         # views, pins, recent
 toft --tenant acme artifacts views delete weekly           # a terminal asks first
 ```
 
-## What is pinned, and what was seen last
+## Pinned, and Recent
 
 Two lists in each level, of artifacts and of pages of the console alike: at most 12 pins, in an order
-that you set, and what was open in the console for two seconds, the newest first. Of that the last 100 are kept,
+that you set, and Recent: what was open in the console for two seconds, the newest first. Of that the last 100 are kept,
 a page once for each day that it was open: what you had open on Monday is there, though you opened it again today. A
 day is one of your own time, as your computer has it. The menu, Ctrl+K and `artifacts views` have each once, at its newest time.
 
@@ -538,7 +538,7 @@ toft --tenant acme artifacts views rename "Red runs" --page 'runs?status=failed'
 toft --tenant acme artifacts views move --id work/q3 --place 1            # first, from now on
 toft --tenant acme artifacts views unpin --id work/q3
 toft --tenant acme artifacts views visit --page lakes/sales.orders        # as if it was open
-toft --tenant acme artifacts views forget                                 # what was seen; the pins stay
+toft --tenant acme artifacts views forget                                 # empties Recent; the pins stay
 ```
 
 - **A thing is one, whatever address it was opened at.** It is kept by its artifact's id, so a pin of it has the
@@ -551,19 +551,20 @@ toft --tenant acme artifacts views forget                                 # what
 - **Only the pin of a filtered list takes a name,** of 60 characters at most. Without one it is called by its page and its filter.
 - **A thirteenth pin is refused** (`PINS_FULL`). One whose thing is in the trash takes no place meanwhile.
 - **What is in the trash is in neither list,** and is back in both with its restore, at its place. What is gone for
-  good is not among what was seen any more. A pin of it stays, with `gone`, until it is taken off.
-- **`forget` empties the list of what was seen.** In a terminal nothing takes that back, so it asks first. What is forgotten in
+  good is in Recent no more. A pin of it stays, with `gone`, until it is taken off.
+- **`forget` empties Recent.** In a terminal nothing takes that back, so it asks first. What is forgotten in
   the console has an Undo for an hour, and the console asks nothing: it keeps the list in memory meanwhile, and no file has it.
   What you opened since stays in front of what comes back.
 - **Each level has its own,** and a backup has them. A tenant may pin what it reads of Personal's, and its catalog then
-  has the id alone. What was seen in Personal is told to no tenant (`PAGES_OF_PERSONAL`).
+  has the id alone. What is pinned and was opened in Personal is told to no tenant: `artifacts.pages` and `artifacts.visits`
+  refuse it there (`PAGES_OF_PERSONAL`).
 
 `artifacts.pages` (hidden: for a page) gives both lists in one call, and is no run. `recent` has each once, without what is pinned;
 with `by_day` it has each once for each `day` it was open, what is pinned too, and `all` is how many those are, whatever is asked for.
 `limit` is up to 100, and `text` finds by words of the name.
 Each pin says its `place`, its `title`, its `own_name` if it has one, and whether its thing is `gone`: none is opened for that. A row has an `id`
 when it is an artifact, and a `page` when it is not. `artifacts.visit` (hidden too) is what the console sends after two seconds. For its Undo of a `forget` it reads
-`artifacts.seen` before, and passes that to `artifacts.see_again`, whose run keeps how many they were and no address.
+`artifacts.visits` before, and passes that to `artifacts.visit_again`, whose run keeps how many they were and no address.
 
 ## Scopes are artifacts
 
@@ -626,7 +627,7 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 | `VIEW_NOT_FOUND` | `views delete`, `unpin`, `move` or `rename` of what is not there. |
 | `PINS_FULL` | `views pin` of a thirteenth artifact or page. |
 | `PAGE_NOT_FOUND` | `views pin` or `visit` of the page of something that is not there. |
-| `PAGES_OF_PERSONAL` | `artifacts.pages` of Personal from a tenant. |
+| `PAGES_OF_PERSONAL` | `artifacts.pages` or `artifacts.visits` of Personal from a tenant. |
 | `PERSONAL_READ_ONLY`, `TENANT_ARCHIVED` | A change to personal from a tenant, or in an archived tenant. |
 | `INVALID_PARAMS` | A type, stage, status, tag, column or filter it does not take; the hint has the closest. A name, tag or description with a character that shows nothing (a zero-width space). |
 | `GRAPH_CUT` | A warning: `graph` found more artifacts than `--limit` keeps. |

@@ -1,6 +1,6 @@
 """Screen 29, Artifacts: a level's artifacts by filters, with how many each leaves, saved views, and
 one artifact's page with its links, the runs that touched it and what the owner may change. And what
-is pinned in the level and was seen last there, of every screen.
+is pinned in the level and what was opened last there, of every screen.
 
 Every change is an operation of the artifacts module, whose report has an `undo` when it can
 be taken back (`toft.console.screens.undoing`)."""
@@ -146,7 +146,7 @@ def unpin(asked: Action) -> Report:
     return asked.do("artifacts.views", action="unpin", **asked.given)
 
 
-# -- pages that are pinned, and what was seen last -------------------------------------------------
+# -- pages that are pinned, and Recent -------------------------------------------------------------
 
 
 def pages(asked: Asked) -> Report:

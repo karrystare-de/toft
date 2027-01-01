@@ -23,7 +23,7 @@ import { useDrafted } from '../../forms'
 import { labelOf, pageIn, start } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
 import { usePoll } from '../../poll'
-import { useSeenWhile } from '../../seen'
+import { useRecentWhile } from '../../recent'
 import { isNotRun } from '../../sending'
 import { visible } from '../../text'
 import type { Told } from '../../undos'
@@ -81,7 +81,7 @@ const form = reactive<Fields>({ ...NEW, ...props.begins })
 const isNew = !props.id
 const title = computed(() => (found.value ? titleOf(found.value) : ''))
 const route = useRoute()
-useSeenWhile(() => (found.value && route.params.id !== found.value.id ? { level: props.level, page: `schedule/${encodeURIComponent(found.value.id)}`, title: title.value } : null))
+useRecentWhile(() => (found.value && route.params.id !== found.value.id ? { level: props.level, page: `schedule/${encodeURIComponent(found.value.id)}`, title: title.value } : null))
 const isSeries = computed(() => !!found.value?.series)
 const theDay = computed(() => (found.value ? shortDay(found.value.day, props.today) : ''))
 /** Why nothing of it can be changed here. */

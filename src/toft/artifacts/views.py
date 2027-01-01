@@ -1,7 +1,7 @@
 """`artifacts.views`: the saved views (a name, a `find` filter, the columns and the sort a list
-shows), the pins and what was seen last in a level. A view's filter is refused when `find` would
-refuse it, so a saved view always runs; run history keeps it as its length only. What a pin and
-what was seen are, and the console's own two operations for them, is in `toft.artifacts.pages`.
+shows), the pins and Recent of a level. A view's filter is refused when `find` would refuse it, so a
+saved view always runs; run history keeps it as its length only. What a pin is and what Recent
+holds, and the console's own four operations for them, is in `toft.artifacts.pages`.
 
 It is S0, as a list is a read: so that it lists in an archived tenant and on personal read
 from a tenant, a change says so (`changes`), and the base refuses it there.
@@ -22,7 +22,7 @@ from toft.artifacts import fields
 from toft.artifacts.base import ID, ArtifactsHandler, Report
 from toft.artifacts.catalog import SHOWN, ArtifactCatalog, ViewRow, now
 from toft.artifacts.levels import Levels
-from toft.artifacts.pages import PAGE, TITLE, Pins, Seen, both_lists, of_artifact, page_seen, see
+from toft.artifacts.pages import PAGE, TITLE, Kept, Pins, both_lists, of_artifact, page_kept, visit
 from toft.artifacts.reads import FindFilters, Finding, FindParams, Read, refuse_unknown_column
 from toft.core.descriptions import one_line, refuse_secret
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
@@ -45,14 +45,14 @@ class ViewsParams(Params):
         metadata={
             "help": "list (the default); save or delete a view; pin or unpin a view (NAME), an "
             "artifact (--id) or a page of the console (--page), move such a pin (--place), or "
-            "rename that of a filtered list (NAME); visit one (it goes first among what was seen "
-            "last), or forget all that was seen (a terminal asks first, as nothing in it takes "
+            "rename that of a filtered list (NAME); visit one (it goes first in Recent, what was "
+            "opened last), or forget all of Recent (a terminal asks first, as nothing in it takes "
             "that back; the console has Undo for what is forgotten there, for an hour).",
             "positional": True,
             "asks_first": {
                 "save": "A saved view of this name is replaced, and toft keeps no copy of it.",
                 "delete": "The saved view is deleted, and toft keeps no copy of it.",
-                "forget": "The list of what was seen last in this level is emptied, and nothing in "
+                "forget": "Recent, what was opened last in this level, is emptied, and nothing in "
                 "a terminal takes that back; the console has Undo, for an hour, of what is "
                 "forgotten there. The pins stay.",
             },
@@ -148,7 +148,7 @@ class Views(ArtifactsHandler):
         if p.action == "visit":
             one = self.one(levels, p)
             if not p.dry_run:
-                see(cat, one)
+                visit(cat, one)
             return one.told()
         pins = Pins(self.context, levels, cat)
         if p.action == "pin":
@@ -161,11 +161,11 @@ class Views(ArtifactsHandler):
         assert p.place is not None  # `refuse_neither`
         return pins.move(key, p.place, p.dry_run)
 
-    def one(self, levels: Levels, p: ViewsParams) -> Seen:
+    def one(self, levels: Levels, p: ViewsParams) -> Kept:
         if p.id is not None:
             return of_artifact(levels.resolve(p.id))
         assert p.page is not None  # `refuse_neither`
-        return page_seen(self.context, levels, p.page, p.title)
+        return page_kept(self.context, levels, p.page, p.title)
 
     @staticmethod
     def saved_view(cat: ArtifactCatalog, name: str) -> ViewRow:
@@ -255,7 +255,7 @@ def saved_views(levels: Levels) -> list[Report]:
 
 
 def forget(cat: ArtifactCatalog, dry_run: bool) -> int:
-    """Empty the list of what was seen last; how many it had, a page once for each day."""
+    """Empty Recent; how many it had, a page once for each day."""
     with cat.transaction():
         many = len(cat.pages("recent"))
         if not dry_run:
@@ -335,7 +335,7 @@ def not_found(message: str, near: str = "") -> fields.Naming:
         ErrorCategory.NOT_FOUND,
         "VIEW_NOT_FOUND",
         message,
-        f"{near} See the views, pins and recent artifacts: toft artifacts views".lstrip(),
+        f"{near} See the views, the pins and what was opened last: toft artifacts views".lstrip(),
     )
 
 
