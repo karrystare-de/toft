@@ -5,7 +5,7 @@ Then ruff refuses a new one (rule `TID251`), so that a test that sets the clock 
 
 **Blocked by:** 144 One clock
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "The inside" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
@@ -23,14 +23,25 @@ edits, so a reviewer reads the first with `git show --color-moved=dimmed-zebra`.
 
 ## Acceptance criteria
 
-- [ ] No visible change: every suite is green. The console's `answers.json` is not changed.
-- [ ] `ruff check` refuses `datetime.now`, by any name it is imported as, in `src` and `plugins/*/src`. Two places may: `ages.py`, and `testing.server_certificate`, as TLS looks at the real day.
-- [ ] It also refuses `ages.use_clock` outside `testing.py`: only a test puts another clock in the place of the computer's.
-- [ ] A name filled from a time without a zone (`db/params.py:178`, `capture/drawn.py:359`) is filled with the same text as before.
-- [ ] `test_answers.py` sets one clock where it patched up to five.
-- [ ] A test sets the clock a year on and asks the console and the CLI for the day, a run's age, what the trash still holds and what an undo may still take back: all four go by it.
-- [ ] "But for the places that ticket 146 lists" is gone from `core/README.md` and from `clock_at` in `testing.py`.
-- [ ] No new module in `toft.core`, and no new operation, param, error code, message or config field.
-- [ ] The README of each package that is touched, and this ticket's status, are updated (`Status: done`, criteria ticked).
+- [x] No visible change: every suite is green. The console's `answers.json` is not changed.
+- [x] `ruff check` refuses `datetime.now`, by any name it is imported as, in `src` and `plugins/*/src`. Two places may: `ages.py`, and `testing.server_certificate`, as TLS looks at the real day.
+- [x] It also refuses `ages.use_clock` outside `testing.py`: only a test puts another clock in the place of the computer's.
+- [x] A name filled from a time without a zone (`db/params.py:178`, `capture/drawn.py:359`) is filled with the same text as before.
+- [x] `test_answers.py` sets one clock where it patched up to five.
+- [x] A test sets the clock a year on and asks the console and the CLI for the day, a run's age, what the trash still holds and what an undo may still take back: all four go by it.
+- [x] "But for the places that ticket 146 lists" is gone from `core/README.md` and from `clock_at` in `testing.py`.
+- [x] No new module in `toft.core`, and no new operation, param, error code, message or config field.
+- [x] The README of each package that is touched, and this ticket's status, are updated (`Status: done`, criteria ticked).
 
 ## Comments
+
+**Done, 2 January 2027.** Five places more than the list above read the computer's clock, and ask toft's now: `capture/window.py` (its default
+clock), `storage/template.py` (`date.today`, the day of a project's first version), and the default clocks of `console/cursors.py`, `worked.py`
+and `yeses.py` (`time.time`). Ruff therefore refuses `date.today`, `datetime.utcnow`, `datetime.today`, `time.time` and `time.time_ns` too.
+
+Five lines keep the computer's clock and say why in a `noqa`, as they make an id (`core/ids.py`) or read a file's own time (`core/paths.py`
+twice, `dispatch/loaded.py`, dataset's `types/delta/commits.py`). The places that mix two clocks in a test that sets one are in the text of
+`toft.testing.clock_at`.
+
+In `test_answers.py` the two daily logs' runs are dated back to the real now after the two days in December: with one clock they were of no
+last hour, and the list of changes would have lost them.
