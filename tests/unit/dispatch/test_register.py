@@ -25,6 +25,8 @@ from toft.dispatch import (
     is_doctor,
 )
 
+from .conftest import op
+
 
 class Echo(Handler):
     """Echo."""
@@ -50,12 +52,7 @@ class Write(Handler):
 
 def handler(name: str = "y.x", module: str = "y", **attrs: object) -> type[Handler]:
     """A handler class with the given attributes (a bad one, for most tests here)."""
-
-    def on_handle(self: Handler, request: Request) -> Outcome:
-        return Outcome()
-
-    body = {"__doc__": "x", "name": name, "module": module, "safety_tier": "S0"}
-    return type("Op", (Handler,), {**body, **attrs, "on_handle": on_handle})
+    return op(name, module=module, **attrs)
 
 
 def refused(spec: ModuleSpec, code: str, d: Dispatcher | None = None) -> HandlerError:

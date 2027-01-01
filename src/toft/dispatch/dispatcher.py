@@ -52,10 +52,11 @@
   ticket's own operation, once: it takes the ticket's run id and caller (its params are
   parsed as main parsed them, its outside paths bound again) and is not recorded here, since
   main records it.
-- Runs are recorded through the injected RunStore, except a handler's whose `recorded` is
-  False (the session's bookkeeping, reads of run history); a child of one hangs under the
-  nearest recorded run. A caller leaves recording off for a read (`read`: S0, in main), and
-  for the reads it makes; a child that changes something or starts a job is still recorded.
+- Runs are recorded through the injected RunStore (`_history.py`: how), except a handler's whose
+  `recorded` is False (the session's bookkeeping, reads of run history); a child of one hangs
+  under the nearest recorded run. A caller leaves recording off for a read (`read`: S0, in
+  main), and for the reads it makes; a child that changes something or starts a job is still
+  recorded.
   Of a result, history keeps the handler's `history_keys` with short
   values, and each warning and error redacted with the call's secrets. The outermost
   recorded run keeps the call's log, what it wrote to stderr (`toft.dispatch.runlog`). A
@@ -123,8 +124,7 @@ from toft.dispatch._history import (
     Opener,
     RunStart,
     RunStore,
-    _for_history,
-    _level_of,
+    level_of,
 )
 from toft.dispatch._history import NullRunStore as NullRunStore
 from toft.dispatch._history import runs_told as runs_told
@@ -346,7 +346,7 @@ def _with_history_open[**P, R](
     return held
 
 
-class Dispatcher(History):
+class Dispatcher:
     def __init__(
         self,
         tenant: Tenant | None,
@@ -370,11 +370,17 @@ class Dispatcher(History):
         # what this Dispatcher allows: main's rules, or one ticket's grants (worker mode)
         self._rules: CallRules = IN_MAIN if grants is None else grants
         self._configs = dict(configs)
-        self._store = run_store
         self._executor: Executor | None = None
         self._lock = threading.RLock()
         # given this lock, as every part is: see `Registry`
         self._registry = Registry(self._configs, rules=self._rules, lock=self._lock)
+        self._history = History(
+            run_store,
+            find=self._registry.find,
+            tenant=tenant,
+            session_id=self.session_id,
+            opener=opener,
+        )
         self._ready: dict[str, Handler] = {}
         self._started: list[Handler] = []  # every handler whose init ran, in start order
         self._failed_inits: dict[str, Handler] = {}  # the last failed init of each operation
@@ -660,7 +666,7 @@ class Dispatcher(History):
         recorded = outer.recorded if outer else ()
         capture = outer.capture if outer else None
         if ticket_call:  # what the runtime learns is secret, no result it sends back holds
-            capture = self._ticket_capture = Capture(self._store.max_log_bytes)
+            capture = self._ticket_capture = Capture(self._history.max_log_bytes)
             capture.add_planned(planned)
         # a read never recorded records none of the reads it makes: nobody made those
         quiet = quiet or (outer is not None and outer.quiet) or not cls.recorded
@@ -684,7 +690,7 @@ class Dispatcher(History):
             self._keep_if_open(cls, result, frame, recorded=False)
             return _noted(given, *left)
         # the outermost recorded run keeps the call's log; each run adds its secrets to it
-        call = Capture(self._store.max_log_bytes) if capture is None else capture
+        call = Capture(self._history.max_log_bytes) if capture is None else capture
         call.add_params(secret_values(params))
         started = _now()
         frame = _Frame(
@@ -711,7 +717,7 @@ class Dispatcher(History):
         shown = followed(run_id, call) if frame.owns_log else contextlib.nullcontext()
         # `runs.cancel` names the outermost recorded run, until history has its end
         with contextlib.nullcontext() if recorded else programs.call(run_id):
-            note = self._began(start)
+            note = self._history.begin(start)
             try:
                 with shown, self._in(cls.module, frame), _caught(frame):
                     result = self._outcome(cls, request, handed_by, at_once)
@@ -771,8 +777,14 @@ class Dispatcher(History):
     ) -> Issue | None:
         """Finish the run of `result` in history, with its log: both scrubbed of every
         secret the call met. A problem recording it, as a warning to add."""
-        kept = _for_history(result, keys, frame.scrub, names)
-        failed = self._finish(kept, frame.log(), cancelled=frame.telling.cancelled)
+        failed = self._history.end(
+            result,
+            keys,
+            scrub=frame.scrub,
+            names=names,
+            log=frame.log,
+            cancelled=frame.telling.cancelled,
+        )
         frame.telling.whole &= failed is None
         return failed
 
@@ -794,17 +806,15 @@ class Dispatcher(History):
         """Ctrl-C or SIGTERM stopped run `run_id`: record it cancelled, with its log, and name
         it on `exc`. Each level names its run on the way out, so the outermost's is left."""
         if recorded:
-            reason, left = type(exc).__name__, left_by(exc)
-            more = {"warnings": left} if left else {}
-            failed = self._record(
-                "cancelled", lambda: self._store.cancelled(run_id, reason, log=frame.log(), **more)
+            failed = self._history.cancel(
+                run_id, type(exc).__name__, log=frame.log, warnings=left_by(exc)
             )
             frame.telling.whole &= failed is None
         with contextlib.suppress(AttributeError):
             exc.toft_run_id = run_id  # type: ignore[attr-defined]
 
     def _level(self) -> Level:
-        return _level_of(self.tenant.name if self.tenant is not None else None)
+        return level_of(self.tenant.name if self.tenant is not None else None)
 
     @contextlib.contextmanager
     def _in(self, module: str, frame: _Frame) -> Iterator[None]:
@@ -924,15 +934,14 @@ class Dispatcher(History):
 
     def drop_day(self, context: HandlerContext, param: str) -> bool:
         """What `HandlerContext.drop_day` calls: False when the call in progress was given its
-        `param`, a day. Else the day is toft's, and run history forgets it, in a store that can
-        (`param_dropped`); one that can't write now keeps a day more than it needs."""
+        `param`, a day. Else the day is toft's, and run history forgets it."""
         if not self._gave(context):
             raise _not_a_handler_context(context.module)
-        frame, drop = self._frame.get(), getattr(self._store, "param_dropped", None)
+        frame = self._frame.get()
         if frame is None or param not in frame.days:
             return False
-        if frame.recorded and frame.runs[-1] == frame.recorded[-1] and drop is not None:
-            self._record("day", lambda: drop(frame.runs[-1], param))
+        if frame.recorded and frame.runs[-1] == frame.recorded[-1]:
+            self._history.drop_param(frame.runs[-1], param)
         return True
 
     def session_call(self, operation: str, /, **raw: Any) -> ExecutionResult:
@@ -965,10 +974,7 @@ class Dispatcher(History):
         """Run history held open for this thread's calls, from the first event it is told on: for
         a call and those it makes, and for a plan, which asks many short questions. To open and
         close it for each start and each end takes longer than a short call does."""
-        kept_open: Callable[[], AbstractContextManager[None]] = getattr(
-            self._store, "kept_open", contextlib.nullcontext
-        )
-        return kept_open()
+        return self._history.kept_open()
 
     def _parent_run(self) -> str | None:
         """The run in progress on this thread: the parent of a call made now."""
@@ -1152,15 +1158,14 @@ class Dispatcher(History):
             started_at=_now(),
             opener=self._opener,
         )
-        note = self._began(start)
+        note = self._history.begin(start)
         try:
             result = dataclasses.replace(run(), run_id=run_id)
         except BaseException as exc:  # Ctrl-C, SIGTERM
-            reason = type(exc).__name__
-            self._record("cancelled", lambda: self._store.cancelled(run_id, reason))
+            self._history.cancel(run_id, type(exc).__name__)
             raise
-        kept = _for_history(result, cls.history_keys, capture.scrubber.scrub)
-        return _noted(result, self._finish(kept, None) or note)
+        failed = self._history.end(result, cls.history_keys, scrub=capture.scrubber.scrub)
+        return _noted(result, failed or note)
 
     def _child(
         self,
@@ -1536,7 +1541,7 @@ class Dispatcher(History):
     def _began_there(self, note: Issue | None, cls: type[Handler], start: RunStart) -> Issue | None:
         """`note`, why a run could not begin in history. A restore puts a history there, of a level
         that had none or a damaged one: then its run begins in that, before its end is written."""
-        return note if note is None or not cls.level_may_be_gone else self._began(start)
+        return note if note is None or not cls.level_may_be_gone else self._history.begin(start)
 
     def record_imported(
         self, context: HandlerContext, run_id: str, records: Sequence[Mapping[str, Any]]
@@ -1570,12 +1575,14 @@ class Dispatcher(History):
         ids = {r.get("run_id") for r in records}
         notes: list[Issue] = []
         for record in records:
-            try:
-                run = self._imported(record, ids, parent, frame.scrub, window, frame.tenant)
-            except HandlerError as exc:
-                note: Issue | None = Issue.from_error(exc)
-            else:
-                note = self._record("imported", lambda r=run: self._keep(r))
+            note = self._history.take(
+                record,
+                ids=ids,
+                parent=parent,
+                scrub=frame.scrub,
+                window=window,
+                called_at=frame.tenant,
+            )
             if note is not None and note not in notes:
                 notes.append(note)
         return notes
@@ -1596,7 +1603,7 @@ class Dispatcher(History):
             raise _not_executor(context.module, "jobs", holder)
         if not self._gave(context):
             raise _not_a_handler_context(context.module)
-        capture = Capture(self._store.max_log_bytes)
+        capture = Capture(self._history.max_log_bytes)
         if capture.keeps_log:
             for piece in job.log:
                 capture.write(piece)

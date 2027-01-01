@@ -6,6 +6,7 @@ The echo plugin's tests keep their own tenant: a plugin's tests stand alone."""
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -75,6 +76,60 @@ class RecordingStore:
     ) -> None:
         self.logs[run_id] = log
         self.events.append(("cancelled", run_id, reason))
+
+
+class WholeStore(RecordingStore):
+    """A `RecordingStore` with the two methods more that a store may have. `given`: all that it was
+    ever handed, by the method's name, a try that failed too. `fails`: what each try of a method
+    raises, in turn, by its name; None, or no more of them: it works."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.given: list[tuple[str, tuple, dict[str, Any]]] = []
+        self.fails: dict[str, Iterator[BaseException | None]] = {}
+
+    def _hear(self, method: str, *args: object, **kept: object) -> None:
+        self.given.append((method, args, kept))
+        if (error := next(self.fails.get(method, iter(())), None)) is not None:
+            raise error
+
+    def started(self, run: RunStart) -> None:
+        self._hear("started", run)
+        super().started(run)
+
+    def finished(self, result: ExecutionResult, **kept: Any) -> None:
+        self._hear("finished", result, **kept)
+        super().finished(result, **kept)
+
+    def cancelled(self, run_id: str, reason: str, **kept: Any) -> None:
+        self._hear("cancelled", run_id, reason, **kept)
+        super().cancelled(run_id, reason, **kept)
+
+    def param_dropped(self, run_id: str, param: str) -> None:
+        self._hear("param_dropped", run_id, param)
+
+    def methods(self) -> list[str]:
+        return [method for method, _, _ in self.given]
+
+    @contextlib.contextmanager
+    def kept_open(self) -> Iterator[None]:
+        self.given.append(("kept_open", (), {}))
+        yield
+        self.given.append(("let_go", (), {}))
+
+
+def op(name: str, **declared: object) -> type[Handler]:
+    """A handler named `name`, of the module that the name begins with unless it is `declared`. It
+    gives an empty outcome unless an `on_handle` is."""
+
+    def on_handle(self: Handler, request: Request) -> Outcome:
+        return Outcome()
+
+    body = {
+        "__doc__": f"What {name} does.", "name": name, "module": str(name).partition(".")[0],
+        "safety_tier": "S0", "on_handle": on_handle,
+    }  # fmt: skip
+    return type("Op", (Handler,), body | declared)
 
 
 @pytest.fixture
