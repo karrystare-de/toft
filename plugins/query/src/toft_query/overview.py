@@ -22,7 +22,7 @@ from toft.dispatch import Outcome, Request
 from toft_query.catalog import Given, may_be_the_index, typed_values
 from toft_query.handlers import QueryHandler, is_owner_s
 from toft_query.listing import Level, Listed, levels
-from toft_query.usage import DAYS, LAST_RUNS, NOT_TOLD, Usage, Used
+from toft_query.usage import DAYS, LAST_RUNS, Usage, Used
 
 EACH_MAX = 500  # queries, of each of which the last runs are told and not the newest alone
 SQL_MAX = 20_000  # characters of a text that is told; of a longer one `query.show` has it
@@ -56,18 +56,16 @@ class Overview(QueryHandler):
     def on_handle(self, request: Request[OverviewParams]) -> Outcome:
         names, saved = request.params.names, self.saved
         warnings: list[Issue] = []
+        usage = Usage(self.context, warnings)
         queries: list[Report] = []
         last = LAST_RUNS
         for level in levels(saved, warnings):
             if level.personal and names is not None:
                 continue
             its = [q for q in level.queries if names is None or q.artifact.name.name in names]
-            used: dict[str, Used] = {}
             if not level.personal:
                 last = LAST_RUNS if len(its) <= EACH_MAX else 1
-                used = Usage(self.context, warnings).of(
-                    level.catalog, its, last=last, users=True, alone=names is not None
-                )
+            used = usage.of(level.catalog, its, last=last, users=True, alone=names is not None)
             owner_s = not level.personal and is_owner_s(saved.tenant, request)
             queries += self.told(level, its, used, owner_s, warnings)
         report = {"queries": queries, "last": last, "days": DAYS}
@@ -104,7 +102,6 @@ class Overview(QueryHandler):
             else:
                 names = [bind.name for bind in its if bind.place is not None]
             run = given.get(id_) or Given(kinds={})
-            usage = used.get(id_)
             lines.append(
                 {
                     **{key: one.line[key] for key in ("name", "id", "engine", "rev")},
@@ -115,7 +112,7 @@ class Overview(QueryHandler):
                     "values": typed_values(its) if owner_s else {},
                     "kinds": dict(run.kinds),
                     "size": run.size,
-                    **(usage.told() if usage is not None else NOT_TOLD),
+                    **used[id_].told(),
                 }
             )
         return lines

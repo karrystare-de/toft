@@ -14,12 +14,13 @@ pipeline's run has the text that ran: it is the query's that holds the text, and
 that is called as the pipeline called it.
 
 It is of the call's own level. A query of personal runs in personal alone, so a tenant that lists it
-has nothing to tell of it."""
+has nothing to tell of it but whether it is pinned there."""
 
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any
 
 from toft.contracts import Issue
@@ -27,6 +28,7 @@ from toft.core.sql_text import LAKES
 from toft.dispatch import HandlerContext
 from toft_query.catalog import QueryCatalog
 from toft_query.listing import Listed
+from toft_query.params import QUERY
 
 type Report = dict[str, Any]
 
@@ -53,8 +55,11 @@ COLUMNS = {
 
 @dataclass
 class Used:
-    """How one query is used. `runs`: its last ones, the newest first."""
+    """How one query is used. `runs`: its last ones, the newest first. `here` is not so of one of
+    personal's that a tenant reads: it runs in personal alone, and nothing of that is told in the
+    tenant but whether it is pinned there."""
 
+    here: bool = True
     profile: str | None = None
     environment: str | None = None
     pinned: bool = False
@@ -64,36 +69,38 @@ class Used:
 
     def told(self) -> Report:
         """All of it, as the page of a query has it."""
-        return {
-            "profile": self.profile,
-            "environment": self.environment,
-            "pinned": self.pinned,
-            "runs_30d": self.times,
-            "runs": self.runs,
-            "used_by": self.by,
-        }
+        return self._known(
+            {
+                "profile": self.profile,
+                "environment": self.environment,
+                "pinned": self.pinned,
+                "runs_30d": self.times,
+                "runs": self.runs,
+                "used_by": self.by,
+            }
+        )
 
     def line(self) -> Report:
         """It as a list has it (`COLUMNS`)."""
         last = self.runs[0] if self.runs else {}
-        return {
-            "profile": self.profile,
-            "environment": self.environment,
-            "pinned": self.pinned,
-            "last_run_at": last.get("started_at"),
-            "last_status": last.get("status"),
-            "last_rows": last.get("rows"),
-            "last_seconds": last.get("seconds"),
-            "last_code": last.get("code"),
-            "last_from": last.get("opener") or last.get("opened_by"),
-            "last_run": last.get("run_id"),
-            "runs_30d": self.times,
-        }
+        return self._known(
+            {
+                "profile": self.profile,
+                "environment": self.environment,
+                "pinned": self.pinned,
+                "last_run_at": last.get("started_at"),
+                "last_status": last.get("status"),
+                "last_rows": last.get("rows"),
+                "last_seconds": last.get("seconds"),
+                "last_code": last.get("code"),
+                "last_from": last.get("opener") or last.get("opened_by"),
+                "last_run": last.get("run_id"),
+                "runs_30d": self.times,
+            }
+        )
 
-
-# of one of personal's in a tenant: nobody there can tell
-NO_LINE: Report = dict.fromkeys(COLUMNS)
-NOT_TOLD: Report = dict.fromkeys(Used().told())
+    def _known(self, told: Report) -> Report:
+        return told if self.here else dict.fromkeys(told) | {"pinned": self.pinned}
 
 
 class Usage:
@@ -112,11 +119,16 @@ class Usage:
         users: bool = False,
         alone: bool = False,
     ) -> dict[str, Used]:
-        """How each of the level's own `queries` is used, by its id: with its `last` runs, and with
+        """How each of the `queries` of a level is used, by its id: with its `last` runs, and with
         its `users` when those are asked for. `alone`: they are not all that the level has, so
         nothing is read of the others."""
-        used = {one.artifact.id: Used() for one in queries}
-        if not queries:
+        used = {
+            one.artifact.id: Used(
+                here=not one.artifact.name.personal, pinned=one.artifact.shown_id in self._pinned
+            )
+            for one in queries
+        }
+        if not queries or queries[0].artifact.name.personal:
             return used
         names = {one.artifact.name.name: one.artifact.id for one in queries}
         only = [*used, *names] if alone else None
@@ -136,8 +148,6 @@ class Usage:
             one.runs.sort(key=lambda run: (run["started_at"], run["run_id"]), reverse=True)
         over_lakes = {one.artifact.id for one in queries if one.query and one.query.engine == LAKES}
         self._where({id_: one for id_, one in used.items() if id_ not in over_lakes}, catalog)
-        for id_ in self._pinned() & used.keys():
-            used[id_].pinned = True
         if users:
             self._users(used, names, ran, piped)
         for one in used.values():
@@ -219,9 +229,11 @@ class Usage:
         for one in used.values():
             one.environment = environments.get(one.profile or "")
 
+    @cached_property
     def _pinned(self) -> set[str]:
-        """The artifacts that are pinned at the level, by their ids."""
-        return {one["id"] for one in self._ask("What is pinned", "artifacts.saved").get("pins", ())}
+        """The queries that are pinned at the level, of personal's too, by their ids there."""
+        found = self._ask("What is pinned", "artifacts.find", type=QUERY, pinned=True, level="all")
+        return {one["id"] for one in found.get("artifacts", ())}
 
     # -- who uses it -------------------------------------------------------------------------
 

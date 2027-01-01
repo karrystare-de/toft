@@ -5,8 +5,10 @@ Of an operation in `BACKS` nothing is kept: another one takes it back, as `docs.
 `docs.delete`. So the console itself keeps what the thing was just before the call, and what it was
 just after (`Backs.call`), for an hour and while it runs. It takes the change back only while the
 thing is as the call left it, by what tells it from another of its name: else that is
-CHANGED_SINCE, and nothing is changed. What it was after is read again then, and never taken from
-what was typed: the operation may have written it in another way.
+CHANGED_SINCE, and nothing is changed. Recent alone is not held to that (`Back.whatever`): pages are
+opened all the time, and what was forgotten comes back behind those. What the thing was after is
+read again then, and never taken from what was typed: the operation may have written it in another
+way.
 
 What it was may be something that this toft can't put back, as a later toft wrote it: a colour, a
 kind, a view's filter. Then nothing takes the change back, and no page says that something does.
@@ -49,6 +51,7 @@ SAYS = (*FLAGS, "version", "trash_id")  # and what of its report says so, or how
 
 type Read = Callable[..., Mapping[str, Any]]  # the report of a read: `read(operation, **params)`
 type Call = tuple[str, dict[str, Any]]  # an operation, and its params
+type Named = Callable[[Mapping[str, Any]], str | None]  # a name, of a call's params or its report
 
 
 @dataclass(frozen=True)
@@ -102,39 +105,35 @@ SAID = {"restore_by": "place in the trash", "latest": "latest revision", "saved_
 class Back:
     """How one operation is taken back. `find`: reads the thing. `calls`: what takes it back; None
     when nothing does. `given`: the param that names it before the call, when it is of one that
-    is there; `says`: the key of the report that names it after, when that may be another, or what
-    makes that name of the report.
+    is there, or what makes that name of the params; `says`: the key of the report that names it
+    after, when that may be another, or what makes that name of the report.
     `only`: the param without which it is not taken back, so nothing is read for it. `whole`: only
     while nothing at all of it changed, as the thing goes then: else while what the call changed
-    is as it left it. `since`: what to say of a fact that is not as the call left it. `waits`: the
-    call may take long, so a page does not wait for it in one request."""
+    is as it left it. `whatever`: also when it changed since, and what came since stays. `since`:
+    what to say of a fact that is not as the call left it. `waits`: the call may take long, so a
+    page does not wait for it in one request."""
 
     find: Callable[[Read, str], Thing]
     calls: Callable[[Did], Sequence[Call] | None]
-    given: str | None = None
-    says: str | Callable[[Mapping[str, Any]], str] | None = None
+    given: str | Named | None = None
+    says: str | Named | None = None
     only: str | None = None
     whole: bool = False
+    whatever: bool = False
     since: Callable[[str, Thing, Thing], str] = _changed
     waits: bool = False
 
     def named(self, params: Mapping[str, Any]) -> str | None:
         """What the call is of, as its params name it."""
-        if self.given is None:
-            return None
-        if self.find is _view and not params.get("name") and params.get("id"):
-            return f"{PIN}{params['id']}"
-        name = params.get(self.given)
-        return name if isinstance(name, str) else None
+        return _name_in(params, self.given)
 
     def named_after(self, params: Mapping[str, Any], report: Mapping[str, Any]) -> str | None:
-        before = self.named(params)
-        if before is not None and before.startswith(PIN) and "id" in report:
-            return f"{PIN}{report['id']}"
-        if callable(self.says):
-            return self.says(report)
-        name = report.get(self.says) if self.says is not None else None
-        return name if isinstance(name, str) else before
+        return _name_in(report, self.says) or self.named(params)
+
+
+def _name_in(said: Mapping[str, Any], by: str | Named | None) -> str | None:
+    name = by(said) if callable(by) else said.get(by) if by is not None else None
+    return name if isinstance(name, str) else None
 
 
 def reads_in(session: Reads) -> Read:
@@ -180,21 +179,47 @@ def _query(read: Read, at: str) -> Thing:
     return Thing(now["name"], facts, {"draft": now["id"]})
 
 
-PIN = "pin of "  # before the id of an artifact that `artifacts.views` pins, in place of a view
-
-
 def _view(read: Read, at: str) -> Thing:
-    """A saved view, which has no id: what it shows is what it is. Or the pin of an artifact."""
+    """A saved view, which has no id: what it shows is what it is."""
     saved = read("artifacts.saved")
-    if at.startswith(PIN):
-        its = at.removeprefix(PIN)
-        return Thing(at, {"pinned": any(its in (p["id"], p["name"]) for p in saved["pins"])})
     name = unicodedata.normalize("NFC", at).strip()  # as artifacts keeps one
     for view in saved["views"]:
         if view["name"] == name:
             facts = {key: value for key, value in view.items() if key != "valid"}
             return Thing(name, facts, {"valid": view["valid"]})
     raise _gone("the view")
+
+
+def _pins(read: Read, at: str) -> Thing:
+    """The pins of the level, by what each is of: whether it is there, and its own name. All of
+    them, as a call may name a thing by the address of its page, and its pin has its id."""
+    pins = _pins_now(read)
+    names = {key: pin["own_name"] or "" for key, pin in pins.items()}
+    return Thing(at, {"id": at, **names}, pins)
+
+
+def _place(read: Read, at: str) -> Thing:
+    """The pin that a move is of: the others may be pinned and taken off meanwhile."""
+    pin = _pins_now(read).get(at)
+    if pin is None:
+        raise _gone("the pin")
+    return Thing(at, {"id": at, "place": pin["place"]}, pin)
+
+
+def _pins_now(read: Read) -> dict[str, Mapping[str, Any]]:
+    """Each by the id of its thing, or by the address of its page."""
+    return {_pin_in(pin): pin for pin in read("artifacts.pages", limit=1)["pins"]}
+
+
+def _pin_in(said: Mapping[str, Any]) -> str:
+    return said.get("id") or said.get("page") or ""
+
+
+def _recent(read: Read, at: str) -> Thing:
+    """What was opened last, each on each of its days."""
+    visits = read("artifacts.visits")["visits"]
+    facts = {f"{_pin_in(one)} {one['day']}": one["at"] for one in visits}
+    return Thing(at, {"id": at, **facts}, {"visits": visits})
 
 
 def _note(read: Read, at: str) -> Thing:
@@ -455,21 +480,68 @@ REVISION = "query.save"  # its `rev` stands for the text of that revision (`Back
 def _view_back(did: Did) -> list[Call] | None:
     """The view as it was: there, or not there; pinned, or not."""
     if did.was is None:
-        return [("artifacts.views", {"action": "delete", "name": did.after().at})]
+        return [(VIEWS, {"action": "delete", "name": did.after().at})]
     was, name = did.was.facts, (did.left or did.was).at
-    if name.startswith(PIN):
-        how = {"action": "pin" if was["pinned"] else "unpin", "id": name.removeprefix(PIN)}
-        return [("artifacts.views", how)]
     calls: list[Call] = []
     if any(key != "pinned" for key in did.changed):
         if not did.was.more["valid"]:
             return None
         shows = {key: was[key] for key in ("filter", "columns", "sort")}
-        calls.append(("artifacts.views", {"action": "save", "name": name, **shows}))
+        calls.append((VIEWS, {"action": "save", "name": name, **shows}))
     if was["pinned"] != (did.left is not None and did.left.facts["pinned"]):
-        calls.append(("artifacts.views", {"action": "pin" if was["pinned"] else "unpin",
-                                          "name": name}))  # fmt: skip
+        calls.append((VIEWS, {"action": "pin" if was["pinned"] else "unpin", "name": name}))
     return calls
+
+
+def _the_pin(did: Did) -> Mapping[str, Any] | None:
+    """The one that the call pinned, took off or named, as it was before or is now. None when
+    another process changed a second one at that moment."""
+    if len(did.changed) != 1:
+        return None
+    (key,) = did.changed
+    return did.before().more.get(key) or did.after().more[key]
+
+
+def _of(pin: Mapping[str, Any]) -> dict[str, Any]:
+    """The param that names it."""
+    return {"id": pin["id"]} if pin["id"] else {"page": pin["page"]}
+
+
+def _unpinned(did: Did) -> list[Call] | None:
+    pin = _the_pin(did)
+    return None if pin is None else [(VIEWS, {"action": "unpin", **_of(pin)})]
+
+
+def _pinned_again(did: Did) -> list[Call] | None:
+    """At its place and by its name. What is gone for good can't be pinned again."""
+    pin = _the_pin(did)
+    if pin is None or pin["gone"]:
+        return None
+    how = {"name": pin["own_name"], "place": pin["place"]}
+    title = {"title": pin["title"]} if pin["page"] else {}
+    return [(VIEWS, {"action": "pin", **_of(pin), **title, **how})]
+
+
+def _pin_name_back(did: Did) -> list[Call] | None:
+    pin = _the_pin(did)
+    if pin is None:
+        return None
+    return [(VIEWS, {"action": "rename", **_of(pin), "name": pin["own_name"]})]
+
+
+def _place_back(did: Did) -> list[Call] | None:
+    if did.was is None:
+        return None
+    pin = did.was.more
+    return [(VIEWS, {"action": "move", **_of(pin), "place": pin["place"]})]
+
+
+def _pins_since(*_: Any) -> str:
+    return "the pins were changed since"
+
+
+def _visits_back(did: Did) -> list[Call]:
+    return [("artifacts.visit_again", {"visits": list(did.before().more["visits"])})]
 
 
 def _note_back(did: Did) -> list[Call]:
@@ -548,7 +620,16 @@ def _name_back(did: Did) -> list[Call]:
     return [("query.rename", {"name": did.after().at, "to": did.before().at})]
 
 
-BACKS: dict[str, Back] = {
+def _all_pins(_: Mapping[str, Any]) -> str:
+    return "the pins"
+
+
+def _all_recent(_: Mapping[str, Any]) -> str:
+    return "Recent"
+
+
+VIEWS = "artifacts.views"  # a saved view; and each thing that it does to the pins and to Recent
+BACKS: dict[str, Back] = {  # by the operation, or by what it does (`row_of`)
     "docs.new": Back(_document, _by("docs.delete", "doc"), says="id", whole=True),
     "docs.add": Back(_document, _unadd("docs.delete", "doc"), says="id", whole=True),
     "docs.daily": Back(_document, _made, says="id", whole=True),
@@ -573,7 +654,12 @@ BACKS: dict[str, Back] = {
     "schedule.notes": Back(_document, _made, says="document", whole=True),
     "query.rename": Back(_query, _name_back, "name", "name"),
     "query.save": Back(_query, _query_back, "name", "name"),
-    "artifacts.views": Back(_view, _view_back, "name"),
+    VIEWS: Back(_view, _view_back, "name"),
+    f"{VIEWS} pin": Back(_pins, _unpinned, _all_pins, since=_pins_since),
+    f"{VIEWS} unpin": Back(_pins, _pinned_again, _all_pins, since=_pins_since),
+    f"{VIEWS} rename": Back(_pins, _pin_name_back, _all_pins, since=_pins_since),
+    f"{VIEWS} move": Back(_place, _place_back, _pin_in, _pin_in, since=_pins_since),
+    f"{VIEWS} forget": Back(_recent, _visits_back, _all_recent, whatever=True),
     "dataset.annotate": Back(_note, _note_back, "table"),
     "dataset.contract": Back(_contract, _contract_back, "table", waits=True),
     "dataset.drop": Back(_table, _undropped, "table"),
@@ -590,17 +676,27 @@ BACKS: dict[str, Back] = {
 }
 
 
+def row_of(operation: str, params: Mapping[str, Any]) -> str:
+    """Which of `BACKS` is for that call. `artifacts.views` is of a pin when it names a thing or a
+    page, and of a saved view when it names neither."""
+    action = params.get("action")
+    is_of_no_view = action == "forget" or params.get("id") or params.get("page")
+    return f"{operation} {action}" if operation == VIEWS and is_of_no_view else operation
+
+
 # -- what the console keeps ------------------------------------------------------------------------
 
 
 @dataclass
 class Kept:
-    """A run that the console made. `did`: what its undo needs, if it has one here. `undoes`: the
-    runs it took back, when it is an undo; `()` for what the console did by itself."""
+    """A run that the console made. `row`: which of `BACKS` it is. `did`: what its undo needs, if it
+    has one here. `undoes`: the runs it took back, when it is an undo; `()` for what the console
+    did by itself."""
 
     at: float
     level: str | None  # None: the tenants themselves
     operation: str
+    row: str = ""
     did: Did | None = None
     undoes: tuple[str, ...] | None = None
     taken_back: bool = False
@@ -633,17 +729,19 @@ class Backs:
     ) -> ExecutionResult:
         """Make a change (`make`), and keep what takes it back. The thing is read before and after
         it in the session that makes it. `undoes`: the runs that it takes back itself."""
-        back = BACKS.get(operation)
+        row = row_of(operation, params)
+        back = BACKS.get(row)
         if back is not None and back.only is not None and params.get(back.only) is None:
             back = None
         was = _found(back.find, read, back.named(params)) if back is not None else None
         result = make()
         if result.status not in ENDED_WELL:
             return result
-        kept = Kept(self._now(), level, operation, undoes=undoes)
+        kept = Kept(self._now(), level, operation, row, undoes=undoes)
         if back is not None and not isinstance(was, HandlerError):
             left = _found(back.find, read, back.named_after(params, result.report))
-            if not isinstance(left, HandlerError):
+            # what was not found before nor after is not known to be as it was
+            if not isinstance(left, HandlerError) and (was is not None or left is not None):
                 how = {name: params[name] for name in HOW if name in params}
                 said = {name: result.report[name] for name in SAYS if name in result.report}
                 kept.did = Did(operation, how, said, was, left)
@@ -686,6 +784,12 @@ class Backs:
     def _keep(self, run_id: str, kept: Kept) -> None:
         with self._lock:
             self._kept[run_id] = kept
+        self.drop_old()
+
+    def drop_old(self) -> None:
+        """Nothing is left of what was kept for its hour, nor of more than `KEPT_MOST`: as one is
+        kept, and with each request."""
+        with self._lock:
             old = self._now() - KEPT_S
             while self._kept and (
                 len(self._kept) > KEPT_MOST or next(iter(self._kept.values())).at < old
@@ -723,17 +827,17 @@ class Backs:
     def _calls(kept: Kept) -> Sequence[Call]:
         if kept.did is None or kept.same:
             return ()
-        return BACKS[kept.operation].calls(kept.did) or ()
+        return BACKS[kept.row].calls(kept.did) or ()
 
     def waits(self, run_id: str) -> bool:
         kept = self.of(run_id)
-        return kept is not None and BACKS[kept.operation].waits
+        return kept is not None and BACKS[kept.row].waits
 
     def calls(self, run_id: str, read: Read) -> list[Call]:
         """What takes the run back, once the thing still is as it left it: else CHANGED_SINCE."""
         kept = self.of(run_id)
         assert kept is not None and kept.did is not None, "asked of one that `can`"
-        did, back = kept.did, BACKS[kept.operation]
+        did, back = kept.did, BACKS[kept.row]
         now = _found(back.find, read, did.left.at if did.left else did.before().at)
         if isinstance(now, HandlerError):
             raise now
@@ -752,14 +856,14 @@ class Backs:
         if kept is None or (did := kept.did) is None:
             return
         kept.taken_back = True
-        back = BACKS[kept.operation]
+        back = BACKS[kept.row]
         now = _found(back.find, read, (did.was or did.after()).at)
         if isinstance(now, HandlerError):
             return
         with self._lock:
             for one in self._kept.values():
                 its = one.did
-                if its is None or BACKS[one.operation].find is not back.find or one is kept:
+                if its is None or BACKS[one.row].find is not back.find or one is kept:
                     continue
                 if _facts(its.left) == _facts(did.was) and _facts(did.was):
                     one.did = replace(its, left=now)
@@ -768,6 +872,8 @@ class Backs:
 def refuse_changed(did: Did, now: Thing | None, back: Back) -> None:
     """CHANGED_SINCE once the thing is another one, or something later changed what the call
     left: anything of it, when it goes (`whole`)."""
+    if back.whatever:
+        return
     left, found = _facts(did.left), _facts(now)
     if left.get("id") != found.get("id") or bool(left) != bool(found):
         raise changed_since("another one has its name now, or it is gone" if left else

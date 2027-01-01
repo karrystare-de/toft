@@ -15,7 +15,6 @@ import { focusIfLost } from '../../focus'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { many, visible } from '../../text'
 import { useTitle } from '../../title'
-import { useVisit } from '../artifacts/visit'
 import MadeFrom from '../use/MadeFrom.vue'
 import NewOne from './NewOne.vue'
 import { type Change, unknownIn, unnamedIn } from './rules'
@@ -32,8 +31,7 @@ const here = computed(() => visible(labelOf(props.level)))
 const working = useWorking(props.level, props.name)
 const page = computed(() => working.page)
 const called = computed(() => visible(page.value ? bare(page.value.name) : bare(props.name).replaceAll('-', ' ')))
-useTitle(() => `${capital(called.value)} template`)
-useVisit(props.level, () => page.value?.id)
+useTitle(() => page.value && `${capital(called.value)} template`)
 const text = computed({ get: () => working.now.text, set: (now) => { working.type({ ...working.now, text: now }) } })
 
 const line = computed(() => {

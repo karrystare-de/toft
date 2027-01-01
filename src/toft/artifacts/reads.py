@@ -35,7 +35,7 @@ from toft.artifacts.levels import (
 )
 from toft.core.errors import ErrorCategory, did_you_mean
 from toft.core.params import Params
-from toft.core.personal import PREFIX
+from toft.core.personal import PREFIX, own_part, personal_part
 from toft.core.search import check_limit, folded_words
 from toft.dispatch import Level, Request
 
@@ -115,6 +115,13 @@ class FindParams(FindFilters):
         default=None,
         metadata={
             "help": "Only these, each as its own level names it: those a module's catalog names.",
+            "internal": True,
+        },
+    )
+    pinned: bool = field(
+        default=False,
+        metadata={
+            "help": "Only what is pinned in the level that asks, also of personal's (--level all).",
             "internal": True,
         },
     )
@@ -286,6 +293,12 @@ class Find(Finding):
         places = self.looked_in(levels, p)
         if p.ids is not None:
             places = [(at, among(narrowed, p.ids)) for at, narrowed in places]
+        if p.pinned:
+            pins = pinned(levels)
+            places = [
+                (at, among(narrowed, [own_part(ref) for ref in pins if is_of(ref, at)]))
+                for at, narrowed in places
+            ]
         if p.wide:
             rows = [
                 (Found(one.row, personal=at.personal), one.by, one.row.id)
@@ -309,6 +322,16 @@ def _in_order[T](
 ) -> list[tuple[T, Any, str]]:
     """The rows of `levels` levels as one list: each with what it is sorted by, and its id."""
     return sort.merged(rows, key=lambda one: one[1:]) if levels > 1 else rows
+
+
+def pinned(levels: Levels) -> list[str]:
+    """What is pinned in the call's level, by the ids that it knows them by."""
+    pins = levels.own.pages("pin") if levels.own is not None else []
+    return [row.artifact for row in pins if row.artifact is not None]
+
+
+def is_of(ref: str, at: Where) -> bool:
+    return (personal_part(ref) is not None) == at.personal
 
 
 def among(narrowed: Filter, ids: list[str]) -> Filter:

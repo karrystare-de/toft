@@ -381,7 +381,6 @@ function ofDesign(about: Partial<Design> = {}, document: Partial<Document> = {})
       its = { ...its, latest: text.latest, draft: false, since: its.baseline && text.latest - its.baseline }
       return { ...DOCS.saved, ...said(), version: text.latest, name: null, new: isNew }
     },
-    [`POST /api/levels/acme/artifacts/${ID}/visit`]: {},
     [`/api/levels/acme/artifacts/${ID}`]: { ...artifactOf('linked'), artifact: { ...artifactOf('linked').artifact, id: ID, type: 'document' } },
   }
 }

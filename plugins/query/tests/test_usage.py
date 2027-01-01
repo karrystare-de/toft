@@ -141,6 +141,20 @@ def test_a_pinned_query_says_so(s):
     assert listed(s, "other")["pinned"] is False
 
 
+def test_personal_s_query_can_be_pinned_in_the_tenant(s):
+    with inline_session("personal", modules=ALL) as personal:
+        made = save(personal)
+        save(personal, "other")
+        ok(s.dispatch("artifacts.views", action="pin", id=f"personal:{made['id']}"))
+        assert listed(personal)["pinned"] is False  # each level has its own pins
+    name = "personal:orders"
+    assert listed(s, name)["pinned"] is shown(s, name)["pinned"] is True
+    assert listed(s, "personal:other")["pinned"] is False
+    every = ok(s.read("query.overview"))["queries"]
+    assert [one["pinned"] for one in every] == [True, False]
+    assert {listed(s, name)[key] for key in ("profile", "runs_30d", "last_run")} == {None}
+
+
 def test_who_uses_it_is_told_by_kind_name_and_id(s, local):
     made = save(s)
     save(s, "other")
@@ -193,8 +207,8 @@ def test_a_tenant_can_tell_nothing_of_one_of_personal_s(s, local):
         assert listed(personal)["runs_30d"] == 1
     save(s, "own")
     told = {**listed(s, "personal:orders")}
-    assert {told[key] for key in ("runs_30d", "last_status", "pinned", "profile")} == {None}
-    assert {shown(s, "personal:orders")[key] for key in USED} == {None}
+    assert {told[key] for key in ("runs_30d", "last_status", "profile")} == {None}
+    assert {shown(s, "personal:orders")[key] for key in USED if key != "pinned"} == {None}
 
 
 def test_a_brief_answer_asks_no_other_module(s, local, monkeypatch):

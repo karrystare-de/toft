@@ -36,7 +36,6 @@ function served(text: string, more: Answers = {}): Answers {
     [`${AT}/documents/${ID}`]: ({ query }: Asked) => (query.unless_edit === String(now.edit) ? { ...now, text: null } : now),
     [`${AT}/documents/${ID}/versions`]: DOCS.versions,
     [`${AT}/artifacts/${ID}`]: { ...artifactOf('linked'), artifact: { ...artifactOf('linked').artifact, id: ID, type: 'document' } },
-    [`POST ${AT}/artifacts/${ID}/visit`]: {},
     [`POST ${AT}/documents/${ID}/draft`]: ({ body }: Asked) => { now = { ...now, text: (body as { text: string }).text, edit: now.edit + 1, draft: true, version: null }; return { ...DOCS.drafted, edit: now.edit, latest: now.latest, draft: true } },
     [`POST ${AT}/documents/${ID}/shown`]: ({ body }: Asked) => ({ shown: Object.fromEntries((body as { links: string[] }).links.map((link) => [link, FILES[link] ?? PRESETS[link] ?? null])) }),
     ...more,

@@ -21,7 +21,6 @@ const answers = (found: object | ((asked: Asked) => unknown), more: Answers = {}
   [`${LEVEL}/documents/words`]: DOCS.words,
   [`${LEVEL}/documents/${ID}`]: { ...DOCS.document, draft: false },
   [`${LEVEL}/artifacts/${ID}`]: DOCS.linked,
-  [`POST ${LEVEL}/artifacts/${ID}/visit`]: {},
   [`${LEVEL}/documents/${ID}/unlinked`]: found as object,
   ...more,
 })

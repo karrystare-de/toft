@@ -297,7 +297,7 @@ def take_back(
         if row is None:
             return None
         id_, notes = row.document_id, ""
-        state = context.read("docs.whereabouts", id=id_).report["state"]
+        state = context.read("docs.whereabouts", ids=[id_]).report["ids"][id_]["state"]
         if state != Where.GONE:
             document = context.read("docs.show", doc=id_).report
             if state == Where.THERE and not _is_as_made(document):
@@ -358,8 +358,8 @@ def _throw_away(context: HandlerContext, week: Week, edit: int) -> None:
 def _is_back(context: HandlerContext, id_: str) -> bool:
     """Bring the document back from the trash, when it is there: whether it is in none now."""
     context.dispatch("docs.restore", check=False, doc=id_)
-    said = context.read("docs.whereabouts", check=False, id=id_)
-    return said.ok and said.report["state"] == Where.THERE
+    said = context.read("docs.whereabouts", check=False, ids=[id_])
+    return said.ok and said.report["ids"][id_]["state"] == Where.THERE
 
 
 def _half_undone(why: HandlerError, id_: str) -> HandlerError:

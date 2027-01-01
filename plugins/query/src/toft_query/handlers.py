@@ -61,7 +61,7 @@ from toft_query.params import (
 )
 from toft_query.saved import NOT_LISTED, QueryAt, SavedQueries, sql_in
 from toft_query.saving import Saved, TypedAs
-from toft_query.usage import COLUMNS, LAST_RUNS, NO_LINE, NOT_TOLD, Usage, Used
+from toft_query.usage import COLUMNS, LAST_RUNS, Usage
 
 type Report = dict[str, Any]
 
@@ -208,10 +208,9 @@ class Show(QueryHandler):
         return Outcome(report=report, warnings=tuple(warnings))
 
     def used(self, at: QueryAt, warnings: list[Issue]) -> Report:
-        """How the query is used; nothing is known here of one of personal's."""
-        catalog = self.saved.catalog(personal=False)
-        if at.artifact.name.personal or catalog is None:
-            return NOT_TOLD
+        """How the query is used."""
+        catalog = self.saved.catalog(personal=at.artifact.name.personal)
+        assert catalog is not None  # `at` was read from it
         one = Listed(at.artifact, at.query, None)
         with catalog:
             used = Usage(self.context, warnings).of(
@@ -269,17 +268,15 @@ class List(QueryHandler):
     def on_handle(self, request: Request[ListParams]) -> Outcome:
         p = request.params
         warnings: list[Issue] = []
+        usage = Usage(self.context, warnings)
         rows = []
         for level in levels(self.saved, warnings):
             told = [one.told(p.wide) for one in level.queries]
             if not p.brief:
-                used: dict[str, Used] = {}
-                if not level.personal:
-                    used = Usage(self.context, warnings).of(level.catalog, level.queries)
-                lines = (used.get(one.artifact.id) for one in level.queries)
+                used = usage.of(level.catalog, level.queries)
                 told = [
-                    row | (NO_LINE if its is None else its.line())
-                    for row, its in zip(told, lines, strict=True)
+                    row | used[one.artifact.id].line()
+                    for row, one in zip(told, level.queries, strict=True)
                 ]
             rows += told
         report, metrics = {"queries": rows}, {"queries": len(rows)}

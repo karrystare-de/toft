@@ -1695,6 +1695,9 @@
         "artifacts": 1
       }
     ],
+    "warnings": []
+  },
+  "pages": {
     "pins": [
       {
         "id": "01K00000000000000000000004",
@@ -1702,21 +1705,54 @@
         "name": "raw",
         "status": "active",
         "kind": null,
-        "at": "2026-12-22T14:00:00.000+00:00",
-        "gone": false
+        "page": null,
+        "gone": false,
+        "own_name": null,
+        "title": "raw",
+        "place": 1,
+        "at": "2026-12-22T14:00:00.000+00:00"
+      },
+      {
+        "id": null,
+        "type": "list",
+        "name": "Runs: sales",
+        "status": "active",
+        "kind": null,
+        "page": "runs?artifact=01K00000000000000000000021",
+        "gone": false,
+        "own_name": null,
+        "title": "Runs: sales",
+        "place": 2,
+        "at": "2026-12-22T14:00:00.000+00:00"
       }
     ],
     "recent": [
+      {
+        "id": null,
+        "type": "list",
+        "name": "Runs: Failed",
+        "status": "active",
+        "kind": null,
+        "page": "runs?status=failed",
+        "gone": false,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "day": "2026-12-22",
+        "pinned": false
+      },
       {
         "id": "01K00000000000000000000021",
         "type": "scope",
         "name": "sales",
         "status": "active",
         "kind": null,
+        "page": null,
+        "gone": false,
         "at": "2026-12-22T14:00:00.000+00:00",
-        "gone": false
+        "day": "2026-12-22",
+        "pinned": false
       }
     ],
+    "opened": 2,
     "warnings": []
   },
   "at_once": {
@@ -30342,7 +30378,7 @@
       "warnings": [
         {
           "code": "CATALOG_OUTDATED",
-          "message": "personal's artifacts are left out: personal's artifacts catalog is older than this toft, which reads it read-only from a tenant: artifacts.sqlite is at schema version 1; this toft reads 10, and it is open read-only",
+          "message": "personal's artifacts are left out: personal's artifacts catalog is older than this toft, which reads it read-only from a tenant: artifacts.sqlite is at schema version 1; this toft reads 11, and it is open read-only",
           "hint": "Bring it up to date: toft --tenant personal artifacts doctor (a personal session opens it to write)."
         }
       ]
