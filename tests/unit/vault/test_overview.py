@@ -17,7 +17,7 @@ from toft.dispatch import Handler, ModuleSpec, Outcome, Request, connector_schem
 from toft.dispatch.profiles import NAMED_SHOWN, NamesProfile, Naming, Unread
 from toft.runs.latest import LatestRuns
 from toft.session import Session
-from toft.testing import MemorySecrets, add_profile, inline_session
+from toft.testing import MemorySecrets, add_profile, clock_at, inline_session
 
 from .conftest import SECRET, failed, ok, run_rows, session
 
@@ -241,6 +241,42 @@ def test_the_last_test_is_told_and_that_the_profile_changed_since(s):
     assert overview(s)["erp"]["changed"] is True
     s.dispatch("vault.test", name="erp")
     assert overview(s)["erp"]["changed"] is False
+
+
+NINE = datetime(2026, 12, 1, 9, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("platform", ["echo", "bad"])  # a test that ends well, and one that fails
+@pytest.mark.parametrize("later", [0, 3600, -3600])  # as the clock has it
+def test_which_came_first_the_test_or_the_change_is_told_whatever_the_clock_says(
+    s, platform, later
+):
+    with clock_at(NINE) as clock:
+        add_profile(s, "erp", platform, secret=SECRET)
+        s.dispatch("vault.test", name="erp")
+        assert overview(s)["erp"]["changed"] is False
+        clock.move(seconds=later)
+        ok(s.dispatch("vault.edit", name="ERP", settings={"host": "db2"}))
+        assert overview(s)["erp"]["changed"] is True
+        clock.move(seconds=-later)
+        s.dispatch("vault.test", name="erp")
+        assert overview(s)["erp"]["changed"] is False
+
+
+@pytest.mark.parametrize("later", [0, 3600, -3600])
+def test_a_test_of_another_is_told_whatever_the_clock_says(s, later):
+    with clock_at(NINE) as clock:
+        add_profile(s, "erp", "echo", secret=SECRET)
+        s.dispatch("vault.test", name="erp")
+        ok(s.dispatch("vault.archive", name="erp"))
+        clock.move(seconds=later)
+        add_profile(s, "erp", "echo")
+        ok(s.dispatch("vault.edit", name="erp", settings={"host": "db2"}))
+        assert [one["last_test"] for one in read(s, "vault.overview")["profiles"]] == [None, None]
+        clock.move(seconds=-later)
+        s.dispatch("vault.test", name="erp")
+        one, _ = read(s, "vault.overview")["profiles"]  # the archived one is the second
+        assert one["last_test"] is not None and one["changed"] is False
 
 
 def test_a_test_that_failed_is_the_last_one_with_its_code(s):
