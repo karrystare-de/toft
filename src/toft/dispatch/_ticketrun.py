@@ -336,7 +336,7 @@ class TicketRun:
         cursor, escaped = self._cursor, None
         try:
             if cursor is not None:
-                metrics.update(rows=cursor.rows, batches=cursor.batches)  # if its close fails
+                metrics.update(cursor.metrics)  # if its close fails
                 with dispatcher.serving_cursor(self.ticket.run_id):
                     final = cursor.close()
                 report.update(final.report)

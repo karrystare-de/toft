@@ -71,6 +71,7 @@ if TYPE_CHECKING:
     from toft.dispatch.planner import Planner
 
 log = logging.getLogger("toft.fetch")
+worked_clock = time.perf_counter  # what a source's own seconds are read from
 
 WriteMode = Literal["append", "overwrite", "merge"]
 LAKE_WRITE = "dataset.write"  # what fetch_all(to=) plans: the dataset plugin's lake write
@@ -189,6 +190,7 @@ class BatchReader:
         self._seen = False
         self._failed: BaseException | None = None  # a look ahead's failure, for the next take
         self.schema: pa.Schema = pa.schema([])  # the first batch's, once one came
+        self.worked = 0.0  # the seconds that the source took, and not who reads it
         self.done = False  # the source has no more rows (or was closed)
 
     def take(self, size: int) -> pa.Table:
@@ -239,10 +241,13 @@ class BatchReader:
         if self._rest is not None:
             batch, self._rest = self._rest, None
             return batch
+        began = worked_clock()
         try:
             batch = next(self._source)
         except StopIteration:
             return None
+        finally:
+            self.worked += worked_clock() - began
         if not self._seen:
             self.schema, self._seen = batch.schema, True
         elif not batch.schema.equals(self.schema):
@@ -319,6 +324,14 @@ class SourceCursor:
         if not self._handler.may_have_more():
             self._reader.look_ahead()
 
+    @property
+    def metrics(self) -> dict[str, float]:
+        """What its run keeps of it: the rows and the batches handed out, and the seconds its
+        source worked. Who reads may look at the first rows for minutes: that is no time of its
+        query's."""
+        seconds = round(self._reader.worked, 3)
+        return {"rows": self.rows, "batches": self.batches, "seconds": seconds}
+
     def empty(self) -> pa.Table:
         """No rows, with the source's columns."""
         return self._reader.schema.empty_table()
@@ -331,13 +344,12 @@ class SourceCursor:
             log.warning("%s in %s: %s", problem.code, self._handler.name, problem.message)
 
     def close(self) -> Outcome:
-        """Close the source; the cursor's final report, warnings, and its `rows` and
-        `batches`."""
+        """Close the source; the cursor's final report, warnings and `metrics`."""
         problem = self._reader.close()
         return Outcome(
             report=dict(self._handler.source_report()),
             warnings=(*((problem,) if problem else ()), *self._handler.source_warnings()),
-            metrics={"rows": self.rows, "batches": self.batches},
+            metrics=self.metrics,
         )
 
 
@@ -409,8 +421,8 @@ class HeldCursor:
 
     def close(self, failure: Issue | None = None) -> Outcome:
         """Close the source: the cursor's final outcome, the opening call's with the source's
-        report, warnings and `rows` and `batches` added, FAILED with `failure` or with an
-        error the source's report raised."""
+        report, warnings and `metrics` added, FAILED with `failure` or with an error the source's
+        report raised."""
         opened, source = self._opened, self._source
         report, warnings = dict(opened.report), list(opened.warnings)
         try:
@@ -430,7 +442,7 @@ class HeldCursor:
             report=report,
             warnings=tuple(warnings),
             errors=(*opened.errors, *((failure,) if failure else ())),
-            metrics={**opened.metrics, "rows": source.rows, "batches": source.batches},
+            metrics={**opened.metrics, **source.metrics},
             value=None,
             cursor=None,
         )
