@@ -22,7 +22,14 @@ from functools import cache
 from typing import Any
 
 from toft.contracts import ExecutionResult, Issue, Status
-from toft.core.classification import LEVELS, Classification, check_classification, strictest
+from toft.core.classification import (
+    LEVELS,
+    Classification,
+    check_classification,
+    lakes_seen,
+    strictest,
+    strictest_lake,
+)
 from toft.core.errors import ErrorCategory, HandlerError, about, close_names
 from toft.core.names import free_names, same_name_key, slug, validate_segment
 from toft.core.params import Params
@@ -301,9 +308,9 @@ class _Look:
 
     def _over_lakes(self, query: str, binds: Sequence[str]) -> None:
         """A query over the lakes: its rows are as strict as the strictest lake it can see."""
-        rows = self.context.read("storage.list", kind="lake").report["scopes"]
-        seen = (row["classification"] for row in rows if row.get("status") != "archived")
-        self.known.level, self.known.platform = strictest(*seen), LAKES
+        seen = lakes_seen(self.context.read("storage.list", kind="lake").report["scopes"])
+        levels = {row["alias"]: row["classification"] for row in seen}
+        self.known.level, self.known.platform = strictest_lake(levels).level, LAKES
         self.known.source = QuerySource(query=query, binds=tuple(binds))
 
     def _profile(self, name: str) -> Mapping[str, Any]:

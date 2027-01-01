@@ -234,8 +234,8 @@ class Op:
     input; in Python a handle may stand there too.
 
     Of an op with a `call`: `in_runtime` says that the operation it calls runs in a runtime, so the
-    run of a pipeline with a step like it is one job there; or it names the arg that says so, when
-    only a step that is given one needs a runtime (`needs_runtime`). `binds` names the arg that
+    run of a pipeline with a step like it is one job there; `runtime_arg` names an arg without which
+    a step calls one that needs none (`needs_runtime`). `binds` names the arg that
     holds a value for each bind of what it asks, which its operation takes under that name too: a
     run may give another. `resolve` gives the params that only main knows, and `pin` what a saved
     pipeline keeps so that a rerun reads the same.
@@ -258,7 +258,8 @@ class Op:
     call: Callable[[Any], Call] | None = None
     makes: Callable[[Any], Made] | None = None
     lake: str | None = None
-    in_runtime: bool | str = False
+    in_runtime: bool = False
+    runtime_arg: str | None = None
     binds: str | None = None
     resolve: Resolve | None = None
     pin: Pin | None = None
@@ -279,9 +280,8 @@ class Op:
 
     def needs_runtime(self, args: Mapping[str, Any]) -> bool:
         """Whether a step with these args makes its pipeline's run a job."""
-        if isinstance(self.in_runtime, str):
-            return args.get(self.in_runtime) is not None
-        return self.in_runtime
+        without = self.runtime_arg is not None and args.get(self.runtime_arg) is None
+        return self.in_runtime and not without
 
     def lake_table(self, args: Mapping[str, Any]) -> Any:
         """The lake table that a step with these args reads in place of an input, or None."""
@@ -387,7 +387,7 @@ def register(op: Op) -> Op:
     _refuse_other_way_to_run(op)
     fields = [f.name for f in describe(op.args)]
     held = [(what, name) for what in ("expressions", "calls") for name in getattr(op, what)]
-    one = ("sql", "binds", "lake")
+    one = ("sql", "binds", "lake", "runtime_arg")
     held += [(what, name) for what in one if (name := getattr(op, what)) is not None]
     for what, name in held:
         if name not in fields:

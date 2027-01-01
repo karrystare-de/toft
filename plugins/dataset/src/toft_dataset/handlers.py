@@ -19,13 +19,17 @@ from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue, Status
 from toft.core import rules as core_rules
-from toft.core.classification import Classification, check_classification, strictest
+from toft.core.classification import (
+    Classification,
+    check_classification,
+    strictest,
+    strictest_lake,
+)
 from toft.core.days import DATE_NAMES, DATES, Dated
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.interrupts import say_committed
 from toft.core.scoped_paths import ScopedPath
-from toft.core.sql_text import DUCKDB
 from toft.dispatch import (
     HISTORY_TEXT_MAX,
     FetchHandler,
@@ -972,7 +976,7 @@ class _QueryRows:
     that spills into a folder of the call's own. Its `binds` have the day of each date word."""
 
     def __init__(self, params: RowsParams) -> None:
-        validate_binds(params.binds, sql=params.sql, platform=DUCKDB)
+        validate_binds(params.binds)
         params, self.dates = with_days(params)
         self.sql, self.binds = params.sql, params.binds
         self.level: Classification | None = None  # the strictest visible lake's
@@ -984,16 +988,16 @@ class _QueryRows:
         refs.visible_lakes(ask)  # the paths the read needs; no scratch database
 
     def planned_level(self, ask: Ask) -> Classification:
-        return refs.strictest_lake(refs.lake_levels(ask)).level
+        return strictest_lake(refs.lake_levels(ask)).level
 
     def origin(self, ask: Ask) -> str | None:
         """The lake that sets the level, which the query may not even read."""
-        alias = refs.strictest_lake(refs.lake_levels(ask)).alias
+        alias = strictest_lake(refs.lake_levels(ask)).alias
         return None if alias is None else f"lake {alias}, the strictest lake the query can see"
 
     def batches(self, context: HandlerContext, request: Request) -> Iterator[pa.RecordBatch]:
         lakes = refs.visible_lakes(Locating(context))
-        self.level, self._strictest = refs.strictest_lake({x.alias: x.lake.level for x in lakes})
+        self.level, self._strictest = strictest_lake({x.alias: x.lake.level for x in lakes})
         with own_temp(context, request, purpose="query") as spill:
             self._spill = spill
             size = context.config.fetch_size

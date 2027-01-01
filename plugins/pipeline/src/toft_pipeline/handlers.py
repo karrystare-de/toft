@@ -614,7 +614,7 @@ def _was_job(row: RevisionRow, document: PipelineDocument | None) -> bool:
     is, as more is looked for after a job."""
     if document is not None:
         return needs_runtime(document)
-    return any(op in OPS and bool(OPS[op].in_runtime) for op in row.ops)
+    return any(op in OPS and OPS[op].in_runtime for op in row.ops)
 
 
 def _document_of(catalog: PipelineCatalog, row: RevisionRow) -> PipelineDocument | None:

@@ -17,21 +17,14 @@ from typing import Any, Protocol, cast
 
 from toft.core.days import Dated, day_given, run_day
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.sql_text import (
-    BIND_NAME,
-    POSTGRES,
-    STRAY_PERCENT,
-    bind_label,
-    has_stray_percent,
-)
+from toft.core.sql_text import BIND_NAME, bind_label
 from toft.dispatch.handler import HandlerContext
 from toft.dispatch.module import SHORTCUT_WORDS
 
 
-def validate_binds(binds: Mapping[str, Any], *, sql: str | None, platform: str) -> None:
+def validate_binds(binds: Mapping[str, Any]) -> None:
     """INVALID_PARAMS for a bind whose name is not an identifier, or whose value is not text,
-    a number, true/false or null (a ticket carries JSON values only); on PostgreSQL, for a %
-    in SQL with binds that psycopg would read as a bind."""
+    a number, true/false or null (a ticket carries JSON values only)."""
     for place, (name, value) in enumerate(binds.items(), start=1):
         label = bind_label(name, place)
         if not isinstance(name, str) or not BIND_NAME.fullmatch(name):
@@ -48,8 +41,6 @@ def validate_binds(binds: Mapping[str, Any], *, sql: str | None, platform: str) 
                 "TO_DATE(:day, 'YYYY-MM-DD') on Oracle, CAST(%(day)s AS date) on PostgreSQL or "
                 "CAST($day AS date) over the lakes.",
             )
-    if platform == POSTGRES and binds and sql is not None and has_stray_percent(sql):
-        raise _invalid(*STRAY_PERCENT)
 
 
 class _Dated(Protocol):

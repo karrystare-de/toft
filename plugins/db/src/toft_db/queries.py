@@ -21,21 +21,28 @@ for a yes on production, and asks for none on a text that is no read (`db.screen
 a text shows beyond doubt and `screen_sql` leaves to the server, which refuses each too: a WITH
 that inserts, updates, deletes or merges, in a part of it or as its statement; `SELECT ... INTO`;
 `FOR UPDATE` and `FOR SHARE`, which lock rows; and a second statement after a `;`.
+
+`refuse_binds` is every caller's rule for a bind (`toft.dispatch.binds`), and psycopg's own.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sql_text import (
     ORACLE,
     POSTGRES,
+    STRAY_PERCENT,
     SqlToken,
     UnendedSql,
+    has_stray_percent,
     placed,
     sql_tokens,
     sql_words,
 )
+from toft.dispatch.binds import validate_binds
 from toft_db.errors import read_only_sql
 
 # the words a query may start with, by platform (SQLite's are the default)
@@ -74,6 +81,14 @@ def screen_sql(sql: str, platform: str) -> None:
     if advances := next((t for t in code if _advances(t, platform)), None):
         error = read_only_sql("the SQL reads a sequence's NEXTVAL, which advances the sequence")
         raise placed(error, sql, platform, advances.start, with_word=False)
+
+
+def refuse_binds(binds: Mapping[str, Any], sql: str | None, platform: str) -> None:
+    """INVALID_PARAMS for a bind that `validate_binds` refuses; on PostgreSQL, for a % in SQL with
+    binds that psycopg would read as a bind."""
+    validate_binds(binds)
+    if platform == POSTGRES and binds and sql is not None and has_stray_percent(sql):
+        raise HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", *STRAY_PERCENT)
 
 
 def refuse_changes(sql: str, platform: str) -> None:
