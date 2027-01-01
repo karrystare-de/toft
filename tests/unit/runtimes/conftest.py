@@ -42,8 +42,9 @@ from toft.testing import MemorySecrets
 from toft.vault import MODULE as VAULT
 from toft.vault.configs import VaultConfig
 
-BUILT_AT = "2026-12-07T10:00:00+00:00"
-RESET_AT = "2026-12-08T10:00:00+00:00"
+# yesterday and today: by the real clock a runtime is unused, or expires, some days after these
+RESET_AT = datetime.now(UTC).isoformat(timespec="seconds")
+BUILT_AT = (datetime.now(UTC) - timedelta(days=1)).isoformat(timespec="seconds")
 STORE = "runtimes/store"
 DEV = "runtimes/dev"
 

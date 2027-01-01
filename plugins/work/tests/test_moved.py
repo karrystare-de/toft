@@ -130,9 +130,9 @@ def test_a_subtask_s_work_moves_the_initiative_of_its_task(s, billing):
 
 def test_a_quiet_initiative_is_quiet_no_more_when_a_subtask_is_done(s, billing, clock):
     sub = new(s, "Part", parent=new(s, "Backfill", initiative=billing))
-    clock.on("2027-01-10")
+    clock.at = datetime.now(OSLO) + timedelta(days=7)  # its runs so far are of the real clock
     assert initiatives(s)[0]["quiet"]
-    a_run("work.set_status", sub, at="2027-01-10T08:00:00.000Z", status_="done")
+    a_run("work.set_status", sub, at=stamp(clock.at), status_="done")
     (line,) = initiatives(s)
     assert (line["moved"], line["quiet"], line["quiet_days"]) == ("“Part” is done", False, 0)
 

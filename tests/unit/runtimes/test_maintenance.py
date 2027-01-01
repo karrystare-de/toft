@@ -775,7 +775,8 @@ def test_the_remove_report_says_how_to_have_the_runtime_again(d, storage):
     ok(d.dispatch("runtimes.create", name="dev", features=["db", "dataset"], expires_after=7))
     marked = "idna; python_version >= '3.12'"
     ok(d.dispatch("runtimes.install", name="dev", package=["requests>=2.31", marked]))
-    assert (row("dev").built_at, row("dev").expires_at) == (BUILT_AT, "2026-12-14T10:00:00+00:00")
+    expires_at = (datetime.fromisoformat(BUILT_AT) + timedelta(days=7)).isoformat()
+    assert (row("dev").built_at, row("dev").expires_at) == (BUILT_AT, expires_at)
     got = ok(d.dispatch("runtimes.remove", name="dev"))
     assert "restore" not in got
     install = f'toft runtimes install dev --package "requests>=2.31" --package "{marked}"'

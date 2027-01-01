@@ -526,7 +526,7 @@ it('the server’s own answers show as they are', async () => {
 it('says of each what it is, and since when', () => {
   const [first] = rowsOf({ ...ALL, stale: [old('S', { type: 'library_file', kind: null })], unsorted: [], questions: [], counts: total(ALL), days: 1, kinds: [] })
   if (!first) throw new Error('no row')
-  expect([whatIs(first), plainly(whenOf(first))]).toEqual(['file', expect.stringMatching(/^changed 24 Aug \d\d:\d\d/)])
+  expect([whatIs(first), plainly(whenOf(first), new Date('2026-12-22T15:00:00Z'))]).toEqual(['file', expect.stringMatching(/^changed 24 Aug \d\d:\d\d/)])
   expect(linked(old('S', { links: 1 }))).toBe('One artifact is linked to it.')
   expect(groupsOf(1)[2]?.name).toBe('Not looked at for 1 day')
 })
