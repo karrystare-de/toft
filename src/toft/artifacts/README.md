@@ -415,6 +415,8 @@ toft --tenant acme artifacts archive_many work/q3 work/q4
 - **Named by hand**, all of them go through or none: the error says which one can't, by its place.
 - **Picked from a list**, you say how you saw them: `--seen '{"01K...": "2026-12-28T..."}'`, each id with
   its `mark` from `toft --json artifacts find --wide`. One that changed since, or is gone, is left as it is.
+  An `updated_at` is taken in place of a `mark`, as toft asked for it before there were marks. It says
+  less: a second change in the same millisecond is not seen.
   The report says so (`left`, and `why` for each) with the warning `ARTIFACTS_LEFT`, and the rest goes
   through. The console does this with the rows you tick.
 - **One tag has one spelling.** `tag_many --tags Oracle` puts on `oracle` where the level has that, and

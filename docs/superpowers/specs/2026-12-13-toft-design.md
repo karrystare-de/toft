@@ -801,7 +801,8 @@ toft code a module or plugin may import.
     ticket 65)*. Also what becomes of a change that is written in two catalogs and stops in between,
     the same for work and the schedule *(2026-12-27)*.
   - **`toft.core.undo_store`:** a catalog that keeps what its last changes replaced, for an undo, and
-    which of them a kill stopped halfway. Work and the schedule are on it; docs has a store of its own
+    which of them a kill stopped halfway; and how an artifact's mark is written (see "Undo" under
+    the artifacts). Work and the schedule are on it; docs has a store of its own
     and takes its `CHANGED_SINCE` *(after ticket 65)*.
 - **Shared by dataset and pipeline** *(owner)*, built in Phase 6 and ported from the old code.
   They are pure Python and import no driver. Both plugins import them from core, which the
@@ -2185,10 +2186,21 @@ after it.
     a later change set the same thing: it takes back one change, never two. Which change was last is
     told by its **mark**, `updated_at` and `last_change` together: the time alone is the same for
     two changes in one step of the clock, 16 ms on Windows. `ArtifactCatalog` gives each change its
-    mark (`change`, and `add` for the making) and nothing else does, every undo compares marks, and
-    a time that is shown stays the true one. What an older toft kept has the time alone, which is
-    the mark of an artifact that it changed last *(call, ticket 191)*. Tasks, initiatives and
-    entries keep theirs in their module's catalog by the same rules, with one class of the core
+    mark (`change`, and `add` for the making) and nothing else does, and a time that is shown stays
+    the true one. What an older toft kept has the time alone, which is the mark of an artifact that
+    it changed last *(call, ticket 191)*. Where an undo of work, schedule, inbox or docs asks whether
+    anybody changed an artifact since, it compares the marks. Not every undo asks that:
+    - `artifacts.undo` compares what the change set, column by column, and gives the former mark
+      back where the change was the last;
+    - the undos of "still right" and of a design's ticks and baseline compare what is held, which
+      is in no artifact, and look for a later change that made the same. Which one is later says a
+      number of the docs catalog (`came`): a run's id and its time are the clock's, which may be
+      put back;
+    - the inbox's, of a call that was killed, compares the time and then asks run history whether
+      that call was the last to change it;
+    - the console's own (`toft.console.backs`) compare what each of them reads, which may be a time.
+
+    Tasks, initiatives and entries keep theirs in their module's catalog by the same rules, with one class of the core
     (`toft.core.undo_store`), as each is written in two catalogs *(2026-12-27)*.
 - **Types registered by modules:**
   - `scope`, `project`, `lake` (storage);
