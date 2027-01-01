@@ -470,8 +470,8 @@ done = s.dataset.write_query(table="sales.by_region", mode="replace", sql="SELEC
 - **The run says what the rows are made of**: `read`, `versions` and `version_ids`, as a query's. The table's
   version names the run (`toft dataset history`, then `toft runs show`).
 - **Memory.** The rows go to the table as they come. 5 million of them, in a process of its own on Windows
-  with 16 cores: made by the query itself 0.3 GB (4 columns) and 0.8 GB (60 columns, 2.1 GB of rows), copied
-  from another table 0.7 GB and 2.0 GB. Twice as many take no more.
+  with 16 cores, took at most 0.4 GB when the query made them itself (4 columns) and 0.9 GB (60 columns,
+  2.1 GB of rows); read from a lake table 0.7 GB and 2.2 GB. Twice as many take no more.
 - **What happens every day is a pipeline**, not this: it keeps the query, its tests and its order, and a
   schedule runs it.
 

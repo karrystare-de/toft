@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import errno
 import threading
+import weakref
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -394,7 +395,8 @@ def test_a_query_that_fails_at_its_last_rows_leaves_the_table_as_it_was(t, table
     before = files(t, table)
     res = into(t, f"sales.{table}", mode, LAST_FAILS)
     e = error(res)
-    assert e.code == "SQL_ERROR" and "conversion" in e.message.lower()  # the query's own
+    assert e.code == "SQL_ERROR" and "conversion" in e.message.lower()
+    assert "child run" not in e.hint  # the query's own error, not the write's
     assert MARK not in as_json(res)
     assert files(t, table) == before  # nor half of its files
     if table == "orders":
@@ -638,12 +640,22 @@ def test_a_saved_query_that_is_not_there_or_not_of_the_lakes_is_refused(q):
 WIDE = ", ".join(f"hash(range, {n}) % 1000 AS n{n}" for n in range(60))  # 480 bytes a row
 
 
-def test_the_rows_go_through_in_batches_and_are_never_all_held(s):
+def test_the_rows_go_through_in_batches_and_are_never_all_held(s, monkeypatch):
     """300 MB of them here. Of 5 million rows, 60 columns wide, a process holds at most 0.9 GB, and
     2 GB when they come from another table: the PR of ticket 159 has the numbers."""
+    real, made, most = engine.Query.batches, [], []
+
+    def batches(self: Any) -> Iterator[pa.RecordBatch]:
+        for batch in real(self):
+            made.append(weakref.ref(batch))
+            most.append(sum(one() is not None for one in made))  # those that somebody still has
+            yield batch
+
+    monkeypatch.setattr(engine.Query, "batches", batches)
     with ArrowHeld() as held:
         done = ok(into(s, "sales.wide", "new", f"SELECT {WIDE} FROM range(600000)"))
-    assert done.report["rows"] == 600_000 and done.metrics["batches"] > 20
+    assert done.report["rows"] == 600_000 and len(made) > 20
+    assert max(most) < 10  # of DuckDB's, and what the write makes of them:
     assert held.most < 120 * 2**20
 
 
