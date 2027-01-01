@@ -2081,8 +2081,10 @@ after it.
     `artifacts.rename`: the library's files), a row whose artifact has that very name says that
     another took it *(ticket 53)*;
   - **`views`:** saved views (a name, a filter, columns and a sort), per level *(call)*;
-  - **`pages`:** what is pinned (12 at most, in the owner's order) and what was seen last (100), per level: each an artifact
-    by its id, or a page of the console by its address without the level, which has nothing in it that was typed *(ticket 155)*;
+  - **`pages`:** what is pinned (12 at most, in the owner's order) and what was seen last (100 rows, one for
+    each day of a page, in the owner's own time), per level: each an artifact by its id, or a page of the console by its
+    address without the level, which has nothing in it that was typed. What was seen and is forgotten is in no file any
+    more: the console alone keeps it, in memory and for an hour, for its Undo *(ticket 155)*;
   - **`screens`:** what each screen of the console was left with in the level: names and values, never a
     word that was typed *(ticket 135)*. `artifacts.screen` and `artifacts.keep_screen` (both hidden) read
     and merge it, and neither is a run.
@@ -9935,8 +9937,9 @@ criteria of the tickets that were still open.
     earlier revision, where the one that was the latest before is it again, and a first save archives the
     query; a query's name; a saved view; a table's note and contract; a preset, where the one it replaced comes
     back; a tenant that was archived or brought back; a backup that was just made; a copy that Use here
-    took of something of personal's, which is archived; and *(ticket 130)* what was restored from the trash,
-    which goes there again, and a lake table that a page dropped.
+    took of something of personal's, which is archived; *(ticket 130)* what was restored from the trash,
+    which goes there again, and a lake table that a page dropped; and *(ticket 155)* a pin, its place and its
+    name, and what was seen last and is forgotten, which comes back behind what was seen since.
   - **What is asked before it.** The console reads the thing again right before, by its id, and refuses
     with `CHANGED_SINCE` when what the change changed is no longer as it left it. When taking it back puts
     the whole thing away, all of it must be so: a document that was written in since stays, and so does a

@@ -350,6 +350,7 @@ class Console:
     def place(self, level: str | None) -> Place:
         """What it has for a request to a level, or for one about the tenants themselves (None):
         that is no level's, and asks for nothing of its place."""
+        self.backs.drop_old()
         return Place(
             level or PERSONAL,
             self._open_reader,

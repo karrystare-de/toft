@@ -1631,7 +1631,7 @@ There are two ways to have one undone:
   which call puts back what was. The console reads it before and after the change, and once more
   right before the undo. When what the change changed is not as it left it, that is `CHANGED_SINCE`;
   with `whole=True` nothing at all of it may have changed, as for what then goes to the trash. It is kept
-  in memory, for an hour and never on disk. Where the call would refuse what was, as a later toft wrote it,
+  in memory, for an hour and never on disk: the next request of any page after that hour drops it. Where the call would refuse what was, as a later toft wrote it,
   `calls` gives None, and no Undo is offered: what the thing's own read says of that is in `Thing.more`.
 
 `tests/unit/console/test_backs.py` has one table of the rows, and each is tried with the thing changed
@@ -1768,9 +1768,9 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/screens/SCREEN`, `POST` the same | `artifacts.screen`: what the screen was `kept` with, but for what is `gone` since, which it says (`artifacts.find`, `artifacts.named`, `docs.kinds` or `docs.design_list` tell), and the `names` of ids. `artifacts.keep_screen` for what `changed`. The menu's groups are the screen `menu`, and what every level shares is Personal's `everywhere`. No run |
 | `POST …/many/WHAT` | One change to all that a list ticks, each as the page saw it: `tag`, `untag` and `archive` are `artifacts.tag_many`, `artifacts.untag_many` and `artifacts.archive_many`, `kind` is `docs.set_kind_many`. With `dry_run`, what it would do |
 | `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` a saved view by its `name` |
-| `GET …/pages` | `artifacts.pages`: what is pinned and what was seen last, things and pages alike, in one answer (`limit`, `text`, `with_pinned`). No run |
+| `GET …/pages` | `artifacts.pages`: what is pinned and what was seen last, things and pages alike, in one answer (`limit`, `text`; `by_day` for each day that one was open, and with what is pinned). No run |
 | `POST …/pages/visit` | `artifacts.visit`: the `page`, its address after the level, was open for two seconds, and calls itself `title`. No run |
-| `POST …/pages/WHAT` | `artifacts.views` to `pin`, `unpin`, `move` (to a `place`), `rename` (a `name`), each of an artifact (`id`) or a `page`, and to `forget` what was seen last |
+| `POST …/pages/WHAT` | `artifacts.views` to `pin`, `unpin`, `move` (to a `place`), `rename` (a `name`), each of an artifact (`id`) or a `page`, and to `forget` what was seen last. Each has its Undo, and none asks first |
 | `GET …/runs/RUN_ID/rerun`, `POST` the same | `runs.kept` for the form; `runs.rerun`, once it is valid and, where it asks, confirmed |
 | `GET …/runs/RUN_ID` (its `asks_for`), `…/command` | `runs.kept`: the call as a command |
 | `GET …/presets`, `…/presets/NAME` | `runs.presets`, `runs.preset_show` |

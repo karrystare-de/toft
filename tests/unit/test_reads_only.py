@@ -58,6 +58,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.needs_runs": {},
     "artifacts.pages": {},
     "artifacts.recent": {},
+    "artifacts.seen": {},
     "artifacts.related": {"id": "{artifact}", "depth": 2},
     "artifacts.saved": {"counted": True},
     "artifacts.screen": {"screen": "runs"},

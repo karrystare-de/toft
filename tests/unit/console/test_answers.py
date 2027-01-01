@@ -220,7 +220,7 @@ def artifacts_of(browser: Browser, s: Session) -> dict[str, Any]:
         "graph": {"level": get("graph?limit=500"), "near": get(f"graph?id={sales}&limit=60")},
         "views": get("views?counted=true"),
         "pages": {
-            **(seen := get("pages?with_pinned=true")),
+            **(seen := get("pages?by_day=true")),
             "recent": [{**one, "day": "2026-12-22"} for one in seen["recent"]],
         },
         "at_once": {

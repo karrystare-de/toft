@@ -43,8 +43,8 @@ RUN = "01JF3ZK8Q2N4V6W8Y0A2C4E6G9"
         (f"artifacts/{A}/runs",
          [("runs.list", {"artifact": A, "wide": True, "all": True, "limit": 11})]),
         ("views?counted=true", [("artifacts.saved", {"counted": "true"})]),
-        ("pages?limit=100&text=q3&with_pinned=true",
-         [("artifacts.pages", {"limit": "100", "text": "q3", "with_pinned": "true"})]),
+        ("pages?limit=100&text=q3&by_day=true",
+         [("artifacts.pages", {"limit": "100", "text": "q3", "by_day": "true"})]),
     ],
 )  # fmt: skip
 def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, calls):
@@ -176,7 +176,7 @@ def test_a_level_is_told_nothing_of_another(real, made):
         real.get(ACME + target).text
         for target in ("artifacts?level=all&status=all", "artifacts/counts?level=all",
                        "search?text=plan", "search?text=by&part=true", "views?counted=true",
-                       f"artifacts/{made['acme']}", "pages?with_pinned=true",
+                       f"artifacts/{made['acme']}", "pages?by_day=true",
                        f"artifacts/{made['beta']}")
     ]  # fmt: skip
     assert not any(made["beta"] in text for text in told[:-1])  # the last was asked by its id

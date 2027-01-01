@@ -12,6 +12,7 @@ import unicodedata
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import pyarrow as pa
@@ -26,7 +27,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.tenant import toft_home
 from toft.session import Session, TenantCommands, operations
-from toft.testing import inline_session, ok
+from toft.testing import clock_at, inline_session, ok
 
 from .conftest import Browser, over_own_sessions, until
 
@@ -173,6 +174,11 @@ def views(s: Hand) -> Any:
 def pins(s: Hand) -> list[Any]:
     shown = s.read("artifacts.pages").report["pins"]
     return [[one[key] for key in ("id", "page", "name", "own_name", "place")] for one in shown]
+
+
+def seen(s: Hand) -> list[Any]:
+    shown = s.read("artifacts.pages", by_day=True).report["recent"]
+    return [[one[key] for key in ("page", "name", "at", "day")] for one in shown]
 
 
 FAILED = "runs?status=failed"
@@ -401,6 +407,12 @@ KINDS: dict[str, Kind] = {
         before=lambda s: pinned(s, "runs", "lakes", "tasks"),
         since=lambda s: do(s, "artifacts.views", action="move", page="tasks", place=2),
         first=("artifacts.views", {"action": "move", "page": "tasks", "place": 2}),
+    ),
+    "what was seen forgotten": Kind(
+        ("artifacts.views", {"action": "forget"}), seen,
+        before=lambda s: [
+            do(s, "artifacts.visit", page=page, title=page.title()) for page in ("runs", FAILED)
+        ],
     ),
     "a note": Kind(
         ("dataset.annotate", {"table": TABLE, "note": "Mine"}), table,
@@ -1135,12 +1147,47 @@ def test_the_pin_of_what_is_gone_for_good_is_not_taken_back(page, hand):
     assert pins(hand) == [] and not made["undoable"]
 
 
-def test_what_was_seen_is_forgotten_for_good(page, hand):
-    do(hand, "artifacts.visit", page="runs")
+def test_what_was_forgotten_comes_back_whatever_was_seen_since(page, hand):
+    """One sees pages all the time: what was seen since stays in front, and keeps nothing from
+    coming back. Neither does a second forget, which has an undo of its own."""
+    with clock_at(datetime(2027, 1, 4, 9).astimezone()) as clock:
+        for at in ("runs", "tasks"):
+            do(hand, "artifacts.visit", page=at)
+        (was_tasks, was_runs), run = seen(hand), ""
+        for _ in range(2):
+            clock.move(minutes=1)
+            before, run = run, change(page, "artifacts.views", action="forget")
+            assert seen(hand) == []
+            do(hand, "artifacts.visit", page="tasks")
+        now = seen(hand)
+        assert undo(page, run) is None
+        assert undo(page, before) is None
+        assert seen(hand) == [*now, was_runs] and was_tasks not in now
+    assert listed(page) == []
+
+
+def test_a_forget_of_nothing_is_no_change(page, hand):
     said = page.post(f"{ACME}make/artifacts.views", {"params": {"action": "forget"}}).json()
-    assert [one["undoable"] for one in said["runs_made"]] == [False]
-    assert hand.read("artifacts.pages").report["recent"] == []
-    assert listed(page) == [("artifacts.views", False)]
+    assert not said.get("runs_made") and listed(page) == []
+
+
+def test_what_is_kept_is_dropped_after_its_hour_by_the_next_request(page, hand, monkeypatch):
+    """Of what was forgotten nothing is left in the console either, though nobody changes more."""
+    do(hand, "artifacts.visit", page="runs")
+    run = change(page, "artifacts.views", action="forget")
+    backs_of = page.console.backs
+    began = backs_of._now()
+    monkeypatch.setattr(backs_of, "_now", lambda: began + backs.KEPT_S + 1)
+    assert run in backs_of._kept
+    page.get(f"{ACME}pages")
+    assert run not in backs_of._kept
+    assert (undo(page, run) or {})["code"] == "CHANGE_NOT_FOUND" and seen(hand) == []
+
+
+@pytest.mark.parametrize("name", ["the pins", "the place of x", "what was seen"])
+def test_a_view_may_have_any_name(page, hand, name):
+    run = change(page, "artifacts.views", action="save", name=name, sort="name")
+    assert undo(page, run) is None and views(hand) == []
 
 
 def test_it_is_kept_for_an_hour_in_one_console_and_never_more_than_so_many(monkeypatch):

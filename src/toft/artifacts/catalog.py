@@ -281,9 +281,10 @@ MIGRATIONS = (
     ) STRICT
     """,
     # 10: what is pinned and what was seen last, each a thing (`artifact`) or a page of the console
-    # (`page`: its address without the level), and the saved views without them. The pins that there
-    # are stay in the order they were shown in, the newest first; a name of personal's is not known
-    # here, and stands in no tenant's catalog
+    # (`page`: its address without the level), and the saved views without them. What was seen has a
+    # row for each `day` that it was, in the owner's own time; what there is has one, of the last.
+    # The pins that there are stay in the order they were shown in, the newest first; a name of
+    # personal's is not known here, and stands in no tenant's catalog
     """
     CREATE TABLE pages (
         id TEXT PRIMARY KEY,
@@ -295,16 +296,20 @@ MIGRATIONS = (
         name TEXT,
         place INTEGER,
         at TEXT NOT NULL,
+        day TEXT,
         CHECK ((artifact IS NULL) != (page IS NULL)),
         CHECK ((list = 'pin') = (place IS NOT NULL)),
+        CHECK ((list = 'recent') = (day IS NOT NULL)),
         CHECK (name IS NULL OR (list = 'pin' AND page IS NOT NULL))
     ) STRICT;
-    CREATE UNIQUE INDEX pages_once ON pages (list, coalesce(artifact, page));
-    INSERT INTO pages (id, list, artifact, type, title, place, at)
+    CREATE UNIQUE INDEX pages_once ON pages (list, coalesce(artifact, page), coalesce(day, ''));
+    INSERT INTO pages (id, list, artifact, type, title, place, at, day)
         SELECT v.id, v.kind, v.artifact, coalesce(a.type, ''), coalesce(a.name, ''),
             CASE v.kind WHEN 'pin' THEN
                 row_number() OVER (PARTITION BY v.kind ORDER BY v.rowid DESC) END,
-            v.updated_at
+            v.updated_at,
+            CASE v.kind WHEN 'recent' THEN
+                coalesce(date(v.updated_at, 'localtime'), substr(v.updated_at, 1, 10)) END
         FROM views v LEFT JOIN artifacts a ON a.id = v.artifact
         WHERE v.kind != 'view' ORDER BY v.rowid;
     ALTER TABLE views RENAME TO views_before;
@@ -431,12 +436,16 @@ class ViewRow:
         object.__setattr__(self, "pinned", bool(self.pinned))
 
 
+OF_PAGE = "SELECT * FROM pages WHERE coalesce(artifact, page) = ?"
+
+
 @dataclass(frozen=True)
 class PageRow:
     """A pin, or what was seen last: a thing (`artifact`, its id or `personal:<id>`) or a page of
     the console (`page`, its address without the level). `title`: what it was called when it was
     kept last, '' for one of personal's; `name`: a pin's own, which its owner gave it; `place`: of
-    a pin among the others; `at`: when it was seen, or pinned."""
+    a pin among the others; `at`: when it was seen, or pinned; `day`: of what was seen, which has a
+    row for each: the one of `at` in the owner's own time."""
 
     id: str
     list: PageList
@@ -447,10 +456,11 @@ class PageRow:
     at: str
     name: str | None = None
     place: int | None = None
+    day: str | None = None
 
     @property
     def key(self) -> str:
-        """What tells it from any other of its list."""
+        """What it is of: the id of an artifact, or an address."""
         return str(self.artifact or self.page)
 
 
@@ -1142,12 +1152,13 @@ class ArtifactCatalog(IndexedCatalog):
             f"SELECT * FROM pages WHERE list = ? ORDER BY {order}", (of,), row=PageRow
         )
 
-    def page(self, of: PageList, key: str) -> PageRow | None:
-        """The one of `key`: an artifact's id, or an address."""
-        return self.one(
-            "SELECT * FROM pages WHERE list = ? AND coalesce(artifact, page) = ?",
-            (of, key), row=PageRow,
-        )  # fmt: skip
+    def pin(self, key: str) -> PageRow | None:
+        """The pin of `key`: an artifact's id, or an address."""
+        return self.one(f"{OF_PAGE} AND list = 'pin'", (key,), row=PageRow)
+
+    def seen(self, key: str) -> list[PageRow]:
+        """`key` among what was seen, once for each day."""
+        return self.query(f"{OF_PAGE} AND list = 'recent'", (key,), row=PageRow)
 
     def add_page(self, row: PageRow) -> None:
         self._add("pages", asdict(row))

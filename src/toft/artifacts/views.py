@@ -46,13 +46,15 @@ class ViewsParams(Params):
             "help": "list (the default); save or delete a view; pin or unpin a view (NAME), an "
             "artifact (--id) or a page of the console (--page), move such a pin (--place), or "
             "rename that of a filtered list (NAME); visit one (it goes first among what was seen "
-            "last), or forget all that was seen.",
+            "last), or forget all that was seen (a terminal asks first, as nothing in it takes "
+            "that back; the console has Undo for what is forgotten there, for an hour).",
             "positional": True,
             "asks_first": {
                 "save": "A saved view of this name is replaced, and toft keeps no copy of it.",
                 "delete": "The saved view is deleted, and toft keeps no copy of it.",
-                "forget": "The list of what was seen last in this level is emptied, and toft keeps "
-                "no copy of it. The pins stay.",
+                "forget": "The list of what was seen last in this level is emptied, and nothing in "
+                "a terminal takes that back; the console has Undo, for an hour, of what is "
+                "forgotten there. The pins stay.",
             },
             "deletes_for_good": ("delete", "forget"),
         },
@@ -253,7 +255,7 @@ def saved_views(levels: Levels) -> list[Report]:
 
 
 def forget(cat: ArtifactCatalog, dry_run: bool) -> int:
-    """Empty the list of what was seen last; how many it had."""
+    """Empty the list of what was seen last; how many it had, a page once for each day."""
     with cat.transaction():
         many = len(cat.pages("recent"))
         if not dry_run:

@@ -527,7 +527,9 @@ toft --tenant acme artifacts views delete weekly           # a terminal asks fir
 ## What is pinned, and what was seen last
 
 Two lists in each level, of artifacts and of pages of the console alike: at most 12 pins, in an order
-that you set, and the last 100 that were open in the console for two seconds, each once, the newest first.
+that you set, and what was open in the console for two seconds, the newest first. Of that the last 100 are kept,
+a page once for each day that it was open: what you had open on Monday is there, though you opened it again today. A
+day is one of your own time, as your computer has it. The menu, Ctrl+K and `artifacts views` have each once, at its newest time.
 
 ```sh
 toft --tenant acme artifacts views pin --id work/q3                       # an artifact
@@ -536,7 +538,7 @@ toft --tenant acme artifacts views rename "Red runs" --page 'runs?status=failed'
 toft --tenant acme artifacts views move --id work/q3 --place 1            # first, from now on
 toft --tenant acme artifacts views unpin --id work/q3
 toft --tenant acme artifacts views visit --page lakes/sales.orders        # as if it was open
-toft --tenant acme artifacts views forget                                 # a terminal asks first; the pins stay
+toft --tenant acme artifacts views forget                                 # what was seen; the pins stay
 ```
 
 - **A thing is one, whatever address it was opened at.** It is kept by its artifact's id, so a pin of it has the
@@ -550,13 +552,18 @@ toft --tenant acme artifacts views forget                                 # a te
 - **A thirteenth pin is refused** (`PINS_FULL`). One whose thing is in the trash takes no place meanwhile.
 - **What is in the trash is in neither list,** and is back in both with its restore, at its place. What is gone for
   good is not among what was seen any more. A pin of it stays, with `gone`, until it is taken off.
+- **`forget` empties the list of what was seen.** In a terminal nothing takes that back, so it asks first. What is forgotten in
+  the console has an Undo for an hour, and the console asks nothing: it keeps the list in memory meanwhile, and no file has it.
+  What you opened since stays in front of what comes back.
 - **Each level has its own,** and a backup has them. A tenant may pin what it reads of Personal's, and its catalog then
   has the id alone. What was seen in Personal is told to no tenant (`PAGES_OF_PERSONAL`).
 
-`artifacts.pages` (hidden: for a page) gives both lists in one call, and is no run. `recent` is without what is pinned,
-unless `with_pinned`; `limit` is up to 100, `text` finds by words of the name, and each says its `day`. `all` is how many were seen.
+`artifacts.pages` (hidden: for a page) gives both lists in one call, and is no run. `recent` has each once, without what is pinned;
+with `by_day` it has each once for each `day` it was open, what is pinned too, and `all` is how many those are, whatever is asked for.
+`limit` is up to 100, and `text` finds by words of the name.
 Each pin says its `place`, its `title`, its `own_name` if it has one, and whether its thing is `gone`: none is opened for that. A row has an `id`
-when it is an artifact, and a `page` when it is not. `artifacts.visit` (hidden too) is what the console sends after two seconds.
+when it is an artifact, and a `page` when it is not. `artifacts.visit` (hidden too) is what the console sends after two seconds. For its Undo of a `forget` it reads
+`artifacts.seen` before, and passes that to `artifacts.see_again`, whose run keeps how many they were and no address.
 
 ## Scopes are artifacts
 

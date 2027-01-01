@@ -143,7 +143,7 @@ def test_the_one_looked_at_last_is_the_first_though_the_clock_was_put_back(s, mo
         for aid in some:
             views(s, action="visit", id=aid)
             views(s, action="pin", id=aid)
-    everything = ok(s.read("artifacts.pages", with_pinned=True))
+    everything = ok(s.read("artifacts.pages", by_day=True))
     assert [r["id"] for r in everything["recent"]] == made[::-1]
     assert [r["id"] for r in everything["pins"]] == made
 

@@ -25,9 +25,10 @@ export interface Pin extends Kept {
   /** From 1. */
   place: number
 }
-/** `day`: when, as this computer counts days. `pinned`: it is among the pins too; only who asks for those has one. */
+/** `day`: when, as this computer counts days. `pinned`: it is among the pins too. Only who asks `by_day` has such
+ * a one, and the same page again on another day; else each is here once, at its newest time. */
 export interface Recent extends Kept { day: string; pinned: boolean }
-/** `all`: how many were seen last, of which `recent` has the newest. */
+/** `all`: how many there are `by_day`, whatever is asked for. */
 export interface Pages { pins: Pin[]; recent: Recent[]; all: number }
 
 export type Thing<T extends Kept = Kept> = T & { id: string }

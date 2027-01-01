@@ -13,11 +13,11 @@ kind and when. Operations for it, and one list of both for the menu.
 
 ## Acceptance criteria
 
-- [x] A page that was open for two seconds counts once, at its newest time; walking through a list leaves no trail.
+- [x] A page that was open for two seconds counts once for each day of its owner's own time, at its newest time of that day; the list for the menu has it once, at its newest time of all. Walking through a list leaves no trail.
 - [x] Pins: 12, in the owner's order, with a name of their own if they have one; a filtered list keeps its filter.
-- [x] The last 100 pages can be asked for, by day, with a filter.
+- [x] The last 100 can be asked for, by day, with a filter: a page that was open on two days is two of them.
 - [x] A thing in the trash leaves both lists and comes back with its Restore; a renamed one has its new name; what is gone for good is taken out at the next look, and a pin of it is kept, marked as gone, until it was opened once.
-- [x] Each level has its own, and no level can ask for another's. Global has none. "Forget recent" empties one level's.
+- [x] Each level has its own, and no level can ask for another's. Global has none. "Forget recent" empties one level's: in the console without a question and with an Undo for an hour, in a terminal with a question, as nothing there takes it back.
 - [x] It is in the backup and comes back with a restore. No parameter that could hold a value is in an address that is kept (a test reads every screen's addresses).
 - [x] A thirteenth pin is refused with the reason (`PINS_FULL`). Only a filtered list's pin takes a name; else it has its filter's words.
 - [x] The list for the menu leaves out what is pinned. Asking for it is one call, and it says of each pin whether its thing is still there without opening it.
