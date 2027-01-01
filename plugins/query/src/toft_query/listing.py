@@ -7,7 +7,8 @@ latest revision's SQL (or as the start of one, while it is typed), through the c
 index, in any case and with or without its marks. The best first: a query that has the marks as
 they were typed, then one whose name holds more of the words, then more of them in its tags or
 description, then the SQL as the search index ranks it, then by name. A search of the SQL alone
-goes by that rank. A hit says the line of its SQL that holds the most of the words (`line_of`).
+goes by that rank. A hit says in which of the four its words were found (`found_in`), and the line
+of its SQL that holds the most of them (`line_of`).
 
 What a hit shows of the SQL is told without the secrets in it (`shown_lines`), whoever asks: a
 password that stands in a query finds it, and shows nowhere."""
@@ -49,6 +50,8 @@ LINE = {
 }
 _LINE_END = re.compile(r"\r\n|\r|\n")
 _HIDES = Scrubber()
+OWNER_S = ("name", "tags", "description")  # where the owner says something of a query
+IN_SQL = "sql"  # and the fourth place that a word is found in
 LINE_CHARS = 2 * AROUND_CHARS  # of a line in which nothing is marked
 RANKED_WORDS = 32  # the search index ranks and marks this many: more in one FTS5 query is refused
 
@@ -81,14 +84,14 @@ class Listed:
         return {**self.line, **vars(self.change)} if wide else self.line
 
     @cached_property
-    def name_key(self) -> str:
-        return folded(self.artifact.name.name)
+    def keys(self) -> dict[str, tuple[str, ...]]:
+        """What the owner says of it, by where: its name, its tags and its description."""
+        one = self.artifact
+        said = {"name": (one.name.name,), "tags": one.tags, "description": (one.description or "",)}
+        return {where: tuple(folded(text) for text in texts) for where, texts in said.items()}
 
-    @cached_property
-    def said_keys(self) -> tuple[str, ...]:
-        """What the owner says of it: its description and its tags."""
-        said = (self.artifact.description or "", *self.artifact.tags)
-        return tuple(folded(text) for text in said)
+    def has(self, key: str, where: str) -> bool:
+        return any(key in text for text in self.keys[where])
 
 
 @dataclass(frozen=True)
@@ -107,19 +110,25 @@ class Level:
 
 @dataclass(frozen=True)
 class Hit:
-    """A query that holds every word, whether it has the marks that were typed, its SQL around the
-    words it holds (None: none of them), and the number and the text of the line that holds the
-    most of them (`line_of`)."""
+    """A query that holds every word, whether it has the marks that were typed, where it holds
+    them (`OWNER_S`, `IN_SQL`), its SQL around the words it holds (None: none of them), and the
+    number and the text of the line that holds the most of them (`line_of`)."""
 
     query: Listed
     as_typed: bool
+    found_in: tuple[str, ...]
     snippet: str | None
     line: int | None = None
     in_line: str | None = None
 
     def told(self, wide: bool) -> dict[str, Any]:
         """It as search gives it, with the words of its line when that is a `wide` one."""
-        said = {**self.query.told(wide), "line": self.line, "snippet": self.snippet}
+        said = {
+            **self.query.told(wide),
+            "found_in": list(self.found_in),
+            "line": self.line,
+            "snippet": self.snippet,
+        }
         return {**said, "in_line": self.in_line} if wide else said
 
 
@@ -176,8 +185,10 @@ def found(
     keys = {folded(word): word for word in words}
     left: list[Listed] | None = None
     in_all: set[str] | None = None
+    in_any: set[str] = set()
     for key, word in keys.items():
         in_sql = catalog.with_word(word, starts=starts) if catalog is not None else set()
+        in_any |= in_sql
         if sql_alone:
             in_all = in_sql if in_all is None else in_all & in_sql
             if not in_all:
@@ -185,7 +196,7 @@ def found(
             continue
         left = [
             q for q in (level.queries if left is None else left)
-            if q.artifact.id in in_sql or _is_called(q, key)
+            if q.artifact.id in in_sql or any(q.has(key, where) for where in OWNER_S)
         ]  # fmt: skip
         if not left:
             return []
@@ -209,20 +220,25 @@ def found(
 
     def order(q: Listed) -> tuple[bool, int, int, float, str]:
         named = () if sql_alone else keys
-        in_name = sum(key in q.name_key for key in named)
-        said = sum(_said(q, key) for key in named)
+        in_name = sum(q.has(key, "name") for key in named)
+        said = sum(q.has(key, "description") or q.has(key, "tags") for key in named)
         rank = ranks.get(q.artifact.id, 0.0)  # bm25 is below 0
-        return not has_marks[q.artifact.id], -in_name, -said, rank, q.name_key
+        return not has_marks[q.artifact.id], -in_name, -said, rank, *q.keys["name"]
+
+    def places(q: Listed) -> tuple[str, ...]:
+        owner_s = () if sql_alone else OWNER_S
+        said = [where for where in owner_s if any(q.has(key, where) for key in keys)]
+        return (*said, IN_SQL) if q.artifact.id in in_any else tuple(said)
 
     def hit(q: Listed) -> Hit:
         if not (sql := sql_of(q)):
-            return Hit(q, has_marks[q.artifact.id], None)
+            return Hit(q, has_marks[q.artifact.id], places(q), None)
         shown = shown_lines(sql)
         line = line_of(sql, shown, marked, starts=starts)
         snippet = snippet_of("\n".join(shown), marked, starts=starts)
         if snippet is None and line is not None:  # only what is hidden holds them
             snippet = line[1]
-        return Hit(q, has_marks[q.artifact.id], snippet, *(line or ()))
+        return Hit(q, has_marks[q.artifact.id], places(q), snippet, *(line or ()))
 
     return [hit(q) for q in sorted(left, key=order)[:limit]]
 
@@ -261,11 +277,3 @@ def line_of(
 def _beginning(line: str) -> str:
     said = " ".join(line.replace(HIGHLIGHT, "").split())
     return said if len(said) <= LINE_CHARS else said[: LINE_CHARS - 1] + CUT
-
-
-def _is_called(query: Listed, key: str) -> bool:
-    return key in query.name_key or _said(query, key)
-
-
-def _said(query: Listed, key: str) -> bool:
-    return any(key in said for said in query.said_keys)

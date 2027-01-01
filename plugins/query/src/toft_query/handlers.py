@@ -254,13 +254,14 @@ class Search(QueryHandler):
     """Search the queries' names, descriptions, tags and latest SQL for words, the best first.
 
     Each word must be in the query: part of its name, its description or a tag, or a word of
-    its SQL, in any case and with or without its marks (doi soat finds Đối soát). What has the
-    marks as you typed them comes first. Then the tenant's come, then, from a tenant, personal's."""
+    its SQL, in any case and with or without its marks (doi soat finds Đối soát). `found_in` says in
+    which of them a query has the words. What has the marks as you typed them comes first. Then the
+    tenant's come, then, from a tenant, personal's."""
 
     name = "query.search"
     params_cls = SearchParams
     reads_only = True
-    tables = {"queries": {**LINE, "line": int, "snippet": str}}
+    tables = {"queries": {**LINE, "found_in": list, "line": int, "snippet": str}}
 
     def on_handle(self, request: Request[SearchParams]) -> Outcome:
         p = request.params

@@ -181,6 +181,24 @@ def test_search_finds_a_query_by_its_name_description_tags_and_sql(s):
     assert found("amount") == ["orders"]
 
 
+def test_each_hit_says_where_the_words_were_found(s):
+    save(s, "late", "SELECT id FROM orders", description="What the warehouse asks")
+    id_ = save(s, "orders", "SELECT 1", description="Each of the orders, by đối soát")["id"]
+    ok(s.dispatch("artifacts.tag", id=id_, tags=["daily", "warehouse"]))
+
+    def where(text: str, **given) -> dict[str, list[str]]:
+        hits = ok(s.dispatch("query.search", text=text, **given))["queries"]
+        return {one["name"]: one["found_in"] for one in hits}
+
+    assert where("orders") == {"orders": ["name", "description"], "late": ["sql"]}
+    assert where("warehouse") == {"orders": ["tags"], "late": ["description"]}
+    assert where("daily orders") == {"orders": ["name", "tags", "description"]}
+    assert where("late orders warehouse") == {"late": ["name", "description", "sql"]}
+    assert where("doi") == {"orders": ["description"]}
+    assert where("ord", part=True) == {"orders": ["name", "description"], "late": ["sql"]}
+    assert where("id orders", sql=True) == {"late": ["sql"]}
+
+
 def test_a_search_marks_the_words_in_the_sql(s):
     save(s, name="customers", sql=CUSTOMERS)
     (row,) = ok(s.dispatch("query.search", text="vip"))["queries"]
