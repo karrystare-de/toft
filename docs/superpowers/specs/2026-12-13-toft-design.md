@@ -6944,7 +6944,8 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     that read one, which misses the next that DuckDB has; a test asks DuckDB for all it has. Why nobody can
     tell is told too (`unsure`): that, or a file that is missing or was changed by hand.
   - **Left for later:** its rows into a lake table (ticket 159, `dataset.write_query`, which takes the same
-    `sql` and `binds`), and what the catalog page asks (tickets 192 and 171).
+    `sql` and `binds`), what the catalog page asks (tickets 192 and 171), and the tables that a query reads in
+    the notes of its copy, as a pipeline's are (ticket 192).
 - **Operations:**
   - `save(name, sql, engine, file=None, description=None)`, which registers a `query` artifact.
     The SQL is `sql` or in `file`, an outside path read as UTF-8 (`SQL_NOT_UTF8`), so that no
