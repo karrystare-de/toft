@@ -27,8 +27,7 @@ GONE = {"pins": True}
 
 @pytest.fixture
 def clock() -> Iterator[StillClock]:
-    """Set to now, as storage empties its trash by the machine's own clock."""
-    with clock_at(datetime.now().astimezone()) as clock:
+    with clock_at(datetime(2027, 1, 5, 9).astimezone()) as clock:
         yield clock
 
 
@@ -201,6 +200,18 @@ def test_each_module_is_asked_once_however_many_things_it_has_in_the_trash(s, mo
 
 
 # -- and each that has none ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("engine", ["sqlite", "lakes"])
+def test_a_query_is_kept_as_one_whatever_it_runs_over(s, engine):
+    id_ = do(s, "query.save", name="late", sql="SELECT 1", engine=engine)["id"]
+    do(s, "artifacts.tag", id=id_, tags=["finance"])
+    said = do(s, "artifacts.visit", page="queries/late", title="late")
+    assert (said["id"], said["type"], said["name"]) == (id_, "query", "late")
+    do(s, "query.rename", name="late", to="later")
+    do(s, "artifacts.visit", page="queries?tag=finance", title="Queries: Tag finance")
+    recent = ok(s.read("artifacts.pages")).report["recent"]
+    assert [one["name"] for one in recent] == ["Queries: Tag finance", "later"]
 
 
 def test_a_query_a_pipeline_and_a_preset_have_no_trash_and_stay_when_they_are_archived(s):

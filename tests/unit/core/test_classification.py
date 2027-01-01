@@ -5,7 +5,13 @@ from __future__ import annotations
 
 import pytest
 
-from toft.core.classification import Classification, check_classification, strictest
+from toft.core.classification import (
+    Classification,
+    check_classification,
+    lakes_seen,
+    strictest,
+    strictest_lake,
+)
 from toft.core.errors import HandlerError
 
 
@@ -23,6 +29,20 @@ def test_strictest_skips_none_and_defaults_to_internal():
     assert strictest() is Classification.INTERNAL
     assert strictest(None, "public") is Classification.PUBLIC
     assert strictest("confidential", None, "restricted", "public") is Classification.RESTRICTED
+
+
+def test_a_query_over_the_lakes_is_as_strict_as_the_strictest_lake_it_can_see():
+    rows = [
+        {"alias": "sales", "classification": None},
+        {"alias": "old", "classification": "restricted", "status": "archived"},
+        {"alias": "hr", "classification": "confidential", "status": "done"},
+        {"alias": "crm", "classification": "confidential"},
+    ]
+    levels = {row["alias"]: row["classification"] for row in lakes_seen(rows)}
+    assert strictest_lake(levels) == (Classification.CONFIDENTIAL, "crm")
+    assert strictest_lake({"sales": None, "b": "internal"}) == (Classification.INTERNAL, "b")
+    assert strictest_lake({"b": "public"}) == (Classification.PUBLIC, "b")
+    assert strictest_lake({}) == (Classification.INTERNAL, None)
 
 
 def test_data_fits_a_place_that_holds_its_level_or_a_stricter_one():

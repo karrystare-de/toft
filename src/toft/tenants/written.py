@@ -341,12 +341,17 @@ class Pipeline(Kind):
         return [GivenName(**one) for one in said["names"]]
 
     def asked(self, thing: Thing, name: str, texts: Texts, come: Names) -> Call:
+        """A query that comes along is not there yet, so a step that runs it is asked about with SQL
+        of its own, which takes a profile: a step over the lakes has none, and gets one that nothing
+        looks up."""
         call = super().asked(thing, name, texts, come)
         for args in _step_args(call.params["document"]):
             query = args.get(SAVED_QUERY)
             if isinstance(query, str) and ("query", same_name_key(query)) in come:
                 del args[SAVED_QUERY]
                 args["query"] = "SELECT 1"
+                if args.get("profile") is None:
+                    args["profile"] = "none-yet"
         return call
 
     def calls(self, thing: Thing, name: str, texts: Texts) -> list[Call]:

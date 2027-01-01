@@ -89,6 +89,92 @@ def test_a_saved_query_is_told_with_the_steps_that_run_it(jobs, local):
     assert uses(jobs, table="orders_of") == {}
 
 
+def keep(s: Any, sql: str, name: str = "q") -> None:
+    ok(s.dispatch("query.save", name=name, sql=sql, engine="lakes"))
+
+
+def queries(s: Any, **what: str) -> dict[str, str | None]:
+    """The saved queries over the lakes that read it, each with why that is not sure."""
+    told = ok(s.read("pipeline.uses", **what))["queries"]
+    return {one["name"]: one["unsure"] for one in told}
+
+
+ASKS = {"id": "ask", "op": "source", "args": {"saved_query": "q"}, "inputs": []}
+
+
+def test_a_saved_query_over_the_lakes_uses_the_tables_it_names_and_so_does_what_runs_it(lakes):
+    keep(lakes, "SELECT id FROM sales.orders")
+    save(lakes, ASKS, write(), name="asks")
+    for what in ({"table": "sales.orders"}, {"table": "Sales.Orders@0"}, {"lake": "sales"}):
+        assert queries(lakes, **what) == {"q": None}
+        assert ok(lakes.read("pipeline.uses", **what))["pipelines"][0]["reads"] == ["ask"]
+    assert uses(lakes, table="hr.orders") == {} == queries(lakes, table="hr.orders")
+    assert uses(lakes, query="q") == {"asks": (["ask"], [])} and queries(lakes, query="q") == {}
+
+
+def test_a_pipeline_reads_what_the_text_does_that_it_was_saved_with(lakes):
+    keep(lakes, "SELECT id FROM sales.orders")
+    save(lakes, ASKS, write(), name="asks")
+    keep(lakes, "SELECT id FROM sales.b")
+    assert queries(lakes, table="sales.orders") == {}
+    assert queries(lakes, table="sales.b") == {"q": None}
+    assert uses(lakes, table="sales.orders") == {"asks": (["ask"], [])}
+    assert uses(lakes, table="sales.b") == {}
+    ok(lakes.dispatch("query.rename", name="q", to="r"))  # as its page says, a run is refused now
+    assert uses(lakes, table="sales.orders") == {"asks": (["ask"], [])}
+
+
+def test_a_query_that_is_given_a_table_s_name_as_a_value_may_read_any(lakes):
+    keep(lakes, "SELECT id FROM query_table($t)")
+    binds = {**ASKS, "args": {"saved_query": "q", "binds": {"t": None}}}
+    save(lakes, binds, write(), name="asks")
+    assert queries(lakes, table="hr.orders") == {"q": "by_value"}
+    assert may(lakes, table="hr.orders") == ["asks"] == may(lakes, lake="hr")
+
+
+def test_a_step_that_says_no_text_of_its_query_may_read_any(lakes):
+    """Saving writes the sha256 beside the query's name, so somebody took it out."""
+    from toft_pipeline.document import digest
+
+    keep(lakes, "SELECT id FROM sales.orders")
+    save(lakes, ASKS, write(), name="asks")
+    kept = ok(lakes.read("pipeline.load", name="asks"))["document"]
+    del kept["steps"][0]["args"]["sha256"]
+    text = json.dumps(kept)
+    edit("UPDATE revisions SET document = ?, sha256 = ?", text, digest(text.encode()))
+    assert may(lakes, table="sales.b") == ["asks"]
+
+
+def test_queries_that_can_t_be_asked_about_are_no_none(lakes, monkeypatch):
+    keep(lakes, "SELECT id FROM sales.b")
+    save(lakes, ASKS, write(), name="asks")
+
+    def broken(*_: Any) -> Any:
+        raise RuntimeError("the catalog is gone")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("toft_query.reads.Reads.on_handle", broken)
+        assert may(lakes, table="sales.orders") == ["asks"]
+        assert ok(lakes.read("pipeline.uses", table="sales.orders"))["queries"] is None
+
+
+def test_a_tenant_s_queries_read_none_of_personal_s_tables(lakes, personals):  # noqa: F811
+    keep(lakes, "SELECT id FROM query_table($t)")
+    save(lakes, {**ASKS, "args": {"saved_query": "q", "binds": {"t": None}}}, write())
+    told = ok(lakes.read("pipeline.uses", table="personal:sales.orders"))
+    assert (told["pipelines"], told["may"], told["queries"]) == ([], [], None)
+    keep(personals, "SELECT id FROM sales.orders")
+    save(personals, ASKS, write(), name="asks")
+    assert may(lakes, table="personal:sales.orders") == ["personal:asks"]
+    assert uses(personals, table="sales.orders") == {"asks": (["ask"], [])}
+
+
+def test_no_query_reads_a_query_not_even_one_of_personal_s(lakes, personals):  # noqa: F811
+    keep(personals, "SELECT 1 AS one")
+    for who, query in ((lakes, "personal:q"), (personals, "q"), (lakes, "q")):
+        assert ok(who.read("pipeline.uses", query=query))["queries"] == []
+
+
 def test_one_that_can_t_be_read_may_use_anything(lakes):
     save(lakes, LAKE, write())
     edit("UPDATE revisions SET document = 'x'")
@@ -132,7 +218,7 @@ def test_a_step_that_can_t_be_read_may_use_what_it_says(lakes):
     edit("UPDATE revisions SET document = ?, sha256 = ?", text, digest(text.encode()))
     del OPS["teleport"]
     assert may(lakes, table="sales.orders") == ["p"]
-    none = {"pipelines": [], "may": [], "contracts": []}
+    none = {"pipelines": [], "may": [], "contracts": [], "queries": []}
     assert ok(lakes.read("pipeline.uses", table="sales.b")) == none
     assert may(lakes, lake="sales") == ["p"]
     assert ok(lakes.read("pipeline.uses", lake="sale")) == none
@@ -210,7 +296,7 @@ def test_personal_s_contracts_are_not_a_tenant_s_to_tell(lakes, personals):  # n
     look_at(personals, "mine.people", of="mine.a")
     assert through(personals, table="mine.people") == {"p": {"mine.a": ["s2"]}}
     told = ok(lakes.read("pipeline.uses", table="personal:mine.people"))
-    assert told == {"pipelines": [], "may": [], "contracts": None}
+    assert told == {"pipelines": [], "may": [], "contracts": None, "queries": None}
 
 
 # -- a whole lake ---------------------------------------------------------------------------------

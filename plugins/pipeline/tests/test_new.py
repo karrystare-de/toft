@@ -198,6 +198,28 @@ def test_the_real_run_makes_the_table_and_the_next_one_adds_to_it(jobs, orders):
     assert "is there already, and a run adds its rows to it" in text(later["path"])
 
 
+def test_a_query_over_the_lakes_needs_no_profile(jobs, orders):
+    sql = "SELECT id FROM sales.orders WHERE id > $least"
+    ok(jobs.dispatch("query.save", name="big", sql=sql, engine="lakes"))
+    known = look(jobs, query="big", whole=True, name="big_ones")
+    # as strict as the strictest lake there is, so its table is in that one
+    assert (known["platform"], known["binds"]) == ("lakes", ["least"])
+    assert known["problems"] == [] and known["production"] is False
+    assert known["follows"] == "hr.big_ones"
+    (problem,) = look(jobs, query="big", profile="local")["problems"]
+    assert (problem["param"], problem["code"]) == ("profile", "ENGINE_MISMATCH")
+    made = ok(new(jobs, name="big_ones", table="hr.big_ones", query="big"))
+    lines = "\n".join(code(made["path"]))
+    assert 'rows = p.source(saved_query="big", binds={"least": None})' in lines
+    assert "the saved query `big` over the lakes" in text(made["path"])
+    refused(new(jobs, name="other", table="sales.other", query="big"), "CLASSIFICATION_BLOCKED")
+
+
+def test_a_query_of_a_database_is_told_that_it_needs_a_profile(jobs, orders):
+    error = refused(new(jobs, query="all_orders"), "PROFILE_REQUIRED")
+    assert error.param == "profile" and "sqlite" in error.message
+
+
 def test_the_query_s_values_are_asked_for_where_they_are_given(jobs, orders):
     report = ok(new(jobs, query="of_region", profile="local"))
     cells = code(report["path"])
@@ -373,10 +395,12 @@ def test_the_readme_s_commands_make_one_each(jobs, app_db, rates, monkeypatch, c
     (block,) = [b for b in re.findall(r"(?s)```sh\n(.*?)```", readme) if "pipeline new" in b]
     add_profile(jobs, "erp", "sqlite", settings={"path": str(app_db)})
     ok(jobs.dispatch("query.save", name="orders_by_day", sql="SELECT 1", engine="sqlite"))
+    ok(jobs.dispatch("query.save", name="of-a-region", sql="SELECT 1", engine="lakes"))
+    ok(jobs.dispatch("storage.trash", scope="work/hr"))  # else the rows are as strict as it
     monkeypatch.setenv("TOFT_TENANT", "t")
     for line in block.splitlines():
         assert main(shlex.split(line)[1:]) == 0, capsys.readouterr().err
-    assert notebooks() == ["orders_month.ipynb", "rates.ipynb"]
+    assert notebooks() == ["europe.ipynb", "orders_month.ipynb", "rates.ipynb"]
 
 
 def test_an_archived_tenant_gets_none(jobs, orders):
@@ -404,7 +428,7 @@ def test_an_archived_tenant_gets_none(jobs, orders):
         ({"query": None}, "query", "VALUE_REQUIRED"),
         ({"query": "elsewhere"}, "profile", "ENGINE_MISMATCH"),
         ({"profile": "nope"}, "profile", "PROFILE_NOT_FOUND"),
-        ({"profile": None}, "profile", "VALUE_REQUIRED"),
+        ({"profile": None}, "profile", "PROFILE_REQUIRED"),
         ({"query": None, "profile": None}, "query", "VALUE_REQUIRED"),
         ({"scope": "raw"}, "scope", "INVALID_PARAMS"),
         ({"file": "a.csv"}, "file", "INVALID_PARAMS"),

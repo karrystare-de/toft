@@ -9,6 +9,7 @@ import threading
 import time
 import weakref
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from typing import Any
 
 import pyarrow as pa
@@ -20,6 +21,7 @@ from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.dispatch import failed_result
+from toft.testing import clock_at
 
 from .conftest import until
 
@@ -441,6 +443,15 @@ def test_a_computer_that_slept_past_the_limit_closes_it_as_it_wakes(hold):
     held.when(id_, "open")
     clock[0] += 3600
     assert held.when(id_, "ended")["how"] == "idle"
+
+
+def test_that_time_is_toft_s_one_clock(hold):
+    with clock_at(datetime(2031, 5, 6, 9, tzinfo=UTC)) as clock:
+        held = hold(Source([1], [2]), look_s=600, tick_s=0.01)
+        id_ = held.start()
+        held.when(id_, "open")
+        clock.move(minutes=10)
+        assert held.when(id_, "ended")["how"] == "idle"
 
 
 def test_a_page_that_goes_without_a_word_is_taken_to_have_left_once_it_asks_nothing(hold):

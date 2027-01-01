@@ -254,7 +254,8 @@ class Seen(NamedTuple):
 
 def seen(look: Callable[[], os.stat_result], *, rests_s: float = RESTS_S) -> Seen:
     """The file that `look` looks at (`os.fstat` of the open file, right before it is read)."""
-    began = time.time_ns()  # first: a write between the two must not count as an old one
+    # first: a write between the two must not count as an old one
+    began = time.time_ns()  # noqa: TID251  # as files have it
     found = look()
     # Windows has the time a file was made there, which says nothing of a write
     changed = 0 if os.name == "nt" else found.st_ctime_ns
@@ -271,7 +272,7 @@ def at_rest(look: Callable[[], os.stat_result]) -> Seen:
     waited for."""
     now = seen(look)
     step = STEP_S if now.modified_ns % 1_000_000_000 else WHOLE_STEP_S
-    left = step - (time.time_ns() - now.modified_ns) / 1_000_000_000
+    left = step - (time.time_ns() - now.modified_ns) / 1_000_000_000  # noqa: TID251  # a file's
     if not 0 < left <= 2 * step:  # FAT rounds a time up
         return now
     time.sleep(left)

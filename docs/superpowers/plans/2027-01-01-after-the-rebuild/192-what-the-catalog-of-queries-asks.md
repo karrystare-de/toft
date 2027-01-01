@@ -21,3 +21,9 @@
       criteria ticked).
 
 ## Comments
+
+- 2027-01-02, from ticket 158's review: a query over the lakes that is promoted alone, or taken with Use here, doesn't say which
+  tables it reads, nor that the other level has none of that name. A pipeline's copy does, from `pipeline.named`. What a query reads
+  is told by `toft.core.sql_text.lake_tables`, which takes a column for a table (`o.id`): that is right for who asks before a drop,
+  and would be a false note here. So it needs the names that stand in a `FROM` alone, and `Query.names` in
+  `src/toft/tenants/written.py`. "Who uses it" of the criteria above is the other way round, and can have the same answer.

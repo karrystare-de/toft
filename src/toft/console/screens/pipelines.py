@@ -36,6 +36,7 @@ from toft.console.screens.uses import uses
 from toft.console.screens.verdicts import COLUMNS, rows_shown, verdicts_shown
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PREFIX
+from toft.core.sql_text import LAKES
 
 RUN = "pipeline.run"
 REVISIONS = 201  # revisions that are read at once: the page lists 200, and knows what is before
@@ -83,11 +84,12 @@ def look(asked: Asked) -> Report:
         {**one, "param": source[0]} if one["param"] == "query" else one for one in known["problems"]
     ]
     table = {"table": known["follows"]} if known["follows"] else {}
-    command = _command(asked, table | given, source)
+    needs = source[:1] if known["platform"] == LAKES else source  # it runs with no profile
+    command = _command(asked, table | given, needs)
     return {**known, "problems": problems, "command": command}
 
 
-def _command(asked: Asked, given: Mapping[str, str], source: tuple[str, str]) -> str | None:
+def _command(asked: Asked, given: Mapping[str, str], source: Sequence[str]) -> str | None:
     """None when no words of a terminal are what is typed."""
     info = next(info for info in asked.operations() if info.name == NEW)
     missing = [name for name in ("name", *source, "table") if name not in given]

@@ -19,10 +19,10 @@ import itertools
 import os
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from toft.core import ages
 from toft.core.arrow import retyped, structs
 from toft.core.checkout import INSTALL
 from toft.core.dsl import LIST_COLUMN, Compiled, TypeOf
@@ -457,7 +457,7 @@ def inner_kinds(kind: Any) -> list[tuple[str, Any]]:
 def verdicts(con: Stoppable[Any], check: Check) -> list[Verdict]:
     """Whether the rows of the one input on `con` keep each of the check's rules."""
     (view,) = views(1)
-    return evaluate(_Rules(con), view, check.rules, datetime.now(UTC), sample=check.sample)
+    return evaluate(_Rules(con), view, check.rules, ages.now(), sample=check.sample)
 
 
 class _Rules:

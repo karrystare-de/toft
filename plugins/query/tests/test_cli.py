@@ -91,6 +91,7 @@ def test_names_complete_with_last_and_personal_s_after_the_tenant_s(cli, orders)
         "oracle",
         "postgres",
         "sqlite",
+        "lakes",
     ]
 
 

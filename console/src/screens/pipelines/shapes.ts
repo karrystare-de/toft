@@ -22,7 +22,7 @@ export interface LastRun {
 export interface Before { run_id: string; status: string; started_at: string }
 /** An input of which nobody can say whether it is newer: `kind` says what `name` is. */
 export interface NotKnown {
-  kind: string // table, database, address, files, lookup, contract, other, step, steps, not_kept
+  kind: string // table, database, address, files, query, lookup, contract, other, step, steps, not_kept
   name: string
   version: number | null
 }

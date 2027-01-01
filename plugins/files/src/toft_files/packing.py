@@ -27,6 +27,7 @@ from functools import partial
 from typing import IO, Any
 
 from toft.contracts import Issue
+from toft.core import ages
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import same_name_key
@@ -115,7 +116,7 @@ class Pack(Handler):
         p: PackParams = request.params
         validate_names(p.names)
         folder = source_dir(p.dir)
-        now = datetime.now().astimezone()
+        now = ages.now().astimezone()
         name = _zip_name(p, folder, run_id=request.run_id, now=now)
         to_dir = fill_dir_template(p.to_dir, run_id=request.run_id, now=now)
         check_folder(to_dir, "to_dir")
@@ -574,7 +575,7 @@ def _changed(label: str) -> HandlerError:
 def _stamp(mtime: float) -> tuple[int, int, int, int, int, int]:
     """A zip entry's date and time, from 1980 to 2107 (all a zip holds), as
     ZipInfo.from_file(strict_timestamps=False) makes it."""
-    when = time.localtime(mtime)
+    when = time.localtime(mtime)  # noqa: TID251  # the file's own time
     if when.tm_year < 1980:
         return (1980, 1, 1, 0, 0, 0)
     if when.tm_year > 2107:

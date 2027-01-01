@@ -6,10 +6,12 @@ from __future__ import annotations
 import sys
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 import pytest
 
 from toft.console.yeses import HOLDS_S, KEPT, Yeses, since_start
+from toft.testing import clock_at
 
 ERP = {"name": "erp-prod", "platform": "oracle", "environment": "prod", "updated_at": "2026-12-26"}
 
@@ -72,6 +74,16 @@ def test_one_that_has_ended_comes_back_by_no_clock(now):
     assert now.left(id_) == 0
     now.yeses.say(id_, "acme", ERP)
     assert now.left(id_) == 0
+
+
+def test_the_computer_s_time_is_toft_s_one_clock():
+    with clock_at(datetime(2031, 5, 6, 9, tzinfo=UTC)) as clock:
+        yeses = Yeses()
+        yeses.say(id_ := yeses.ask("acme", ERP), "acme", ERP)
+        clock.move(minutes=29)
+        assert yeses.left_s(id_, "acme", ERP) == 60
+        clock.move(minutes=1)
+        assert yeses.left_s(id_, "acme", ERP) == 0
 
 
 def test_it_ends_30_minutes_after_the_yes_and_not_after_its_last_use(now):

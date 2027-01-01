@@ -1,6 +1,6 @@
 """`pipeline.uses`: which pipelines read or write a lake table, or any table of a lake, or run a
-saved query, and in which steps. For the page of that one, and for the question before it is
-renamed or deleted.
+saved query, and in which steps; and which saved queries over the lakes read it. For the page of
+that one, and for the question before it is renamed or deleted.
 
 It goes by the latest revision of each active pipeline, as a run of its name runs that one. A
 pipeline that can't be read may use anything, so it is told as one that `may`: nobody deletes a
@@ -8,8 +8,11 @@ table on the word of a list that left it out.
 
 **A table is used through a contract too.** A write to a table is refused once a table that its
 contract looks at is gone, so the pipelines that write such a one use what it looks at (`through`),
-and the `contracts` themselves are told, as a write by hand is refused as well (light: no
-driver)."""
+and the `contracts` themselves are told, as a write by hand is refused as well.
+
+**And through a saved query over the lakes.** The query module tells which `queries` name the table
+(`query.reads`), and whether the text does that a pipeline was saved with: a pipeline runs that
+one, whatever the query is by now (light: no driver)."""
 
 from __future__ import annotations
 
@@ -27,7 +30,7 @@ from toft.dispatch import Handler, Outcome, Request
 from toft_pipeline.catalog import PipelineCatalog
 from toft_pipeline.document import Step
 from toft_pipeline.saved import UPGRADE, SavedPipelines
-from toft_pipeline.touches import can_be_read, touched
+from toft_pipeline.touches import can_be_read, over_lakes, touched
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -44,6 +47,8 @@ class UsesParams(Params):
 
 
 _KINDS = ("table", "query", "lake")  # what is asked about, one of them
+# whether the text of a query over the lakes reads it, by its sha256; None: nobody can tell
+_Texts = Mapping[str, bool | None]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -77,6 +82,10 @@ class MayUse:
 class Uses(Handler):
     """Tell which pipelines use a lake table, a table of a lake, or a saved query.
 
+    `queries` has the saved queries over the lakes that read it, and of one that only may why
+    nobody can tell (`unsure`, as `query.reads` says it). It is null when nobody can tell of any, as
+    of a table of personal's that a tenant asks about.
+
     `contracts` has the tables whose contract looks at it, each with whether that contract is
     `readable`: one that can't be read may look at any table. It is null when nobody can tell: a
     tenant asks about one of personal's, whose contracts personal alone knows, or the lakes' own
@@ -107,6 +116,7 @@ class Uses(Handler):
         uses: list[UsedBy] = []
         may: list[MayUse] = []
         warnings: list[Issue] = []
+        found: list[tuple[bool, dict[str, str], Sequence[Step] | None]] = []
         for level in read_levels(PipelineCatalog, saved.tenant, UPGRADE, "pipelines"):
             if level.personal and not asked.is_personals:
                 continue  # personal's read and write in personal alone
@@ -120,20 +130,45 @@ class Uses(Handler):
                 row = latest.get(one.id, (None, None))[1]
                 steps = None if level.catalog is None else level.catalog.steps(row)
                 of = {"id": one.shown_id, "name": one.name.shown}
-                reads, writes = asked.met(steps or (), level.personal)
-                through = _through(steps or (), looking)
-                if reads or writes or through:
-                    uses.append(UsedBy(**of, reads=reads, writes=writes, through=through))
-                elif steps is None or asked.maybe(steps):
-                    may.append(MayUse(**of))
+                found.append((level.personal, of, steps))
+        queries, texts = self._queries(asked, [step for *_, steps in found for step in steps or ()])
+        for personal, of, steps in found:
+            reads, writes = asked.met(steps or (), personal, texts)
+            through = _through(steps or (), looking)
+            if reads or writes or through:
+                uses.append(UsedBy(**of, reads=reads, writes=writes, through=through))
+            elif steps is None or asked.maybe(steps, personal, texts):
+                may.append(MayUse(**of))
         return Outcome(
             report={
                 "pipelines": [dataclasses.asdict(one) for one in uses],
                 "may": [dataclasses.asdict(one) for one in may],
                 "contracts": contracts,
+                "queries": queries,
             },
             warnings=tuple(warnings),
         )
+
+    def _queries(
+        self, asked: _Asked, steps: Sequence[Step]
+    ) -> tuple[list[dict[str, Any]] | None, _Texts]:
+        """The level's saved queries over the lakes that read it, None when nobody can tell; and
+        whether the text of each such query that the `steps` run does."""
+        if asked.kind == "query":
+            return [], {}
+        if asked.is_personals:
+            return None, {}
+        texts = [text for step in steps if over_lakes(step) and (text := step.args.get("sha256"))]
+        told = self.context.read(
+            "query.reads",
+            check=False,
+            **{asked.kind: asked.name},
+            texts=tuple(dict.fromkeys(texts)),
+        )
+        if not told.ok:
+            return None, {}
+        queries = [dict(one) for one in told.report["queries"]]
+        return queries, {one["sha256"]: one["reads"] for one in told.report["texts"]}
 
     def _contracts(self, asked: _Asked) -> list[dict[str, Any]] | None:
         """The tables of the call's level whose contract looks at it, or can't be read; None when
@@ -192,11 +227,15 @@ class _Asked:
         key = self._key(name, personal)
         return (key.partition(".")[0] if self.kind == "lake" else key) == self.key
 
-    def met(self, steps: Sequence[Step], personal: bool) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    def met(
+        self, steps: Sequence[Step], personal: bool, texts: _Texts
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
         """The steps that read it, and those that write it."""
         reads, writes = [], []
         for step in steps:
             found = touched(step)
+            if over_lakes(step) and texts.get(step.args.get("sha256")):
+                reads.append(step.id or "")
             read, wrote = (
                 (found.query, None) if self.kind == "query" else (found.reads, found.writes)
             )
@@ -205,7 +244,15 @@ class _Asked:
                     into.append(step.id or "")
         return tuple(reads), tuple(writes)
 
-    def maybe(self, steps: Sequence[Step]) -> bool:
-        """Whether one of the steps can't be read, and says the name."""
+    def maybe(self, steps: Sequence[Step], personal: bool, texts: _Texts) -> bool:
+        """Whether one of the steps can't be read, and says the name; or runs a query over the
+        lakes of which nobody can tell what it reads."""
         said = own_part(self.name) + ("." if self.kind == "lake" else "")
-        return any(not can_be_read(step) and step.says(said) for step in steps)
+        # a query reads its own level's lakes alone, so a tenant's reads none of personal's
+        its_own = self.kind != "query" and personal is self.is_personals
+        return any(
+            its_own and texts.get(step.args.get("sha256")) is None
+            if over_lakes(step)
+            else not can_be_read(step) and step.says(said)
+            for step in steps
+        )

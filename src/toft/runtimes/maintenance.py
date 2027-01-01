@@ -17,10 +17,11 @@ import math
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from toft.contracts import Issue, Status
+from toft.core import ages
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import personal_part
@@ -197,7 +198,7 @@ class Removing(RuntimeChange):
         if row.made_by == "pipeline":
             note += ". The next run of its pipeline that needs one makes it again"
         else:
-            note += f". To have it again, make it anew: {_again(row, datetime.now(UTC))}"
+            note += f". To have it again, make it anew: {_again(row, ages.now())}"
         if stays is not None:
             note += f". Its lock folder stays ({stays}): the next gc deletes it (toft runtimes gc)"
         report = {
@@ -435,7 +436,7 @@ class Gc(GcRules, Removing):
     }
 
     def run(self, cat: RuntimeCatalog, p: GcParams) -> Outcome:
-        now = datetime.now(UTC)
+        now = ages.now()
         doomed, unknown = self.doomed(cat, now)
         if p.dry_run:
             items = [_item("runtime", r.name, why, self.preview(r)["bytes"]) for r, why in doomed]

@@ -17,7 +17,8 @@ from pathlib import Path
 from toft.contracts import ErrorCategory
 from toft.core.errors import HandlerError
 
-BEGAN = time.time()  # each entry point imports this package among the first of toft's
+# as files have it; each entry point imports this package among the first of toft's
+BEGAN = time.time()  # noqa: TID251
 
 
 def load_ahead(names: Iterable[str]) -> None:

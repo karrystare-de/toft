@@ -16,7 +16,10 @@ const WORDS = `
   then timestamp to trunc true unbounded union using values when where window with
 `.trim().split(/\s+/)
 const IS_WORD = new Set(WORDS)
-export const BIND = /%\([A-Za-z_]\w*\)s|(?<!:):[A-Za-z_][\w$#]*/y
+const BIND = /%\([A-Za-z_]\w*\)s|(?<!:):[A-Za-z_][\w$#]*/y
+const DOLLAR = /\$[\p{L}_][\p{L}\p{N}_]*/uy // a `:` is of a list or a struct there
+/** What a bind is in the SQL of `engine`, to be looked for at a place (`lastIndex`). */
+export const bindOf = (engine: string): RegExp => (engine === 'duckdb' ? DOLLAR : BIND)
 const NUMBER = /\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y
 
 /** The pieces of `sql` that have a colour, in order. */
@@ -31,7 +34,7 @@ export function piecesOf(sql: string, engine: string, tokens: readonly Token[] =
   for (const { kind, from, to } of tokens) {
     if (from < past || kind === 'name') continue
     if (kind === 'other') {
-      const [bind, number] = [end(BIND, from), end(NUMBER, from)]
+      const [bind, number] = [end(bindOf(engine), from), end(NUMBER, from)]
       if (bind || number) add(from, bind || number, bind ? 'bind' : 'number')
     } else if (kind !== 'word') add(from, to, kind === 'string' ? 'text' : kind)
     else if (IS_WORD.has(sql.slice(from, to).toLowerCase())) add(from, to, kind)

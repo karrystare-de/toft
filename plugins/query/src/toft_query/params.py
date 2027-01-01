@@ -12,13 +12,15 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_row_name
 from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath
+from toft.core.sql_text import PROFILE_REQUIRED
 from toft.dispatch.fetch import FetchAll, FetchMany, FetchOne
 from toft.dispatch.writing import NUMBER_MAX, Writing
 from toft_query.credentials import with_credentials
 
 QUERY = "query"  # the `complete` type of a query's name: `query.list` lists them
 SHOWN_REVISIONS = 20
-Engine = Literal["oracle", "postgres", "sqlite"]  # the platforms db runs SQL on
+# what the SQL is written for: a platform db runs it on, or the lake tables, which dataset reads
+Engine = Literal["oracle", "postgres", "sqlite", "lakes"]
 Kind = Literal["text", "number", "date", "yes_no"]  # an empty text and null are values themselves
 KINDS_MAX, BIND_MAX = 1000, 200
 OWN_NAME_HELP = (
@@ -67,8 +69,9 @@ class SaveParams(Writing):
         default=None,
         metadata={
             "help": "The SQL: one SELECT (or WITH ... SELECT), kept exactly as given. Its "
-            "values are binds, given when it runs: :name (Oracle, SQLite) or %(name)s "
-            "(PostgreSQL). A shell can change what is in quotes: give longer SQL with file.",
+            "values are binds, given when it runs: :name (Oracle, SQLite), %(name)s "
+            "(PostgreSQL) or $name (the lakes). A shell can change what is in quotes: give longer "
+            "SQL with file.",
             "positional": True,
             "piped": True,
             "unrecorded": True,  # the query keeps it; run history keeps its size
@@ -83,7 +86,10 @@ class SaveParams(Writing):
         },
     )
     engine: Engine = field(
-        metadata={"help": "The platform it is written for: a query runs only with a profile on it."}
+        metadata={
+            "help": "What it is written for: a platform, and the query runs only with a profile on "
+            "it; or lakes, the lake tables of this level, which needs no profile."
+        }
     )
     description: str | None = field(
         default=None,
@@ -178,7 +184,7 @@ class DraftParams(Writing):
     )
     engine: Engine | None = field(
         default=None,
-        metadata={"help": "Of new and of scratch: the platform it is written for."},
+        metadata={"help": "Of new and of scratch: what it is written for, a platform or lakes."},
     )
     description: str | None = field(
         default=None, metadata={"help": "Of the new query: what it is for.", "unrecorded": True}
@@ -288,7 +294,7 @@ class CompareParams(Params):
 @dataclass(frozen=True, kw_only=True)
 class BindsParams(Params):
     sql: str = _edited()
-    engine: Engine = field(metadata={"help": "The platform it is written for."})
+    engine: Engine = field(metadata={"help": "What it is written for, a platform or lakes."})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -356,15 +362,19 @@ class DoctorParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class FetchParams(Params):
-    """What every fetch of a saved query takes; each verb adds db's own params of it."""
+    """What every fetch of a saved query takes; each verb adds the own params it has in db and
+    dataset."""
 
     name: str = _name("The query to run: one of this level's own.")
-    profile: str = field(
+    profile: str | None = field(
+        default=None,
         metadata={
-            "help": "The profile to run it with, on the query's own platform.",
+            "help": "The profile to run it with, on the query's own platform. A query over the "
+            "lakes takes none.",
             "positional": True,
             "complete": "profile",
-        }
+            "ask_after": (PROFILE_REQUIRED,),  # only the query says whether it needs one
+        },
     )
     binds: Mapping[str, Any] = field(
         default_factory=dict,

@@ -248,9 +248,14 @@ describe('the values that are named', () => {
     expect(taken('select 1 from t where a = %(¦', '%(region)s', { engine: 'postgres', known })).toBe('select 1 from t where a = %(region)s¦')
     expect(taken('select 1 from t where a = reg¦', '%(region)s', { engine: 'postgres', known })).toBe('select 1 from t where a = %(region)s¦')
   })
-  it('and none over the lakes, which take none', () => {
-    expect(names('select {a:re¦}', { known: { ...LAKES, binds: ['region'] } })).toBeNull()
-    expect(names('select reg¦', { known: { ...LAKES, binds: ['region'] } })).not.toContain(':region')
+  it('as DuckDB has them over the lakes, where a `:` is of a struct or a list', () => {
+    const over = { known: { ...LAKES, binds: ['region'] } }
+    expect(names('select {a:re¦}', over)).toBeNull()
+    expect(names('select 1 from sales.orders where day >= $day and shop = $¦', over)).toEqual(['$day', '$region'])
+    expect(names('select 1 from sales.orders where day >= $day and shop = $¦', { ...over, asked: false })).toEqual(['$day', '$region'])
+    expect(taken('select 1 from sales.orders where a = $r¦', '$region', over)).toBe('select 1 from sales.orders where a = $region¦')
+    expect(at('select 1 from sales.orders where a = reg¦', over)?.offers).toContainEqual({ name: '$region', text: '$region', kind: 'value' })
+    expect(names('select $$ $day $$, {a:day}, $1 from sales.orders where a = $¦')).toBeNull() // a text, a struct, a place
   })
 })
 

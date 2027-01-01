@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any, NamedTuple, Protocol
 
 from toft.contracts import Issue
-from toft.core.classification import Classification, strictest
+from toft.core.classification import Classification, lakes_seen, strictest
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import is_id
 from toft.core.names import RESERVED_TEXT, TENANT_NAME_RULE, is_reserved
@@ -190,17 +190,11 @@ class VisibleLake:
         return Located(ref, lake.scope, lake.level, self.root / name, lake.id)
 
 
-def active_lakes(ask: Ask) -> list[Mapping[str, Any]]:
-    """The lakes an SQL query can see: every one `storage.list(kind="lake")` lists but the
-    archived ones."""
-    return [row for row in lakes(ask) if row.get("status") != "archived"]
-
-
 def visible_lakes(ask: Locator) -> list[VisibleLake]:
     """The active lakes with their folders: one `storage.list(kind="lake")` and one read
     `storage.path` per lake. The plan and the runtime make the same calls; no scratch
     database, nothing kept between calls."""
-    return [with_folder(ask, row) for row in active_lakes(ask)]
+    return [with_folder(ask, row) for row in lakes_seen(lakes(ask))]
 
 
 def visible_lake(ask: Locator, alias: str) -> VisibleLake:
@@ -213,25 +207,10 @@ def with_folder(ask: Locator, row: Mapping[str, Any]) -> VisibleLake:
     return VisibleLake(str(row["alias"]), _lake(row), ask.path(str(row["name"])))
 
 
-class Strictest(NamedTuple):
-    """An SQL result's level and the lake that sets it (None with no lake)."""
-
-    level: Classification
-    alias: str | None
-
-
-def strictest_lake(levels: Mapping[str, Classification]) -> Strictest:
-    """An SQL result's level, the strictest of the lakes it can see (`levels`, by alias;
-    internal when there is none), and the lake that sets it: the first by alias of the
-    strictest."""
-    level = strictest(*levels.values())
-    return Strictest(level, min((a for a, at in levels.items() if at == level), default=None))
-
-
 def lake_levels(ask: Ask) -> dict[str, Classification]:
     """Each active lake's level, by alias: what an SQL result's level is made of, from the
     one call `visible_lakes` makes first."""
-    return {str(row["alias"]): level_of(row) for row in active_lakes(ask)}
+    return {str(row["alias"]): level_of(row) for row in lakes_seen(lakes(ask))}
 
 
 class Entry(NamedTuple):

@@ -3,7 +3,8 @@ between them, a save that never goes over another one unseen, and the rows a que
 from a cursor (`toft.console.cursors`).
 
 The saved text is run as `query.fetch_many`, and an edited one as `db.fetch_many`, so db's screen
-for reads (READ_ONLY_SQL) and its read-only connection stand before both."""
+for reads (READ_ONLY_SQL) and its read-only connection stand before both. A query over the lakes
+has no profile: its edited text is run as `dataset.fetch_many`, in the sandbox of the lakes' SQL."""
 
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from toft.console.screens.commands import ONCE_MAX, begun
 from toft.console.screens.fields import invalid
 from toft.console.screens.production import PRODUCTION, unchanged, weighed
 from toft.core.personal import PREFIX
+from toft.core.sql_text import LAKES
 
 REVISIONS = 200  # revisions a query's page lists
 SQL_MAX = 1_000_000  # bytes of UTF-8 a query holds (`QueriesConfig`)
@@ -25,6 +27,7 @@ SQL_MAX = 1_000_000  # bytes of UTF-8 a query holds (`QueriesConfig`)
 BODY = 6 * SQL_MAX + 256 * 1024
 SIZES = (50, 200, 500)  # rows at a time
 FETCHES = ("query.fetch_many", "query.fetch_one", "query.fetch_all")
+ON_A_PROFILE, ON_THE_LAKES = "db.fetch_many", "dataset.fetch_many"  # what runs a text of no name
 
 
 # -- the library -----------------------------------------------------------------------------------
@@ -84,8 +87,8 @@ def count(asked: Asked) -> Report:
 
 def query(asked: Asked) -> Report:
     """A query at its latest revision, or at `rev`: its text and binds, its revisions, what links
-    to it, the profiles on its engine, and what was typed and is not saved (`typed`), for a query
-    of this level."""
+    to it, the profiles on its engine (none of one over the lakes), and what was typed and is not
+    saved (`typed`), for a query of this level."""
     rev = asked.given.get("rev")
     shown = asked.read(
         "query.show", name=asked.path["name"], limit=REVISIONS,
@@ -96,7 +99,7 @@ def query(asked: Asked) -> Report:
     return {
         "query": shown,
         "links": [link for link in links if link["direction"] == "<-"],
-        "profiles": _profiles(asked, shown["engine"]) if mine else [],
+        "profiles": _profiles(asked, shown["engine"]) if mine and shown["engine"] != LAKES else [],
         "typed": _typed(asked, shown["id"]) if mine else None,
     }
 
@@ -116,7 +119,7 @@ def ready(asked: Asked) -> Report:
     """Why no run with the profile can start: an archived tenant makes no runtime, so one with its
     database's driver has to be there. The page asks it in such a tenant alone. It is asked in the
     profile's own environment, as `rows` runs there."""
-    operation = "db.fetch_many"
+    operation = ON_A_PROFILE
     info = next(info for info in asked.operations() if info.name == operation)
     call = weighed(asked, info, {"profile": asked.given.get("profile"), "sql": "SELECT 1"}, "reads")
     asked.read_in(call.environment, "runtimes.explain", operation=operation, params=call.params)
@@ -189,18 +192,21 @@ def rename(asked: Action) -> Report:
 def rows(asked: Action) -> Report:
     """Open a cursor on the query's saved text, or on the edited one (`sql`), with a profile and a
     value for each bind; or say what is wrong with a value (`problems`), or, for a production
-    profile, what to ask first (`asks`). `seen` is the latest revision that the page shows, and
-    `rev` another one that was picked. `of` is the id of the query that the page shows: its name
-    may be another one's by now, and then nothing runs."""
+    profile, what to ask first (`asks`). A query over the lakes runs with none: the page says so
+    (`profile` is null). `seen` is the latest revision that the page shows, and `rev` another one
+    that was picked. `of` is the id of the query that the page shows: its name may be another one's
+    by now, and then nothing runs."""
     given = asked.given
     once, size = once_and_size(asked)
-    name, profile = asked.path["name"], text_of(asked, "profile")
+    name, profile = asked.path["name"], _profile_of(asked)
     values, problems = values_of(given.get("binds"))
     if problems:
         return begun(problems=problems)
-    params: Report = {"profile": profile, "binds": values, "size": size}
+    params: Report = {"binds": values, "size": size}
+    if profile is not None:
+        params["profile"] = profile
     if "sql" in given:
-        operation = "db.fetch_many"
+        operation = ON_THE_LAKES if profile is None else ON_A_PROFILE
         params["sql"] = text_of(asked, "sql")
     else:
         operation = "query.fetch_many"
@@ -212,6 +218,14 @@ def rows(asked: Action) -> Report:
         return begun(asks=asks)
     still = unchanged(call.profiles)
     return begun(started=asked.open(operation, call.params, once, call.environment, still=still))
+
+
+def _profile_of(asked: Asked) -> str | None:
+    """The profile that a run is on; None when the page says that it is over the lakes. One that
+    says nothing of it is refused: an edited text of a database would run over the lakes."""
+    if "profile" in asked.given and asked.given["profile"] is None:
+        return None
+    return text_of(asked, "profile")
 
 
 def once_and_size(asked: Asked) -> tuple[str, int]:

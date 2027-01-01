@@ -32,7 +32,6 @@ from collections import deque
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from functools import partial
 from typing import Any, Literal
 
@@ -69,6 +68,7 @@ from toft.console.transfers import PART, SAID_MAX, SENT, Coming, Going, page_lef
 from toft.console.worked import Worked
 from toft.console.yeses import Yeses
 from toft.contracts import Issue
+from toft.core import ages
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.jupyter import Server as JupyterLab
@@ -234,7 +234,7 @@ class Console:
         self.sizes = Sizes(open_reader)
         self.columns = Columns()
         self.doctors = Doctors(open_passing, open_commands)
-        self.began = stamp(datetime.now(UTC))
+        self.began = stamp(ages.now())
         self.environment = environment  # what every session of it was given, else None
         self.large = Room(limits.large)
         self.tidy = tidy  # what it does by itself once it answers

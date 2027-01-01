@@ -18,7 +18,7 @@ import SaidWords from '../../components/SaidWords.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import type { Known } from '../../editor/names'
-import { bindIn } from '../../editor/sqlwords'
+import { bindIn, OVER_LAKES } from '../../editor/sqlwords'
 import { useFilters } from '../../filters'
 import { followLost } from '../../focus'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
@@ -39,8 +39,9 @@ import MadeFrom from '../use/MadeFrom.vue'
 import UseHere from '../use/UseHere.vue'
 import type { Sent as Bind } from './binds'
 import { goOnNaming, isNaming } from './carried'
-import { givenOf, namesGiven, pickedOf } from './given'
+import { givenOf, LAKES, namesGiven, pickedOf } from './given'
 import { type Edit, editOf, type Keeper, type Left } from './keeper'
+import { useLakeNames } from './lakenames'
 import { NO_SUCH, useLastColumns } from './lastcolumns'
 import LeftText from './LeftText.vue'
 import NamesOf from './NamesOf.vue'
@@ -301,10 +302,11 @@ async function ready(): Promise<boolean> {
   return await isSure(refusal(), () => sqlNow() === undefined && text.value === all) && (sqlNow() === undefined || !known.value?.issue)
 }
 
-/** What the runs are given, as the card of a run holds it, and the profile that the last one ran on. */
+const overLakes = computed(() => query.value?.engine === OVER_LAKES)
+/** What the runs are given, as the card of a run holds it, and what the last one ran on: a profile, or `LAKES`. */
 const gives = computed(() => (page.value && query.value && !personal.value ? givenOf(props.level, query.value.id, page.value.typed?.run ?? null) : null))
 const ranOn = shallowRef<string>()
-interface Given { profile: string; size: number; binds: Bind[] }
+interface Given { profile: string | null; size: number; binds: Bind[] }
 /** What a run is of, as it was pressed. The question about production is answered later, and another
  * revision may show by then: what was asked about is what runs, what its rows are called and what
  * "Save all rows" writes. */
@@ -318,31 +320,33 @@ const run = (given: Given, before?: Pressed, confirmed?: string[]) => atOnce(asy
   const now = before ?? press()
   const { sql, called, placed, id, rev } = now
   const { profile, size } = given
+  const on = profile ?? `the lakes of ${levelName.value}`
   const begun = await send({
     path: ['query', props.name, 'rows'],
     body: { ...given, ...(sql === undefined ? { [now.isLatest ? 'seen' : 'rev']: rev, of: id } : { sql }), ...(confirmed ? { confirmed } : {}) },
     ran: {
-      from: `${profile}, ${called ?? (sql === undefined ? `rev ${rev}` : 'the edited text')}`, what: 'query', size, placed,
-      all: everyRow(now.text, profile, now.engine, given.binds, now.name),
+      from: `${on}, ${called ?? (sql === undefined ? `rev ${rev}` : 'the edited text')}`, what: 'query', size, placed,
+      all: everyRow(now.text, profile, now.engine, given.binds, now.name, on),
     },
-    placed, on: profile, again: (asked) => void run(given, now, asked),
+    placed, on, again: (asked) => void run(given, now, asked),
   })
-  if (begun && !begun.asks.length && !begun.problems.length) ranOn.value = profile
+  if (begun && !begun.asks.length && !begun.problems.length) ranOn.value = profile ?? LAKES
 })
 // another query has the name now, and would run in the place of the one that was asked about
 watch(() => query.value?.id, () => { asks.value = null })
 // a run says so before the page's own look does: nothing ran, and the one that has the name shows
 watch(() => shown.value?.error?.code, (code) => { if (code === 'QUERY_REPLACED') void now() })
 /** What the box offers besides SQL's own words and the names in the text. */
-const last = useLastColumns(() => shown.value, () => ranOn.value, () => gives.value?.profile ?? '')
+const last = useLastColumns(() => shown.value, () => ranOn.value, () => (overLakes.value ? LAKES : gives.value?.profile ?? ''))
 const profile = computed(() => (gives.value ? pickedOf(gives.value, page.value?.profiles ?? []) : undefined))
 /** A yes to production here is for its names alone: each run asks. */
 const yeses = useYeses(props.level, () => undefined, () => undefined)
 const own = useProfileNames(props.level, () => profile.value, yeses, false, () => sqlBox.value?.offer())
+const lakes = useLakeNames(props.level, () => overLakes.value && !personal.value)
 const missed = computed(() => NO_SUCH.has(shown.value?.error?.code ?? '') && ranOn.value === profile.value?.name)
-const names = computed<Known>(() => ({ tables: own.tables.value, unread: own.says.value, none: own.none.value, binds: gives.value ? namesGiven(gives.value) : [], last: last.value }))
+const names = computed<Known>(() => ({ ...(overLakes.value ? { tables: lakes.tables.value } : { tables: own.tables.value, unread: own.says.value, none: own.none.value }), binds: gives.value ? namesGiven(gives.value) : [], last: last.value }))
 const offers = computed(() => {
-  const its = own.offers.value
+  const its = overLakes.value && !personal.value ? lakes.says.value : own.offers.value
   return last.value.length ? `${its ?? 'SQL words, the names in the text'}, and the columns of the last result` : its
 })
 const act = computed(() => {
@@ -454,7 +458,7 @@ async function copyEdited(): Promise<void> {
           </section>
           <RunCard v-if="!personal" :key="query.id" :level="level" :query="query.id" :ran="page?.typed?.run ?? null" :engine="query.engine" :profiles="page?.profiles ?? []" :binds="binds" :does="act" :edited="editing || !!part" :ready="ready" :problems="problems" @run="run" />
           <ErrorBox v-if="runFailure" :issue="runFailure" />
-          <p v-if="!shown && !personal && page?.profiles.length" class="muted">No rows read yet. {{ give ? `Give ${give}, then run it` : 'Run it' }} to see the first rows.</p>
+          <p v-if="!shown && !personal && (overLakes || page?.profiles.length)" class="muted">No rows read yet. {{ give ? `Give ${give}, then run it` : 'Run it' }} to see the first rows.</p>
         </div>
       </KeysWhile>
       <RevisionsTab v-if="inRevisions" v-model:from="from" v-model:to="to" :level="level" :query="query" :edited="edited" />

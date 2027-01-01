@@ -90,7 +90,7 @@ NOTHING: Mapping[str, Answer] = {
     "backup.list": {"backups": []},
     "dataset.tables": {"tables": []},
     "docs.show": DOCUMENT,
-    "pipeline.uses": {"pipelines": [], "may": [], "contracts": []},
+    "pipeline.uses": {"pipelines": [], "may": [], "contracts": [], "queries": []},
     **dict.fromkeys(
         (
             "docs.library_show",

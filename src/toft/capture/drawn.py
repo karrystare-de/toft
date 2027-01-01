@@ -13,7 +13,6 @@ import struct
 import sys
 import tkinter as tk
 from collections.abc import Callable, Sequence
-from datetime import datetime
 from pathlib import Path
 from tkinter import font
 from typing import Any
@@ -23,6 +22,7 @@ from toft.capture.levels import Level
 from toft.capture.thoughts import File
 from toft.capture.window import Saved, View, Window
 from toft.capture.words import KEEP_OPEN, KINDS, Why, visible
+from toft.core import ages
 
 TITLE = "toft: Quick capture"
 WIDTH = 520  # as the board has it
@@ -356,7 +356,7 @@ class Drawn:
 
     def _paste(self, _: Any) -> str:
         """What the clipboard has: a file, a picture, or a text."""
-        got = clipboard.read(self.root, datetime.now())
+        got = clipboard.read(self.root, ages.now().astimezone())
         if isinstance(got, Why):
             self._window.cant_take(got)
         elif isinstance(got, clipboard.Files):

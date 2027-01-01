@@ -67,6 +67,8 @@ NAMES = (
     "report.steps.*.error.code",
     "report.steps.*.read.table",
     "report.steps.*.read.version_id",
+    "report.steps.*.query_read.*.table",
+    "report.steps.*.query_read.*.version_id",
     "report.variables.*.name",
     "report.variables.*.kind",
     *DATE_NAMES,
@@ -118,7 +120,8 @@ class StepLine:
     `first_rows` is a dry run's cap when it cut a source the step's rows come from, so they are
     not all a real run would have. `error` is the step's own, without the run's words round
     it. `read` is what it read of a lake (`read_from`), as what is newer than that is not in its
-    rows."""
+    rows; and `query_read` what a query over the lakes read of each table that it names
+    (`query_read`), None of any other step and of a query that may have read others too."""
 
     id: str
     op: str
@@ -129,6 +132,7 @@ class StepLine:
     findings: tuple[Finding, ...] = ()
     error: Issue | None = None
     read: Mapping[str, Any] | None = None
+    query_read: tuple[Mapping[str, Any], ...] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         error = self.error
@@ -142,6 +146,7 @@ class StepLine:
             "findings": [dataclasses.asdict(finding) for finding in self.findings],
             "error": None if error is None else {"code": error.code, "message": error.message},
             "read": None if self.read is None else dict(self.read),
+            "query_read": None if self.query_read is None else [dict(r) for r in self.query_read],
         }
 
 
@@ -152,6 +157,24 @@ def read_from(report: Mapping[str, Any]) -> dict[str, Any] | None:
     if not isinstance(report.get("table"), str) or type(report.get("version")) is not int:
         return None
     return {name: report.get(name) for name in ("table", "version", "version_id")}
+
+
+def query_read(report: Mapping[str, Any]) -> tuple[dict[str, Any], ...] | None:
+    """What a query over the lakes says it read: of each table that it names what `read_from` tells
+    of one, and whether the query `names` the version, which it reads whatever is newer. None for
+    what is no such query's report, and for a query that may have read tables it does not name."""
+    versions, ids = report.get("versions"), report.get("version_ids")
+    if not isinstance(versions, Mapping) or not isinstance(ids, Mapping) or {*versions} != {*ids}:
+        return None
+    return tuple(
+        {
+            "table": name.partition("@")[0],
+            "version": version,
+            "version_id": ids[name],
+            "names": "@" in name,
+        }
+        for name, version in versions.items()
+    )
 
 
 def version_gone(error: Issue, table: str, version: int) -> Issue:
