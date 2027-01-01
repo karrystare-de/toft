@@ -11,10 +11,11 @@ request in the conversation conflicts with it, ask, then do what the person says
 - Hard-to-reverse choices: `docs/adr/`.
 - Plan: `docs/superpowers/plans/2026-12-14-toft-rebuild.md`, the tickets in build order, each
   with the tickets that must land first.
-- **debox is the reference.** toft rebuilds debox (https://github.com/karrystare-de/debox) to
-  the new design. Where the design keeps a behaviour debox built, port debox's code and tests
-  to toft's names and shape instead of writing them again, and name the debox commit you
-  ported from in your commit message. The design names the two commits that matter.
+- **debox answers how something was meant; toft's own code and design come first.** toft
+  rebuilt debox (https://github.com/karrystare-de/debox) to the new design. Where the design
+  keeps a behaviour of debox's that toft lacks, port its code and tests to toft's names and
+  shape, and name the debox commit you ported from in your commit message. The design names
+  the two commits that matter.
 - What toft is, and what is where: `README.md`. Setup, tests and CI: `docs/developing.md`. A
   plugin: `plugins/README.md`. The toolkit: `toolkit/README.md`, `toolkit/tools/README.md`,
   `toolkit/utils/README.md`, `toolkit/template/README.md`.
@@ -63,6 +64,8 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
   results, messages, run history or logs.
 - **Contracts are versioned** (`toft.contracts`). Readers ignore unknown fields and reject other
   schema versions; removing or changing a field needs a new schema version.
+- **A catalog's migration goes one way.** Never change one that is on `main`: add the next
+  version.
 - **Git holds fresh source only.** State lives under `TOFT_HOME`
   (`tenants.sqlite`, `tenants/<t>/{catalogs/<module>.sqlite, files/, temp/}`), never in the
   repo. One exception *(owner, 2026-12-22)*: the console's built page, `src/toft/console/web/`,
@@ -76,7 +79,8 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
   private_keys, processes, programs, redact, repeats, rules, scoped_paths, search, shell,
   sizes, sql, sql_text, tenant, terminal, titled, titles, undo_store),
   `toft.dispatch` (Handler, Dispatcher, `ModuleSpec`) and `toft.contracts`. They are the only
-  toft code a module or plugin may import.
+  toft code a module or plugin may import. A new module in `toft.core` needs the owner's yes. A
+  new function in one that is there does not.
 - The repository is a uv workspace (`[tool.uv.workspace] members = ["plugins/*"]`). The
   managing modules (tenants, storage, notebook, runs, artifacts, vault, runtimes, sessions)
   live in `src/toft/`; every other feature is a **plugin**, `plugins/<name>/` (package
@@ -85,8 +89,8 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
   (`plugins/echo/`).
 - **Main's environment is light.** Base dependencies are `pyarrow` and `tzdata` (Windows
   only). The `main` extra adds what main itself uses (duckdb, keyring, requests, cryptography,
-  defusedxml, deltalake and duckdb for dataset (ADR 0004), openpyxl, the console's server)
-  and every first-party plugin (a workspace source, never a base dependency); `notebook` adds
+  defusedxml, deltalake and duckdb for dataset (ADR 0004), openpyxl (ADR 0006), the console's
+  server) and every first-party plugin (a workspace source, never a base dependency); `notebook` adds
   JupyterLab. Runtimes install `toft` with no extras plus the plugin features a call needs.
   Drivers live in plugin extras, never in main's, except deltalake and duckdb.
 - `toft.modules.OWN` names the managing modules and `MANAGING` holds them; the worker loads one
@@ -100,7 +104,9 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
   engine that needs no driver (mail's `owa`, httpapi) is a light module beside the handlers.
 - The console's server lives in `src/toft/console/`; its front end (Vue 3, TypeScript, Vite)
   lives in `console/`, and its build is committed in `src/toft/console/web/` (never edit it:
-  build it). To add a screen, see "Add a screen" in both READMEs.
+  build it). After a merge build the page again, never merge built files. The keys stand in
+  `console/src/acts.ts` and in the design's tables. To add a screen, see "Add a screen" in both
+  READMEs.
 - Create tenants with `toft tenant create NAME`; every other operation runs in a tenant or in
   personal.
 
@@ -184,10 +190,18 @@ QoL as a finding.**
   `plugins/<name>/tests/`. The console's front end has its own tests in `console/`.
 - Unit tests need no network, no database and no driver: inject fake adapters or fake
   drivers. Use `tmp_path`; the root `conftest.py` gives every test a temporary `TOFT_HOME`.
+- **A test or a script never touches a person's own things:** `~/.toft`, `~/.toft-backups`, the
+  OS keyring, `~/.ssh`, their Git settings, their browser or editor. Give it a `TOFT_HOME` and a
+  `TOFT_BACKUP_DIR` of its own, and `toft.testing.MemorySecrets`.
+- No test opens a window or a console that a person sees. Start one hidden, minimized or as a
+  pseudo console.
 - Test behaviour through the Dispatcher when you test an operation end to end; drive a
   handler directly only for lifecycle and edge cases.
 - Cover the failure paths: invalid input, refused permission, partial init, and that no
   secret appears in output, errors or stored runs.
+- Code that names several kinds has a test for each kind it names, with an odd value in it.
+- A bound in seconds goes through `is_done_in` (`tests/unit/conftest.py`): a slow Windows runner
+  takes four times as long.
 - A bug fix starts with a test that reproduces it.
 - Never skip, delete, loosen or `xfail` a test to get green. Fix the cause.
 - **What CI runs is not run again locally.** While you work, run the test you are writing and
@@ -242,6 +256,7 @@ QoL as a finding.**
 - New features beyond the design: a spec in `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`
   and tickets in the plan before code.
 - Plain English, short sentences, concrete examples and commands that really run.
+- `tests/unit/test_every_*.py` read every document, help and hint: run them when you change words.
 
 ## Workflow
 
@@ -337,5 +352,3 @@ uv run python template/gen_readmes.py --check
 uv run pytest -m "not integration" -n logical --dist worksteal
 uv run pytest -m "not integration" -n logical --dist worksteal tests/test_kit_contract.py tools/<name>/tests
 ```
-
-Tickets add their commands here as they build them.
