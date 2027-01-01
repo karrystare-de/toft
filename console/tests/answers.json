@@ -30378,7 +30378,7 @@
       "warnings": [
         {
           "code": "CATALOG_OUTDATED",
-          "message": "personal's artifacts are left out: personal's artifacts catalog is older than this toft, which reads it read-only from a tenant: artifacts.sqlite is at schema version 1; this toft reads 10, and it is open read-only",
+          "message": "personal's artifacts are left out: personal's artifacts catalog is older than this toft, which reads it read-only from a tenant: artifacts.sqlite is at schema version 1; this toft reads 11, and it is open read-only",
           "hint": "Bring it up to date: toft --tenant personal artifacts doctor (a personal session opens it to write)."
         }
       ]

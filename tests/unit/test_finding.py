@@ -122,7 +122,8 @@ def _made(s: Session, folder: Path, name: str, said: str) -> None:
     )
     for operation, params in calls:
         s.dispatch(operation, **params).raise_for_error()
-    s.dispatch("artifacts.visit", page=f"commands/{name}", title=said).raise_for_error()
+    page = {"said": "lakes", "other": "vault"}[name]  # a screen is called what it says of itself
+    s.dispatch("artifacts.visit", page=page, title=said).raise_for_error()
     scope = s.dispatch("storage.path", scope="work/files").raise_for_error().report["path"]
     shutil.copy(file, scope)
 
