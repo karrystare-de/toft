@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from toft.core.errors import HandlerError
+from toft.core.undo_store import parts_of
 from toft.dispatch import HandlerContext
 from toft_inbox.base import DOCUMENT, FILE, as_it_is, ended, marks
 from toft_inbox.catalog import Step
@@ -92,7 +93,7 @@ def as_made(
     that made it, which had done that `at` then, was the last to change it, and what was typed,
     pinned or saved again is the owner's."""
     now = as_it_is(context, step["type"], step["id"])
-    changed, _, _ = now["changed"].partition(" ")  # the time of its mark (`artifacts.marks`)
+    changed, _ = parts_of(now["changed"])
     same = changed < at or (changed == at and made_last(context, step["id"], call))
     same = same and now.get("edit", 1) == 1 and not now["pinned"]
     return now if same and "typed" not in now else None

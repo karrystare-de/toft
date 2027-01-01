@@ -129,7 +129,7 @@ def test_a_module_says_so_of_several_at_once_or_of_none(s):
     a, b, c = reg(s, "a", kind="note"), reg(s, "b"), reg(s, "c")
     names = lambda: [r["name"] for r in ok(s.dispatch("artifacts.find"))["artifacts"]]  # noqa: E731
     told = ok(as_(s, "maker", "artifacts.touch", ids=[a, b, a]))
-    assert told["touched"] == 2 and sorted(told["times"]) == sorted([a, b])
+    assert told["touched"] == 2 and sorted(told["marks"]) == sorted([a, b])
     assert sorted(names()[:2]) == ["a", "b"] and names()[2] == "c"
     assert ok(s.dispatch("artifacts.get", id=a))["kind"] == "note"
     ok(as_(s, "maker", "artifacts.touch", ids=[c]))
@@ -151,8 +151,8 @@ def test_a_change_that_is_taken_back_leaves_the_time_of_the_one_before(s, still)
     a = reg(s, "a")
     marks = lambda: ok(as_(s, "maker", "artifacts.marks", ids=[a]))["artifacts"]  # noqa: E731
     was = marks()
-    times = ok(as_(s, "maker", "artifacts.touch", ids=[a]))["times"]
-    renamed = ok(as_(s, "maker", "artifacts.rename", id=a, name="b"))["times"]
+    times = ok(as_(s, "maker", "artifacts.touch", ids=[a]))["marks"]
+    renamed = ok(as_(s, "maker", "artifacts.rename", id=a, name="b"))["marks"]
     assert times[a][1] == renamed[0] and marks() != was
     ok(as_(s, "maker", "artifacts.rename", id=a, name="a", takes_back=renamed))
     ok(as_(s, "maker", "artifacts.touch", ids=[a], takes_back=times))
@@ -174,7 +174,7 @@ def test_a_change_since_keeps_its_time_when_the_one_before_it_is_taken_back(s, s
     marks = lambda: ok(as_(s, "maker", "artifacts.marks", ids=[a]))["artifacts"]  # noqa: E731
     given = json.loads(json.dumps(OVER_IT[what]).replace("{a}", a))
     was = marks()
-    times = ok(as_(s, "maker", f"artifacts.{what}", **given))["times"]
+    times = ok(as_(s, "maker", f"artifacts.{what}", **given))["marks"]
     ok(s.dispatch("artifacts.tag", id=a, tags=["mine"]))
     ok(as_(s, "maker", f"artifacts.{what}", **given, takes_back=times))
     assert marks() != was

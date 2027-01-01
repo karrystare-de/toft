@@ -20,7 +20,10 @@ from toft.core.undo_store import (
     ChangeRow,
     UndoStore,
     changed_since,
+    is_as_seen,
+    marked,
     no_change,
+    parts_of,
 )
 
 NOON = datetime(2026, 12, 14, 12, tzinfo=UTC)
@@ -246,25 +249,47 @@ def test_the_last_hundred_of_each_kind_are_kept(lending):
     assert (len(apart), apart[-1].run_id) == (CHANGES_KEPT, "A001")
 
 
-# -- when the artifacts were changed ---------------------------------------------------------------
+# -- the marks of the artifacts --------------------------------------------------------------------
 
 
-def test_when_an_artifact_was_changed_before_and_by_a_change_is_kept_with_it(books):
+def test_a_mark_tells_two_changes_of_one_time_apart_and_is_taken_apart_again():
+    first, second = marked("9:00", "01A"), marked("9:00", "01B")
+    assert first != second and parts_of(first) == ("9:00", "01A")
+    assert marked("9:00", "") == "9:00" and parts_of("9:00") == ("9:00", "")  # an older toft's
+
+
+@pytest.mark.parametrize(
+    ("seen", "mark", "same"),
+    [
+        ("9:00 01A", "9:00 01A", True),
+        ("9:00 01A", "9:00 01B", False),
+        ("9:00 01A", "9:00", False),
+        ("9:00", "9:00 01A", True),  # who says a time has seen no mark
+        ("9:00", "9:01 01A", False),
+        ("9:00", "9:00", True),
+        ("9:00", "", False),
+    ],
+)
+def test_who_saw_it_as_it_is_says_its_mark_or_its_time_alone(seen, mark, same):
+    assert is_as_seen(seen, mark) is same
+
+
+def test_the_marks_before_and_after_a_change_are_kept_with_it(books):
     move(books, "R1", "a")
-    books.keep_times("R1", {"dune": ["1", "2"]})
+    books.keep_marks("R1", {"dune": ["1", "2"]})
     assert books.change_to_undo("R1").journal.at == {"dune": ["1", "2"]}
-    books.keep_times("R1", {"dune": ["2", "3"]})  # by the same change again
+    books.keep_marks("R1", {"dune": ["2", "3"]})  # by the same change again
     assert books.change_to_undo("R1").journal.at == {"dune": ["1", "3"]}
-    books.keep_times("R1", {"dune": ["8", "9"]})  # something else came between
+    books.keep_marks("R1", {"dune": ["8", "9"]})  # something else came between
     assert books.change_to_undo("R1").journal.at == {"dune": ["8", "9"]}
     assert books.change_to_undo("R1").journal.shelves == {"dune": ["", "a"]}
 
 
-def test_no_times_are_kept_for_a_change_that_is_not(books):
+def test_no_marks_are_kept_for_a_change_that_is_not(books):
     move(books, "R1", "a")
-    books.keep_times("R2", {"dune": ["1", "2"]})
+    books.keep_marks("R2", {"dune": ["1", "2"]})
     books.time = NOON + HOUR
-    books.keep_times("R1", {"dune": ["1", "2"]})
+    books.keep_marks("R1", {"dune": ["1", "2"]})
     assert [change.journal.at for change in books.changes()] == [{}]
 
 

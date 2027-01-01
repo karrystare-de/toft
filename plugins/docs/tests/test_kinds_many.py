@@ -240,7 +240,7 @@ def test_undo_gives_back_the_text_that_it_had_and_not_the_template_as_it_is_now(
     }  # fmt: skip
 
 
-@pytest.mark.parametrize("ends_at", ["set_kinds", "timed"])
+@pytest.mark.parametrize("ends_at", ["set_kinds", "keep_marks"])
 def test_a_call_that_was_ended_halfway_is_done_by_the_same_call_and_can_be_undone(
     s, three, monkeypatch, ends_at
 ):

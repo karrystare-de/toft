@@ -192,7 +192,7 @@ class RelinkParams(Params):
         default_factory=dict,
         metadata={
             "help": "Per artifact the mark it had before the change that is taken back now, and "
-            "after it: when nothing changed it since, it was last changed before that."
+            "after it: when nothing changed it since, it has the one it had before that."
         },
     )
     look: bool = field(

@@ -23,7 +23,7 @@ from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id
 from toft.core.params import Params
-from toft.core.undo_store import changed_since
+from toft.core.undo_store import changed_since, is_as_seen
 from toft.dispatch import Outcome, Request
 from toft_docs.base import DocsChange
 from toft_docs.documents import Document, Documents
@@ -120,14 +120,14 @@ class SetKindMany(DocsChange):
             for id_, begun in new.items():
                 if begun is not None and make_anew(documents, id_, begun) is not None:
                     made.append(id_)
-            times = set_kinds(documents, was, now)
+            marks = set_kinds(documents, was, now)
         except HandlerError:
             give_texts_back(documents, was, now, made)
             begin_as_now(documents, [one for one in turned if one.id in made])
             with documents.to_write() as catalog:
                 catalog.drop_kept_change(request.run_id)
             raise
-        timed(documents, request.run_id, now, times)
+        keep_marks(documents, request.run_id, now, marks)
         if request.caller is None:
             report["undo"] = request.run_id
         return Outcome(report=report, warnings=warnings, artifacts=tuple(was))
@@ -185,8 +185,8 @@ def named(documents: Documents, p: KindManyParams, operation: str) -> list[Docum
 
 def why_left(one: Document, p: KindManyParams) -> str | None:
     seen = p.seen.get(one.id)
-    # its time does too, as for many artifacts (`toft.artifacts.many`)
-    if seen is not None and seen not in (one.about.get("mark"), one.about["updated_at"]):
+    # with no mark here it went for good since its title was looked up: that is a change too
+    if seen is not None and not is_as_seen(seen, one.about.get("mark", "")):
         return CHANGED
     if one.kind.name == DESIGN or one.kind.dated:
         return f"a {one.kind.name} keeps its kind"
@@ -267,15 +267,15 @@ def set_kinds(
     done = documents.context.dispatch(
         "artifacts.set_kinds", kinds=kinds, takes_back=dict(takes_back or {})
     )
-    return dict(done.report["times"])
+    return dict(done.report["marks"])
 
 
-def timed(
-    documents: Documents, run_id: str, now: Mapping[str, Any], times: Mapping[str, Any]
+def keep_marks(
+    documents: Documents, run_id: str, now: Mapping[str, Any], marks: Mapping[str, Any]
 ) -> None:
-    """Keep the marks of each, for its undo: it is last changed then when it was before."""
+    """Keep the marks of each, for its undo: it has the one of before then."""
     with documents.to_write() as catalog:
-        catalog.became(run_id, {id_: one | {"at": times[id_]} for id_, one in now.items()})
+        catalog.became(run_id, {id_: one | {"at": marks[id_]} for id_, one in now.items()})
 
 
 def give_texts_back(
@@ -348,8 +348,8 @@ def take_back_kinds(documents: Documents, done: KeptChange) -> Report:
         for one in back
     }
     if now:
-        times = {id_: became[id_]["at"] for id_ in now if "at" in became[id_]}
-        set_kinds(documents, {one.id: held(one) for one in back}, now, times)
+        marks = {id_: became[id_]["at"] for id_ in now if "at" in became[id_]}
+        set_kinds(documents, {one.id: held(one) for one in back}, now, marks)
     give_texts_back(documents, was, became, known)
     with documents.to_write() as catalog:
         catalog.drop_kept_change(done.run_id)

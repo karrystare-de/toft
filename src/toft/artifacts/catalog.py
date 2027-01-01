@@ -35,6 +35,7 @@ from toft.core.search import (
     holds_words,
     index_text,
 )
+from toft.core.undo_store import marked, parts_of
 
 ArtifactStatus = Literal["active", "archived", "superseded"]
 Stage = Literal[
@@ -357,11 +358,6 @@ COLUMNS = tuple(f.name for f in fields(ArtifactRow))
 KEPT_BACK = ("name_key", "prior_stage", "shared_name", "last_change")
 # the columns a person sees, and a saved view shows and sorts on
 SHOWN = tuple(c for c in COLUMNS if c not in KEPT_BACK)
-
-
-def marked(at: str, change: str) -> str:
-    """The mark of an artifact that was changed last then, by that change (`ArtifactRow.mark`)."""
-    return f"{at} {change}" if change else at
 
 
 class NodeRow(NamedTuple):
@@ -866,7 +862,7 @@ class ArtifactCatalog(IndexedCatalog):
     def set_mark(self, artifact_id: str, mark: str) -> None:
         """Its last change was taken back, and nothing changed it since: it has the `mark` of before
         that change again, and its time, so an earlier change finds what it left as it left it."""
-        at, _, change = mark.partition(" ")
+        at, change = parts_of(mark)
         sql = "UPDATE artifacts SET updated_at = ?, last_change = ? WHERE id = ?"
         self.execute(sql, (at, change, artifact_id))
 
@@ -998,12 +994,13 @@ class ArtifactCatalog(IndexedCatalog):
 
     def version(self) -> str:
         """Another text after each change to an artifact or a link, and else the same, at the cost
-        of two indexes: each artifact with what its mark is made of (the newest time alone would
-        miss a second change in the same millisecond), and how many links there are with the last
-        ones, as a link comes or goes and is never changed."""
+        of two indexes: the last change of each artifact by its id, which no other change has (the
+        newest time alone would miss a second one in the same millisecond), and how many links
+        there are with the last ones, as a link comes or goes and is never changed."""
         found = self.one(
-            "SELECT (SELECT group_concat(id || updated_at || last_change) FROM (SELECT id, "
-            "updated_at, last_change FROM artifacts ORDER BY updated_at, id)) AS artifacts, "
+            "SELECT (SELECT group_concat(iif(last_change = '', id || updated_at, last_change)) "
+            "FROM (SELECT id, updated_at, last_change FROM artifacts ORDER BY updated_at, id)) "
+            "AS artifacts, "
             "(SELECT count(*) FROM links) AS links, (SELECT max(id) FROM links) AS newest, "
             "(SELECT id || ' ' || rowid FROM links ORDER BY rowid DESC LIMIT 1) AS last"
         )

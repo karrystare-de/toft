@@ -8,8 +8,7 @@ tasks (`toft_work.several`):
   call, which says which one it is.
 - **Picked from a list**, the caller says with `seen` how it saw each (its `mark` there). One that
   changed since, or is gone, is left as it is and told, and the rest goes through. Its `updated_at`
-  does too, for a page that was open before lists had a mark, and a script of then: that one says
-  nothing of a change in the same millisecond.
+  does too (`toft.core.undo_store.is_as_seen`).
 
 One that is so already is `unchanged`, which is no refusal: of twenty that get a tag, three may have
 it. A tag is taken off by its whole name: `oracle` finds `oracle/performance` too, and leaves it.
@@ -34,6 +33,7 @@ from toft.contracts import Issue
 from toft.core.descriptions import checked_tags
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.undo_store import is_as_seen
 from toft.dispatch import Request
 
 AT_ONCE = 200  # artifacts that one call changes: as many as a list shows, and one undo holds
@@ -48,7 +48,7 @@ IDS = {
 SEEN = {
     "help": "How you saw each: its id, and its `mark` in the list (toft --json artifacts find "
     "--wide). One that changed since is left as it is and told, and the rest goes through.",
-    "unrecorded": True,  # a key may be a name by mistake; and 200 of them are 12 kB in each run
+    "unrecorded": True,  # a key may be a name by mistake; and 200 of them are 17 kB in each run
 }
 DRY_RUN = {"help": "Say what would change, and change nothing."}
 
@@ -165,7 +165,7 @@ class Many[P: ManyParams](Change):
                 if len(p.ids) > 1:
                     exc.message = f"artifact {at} of {len(p.ids)}: {exc.message}"
                 raise
-            same = p.seen.get(row.id, row.mark) in (row.mark, row.updated_at)
+            same = is_as_seen(p.seen.get(row.id, row.mark), row.mark)
             found.setdefault(row.id, row if same else Left(row.id, CHANGED, row))
         if p.seen.keys() - found.keys():
             raise fields.invalid(
