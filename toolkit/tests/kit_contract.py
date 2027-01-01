@@ -154,6 +154,7 @@ def env_problems(path: Path, kind: Kind) -> list[str]:
     env = read_env(path)
     found = [f".env line {n} is not KEY=VALUE or a comment" for n in env.not_understood]
     found += [f".env sets {key}; leave it empty or a <placeholder>" for key in env.filled]
+    found += [f".env line {n} has a value in a comment" for n in env.in_comments]
     keys = [entry.key for entry in env.entries]
     own = [key for key in keys if not (kind is Kind.TOOL and key in TOOL_SWITCHES)]
     prefixes = sorted({key.split("_", 1)[0] for key in own})

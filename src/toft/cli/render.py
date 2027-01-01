@@ -160,7 +160,14 @@ def _reads_as_lines(value: Mapping[str, Any]) -> bool:
 
 
 # a column for programs, and the one that says the same readably: `1.2 GiB`, or a sentence
-FOR_PROGRAMS = {"bytes": "size", "inputs_detail": "inputs", "mark": "updated"}
+FOR_PROGRAMS = {
+    "bytes": "size",
+    "inputs_detail": "inputs",
+    "mark": "updated",
+    "at_least": "weighs",
+    "download_bytes": "downloads",
+    "parts": "downloads",
+}
 
 
 def for_people(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:

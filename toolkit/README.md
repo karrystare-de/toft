@@ -109,7 +109,8 @@ toft-kit version), which `<kit>.py --version` prints.
 - Building box and package zips downloads uv, Python and wheels once, then caches them in
   `~/.cache/toft-kit` (`%LOCALAPPDATA%\toft-kit\cache` on Windows, or `TOFT_KIT_CACHE`). The
   uv download is checked against a SHA-256 pinned in `kit`, and each wheel against the hash in
-  its resolved requirements.
+  its resolved requirements. Each part has its own hash beside it there, and is compared with it
+  before it goes into a bundle: one that is damaged is downloaded again.
   Python goes into that cache only: a build adds no `python3.12` to your own bin folder and
   no entry to the Windows registry.
 - Every kit runs on Python 3.12 only (`requires-python = ">=3.12,<3.13"`), and each dependency
@@ -137,7 +138,11 @@ proxies). The same variables work when `kit` builds bundles.
 ## Settings are never shipped filled in
 
 `kit bundle` refuses to build if a kit's `.env` has anything other than empty values or
-`<placeholders>`, so real credentials cannot end up in a zip or in Git. Try a kit in an
+`<placeholders>`, so real credentials cannot end up in a zip or in Git. Its comments go into the
+zip too, and an old password often stands in one. So `# KEY=value` is refused, and so is a value
+after a value's own `#` (`KEY=  # 5432`): write a `<placeholder>`, or a sentence above the key.
+What is not looked at: the words of a comment that is a sentence, and the data files that a kit
+declares (`data` in `[tool.kit]`). Try a kit in an
 unzipped copy, never by editing the files under `toolkit/tools/` or `toolkit/utils/`. Each zip
 records the commit it was built from in its archive comment (`unzip -z`), and `kit bundle`
 warns when the kit has uncommitted changes.

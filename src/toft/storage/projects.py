@@ -44,10 +44,9 @@ from toft.core.tenant import (
     TenantContext,
     toft_home,
 )
-from toft.dispatch import HandlerContext, Outcome, Request
+from toft.dispatch import HandlerContext, Outcome, Request, outside_programs
 from toft.storage import (
     buttons,
-    programs,
     putback,
     rebuilding,
     scopes,
@@ -166,12 +165,12 @@ FORMAT_GOES_ON = "the project's files are being written, and one could be left c
 
 def find_uv() -> str | None:
     """The uv toft uses: the one on main's PATH."""
-    return programs.current().find("uv")
+    return outside_programs.current().find("uv")
 
 
 def find_git() -> str | None:
     """The git on main's PATH."""
-    return programs.current().find("git")
+    return outside_programs.current().find("git")
 
 
 def not_installed(tool: str, hint: str) -> HandlerError:
@@ -444,7 +443,7 @@ def spawn(
     hide: Sequence[str] = (),
     tail: deque[str] | None = None,
     stdout: IO[bytes] | None = None,
-    waits_for: programs.WaitsFor = contextlib.nullcontext,
+    waits_for: outside_programs.WaitsFor = contextlib.nullcontext,
     show: uv.Show | None = None,
 ) -> int:
     """Run `argv` (a list, never a shell string) in `cwd` with exactly `env`, and give its
@@ -463,7 +462,7 @@ def spawn(
     into a pipe it would write Windows' own encoding, and end with an error at a letter that this
     lacks. What another program writes in that encoding is read as that."""
     try:
-        return programs.current().run(
+        return outside_programs.current().run(
             argv,
             cwd=cwd,
             env={**env, "PYTHONIOENCODING": "utf-8"},
@@ -471,7 +470,7 @@ def spawn(
             stdout=stdout,
             waits_for=waits_for,
         )
-    except programs.NotThere:
+    except outside_programs.NotThere:
         hint = "Check that it is still installed, then retry."
         raise not_installed(Path(argv[0]).stem, hint) from None
 
@@ -686,7 +685,7 @@ def ask_git(
     or None when it does not. A file that a partial clone lacks is not fetched for it."""
     argv = [git, "-C", str(root), *GIT_SAFE, *args]
     try:
-        return programs.current().ask(
+        return outside_programs.current().ask(
             argv, env={**env, **GIT_READS}, given=given, timeout=GIT_TIMEOUT
         )
     except (OSError, subprocess.TimeoutExpired):

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import shutil
 import sys
 import zipfile
 
 import pytest
 
-from toft_kit.bundle import build, default_target, git_state
+from toft_kit.bundle import build, default_target, git_state, source_sha256
 from toft_kit.catalog import KitSource, get_kit
 from toft_kit.errors import InvalidInput
 
@@ -108,3 +109,20 @@ def test_declared_data_file_is_bundled(make_kit, tmp_path):
     r = build(load(path), out_dir=tmp_path / "out")
     names = zipfile.ZipFile(r.path).namelist()
     assert any(n.endswith("/rules.toml") or n == "rules.toml" for n in names)
+
+
+def test_what_a_zip_is_made_from_has_one_hash(make_kit):
+    """Two zips of one kit are the same one while nothing that goes into them changed."""
+    folder = make_kit(files={"README.md": "# Demo\n"})
+    kit = load(folder)
+    before = source_sha256(kit)
+    assert source_sha256(load(folder)) == before
+    for name in (".env", "demo.py", "pyproject.toml", "README.md"):
+        whole = (folder / name).read_bytes()
+        (folder / name).write_bytes(whole + b"\n# another line\n")
+        assert source_sha256(kit) != before, name
+        (folder / name).write_bytes(whole)
+    assert source_sha256(kit) == before
+    other = folder.with_name("other")  # a copy is another kit: its name is all through its zip
+    shutil.copytree(folder, other)
+    assert source_sha256(load(other)) != before

@@ -415,13 +415,15 @@ def carry_over(folder: Path, today: Path, classes: Classes) -> list[str]:
 class Skips:
     """The scopes a copy treats apart, each by its name (its folder under `files/`): of a
     runtime only `runtime.toml` is copied; of the package store its folder alone; of a project all
-    but what its own tools make again (`REBUILT`), at any depth; and of a lake all but toft's
-    locks, which whoever writes to a table holds."""
+    but what its own tools make again (`REBUILT`), at any depth; of a lake all but toft's locks,
+    which whoever writes to a table holds; and nothing of the folders `made_again`, which modules
+    have in their own scopes (`ModuleSpec.made_again`)."""
 
     runtimes: frozenset[str] = frozenset()
     stores: frozenset[str] = frozenset()
     projects: frozenset[str] = frozenset()
     lakes: frozenset[str] = frozenset()
+    made_again: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -523,7 +525,7 @@ def _entries(
             why = "you may not look into its folder (toft storage doctor says how to open it)"
         yield LeftOut(prefix.rstrip("/"), why)
         return
-    locks = {f"{lake}/{LAKE_LOCKS}" for lake in skips.lakes}
+    skipped = {f"{lake}/{LAKE_LOCKS}" for lake in skips.lakes} | skips.made_again
     for entry in entries:
         name = prefix + entry.name
         if entry.is_symlink() or entry.is_junction():
@@ -535,7 +537,7 @@ def _entries(
             elif name in skips.runtimes:
                 yield _Folder(name)
                 yield from _runtime(entry.path, name)
-            elif (project and entry.name in REBUILT) or name in locks:
+            elif (project and entry.name in REBUILT) or name in skipped:
                 yield _Skipped(name)
             else:
                 yield _Folder(name)
