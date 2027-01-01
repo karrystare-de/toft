@@ -116,12 +116,10 @@ from toft.core.scoped_paths import OutsidePlacement, ScopedPath
 from toft.core.tenant import tenant_required, toft_home
 from toft.dispatch import files, programs
 from toft.dispatch._registry import (
-    CLI_COMMANDS,  # noqa: F401 - toft.dispatch imports it from here
-    RUNTIMES_FOLDER,  # noqa: F401 - this one too
     SESSION_CALLER,
     Registry,
-    _internal,
     _operation_info,
+    internal_error,
 )
 from toft.dispatch.calls import own_temp
 from toft.dispatch.channel import doctor_hint
@@ -441,7 +439,7 @@ class _Cursors:
 
 
 def _not_a_read(cls: type[Handler]) -> HandlerError:
-    return _internal(
+    return internal_error(
         "NOT_A_READ",
         f"{cls.name} may not leave recording off: it does not say that it only reads",
         "Call it with dispatch(), which records it. If it changes nothing, whatever its "
@@ -489,7 +487,7 @@ class Dispatcher:
         self._store = run_store
         self._executor: Executor | None = None
         self._lock = threading.RLock()
-        # what is registered, and every rule it is registered by
+        # given this lock, as every part is: see `Registry`
         self._registry = Registry(self._configs, rules=self._rules, lock=self._lock)
         self._ready: dict[str, Handler] = {}
         self._started: list[Handler] = []  # every handler whose init ran, in start order
@@ -875,7 +873,8 @@ class Dispatcher:
         own = self._rules.ticket_call
         if own is None or runs != (own.run_id,):
             return False
-        return self._registry.handler(own.operation).returns is Returns.CURSOR
+        cls = self._registry.find(own.operation)
+        return cls is not None and cls.returns is Returns.CURSOR
 
     def _finished(
         self,
@@ -964,7 +963,7 @@ class Dispatcher:
         calls = self._calls_of(context.module)
         several = len({call.runs[-1:] for call in calls}) > 1
         if several and any(call.bounds is not None for call in calls):
-            raise _internal(
+            raise internal_error(
                 "THREAD_HAS_NO_CALL",
                 f"a thread that a handler of {context.module} started has no call of its own, "
                 f"and {context.module} has several in progress, one of them held to its plan",
@@ -1058,7 +1057,7 @@ class Dispatcher:
         needs a module's handler as its caller. Never raises a HandlerError."""
         cls = self._registry.find(operation)
         if cls is not None and not cls.child_only:
-            refused = _internal(
+            refused = internal_error(
                 "NOT_CHILD_ONLY",
                 f"{operation} is not a child-only operation",
                 "session_call runs only what a session runs for itself; call it with dispatch().",
@@ -1583,7 +1582,7 @@ class Dispatcher:
 
     def _check_open(self) -> None:
         if self._closed:
-            raise _internal(
+            raise internal_error(
                 "DISPATCHER_CLOSED",
                 "this Dispatcher has been closed",
                 "Open a new session: toft.init().",
@@ -1598,7 +1597,7 @@ class Dispatcher:
         cls = self.handler_for(operation)
         self.refuse_by_tenant(cls)
         if depth > MAX_DEPTH:
-            raise _internal(
+            raise internal_error(
                 "DISPATCH_TOO_DEEP",
                 f"{operation}: child dispatch nested deeper than {MAX_DEPTH}",
                 "An operation probably calls itself in a cycle: look at its child dispatches.",
@@ -1641,7 +1640,7 @@ class Dispatcher:
             raise
         except Exception as exc:  # its message may hold what it failed to open
             print_where(exc, f"{handler.name} (starting it)")
-            raise updated(exc, handler.name) or _internal(
+            raise updated(exc, handler.name) or internal_error(
                 "HANDLER_INIT_FAILED",
                 f"{type(exc).__name__} while starting {handler.name}",
                 "Run `toft doctor` to see whether the module's config and drivers work, "
@@ -2590,7 +2589,7 @@ def _record_invalid(why: str) -> HandlerError:
 
 
 def _in_transaction(by: str, operation: str, catalog: str) -> HandlerError:
-    return _internal(
+    return internal_error(
         "DISPATCH_IN_TRANSACTION",
         f"{by} called {operation} inside a transaction of {catalog}",
         "A bug in toft or a plugin: report it. An operation writes to catalogs of its own, and "

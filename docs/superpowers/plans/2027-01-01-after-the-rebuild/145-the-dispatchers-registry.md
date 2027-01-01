@@ -36,5 +36,6 @@ edits, so a reviewer reads the first with `git show --color-moved=dimmed-zebra`.
 - `Registry` has two methods more than the ticket names: `spec(module)`, which refuses an unknown module, and `find(operation)`, None for an
   unknown one. `find` takes no lock, as the looks at the dict that it replaces took none: who asks may hold a catalog's.
 - It is given `CallRules` itself: that says both whether this is a runtime and how an unknown operation is refused there.
-- In `test_register.py` two lines changed: the one that patches, and the import of the module that it names.
-- For 147, 149 and 151: `_internal` stands in `_registry.py` now, and `dispatcher.py` imports it from there.
+- In `test_register.py` two lines changed: the one that patches, and the import of the module that it names. `test_fetch.py` has one new test.
+- `CLI_COMMANDS` and `RUNTIMES_FOLDER` come from `toft.dispatch`, as before. Nobody took them from `toft.dispatch.dispatcher`, which has them no more.
+- For 147, 149 and 151: `_internal` is `internal_error` now and stands in `_registry.py`, from where `dispatcher.py` imports it.

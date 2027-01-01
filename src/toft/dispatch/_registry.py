@@ -49,7 +49,7 @@ OPERATION_RULE = "lower-case letters, digits and `_`, starting with a letter"
 _OPERATION = re.compile(r"[a-z][a-z0-9_]*")
 
 
-def _internal(code: str, message: str, hint: str) -> HandlerError:
+def internal_error(code: str, message: str, hint: str) -> HandlerError:
     """An INTERNAL error: a bug in toft or a plugin (a module that breaks a rule, a call
     cycle), never in what the caller gave."""
     return HandlerError(ErrorCategory.INTERNAL, code, message, hint)
@@ -58,9 +58,10 @@ def _internal(code: str, message: str, hint: str) -> HandlerError:
 class Registry:
     """The modules registered with one Dispatcher, and their operations. `configs`: each module's
     config; a module whose config is of another class is refused. `rules`: those of the place the
-    Dispatcher runs in, which say what an unknown operation is there. `lock`: the Dispatcher's own,
-    which it holds while a handler starts, too. With a second one here, a thread could hold the
-    one and wait for the other while another thread does the opposite."""
+    Dispatcher runs in, which say what an unknown operation is there. `lock`: the Dispatcher's own
+    RLock. Who has it takes it again (`register` asks for `executor_module`, where a plain Lock
+    would hang), and the Dispatcher holds it while a handler starts, too: with a second one here,
+    a thread could hold the one and wait for the other while another thread does the opposite."""
 
     def __init__(
         self,
@@ -76,14 +77,14 @@ class Registry:
         self._ops: dict[str, type[Handler]] = {}
 
     def register(self, spec: ModuleSpec) -> None:
-        """Register a module and its handlers, or refuse the whole spec."""
+        """Keep `spec` and its handlers; refused, nothing of it is kept."""
         with self._lock:
             self._check_spec(spec)
             names: set[str] = set()
             for h in spec.handlers:
                 _check_handler(h, spec.name)
                 if h.name in self._ops or h.name in names:
-                    raise _internal(
+                    raise internal_error(
                         "OPERATION_EXISTS",
                         f"operation {h.name!r} is already registered",
                         "Give each handler a unique `<module>.<operation>` name.",
@@ -102,14 +103,14 @@ class Registry:
 
     def _check_spec(self, spec: ModuleSpec) -> None:
         if spec.name == SESSION_CALLER:  # a module by that name could act as the session
-            raise _internal(
+            raise internal_error(
                 "MODULE_NAME_RESERVED",
                 f"no module may be named {SESSION_CALLER!r}",
                 f"`{SESSION_CALLER}` is the caller of what a session runs for itself (its temp "
                 "sweep); give the module another name.",
             )
         if spec.name in CLI_COMMANDS:
-            raise _internal(
+            raise internal_error(
                 "MODULE_NAME_RESERVED",
                 f"no module may be named {spec.name!r}: `toft {spec.name}` is a command of "
                 "toft's own",
@@ -117,7 +118,7 @@ class Registry:
             )
         top = (spec.scope or "").split("/")[0]
         if spec.owns_scope and top == RUNTIMES_FOLDER:
-            raise _internal(
+            raise internal_error(
                 "MODULE_SCOPE_RESERVED",
                 f"module {spec.name!r} may not keep its own scope at {spec.scope!r}: "
                 f"{RUNTIMES_FOLDER!r} is the folder that holds the runtimes and the package "
@@ -128,7 +129,7 @@ class Registry:
                 "NAME, or none for its own name.",
             )
         if spec.name in self._specs:
-            raise _internal(
+            raise internal_error(
                 "MODULE_EXISTS",
                 f"module {spec.name!r} is already registered",
                 "Register each module once per Dispatcher.",
@@ -136,7 +137,7 @@ class Registry:
         if spec.executor is not None:
             holder = self.executor_module()
             if holder is not None:
-                raise _internal(
+                raise internal_error(
                     "EXECUTOR_EXISTS",
                     f"module {spec.name!r} provides an executor, but {holder!r} already does",
                     f"Only one module may provide the executor, and `{holder}` has it. "
@@ -145,7 +146,7 @@ class Registry:
         for kind in spec.names:
             holder = next((m.name for m in self._specs.values() if kind in m.names), None)
             if holder is not None:
-                raise _internal(
+                raise internal_error(
                     "NAME_SOURCE_EXISTS",
                     f"module {spec.name!r} lists the names of {kind!r}; {holder!r} already does",
                     f"One module lists each `complete` type's names, and `{holder}` lists "
@@ -153,14 +154,14 @@ class Registry:
                 )
         for word in spec.shortcuts:
             if word not in SHORTCUT_WORDS:
-                raise _internal(
+                raise internal_error(
                     "SHORTCUT_UNKNOWN",
                     f"module {spec.name!r} fills the shortcut {word!r}, which is none of toft's",
                     f"Fill one of {', '.join(SHORTCUT_WORDS)}, or leave it out.",
                 )
             holder = next((m.name for m in self._specs.values() if word in m.shortcuts), None)
             if holder is not None:
-                raise _internal(
+                raise internal_error(
                     "SHORTCUT_EXISTS",
                     f"module {spec.name!r} fills {word}; {holder!r} already does",
                     f"One module fills each shortcut, and `{holder}` fills {word}. Remove it "
@@ -176,19 +177,17 @@ class Registry:
             )
 
     def modules(self) -> list[ModuleSpec]:
-        """Every registered module's spec, in the order they were registered (storage reads
-        `owns_scope` from them, the vault `connector_configs`)."""
+        """Every spec, in the order they were registered."""
         with self._lock:
             return list(self._specs.values())
 
     def operations(self) -> list[OperationInfo]:
-        """One record per registered operation, in name order, hidden and child-only ones
-        included: the CLI's help, shell completion and the facades read them."""
+        """One record per operation, in name order, hidden and child-only ones included."""
         with self._lock:
             return [_operation_info(h) for _, h in sorted(self._ops.items())]
 
     def executor_module(self) -> str | None:
-        """The name of the module whose spec provides the executor, if any."""
+        """The name of the module that has the executor, or None."""
         with self._lock:
             return next((s.name for s in self._specs.values() if s.executor is not None), None)
 
@@ -283,40 +282,40 @@ def _unknown_module(module: str, modules: list[str]) -> HandlerError:
 def _check_handler(h: type[Handler], module: str) -> None:
     """Refuse a handler that does not declare what every handler must."""
     if getattr(h, "module", None) != module:
-        raise _internal(
+        raise internal_error(
             "HANDLER_MODULE_MISMATCH",
             f"handler {h.__name__} has module {getattr(h, 'module', None)!r}",
             f"Set `module = {module!r}` on {h.__name__}.",
         )
     _check_name(h, module)
     if getattr(h, "safety_tier", None) not in SAFETY_TIERS:
-        raise _internal(
+        raise internal_error(
             "INVALID_SAFETY_TIER",
             f"handler {h.__name__} has safety_tier {getattr(h, 'safety_tier', None)!r}",
             f"Set `safety_tier` to one of: {', '.join(SAFETY_TIERS)}.",
         )
     if getattr(h, "runs_in", None) not in RUNS_IN:
-        raise _internal(
+        raise internal_error(
             "INVALID_RUNS_IN",
             f"handler {h.__name__} has runs_in {getattr(h, 'runs_in', None)!r}",
             f"Set `runs_in` to one of: {', '.join(RUNS_IN)}.",
         )
     if h.reads_only and (h.safety_tier, h.runs_in) != ("S0", "main"):
-        raise _internal(
+        raise internal_error(
             "INVALID_READS_ONLY",
             f"handler {h.__name__} says it only reads, and is {h.safety_tier} in {h.runs_in}: "
             "only an S0 operation that runs in main can say that",
             f"Remove `reads_only` from {h.__name__}: its calls are recorded, as every run is.",
         )
     if not h.changes_tenant and (module != GATEWAY_MODULE or h.runs_in != "main"):
-        raise _internal(
+        raise internal_error(
             "INVALID_CHANGES_TENANT",
             f"handler {h.__name__} says it never changes the tenant it runs in, so that an "
             "archived one runs it: only the tenants module's own operations can say that",
             f"Remove `changes_tenant` from {h.__name__}.",
         )
     if h.planned_in_main and (h.runs_in != "main" or h.returns is Returns.CURSOR):
-        raise _internal(
+        raise internal_error(
             "INVALID_PLANNED_IN_MAIN",
             f"handler {h.__name__} is planned in main, and "
             + ("opens a cursor" if h.runs_in == "main" else f"runs in {h.runs_in}"),
@@ -324,7 +323,7 @@ def _check_handler(h: type[Handler], module: str) -> None:
             "a runtime anyway, and holds a cursor open past its call.",
         )
     if h.may_be_job and not h.planned_in_main:
-        raise _internal(
+        raise internal_error(
             "INVALID_PLANNED_IN_MAIN",
             f"handler {h.__name__} says that a call of it may be a job, and is not planned in main",
             f"Set `planned_in_main = True` on {h.__name__}, whose plan then says which call is one "
@@ -332,7 +331,7 @@ def _check_handler(h: type[Handler], module: str) -> None:
         )
     ends = h.ends_with
     if ends is not None and not (h.planned_in_main and ends.startswith(f"{module}.")):
-        raise _internal(
+        raise internal_error(
             "INVALID_ENDS_WITH",
             f"handler {h.__name__} ends with {ends!r}: only one planned in main ends with an "
             "operation, and that is one of its own module",
@@ -353,7 +352,7 @@ def _check_deletes(h: type[Handler]) -> None:
         return
     if "dry_run" in {f.name for f in fields} and (h.asks_first or not own):
         return
-    raise _internal(
+    raise internal_error(
         "INVALID_DELETES_FOR_GOOD",
         f"handler {h.__name__} says that it deletes for good, and has no `dry_run` or no "
         "`asks_first`",
@@ -384,7 +383,7 @@ def _check_ends(spec: ModuleSpec) -> None:
             wrong = "It must take the params `run` and `status`."
         else:
             continue
-        raise _internal(
+        raise internal_error(
             "INVALID_ENDS_WITH",
             f"handler {h.__name__} ends with {h.ends_with!r}, which can't be told of its calls",
             f"{wrong.rstrip()} Name the hidden, child-only operation of {spec.name} that keeps "
@@ -409,7 +408,7 @@ def _check_days(spec: ModuleSpec) -> None:
             wrong = f"Each of its params must be one of {h.name}'s, whose values it is given."
         else:
             continue
-        raise _internal(
+        raise internal_error(
             "INVALID_DAYS_BY",
             f"handler {h.__name__} has its days said by {h.days_by!r}, which can't say them",
             f"{wrong.rstrip()} Name the hidden read of {spec.name} that does, or remove `days_by`.",
@@ -443,7 +442,7 @@ def _check_tally(spec: ModuleSpec, others: Iterable[ModuleSpec]) -> None:
         wrong = f"{', '.join(twice)}: each number has one module that tells it."
     else:
         return
-    raise _internal(
+    raise internal_error(
         "INVALID_TALLY",
         f"module {spec.name!r} has its tally told by {spec.tally.operation!r}, which can't tell it",
         wrong.rstrip(),
@@ -458,7 +457,7 @@ def _check_name(h: type[Handler], module: str) -> None:
         return
     what = f"is named {name!r}" if isinstance(name, str) else "has no name"
     fix = f"{module}.{operation}" if _OPERATION.fullmatch(operation) else f"{module}.<operation>"
-    raise _internal(
+    raise internal_error(
         "HANDLER_NAME_INVALID",
         f"handler {h.__name__} {what}",
         f"Name it `{fix}`: the module, a dot, then the operation in {OPERATION_RULE} (e.g. "

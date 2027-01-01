@@ -13,7 +13,7 @@ import pytest
 
 import toft_echo
 from toft import modules
-from toft.contracts import BatchMessage, Status, Ticket
+from toft.contracts import BatchMessage, Call, Status, Ticket
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
@@ -519,6 +519,22 @@ def test_a_child_call_cannot_open_a_cursor_but_can_fetch_all(stored_runs):
     assert error.code == "CURSOR_IN_CHILD"
     assert "echo.fetch_all" in error.hint and "echo.fetch_one" in error.hint
     assert stored_runs("echo.fetch_many") == []  # refused before it ran: no run
+
+
+class FarReader(Reader):
+    """The same, in a runtime."""
+
+    name = "reader.far"
+    runs_in = "runtime"
+
+
+def test_in_a_runtime_only_a_call_that_is_a_cursor_itself_hands_on_its_childs(make_ticket):
+    """Main would take no cursor for the ticket's own call, so nobody could step or close it."""
+    child = Call("reader", "echo.fetch_many", {"n": 3})
+    ticket = make_ticket("reader.far", {"verb": "fetch_many"}, children=(child,))
+    reader = ModuleSpec("reader", ModuleConfig, (FarReader,))
+    (error,) = TicketRun(ticket, (toft_echo.MODULE, reader)).result().outcome.errors
+    assert error.code == "CURSOR_IN_CHILD"
 
 
 # -- a module's own source ---------------------------------------------------------------------

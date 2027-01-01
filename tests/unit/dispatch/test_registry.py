@@ -240,6 +240,36 @@ def test_a_refused_module_leaves_nothing_of_it(code):
     held.register(module("b", op("b.good")))  # so neither the name nor the operation is taken
 
 
+@pytest.mark.parametrize(
+    ("twice_wrong", "code"),
+    [
+        # the spec itself before its handlers, and the handlers before the module as a whole
+        (module("session", op("session.Bad")), "MODULE_NAME_RESERVED"),
+        (module("b", op("b.doctor", hidden=True), op("b.Bad")), "HANDLER_NAME_INVALID"),
+        (module("first", owns_scope=True, scope="runtimes"), "MODULE_SCOPE_RESERVED"),
+        (module("b", connector_configs={"oracle": Settings}), "CONNECTOR_SCHEMA_MISSING"),
+    ],
+)
+def test_of_two_faults_the_first_is_told(twice_wrong, code):
+    with pytest.raises(HandlerError) as refused:
+        registry(FIRST).register(twice_wrong)
+    assert refused.value.code == code
+
+
+@pytest.mark.parametrize(
+    ("name", "hint"),
+    [
+        ("first", "Register each module once per Dispatcher."),
+        ("session", "`session` is the caller of what a session runs for itself (its temp sweep); "
+                    "give the module another name."),
+    ],
+)  # fmt: skip
+def test_a_name_that_no_module_may_take_says_why(name, hint):
+    with pytest.raises(HandlerError) as refused:
+        registry(FIRST).register(module(name))
+    assert refused.value.hint == hint
+
+
 # -- its lock ----------------------------------------------------------------------------------
 
 
