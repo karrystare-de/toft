@@ -5,7 +5,7 @@ now. So a test gives its own list and patches nothing.
 
 **Blocked by:** nothing
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "The inside" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
@@ -21,13 +21,17 @@ edits, so a reviewer reads the first with `git show --color-moved=dimmed-zebra`.
 
 ## Acceptance criteria
 
-- [ ] No visible change: every suite is green, `toft --help` and each completion are the same text.
-- [ ] Nothing under `src/toft/console` names `modules.MODULES` but the place that makes the `Console`. A screen asks `asked.modules`.
-- [ ] `toft --version` still imports no plugin (`tests/unit/core/test_light_main.py`, `tests/unit/test_modules.py`).
-- [ ] A test runs a CLI command, a Tab completion and a console page on a list of its own with nothing patched, and the word of a module that is not in the list is unknown in all three.
-- [ ] At most 30 patches of `MODULES` are left: tests of the list itself, and of `toft.init()`. Each of them stays as it is.
-- [ ] `toft.init()` and the facade have no new keyword.
-- [ ] No new module in `toft.core`, and no new operation, param, error code, message or config field.
-- [ ] The README of each package that is touched, and this ticket's status, are updated (`Status: done`, criteria ticked).
+- [x] No visible change: every suite is green, `toft --help` and each completion are the same text.
+- [x] Nothing under `src/toft/console` names `modules.MODULES` but the place that makes the `Console`. A screen asks `asked.modules`.
+- [x] `toft --version` still imports no plugin (`tests/unit/core/test_light_main.py`, `tests/unit/test_modules.py`).
+- [x] A test runs a CLI command, a Tab completion and a console page on a list of its own with nothing patched, and the word of a module that is not in the list is unknown in all three.
+- [x] At most 30 patches of `MODULES` are left: tests of the list itself, and of `toft.init()`. Each of them stays as it is.
+- [x] `toft.init()` and the facade have no new keyword.
+- [x] No new module in `toft.core`, and no new operation, param, error code, message or config field.
+- [x] The README of each package that is touched, and this ticket's status, are updated (`Status: done`, criteria ticked).
 
 ## Comments
+
+- 2027-01-01, as built: `TenantCommands`, `main` and a command of toft's own (`doctor`, `console`) take `specs`; `Console` is made with one list, which it has no default for, and nothing at all under
+  `src/toft/console` names `modules.MODULES` (`tests/unit/test_given_modules.py` looks). 23 patches are left: 19 for `toft.init()` and a README's example, 4 in tests of the list itself.
+- The tests took more lines than the estimate says (about 790 of 970): a session or a command that read the patched list without saying so is now given it, each on its line. The product has 140.
