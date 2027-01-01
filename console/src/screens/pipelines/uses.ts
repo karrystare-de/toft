@@ -1,5 +1,5 @@
-// Which pipelines use a lake table or a saved query: for the page of that one, and for the question
-// before it goes. Those that toft can't read are told too, as each of them may.
+// Which pipelines use a lake table or a saved query, and which saved queries read a table: for the page of
+// that one, and for the question before it goes. Those that toft can't read are told too, as each of them may.
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
 import { failureOf, get, inLevel } from '../../api'
 import { usePoll } from '../../poll'
@@ -12,6 +12,8 @@ export interface Uses {
   may: { id: string; name: string }[]
   /** The tables whose contract looks at it, or can't be read; null when nobody can tell here. */
   contracts: { table: string; readable: boolean }[] | null
+  /** The saved queries over the lakes that read it, or may, and why that is not sure; null when nobody can tell here. */
+  queries: { id: string; name: string; unsure: 'by_value' | 'no_text' | null }[] | null
   /** The same in sentences, a few names at most; none when no pipeline uses it. */
   said: string[]
 }

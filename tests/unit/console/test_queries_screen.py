@@ -12,6 +12,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
 import pytest
 
 from toft import modules
@@ -135,6 +136,16 @@ def test_a_query_is_offered_the_profiles_on_its_engine_alone(start):
     assert [(p["name"], p["production"]) for p in said["profiles"]] == [
         ("pg", False), ("live", True)
     ]  # fmt: skip
+
+
+def test_a_query_over_the_lakes_is_offered_no_profile_and_the_vault_is_not_asked(start):
+    answers = {
+        "query.show": {"name": "a", "id": "id-a", "engine": "lakes"},
+        "artifacts.related": {"links": []},
+    }
+    up = start(answers)
+    assert up.browser.get(ACME + "query/a").json()["profiles"] == []
+    assert "vault.list" not in [operation for _, operation, _ in up.calls]
 
 
 def test_global_gets_a_number_and_no_name(start):
@@ -853,3 +864,65 @@ def test_a_profile_that_is_gone_or_has_no_secret_is_an_error_that_says_so(start)
         assert time.monotonic() < by
         time.sleep(0.005)
     assert (now["how"], now["error"]["code"]) == ("failed", "SECRET_MISSING")
+
+
+# -- over the lakes --------------------------------------------------------------------------------
+
+OF_A_REGION = "SELECT id FROM sales.orders WHERE region = $region ORDER BY id"
+
+
+@pytest.fixture
+def lake(page) -> Browser:
+    """The same, with a lake `sales` and a query over it that is named `of_a_region`."""
+    with inline_session("acme") as s:
+        s.dispatch("storage.create", scope="sales", kind="lake").raise_for_error()
+        rows = pa.table({"id": range(120), "region": ["EU", "US"] * 60})
+        s.dispatch("dataset.write", rows, table="sales.orders").raise_for_error()
+    assert save(page, "of_a_region", OF_A_REGION, engine="lakes").status == 200
+    return page
+
+
+def test_a_query_over_the_lakes_runs_with_no_profile_as_it_is_saved_and_as_it_is_edited(lake):
+    shown = lake.get(f"{ACME}query/of_a_region").json()
+    assert (shown["query"]["engine"], shown["query"]["binds"]) == ("lakes", ["region"])
+    given = {"profile": None, "values": EU}
+    began = run(lake, "of_a_region", seen=1, of=shown["query"]["id"], **given)
+    now = when(lake, began["started"], "ended")
+    assert now["batch"]["rows"][:2] == [["0"], ["2"]] and began["asks"] == []
+    assert now["read"] == "sales.orders@0 (the newest then)"
+    edited = OF_A_REGION.replace("SELECT id", "SELECT id * 1000 AS id")
+    began = run(lake, "of_a_region", sql=edited, once="2", **given)
+    assert when(lake, began["started"], "ended")["batch"]["rows"][1] == ["2000"]
+    fetched = {run["operation"] for run in runs(lake) if run["operation"].endswith(".fetch_many")}
+    assert fetched == {"query.fetch_many", "dataset.fetch_many"}
+
+
+def test_a_page_that_names_no_profile_by_mistake_runs_nothing_of_a_database(lake):
+    save(lake)
+    saved = lake.get(f"{ACME}query/orders").json()["query"]
+    began = run(lake, seen=1, of=saved["id"], profile=None, values=EU)
+    assert when(lake, began["started"], "ended")["error"]["code"] == "PROFILE_REQUIRED"
+    body = {"size": 50, "once": "1", "binds": [], "sql": "SELECT 1"}  # and says none at all
+    assert lake.post(f"{ACME}query/orders/rows", body).error["code"] == "INVALID_REQUEST"
+
+
+def test_every_row_of_a_query_over_the_lakes_is_saved_with_its_values_and_keeps_none(lake):
+    """The call that the page's form makes: `dataset.download` with the run's own SQL and values."""
+    with inline_session("acme") as s:
+        s.dispatch("storage.create", scope="out", kind="folder").raise_for_error()
+        folder = Path(s.dispatch("storage.path", scope="out").report["path"])
+    params = {"sql": OF_A_REGION, "to_scope": "out", "to_name": "orders.csv", "format": "csv",
+              "binds": '{"region":"US"}'}  # fmt: skip
+    begun = lake.post(
+        f"{ACME}commands/dataset.download/start", {"params": params, "once": "s"}
+    ).json()
+    assert (begun["problems"], begun["asks"]) == ([], [])
+    until = time.monotonic() + WAIT_S
+    while not (now := lake.get(f"{ACME}started/{begun['started']}").json())["ended"]:
+        assert time.monotonic() < until, now
+        time.sleep(0.01)
+    assert now["status"] == "success", now
+    assert (folder / "orders.csv").read_text("utf-8").split()[1:3] == ["1", "3"]
+    with inline_session("acme") as s:
+        shown = s.read("runs.show", run_id=now["run_id"]).report
+    assert "US" not in str(shown["params"])

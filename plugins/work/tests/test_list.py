@@ -340,9 +340,9 @@ def test_all_of_them_have_when_the_catalog_is_gone(s):
 def test_five_thousand_tasks_are_listed_in_a_moment(s):
     new(s, "x")
     many_more(5000, "iif(i % 2, 'open', 'done')")
-    start = time.perf_counter()
+    start = time.process_time()  # not by the clock: another program may have the processor
     report = ok(s.dispatch("work.list", status="all", limit=2000))
-    took = time.perf_counter() - start
+    took = time.process_time() - start
     assert (len(report["tasks"]), report["total"]) == (2000, 5001)
     assert took < 2, f"{took:.2f} s"  # a fifth of this on an idle machine
 

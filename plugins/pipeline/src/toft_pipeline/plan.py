@@ -133,7 +133,8 @@ class Runnable:
         if self.op.kind is not OpKind.SOURCE or self.op.call is None:
             return None
         call = self.op.call(self.args)
-        return str(call.params["table"]) if call.operation == LAKE_READ else None
+        table = call.params.get("table")  # none for a query over the lakes
+        return str(table) if call.operation == LAKE_READ and table is not None else None
 
     @property
     def names_no_version(self) -> bool:
@@ -489,7 +490,8 @@ def _refuse_unbound(name: str, value: Any) -> None:
         "INVALID_VARIABLE",
         f"the bind `{name}` takes text, a number, true, false or null, and was given another value",
         "Give a date or a decimal as text and convert it in the query, such as "
-        f"to_date(:{name}, 'YYYY-MM-DD') on Oracle or cast(%({name})s as date) on PostgreSQL.",
+        f"to_date(:{name}, 'YYYY-MM-DD') on Oracle, cast(%({name})s as date) on PostgreSQL or "
+        f"cast(${name} as date) over the lakes.",
     )
 
 

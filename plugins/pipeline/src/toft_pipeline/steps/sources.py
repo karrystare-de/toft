@@ -1,9 +1,10 @@
-"""The steps that bring rows in from outside the lakes: `file` reads one of a scope, `source` asks a
-database and `api` an HTTP API.
+"""The steps that bring rows in with a question: `file` reads one of a scope, `source` asks a
+database, or the lakes with a saved query over their tables, and `api` an HTTP API.
 
 Each goes through its own module's `fetch_all`, as a child of the run, so its profile, its level and
 its refusals are those of any caller's. Those operations run in a runtime, beside their drivers: a
-pipeline with one of these steps runs there whole, as one job.
+pipeline with one of these steps runs there whole, as one job. A query over the lakes takes no
+profile and goes through dataset, which reads a lake in main as well as in a job, so it makes none.
 
 What needs no profile is refused as the pipeline is saved, an option block's own keys too. What a
 source is asked with holds no variable of the pipeline's: a value a run may give is a bind.
@@ -26,12 +27,14 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.sql_text import (
     BIND_NAME,
+    LAKES,
     ORACLE,
     POSTGRES,
     SQLITE,
     bind_label,
     bind_names,
     match_binds,
+    needs_profile,
     refuse_other_platform,
 )
 from toft.dispatch.files import FileSource, ReadOptions, split_dir_name
@@ -42,6 +45,7 @@ from toft_pipeline.ops import Ask, Call, Op, OpKind, SavedStep, register
 QUERY_NOT_FOUND = "QUERY_NOT_FOUND"
 QUERY_PIN_MOVED = "QUERY_PIN_MOVED"
 _PLATFORMS = (ORACLE, POSTGRES, SQLITE)  # what db runs SQL on, as a query's engine is named
+_OPTIONS = (ORACLE, POSTGRES)  # the args that hold a platform's own options
 _READ = tuple(f.name for f in fields(ReadOptions))
 _DRIVE = re.compile(r"[A-Za-z]:")
 _SET_BY_SAVE = "saving the pipeline sets it"
@@ -155,10 +159,16 @@ def _file(args: FileArgs) -> Call:
 
 @dataclass(frozen=True, kw_only=True)
 class SourceArgs(Params):
-    """Read rows of a database, with a query of your own or a saved one."""
+    """Read rows of a database, with a query of your own or a saved one; or of the lake tables,
+    with a saved query over them."""
 
-    profile: str = field(
-        metadata={"help": "The profile that connects to the database.", "complete": "profile"}
+    profile: str | None = field(
+        default=None,
+        metadata={
+            "help": "The profile that connects to the database. Left out with a saved query over "
+            "the lakes, which needs none.",
+            "complete": "profile",
+        },
     )
     query: str | None = field(
         default=None,
@@ -209,6 +219,8 @@ class SourceArgs(Params):
         for name in ("query", "saved_query"):
             if getattr(self, name) is not None and not getattr(self, name).strip():
                 raise bad_args(f"`{name}` is empty", "Give the SQL, or a saved query's name.")
+        if self.profile is None:
+            self._refuse_without_profile()
         for name in ("rev", "sha256"):
             if self.saved_query is None and getattr(self, name) is not None:
                 raise bad_args(
@@ -218,8 +230,26 @@ class SourceArgs(Params):
         _refuse_binds(self.binds)
         _refuse_max_rows(self.max_rows)
 
+    def _refuse_without_profile(self) -> None:
+        if self.saved_query is None:
+            raise bad_args(
+                "it takes a `profile` with `query`, the SQL of a database",
+                "List the profiles: toft vault list. For SQL over the lakes, save it as a query "
+                "(toft query save NAME --file q.sql --engine lakes) and give saved_query='NAME'.",
+            )
+        for name in _OPTIONS:
+            if getattr(self, name):
+                raise bad_args(
+                    f"`{name}` has a database's options, and no profile says which database",
+                    f"Give the `profile`, or leave `{name}` out.",
+                )
+
 
 def _source(args: SourceArgs) -> Call:
+    """Db's call with the profile, or dataset's: only a saved query over the lakes has none."""
+    if args.profile is None and args.saved_query is not None:
+        over_lakes = {"sql": args.query, "binds": args.binds, "max_rows": args.max_rows}
+        return Call("dataset.fetch_all", over_lakes)
     return Call(
         "db.fetch_all",
         {
@@ -238,9 +268,12 @@ def resolve_query(
 ) -> Mapping[str, Any]:
     """The SQL of a source step's call, and its binds as that SQL names them. A saved query is read
     at the revision its pipeline was `saved` with, or as it is now for a document that was never
-    saved. Refused before the database is asked anything: a query on another platform than the
-    profile's, a revision that is gone, and binds that are not the SQL's."""
-    platform = ask("vault.resolve", name=args.profile)["platform"]
+    saved. Refused before the database or a lake is asked anything: a query on another platform
+    than the profile's, or that needs a profile and has none, a revision that is gone, and binds
+    that are not the SQL's."""
+    platform = LAKES
+    if args.profile is not None:
+        platform = ask("vault.resolve", name=args.profile)["platform"]
     sql, of = args.query, "the step"
     if args.saved_query is not None:
         if saved is None:
@@ -248,11 +281,12 @@ def resolve_query(
         else:
             found = _pinned_text(args, saved, ask)
         of = f"the query `{found['name']}`"
-        if platform in _PLATFORMS:
+        runs_on = needs_profile(found["name"], found["engine"], args.profile)
+        if runs_on and platform in _PLATFORMS:
             refuse_other_platform(found["name"], found["engine"], args.profile, platform)
         sql = found["sql"]
     assert sql is not None  # the args take one of the two
-    if platform in _PLATFORMS:  # any other is db's to refuse
+    if platform in (*_PLATFORMS, LAKES):  # any other is db's to refuse
         binds = match_binds(bind_names(sql, platform), binds, platform=platform, of=of)
     # each is what it says by now, and db would read a date word in it again
     return {"sql": sql, "binds": {name: as_own_text(value) for name, value in binds.items()}}
@@ -306,8 +340,9 @@ def pin_query(
     """What a pipeline that is saved keeps of a saved query, beside its name: the revision it is at
     now, and the sha256 of its SQL. Whatever the document said of them gives way, with a warning
     when the step ran other SQL before (`_moved`). Binds that are not the query's are refused here
-    already, and so are options no such database takes, which only db knows."""
-    for platform in (ORACLE, POSTGRES):
+    already, and so are a profile that the query needs and has not, or has and doesn't need, and
+    options no such database takes, which only db knows."""
+    for platform in _OPTIONS:
         if given := getattr(args, platform):
             ask("db.connector_schema", platform=platform, values=given)
     if args.saved_query is None:
@@ -320,6 +355,7 @@ def pin_query(
             f"the text of the query `{found['name']}` is not the one that was saved",
             f"See what is wrong with it: toft query show {found['name']}.",
         )
+    needs_profile(found["name"], found["engine"], args.profile)
     match_binds(
         found["binds"], args.binds, platform=found["engine"], of=f"the query `{found['name']}`"
     )
@@ -466,6 +502,7 @@ register(
         sql="query",
         call=_source,
         in_runtime=True,
+        runtime_arg="profile",
         binds="binds",
         resolve=resolve_query,
         pin=pin_query,

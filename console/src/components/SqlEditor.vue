@@ -12,6 +12,7 @@ import type { At, Chosen, Part } from '../editor/box'
 import type { Editor } from '../editor/editor'
 import { openWhenLoaded, UNTAKEN } from '../editor/load'
 import type { Known, ProfileTable } from '../editor/names'
+import { sqlOf } from '../editor/sqlwords'
 import { COLOURED_MAX } from '../editor/tokens'
 import { goesOnIn, useKey, usePartKeys } from '../keys'
 import { isTextAwaited, toText } from '../letters'
@@ -51,7 +52,7 @@ function choose(now: Chosen | null | undefined): void {
 onMounted(async () => {
   try {
     editor = await openWhenLoaded(() => box.value && {
-      box: box.value, text: text.value, name: props.label, language: 'sql', engine: props.engine, readOnly: props.readOnly,
+      box: box.value, text: text.value, name: props.label, language: 'sql', engine: sqlOf(props.engine), readOnly: props.readOnly,
       chooses: props.runs ? choose : undefined, wants(table, asked) { emit('wants', table, asked) },
       typed({ changes }) {
         if (!editor) return
@@ -77,7 +78,7 @@ watch(text, (now) => {
   if (props.runs && !chosen.value) emit('chooses', null) // it is another text, though of one so long nothing is said
 }, { flush: 'post' })
 watch(() => props.readOnly, (on) => editor?.fix(on))
-watch(() => props.engine, (now) => editor?.written(now))
+watch(() => props.engine, (now) => editor?.written(sqlOf(now)))
 watch(() => props.known, (now) => { if (now) editor?.names(now) })
 
 const TAKEN = [['Ctrl+Space', 'offers names'], ['Ctrl+/', 'comments lines in and out'], ['Ctrl+]', 'moves lines in'], ['Ctrl+[', 'moves them out']] as const

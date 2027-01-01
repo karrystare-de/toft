@@ -101,5 +101,10 @@ export function nameIn(name: string, engine: string, isPart = false): string {
   const isPlain = (PLAIN[engine] ?? ANY_CASE).test(name) && (isPart && engine === 'duckdb' || !isReserved(name, engine))
   return isPlain ? name : `"${name.replaceAll('"', '""')}"`
 }
+/** The engine of a query over the lakes of its level, which runs with no profile. */
+export const OVER_LAKES = 'lakes'
+/** Whose SQL a query of `engine` is written in: DuckDB's, when it is over the lakes. */
+export const sqlOf = (engine: string): string => (engine === OVER_LAKES ? 'duckdb' : engine)
 /** A bind as the engine's SQL has it. */
-export const bindIn = (engine: string, name: string): string => (engine === 'postgres' ? `%(${name})s` : `:${name}`)
+export const bindIn = (engine: string, name: string): string =>
+  (engine === 'postgres' ? `%(${name})s` : `${sqlOf(engine) === 'duckdb' ? '$' : ':'}${name}`)

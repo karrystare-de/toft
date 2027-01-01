@@ -13,12 +13,16 @@ from collections.abc import Mapping
 from typing import Any
 
 from toft.core import ages
+from toft.core.days import DATE_NAMES, DATES, IN_PATH, Dated
+from toft.core.params import named_by_day
 from toft.dispatch import Handler, Outcome, Request
+from toft.dispatch.binds import told_days
 from toft.dispatch.calls import own_temp
 from toft.dispatch.files import (
     check_folder,
     download_row,
     fill_dir_template,
+    named_at,
     onto_disk,
     options_for_writing,
     own_name,
@@ -48,18 +52,23 @@ class Download(DatasetHandler):
     params_cls = DownloadParams
     safety_tier = "S1"
     history_keys = ("table", "version", "format", "rows", "dry_run")
+    tables = {"dates": DATES}
+    result_names = DATE_NAMES
 
     def on_handle(self, request: Request) -> Outcome:
         p: DownloadParams = request.params
         now = ages.now().astimezone()
-        name = own_name(p.to_name, run_id=request.run_id, now=now, example=f"orders.{p.format}")
+        named = named_at(p, now)
+        name = own_name(p.to_name, run_id=request.run_id, now=named, example=f"orders.{p.format}")
         refuse_other_format(p.to_name, p.format, writes=FORMATS)
-        folder = fill_dir_template(p.to_dir, run_id=request.run_id, now=now)
+        folder = fill_dir_template(p.to_dir, run_id=request.run_id, now=named)
         check_folder(folder, "to_dir")
         path = path_in_folder(folder, name)
         self.context.mark_names(path)
         fmt = row_format(p.format, options_for_writing(p, p.format))
         source, ask = source_of(p), Locating(self.context)
+        in_path = [] if p.today is None else named_by_day(p)
+        dates = [*source.dates, *(Dated(one, IN_PATH, p.today) for one in in_path)]
         level = source.planned_level(ask)
         source.plan(ask)  # a table that is not there is said before anything is made
         target = {
@@ -72,6 +81,7 @@ class Download(DatasetHandler):
         found = self._stored(dry_run=True, classification=level, **target)
         said = p.table or QUERY
         report: dict[str, Any] = {"format": p.format, "dry_run": p.dry_run}
+        report |= told_days(self.context, dates)
         if p.dry_run:
             place = {"to_scope": found["scope"], "to_dir": folder, "to_name": name}
             return Outcome(

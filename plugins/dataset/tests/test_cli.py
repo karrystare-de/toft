@@ -146,8 +146,10 @@ def test_fetch_all_sql_queries_the_lakes_from_the_cli(tenant, run):
     code, out, _ = run("--json", "dataset", "fetch-all", "--sql", "select * from sales.orders")
     assert code == 0, out
     got = json.loads(out)
+    id_ = ok(tenant.dispatch("dataset.show", table="sales.orders")).report["version_id"]
     assert got["report"] == {
         "versions": {"sales.orders": 0},
+        "version_ids": {"sales.orders": id_},
         "strictest_lake": "sales",
         "read": "sales.orders@0 (the newest then)",
     }

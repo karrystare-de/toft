@@ -81,6 +81,7 @@ const STATES: Record<string, string> = {
 const NOT_KNOWN: Record<string, (name: string) => string> = {
   table: (name) => `table ${name}, which can’t be read`, not_kept: (name) => `what the last run read of ${name}`,
   database: (name) => `database ${name}`, address: (name) => `address ${name}`, files: (name) => `files in ${name}`, lookup: (name) => `lookup ${name}`,
+  query: (name) => `the tables that query ${name} reads`,
   contract: (name) => `the contract of ${name}, which can’t be tested`,
   step: (name) => `step ${name}, which this toft can’t read`, steps: () => 'its steps can’t be read',
 }
