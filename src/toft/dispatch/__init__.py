@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from toft.core.errors import HandlerError
+from toft.dispatch._registry import CLI_COMMANDS, RUNTIMES_FOLDER
 from toft.dispatch.apply import apply_result
 from toft.dispatch.asking import (
     asked_first,
@@ -12,10 +13,8 @@ from toft.dispatch.asking import (
 )
 from toft.dispatch.connectors import connector_schema_handler, platform_owner
 from toft.dispatch.dispatcher import (
-    CLI_COMMANDS,
     EXECUTOR_HISTORY_KEYS,
     HISTORY_TEXT_MAX,
-    RUNTIMES_FOLDER,
     SESSION_CALLER,
     SESSIONS_MODULE,
     Dispatcher,

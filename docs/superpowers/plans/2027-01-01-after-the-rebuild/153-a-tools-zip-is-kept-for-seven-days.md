@@ -19,6 +19,9 @@ terminal `toft toolkit zip NAME` says where it is.
 - [ ] One that is being read or downloaded is not deleted under it. What a killed process left half made goes at the next cleaning.
 - [ ] No value of a settings file is in it, as in every bundle (the bundle's own test runs on it too).
 - [ ] While it downloads it says what and how much; Ctrl-C and Cancel leave nothing half done.
+- [ ] Before one asks it says how large each size gets and what has to be downloaded for it; what toft has already is not counted.
+- [ ] Stop leaves the parts that came in whole, so the next zip doesn't fetch them again; each is compared with its sum before it is used.
+- [ ] The zips that are there can be listed with their last day, and one can be deleted early.
 - [ ] The README, the help text and the design where this makes it false are updated, and this ticket's status (`Status: done`,
       criteria ticked).
 

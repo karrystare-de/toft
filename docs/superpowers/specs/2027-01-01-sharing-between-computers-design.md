@@ -1,6 +1,7 @@
 # Sharing between computers: known computers, Share, the PIN and Arrivals
 
-Status: of 1 January 2027, for the owner, after a security review. It builds on **parcels**
+Status: approved by the owner on 1 January 2027, after a security review. Its mockups are the boards *Share* and *Arrivals* of
+https://claude.ai/artifact/QqP13S1zJPrGwi8TG26Ush. It builds on **parcels**
 (`2027-01-01-after-the-rebuild-design.md`, "Parcels"), and is the last part that is built.
 What the owner decided is marked *(owner)*; the rest are calls, each with what it was chosen over.
 
@@ -93,7 +94,8 @@ flowchart LR
 - **It listens on one IPv4 address**, the one that the page shows: the private one of the network in use (`10/8`,
   `172.16/12`, `192.168/16`), or another that the owner picks from the list (a VPN). Never on `0.0.0.0`, never on
   IPv6, never on a public address. A call from outside the private ranges is closed at once.
-- **It closes** at the time of day that is shown; when the sheet or Receive ends; when that address is gone; when
+- **It closes** at the time of day that is shown; when Receive ends; when a sheet that shows a PIN is closed, as that ends the sharing. A parcel that
+  waits for a known computer goes on waiting without its sheet, an hour at most, with Stop in the header. It closes too when that address is gone; when
   the computer slept (its own tick of 5 seconds came more than a minute late), so that "an hour" doesn't go on the next
   morning in a café; and with the console. After that the owner switches it on again. A parcel that was agreed to goes on
   to its end.
@@ -122,16 +124,15 @@ the last address, when it was added and last used. Names in the list are unique,
 other side can't change one later. When one is added whose name is there, the page asks "Is this *Anna's laptop* with a new key?",
 and then forgets the old one.
 
-No certificate authority takes part, and a date or a name in a certificate says nothing. Rename and Forget are on the Known
-computers page. One that was forgotten is a stranger at the next connection. After a restore of Global the list is shown, as a backup
+No certificate authority takes part, and a date or a name in a certificate says nothing. Rename, Forget and "mine" or "someone else's" are on the Known
+computers page, and so is this computer's own name for others. To make someone else's computer mine asks first, as logins may go there then. One that was forgotten is a stranger at the next connection. After a restore of Global the list is shown, as a backup
 may bring back one that was forgotten.
 
 ### Adding one
 
-*(For the owner: this is one way less than we said on 1 January.)* We had: both type nothing and
-compare a number. With the PIN there is a second way to meet, and two ways are twice as much to
+*(Owner.)* First we had: both type nothing and compare a number. With the PIN there is a second way to meet, and two ways are twice as much to
 build, to test and to get wrong. So adding a computer **is** a PIN share with "Remember this
-computer" ticked, on both sides. Typing six digits also can't be waved through, as "Do the numbers
+computer" ticked, on both sides. It needs no parcel: *Add* is a PIN share of nothing. Typing six digits also can't be waved through, as "Do the numbers
 match? Yes" can.
 
 ### The PIN
@@ -160,6 +161,8 @@ sequenceDiagram
   lock, whatever connection or direction it came by, and the screen shows the next one at once. One PIN sharing at a time on a
   computer (`SHARE_BUSY`). The receiver's toft uses what was typed for one try and then asks again. A connection that ends before its
   proof has learned nothing and costs nothing: a port scan uses up no try.
+- **In its last five seconds** the sheet says to wait for the next one, and the page where one types says that the PIN of the moment counts in which
+  the first digit is typed.
 - **Three wrong tries end the sharing** *(owner)*, at either side. The sheet says "Somebody at 192.168.1.77 typed wrong PINs", and offers
   what gets round a nuisance: the other way round (I connect to them, so nobody can reach me), As a file, Start again.
 - **The receiver proves first.** Were it the sender, who guesses could test the guess against the sender's proof and hang up, and
@@ -214,7 +217,7 @@ administrator instead (this port, private networks, the local subnet). toft chan
 
 ## Share, from the sender's side
 
-- **Act `share`**, one key on every page *(the mockup proposes it)*, in the menu of a row, and as
+- **Act `share`**, **Alt+,** on every page *(owner: each Alt+letter is taken on some page, and the comma lies beside the full stop that pins)*, in the menu of a row, and as
   a button of the bar that shows when rows are ticked.
 - **The sheet:**
   - *What goes:* the things by name, what they need beside them, the size. "from **northwind**".
@@ -236,9 +239,10 @@ administrator instead (this port, private networks, the local subnet). toft chan
 
 ## Arrivals, from the receiver's side
 
-- It is a page at **Global**, as what arrives belongs to no level yet. The menu of every level shows a dot
-  when something waits.
-- **A known computer's parcel comes in by itself** while Receive is on: up to 2 GB each, 5 GB and 20 parcels in all that wait, and only
+- It is a page at **Global**, as what arrives belongs to no level yet. The menu of every level shows a small number
+  beside toft's name when something waits; a dot alone didn't say what it is.
+- **"Open a file…"** is here too, for a parcel that came as a file: it waits and is looked at as the others.
+- **A known computer's parcel comes in by itself** *(owner)* while Receive is on: up to 2 GB each, 5 GB and 20 parcels in all that wait, and only
   while 10 GB stay free. Above that, and always with a PIN, it is asked about first, with its size and the room that is left.
 - **A question from a stranger** reads: *A computer that isn't known calls itself "Anna" (192.168.1.77)*. One such question at a time, and none
   from an address that was refused in this hour. A name from outside is at most 40 characters, without control or direction characters, and
@@ -246,12 +250,13 @@ administrator instead (this port, private networks, the local subnet). toft chan
 - **Look first:** who it is from and how toft knows, when, the line of text, each thing with its kind and
   size. A query, a document and a notebook can be read as text. Nothing is drawn that could call out:
   pictures show as pictures, a page of HTML as its text. The parcel stays one file, never unpacked, until it is accepted.
-- **What can run is marked:** notebooks, projects, pipelines, presets, queries, profiles (they say *where to*), kits; and in a project also
+- **What can run is marked,** from whomever it comes; only someone else's asks at its first run: notebooks, projects, pipelines, presets, queries, profiles (they say *where to*), kits; and in a project also
   `.vscode`, `.claude`, `.cursor`, `.mcp.json`, `conftest.py` and the build settings. Accepting starts nothing: no `uv sync`, no
-  environment, no VS Code. After that the thing keeps "from Anna's laptop, 3 January, not run here yet", and **its first run asks once**, with
+  environment, no VS Code. After that the thing keeps "from Anna's laptop, 3 January, not run here yet", and **its first run asks once** *(owner)*, with
   what it reaches: profile, host, tables it writes. The question stands where the harm would happen, and goes with that run or the
   first edit. `.git` and `.venv` in a parcel from someone else, at any depth, are refused.
-- **Accept** asks for the level. Then it is one run in that level, `share.accept`, with an Undo that puts what came in into the trash, and the
+- **Accept** asks for the level. From a computer of mine the one it came from is picked already; from someone else's none is. For a whole tenant it leads
+  to Attach, which needs a name and a number. Then it is one run in that level, `share.accept`, with an Undo that puts what came in into the trash, and the
   old version of what it changed back on top.
 - **From someone else nothing that is here is changed by default.** A thing whose id or name is here comes in beside it, with an id and a name
   of its own. "As a new version of mine" is a choice for one thing at a time, with the difference on the screen and a list of what uses it
@@ -265,7 +270,7 @@ administrator instead (this port, private networks, the local subnet). toft chan
   comes as things**, each written and read as a single one is, and toft's own operations make a new tenant of them. Raw catalogs would be
   another toft's state taken as one's own: jobs that wait to be applied, approvals, paths. A parcel with catalogs that comes from a computer
   that isn't mine, or with a PIN, is refused (`PARCEL_NOT_FOR_YOU`).
-- **Refuse** deletes it. What nobody looked at for 30 days goes to the trash, and from there as all does
+- **Refuse** deletes it, so it asks once. What nobody looked at for 30 days goes to the trash, and from there as all does
   *(owner)*.
 - **Never between two of the owner's tenants** *(owner)*. A thing whose id is in *another* tenant of this toft is that tenant's, and is refused
   (`PARCEL_OF_ANOTHER_TENANT`, without the name of the thing there). It finds what came back through a colleague too. What was deleted
@@ -284,11 +289,12 @@ All in main, none for a project. S0 reads, S1 changes what can be undone, S2 ask
 | Operation | Tier | What it does |
 |---|---|---|
 | `share.computers` | S0 | The known computers, and this one's name and addresses. |
-| `share.rename`, `share.forget` | S1 | Of a known computer. |
+| `share.rename`, `share.forget` | S1 | Of a known computer; `rename` also this one's own name for others. |
+| `share.mark` | S2 | A known computer is mine, or someone else's. To someone else's needs no question. |
 | `share.new_key` | S2 | A new key for this computer: every other asks again. It lists where the old one still counts. |
 | `share.receive` | S1 | Receive on, for how long and on which address, or off. |
 | `share.send` | S2 | Make a parcel of things or of the tenant and send it: `to` a known computer, `pin=True`, or `file=`. |
-| `share.fetch` | S1 | Get what another computer offers: a known one, or by its address and PIN. |
+| `share.fetch` | S1 | Get what another computer offers: a known one, or by its address and PIN. With `dry_run` it says what is offered, or that nothing waits, and takes nothing. |
 | `share.arrivals`, `share.look` | S0 | What waits, and what is in one. |
 | `share.accept` | S1 | Into a level, with the names that were picked. |
 | `share.refuse` | S1 | Delete one that waits. |
@@ -379,13 +385,11 @@ one at the next start.
 
 Steps 1 and 2 get a security review by someone who did not build them, before step 3 begins.
 
-## For the owner
+## What the owner decided last
 
-1. Adding a computer with the PIN instead of comparing a number ("Adding one"). Recommended.
-2. A parcel of a known computer comes in without a question while Receive is on, up to 2 GB each and 5 GB in all. Recommended; the other
-   way is to ask each time.
-3. What came from someone else asks once before its first run here ("What can run is marked"). Recommended; the other way is the mark
-   alone.
+On 1 January 2027, with the mockups: a computer is added with the PIN, not by comparing a number ("Adding one"); a known computer's parcel comes in
+without a question while Receive is on, up to 2 GB each and 5 GB in all; what came from someone else asks once before its first run here ("What
+can run is marked").
 
 ## What the review changed
 
