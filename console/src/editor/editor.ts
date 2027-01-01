@@ -123,6 +123,9 @@ export interface Opening {
   language?: 'markdown' | 'sql'
   /** Whose SQL it is: `oracle`, `postgres`, `sqlite`, `duckdb`. */
   engine?: string
+  /** Has the browser help with its words, as in a document: the browser may send them to its maker for that, so
+   * no other text asks for it. The page says at its root that it is off. */
+  spells?: boolean
   /** Hears what a run of the SQL would send, as the cursor moves; null when that is nothing, or the
    * text is too long to say so at each step: then a step is undefined. Without it nothing here is run. */
   chooses?: (now: Chosen | null | undefined) => void
@@ -237,7 +240,7 @@ const tabDoes = (language: string, isFixed: boolean): string => {
   return isFixed ? 'Tab leaves the text' : 'Ctrl+Space offers names. Tab takes the marked one, else it leaves the text'
 }
 
-export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, wants, readOnly, place, start, moved, typed, untaken: missed, follow, naming, peeks, lit: hearsLit, pageFinds, outlined, sees, takes, asks, copies, tasks, back, moves }: Opening): Editor {
+export function openEditor({ box, text, name, language = 'markdown', engine = '', spells, chooses, wants, readOnly, place, start, moved, typed, untaken: missed, follow, naming, peeks, lit: hearsLit, pageFinds, outlined, sees, takes, asks, copies, tasks, back, moves }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
@@ -254,7 +257,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       doc,
       selection: { anchor: cursor },
       extensions: [
-        exact(ends), standing, language === 'sql' ? [words, sql(engine), sqlBox(!!chooses), offers, wants ? wanting(wants) : [], held] : [picked, follow ? links(follow, !!peeks) : [], peeks ? peeking({ ...peeks, open: follow }) : [], naming ? linkNames(naming) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies, tasks }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
+        exact(ends), standing, language === 'sql' ? [words, sql(engine), sqlBox(!!chooses), offers, wants ? wanting(wants) : [], held] : [picked, follow ? links(follow, !!peeks) : [], peeks ? peeking({ ...peeks, open: follow }) : [], naming ? linkNames(naming) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies, tasks }), diagrams(), held, spells ? EditorView.contentAttributes.of({ spellcheck: 'true' }) : [], EditorView.lineWrapping],
         takes ? files(takes, asks) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keymap.of(back ? [{ key: 'Mod-z', run: back }, { mac: 'Ctrl-z', run: back }] : []), hearsLit ? lit(hearsLit) : [], pageFinds ? [keymap.of([{ mac: 'Cmd-f', run: openSearchPanel, scope: 'editor search-panel' }]), keysBut('Mod-f', 'Ctrl-f')] : keysBut(), look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), clearOfPage(box), forNobody,
