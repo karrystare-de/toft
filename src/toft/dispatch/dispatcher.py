@@ -1,7 +1,7 @@
 """The Dispatcher: the one gate every call passes through, for one tenant.
 
 - Modules register their handlers through a ModuleSpec; `register` refuses a spec that breaks
-  a rule, and then registers nothing of it.
+  a rule, and then registers nothing of it (`_registry.py` has the rules, and what is registered).
 - Params are built from the call into the handler's `params_cls` before `on_handle`, and
   each outside path in them is bound to the tenant and checked (OTHER_TENANT_PATH,
   INSIDE_TOFT_HOME): a refusal like bad params, so nothing runs or is recorded.
@@ -122,7 +122,6 @@ from toft.dispatch._registry import (
     Registry,
     _internal,
     _operation_info,
-    _unknown_module,
 )
 from toft.dispatch.calls import own_temp
 from toft.dispatch.channel import doctor_hint
@@ -463,7 +462,7 @@ def _with_history_open[**P, R](
     return held
 
 
-class Dispatcher(Registry):
+class Dispatcher:
     def __init__(
         self,
         tenant: Tenant | None,
@@ -490,8 +489,8 @@ class Dispatcher(Registry):
         self._store = run_store
         self._executor: Executor | None = None
         self._lock = threading.RLock()
-        self._specs: dict[str, ModuleSpec] = {}
-        self._ops: dict[str, type[Handler]] = {}
+        # what is registered, and every rule it is registered by
+        self._registry = Registry(self._configs, rules=self._rules, lock=self._lock)
         self._ready: dict[str, Handler] = {}
         self._started: list[Handler] = []  # every handler whose init ran, in start order
         self._failed_inits: dict[str, Handler] = {}  # the last failed init of each operation
@@ -516,19 +515,34 @@ class Dispatcher(Registry):
 
     # -- registering ------------------------------------------------------------------
 
+    def register(self, spec: ModuleSpec) -> None:
+        """Register a module and its handlers, or refuse the whole spec."""
+        self._registry.register(spec)
+
+    def modules(self) -> list[ModuleSpec]:
+        """Every registered module's spec, in the order they were registered (storage reads
+        `owns_scope` from them, the vault `connector_configs`)."""
+        return self._registry.modules()
+
+    def operations(self) -> list[OperationInfo]:
+        """One record per registered operation, in name order, hidden and child-only ones
+        included: the CLI's help, shell completion and the facades read them."""
+        return self._registry.operations()
+
     def operation(self, name: str) -> OperationInfo:
         """The record of one operation; UNKNOWN_OPERATION, with a close name, for none."""
         return _operation_info(self.handler_for(name))
+
+    def executor_module(self) -> str | None:
+        """The name of the module whose spec provides the executor, if any."""
+        return self._registry.executor_module()
 
     def handler_for(self, operation: str) -> type[Handler]:
         """The handler class of `operation` (the planner reads its tier and params from it);
         UNKNOWN_OPERATION, with a close name, when none is registered."""
         with self._lock:
             self._check_open()
-            cls = self._ops.get(operation)
-            if cls is None:
-                raise self._unknown(operation)
-            return cls
+            return self._registry.handler(operation)
 
     def bound[P: Params](self, params: P) -> P:
         """`params` with each outside path bound to this Dispatcher's tenant in TOFT_HOME, and
@@ -623,7 +637,7 @@ class Dispatcher(Registry):
         polls, which are no work of the owner's. The reads it makes are not recorded either;
         any other child is. NOT_A_READ for an operation that does not say it only reads
         (`Handler.reads_only`): that is a run, so `dispatch` it."""
-        cls = self._ops.get(operation)
+        cls = self._registry.find(operation)
         if cls is not None and not cls.reads_only and not cls.child_only:  # CHILD_ONLY below
             return failed_result(operation, _not_a_read(cls))
         return self._from_outside(operation, None, from_cli=from_cli, raw=raw, quiet=True)
@@ -861,7 +875,7 @@ class Dispatcher(Registry):
         own = self._rules.ticket_call
         if own is None or runs != (own.run_id,):
             return False
-        return self._ops[own.operation].returns is Returns.CURSOR
+        return self._registry.handler(own.operation).returns is Returns.CURSOR
 
     def _finished(
         self,
@@ -1042,7 +1056,7 @@ class Dispatcher(Registry):
         `dispatch` for it. A child-only operation the session does not run for itself
         (`session_runs`: the vault's secret, say) is CHILD_ONLY here as at the top level: it
         needs a module's handler as its caller. Never raises a HandlerError."""
-        cls = self._ops.get(operation)
+        cls = self._registry.find(operation)
         if cls is not None and not cls.child_only:
             refused = _internal(
                 "NOT_CHILD_ONLY",
@@ -1112,7 +1126,7 @@ class Dispatcher(Registry):
         frame = self._frame.get()
         if context.module != RUNS_MODULE or frame is None or frame.module != RUNS_MODULE:
             return _failed(new_id(), operation, _not_the_runs_module(context.module))
-        cls = self._ops.get(operation)
+        cls = self._registry.find(operation)
         if cls is not None and cls.returns is Returns.CURSOR:
             return _failed(new_id(), operation, _cursor_in_child(cls))
         return self._child(
@@ -1313,9 +1327,10 @@ class Dispatcher(Registry):
         held = held_catalog()
         if held is not None:
             by = own.operation if own is not None else ""
+            known = self._registry.find(operation) is not None  # else it may be any text at all
             raise _in_transaction(
                 by or f"the {context.module} module",
-                operation if operation in self._ops else "another operation",  # any text at all
+                operation if known else "another operation",
                 held,
             )
 
@@ -1541,7 +1556,7 @@ class Dispatcher(Registry):
                 module = self.executor_module()
                 if module is None:  # the preflight knows of no call its plan makes a job
                     raise no_executor(cls)
-                self._executor = self._specs[module].executor(self._context(module))
+                self._executor = self._registry.spec(module).executor(self._context(module))
             return self._executor
 
     def _gave(self, context: HandlerContext) -> bool:
@@ -1558,9 +1573,7 @@ class Dispatcher(Registry):
             context = self._contexts.get(module)
             if context is not None:
                 return context
-            spec = self._specs.get(module)
-            if spec is None:
-                raise _unknown_module(module, sorted(self._specs))
+            spec = self._registry.spec(module)
             config = self._configs.get(module)
             if config is None:
                 config = spec.config_cls()
@@ -1578,7 +1591,8 @@ class Dispatcher(Registry):
 
     def _preflight(self, operation: str, depth: int, caller: str | None) -> type[Handler]:
         """The handler class of `operation`, once nothing refuses the call before it runs."""
-        refused = self._rules.unknown(caller, operation) if operation not in self._ops else None
+        known = self._registry.find(operation) is not None
+        refused = None if known else self._rules.unknown(caller, operation)
         if refused is not None:  # in a runtime: NOT_GRANTED, never UNKNOWN_OPERATION
             raise refused
         cls = self.handler_for(operation)
@@ -1745,7 +1759,7 @@ class Dispatcher(Registry):
             outcome = Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
         placed = dataclasses.replace(outcome, placement=job.placement)
         result = _result(job.run_id, job.operation, placed)
-        cls = self._ops.get(job.operation)
+        cls = self._registry.find(job.operation)
         if cls is not None and cls.ends_with is not None and job.at_end is not None:
             given = scrubbed_result(result.to_dict(), frame.scrub, cls.result_names)
             given = with_progress(given, job.progress)
@@ -1782,7 +1796,7 @@ class Dispatcher(Registry):
             raise _record_invalid("it is not a record")
         operation = _text(record, "operation")
         run_id = _text(record, "run_id")
-        cls = self._ops.get(operation)
+        cls = self._registry.find(operation)
         named = record.get("parent_run_id")
         caller = record.get("caller")
         params = record.get("params")

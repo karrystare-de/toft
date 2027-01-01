@@ -6,9 +6,11 @@ from __future__ import annotations
 import dataclasses
 import functools
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from contextlib import AbstractContextManager
 from typing import get_args
 
+from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import Params
 from toft.dispatch.connectors import (
@@ -18,6 +20,7 @@ from toft.dispatch.connectors import (
 )
 from toft.dispatch.doctor import refuse_unrunnable_doctor
 from toft.dispatch.gateway import GATEWAY_MODULE
+from toft.dispatch.grants import CallRules
 from toft.dispatch.handler import (
     Handler,
     OperationInfo,
@@ -53,6 +56,25 @@ def _internal(code: str, message: str, hint: str) -> HandlerError:
 
 
 class Registry:
+    """The modules registered with one Dispatcher, and their operations. `configs`: each module's
+    config, which a module refuses that is of another class. `rules`: those of the place the
+    Dispatcher runs in, which say what an unknown operation is there. `lock`: the Dispatcher's own,
+    which is held while a handler starts too. A second one here would bring an order between
+    the two, and who takes them the other way round waits for ever."""
+
+    def __init__(
+        self,
+        configs: Mapping[str, ModuleConfig],
+        *,
+        rules: CallRules,
+        lock: AbstractContextManager[object],
+    ) -> None:
+        self._configs = configs
+        self._rules = rules
+        self._lock = lock
+        self._specs: dict[str, ModuleSpec] = {}
+        self._ops: dict[str, type[Handler]] = {}
+
     def register(self, spec: ModuleSpec) -> None:
         """Register a module and its handlers, or refuse the whole spec."""
         with self._lock:
@@ -169,6 +191,28 @@ class Registry:
         """The name of the module whose spec provides the executor, if any."""
         with self._lock:
             return next((s.name for s in self._specs.values() if s.executor is not None), None)
+
+    def spec(self, module: str) -> ModuleSpec:
+        """The spec of `module`; UNKNOWN_MODULE, with a close name, when none is registered."""
+        with self._lock:
+            spec = self._specs.get(module)
+            if spec is None:
+                raise _unknown_module(module, sorted(self._specs))
+            return spec
+
+    def handler(self, operation: str) -> type[Handler]:
+        """The handler class of `operation`; UNKNOWN_OPERATION, with a close name, when none is
+        registered, and NOT_GRANTED in a runtime."""
+        with self._lock:
+            cls = self._ops.get(operation)
+            if cls is None:
+                raise self._unknown(operation)
+            return cls
+
+    def find(self, operation: str) -> type[Handler] | None:
+        """The handler class of `operation`, or None. It takes no lock: who asks may hold a
+        catalog's, which a handler that starts under this one may wait for."""
+        return self._ops.get(operation)
 
     def _unknown(self, operation: str) -> HandlerError:
         refused = self._rules.unknown(None, operation)
