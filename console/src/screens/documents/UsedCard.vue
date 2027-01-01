@@ -7,7 +7,7 @@ import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TimeOf from '../../components/TimeOf.vue'
-import { stateOf, type Thing, thingsOf, usePages } from '../../pages'
+import { sortOf, stateOf, type Thing, thingsOf, usePages } from '../../pages'
 import { inWords, visible } from '../../text'
 import { openIn } from '../artifacts/address'
 
@@ -30,7 +30,7 @@ const isPersonals = ({ id }: Thing) => id.startsWith('personal:')
           <li v-for="one in all" :key="one.id">
             <RouterLink :to="openIn(level, one)">{{ nameOf(one) }}</RouterLink>
             <span class="row tight muted small">
-              <LevelDot v-if="isPersonals(one)" personal said />{{ visible(one.kind ?? inWords(one.type)) }}
+              <LevelDot v-if="isPersonals(one)" personal said />{{ visible(one.kind ?? inWords(sortOf(one))) }}
               <template v-if="!isPinned">· <TimeOf :at="one.at" /></template>
               <span v-if="one.gone" class="pill">{{ stateOf(one) }}</span>
               <StatusPill v-else-if="one.status !== 'active'" :status="one.status" />

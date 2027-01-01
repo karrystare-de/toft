@@ -24,7 +24,7 @@ import { lookingFor, type Place } from '../looking'
 import { bare, holds, marked, type Piece, piecesOf, wordsOf } from '../marks'
 import { closeBox, openOver } from '../modal'
 import { useSecond } from '../moment'
-import { stateOf, thingsOf, usePages } from '../pages'
+import { sortOf, stateOf, thingsOf, usePages } from '../pages'
 import { usePicker } from '../picker'
 import { usePoll } from '../poll'
 import { visible } from '../text'
@@ -166,7 +166,7 @@ const KEYS_LIKE = 'keys of this page, keyboard, shortcuts, help, f1'
 const plain = (text: string): Piece[] => [{ text, hit: false }]
 const artifactPick = (group: string, one: { id: string; name: string; type: string; status: string; kind: string | null; gone?: boolean }): Pick => ({
   key: `${group} ${one.id}`, label: marked(one.name, inNames.value),
-  hint: [one.kind ?? one.type, stateOf(one), opensInPersonal(props.level, one) ? 'opens in Personal' : ''].filter(Boolean).join(' · '),
+  hint: [sortOf(one), stateOf(one), opensInPersonal(props.level, one) ? 'opens in Personal' : ''].filter(Boolean).join(' · '),
   to: openIn(props.level, one),
 })
 const operationPick = ({ name, help, in: runsIn }: Operation): Pick => ({
