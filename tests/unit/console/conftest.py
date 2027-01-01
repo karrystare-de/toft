@@ -69,7 +69,7 @@ def _none(session: FakeSession, **_: Any) -> ExecutionResult:
 
 
 DOCUMENT = {
-    "id": "D1", "title": "A document", "kind": "note", "status": "active", "restore_by": None,
+    "id": "D1", "title": "A document", "kind": "note", "status": "active", "deleted_at": None,
     "tags": [], "description": None, "fields": {}, "own_fields": {}, "text": "",
 }  # fmt: skip
 # what a level with no runs, no profile and no other session answers, and none of the things that a

@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import shutil
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,7 @@ from toft.dispatch._inline import InlineExecutor
 from toft.dispatch.handler import Placement
 from toft.runtimes.executor import RuntimeExecutor
 from toft.tenants import MODULE as TENANTS
-from toft.testing import act_before, folder_link, inline_session, run_cli
+from toft.testing import act_before, clock_at, folder_link, inline_session, run_cli
 from toft_dataset import manage, refs
 from toft_dataset.catalog import DatasetCatalog
 from toft_dataset.doctor.lakes import Finding, ReadLake, Seen, Trash
@@ -771,6 +772,36 @@ def test_a_repair_leaves_an_entry_that_changed_since_it_was_listed(s, monkeypatc
     res = doctor(s, repair=True)
     assert {r["code"]: r["done"] for r in res.report["repaired"]}[was] == "left as it is"
     assert note_of(s) == ("old" if was == "CONTRACT_ORPHAN" else "new")
+
+
+@pytest.mark.parametrize("how", ["set again", "cleared and set again"])
+def test_a_repair_leaves_an_entry_that_was_set_again_in_the_moment_it_was_listed(
+    s, monkeypatch, how
+):
+    """The table came back, got another note, and is gone once more: this orphan is not the one
+    that was listed, though both were set at one time."""
+    with clock_at(datetime(2026, 12, 1, 9, tzinfo=UTC)):
+        ok(write(s, "sales.orders", orders()))
+        ok(annotate(s, "sales.orders", "old"))
+        shutil.rmtree(lake_folder(s) / "orders")
+        real, meanwhile = reads.Find.on_handle, []
+
+        def find(self, request):  # the doctor asks for the artifacts after it read the catalog
+            if not meanwhile:
+                meanwhile.append(1)
+                ok(write(s, "sales.orders", orders()))
+                if how != "set again":
+                    ok(annotate(s, "sales.orders", ""))
+                ok(annotate(s, "sales.orders", "new"))
+                shutil.rmtree(lake_folder(s) / "orders")
+            return real(self, request)
+
+        monkeypatch.setattr(reads.Find, "on_handle", find)
+        res = doctor(s, repair=True)
+    done = {r["code"]: r["done"] for r in res.report["repaired"]}
+    assert done["CONTRACT_ORPHAN"] == "left as it is"
+    ok(write(s, "sales.orders", orders()))
+    assert note_of(s) == "new"
 
 
 def test_contract_target_gone_after_alias_change(s, hr):

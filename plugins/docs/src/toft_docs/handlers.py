@@ -283,6 +283,7 @@ class Show(DocsRead):
             "read_only": found.personal or documents.tenant.read_only or documents.tenant.archived,
             "status": "trashed" if trashed is not None else found.about["status"],
             "restore_by": stamp(restore_by(trashed)) if trashed is not None else None,
+            "deleted_at": trashed,
             "created_at": found.about["created_at"],
             "updated_at": found.about["updated_at"],
             "version": version,
