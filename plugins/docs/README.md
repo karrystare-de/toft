@@ -544,7 +544,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   - a text that can't be kept (saved as UTF-16, over the limit, the document deleted meanwhile)
     opens again when you press Enter;
   - when the editor fails (vim's `:cq`), or you press Ctrl-C, it is the draft; or a version after
-    theirs, when someone else changed the document meanwhile;
+    theirs, when someone else changed the document meanwhile. An empty file is not kept then, as an
+    editor that stops halfway through a save leaves one: what you saved before it stays the draft;
   - when neither can take it, its file is moved to `library/unsaved/`, in the module's own scope,
     and the message gives its path. toft never deletes that file, not even with its document:
     `toft docs doctor` lists it until you do. `docs.edit` makes the scope before it opens the

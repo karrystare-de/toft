@@ -212,15 +212,14 @@ def test_a_uv_that_is_new_enough_or_does_not_say_its_version_goes_on(d, uv, says
     filled(d)
 
 
-def test_a_uv_is_asked_its_version_once(d, uv, monkeypatch):
+def test_a_uv_is_asked_its_version_once(d, uv, programs):
     asked = []
-    real = uv.__class__.__call__
 
-    def counts(self, argv, **given):
-        asked.extend(argv[1:] == ["--version"] and [argv] or [])
-        return real(self, argv, **given)
+    def counts(run):
+        asked.extend(run.argv[1:] == ["--version"] and [run.argv] or [])
+        return uv.runs(run)
 
-    monkeypatch.setattr(uv.__class__, "__call__", counts)
+    programs.runs = counts
     filled(d)
     ok(rt(d, "env_sync", scope=DEV))
     assert len(asked) == 1
@@ -230,7 +229,7 @@ def test_a_uv_is_asked_its_version_once(d, uv, monkeypatch):
 
 
 @pytest.mark.parametrize("op", ["env_add", "env_remove", "env_sync", "env_reset"])
-def test_a_failure_before_the_runtime_is_touched_says_so(d, uv, root, store_root, op, monkeypatch):
+def test_a_failure_before_the_runtime_is_touched_says_so(d, uv, root, store_root, op, programs):
     filled(d)
     given = {"packages": ["requests"]} if op == "env_add" else {}
     given = {**OPS[op], **given}
@@ -240,7 +239,7 @@ def test_a_failure_before_the_runtime_is_touched_says_so(d, uv, root, store_root
     result = rt(d, op, **given)
     assert err(result, "HASH_MISMATCH") and not changed(result)
     whl.write_bytes(kept)
-    monkeypatch.setattr(projects, "find_uv", lambda: None)
+    programs.found["uv"] = None
     result = rt(d, op, **given)
     assert err(result, "NOT_INSTALLED") and not changed(result)
     assert (root / ".venv").is_dir()

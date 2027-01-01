@@ -12,7 +12,6 @@ from pathlib import Path
 import pytest
 
 from toft.contracts import ExecutionResult, Issue
-from toft.storage import projects
 
 from .conftest import err, ok, remove_git
 
@@ -27,8 +26,8 @@ def git(root: Path, *args: str) -> str:
 
 
 @pytest.fixture
-def project(d, files, monkeypatch) -> Path:
-    monkeypatch.setattr(projects, "find_uv", lambda: "uv")
+def project(d, files, programs) -> Path:
+    programs.found["uv"] = "uv"
     ok(d.dispatch("storage.create", scope="g/p", kind="project"))
     return files / "g/p"
 

@@ -34,7 +34,8 @@ all of toft, which stands still until the test moves it; a `TickingClock` tells 
 `FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with `http_answer`s, and
 keeps what was sent; a server a test really runs on 127.0.0.1 takes its certificate from
 `server_certificate`. `Made` makes a home once for a test worker and gives each test a copy, for
-one that takes long to make.
+one that takes long to make. `FakePrograms` is uv, git and VS Code's `code` as storage asks for
+them, for its own tests.
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ import _thread
 import contextlib
 import errno
 import functools
+import io
 import ipaddress
 import json
 import os
@@ -1598,6 +1600,75 @@ class FakeServer:
 
     def headers(self, index: int = -1) -> dict[str, str]:
         return {name.lower(): value for name, value in self.sent[index].headers}
+
+
+# -- the computer's programs -------------------------------------------------------------------
+
+
+@dataclass(frozen=True, eq=False)
+class FakeRun:
+    """A program that `FakePrograms` runs: what it was started with, and what it has `printed`.
+    `stdout`: the file that its stdout goes to, when toft reads that as data; what it `says` is
+    shown either way."""
+
+    argv: list[str]
+    cwd: Path
+    env: dict[str, str]
+    keeps: str | None  # why a cancel can't end it (`HandlerContext.waits_for`)
+    stdout: IO[bytes] | None
+    printed: io.BytesIO = field(default_factory=io.BytesIO)
+
+    def says(self, text: str) -> None:
+        self.printed.write(text.encode())
+
+
+class FakePrograms:
+    """uv, git and VS Code's `code`, as storage asks for them: `toft.storage.programs.Programs`,
+    put in the computer's place with `programs.use`. `found` has where a program is, or None for
+    one that is not installed. `runs(run)` is what one does that is run to its end: it gives its
+    exit code, or the argv of a real program to run for it. `asks` answers a question, as `ask`
+    does. What a test says nothing of is `real`'s; with none, it fails the test.
+
+    What a program `says` is given on as it is: a secret in it is toft's own code's to take out."""
+
+    def __init__(self, real: Any = None, **found: str | None) -> None:
+        self.real, self.found = real, found
+        self.runs: Callable[[FakeRun], int | list[str]] | None = None
+        self.asks: Callable[..., subprocess.CompletedProcess[bytes]] | None = None
+
+    def find(self, name: str) -> str | None:
+        return self.found[name] if name in self.found else self._real(name).find(name)
+
+    def run(
+        self,
+        argv: Sequence[str],
+        *,
+        cwd: Path,
+        env: Mapping[str, str],
+        read: Callable[[IO[bytes]], None],
+        stdout: IO[bytes] | None = None,
+        waits_for: Any = contextlib.nullcontext,
+    ) -> int:
+        does: int | list[str] = list(argv)
+        if self.runs is not None:
+            alone = waits_for is contextlib.nullcontext  # no call waits, as in a test of `spawn`
+            keeps = None if alone else waits_for.keywords["keeps"]
+            run = FakeRun(list(argv), Path(cwd), dict(env), keeps, stdout)
+            with waits_for(lambda: None):
+                does = self.runs(run)
+                if isinstance(does, int):
+                    run.printed.seek(0)
+                    read(run.printed)
+                    return does
+        given: dict[str, Any] = {"read": read, "stdout": stdout, "waits_for": waits_for}
+        return self._real(argv[0]).run(does, cwd=cwd, env=env, **given)
+
+    def ask(self, argv: Sequence[str], **how: Any) -> subprocess.CompletedProcess[bytes]:
+        return (self.asks or self._real(argv[0]).ask)(list(argv), **how)
+
+    def _real(self, name: str) -> Any:
+        assert self.real is not None, f"the test says nothing of what {name} does"
+        return self.real
 
 
 KERNEL_S = 60.0  # how long a real kernel has to answer

@@ -30,7 +30,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 from toft.storage import MODULE as STORAGE
-from toft.storage import projects, temp_folders, temp_locks, temp_problems, temp_sweep, tree
+from toft.storage import temp_folders, temp_locks, temp_problems, temp_sweep, tree
 from toft.storage.catalog import ScopeRow, StorageCatalog, now
 
 from .conftest import CallParams, err, ok
@@ -1223,13 +1223,9 @@ def projects_folder(home: Path) -> Path:
     return home / "tenants" / "acme" / "temp" / "projects"
 
 
-def make_project(d: Dispatcher, home: Path, monkeypatch, scope: str = "p") -> Path:
-    """Project `scope`, made with a stand-in uv that never runs (git is real): its runs' temp
-    folder, `temp/projects/<scope id>`, which its first commit made."""
-    exe = home.parent / "uv-bin" / ("uv.exe" if os.name == "nt" else "uv")
-    exe.parent.mkdir(exist_ok=True)
-    exe.write_bytes(b"")
-    monkeypatch.setattr(projects, "find_uv", lambda: str(exe))
+def make_project(d: Dispatcher, home: Path, scope: str = "p") -> Path:
+    """Project `scope`: its runs' temp folder, `temp/projects/<scope id>`, which its first commit
+    made (git is real; the test takes `uv`, which never runs)."""
     made = ok(d.dispatch("storage.create", scope=scope, kind="project"))
     folder = projects_folder(home) / made["id"]
     assert folder.is_dir()
@@ -1237,15 +1233,15 @@ def make_project(d: Dispatcher, home: Path, monkeypatch, scope: str = "p") -> Pa
 
 
 def test_the_sweep_removes_a_project_s_temp_folder_once_its_project_is_gone(
-    d, home, monkeypatch, link, link_kind, outside
+    d, home, uv, monkeypatch, link, link_kind, outside
 ):
     """Project runs keep a temp folder, temp/projects/<scope id>, and the trash removes it;
     one the trash could not remove (a program held a file in it) stays until the sweep
     removes it, as it removes anything there that no project's row names (a link as a
     link; the id of a scope of another kind). A live project's stays, whatever it holds."""
-    live = make_project(d, home, monkeypatch)
+    live = make_project(d, home)
     (live / "cache.bin").write_bytes(b"x")
-    trashed = make_project(d, home, monkeypatch, "q")
+    trashed = make_project(d, home, "q")
     (trashed / "cache.bin").write_bytes(b"x")
     with monkeypatch.context() as m:
         m.setattr(ScopedPath, "unlink", refusing(32))  # a program held a file in it

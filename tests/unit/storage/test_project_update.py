@@ -22,7 +22,7 @@ from toft.artifacts import MODULE as ARTIFACTS
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
-from toft.storage import projects, template
+from toft.storage import template
 from toft.testing import ctrl_c_at
 
 from .conftest import err, ok
@@ -226,8 +226,8 @@ def test_a_project_without_its_package_gets_no_test_that_would_fail(d, home):
     assert "tests/test_p.py" not in text
 
 
-def test_a_missing_task_names_project_update(d, project, monkeypatch):
-    monkeypatch.setattr(projects, "spawn", Recorder())
+def test_a_missing_task_names_project_update(d, project, programs):
+    programs.runs = Recorder()
     e = err(d.dispatch("storage.lint", scope="p"), "TASK_NOT_FOUND")
     assert "toft storage project_update p" in e.hint
 
@@ -355,24 +355,20 @@ def test_doctor_lists_a_project_with_template_gaps_and_its_fix(d, project):
     assert fixed.report["project_gaps"] == [] and not fixed.warnings
 
 
-def test_storage_doctor_leaves_a_missing_code_command_to_notebook_s_note(d, project):
+def test_storage_doctor_leaves_a_missing_code_command_to_notebook_s_note(d, project, programs):
     """`notebook.doctor`'s VSCODE_NOT_INSTALLED says it once for `toft doctor`."""
-    from toft.core import jupyter
-
-    with pytest.MonkeyPatch.context() as m:
-        m.setattr(jupyter, "find_code", lambda: None)
-        result = d.dispatch("storage.doctor")
+    programs.found["code"] = None
+    result = d.dispatch("storage.doctor")
     assert "notes" not in result.report
     assert not [w for w in result.warnings if "CODE" in w.code]
 
 
 def test_toft_doctor_shows_the_gaps_and_one_vs_code_note_and_exits_5(
-    project, capsys, monkeypatch, notebook_machine
+    project, capsys, programs, notebook_machine
 ):
     from toft.cli import main
-    from toft.core import jupyter
 
-    monkeypatch.setattr(jupyter, "find_code", lambda: None)
+    programs.found["code"] = None
     notebook_machine.code.path = None
     capsys.readouterr()
     code = main(["doctor"])
