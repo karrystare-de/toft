@@ -621,9 +621,9 @@ def clock_at(at: datetime | StillClock) -> Iterator[StillClock]:
     - a file's own time: `storage.search` by age (`toft.storage.reading`), a wheel of the package
       store that no record names (`toft.storage.envgc`), and a file that an adding to the library
       left (`toft_docs.library_doctor`);
-    - the time in an id: whether a run that is not there may have been deleted (`toft.runs.reading`),
-      when a task or an initiative was made that nothing moved since (`toft_work.moved`), and the
-      day a document or a task was made (`Span.made_on`: `toft_docs.tally`, `toft_work.tally`);
+    - the time in an id: whether a run that is not there was deleted (`toft.runs.reading`), when a
+      task or an initiative was made that nothing moved since (`toft_work.moved`), and the day a
+      document or a task was made (`Span.made_on`: `toft_docs.tally`, `toft_work.tally`);
     - a lake table's own log: whether a table is newer than a pipeline's last run
       (`toft_pipeline.inputs`), and how large a lake was on a day (`toft_dataset.tally`);
     - another program: when somebody last worked in a level, which the browser says
