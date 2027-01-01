@@ -153,15 +153,17 @@ def test_one_that_was_changed_or_went_since_it_was_seen_is_left_and_told(s, thre
     assert state(s, a)[0]["status"] == "active"
 
 
-def test_one_that_was_changed_in_the_moment_it_was_seen_in_is_left_too(s, three):
-    a, b, _ = three
+@pytest.mark.parametrize("before", ["made", "changed"])
+def test_one_that_was_changed_in_the_moment_it_was_seen_in_is_left_too(s, before):
     with clock_at(datetime(2031, 5, 6, 9, tzinfo=UTC)):
-        for id_ in (a, b):
-            ok(s.dispatch("artifacts.describe", id=id_, text="seen"))
-        held = seen(s, *three)
-        ok(s.dispatch("artifacts.describe", id=b, text="another hand"))
-        done = ok(s.dispatch("artifacts.archive_many", ids=three, seen=held))
-    assert [line["why"] for line in done["artifacts"]] == [None, "changed meanwhile", None]
+        both = [reg(s, name) for name in ("a", "b")]
+        if before == "changed":
+            for id_ in both:
+                ok(s.dispatch("artifacts.describe", id=id_, text="seen"))
+        held = seen(s, *both)
+        ok(s.dispatch("artifacts.describe", id=both[1], text="another hand"))
+        done = ok(s.dispatch("artifacts.archive_many", ids=both, seen=held))
+    assert [line["why"] for line in done["artifacts"]] == [None, "changed meanwhile"]
 
 
 def test_who_saw_only_the_time_of_each_is_understood(s, three):

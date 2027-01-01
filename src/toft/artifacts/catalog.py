@@ -281,7 +281,7 @@ MIGRATIONS = (
     ) STRICT
     """,
     # 10: which change was the last of an artifact, as two may be made in one millisecond; empty
-    # for one that an older toft made
+    # for a change that an older toft made
     """
     ALTER TABLE artifacts ADD COLUMN last_change TEXT NOT NULL DEFAULT '';
     DROP INDEX artifacts_newest;
@@ -303,7 +303,7 @@ class ArtifactRow:
     `made_in` is `main` or the id of the project it was made in; `prior_stage` is the stage
     it had before it was archived, where leaving `archived` returns it. `shared_name`: other
     active ones of its type may have its name. `last_change`: the id of the change that was made
-    at `updated_at`; empty when it was not changed since it was made, or was by an older toft."""
+    at `updated_at`, its own when that was its making; empty when an older toft made that change."""
 
     id: str
     type: str
@@ -354,8 +354,8 @@ class ArtifactRow:
 
 
 COLUMNS = tuple(f.name for f in fields(ArtifactRow))
-# the columns a person sees, and a saved view shows and sorts on
 KEPT_BACK = ("name_key", "prior_stage", "shared_name", "last_change")
+# the columns a person sees, and a saved view shows and sorts on
 SHOWN = tuple(c for c in COLUMNS if c not in KEPT_BACK)
 
 
@@ -833,7 +833,9 @@ class ArtifactCatalog(IndexedCatalog):
         )
 
     def add(self, row: ArtifactRow) -> None:
-        values = row.stored()
+        """Add a new one. Its making is its first change and goes by its own id, so that it has a
+        mark that no change of the same moment has too."""
+        values = row.stored() | {"last_change": row.id}
         marks = ", ".join("?" * len(values))
         self.execute(
             f"INSERT INTO artifacts ({', '.join(values)}) VALUES ({marks})", tuple(values.values())
@@ -841,7 +843,7 @@ class ArtifactCatalog(IndexedCatalog):
 
     def change(self, artifact_id: str, **changes: Any) -> None:
         """Set `changes` (column: value) on the artifact, and when it was changed and by what: no
-        other statement does, so no caller has to remember it."""
+        caller has to remember it."""
         at, change = now(), new_id()
         if "tags" in changes:
             changes["tags"] = json.dumps(list(changes["tags"]))

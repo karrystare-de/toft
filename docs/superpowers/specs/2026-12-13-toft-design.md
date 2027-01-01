@@ -2065,7 +2065,8 @@ after it.
     superseded_by, archived_because (`chosen`, or `gone` when its module's thing went: doctor
     makes only those active again), stage (below; empty for types without one), unsorted (set
     while the item waits in the inbox), created_at, updated_at, last_change (the id of the change
-    that was last, as two can be of one millisecond; empty until the first) *(ticket 191)*;
+    that was last, its own id when that was its making, as two can be of one millisecond; empty
+    when an older toft made that change) *(ticket 191)*;
   - **Names** are kept in NFC, as scope names are, and are unique per type among active
     artifacts by their `casefold()`: `Report` and `report` are one name, and so are NFC and
     NFD `café` *(call)*. A module can let the artifacts of a type share names
@@ -2183,10 +2184,10 @@ after it.
     2026-12-25)*. `artifacts.undo` puts it back in one transaction, and is `CHANGED_SINCE` once
     a later change set the same thing: it takes back one change, never two. Which change was last is
     told by its **mark**, `updated_at` and `last_change` together: the time alone is the same for
-    two changes in one step of the clock, 16 ms on Windows. `ArtifactCatalog.change` gives each
-    change its mark and nothing else does, every undo compares marks, and a time that is shown stays
-    the true one. What an older toft kept has the time alone, which is the mark of an artifact that
-    it changed last *(call, ticket 191)*. Tasks, initiatives and
+    two changes in one step of the clock, 16 ms on Windows. `ArtifactCatalog` gives each change its
+    mark (`change`, and `add` for the making) and nothing else does, every undo compares marks, and
+    a time that is shown stays the true one. What an older toft kept has the time alone, which is
+    the mark of an artifact that it changed last *(call, ticket 191)*. Tasks, initiatives and
     entries keep theirs in their module's catalog by the same rules, with one class of the core
     (`toft.core.undo_store`), as each is written in two catalogs *(2026-12-27)*.
 - **Types registered by modules:**

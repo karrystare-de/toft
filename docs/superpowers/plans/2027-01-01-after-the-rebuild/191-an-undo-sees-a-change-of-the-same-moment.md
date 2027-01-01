@@ -29,7 +29,7 @@ about 16 ms: a change in the same step as the one that is undone would be taken 
   | A. A time that always rises: 1 ms more when the clock stands | nothing | one place | goes on | a time that is not true |
   | B. A count of changes | a column; what undo kept holds times, so both forms must be read | one place, but an undo puts the number back, and the next change gets it again | `seen` is refused | nothing |
   | C. The time, and what the change set beside it | nothing | every handler, each its own list | goes on | nothing |
-  | D. The time and the id of the change | a column; what undo kept holds as it is | one place (`ArtifactCatalog.change`) | goes on | nothing |
+  | D. The time and the id of the change | a column; what undo kept holds as it is | one place (`ArtifactCatalog`, in `add` and `change`) | goes on | nothing |
 
   **D** was taken. An id is never given twice, so an undo can put the former one back. A time is still shown as it was. What an older toft kept for an undo is the time
   alone, and an artifact that an older toft changed last has just that as its mark: its hour holds without a word of code for it.
