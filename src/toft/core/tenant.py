@@ -12,12 +12,13 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 from itertools import count
 from pathlib import Path
 from typing import Self
 
+from toft.core import ages
 from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.level_swap import is_restoring, settle
@@ -282,7 +283,7 @@ REPLACED_KEPT = timedelta(hours=1)  # how long a setting keeps what its last cha
 def _undo_time() -> tuple[str, str]:
     """A change made after the first moment, and not after the second, can be undone. One made
     after now was made before the clock was set back: over as well, or it would be kept longer."""
-    now = datetime.now(UTC)
+    now = ages.now()
     return _iso(now - REPLACED_KEPT), _iso(now)
 
 
@@ -463,7 +464,7 @@ def next_marks(records: Sequence[TenantRecord]) -> tuple[int, TenantColour]:
 
 
 def _now() -> str:
-    return _iso(datetime.now(UTC))
+    return _iso(ages.now())
 
 
 def _iso(moment: datetime) -> str:

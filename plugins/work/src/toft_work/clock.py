@@ -5,10 +5,12 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
+from toft.core import ages
+
 
 def now() -> datetime:
     """The time, in the computer's zone (a seam: a test moves it, so call it as `clock.now()`)."""
-    return datetime.now().astimezone()
+    return here(ages.now())
 
 
 def today() -> date:

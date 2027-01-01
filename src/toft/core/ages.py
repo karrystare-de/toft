@@ -1,17 +1,35 @@
-"""Ages such as `2d`, `12h`, `30m` or `90s` (gc, search, run-history filters, rule
-freshness), moments (an age back from now, or an ISO time), `stamp`, the one form a catalog
-stores a time in, and `zone_names`, what a Linux or a macOS calls its time zone."""
+"""toft's one clock (`now`), ages such as `2d`, `12h`, `30m` or `90s` (gc, search, run-history
+filters, rule freshness), moments (an age back from now, or an ISO time), `stamp`, the one form
+a catalog stores a time in, and `zone_names`, what a Linux or a macOS calls its time zone."""
 
 from __future__ import annotations
 
 import os
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from toft.core.errors import ErrorCategory, HandlerError
 
 AGE = re.compile(r"^([0-9]{1,5})([smhd])$")  # at most 5 ASCII digits: no date sum overflows
 AGE_UNITS = {"d": "days", "h": "hours", "m": "minutes", "s": "seconds"}
+
+# a list, as every thread of the process is to see the one that is in it
+_CLOCK: list[Callable[[], datetime]] = [lambda: datetime.now(UTC)]
+
+
+def now() -> datetime:
+    """The time, in UTC, by the one clock of this process: the computer's, or the one that a test
+    put in its place. `now().astimezone()` is the owner's own time, whose day is theirs."""
+    return _CLOCK[0]().astimezone(UTC)
+
+
+def use_clock(clock: Callable[[], datetime]) -> Callable[[], datetime]:
+    """Put `clock` in the computer's place for every thread of this process (tests, which do it
+    with `toft.testing.clock_at`); gives the one it replaced. A time it gives with no zone is the
+    computer's own."""
+    replaced, _CLOCK[0] = _CLOCK[0], clock
+    return replaced
 
 
 def parse_age(text: str, field: str) -> timedelta:
@@ -35,7 +53,7 @@ def parse_moment(text: str, field: str) -> datetime:
     else, a time with no UTC time too (year 1 east of UTC). The message names the field,
     never what was given."""
     if AGE.fullmatch(text or ""):
-        return datetime.now(UTC) - parse_age(text, field)
+        return now() - parse_age(text, field)
     try:
         return datetime.fromisoformat(text).astimezone(UTC)  # no zone: local time
     except (ValueError, OverflowError, OSError):  # past the calendar in UTC, or the OS's

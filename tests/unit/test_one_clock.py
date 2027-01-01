@@ -1,0 +1,99 @@
+"""One clock for all of toft in a test (`toft.testing.clock_at`): a run, a session and what each
+module keeps are of its day, whichever thread writes them."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from toft.core import ages
+from toft.core.ages import use_clock
+from toft.core.config import ModuleConfig
+from toft.core.params import Params
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request
+from toft.testing import clock_at, inline_session, ok
+
+NINE = datetime(2031, 5, 6, 9, tzinfo=UTC)
+ROWS = ("run", "its end", "task", "document", "artifact", "session")
+
+
+def test_it_stands_still_until_it_is_moved():
+    with clock_at(NINE) as clock:
+        assert ages.now() == ages.now() == clock.at == NINE
+        clock.move(days=31, minutes=1)
+        assert ages.now() == clock.at == datetime(2031, 6, 6, 9, 1, tzinfo=UTC)
+        clock.move(days=-31)
+        assert ages.now() == NINE + timedelta(minutes=1)
+        clock.at = NINE
+        assert ages.now() == NINE
+
+
+def test_the_clock_before_it_is_back_when_the_block_fails_too():
+    with clock_at(NINE):
+        with pytest.raises(RuntimeError), clock_at(NINE + timedelta(days=1)):
+            assert ages.now() > NINE
+            raise RuntimeError("the test fails")
+        assert ages.now() == NINE
+    assert abs(ages.now() - datetime.now(UTC)) < timedelta(minutes=1)
+
+
+def days_kept(title: str) -> dict[str, str]:
+    """A session in which a task is done and a document saved: the day of each row of them."""
+    with inline_session() as s:
+
+        def report(operation: str, **params: Any) -> Any:
+            return ok(s.dispatch(operation, **params)).report
+
+        task = report("work.create", title=title)["id"]
+        report("work.set_status", tasks=[task], status="done")
+        document = report("docs.new", kind="note", title=title)["id"]
+        saved = ok(s.dispatch("docs.save", doc=document, text="By region."))
+        moments = {
+            "run": report("runs.show", run_id=saved.run_id)["started_at"],
+            "its end": report("runs.show", run_id=saved.run_id)["finished_at"],
+            "task": report("work.show", task=task)["closed_at"],
+            "document": report("docs.versions", doc=document)["versions"][0]["saved_at"],
+            "artifact": report("docs.show", doc=document)["created_at"],
+            "session": report("sessions.list")["sessions"][0]["opened_at"],
+        }
+    return {what: moment[:10] for what, moment in moments.items()}
+
+
+def in_a_thread(work: Callable[[], Any]) -> Any:
+    """What `work` gives in a thread of its own, as the console runs its calls."""
+    with ThreadPoolExecutor(max_workers=1) as threads:
+        return threads.submit(work).result()
+
+
+@pytest.mark.parametrize("where", [lambda work: work(), in_a_thread], ids=["here", "in a thread"])
+def test_all_that_a_session_keeps_is_of_the_clocks_day(where):
+    with clock_at(NINE) as clock:
+        assert where(lambda: days_kept("Orders")) == dict.fromkeys(ROWS, "2031-05-06")
+        clock.move(days=31)
+        assert where(lambda: days_kept("Customers")) == dict.fromkeys(ROWS, "2031-06-06")
+
+
+class LongCall(Handler):
+    """A call that goes on past midnight, and says its day before and after."""
+
+    name, module, params_cls, safety_tier = "probe.long", "probe", Params, "S0"
+
+    def on_handle(self, request: Request[Params]) -> Outcome:
+        before = self.context.called_at
+        use_clock(lambda: NINE + timedelta(days=1))
+        days = [before, self.context.called_at, ages.now().astimezone()]
+        return Outcome(report={"days": [day.isoformat() for day in days]})
+
+
+PROBE = ModuleSpec("probe", ModuleConfig, (LongCall,))
+
+
+def test_a_call_keeps_its_own_day_when_the_clock_moves_on():
+    called = NINE.astimezone().isoformat()  # the owner's own time
+    with clock_at(NINE), inline_session(modules=(PROBE,)) as s:
+        days = ok(s.dispatch("probe.long")).report["days"]
+    assert days == [called, called, (NINE + timedelta(days=1)).astimezone().isoformat()]

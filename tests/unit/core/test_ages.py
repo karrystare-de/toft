@@ -1,8 +1,8 @@
-"""toft.core.ages: ages such as `2d` for gc, search and run-history filters."""
+"""toft.core.ages: toft's clock, and ages such as `2d` for gc, search and run-history filters."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -43,6 +43,37 @@ def test_the_refusal_never_echoes_what_was_given():
     with pytest.raises(HandlerError) as e:
         parse_age("s3cret", "since")
     assert "s3cret" not in e.value.message + e.value.hint
+
+
+# -- the one clock ----------------------------------------------------------------------------
+
+
+def test_the_time_is_the_computers_in_utc():
+    before = datetime.now(UTC)
+    assert before <= ages.now() <= datetime.now(UTC)
+    assert ages.now().tzinfo is UTC
+
+
+def test_a_clock_takes_the_place_of_another_and_gives_it_back():
+    nine, ten = (datetime(2026, 12, 23, hour, tzinfo=UTC) for hour in (9, 10))
+    computers = ages.use_clock(lambda: nine)
+    try:
+        assert ages.now() == nine and parse_moment("2d", "since") == nine - timedelta(days=2)
+        replaced = ages.use_clock(lambda: ten)
+        assert replaced() == nine and ages.now() == ten
+    finally:
+        ages.use_clock(computers)
+    assert ages.now() > ten
+
+
+@pytest.mark.parametrize("zone", [timezone(timedelta(hours=7)), None], ids=["another", "none"])
+def test_a_clock_of_another_zone_or_of_none_is_asked_in_utc_too(zone):
+    nine = datetime(2026, 12, 23, 9, tzinfo=zone)  # with no zone: this computer's time
+    computers = ages.use_clock(lambda: nine)
+    try:
+        assert ages.now() == nine.astimezone(UTC) and ages.now().tzinfo is UTC
+    finally:
+        ages.use_clock(computers)
 
 
 # -- a moment: an age back from now, or a time ------------------------------------------------
