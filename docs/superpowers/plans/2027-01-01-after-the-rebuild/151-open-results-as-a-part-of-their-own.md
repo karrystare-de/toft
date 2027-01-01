@@ -5,7 +5,7 @@ way to ask for the executor; the Dispatcher's seven public methods pass on to it
 
 **Blocked by:** 149 Calls in progress as a part of their own
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The inside" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
