@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue, Status
+from toft.core.ages import now
 from toft.core.classification import Classification, strictest, strictest_lake
 from toft.core.days import DATE_NAMES, DATES
 from toft.core.errors import ErrorCategory, HandlerError
@@ -34,11 +35,13 @@ from toft.dispatch.fetch import LAKE_WRITE, WriteMode, into_lake_table
 from toft_dataset import locking, refs
 from toft_dataset.catalog import table_id
 from toft_dataset.handlers import (
+    NOT_GRANTED,
     DatasetHandler,
     Locating,
     Planning,
     QueryRows,
     allowed_level,
+    contract_changed,
     delta_engine,
     duckdb_engine,
     validate_columns,
@@ -75,27 +78,36 @@ def _ready(p: WriteQueryParams, ask: refs.Locator) -> _Ready:
     refs.no_version(ref, "a write makes the next version itself")
     found = refs.locate(ask, ref)
     refs.require_lake(found)
-    version, version_id = _now(ask, found, p.mode)
+    version, there = _now(ask, found, p.mode)
     p, query = _with_sql(p, ask)
     rows, levels = QueryRows(p), refs.lake_levels(ask)
     reads = duckdb_engine().reads(rows.sql, levels.keys())
     level, lake = strictest_lake({alias: levels[alias] for alias in reads.lakes})
     # an append whose rows are made of nothing in the table may go after another one
     bound = p.mode != "append" or reads.newest_of(ref.name)
+    made_for = there if bound else refs.Onto("any_version")
     write = {
         "table": ref.name,
         "mode": WRITES_AS[p.mode],
         "allow_classification": p.allow_classification,
         "classification": level,
-        "level_from": None if lake is None else f"lake {lake}, which the query reads",
-        "onto": version_id if bound else delta_engine().ANY_VERSION,
+        "level_from": None
+        if lake is None
+        else f"lake {lake}, which the query {'may read' if reads.all else 'reads'}",
+        "onto": made_for.what,
+        "onto_id": made_for.version_id,
     }
-    allowed_level(WriteParams(**write), found)
+    try:
+        allowed_level(WriteParams(**write), found)
+    except HandlerError:
+        if reads.all:  # as the level of a query with a wrong name is: then that is what to mend
+            rows.columns(ask)
+        raise
     return _Ready(p, rows, query, found, version, level, lake, write)
 
 
-def _now(ask: refs.Locator, found: refs.Located, mode: str) -> tuple[int | None, str]:
-    """The version the table is at, with its id, or that there is none: TABLE_EXISTS or
+def _now(ask: refs.Locator, found: refs.Located, mode: str) -> tuple[int | None, refs.Onto]:
+    """The version the table is at, or that there is none, also as a write has it: TABLE_EXISTS or
     TABLE_NOT_FOUND when it can't be written by `mode`. In a job it is as main saw it when it
     planned the job."""
     (told,) = ask("dataset.newest", tables=[found.ref.name])["tables"]
@@ -110,11 +122,11 @@ def _now(ask: refs.Locator, found: refs.Located, mode: str) -> tuple[int | None,
             "name a table that is not there yet.",
         )
     if problem is None:
-        return told["version"], told["version_id"]
+        return told["version"], refs.Onto("version", told["version_id"])
     if problem["code"] != "TABLE_NOT_FOUND":
         raise Issue(**problem).to_error()
     if mode == "new":
-        return None, delta_engine().NO_TABLE
+        return None, refs.Onto("no_table")
     missing = refs.table_not_found(found)
     hint = f"{missing.hint} To make {name} of the query's rows: mode new."
     raise HandlerError(missing.category, missing.code, missing.message, hint)
@@ -166,12 +178,13 @@ class WriteQuery(DatasetHandler):
     params_cls = WriteQueryParams
     safety_tier = "S1"
     child_in_runtime = True  # as the fetch and the write that it is (ADR 0004)
+    # `read` is cut for a list of runs; `versions` and `version_ids` have every table
     history_keys = (
         "table", "table_id", "mode", "version", "version_before", "rows", "created", "dry_run",
-        "read", "query", "query_id", "rev", "contract_id", "broken",
+        "read", "versions.*", "version_ids.*", "query", "query_id", "rev", "contract_id", "broken",
     )  # fmt: skip
     tables = {"dates": DATES, "columns": {"name": str, "type": str}}
-    result_names = DATE_NAMES
+    result_names = (*DATE_NAMES, "report.read", "report.versions", "report.version_ids.*")
 
     @classmethod
     def plan(cls, params: WriteQueryParams, planner: Planner) -> None:
@@ -180,32 +193,54 @@ class WriteQuery(DatasetHandler):
         ask = Planning(planner)
         ready = _ready(params, ask)
         refs.visible_lakes(ask)
-        if params.dry_run:
-            _contract(ready.found, ask)
-        else:
+        _contract(ready.found, ask)
+        if not params.dry_run:
             planner.child(LAKE_WRITE, **ready.write)
 
     def on_handle(self, request: Request[WriteQueryParams]) -> Outcome:
         ready = _ready(request.params, Locating(self.context))
         days = told_days(self.context, ready.rows.dates)
-        with _in_the_query_s_words(ready.found.ref):
+        with _hints_for_a_query(ready.found.ref):
             done = (self._would if ready.params.dry_run else self._write)(request, ready)
         return dataclasses.replace(done, report={**_about(ready), **done.report, **days})
 
-    def _fitted(self, request: Request, ready: _Ready) -> Any:
-        """The query's columns as the table takes them (`Writable`), refused when it can't. No row
-        is made."""
+    def _fitted(self, request: Request, ready: _Ready) -> tuple[Any, bool]:
+        """The query's columns as the table takes them (`Writable`), refused when it can't, or when
+        a rule of its contract can't run on them; and whether it has a contract. No row is made, and
+        none is read."""
         delta, found = delta_engine(), ready.found
-        columns = ready.rows.columns(self.context)
+        columns = ready.rows.columns(Locating(self.context))
         validate_columns(found.ref, columns)
         with own_temp(self.context, request, purpose="columns") as scratch:
             fits = delta.fit_for_write(found, columns, ready.write["mode"], scratch.folder)
-        delta.require_onto(found, ready.write["onto"], fits.now)
-        return fits
+        delta.require_onto(found, WriteParams(**ready.write).made_for, fits.now)
+        contract = self._contract(request, ready)
+        if contract.rules:
+            duckdb_engine().contract(
+                found,
+                fits.fit.schema.empty_table(),
+                contract.rules,
+                contract.targets,
+                mode=ready.write["mode"],
+                spill=None,
+                now=now(),
+                sample=0,
+                no_rows=True,
+            )
+        return fits, bool(contract.rules)
+
+    def _contract(self, request: Request, ready: _Ready) -> Tested:
+        """The table's contract; in a job the one that it was planned with."""
+        try:
+            return _contract(ready.found, Locating(self.context))
+        except HandlerError as exc:
+            if request.planned is None or exc.code != NOT_GRANTED:
+                raise
+            raise contract_changed(ready.found.ref) from None
 
     def _would(self, request: Request, ready: _Ready) -> Outcome:
         """What the write would do, with no row made."""
-        fits = self._fitted(request, ready)
+        fits, ruled = self._fitted(request, ready)
         found, name = ready.found, ready.found.ref.name
         columns = [{"name": f.name, "type": str(f.type)} for f in fits.fit.schema]
         untested = Issue(
@@ -214,7 +249,6 @@ class WriteQuery(DatasetHandler):
             "The write tests it before it commits, and writes nothing when a rule of level error "
             f"fails. See its rules with: toft dataset show {name}",
         )
-        ruled = bool(_contract(found, Locating(self.context)).rules)
         return Outcome(
             report={
                 "version": fits.version,
@@ -246,7 +280,7 @@ class WriteQuery(DatasetHandler):
         return Outcome(
             status=done.status,
             report={**report, **_read_by(ready)},
-            errors=tuple(_own(ready.found.ref, e) for e in errors),
+            errors=tuple(_with_query_hint(ready.found.ref, e) for e in errors),
             warnings=(*empty, *ready.rows.warnings(), *done.warnings),
             metrics=done.metrics,
             classification=strictest(ready.level, done.classification),
@@ -254,7 +288,6 @@ class WriteQuery(DatasetHandler):
 
 
 def _contract(found: refs.Located, ask: refs.Locator) -> Tested:
-    """The table's contract, for a dry run to say that there is one."""
     return contract_of(ask, found.ref, found.lake_id, stamp=locking.stamp_of(found))
 
 
@@ -313,15 +346,18 @@ def _no_rows(ready: _Ready, report: Mapping[str, Any]) -> Issue:
 
 
 @contextlib.contextmanager
-def _in_the_query_s_words(ref: refs.TableRef) -> Iterator[None]:
+def _hints_for_a_query(ref: refs.TableRef) -> Iterator[None]:
     """What a write refuses of a table that is passed to it, said of a query's columns."""
     try:
         yield
     except HandlerError as exc:
-        raise _own(ref, Issue.from_error(exc)).to_error() from None
+        raise _with_query_hint(ref, Issue.from_error(exc)).to_error() from None
 
 
-def _own(ref: refs.TableRef, issue: Issue) -> Issue:
+_OVERWRITE = "--mode overwrite"  # dataset.write's word, in the hints of what it refuses
+
+
+def _with_query_hint(ref: refs.TableRef, issue: Issue) -> Issue:
     """`issue` with what can be done about it in a query."""
     match issue.code:
         case "TYPE_NOT_IN_DELTA":
@@ -337,8 +373,14 @@ def _own(ref: refs.TableRef, issue: Issue) -> Issue:
                 f"dataset show {ref.name}). Or take mode replace, which gives the table the "
                 "query's columns too; its older versions stay readable."
             )
+        case "VALUE_DOES_NOT_FIT" if _OVERWRITE in (issue.hint or ""):
+            hint = (
+                "Leave such rows out in the query, or CAST the column to a type that holds them, "
+                "DECIMAL(38, 0) or VARCHAR say. A table that is there takes another type with mode "
+                "replace alone; its older versions stay readable."
+            )
         case _:
-            return issue
+            hint = (issue.hint or "").replace(_OVERWRITE, "mode replace") or None
     return dataclasses.replace(issue, hint=hint)
 
 

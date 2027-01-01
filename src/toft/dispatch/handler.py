@@ -482,7 +482,8 @@ class Handler(ABC):
     # False: run history never records it (the session's own bookkeeping, reads of history)
     recorded: ClassVar[bool] = True
     # the report keys run history keeps of each call, when their values are short text,
-    # numbers or yes/no; nothing else of the report is ever stored
+    # numbers or yes/no; `KEY.*`: a mapping of names to such values, kept whole however many they
+    # are (the version of each table that was read). Nothing else of the report is ever stored
     history_keys: ClassVar[tuple[str, ...]] = ()
     # the places in the result that hold a name and never a text of a source, a driver or a value
     # the call was given: a table's, a step's id. Each is the keys down to it, `*` for each item:

@@ -16,6 +16,7 @@ from toft.core.rules import BOUND_KEYS
 from toft.dispatch.downloads import DownloadInto
 from toft.dispatch.fetch import LAKE_TABLE, WriteMode
 from toft.dispatch.files import CsvOptions, ParquetOptions
+from toft_dataset.refs import Onto, OntoWhat
 
 _TABLE = "A lake table: alias.table (e.g. sales.orders)"
 BINDS_HELP = (
@@ -145,14 +146,19 @@ class RowsParams(Params):
                 "binds={'region': 'EU'}.",
                 param="binds",
             )
-        if self.sql is not None and not self.sql.strip():
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_PARAMS",
-                "`sql` is empty",
-                "Pass one SELECT, e.g. sql='SELECT * FROM sales.orders', or read a table with "
-                "table=.",
-            )
+        _refuse_empty(self.sql, ", or read a table with table=")
+
+
+def _refuse_empty(sql: str | None, instead: str = "") -> None:
+    """INVALID_PARAMS for an `sql` that is given and has nothing in it."""
+    if sql is not None and not sql.strip():
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            "`sql` is empty",
+            f"Pass one SELECT, e.g. sql='SELECT * FROM sales.orders'{instead}.",
+            param="sql",
+        )
 
 
 def table_or_sql(params: RowsParams) -> HandlerError:
@@ -256,13 +262,17 @@ class WriteParams(Params):
             "internal": True,
         },
     )
-    onto: str | None = field(
+    onto: OntoWhat | None = field(
         default=None,
         metadata={
-            "help": "What the rows are made for: a version of the table, by its version_id, none "
-            "(no table yet) or any (a table that is there). Anything else is refused.",
+            "help": "What the rows are made for: one version of the table (onto_id), no_table yet, "
+            "or any_version of one that is there. Anything else is refused, in a dry run too.",
             "internal": True,  # set by the calling operation (write_query)
         },
+    )
+    onto_id: str | None = field(
+        default=None,
+        metadata={"help": "The version_id of that one version.", "internal": True},
     )
     parquet: str | None = field(
         default=None,
@@ -272,6 +282,10 @@ class WriteParams(Params):
             "internal": True,  # set by the calling operation (a pipeline's write step)
         },
     )
+
+    @property
+    def made_for(self) -> Onto | None:
+        return None if self.onto is None else Onto(self.onto, self.onto_id)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -342,14 +356,7 @@ class WriteQueryParams(Params):
         refuse_today(self.today)
         if (self.sql is None) == (self.saved_query is None):
             raise _one_query_only(both=self.sql is not None)
-        if self.sql is not None and not self.sql.strip():
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_PARAMS",
-                "`sql` is empty",
-                "Pass one SELECT, e.g. sql='SELECT * FROM sales.orders'.",
-                param="sql",
-            )
+        _refuse_empty(self.sql)
         if self.rev is not None and self.saved_query is None:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,

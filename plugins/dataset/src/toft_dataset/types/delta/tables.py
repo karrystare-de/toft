@@ -32,7 +32,7 @@ from toft.core.interrupts import is_done, start_thread, too_late
 from toft.core.packages import needs
 from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft.core.sql import ident
-from toft_dataset.refs import DELTA_LOG, Located, TableRef, is_there, table_not_found
+from toft_dataset.refs import DELTA_LOG, Located, Onto, TableRef, is_there, table_not_found
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME
 from toft_dataset.types.delta import commits, damage
 from toft_dataset.types.delta.columns import (
@@ -61,9 +61,9 @@ FEW_ROWS = 5000  # but each has this many rows, however wide: a file takes 32,76
 PART_BYTES = 32 * 2**20  # of a table's row groups, that one scan reads; two go on at once
 QUEUED = 3  # batches of a write that may be held at once before its next rows are read
 DRAIN_S = 10.0  # the longest wait for one of them to be let go
-SCANNED = 8 * 2**20  # about the most of a batch that a query's scan reads: it has 16 at once
-SCAN_ROWS = 2**17  # and the most rows of one: Arrow's own default
-TEXT_BYTES = 32  # of a text, a list or bytes, where only its type is known
+SCANNED = 8 * 2**20  # about the most of a batch of a scan that few rows are ahead of
+SCAN_ROWS = 2**17  # the rows of one, as Arrow has them
+TEXT_BYTES = 32  # of a text or of bytes, where only the type is known
 TURN = 128  # batches a task of deltalake's takes before it lets another have its thread (tokio)
 READ_ROWS = 10_000  # of a Parquet file at a time, and fewer when they are wide
 EXACT_DIGITS = 15  # of a decimal, that a 64-bit float gives back as they were
@@ -74,8 +74,6 @@ _COUNT = re.compile(r"[0-9]{1,18}")  # of rows, that a commit tells: a whole 64-
 RULE_BROKEN = "failed validation check"  # in deltalake's text for a CHECK some row breaks
 # in its text for a file or a folder that could not be made, whatever the error's type
 NO_FILE_MADE = ("LocalFileSystem error", "Could not create local directory")
-# in place of a version's id, what rows are made for (`require_onto`): no table, or any version
-NO_TABLE, ANY_VERSION = "none", "any"
 # for the error of a write that was beaten to its commit (only an append's files are known)
 FILES_LEFT = (
     " What it had written stays in the table's folder, in files no version names, as they can't "
@@ -504,7 +502,7 @@ def _with_whole_paths(given: pads.FileSystemDataset, root: str) -> pads.FileSyst
     return pads.FileSystemDataset(files, given.schema, given.format, disk)
 
 
-def to_filter(read: Whole) -> pads.Dataset:
+def to_filter(read: Whole, few_ahead: Callable[[], bool] = lambda: False) -> pads.Dataset:
     """The table's files as an Arrow dataset, for a query that filters them.
 
     deltalake tells Arrow each file's smallest and largest values from the Delta log, so that a
@@ -514,11 +512,14 @@ def to_filter(read: Whole) -> pads.Dataset:
     the log lacks some (`_ends_unsaid`): Arrow uses what each file itself says, which it reads
     right.
 
-    A scan of it reads ahead by the weight of its columns (`_by_weight`)."""
+    `few_ahead` is asked as a scan begins: when it says yes, one of wide columns has few rows read
+    before anyone takes them (`_ahead_by_weight`)."""
     import pyarrow.dataset as pads
 
     def scanned(files: Iterable[Any]) -> pads.Dataset:
-        return _by_weight()(list(files), given.schema, given.format, given.filesystem)
+        rows = _ahead_by_weight()(list(files), given.schema, given.format, given.filesystem)
+        rows.few_ahead = few_ahead
+        return rows
 
     given, told = _files_of(read)
     exact = all(_exact_in_json(field.type) for field in given.schema)
@@ -538,16 +539,20 @@ def to_filter(read: Whole) -> pads.Dataset:
 
 
 @functools.cache
-def _by_weight() -> type[pads.FileSystemDataset]:
-    """The class of a dataset that DuckDB asks for a scan of a query's columns: of wide rows a batch
-    has fewer, and one file is read at a time. Arrow's own scan holds 16 batches of `SCAN_ROWS` of
-    each of four files, whatever they weigh, before anyone takes a row: of 60 columns 2 GiB, which
-    DuckDB does not count as its own. It is the slower one of such rows too; of a few columns it is
-    the faster."""
+def _ahead_by_weight() -> type[pads.FileSystemDataset]:
+    """The class of a dataset that DuckDB asks for a scan of a query's columns. Arrow's scan reads
+    16 batches of `SCAN_ROWS` of each of four files ahead, whatever they weigh, which DuckDB does
+    not count as its own: of 60 columns 2 GiB, when who takes them is the slower. With `few_ahead` a
+    batch of wide rows has fewer, and one file is read at a time. Where the rows are taken as fast
+    as they come, as by a sum, that only takes longer."""
     import pyarrow.dataset as pads
 
-    class ByWeight(pads.FileSystemDataset):
+    class AheadByWeight(pads.FileSystemDataset):
+        few_ahead: Callable[[], bool]
+
         def scanner(self, columns: Any = None, filter: Any = None, **how: Any) -> pads.Scanner:
+            if not self.few_ahead():
+                return super().scanner(columns=columns, filter=filter, **how)
             asked = self.schema.names if columns is None else list(columns)
             kept = [self.schema.field(name) for name in asked if name in self.schema.names]
             rows = int(SCANNED / max(1.0, sum(_weight(field.type) for field in kept)))
@@ -555,7 +560,7 @@ def _by_weight() -> type[pads.FileSystemDataset]:
                 how = {"batch_size": max(rows, FEW_ROWS), "fragment_readahead": 1, **how}
             return super().scanner(columns=columns, filter=filter, **how)
 
-    return ByWeight
+    return AheadByWeight
 
 
 def _weight(type_: pa.DataType) -> float:
@@ -893,11 +898,13 @@ def dry_run(
     mode: WriteMode,
     batch_rows: int,
     scratch: ScopedPath,
+    onto: Onto | None = None,
 ) -> Written:
     """What a write would make (version, rows, batches), writing nothing to the table. The
     schema is tried as a write tries it (`fit_for_write`), and every batch is cast as a
     write casts it, so a dry run fails exactly when the write would."""
     fits = fit_for_write(found, data.schema, mode, scratch)
+    require_onto(found, onto, fits.now)
     return Written(fits.version, *count(data, batch_rows, fits.fit), had=rows_had(found, mode))
 
 
@@ -1018,7 +1025,7 @@ def write(
     run_id: str,
     batch_rows: int,
     handed_over: Callable[[], None] = _nobody,
-    onto: str | None = None,
+    onto: Onto | None = None,
 ) -> Written:
     """Append to or overwrite a table with no contract (made if missing); overwrite replaces its
     columns too. The commit carries `run_id`. Batches go to deltalake at most `batch_rows` at a
@@ -1032,7 +1039,7 @@ def write(
     for one version of the table (`require_onto`), any other version is TABLE_CHANGED."""
     table = _existing(found, _write_form(found.path))
     require_onto(found, onto, None if table is None else table.version())
-    one_version = onto not in (None, ANY_VERSION)
+    one_version = onto is not None and onto.what != "any_version"
     how = {"mode": mode, "run_id": run_id, "batch_rows": batch_rows, "handed_over": handed_over}
     try:
         return _write(found, table, data, **how, alone=one_version)
@@ -1049,22 +1056,22 @@ def write(
     return replace(done, truncated={**first.truncated, **done.truncated})
 
 
-def require_onto(found: Located, onto: str | None, version: int | None) -> None:
+def require_onto(found: Located, onto: Onto | None, version: int | None) -> None:
     """Refuse to write rows to the table at `version` (None: it has none) when they are made for
-    another: `onto` is a version's id (`told`), which no other has, as a table made anew counts from
-    0 again; `NO_TABLE`, for rows that may only make the table; `ANY_VERSION`, for a table that must
-    be there; or None, where nobody says. TABLE_CHANGED, or TABLE_GONE."""
-    if onto is None or (onto == NO_TABLE and version is None):
+    something else (None: nobody says for what): TABLE_CHANGED, or TABLE_GONE."""
+    if onto is None or (onto.what == "no_table" and version is None):
         return
     if version is None:
         raise table_gone(found)
-    if onto == ANY_VERSION:
+    if onto.what == "any_version":
         return
+    if onto.what == "no_table":
+        raise table_changed(found, files_left=False)
     try:
         entry = commits.info(found.path, version)
     except (OSError, ValueError) as exc:
         raise damage.why_unopened(found, exc) from None
-    if entry is None or entry[1] != onto:  # also when it is for no table
+    if entry is None or entry[1] != onto.version_id:
         raise table_changed(found, files_left=False)
 
 

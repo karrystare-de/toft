@@ -289,7 +289,7 @@ class Write(DatasetHandler):
         except HandlerError as exc:
             if not planned or exc.code != NOT_GRANTED:
                 raise
-            raise (delta_engine().table_gone(found) if gone else _contract_changed(ref)) from None
+            raise (delta_engine().table_gone(found) if gone else contract_changed(ref)) from None
         if gone and contract.rules and not request.params.dry_run:
             raise delta_engine().table_gone(found)
         return _Writing(request, found, data, contract, artifact, override)
@@ -306,6 +306,7 @@ class Write(DatasetHandler):
                     mode=p.mode,
                     batch_rows=batch_rows,
                     scratch=scratch.folder,
+                    onto=p.made_for,
                 )
             outcome = self._written(write, done)
             return dataclasses.replace(outcome, warnings=(*outcome.warnings, *scratch.left))
@@ -316,7 +317,7 @@ class Write(DatasetHandler):
             run_id=write.request.run_id,
             batch_rows=batch_rows,
             handed_over=write.handed_over,
-            onto=p.onto,
+            onto=p.made_for,
         )
         return self._written(write, done)
 
@@ -350,7 +351,7 @@ class Write(DatasetHandler):
         p, found, delta = write.params, write.found, delta_engine()
         batch_rows = self.context.config.write_batch_rows
         first = delta.fit_for_write(found, write.data.schema, p.mode, scratch, p.keys)
-        delta.require_onto(found, p.onto, first.now)
+        delta.require_onto(found, p.made_for, first.now)
         with contextlib.ExitStack() as held:
             rows = held.enter_context(delta.staged(write.data, scratch, batch_rows, first.fit))
             nulls = _nulls_in_keys(found.ref, rows.source, first.keys, scratch)
@@ -361,7 +362,7 @@ class Write(DatasetHandler):
                 fits, verdicts = first, []
                 if not delta.unchanged(found, first):
                     fits = delta.fit_for_write(found, rows.schema, p.mode, scratch, p.keys)
-                    delta.require_onto(found, p.onto, fits.now)
+                    delta.require_onto(found, p.made_for, fits.now)
                 if write.contract.rules:
                     version, verdicts = self._tested(write, rows, fits, scratch)
                     if core_rules.failed_rules(verdicts):
@@ -570,7 +571,7 @@ def _telling_the_way_out(caller: str | None) -> Iterator[None]:
         raise
 
 
-def _contract_changed(ref: refs.TableRef) -> HandlerError:
+def contract_changed(ref: refs.TableRef) -> HandlerError:
     """CONTRACT_CHANGED: the contract is not the one the job was planned with, or the table
     was dropped or restored since: its rules are main's to say, so the job can't go on."""
     return HandlerError(
@@ -1012,9 +1013,9 @@ class QueryRows:
             )
             yield from self._query.batches()
 
-    def columns(self, context: HandlerContext) -> pa.Schema:
+    def columns(self, ask: refs.Locator) -> pa.Schema:
         """The columns of its rows, of which it makes none."""
-        lakes = refs.visible_lakes(Locating(context))
+        lakes = refs.visible_lakes(ask)
         self._query = duckdb_engine().Query(self.sql, lakes, binds=self.binds, spill=None, size=1)
         return self._query.columns()
 

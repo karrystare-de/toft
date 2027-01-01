@@ -111,11 +111,21 @@ def test_a_job_s_plan_has_the_one_write_that_it_makes(j):
         "table": "sales.orders",
         "mode": "overwrite",
         "classification": "internal",
-        "onto": shown(j)["version_id"],
+        "onto": "version",
+        "onto_id": shown(j)["version_id"],
     } == dict(wrote.params)
     plan = plan_of(j, "stepper.step", given=given("sales.orders", "replace", dry_run=True))
     assert [child.operation for child in plan.children] == ["dataset.write_query"]
     assert plan.deferred == ()
+
+
+def test_the_run_of_a_job_keeps_what_was_read(j):
+    done = ok(step(j))
+    runs = ok(j.dispatch("runs.show", run_id=done.run_id)).report["children"]
+    (wrote,) = [run["run_id"] for run in runs if run["operation"] == "dataset.write_query"]
+    report = ok(j.dispatch("runs.show", run_id=wrote)).report["result"]["report"]
+    assert report["versions"] == {"sales.orders": 0}
+    assert report["version_ids"] == {"sales.orders": shown(j, "sales.orders@0")["version_id"]}
 
 
 def test_a_job_s_dry_run_changes_nothing(j):
@@ -137,6 +147,7 @@ def test_what_main_can_refuse_starts_no_job(j, monkeypatch):
         "TABLE_NOT_FOUND": {"table": "sales.ordres"},
         "READ_ONLY_SQL": {"sql": "DROP TABLE sales.orders"},
         "CLASSIFICATION_BLOCKED": {"sql": "SELECT * FROM secret.own"},
+        "NO_SUCH_TABLE": {"sql": "SELECT * FROM secrets.own"},
     }.items():
         assert error(step(j, **call)).code == code
 
@@ -153,6 +164,14 @@ def test_a_table_changed_after_the_plan_is_not_replaced(j, monkeypatch, ruled):
         assert (e.code, e.category) == ("TABLE_CHANGED", ErrorCategory.CONFLICT)
         act[:] = [lambda: ok(write(j, "sales.orders", with_ids(98)))]
     assert ids(j) == [1, 2, 98, 99]
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_a_contract_set_after_the_plan_is_told(j, monkeypatch, dry_run):
+    act = [lambda: ok(contract(j, "sales.orders", rules=UNIQUE))]
+    monkeypatch.setitem(globals(), "BEFORE", act)
+    assert error(step(j, mode="replace", dry_run=dry_run)).code == "CONTRACT_CHANGED"
+    assert shown(j)["version"] == 0
 
 
 def test_a_table_made_after_the_plan_is_not_added_to(j, monkeypatch):

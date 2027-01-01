@@ -13,7 +13,7 @@ import re
 import stat
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, NamedTuple, Protocol
+from typing import Any, Literal, NamedTuple, Protocol
 
 from toft.contracts import Issue
 from toft.core.classification import Classification, lakes_seen, strictest
@@ -441,6 +441,18 @@ def find_table(ask: Locator, ref: TableRef) -> Located:
     found = locate(ask, ref)
     require_table(found)
     return found
+
+
+OntoWhat = Literal["version", "no_table", "any_version"]
+
+
+class Onto(NamedTuple):
+    """What the rows of a write are made for: one `version` of the table, by the id that no other
+    version has (a table that is made anew counts from 0 again); `no_table`, when they may only make
+    it; or `any_version` of a table that is there."""
+
+    what: OntoWhat
+    version_id: str | None = None
 
 
 def touched(artifact: str | None) -> tuple[str, ...]:

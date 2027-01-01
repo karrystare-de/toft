@@ -128,9 +128,10 @@ def test_params_are_typed_and_the_write_needs_its_value():
         "classification",
         "level_from",
         "onto",
+        "onto_id",
         "parquet",
     ]
-    for internal in dataclasses.fields(write_params)[-4:]:  # callers only
+    for internal in dataclasses.fields(write_params)[-5:]:  # callers only
         assert internal.metadata["internal"] is True, internal.name
     (info,) = [o for o in d.operations() if o.name == "dataset.write"]
     assert "s.dataset.write(" in info.value_required

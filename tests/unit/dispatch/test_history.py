@@ -423,3 +423,31 @@ def test_a_name_that_a_result_says_stays_though_a_secret_is_in_it(store):
     held.take(sent(result=child), **TAKEN | {"scrub": call.scrubber.scrub})
     for _, (told, *_), _ in (store.given[0], store.given[-1]):
         assert dict(told.report) == {"said": "<redacted> went up", "table": "sales.orders"}
+
+
+@pytest.mark.parametrize(
+    ("read", "kept"),
+    [
+        ({f"sales.t{n}": n for n in range(500)}, {f"sales.t{n}": n for n in range(500)}),
+        ({"sales.a": "of sales", "b": None}, {"sales.a": "of <redacted>", "b": None}),
+        ({}, {}),
+        ({"a": 1, "b": {"rows": 1}}, None),  # no value but a short one
+        ({"a": 1, "b": [1]}, None),
+        ({"a": "x" * 201}, None),
+        ({"x" * 201: 1}, None),
+        (["a", "b"], None),
+    ],
+)
+def test_a_mapping_of_names_is_kept_whole_where_the_handler_says_so(store, read, kept):
+    call = Capture(0)
+    call.add_secrets(["sales"])
+    told = result(report={"read": read, "said": {"a": 1}})
+    for names in (("report.read",), ()):  # its keys are names, or may hold a secret
+        how = {"scrub": call.scrubber.scrub, "names": names}
+        history(store).end(told, ("read.*", "said"), **how)
+        (held, *_) = store.given[-1][1]
+        assert "said" not in held.report
+        if names or kept is None or not read or "sales" not in str(read):
+            assert held.report.get("read") == kept
+        else:
+            assert "sales" not in str(held.report["read"])

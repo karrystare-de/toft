@@ -24,11 +24,12 @@
 ## Comments
 
 - 2027-01-02, the memory of 5 million rows, at its highest, in a process of its own (Windows, 16 cores): a narrow table
-  (4 columns) 0.35 GB when the query makes the rows itself, 0.64 GB from another table; a wide one (60 columns) 0.85 GB and
-  2.2 GB. Lake queries in main have no limit of their own yet (ticket 173). With that one's 2 GiB and 4 threads set by
-  hand, the process that copied the wide table held 1.8 GB.
-- 2027-01-02, for ticket 173: DuckDB does not count what Arrow reads ahead for it. A scan of wide columns reads less ahead
-  now (`tables.to_filter`), but may still hold some 1 GiB besides the limit.
+  (4 columns) 0.4 GB when the query makes the rows itself, 0.6 GB copied from another table, 0.7 GB replaced with its own
+  rows; a wide one (60 columns) 0.9 GB, 2.2 GB and 2.2 GB. Lake queries in main have no limit of their own yet (ticket
+  173). With that one's 2 GiB and 4 threads set by hand, the process that copied the wide table held 1.8 GB.
+- 2027-01-02, for ticket 173: DuckDB does not count what Arrow reads ahead for it. A scan of wide columns whose rows are
+  handed on reads less ahead now (`tables.to_filter`'s `few_ahead`), but may still hold some 1 GiB besides the limit; a sum
+  or a sort of 60 columns held 1.2 GB, as before.
 - 2027-01-02, for ticket 171: the form calls `dataset.write_query(table, mode, sql | saved_query, rev, binds, today)`, first
   with `dry_run=True`: the report has `columns`, `would` (a sentence), `version_before`, `level` and `strictest_lake`.
   Without `mode` it is refused. `TABLE_CHANGED` means that the table changed since the call began: ask again. Scratch's

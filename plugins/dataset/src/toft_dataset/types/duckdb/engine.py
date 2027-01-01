@@ -13,8 +13,17 @@ view is made. The connection is closed on every path.
 from __future__ import annotations
 
 import functools
+import json
 import re
-from collections.abc import Callable, Collection, Container, Iterator, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Container,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import datetime
@@ -38,7 +47,7 @@ from toft.core.sql import (
     tables_read,
     words_of,
 )
-from toft.core.sql_text import DUCKDB, bind_names, match_binds, names_of, placed
+from toft.core.sql_text import DUCKDB, bind_names, match_binds, names_of, placed, without_end
 from toft_dataset.refs import Located, TableRef, VisibleLake, parse_table, refuse_link, scan
 from toft_dataset.rulesets import no_query, not_run, rule_cannot_run
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, Needed
@@ -125,31 +134,33 @@ def connected(
         yield con
 
 
-def _register(con: Lake, found: Located, name: str) -> tables.Whole:
+def _register(con: Lake, found: Located, name: str, *, no_rows: bool = False) -> tables.Whole:
     """The table at its version (`@N`, else the latest) as view `name`, every data file it
-    names there."""
+    names there. `no_rows`: its columns alone, and no query of it reads a file."""
     read, rows = _rows_of(con, found, f"__files_{new_id()}")
-    con.execute(f"CREATE TEMP VIEW {ident(name)} AS {rows}")
+    con.execute(f"CREATE TEMP VIEW {ident(name)} AS {rows}{' LIMIT 0' * no_rows}")
     return read
 
 
 _COLUMNS_A_LOOK = 100  # that many expressions take as long as a look into one file
 
 
-def _rows_of(con: Lake, found: Located, files: str) -> tuple[tables.Whole, str]:
+def _rows_of(
+    con: Lake, found: Located, files: str, few_ahead: Callable[[], bool] = lambda: False
+) -> tuple[tables.Whole, str]:
     """The table at its version, its data files registered as `files`, and the SELECT of its rows.
 
     DuckDB hands a filter on to Arrow, which passes over what a file says it has not. deltalake
     writes a merge's files with Arrow's view types, though the table's column is plain text, and
     Arrow (26) can't compare the two: the whole scan fails. So a column with texts or bytes in it
     that a file has so is read by an expression, which DuckDB filters itself. The others are
-    handed on as ever.
+    handed on as ever. `few_ahead` is `tables.to_filter`'s.
 
     One expression costs next to nothing, some thousands cost a `SELECT *` seconds. A look into a
     file costs what a hundred of them do, so a wide table of few files is looked into for the
     columns that need one; of any other table each column of texts is read by one."""
     read = tables.open_whole(found)
-    given = tables.to_filter(read)
+    given = tables.to_filter(read, few_ahead)
     con.register(files, given)
     texts = {field.name for field in given.schema if holds(field.type, _text)}
     if len(given.files) * _COLUMNS_A_LOOK <= len(texts):
@@ -296,7 +307,11 @@ def check(
 
 
 def _targets(
-    con: Lake, targets: Mapping[str, Located | None], optional: Container[str] = ()
+    con: Lake,
+    targets: Mapping[str, Located | None],
+    optional: Container[str] = (),
+    *,
+    no_rows: bool = False,
 ) -> tuple[dict[str, str], list[tables.Whole]]:
     """Each relationship target registered, by the rule's `to`: its view's name, `__to_N` in
     the order the rules name them; and those tables. One that is not there has none, and nor has
@@ -307,7 +322,7 @@ def _targets(
         if target is None:
             continue
         try:
-            opened.append(_register(con, target, f"__to_{n}"))
+            opened.append(_register(con, target, f"__to_{n}", no_rows=no_rows))
         except HandlerError:
             if to not in optional:
                 raise
@@ -379,16 +394,20 @@ def contract(
     *,
     mode: WriteMode,
     keys: Sequence[str] = (),
-    spill: ScopedPath,
+    spill: ScopedPath | None,
     now: datetime,
     sample: int,
+    no_rows: bool = False,
 ) -> tuple[int | None, list[core_rules.Verdict]]:
     """A table's contract over the table as a write would leave it (view `data`): for an
     append its rows and the new ones (`new`, an Arrow table or dataset), for a merge by `keys`
     what `_merged` says, else the new rows alone. The table's version now (None when there is
     none yet) and a verdict per rule. In the same sandbox as any other call's: DuckDB reads no
     file, only Arrow data. The views `data` is made of have names no rule can know: a `sql` rule
-    reads what a check of the contract reads, `data` and the targets."""
+    reads what a check of the contract reads, `data` and the targets.
+
+    `no_rows`: no row of the table or of a target is read, for whoever has only the columns of the
+    new ones: a rule that can't run on them is refused as ever, and the verdicts say nothing."""
     db = duckdb(FOR_CONTRACT)
     added, current = f"__new_{new_id()}", f"__current_{new_id()}"
     with connected(spill) as con:
@@ -397,7 +416,7 @@ def contract(
         read: tables.Whole | None = None
         there = tables.has_version(found)
         if there and mode != "overwrite":
-            read = _register(con, found, current)
+            read = _register(con, found, current, no_rows=no_rows)
             version = read.version
             rows = (
                 _merged(current, added, keys)
@@ -410,7 +429,8 @@ def contract(
             con.execute(f"CREATE VIEW {ident(DATA)} AS {rows}")
         except db.Error as exc:
             raise sql_error(exc, "") from None
-        return version, _verdicts(con, found, rules, targets, read, now=now, sample=sample)
+        how = {"now": now, "sample": sample, "no_rows": no_rows}
+        return version, _verdicts(con, found, rules, targets, read, **how)
 
 
 def _merged(current: str, added: str, keys: Sequence[str]) -> str:
@@ -452,6 +472,7 @@ def _verdicts(
     *,
     now: datetime,
     sample: int,
+    no_rows: bool = False,
 ) -> list[core_rules.Verdict]:
     """The verdicts of `found`'s own contract over view `data`, which a relationship rule that
     names the table itself reads too. One that cannot run is named by its place, and refuses
@@ -464,7 +485,7 @@ def _verdicts(
         return rule_cannot_run(exc, found.ref.name)
 
     needed = {r["to"] for r in rules if "to" in r and r["level"] == core_rules.RuleLevel.ERROR}
-    views, others = _targets(con, targets, optional=targets.keys() - needed)
+    views, others = _targets(con, targets, targets.keys() - needed, no_rows=no_rows)
     with _blaming(*others):
         return core_rules.evaluate(
             con,
@@ -526,11 +547,13 @@ def reads(sql: str, lakes: Collection[str]) -> Reads:
     looked into; a text that is not one SELECT is refused."""
     with connected(None, errors_as_data=True) as con:
         _one_select(con, sql)
-        return _reads(con, sql, lakes)
+        return _reads(con, sql, lakes, tables_read(con, sql))
 
 
-def _reads(con: Lake, sql: str, lakes: Collection[str]) -> Reads:
-    named = [(schema.casefold(), name.casefold()) for schema, name in tables_read(con, sql)]
+def _reads(
+    con: Lake, sql: str, lakes: Collection[str], read_by_name: Iterable[tuple[str, str]]
+) -> Reads:
+    named = [(schema.casefold(), name.casefold()) for schema, name in read_by_name]
     every = not reads_only_named(con, sql, lakes)
     seen = sorted(lakes) if every else sorted({schema for schema, _ in named} & set(lakes))
     return Reads(tuple(seen), frozenset(f"{schema}.{name}" for schema, name in named), every)
@@ -543,6 +566,14 @@ def _one_select(con: core_sql.Stoppable[Any], sql: str) -> None:
     except duckdb(FOR_SQL).ParserException as exc:
         raise refused.unread(exc, sql) from None
     single_select(con, sql, instead=INSTEAD)
+
+
+# the parts of DuckDB's plan that hand on each row as it comes. Any other gathers them first
+_HAND_ON = frozenset(
+    {"PROJECTION", "FILTER", "STREAMING_LIMIT", "STREAMING_WINDOW", "UNION", "UNNEST"}
+)
+_JOINS = frozenset({"HASH_JOIN", "NESTED_LOOP_JOIN", "CROSS_PRODUCT", "BLOCKWISE_NL_JOIN"})
+_SCAN = "PYTHON_ARROW_SCAN"
 
 
 class Query:
@@ -577,6 +608,7 @@ class Query:
         self.version_ids: dict[str, str | None] = {}  # None: its log does not tell it
         self.skipped: list[Issue] = []
         self._made: dict[str, tables.Whole] = {}  # what each view is registered as: its table
+        self._hands_on = False  # its rows, as they are read (`_rows_go_on`), once it runs
 
     def batches(self) -> Iterator[pa.RecordBatch]:
         """The rows in batches of up to `size`; one empty batch with the columns when there
@@ -614,20 +646,42 @@ class Query:
                 raise self._unread(exc) or self._wrong(db, con, exc, views) from None
             yield con, given
 
-    def _relation(self, db: Any) -> Any:
+    def _relation(self, db: Any, sql: str) -> Any:
         values = {"params": dict(self.binds)} if self.binds else {}
-        return db.sql(self.sql, **values)
+        return db.sql(sql, **values)
 
     def _reader(self, db: Any) -> pa.RecordBatchReader:
         """The rows as DuckDB makes them, none before it is asked for."""
-        return self._relation(db).to_arrow_reader(self.size)
+        self._hands_on = self._rows_go_on(db)
+        return self._relation(db, self.sql).to_arrow_reader(self.size)
+
+    def _rows_go_on(self, db: Any) -> bool:
+        """Whether rows go to who asks for them as they are read, by DuckDB's plan, which takes some
+        2 ms: then a scan runs ahead of who takes them, and holds all that it has read. What sums up
+        its rows or sorts them takes them as fast as they come."""
+        values = (dict(self.binds),) if self.binds else ()
+        ((_, plan),) = db.execute(f"EXPLAIN (FORMAT JSON) {self.sql}", *values).fetchall()
+        try:
+            left = json.loads(plan)
+        except RecursionError:
+            return False
+        while left:
+            part = left.pop()
+            if part["name"] == _SCAN:
+                return True
+            if part["name"] in _HAND_ON:
+                left += part["children"]
+            elif part["name"] in _JOINS:  # the rows of its second are all held
+                left += part["children"][:1]
+        return False
 
     def _columns(self, db: Any) -> pa.Schema:
-        """DuckDB makes none of the rows of a `LIMIT 0`. It names the second column of a name
-        otherwise in one, which `batches` gives as the query does."""
+        """DuckDB makes none of the rows of a `LIMIT 0`, which it puts round the text: none can
+        stand behind a `;`. It names the second column of a name otherwise in one, which `batches`
+        gives as the query does."""
         import pyarrow as pa
 
-        query = self._relation(db)
+        query = self._relation(db, without_end(self.sql, DUCKDB))
         with closing(query.limit(0).to_arrow_reader(1)) as reader:
             fields = zip(query.columns, reader.schema, strict=True)
             return pa.schema([field.with_name(name) for name, field in fields])
@@ -699,7 +753,7 @@ class Query:
         found: list[Located] = []
         older: dict[str, Located] = {}
         read_by_name = tables_read(con, self.sql)
-        read = _reads(con, self.sql, {lake.alias for lake in self.lakes})
+        read = _reads(con, self.sql, {lake.alias for lake in self.lakes}, read_by_name)
         named = set(read.tables)
 
         def needed(ref: TableRef) -> bool:
@@ -715,13 +769,13 @@ class Query:
             con.execute(f"CREATE SCHEMA {ident(alias)}")
         opened: dict[str, tables.Whole] = {}
         for n, (name, table) in enumerate(older.items(), start=len(found)):
-            whole = self._made[f"__lake_{n}"] = self._view_of_older(con, table, f"__lake_{n}", name)
+            whole = self._view_of_older(con, table, f"__lake_{n}", name)
             opened[f"{table.ref.name}@{whole.version}"] = whole
         for n, table in enumerate(found):
             if not needed(table.ref):
                 continue
             try:
-                whole = self._made[f"__lake_{n}"] = _view(con, table, f"__lake_{n}")
+                whole = self._view(con, table, f"__lake_{n}")
                 opened[table.ref.name] = whole
             except unreadable as exc:
                 self.skipped.append(_skipped(table.ref, exc))
@@ -732,6 +786,13 @@ class Query:
         self.version_ids = {name: _version_id(opened[name]) for name in self.read}
         views = {table.ref for table in found} - unread
         return sorted(views, key=lambda ref: (ref.alias, ref.table))
+
+    def _view(
+        self, con: Lake, found: Located, registered: str, name: str | None = None
+    ) -> tables.Whole:
+        read = _view(con, found, registered, name, few_ahead=lambda: self._hands_on)
+        self._made[registered] = read
+        return read
 
     def _older(
         self, lake: VisibleLake, there: Container[str], read_by_name: Sequence[tuple[str, str]]
@@ -755,7 +816,7 @@ class Query:
         query: it is no table that a query may do without."""
         try:
             refuse_link(found.path, found.ref.name)
-            return _view(con, found, registered, name.partition(".")[2])
+            return self._view(con, found, registered, name.partition(".")[2])
         except _unreadable() as exc:
             why = exc if isinstance(exc, HandlerError) else damage.why_unopened(found, exc)
             raise self._refused_version(why, name) from None
@@ -783,10 +844,16 @@ def _version_id(read: tables.Whole) -> str | None:
         return None
 
 
-def _view(con: Lake, found: Located, registered: str, name: str | None = None) -> tables.Whole:
+def _view(
+    con: Lake,
+    found: Located,
+    registered: str,
+    name: str | None = None,
+    few_ahead: Callable[[], bool] = lambda: False,
+) -> tables.Whole:
     """The table at its version as view "<alias>"."<name>" (the table's own name by default),
     over the Arrow dataset registered as `registered`."""
-    read, rows = _rows_of(con, found, registered)
+    read, rows = _rows_of(con, found, registered, few_ahead)
     view = refused.shown(TableRef(found.ref.alias, name or found.ref.table))
     con.execute(f"CREATE VIEW {view} AS {rows}")
     return read

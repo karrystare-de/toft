@@ -12,6 +12,7 @@ from typing import Any
 
 import deltalake
 import pyarrow as pa
+import pyarrow.dataset as pads
 import pytest
 
 import toft_dataset
@@ -24,6 +25,7 @@ from toft_dataset.types.duckdb import engine
 
 from .conftest import (
     MARK,
+    NOT_NULL,
     UNIQUE,
     as_json,
     contract,
@@ -226,6 +228,30 @@ def test_an_append_of_other_columns_is_refused_before_a_row_is_read(t, columns, 
         assert e.code == "SCHEMA_MISMATCH" and said in e.message
         assert "replace" in e.hint and "overwrite" not in e.hint
     assert version(t) == 0
+
+
+@pytest.mark.parametrize("end", ["; -- the end", " ;;\n/* of\n it; */ ;\n", " -- no ;"])
+def test_what_stands_after_the_end_of_the_query_is_no_part_of_it(t, end):
+    """As for a fetch. What stands before it stays: a `;` in a text, or in a comment."""
+    sql = f"SELECT id, ';' AS a /* ; */ FROM sales.orders{end}"
+    assert [c["name"] for c in dry(t, "sales.x", "new", sql).report["columns"]] == ["id", "a"]
+    ok(into(t, "sales.x", "new", sql))
+    assert ok(read(t, "sales.x")).value.to_pylist() == [{"id": 0, "a": ";"}, {"id": 1, "a": ";"}]
+
+
+def test_a_mistake_in_a_query_that_ends_so_is_told_by_its_place(t):
+    e = error(into(t, "sales.x", "new", "SELECT id,\n nope FROM sales.orders; -- the end"))
+    f = error(
+        t.dispatch("dataset.fetch_all", sql="SELECT id,\n nope FROM sales.orders; -- the end")
+    )
+    assert (e.code, e.message, e.hint) == (f.code, f.message, f.hint) and "line 2" in e.message
+
+
+def test_a_value_that_the_column_cannot_hold_is_told_with_the_modes_there_are(t):
+    sql = "SELECT * REPLACE (9223372036854775813::UBIGINT AS id) FROM sales.orders"
+    e = error(into(t, "sales.orders", "append", sql))
+    assert e.code == "VALUE_DOES_NOT_FIT" and version(t) == 0
+    assert "overwrite" not in e.hint and "mode replace" in e.hint and "CAST" in e.hint
 
 
 # -- a query that gives no rows ------------------------------------------------------------------
@@ -491,6 +517,31 @@ def test_rows_of_a_stricter_lake_are_refused_before_a_row_is_read(levels, sql):
     assert not (lake_folder(levels) / "x").exists()
 
 
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT * FROM sale.own",  # a lake that is not there
+        "SELECT * FROM secret.own, sale.own",
+        "SELECT * FROM orders",
+        "SELECT * FROM read_csv('C:/orders.csv')",
+        "SELECT * FROM read_cvs('C:/orders.csv')",
+        "SELECT * FROM query_table('sale.own')",
+    ],
+)
+def test_a_wrong_query_is_told_as_one_and_not_as_too_strict(levels, sql):
+    """Nobody is to let stricter rows in for a letter that is missing."""
+    fetched = error(levels.dispatch("dataset.fetch_all", sql=sql))
+    for dry_run in (True, False):
+        e = error(into(levels, "sales.x", "new", sql, dry_run=dry_run))
+        assert (e.code, e.message, e.hint) == (fetched.code, fetched.message, fetched.hint)
+        assert "allow-classification" not in e.hint and "allow_classification" not in e.hint
+
+
+def test_a_query_that_may_read_any_lake_says_so(levels):
+    e = error(into(levels, "sales.x", "new", "SELECT * FROM query_table('sales.orders')"))
+    assert e.code == "CLASSIFICATION_BLOCKED" and "lake secret, which the query may read" in e.hint
+
+
 def test_a_stricter_one_is_let_in_once_and_the_report_says_so(levels):
     sql = "SELECT * FROM secret.own"
     done = ok(into(levels, "sales.x", "new", sql, allow_classification="restricted"))
@@ -516,6 +567,34 @@ def test_the_run_has_the_tables_and_versions_that_it_read(t):
     (made,) = ok(t.dispatch("dataset.history", table="sales.x")).report["versions"]
     wrote = ok(t.dispatch("runs.show", run_id=made["run_id"])).report
     assert wrote["parent_run_id"] == done.run_id  # from the table's version to what it was made of
+
+
+def kept(t: Any, run_id: str) -> dict[str, Any]:
+    return dict(ok(t.dispatch("runs.show", run_id=run_id)).report["result"]["report"])
+
+
+def test_the_run_keeps_every_table_that_was_read_however_many(t):
+    """`read` is cut after 200 letters, for a list of runs."""
+    names = [f"sales.the_orders_of_a_day_in_one_of_the_shops_of_the_region_{n}" for n in range(14)]
+    for name in names:
+        ok(write(t, name, with_ids(1)))
+    done = ok(into(t, "sales.x", "new", " UNION ALL ".join(f"SELECT * FROM {n}" for n in names)))
+    told = kept(t, done.run_id)
+    assert "more" in told["read"]
+    assert told["versions"] == dict.fromkeys(sorted(names), 0) == done.report["versions"]
+    assert told["version_ids"] == {name: shown(t, name)["version_id"] for name in names}
+
+
+def test_the_run_keeps_what_a_query_could_read_that_does_not_name_it(t):
+    ok(write(t, "sales.raw", with_ids(7)))
+    done = ok(into(t, "sales.x", "new", "SELECT * FROM query_table('sales.raw')"))
+    assert kept(t, done.run_id)["versions"] == {"sales.orders": 0, "sales.raw": 0}
+
+
+def test_a_bound_value_is_no_table_s_name(t):
+    """A name that holds a value of the call is the table's all the same."""
+    done = ok(into(t, "sales.x", "new", f"{ALL} WHERE note <> $a", binds={"a": "orders"}))
+    assert kept(t, done.run_id)["versions"] == {"sales.orders": 0}
 
 
 def test_bound_values_are_in_no_result_run_or_log(t, capfd):
@@ -597,6 +676,27 @@ def test_a_dry_run_says_that_the_contract_waits_for_the_rows(t):
     assert said.code == "CONTRACT_NOT_TESTED" and "sales.orders" in said.message
 
 
+def test_a_contract_that_cannot_run_on_the_query_s_columns_refuses_it_before_a_row(t):
+    ok(write(t, "sales.raw", with_ids(0, 1)))
+    ok(contract(t, "sales.orders", rules=[NOT_NULL]))
+    other = "SELECT CAST(note AS INTEGER) AS other FROM sales.orders"  # fails by its first row
+    for dry_run in (True, False):
+        e = error(into(t, "sales.orders", "replace", other, dry_run=dry_run))
+        assert e.code == "INVALID_RULES" and "rule 1 (not_null)" in e.message
+    warns = [{**NOT_NULL, "level": "warn"}]
+    ok(contract(t, "sales.orders", rules=warns))
+    dry(t, "sales.orders", "replace", other)  # a rule of level warn stops no write
+
+
+def test_a_dry_run_reads_no_row_of_a_table_that_a_rule_names(t):
+    ok(write(t, "sales.raw", with_ids(0, 1)))
+    within = {"type": "relationship", "column": "id", "to": "sales.raw", "to_column": "id"}
+    ok(contract(t, "sales.orders", rules=[within]))
+    for path in (lake_folder(t) / "raw").glob("*.parquet"):
+        path.write_bytes(b"x" * path.stat().st_size)
+    assert dry(t, "sales.orders", "replace").warnings[0].code == "CONTRACT_NOT_TESTED"
+
+
 # -- a saved query -------------------------------------------------------------------------------
 
 
@@ -642,7 +742,7 @@ WIDE = ", ".join(f"hash(range, {n}) % 1000 AS n{n}" for n in range(60))  # 480 b
 
 def test_the_rows_go_through_in_batches_and_are_never_all_held(s, monkeypatch):
     """300 MB of them here. Of 5 million rows, 60 columns wide, a process holds at most 0.9 GB, and
-    2 GB when they come from another table: the PR of ticket 159 has the numbers."""
+    2.2 GB when they come from a lake table: the PR of ticket 159 has the numbers."""
     real, made, most = engine.Query.batches, [], []
 
     def batches(self: Any) -> Iterator[pa.RecordBatch]:
@@ -659,18 +759,71 @@ def test_the_rows_go_through_in_batches_and_are_never_all_held(s, monkeypatch):
     assert held.most < 120 * 2**20
 
 
-def test_a_query_reads_few_rows_ahead_when_they_are_wide(s, monkeypatch):
-    """Arrow's own way holds 2 GiB of a table of many columns before anyone takes a row. It is kept
-    for a query of a few columns, where it is the faster one."""
-    ok(into(s, "sales.wide", "new", f"SELECT {WIDE} FROM range(100000)"))
-    real, seen = tables.to_filter, []
-    monkeypatch.setattr(tables, "to_filter", lambda read: seen.append(real(read)) or seen[-1])
-    ok(into(s, "sales.copy", "new", "SELECT * FROM sales.wide"))
-    assert ok(read(s, "sales.copy")).value.num_rows == 100_000
-    *_, rows = seen  # what DuckDB asks for a scan
+@pytest.fixture
+def scans(monkeypatch) -> list[int]:
+    """The rows of the biggest batch of each scan that DuckDB makes of a table, as they are made."""
+    seen: list[int] = []
+    real = pads.FileSystemDataset.scanner
 
-    def most(columns: list[str]) -> int:
-        return max(batch.num_rows for batch in rows.scanner(columns=columns).to_reader())
+    class Seen(pads.FileSystemDataset):
+        def scanner(self, **how: Any) -> Any:
+            seen.append(max(batch.num_rows for batch in real(self, **how).to_reader()))
+            return real(self, **how)
 
-    assert most(rows.schema.names) == tables.SCANNED // 480
-    assert most(["n0", "n1"]) == 100_000
+    tables._ahead_by_weight.cache_clear()
+    monkeypatch.setattr(pads, "FileSystemDataset", Seen)
+    yield seen
+    tables._ahead_by_weight.cache_clear()
+
+
+ROWS = 100_000
+
+
+@pytest.fixture
+def wide(s):
+    ok(into(s, "sales.wide", "new", f"SELECT {WIDE}, 'a' AS word FROM range({ROWS})"))
+    return s
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT * FROM sales.wide",
+        "SELECT * REPLACE (n0 + 1 AS n0) FROM sales.wide WHERE n1 >= 0 LIMIT 10; -- the first",
+        "SELECT * FROM sales.wide WHERE n0 <> $no UNION ALL BY NAME SELECT 1 AS n0",
+        "SELECT w.* FROM sales.wide w JOIN (SELECT 1 AS n0) USING (n0)",
+    ],
+)
+def test_few_wide_rows_are_read_ahead_of_who_takes_them(wide, scans, sql):
+    """Arrow's own way holds 2 GiB of a table of many columns before anyone has taken a row."""
+    binds = {"no": -1} if "$no" in sql else {}
+    ok(wide.dispatch("dataset.fetch_all", sql=sql, binds=binds))
+    assert scans == [tables.SCANNED // (60 * 8 + tables.TEXT_BYTES)]
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT n0, word FROM sales.wide",  # few columns
+        f"SELECT {', '.join(f'sum(n{n})' for n in range(60))} FROM sales.wide",
+        "SELECT * FROM sales.wide ORDER BY n0 LIMIT 10",
+        "SELECT DISTINCT * FROM sales.wide",
+        "SELECT * FROM (SELECT 1 AS n0) JOIN (SELECT DISTINCT * FROM sales.wide) USING (n0)",
+    ],
+)
+def test_rows_that_are_taken_as_fast_as_they_come_are_read_as_arrow_does(wide, scans, sql):
+    """A sum and a sort hold none back, and would only take longer."""
+    ok(wide.dispatch("dataset.fetch_all", sql=sql))
+    assert scans == [ROWS]
+
+
+def test_a_value_weighs_what_its_type_says():
+    text = tables.TEXT_BYTES
+    types = {
+        pa.int64(): 8, pa.int8(): 1, pa.bool_(): 1 / 8, pa.date32(): 4, pa.decimal128(38, 2): 16,
+        pa.string(): text, pa.large_string(): text, pa.string_view(): text, pa.binary(): text,
+        pa.binary(16): 16, pa.list_(pa.int64()): 8, pa.list_(pa.string()): text,
+        pa.struct([("a", pa.int32()), ("b", pa.string())]): 4 + text,
+        pa.map_(pa.string(), pa.int64()): text + 8, pa.struct([]): text,
+    }  # fmt: skip
+    assert {type_: tables._weight(type_) for type_ in types} == types
