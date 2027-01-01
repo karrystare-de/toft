@@ -285,7 +285,8 @@ def test_a_level_without_its_catalogs_folder_is_missing_too(tmp_path, cli):
 def test_a_new_tenant_has_no_catalog_and_is_not_missing(cli):
     make_tenants("acme")
     assert there() == ["catalogs", "files", "temp"]
-    assert ok(Session("acme", record=False).dispatch("work.list")).report["total"] == 0
+    with Session("acme", record=False) as s:
+        assert ok(s.dispatch("work.list")).report["total"] == 0
     code, out, _ = cli("tenant", "list", "--json")
     assert code == 0 and json.loads(out)["warnings"] == []
 
@@ -323,4 +324,5 @@ def test_a_restore_that_was_killed_as_it_moved_the_level_is_finished_and_not_mis
         (aside / folder).mkdir()
     context = TenantContext.at(toft_home(), "acme")
     assert not context.missing  # it is on its way
-    assert ok(Session("acme", record=False).dispatch("work.list")).report["total"] == 1
+    with Session("acme", record=False) as s:
+        assert ok(s.dispatch("work.list")).report["total"] == 1
