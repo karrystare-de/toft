@@ -103,8 +103,8 @@ def test_a_scan_that_fails_blames_no_table_that_can_be_read(merged, monkeypatch)
     """Whoever puts an older copy over a whole table loses what came since."""
     given = tables.to_filter
 
-    def of_another_type(read: Any) -> pads.Dataset:
-        files = given(read)
+    def of_another_type(*read: Any) -> pads.Dataset:
+        files = given(*read)
         place = files.schema.get_field_index("status")
         schema = files.schema.set(place, pa.field("status", pa.int64()))
         return pads.FileSystemDataset(
