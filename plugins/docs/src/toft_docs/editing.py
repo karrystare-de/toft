@@ -89,13 +89,16 @@ class Editing:
 
     def keep_draft(self) -> None:
         """Keep what was saved since the last time. What can't be kept now (a file half
-        written, a document someone else writes) is tried again, and told at the end. The file
-        is read only after a save: on Windows an editor can't replace one that is being read."""
+        written, a document someone else writes) is tried again, and told at the end: so is an
+        empty file, as an editor empties it to write it. The file is read only after a save: on
+        Windows an editor can't replace one that is being read."""
         stamp = self.stamp()
         if stamp is not None and stamp == self.seen:
             return
         try:
             text = self.read()
+            if not text and self.last:
+                return
             if text != self.last:
                 with self.documents.to_write() as catalog:
                     draft(catalog, self.id_, self.next(text))
@@ -128,6 +131,8 @@ class Editing:
             text = self.read()
             if text == self.given and not self.number:
                 return "Nothing was changed."
+            if not text and self.last:  # it ended halfway through a save, say
+                return f"Your editor left an empty file, which was not kept.{self.before()}"
             with self.documents.to_write() as catalog:
                 try:
                     row = draft(catalog, self.id_, self.next(text)).row
