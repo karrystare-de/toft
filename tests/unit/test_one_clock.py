@@ -8,9 +8,11 @@ import threading
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import pyarrow as pa
 import pytest
 
 from toft.core import ages
@@ -25,6 +27,8 @@ from toft.session import TenantCommands
 from toft.testing import TickingClock, add_profile, clock_at, inline_session, ok
 
 NINE = datetime(2031, 5, 6, 9, tzinfo=UTC)
+# the computer's own time, as none is named: another hour in UTC, and east of it the day before
+LATE, EARLY = datetime(2031, 5, 6, 23, 45, 10), datetime(2031, 5, 6, 0, 5, 10)
 ROWS = ("run", "its end", "task", "document", "artifact", "session")
 
 
@@ -155,6 +159,11 @@ def test_the_other_modules_keep_their_times_by_it_too():
         ok(s.dispatch("storage.create", scope="erp"))
         add_profile(s, "crm", "oracle", secret="not a real one")
         ok(s.dispatch("backup.create", passphrase="a passphrase"))
+        ok(s.dispatch("query.save", name="rates", sql="SELECT 1", engine="sqlite"))
+        ok(s.dispatch("runs.preset_save", name="all", operation="storage.list", params={}))
+        load = {"id": "s1", "op": "lake", "inputs": [], "args": {"table": "sales.orders"}}
+        load = {"schema_version": 1, "name": "load", "vars": {}, "steps": [load]}
+        ok(s.dispatch("pipeline.save", document=load))
         (tenant,) = (one for one in read_tenants(toft_home()) if one.name == "t")
         days = {
             "tenant": tenant.created_at,
@@ -163,8 +172,37 @@ def test_the_other_modules_keep_their_times_by_it_too():
             "lookup": ok(s.dispatch("lookups.set", name="region", data="EU")).report["updated_at"],
             "backup": ok(s.dispatch("backup.list")).report["backups"][0]["made_at"],
             "runtime": timestamp(),  # a session with a real one has to build it
+            "query": ok(s.dispatch("query.show", name="rates")).report["saved_at"],
+            "preset": ok(s.dispatch("runs.presets")).report["presets"][0]["saved_at"],
+            "pipeline": ok(s.dispatch("pipeline.load", name="load")).report["saved_at"],
         }
     assert {what: at[:10] for what, at in days.items()} == dict.fromkeys(days, "2031-05-06")
+
+
+@pytest.mark.parametrize("at", [LATE, EARLY], ids=["late", "early"])
+def test_a_name_is_filled_with_the_owner_s_own_day_and_time(at):
+    """As before the one clock, which says its time in UTC."""
+    day, when, rows = f"{at:%Y-%m-%d}", f"{at:%Y-%m-%d_%H%M%S}", pa.table({"id": [1]})
+
+    def to(name: str) -> dict[str, str]:
+        return {"to_scope": "out", "to_dir": "{date}", "to_name": name}
+
+    with clock_at(at), inline_session() as s:
+        ok(s.dispatch("storage.create", scope="lake", kind="lake"))
+        ok(s.dispatch("dataset.write", rows, table="lake.orders"))
+        ok(s.dispatch("storage.create", scope="out"))
+        ok(s.dispatch("files.write", rows, format="csv", **to("written_{date}_{time}.csv")))
+        ok(s.dispatch("dataset.download", table="lake.orders", **to("read_{date}_{time}.parquet")))
+        packed = {"scope": "out", "dir": day, "names": [f"written_{when}.csv"]}
+        ok(s.dispatch("files.pack", **packed, **to("packed_{date}_{time}.zip")))
+        zipped = {"scope": "out", "dir": day, "name": f"packed_{when}.zip"}
+        ok(s.dispatch("files.unpack", **zipped, to_scope="out", to_dir="all_{date}_{time}"))
+        out = Path(ok(s.dispatch("storage.path", scope="out")).report["path"])
+        found = {file.relative_to(out).as_posix() for file in out.rglob("*") if file.is_file()}
+    assert found == {
+        f"{day}/written_{when}.csv", f"{day}/read_{when}.parquet", f"{day}/packed_{when}.zip",
+        f"all_{when}/written_{when}.csv",
+    }  # fmt: skip
 
 
 def test_what_a_tenant_s_setting_replaced_is_kept_for_an_hour_of_it():

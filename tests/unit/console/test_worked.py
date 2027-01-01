@@ -6,12 +6,14 @@ from __future__ import annotations
 import queue
 import threading
 import time
+from datetime import UTC, datetime
 
 import pytest
 
 from toft.console.worked import Worked
 from toft.core.errors import HandlerError
 from toft.core.tenant import last_worked, toft_home, worked_in
+from toft.testing import clock_at
 
 
 class Notes:
@@ -57,6 +59,16 @@ def test_a_clock_that_was_set_back_holds_nobody_up():
     notes.now = 50
     notes.says("acme", 50)
     assert notes.noted == ["acme", "beta", "acme"]
+
+
+def test_it_goes_by_toft_s_one_clock():
+    """Both are before it, in a year that the computer's own clock has not come to."""
+    noted, nine = [], datetime(2031, 5, 6, 9, tzinfo=UTC).timestamp()
+    with clock_at(datetime(2031, 5, 6, 10, tzinfo=UTC)):
+        worked = Worked(lambda level: noted.append(level) is None)
+        worked.says({"level": "acme", "at": round(nine * 1000)})
+        worked.says({"level": "beta", "at": round(nine * 1000) - 1})
+    assert noted == ["acme"]
 
 
 def test_one_that_waits_for_the_file_gives_way_to_a_later_one():

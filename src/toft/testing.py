@@ -604,16 +604,31 @@ class TickingClock(StillClock):
 
 @contextlib.contextmanager
 def clock_at(at: datetime | StillClock) -> Iterator[StillClock]:
-    """While the block runs it is `at` for all of toft in this process (but for the places that
-    ticket 146 lists), in every thread, and it stays so until the block moves the clock it is
-    given:
+    """While the block runs it is `at` for all of toft in this process, in every thread, and it
+    stays so until the block moves the clock it is given:
 
         with clock_at(datetime(2026, 12, 23, 9, tzinfo=UTC)) as clock:
             ...
             clock.move(days=31)
 
-    `at` may be a clock of the test's own too (a `TickingClock`, or one with more to it). New ids,
-    waits, files' own times and other processes stay on the computer's clock."""
+    `at` may be a clock of the test's own too (a `TickingClock`, or one with more to it).
+
+    **What it does not reach** stays on the computer's clock: new ids, waits, files' own times, what
+    a library writes by itself (the time of a version in a lake table's log), and every other
+    process: a worker, a job, a program that toft starts. Where toft compares its own time with one
+    of these, a test that sets the clock mixes two, and has to put the other one right itself:
+
+    - a file's own time: `storage.search` by age (`toft.storage.reading`), a wheel of the package
+      store that no record names (`toft.storage.envgc`), and a file that an adding to the library
+      left (`toft_docs.library_doctor`);
+    - the time in an id: whether a run that is not there may have been deleted (`toft.runs.reading`),
+      when a task or an initiative was made that nothing moved since (`toft_work.moved`), and the
+      day a document or a task was made (`Span.made_on`: `toft_docs.tally`, `toft_work.tally`);
+    - a lake table's own log: whether a table is newer than a pipeline's last run
+      (`toft_pipeline.inputs`), and how large a lake was on a day (`toft_dataset.tally`);
+    - another program: when somebody last worked in a level, which the browser says
+      (`toft.console.worked`), and how long a server asks to wait (`retry_after` of
+      `toft.dispatch.http`)."""
     clock = at if isinstance(at, StillClock) else StillClock(at)
     replaced = use_clock(clock)
     try:
