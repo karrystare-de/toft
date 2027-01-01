@@ -816,7 +816,7 @@ describe('the contract', () => {
     expect(textOf(page.the('section', 'Trust'))).toContain('not checkedNot every rule of its contract was tested. It could not run on the table: rule 1 (unique).')
   })
   it('says as of when it is kept, when its rules look into another table or at the time', async () => {
-    const now = new Date().toISOString()
+    const now = '2026-12-22T15:00:00+00:00' // as `open` begins
     let page = await show({ ...ORDERS, at: now, contract: { ...ORDERS.contract, others: ['sales.customers'], fresh_for_s: 3600 } }, { [`${AT}/lakes/last`]: NEVER })
     expect(textOf(page.the('section', 'Trust'))).toMatch(/That is as of [^:]+:\d\d(:\d\d)?: it looks into sales\.customers, which may have changed since, and it says how old the newest rows may be\./)
     close()
