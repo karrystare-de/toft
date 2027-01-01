@@ -374,7 +374,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
         ],
     }
     # how many the steps take back, where it is not one
-    migrations = {"runs": 4, "docs": 8, "artifacts": 6, "query": 3}
+    migrations = {"runs": 4, "docs": 9, "artifacts": 6, "query": 3}
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
     for catalog in manifest["catalogs"]:

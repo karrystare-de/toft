@@ -79,8 +79,8 @@ from toft_docs.library_catalog import MIGRATION as LIBRARY_FILES
 from toft_docs.library_catalog import LibraryTable
 from toft_docs.starts_catalog import MIGRATION as STARTS
 from toft_docs.starts_catalog import StartsTable
+from toft_docs.templates_catalog import KEPT_IN_ORDER, TemplatesTable, next_of
 from toft_docs.templates_catalog import MIGRATION as TEMPLATES
-from toft_docs.templates_catalog import TemplatesTable
 
 SEARCH = "documents_words"
 MARKS = "documents_marks"
@@ -261,6 +261,8 @@ MIGRATIONS = (
     """,
     # 9: the level's own templates, and what is still right (`toft_docs.templates_catalog`)
     TEMPLATES,
+    # 10: which of the changes that are kept for Undo came after another
+    KEPT_IN_ORDER,
 )
 WORDS_IN = 2  # the migrations that read the documents made before (`DocsCatalog.migrated`)
 LIBRARY_IN = MIGRATIONS.index(LIBRARY_FILES) + 1
@@ -422,6 +424,7 @@ class DesignChange:
     was: Any
     became: Any
     made_at: str
+    came: int = 0  # the catalog's, as `KeptChange.came`
 
 
 def _design_line(*, own: int, **columns: Any) -> LineRow:
@@ -842,12 +845,8 @@ class DocsCatalog(LibraryTable, StartsTable, TemplatesTable, IndexedCatalog):
     def made_again_of_design(self, one: DesignChange) -> bool:
         """Whether a later run that is not undone made the same of that line, or of the baseline:
         see `made_again`, which says it of the other changes that are kept."""
-        sql = (
-            "SELECT 1 FROM design_changes WHERE document_id = ? AND line IS ? AND became = ? "
-            "AND run_id > ?"
-        )
-        its = (one.document_id, one.line, json.dumps(one.became), one.run_id)
-        return self.one(sql, its) is not None
+        its = {"document_id": one.document_id, "line": one.line, "became": json.dumps(one.became)}
+        return self.is_after("design_changes", one.came, its)
 
     # -- writes: each a caller's transaction, or one of its own ------------------------------
 
@@ -1126,7 +1125,7 @@ class DocsCatalog(LibraryTable, StartsTable, TemplatesTable, IndexedCatalog):
     def keep_design_change(self, one: DesignChange) -> None:
         self.execute(
             "INSERT INTO design_changes (run_id, document_id, operation, line, was, became, "
-            "made_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            f"made_at, came) VALUES (?, ?, ?, ?, ?, ?, ?, {next_of('design_changes')})",
             (one.run_id, one.document_id, one.operation, one.line, json.dumps(one.was),
              json.dumps(one.became), one.made_at),
         )  # fmt: skip

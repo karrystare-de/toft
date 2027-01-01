@@ -8,14 +8,16 @@ import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
+from time import time_ns
 from typing import Any
 
 import pytest
 
 import toft_docs
 from toft.contracts import ExecutionResult, Issue, Status
+from toft.core import ids
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.core.tenant import toft_home
@@ -41,6 +43,14 @@ class Call(Handler):
     def on_handle(self, request: Request[CallParams]) -> Outcome:
         done = self.context.dispatch(request.params.op, **request.params.args)
         return Outcome(report=done.report, warnings=done.warnings)
+
+
+def ids_of_a_process_ahead(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
+    """From now on ids are those of a process whose clock is an hour ahead; once what this gives is
+    called, those of another, with the real time. So the ids that were made first sort last."""
+    hour = timedelta(hours=1) // timedelta(milliseconds=1)
+    monkeypatch.setattr(ids, "_last", (time_ns() // 1_000_000 + hour) << 80)
+    return lambda: monkeypatch.setattr(ids, "_last", 0)
 
 
 MODULES = (toft_docs.MODULE,)

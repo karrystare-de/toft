@@ -22,6 +22,7 @@ from .conftest import (
     MONDAY,
     TEXT,
     catalog_file,
+    ids_of_a_process_ahead,
     new,
     ok,
     refused,
@@ -450,6 +451,31 @@ def test_what_was_done_again_in_the_same_moment_is_a_change_since(s, id_, what):
         for one in (*reversed(since), first):  # the last first, each can go
             undo(s, one["undo"])
         assert design(s, id_) == was
+
+
+@pytest.mark.parametrize("what", ["a tick", "the baseline"])
+def test_the_last_one_is_undone_though_the_clock_was_put_back(s, id_, what, monkeypatch):
+    """The ids of its run and its time are lower then than those of the changes before it."""
+    do, drop = {
+        "a tick": (lambda: tick(s, id_, 1), lambda: tick(s, id_, 1, off=True)),
+        "the baseline": (lambda: baseline(s, id_), lambda: baseline(s, id_, clear=True)),
+    }[what]
+    with clock_at(clock.now()) as now:
+        another = ids_of_a_process_ahead(monkeypatch)
+        do()
+        first = drop()
+        is_off = design(s, id_)
+        again = do()
+        is_on = design(s, id_)
+        another()
+        now.move(minutes=-10)
+        last = drop()
+        refused(s.dispatch("docs.undo", run_id=first["undo"]), "CHANGED_SINCE")
+        assert design(s, id_) == is_off
+        undo(s, last["undo"])
+        assert design(s, id_) == is_on
+        undo(s, again["undo"])
+        undo(s, first["undo"])
 
 
 def test_a_change_of_another_line_since_does_not_stop_an_undo(s, id_):

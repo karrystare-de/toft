@@ -10,7 +10,9 @@ else the owner says beside a text:
   (`toft_docs.reviewing`).
 - `question_ticks`: which open question a run ticked in a document's text, or unticked again, and at
   which of its edits: for Undo, and for a text that was typed before it (`toft_docs.meanwhile`).
-- `kept_changes`: what Undo takes back of these, for an hour, each as `was` and `became`."""
+- `kept_changes`: what Undo takes back of these, for an hour, each as `was` and `became`. `came`
+  says which of two came last, here and in `design_changes`: the ids of their runs and their times
+  are the clock's, which may be put back, and two processes may have it at one millisecond."""
 
 from __future__ import annotations
 
@@ -64,6 +66,17 @@ MIGRATION = """
     ALTER TABLE designs ADD COLUMN template_version INTEGER CHECK (template_version > 0);
     """
 
+# 0 in a row that an older toft kept: which of those came last, nothing says
+KEPT_IN_ORDER = """
+    ALTER TABLE design_changes ADD COLUMN came INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE kept_changes ADD COLUMN came INTEGER NOT NULL DEFAULT 0
+    """
+
+
+def next_of(table: str) -> str:
+    """The `came` of a new row of `table`, as SQL: above that of every row there is."""
+    return f"(SELECT ifnull(max(came), 0) + 1 FROM {table})"
+
 
 @dataclass(frozen=True, kw_only=True)
 class TemplateRow:
@@ -82,7 +95,8 @@ class TemplateRow:
 @dataclass(frozen=True, kw_only=True)
 class KeptChange:
     """What a run changed that is no text: what it was and what it became, as the operation reads
-    it, of the artifact `artifact_id`."""
+    it, of the artifact `artifact_id`. `came`: the catalog's number for it, which a later one has
+    above it; `keep_change` gives it."""
 
     run_id: str
     operation: str
@@ -90,6 +104,7 @@ class KeptChange:
     was: Any
     became: Any
     made_at: str
+    came: int = 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -214,13 +229,17 @@ class TemplatesTable(Catalog):
     def made_again(self, one: KeptChange) -> bool:
         """Whether a later run that is not undone made the same of it: then it is as `one` left it,
         and still changed since. What is compared may be a time, which two changes of one
-        millisecond share; their runs' ids say which was later."""
-        sql = (
-            "SELECT 1 FROM kept_changes WHERE artifact_id = ? AND operation = ? AND became = ? "
-            "AND run_id > ?"
-        )
-        its = (one.artifact_id, one.operation, json.dumps(one.became), one.run_id)
-        return self.one(sql, its) is not None
+        millisecond share."""
+        its = {"artifact_id": one.artifact_id, "operation": one.operation,
+               "became": json.dumps(one.became)}  # fmt: skip
+        return self.is_after("kept_changes", one.came, its)
+
+    def is_after(self, table: str, came: int, its: Mapping[str, Any]) -> bool:
+        """Whether `table` has a row that came after the one with this `came`, with `its` values
+        (column: value)."""
+        same = " AND ".join(f"{column} IS ?" for column in its)
+        sql = f"SELECT 1 FROM {table} WHERE {same} AND came > ?"
+        return self.one(sql, (*its.values(), came)) is not None
 
     def changes_since(self, after: str) -> list[KeptChange]:
         sql = "SELECT * FROM kept_changes WHERE made_at > ?"
@@ -228,8 +247,8 @@ class TemplatesTable(Catalog):
 
     def keep_change(self, one: KeptChange) -> None:
         self.execute(
-            "INSERT INTO kept_changes (run_id, operation, artifact_id, was, became, made_at) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO kept_changes (run_id, operation, artifact_id, was, became, made_at, came) "
+            f"VALUES (?, ?, ?, ?, ?, ?, {next_of('kept_changes')})",
             (one.run_id, one.operation, one.artifact_id, json.dumps(one.was),
              json.dumps(one.became), one.made_at),
         )  # fmt: skip
