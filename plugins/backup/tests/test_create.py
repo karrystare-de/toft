@@ -29,6 +29,7 @@ from .conftest import (
     level,
     ok,
     place,
+    restore,
     session,
     tree,
     write,
@@ -108,6 +109,32 @@ def test_what_is_made_again_is_skipped_and_each_runtime_toml_kept(filled):
     assert held["files/site/app.py"] == b"app"
     skipped = (b"venv", b"wheel", b"made", b"scratch")
     assert not [name for name, data in held.items() if data in skipped]
+
+
+def test_what_a_module_makes_again_is_skipped_and_a_restore_works_without_it(filled):
+    """The kits' zips, which toft keeps for seven days, and the toolkit's cache."""
+    zip_ = {"name": "sqlite", "size": "slim"}
+    made = ok(filled.dispatch("toolkit.zip", **zip_))
+    ok(filled.dispatch("toolkit.bundle", names=["sqlite"]))
+    write("files/toolkit/cache/uv/uv.exe", b"uv")
+    dry = ok(filled.dispatch("backup.create", dry_run=True))
+    assert dry["skips"]["rebuilt"] == ["toolkit/cache", "toolkit/zips"]
+    name = back_up(filled)
+    held = [n for n in tree(place() / name / "files") if n.startswith("toolkit/")]
+    assert held == ["toolkit/dist/sqlite-slim.zip", "toolkit/dist/sqlite-slim.zip.sha256"]
+    ok(restore(filled, name))
+    assert ok(filled.dispatch("toolkit.zips"))["zips"] == []
+    again = ok(filled.dispatch("toolkit.zip", **zip_))
+    assert again["already"] is False and again["sha256"] == made["sha256"]
+
+
+def test_a_backup_from_before_modules_said_what_they_make_again_is_restored(filled):
+    name = back_up(filled)
+    manifest = place() / name / "backup.json"
+    body = json.loads(manifest.read_bytes())
+    del body["skips"]["made_again"]
+    manifest.write_text(json.dumps(body), encoding="utf-8")
+    ok(restore(filled, name))
 
 
 def test_a_catalog_is_copied_while_another_connection_writes_it(filled, monkeypatch):

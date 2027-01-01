@@ -217,6 +217,9 @@ CASES: dict[str, dict[str, Any] | str] = {
     "tenant.show": {"name": "acme"},
     "toolkit.connector_schema": {"platform": "netpath"},
     "toolkit.list": {"kind": "utility", "ready": True},
+    "toolkit.zip_open": {"zip": "{zip}"},
+    "toolkit.zip_sizes": {"name": "sqlite"},
+    "toolkit.zips": {},
     "transfer.connector_schema": {"platform": "sftp"},
     "vault.asks": {"platform": "sqlite", "name": "new"},
     "vault.copied": {},
@@ -384,11 +387,12 @@ def filling(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         s.dispatch("storage.create", scope="old", kind="folder").raise_for_error()
         trashed = s.dispatch("storage.trash", scope="old").raise_for_error().report["trash_id"]
         s.dispatch("backup.create", passphrase="a passphrase").raise_for_error()
+        zipped = s.dispatch("toolkit.zip", name="sqlite", size="slim").raise_for_error().report
         hours_later()
         job = start_job(s)
         ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
         ids |= {"query": query, "design": made_design, "entry": entry}
-        ids |= {"initiative": billing, "task_made_by": created.run_id}
+        ids |= {"initiative": billing, "task_made_by": created.run_id, "zip": zipped["id"]}
         ids["checked"] = promised["contract"]["checked_as"]
         ids |= {"library_file": added.artifacts[0], "file": str(paper), "trashed": trashed}
         yield ids | {"run": made.run_id, "job": job.run_id, "session": str(s.token)}

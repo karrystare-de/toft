@@ -256,7 +256,7 @@ class Restore(BackupHandler):
         """The scopes of the level as it is now that a copy treats apart: none when its storage
         catalog can't be read, and then all of it is copied, should it be restored one day."""
         try:
-            return skips_of(self.scopes())
+            return skips_of(self.scopes(), self.context.dispatcher.modules())
         except HandlerError as exc:
             if exc.code not in UNREADABLE:
                 raise

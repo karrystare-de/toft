@@ -25,6 +25,11 @@ FACTS = "git's answer to one question of toft's, in UTF-8: paths, a commit, its 
 OWN = "a script of toft's own: each word that it says is one of a few"
 HANDED_ON = "it hands on what its caller gave, who stands here too"
 VERSION = "uv's answer to `uv --version`"
+FOR_WHO_ASKED = (
+    "it ends in the report alone: no error and no run in history has it "
+    "(`test_what_a_program_said_of_a_bundle_is_in_the_report_alone`, "
+    "`test_what_a_program_says_is_for_who_asked_alone`)"
+)
 READS = {
     "storage/projects.py spawn": PRINTED,
     "worker/__main__.py _scrubbed_log": PRINTED,
@@ -37,9 +42,9 @@ READS = {
     "vault/types/clipboard/holder.py osascript": "what a script of toft's own says, a number",
     "core/jupyter.py popen": "JupyterLab's log, a file: its end is shown when it does not start",
     "storage/projects.py ask_git": HANDED_ON,
-    "storage/programs.py LocalPrograms.run": HANDED_ON,
-    "storage/programs.py LocalPrograms.ask": HANDED_ON,
-    "storage/procs.py Together.start": HANDED_ON,
+    "dispatch/outside_programs.py LocalPrograms.run": HANDED_ON,
+    "dispatch/outside_programs.py LocalPrograms.ask": HANDED_ON,
+    "dispatch/outside_programs.py Together.start": HANDED_ON,
     "storage/envhandlers.py EnvHandler.spawn_in": HANDED_ON,
     "storage/envuv.py _Kept.spawn_in": HANDED_ON,
     "storage/uv.py run_uv": HANDED_ON,
@@ -48,8 +53,8 @@ READS = {
     "storage/envs.py EnvOps.doctor": "a worker's doctor: one JSON object of its shape, or nothing",
     "toft_kit/api.py doctor": VERSION,
     "toft_kit/bundle.py git_state": "a commit, and whether git names a changed file",
-    "toft_kit/downloads.py run_checked": "it ends in the report alone, for who asked: no error and "
-    "no run in history has it (`test_what_a_program_said_of_a_bundle_is_in_the_report_alone`)",
+    "toft_kit/downloads.py _ran": FOR_WHO_ASKED,
+    "toft_toolkit/getting.py Getting._ran": FOR_WHO_ASKED,
 }
 
 
@@ -87,7 +92,7 @@ def gives(node: ast.AST, starting: set[str]) -> bool:
         case ast.Call(func=ast.Attribute(value=ast.Name(id="os"), attr="pipe" | "popen")):
             return True
         case ast.Attribute(value=ast.Call(func=ast.Attribute(attr="current")), attr="run" | "ask"):
-            return True  # of `toft.storage.programs`
+            return True  # of `toft.dispatch.outside_programs`
         case ast.keyword(arg="capture_output", value=ast.Constant(value=True)):
             return True
         case ast.Call(func=func, keywords=given):
@@ -190,8 +195,8 @@ def test_each_that_reads_a_programs_output_takes_the_secrets_out_or_says_why_not
         "start(argv, **options)",
         "sp.Popen(argv, **options)",
         "client.exec_command(line)",
-        "programs.current().run(argv, read=say)",
-        "programs.current().ask(argv, timeout=9)",
+        "outside_programs.current().run(argv, read=say)",
+        "outside_programs.current().ask(argv, timeout=9)",
         "ask_git(git, root, env, 'log')",
         "await asyncio.create_subprocess_exec(*argv)",
     ],

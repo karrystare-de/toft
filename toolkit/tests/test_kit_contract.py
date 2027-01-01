@@ -311,10 +311,13 @@ def test_a_tool_lists_missing_input_in_its_rules_for_a_required_params_field(kit
 
 ENV_LINES = [
     # (a line of the demo tool's .env, what replaces it, how `kit bundle` answers)
-    ("DEMO_PORT=", "DEMO_PORT=  # default 5432", None),
+    ("DEMO_PORT=", "DEMO_PORT=  # <port>", None),
+    ("DEMO_PORT=", "# The port, 5432 as a rule.\nDEMO_PORT=", None),
     ("DEMO_HOST=<host>", 'DEMO_HOST="<host>"', None),
     ("DEMO_PASSWORD=", "DEMO_PASSWORD hunter2", "ENV_NOT_UNDERSTOOD"),
     ("DEMO_PORT=", "DEMO_PORT=5432", "ENV_NOT_PLACEHOLDER"),
+    ("DEMO_PORT=", "DEMO_PORT=  # default 5432", "ENV_NOT_PLACEHOLDER"),
+    ("DEMO_PASSWORD=", "# DEMO_PASSWORD=hunter2\nDEMO_PASSWORD=", "ENV_NOT_PLACEHOLDER"),
 ]
 
 

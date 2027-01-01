@@ -234,6 +234,8 @@ def test_the_cache_is_in_the_toolkits_scope(s, monkeypatch, tmp_path):
 
 
 def test_a_box_downloads_into_the_toolkits_cache(monkeypatch, capsys):
+    from toft_kit.downloads import hashes
+
     seen = {}
 
     class Downloads:
@@ -243,6 +245,9 @@ def test_a_box_downloads_into_the_toolkits_cache(monkeypatch, capsys):
         def uv_binary(self, target):
             seen["cache"].joinpath("uv").write_bytes(b"uv")
             return seen["cache"] / "uv"
+
+        def compared(self, part):
+            return hashes(part)
 
     monkeypatch.setattr("toft_kit.downloads.CachedDownloads", Downloads)
     with inline_session() as s:
@@ -287,11 +292,18 @@ def test_doctor_names_a_kit_no_runtime_can_install(kits, start):
 
 
 def test_without_the_toolkits_package_a_bundle_says_so(monkeypatch, s):
-    monkeypatch.setitem(sys.modules, "toft_kit", None)
-    monkeypatch.setitem(sys.modules, "toft_kit.api", None)
-    e = error(s.dispatch("toolkit.bundle", names=["sqlite"]), "TOOLKIT_MISSING")
-    assert "uv sync" in e.hint
-    assert ok(s.dispatch("toolkit.list")).report["kits"]  # needs none of it
+    for name in ("toft_kit", *(n for n in sys.modules if n.startswith("toft_kit."))):
+        monkeypatch.setitem(sys.modules, name, None)
+    for operation, given in (
+        ("toolkit.bundle", {"names": ["sqlite"]}),
+        ("toolkit.zip", {"name": "sqlite", "size": "slim"}),
+        ("toolkit.zip", {"name": "sqlite"}),
+        ("toolkit.zip_sizes", {"name": "sqlite"}),
+    ):
+        e = error(s.dispatch(operation, **given), "TOOLKIT_MISSING")
+        assert "uv sync" in e.hint
+    for operation in ("toolkit.list", "toolkit.zips", "toolkit.gc"):  # they need none of it
+        ok(s.dispatch(operation))
     assert "TOOLKIT_MISSING" in {w.code for w in ok(s.dispatch("toolkit.doctor")).warnings}
 
 
