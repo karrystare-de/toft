@@ -155,6 +155,12 @@ def test_a_tenant_s_queries_read_none_of_personal_s_tables(lakes, personals):  #
     assert uses(personals, table="sales.orders") == {"asks": (["ask"], [])}
 
 
+def test_no_query_reads_a_query_not_even_one_of_personal_s(lakes, personals):  # noqa: F811
+    keep(personals, "SELECT 1 AS one")
+    for who, query in ((lakes, "personal:q"), (personals, "q"), (lakes, "q")):
+        assert ok(who.read("pipeline.uses", query=query))["queries"] == []
+
+
 def test_one_that_can_t_be_read_may_use_anything(lakes):
     save(lakes, LAKE, write())
     edit("UPDATE revisions SET document = 'x'")

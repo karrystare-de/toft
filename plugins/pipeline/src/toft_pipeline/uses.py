@@ -150,10 +150,10 @@ class Uses(Handler):
     def _queries(self, asked: _Asked, steps: Sequence[Step]) -> list[dict[str, Any]] | None:
         """The level's saved queries over the lakes that read it, and `asked` knows of each such
         query that the `steps` run whether its text does; None when nobody can tell."""
-        if asked.is_personals:
-            return None
         if asked.kind == "query":
             return []
+        if asked.is_personals:
+            return None
         texts = [text for step in steps if (text := over_lakes(step)) is not None]
         told = self.context.read(
             "query.reads",
