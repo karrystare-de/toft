@@ -167,8 +167,20 @@ def queries(s: Hand) -> list[Any]:
 
 
 def views(s: Hand) -> Any:
-    saved = s.read("artifacts.saved").report
-    return saved["views"], [one["id"] for one in saved["pins"]]
+    return s.read("artifacts.saved").report["views"]
+
+
+def pins(s: Hand) -> list[Any]:
+    shown = s.read("artifacts.pages").report["pins"]
+    return [[one[key] for key in ("id", "page", "name", "own_name", "place")] for one in shown]
+
+
+FAILED = "runs?status=failed"
+
+
+def pinned(s: Hand, *pages: str) -> None:
+    for page in pages:
+        do(s, "artifacts.views", action="pin", page=page, title=page.title())
 
 
 def presets(s: Hand) -> list[Any]:
@@ -358,9 +370,37 @@ KINDS: dict[str, Kind] = {
         first=("artifacts.views", {"action": "save", "name": WHO, "filter": {"tags": ["y"]}}),
     ),
     "an artifact pinned": Kind(
-        ("artifacts.views", {"action": "pin", "id": "x"}), views,
+        ("artifacts.views", {"action": "pin", "id": "x"}), pins,
         before=lambda s: ok(s.dispatch("storage.create", scope="x")),
         since=lambda s: do(s, "artifacts.views", action="unpin", id="x"),
+        first=("artifacts.views", {"action": "pin", "page": "runs"}),
+    ),
+    "a page pinned": Kind(
+        ("artifacts.views", {"action": "pin", "page": FAILED, "title": "Runs: Failed"}), pins,
+        before=lambda s: pinned(s, "runs", "tasks"),
+        since=lambda s: do(s, "artifacts.views", action="rename", page=FAILED, name="Broken"),
+        first=("artifacts.views", {"action": "unpin", "page": "runs"}),
+    ),
+    "a pin taken off": Kind(
+        ("artifacts.views", {"action": "unpin", "page": FAILED}), pins,
+        before=lambda s: [
+            pinned(s, "runs", FAILED, "tasks"),
+            do(s, "artifacts.views", action="rename", page=FAILED, name="Broken"),
+        ],
+        since=lambda s: pinned(s, FAILED),
+        first=("artifacts.views", {"action": "rename", "page": FAILED, "name": "Mine"}),
+    ),
+    "a pin with a name of its own": Kind(
+        ("artifacts.views", {"action": "rename", "page": FAILED, "name": "Broken"}), pins,
+        before=lambda s: pinned(s, FAILED),
+        since=lambda s: do(s, "artifacts.views", action="rename", page=FAILED, name="Mine"),
+        first=("artifacts.views", {"action": "pin", "page": "tasks"}),
+    ),
+    "a pin moved": Kind(
+        ("artifacts.views", {"action": "move", "page": "tasks", "place": 1}), pins,
+        before=lambda s: pinned(s, "runs", "lakes", "tasks"),
+        since=lambda s: do(s, "artifacts.views", action="move", page="tasks", place=2),
+        first=("artifacts.views", {"action": "move", "page": "tasks", "place": 2}),
     ),
     "a note": Kind(
         ("dataset.annotate", {"table": TABLE, "note": "Mine"}), table,
@@ -1016,8 +1056,8 @@ def test_a_change_is_not_taken_back_in_another_level_than_its_own(page, hand):
         do(beta, "artifacts.views", action="save", name=WHO)
         error = undo(page, run, of="/api/levels/beta/")
         assert error is not None and error["code"] == "CHANGE_NOT_FOUND"
-        assert len(views(beta)[0]) == 1
-    assert len(views(hand)[0]) == 1 and undo(page, run) is None and views(hand)[0] == []
+        assert len(views(beta)) == 1
+    assert len(views(hand)) == 1 and undo(page, run) is None and views(hand) == []
 
 
 @pytest.mark.parametrize("kind", [name for name in KINDS if name.startswith("a copy of")])
@@ -1056,6 +1096,53 @@ def test_an_undo_that_takes_long_and_is_asked_for_twice_is_one(page, hand, monke
     assert hand.read("backup.list").report["backups"] == []
 
 
+def test_an_undo_of_one_pin_says_nothing_of_another(page, hand):
+    """Each is there or not: that must not make two of them one."""
+    one = change(page, "artifacts.views", action="pin", page="runs")
+    other = change(page, "artifacts.views", action="pin", page="tasks")
+    assert undo(page, other) is None
+    do(hand, "artifacts.views", action="unpin", page="runs")
+    assert pins(hand) == []
+    error = undo(page, one)
+    assert error is not None and error["code"] == "CHANGED_SINCE"
+    assert "the pins were changed since" in error["message"]
+
+
+def test_a_pin_goes_back_whatever_was_pinned_since(page, hand):
+    run = change(page, "artifacts.views", action="pin", page="runs")
+    pinned(hand, "tasks", "lakes")
+    assert undo(page, run) is None
+    assert [one[1] for one in pins(hand)] == ["tasks", "lakes"]
+
+
+def test_a_pin_is_told_by_what_its_address_is_of(page, hand):
+    """The address of a thing's page, and the thing: pinned by one it is pinned by the other."""
+    doc = note(hand)
+    change(page, "artifacts.views", action="pin", id=doc)
+    said = page.post(f"{ACME}pages/pin", {"page": f"documents/{doc}"})
+    assert said.status == 200 and "runs_made" not in said.json()
+    run = change(page, "artifacts.views", action="unpin", page=f"documents/{doc}")
+    assert pins(hand) == [] and undo(page, run) is None
+    assert [one[0] for one in pins(hand)] == [doc]
+
+
+def test_the_pin_of_what_is_gone_for_good_is_not_taken_back(page, hand):
+    doc = note(hand)
+    do(hand, "artifacts.views", action="pin", id=doc)
+    later("artifacts", "DELETE FROM artifacts WHERE id = ?", doc)
+    asked = {"params": {"action": "unpin", "id": doc}}
+    (made,) = page.post(f"{ACME}make/artifacts.views", asked).json()["runs_made"]
+    assert pins(hand) == [] and not made["undoable"]
+
+
+def test_what_was_seen_is_forgotten_for_good(page, hand):
+    do(hand, "artifacts.visit", page="runs")
+    said = page.post(f"{ACME}make/artifacts.views", {"params": {"action": "forget"}}).json()
+    assert [one["undoable"] for one in said["runs_made"]] == [False]
+    assert hand.read("artifacts.pages").report["recent"] == []
+    assert listed(page) == [("artifacts.views", False)]
+
+
 def test_it_is_kept_for_an_hour_in_one_console_and_never_more_than_so_many(monkeypatch):
     now = [0.0]
     kept = Backs(lambda: now[0])
@@ -1069,7 +1156,7 @@ def test_it_is_kept_for_an_hour_in_one_console_and_never_more_than_so_many(monke
     def read(operation: str, **params: Any) -> Any:
         shows = {"filter": things["doc"], "columns": [], "sort": None}
         views = [{"name": "v", "pinned": False, "valid": True, **shows}]
-        return {"views": views, "pins": []}
+        return {"views": views}
 
     def make() -> Any:
         things["doc"] += "+"

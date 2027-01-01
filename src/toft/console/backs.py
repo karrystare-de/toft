@@ -33,7 +33,9 @@ from toft.console.levels import Reads
 from toft.contracts import ExecutionResult, Status
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import is_id
 from toft.core.mentions import mentions_in
+from toft.core.personal import own_part
 from toft.core.tenant import TenantColour
 from toft.core.titles import checked_title
 
@@ -121,15 +123,15 @@ class Back:
         """What the call is of, as its params name it."""
         if self.given is None:
             return None
-        if self.find is _view and not params.get("name") and params.get("id"):
-            return f"{PIN}{params['id']}"
+        if self.find is _view and (pin := _pin_of(params, params)) is not None:
+            return pin
         name = params.get(self.given)
         return name if isinstance(name, str) else None
 
     def named_after(self, params: Mapping[str, Any], report: Mapping[str, Any]) -> str | None:
         before = self.named(params)
-        if before is not None and before.startswith(PIN) and "id" in report:
-            return f"{PIN}{report['id']}"
+        if self.find is _view and (pin := _pin_of(params, report)) is not None:
+            return pin
         if callable(self.says):
             return self.says(report)
         name = report.get(self.says) if self.says is not None else None
@@ -179,15 +181,31 @@ def _query(read: Read, at: str) -> Thing:
     return Thing(now["name"], facts, {"draft": now["id"]})
 
 
-PIN = "pin of "  # before the id of an artifact that `artifacts.views` pins, in place of a view
+# what a call of `artifacts.views` is of when it is of no view: the pins of the level, or, when it
+# moves one, its place (the id of its artifact or the address of its page comes after that)
+PINS, PLACE = "the pins", "the place of "
+
+
+def _pin_of(params: Mapping[str, Any], said: Mapping[str, Any]) -> str | None:
+    """The pins, or the place of the one that a move is of, as its params or its report (`said`)
+    name it; None for a view."""
+    its = said.get("id") or said.get("page")
+    if its is None or not (params.get("id") or params.get("page")):
+        return None
+    return f"{PLACE}{its}" if params.get("action") == "move" else PINS
 
 
 def _view(read: Read, at: str) -> Thing:
-    """A saved view, which has no id: what it shows is what it is. Or the pin of an artifact."""
+    """A saved view, which has no id: what it shows is what it is. Or the pins of the level, by what
+    each is of: whether it is there, and its own name. Or the place of one."""
+    if at.startswith((PINS, PLACE)):
+        pins = {pin["id"] or pin["page"]: pin for pin in read("artifacts.pages", limit=1)["pins"]}
+        if at == PINS:
+            names = {key: pin["own_name"] or "" for key, pin in pins.items()}
+            return Thing(at, {"id": PINS, **names}, pins)
+        its = at.removeprefix(PLACE)
+        return Thing(at, {"id": its, "place": pins[its]["place"]} if its in pins else {})
     saved = read("artifacts.saved")
-    if at.startswith(PIN):
-        its = at.removeprefix(PIN)
-        return Thing(at, {"pinned": any(its in (p["id"], p["name"]) for p in saved["pins"])})
     name = unicodedata.normalize("NFC", at).strip()  # as artifacts keeps one
     for view in saved["views"]:
         if view["name"] == name:
@@ -456,9 +474,11 @@ def _view_back(did: Did) -> list[Call] | None:
     if did.was is None:
         return [("artifacts.views", {"action": "delete", "name": did.after().at})]
     was, name = did.was.facts, (did.left or did.was).at
-    if name.startswith(PIN):
-        how = {"action": "pin" if was["pinned"] else "unpin", "id": name.removeprefix(PIN)}
-        return [("artifacts.views", how)]
+    if name.startswith(PLACE):
+        its = {**_of_pin(name.removeprefix(PLACE)), "place": was.get("place")}
+        return [("artifacts.views", {"action": "move", **its})] if was else None
+    if name == PINS:
+        return _pin_back(did.changed, did.was, did.after())
     calls: list[Call] = []
     if any(key != "pinned" for key in did.changed):
         if not did.was.more["valid"]:
@@ -469,6 +489,37 @@ def _view_back(did: Did) -> list[Call] | None:
         calls.append(("artifacts.views", {"action": "pin" if was["pinned"] else "unpin",
                                           "name": name}))  # fmt: skip
     return calls
+
+
+def _pin_back(changed: list[str], was: Thing, left: Thing) -> list[Call] | None:
+    """The pin as it was: there, at its place and by its name, or not there. What is gone for good
+    can't be pinned again. Nothing when another process changed a second one at that moment."""
+    if len(changed) != 1:
+        return None
+    (key,) = changed
+    its = _of_pin(key)
+    if key not in was.facts:
+        return [("artifacts.views", {"action": "unpin", **its})]
+    name = was.facts[key] or None
+    if key in left.facts:
+        return [("artifacts.views", {"action": "rename", **its, "name": name})]
+    pin = was.more[key]
+    if pin["gone"]:
+        return None
+    title = {"title": pin["title"]} if pin["page"] else {}
+    return [("artifacts.views", {"action": "pin", **its, **title, "name": name,
+                                 "place": pin["place"]})]  # fmt: skip
+
+
+def _of_pin(key: str) -> dict[str, Any]:
+    """A pin's param: the id of an artifact is all capitals, and no page of the console is."""
+    return {"id" if is_id(own_part(key)) else "page": key}
+
+
+def _views_since(fact: str, left: Thing, now: Thing) -> str:
+    if left.at.startswith((PINS, PLACE)):
+        return "the pins were changed since"
+    return _changed(fact, left, now)
 
 
 def _note_back(did: Did) -> list[Call]:
@@ -572,7 +623,7 @@ BACKS: dict[str, Back] = {
     "schedule.notes": Back(_document, _made, says="document", whole=True),
     "query.rename": Back(_query, _name_back, "name", "name"),
     "query.save": Back(_query, _query_back, "name", "name"),
-    "artifacts.views": Back(_view, _view_back, "name"),
+    "artifacts.views": Back(_view, _view_back, "name", since=_views_since),
     "dataset.annotate": Back(_note, _note_back, "table"),
     "dataset.contract": Back(_contract, _contract_back, "table", waits=True),
     "dataset.drop": Back(_table, _undropped, "table"),
@@ -639,7 +690,8 @@ class Backs:
         kept = Kept(self._now(), level, operation, undoes=undoes)
         if back is not None and not isinstance(was, HandlerError):
             left = _found(back.find, read, back.named_after(params, result.report))
-            if not isinstance(left, HandlerError):
+            # what was not found before nor after is not known to be as it was
+            if not isinstance(left, HandlerError) and (was is not None or left is not None):
                 how = {name: params[name] for name in HOW if name in params}
                 said = {name: result.report[name] for name in SAYS if name in result.report}
                 kept.did = Did(operation, how, said, was, left)

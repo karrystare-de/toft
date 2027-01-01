@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from toft.artifacts.addresses import FILTERS, THINGS, Address
 from toft.artifacts.catalog import SHOWN
 from toft.console.screens.asleft import STILL
 from toft.contracts import Issue
@@ -304,10 +305,22 @@ VALUES = {
     "storage classification": ("storage.create", "classification"),
 }  # fmt: skip
 
+# addresses with what a browser and the server could each write in its own way
+PAGES = (
+    "runs", "runs?status=failed", "runs?started=7d&status=failed,partial",
+    "runs?artifact=01K00000000000000000000021&status=failed",
+    "knowledge?tags=orders%2Feu,a%20%26%20b&kind=decision", "queries?tag=100%25+(x)!*'~",
+    "tasks?initiative=none", "storage/trash?which=past", "designs/new",
+    "lakes/sales.orders", "lakes/personal:sales.orders", "lakes/r%C3%BCck%20(1).a%2Bb",
+    "storage/scopes/work%2Fq3", "templates/daily-log", "daily/2026-12-30", "review/2026-W53",
+    "commands/docs.new", "artifacts/personal:01K00000000000000000000021",
+)  # fmt: skip
+
 
 def test_the_page_s_tests_have_what_the_server_knows_of_each_filter():
     """`kept.json`: which filters the server looks after (`STILL`), and the values that each of the
-    others can have. `keeps.test.ts` holds the page's own table to it, both ways."""
+    others can have. And what can be kept of a page's address when it is pinned or was seen, and
+    how one is written. `keeps.test.ts` holds the page's own table to it, both ways."""
     asked = {op for op, _ in VALUES.values()}
     of = {h.name: h for spec in MODULES for h in spec.handlers if h.name in asked}
     takes = {
@@ -323,6 +336,11 @@ def test_the_page_s_tests_have_what_the_server_knows_of_each_filter():
     told = {
         "still": sorted(" ".join(one) for one in STILL),
         "takes": takes | {"artifacts sort": list(SHOWN)},
+        "pages": {
+            "screens": {at: list(names) for at, names in sorted(FILTERS.items())},
+            "things": sorted(THINGS),
+            "as_kept": {page: Address.read(page).text for page in PAGES},
+        },
     }
     if os.environ.get("TOFT_WRITE_ANSWERS"):
         KEPT.write_text(json.dumps(told, indent=1) + "\n", encoding="utf-8", newline="\n")

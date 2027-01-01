@@ -43,6 +43,8 @@ RUN = "01JF3ZK8Q2N4V6W8Y0A2C4E6G9"
         (f"artifacts/{A}/runs",
          [("runs.list", {"artifact": A, "wide": True, "all": True, "limit": 11})]),
         ("views?counted=true", [("artifacts.saved", {"counted": "true"})]),
+        ("pages?limit=100&text=q3&with_pinned=true",
+         [("artifacts.pages", {"limit": "100", "text": "q3", "with_pinned": "true"})]),
     ],
 )  # fmt: skip
 def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, calls):
@@ -56,7 +58,6 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
 @pytest.mark.parametrize(
     ("target", "body", "operation", "params"),
     [
-        (f"artifacts/{A}/visit", {}, "artifacts.visit", {"id": A}),
         (f"artifacts/{A}/tag", {"tags": ["x"]}, "artifacts.tag",
          {"id": A, "tags": ["x"], "as_known": True}),
         (f"artifacts/{A}/untag", {"tags": ["x"]}, "artifacts.untag", {"id": A, "tags": ["x"]}),
@@ -75,8 +76,21 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
          "artifacts.views", {"action": "save", "name": "v", "filter": {"type": "scope"},
                              "columns": ["name"], "sort": None}),
         ("views/delete", {"name": "v"}, "artifacts.views", {"action": "delete", "name": "v"}),
-        ("views/pin", {"id": A}, "artifacts.views", {"action": "pin", "id": A}),
+        ("views/pin", {"name": "v"}, "artifacts.views", {"action": "pin", "name": "v"}),
         ("views/unpin", {"name": "v"}, "artifacts.views", {"action": "unpin", "name": "v"}),
+        ("pages/visit", {"page": "runs", "title": "Runs"}, "artifacts.visit",
+         {"page": "runs", "title": "Runs"}),
+        ("pages/pin", {"page": "runs?status=failed", "title": "Runs: Failed", "name": "Broken"},
+         "artifacts.views", {"action": "pin", "page": "runs?status=failed",
+                             "title": "Runs: Failed", "name": "Broken"}),
+        ("pages/pin", {"id": A, "place": 1}, "artifacts.views",
+         {"action": "pin", "id": A, "place": 1}),
+        ("pages/unpin", {"id": A}, "artifacts.views", {"action": "unpin", "id": A}),
+        ("pages/move", {"page": "runs", "place": 2}, "artifacts.views",
+         {"action": "move", "page": "runs", "place": 2}),
+        ("pages/rename", {"page": "runs?status=failed", "name": None}, "artifacts.views",
+         {"action": "rename", "page": "runs?status=failed", "name": None}),
+        ("pages/forget", {}, "artifacts.views", {"action": "forget"}),
         ("many/tag", {"ids": [A], "tags": ["x"], "seen": {A: "1"}}, "artifacts.tag_many",
          {"ids": [A], "tags": ["x"], "seen": {A: "1"}}),
         ("many/untag", {"ids": [A], "tags": ["x"], "dry_run": True}, "artifacts.untag_many",
@@ -140,12 +154,13 @@ def test_the_page_is_told_that_runs_that_touched_it_were_deleted(start):
 
 def test_searching_and_looking_around_adds_no_run(real, made):
     before = history("acme")
-    for target in ("search?text=pl&part=true", "views", "artifacts?level=all", "artifacts/counts",
+    for target in ("search?text=pl&part=true", "views", "pages", "artifacts?level=all",
+                   "artifacts/counts",
                    f"artifacts/{made['acme']}", f"artifacts/{made['acme']}/runs"):  # fmt: skip
         ok(real.get(ACME + target))
-    ok(real.post(f"{ACME}artifacts/{made['acme']}/visit"))
+    ok(real.post(f"{ACME}pages/visit", {"page": f"artifacts/{made['acme']}"}))
     assert history("acme") == before
-    (recent,) = ok(real.get(f"{ACME}views"))["recent"]
+    (recent,) = ok(real.get(f"{ACME}pages"))["recent"]
     assert (recent["id"], recent["name"]) == (made["acme"], "plan")
 
 
@@ -153,20 +168,24 @@ def test_a_level_is_told_nothing_of_another(real, made):
     """Neither its artifacts, nor what it pinned, saved or opened last."""
     for level in ("beta", "personal"):
         at = f"/api/levels/{level}/"
-        ok(real.post(f"{at}artifacts/{made[level]}/visit"))
-        ok(real.post(f"{at}views/pin", {"id": made[level]}))
+        ok(real.post(f"{at}pages/visit", {"page": f"artifacts/{made[level]}"}))
+        ok(real.post(f"{at}pages/visit", {"page": "runs", "title": f"Runs of {level}"}))
+        ok(real.post(f"{at}pages/pin", {"id": made[level]}))
         ok(real.post(f"{at}views/save", {"name": f"view of {level}", "filter": {}}))
     told = [
         real.get(ACME + target).text
         for target in ("artifacts?level=all&status=all", "artifacts/counts?level=all",
                        "search?text=plan", "search?text=by&part=true", "views?counted=true",
-                       f"artifacts/{made['acme']}", f"artifacts/{made['beta']}")
+                       f"artifacts/{made['acme']}", "pages?with_pinned=true",
+                       f"artifacts/{made['beta']}")
     ]  # fmt: skip
     assert not any(made["beta"] in text for text in told[:-1])  # the last was asked by its id
     assert not any("of beta" in text or "by-beta" in text for text in told)
     said = json.loads(told[4])
-    assert (said["views"], said["pins"], said["recent"]) == ([], [], [])
-    assert json.loads(told[6])["error"]["code"] == "ARTIFACT_NOT_FOUND"
+    assert said["views"] == []
+    seen = json.loads(told[6])
+    assert (seen["pins"], seen["recent"], seen["all"]) == ([], [], 0)
+    assert json.loads(told[7])["error"]["code"] == "ARTIFACT_NOT_FOUND"
     listed = json.loads(told[0])["artifacts"]
     assert {(r["name"], r["read_only"]) for r in listed} == {
         ("plan", False), ("personal:plan", True),
