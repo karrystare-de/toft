@@ -18,10 +18,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import astuple, dataclass, fields
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Self
 
+from toft.core import ages
 from toft.core.catalog import Catalog
 from toft.core.processes import Liveness, ProcessIdentity, liveness
 from toft.dispatch import OpenedBy
@@ -173,7 +174,7 @@ JOB_COLUMNS = ", ".join(f.name for f in fields(JobRecord))
 
 
 def now() -> datetime:
-    return datetime.now(UTC).replace(microsecond=0)
+    return ages.now().replace(microsecond=0)
 
 
 def _text(moment: datetime) -> str:

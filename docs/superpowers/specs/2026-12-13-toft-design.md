@@ -11408,7 +11408,8 @@ read or saved: each needs a press on that very thing.
   is left out. What was copied, cut or dragged out of a table in this page is Markdown already, and comes in letter for letter.
 - **Code** is coloured by `@codemirror/legacy-modes`, one small part for each language, loaded when a text shows
   one; SQL by the reader that queries have. A block of SQL over 20,000 letters stays without colours.
-- **Spelling** is the browser's own, off in code, addresses and links. toft can't see whether the
+- **Spelling** is the browser's own, off in code, addresses and links, and since January 2027 in every text but a
+  document's ("The browser's spell help" in `2027-01-01-after-the-rebuild-design.md`). toft can't see whether the
   browser sends the text away for it (Microsoft Editor does), so the README says how to keep it here.
 
 A table is shown as **the text itself, laid out by CSS**, and not as a drawn table in its place. Both were

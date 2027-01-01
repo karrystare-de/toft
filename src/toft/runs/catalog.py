@@ -19,10 +19,11 @@ import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any, Literal, Protocol, Self, get_args
 
 from toft.contracts import ExecutionResult, Issue
+from toft.core import ages
 from toft.core.ages import parse_moment, stamp
 from toft.core.catalog import Catalog, CatalogPaths
 from toft.core.config import ModuleConfig
@@ -423,7 +424,7 @@ class RunCatalog(Catalog):
 
 
 def utc_now() -> datetime:
-    return datetime.now(UTC)
+    return ages.now()
 
 
 def log_cutoff(now: datetime, keep_log_days: int) -> str:

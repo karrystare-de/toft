@@ -87,12 +87,13 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from contextlib import AbstractContextManager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import PurePosixPath
 from typing import Any, Concatenate, Literal, Protocol
 
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.contracts.result import failed_without_error
+from toft.core import ages
 from toft.core.catalog import held_catalog
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
@@ -2491,7 +2492,7 @@ def _clamped(moment: datetime, earliest: datetime | None, latest: datetime) -> d
 
 
 def _now() -> datetime:
-    return datetime.now(UTC)
+    return ages.now()
 
 
 def _said_as(name: str) -> tuple[str, ...]:

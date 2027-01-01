@@ -740,13 +740,15 @@ address for good, stop the console and delete `console.json`.
 - **Code** between two lines of ` ``` ` has colours when the first names its language: `sql`, `python`,
   `json`, `javascript`, `typescript`, `yaml`, `toml`, `shell`, `powershell`. **Copy** in its corner, or `Ctrl`+`Shift`+`H`
   with the cursor in it, copies what is between the lines, letter for letter.
-- **Spelling** is the browser's own: red lines under words it does not know, never in code, an address or a
-  link, and a right click has what it suggests. It knows the languages that are ticked in the
-  browser's settings, under Languages, so a Vietnamese text has red lines everywhere until Vietnamese is
-  among them; it is turned off there too. toft sends no text anywhere, but the browser can: with "Microsoft Editor" in
-  Edge, or "Enhanced spell check" in Chrome, it sends what you type to Microsoft or Google. The **Basic**
-  one stays on the computer: pick that for what must not leave it. It is so for every other field you type words in
-  too, not only for documents.
+- **Spelling** is the browser's own, in documents, designs and the daily log alone: red lines under words it does not
+  know, never in code, an address or a link, and a right click has what it suggests. It knows the languages that are
+  ticked in the browser's settings, under Languages, so a Vietnamese text has red lines everywhere until Vietnamese is
+  among them; it is turned off there too. toft sends no text anywhere, but the browser can: Edge, as it comes, asks
+  Microsoft while you type ("Microsoft Editor"), and "Enhanced spell check" in Chrome sends what you type to Google.
+  For what must not leave the computer, pick **Basic** in Edge: `edge://settings/languages`, "Use grammar and spell-check
+  assistance". Tried in Edge 159: it then asks nobody while you type in a document.
+  **Every other field has it off**, and Edge asks nobody for what you type there: a capture, a task, a query and its SQL, a
+  template, the search. toft does not decide that for JupyterLab's own fields ("JupyterLab in the page").
 - **A document opens where your cursor last was,** with the cursor in the text, also the next day and in another
   browser. Today's log opens at the end of its Log section, and a document that nobody opened yet under its
   first heading. A link to a section goes to that section, and **Back** to where you were. toft keeps
@@ -1535,6 +1537,9 @@ copy it.
   use the link that the console shows in the terminal.
 - JupyterLab asks no other computer: the extension that looks for news is off here. What a cell asks for,
   it gets.
+- **Its own fields are JupyterLab's**: whether the browser's spell help is on in a cell, a file's name or its find is
+  not for toft to decide, and the browser may send what you type there. The browser's setting counts there
+  ("Spelling", above).
 
 Uploads and downloads go through it, up to 512 MiB in one request, and hold up no level's requests.
 A page that isn't the one this toft knows (another JupyterLab, say) isn't shown, and says so.

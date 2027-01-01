@@ -64,12 +64,14 @@ describe('the copy of a block', () => {
 })
 
 it('the browser looks for misspelt words in what is written, and not in code, an address or a link', () => {
-  const view = opened('a `b` https://c.d [e](http://f.g) [[h]]\n\n```\ni\n```\n¦')
+  const view = opened('a `b` https://c.d [e](http://f.g) [[h]]\n\n```\ni\n```\n¦', { spells: true })
   expect(view.contentDOM.getAttribute('spellcheck')).toBe('true')
   view.dispatch({ selection: { anchor: view.state.doc.length } })
   const without = (selector: string) => [...view.contentDOM.querySelectorAll(selector)].map((one) => one.closest('[spellcheck]')?.getAttribute('spellcheck'))
   for (const one of ['.cm-code-word', '.cm-url', '.cm-code']) expect([one, new Set(without(one))]).toEqual([one, new Set(['false'])])
-  const linked = opened('[[h]]\n¦', { follow: () => undefined })
+  const linked = opened('[[h]]\n¦', { follow: () => undefined, spells: true })
   expect(linked.contentDOM.querySelector('.cm-mention')?.getAttribute('spellcheck')).toBe('false')
-  expect(opened('select 1¦', { language: 'sql' }).contentDOM.getAttribute('spellcheck')).toBe('false')
+})
+it('and looks for none in SQL, nor in a text that its page does not ask that for', () => {
+  for (const language of ['sql', 'markdown'] as const) expect([language, opened('select 1¦', { language }).contentDOM.getAttribute('spellcheck')]).toEqual([language, 'false'])
 })

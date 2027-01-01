@@ -391,7 +391,7 @@ def test_how_many_are_to_be_looked_at_leaves_out_what_ran_well_since(s, clock, m
     assert (said["total"], said["to_look_at"]) == (2, 1)
 
 
-def test_a_clean_up_of_the_history_leaves_the_failures_that_show(s, clock, monkeypatch):
+def test_a_clean_up_of_the_history_leaves_the_failures_that_show(s, clock):
     """`runs.gc` asks `day.needs_runs`: a failure that nobody saw is not to go in silence, and one
     that ran well since is not to come back."""
     seen = ran(s, clock, hours=1)
@@ -402,16 +402,16 @@ def test_a_clean_up_of_the_history_leaves_the_failures_that_show(s, clock, monke
     rows("runs", "UPDATE runs SET rerun_of = ? WHERE id = ?", missed, well)
     before = failures(s, wide=True)
     assert [one["ran_well"] is not None for one in before["runs"]] == [False, True]
-    assert clean_up(s, clock, monkeypatch, "1d") == 2
+    assert clean_up(s, "1d") == 2
     assert failures(s, wide=True) == before
     left = {id_ for (id_,) in rows("runs", "SELECT id FROM runs")}
     assert {missed, well} <= left and seen not in left
 
 
-def test_a_clean_up_leaves_them_where_nobody_opened_today_yet(s, clock, monkeypatch):
+def test_a_clean_up_leaves_them_where_nobody_opened_today_yet(s, clock):
     missed = ran(s, clock, hours=5)
     ran(s, clock, hours=4), ran(s, clock, "success", hours=3)  # the last ones of the operation
     assert not (toft_home() / "tenants/t/catalogs/day.sqlite").exists()
     before = failures(s, wide=True)
-    assert missed in ids(s) and clean_up(s, clock, monkeypatch, "2h") >= 0
+    assert missed in ids(s) and clean_up(s, "2h") >= 0
     assert failures(s, wide=True) == before
