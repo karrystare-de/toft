@@ -729,10 +729,10 @@ describe('Global and the rest', () => {
     let left = 1
     const used = () => ({ scopes: 2, bytes: left ? 1024 : 4096, left })
     const page = await open('/global/storage', Object.fromEntries(['personal', 'acme', 'borealis'].map((level) => [`/api/levels/${level}/storage/used`, used])))
-    expect(page.link('acme').textContent).toContain('1.0 KiB so far · 2 scopes')
+    expect(page.the('main a', 'acme').textContent).toContain('1.0 KiB so far · 2 scopes')
     left = 0
     await later(1600)
-    expect(page.link('acme').textContent).toContain('4.0 KiB · 2 scopes')
+    expect(page.the('main a', 'acme').textContent).toContain('4.0 KiB · 2 scopes')
     const asked = page.of('/storage/used').length
     await later(30_000)
     expect(page.of('/storage/used')).toHaveLength(asked)

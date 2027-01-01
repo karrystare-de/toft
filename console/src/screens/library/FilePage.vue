@@ -8,6 +8,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TimedWords from '../../components/TimedWords.vue'
@@ -23,7 +24,6 @@ import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import LinksCard from '../artifacts/LinksCard.vue'
 import type { ArtifactPage } from '../artifacts/shapes'
-import PinButton from '../artifacts/PinButton.vue'
 import { useWords } from '../artifacts/words'
 import UnsortedLine from '../inbox/UnsortedLine.vue'
 import { showing, useActs } from './acts'
@@ -180,7 +180,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
         <div class="stack of-file grow">
           <div class="row">
             <TypeSign :name="file.name" :kind="file.kind" :type="file.type" />
-            <h1 ref="head" tabindex="-1">{{ visible(title) }}</h1>
+            <PageTitle ref="head" tabindex="-1" :fixed="trashed ? 'It is in the trash: restore it first' : null">{{ visible(title) }}</PageTitle>
             <StatusPill v-if="file.status !== 'active'" :status="file.status" />
           </div>
           <div class="row tight muted">
@@ -193,7 +193,6 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
           <KeyButton act="saveCopy" :unavailable="file.missing ? 'Its file is missing: give it again first' : trashed ? 'It is in the trash: restore it first' : null" @press="download">Download</KeyButton>
           <template v-if="!trashed">
             <KeyButton ref="renameButton" act="rename" :unavailable="fixed ?? (renaming ? 'Its title is below' : null)" @press="start">Rename</KeyButton>
-            <PinButton :level="level" :of="{ id: file.id, name: title }" />
             <FileMenu ref="more" :level="level" :file="file" :fixed="fixed" :making="making" @link="copyLink" @archive="acts.toggleArchive" @trash="acts.trash" />
           </template>
         </div>

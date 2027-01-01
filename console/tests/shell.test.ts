@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { changed } from '../src/notices'
 import { inPage } from '../src/undos'
 import { GLOBAL, GROUPS } from '../src/screens'
-import { type Asked, close, counts, later, level, open, refused, row, settled, START } from './page'
+import { type Asked, close, counts, goTo, later, level, open, refused, row, settled, START } from './page'
 
 afterEach(close)
 const at = () => location.pathname + location.search
@@ -17,7 +17,7 @@ describe('the navigation', () => {
   it('shows a link to each, and says which one is open and which are not built', async () => {
     const page = await open('/l/acme/runs')
     const nav = page.the('nav', 'toft')
-    expect(nav.querySelectorAll('a[href^="/l/acme/"], a[href="/global"]').length).toBe(34)
+    expect(nav.querySelectorAll('.menu-group a[href^="/l/acme/"]').length).toBe(33)
     expect(page.link('Runs and jobs').getAttribute('aria-current')).toBe('page')
     const dictionaries = page.link('Dictionaries')
     expect(dictionaries.getAttribute('aria-current')).toBe(null)
@@ -120,8 +120,7 @@ describe('global', () => {
       '/api/levels/acme/runs/counts': counts(9, ['status', 'failed', 2], ['status', 'running', 1]),
       '/api/levels/borealis/runs/counts': refused(500, 'CATALOG_CORRUPT', 'broken', 'Restore it.'),
     })
-    await page.press('Alt+0')
-    expect(at()).toBe('/global/runs')
+    await goTo('/global/runs')
     page.asked.length = 0
     await later(10_000)
     const main = page.the('main', '')

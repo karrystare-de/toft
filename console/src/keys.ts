@@ -105,9 +105,10 @@ function refuseTwice(): void {
   const clash = (one: View, other: View) => one !== other && (!!one.anywhere || (!!one.page && other === SHELL))
   const twice = bound.find((one, at) => bound.some((other, place) => keysOf(other) === keysOf(one)
     && (viewOf(other) === viewOf(one) ? place < at : clash(viewOf(one), viewOf(other)))))
-  // Ctrl+Z takes back what is typed in a text, and the last change outside it: both are Undo
+  // Ctrl+Z takes back what is typed in a text, and the last change outside it: both are Undo. And a line of the
+  // menu is pinned and named by the keys that do so with the page
   const taken = parts.flatMap(({ lines, view }) => lines().flatMap(([, keys]) => keys.split(' | ')).filter((keys) => HOT.test(keys))
-    .map((keys) => ({ keys, of: bound.find((one) => one.act !== 'undo' && keysOf(one) === keys && (viewOf(one) === view || clash(view, viewOf(one)) || clash(viewOf(one), view))) })))
+    .map((keys) => ({ keys, of: bound.find((one) => !['undo', 'pin', 'rename'].includes(one.act) && keysOf(one) === keys && (viewOf(one) === view || clash(view, viewOf(one)) || clash(viewOf(one), view))) })))
     .find(({ of }) => of)
   const keys = twice ? keysOf(twice) : taken?.keys
   if (!keys) return
@@ -477,12 +478,17 @@ let isLatin = true // whether the letter that was typed last is one of A to Z
 /** The letter or the number that a key types, in capitals: by what is typed, as a Dvorak keyboard has it
  * elsewhere, and by its place where another alphabet is typed. That may have a sign at the place of a
  * letter, as Greek has at Q: it counts right after a letter of that alphabet, which G is there. */
-function letterOf({ key, code }: KeyboardEvent): string | null {
+function letterOf({ key, code, shiftKey }: KeyboardEvent): string | null {
   const isLetter = /^\p{L}$/u.test(key)
   if (isLetter) isLatin = /^[a-z]$/i.test(key)
   if (/^[a-z\d]$/i.test(key)) return key.toUpperCase()
+  const digit = shiftKey ? undefined : /^Digit(\d)$/.exec(code)?.[1] // a French keyboard types a sign there, and a Vietnamese one a letter or a tone
+  if (digit) return digit
   return isLetter || !isLatin && [...key].length === 1 ? /^(?:Key|Digit)([A-Z\d])$/.exec(code)?.[1] ?? null : null
 }
+
+/** Whether a button of the page that has the focus, or of its row that has it, is for `act`: pressable or not. */
+export const hasButton = (act: Act): boolean => bound.some((one) => one.act === act && !!one.button?.() && isInReach(one))
 
 /** Whether Esc closes something in the page now, or lets go of it: an open menu, a form, a question, a
  * card that is carried. The letters are that one's then. */
@@ -561,6 +567,8 @@ export function matches(event: KeyboardEvent, keys: string): boolean {
   // by its place too: with Alt, a Mac types another letter
   if (/^[A-Z]$/.test(key)) return event.code === `Key${key}` || event.key.toUpperCase() === key
   if (/^\d$/.test(key)) return event.code === `Digit${key}` || event.key === key
+  // the full stop is where a Dvorak keyboard has V, and a Russian one a letter of its own
+  if (key === '.') return event.key === key || (event.code === 'Period' && !/^[a-z]$/i.test(event.key))
   return event.key === key || event.code === key
 }
 

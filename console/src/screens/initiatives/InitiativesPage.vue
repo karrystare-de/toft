@@ -9,6 +9,7 @@ import DraftLine from '../../components/DraftLine.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelSquare from '../../components/LevelSquare.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useDraft } from '../../drafts'
 import { useFilters } from '../../filters'
@@ -96,7 +97,7 @@ async function opened(ended?: Started): Promise<void> {
   <section class="page">
     <div class="row">
       <div class="grow">
-        <h1>Initiatives</h1>
+        <PageTitle>Initiatives</PageTitle>
         <div class="muted">{{ found ? line : `Asking for the initiatives of ${name}…` }}</div>
       </div>
       <KeyButton ref="addButton" act="add" look="main" :unavailable="stopped" @press="adding = true">New initiative…</KeyButton>

@@ -4,6 +4,7 @@ import { computed, shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { labelOf, pageIn } from '../../levels'
@@ -27,7 +28,7 @@ const isPersonals = (one: PresetLine) => one.name.startsWith('personal:')
 
 <template>
   <section class="page">
-    <div><h1>Runs and jobs</h1><div class="muted">The presets of {{ name }}: calls kept under a name, to run again.</div></div>
+    <div><PageTitle>Runs and jobs</PageTitle><div class="muted">The presets of {{ name }}: calls kept under a name, to run again.</div></div>
     <RunsTabs :level="level" :presets="presets?.length ?? null" />
     <div v-if="presets?.length" class="scroll">
       <table class="presets" aria-label="Presets">

@@ -4,6 +4,7 @@
 import { computed, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { many, number, visible } from '../../text'
 import NewQuery from './NewQuery.vue'
@@ -36,7 +37,7 @@ function made(query: string): void {
 <template>
   <div class="row">
     <div class="grow">
-      <h1>Queries</h1>
+      <PageTitle>Queries</PageTitle>
       <div class="muted">{{ says }}</div>
     </div>
     <KeyButton v-if="taken" alike :unavailable="fixed" @press="making = true">New query…</KeyButton>

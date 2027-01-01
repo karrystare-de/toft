@@ -1,150 +1,211 @@
-// The Pin in the head of a thing's page: one button with one key wherever it stands, which pins the thing
-// that the page shows, in the level that shows it.
-import { afterEach, describe, expect, it } from 'vitest'
-import { SAMPLES } from './addresses'
+// The pin beside the title of every page that can be pinned: one button with one key wherever it stands, and what
+// the key says where there is none.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { pageAt } from '../src/recent'
+import { newRouter } from '../src/router'
+import { addresses, SAMPLES } from './addresses'
 import { REAL } from './answers'
-import { saysOf } from './buttons'
-import { type Answers, type Asked, close, later, level as aLevel, open, refused, settled, START, undoneBy } from './page'
+import { type Answers, close, later, level as aLevel, open as opened, refused, settled, START } from './page'
+import { kept, Level } from './pinned'
 
 afterEach(close)
-const LEVEL = '/api/levels/acme'
-const PAGES_OF = `${LEVEL}/pages`
-type Page = Awaited<ReturnType<typeof open>>
-/** A level that keeps what is pinned, as the console does. */
-function level(...first: string[]) {
-  const pins = new Set(first)
-  const sent: [string, unknown][] = []
-  const turn = (what: 'pin' | 'unpin') => ({ body }: Asked) => {
-    const { id } = body as { id: string }
-    sent.push([what, body])
-    if (what === 'pin' ? pins.has(id) : !pins.has(id)) return what === 'pin' ? { runs_made: [] } : refused(404, 'VIEW_NOT_FOUND', 'that is not pinned', 'Its page says what is.')
-    const [there, back] = what === 'pin' ? [pins.add.bind(pins), pins.delete.bind(pins)] : [pins.delete.bind(pins), pins.add.bind(pins)]
-    there(id)
-    return undoneBy(() => { back(id); return {} }, { operation: 'artifacts.views' })
-  }
-  const pages = () => ({ pins: [...pins].map((id, at) => ({ id, page: null, type: 'document', name: 'It', status: 'active', kind: 'note', gone: false, own_name: null, title: 'It', place: at + 1, at: '2026-12-22T09:00:00+00:00' })), recent: [], opened: 0 })
-  return { pins, sent, pages, answers: { [PAGES_OF]: pages, [`POST ${LEVEL}/pages/pin`]: turn('pin'), [`POST ${LEVEL}/pages/unpin`]: turn('unpin') } as Answers }
-}
-const button = (page: Page) => page.all('.button').find((one) => ['Pin', 'Unpin'].includes(saysOf(one))) as HTMLElement
-const says = (page: Page) => saysOf(button(page))
+type Page = Awaited<ReturnType<typeof opened>>
+const ACME = '/api/levels/acme'
+const button = (page: Page) => page.all('.pin-it').at(-1) as HTMLElement
+const says = (page: Page) => button(page).getAttribute('aria-label')
+const PIN = 'Pin this page'
+const TAKE_OFF = 'Take the pin off this page'
 const notice = (page: Page) => page.all('.notice').map((one) => one.textContent).join()
-
-/** Each page that has one. A log and a weekly summary are found by their day, and have none. */
-const PAGES = ['documents/:id', 'design/:id', 'library/:id', 'queries/:name', 'lakes/:name', 'pipelines/:name', 'tasks/:id', 'projects/:name', 'presets/:name', 'initiatives/:id', 'artifacts/:id']
-async function show(path: string, its: ReturnType<typeof level>, more: Answers = {}): Promise<Page> {
-  const { at, answers } = SAMPLES[path] ?? { at: '', answers: {} }
-  return open(`/l/acme/${at}`, { ...answers, ...its.answers, ...more })
+const why = (page: Page) => [button(page).getAttribute('aria-disabled'), button(page).querySelector('.tip')?.textContent?.trim()]
+async function show(path: string, its: Level, more: Answers = {}): Promise<Page> {
+  const { at, answers } = SAMPLES[path] ?? { at: path, answers: {} }
+  const page = await opened(`/l/acme/${at}`, { ...answers, ...its.answers, ...more })
+  await later(5) // Vue takes no event of the very moment in which a page opened
+  return page
 }
+/** What the page at `address` is pinned as. */
+const pinned = (address: string) => pageAt(newRouter().resolve(address) as Parameters<typeof pageAt>[0], 'It')
+const TRASHED = REAL.library.page.trashed?.id ?? ''
+/** Quick capture goes on to the Inbox at once, with its box over it. */
+const PAGES = addresses.filter(({ path, address }) => path !== 'capture' && !address.includes(TRASHED) && pinned(address))
 const DOCUMENT = Object.keys(SAMPLES['documents/:id']?.answers ?? {}).map((path) => path.split('/').at(-1) ?? '').find((id) => id.length === 26) ?? ''
+const AT = `documents/${DOCUMENT}`
 
-describe('Pin', () => {
-  it.each(PAGES)('stands on %s, and pins what the page shows', async (path) => {
-    const its = level()
-    const page = await show(path, its)
-    expect(says(page)).toBe('Pin')
-    await page.press('Alt+P')
-    expect(its.sent).toEqual([['pin', { id: expect.stringMatching(/^(personal:)?\w+$/) as string }]])
-    expect(says(page)).toBe('Unpin')
-    expect(notice(page)).toMatch(/Pinned .+ \(artifacts\.views\)/)
+describe('the pin beside a title', () => {
+  it.each(PAGES.map((one) => [one.address, one] as const))('of %s pins the page and takes that back', async (address, { answers }) => {
+    const its = new Level()
+    const page = await opened(address, { ...answers, ...its.answers })
+    await later(5)
+    expect(page.all('.pin-it')).toHaveLength(address.includes('/schedule/') ? 2 : 1) // an entry is over the Schedule, which has its own
+    expect([says(page), ...why(page)]).toEqual([PIN, null, expect.stringContaining('Alt')])
+    await page.press('Alt+.')
+    expect(its.sent).toEqual([['pin', { page: pinned(address)?.page, title: expect.stringMatching(/./) }]])
+    expect(says(page)).toBe(TAKE_OFF)
+    expect(notice(page)).toMatch(/Pinned as “.+”: G 1 opens it\./)
     await page.press('Alt+Z') // in a document's text Ctrl+Z is the text's own
-    expect([...its.pins]).toEqual([])
-    expect(says(page)).toBe('Pin')
+    expect([its.pins, says(page)]).toEqual([[], PIN])
+    await later(1000)
+    await page.press('Alt+.')
+    await later(1000)
+    await page.press('Alt+.')
+    expect(its.sent.at(-1)).toEqual(['unpin', { page: pinned(address)?.page }])
+    expect([its.pins, says(page)]).toEqual([[], PIN])
   })
-  it('says “Unpin” of what is pinned already, and an Undo of that pins it again', async () => {
-    const its = level(DOCUMENT)
+  it('of a thing is that of its artifact, by whatever its address calls it', async () => {
+    const its = new Level({ pins: [kept(`document:${DOCUMENT}`, 'Notes')] })
     const page = await show('documents/:id', its)
-    expect(says(page)).toBe('Unpin')
+    expect([says(page), button(page).classList.contains('is-pinned')]).toEqual([TAKE_OFF, true])
     await page.click(button(page))
     expect(its.sent).toEqual([['unpin', { id: DOCUMENT }]])
-    expect(notice(page)).toMatch(/Unpinned .+ \(artifacts\.views\)/)
+    expect(notice(page)).toContain('“Notes” is no longer pinned.')
     await page.press('Alt+Z')
-    expect([...its.pins]).toEqual([DOCUMENT])
-    expect(says(page)).toBe('Unpin')
+    expect([its.pins.length, says(page)]).toEqual([1, TAKE_OFF])
   })
-  it('does nothing until it is known whether the thing is pinned', async () => {
-    const its = level(DOCUMENT)
+  it('of a list with a filter is its own, and can be given a name', async () => {
+    const its = new Level({ pins: [kept('runs', 'Runs and jobs')] })
+    const page = await show('runs?status=failed', its)
+    expect(says(page)).toBe(PIN)
+    await page.press('Alt+.')
+    expect(its.sent).toEqual([['pin', { page: 'runs?status=failed', title: 'Runs and jobs: Status failed' }]])
+    await page.click(page.the('.notice button', 'Give it a name'))
+    expect(document.activeElement).toBe(page.the('dialog input', 'Name of this pin'))
+  })
+  it('keeps the focus where it is, and is there for a mouse and for Tab', async () => {
+    const page = await show('runs', new Level())
+    const field = page.the('input', 'Filter runs')
+    field.focus()
+    await page.press('Alt+.')
+    expect([says(page), document.activeElement]).toEqual([TAKE_OFF, field])
+    expect(button(page).tabIndex).toBe(0)
+  })
+  it('does nothing until it is known whether the page is pinned', async () => {
+    const its = new Level({ pins: [kept(`document:${DOCUMENT}`, 'Notes')] })
     let say: () => void = () => undefined
-    const page = await show('documents/:id', its, { [PAGES_OF]: () => new Promise((done) => { say = () => done(its.pages()) }) })
-    expect(button(page).getAttribute('aria-disabled')).toBe('true')
-    expect(button(page).textContent).toContain('It is not known yet whether it is pinned')
-    await page.press('Alt+P')
+    const page = await show('documents/:id', its, { [its.at]: () => new Promise((done) => { say = () => done(its.pages()) }) })
+    expect(why(page)).toEqual(['true', 'It is not known yet whether this page is pinned Alt.'])
+    await page.press('Alt+.')
     expect(its.sent).toEqual([])
     say()
     await settled()
-    expect([says(page), button(page).getAttribute('aria-disabled')]).toEqual(['Unpin', null])
+    expect([says(page), why(page)[0]]).toEqual([TAKE_OFF, null])
   })
-  it('is no press of a level that is archived', async () => {
-    const its = level()
-    const page = await show('documents/:id', its, { '/api/start': { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? aLevel('acme', one.number ?? 1, null, { status: 'archived' }) : one)) } })
-    expect(button(page).getAttribute('aria-disabled')).toBe('true')
-    await page.press('Alt+P')
+  it('is not known where the level did not say', async () => {
+    const its = new Level()
+    const page = await show('runs', its, { [its.at]: refused(503, 'CATALOG_BUSY', 'it is busy', 'Try again.') })
+    expect(why(page)[0]).toBe('true')
+    await page.press('Alt+.')
     expect(its.sent).toEqual([])
   })
-  it('says how it is now when it was pinned or unpinned elsewhere meanwhile', async () => {
-    const its = level()
+  it('is no press of a level that is archived, and says so', async () => {
+    const its = new Level()
+    const page = await show('documents/:id', its, { '/api/start': { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? aLevel('acme', one.number ?? 1, null, { status: 'archived' }) : one)) } })
+    expect(why(page)).toEqual(['true', expect.stringContaining('acme is archived')])
+    await page.press('Alt+.')
+    expect(its.sent).toEqual([])
+  })
+  it('is none of a document in the trash', async () => {
+    const its = new Level()
+    const page = await show('documents/:id', its, { [`${ACME}/documents/${DOCUMENT}`]: { ...REAL.documents.document, id: DOCUMENT, status: 'trashed', restore_by: '2027-01-20' } })
+    expect(why(page)).toEqual(['true', expect.stringContaining('It is in the trash: restore it first')])
+  })
+  it('says how it is now when it was pinned or taken off elsewhere meanwhile', async () => {
+    const its = new Level()
     const page = await show('documents/:id', its)
-    its.pins.add(DOCUMENT)
-    await page.press('Alt+P')
+    its.pins = [kept(AT, 'Notes')]
+    await page.press('Alt+.')
     expect(notice(page)).toContain('Nothing changed: it was so already.')
-    expect(says(page)).toBe('Unpin')
+    expect(says(page)).toBe(TAKE_OFF)
     await later(1000)
-    its.pins.delete(DOCUMENT)
-    await page.press('Alt+P')
+    its.pins = []
+    await page.press('Alt+.')
     expect(notice(page)).toContain('Nothing changed: it was so already.')
     expect(notice(page)).not.toContain('that is not pinned')
-    expect(says(page)).toBe('Pin')
+    expect(says(page)).toBe(PIN)
   })
-  it('is not known where the level did not say, and no Pin then', async () => {
-    const its = level(DOCUMENT)
-    const page = await show('documents/:id', its, { [PAGES_OF]: refused(503, 'CATALOG_BUSY', 'it is busy', 'Try again.') })
-    expect([button(page).getAttribute('aria-disabled'), button(page).textContent]).toEqual(['true', expect.stringContaining('It is not known')])
-    await page.press('Alt+P')
-    expect(its.sent).toEqual([])
-  })
-  it('says the same on both sides of the window', async () => {
-    const its = level()
+  it('says the same on both sides of the window, and the key turns that of the side with the focus', async () => {
+    const its = new Level()
     const page = await show('documents/:id', its)
     await page.press('Alt+J')
     await settled()
-    const both = () => page.all('.button').map(saysOf).filter((words) => ['Pin', 'Unpin'].includes(words))
-    expect(both()).toEqual(['Pin', 'Pin'])
-    await page.press('Alt+P')
-    expect(both()).toEqual(['Unpin', 'Unpin'])
+    const all = () => page.all('.pin-it').map((one) => one.getAttribute('aria-label'))
+    expect(all()).toEqual([PIN, PIN])
+    await page.press('Alt+.')
+    expect([all(), its.sent]).toEqual([[TAKE_OFF, TAKE_OFF], [['pin', { page: AT, title: REAL.documents.document.title }]]])
     await page.press('Alt+Z')
-    expect(both()).toEqual(['Pin', 'Pin'])
-  })
-  it('stands at once in the list of the Knowledge home that the thing is beside', async () => {
-    const its = level()
-    const title = REAL.documents.document.title
-    const page = await open('/l/acme/knowledge', {
-      ...SAMPLES['documents/:id']?.answers, ...its.answers, [`${LEVEL}/artifacts/counts`]: { counts: [] }, [`${LEVEL}/documents/texts`]: { documents: [], more: false },
-      [`${LEVEL}/documents`]: { ...REAL.documents.list, documents: REAL.documents.list.documents.slice(0, 1).map((one) => ({ ...one, id: DOCUMENT, title })) },
-    })
-    const pinned = () => page.all('aside.activity .recent a').map((one) => one.textContent)
-    page.link(title).focus()
-    await page.press('Alt+Enter')
-    await settled()
-    expect([pinned(), says(page)]).toEqual([[], 'Pin'])
-    await page.click(button(page))
-    expect([pinned(), says(page)]).toEqual([['It'], 'Unpin'])
-    await page.press('Alt+Z')
-    expect([pinned(), says(page)]).toEqual([[], 'Pin'])
+    expect(all()).toEqual([PIN, PIN])
   })
   it('changes once for two quick presses', async () => {
-    const its = level()
+    const its = new Level()
     const page = await show('documents/:id', its)
-    await page.press('Alt+P')
-    await page.press('Alt+P')
-    expect(its.sent).toEqual([['pin', { id: DOCUMENT }]])
-    expect(says(page)).toBe('Unpin')
+    await page.press('Alt+.')
+    await page.press('Alt+.')
+    expect([its.sent.length, says(page)]).toEqual([1, TAKE_OFF])
   })
-  it('is the same of a thing that another page shows, as soon as that says so', async () => {
-    const its = level()
-    const page = await show('documents/:id', its)
-    await page.press('Alt+J')
+})
+
+describe('Alt+.', () => {
+  /** One key as a keyboard sends it. */
+  async function key(name: string, code: string, more: KeyboardEventInit = {}, on: Element = document.activeElement ?? document.body): Promise<void> {
+    on.dispatchEvent(new KeyboardEvent('keydown', { key: name, code, altKey: true, bubbles: true, cancelable: true, composed: true, ...more }))
     await settled()
-    its.pins.add(DOCUMENT) // in another tab
-    await later(2000) // the page was open for two seconds: what is pinned is asked for again with that
-    expect(page.all('.button').map(saysOf).filter((words) => ['Pin', 'Unpin'].includes(words))).toEqual(['Unpin', 'Unpin'])
+  }
+  it.each([
+    ['the sign, wherever a keyboard has it', '.', 'KeyE'], ['the key of the sign, where that types another', ':', 'Period'],
+    ['the key while an input method composes', 'Process', 'Period'], ['a keyboard of another alphabet', 'ю', 'Period'],
+  ])('is %s', async (_, name, code) => {
+    const its = new Level()
+    await show('runs', its)
+    await key(name, code)
+    expect(its.sent).toHaveLength(1)
+  })
+  it.each([['a Latin letter at that place, as Dvorak has V', 'v', 'Period', {}], ['it with Ctrl', '.', 'Period', { ctrlKey: true }], ['it alone', '.', 'Period', { altKey: false }]])('is not %s', async (_, name, code, more) => {
+    const its = new Level()
+    await show('runs', its)
+    await key(name, code, more)
+    expect(its.sent).toEqual([])
+  })
+  it('does its work from inside a text of a document and a SQL box, and writes nothing there', async () => {
+    for (const path of ['documents/:id', 'queries/:name', 'scratch']) {
+      const its = new Level()
+      const page = await show(path, its)
+      const text = await vi.waitUntil(() => page.all('main *').map((box) => box.shadowRoot?.querySelector<HTMLElement>('.cm-content')).find(Boolean)) as HTMLElement
+      text.focus()
+      const before = text.textContent
+      await key('.', 'Period', {}, text)
+      expect([path, its.sent.length, text.textContent]).toEqual([path, 1, before])
+      await close()
+    }
+  })
+  it('turns the pin in focus mode too, where no button shows', async () => {
+    const its = new Level()
+    const page = await show('documents/:id', its)
+    await page.press('F8')
+    expect(page.all('.pin-it')).toEqual([])
+    await page.press('Alt+.')
+    expect([its.sent.length, notice(page)]).toEqual([1, expect.stringContaining('Pinned as')])
+  })
+  it('says why a page can’t be pinned', async () => {
+    const its = new Level()
+    const page = await show('sources', its) // still to come
+    expect(page.all('.pin-it')).toEqual([])
+    await page.press('Alt+.')
+    expect(notice(page)).toContain('This page can’t be pinned.')
+    await page.press('Alt+0')
+    await later(1000)
+    await page.press('Alt+.')
+    expect(notice(page)).toContain('Global has no pins: its own pages are all in its menu.')
+    expect(its.sent).toEqual([])
+  })
+  it('does not begin a pin for a page that is not there', async () => {
+    const its = new Level()
+    const page = await show('documents/NONE', its, { [`${ACME}/documents/NONE`]: refused(404, 'DOCUMENT_NOT_FOUND', 'no such document', 'Look for it.') })
+    await page.press('Alt+.')
+    expect([its.sent, notice(page)]).toEqual([[], expect.stringContaining('It is not known yet what this page is called.')])
+  })
+  it('leaves Alt+P to what has it: the day before, in the daily log', async () => {
+    const its = new Level()
+    const page = await show('daily/:day', its, { [`${ACME}/daily/2026-12-11`]: { ...REAL.daily.earlier, previous: '2026-12-10' } })
+    await page.press('Alt+P')
+    expect([its.sent, location.pathname]).toEqual([[], '/l/acme/daily/2026-12-10'])
   })
 })

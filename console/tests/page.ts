@@ -6,6 +6,7 @@ import type { Router } from 'vue-router'
 import { vi } from 'vitest'
 import { forgetLeft } from '../src/asleft'
 import { forgetPages } from '../src/pages'
+import { naming } from '../src/pinning'
 import { forgetSent, forgetToft, type Issue } from '../src/api'
 import App from '../src/App.vue'
 import { forgetDrafts } from '../src/drafts'
@@ -26,6 +27,7 @@ import '../src/screens/notebooks/pages'
 import '../src/screens/pipelines/pages'
 import '../src/screens/projects/pages'
 import '../src/screens/queries/pages'
+import '../src/screens/recent/pages'
 import '../src/screens/review/pages'
 import '../src/screens/runtimes/pages'
 import '../src/screens/schedule/pages'
@@ -329,11 +331,19 @@ export class ShownPage {
     }, init.signal)
   }
 
+  /** Pinned and Recent, which come with how the menu was left: none when the level can't say them at once. */
+  #pagesOf(menu: string): unknown {
+    const path = menu.replace(/screens\/menu$/, 'pages')
+    const its = this.answers[path] ?? NOTHING['/pages']
+    const said = typeof its === 'function' ? (its as (asked: Asked) => unknown)({ method: 'GET', path, query: { limit: '100' }, body: undefined }) : its
+    return said instanceof Response || said instanceof Promise ? undefined : said
+  }
+
   /** How a screen was left, or that it is kept: `artifacts.screen` and `artifacts.keep_screen`. */
   #left({ method, path, body }: Asked): object | undefined {
     if (!/^\/api\/levels\/[^/]+\/screens\//.test(path)) return undefined
     const was = this.left.get(path) ?? {}
-    if (method === 'GET' && path.endsWith('menu')) return { kept: was, everywhere: this.left.get('/api/levels/personal/screens/everywhere') ?? {} }
+    if (method === 'GET' && path.endsWith('menu')) return { kept: was, everywhere: this.left.get('/api/levels/personal/screens/everywhere') ?? {}, pages: path.endsWith('/menu') ? this.#pagesOf(path) : undefined }
     if (method === 'GET') return { kept: was, names: {}, gone: [] }
     const kept = Object.fromEntries(Object.entries({ ...was, ...(body as { changed: Record<string, string> }).changed }).filter(([, value]) => value))
     this.left.set(path, kept)
@@ -541,6 +551,7 @@ export function close(): void {
   forgetDrafts() // nothing is sent as the page goes
   forgetLeft()
   forgetPages()
+  naming.value = null
   app?.unmount()
   router?.options.history.destroy() // or it hears of each step that a later page takes, and stays for good
   const error = broken.value

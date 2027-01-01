@@ -1,5 +1,5 @@
 // The menu as it is left, kept on the server as the screens are (`asleft.ts`): the groups that its
-// reader opened or closed, by level, and whether it is folded, for every level at once. It is asked for
+// reader opened, by level, and whether it is folded, for every level at once. It is asked for
 // once a level, with the first page of it, so nothing in the menu moves once it shows.
 //
 // It stands beside the page, or in a window under 1,000 px over it, as a drawer that closes as each page
@@ -33,11 +33,12 @@ export function turnMenu(): void {
   else fold(!folded.value)
 }
 
-/** Whether its reader left this group open or closed; undefined when it is as it is by default. */
-export const leftOpen = (level: string | null, group: string): boolean | undefined =>
-  ({ open: true, shut: false })[keptOf(...of(level))?.[group] ?? '']
-export const leave = (level: string | null, group: string, open: boolean, byDefault: boolean): void =>
-  keep(...of(level), { [group]: open === byDefault ? '' : open ? 'open' : 'shut' })
+/** Whether this part of the menu is open as its reader left it, else as it is by default: the groups are closed,
+ * or the menu would be longer than the window is high. */
+export const isLeftOpen = (level: string | null, part: string, byDefault = false): boolean =>
+  ({ open: true, shut: false })[keptOf(...of(level))?.[part] ?? ''] ?? byDefault
+export const leave = (level: string | null, part: string, open: boolean, byDefault = false): void =>
+  keep(...of(level), { [part]: open === byDefault ? '' : open ? 'open' : 'shut' })
 
 /** Have `router` wait with a page for the menu of its level. To be called before `followLeft`: it is
  * asked for together with how the screen was left. */

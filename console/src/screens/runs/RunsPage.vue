@@ -10,6 +10,7 @@ import FiltersPlace from '../../components/FiltersPlace.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import PageFilters from '../../components/PageFilters.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -91,7 +92,7 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
   <section class="page">
     <div class="row">
       <div class="grow">
-        <h1>Runs and jobs</h1>
+        <PageTitle>Runs and jobs</PageTitle>
         <div class="muted">Every run of {{ name }}, live and past.</div>
       </div>
       <KeyButton act="run" :unavailable="looking ? 'Looking for it' : busy" @press="rerunLastFailed">Re-run last failed</KeyButton>

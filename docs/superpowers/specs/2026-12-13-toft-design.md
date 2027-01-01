@@ -9760,7 +9760,7 @@ refusal belongs to the statement that it was asked for: one that comes when anot
 told with its line, and marks nothing.
 
 The letters after G, as the owner approved them (ticket 112). The menu shows them, and so does a list
-that opens a third of a second after G. Quick capture has none, as it has a key of its own.
+that opens a third of a second after G. Since ticket 156 no level's menu names Global, so its **0** shows in that list alone. Quick capture has none, as it has a key of its own.
 
 | Group | After G |
 |---|---|
@@ -9929,7 +9929,7 @@ An idea is on E and not on I, as Edge keeps Alt+I for itself in a text *(call, t
 | Focus mode, and out of it, also inside the text *(ticket 138)* | F8 |
 | More actions (the menu of a page) | Alt+U |
 | Copy the link; copy as a command or a call; copy a text | Alt+C; Alt+G; Alt+Y |
-| Add a link; a tag; put it in an initiative; pin it | Alt+L; Alt+G; Alt+N; Alt+P |
+| Add a link; a tag; put it in an initiative; pin the page, or take its pin off | Alt+L; Alt+G; Alt+N; Alt+. |
 | Make a task about what the page shows | Alt+F |
 | Set what was picked beside the button: a kind, a stage, the fields of several tasks | Alt+K |
 | Restore, unarchive, make an older one the latest | Alt+W |

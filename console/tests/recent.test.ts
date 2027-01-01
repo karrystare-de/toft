@@ -205,7 +205,7 @@ const FILTERS = KEPT.screens as Record<string, Record<string, { words: string[];
 const TYPED = 'what-somebody-typed'
 const ODD = ['text', 'q', 'find', 'where', 'params', 'near', 'when', 'day', 'tab', 'of', 'about', 'picked', 'columns', 'sort', 'show', 'on', 'date', 'exact', 'secret']
 /** Screens that are still to come: they go into no list. */
-const COMING = SCREENS.filter((screen) => !screen.pages).map(({ path }) => path)
+const COMING = [...SCREENS.filter((screen) => !screen.pages).map(({ path }) => path), 'recent'] // what was opened is no page to open again
 const LEVELS = addresses.filter(({ address }) => address.startsWith('/l/acme/'))
 
 it.each(LEVELS.map((one) => [one.address, one] as const))('%s is told of with nothing that was typed', async (_, { path, address, answers, typed }) => {

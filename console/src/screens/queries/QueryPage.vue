@@ -14,6 +14,7 @@ import KeptLine from '../../components/KeptLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeysWhile from '../../components/KeysWhile.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
 import TimeOf from '../../components/TimeOf.vue'
@@ -30,7 +31,6 @@ import type { Writing } from '../../typed'
 import { inPage, takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
-import PinButton from '../artifacts/PinButton.vue'
 import type { Artifact, ArtifactPage } from '../artifacts/shapes'
 import MakeTask from '../inbox/MakeTask.vue'
 import UsedIn from '../pipelines/UsedIn.vue'
@@ -391,7 +391,7 @@ async function copyEdited(): Promise<void> {
         <div class="stack grow query-head">
           <div class="row">
             <LevelDot :personal="personal || level === 'personal'" said />
-            <h1 class="mono">{{ visible(query.name) }}</h1>
+            <PageTitle class="mono">{{ visible(query.name) }}</PageTitle>
             <span class="pill is-quiet">query</span>
             <span class="pill is-quiet">{{ query.engine }}</span>
             <span class="pill is-quiet">rev {{ query.latest }}</span>
@@ -407,7 +407,6 @@ async function copyEdited(): Promise<void> {
           <MadeFrom :id="query.id" :level="level" />
         </div>
         <KeyButton ref="renameButton" act="rename" :unavailable="fixed" @press="renaming = true">Rename…</KeyButton>
-        <PinButton :level="level" :of="query" />
         <MakeTask :level="level" :about="{ id: query.id, what: 'query', name: query.name }" />
       </div>
       <div ref="tabs" class="tabs">

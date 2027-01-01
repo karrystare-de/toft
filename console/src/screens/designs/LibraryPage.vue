@@ -10,6 +10,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StagePill from '../../components/StagePill.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -109,7 +110,7 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
   <section class="page">
     <div class="row">
       <div class="grow">
-        <h1>Design library</h1>
+        <PageTitle>Design library</PageTitle>
         <div class="muted">{{ summary }}</div>
       </div>
       <div class="segments" role="group" aria-label="Show as">

@@ -4,6 +4,7 @@
 import { shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import { pageIn } from '../../levels'
 import { useNumbers } from '../global/numbers'
 import ArchiveBox from './ArchiveBox.vue'
@@ -32,7 +33,7 @@ const { adding, add, make, opens } = useNewTenant(now)
   <section class="page">
     <div class="row">
       <div class="grow">
-        <h1>Tenants and settings</h1>
+        <PageTitle>Tenants and settings</PageTitle>
         <div class="muted">{{ tenants ? line : failure ? 'The tenants can’t be shown now.' : 'Asking for the tenants…' }}</div>
       </div>
       <KeyButton v-if="level" act="add" look="main" @press="add">New tenant</KeyButton>

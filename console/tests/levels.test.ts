@@ -22,12 +22,12 @@ const more = (page: ShownPage) => page.the('header button[aria-expanded]', 'More
 const icon = () => decodeURIComponent(document.querySelector<HTMLLinkElement>('link[rel=icon]')?.getAttribute('href') ?? '')
 
 describe('the level switcher', () => {
-  it('has each level with its number on its colour, and Global last; the archived ones stand under More', async () => {
+  it('has each level with its number on its colour, and not Global, which is none; the archived ones stand under More', async () => {
     const page = await open('/l/acme/runs', having())
-    expect(inHeader(page)).toEqual(['1Personal', '2acme', '3borealis', '6ember', '0Global'])
+    expect(inHeader(page)).toEqual(['1Personal', '2acme', '3borealis', '6ember'])
     const signs = page.all('header .segments > .button.segment .level-square')
-    const tones = ['tone-personal', 'tone-blue', 'tone-brown', 'tone-olive', 'tone-global']
-    expect(signs.map((one) => `${one.textContent} ${tone(one)}`)).toEqual(['1', '2', '3', '6', '0'].map((number, at) => `${number} ${tones[at]}`))
+    const tones = ['tone-personal', 'tone-blue', 'tone-brown', 'tone-olive']
+    expect(signs.map((one) => `${one.textContent} ${tone(one)}`)).toEqual(['1', '2', '3', '6'].map((number, at) => `${number} ${tones[at]}`))
     expect(page.all('header .segments > .button.segment').map((one) => tone(one.querySelector('.level-name')?.closest('[class*=tone-]')))).toEqual(tones)
     expect(more(page).textContent).toContain('2')
   })
@@ -39,9 +39,9 @@ describe('the level switcher', () => {
     await page.press('Alt+5') // an archived one, which no button shows now
     expect(at()).toBe('/l/dune/runs')
     await page.press('Alt+0')
-    expect(at()).toBe('/global/runs')
+    expect(at()).toBe('/global')
     await page.press('Alt+9') // nobody's
-    expect(at()).toBe('/global/runs')
+    expect(at()).toBe('/global')
   })
   it('has no key and an honest tip for the tenth and later ones', async () => {
     const page = await open('/l/acme/runs', having([...START.levels, level('juno', 10, 'brown')]))
@@ -51,15 +51,15 @@ describe('the level switcher', () => {
     await page.click(juno)
     expect(at()).toBe('/l/juno/runs')
   })
-  it('says in the sheet of keys that the level is changed by its number, and Global without its sign', async () => {
+  it('says in the sheet of keys that the level is changed by its number, and what leads to all of them', async () => {
     await open('/l/acme/runs', having())
     const lines = keysNow().flatMap((group) => group.lines)
     expect(lines.filter(({ does }) => does === 'Change the level')).toEqual([{ does: 'Change the level', keys: 'Alt+1 | 6', joined: 'to' }])
-    expect(lines.find(({ keys }) => keys === 'Alt+0')?.does).toBe('Global')
+    expect(lines.find(({ keys }) => keys === 'Alt+0')?.does).toBe('All levels')
   })
   it('has the archived level that is open in its row too', async () => {
     const page = await open('/l/cobalt/runs', having())
-    expect(inHeader(page)).toEqual(['1Personal', '2acme', '3borealis', '4cobalt archived', '6ember', '0Global'])
+    expect(inHeader(page)).toEqual(['1Personal', '2acme', '3borealis', '4cobalt archived', '6ember'])
     expect(page.the('header .segments > button', 'cobalt').getAttribute('aria-current')).toBe('true')
     await page.press('Alt+2')
     await page.press('Alt+4')

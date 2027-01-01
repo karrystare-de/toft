@@ -18,7 +18,7 @@ function rowsAfter(heading: string): Map<string, string> {
   return new Map(table.split('\n').slice(2).map((row) => row.split('|').map((cell) => cell.trim())).map(([, act = '', key = '']) => [act, key]))
 }
 /** The keys that a cell of it names, in their order. */
-const keysIn = (cell: string) => [...cell.matchAll(/(?:(?:Ctrl|Alt|Shift)\+)+(?:Space|\w+|\\)|\b(?:Enter|Esc|Del|Space|F\d+|[A-Z])\b|\?/g)].map(([key]) => key)
+const keysIn = (cell: string) => [...cell.matchAll(/(?:(?:Ctrl|Alt|Shift)\+)+(?:Space|\w+|\\|\.)|\b(?:Enter|Esc|Del|Space|F\d+|[A-Z])\b|\?/g)].map(([key]) => key)
 const shown = (act: Act) => shownKeys(ACTS[act]).join('+')
 const once = <T>(all: T[]) => [...new Set(all)]
 
@@ -147,7 +147,7 @@ const HEARS: Record<string, string> = {
   'editor/editor.ts': 'a text: tests/inside.test.ts reads its keymaps', 'editor/box.ts': 'a text', 'editor/links.ts': 'a text',
   'editor/near.ts': 'a text', 'editor/cells.ts': 'a text', 'editor/menu.ts': 'a text', 'editor/offers.ts': 'a text', 'editor/linknames.ts': 'a text', 'editor/peek.ts': 'a text', 'editor/lit.ts': 'a text',
   'editor/held.ts': 'a text: it only leaves out what repeats',
-  'components/DataGrid.vue': 'a part (`usePartKeys`): tests/inside.test.ts presses every key in it', 'components/PopList.vue': 'a part', 'shell/MenuDrawer.vue': 'a part', 'graph/GraphPicture.vue': 'a part', 'screens/pipelines/StepDiagram.vue': 'a part', 'screens/tasks/TaskBoard.vue': 'a part',
+  'components/DataGrid.vue': 'a part (`usePartKeys`): tests/inside.test.ts presses every key in it', 'components/PopList.vue': 'a part', 'shell/SideNav.vue': 'a part', 'shell/QuickLists.vue': 'the lines of that part', 'graph/GraphPicture.vue': 'a part', 'screens/pipelines/StepDiagram.vue': 'a part', 'screens/tasks/TaskBoard.vue': 'a part',
   'screens/schedule/WeekGrid.vue': 'a part', 'screens/schedule/MonthGrid.vue': 'a part', 'screens/daily/LogMonth.vue': 'a part', 'screens/schedule/SetAside.vue': 'a part', 'screens/runs/RunLog.vue': 'a part',
 }
 it('a key is heard by `keys.ts`, by a part of a page that says its keys, and by a field its Enter, Esc and arrows', () => {

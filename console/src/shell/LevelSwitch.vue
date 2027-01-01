@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// The levels to go to: in a row while the header has the room for it, else as one button with a list. The row
+// The levels to go to: in a row while the header has the room for it, else as one button with a list. Global is
+// none of them: the name toft leads there (`ToAll.vue`). The row
 // is laid out in any case, out of sight and reach while it is the one button: it says how wide it would be,
 // and its levels have their keys.
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
@@ -16,7 +17,7 @@ import LevelButton from './LevelButton.vue'
 
 /** `width`: of the header, in px. */
 const props = defineProps<{ levels: readonly Level[]; level: string | null; width: number }>()
-const emit = defineEmits<{ go: [level: string | null] }>()
+const emit = defineEmits<{ go: [level: string] }>()
 
 const isArchived = ({ status }: Level) => status !== 'active'
 /** Those that stand in the row: an archived one only while it is open. */
@@ -38,7 +39,7 @@ const isOne = computed(() => narrow.value || props.width <= LEAST || needs.value
 
 /** The level one is in; null in Global, and undefined for one that there is none of. */
 const here = computed(() => (props.level === null ? null : levelNamed(props.level)))
-const name = computed(() => (props.level === null ? 'Global' : visible(labelOf(props.level))))
+const name = computed(() => (props.level === null ? 'All levels' : visible(labelOf(props.level))))
 const open = ref(false)
 const button = useTemplateRef('button')
 const single = useTemplateRef('single')
@@ -53,7 +54,7 @@ function close(back: boolean): void {
   open.value = false
   if (back) button.value?.focus()
 }
-function go(level: string | null): void {
+function go(level: string): void {
   close(true)
   emit('go', level)
 }
@@ -65,7 +66,6 @@ function go(level: string | null): void {
       <span v-if="isArchived(one)" class="muted">{{ visible(one.status) }}</span>
     </LevelButton>
     <ArchivedLevels v-if="archived.length" :levels="archived" :current="level" @go="(to) => emit('go', to)" />
-    <LevelButton :of="null" in-row :current="level === null" @go="(to) => emit('go', to)" />
   </div>
   <div v-if="isOne" ref="single" class="pop">
     <KeyButton ref="button" alike class="one-level" :class="toneOf(here)" :label="`Level: ${name}`" :aria-expanded="open" @press="open = !open">
@@ -74,7 +74,6 @@ function go(level: string | null): void {
     </KeyButton>
     <PopList v-if="open" name="Levels" @close="close">
       <LevelButton v-for="one in active" :key="one.name" :of="one" :current="one.name === level" @go="go" />
-      <LevelButton :of="null" :current="level === null" @go="go" />
       <template v-if="archived.length">
         <div class="pop-name">Archived</div>
         <LevelButton v-for="one in archived" :key="one.name" :of="one" :current="one.name === level" @go="go"><ArchivedSince :of="one" /></LevelButton>

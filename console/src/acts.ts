@@ -48,7 +48,7 @@ export const SHARED = {
   focusMode: 'F8', // a text alone on the window, and back; also inside the text
   menu: 'Alt+U',
   copyLink: 'Alt+C', copyCall: 'Alt+G', copyText: 'Alt+Y',
-  addLink: 'Alt+L', tag: 'Alt+G', initiative: 'Alt+N', pin: 'Alt+P',
+  addLink: 'Alt+L', tag: 'Alt+G', initiative: 'Alt+N', pin: 'Alt+.',
   makeTask: 'Alt+F', // about the run, the table, the query or the document that the page shows
   setPicked: 'Alt+K', // the kind, the stage or the fields that were picked beside the button
   restore: 'Alt+W', // out of the trash or the archive, or an older one made the latest

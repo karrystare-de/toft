@@ -77,8 +77,8 @@ async function remove(view: View): Promise<void> {
   if (document.activeElement === document.body) saveButton.value?.focus()
 }
 async function togglePin(view: View): Promise<void> {
-  const [what, said] = view.pinned ? ['unpin', 'Unpinned'] : ['pin', 'Pinned']
-  if (await change(what, { name: view.name }, `${said} the view ${view.name}`)) await now()
+  const [what, said] = view.pinned ? ['unpin', 'no longer'] : ['pin', 'now']
+  if (await change(what, { name: view.name }, `The view ${view.name} is ${said} in Ctrl+K`)) await now()
 }
 const pinned = (view: View) => alone(() => togglePin(view))
 const deleted = (view: View) => alone(() => remove(view))
@@ -91,12 +91,13 @@ const deleted = (view: View) => alone(() => remove(view))
       {{ view.name }} <span v-if="artifacts !== null" class="count">{{ number(artifacts) }}</span>
     </KeyButton>
     <KeyButton v-for="view in views" :key="view.name" alike look="chip" :current="view === open" :data-del="deletes && view === open || undefined" @press="emit('pick', view)">
-      <span class="chip-name">{{ visible(view.name) }}</span> <span v-if="view.pinned" class="hidden">pinned</span> <span class="count">{{ view.artifacts ?? '?' }}</span>
+      <span class="chip-name">{{ visible(view.name) }}</span> <span v-if="view.pinned" class="hidden">in Ctrl+K</span> <span class="count">{{ view.artifacts ?? '?' }}</span>
     </KeyButton>
     <NameForm v-if="naming" :level="level" form="artifacts.views" :of="of" called="a view’s name" label="The view’s name" does="Save view" :save="saveNow" @cancel="done" />
     <KeyButton v-else ref="saveButton" act="saveView" look="chip" :unavailable="notActive(level) ?? whyNot" @press="naming = true"><ShapeIcon shape="plus" />Save current view</KeyButton>
     <span v-if="open && !naming" class="row tight" :data-del="!!deletes || undefined">
-      <KeyButton act="pin" look="chip" :unavailable="making" @press="pinned(open)">{{ open.pinned ? 'Unpin' : 'Pin' }} {{ visible(open.name) }}</KeyButton>
+      <!-- the pin beside the title is the page's, for the menu -->
+      <KeyButton alike look="chip" :unavailable="making" @press="pinned(open)">{{ open.pinned ? `Take ${visible(open.name)} out of Ctrl+K` : `Keep ${visible(open.name)} in Ctrl+K` }}</KeyButton>
       <KeyButton act="remove" look="chip" :unavailable="making" @press="deleted(open)">Delete it</KeyButton>
     </span>
   </div>

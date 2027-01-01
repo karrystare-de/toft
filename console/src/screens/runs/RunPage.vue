@@ -8,6 +8,7 @@ import DayWords from '../../components/DayWords.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TimedWords from '../../components/TimedWords.vue'
 import ValueTable from '../../components/ValueTable.vue'
@@ -141,7 +142,7 @@ async function copy(): Promise<void> {
     <template v-if="run">
       <div class="row">
         <div class="row grow">
-          <h1 class="mono">{{ visible(run.operation) }}</h1>
+          <PageTitle class="mono">{{ visible(run.operation) }}</PageTitle>
           <span v-if="run.about" class="muted">{{ visible(run.about) }}</span>
           <StatusPill :status="run.status" />
         </div>

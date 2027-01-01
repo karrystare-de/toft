@@ -8,6 +8,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import MarkedText from '../../components/MarkedText.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { useFilters } from '../../filters'
 import { followLost } from '../../focus'
@@ -94,7 +95,7 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
 <template>
   <section class="page">
     <div>
-      <h1>Tools</h1>
+      <PageTitle>Tools</PageTitle>
       <div v-if="tools" class="muted">{{ all.length - kits }} operations and {{ kits }} kits. Each run is recorded in {{ name }}.</div>
     </div>
     <p v-if="notActive(level)" class="none">{{ notActive(level) }}. What only reads runs all the same.</p>

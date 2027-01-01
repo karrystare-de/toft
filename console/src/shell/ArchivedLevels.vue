@@ -12,21 +12,21 @@ import ArchivedSince from './ArchivedSince.vue'
 import LevelButton from './LevelButton.vue'
 
 const props = defineProps<{ levels: Level[]; current: string | null }>()
-const emit = defineEmits<{ go: [level: string | null] }>()
+const emit = defineEmits<{ go: [level: string] }>()
 const open = ref(false)
 const button = useTemplateRef('button')
 function close(back: boolean): void {
   open.value = false
   if (back) button.value?.focus()
 }
-function go(level: string | null): void {
+function go(level: string): void {
   if (open.value) close(true)
   emit('go', level)
 }
 for (const act of LEVELS.slice(1)) { // the first is personal's, which is never archived
   // the one that is open is in the row, and its button there has the key
   const its = () => props.levels.find(({ name, number }) => LEVELS[number - 1] === act && name !== props.current)?.name
-  useKey(() => (its() ? act : undefined), () => go(its() ?? null), { does: () => `Open ${visible(its() ?? '')}` })
+  useKey(() => (its() ? act : undefined), () => { const to = its(); if (to) go(to) }, { does: () => `Open ${visible(its() ?? '')}` })
 }
 </script>
 

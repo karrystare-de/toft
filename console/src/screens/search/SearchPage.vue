@@ -14,6 +14,7 @@ import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import MarkedText from '../../components/MarkedText.vue'
 import PageFilters from '../../components/PageFilters.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StagePill from '../../components/StagePill.vue'
 import TimedWords from '../../components/TimedWords.vue'
@@ -196,7 +197,7 @@ const said = computed(() => {
   <section class="page">
     <div>
       <div class="crumbs">{{ name }} / Home</div>
-      <h1>Search and commands</h1>
+      <PageTitle>Search and commands</PageTitle>
     </div>
     <label class="field big">
       <ShapeIcon shape="search" />

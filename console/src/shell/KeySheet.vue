@@ -52,7 +52,7 @@ onBeforeUnmount(() => {
         </section>
       </div>
       <section v-if="letters !== null" aria-label="Go to a screen">
-        <h3>Go to a screen: G, then the letter{{ letters }}</h3>
+        <h3>{{ level === null ? 'Go to a screen: G, then the letter' : 'Go to a screen or a pin: G, then the letter or the number' }}{{ letters }}</h3>
         <GoList :level="level" @go="emit('close')" />
       </section>
     </div>

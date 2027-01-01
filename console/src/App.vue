@@ -22,6 +22,7 @@ import { useOtherTabs } from './othertabs'
 import { usePoll } from './poll'
 import { ELSEWHERE } from './rows'
 import { FIRST } from './screens'
+import { naming } from './pinning'
 import { useRecent } from './recent'
 import CaptureBox from './screens/inbox/CaptureBox.vue'
 import { boxOf, capturing, type Capturing, goesOn, readTyped } from './screens/inbox/capturing'
@@ -35,6 +36,7 @@ import LeftOut from './shell/LeftOut.vue'
 import MenuDrawer from './shell/MenuDrawer.vue'
 import NoLevel from './shell/NoLevel.vue'
 import NotAnswered from './shell/NotAnswered.vue'
+import PinName from './shell/PinName.vue'
 import OlderPage from './shell/OlderPage.vue'
 import PageKeys from './shell/PageKeys.vue'
 import SearchPalette from './shell/SearchPalette.vue'
@@ -265,6 +267,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
   <GoTo v-if="start" :level="level" @open="(place) => { fromSide = inSide(); void openPicked(place, 'here') }" />
   <KeysHelp ref="help" :level="level" :of="() => (inSide() ? side?.name : visible(shownName() ?? '')) || 'This page'" />
   <CaptureBox v-if="capturing" :key="boxOf(capturing)" :to="capturing" />
+  <PinName v-if="naming" :key="`${naming.level} ${naming.page}`" v-bind="naming" @cancel="naming = null" />
   <NoticeBar :level="known ? level : null" />
   <!-- of which every field is, so that the browser keeps nothing typed in one: tests/fields.test.ts -->
   <form id="nowhere" hidden novalidate autocomplete="off" @submit.prevent />

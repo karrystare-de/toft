@@ -11,7 +11,11 @@ an update until Personal is opened: it may be a tag, or a thing, that only perso
 **None of it is worth waiting for** what another process has locked (`WAIT_MS`): the level's next
 lists would wait with it. The open page still knows what it could not have kept.
 
-A filter that holds an id says what that is called (`names`), so the page can say it at once."""
+A filter that holds an id says what that is called (`names`), so the page can say it at once.
+
+**A level's menu comes with the two lists at its top** (`pages`): what is pinned there, and Recent.
+The page waits for how the menu was left before it draws anything, so it has them by then, and
+nothing in the menu moves when they would come. Without them it opens all the same."""
 
 from __future__ import annotations
 
@@ -25,7 +29,9 @@ from toft.core.personal import PERSONAL
 from toft.dispatch.named import refuse_unread
 
 EVERYWHERE = "everywhere"  # the screen, in personal, of what every level shares
-MENUS = ("menu", "global-menu")  # a level's, and Global's, which personal has
+MENU = "menu"
+MENUS = (MENU, "global-menu")  # a level's, and Global's, which personal has
+PAGES = 100  # of Recent, all that is kept: the console's other lists of it are of the same answer
 NONE = "none"  # as an initiative: in none
 WAIT_MS = 100  # for a catalog that another process has locked, not the 5 s of a change
 
@@ -42,7 +48,11 @@ def _left(asked: Asked) -> Report:
     screen = asked.path["screen"]
     kept = asked.read("artifacts.screen", screen=screen)["kept"]
     if screen in MENUS:
-        return {"kept": kept, EVERYWHERE: _shared(asked)}
+        return {
+            "kept": kept,
+            EVERYWHERE: _shared(asked),
+            **(_lists(asked) if screen == MENU else {}),
+        }
     gone: list[Report] = []
     names: dict[str, str] = {}
     for name, value in list(kept.items()):
@@ -58,6 +68,13 @@ def _left(asked: Asked) -> Report:
         kept[name] = rest
     return {"kept": {name: value for name, value in kept.items() if value}, "names": names,
             "gone": gone}  # fmt: skip
+
+
+def _lists(asked: Asked) -> Report:
+    try:
+        return {"pages": asked.read("artifacts.pages", limit=PAGES)}
+    except HandlerError:  # the page asks for them again, and says what is wrong with them
+        return {}
 
 
 def keep(asked: Action) -> Report:

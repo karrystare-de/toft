@@ -8,6 +8,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import StagePill from '../../components/StagePill.vue'
 import { useKey } from '../../keys'
 import { toText } from '../../letters'
@@ -126,7 +127,7 @@ async function findTaken(level: string, said: string): Promise<void> {
   <section class="page">
     <div class="crumbs"><RouterLink :to="pageIn(level, 'designs')">Design library</RouterLink><span>›</span><span>New design</span></div>
     <div>
-      <h1>New design</h1>
+      <PageTitle>New design</PageTitle>
       <div class="muted">Pick a template, look at what it brings, then name the design.</div>
     </div>
     <div v-if="template" class="new-design">

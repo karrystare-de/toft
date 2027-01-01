@@ -26,13 +26,14 @@ import { type Keeps, keepsAt, lapsed } from './keeps'
 import { useLastWord } from './lastword'
 import { notActive } from './levels'
 import { cameTo, type Step, typedOn } from './looking'
+import { knowPages, type Pages, pagesOf } from './pages'
 
 type Values = Record<string, string>
 /** A filter that was kept and names what is not there any more; its name is not known of a thing that
  * went without one. */
 export interface Gone { filter: string; value: string; name: string | null; why: 'gone' | 'archived' | 'lapsed' }
-/** `everywhere`: with the menu, what every level shares. */
-interface Left { kept: Values; names?: Values; gone?: Gone[]; everywhere?: Values }
+/** `everywhere`: with the menu, what every level shares; `pages`: with a level's, its Pinned and Recent. */
+interface Left { kept: Values; names?: Values; gone?: Gone[]; everywhere?: Values; pages?: Pages }
 
 /** How long the server has to say how a screen was left, in ms: longer the first time, when the other
  * way is a page without its filters, and a console that has just started takes 0.3 s. */
@@ -165,10 +166,12 @@ export async function knowLeft(level: string, screen: string): Promise<void> {
   const address = addressOf(level, screen)
   if (known.has(address)) return
   const asked = ask(address)
-  ;(await inTime(asked, address))?.()
+  /** The lists that came with it, unless who shows them was told of newer ones. */
+  const hearPages = (said?: Left) => { if (said?.pages && !pagesOf(level)) knowPages(level, said.pages) }
+  hearPages((await inTime(asked, address))?.())
   if (known.has(address)) return
   known.set(address, {})
-  void asked.then((late) => { if (!turned.has(address)) late?.() })
+  void asked.then((late) => { if (!turned.has(address)) hearPages(late?.()) })
 }
 
 // -- what is picked --------------------------------------------------------------------------------

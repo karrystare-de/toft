@@ -9,6 +9,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { type Failure, get, inLevel, post } from '../../api'
 import { useChanges, useOneAtATime } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import { longDay, near, plus } from '../../days'
 import { useKey } from '../../keys'
 import { notActive, pageIn } from '../../levels'
@@ -160,7 +161,7 @@ const backup = computed(() => !parts.backup.is || !!parts.backup.failure || part
   <section class="page" @pointerdown.capture="looks" @focusin="looks">
     <div class="row">
       <div class="grow">
-        <h1>Today</h1>
+        <PageTitle>Today</PageTitle>
         <div class="muted">{{ line }}</div>
       </div>
       <KeyButton act="copyUpdate" @press="telling = true">Copy as update…</KeyButton>

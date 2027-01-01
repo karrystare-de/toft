@@ -3,10 +3,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { keysNow } from '../src/keys'
 import { going } from '../src/shell/going'
-import { SCREENS } from '../src/screens'
+import { GLOBAL, SCREENS } from '../src/screens'
 import { addresses, SAMPLES } from './addresses'
 import { REAL } from './answers'
 import { later, open, refused, settled, type ShownPage, START } from './page'
+import { kept, Level } from './pinned'
 import { FURTHER, leave, type State } from './states'
 
 afterEach(leave)
@@ -217,6 +218,94 @@ describe('G and a letter', () => {
     away()
     await keys('g', 'f')
     expect(at()).toBe('/l/acme/search')
+  })
+})
+
+describe('G and a number', () => {
+  const PINS = [kept('queries', 'Queries'), kept('document:DOC1', 'Kế hoạch quý'), kept('runs?status=failed', 'Runs and jobs: Status failed'), kept('document:DOC2', 'Old plan', { gone: true, status: 'missing' })]
+  const level = (pins = PINS) => new Level({ pins })
+  const notice = (page: ShownPage) => page.all('.notice').map((one) => one.textContent).join()
+  const groups = (page: ShownPage) => page.all(`${PANEL} h3`).map((one) => one.textContent)
+  it.each([['1', '/l/acme/queries'], ['2', '/l/acme/documents/DOC1'], ['3', '/l/acme/runs?status=failed']])('opens pin %s: %s', async (digit, to) => {
+    await open('/l/acme/vault', level().answers)
+    await keys('g', digit)
+    expect([location.pathname + location.search, going.value]).toEqual([to, null])
+  })
+  it.each([['a French keyboard', '&', { code: 'Digit1' }], ['a Vietnamese one', 'ă', { code: 'Digit1' }], ['the keys at the right', '1', { code: 'Numpad1' }]])('on %s too', async (_, name, more) => {
+    await open('/l/acme/vault', level().answers)
+    await key('g')
+    await key(name, more)
+    expect(at()).toBe('/l/acme/queries')
+  })
+  it('opens it on the side that has the focus', async () => {
+    const page = await open('/l/acme/vault', level().answers)
+    await page.press('Alt+J')
+    page.the('.beside-page', '').focus()
+    await keys('g', '1')
+    expect(at()).toBe('/l/acme/vault')
+    expect(page.the('.beside-page', 'Queries')).toBeTruthy()
+  })
+  it.each([[PINS, '9', 'Only 4 are pinned here.'], [PINS.slice(0, 1), '2', 'Only one is pinned here.'], [[], '1', 'Nothing is pinned here yet. Alt+. pins this page.']] as const)('says what there is when there is none at that number (%#)', async (pins, digit, says) => {
+    const page = await open(RUNS, level([...pins]).answers)
+    await keys('g', digit)
+    expect([at(), going.value, notice(page)]).toEqual([RUNS, null, expect.stringContaining(says)])
+  })
+  it('says of a pin whose thing is gone that it is, and takes it off', async () => {
+    const its = level()
+    const page = await open(RUNS, its.answers)
+    await keys('g', '4')
+    expect([at(), its.sent, notice(page)]).toEqual([RUNS, [['unpin', { id: 'DOC2' }]], expect.stringContaining('“Old plan” is gone')])
+  })
+  it('says that it is not known, while the level has not said', async () => {
+    const its = level()
+    const page = await open(RUNS, { ...its.answers, [its.at]: () => new Promise(() => undefined) })
+    await keys('g', '1')
+    expect([at(), notice(page)]).toEqual([RUNS, expect.stringContaining('It is not known yet what is pinned here.')])
+  })
+  it('is nothing at Global, where Alt and a number is a level', async () => {
+    const page = await open('/global', level().answers)
+    await keys('g', '1')
+    expect([at(), going.value, notice(page)]).toEqual(['/global', null, ''])
+    await page.press('Alt+2')
+    expect(at()).toMatch(/^\/l\/acme\//)
+  })
+  it('is no number after D or S', async () => {
+    await open(RUNS, level().answers)
+    await keys('g', 'd', '1')
+    expect([at(), going.value]).toEqual([RUNS, null])
+  })
+  it('stands first in the list, and all levels last; a click on one opens it', async () => {
+    const page = await open(RUNS, level(Array.from({ length: 12 }, (_, n) => kept(`document:D${n}`, `Plan ${n}`))).answers)
+    await keys('g')
+    await later(400)
+    expect([groups(page)[0], groups(page).at(-1)]).toEqual(['Pinned', 'All levels'])
+    const lines = page.all(`${PANEL} .go-group:first-child .go-line`)
+    expect(lines.map((one) => one.textContent?.replace(/\s+/g, ' ').trim())).toEqual(Array.from({ length: 9 }, (_, n) => `${n + 1} Plan ${n}`))
+    await page.click(lines[2] as HTMLElement)
+    expect([at(), going.value]).toEqual(['/l/acme/documents/D2', null])
+    await keys('g', 'd')
+    expect(groups(page)).toEqual(['Design space', 'Data'])
+  })
+  it('has no pins in the list where there are none, and at Global its own pages first', async () => {
+    const page = await open(RUNS, level([]).answers)
+    await keys('g')
+    await later(400)
+    expect(groups(page)[0]).toBe('Home')
+    await key('Escape')
+    await page.press('Alt+0')
+    await keys('g')
+    await later(400)
+    expect(groups(page).slice(0, 2)).toEqual(['All levels', 'Home'])
+    expect(page.all(`${PANEL} .go-group:first-child .go-line`).map((one) => one.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['0 Overview', 'C Schedule', 'S T Tenants', 'S D Doctor and backups'])
+    expect(page.all(`${PANEL} .go-line`).filter((one) => /Schedule/.test(one.textContent ?? ''))).toHaveLength(1)
+  })
+  it('stands on the sheet of keys too', async () => {
+    const page = await open(RUNS, level().answers)
+    await page.press('F1')
+    const section = page.all('.key-sheet section').at(-1) as HTMLElement
+    expect(section.textContent).toMatch(/Go to a screen or a pin: G, then the letter or the number.*Pinned/)
+    await page.click(section.querySelector('.go-line') as HTMLElement)
+    expect([at(), page.all('.key-sheet')]).toEqual(['/l/acme/queries', []])
   })
 })
 
@@ -481,7 +570,7 @@ describe('the list', () => {
     expect(said()).toBe('')
     await key('g')
     await later(400)
-    expect(said()).toBe('Go to a screen: now its letter. F1 has them all.')
+    expect(said()).toBe('Go to a screen: now its letter, or the number of a pin. F1 has them all.')
     await key('d')
     expect(said()).toBe('G D: now the second letter.')
     await key('Escape')
@@ -493,10 +582,10 @@ describe('the letters are said', () => {
   it('in the menu, at each screen, and lit while one is waited for', async () => {
     const page = await open(RUNS)
     const nav = page.the('nav', 'toft')
-    expect([...nav.querySelectorAll('.go-key')].map((one) => one.textContent)).toEqual(SCREENS.map(({ go }) => go ?? '').filter(Boolean))
+    expect([...nav.querySelectorAll('.go-key')].map((one) => one.textContent)).toEqual(SCREENS.filter((one) => one !== GLOBAL).map(({ go }) => go ?? '').filter(Boolean))
     expect(page.the('nav a', 'Design library').title).toBe('G, then D, then L')
     expect(page.the('nav a', 'Queries').title).toBe('G, then Q')
-    expect(nav.textContent).toContain('Press G, then the letter.')
+    expect(nav.textContent).toContain('G and a letter goes to a screen')
     expect(nav.matches('.lit')).toBe(false)
     await key('g')
     expect(nav.matches('.lit')).toBe(true)
@@ -507,13 +596,13 @@ describe('the letters are said', () => {
     const letters = () => page.all('.key-sheet .go-list a')
     const heading = () => page.all('.key-sheet h3').map((one) => one.textContent).find((text) => text?.startsWith('Go to a screen'))
     expect(letters()).toHaveLength(33)
-    expect(heading()).toBe('Go to a screen: G, then the letter')
+    expect(heading()).toBe('Go to a screen or a pin: G, then the letter or the number')
     await page.click(letters().find((one) => one.textContent?.includes('Artifacts')) as HTMLElement)
     expect(at()).toBe('/l/acme/artifacts')
     expect(page.all('.key-sheet')).toEqual([])
     await page.press('Alt+Q')
     await page.press('F1')
-    expect(heading()).toBe('Go to a screen: G, then the letter, once you are out of here')
+    expect(heading()).toBe('Go to a screen or a pin: G, then the letter or the number, once you are out of here')
     await page.press('F1')
     await page.press('Ctrl+K')
     await page.press('F1')

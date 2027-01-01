@@ -6,7 +6,7 @@
 // A page is kept by its address after the level. Of its query only the filters are in it that are picked from a
 // list (`KEEPS`, `hides`): what is typed, a tab and a day are its reader's alone. The server holds it to the same
 // (`toft/artifacts/addresses.py`), and refuses an address with anything else in it.
-import { computed, onBeforeUnmount, type Ref, watch } from 'vue'
+import { computed, type ComputedRef, onBeforeUnmount, type Ref, shallowReactive, watch } from 'vue'
 import type { RouteLocationNormalizedLoaded, Router } from 'vue-router'
 import { inLevel, post } from './api'
 import { type Keeps, KEEPS, lapsed, saidOf } from './keeps'
@@ -17,6 +17,8 @@ const OPEN = 2000 // ms
 const LONGEST = 200 // characters of a title
 /** The screens that go on to the document or the design that was changed last: that one is told of. */
 export const GOES_ON: readonly string[] = ['documents', 'design']
+/** Those that are not kept: what goes on to another, and the list of all that is. */
+const NOT_KEPT: readonly string[] = [...GOES_ON, 'recent']
 /** Of a screen, the filters that only a link sets and that name a thing, as what is picked does. */
 const BY_LINK: Record<string, Record<string, string>> = { runs: { artifact: 'Artifact' } }
 
@@ -41,7 +43,7 @@ export function pageAt(to: RouteLocationNormalizedLoaded, title: string | null):
     // what a level's list keeps says nothing of another level
     return screen === 'tenants' && named !== level ? null : { level, page: `${at}/${encodeURIComponent(String(named))}`, title }
   }
-  if (GOES_ON.includes(screen)) return null
+  if (NOT_KEPT.includes(screen)) return null
   const filters = filtersAt(screen, to.query)
   const query = filters.map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join('&')
   const words = filters.map(([name, value]) => wordsOf(screen, name, value, level)).join(' · ')
@@ -66,6 +68,10 @@ function wordsOf(screen: string, filter: string, value: string, level: string): 
   return `${said.name} ${said.value}`
 }
 
+const openNow = shallowReactive(new Set<ComputedRef<Page | null>>())
+/** The addresses of what is open now in `level`: the page, the one beside it, and what shows over one of them. */
+export const openPages = (level: string): string[] => [...openNow].flatMap(({ value: one }) => (one?.level === level ? [one.page] : []))
+
 /** Tell of the pages of `router` that are open for two seconds. `title`: what the one that is open is called. */
 export const useRecent = (router: Router, title: Ref<string | null>): void => useRecentWhile(() => pageAt(router.currentRoute.value, title.value))
 /** The same of what shows over a page and has one of its own, as an entry in the Schedule. */
@@ -75,6 +81,7 @@ export function useRecentWhile(page: () => Page | null): void {
   /** Its tab was behind another, or its window was not the one that is worked in. */
   let wasAway = document.hidden
   const here = computed(page)
+  openNow.add(here)
   const address = computed(() => here.value && `${here.value.level} ${here.value.page}`)
   /** Whether it says what it is called, in a level that can keep it. */
   const counts = computed(() => !!here.value?.title && !!levelNamed(here.value.level) && !notActive(here.value.level))
@@ -108,6 +115,7 @@ export function useRecentWhile(page: () => Page | null): void {
   window.addEventListener('blur', blur)
   window.addEventListener('focus', comeBack)
   onBeforeUnmount(() => {
+    openNow.delete(here)
     clearTimeout(timer)
     document.removeEventListener('visibilitychange', turn)
     window.removeEventListener('blur', blur)
