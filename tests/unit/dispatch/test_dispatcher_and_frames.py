@@ -147,10 +147,12 @@ def test_what_a_call_meets_and_makes_as_it_cleans_up_is_its_own(d, store):
     assert MET not in repr(store.given)
 
 
+@pytest.mark.parametrize("called", ["a.asks", "a.calls_it"])
 def test_what_a_child_writes_on_a_thread_that_its_caller_started_is_in_the_call_s_log(
-    tenant, store
+    tenant, store, called
 ):
-    """That thread has no call, so nothing else catches what is written there."""
+    """That thread has no call, so nothing else catches what is written there. It is so too where
+    its caller is a child itself, whose run does not keep the log."""
 
     def says(self: Handler, request: Request) -> Outcome:
         print("said by the child", file=sys.stderr)
@@ -161,9 +163,14 @@ def test_what_a_child_writes_on_a_thread_that_its_caller_started_is_in_the_call_
             pool.submit(self.context.dispatch, "a.says").result(30).raise_for_error()
         return Outcome()
 
-    made = op("a.says", on_handle=says), op("a.asks", on_handle=asks)
+    def calls_it(self: Handler, request: Request) -> Outcome:
+        self.context.dispatch("a.asks").raise_for_error()
+        return Outcome()
+
+    handles = {"a.says": says, "a.asks": asks, "a.calls_it": calls_it}
+    made = (op(name, on_handle=handle) for name, handle in handles.items())
     with dispatcher(tenant, store, *made) as d:
-        run_id = d.dispatch("a.asks").raise_for_error().run_id
+        run_id = d.dispatch(called).raise_for_error().run_id
     assert store.logs[run_id].text == "said by the child\n"
 
 

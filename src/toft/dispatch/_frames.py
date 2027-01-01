@@ -132,7 +132,7 @@ class Frames:
 
     def now(self) -> Frame | None:
         """The call that this thread is in. None outside any, and on a thread that a handler started
-        without its call's context (`of` says which it acts in)."""
+        without its call's context, but while it has joined one (`of` says which it acts in)."""
         return self._frame.get()
 
     def join(self, frame: Frame | None) -> Callable[[], object]:
