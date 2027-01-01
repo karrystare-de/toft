@@ -350,7 +350,10 @@ def _no_session_stays_open() -> Iterator[None]:
     before = _sessions_open()
     yield
     left = _sessions_open() - before
-    assert left <= 0, f"this test leaves {left} of its sessions open: close each (Session.close)"
+    assert left <= 0, (
+        f"this test leaves {left} of its sessions open (close each: Session.close), or of its "
+        "calls half ended by a press of Ctrl-C"
+    )
 
 
 @pytest.fixture(autouse=True)
