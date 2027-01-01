@@ -168,9 +168,8 @@ Global for all levels; after G it is **S R**.
 
 - **At Global** there are no names, only kind, level, memory, times, and Stop: a query's text is a tenant's content.
 - **It is looked at, not watched.** While the page is open it asks every 3 seconds. Nobody looks: nothing is counted.
-- **How toft knows.** Each process of toft says in its own file under `TOFT_HOME` that it is there, and what it has
-  open (see "The inside", 5); memory and whether it still lives come from the system by its pid and start time. A process
-  that died without a word is not shown, and its file goes.
+- **How toft knows:** see "The inside", 5. Memory, and whether a process still lives, come from the system by its pid and start
+  time. What a dead process left is not shown, and goes.
 - **Notebooks are never stopped by toft** *(owner)*. One unused for more than a day has a mark, no more.
 
 **Limits that come with it:**
@@ -226,10 +225,11 @@ toft as a whole is built on it: export, detach, attach, and sharing between comp
 |---|---|---|
 | Logins (the secrets of the profiles) | yes, when the parcel has a password | never: the profile arrives as "needs a login" |
 | Run history | with a whole tenant | never |
-| What is restricted | yes | stays out, and is named |
+| What is restricted | yes | stays out, and is named on the page here. The parcel says nothing of it: its name would be the leak |
 | The promote word list | with a whole tenant | never: it *is* the list of what should not get out |
 | Where a library file came from | yes | no: it can hold a user's name |
 | A notebook's outputs | yes | no, as they hold rows; ticking them in is possible |
+| A project's history (`.git`) | yes | no: it holds names, mail addresses and every secret that was ever committed. Ticked in, it goes as a `git bundle`, which has no config and no hooks |
 | The tenant's name | yes | only with a whole tenant |
 
 - **Only scopes, lakes and profiles have a classification.** A table has its lake's; a document, a query, a
@@ -274,8 +274,11 @@ toft as a whole is built on it: export, detach, attach, and sharing between comp
 - **A password that is lost opens nothing**, and toft keeps none *(owner)*. It is asked for twice. What is too short for a
   backup is too short here.
 - **Things are written as documents, not as rows**: for each one JSON with a version of its own, which a reader takes
-  with fields it doesn't know. Rows of a catalog would tie a colleague's toft to this one's tables for good. **A whole tenant**
-  is the catalogs and files that a backup has, as those are complete and toft can bring old ones up to date.
+  with fields it doesn't know. Rows of a catalog would tie a colleague's toft to this one's tables for good. **A whole tenant for
+  me** is the catalogs and files that a backup has, as those are complete and toft can bring old ones up to date. **A whole tenant for
+  someone else** is all its things as documents, and becomes a new tenant made by toft's own operations: raw catalogs hold more than
+  is meant to leave (run history, what was deleted), and taken in they would be another toft's state, with its jobs and approvals, that
+  no operation ever looked at.
 - Sizes: written in pieces, ZIP64, hashes and frames on the way, progress in bytes, Cancel between two pieces, room
   looked at before. It is made beside its place and renamed when it is whole.
 
@@ -296,8 +299,16 @@ have to.
   |---|---|---|
   | no | | it is taken in; a name that is taken becomes another one |
   | yes | the same | "already here": nothing is done, so twice does no harm |
-  | yes | newer there | its new versions come on top: it came home changed |
-  | yes | changed on both sides | both are kept: theirs as the newest version, ours in the history; kinds without versions ask |
+  | yes | newer there, from me | its new versions come on top: it came home changed |
+  | yes | changed on both sides, from me | both are kept: theirs as the newest version, ours in the history; kinds without versions ask |
+  | yes, or its name | other, **from someone else** | it comes in beside mine, with an id and a name of its own. "As a new version of mine" is a choice for one thing at a time, with the difference on the screen and a list of what uses it |
+
+  **Who it is from, toft takes from how it came, never from what it says of itself:** from a computer that is marked as mine, or as a
+  file "for me" that opened with the password I typed. Any other is someone else's, a file without a password too, until I say at the
+  look that it is mine.
+- **A profile is never a new version of one that is here, and never gets a login that is here**, from whomever it comes, but in a tenant that
+  is attached: it arrives as "needs a login". A login is found by its profile's id, so a "newer" profile with another host would
+  make toft send a stored password there. A query, preset or pipeline from someone else names no profile of mine until I pick one.
 
 - **Another name goes through everything that came along.** toft reads the names in presets, pipelines, rules and links
   today, and can change only those in links; it learns the rest. In a notebook or a project's code it can't, and says so.
@@ -305,8 +316,10 @@ have to.
   name; the sheet asks.
 - It is shown first, as one list (new, already here, new version, another name, left out), and it is done in one step: a
   failure half way takes back what was done. One run, with an Undo into the trash.
-- **Nothing that came runs** *(owner)*, and no secret of a project is approved.
-- **Never from one of the owner's tenants into another** *(owner)*: `PARCEL_OF_ANOTHER_TENANT`. A whole tenant is attached as
+- **Nothing that came runs** *(owner)*: no environment is made, no VS Code opened, and no secret of a project is approved. What came
+  from someone else asks once before its first run here ("What can run is marked", in the sharing design).
+- **Never from one of the owner's tenants into another** *(owner)*: a thing whose id is in another tenant of this toft is refused
+  (`PARCEL_OF_ANOTHER_TENANT`, without the name of the thing there). A whole tenant is attached as
   a tenant, and a single thing goes back into the one it is from, into personal by Promote, or to another computer.
 
 ### Export, detach, attach
@@ -353,5 +366,32 @@ now; for things, "As a file" of the Share sheet, which is in part 2 already with
 
 ## The inside *(owner)*
 
-*(Waits for the map of the Dispatcher.)*
+The owner asked for code in smaller parts with what they need handed in. It changes nothing that can be seen, so it starts before any
+mockup is approved. Each step leaves toft whole, and none is there only to prepare another. No new module in `toft.core`, no new
+operation, param, error code or config field.
 
+**The principle:** what a process has only one of, its clock and its programs, is set for the process. What differs from one session to
+the next, its modules, configs and run store, goes through the constructor.
+
+1. **One clock.** `toft.core.ages` gets `now()` and `use_clock(clock)`; every module's own `now` and the 67 places that read
+   `datetime.now` ask it, and ruff refuses a new one. A test sets one clock for all of toft (`toft.testing.clock_at`). On 1 January 2027 eight
+   tests broke for want of it. *Chosen over* a clock handed down as a param: about 190 places have no context to get it from. A call's day
+   stays the call's own (`HandlerContext.called_at`). Waits, file times, new ids and other processes stay on the real clock.
+2. **The list of modules is handed in** to the CLI, the tenant commands and the console, as `Session(specs=...)` lets one today; with none
+   given it is `modules.MODULES`, read as late as now. `toft.init()` gets no new keyword.
+3. **uv and git behind one seam** in storage: `Programs` with `find`, `run` and `ask`, the computer's and a test's
+   (`toft.testing.FakePrograms`). Secrets are taken out above it, so toft's own code for that runs in the tests too.
+   *Chosen over* a seam in `toft.core`: nobody outside storage runs them, and it would take the Windows job objects into core.
+4. **The Dispatcher in parts**, private files of `toft.dispatch`, each with what it hides: `Registry` (the rules a module's spec is checked
+   by), `History` (how a run is written, and a store that fails), `Frames` (which thread and context belongs to which call), `Cursors` (open
+   results, and that a run ends once). One lock, the Dispatcher's, for all. It goes from 97 methods to about 70, as its 41 public ones
+   stay, and from 2,984 lines to about 1,800. *Left out:* `_dispatch` itself in three steps, the most risk for the least gain. It
+   can follow when the four have stood for a while.
+5. **Who is running** is built with the page Running, as an interface without a caller would be a guess. In a process, `Frames` and
+   `Cursors` know what it holds. Across processes the **sessions** module does, which has the catalog, each process's identity and the
+   end of a job already: a result that stays open has a row there for as long as it is open. Stop of something in another
+   process is a wish in that row, which the clock there that closes unused results reads every few seconds. That clock only says *what*
+   is to close; the close itself never runs while the main thread reads.
+
+**What to watch:** two tests of Ctrl-C choose their steps by file name, so code that moves would be tried no more while they stay green. Each
+step says how many were tried before and after.

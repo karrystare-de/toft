@@ -14,7 +14,8 @@ pass found nothing (ticket 99). "Left to the builder" says how each open point w
   "Words used here" adds the technical words this design uses.
 - **Hard-to-reverse choices** are recorded in `docs/adr/`: 0001 local runtimes before Docker,
   0002 the owner's work stays local, 0003 documents in a central store, 0004 dataset runs in
-  main too, 0005 projects are worked on in VS Code, 0006 files writes Excel in main.
+  main too, 0005 projects are worked on in VS Code, 0006 files writes Excel in main, 0007 toft
+  listens on the network only while the owner shares.
 - **Build.** The plan in `docs/superpowers/plans/` builds everything, in the phases of "Build
   order".
 - **debox is the reference.** "What was built", "changes what was built", "Settled when it was
