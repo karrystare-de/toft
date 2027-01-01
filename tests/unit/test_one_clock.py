@@ -14,8 +14,12 @@ from toft.core import ages
 from toft.core.ages import use_clock
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
+from toft.core.tenant import read_tenants, toft_home
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
-from toft.testing import TickingClock, clock_at, inline_session, ok
+from toft.dispatch.http.connection import retry_after
+from toft.runtimes.common import timestamp
+from toft.session import TenantCommands
+from toft.testing import TickingClock, add_profile, clock_at, inline_session, ok
 
 NINE = datetime(2031, 5, 6, 9, tzinfo=UTC)
 ROWS = ("run", "its end", "task", "document", "artifact", "session")
@@ -83,6 +87,40 @@ def test_all_that_a_session_keeps_is_of_the_clocks_day(where):
         assert where(lambda: days_kept("Orders")) == dict.fromkeys(ROWS, "2031-05-06")
         clock.move(days=31)
         assert where(lambda: days_kept("Customers")) == dict.fromkeys(ROWS, "2031-06-06")
+
+
+def test_the_other_modules_keep_their_times_by_it_too():
+    with clock_at(NINE), inline_session() as s:
+        ok(s.dispatch("storage.create", scope="erp"))
+        add_profile(s, "crm", "oracle", secret="not a real one")
+        ok(s.dispatch("backup.create", passphrase="a passphrase"))
+        (tenant,) = (one for one in read_tenants(toft_home()) if one.name == "t")
+        days = {
+            "tenant": tenant.created_at,
+            "scope": ok(s.dispatch("storage.show", scope="erp")).report["created_at"],
+            "profile": ok(s.dispatch("vault.list")).report["profiles"][0]["updated_at"],
+            "lookup": ok(s.dispatch("lookups.set", name="region", data="EU")).report["updated_at"],
+            "backup": ok(s.dispatch("backup.list")).report["backups"][0]["made_at"],
+            "runtime": timestamp(),  # a session with a real one has to build it
+        }
+    assert {what: at[:10] for what, at in days.items()} == dict.fromkeys(days, "2031-05-06")
+
+
+def test_what_a_tenant_s_setting_replaced_is_kept_for_an_hour_of_it():
+    with clock_at(NINE) as clock, inline_session(), TenantCommands() as levels:
+        ok(levels.dispatch("tenant.set_promote_words", name="t", words=["Globex"]))
+
+        def undo() -> Any:
+            return ok(levels.read("tenant.settings", name="t")).report["changes"][0]["undo"]
+
+        assert undo()
+        clock.move(minutes=61)
+        assert undo() is None
+
+
+def test_a_server_s_date_is_waited_for_by_it():
+    with clock_at(NINE):
+        assert retry_after("Tue, 06 May 2031 09:00:30 GMT") == 30
 
 
 class LongCall(Handler):

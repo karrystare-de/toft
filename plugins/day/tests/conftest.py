@@ -21,19 +21,19 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import toft_home
 from toft.runs import cleaning
 from toft.session import Session
-from toft.testing import TenantCli, TickingClock, clock_at, inline_session, tenant_cli
+from toft.testing import StillClock, TenantCli, clock_at, inline_session, tenant_cli
 from toft_work.catalog import WorkCatalog
 
 MODULES = (toft_day.MODULE,)
 
 
-class Clock(TickingClock):
+class Clock(StillClock):
     """toft's clock, where a test puts it."""
 
     def __init__(self) -> None:
         super().__init__(datetime(2026, 12, 21, 9, 0).astimezone())
 
-    later = TickingClock.move
+    later = StillClock.move
 
     def ago(self, **by: float) -> str:
         return stamp(self.at.astimezone(UTC) - timedelta(**by))

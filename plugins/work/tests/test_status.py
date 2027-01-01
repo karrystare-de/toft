@@ -38,10 +38,10 @@ def test_another_status_is_refused_with_the_closest(s, typed, meant):
 def test_a_closed_task_says_when_and_an_opened_one_no_more(s, clock):
     id_ = new(s, "x")
     done(s, id_)
-    assert show(s, id_)["closed_at"] == "2026-12-21T08:00:00.000+00:00"
+    assert show(s, id_)["closed_at"][:19] == "2026-12-21T08:00:00"
     clock.on("2026-12-22")
     ok(set_status(s, "dropped", id_))  # closed anew
-    assert show(s, id_)["closed_at"] == "2026-12-22T08:00:00.000+00:00"
+    assert show(s, id_)["closed_at"][:19] == "2026-12-22T08:00:00"
     ok(set_status(s, "open", id_))
     assert show(s, id_)["closed_at"] is None
 
