@@ -354,7 +354,7 @@ def _no_session_stays_open() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
-def _no_current_session() -> Iterator[None]:
+def _no_current_session(_no_session_stays_open) -> Iterator[None]:  # it looks after this
     """Every test starts without a current session (`toft.init()`) and with no tenant fixed
     for the process: the session it opened is closed after it, so no test inherits another's
     tenant or token."""
