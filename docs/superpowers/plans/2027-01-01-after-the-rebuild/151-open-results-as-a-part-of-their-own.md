@@ -1,0 +1,33 @@
+# 151: Open results as a part of their own
+
+**What to build:** Everything about a result that stays open moves into `src/toft/dispatch/_cursors.py`: keeping it, its next rows, its close, its idle time, and that its run ends exactly once, whether main or a worker holds it. `Cursors` is given the history, the calls in progress and a
+way to ask for the executor; the Dispatcher's seven public methods pass on to it.
+
+**Blocked by:** 149 Calls in progress as a part of their own
+
+**Status:** ready-for-agent
+
+**Design:** "The inside" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
+
+**Port from:** nothing: the code is toft's own. Line numbers below are those of main at `b429f4be1`.
+
+**Files:** `src/toft/dispatch/dispatcher.py` (`_CursorRun`, `_Cursors`, 1644-1671, 2011-2228, 2398-2411, part of `close`), new `_cursors.py`, `dispatch/README.md`; tests: new `tests/unit/dispatch/test_cursors.py`, `test_execution.py:224` and `test_held_cursor.py:155` (the names they patch).
+
+**Risk:** high: it is where Ctrl-C, threads, the garbage collector and history meet. Two commits at least: the move, then the edits. A fresh reviewer, told only this ticket, reads it before the merge.
+
+**Changed lines (estimate):** about 150 edited, 305 moved. A moved line counts once. A mover commits the move alone first, with nothing else in it, then the
+edits, so a reviewer reads the first with `git show --color-moved=dimmed-zebra`.
+
+## Acceptance criteria
+
+- [ ] No visible change: `tests/unit/dispatch`, `tests/unit/runtimes`, `tests/unit/console/test_cursors.py`, `tests/unit/api`, `tests/unit/cli/test_fetch.py` and the tests of query, db and dataset are green, with the label `macos`; the workflow `Databases` too.
+- [ ] A press of Ctrl-C at any step of `next_batch` and `close_cursor` leaves the result open or ended, never in between (`test_interrupted.py:199`); the count of steps is in the pull request, no fewer than before.
+- [ ] `release` takes no lock and does nothing but queue, so the garbage collector may call it at any moment: a test calls it while another thread holds the lock.
+- [ ] Two threads that close one result: its run ends once. A result whose close fails ends its run as failed, and is gone.
+- [ ] `_close_open`, `_cursor_step` and `_executor_step` keep their marks; each taken off on purpose, a test fails (say which).
+- [ ] `tests/unit/runtimes/test_cursors.py`, which reaches for `d._executor`, is not edited.
+- [ ] The pull request has the label `macos` from its first commit.
+- [ ] No new module in `toft.core`, and no new operation, param, error code, message or config field.
+- [ ] The README of each package that is touched, and this ticket's status, are updated (`Status: done`, criteria ticked).
+
+## Comments

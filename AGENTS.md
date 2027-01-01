@@ -6,11 +6,12 @@ request in the conversation conflicts with it, ask, then do what the person says
 
 ## Read first
 
-- Design: `docs/superpowers/specs/2026-12-13-toft-design.md`, the one design.
+- Design: `docs/superpowers/specs/2026-12-13-toft-design.md` says what toft is. What comes on top since January 2027 is in
+  `2027-01-01-after-the-rebuild-design.md` and `2027-01-01-sharing-between-computers-design.md` beside it.
 - Words: `GLOSSARY.md`. Use its terms and avoid the words each entry lists under _Avoid_.
 - Hard-to-reverse choices: `docs/adr/`.
-- Plan: `docs/superpowers/plans/2026-12-14-toft-rebuild.md`, the tickets in build order, each
-  with the tickets that must land first.
+- Plan: `docs/superpowers/plans/2027-01-01-after-the-rebuild.md` (tickets 144 on), each ticket with those that must land
+  first. The rebuild's own plan, `2026-12-14-toft-rebuild.md` (01 to 143), is done.
 - **debox answers how something was meant; toft's own code and design come first.** toft
   rebuilt debox (https://github.com/karrystare-de/debox) to the new design. Where the design
   keeps a behaviour of debox's that toft lacks, port its code and tests to toft's names and
