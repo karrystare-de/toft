@@ -197,9 +197,9 @@ MIGRATIONS = (
     # whether a person asked for the run and read its answer at once, in a terminal or on a page
     # (0: a script, a notebook, or a command that nobody sees; NULL: a run kept before this)
     "ALTER TABLE runs ADD COLUMN typed INTEGER",
-    # what each run was of (`runs.ran`), so that a list of thousands of things says how often each
-    # ran, and when last, without a look at every run
-    f"CREATE INDEX runs_of ON runs (operation, {OF})",
+    # what each run was of (`runs.ran`) and the notebook that made it, so that a list of thousands
+    # of things says how often each ran, when last and from where, without a look at every run
+    f"CREATE INDEX runs_of ON runs (operation, {OF}, notebook)",
 )
 
 

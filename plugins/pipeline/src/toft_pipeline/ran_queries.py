@@ -1,7 +1,7 @@
-"""`pipeline.ran_queries`: how often the pipelines ran each saved query in the last days, and how
-it went in its last runs. For the query module, which shows that of each query: a pipeline takes
-the SQL of a saved query and runs it as a step of its own, so run history has no run of that
-query's, and the run index alone knows its rows and its seconds.
+"""`pipeline.ran_queries`: which pipelines run each saved query, how often they did in the last
+days, and how it went in its last runs. For the query module, which shows that of each query: a
+pipeline takes the SQL of a saved query and runs it as a step of its own, so run history has no run
+of that query's, and the run index alone knows its rows and its seconds.
 
 **A query is told by its name and by the text that ran** (`sha256`). A pipeline runs the revision it
 was saved with, also once the query was renamed or another one took its name: whose text it is, the
@@ -10,12 +10,16 @@ query module knows.
 A step has a record once it is done or failed. So a run that ended before the step, or is at that
 step now, is no run of its query. Trial runs are not in the index.
 
+**Which pipelines run it** (`run_by`) goes by the latest revision of each active one, as
+`pipeline.uses` does, which is asked about one query before it changes. One that can't be read may
+run any (`may_run`).
+
 It reads the call's own level: personal's pipelines run in personal alone (light: no driver)."""
 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import timedelta
 from typing import Any
@@ -24,9 +28,10 @@ from toft.core import ages
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Handler, Outcome, Request
+from toft.dispatch.named import NamedArtifact
 from toft_pipeline.catalog import PipelineCatalog, RunRow
 from toft_pipeline.saved import SavedPipelines
-from toft_pipeline.touches import touched
+from toft_pipeline.touches import can_be_read, touched
 
 SAVED_QUERY = "saved_query"  # the argument of a source that names one
 DAYS = 30
@@ -76,7 +81,7 @@ class QueryStep:
 
 
 class RanQueries(Handler):
-    """Tell how often the pipelines ran each saved query, and how its last runs went."""
+    """Tell which pipelines run each saved query, how often they did, and how its last runs went."""
 
     name = "pipeline.ran_queries"
     module = "pipeline"
@@ -91,14 +96,14 @@ class RanQueries(Handler):
         saved = SavedPipelines(self.context)
         catalog = PipelineCatalog.existing(saved.tenant)
         if catalog is None:
-            return Outcome(report={"queries": []})
-        names = {
-            one.id: one.name.name for one in saved.named.every(personal=False, status="all")[0]
-        }
+            return Outcome(report={"queries": [], "run_by": [], "may_run": []})
+        pipelines = saved.named.every(personal=False, status="all")[0]
+        names = {one.id: one.name.name for one in pipelines}
         since = ages.stamp(ages.now() - timedelta(days=p.days))
         times: dict[tuple[str, str | None], int] = {}
         runs: dict[tuple[str, str | None], list[tuple[int, QueryRun]]] = {}
         with catalog:
+            run_by, may_run = _run_by(catalog, p, pipelines)
             for one in _steps(catalog, p):
                 of = (one.name, one.sha256)
                 count, newest = catalog.runs_with(
@@ -115,7 +120,8 @@ class RanQueries(Handler):
                 last = [asdict(run) for _, run in its[: p.last]]
                 found.append((its[0][0], {**line, "runs": last}))
         found.sort(key=lambda pair: pair[0], reverse=True)
-        return Outcome(report={"queries": [line for _, line in found]})
+        queries = [line for _, line in found]
+        return Outcome(report={"queries": queries, "run_by": run_by, "may_run": may_run})
 
 
 def _check(p: RanQueriesParams) -> None:
@@ -127,6 +133,33 @@ def _check(p: RanQueriesParams) -> None:
 
 def _invalid(message: str, hint: str) -> HandlerError:
     return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)
+
+
+def _run_by(
+    catalog: PipelineCatalog, p: RanQueriesParams, pipelines: Sequence[NamedArtifact]
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """Each active pipeline that runs a query in its latest revision, with the steps that do; and
+    those of which nobody can tell."""
+    latest = catalog.every_latest()
+    run_by: list[dict[str, Any]] = []
+    may_run: list[dict[str, str]] = []
+    for one in sorted(pipelines, key=lambda one: one.name.name):
+        if one.status != "active":
+            continue
+        of = {"id": one.id, "name": one.name.name}
+        steps = catalog.steps(latest.get(one.id, (None, None))[1])
+        if steps is None or any(not can_be_read(s) and s.says(SAVED_QUERY) for s in steps):
+            may_run.append(of)
+        ids: dict[str, list[str]] = {}
+        for step in steps or ():
+            if (query := touched(step).query) is not None:
+                ids.setdefault(query, []).append(step.id or "")
+        run_by += [
+            {"query": query, **of, "steps": its}
+            for query, its in ids.items()
+            if p.names is None or query in p.names
+        ]
+    return run_by, may_run
 
 
 def _steps(catalog: PipelineCatalog, p: RanQueriesParams) -> Iterator[QueryStep]:

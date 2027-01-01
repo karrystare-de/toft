@@ -9,6 +9,7 @@ from toft_query.catalog import QueryCatalog
 from toft_query.configs import QueriesConfig
 from toft_query.doctor import Doctor
 from toft_query.handlers import HANDLERS
+from toft_query.overview import HANDLERS as OF_THE_PAGE
 from toft_query.params import QUERY
 from toft_query.reads import HANDLERS as READS
 from toft_query.runs_needed import NeedsRunsOfQueries
@@ -19,13 +20,13 @@ from toft_query.typed import HANDLERS as OF_WHAT_IS_TYPED
 MODULE = ModuleSpec(
     "query",
     QueriesConfig,
-    (*HANDLERS, *OF_WHAT_IS_TYPED, *READS, TallyQueries, NeedsRunsOfQueries, Doctor),
+    (*HANDLERS, *OF_WHAT_IS_TYPED, *OF_THE_PAGE, *READS, TallyQueries, NeedsRunsOfQueries, Doctor),
     owns_scope=True,  # each revision's SQL file: only this module writes them
     artifact_types=(ARTIFACT_TYPE,),
     catalog=QueryCatalog,
     tally=TALLIED,
     # a query field completes the names `list` gives: the tenant's, then personal:NAME
-    names={QUERY: NameSource("query.list", key="queries")},
+    names={QUERY: NameSource("query.list", key="queries", params={"brief": True})},
 )
 
 __all__ = ["MODULE"]

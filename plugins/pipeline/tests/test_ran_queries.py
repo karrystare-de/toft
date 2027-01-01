@@ -124,3 +124,30 @@ def test_what_can_find_nothing_is_refused(s, params):
 
 def test_a_level_with_no_pipeline_has_none(s):
     assert ran(s) == {}
+
+
+# -- which pipelines run one today -------------------------------------------------------------
+
+
+def test_each_pipeline_that_runs_a_query_is_told_with_its_steps_before_it_ever_ran(jobs, local):
+    keep(jobs, OF_EU), keep(jobs, OF_US, "other")
+    made = ok(into_a(jobs))
+    told = ok(jobs.read("pipeline.ran_queries"))
+    steps = [ok(jobs.dispatch("pipeline.show", name="p"))["steps"][0]["id"]]
+    assert told["queries"] == [] and told["may_run"] == []
+    assert told["run_by"] == [{"query": "some", "id": made["id"], "name": "p", "steps": steps}]
+    assert ok(jobs.read("pipeline.ran_queries", names=["other"]))["run_by"] == []
+    # its latest revision is the one that runs, and one in the trash runs no more
+    ok(save(jobs, step(saved_query="other"), write("sales.a", mode="overwrite")))
+    assert [one["query"] for one in ok(jobs.read("pipeline.ran_queries"))["run_by"]] == ["other"]
+    ok(jobs.dispatch("artifacts.set_status", id=made["id"], status="archived"))
+    assert ok(jobs.read("pipeline.ran_queries"))["run_by"] == []
+
+
+def test_a_pipeline_that_can_t_be_read_may_run_any_of_them(jobs, local):
+    keep(jobs, OF_EU)
+    made = ok(into_a(jobs))
+    with PipelineCatalog.for_tenant(jobs.context) as catalog:
+        catalog.execute("UPDATE revisions SET document = '{}'")
+    told = ok(jobs.read("pipeline.ran_queries"))
+    assert (told["run_by"], told["may_run"]) == ([], [{"id": made["id"], "name": "p"}])

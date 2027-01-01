@@ -6,12 +6,22 @@ opens the level's catalog only if it exists, so it makes nothing, and touches no
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from toft.artifacts import fields
 from toft.artifacts.base import ID, ArtifactsHandler, Report, lister
-from toft.artifacts.catalog import SHOWN, ArtifactStatus, Filter, LinkRow, Sort
+from toft.artifacts.catalog import (
+    SHOWN,
+    ArtifactRow,
+    ArtifactStatus,
+    Filter,
+    Line,
+    LinkRow,
+    Sort,
+    read_tags,
+)
 from toft.artifacts.filters import TYPE, FilterParams, Narrow, checked_type, known_types
 from toft.artifacts.levels import (
     RUN,
@@ -157,14 +167,18 @@ class Read(ArtifactsHandler):
 
 def line(found: Found) -> Report:
     """An artifact as a list shows it."""
-    row = found.row
+    return _line(found.row, found.row.tags, found.personal)
+
+
+def _line(row: ArtifactRow | Line, tags: Sequence[str], personal: bool) -> Report:
+    before = PREFIX if personal else ""
     return {
-        "id": found.ref,
+        "id": before + row.id,
         "type": row.type,
-        "name": found.name,
+        "name": before + row.name,
         "status": row.status,
         "stage": row.stage,
-        "tags": ", ".join(row.tags),
+        "tags": ", ".join(tags),
         "description": row.description,
         "updated": row.updated_at[:19].replace("T", " "),
     }
@@ -272,16 +286,29 @@ class Find(Finding):
         places = self.looked_in(levels, p)
         if p.ids is not None:
             places = [(at, among(narrowed, p.ids)) for at, narrowed in places]
-        rows = [
-            (Found(one.row, personal=at.personal), one.by)
+        if p.wide:
+            rows = [
+                (Found(one.row, personal=at.personal), one.by, one.row.id)
+                for at, narrowed in places
+                if at.catalog is not None
+                for one in at.catalog.listed(narrowed, sort, p.limit)
+            ]
+            found = [one for one, *_ in _in_order(sort, rows, len(places))[: p.limit]]
+            return {"artifacts": [line(f) | wide(levels, f) for f in found]}
+        lines = [
+            (_line(one, read_tags(one.tags), at.personal), one.sorted_by, one.id)
             for at, narrowed in places
             if at.catalog is not None
-            for one in at.catalog.listed(narrowed, sort, p.limit)
+            for one in at.catalog.lines(narrowed, sort, p.limit)
         ]
-        if len(places) > 1:
-            rows = sort.merged(rows, key=lambda pair: (pair[1], pair[0].row.id))
-        found = [one for one, _ in rows[: p.limit]]
-        return {"artifacts": [line(f) | (wide(levels, f) if p.wide else {}) for f in found]}
+        return {"artifacts": [one for one, *_ in _in_order(sort, lines, len(places))[: p.limit]]}
+
+
+def _in_order[T](
+    sort: Sort, rows: list[tuple[T, Any, str]], levels: int
+) -> list[tuple[T, Any, str]]:
+    """The rows of `levels` levels as one list: each with what it is sorted by, and its id."""
+    return sort.merged(rows, key=lambda one: one[1:]) if levels > 1 else rows
 
 
 def among(narrowed: Filter, ids: list[str]) -> Filter:

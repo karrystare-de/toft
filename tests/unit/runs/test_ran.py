@@ -18,15 +18,21 @@ from toft.contracts import ErrorCategory, ExecutionResult, Issue, Status
 from toft.core import ages
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext
-from toft.dispatch import Opener, RunStart
+from toft.dispatch import ModuleSpec, Opener, RunStart
 from toft.runs.catalog import MIGRATIONS, OF, RunCatalog, RunHistory, RunsConfig
 from toft.testing import clock_at
 
 from .conftest import MARKER, catalog_bytes, err, ok
+from .shop import SHOP
 
 NOW = datetime(2026, 7, 15, 9, 0, tzinfo=UTC)
 ORDERS, LATE = "01ORDERS0000000000000000AA", "01LATE00000000000000000000"
 LOAD, READ = "etl.load", "etl.read"
+
+
+@pytest.fixture
+def specs(specs) -> tuple[ModuleSpec, ...]:
+    return (*specs, SHOP)
 
 
 @pytest.fixture(autouse=True)
@@ -103,6 +109,19 @@ def test_a_run_that_kept_no_id_is_of_the_name_it_was_asked_for(s, home):
     assert list(ran(s, of=["orders"])) == ["orders"]
 
 
+def test_of_a_name_only_the_runs_after_an_id_are_counted_and_told(s, home):
+    """Another thing had the name before the one that has it now was made."""
+    refused = {"status": Status.FAILED, "code": "NO_PROFILE"}
+    record(home, None, **refused), record(home, None, **refused)
+    made, late = new_id(), new_id()
+    newest = record(home, None, **refused)
+    record(home)
+    found = ran(s, last=5, after={"orders": made, "nothing": late})
+    assert found["orders"]["times"] == 1 and found[ORDERS]["times"] == 1
+    assert [run["run_id"] for run in found["orders"]["runs"]] == [newest]
+    assert list(ran(s, after={"orders": new_id()})) == [ORDERS]
+
+
 def test_a_run_that_handed_its_work_on_went_as_that_one_did(s, home, clock):
     """A saved query's fetch is over once it found the SQL: the cursor's run has the rows."""
     query = record(home)
@@ -146,8 +165,24 @@ def test_a_run_says_where_it_was_made_and_the_params_that_are_asked_for(s, home)
 def test_notebooks_says_which_ones_ran_it_and_how_often(s, home):
     for notebook in ("a.ipynb", "b.ipynb", "a.ipynb"):
         record(home, opener=Opener(kind="notebook", notebook=notebook, typed=False))
-    record(home)
-    assert ran(s, of=[ORDERS])[ORDERS]["notebooks"] == {"a.ipynb": 2, "b.ipynb": 1}
+    record(home), record(home, LATE)
+    found = ran(s)
+    assert list(found[ORDERS]["notebooks"].items()) == [("a.ipynb", 2), ("b.ipynb", 1)]
+    assert found[LATE]["notebooks"] == {} and ran(s, of=[ORDERS]) == {ORDERS: found[ORDERS]}
+
+
+def test_a_preset_says_what_it_is_of_also_before_its_first_run(s):
+    """By the id it asks for, or else by the name: whoever asks knows which name is whose."""
+    for name, given in (("pens", {"name": "orders"}), ("late", {"name": "late", "count": 2})):
+        ok(s.dispatch("runs.preset_save", name=name, operation="shop.order", params=given))
+    told = ok(s.read("runs.ran", operations=["shop.order"]))
+    assert told["ran"] == []
+    of = {one["name"]: (one["operation"], one["of"]) for one in told["presets"]}
+    assert of == {"pens": ("shop.order", "orders"), "late": ("shop.order", "late")}
+    (pens,) = ok(s.read("runs.ran", operations=["shop.order"], of=["orders"]))["presets"]
+    (named,) = ok(s.read("artifacts.find", type="preset", name="pens"))["artifacts"]
+    assert pens["id"] == named["id"]
+    assert ok(s.read("runs.ran", operations=[LOAD]))["presets"] == []
 
 
 def test_a_level_without_a_history_has_none(home, specs):
@@ -170,7 +205,8 @@ def test_what_can_find_nothing_is_refused(s, params):
 
 def plan(home: Path) -> list[str]:
     with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat:
-        sql = f"EXPLAIN QUERY PLAN SELECT {OF} AS of, rowid FROM runs WHERE operation IN (?, ?)"
+        what = f"{OF} AS of, notebook, rowid"
+        sql = f"EXPLAIN QUERY PLAN SELECT {what} FROM runs WHERE operation IN (?, ?)"
         return [row["detail"] for row in cat.query(sql, (LOAD, READ))]
 
 
@@ -189,7 +225,8 @@ def test_the_index_has_names_and_ids_alone_and_never_a_bound_value(s, home):
     with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat:
         columns = [row["name"] for row in cat.query("PRAGMA index_info(runs_of)")]
         held = {row["of"] for row in cat.query(f"SELECT {OF} AS of FROM runs")}
-    assert columns == ["operation", None]  # None: the expression, which is `OF`
+    # None: the expression, which is `OF`; a notebook is the name of its file, without its folders
+    assert columns == ["operation", None, "notebook"]
     assert held == {ORDERS, None}
 
 

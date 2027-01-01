@@ -35,13 +35,14 @@ from toft.core.sql_text import (
     needs_profile,
     refuse_other_platform,
 )
+from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, HandOff, Outcome, Planner, Request, Returns
 from toft.dispatch.fetch import FetchAll, FetchMany, FetchOne
 from toft.dispatch.handler import raised_or_errors
 from toft.dispatch.named import ranges, to_run
 from toft_query.catalog import INDEX, QueryCatalog, RevisionRow, typed_values
 from toft_query.configs import QueriesConfig
-from toft_query.listing import LINE, Hit, found, levels
+from toft_query.listing import LINE, Hit, Listed, found, levels
 from toft_query.params import (
     BindsParams,
     CompareParams,
@@ -60,6 +61,7 @@ from toft_query.params import (
 )
 from toft_query.saved import NOT_LISTED, QueryAt, SavedQueries, sql_in
 from toft_query.saving import Saved, TypedAs
+from toft_query.usage import COLUMNS, LAST_RUNS, NO_LINE, NOT_TOLD, Usage, Used
 
 type Report = dict[str, Any]
 
@@ -150,7 +152,10 @@ class Show(QueryHandler):
     """Show a query: its SQL, its binds, its engine, and its revisions, the newest first.
 
     `values` is what was typed for its binds in the console last, for you alone: toft query forget
-    takes it away. `secret_binds` are those whose value is never kept."""
+    takes it away. `secret_binds` are those whose value is never kept. `runs` are its last five,
+    those that a pipeline made of it too, `runs_30d` is how often it ran in the last 30 days, and
+    `used_by` who uses it: pipelines, presets, notebooks, and the documents and tasks that link to
+    it."""
 
     name = "query.show"
     params_cls = ShowParams
@@ -169,16 +174,18 @@ class Show(QueryHandler):
             revisions = catalog.revisions(at.query.id, p.limit)
             count = len(catalog.numbers(at.query.id))
             kept = catalog.binds(at.query) or []
-        sql, warnings = None, ()
+        sql: str | None = None
+        warnings: list[Issue] = []
         try:
             sql = saved.text(at)
         except HandlerError as exc:
             if exc.code != "QUERY_CORRUPT":
                 raise
-            warnings = (Issue.from_error(exc),)  # the rest of it is still worth showing
+            warnings.append(Issue.from_error(exc))  # the rest of it is still worth showing
         binds = None if sql is None else bind_names(sql, at.query.engine)
         keys = {bind_key(one, at.query.engine) for one in binds or ()}
         kept = [bind for bind in kept if bind.key in keys]  # an earlier revision has others
+        owner_s = not p.brief and not name.personal and is_owner_s(saved.tenant, request)
         report = {
             "name": name.shown,
             "id": at.artifact.shown_id,
@@ -192,19 +199,32 @@ class Show(QueryHandler):
             "saved_at": at.revision.saved_at,
             "binds": None if binds is None else list(binds),
             "secret_binds": [bind.name for bind in kept if bind.secret],
-            "values": typed_values(kept) if self.is_owner_s(name, request, p.brief) else {},
+            "values": typed_values(kept) if owner_s else {},
             "sql": sql,
+            **({} if p.brief else self.used(at, warnings)),
             "revisions": [revision_line(row) for row in revisions],
             "count": count,
         }
-        return Outcome(report=report, warnings=warnings)
+        return Outcome(report=report, warnings=tuple(warnings))
 
-    def is_owner_s(self, name: LevelName, request: Request, brief: bool) -> bool:
-        """Whether what was typed for the query is told: to a person who asks at the query's own
-        level, and to no other module, which may put it where a value may not be."""
-        tenant = self.saved.tenant
-        theirs = name.personal or (not from_tenant(tenant) and tenant.read_only)
-        return request.caller is None and not theirs and not brief
+    def used(self, at: QueryAt, warnings: list[Issue]) -> Report:
+        """How the query is used; nothing is known here of one of personal's."""
+        catalog = self.saved.catalog(personal=False)
+        if at.artifact.name.personal or catalog is None:
+            return NOT_TOLD
+        one = Listed(at.artifact, at.query, None)
+        with catalog:
+            used = Usage(self.context, warnings).of(
+                catalog, [one], last=LAST_RUNS, users=True, alone=True
+            )
+        return used[one.artifact.id].told()
+
+
+def is_owner_s(tenant: TenantContext, request: Request) -> bool:
+    """Whether what was typed for the level's own queries is told: to a person who asks at that
+    level, and to no other module, which may put it where a value may not be."""
+    theirs = not from_tenant(tenant) and tenant.read_only  # personal, read from a tenant
+    return request.caller is None and not theirs
 
 
 class Text(QueryHandler):
@@ -235,17 +255,33 @@ class Text(QueryHandler):
 
 
 class List(QueryHandler):
-    """List the queries by name: the tenant's, then, from a tenant, personal's (personal:NAME)."""
+    """List the queries by name: the tenant's, then, from a tenant, personal's (personal:NAME).
+
+    Each says what it runs on, how its last run went, a pipeline's too, how often it ran in the last
+    30 days (`runs_30d`) and whether it is pinned. Nothing of that is known here of one of
+    personal's, which runs in personal alone."""
 
     name = "query.list"
     params_cls = ListParams
     reads_only = True
-    tables = {"queries": LINE}
+    tables = {"queries": LINE | COLUMNS}
 
     def on_handle(self, request: Request[ListParams]) -> Outcome:
+        p = request.params
         warnings: list[Issue] = []
-        wide = request.params.wide
-        rows = [one.told(wide) for level in levels(self.saved, warnings) for one in level.queries]
+        rows = []
+        for level in levels(self.saved, warnings):
+            told = [one.told(p.wide) for one in level.queries]
+            if not p.brief:
+                used: dict[str, Used] = {}
+                if not level.personal:
+                    used = Usage(self.context, warnings).of(level.catalog, level.queries)
+                lines = (used.get(one.artifact.id) for one in level.queries)
+                told = [
+                    row | (NO_LINE if its is None else its.line())
+                    for row, its in zip(told, lines, strict=True)
+                ]
+            rows += told
         report, metrics = {"queries": rows}, {"queries": len(rows)}
         return Outcome(report=report, warnings=tuple(warnings), metrics=metrics)
 

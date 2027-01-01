@@ -344,6 +344,18 @@ class QueryCatalog(IndexedCatalog):
         )
         return {row["query_id"] for row in rows}
 
+    def holding_any(self, texts: Collection[str]) -> dict[str, set[str]]:
+        """The ids of the queries that hold each of these texts, by its sha256."""
+        rows = self.query(
+            "SELECT DISTINCT r.sha256, r.query_id FROM json_each(?) text"
+            " CROSS JOIN revisions r ON r.sha256 = text.value",
+            (json.dumps(sorted(texts)),),
+        )
+        found: dict[str, set[str]] = {}
+        for row in rows:
+            found.setdefault(row["sha256"], set()).add(row["query_id"])
+        return found
+
     def revisions(self, query_id: str, limit: int) -> list[RevisionRow]:
         """A query's revisions, the newest first, up to `limit`."""
         return self.query(
@@ -374,12 +386,50 @@ class QueryCatalog(IndexedCatalog):
         row = self.one("SELECT profile, size, kinds FROM remembered WHERE of = ?", (of,))
         return None if row is None else Given(**{**row, "kinds": json.loads(row["kinds"])})
 
+    def profiles_given(self) -> dict[str, str]:
+        """The profile that each query's runs were last given in the console, by its id."""
+        rows = self.query("SELECT of, profile FROM remembered WHERE profile IS NOT NULL")
+        return {row["of"]: row["profile"] for row in rows}
+
+    def every_remembered(self) -> dict[str, Given]:
+        """What the runs of each query were last given, by its id."""
+        rows = self.query("SELECT of, profile, size, kinds FROM remembered")
+        return {row.pop("of"): Given(**{**row, "kinds": json.loads(row["kinds"])}) for row in rows}
+
+    def every_bind(self, only: str | None = None) -> dict[str, list[BindRow]]:
+        """The binds of each query's latest revision, or of the one that is asked for, as `binds`
+        has them; of none whose rows are another revision's."""
+        rows = self.query(
+            "SELECT query_id, key, place, name, never_kept AS secret, value FROM binds"
+            " JOIN queries ON id = query_id AND bound = latest AND id = coalesce(?, id)"
+            " ORDER BY query_id, place IS NULL, place, name",
+            (only,),
+        )
+        found: dict[str, list[BindRow]] = {
+            row["id"]: []
+            for row in self.query(
+                "SELECT id FROM queries WHERE bound = latest AND id = coalesce(?, id)", (only,)
+            )
+        }
+        for row in rows:
+            id_ = row.pop("query_id")
+            found[id_].append(BindRow(**{**row, "secret": bool(row["secret"])}))
+        return found
+
+    def texts(self, most: int, only: str | None = None) -> dict[str, str]:
+        """The SQL of each query, or of the one that is asked for, as the search index has it: of
+        those that have one of at most `most` characters there."""
+        rows = self.query(
+            f"SELECT id, text FROM {SEARCH} JOIN queries ON num = {SEARCH}.rowid"
+            " WHERE length(text) BETWEEN 1 AND ? AND id = coalesce(?, id)",
+            (most, only),
+        )
+        return {row["id"]: row["text"] for row in rows}
+
     def binds(self, query: QueryRow) -> list[BindRow] | None:
         """The binds of the query's latest revision and those that only a mark is left of; None when
         the rows are another revision's, as after something outside toft changed it."""
-        if self.one("SELECT 1 FROM queries WHERE id = ? AND bound = latest", (query.id,)) is None:
-            return None
-        return self._binds(query.id)
+        return self.every_bind(query.id).get(query.id)
 
     def _binds(self, query_id: str) -> list[BindRow]:
         rows = self.query(

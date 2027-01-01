@@ -16,7 +16,7 @@ import functools
 import hashlib
 import json
 import sqlite3
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, fields
 from datetime import timedelta
 from typing import Any, Literal, NamedTuple, Self, get_args
@@ -318,7 +318,7 @@ class ArtifactRow:
 
     def __post_init__(self) -> None:
         if isinstance(self.tags, str):
-            object.__setattr__(self, "tags", tuple(json.loads(self.tags)))
+            object.__setattr__(self, "tags", read_tags(self.tags))
         for yes_no in ("unsorted", "shared_name"):
             object.__setattr__(self, yes_no, bool(getattr(self, yes_no)))
 
@@ -513,7 +513,7 @@ def _listed(values: tuple[str, ...] | None) -> str | None:
 
 
 @functools.lru_cache(maxsize=4096)
-def _read(tags: str) -> tuple[str, ...]:
+def read_tags(tags: str) -> tuple[str, ...]:
     return tuple(json.loads(tags))
 
 
@@ -522,11 +522,11 @@ def _folded(text: str | None) -> str | None:
 
 
 def _holds_tags(tags: str, wanted: str) -> bool:
-    return has_tags(_read(tags), _read(wanted))
+    return has_tags(read_tags(tags), read_tags(wanted))
 
 
 def _holds_words(name: str, description: str | None, tags: str, words: str) -> bool:
-    return holds_words("\n".join((name, description or "", *_read(tags))), _read(words))
+    return holds_words("\n".join((name, description or "", *read_tags(tags))), read_tags(words))
 
 
 MAY_BE_NONE = (
@@ -603,6 +603,21 @@ class Listed:
     by: Any
 
 
+class Line(NamedTuple):
+    """What a list shows of an artifact, and what it is sorted by: no more of its columns, in a
+    plain tuple, as a list has thousands. `tags` is the JSON of its row."""
+
+    id: str
+    type: str
+    name: str
+    status: str
+    stage: str | None
+    tags: str
+    description: str | None
+    updated_at: str
+    sorted_by: Any
+
+
 @dataclass(frozen=True)
 class Called:
     """An artifact that has a name, or `had` it before it was renamed."""
@@ -620,7 +635,7 @@ class NearRow:
 
 
 def _node(*, tags: str, **columns: Any) -> NodeRow:
-    return NodeRow(tags=_read(tags), **columns)
+    return NodeRow(tags=read_tags(tags), **columns)
 
 
 def _row(found: Mapping[str, Any]) -> ArtifactRow:
@@ -687,14 +702,31 @@ class ArtifactCatalog(IndexedCatalog):
         """At most `limit` of the artifacts `f` narrows to, sorted, each with what it is
         sorted by. `rare`: few are expected, so the rows are read as they lie, not in the
         list's order until there are enough."""
+        rows = self._sorted(COLUMNS, f, sort, limit, rare=rare)
+        return [Listed(_row(r), r["sorted_by"]) for r in rows]
+
+    def lines(self, f: Filter, sort: Sort, limit: int) -> list[Line]:
+        """At most `limit` of the artifacts `f` narrows to, sorted, as a list shows them."""
+        return self._sorted(Line._fields[:-1], f, sort, limit, row=Line)
+
+    def _sorted(
+        self,
+        columns: Sequence[str],
+        f: Filter,
+        sort: Sort,
+        limit: int,
+        *,
+        rare: bool = False,
+        row: Callable[..., Any] | None = None,
+    ) -> list[Any]:
         where, values = f.where()
         scan = " NOT INDEXED" if rare else ""
-        rows = self.query(
-            f"SELECT {', '.join(COLUMNS)}, {sort.sql} AS sorted_by FROM artifacts{scan} "
+        return self.query(
+            f"SELECT {', '.join(columns)}, {sort.sql} AS sorted_by FROM artifacts{scan} "
             f"WHERE {where} {sort.order} LIMIT ?",
             (*values, limit),
+            row=row,
         )
-        return [Listed(_row(r), r["sorted_by"]) for r in rows]
 
     def count(self, f: Filter) -> int:
         """How many artifacts `f` narrows to."""
@@ -719,7 +751,7 @@ class ArtifactCatalog(IndexedCatalog):
             "GROUP BY tags",
             values,
         )
-        return [(_read(r["tags"]), int(r["n"])) for r in rows]
+        return [(read_tags(r["tags"]), int(r["n"])) for r in rows]
 
     def matching(self, query: str, typed: Typed, f: Filter, limit: int) -> list[SearchHit]:
         """At most `limit` of the artifacts an FTS5 `query` matches that `f` narrows to: those with

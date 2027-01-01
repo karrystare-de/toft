@@ -284,7 +284,10 @@ class ShowParams(Params):
     )
     brief: bool = field(
         default=False,
-        metadata={"help": "Only the query itself: not what was typed for its binds last."},
+        metadata={
+            "help": "Only the query itself: not what was typed for its binds last, how its runs "
+            "went, nor who uses it."
+        },
     )
 
 
@@ -351,6 +354,13 @@ def _wide(more: str = "") -> Any:
 @dataclass(frozen=True, kw_only=True)
 class ListParams(Params):
     wide: bool = _wide()
+    brief: bool = field(
+        default=False,
+        metadata={
+            "help": "Only the queries themselves: not where they run, how that went, nor whether "
+            "they are pinned."
+        },
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -26,7 +26,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 | `pipeline.new_look` | main | S0 | Say what `pipeline.new` would refuse of some answers, and what is known of them. |
 | `pipeline.overview` | main | S0 | Tell of each pipeline what a page that lists them shows. |
 | `pipeline.prepare` | main | S1 | Make the runtime a run of a pipeline needs, or bring it up to date, and run nothing. |
-| `pipeline.ran_queries` | main | S0 | Tell how often the pipelines ran each saved query, and how its last runs went. |
+| `pipeline.ran_queries` | main | S0 | Tell which pipelines run each saved query, how often they did, and how its last runs went. |
 | `pipeline.record_run` | main | S0 | Write in the run index that a run began, or how it ended, once. |
 | `pipeline.rename` | main | S1 | Give a pipeline another name; its revisions, runs, tags and links stay with it. |
 | `pipeline.run` | main | S1 | Run a saved pipeline: each step in order, as one recorded run. |
