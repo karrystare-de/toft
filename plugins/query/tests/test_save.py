@@ -14,6 +14,7 @@ import toft_query
 from toft.contracts import Status
 from toft.core.errors import HandlerError
 from toft.core.paths import LONG_PATHS_HINT
+from toft.core.sql_text import LAKES
 from toft.testing import (
     act_before,
     fill_disk,
@@ -49,8 +50,8 @@ def test_the_module_keeps_a_scope_and_artifacts_and_runs_in_main():
     assert spec.config_cls().max_text_bytes == 1_000_000
 
 
-def test_a_query_is_written_for_a_platform_db_runs_sql_on():
-    assert set(get_args(Engine)) == set(PLATFORMS)
+def test_a_query_is_written_for_a_platform_db_runs_sql_on_or_for_the_lakes():
+    assert set(get_args(Engine)) == {*PLATFORMS, LAKES}
 
 
 def test_the_first_save_tells_that_the_folders_scope_has_no_artifact(s, monkeypatch):

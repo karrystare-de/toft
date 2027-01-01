@@ -1,5 +1,6 @@
 """toft-query: saved queries. SQL under a name, every version of it, kept and found in main,
-and run on a profile's database through db, whose rules it never changes."""
+and run on a profile's database through db, or over the lake tables through dataset, whose rules
+it never changes."""
 
 from __future__ import annotations
 

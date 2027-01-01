@@ -1,7 +1,7 @@
 [project]
 name = "toft-query"
 version = "0.1.0"
-description = "Saved queries: SQL kept under a name, every version of it, and run on a database through db."
+description = "Saved queries: SQL kept under a name, every version of it, and run on a database or over the lake tables."
 requires-python = ">=3.12,<3.13"
 dependencies = ["toft"]
 
@@ -13,7 +13,7 @@ toft = { workspace = true }
 
 [tool.toft]
 title = "Saved queries"
-summary = "SQL kept under a name, every version of it: save, show, compare, search and rename them in main, and run one on a profile's database through db."
+summary = "SQL kept under a name, every version of it: save, show, compare, search and rename them in main, and run one on a profile's database through db, or over the lake tables through dataset."
 module = "query"
 tags = ["sql", "queries", "query"]
 
