@@ -530,6 +530,7 @@ toft --tenant acme artifacts views delete weekly           # a terminal asks fir
 Two lists in each level, of artifacts and of pages of the console alike: at most 12 pins, in an order
 that you set, and Recent: what was open in the console for two seconds, the newest first. Of that the last 100 are kept,
 a page once for each day that it was open: what you had open on Monday is there, though you opened it again today. A
+tab that is left open counts again each time you come back to it and stay for two seconds, so also on the next day. A
 day is one of your own time, as your computer has it. The menu, Ctrl+K and `artifacts views` have each once, at its newest time.
 
 ```sh
@@ -545,9 +546,12 @@ toft --tenant acme artifacts views forget                                 # empt
 - **A thing is one, whatever address it was opened at.** It is kept by its artifact's id, so a pin of it has the
   name that it has now. A page that is of no artifact (a screen, a list with a filter, a run, a day) is kept by
   its address, without the level.
-- **An address that is kept holds nothing that was typed.** A filter that is picked from a list is in it. A word to
-  look for, a filter over a table's rows, a tab and the day of a calendar are not: an address with one is
-  refused, and the refusal doesn't repeat it. Each screen's filters are in `addresses.py`. The page of a thing that isn't there
+- **An address that is kept holds nothing that was typed.** A filter that is picked from a list is in it, with a value
+  that can be picked: a status of the list, a tag that the level has, a module that it has runs of. With any other value, as
+  one that was typed in the address bar, the page is kept without that filter, and its title without the words of it. A word to
+  look for, a filter over a table's rows, a tab and the day of a calendar are not in it: an address with one is
+  refused, and the refusal doesn't repeat it. Each screen's filters and what they take are in `addresses.py`, and
+  `picked.py` looks for what is in no fixed list. The page of a thing that isn't there
   is not kept (`PAGE_NOT_FOUND`), as its address is what somebody typed.
 - **Only the pin of a filtered list takes a name,** of 60 characters at most. Without one it is called by its page and its filter.
 - **A thirteenth pin is refused** (`PINS_FULL`). One whose thing is in the trash takes no place meanwhile.
@@ -564,7 +568,9 @@ toft --tenant acme artifacts views forget                                 # empt
   refuse it there (`PAGES_OF_PERSONAL`).
 
 `artifacts.pages` (hidden: for a page) gives both lists in one call, and is no run. `recent` has each once, without what is pinned;
-with `by_day` it has each once for each `day` it was open, what is pinned too, and `all` is how many those are, whatever is asked for.
+with `by_day` it has each once for each `day` it was open, what is pinned too. All of a day stand together there, also when
+the clock was put back: who shows them begins a day where `day` is another. `opened` is how many those are, whatever is asked for: the
+console's menu says it beside "All of them".
 `limit` is up to 100, and `text` finds by words of the name.
 Each pin says its `place`, its `title`, its `own_name` if it has one, and whether its thing is `gone`: none is opened for that. A row has an `id`
 when it is an artifact, and a `page` when it is not. `artifacts.visit` (hidden too) is what the console sends after two seconds. For its Undo of a `forget` it reads

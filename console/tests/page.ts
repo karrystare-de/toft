@@ -105,7 +105,7 @@ const NOTHING: Record<string, object> = {
   '/artifacts/counts': { counts: [{ filter: 'total', value: null, artifacts: 0 }] },
   '/artifacts/words': { types: [], stages: [], links: [] },
   '/views': { views: [] },
-  '/pages': { pins: [], recent: [], all: 0 },
+  '/pages': { pins: [], recent: [], opened: 0 },
   '/commands': { operations: [] },
   '/presets': { presets: [] },
   '/tools': { operations: [] },

@@ -184,7 +184,7 @@ def test_a_level_is_told_nothing_of_another(real, made):
     said = json.loads(told[4])
     assert said["views"] == []
     seen = json.loads(told[6])
-    assert (seen["pins"], seen["recent"], seen["all"]) == ([], [], 0)
+    assert (seen["pins"], seen["recent"], seen["opened"]) == ([], [], 0)
     assert json.loads(told[7])["error"]["code"] == "ARTIFACT_NOT_FOUND"
     listed = json.loads(told[0])["artifacts"]
     assert {(r["name"], r["read_only"]) for r in listed} == {

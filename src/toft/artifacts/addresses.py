@@ -1,12 +1,13 @@
 """The pages of the console that a level keeps among its pins and in Recent, each by
 its address without the level: `runs`, `runs?status=failed`, `lakes/sales.orders`.
 
-**An address that is kept holds nothing that somebody typed.** A filter is in it when it is picked
-from what there is (`FILTERS`). What is typed to look for something, a filter over a table's rows,
-the day a calendar shows and the tab of a thing's page are not: an address that has one is
-refused, without a word of what it had. So these two tables are all that can be kept, and the
-console's own (`keeps.ts`, `address.ts`) are held to them by a test on each side
-(`console/tests/kept.json`).
+**An address that is kept holds nothing that somebody typed.** A filter is in it when it can be
+picked from a list (`FILTERS`), and only with a value of that list: with any other, as one that was
+typed in the address bar, the page is kept without it (`toft.artifacts.picked`). What is typed to
+look for something, a filter over a table's rows, the day a calendar shows and the tab of a thing's
+page are in no such list: an address that has one is refused, without a word of what it had. So
+these two tables are all that can be kept, and the console's own (`keeps.ts`, `address.ts`) are held
+to them by a test on each side (`console/tests/kept.json`).
 
 An address is written in one way (`Address.text`), however it came, so one page is one: as
 `encodeURIComponent` writes each part, and its filters in the order of the table."""
@@ -18,14 +19,15 @@ from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date
-from typing import NoReturn
+from enum import StrEnum
+from typing import NoReturn, get_args
 from urllib.parse import parse_qsl, quote, unquote
 
+from toft.artifacts.catalog import LINK_TYPES, Stage
 from toft.artifacts.fields import invalid
 from toft.core.days import day_text
 from toft.core.descriptions import refuse_secret
-from toft.core.ids import is_id
-from toft.core.personal import own_part
+from toft.dispatch import Level, OpenedBy
 
 ADDRESS_MAX = 2000  # characters: several tags, say
 _SAFE = "!*'()"  # what `encodeURIComponent` leaves as it is, beside what `quote` does
@@ -36,53 +38,113 @@ HOW = (
     "a list and none that was typed: --page runs?status=failed, or --page lakes/sales.orders."
 )
 
-# the screens, by their address, each with the filters of its list that can be kept. Two are left
-# out, as they go on to the document or design that was changed last
-FILTERS: Mapping[str, tuple[str, ...]] = {
-    "artifacts": (
-        "type", "kind", "without_kind", "stage", "level", "tags", "status", "broken", "since",
-        "before", "unsorted",
-    ),
-    "capture": (),
-    "daily": (),
-    "designs": ("stages", "initiative", "project", "implemented", "level"),
-    "designs/new": (),
-    "graph": ("level", "kinds", "tags", "links", "linked"),
-    "inbox": ("kind",),
-    "initiatives": ("status", "personal"),
-    "knowledge": ("kind", "without_kind", "stage", "level", "tags", "status"),
-    "lakes": ("show",),
-    "library": ("type", "level", "tags", "status"),
-    "notebooks": (),
-    "pipelines": ("show",),
-    "presets": (),
-    "projects": ("kind", "stage"),
-    "promote": ("type",),
-    "queries": ("tag",),
-    "review": (),
-    "review-queue": ("why",),
-    "runs": (
-        "started", "status", "runtime", "module", "in_environment", "opened_by", "artifact",
-    ),
-    "runtimes": ("status", "made"),
-    "schedule": ("personal",),
-    "scratch": (),
-    "search": ("type", "kind", "level", "stage", "tags", "since", "unsorted"),
-    "sessions": (),
-    "storage": ("kind", "status", "classification"),
-    "storage/backups": (),
-    "storage/doctor": ("of",),
-    "storage/trash": ("which",),
-    "storage/usage": (),
-    "tasks": ("priority", "initiative", "personal", "due"),
-    "templates": (),
-    "tenants": (),
-    "today": (),
-    "tools": ("does",),
-    "vault": ("show",),
+
+class Names(StrEnum):
+    """What a filter names whose values are in no fixed list: `toft.artifacts.picked` looks for it,
+    and a name with underscores is a `complete` type, whose names a module lists."""
+
+    TAG = "a tag"
+    TYPE = "a type of artifact"
+    KIND = "a kind of artifact"
+    PROJECT = "a project, by its name"
+    INITIATIVE = "an initiative, by its id"
+    ARTIFACT = "an artifact, by its id"
+    DOCTOR = "a module that has a doctor"
+    MOMENT = "a day, or an age"
+    MODULE = "module_in_runs"  # these three as Tab offers them: what run history has
+    ENVIRONMENT = "in_environment_in_runs"
+    RUNTIME = "runtime_in_runs"
+
+
+# the values of a filter: these words, and what there is of each that it names
+type Values = tuple[str | Names, ...]
+NO_ONE = "none"  # as an initiative: in none
+LEVELS: Values = get_args(Level)
+STAGES: Values = get_args(Stage)
+STATUSES: Values = ("archived", "superseded", "all")  # beside the active ones, which show without
+
+# the screens, by their address, each with the filters of its list that can be kept, and the values
+# of each. Two are left out, as they go on to the document or design that was changed last
+FILTERS: Mapping[str, Mapping[str, Values]] = {
+    "artifacts": {
+        "type": (Names.TYPE,), "kind": (Names.KIND,), "without_kind": (Names.KIND,),
+        "stage": STAGES, "level": LEVELS, "tags": (Names.TAG,), "status": STATUSES,
+        "broken": ("true",), "since": ("1d", "7d", "30d"), "before": (Names.MOMENT,),
+        "unsorted": ("true",),
+    },
+    "capture": {},
+    "daily": {},
+    "designs": {
+        "stages": STAGES, "initiative": (NO_ONE, Names.INITIATIVE), "project": (Names.PROJECT,),
+        "implemented": ("yes", "no"), "level": LEVELS,
+    },
+    "designs/new": {},
+    "graph": {
+        "level": LEVELS, "kinds": (Names.KIND, Names.TYPE), "tags": (Names.TAG,),
+        "links": LINK_TYPES, "linked": ("true",),
+    },
+    "inbox": {"kind": ("task", "file", Names.KIND)},
+    "initiatives": {"status": ("active", "paused", "done", "dropped"), "personal": ("no",)},
+    "knowledge": {
+        "kind": (Names.KIND,), "without_kind": ("daily log",), "stage": STAGES, "level": LEVELS,
+        "tags": (Names.TAG,), "status": (*STATUSES, "trashed"),
+    },
+    "lakes": {"show": ("look", "kept", "none")},
+    "library": {
+        "type": ("pdf", "image", "text", "slides", "sheet", "other"), "level": LEVELS,
+        "tags": (Names.TAG,), "status": (*STATUSES, "trashed"),
+    },
+    "notebooks": {},
+    "pipelines": {"show": ("failed", "running", "success", "stopped", "never", "newer")},
+    "presets": {},
+    "projects": {
+        "kind": (
+            "library", "component", "prototype", "experiment", "benchmark", "script", "unread",
+        ),
+        "stage": (*STAGES, "none"),
+    },
+    "promote": {"type": (Names.TYPE,)},
+    "queries": {"tag": (Names.TAG,)},
+    "review": {},
+    "review-queue": {"why": ("unsorted", "questions", "stale")},
+    "runs": {
+        "started": ("today", "7d"),
+        "status": ("running", "success", "partial", "failed", "cancelled", "interrupted"),
+        "runtime": (Names.RUNTIME,), "module": (Names.MODULE,),
+        "in_environment": (Names.ENVIRONMENT,), "opened_by": get_args(OpenedBy),
+        "artifact": (Names.ARTIFACT,),
+    },
+    "runtimes": {
+        "status": ("building", "ready", "broken", "expired", "stale"),
+        "made": ("manual", "auto", "pipeline"),
+    },
+    "schedule": {"personal": ("no",)},
+    "scratch": {},
+    "search": {
+        "type": (Names.TYPE,), "kind": (Names.KIND,), "level": LEVELS, "stage": STAGES,
+        "tags": (Names.TAG,), "since": ("7d", "30d", "365d"), "unsorted": ("true",),
+    },
+    "sessions": {},
+    "storage": {
+        "kind": ("folder", "project", "lake", "runtime", "store", "temp"),
+        "status": ("open", "done", "archived"),
+        "classification": ("public", "internal", "confidential", "restricted", "not set"),
+    },
+    "storage/backups": {},
+    "storage/doctor": {"of": (Names.DOCTOR,)},
+    "storage/trash": {"which": ("past", "kept")},
+    "storage/usage": {},
+    "tasks": {
+        "priority": ("high", "normal", "low"), "initiative": (NO_ONE, Names.INITIATIVE),
+        "personal": ("no",), "due": ("late", "today", "week", "none"),
+    },
+    "templates": {},
+    "tenants": {},
+    "today": {},
+    "tools": {"does": ("reads", "changes")},
+    "vault": {"show": ("look", "archived")},
 }  # fmt: skip
 NAMES_ONE = ("artifact", "initiative")  # the filters whose value is the id of an artifact
-NO_ONE = "none"  # as an initiative: in none
 
 
 @dataclass(frozen=True)
@@ -197,12 +259,8 @@ def _filters(at: str, query: str) -> dict[str, str]:
     if set(given) - set(takes):
         kept = f": {', '.join(takes)}" if takes else " but its page alone"
         _refuse(f"a filter in that address is not kept. Of {at} these are{kept}")
-    for name, value in given.items():
-        if not value.isprintable():
-            _refuse("a filter in that address is no line of text")
-        if name in NAMES_ONE and value not in ("", NO_ONE) and not is_id(own_part(value)):
-            _refuse(f"`{name}` in that address is no id")
-        refuse_secret(value, "page")
+    if not all(value.isprintable() for value in given.values()):
+        _refuse("a filter in that address is no line of text")
     return {name: given[name] for name in takes if given.get(name)}
 
 

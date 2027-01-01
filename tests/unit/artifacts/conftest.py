@@ -2,7 +2,7 @@
 with two stand-ins registered beside them, and a session in acme.
 
 - `maker` declares the artifact types `report`, `note` and `entry` (whose names may be shared),
-  `other` declares `report`, and `writer` declares `document` and `template`, as docs does. A
+  `other` declares `report`, and `writer` `document`, `template` and `initiative`, as docs does. A
   `report` has a stage, and of the documents a `design` has one;
   `<module>.call` child-dispatches any operation (`op`, `args`), so its caller is real. `writer`
   says where a document or a template is, as `THINGS` has it by the artifact's id, or by the
@@ -97,7 +97,7 @@ MAKER = stand_in(
 OTHER = stand_in("other", ("report",), stages={"report": Staged()})
 WRITER = stand_in(
     "writer",
-    ("document", "library_file", "template"),
+    ("document", "library_file", "template", "initiative"),
     stages={"document": Staged(kinds=("design",))},
 )
 THINGS: dict[str, Whereabouts | None] = {}  # None: the module can't read its trash

@@ -1,7 +1,8 @@
 """`artifacts.views`: the saved views (a name, a `find` filter, the columns and the sort a list
 shows), the pins and Recent of a level. A view's filter is refused when `find` would refuse it, so a
-saved view always runs; run history keeps it as its length only. What a pin is and what Recent
-holds, and the console's own four operations for them, is in `toft.artifacts.pages`.
+saved view always runs; run history keeps it as its length only. What can be pinned and what Recent
+holds, and the console's own four operations for them, is in `toft.artifacts.pages`; how the pins
+are changed is in `toft.artifacts.pins`.
 
 It is S0, as a list is a read: so that it lists in an archived tenant and on personal read
 from a tenant, a change says so (`changes`), and the base refuses it there.
@@ -22,7 +23,8 @@ from toft.artifacts import fields
 from toft.artifacts.base import ID, ArtifactsHandler, Report
 from toft.artifacts.catalog import SHOWN, ArtifactCatalog, ViewRow, now
 from toft.artifacts.levels import Levels
-from toft.artifacts.pages import PAGE, TITLE, Kept, Pins, both_lists, of_artifact, page_kept, visit
+from toft.artifacts.pages import PAGE, TITLE, Kept, both_lists, of_artifact, page_kept, visit
+from toft.artifacts.pins import Pins
 from toft.artifacts.reads import FindFilters, Finding, FindParams, Read, refuse_unknown_column
 from toft.core.descriptions import one_line, refuse_secret
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean

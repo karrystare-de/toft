@@ -258,7 +258,7 @@ describe('the marked row', () => {
 it('shows what is not written in the open for what it is', async () => {
   const bad = 'x\u202Ey'
   const views = { views: [{ ...REAL.views.views[0], name: bad, pinned: true }] }
-  const pages = { pins: [], recent: [hit(bad, { type: bad })], all: 1 }
+  const pages = { pins: [], recent: [hit(bad, { type: bad })], opened: 1 }
   const page = await open('/l/acme/runs', { ...ANSWERS, [`${LEVEL}/views`]: views, [`${LEVEL}/pages`]: pages, [`${LEVEL}/search`]: { artifacts: [hit(bad, { kind: bad })], more: false } })
   await page.press('Ctrl+K')
   expect(page.the('.palette', '').textContent).toContain('x⟨202E⟩y')

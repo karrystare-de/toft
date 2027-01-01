@@ -28,13 +28,14 @@ export interface Pin extends Kept {
 /** `day`: when, as this computer counts days. `pinned`: it is among the pins too. Only who asks `by_day` has such
  * a one, and the same page again on another day; else each is here once, at its newest time. */
 export interface Recent extends Kept { day: string; pinned: boolean }
-/** `all`: how many there are `by_day`, whatever is asked for. */
-export interface Pages { pins: Pin[]; recent: Recent[]; all: number }
+/** `opened`: how many there are `by_day`, whatever is asked for: what the line "All of them" leads to. */
+export interface Pages { pins: Pin[]; recent: Recent[]; opened: number }
 
 export type Thing<T extends Kept = Kept> = T & { id: string }
-/** Those that are an artifact which this level knows, as the pages that show no other have them. */
-export const thingsOf = <T extends Kept>(rows: readonly T[]): Thing<T>[] =>
-  rows.filter((one): one is Thing<T> => one.id !== null && one.status !== 'missing')
+/** Those that are an artifact, as the pages that show no other have them: also a pin of one that is gone. */
+export const thingsOf = <T extends Kept>(rows: readonly T[]): Thing<T>[] => rows.filter((one): one is Thing<T> => one.id !== null)
+/** What one is, in a word; '' for one that went before this level kept that of a pin. */
+export const sortOf = ({ kind, type }: { kind: string | null; type: string }): string => kind ?? (type === '-' ? '' : type)
 /** What is to know of one before it is opened; '' for one in use. */
 export const stateOf = ({ status, gone }: { status: string; gone?: boolean }): string => (gone ? 'gone' : status === 'active' ? '' : status)
 

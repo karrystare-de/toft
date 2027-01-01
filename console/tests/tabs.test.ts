@@ -10,7 +10,7 @@ const linked = { ...artifactOf('linked'), links: artifactOf('linked').links.map(
 const superseded = { ...artifactOf('superseded'), superseded_by: { ...REAL.artifact.superseded.superseded_by, id: linked.artifact.id, name: 'sales', type: 'notebook', status: 'active', kind: null } }
 const [SALES, OLD] = [linked.artifact.id, superseded.artifact.id]
 const ANSWERS: Answers = {
-  [`${LEVEL}/pages`]: { pins: [], recent: [{ id: OLD, page: null, name: 'old', type: 'notebook', status: 'superseded', kind: null, at: '' }], all: 1 },
+  [`${LEVEL}/pages`]: { pins: [], recent: [{ id: OLD, page: null, name: 'old', type: 'notebook', status: 'superseded', kind: null, at: '' }], opened: 1 },
   [`${LEVEL}/artifacts`]: REAL.artifacts, [`${LEVEL}/artifacts/words`]: REAL.words,
   [`${LEVEL}/artifacts/${SALES}`]: linked, [`${LEVEL}/artifacts/${OLD}`]: superseded,
 }

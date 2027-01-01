@@ -2083,7 +2083,8 @@ after it.
   - **`views`:** saved views (a name, a filter, columns and a sort), per level *(call)*;
   - **`pages`:** what is pinned (12 at most, in the owner's order) and Recent, what was opened last (100 rows, one for
     each day of a page, in the owner's own time), per level: each an artifact by its id, or a page of the console by its
-    address without the level, which has nothing in it that was typed. What was opened and is forgotten is in no file any
+    address without the level, which has nothing in it that was typed: a filter is kept with a value that can be picked
+    from its list, and else left out. What was opened and is forgotten is in no file any
     more: the console alone keeps it, in memory and for an hour, for its Undo *(ticket 155)*;
   - **`screens`:** what each screen of the console was left with in the level: names and values, never a
     word that was typed *(ticket 135)*. `artifacts.screen` and `artifacts.keep_screen` (both hidden) read

@@ -9,9 +9,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-import threading
 from datetime import UTC, datetime
-from pathlib import Path
 
 import pytest
 
@@ -19,68 +17,27 @@ from toft.artifacts.catalog import ArtifactCatalog
 from toft.cli.main import main
 from toft.core.ids import new_id
 from toft.core.level_copy import carry_over
-from toft.dispatch import Where, Whereabouts
+from toft.dispatch import Where
 from toft.session import Session
 from toft.testing import clock_at
 
-from .conftest import MARKER, THINGS, as_, catalog_bytes, err, ok, reg
-
-FAILED = "runs?status=failed"
-
-
-def views(s: Session, **kw) -> dict:
-    return ok(s.dispatch("artifacts.views", **kw))
-
-
-def visit(s: Session, page: str, title: str | None = None) -> dict:
-    return ok(s.dispatch("artifacts.visit", page=page, title=title))
-
-
-def menu(s: Session, **kw) -> dict:
-    return ok(s.read("artifacts.pages", **kw))
-
-
-def recent(s: Session, **kw) -> list[str]:
-    """What was opened last, each as its address has it, or its artifact's id."""
-    return [one["page"] or one["id"] for one in menu(s, **kw)["recent"]]
-
-
-def by_day(s: Session) -> list[tuple[str, str]]:
-    """As "All of them" has it: each with the day that it was open."""
-    rows = menu(s, limit=100, by_day=True)["recent"]
-    return [(one["page"] or one["id"], one["day"]) for one in rows]
-
-
-def kept(s: Session) -> list[dict]:
-    """What the console keeps of it, to take a forget back."""
-    return ok(s.read("artifacts.visits"))["visits"]
-
-
-def pinned(s: Session) -> list[str]:
-    return [one["page"] or one["id"] for one in menu(s)["pins"]]
-
-
-def set_version(catalog: Path, version: int) -> None:
-    """As of an older toft, whose personal no tenant can read, or as of this one again."""
-    with sqlite3.connect(catalog) as con:
-        con.execute(f"PRAGMA user_version = {version}")
-    con.close()
-
-
-def document(s: Session, name: str, **kw) -> str:
-    return reg(s, name, type_="document", who="writer", **kw)
-
-
-def put_away(s: Session, doc: str, state: Where | None = Where.TRASH) -> None:
-    """To the trash, as its module does it; `state`: where that says it is from then on."""
-    ok(as_(s, "writer", "artifacts.set_status", id=doc, status="archived", because="gone"))
-    THINGS[doc] = None if state is None else Whereabouts(state)
-
-
-def brought_back(s: Session, doc: str) -> None:
-    THINGS[doc] = Whereabouts(Where.THERE)
-    ok(as_(s, "writer", "artifacts.set_status", id=doc, status="active"))
-
+from .conftest import MARKER, as_, catalog_bytes, err, ok, reg
+from .lists import (
+    FAILED,
+    both,
+    brought_back,
+    by_day,
+    document,
+    kept,
+    menu,
+    pinned,
+    put_away,
+    recent,
+    s_catalog,
+    set_version,
+    views,
+    visit,
+)
 
 # -- Recent ----------------------------------------------------------------------------------------
 
@@ -130,10 +87,19 @@ def test_all_of_them_has_a_page_once_for_each_day_it_was_open(s):
     assert [(one["page"], one["day"]) for one in said["recent"]] == [
         ("runs", tuesday), ("inbox", tuesday), ("tasks", monday),
     ]  # fmt: skip
-    assert said["all"] == 4
+    assert said["opened"] == 4
     assert said["recent"][0]["at"] > said["recent"][1]["at"]  # the newest time that it was open
     assert [one["page"] for one in menu(s, limit=2)["recent"]] == ["runs", "inbox"]
     assert [one["page"] for one in views(s)["recent"]] == ["runs", "inbox", "tasks"]
+
+
+def test_a_day_stands_together_also_when_the_clock_was_put_back(s):
+    """Who shows them by day begins each day once."""
+    with clock_at(datetime(2027, 1, 5, 9).astimezone()) as clock:
+        for page, days in (("runs", -1), ("tasks", 1), ("lakes", 0)):
+            visit(s, page)
+            clock.move(days=days)
+    assert by_day(s) == [("lakes", "2027-01-05"), ("runs", "2027-01-05"), ("tasks", "2027-01-04")]
 
 
 def test_a_day_begins_at_midnight_where_its_owner_is(s):
@@ -182,7 +148,7 @@ def test_the_last_hundred_can_be_asked_for_with_a_filter_and_the_menu_s_few(s):
     assert [one["name"] for one in said["recent"]] == [
         "Paper 102", "Paper 101", "Paper 100", "Paper 10",
     ]  # fmt: skip
-    assert said["all"] == 100  # that there are, whatever is asked for
+    assert said["opened"] == 100  # that there are, whatever is asked for
     err(s.read("artifacts.pages", limit=0), "INVALID_PARAMS")
 
 
@@ -195,7 +161,7 @@ def test_a_day_of_a_page_counts_among_the_last_hundred(s):
             clock.move(days=1)
     assert recent(s, limit=1000) == days[::-1]
     said = by_day(s)
-    assert (len(said), menu(s)["all"]) == (100, 100)
+    assert (len(said), menu(s)["opened"]) == (100, 100)
     assert said[-1] == (days[20], "2027-01-01")  # the oldest twenty went
 
 
@@ -219,15 +185,6 @@ def test_a_thing_is_one_whatever_address_it_was_opened_at(s):
     for page in (f"documents/{doc}", f"design/{doc}", f"artifacts/{doc}", "documents/Plan"):
         assert visit(s, page)["id"] == doc
     assert recent(s) == [doc]
-
-
-def test_each_thing_has_its_address_by_its_name_or_its_id(s):
-    """`maker` and `writer` stand in for the modules: the pages are of any type they register."""
-    note = reg(s, "n", type_="note")
-    assert visit(s, f"artifacts/{note}")["id"] == note
-    err(s.dispatch("artifacts.visit", page=f"tasks/{note}"), "PAGE_NOT_FOUND")  # no task
-    err(s.dispatch("artifacts.visit", page=f"documents/{new_id()}"), "PAGE_NOT_FOUND")
-    assert recent(s) == [note]
 
 
 def test_a_run_is_named_by_its_operation_and_what_it_was_about(s, home):
@@ -267,13 +224,6 @@ def test_a_thing_that_is_no_artifact_is_called_as_its_page_calls_it(s):
     err(s.dispatch("artifacts.visit", page="templates/decision"), "PAGE_NOT_FOUND")
 
 
-@pytest.mark.parametrize("page", ["commands/hunter2", "storage/scopes/hunter2", "queries/hunter2",
-                                  "lakes/hunter.two", "lakes/personal:a.b"])  # fmt: skip
-def test_what_its_module_does_not_know_is_not_kept_whatever_its_page_calls_itself(s, page):
-    err(s.dispatch("artifacts.visit", page=page, title="A page"), "PAGE_NOT_FOUND")
-    err(s.dispatch("artifacts.views", action="pin", page=page, title="A page"), "PAGE_NOT_FOUND")
-
-
 def test_what_became_an_artifact_since_is_opened_and_pinned_as_that(s):
     """A template that toft has built in, until its owner writes their own."""
     with clock_at(datetime(2027, 1, 4, 9).astimezone()):
@@ -298,12 +248,6 @@ def test_it_is_that_on_each_day_it_was_open(s):
     assert by_day(s) == [(own, f"2027-01-0{day}") for day in (7, 6, 5, 4)]
 
 
-def s_catalog() -> Path:
-    from toft.core.tenant import TenantContext, toft_home
-
-    return TenantContext.at(toft_home(), "acme").root / "catalogs" / "artifacts.sqlite"
-
-
 def test_a_visit_is_no_run_and_refused_where_a_change_is(home):
     with Session("personal") as me:
         mine = reg(me, "mine")
@@ -320,102 +264,7 @@ def test_a_visit_is_no_run_and_refused_where_a_change_is(home):
         assert recent(s) == [f"personal:{mine}", "runs"]  # and it can still be read
 
 
-# -- pins ------------------------------------------------------------------------------------------
-
-
-def test_pins_are_in_their_owner_s_order_and_a_new_one_is_last(s):
-    doc = document(s, "Plan")
-    for given in ({"page": "runs"}, {"id": doc}, {"page": FAILED}, {"page": "runs"}):
-        views(s, action="pin", **given)
-    assert pinned(s) == ["runs", doc, FAILED]
-    assert [one["place"] for one in menu(s)["pins"]] == [1, 2, 3]
-    assert views(s, action="move", page=FAILED, place=1)["place"] == 1
-    assert pinned(s) == [FAILED, "runs", doc]
-    views(s, action="move", page=FAILED, place=2)
-    assert pinned(s) == ["runs", FAILED, doc]
-    assert views(s, action="move", id="Plan", place=99)["place"] == 3
-    views(s, action="move", page="runs", place=99)
-    assert pinned(s) == [FAILED, doc, "runs"]
-    views(s, action="unpin", page=FAILED)
-    views(s, action="pin", page=FAILED, place=2)
-    assert pinned(s) == [doc, FAILED, "runs"]
-    err(s.dispatch("artifacts.views", action="move", page="tasks", place=1), "VIEW_NOT_FOUND")
-    err(s.dispatch("artifacts.views", action="move", page="runs"), "INVALID_PARAMS")
-    err(s.dispatch("artifacts.views", action="move", page="runs", place=0), "INVALID_PARAMS")
-    err(s.dispatch("artifacts.views", action="move", place=1), "INVALID_PARAMS")
-
-
-def test_a_thirteenth_is_refused_with_the_reason(s):
-    made = [document(s, f"d{n}") for n in range(14)]
-    for doc in made[:12]:
-        views(s, action="pin", id=doc)
-    for given in ({"id": made[12]}, {"page": "runs"}, {"page": "runs", "dry_run": True}):
-        refused = err(s.dispatch("artifacts.views", action="pin", **given), "PINS_FULL")
-        assert "at most 12" in refused.message and "unpin" in refused.hint
-    assert pinned(s) == made[:12]
-    views(s, action="pin", id=made[3])  # it is there: nothing changes, and nothing is refused
-    views(s, action="unpin", id=made[0])
-    views(s, action="pin", id=made[12])
-    assert pinned(s) == made[1:13]
-
-
-def test_only_what_is_in_sight_takes_one_of_the_twelve_places(s):
-    made = [document(s, f"d{n}") for n in range(13)]
-    for doc in made[:12]:
-        views(s, action="pin", id=doc)
-    put_away(s, made[0])
-    views(s, action="pin", id=made[12])
-    assert pinned(s) == made[1:]
-    brought_back(s, made[0])
-    assert pinned(s) == made  # it has its place again, and a fourteenth is refused
-    err(s.dispatch("artifacts.views", action="pin", page="runs"), "PINS_FULL")
-
-
-def test_only_the_pin_of_a_filtered_list_takes_a_name(s):
-    doc = document(s, "Plan")
-    said = "Runs and jobs: Status failed"
-    views(s, action="pin", page=FAILED, title=said)
-    (one,) = menu(s)["pins"]
-    assert (one["name"], one["own_name"], one["type"]) == (said, None, "list")
-    views(s, action="rename", page=FAILED, name="  What broke ")
-    (one,) = menu(s)["pins"]
-    assert (one["name"], one["own_name"], one["page"]) == ("What broke", "What broke", FAILED)
-    visit(s, FAILED, "Runs and jobs: Status went wrong")  # as a later toft calls that filter
-    assert menu(s)["pins"][0]["name"] == "What broke"
-    views(s, action="rename", page=FAILED)  # left empty: its page and its filter again
-    assert menu(s)["pins"][0]["name"] == "Runs and jobs: Status went wrong"
-    for given in ({"page": "runs"}, {"id": doc}):
-        views(s, action="pin", **given)
-        refused = err(s.dispatch("artifacts.views", action="rename", name="x", **given),
-                      "INVALID_PARAMS")  # fmt: skip
-        assert "filter" in refused.message
-        err(s.dispatch("artifacts.views", action="pin", name="x", **given), "INVALID_PARAMS")
-    for name in ("x" * 61, "two\nlines"):
-        err(s.dispatch("artifacts.views", action="rename", page=FAILED, name=name),
-            "INVALID_PARAMS")  # fmt: skip
-    err(s.dispatch("artifacts.views", action="rename", page=FAILED, name=f"password={MARKER}"),
-        "SECRET_IN_TEXT")  # fmt: skip
-    views(s, action="pin", page="tasks?due=late", name="Late")
-    assert menu(s)["pins"][-1]["name"] == "Late"
-
-
-def test_a_dry_run_says_what_then_happens_and_changes_nothing(s):
-    doc = document(s, "Plan")
-    visit(s, "tasks")
-    views(s, action="pin", page="runs")
-    for given in (
-        {"action": "pin", "page": FAILED, "title": "Failed"},
-        {"action": "pin", "id": doc, "place": 1},
-        {"action": "move", "page": FAILED, "place": 1},
-        {"action": "rename", "page": FAILED, "name": "Broken"},
-        {"action": "unpin", "page": FAILED},
-        {"action": "visit", "page": "lakes", "title": "Lakes"},
-        {"action": "forget"},
-    ):
-        before = menu(s)
-        said = views(s, **given, dry_run=True)
-        assert said["dry_run"] is True and menu(s) == before, given
-        assert views(s, **given) == {**said, "dry_run": False} and menu(s) != before, given
+# -- forget, and back ------------------------------------------------------------------------------
 
 
 def test_forget_empties_recent_and_leaves_the_pins(s, home):
@@ -424,7 +273,7 @@ def test_forget_empties_recent_and_leaves_the_pins(s, home):
     views(s, action="pin", page="runs")
     assert views(s, action="forget") == {"action": "forget", "dry_run": False, "forgotten": 2}
     said = menu(s, by_day=True)
-    assert (said["recent"], said["all"], len(said["pins"])) == ([], 0, 1)
+    assert (said["recent"], said["opened"], len(said["pins"])) == ([], 0, 1)
     s.close()
     assert b"a title to forget" not in catalog_bytes(home)
 
@@ -558,7 +407,7 @@ def test_each_day_of_a_thing_goes_to_the_trash_with_it_and_for_good(s):
     was = by_day(s)
     assert was == [(doc, "2027-01-05"), (doc, "2027-01-04")]
     put_away(s, doc)
-    assert (by_day(s), menu(s)["all"]) == ([], 0)
+    assert (by_day(s), menu(s)["opened"]) == ([], 0)
     brought_back(s, doc)
     assert by_day(s) == was
     ok(as_(s, "writer", "artifacts.remove", id=doc))
@@ -610,14 +459,14 @@ def test_a_run_that_was_deleted_is_gone_for_good(s):
 
 
 def test_the_initiative_of_a_filter_is_called_by_its_name_now(s):
-    billing = reg(s, "Billing", type_="note")
+    billing = reg(s, "Billing", type_="initiative", who="writer")
     page = f"tasks?initiative={billing}"
     visit(s, page, f"Tasks: Initiative {billing}")
     views(s, action="pin", page=page, title=f"Tasks: Initiative {billing}")
     assert menu(s)["pins"][0]["name"] == "Tasks: Initiative Billing"
-    ok(as_(s, "maker", "artifacts.rename", id=billing, name="Invoices"))
+    ok(as_(s, "writer", "artifacts.rename", id=billing, name="Invoices"))
     assert menu(s, by_day=True)["recent"][0]["name"] == "Tasks: Initiative Invoices"
-    ok(as_(s, "maker", "artifacts.remove", id=billing))
+    ok(as_(s, "writer", "artifacts.remove", id=billing))
     assert menu(s)["pins"][0]["name"] == "Tasks: Initiative (gone)"
 
 
@@ -672,117 +521,12 @@ def test_each_level_has_its_own_and_none_can_ask_for_another_s(home):
         assert recent(s) == ["tenants/acme", "runs"]
         views(s, action="forget")
     with Session("beta") as other:
-        assert menu(other) == {"pins": [], "recent": [], "all": 0}
+        assert menu(other) == {"pins": [], "recent": [], "opened": 0}
     with Session("personal", opened_by="script") as me:
         assert (recent(me), pinned(me)) == (["inbox"], ["today"])
 
 
-@pytest.mark.parametrize(
-    "page",
-    [
-        f"runs?text={MARKER}",
-        f"runs?status=failed&where={MARKER}",
-        f"runs/{'0' * 26}?{MARKER}=1",
-        f"lakes/sales.orders?tab=rows&where={MARKER}",
-        f"artifacts?text={MARKER}",
-        f"search?text={MARKER}",
-        f"schedule?when={MARKER}",
-        f"{MARKER}",
-        f"runs#{MARKER}",
-        f"daily/{MARKER}",
-        f"review/{MARKER}",
-        f"runs/{MARKER}",
-        f"runs?status={'x' * 3000}{MARKER}",
-        f"runs?status=a%0A{MARKER}",
-        "",
-        "documents",
-        "tasks/",
-    ],
-)
-def test_an_address_with_what_is_not_kept_is_refused_and_is_in_no_file(s, home, page):
-    for call in ("artifacts.visit", "artifacts.views"):
-        more = {"action": "pin"} if call == "artifacts.views" else {}
-        refused = s.dispatch(call, page=page, title="x", **more)
-        assert refused.errors[0].code in ("INVALID_PARAMS", "PAGE_NOT_FOUND"), page
-        assert refused.errors[0].hint
-        assert MARKER not in str(refused)
-    assert menu(s) == {"pins": [], "recent": [], "all": 0}
-    s.close()
-    for name in ("artifacts", "runs"):
-        assert MARKER.encode() not in catalog_bytes(home, name=name)
-
-
-def test_a_secret_is_refused_in_a_filter_and_in_a_title(s, home):
-    for given in (
-        {"page": f"queries?tag=password%3D{MARKER}", "title": "x"},
-        {"page": "runs", "title": f"password={MARKER}"},
-        {"page": f"lakes/password%3D{MARKER}", "title": "x"},
-    ):
-        err(s.dispatch("artifacts.visit", **given), "SECRET_IN_TEXT")
-        refused = s.dispatch("artifacts.views", action="pin", **given)
-        err(refused, "SECRET_IN_TEXT")
-        assert MARKER not in str(refused)
-    s.close()
-    for name in ("artifacts", "runs"):
-        assert MARKER.encode() not in catalog_bytes(home, name=name)
-
-
-def test_an_address_is_kept_in_one_way_however_it_is_written(s):
-    assert visit(s, "queries?tag=a%20b%2Fc", "Q")["page"] == "queries?tag=a%20b%2Fc"
-    assert visit(s, "queries?tag=a+b/c", "Q")["page"] == "queries?tag=a%20b%2Fc"
-    visit(s, "runs?module=docs&status=failed", "R")
-    visit(s, "runs?status=failed&module=docs&runtime=", "R")
-    assert recent(s) == ["runs?status=failed&module=docs", "queries?tag=a%20b%2Fc"]
-
-
-def test_run_history_has_no_address_and_no_title_of_a_page(s, home):
-    views(s, action="pin", page="queries?tag=whose-tag", title="whose title")
-    visit(s, "queries?tag=whose-tag", "whose title")
-    rows = kept(s)
-    views(s, action="forget")
-    ok(s.dispatch("artifacts.visit_again", visits=rows))
-    s.close()
-    history = catalog_bytes(home, name="runs")
-    assert not [word for word in (b"whose-tag", b"whose title") if word in history]
-
-
 # -- two at once, a backup, an older catalog ------------------------------------------------------
-
-
-def both(do: list) -> None:
-    """Each in a session of its own, in a thread of its own, at the same moment."""
-    gate, failed = threading.Barrier(len(do)), []
-
-    def one(call) -> None:
-        try:
-            with Session("acme", opened_by="script") as own:
-                gate.wait(20)
-                call(own)
-        except BaseException as exc:
-            failed.append(exc)
-
-    threads = [threading.Thread(target=one, args=(call,)) for call in do]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(60)
-    assert failed == []
-
-
-def test_two_that_pin_at_once_take_no_more_than_twelve_places(s):
-    for n in range(11):
-        views(s, action="pin", id=document(s, f"d{n}"))
-    results = []
-    both([
-        lambda own, page=page: results.append(
-            own.dispatch("artifacts.views", action="pin", page=page)
-        )
-        for page in ("runs", "tasks", "lakes")
-    ])  # fmt: skip
-    assert sorted(one.status.value for one in results) == ["failed", "failed", "success"]
-    assert {one.errors[0].code for one in results if one.errors} == {"PINS_FULL"}
-    assert len(pinned(s)) == 12
-    assert [one["place"] for one in menu(s)["pins"]] == list(range(1, 13))
 
 
 def test_two_that_visit_and_move_at_once_lose_nothing(s):

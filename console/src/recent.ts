@@ -1,6 +1,7 @@
 // What was open for two seconds goes first in Recent: the level keeps the last hundred (`artifacts.visit`). That
 // is no run, and nobody is told when it could not be kept. Who walks through a list, or turns a filter, leaves
-// no trail: each other address begins its two seconds anew, and a page in the background has none.
+// no trail: each other address begins its two seconds anew, and a page in the background has none. One that comes
+// back to the front counts again, once for each return: a tab that is open for days was open on each of them.
 //
 // A page is kept by its address after the level. Of its query only the filters are in it that are picked from a
 // list (`KEEPS`, `hides`): what is typed, a tab and a day are its reader's alone. The server holds it to the same
@@ -44,6 +45,7 @@ export function pageAt(to: RouteLocationNormalizedLoaded, title: string | null):
   const filters = filtersAt(screen, to.query)
   const query = filters.map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join('&')
   const words = filters.map(([name, value]) => wordsOf(screen, name, value, level)).join(' · ')
+  // the server knows this form, as it gives a list another title when it keeps it without a filter (`without`)
   return { level, page: query ? `${at}?${query}` : at, title: [String(to.meta.title), words].filter(Boolean).join(': ').slice(0, LONGEST) }
 }
 
@@ -70,6 +72,8 @@ export const useRecent = (router: Router, title: Ref<string | null>): void => us
 export function useRecentWhile(page: () => Page | null): void {
   let timer: number | undefined
   let isTold = false
+  /** Its tab was behind another, or its window was not the one that is worked in. */
+  let wasAway = document.hidden
   const here = computed(page)
   const address = computed(() => here.value && `${here.value.level} ${here.value.page}`)
   /** Whether it says what it is called, in a level that can keep it. */
@@ -86,11 +90,27 @@ export function useRecentWhile(page: () => Page | null): void {
     timer = undefined
     if (!isTold && counts.value && !document.hidden) timer = window.setTimeout(tell, OPEN)
   }
+  function comeBack(): void {
+    if (!wasAway) return
+    wasAway = isTold = false
+    begin()
+  }
+  function turn(): void {
+    if (!document.hidden) return comeBack()
+    wasAway = true
+    begin()
+  }
+  // the focus can go to a frame of the page too, and its reader is not away then
+  const blur = (): void => { wasAway ||= !document.hasFocus() }
   watch(address, () => { isTold = false; begin() }, { immediate: true, flush: 'post' })
   watch(counts, begin, { flush: 'post' })
-  document.addEventListener('visibilitychange', begin)
+  document.addEventListener('visibilitychange', turn)
+  window.addEventListener('blur', blur)
+  window.addEventListener('focus', comeBack)
   onBeforeUnmount(() => {
     clearTimeout(timer)
-    document.removeEventListener('visibilitychange', begin)
+    document.removeEventListener('visibilitychange', turn)
+    window.removeEventListener('blur', blur)
+    window.removeEventListener('focus', comeBack)
   })
 }

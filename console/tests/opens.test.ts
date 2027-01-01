@@ -151,7 +151,7 @@ describe('Ctrl+K', () => {
   })
   it('opens what was used last, and what is pinned, where it is now', async () => {
     const kept = (type: string, more = {}) => ({ ...one(type, more), page: null, at: '2026-12-22T14:00:00.000+00:00' })
-    const pages = { pins: [kept('query')], recent: [kept('preset', { id: OTHER, status: 'archived' })], all: 2 }
+    const pages = { pins: [kept('query')], recent: [kept('preset', { id: OTHER, status: 'archived' })], opened: 2 }
     for (const [down, address] of [[0, '/l/acme/queries/orders'], [1, `/l/acme/artifacts/${OTHER}`]] as const) {
       const page = await palette({}, { [`${LEVEL}/pages`]: pages })
       await page.fill('Search and commands', '')

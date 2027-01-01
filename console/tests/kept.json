@@ -193,158 +193,755 @@
  },
  "pages": {
   "screens": {
-   "artifacts": [
-    "type",
-    "kind",
-    "without_kind",
-    "stage",
-    "level",
-    "tags",
-    "status",
-    "broken",
-    "since",
-    "before",
-    "unsorted"
-   ],
-   "capture": [],
-   "daily": [],
-   "designs": [
-    "stages",
-    "initiative",
-    "project",
-    "implemented",
-    "level"
-   ],
-   "designs/new": [],
-   "graph": [
-    "level",
-    "kinds",
-    "tags",
-    "links",
-    "linked"
-   ],
-   "inbox": [
-    "kind"
-   ],
-   "initiatives": [
-    "status",
-    "personal"
-   ],
-   "knowledge": [
-    "kind",
-    "without_kind",
-    "stage",
-    "level",
-    "tags",
-    "status"
-   ],
-   "lakes": [
-    "show"
-   ],
-   "library": [
-    "type",
-    "level",
-    "tags",
-    "status"
-   ],
-   "notebooks": [],
-   "pipelines": [
-    "show"
-   ],
-   "presets": [],
-   "projects": [
-    "kind",
-    "stage"
-   ],
-   "promote": [
-    "type"
-   ],
-   "queries": [
-    "tag"
-   ],
-   "review": [],
-   "review-queue": [
-    "why"
-   ],
-   "runs": [
-    "started",
-    "status",
-    "runtime",
-    "module",
-    "in_environment",
-    "opened_by",
-    "artifact"
-   ],
-   "runtimes": [
-    "status",
-    "made"
-   ],
-   "schedule": [
-    "personal"
-   ],
-   "scratch": [],
-   "search": [
-    "type",
-    "kind",
-    "level",
-    "stage",
-    "tags",
-    "since",
-    "unsorted"
-   ],
-   "sessions": [],
-   "storage": [
-    "kind",
-    "status",
-    "classification"
-   ],
-   "storage/backups": [],
-   "storage/doctor": [
-    "of"
-   ],
-   "storage/trash": [
-    "which"
-   ],
-   "storage/usage": [],
-   "tasks": [
-    "priority",
-    "initiative",
-    "personal",
-    "due"
-   ],
-   "templates": [],
-   "tenants": [],
-   "today": [],
-   "tools": [
-    "does"
-   ],
-   "vault": [
-    "show"
-   ]
+   "artifacts": {
+    "type": {
+     "words": [],
+     "names": [
+      "a type of artifact"
+     ]
+    },
+    "kind": {
+     "words": [],
+     "names": [
+      "a kind of artifact"
+     ]
+    },
+    "without_kind": {
+     "words": [],
+     "names": [
+      "a kind of artifact"
+     ]
+    },
+    "stage": {
+     "words": [
+      "captured",
+      "researching",
+      "designed",
+      "building",
+      "validated",
+      "reusable",
+      "in_use",
+      "archived"
+     ],
+     "names": []
+    },
+    "level": {
+     "words": [
+      "tenant",
+      "personal"
+     ],
+     "names": []
+    },
+    "tags": {
+     "words": [],
+     "names": [
+      "a tag"
+     ]
+    },
+    "status": {
+     "words": [
+      "archived",
+      "superseded",
+      "all"
+     ],
+     "names": []
+    },
+    "broken": {
+     "words": [
+      "true"
+     ],
+     "names": []
+    },
+    "since": {
+     "words": [
+      "1d",
+      "7d",
+      "30d"
+     ],
+     "names": []
+    },
+    "before": {
+     "words": [],
+     "names": [
+      "a day, or an age"
+     ]
+    },
+    "unsorted": {
+     "words": [
+      "true"
+     ],
+     "names": []
+    }
+   },
+   "capture": {},
+   "daily": {},
+   "designs": {
+    "stages": {
+     "words": [
+      "captured",
+      "researching",
+      "designed",
+      "building",
+      "validated",
+      "reusable",
+      "in_use",
+      "archived"
+     ],
+     "names": []
+    },
+    "initiative": {
+     "words": [
+      "none"
+     ],
+     "names": [
+      "an initiative, by its id"
+     ]
+    },
+    "project": {
+     "words": [],
+     "names": [
+      "a project, by its name"
+     ]
+    },
+    "implemented": {
+     "words": [
+      "yes",
+      "no"
+     ],
+     "names": []
+    },
+    "level": {
+     "words": [
+      "tenant",
+      "personal"
+     ],
+     "names": []
+    }
+   },
+   "designs/new": {},
+   "graph": {
+    "level": {
+     "words": [
+      "tenant",
+      "personal"
+     ],
+     "names": []
+    },
+    "kinds": {
+     "words": [],
+     "names": [
+      "a kind of artifact",
+      "a type of artifact"
+     ]
+    },
+    "tags": {
+     "words": [],
+     "names": [
+      "a tag"
+     ]
+    },
+    "links": {
+     "words": [
+      "explains",
+      "supports",
+      "references",
+      "derived_from",
+      "produced_by",
+      "depends_on",
+      "part_of",
+      "supersedes",
+      "related_to",
+      "implements",
+      "used_by",
+      "alternative_to",
+      "solves",
+      "validates",
+      "mentions"
+     ],
+     "names": []
+    },
+    "linked": {
+     "words": [
+      "true"
+     ],
+     "names": []
+    }
+   },
+   "inbox": {
+    "kind": {
+     "words": [
+      "task",
+      "file"
+     ],
+     "names": [
+      "a kind of artifact"
+     ]
+    }
+   },
+   "initiatives": {
+    "status": {
+     "words": [
+      "active",
+      "paused",
+      "done",
+      "dropped"
+     ],
+     "names": []
+    },
+    "personal": {
+     "words": [
+      "no"
+     ],
+     "names": []
+    }
+   },
+   "knowledge": {
+    "kind": {
+     "words": [],
+     "names": [
+      "a kind of artifact"
+     ]
+    },
+    "without_kind": {
+     "words": [
+      "daily log"
+     ],
+     "names": []
+    },
+    "stage": {
+     "words": [
+      "captured",
+      "researching",
+      "designed",
+      "building",
+      "validated",
+      "reusable",
+      "in_use",
+      "archived"
+     ],
+     "names": []
+    },
+    "level": {
+     "words": [
+      "tenant",
+      "personal"
+     ],
+     "names": []
+    },
+    "tags": {
+     "words": [],
+     "names": [
+      "a tag"
+     ]
+    },
+    "status": {
+     "words": [
+      "archived",
+      "superseded",
+      "all",
+      "trashed"
+     ],
+     "names": []
+    }
+   },
+   "lakes": {
+    "show": {
+     "words": [
+      "look",
+      "kept",
+      "none"
+     ],
+     "names": []
+    }
+   },
+   "library": {
+    "type": {
+     "words": [
+      "pdf",
+      "image",
+      "text",
+      "slides",
+      "sheet",
+      "other"
+     ],
+     "names": []
+    },
+    "level": {
+     "words": [
+      "tenant",
+      "personal"
+     ],
+     "names": []
+    },
+    "tags": {
+     "words": [],
+     "names": [
+      "a tag"
+     ]
+    },
+    "status": {
+     "words": [
+      "archived",
+      "superseded",
+      "all",
+      "trashed"
+     ],
+     "names": []
+    }
+   },
+   "notebooks": {},
+   "pipelines": {
+    "show": {
+     "words": [
+      "failed",
+      "running",
+      "success",
+      "stopped",
+      "never",
+      "newer"
+     ],
+     "names": []
+    }
+   },
+   "presets": {},
+   "projects": {
+    "kind": {
+     "words": [
+      "library",
+      "component",
+      "prototype",
+      "experiment",
+      "benchmark",
+      "script",
+      "unread"
+     ],
+     "names": []
+    },
+    "stage": {
+     "words": [
+      "captured",
+      "researching",
+      "designed",
+      "building",
+      "validated",
+      "reusable",
+      "in_use",
+      "archived",
+      "none"
+     ],
+     "names": []
+    }
+   },
+   "promote": {
+    "type": {
+     "words": [],
+     "names": [
+      "a type of artifact"
+     ]
+    }
+   },
+   "queries": {
+    "tag": {
+     "words": [],
+     "names": [
+      "a tag"
+     ]
+    }
+   },
+   "review": {},
+   "review-queue": {
+    "why": {
+     "words": [
+      "unsorted",
+      "questions",
+      "stale"
+     ],
+     "names": []
+    }
+   },
+   "runs": {
+    "started": {
+     "words": [
+      "today",
+      "7d"
+     ],
+     "names": []
+    },
+    "status": {
+     "words": [
+      "running",
+      "success",
+      "partial",
+      "failed",
+      "cancelled",
+      "interrupted"
+     ],
+     "names": []
+    },
+    "runtime": {
+     "words": [],
+     "names": [
+      "runtime_in_runs"
+     ]
+    },
+    "module": {
+     "words": [],
+     "names": [
+      "module_in_runs"
+     ]
+    },
+    "in_environment": {
+     "words": [],
+     "names": [
+      "in_environment_in_runs"
+     ]
+    },
+    "opened_by": {
+     "words": [
+      "notebook",
+      "script",
+      "cli",
+      "console"
+     ],
+     "names": []
+    },
+    "artifact": {
+     "words": [],
+     "names": [
+      "an artifact, by its id"
+     ]
+    }
+   },
+   "runtimes": {
+    "status": {
+     "words": [
+      "building",
+      "ready",
+      "broken",
+      "expired",
+      "stale"
+     ],
+     "names": []
+    },
+    "made": {
+     "words": [
+      "manual",
+      "auto",
+      "pipeline"
+     ],
+     "names": []
+    }
+   },
+   "schedule": {
+    "personal": {
+     "words": [
+      "no"
+     ],
+     "names": []
+    }
+   },
+   "scratch": {},
+   "search": {
+    "type": {
+     "words": [],
+     "names": [
+      "a type of artifact"
+     ]
+    },
+    "kind": {
+     "words": [],
+     "names": [
+      "a kind of artifact"
+     ]
+    },
+    "level": {
+     "words": [
+      "tenant",
+      "personal"
+     ],
+     "names": []
+    },
+    "stage": {
+     "words": [
+      "captured",
+      "researching",
+      "designed",
+      "building",
+      "validated",
+      "reusable",
+      "in_use",
+      "archived"
+     ],
+     "names": []
+    },
+    "tags": {
+     "words": [],
+     "names": [
+      "a tag"
+     ]
+    },
+    "since": {
+     "words": [
+      "7d",
+      "30d",
+      "365d"
+     ],
+     "names": []
+    },
+    "unsorted": {
+     "words": [
+      "true"
+     ],
+     "names": []
+    }
+   },
+   "sessions": {},
+   "storage": {
+    "kind": {
+     "words": [
+      "folder",
+      "project",
+      "lake",
+      "runtime",
+      "store",
+      "temp"
+     ],
+     "names": []
+    },
+    "status": {
+     "words": [
+      "open",
+      "done",
+      "archived"
+     ],
+     "names": []
+    },
+    "classification": {
+     "words": [
+      "public",
+      "internal",
+      "confidential",
+      "restricted",
+      "not set"
+     ],
+     "names": []
+    }
+   },
+   "storage/backups": {},
+   "storage/doctor": {
+    "of": {
+     "words": [],
+     "names": [
+      "a module that has a doctor"
+     ]
+    }
+   },
+   "storage/trash": {
+    "which": {
+     "words": [
+      "past",
+      "kept"
+     ],
+     "names": []
+    }
+   },
+   "storage/usage": {},
+   "tasks": {
+    "priority": {
+     "words": [
+      "high",
+      "normal",
+      "low"
+     ],
+     "names": []
+    },
+    "initiative": {
+     "words": [
+      "none"
+     ],
+     "names": [
+      "an initiative, by its id"
+     ]
+    },
+    "personal": {
+     "words": [
+      "no"
+     ],
+     "names": []
+    },
+    "due": {
+     "words": [
+      "late",
+      "today",
+      "week",
+      "none"
+     ],
+     "names": []
+    }
+   },
+   "templates": {},
+   "tenants": {},
+   "today": {},
+   "tools": {
+    "does": {
+     "words": [
+      "reads",
+      "changes"
+     ],
+     "names": []
+    }
+   },
+   "vault": {
+    "show": {
+     "words": [
+      "look",
+      "archived"
+     ],
+     "names": []
+    }
+   }
   },
-  "things": [
-   "artifacts",
-   "commands",
-   "daily",
-   "design",
-   "documents",
-   "initiatives",
-   "lakes",
-   "library",
-   "pipelines",
-   "presets",
-   "projects",
-   "queries",
-   "review",
-   "runs",
-   "runtimes",
-   "schedule",
-   "storage/scopes",
-   "tasks",
-   "templates",
-   "tenants",
-   "vault"
-  ],
+  "things": {
+   "artifacts": {
+    "types": [
+     "*"
+    ],
+    "by_name": false,
+    "named": "{}"
+   },
+   "commands": {
+    "types": [],
+    "by_name": false,
+    "named": "{}"
+   },
+   "daily": {
+    "types": [],
+    "by_name": false,
+    "named": "{}"
+   },
+   "design": {
+    "types": [
+     "document"
+    ],
+    "by_name": false,
+    "named": "{}"
+   },
+   "documents": {
+    "types": [
+     "document"
+    ],
+    "by_name": false,
+    "named": "{}"
+   },
+   "initiatives": {
+    "types": [
+     "initiative"
+    ],
+    "by_name": false,
+    "named": "{}"
+   },
+   "lakes": {
+    "types": [
+     "lake_table"
+    ],
+    "by_name": true,
+    "named": "{}"
+   },
+   "library": {
+    "types": [
+     "library_file"
+    ],
+    "by_name": false,
+    "named": "{}"
+   },
+   "pipelines": {
+    "types": [
+     "pipeline"
+    ],
+    "by_name": true,
+    "named": "{}"
+   },
+   "presets": {
+    "types": [
+     "preset"
+    ],
+    "by_name": true,
+    "named": "{}"
+   },
+   "projects": {
+    "types": [
+     "project"
+    ],
+    "by_name": true,
+    "named": "{}"
+   },
+   "queries": {
+    "types": [
+     "query"
+    ],
+    "by_name": true,
+    "named": "{}"
+   },
+   "review": {
+    "types": [],
+    "by_name": false,
+    "named": "{}"
+   },
+   "runs": {
+    "types": [],
+    "by_name": false,
+    "named": "{}"
+   },
+   "runtimes": {
+    "types": [
+     "runtime"
+    ],
+    "by_name": true,
+    "named": "{}"
+   },
+   "schedule": {
+    "types": [
+     "schedule_entry"
+    ],
+    "by_name": false,
+    "named": "{}"
+   },
+   "storage/scopes": {
+    "types": [
+     "scope",
+     "lake",
+     "project"
+    ],
+    "by_name": true,
+    "named": "{}"
+   },
+   "tasks": {
+    "types": [
+     "task"
+    ],
+    "by_name": false,
+    "named": "{}"
+   },
+   "templates": {
+    "types": [
+     "template"
+    ],
+    "by_name": true,
+    "named": "{} template"
+   },
+   "tenants": {
+    "types": [],
+    "by_name": false,
+    "named": "{}"
+   },
+   "vault": {
+    "types": [
+     "profile"
+    ],
+    "by_name": true,
+    "named": "{}"
+   }
+  },
   "as_kept": {
    "runs": "runs",
    "runs?status=failed": "runs?status=failed",

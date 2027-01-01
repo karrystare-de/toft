@@ -84,7 +84,7 @@ Two short lists at the top of a level's menu, each level's own, as Windows Explo
 - **Recent:** the last eight pages, each once, newest first, without those that are pinned. "All of them"
   shows the last 100, by day, with a filter, and with what is pinned. There a page is once for each day it was open, by the
   owner's own time, so "what did I have open on Monday?" has an answer though it was open today too. A page counts once it was open for two seconds: walking
-  through a list leaves no trail. What is open now isn't in it either, as the list would jump under the mouse.
+  through a list leaves no trail. One that is come back to counts again, so a tab that stays open overnight is in the next day too. What is open now isn't in it either, as the list would jump under the mouse.
 - **Where it is kept:** artifacts' catalog has this for artifacts already (`views`: 20 kept, pins 12). It
   grows a row for a page: its address in the console without the level, its title, its kind, when. *Chosen
   over* the browser's storage, which another browser doesn't have and a backup doesn't hold.

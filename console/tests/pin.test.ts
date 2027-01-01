@@ -22,7 +22,7 @@ function level(...first: string[]) {
     there(id)
     return undoneBy(() => { back(id); return {} }, { operation: 'artifacts.views' })
   }
-  const pages = () => ({ pins: [...pins].map((id, at) => ({ id, page: null, type: 'document', name: 'It', status: 'active', kind: 'note', gone: false, own_name: null, title: 'It', place: at + 1, at: '2026-12-22T09:00:00+00:00' })), recent: [], all: 0 })
+  const pages = () => ({ pins: [...pins].map((id, at) => ({ id, page: null, type: 'document', name: 'It', status: 'active', kind: 'note', gone: false, own_name: null, title: 'It', place: at + 1, at: '2026-12-22T09:00:00+00:00' })), recent: [], opened: 0 })
   return { pins, sent, pages, answers: { [PAGES_OF]: pages, [`POST ${LEVEL}/pages/pin`]: turn('pin'), [`POST ${LEVEL}/pages/unpin`]: turn('unpin') } as Answers }
 }
 const button = (page: Page) => page.all('.button').find((one) => ['Pin', 'Unpin'].includes(saysOf(one))) as HTMLElement
