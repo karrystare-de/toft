@@ -157,7 +157,7 @@ def test_what_was_linked_halfway_is_found_and_taken_back(s):
 
 
 def test_an_initiative_whose_artifact_is_gone_keeps_what_belongs_to_it(s):
-    id_, task = start(s, "Billing", end="2027-03-31"), new(s, "Load erp")
+    id_, task = start(s, "Billing", end="2031-03-31"), new(s, "Load erp")
     ok(s.dispatch("storage.create", scope="erp"))
     link(s, id_, task, "erp")
     rows("DELETE FROM artifacts WHERE id = ?", id_, module="artifacts")
@@ -169,7 +169,7 @@ def test_an_initiative_whose_artifact_is_gone_keeps_what_belongs_to_it(s):
     found(s, repair=True)
     assert found(s) == []
     (line,) = initiatives(s)
-    assert line["name"] == f"Recovered initiative {id_}" and line["end"] == "2027-03-31"
+    assert line["name"] == f"Recovered initiative {id_}" and line["end"] == "2031-03-31"
     assert (line["goal"], line["tasks_open"], line["things"]) == (GOAL, 1, 2)
     ok(s.dispatch("work.initiative_update", initiative=line["id"], name="Billing"))
     assert [one["name"] for one in show(s, task)["initiatives"]] == ["Billing"]
