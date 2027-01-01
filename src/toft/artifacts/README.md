@@ -534,7 +534,8 @@ Two lists in each level, of artifacts and of pages of the console alike: at most
 that you set, and Recent: what was open in the console for two seconds, the newest first. Of that the last 100 are kept,
 a page once for each day that it was open: what you had open on Monday is there, though you opened it again today. A
 tab that is left open counts again each time you come back to it and stay for two seconds, so also on the next day. A
-day is one of your own time, as your computer has it. The menu, Ctrl+K and `artifacts views` have each once, at its newest time.
+day is one of your own time, as your computer has it. The menu, the Knowledge home, Ctrl+K and `artifacts views` have each once, at its newest time; "All of them" in the menu has
+each on every day that it was open.
 
 ```sh
 toft --tenant acme artifacts views pin --id work/q3                       # an artifact

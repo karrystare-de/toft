@@ -463,7 +463,7 @@ describe('what was changed by another tab, or before the page was loaded again',
     await page.press('Ctrl+Z')
     expect(world.back).toEqual(['R1'])
     const again = page.asked.map(({ path }) => path).filter((path) => !path.includes('/changes') && path !== '/api/calls')
-    expect(again).toEqual(['/api/start', '/api/levels/acme/runs/counts']) // not the words of a form, which it asked once
+    expect(again).toEqual(['/api/levels/acme/pages', '/api/start', '/api/levels/acme/runs/counts']) // not the words of a form, which it asked once
   })
   it('is taken back in its own level, the newest first of all', async () => {
     await shown()

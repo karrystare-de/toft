@@ -11,6 +11,7 @@ import { computed, nextTick, ref, shallowReactive, shallowRef, useTemplateRef, w
 import { RouterLink, useRoute } from 'vue-router'
 import { ACTS } from '../acts'
 import KeyHint from '../components/KeyHint.vue'
+import SaidWords from '../components/SaidWords.vue'
 import { screenIn } from '../goto'
 import { matches, useKey } from '../keys'
 import { isLeftOpen, leave } from '../menu'
@@ -227,7 +228,7 @@ useKey(() => (carried.value?.by === 'mouse' ? 'cancel' : undefined), () => {
       <div ref="list" class="quick-pins" @pointerdown="grab" @pointermove="drag" @pointerup="drop" @pointercancel="drop">
         <QuickLine v-for="(one, place) in pins" :key="keyOf(one)" :level="level" :one="one" :place="place + 1" :here="isHere(one)" :moving="!!isCarried(one)" @turn="turnPin('Pinned', one)" />
       </div>
-      <p v-if="!pages" class="muted nav-note">{{ failure ? `Not known now: ${failure.message}.` : 'Looking…' }}</p>
+      <p v-if="!pages" class="muted nav-note"><template v-if="failure">It can’t be told now what is pinned here. <SaidWords :text="failure.message" /></template><template v-else>Looking…</template></p>
       <p v-else-if="!pins.length" class="muted nav-note">Nothing pinned yet. <KeyHint act="pin" said /> on any page puts it here, and G with 1 to 9 opens it.</p>
     </details>
     <details class="quicks" :open="isOpen('Recent')">

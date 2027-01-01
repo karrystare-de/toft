@@ -32,11 +32,11 @@ it('what is typed in a field of any screen is in no address', async () => {
   // with these among them, so that this has looked
   expect(typedAt).toEqual(expect.arrayContaining(['runs', 'knowledge', 'graph', 'library', 'library/:id', 'search', 'artifacts', 'queries', 'storage', 'storage/scopes/:scope', 'storage/trash', 'tasks', 'projects', 'projects/:name', 'designs', 'designs/new', 'design/:id']))
 })
-/** The line under a SQL box says what the button's Ctrl+Enter runs, and a tenant's row which key its level
- * has in the switcher: that is the same key again. */
+/** The line under a SQL box says what the button's Ctrl+Enter runs, a tenant's row which key its level has in
+ * the switcher, and a list with no pins which key puts one there: that is the same key again. */
 const keysOf = (page: Awaited<ReturnType<typeof open>>) => page.all(page.all('dialog').length ? 'dialog .keys:not(.focused)' : '.keys:not(.focused)') // under one, no key works
-  .map((hint) => ({ keys: [...hint.querySelectorAll('kbd')].map((k) => k.textContent).join('+'), box: hint.closest('.sql-keys'), row: hint.matches('.level-key') }))
-  .filter(({ keys, box, row }) => (!box || keys !== 'Ctrl+Enter') && (!row || !/^Alt\+[1-9]$/.test(keys))).map(({ keys }) => keys)
+  .map((hint) => ({ keys: [...hint.querySelectorAll('kbd')].map((k) => k.textContent).join('+'), box: hint.closest('.sql-keys'), row: hint.matches('.level-key'), told: !!hint.closest('p') }))
+  .filter(({ keys, box, row, told }) => (!told || keys !== 'Alt+.') && (!box || keys !== 'Ctrl+Enter') && (!row || !/^Alt\+[1-9]$/.test(keys))).map(({ keys }) => keys)
 
 const [, letters = ''] = /A letter alone is ([^.]*)\./.exec(readme.replace(/\s+/g, ' ')) ?? []
 const LETTERS = [...letters.matchAll(/`([A-Z])`/g)].map(([, key]) => key).sort()
@@ -73,12 +73,12 @@ it('each letter alone that the README names is on a page', async () => {
 
 it('the keys the README says the shell takes are those it takes', async () => {
   const page = await all('/l/acme/dictionaries', {})
-  const [, said = ''] = /The shell has ([^.]*)\./.exec(readme.replace(/\s+/g, ' ')) ?? []
+  const [, said = ''] = /The shell has ((?:`[^`]*`|[^.`])*)\./.exec(readme.replace(/\s+/g, ' ')) ?? []
   const taken = [...said.matchAll(/`([^`]+)`/g)].map(([, key]) => key)
   const ownKeys = ['Alt+C'] // this page's own
   const levels = Array.from({ length: 9 }, (_, at) => `Alt+${at + 1}`)
   expect(taken.filter((key) => key !== 'Alt+1' && key !== 'Alt+9').sort()).toEqual(
-    keysOf(page).filter((key) => ![...levels, ...ownKeys].includes(key)).sort(),
+    [...keysOf(page), 'Alt+.'].filter((key) => ![...levels, ...ownKeys].includes(key)).sort(), // that one is beside a title, and this page is not built
   )
 })
 

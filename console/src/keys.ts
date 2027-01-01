@@ -306,7 +306,7 @@ export function pageActs(isUnder = false): PageAct[] {
   return onTopOf(able).sort((a, b) => ORDER.indexOf(a.act) - ORDER.indexOf(b.act)).map((one) => {
     const goes = SEEN.includes(one.act)
     const does = words(one)
-    // one that says something else by now (`Unpin sales`) does that: its reader sees it first
+    // one that says something else by now (`Take the pin off this page`) does that: its reader sees it first
     return { act: one.act, does, goes, press: () => { if (bound.includes(one)) void (goes || !isAble(one) || words(one) !== does ? goTo : run)(one) } }
   })
 }

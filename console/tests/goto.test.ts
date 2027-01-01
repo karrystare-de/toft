@@ -135,7 +135,7 @@ describe('Ctrl+K', () => {
   it('has what was used last first while nothing is typed, and an artifact while no screen starts so', async () => {
     const page = await open('/l/acme/sessions', ANSWERS)
     await page.press('Ctrl+K')
-    expect(groups(page)).toEqual(['Pinned', 'Recent', 'On this page'])
+    expect(groups(page)).toEqual(['Pinned', 'Recent', 'Saved views', 'On this page'])
     await look(page, 'may')
     expect(groups(page)[0]).toBe('Artifacts')
   })

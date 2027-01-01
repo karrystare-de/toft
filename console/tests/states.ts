@@ -183,6 +183,13 @@ const notBack = (help: object): Answers => ({
   [`POST ${AT}/commands/storage.restore/start`]: { problems: [{ code: 'RESTORE_CONFLICT', message: 'its name is taken', hint: 'Give it another.' }], asks: [], started: null },
 })
 
+const PINNED: Answers = { [`${AT}/pages`]: REAL.pages }
+/** Give the focus to a line of Pinned or Recent. */
+async function inMenu(page: ShownPage, name: string): Promise<void> {
+  await later(5) // Vue takes no event of the very moment in which a page opened
+  page.all('nav .quick-line a').find((one) => one.querySelector('.nav-label')?.textContent === name)?.focus()
+  await settled()
+}
 export const FURTHER: State[] = [
   { name: 'an entry of the trash whose name is taken', address: '/l/acme/storage/trash', answers: notBack({ free: 'old-2', scope_trash_id: null }), go: (page) => page.click(page.all('.trash-entry button')[0] as HTMLElement) },
   { name: 'an entry of the trash whose scope is there too', address: '/l/acme/storage/trash', answers: notBack({ free: null, scope_trash_id: 'T1' }), go: (page) => page.click(page.all('.trash-entry button')[0] as HTMLElement) },
@@ -430,6 +437,18 @@ export const FURTHER: State[] = [
   { name: 'a sort of the queue that has none left', address: '/l/acme/review-queue?why=stale', answers: QUEUE_OF_ONE, go: () => undefined },
   { name: 'a question of the queue', address: '/l/acme/review-queue', answers: QUEUE_OF_ONE, go: async (page) => { await page.press(' ') } },
   { name: 'a list that opens as it was left', address: '/l/acme/runs', answers: { [`${AT}/screens/runs`]: { kept: { status: 'failed' }, names: {}, gone: [] } }, go: () => undefined },
+  { name: 'the name of a pin', address: '/l/acme/runs', answers: PINNED, go: async (page) => { await inMenu(page, 'Runs: sales'); await page.press('F2') } },
+  { name: 'a pin that is dragged', address: '/l/acme/runs', answers: PINNED, go: async (page) => {
+    await inMenu(page, 'Runs: sales')
+    for (const [kind, clientY] of [['pointerdown', 10], ['pointermove', 40]] as const) document.activeElement?.dispatchEvent(new PointerEvent(kind, { bubbles: true, pointerId: 1, button: 0, clientY }))
+    await settled()
+  } },
+  { name: 'a line of Recent with the focus', address: '/l/acme/runs', answers: PINNED, go: (page) => inMenu(page, 'sales') },
+  { name: 'one that is looked for in what was opened', address: '/l/acme/recent', answers: SAMPLES.recent?.answers ?? {}, go: async (page) => {
+    await page.fill('Filter what was opened', 'sal')
+    page.all('.opened-line a')[0]?.focus()
+    await settled()
+  } },
   { name: 'the sheet of keys', address: '/l/acme/runs', answers: {}, go: (page) => page.press('F1') },
   { name: 'the filters of a page with little room', address: '/l/acme/runs?status=failed', answers: () => { giveRoom(700); return {} }, go: (page) => page.press('Alt+F') },
   { name: 'the menu in a narrow window', address: '/l/acme/runs', answers: {}, go: async (page) => { widen(700); await settled(); await page.press('Ctrl+\\') } },

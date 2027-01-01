@@ -17,17 +17,20 @@ import ShapeIcon from '../components/ShapeIcon.vue'
 import TimedWords from '../components/TimedWords.vue'
 import WarningList from '../components/WarningList.vue'
 import { giveBack } from '../focus'
-import { levelsLike, openLevel, screensLike, type Way } from '../goto'
+import { levelsLike, openLevel, screenIn, screensLike, type Way } from '../goto'
 import { type PageAct, pageActs, shownKeys, useKey, useOwnKeys, usePartKeys, type Wanted } from '../keys'
 import { labelOf, pageIn, start } from '../levels'
 import { lookingFor, type Place } from '../looking'
 import { bare, holds, marked, type Piece, piecesOf, wordsOf } from '../marks'
 import { closeBox, openOver } from '../modal'
 import { useSecond } from '../moment'
-import { sortOf, stateOf, thingsOf, usePages } from '../pages'
+import { type Kept, type Pin, sortOf, stateOf, usePages } from '../pages'
+import { usePinning } from '../pinning'
 import { usePicker } from '../picker'
 import { usePoll } from '../poll'
-import { visible } from '../text'
+import { BY_DIGIT, calledIn, isPersonals, keyOf as keptBy, useQuicks, wayTo, wordOf } from '../quicks'
+import { RECENT } from '../screens'
+import { number, visible } from '../text'
 import { openIn, opensInPersonal } from '../screens/artifacts/address'
 import type { Hits, Saved } from '../screens/artifacts/shapes'
 import { placeOf } from '../screens/documents/views'
@@ -91,6 +94,8 @@ const wanted = computed(() => (props.level === null || onlyOperations(typed.valu
 
 const saved = shallowRef<Saved>({ views: [] })
 const { pages, failure: notKnown, warnings: pageWarnings } = usePages(() => props.level, { own: 'all' })
+const quicks = useQuicks(() => props.level)
+const { openGone } = usePinning(() => props.level)
 const operations = shallowRef<Operation[]>([])
 const listed = ref(props.level === null) // in Global there is nothing to ask for
 const { failure: notListed, warnings: listWarnings } = usePoll({
@@ -169,6 +174,15 @@ const artifactPick = (group: string, one: { id: string; name: string; type: stri
   hint: [sortOf(one), stateOf(one), opensInPersonal(props.level, one) ? 'opens in Personal' : ''].filter(Boolean).join(' · '),
   to: openIn(props.level, one),
 })
+/** One of the menu's two lists. `place`: of a pin, from 1. The pin of what is gone says so, and goes. */
+function keptPick(one: Kept, level: string, place?: number): Pick {
+  const isGone = !!place && one.gone
+  return {
+    key: `${place ? 'pin' : 'recent'} ${keptBy(one)}`, label: plain(calledIn(one)),
+    hint: [wordOf(one), isPersonals(one) ? 'Personal' : '', stateOf(one), one.id !== null && opensInPersonal(level, { ...one, id: one.id }) ? 'opens in Personal' : '', place && place <= BY_DIGIT ? `G ${place}` : ''].filter(Boolean).join(' · '),
+    to: isGone ? undefined : wayTo(level, one), begin: isGone ? () => openGone(one as Pin, router) : undefined,
+  }
+}
 const operationPick = ({ name, help, in: runsIn }: Operation): Pick => ({
   key: `operation ${name}`, label: marked(name, words.value), under: marked(help, words.value),
   hint: runsIn === 'runtime' ? 'starts a job' : 'operation', to: pageIn(props.level, 'commands', name),
@@ -225,18 +239,13 @@ const there = computed<Group[]>(() => {
   const doIt = { name: 'Do it', picks: begins.value, besides: begins.value.find(({ why }) => why)?.why ?? undefined } // one reason for all: the level's
   const isBefore = screens.value.first.length > 0 || begins.value.some(({ isNamed }) => isNamed) || begins.value.some(({ isCalled }) => isCalled) && !some.value.some(({ name }) => holds(name, [words.value.join(' ')]))
   if (level !== null && !looked.value && !onlyOperations(typed.value)) {
-    const { views } = saved.value
-    all.push({
-      name: 'Pinned',
-      picks: [
-        ...views.filter((view) => view.pinned).map((view) => ({
-          key: `view ${view.name}`, label: plain(view.name), hint: 'saved view',
-          to: placeOf(view, level),
-        })),
-        ...thingsOf(pages.value?.pins ?? []).map((one) => artifactPick('pin', one)),
-      ],
-    })
-    all.push({ name: 'Recent', picks: thingsOf(pages.value?.recent ?? []).slice(0, MOST).map((one) => artifactPick('recent', one)) })
+    const { pins = [], recent = [], opened = 0 } = quicks.value ?? {}
+    all.push({ name: 'Pinned', picks: pins.map((one, at) => keptPick(one, level, at + 1)) })
+    all.push({ name: 'Recent', picks: [
+      ...recent.map((one) => keptPick(one, level)),
+      ...(opened ? [{ key: 'recent all', label: plain('All of them'), hint: `${number(opened)} opened lately`, to: screenIn(level, RECENT) }] : []),
+    ] })
+    all.push({ name: 'Saved views', picks: saved.value.views.filter((view) => view.pinned).map((view) => ({ key: `view ${view.name}`, label: plain(view.name), hint: 'saved view', to: placeOf(view, level) })) })
   }
   if (wanted.value) {
     all.push({
@@ -380,7 +389,7 @@ const said = computed(() => {
           <p v-if="!group.picks.length" class="palette-none">Looking…</p>
         </div>
         <p v-if="!failure && !looked && !groups.some(({ name }) => name !== 'On this page')" class="palette-none">
-          Nothing is pinned here, and no artifact was opened yet. Type part of a name, words of a
+          Nothing is pinned here, and nothing was opened yet. Type part of a name, words of a
           document, <b>new</b> for what can be begun, or
           <KeyHint keys=">" /> for the operations.
         </p>

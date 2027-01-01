@@ -31,15 +31,12 @@ export interface Recent extends Kept { day: string; pinned: boolean }
 /** `opened`: how many there are `by_day`, whatever is asked for: what the line "All of them" leads to. */
 export interface Pages { pins: Pin[]; recent: Recent[]; opened: number }
 
-export type Thing<T extends Kept = Kept> = T & { id: string }
-/** Those that are an artifact, as the pages that show no other have them: also a pin of one that is gone. */
-export const thingsOf = <T extends Kept>(rows: readonly T[]): Thing<T>[] => rows.filter((one): one is Thing<T> => one.id !== null)
 /** What one is, in a word; '' for one that went before this level kept that of a pin. */
 export const sortOf = ({ kind, type }: { kind: string | null; type: string }): string => kind ?? (type === '-' ? '' : type)
 /** What is to know of one before it is opened; '' for one in use. */
 export const stateOf = ({ status, gone }: { status: string; gone?: boolean }): string => (gone ? 'gone' : status === 'active' ? '' : status)
 
-const MOST = 100 // of Recent: all that is kept, as some lists have things alone, and those may be the last of them
+const MOST = 20 // of Recent, of which the lists show eight that are not open now
 const known = shallowReactive(new Map<string, Pages>()) // by the level
 const heardAt = new Map<string, number>() // when that was the server's word
 let asked = 0

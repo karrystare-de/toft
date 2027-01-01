@@ -48,7 +48,7 @@ A part has five minutes, and should stay well under 200 seconds on a slow runner
 
 | Path | What it has |
 | --- | --- |
-| `src/screens.ts` | Every screen, in the navigation's order: its number, name, address and pages, the letters that open it after G (`go`, the one place for them), the other words that find it (`also`), and what it shows in Global (`across`). |
+| `src/screens.ts` | Every screen, in the navigation's order: its number, name, address and pages, the letters that open it after G (`go`, the one place for them), the other words that find it (`also`), and what it shows in Global (`across`). `AT_GLOBAL` has the few that Global's own menu names, and `RECENT` the page "All of them", which no menu's group has. |
 | `src/screens/<name>/` | A screen's pages, and what only they use. |
 | `src/shell/` | What is around every page: the navigation, the header, Ctrl+K, the tabs, the page beside, Global. |
 | `src/tabs.ts` | The pages that are open, by level: in the page's memory only. A tab is of one level, so `goToLevel` leads back to where the reader was. The page beside has a router of its own (`shell/SidePane.vue`), so a page asks `useRoute` and `useRouter`, never `window.location`. |
@@ -119,7 +119,7 @@ A part has five minutes, and should stay well under 200 seconds on a slow runner
 | `src/filters.ts` | `useFilters(picked, typed)`: a list screen's filters. Those picked from a list are in the address; those typed are in none (`looking.ts`), and `typing` waits for a pause. |
 | `src/keeps.ts` | What each screen keeps of how it is left, in one table: the filters that hide something, with the words for them, and an order or a view, which hides nothing. A second one, `KEEPS_NOTHING`, says why each other screen keeps nothing. `tests/keeps.test.ts` opens every page of `src/screens.ts` and fails for one that is in neither, and for a filter that is not in the table. |
 | `src/asleft.ts` | Screens open as they were left. `useFilters` tells it what is picked, and the router asks it before a page opens; a page does nothing for it. `shell/AsLeft.vue` is the line that says what is hidden. A link that must show a list as it is by default takes `asItIs(pageIn(…))` of `looking.ts`. |
-| `src/menu.ts` | The menu as it is left: the open groups by level, and `folded`, for every level. `narrow`: the window has under 1,000 px, so the menu is a drawer (`shell/MenuDrawer.vue`) and a second page opens in a tab. `turnMenu` is what its button and its key do at any width. |
+| `src/menu.ts` | The menu as it is left: the open groups by level (none of them says anything while only the one of the page that is open is, so that is how it starts), with Pinned and Recent of the same answer, and `folded`, for every level. `narrow`: the window has under 1,000 px, so the menu is a drawer (`shell/MenuDrawer.vue`) and a second page opens in a tab. `turnMenu` is what its button and its key do at any width. |
 | `src/pageroom.ts` | How much room a page has, which is less than the window's: the menu and a page beside take theirs. Under 1,000 px `components/PageFilters.vue` puts a page's filters behind one button, where the page has its `<FiltersPlace />`. |
 | `src/heads.ts` | What stays under the header while a list scrolls: the row with the filter, and the head of a table. A page does nothing for it: the row is found by its filter, and the heights are measured, before Tab too. As the filter is typed in, the list shows from its start. |
 | `src/focusmode.ts` | Focus mode, F8: `focusing`, by which a page leaves out what is around its text, and `useText`, with which it says that it has one. A page with a text has a `FocusButton`. |
@@ -132,10 +132,14 @@ A part has five minutes, and should stay well under 200 seconds on a slow runner
 | `src/goto.ts` | The screens, and the levels, by words of their name: `screensLike` says which come first. A screen is found by its label, its tabs and what its pages show one of, in either number, so only a word that is none of these is an `also` of its. `screenIn(level, screen)`: a screen's address. |
 | `src/begins.ts` | What Ctrl+K begins in plain words (New task, Back up now): each names a page and the button to press there, what it makes (`thing`), other words that find it, and what keeps a draft of what is typed in its form (`draft`), so that who is led back from it is told where that is (`keptIn`). `tests/begins.test.ts` presses each, and types in each. `newNote` is the last line, and New note, which open quick capture (`takeNote`). |
 | `src/screens/search/deeper.ts` | What says the words elsewhere than in a name or a document: SQL, tasks, columns. `useDeeper` asks each on its own, `useStanding` gives their lines an order that no late answer changes, and `useClosest` has what is called nearly so. Ctrl+K and the Search page use the three. |
-| `src/shell/going.ts`, `GoTo.vue`, `GoList.vue` | G and a letter: what waits, what it opens, and the list, which F1 shows too. The keys themselves are heard in `src/keys.ts` (`hearNext`), as all are. |
+| `src/shell/going.ts`, `GoTo.vue`, `GoList.vue` | G and a letter, or the number of a pin: what waits, what it opens, and the list, which F1 shows too. The keys themselves are heard in `src/keys.ts` (`hearNext`), as all are. |
 | `src/screens/artifacts/address.ts` | Where an artifact opens, by its type: `openIn(level, it)`, and `endOf` for the other end of a link. The one table for all links, so none is built from a type by hand: `tests/opens.test.ts` refuses that in the sources, but for a screen's own folder, which knows what it lists. The type of what you give says what else has to be there: a document's `kind`, and the `status` of what opens by its name. `openNamed(level, type, name)` is for a text or a step that names a thing and has no id of it. One that is archived opens on its artifact page (a profile on its own, by its id: `byIdWhen`), and a design on its own. A new type gets its line in `PAGES`, or in `NO_PAGE` with why; the same test goes through the types of the server. |
 | `src/recent.ts` | What was open for two seconds goes first in Recent: the level is told (`pages/visit`), once for each address and again each time that its tab or window comes back to the front and stays there as long. A page does nothing for it but say its name (`useTitle`): null while it is not known, so that the page of what isn't there is never told of. `pageAt(route, title)` is the page's address as it is kept and pinned, with the filters that `KEEPS` lists and nothing that was typed: of a value that the server can't find among those that can be picked it keeps nothing (`picked.py`). `useRecentWhile` is for what opens over a page and has one of its own. A new screen, or a filter of one, goes in `src/toft/artifacts/addresses.py` too: `tests/recent.test.ts` opens every address, and says what is missing. It also holds the values of each filter, and where each type of thing opens, to what the server has. |
-| `src/pages.ts` | `usePages(level)`: what is pinned and what was opened last, by one call, and `thingsOf` those that are artifacts, also a pin of one that is gone for good: `stateOf` says that of it in a word. `lookAgain(level)` after a change has whatever shows them ask again. |
+| `src/pages.ts` | `usePages(level)`: what is pinned and what was opened last, by one call; `pagesOf(level)` is what is known of it now, without asking. All who show some of it show the same: an answer to an earlier question never comes over a later one. `lookAgain(level)` after a change has one of them ask, and all show that. |
+| `src/quicks.ts` | What stands in Pinned and Recent, for the menu, Ctrl+K, the Knowledge home and G: `useQuicks(level)`. What is open now is not in Recent. `wayTo` is where one opens, `calledIn` its name, `wordOf` and `iconOf` what it is. `components/KeptLink.vue` is its link, which knows what to do with a pin of what is gone. |
+| `src/pinning.ts` | `usePinning(level)`: each change of a pin, with its notice and Undo. `usePagePin`: the pin of the page that is open, for `components/PagePin.vue`, which `components/PageTitle.vue` has beside the title. Alt+. is that button's; where none shows, `shell/PageKeys.vue` has the key and says why there is none. |
+| `src/shell/QuickLists.vue`, `QuickLine.vue`, `PinName.vue` | Both lists in the menu: opened, moved, named and taken off, with the mouse and with the keys. While its reader is in the menu (`held`) no line of Recent goes from its place. |
+| `src/links.ts` | `byClick`: a link that goes its own way, as to where a level was left, and is still a link for Ctrl and the middle button. |
 | `src/unsent.ts` | `useUnsent(name)`: a line that is typed and not sent yet, there again for who comes back to the page. In the page's memory only, so the browser asks before a reload, and leaving the page tells that it is kept, with **Discard**. Say what became of a line that was sent: `refused(line)` puts it back, also for who left meanwhile, and `taken(line)` forgets one that stayed in its field. `notAdded(line)` in `changes.ts` is the notice that says which it was. |
 | `src/behind.ts` | `useAsked`: what a page has asked for and not got yet, so that no key goes to a row that its filter leaves out. `useFilters`, `useList` and `useSortedList` say it for their page. |
 | `src/rows.ts` | The rows of every list, on the keyboard. A page marks each with `data-row`, and that is all: see "What every screen keeps to". `toRow` goes to one, `inRow` is for the key of a button that each row has, `rowKept` gives the focus back to one, or to its neighbour. `goOn` is for a page that knows better than its neighbour what has the focus after a change, as the trash of Storage does: nothing there takes a second press for half a second. |
@@ -188,13 +192,17 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 
    <template>
      <section class="page">
-       <h1>Recipes</h1>
+       <PageTitle>Recipes</PageTitle>
        <div v-for="one in found" :key="one.id" :data-row="one.id">
          {{ visible(one.name) }} <KeyButton alike small :unavailable="making" @press="star(one.id)">Star</KeyButton>
        </div>
      </section>
    </template>
    ```
+
+   `PageTitle` is the `<h1>` with the pin beside it. A new screen goes in `src/toft/artifacts/addresses.py` too, with its
+   filters, or it can't be pinned: `tests/recent.test.ts` says what is missing. One whose page is no place to come back to,
+   as it goes on to another, has a bare `<h1>`.
 
    A list with filters takes both from the shell, so back gives the reader the same filters,
    rows and place:
@@ -351,7 +359,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   act whose name it can't read: one in a list of the page's own gets its line in `BY_NAME`
   (`tests/buttons.ts`).
 - **The shell's keys are no page's.** The shell has `Alt+1` to `Alt+9` and `Alt+0` (the levels, by their numbers, archived ones too), `Ctrl+\` (the menu), `Alt+←`,
-  `Alt+→`, `Alt+A` (a new tab), `Alt+J` (a page beside), `Ctrl+K`, `Ctrl+Shift+Space`, `Alt+T` (try
+  `Alt+→`, `Alt+A` (a new tab), `Alt+J` (a page beside), `Alt+.` (pin the page), `Ctrl+K`, `Ctrl+Shift+Space`, `Alt+T` (try
   again), `Ctrl+Z` (undo), `Alt+D` and `Alt+H` (a notice), `F1` (the sheet of keys). `?` opens that sheet
   too, and `Alt+Z` undoes too, which the sheet says and no button: it switches a Vietnamese keyboard. While there are
   tabs it has `Alt+PgUp`, `Alt+PgDn` and `Alt+End` too, and `Alt+V` with a page beside. A letter alone is

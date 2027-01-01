@@ -33,7 +33,7 @@ it.each(['artifacts', `artifacts/${ID}`, 'search', 'commands/storage.create', 'r
 it('go when an answer has none any more, and with the page that asked', async () => {
   const page = await open('/l/acme/artifacts', ANSWERS)
   expect(shown(page)).toEqual([SAID])
-  for (const [address, answer] of [['artifacts', REAL.artifacts], ['artifacts/counts', REAL.artifact_counts], ['views', REAL.views]] as const) {
+  for (const [address, answer] of [['artifacts', REAL.artifacts], ['artifacts/counts', REAL.artifact_counts], ['views', REAL.views], ['pages', REAL.pages]] as const) {
     page.answers[`${LEVEL}/${address}`] = answer
   }
   await later(60_000)

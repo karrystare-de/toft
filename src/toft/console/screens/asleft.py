@@ -31,7 +31,7 @@ from toft.dispatch.named import refuse_unread
 EVERYWHERE = "everywhere"  # the screen, in personal, of what every level shares
 MENU = "menu"
 MENUS = (MENU, "global-menu")  # a level's, and Global's, which personal has
-PAGES = 100  # of Recent, all that is kept: the console's other lists of it are of the same answer
+PAGES = 20  # of Recent, of which the menu shows eight that are not open now
 NONE = "none"  # as an initiative: in none
 WAIT_MS = 100  # for a catalog that another process has locked, not the 5 s of a change
 

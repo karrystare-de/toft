@@ -63,7 +63,7 @@ describe('the two lists', () => {
   it('say why they are not known, where the level can’t say', async () => {
     const page = await open('/l/acme/today', { '/api/levels/acme/pages': refused(503, 'CATALOG_BUSY', 'another process has it', 'Try again.') })
     expect(page.all('nav .quick-line')).toEqual([])
-    expect(plain(box(page, 'Pinned'))).toContain('Not known now: another process has it')
+    expect(plain(box(page, 'Pinned'))).toContain('It can’t be told now what is pinned here. another process has it')
     expect(openGroups(page)).toEqual(['Home']) // the menu goes on without them
   })
   it('keep what was told last, whatever comes late of a question from before', async () => {

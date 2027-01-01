@@ -128,6 +128,7 @@ export const SAMPLES: Record<string, { at: string; typed?: Record<string, string
     at: 'runs?status=failed',
     answers: { [RUNS]: ({ query }: Asked) => (query.before ? { runs: [], more: false } : { runs: [row('A'), row('B', { status: 'failed' })], more: true }) },
   },
+  recent: { at: 'recent', answers: { '/api/levels/acme/pages': { ...REAL.pages, recent: [...REAL.pages.recent, { ...REAL.pages.recent[1], day: '2026-12-21', at: '2026-12-21T14:00:00.000+00:00' }], opened: 3 } } },
   sessions: {
     at: 'sessions',
     answers: { '/api/levels/acme/sessions': { sessions: [{ token: 'T', jobs: [], expires_at: null }] } },
