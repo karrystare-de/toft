@@ -111,6 +111,17 @@ def test_a_bind_of_another_platform_is_told_how_one_is_written_here(paid):
     assert "$region" in e.hint
 
 
+@pytest.mark.parametrize(
+    ("binds", "how"),
+    [({"the region": BOUND}, "$region over the lakes"), ({"day": DAYS}, "CAST($day AS date)")],
+)
+def test_a_bind_that_cannot_be_one_is_told_how_it_is_done_here(paid, binds, how):
+    res = fetch(paid, "SELECT 1", binds=binds)
+    e = error(res)
+    assert e.code == "INVALID_PARAMS" and how in e.hint
+    assert BOUND not in as_json(res)
+
+
 def test_a_table_has_no_binds(paid):
     e = error(paid.dispatch("dataset.fetch_all", table="sales.paid", binds={"region": BOUND}))
     assert e.code == "INVALID_PARAMS" and "sql" in e.hint

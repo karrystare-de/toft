@@ -38,14 +38,15 @@ def validate_binds(binds: Mapping[str, Any], *, sql: str | None, platform: str) 
             raise _invalid(
                 f"{label} is not named with letters, digits and _",
                 "Name each bind as the SQL does (:region on Oracle and SQLite, %(region)s on "
-                "PostgreSQL): binds={'region': 'EU'}.",
+                "PostgreSQL, $region over the lakes): binds={'region': 'EU'}.",
             )
         if value is not None and not isinstance(value, str | int | float | bool):
             raise _invalid(
                 f"{label} is a {type(value).__name__}: a bind is text, a number, true/false "
                 "or null",
                 "Pass a date or a decimal as text and convert it in the query, e.g. "
-                "TO_DATE(:day, 'YYYY-MM-DD') on Oracle or CAST(%(day)s AS date) on PostgreSQL.",
+                "TO_DATE(:day, 'YYYY-MM-DD') on Oracle, CAST(%(day)s AS date) on PostgreSQL or "
+                "CAST($day AS date) over the lakes.",
             )
     if platform == POSTGRES and binds and sql is not None and has_stray_percent(sql):
         raise _invalid(*STRAY_PERCENT)
