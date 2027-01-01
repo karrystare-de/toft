@@ -93,10 +93,10 @@ def keep(s: Any, sql: str, name: str = "q") -> None:
     ok(s.dispatch("query.save", name=name, sql=sql, engine="lakes"))
 
 
-def queries(s: Any, **what: str) -> dict[str, bool]:
-    """The saved queries over the lakes that read it, and whether that is sure."""
+def queries(s: Any, **what: str) -> dict[str, str | None]:
+    """The saved queries over the lakes that read it, each with why that is not sure."""
     told = ok(s.read("pipeline.uses", **what))["queries"]
-    return {one["name"]: one["sure"] for one in told}
+    return {one["name"]: one["unsure"] for one in told}
 
 
 ASKS = {"id": "ask", "op": "source", "args": {"saved_query": "q"}, "inputs": []}
@@ -106,7 +106,7 @@ def test_a_saved_query_over_the_lakes_uses_the_tables_it_names_and_so_does_what_
     keep(lakes, "SELECT id FROM sales.orders")
     save(lakes, ASKS, write(), name="asks")
     for what in ({"table": "sales.orders"}, {"table": "Sales.Orders@0"}, {"lake": "sales"}):
-        assert queries(lakes, **what) == {"q": True}
+        assert queries(lakes, **what) == {"q": None}
         assert ok(lakes.read("pipeline.uses", **what))["pipelines"][0]["reads"] == ["ask"]
     assert uses(lakes, table="hr.orders") == {} == queries(lakes, table="hr.orders")
     assert uses(lakes, query="q") == {"asks": (["ask"], [])} and queries(lakes, query="q") == {}
@@ -116,7 +116,8 @@ def test_a_pipeline_reads_what_the_text_does_that_it_was_saved_with(lakes):
     keep(lakes, "SELECT id FROM sales.orders")
     save(lakes, ASKS, write(), name="asks")
     keep(lakes, "SELECT id FROM sales.b")
-    assert queries(lakes, table="sales.orders") == {} and queries(lakes, table="sales.b")
+    assert queries(lakes, table="sales.orders") == {}
+    assert queries(lakes, table="sales.b") == {"q": None}
     assert uses(lakes, table="sales.orders") == {"asks": (["ask"], [])}
     assert uses(lakes, table="sales.b") == {}
     ok(lakes.dispatch("query.rename", name="q", to="r"))  # as its page says, a run is refused now
@@ -127,8 +128,21 @@ def test_a_query_that_is_given_a_table_s_name_as_a_value_may_read_any(lakes):
     keep(lakes, "SELECT id FROM query_table($t)")
     binds = {**ASKS, "args": {"saved_query": "q", "binds": {"t": None}}}
     save(lakes, binds, write(), name="asks")
-    assert queries(lakes, table="hr.orders") == {"q": False}
+    assert queries(lakes, table="hr.orders") == {"q": "by_value"}
     assert may(lakes, table="hr.orders") == ["asks"] == may(lakes, lake="hr")
+
+
+def test_a_step_that_says_no_text_of_its_query_may_read_any(lakes):
+    """Saving writes the sha256 beside the query's name, so somebody took it out."""
+    from toft_pipeline.document import digest
+
+    keep(lakes, "SELECT id FROM sales.orders")
+    save(lakes, ASKS, write(), name="asks")
+    kept = ok(lakes.read("pipeline.load", name="asks"))["document"]
+    del kept["steps"][0]["args"]["sha256"]
+    text = json.dumps(kept)
+    edit("UPDATE revisions SET document = ?, sha256 = ?", text, digest(text.encode()))
+    assert may(lakes, table="sales.b") == ["asks"]
 
 
 def test_queries_that_can_t_be_asked_about_are_no_none(lakes, monkeypatch):

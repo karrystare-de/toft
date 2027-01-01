@@ -4101,7 +4101,7 @@ to select which package to install")*.
 | db | `db` (pyarrow), `db[oracle]` (oracledb), `db[postgres]` (psycopg), `db[sqlite]` (none) | probe, list, show, fetch_*, download | connector_schema | none | none |
 | dataset | `dataset` (pyarrow, deltalake, duckdb) | stats, check, reconcile, inspect_tables; fetch_* and write as a job's step | fetch_*, write (ADR 0004) and download *(ticket 122)*, show, history, tables, facts, columns, annotate, contract, contract_rules, drop, restore, doctor | DatasetCatalog; lakes | lake_table |
 | files | `files` (pyarrow), `files[excel]` (openpyxl), `files[xml]` (defusedxml) | fetch_* | show, write (Parquet, CSV, JSON, XML, Excel), pack, unpack | none | none |
-| query | `query` (none): a job whose plan asks `query.text` gets it | none | save, show, list, search, diff, rename, text, compare and binds (hidden: of a text that is not saved), draft, drafts, typed, remember (hidden), fetch_* (its child `db.fetch_*` runs in a runtime) | QueryCatalog; `query` | query |
+| query | `query` (none): a job whose plan asks `query.text` gets it | none | save, show, list, search, diff, rename, text, compare and binds (hidden: of a text that is not saved), draft, drafts, typed, remember and reads (hidden), fetch_* (its child `db.fetch_*` runs in a runtime; `dataset.fetch_*`, of a query over the lakes, in main) | QueryCatalog; `query` | query |
 | httpapi | `httpapi` (pyarrow) | probe, fetch_*, download | connector_schema | none | none |
 | transfer | `transfer[sftp]` (paramiko) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | mail | `mail` (pyarrow), `mail[owa]` (none), `mail[ews]` (exchangelib) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
@@ -5609,9 +5609,10 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
   SQLite, which toft would have to rewrite, in a grammar where `:` is also of a struct, a slice and a JSON
   path. They have to match the statement's (`BIND_MISMATCH`), and take a date word, as db's do: the
   rule is one for both (`toft.dispatch.binds`). DuckDB's own words may repeat a value (`Could not convert
-  string 'x'`), so they are told only without the texts and the values of the call (`sql_error`'s `bound`). Two
-  functions read a text as SQL or as a table's name (`query($t)`, `query_table($t)`), and so a value too: in the sandbox, where it
-  reaches what the statement could reach, and nothing else.
+  string 'x'`), so they are told only without the texts and the values of the call (`sql_error`'s `bound`). Some
+  functions read a text as SQL or as a table's name (`query($t)`, `query_table($t)`,
+  `histogram($t, amount)`), and so a value too: in the sandbox, where it reaches what the statement could
+  reach, and nothing else.
 - **The report** is `versions`: each opened table's `alias.table` and the version it read, with the
   `version_ids` that tell a version from one that gets its number later *(ticket 158)*. `read` is a short
   text of those the statement names, `sales.orders@2 (the newest then), sales.orders@1`: a level may
@@ -6936,8 +6937,12 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   - **Who reads a table is asked, and no link is made for it.** `query.reads`, a hidden read, gives the
     queries whose latest text names a table, or any table of a lake. It goes by the text, as the query plugin
     has no driver: a name in a text or a comment doesn't count, a column that is called as a table is
-    (`sales.day` beside an alias `sales`) may. One too many is told rather than one too few. One that calls
-    `query` or `query_table` may read any table, and is told as one that may.
+    (`sales.day` beside an alias `sales`) may. One too many is told rather than one too few. One that gives
+    a function in a `FROM` a text, a bind or what another function makes may read any table, and is told as
+    one that may *(call)*: `query_table($t)`, `histogram('sales.orders', amount)`. Only the functions that
+    make rows of values are known to read none (`range`, `unnest`, `json_each`...). Rejected: a list of those
+    that read one, which misses the next that DuckDB has; a test asks DuckDB for all it has. Why nobody can
+    tell is told too (`unsure`): that, or a file that is missing or was changed by hand.
   - **Left for later:** its rows into a lake table (ticket 159, `dataset.write_query`, which takes the same
     `sql` and `binds`), and what the catalog page asks (tickets 192 and 171).
 - **Operations:**
@@ -7902,7 +7907,11 @@ recorded run.
     is its way out only when a query has the name now, which it says first: that one is run then.
     With none, a save is refused too, so it says how to bring the query back *(ticket 103)*.
   - **A draft is not pinned yet,** so its dry run reads each saved query's current revision.
-  - **One over the lakes** *(ticket 158)* is named and pinned the same way, with no profile.
+  - **One over the lakes** *(ticket 158)* is named and pinned the same way, with no profile. **The
+    document's version stays what it is** *(call)*, as for a step of a new op (ticket 90): a step without a
+    `profile` is no new field. An older toft refuses such a document at every save and run, before a step
+    runs: `INVALID_PIPELINE`, "missing required parameter `profile`". Rejected: a new version, which would say
+    no more, and would have to be told apart by what a step leaves out.
 
 ### Expressions
 
@@ -8027,7 +8036,7 @@ Every step is also a direct function, but the sources, `write` and `var`.
 
 | Group | Steps |
 |---|---|
-| Sources | `source(profile, query \| saved_query, binds)` (through `db.fetch_all`), `api(profile, ...)` (through `httpapi.fetch_all`), `file(scope, path, format)` (through `files.fetch_all`), `lake(table, version=None)` (through `dataset.fetch_all`) |
+| Sources | `source(profile, query \| saved_query, binds)` (through `db.fetch_all`, or `dataset.fetch_all` for a saved query over the lakes, which has no `profile`), `api(profile, ...)` (through `httpapi.fetch_all`), `file(scope, path, format)` (through `files.fetch_all`), `lake(table, version=None)` (through `dataset.fetch_all`) |
 | Columns | `select`, `drop`, `rename`, `map`/`add` (expressions), `cast`, `reorder` |
 | Cleaning | `trim` (all text or named columns), `blank_to_null`, `fill_null`, `standardize_case`, `dedupe(keys, keep="first"\|"last", order_by)`, `drop_empty_rows` |
 | Rows | `filter(expr)`, `sort`, `limit`, `top_n(n, by, per=keys)`, `sample` |

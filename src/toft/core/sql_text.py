@@ -621,26 +621,100 @@ def _names_in(sql: str, tokens: list[SqlToken]) -> list[SqlName]:
     return found
 
 
+# -- the tables that a query over the lakes reads ---------------------------------------------
+
+
 class LakeTables(NamedTuple):
     """The lake tables that a query over the lakes names: `ones`, each as the lake's alias and the
-    table, folded and with no version; `others`: it may read another one too, as it gives DuckDB a
-    table's name, or a whole query, as a value."""
+    table, folded and with no version; `others`: it may read another one too, as it gives one of
+    DuckDB's functions a table's name, or a whole query, as a value."""
 
     ones: frozenset[tuple[str, str]]
     others: bool
 
 
-_READS_A_VALUE = ("query", "query_table")  # DuckDB's functions that read one as SQL
+# DuckDB's functions that stand in a FROM and make their rows of values alone
+MAKE_ROWS = frozenset({"range", "generate_series", "unnest", "json_each", "json_tree"})
+_TABLE_FOLLOWS = frozenset({"FROM", "JOIN", "LATERAL", "PIVOT", "UNPIVOT"})
+_ENDS_TABLES = frozenset(
+    {"SELECT", "WHERE", "GROUP", "HAVING", "ORDER", "LIMIT", "OFFSET", "WINDOW", "QUALIFY"}
+    | {"UNION", "INTERSECT", "EXCEPT"}
+)
+_HAS_A_FROM = frozenset({"EXTRACT", "SUBSTRING", "TRIM", "OVERLAY"})  # extract(year FROM day)
 
 
 def lake_tables(sql: str) -> LakeTables:
     """The tables that `sql`, a query over the lakes, names, told from its text alone. A column
     that is written as a table is (`sales.orders`, of a table called `sales` there) counts too:
-    who asks what uses a table is better told one too many."""
-    names = names_of(sql, LAKES)
+    who asks what uses a table is better told one too many.
+
+    So is a function in a FROM that is given a text, a bind or what another one makes: it may be a
+    table's name (`query_table($t)`, `histogram('sales.orders', id)`), and a list of those that
+    read one would miss the next that DuckDB has."""
+    tokens = _tokens(sql, LAKES)
+    names = _names_in(sql, tokens)
     ones = {(lake, t.partition("@")[0]) for name in names for lake, t in pairwise(name.parts)}
-    others = any(name.called and name.parts[-1] in _READS_A_VALUE for name in names)
-    return LakeTables(frozenset(ones), others)
+    return LakeTables(frozenset(ones), any(_given_a_value(tokens, i) for i in _in_a_from(tokens)))
+
+
+def _in_a_from(tokens: list[SqlToken]) -> Iterator[int]:
+    """The `(` of each function that stands where a table may, but those of `MAKE_ROWS`."""
+    follows = False  # a table may stand next
+    lists = [False]  # of each bracket that is open: a comma in it stands between tables
+    calls = [""]  # and what is called there
+    before, i = "", 0  # the word before this one
+    while i < len(tokens):
+        token, path = tokens[i], _path(tokens, i)
+        i += max(len(path), 1)
+        word = token.text if token.kind == "word" and len(path) == 1 else ""
+        if path:
+            is_called = i < len(tokens) and _is(tokens[i], "(")
+            if word == "FROM" and (before == "DISTINCT" or calls[-1] in _HAS_A_FROM):
+                follows = False  # a IS DISTINCT FROM b
+            elif word in _TABLE_FOLLOWS:
+                follows = True
+                lists[-1] = lists[-1] or word == "FROM"
+            elif word in _ENDS_TABLES:
+                follows = lists[-1] = False
+            elif follows and i < len(tokens) and _is(tokens[i], ":"):
+                i += 1  # its alias, written before it
+            else:
+                if follows and is_called and path[-1].text.casefold() not in MAKE_ROWS:
+                    yield i
+                follows = False
+        elif _is(token, "("):
+            lists.append(False)
+            calls.append(before)
+        elif _is(token, ")"):
+            follows = False
+            if len(lists) > 1:
+                lists.pop()
+                calls.pop()
+        else:
+            follows = lists[-1] and _is(token, ",")
+        before = word
+
+
+def _given_a_value(tokens: list[SqlToken], i: int) -> bool:
+    """Whether what is called at the `(` that token `i` is gets a text, a bind, or what another
+    function makes. A quoted name with a dot in it (`"sales.orders"`) is a text there too."""
+    depth = 0
+    for n in range(i, len(tokens)):
+        token = tokens[n]
+        depth += _is(token, "(") - _is(token, ")")
+        if depth == 0:
+            return False
+        if token.kind == "string" or (token.kind == "name" and "." in token.text):
+            return True
+        if _is(token, "$") or _is(token, "?"):
+            return True
+        if n > i and _is(token, "(") and tokens[n - 1].kind in _NAMES:
+            return True
+    return True  # it never ends, so nobody can tell
+
+
+def _is(token: SqlToken, sign: str) -> bool:
+    return token.kind == "other" and token.text == sign
 
 
 def condition_names(text: str) -> list[SqlName] | None:
@@ -766,13 +840,9 @@ def _path(tokens: list[SqlToken], i: int) -> list[SqlToken]:
     if tokens[i].kind not in _NAMES:
         return []
     end = i + 1
-    while end + 1 < len(tokens) and _is_dot(tokens[end]) and tokens[end + 1].kind in _NAMES:
+    while end + 1 < len(tokens) and _is(tokens[end], ".") and tokens[end + 1].kind in _NAMES:
         end += 2
     return tokens[i:end]
-
-
-def _is_dot(token: SqlToken) -> bool:
-    return token.kind == "other" and token.text == "."
 
 
 def _bind_at(sql: str, platform: str, at: int) -> str:

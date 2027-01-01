@@ -52,10 +52,10 @@ def touched(step: Step) -> Touched:
     return Touched(reads=table, query=query)
 
 
-def over_lakes(step: Step) -> str | None:
-    """The sha256 of the saved query over the lakes that `step` runs, as the pipeline was saved
-    with it: its text alone says which tables it reads. None of any other step."""
-    return str(step.args.get("sha256")) if _is_over_lakes(_named(step) or ()) else None
+def over_lakes(step: Step) -> bool:
+    """Whether `step` runs a saved query over the lakes, whose text alone says what it reads: the
+    one with the sha256 that the pipeline was saved with."""
+    return _is_over_lakes(_named(step) or ())
 
 
 def _is_over_lakes(named: Sequence[GivenName]) -> bool:

@@ -47,6 +47,8 @@ class UsesParams(Params):
 
 
 _KINDS = ("table", "query", "lake")  # what is asked about, one of them
+# whether the text of a query over the lakes reads it, by its sha256; None: nobody can tell
+_Texts = Mapping[str, bool | None]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -80,9 +82,9 @@ class MayUse:
 class Uses(Handler):
     """Tell which pipelines use a lake table, a table of a lake, or a saved query.
 
-    `queries` has the saved queries over the lakes that read it, each `sure` unless nobody can
-    tell of that one. It is null when nobody can tell of any, as of a table of personal's that a
-    tenant asks about.
+    `queries` has the saved queries over the lakes that read it, and of one that only may why
+    nobody can tell (`unsure`, as `query.reads` says it). It is null when nobody can tell of any, as
+    of a table of personal's that a tenant asks about.
 
     `contracts` has the tables whose contract looks at it, each with whether that contract is
     `readable`: one that can't be read may look at any table. It is null when nobody can tell: a
@@ -129,13 +131,13 @@ class Uses(Handler):
                 steps = None if level.catalog is None else level.catalog.steps(row)
                 of = {"id": one.shown_id, "name": one.name.shown}
                 found.append((level.personal, of, steps))
-        queries = self._queries(asked, [step for *_, steps in found for step in steps or ()])
+        queries, texts = self._queries(asked, [step for *_, steps in found for step in steps or ()])
         for personal, of, steps in found:
-            reads, writes = asked.met(steps or (), personal)
+            reads, writes = asked.met(steps or (), personal, texts)
             through = _through(steps or (), looking)
             if reads or writes or through:
                 uses.append(UsedBy(**of, reads=reads, writes=writes, through=through))
-            elif steps is None or asked.maybe(steps, personal):
+            elif steps is None or asked.maybe(steps, personal, texts):
                 may.append(MayUse(**of))
         return Outcome(
             report={
@@ -147,14 +149,16 @@ class Uses(Handler):
             warnings=tuple(warnings),
         )
 
-    def _queries(self, asked: _Asked, steps: Sequence[Step]) -> list[dict[str, Any]] | None:
-        """The level's saved queries over the lakes that read it, and `asked` knows of each such
-        query that the `steps` run whether its text does; None when nobody can tell."""
+    def _queries(
+        self, asked: _Asked, steps: Sequence[Step]
+    ) -> tuple[list[dict[str, Any]] | None, _Texts]:
+        """The level's saved queries over the lakes that read it, None when nobody can tell; and
+        whether the text of each such query that the `steps` run does."""
         if asked.kind == "query":
-            return []
+            return [], {}
         if asked.is_personals:
-            return None
-        texts = [text for step in steps if (text := over_lakes(step)) is not None]
+            return None, {}
+        texts = [text for step in steps if over_lakes(step) and (text := step.args.get("sha256"))]
         told = self.context.read(
             "query.reads",
             check=False,
@@ -162,9 +166,9 @@ class Uses(Handler):
             texts=tuple(dict.fromkeys(texts)),
         )
         if not told.ok:
-            return None
-        asked.texts = {one["sha256"]: one["reads"] for one in told.report["texts"]}
-        return [dict(one) for one in told.report["queries"]]
+            return None, {}
+        queries = [dict(one) for one in told.report["queries"]]
+        return queries, {one["sha256"]: one["reads"] for one in told.report["texts"]}
 
     def _contracts(self, asked: _Asked) -> list[dict[str, Any]] | None:
         """The tables of the call's level whose contract looks at it, or can't be read; None when
@@ -209,8 +213,6 @@ class _Asked:
         self.name = given.partition("@")[0] if self.kind == "table" else given
         self.is_personals = from_tenant and personal_part(self.name) is not None
         self.key = self._key(self.name, personal=False)
-        # whether the text of each query over the lakes that a step runs reads it, by its sha256
-        self.texts: dict[str, bool | None] = {}
 
     def _key(self, name: str, personal: bool) -> str:
         """What a name in a document of the call's level, or of personal's, is of here."""
@@ -225,12 +227,14 @@ class _Asked:
         key = self._key(name, personal)
         return (key.partition(".")[0] if self.kind == "lake" else key) == self.key
 
-    def met(self, steps: Sequence[Step], personal: bool) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    def met(
+        self, steps: Sequence[Step], personal: bool, texts: _Texts
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
         """The steps that read it, and those that write it."""
         reads, writes = [], []
         for step in steps:
             found = touched(step)
-            if self.texts.get(over_lakes(step) or ""):
+            if over_lakes(step) and texts.get(step.args.get("sha256")):
                 reads.append(step.id or "")
             read, wrote = (
                 (found.query, None) if self.kind == "query" else (found.reads, found.writes)
@@ -240,19 +244,15 @@ class _Asked:
                     into.append(step.id or "")
         return tuple(reads), tuple(writes)
 
-    def maybe(self, steps: Sequence[Step], personal: bool) -> bool:
+    def maybe(self, steps: Sequence[Step], personal: bool, texts: _Texts) -> bool:
         """Whether one of the steps can't be read, and says the name; or runs a query over the
         lakes of which nobody can tell what it reads."""
         said = own_part(self.name) + ("." if self.kind == "lake" else "")
+        # a query reads its own level's lakes alone, so a tenant's reads none of personal's
+        its_own = self.kind != "query" and personal is self.is_personals
         return any(
-            self._may_read(text, personal)
-            if (text := over_lakes(step)) is not None
+            its_own and texts.get(step.args.get("sha256")) is None
+            if over_lakes(step)
             else not can_be_read(step) and step.says(said)
             for step in steps
         )
-
-    def _may_read(self, text: str, personal: bool) -> bool:
-        """Whether nobody can tell if a query's text reads it. One reads its own level's lakes
-        alone, so a tenant's reads none of personal's."""
-        its_own = personal is self.is_personals
-        return self.kind != "query" and its_own and self.texts.get(text) is None

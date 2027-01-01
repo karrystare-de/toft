@@ -104,8 +104,9 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   - **Its run keeps which version it read** of each table it names (`read`, in `toft runs show`).
   - **Who uses a table knows it.** The page of a lake table in `toft console`, and the question before
     the table is dropped or its lake goes, name the saved queries that read it. They go by the names in
-    the latest text. A query that is given the table's name as it runs (`query_table($t)`) is named as
-    one that may.
+    the latest text. A query that gives a function in its `FROM` a text or a bind is named as one that
+    may, as it can be any table's name: `query_table($t)`, `histogram('sales.orders', amount)`. So is
+    one whose file is missing or was changed by hand. Each is said with which of the two it is.
   - **A pipeline can name it:** `pl.source(saved_query="of-a-region")`, with no profile
     ([pipeline](../pipeline/README.md)).
 - **Names** follow the row name rule: lower-case letters, digits, `_`, `.` and `-`, starting

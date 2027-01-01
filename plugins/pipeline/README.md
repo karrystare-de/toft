@@ -180,7 +180,9 @@ lakes needs none: it runs where the run does.
   lake it can see, so they go to no laxer one. The table is not looked for before the step comes: one
   that is not there is told then, with the closest name, and a dry run tells it before. SQL over the
   lakes that only this pipeline needs is a `lake` step with an `sql` step after it; typed into a
-  `source` it is refused (`INVALID_PIPELINE`), with the way to save it.
+  `source` it is refused (`INVALID_PIPELINE`), with the way to save it. A toft from before this refuses
+  such a pipeline at every save and run, and runs nothing of it: `INVALID_PIPELINE`, "missing required
+  parameter `profile`". Update it; the document's `schema_version` is the same.
 - **A source gives every row, or the run fails.** One that breaks halfway leaves nothing in a lake, as
   its rows are a file of the run until it is done. A source that says it gave a part of its rows is
   `SOURCE_TRUNCATED`. With `max_rows` a part is what you asked for, and the run says nothing of it.
@@ -1282,7 +1284,7 @@ is newer than what its last good run read. The Pipelines list of `toft console` 
 it** which pipelines read or write it, and in which steps, and a query's page which ones run it. So
 does the question before a table is dropped, before a lake goes to the trash or gets another alias,
 and before a query is renamed, archived or superseded. It goes by the latest revisions. A pipeline
-that this toft can't read is named as one that may use it. A saved query over the lakes that reads the
+of which toft can't tell is named as one that may use it. A saved query over the lakes that reads the
 table is named as well, and a pipeline that runs one counts by the text it was saved with.
 
 A table is used through a contract too. When the contract of `sales.facts` looks at `sales.customers`

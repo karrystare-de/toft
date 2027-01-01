@@ -150,8 +150,8 @@ def in_sentences(found: Mapping[str, Any], kind: str) -> list[str]:
         what = "One pipeline uses it" if len(used) == 1 else f"{len(used)} pipelines use it"
         said.append(f"{what}: {_few(used)}.")
     if may:
-        what = "a pipeline that may" if len(may) == 1 else f"{len(may)} pipelines, and each may"
-        said.append(f"toft can't read {what} use it: {_few(may)}.")
+        what = "a pipeline uses" if len(may) == 1 else f"{len(may)} pipelines use"
+        said.append(f"toft can't tell whether {what} it: {_few(may)}.")
     it = _IT[kind]
     return [*said, *_queries(found["queries"], it), *_contracts(found["contracts"], it)]
 
@@ -160,14 +160,24 @@ def _queries(found: Sequence[Mapping[str, Any]] | None, it: str) -> list[str]:
     if found is None:
         return [f"Whether a saved query reads {it} is not known."]
     said = []
-    if sure := [f"`{one['name']}`" for one in found if one["sure"]]:
+    if sure := [f"`{one['name']}`" for one in found if one["unsure"] is None]:
         whose, reads = ("query", "reads") if len(sure) == 1 else ("queries", "read")
         said.append(f"The saved {whose} {_few(sure)} {reads} {it}.")
-    if may := [f"`{one['name']}`" for one in found if not one["sure"]]:
-        whose, runs = ("query", "it runs") if len(may) == 1 else ("queries", "each runs")
-        given = f"which table that is, is given as {runs}"
-        said.append(f"The saved {whose} {_few(may)} may read {it}: {given}.")
+    for why, (of_one, of_more) in _UNSURE.items():
+        if may := [f"`{one['name']}`" for one in found if one["unsure"] == why]:
+            whose, because = ("query", of_one) if len(may) == 1 else ("queries", of_more)
+            said.append(f"The saved {whose} {_few(may)} may read {it}: {because}.")
     return said
+
+
+_FUNCTION = "a function a text or a bind that may name any table"
+_UNSURE = {  # why `query.reads` can't tell, of one query and of more
+    "by_value": (f"it gives {_FUNCTION}", f"each gives {_FUNCTION}"),
+    "no_text": (
+        "its file is missing or was changed by hand, so toft can't read it",
+        "the file of each is missing or was changed by hand, so toft can't read them",
+    ),
+}
 
 
 def _contracts(found: Sequence[Mapping[str, Any]] | None, it: str) -> list[str]:

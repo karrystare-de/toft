@@ -22,9 +22,13 @@ const how = ({ reads, writes, through }: UsedBy) => [
 ].filter(Boolean).join(', ')
 const lines = computed(() => [
   ...(props.uses?.pipelines ?? []).map((one) => ({ name: one.name, how: how(one) })),
-  ...(props.uses?.may ?? []).map(({ name }) => ({ name, how: 'may use it: toft can’t read all of it' })),
+  ...(props.uses?.may ?? []).map(({ name }) => ({ name, how: 'may use it: toft can’t tell' })),
 ])
-const queries = computed(() => (props.uses?.queries ?? []).map(({ name, sure }) => ({ name, how: sure ? 'reads it' : 'may read it: which table that is, is given as it runs' })))
+const UNSURE = {
+  by_value: 'may read it: it gives a function a text or a bind that may name any table',
+  no_text: 'may read it: its file is missing or was changed by hand',
+}
+const queries = computed(() => (props.uses?.queries ?? []).map(({ name, unsure }) => ({ name, how: unsure ? UNSURE[unsure] : 'reads it' })))
 const contracts = computed(() => (props.uses?.contracts ?? []).map(({ table, readable }) => ({
   table, how: readable ? 'its contract looks at it: a write there is refused once it is gone, unless the rule only warns' : 'its contract may look at it: toft can’t read that',
 })))

@@ -5,13 +5,15 @@ It goes by the text of each query's latest revision, as a run of its name runs t
 nothing. A pipeline runs the revision it was saved with, so its caller gives the sha256 of those
 texts (`texts`) and is told of each.
 
-A text that can't be read may name any table, and so may one that gives DuckDB a name as a value
-(`query_table($t)`): of these nobody can tell, and that is what is said."""
+A text that can't be read may name any table, and so may one that gives a function of DuckDB a name
+as a value (`query_table($t)`): of these nobody can tell, and that is said, with which it is
+(`Unsure`)."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from enum import StrEnum
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import same_name_key
@@ -38,11 +40,19 @@ class ReadsParams(Params):
     )
 
 
+class Unsure(StrEnum):
+    """Why nobody can tell whether a text reads a table."""
+
+    BY_VALUE = "by_value"  # a function in it is given a text or a bind, which may name any table
+    NO_TEXT = "no_text"  # its file is missing or was changed, or no query has it
+
+
 class Reads(QueryHandler):
     """Tell which saved queries over the lakes read a lake table, or a table of a lake.
 
-    `queries` has each of them, `sure` unless nobody can tell. `texts` says of each text that was
-    asked about whether it `reads` it: null when nobody can tell, as of one that no query has."""
+    `queries` has each of them, and of one that only may read it why nobody can tell (`unsure`:
+    "by_value" or "no_text"). `texts` says of each text that was asked about whether it `reads` it:
+    null when nobody can tell, as of one that no query has."""
 
     name = "query.reads"
     params_cls = ReadsParams
@@ -61,46 +71,53 @@ class Reads(QueryHandler):
         saved = self.saved
         catalog = saved.catalog(personal=False)
         if catalog is None:
-            return _told([], dict.fromkeys(p.texts))
+            return _told([], dict.fromkeys(p.texts, Unsure.NO_TEXT))
         with catalog:
             every = {id_: row for id_, (row, *_) in catalog.every().items() if row.engine == LAKES}
             latest = {id_: catalog.revision(id_, row.latest) for id_, row in every.items()}
             kept = {sha256: catalog.any_with(sha256) for sha256 in dict.fromkeys(p.texts)}
         look = _look(p, saved.files(personal=False), from_tenant=saved.named.from_tenant)
         queries = [
-            {"id": one.id, "name": one.name.shown, "sure": reads is True}
+            {
+                "id": one.id,
+                "name": one.name.shown,
+                "unsure": reads if isinstance(reads, Unsure) else None,
+            }
             for one in sorted(saved.named.every(personal=False)[0], key=lambda one: one.name.name)
             if one.id in every and (reads := look(latest[one.id])) is not False
         ]
         return _told(queries, {sha256: look(row) for sha256, row in kept.items()})
 
 
-def _told(queries: list[dict[str, object]], texts: dict[str, bool | None]) -> Outcome:
-    of_each = [{"sha256": sha256, "reads": reads} for sha256, reads in texts.items()]
+def _told(queries: list[dict[str, object]], texts: dict[str, bool | Unsure]) -> Outcome:
+    of_each = [
+        {"sha256": sha256, "reads": None if isinstance(reads, Unsure) else reads}
+        for sha256, reads in texts.items()
+    ]
     return Outcome(report={"queries": queries, "texts": of_each})
 
 
 def _look(
     p: ReadsParams, files: SqlFiles | None, *, from_tenant: bool
-) -> Callable[[RevisionRow | None], bool | None]:
-    """Whether the text of a revision reads what was asked about; None when nobody can tell."""
+) -> Callable[[RevisionRow | None], bool | Unsure]:
+    """Whether the text of a revision reads what was asked about, or why nobody can tell."""
     asked = p.lake if p.table is None else p.table.partition("@")[0]
     assert asked is not None
     key = same_name_key(own_part(asked))
     # a query reads its own level's lakes alone
     elsewhere = from_tenant and personal_part(asked) is not None
 
-    def look(row: RevisionRow | None) -> bool | None:
+    def look(row: RevisionRow | None) -> bool | Unsure:
         if elsewhere:
             return False
         sql = None if row is None or files is None else files.read(row)
         if sql is None:
-            return None
+            return Unsure.NO_TEXT
         named = lake_tables(sql)
         keys = {same_name_key(lake if p.table is None else f"{lake}.{t}") for lake, t in named.ones}
         if key in keys:
             return True
-        return None if named.others else False
+        return Unsure.BY_VALUE if named.others else False
 
     return look
 

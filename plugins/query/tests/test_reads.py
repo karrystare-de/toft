@@ -19,7 +19,8 @@ def s():
 
 def reads(s, texts=(), **asked):
     told = ok(s.read("query.reads", texts=texts, **(asked or {"table": "sales.orders"})))
-    return [(q["name"], q["sure"]) for q in told["queries"]], [t["reads"] for t in told["texts"]]
+    queries = [(q["name"], q["unsure"] is None) for q in told["queries"]]
+    return queries, [t["reads"] for t in told["texts"]]
 
 
 @pytest.mark.parametrize(
@@ -53,12 +54,28 @@ def test_another_table_or_a_word_in_a_text_is_none(s, sql):
     assert reads(s) == ([], [])
 
 
-@pytest.mark.parametrize("sql", ["FROM query_table($t)", "SELECT * FROM query($t)"])
+def why(s, **asked):
+    """Why nobody can tell of a query, by its name; None of one that is sure."""
+    told = ok(s.read("query.reads", **(asked or {"table": "sales.orders"})))
+    return {q["name"]: q["unsure"] for q in told["queries"]}
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "FROM query_table($t)",
+        "SELECT * FROM query($t)",
+        "FROM histogram('sales.orders', id)",
+        "FROM hr.people, histogram_values($t, id)",
+        "FROM pragma_table_info('sales.orders')",
+    ],
+)
 def test_of_a_name_that_is_a_value_nobody_can_tell(s, sql):
     save(s, "q", sql, engine="lakes")
-    assert reads(s)[0] == reads(s, lake="hr")[0] == [("q", False)]
+    assert reads(s)[0] == reads(s, lake="crm")[0] == [("q", False)]
+    assert why(s) == why(s, lake="crm") == {"q": "by_value"}
     save(s, "q", f"{sql} JOIN sales.orders USING (id)", engine="lakes")
-    assert reads(s)[0] == [("q", True)]
+    assert reads(s)[0] == [("q", True)] and why(s) == {"q": None}
 
 
 def test_the_latest_revision_says_it_and_each_text_that_is_asked_about(s):
@@ -81,6 +98,10 @@ def test_a_text_that_is_gone_may_read_anything(s):
     for file in folder().rglob("*.sql"):
         file.write_text("SELECT 2", encoding="utf-8")
     assert reads(s, texts=(sha256,)) == ([("q", False)], [None])
+    assert why(s) == {"q": "no_text"}
+    for file in folder().rglob("*.sql"):
+        file.unlink()
+    assert why(s) == why(s, lake="hr") == {"q": "no_text"}
 
 
 def test_a_level_without_queries_has_none(s):

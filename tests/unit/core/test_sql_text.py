@@ -443,10 +443,79 @@ def test_a_statement_without_what_ends_it(platform, sql, statement):
         ("SELECT query, query_table FROM t", set(), False),
         ("FROM query_table($t)", set(), True),
         ("FROM main.query('FROM sales.orders')", {("main", "query")}, True),
+        ("FROM histogram(sales.orders, id)", {("sales", "orders")}, False),  # by its name
+        (
+            "FROM range(10), generate_series(CAST($day AS date), $end), unnest(['a.b'])",
+            set(),
+            False,
+        ),
+        ("SELECT upper('a'), coalesce($b, lower('c')) WHERE left('a', 1) = $d", set(), False),
     ],
 )
 def test_the_lake_tables_that_a_query_names(sql, ones, others):
     assert lake_tables(sql) == (ones, others)
+
+
+ANY = "told_of('sales.orders')"  # a function that nobody has heard of
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        f"SELECT * FROM {ANY}",
+        "FROM told_of($t, id)",
+        "FROM told_of(?)",
+        "FROM told_of(1, source := $$sales.orders$$)",
+        "FROM told_of(chr(115) || chr(97))",  # a text that is made up as it runs
+        'FROM told_of("sales.orders")',  # a name of one part: DuckDB takes it as the text
+        "FROM told_of(`sales.orders`)",
+        f"FROM system.main.{ANY}",
+        "FROM Told_Of /* a */ ('sales.orders')",
+        f"FROM o: {ANY}",
+        f"FROM t a, {ANY} b",
+        f"FROM t AS a(b, c), {ANY}",
+        f"FROM t JOIN u ON upper('x') = 'X', {ANY}",
+        f"FROM t POSITIONAL JOIN {ANY}",
+        f"FROM t, LATERAL {ANY}",
+        f"FROM (({ANY} JOIN t ON true))",
+        f"PIVOT {ANY} ON region",
+        f"FROM (UNPIVOT {ANY} ON region)",
+        f"SELECT (FROM {ANY} SELECT id)",
+        f"SELECT max(a), (SELECT b FROM {ANY}) FROM t WHERE c",
+        f"SELECT extract(year FROM (FROM {ANY}))",
+        f"WITH a AS (FROM {ANY}) FROM a",
+        f"FROM t WHERE b UNION ALL FROM {ANY}",
+        f"FROM VALUES (1) v, {ANY}",
+        f"FROM range(3), {ANY}",
+        f"FROM sales.limit, {ANY}",
+        f"FROM t, {ANY} ORDER BY a",
+        f"FROM (FROM t ORDER BY a), {ANY}",
+    ],
+)
+def test_a_function_that_is_given_a_table_s_name_as_a_value_may_read_any(sql):
+    """Whatever it is called: a list of those that do would miss the next one."""
+    assert lake_tables(sql).others
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT told_of('a') FROM t",
+        "FROM t SELECT a, told_of('a')",
+        "FROM t WHERE a = told_of('a') AND b IN (told_of('a'), told_of($b))",
+        "FROM t GROUP BY a, told_of('a') HAVING told_of('a') ORDER BY a, told_of('a')",
+        "FROM t JOIN u ON told_of('a') AND told_of(b, told_of('a'))",
+        "SELECT a IS NOT DISTINCT FROM told_of('a')",
+        "SELECT extract(year FROM told_of('a')), trim(BOTH ' ' FROM told_of('a')), told_of('b')",
+        "SELECT substring(a FROM told_of('a') FOR 2), overlay(a PLACING 'b' FROM told_of('a'))",
+        "FROM (FROM t WHERE a) b, u WHERE a IN (1, told_of('a'))",
+        "FROM t AS told_of (a, b) WHERE c = 'a'",
+        "FROM told_of(1, id)",
+        "FROM told_of(sales.orders)",
+    ],
+)
+def test_a_function_over_values_or_over_a_table_s_name_reads_no_other(sql):
+    assert not lake_tables(sql).others
 
 
 def test_the_names_of_a_text():

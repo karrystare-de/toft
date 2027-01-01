@@ -339,7 +339,7 @@ describe('a table', () => {
     await settled()
     const list = page.the('ul', 'Pipelines that use this table')
     expect(textOf(side)).not.toContain('Nothing is linked')
-    expect([...list.children].map((line) => textOf(line))).toEqual(['by_region reads it in step orders, writes it in steps store, again', 'facts writes sales.facts, whose contract looks at it, in step facts', 'spoilt may use it: toft can’t read all of it'])
+    expect([...list.children].map((line) => textOf(line))).toEqual(['by_region reads it in step orders, writes it in steps store, again', 'facts writes sales.facts, whose contract looks at it, in step facts', 'spoilt may use it: toft can’t tell'])
     expect(page.link('by_region').getAttribute('href')).toBe('/l/acme/pipelines/by_region')
     const looking = page.the('ul', 'Tables whose contract looks at this table')
     expect([...looking.children].map((line) => textOf(line))).toEqual(['sales.facts its contract looks at it: a write there is refused once it is gone, unless the rule only warns', 'sales.bad its contract may look at it: toft can’t read that'])
@@ -354,9 +354,9 @@ describe('a table', () => {
     expect(await nowSays({ ...none, contracts: contracts.slice(0, 1) })).toContain('No pipeline reads or writes it.sales.facts its contract looks at it') // by hand alone
     expect(textOf(side)).not.toContain('Nothing is linked')
     const reading = REAL.queries.over_lakes.uses
-    expect(reading.queries).toEqual([expect.objectContaining({ name: 'of_a_region', sure: true })])
-    const saved = await nowSays({ ...reading, queries: [...reading.queries ?? [], { id: 'A', name: 'any_table', sure: false }] })
-    expect(saved).toContain('of_a_region reads itany_table may read it: which table that is, is given as it runs')
+    expect(reading.queries).toEqual([expect.objectContaining({ name: 'of_a_region', unsure: null })])
+    const saved = await nowSays({ ...reading, queries: [...reading.queries ?? [], { id: 'A', name: 'any_table', unsure: 'by_value' }, { id: 'G', name: 'gone', unsure: 'no_text' }] })
+    expect(saved).toContain('of_a_region reads itany_table may read it: it gives a function a text or a bind that may name any tablegone may read it: its file is missing or was changed by hand')
     expect(saved).not.toContain('Nothing is linked')
     expect(page.link('of_a_region').getAttribute('href')).toBe('/l/acme/queries/of_a_region')
     expect(await nowSays({ ...none, queries: null })).toContain('Whether a saved query reads it is not known here.')
