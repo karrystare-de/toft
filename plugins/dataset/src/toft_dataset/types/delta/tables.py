@@ -28,7 +28,7 @@ from urllib.parse import unquote
 from toft.core.arrow import parquet_reader
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.interrupts import is_done, too_late
+from toft.core.interrupts import is_done, start_thread, too_late
 from toft.core.packages import needs
 from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft.core.sql import ident
@@ -652,6 +652,7 @@ def _parts(dataset: pads.FileSystemDataset) -> Iterator[pads.FileSystemDataset]:
     weight = 0
     for file in dataset.get_fragments():
         groups: list[int] = []
+        _read_footer(file)
         for group in file.row_groups:
             if weight and weight + group.total_byte_size > PART_BYTES:
                 yield part(files + some(file, groups))
@@ -661,6 +662,25 @@ def _parts(dataset: pads.FileSystemDataset) -> Iterator[pads.FileSystemDataset]:
         files += some(file, groups)
     if files:
         yield part(files)
+
+
+def _read_footer(file: Any) -> None:
+    """Have `file` know its row groups, by its footer, which is read on a thread of its own. The
+    rows of a write are asked for on one of deltalake's, and on Windows it is deltalake that opens
+    the table's files (`_files_of`): it can't on that one. Arrow reads the rows on its own."""
+    failed: list[Exception] = []
+
+    def read() -> None:
+        try:
+            file.ensure_complete_metadata()
+        except Exception as exc:  # the caller's, who tells it as any file's that can't be read
+            failed.append(exc)
+
+    reader = threading.Thread(target=read, daemon=True)
+    start_thread(reader)
+    reader.join()
+    if failed:
+        raise failed.pop()
 
 
 def stamp(found: Located) -> str:
