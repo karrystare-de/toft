@@ -19,7 +19,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -36,6 +36,7 @@ from toft import modules
 from toft.artifacts.catalog import ArtifactCatalog, LinkRow, now
 from toft.console.transfers import SENT
 from toft.console.yeses import Yeses
+from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
@@ -50,6 +51,7 @@ from toft.testing import (
     MemoryClipboard,
     MemorySecrets,
     add_profile,
+    clock_at,
     inline_session,
     make_tenants,
     ok,
@@ -383,9 +385,10 @@ def tenants_of(browser: Browser) -> dict[str, Any]:
 def every_level(folder: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """What is said of the levels side by side, in a home of their own: one with something of most
     things, one whose documents can't be read, and an archived one. They were made today, so each
-    has one line of each trend. And the week of 24 December 2026 in all of them: `week` has when the
-    tenants are busy, `mine` what personal has, `free` when personal has time. For the schedule it
-    is 16:00 on the 22nd, whenever this runs: no hour of an entry is over yet."""
+    has one line of each trend: the real day, as the ids and the lake's own log say it. And the week
+    of 24 December 2026 in all of them, asked for at 16:00 on the 22nd, by the clock of each
+    computer, when no hour of an entry is over yet: `week` has when the tenants are busy, `mine`
+    what personal has, `free` when personal has time."""
 
     def steady(value: Any, key: str = "", by: str = "") -> Any:  # what differs by day and computer
         if key in ("start", "end", "now") and "T" in value:  # each computer has a zone of its own
@@ -401,8 +404,6 @@ def every_level(folder: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
 
     with monkeypatch.context() as patched:
         patched.setenv("TOFT_HOME", str(folder / "toft"))
-        now = datetime(2026, 12, 22, 16).astimezone(UTC)  # by the clock of each computer
-        patched.setattr("toft_schedule.clock.now", lambda: now)
         make_tenants("acme", "borealis", "corvid")
         with Session("acme", opened_by="script") as s:
 
@@ -437,12 +438,16 @@ def every_level(folder: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
         with over_own_sessions() as browser:
             TenantContext.at(toft_home(), "borealis").catalog_path("docs").write_bytes(b"no" * 999)
             mine, days = "/api/levels/personal/week", "when=2026-12-21..2026-12-27"
+            asked = {"every": "/api/global", "acme": "/api/global/levels/acme"}
+            said = {name: steady(browser.get(path).json()) for name, path in asked.items()}
             asked = {
-                "every": "/api/global", "acme": "/api/global/levels/acme",
                 "week": "/api/global/week?day=2026-12-24", "mine": f"{mine}?{days}",
                 "free": f"{mine}/free?{days}",
             }  # fmt: skip
-            return {name: steady(browser.get(path).json()) for name, path in asked.items()}
+            with clock_at(datetime(2026, 12, 22, 16).astimezone(UTC)):
+                return said | {
+                    name: steady(browser.get(path).json()) for name, path in asked.items()
+                }
 
 
 def used_here(browser: Browser) -> dict[str, Any]:
@@ -1998,9 +2003,21 @@ def vault_of(folder: Path) -> dict[str, Any]:
     return json.loads(text.replace(folder.as_posix(), "/data"))
 
 
-def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+def ran_at(level: str, runs: Mapping[str, datetime]) -> None:
+    """Make the history of `level` say that each of these runs was at its moment."""
+    history = TenantContext.at(toft_home(), level).catalog_path("runs")
+    with closing(sqlite3.connect(history)) as con, con:
+        for run_id, moment in runs.items():
+            con.execute(
+                "UPDATE runs SET started_at = ?, finished_at = ? WHERE id = ?",
+                (stamp(moment), stamp(moment), run_id),
+            )
+
+
+def daily_of(browser: Browser) -> dict[str, Any]:
     """What is said of the daily logs: on Friday 11 December 2026 the first one is made, on Monday
-    the next, and lines of the first are carried over into it."""
+    the next, and lines of the first are carried over into it. Their runs then are of the last hour,
+    which the page's list of changes is asked for."""
     at = "/api/levels/acme"
 
     def get(path: str) -> Any:
@@ -2009,18 +2026,12 @@ def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
     def post(path: str, **body: Any) -> Any:
         return browser.post(f"{at}/{path}", body).json()
 
-    with monkeypatch.context() as patch:
-
-        def on(day: int) -> None:
-            moment = datetime(2026, 12, day, 12).astimezone(UTC)
-            patch.setattr("toft_docs.clock.now", lambda: moment)
-
-        on(11)
+    with clock_at(datetime(2026, 12, 11, 12).astimezone(UTC)) as clock:
         none = get("daily/today")
         friday = post("daily/start")
         plan = "- [ ] Draft the <b>grants</b>\n  - [ ] for ORDERS\n- [x] Measure\n- [ ] Ask Ana\n"
         post(f"documents/{friday['id']}/save", text=f"## Plan\n\n{plan}")
-        on(14)
+        clock.move(days=3)
         before = get("daily/today")
         started = post("daily/start")
         offered = get("daily/today")
@@ -2030,7 +2041,7 @@ def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
         answered = get("daily/today")
         writing = {"base": started["edit"], "writer": "w", "number": 1}
         merged = post(f"documents/{started['id']}/draft", text="## Plan\n\nMine\n", **writing)
-        return {
+        said = {
             "none": none,
             "before": before,
             "started": started,
@@ -2046,6 +2057,12 @@ def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
             "refused": post("daily/carry", lines=lines, of="x"),
             "log": get(f"documents/{started['id']}"),
         }
+    history = TenantContext.at(toft_home(), "acme").catalog_path("runs")
+    with closing(sqlite3.connect(history)) as con:
+        then = con.execute("SELECT id FROM runs WHERE started_at <= ?", (stamp(clock.at),))
+        ran = [run_id for (run_id,) in then]
+    ran_at("acme", dict.fromkeys(ran, datetime.now(UTC)))
+    return said
 
 
 ICS = b"""BEGIN:VCALENDAR\r
@@ -2106,12 +2123,9 @@ def schedule_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, 
         body = json.dumps({"name": "invitation.ics"} | said).encode() + b"\n" + data
         return browser.ask("POST", f"{at}/schedule/sent", body, content_type=SENT).json()
 
-    with monkeypatch.context() as patch:
-        moment = datetime(2026, 12, 24, 8, 12, tzinfo=UTC)
-        for module in ("schedule", "work", "docs"):
-            patch.setattr(f"toft_{module}.clock.now", lambda: moment)
+    moment = datetime(2026, 12, 24, 8, 12, tzinfo=UTC)
+    with monkeypatch.context() as patch, clock_at(moment):
         patch.setattr("toft_schedule.clock.zone", lambda: ZoneInfo("Europe/Oslo"))
-        patch.setattr("toft_work.clock.today", lambda: moment.date())
         invoices = post("tasks/create", title="Copy the <b>invoices</b>", due="2026-12-25")["id"]
         totals = post("tasks/create", title="Hold the totals against last month", due="2026-12-22")
         call = "Who pays for the lake. https://meet.example/j/845?pwd=a1"
@@ -2181,7 +2195,7 @@ def schedule_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, 
         }
 
 
-def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+def today_of(browser: Browser, start_job) -> dict[str, Any]:
     """What is said of a day, 22 December 2026 at noon, in a tenant of its own: before there is
     anything, and with entries of the schedule, tasks of each kind, a log whose plan links to
     some, a job, failures from before a week away, captures, and what a tick and "Seen" answer.
@@ -2207,10 +2221,7 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
 
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="depot").raise_for_error()
-    with monkeypatch.context() as patch, Session("depot", "prod", opened_by="script") as s:
-        for module in ("day", "docs", "inbox", "schedule"):
-            patch.setattr(f"toft_{module}.clock.now", lambda: noon)
-        patch.setattr("toft_work.clock.now", lambda: noon.astimezone())
+    with clock_at(noon), Session("depot", "prod", opened_by="script") as s:
         empty = day()
 
         def do(operation: str, /, **params: Any) -> Any:
@@ -2258,14 +2269,7 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
         do("storage.create", scope="raw", kind="folder")
         do("storage.show", scope="raw")
         week, hour = noon - timedelta(days=6), noon - timedelta(hours=1)
-        runs = TenantContext.at(toft_home(), "depot").catalog_path("runs")
-        with closing(sqlite3.connect(runs)) as con, con:
-            for run_id, at_ in ((missed, week), (again, hour), (new, hour)):
-                when = at_.isoformat(timespec="milliseconds")
-                con.execute(
-                    "UPDATE runs SET started_at = ?, finished_at = ? WHERE id = ?",
-                    (when, when, run_id),
-                )
+        ran_at("depot", {missed: week, again: hour, new: hour})
         post("today/visit", at=(noon - timedelta(days=8)).isoformat(timespec="milliseconds"))
         do("inbox.capture", text="Call <b>Anna</b>", kind="task")
         do("inbox.capture", text="What if the load ran by SCN", kind="idea")
@@ -2308,9 +2312,8 @@ def start_of(browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     def start() -> Any:
         return browser.get(f"{at}/today/start").json()
 
-    with monkeypatch.context() as patch:
-        noon = datetime(2026, 12, 22, 12).astimezone(UTC)
-        patch.setattr("toft_day.clock.now", lambda: noon)
+    noon = datetime(2026, 12, 22, 12).astimezone(UTC)
+    with monkeypatch.context() as patch, clock_at(noon):
         patch.delenv("TOFT_BACKUP_DIR")  # a folder that nobody chose is made with the first backup
         patch.setattr("toft_backup.configs.DEFAULT_DIR", str(tmp_path))
         patch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick key
@@ -2354,12 +2357,12 @@ def start_of(browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     return said
 
 
-def week_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+def week_of(browser: Browser) -> dict[str, Any]:
     """What is said of a week, that of Tuesday 22 December 2026, in a tenant of its own: before
     there is anything, and with something of each kind; of the week before it; what planning and
     dropping a task or a capture answer; and what its finish does, wherever its document is then."""
     at, noon = "/api/levels/harbour", datetime(2026, 12, 22, 12).astimezone(UTC)
-    now = noon - timedelta(days=9)
+    began = noon - timedelta(days=9)
 
     def week(name: str = "this") -> dict[str, Any]:
         parts = ("done", "open", "written", "failed")
@@ -2370,10 +2373,7 @@ def week_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
 
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="harbour").raise_for_error()
-    with monkeypatch.context() as patch, Session("harbour", "prod", opened_by="script") as s:
-        for module in ("day", "docs", "inbox", "schedule"):
-            patch.setattr(f"toft_{module}.clock.now", lambda: now)
-        patch.setattr("toft_work.clock.now", lambda: now.astimezone())
+    with clock_at(began) as clock, Session("harbour", "prod", opened_by="script") as s:
 
         def do(operation: str, /, **params: Any) -> Any:
             return s.dispatch(operation, **params).raise_for_error().report
@@ -2387,10 +2387,10 @@ def week_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
         old = do("docs.new", title="Runbook <b>slots</b>", kind="runbook", text="One\n")["id"]
         artifacts = TenantContext.at(toft_home(), "harbour").catalog_path("artifacts")
         with closing(sqlite3.connect(artifacts)) as con, con:  # so there is a week before this one
-            con.execute("UPDATE artifacts SET created_at = ?", (now.isoformat(),))
-        now = noon - timedelta(days=5)
+            con.execute("UPDATE artifacts SET created_at = ?", (began.isoformat(),))
+        clock.at = noon - timedelta(days=5)
         task("Agree the columns", "done")
-        now = noon
+        clock.at = noon
         empty = week()
         whole = task("Load the <b>ledger</b>", priority="high")
         task("Move the rows", "done", parent=whole)
@@ -2413,14 +2413,7 @@ def week_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
         missed, again = (s.dispatch("storage.show", scope=scope).run_id for scope in ("old", "raw"))
         do("storage.create", scope="raw", kind="folder")
         do("storage.show", scope="raw")
-        runs = TenantContext.at(toft_home(), "harbour").catalog_path("runs")
-        with closing(sqlite3.connect(runs)) as con, con:
-            for run_id, before in ((missed, 1), (again, 20)):
-                when = (noon - timedelta(hours=before)).isoformat(timespec="milliseconds")
-                con.execute(
-                    "UPDATE runs SET started_at = ?, finished_at = ? WHERE id = ?",
-                    (when, when, run_id),
-                )
+        ran_at("harbour", {missed: noon - timedelta(hours=1), again: noon - timedelta(hours=20)})
         full = week()
         late, grown = full["open"]["open"]["tasks"][0], full["open"]["open"]["tasks"][1]
         assert (late["title"], len(grown["steps"])) == ("Ask for the grant", 1)
@@ -2451,9 +2444,9 @@ def week_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
         said["finished"] = week()
         do("docs.delete", doc=said["finish"]["id"])
         said["trashed"] = finished()
-        now = noon + timedelta(days=31)  # and its week was that of 22 December
+        clock.move(days=31)  # and its week was that of 22 December
         do("docs.gc")
-        now = noon
+        clock.at = noon
         return said | {"gone": finished()}
 
 
@@ -2606,7 +2599,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "tasks": tasks_of(browser),
                 "drafts": drafts_of(browser),
                 "initiatives": initiatives_of(browser),
-                "daily": daily_of(browser, monkeypatch),
+                "daily": daily_of(browser),
                 "due": get("levels/acme/daily/due"),
                 **tenants_of(browser),
                 "global": every_level(tmp_path / "every", monkeypatch),
@@ -2636,8 +2629,8 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "schedule": schedule_of(browser, monkeypatch),
                 "templates": templates_of(browser),
                 "review": review_of(),
-                "today": today_of(browser, start_job, monkeypatch),
-                "weekly": week_of(browser, monkeypatch),
+                "today": today_of(browser, start_job),
+                "weekly": week_of(browser),
                 "in_text": in_a_text(browser),
                 "start_here": start_of(browser, tmp_path / "mill", monkeypatch),
                 "names": kept_names(tmp_path / "names"),

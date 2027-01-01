@@ -9,11 +9,11 @@ import subprocess
 from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any, ClassVar
 
 from toft.contracts import Issue, Status
+from toft.core import ages
 from toft.core.checkout import split_feature
 from toft.core.errors import HandlerError
 from toft.core.packages import plain_packages
@@ -353,7 +353,7 @@ class EnvGcStore(EnvHandler[EnvGcStoreParams]):
             dry_run=p.dry_run,
             gone=p.gone,
             keep_days=p.keep_days,
-            now=datetime.now(UTC),
+            now=ages.now(),
         )
         ops.warnings += warnings
         return report, None

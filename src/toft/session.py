@@ -65,7 +65,7 @@ import sys
 import threading
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol
@@ -81,6 +81,7 @@ from toft.api import (
     show_tables,
 )
 from toft.contracts import ExecutionResult, Issue
+from toft.core import ages
 from toft.core.catalog import brief_waits
 from toft.core.config import ModuleConfig
 from toft.core.days import date_word, wrong_word
@@ -1538,7 +1539,7 @@ class _HistoryOfNamed:
             run,
             tenant=name,
             level="personal" if name == PERSONAL else "tenant",
-            started_at=run.started_at or datetime.now(UTC),
+            started_at=run.started_at or ages.now(),
         )
         if creates or run.safety_tier == "S0":
             self._at_its_end[run.run_id] = (run, store)

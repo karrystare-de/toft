@@ -251,7 +251,7 @@ class Append:
         self._made_for = _what_rows_must_keep(table)
         self._partitions: list[str] = table.metadata().partition_columns
         self._texts: dict[str, set[str]] = {}  # a text partition's values
-        self._mark, self._began = new_id(), time.time()
+        self._mark, self._began = new_id(), time.time()  # noqa: TID251  # as files have it
 
     def marked(self, schema: pa.Schema, rows: Iterator[pa.RecordBatch]) -> pa.RecordBatchReader:
         """The rows for deltalake, with the mark on a column: it keeps that in each file it

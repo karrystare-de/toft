@@ -150,4 +150,28 @@ src = ["src", "tests", "plugins/*/src"]
 extend-exclude = ["docs/*"]  # not plugins/docs: a bare name is any folder of that name
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "SIM"]
+select = ["E", "F", "I", "B", "UP", "SIM", "TID251"]
+
+# toft has one clock, so that a test that sets it (`toft.testing.clock_at`) has set it for all of
+# toft. A line that means the computer's own clock (it makes an id, or reads a file's own time), or
+# that gives one of `time`'s functions its moment, says so: `noqa: TID251`, and why.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"datetime.datetime.now".msg = "ask `toft.core.ages.now()`, and `.astimezone()` of it for the local time: a test can set that clock"
+"datetime.datetime.utcnow".msg = "ask `toft.core.ages.now()`: a test can set that clock"
+"datetime.datetime.today".msg = "ask `toft.core.ages.now().astimezone()`: a test can set that clock"
+"datetime.date.today".msg = "ask `toft.core.ages.now().astimezone().date()`: a test can set that clock"
+"time.time".msg = "ask `toft.core.ages.now()` for a moment: a test can set that clock. `time.monotonic()` measures how long something takes"
+"time.time_ns".msg = "ask `toft.core.ages.now()` for a moment: a test can set that clock. `time.monotonic()` measures how long something takes"
+"time.localtime".msg = "given no moment it reads the computer's clock: ask `toft.core.ages.now()`, which a test can set"
+"time.gmtime".msg = "given no moment it reads the computer's clock: ask `toft.core.ages.now()`, which a test can set"
+"time.ctime".msg = "given no moment it reads the computer's clock: ask `toft.core.ages.now()`, which a test can set"
+"time.asctime".msg = "given no moment it reads the computer's clock: ask `toft.core.ages.now()`, which a test can set"
+"time.strftime".msg = "given no moment it reads the computer's clock: ask `toft.core.ages.now()`, which a test can set"
+"email.utils.localtime".msg = "given no moment it reads the computer's clock: ask `toft.core.ages.now()`, which a test can set"
+"toft.core.ages.use_clock".msg = "only a test sets toft's clock, and does it with `toft.testing.clock_at`"
+"toft.testing".msg = "it is for tests: what toft runs imports nothing of it"
+
+[tool.ruff.lint.per-file-ignores]
+"{tests,plugins/*/tests}/**/*.py" = ["TID251"]  # a test may look at the real day, and sets the clock
+"conftest.py" = ["TID251"]  # the tests' too
+"toolkit/**/*.py" = ["TID251"]  # a project of its own, whose tools never import toft

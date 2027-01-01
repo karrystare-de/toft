@@ -31,11 +31,10 @@ from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from typing import Any
 
 from toft.contracts import Issue
-from toft.core import locks
+from toft.core import ages, locks
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.mentions import readings
 from toft.core.names import kebab
@@ -621,7 +620,7 @@ def about_task(task: dict[str, Any]) -> str:
 
 def index(row: ScopeRow, package: Package) -> str:
     """The first file to read: what there is, and what was left out."""
-    at = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    at = ages.now().strftime("%Y-%m-%d %H:%M UTC")
     parts = [
         context_head(row.name),
         f"# The context package of {row.name}",

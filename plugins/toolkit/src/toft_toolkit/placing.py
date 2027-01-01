@@ -13,11 +13,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import PurePath
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue
+from toft.core import ages
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import WINDOWS_NAME_RULE
@@ -94,7 +94,7 @@ def when_of(request: Request) -> dict[str, Any]:
     """The run id and the one time a call's names are filled in with: a job's plan's."""
     if request.planned is not None:
         return {"run_id": request.planned.run_id, "now": request.planned.at}
-    return {"run_id": request.run_id, "now": datetime.now().astimezone()}
+    return {"run_id": request.run_id, "now": ages.now().astimezone()}
 
 
 @dataclass(frozen=True)
