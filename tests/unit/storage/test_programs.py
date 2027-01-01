@@ -27,7 +27,7 @@ from toft.testing import FakePrograms, FakeRun
 from .conftest import Store, err, ok
 
 SECRET = "Kork-Ulme-77"
-PRINTS = f"first line\nlogin {SECRET}\n"
+PRINTS = f"first \u2192 line\nlogin {SECRET}\n"  # the arrow: Windows' own encoding lacks it
 
 
 # -- what stands above the seam ------------------------------------------------------------------
@@ -52,7 +52,7 @@ def test_a_secret_that_uv_prints_shows_nowhere(stored, programs, monkeypatch, ca
     capsys.readouterr()
     result = d.dispatch("storage.sync", scope="p")
     e, shown, log = err(result, "SYNC_FAILED"), capsys.readouterr().err, store.logs[-1]
-    assert "first line\nlogin <redacted>\n" in shown and "login <redacted>\n" in log.text
+    assert "first \u2192 line\nlogin <redacted>\n" in shown and "login <redacted>\n" in log.text
     assert "login <redacted>" in e.message  # of the last lines that are kept
     everything = shown + log.text + json.dumps(result.to_dict()) + repr(store.results)
     assert SECRET not in everything + repr(store.started_runs)
@@ -60,7 +60,8 @@ def test_a_secret_that_uv_prints_shows_nowhere(stored, programs, monkeypatch, ca
 
 @pytest.mark.parametrize("real", [False, True], ids=["a test's", "a real one"])
 def test_what_it_prints_is_shown_and_what_it_writes_to_a_file_is_not(tmp_path, programs, real):
-    """toft reads uv's answer from the file: what uv says beside it goes to the terminal."""
+    """toft reads uv's answer from the file: what uv says beside it goes to the terminal. With no
+    file, all does."""
     code = f"import sys; print('data'); print({PRINTS!r}, end='', file=sys.stderr); sys.exit(3)"
 
     def fake(run: FakeRun) -> int:
@@ -75,7 +76,10 @@ def test_what_it_prints_is_shown_and_what_it_writes_to_a_file_is_not(tmp_path, p
         assert projects.spawn(["uv", "version"], stdout=out, **given) == 3
         out.seek(0)
         assert out.read().split() == [b"data"]
-    assert said == ["first line\n", "login <redacted>\n"]
+    assert said == (shown := ["first \u2192 line\n", "login <redacted>\n"])
+    said.clear()
+    assert projects.spawn(["uv", "version"], **given) == 3
+    assert sorted(said) == ["data\n", *shown]
 
 
 def test_one_that_is_gone_since_it_was_found_is_not_installed(d, files, programs, uv):
@@ -107,7 +111,7 @@ def test_an_end_that_comes_before_the_program_started_ends_it(tmp_path):
         end()
         yield
 
-    waits = [sys.executable, "-I", "-c", "import time; time.sleep(600)"]
+    waits = [sys.executable, "-I", "-c", "import time; time.sleep(30)"]
     given = {"cwd": tmp_path, "env": dict(os.environ), "read": lambda stream: stream.read()}
     assert seam.current().run(waits, **given, waits_for=cancelled) != 0
 
@@ -120,13 +124,17 @@ def test_a_question_is_answered_as_it_was_printed_or_takes_too_long():
         done = seam.current().ask(argv, env=env, given=given, timeout=60)
         assert (done.returncode, done.stdout) == (4, given + b".")
     with pytest.raises(subprocess.TimeoutExpired):
-        waits = [sys.executable, "-I", "-c", "import time; time.sleep(600)"]
+        waits = [sys.executable, "-I", "-c", "import time; time.sleep(30)"]
         seam.current().ask(waits, env=env, timeout=0.2)
 
 
 @pytest.mark.parametrize("said", [b"a\r\nb\rc\xff\n", None])
 def test_git_s_answer_is_text_with_line_feeds_alone_or_none(tmp_path, programs, said):
-    programs.asks = lambda argv, **_: subprocess.CompletedProcess(argv, said is None, said or b"")
+    def asks(argv, *, env, **_) -> subprocess.CompletedProcess[bytes]:
+        assert env == {"GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"}  # it changes nothing
+        return subprocess.CompletedProcess(argv, said is None, said or b"")
+
+    programs.asks = asks
     answer = None if said is None else "a\nb\nc\ufffd\n"
     assert projects.git_output("git", tmp_path, {}, "log") == answer
 

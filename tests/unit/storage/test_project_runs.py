@@ -10,8 +10,10 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import venv
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -25,11 +27,13 @@ from toft.core.params import describe
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
+from toft.session import Session
 from toft.storage import MODULE as STORAGE
 from toft.storage import projects
 from toft.storage.catalog import ScopeRow, StorageCatalog, now
-from toft.testing import FakeRun
+from toft.testing import FakeRun, ctrl_c
 
+from ..conftest import started_by
 from .conftest import Store, err, ok, on_windows
 
 OWN_BIN = Path(sys.prefix) / ("Scripts" if os.name == "nt" else "bin")
@@ -554,6 +558,59 @@ def tasks_on(python: str | Path) -> Callable[[FakeRun], int | list[str]]:
         return [str(python), *words[1:]]
 
     return uv
+
+
+# a task that waits for another program, which it started. That one prints on, as a press that no
+# console tells it of is answered on Windows once toft has read something; and it goes on when
+# nobody reads it any more, so that it ends only when it is ended
+SERVE = """\
+import subprocess, sys, time
+if len(sys.argv) == 1:
+    sys.exit(subprocess.run([sys.executable, __file__, "on"]).returncode)
+open("up", "w").close()
+while True:
+    try:
+        print("on", flush=True)
+    except OSError:
+        pass
+    time.sleep(0.05)
+"""
+
+
+@pytest.mark.parametrize("how", ["Ctrl-C", "runs.cancel"])
+def test_a_task_that_is_ended_leaves_nothing_that_it_started(project, programs, process_watch, how):
+    """With real programs: the task's own, and the one that it started."""
+    (project / "serve.py").write_text(SERVE, encoding="utf-8")
+    edit_pyproject(project, "[tool.toft.tasks]", '[tool.toft.tasks]\nserve = "python serve.py"')
+    programs.runs = tasks_on(sys.executable)
+    before, watches, over = set(started_by(os.getpid())), [], threading.Event()
+
+    def serves() -> bool:
+        if (project / "up").exists() and not watches:
+            watches.extend(process_watch(pid) for pid in {*started_by(os.getpid())} - before)
+        return bool(watches)
+
+    def cancel() -> None:
+        while not serves():
+            assert not over.wait(0.01), "the task ended by itself"
+        with Session("acme", opened_by="console") as other:
+            run = ok(other.read("runs.list", operation="storage.run"))["runs"][0]
+            ok(other.dispatch("runs.cancel", run_id=run["run_id"]))
+
+    with Session("acme", opened_by="console") as s:
+        if how == "Ctrl-C":
+            with ctrl_c(serves):
+                s.dispatch("storage.run", scope="p", task="serve")
+        else:
+            with ThreadPoolExecutor(1) as other:
+                cancelled = other.submit(cancel)
+                try:
+                    with pytest.raises(KeyboardInterrupt):
+                        s.dispatch("storage.run", scope="p", task="serve")
+                finally:
+                    over.set()
+                cancelled.result()
+    assert len(watches) >= 2 and all(w.gone_within(60) for w in watches)
 
 
 def task_output(capsys) -> dict:

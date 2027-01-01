@@ -1,7 +1,6 @@
-"""Storage's environment operations for runtimes (`env_*`). A `FakeUv` stands in for uv:
-it records every call and answers as uv would, from a tiny index of fake
-wheels. Nothing here needs the network; `tests/integration/test_env_ops.py` runs the real uv
-offline."""
+"""Storage's environment operations for runtimes (`env_*`). A `FakeUv` stands in for uv: it
+records every call and answers as uv would, from a tiny index of fake wheels. Nothing here needs
+the network; `tests/integration/test_env_ops.py` runs the real uv offline."""
 
 from __future__ import annotations
 
