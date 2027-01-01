@@ -17,19 +17,15 @@ import dataclasses
 from collections.abc import Mapping
 from typing import Any
 
-from toft import modules
+from toft.console.changing import handler_of
 from toft.console.screens.base import Asked, Report
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch import Handler, OperationInfo
+from toft.dispatch import OperationInfo
 
 DAYS = "days"  # of a start: what the page showed
 TODAY = "today"  # the param that is a call's day
 NONE: Mapping[str, Any] = {"today": None, "now": None, "dates": []}
 _TYPED_WRONG = (ErrorCategory.INVALID_INPUT, ErrorCategory.NOT_FOUND)
-
-
-def handler_of(operation: str) -> type[Handler]:
-    return next(h for m in modules.MODULES for h in m.handlers if h.name == operation)
 
 
 def has_days(info: OperationInfo) -> bool:
@@ -44,7 +40,9 @@ def days_of(
     says = info.handler.days_by
     if says is None:
         return dict(NONE)
-    takes = {f.name for f in dataclasses.fields(handler_of(says).params_cls)}
+    handler = handler_of(says, asked.modules)
+    assert handler is not None, f"no module has {says}, which says the days of {info.name}"
+    takes = {f.name for f in dataclasses.fields(handler.params_cls)}
     given = {name: value for name, value in params.items() if name in takes}
     return asked.read(says, from_cli=typed, **given)
 

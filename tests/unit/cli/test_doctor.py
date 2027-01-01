@@ -9,9 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from toft import modules
 from toft.artifacts import MODULE as ARTIFACTS
-from toft.cli import main
 from toft.contracts import Issue
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
@@ -68,18 +66,21 @@ SETUP = ModuleSpec("setup", ModuleConfig, (Setup,))
 CHECKUP = ModuleSpec("checkup", ModuleConfig, (Checkup,))
 
 
-@pytest.fixture(autouse=True)
-def doctors(monkeypatch) -> None:
+@pytest.fixture
+def specs() -> tuple[ModuleSpec, ...]:
     # artifacts too: storage registers each scope it makes there
-    doctors = (*MANAGING, ARTIFACTS, DEMO, SETUP, CHECKUP)
-    monkeypatch.setattr(modules, "MODULES", doctors, raising=False)
+    return (*MANAGING, ARTIFACTS, DEMO, SETUP, CHECKUP)
+
+
+@pytest.fixture(autouse=True)
+def nothing_found() -> None:
     FOUND.update(setup=False, fail=False)
 
 
-def test_the_help_names_the_exit_code(capsys):
+def test_the_help_names_the_exit_code(run, capsys):
     for argv in (["--help"], ["doctor", "--help"]):
         with pytest.raises(SystemExit):
-            main(argv)
+            run(*argv)
         out = " ".join(capsys.readouterr().out.split())  # argparse wraps long help
         assert "exits 5 when any doctor finds something" in out
 

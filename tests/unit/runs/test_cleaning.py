@@ -7,7 +7,7 @@ import json
 import os
 import sqlite3
 import threading
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -16,7 +16,6 @@ from typing import Any
 
 import pytest
 
-from toft import modules
 from toft.artifacts.catalog import ArtifactCatalog, LinkRow
 from toft.contracts import ErrorCategory, Status
 from toft.core.ages import parse_moment, stamp
@@ -197,8 +196,8 @@ def test_logs_older_than_the_config_keeps_go_though_their_run_stays(s, home):
 
 
 @pytest.fixture
-def keeps(monkeypatch, probe) -> Iterator[type[NeedsRuns]]:
-    """A module that needs the runs in `wanted`; `asked` is called each time it is asked."""
+def keeps() -> type[NeedsRuns]:
+    """What needs the runs in `wanted`; `asked` is called each time it is asked."""
 
     class Keeps(NeedsRuns):
         name = "keeps.needs_runs"
@@ -212,9 +211,14 @@ def keeps(monkeypatch, probe) -> Iterator[type[NeedsRuns]]:
             Keeps.asked(Keeps.times)
             return Keeps.wanted
 
-    spec = ModuleSpec("keeps", ModuleConfig, (Keeps,))
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, probe, spec), raising=False)
-    yield Keeps
+    return Keeps
+
+
+@pytest.fixture
+def specs(specs, keeps) -> tuple[ModuleSpec, ...]:
+    """With a module that needs runs, and one that changes artifacts and undoes that."""
+    needs = ModuleSpec("keeps", ModuleConfig, (keeps,))
+    return (*specs, needs, MAKER)
 
 
 def test_what_a_module_needs_stays_with_its_tree(keeps, s, home):
@@ -356,13 +360,11 @@ class Change(Handler):
         return Outcome(report={p.counts: p.times}, artifacts=tuple(p.text.split()))
 
 
-@pytest.fixture
-def maker(monkeypatch, probe) -> None:
-    class Undo(Change):
-        name = "maker.undo"
+class Undo(Change):
+    name = "maker.undo"
 
-    spec = ModuleSpec("maker", ModuleConfig, (Change, Undo))
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, probe, spec), raising=False)
+
+MAKER = ModuleSpec("maker", ModuleConfig, (Change, Undo))
 
 
 def last_to_change(s, artifact: str) -> list[str]:
@@ -370,7 +372,7 @@ def last_to_change(s, artifact: str) -> list[str]:
     return [run["run_id"] for run in said["groups"][0]["runs"]]
 
 
-def test_the_last_run_that_changed_each_artifact_stays(maker, s, home):
+def test_the_last_run_that_changed_each_artifact_stays(s, home):
     ran(s, "maker.write", text="A B")
     second = ran(s, "maker.write", text="A")
     third = ran(s, "maker.write", text="B C")
@@ -386,7 +388,7 @@ def test_the_last_run_that_changed_each_artifact_stays(maker, s, home):
     assert there == set(kept)  # nothing is left of those that went
 
 
-def test_a_run_stands_for_none_that_counted_another_thing(maker, s, home):
+def test_a_run_stands_for_none_that_counted_another_thing(s, home):
     """No link and no change are not alike: who leaves the second out asks for the first."""
     no_link = ran(s, "maker.write", text="A", times=0, counts="links")
     no_change = ran(s, "maker.write", text="A", times=0)
@@ -397,7 +399,7 @@ def test_a_run_stands_for_none_that_counted_another_thing(maker, s, home):
     assert last_to_change(s, "A") == [no_link] and no_change in ids(home)
 
 
-def test_an_undo_that_failed_took_nothing_back(maker, s, home):
+def test_an_undo_that_failed_took_nothing_back(s, home):
     was, last = (ran(s, "maker.write", text="A") for _ in range(2))
     failed = [ran(s, "maker.undo", text="", run_id=one) for one in (last, new_id())]
     ran(s, "maker.write", text="Z")
@@ -409,7 +411,7 @@ def test_an_undo_that_failed_took_nothing_back(maker, s, home):
     assert last_to_change(s, "A") == [last] and not {was, failed[0]} & set(ids(home))
 
 
-def test_a_run_that_was_undone_stands_for_none_before_it(maker, s, home):
+def test_a_run_that_was_undone_stands_for_none_before_it(s, home):
     was = ran(s, "maker.write", text="A")
     undone = ran(s, "maker.write", text="A")
     ran(s, "maker.undo", text="X", run_id=undone.lower())
@@ -420,7 +422,7 @@ def test_a_run_that_was_undone_stands_for_none_before_it(maker, s, home):
     assert was in ids(home) and last_to_change(s, "A") == [was]
 
 
-def test_an_undo_stays_with_the_run_it_undid(maker, s, home):
+def test_an_undo_stays_with_the_run_it_undid(s, home):
     was, undone = ran(s, "maker.write", text="A"), ran(s, "maker.write", text="A")
     undo = ran(s, "maker.undo", text="", run_id=undone)
     ran(s, "maker.undo", text="", run_id=new_id())

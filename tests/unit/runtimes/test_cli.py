@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from toft import modules
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.cli import main
 from toft.runs import MODULE as RUNS
@@ -28,13 +27,13 @@ def run(capsys, monkeypatch, storage, checkout, tenant):
     """`run(*argv)`: `toft --tenant acme ARGV`'s exit code, stdout and stderr, with toft's
     tenants, sessions, runs and artifacts modules, the runtimes module and the fake storage."""
     specs = (TENANTS, SESSIONS, RUNS, fake_storage(storage), ARTIFACTS, RUNTIMES)
-    monkeypatch.setattr(modules, "MODULES", specs, raising=False)
 
     def call(*argv: str, tty: bool | None = None) -> tuple[int, str, str]:
         if tty is not None:
             monkeypatch.setattr(sys.stdin, "isatty", lambda: tty)
             monkeypatch.setattr(sys.stdout, "isatty", lambda: tty)
-        code = main(list(argv) if argv[:1] == ("_complete",) else ["--tenant", "acme", *argv])
+        typed = argv if argv[:1] == ("_complete",) else ("--tenant", "acme", *argv)
+        code = main(typed, specs)
         out, err = capsys.readouterr()
         return code, out, err
 

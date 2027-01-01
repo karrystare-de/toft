@@ -55,9 +55,9 @@ def ahead(home):
 
 
 @pytest.fixture
-def reader(home):
+def reader(home, specs):
     """A session that records no run of its own."""
-    with Session("acme", opened_by="console") as session:
+    with Session("acme", opened_by="console", specs=specs) as session:
         yield session
 
 

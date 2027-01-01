@@ -32,11 +32,11 @@ def _executor(context: HandlerContext) -> InlineExecutor:
     return InlineExecutor(context)
 
 
-@pytest.fixture(autouse=True)
-def inline_runtime(monkeypatch) -> None:
-    """Every module main has, with a `runtimes` stand-in that runs each runtime call inline."""
-    runtimes = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (), executor=_executor)
-    monkeypatch.setattr(modules, "MODULES", (*without_runtimes(modules.MODULES), runtimes))
+# every module main has, with a `runtimes` stand-in that runs each runtime call inline
+INLINE = (
+    *without_runtimes(modules.MODULES),
+    ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (), executor=_executor),
+)
 
 
 @pytest.fixture
@@ -45,7 +45,7 @@ def tenant() -> Iterator[Session]:
     with Dispatcher(None, {}, NullRunStore()) as tenants:
         tenants.register(TENANTS)
         assert tenants.dispatch("tenant.create", name="t").status is Status.SUCCESS
-    with Session("t") as s:
+    with Session("t", specs=INLINE) as s:
         ok(s.dispatch("storage.create", scope="work/sales", kind="lake"))
         yield s
 
@@ -55,7 +55,7 @@ def run(capsys) -> Run:
     """`run(*argv)` in tenant t: the exit code, stdout and stderr."""
 
     def call(*argv: str) -> tuple[int, str, str]:
-        code = main(["--tenant", "t", *argv])
+        code = main(["--tenant", "t", *argv], INLINE)
         out, err = capsys.readouterr()
         return code, out, err
 
@@ -64,7 +64,7 @@ def run(capsys) -> Run:
 
 def offered(capsys, *words: str) -> list[str]:
     """What Tab offers after `toft --tenant t WORDS...`."""
-    code = main(["_complete", "--tenant", "t", *words])
+    code = main(["_complete", "--tenant", "t", *words], INLINE)
     out, err = capsys.readouterr()
     assert code == 0 and err == "", err
     return out.split()
@@ -183,14 +183,14 @@ def test_a_terminal_asks_for_the_table_when_no_query_is_given(tenant, capsys, mo
     table when neither is given, and asks nothing when the query is."""
     ok(write(tenant, "sales.orders", orders(3)))
     asked = answer_prompts(monkeypatch, "sales.orders")
-    code, out, _ = run_cli(["--tenant", "t", "dataset", "fetch-all"], capsys, monkeypatch, tty=True)
+    given = {"tty": True, "specs": INLINE}
+    words = ["--tenant", "t", "dataset", "fetch-all"]
+    code, out, _ = run_cli(words, capsys, monkeypatch, **given)
     assert code == 0, out
     assert [p.split(" ")[0] for p in asked] == ["table"]
     asked.clear()
     query = ["--sql", "select 1 as x"]
-    code, out, _ = run_cli(
-        ["--tenant", "t", "dataset", "fetch-all", *query], capsys, monkeypatch, tty=True
-    )
+    code, out, _ = run_cli([*words, *query], capsys, monkeypatch, **given)
     assert code == 0 and asked == [], (out, asked)
 
 

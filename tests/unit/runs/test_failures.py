@@ -121,9 +121,9 @@ def test_what_an_operation_refused_can_be_left_out_and_never_what_nobody_saw_end
 
 
 @pytest.fixture
-def typed(home, s):
+def typed(home, s, specs):
     """A session whose calls a person asked for, and read what became of them there."""
-    with Session("acme", opened_by="console") as console:
+    with Session("acme", opened_by="console", specs=specs) as console:
         yield console
 
 
@@ -454,10 +454,10 @@ def test_a_moment_that_is_none_and_a_limit_below_one_are_refused(s):
     assert err(s.dispatch("runs.failures", since=LONG_AGO, limit=0)).code == "INVALID_PARAMS"
 
 
-def test_a_history_that_is_not_there_has_none(home):
+def test_a_history_that_is_not_there_has_none(home, specs):
     from toft.session import Session
 
-    with Session("personal", opened_by="script") as s:
+    with Session("personal", opened_by="script", specs=specs) as s:
         assert failures(s) == {
             "failures": [],
             "total": 0,

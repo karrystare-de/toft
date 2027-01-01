@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +21,7 @@ from toft import modules
 from toft.contracts import ExecutionResult, Issue, Status, Ticket
 from toft.core import sql
 from toft.core.config import ModuleConfig
-from toft.dispatch import Dispatcher, NullRunStore
+from toft.dispatch import Dispatcher, ModuleSpec, NullRunStore
 from toft.dispatch._inline import InlineExecutor
 from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session
@@ -33,6 +33,8 @@ from toft_pipeline.ops import register
 from .fakes import FAKES, kept_ops
 from .operations import document
 from .running import DISTANT, PROBE, RUNNABLE, forget_probes, orders
+
+WITH_PROBE = (*modules.MODULES, PROBE)
 
 
 @pytest.fixture(autouse=True)
@@ -107,11 +109,10 @@ def lakes_home(made_homes: Made) -> Path:
 
 
 @pytest.fixture
-def lakes(lakes_home: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
+def lakes(lakes_home: Path) -> Iterator[Session]:
     """A real session, as a notebook opens one, whose runtimes make and install nothing: a call
     that needs a runtime fails, so what passes ran in main (ADR 0004). It has the lakes of
     `lakes_home`, the ops of `running.py` and its module `probe`."""
-    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, PROBE))
     for op in RUNNABLE:
         register(op)
     forget_probes()
@@ -120,13 +121,12 @@ def lakes(lakes_home: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Session
 
 
 @pytest.fixture
-def jobs(lakes_home: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
+def jobs(lakes_home: Path) -> Iterator[Session]:
     """`lakes`, with the module `distant` too, in a session that runs a runtime's calls inline."""
-    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, PROBE, DISTANT))
     for op in RUNNABLE:
         register(op)
     forget_probes()
-    with inline_session() as session:
+    with inline_session(modules=(PROBE, DISTANT)) as session:
         yield session
 
 
@@ -191,13 +191,13 @@ def tickets(monkeypatch: pytest.MonkeyPatch) -> list[Ticket]:
     return seen
 
 
-def real_session(**more: ModuleConfig) -> Session:
+def real_session(specs: Sequence[ModuleSpec] = WITH_PROBE, **more: ModuleConfig) -> Session:
     configs = {
         "vault": VaultConfig(secret_store=MemorySecrets()),  # never the keychain
         "runtimes": RuntimesConfig(auto_create=False, auto_install=False),
         **more,
     }
-    return Session("t", configs=configs)
+    return Session("t", configs=configs, specs=specs)
 
 
 def ok(result: ExecutionResult) -> dict[str, Any]:

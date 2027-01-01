@@ -21,7 +21,8 @@ from toft.cli.runners import runner_for
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import HandlerError
 from toft.core.personal import MISSING
-from toft.dispatch import OperationInfo, failed_result, is_doctor, notes_of
+from toft.dispatch import ModuleSpec, OperationInfo, failed_result, is_doctor, notes_of
+from toft.session import operations
 
 DOCTOR = "doctor"  # the command
 
@@ -79,11 +80,14 @@ def examine[R](
             runner.close()
 
 
-def doctor(args: argparse.Namespace, ops: Sequence[OperationInfo]) -> int:
+def doctor(args: argparse.Namespace, specs: Sequence[ModuleSpec]) -> int:
     """Run every module's doctor; print one line per doctor, its findings with their fixes,
     and a summary (or every doctor's result with --json). Exit 5 when any found something."""
+    ops = operations(specs)
     try:
-        results = list(examine(doctors(ops), lambda needs_tenant: runner_for(needs_tenant, args)))
+        results = list(
+            examine(doctors(ops), lambda needs_tenant: runner_for(needs_tenant, args, specs))
+        )
     except HandlerError as exc:
         return render(failed_result(DOCTOR, exc), as_json=args.json)
     on_level = OnLevel(args.tenant, ops)

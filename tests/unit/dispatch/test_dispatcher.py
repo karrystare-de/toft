@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import itertools
 import json
 import os
 import re
@@ -671,7 +672,7 @@ def test_the_run_store_gets_each_run_with_sanitized_params(tenant, store, marker
 
 
 def test_a_failing_run_store_never_fails_the_run_and_says_so(tenant, store):
-    store.fail = True
+    store.fails["started"] = itertools.repeat(OSError("disk full"))
     res = make(tenant, store).dispatch("a.echo", name="x")
     assert res.ok
     (note,) = res.warnings
@@ -831,11 +832,10 @@ def test_who_waits_for_a_call_is_told_its_runs_as_history_has_them(tenant, store
             (True, None),
             (False, res.run_id),
         ]
-        store.fail = True
+        store.fails["started"] = iter([OSError("disk full")] * 2)
         assert d.dispatch("a.parent").ok  # it runs, and history lost it
         assert family(tenant).dispatch("a.parent").ok  # one that keeps no history
         assert len(told) == 2
-        store.fail = False
     assert d.dispatch("a.parent").ok  # nobody waits for this one
     assert len(told) == 2 and len(store.started_runs) == 4
 

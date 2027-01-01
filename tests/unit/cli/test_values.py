@@ -8,8 +8,6 @@ import json
 
 import pytest
 
-from toft.cli import main
-
 
 def report(run, *argv: str) -> dict:
     code, out, err = run(*argv, "--json")
@@ -54,15 +52,15 @@ def test_a_word_that_is_no_key_value_is_refused_naming_both_forms(acme, run):
     assert code == 2 and "--settings KEY=VALUE" in err and "--settings '{" in err
 
 
-def test_help_says_how_several_values_are_given(capsys):
+def test_help_says_how_several_values_are_given(run, capsys):
     with pytest.raises(SystemExit):
-        main(["demo", "install", "--help"])
+        run("demo", "install", "--help")
     out = " ".join(capsys.readouterr().out.split())
     assert "[FEATURES ...]" in out and "--kit KIT" in out
     assert "(several: one word each)" in out and "(several: repeat the flag)" in out
     assert "(default: ())" not in out
     with pytest.raises(SystemExit):
-        main(["demo", "set", "--help"])
+        run("demo", "set", "--help")
     out = " ".join(capsys.readouterr().out.split())
     assert (
         "--settings KEY=VALUE" in out and "(KEY=VALUE, repeat the flag; or one JSON object)" in out

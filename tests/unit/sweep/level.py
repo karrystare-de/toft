@@ -425,8 +425,10 @@ class Place:
         """`toft WORDS...`: its exit code, and what it prints."""
         main = importlib.import_module("toft.cli.main")
 
-        def runner(needs_tenant: bool, args: Any) -> Any:
-            return self.session(args.tenant or "acme") if needs_tenant else TenantCommands()
+        def runner(needs_tenant: bool, args: Any, specs: Any) -> Any:
+            if needs_tenant:
+                return self.session(args.tenant or "acme")
+            return TenantCommands(specs=specs)
 
         with self.patch.context() as patched:
             for module in (main, importlib.import_module("toft.cli.doctor")):

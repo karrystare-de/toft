@@ -9,7 +9,6 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from toft import modules
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
@@ -37,11 +36,10 @@ class Take(Handler):
         return Outcome()
 
 
-@pytest.fixture(autouse=True)
-def sink(monkeypatch, demo) -> None:
+@pytest.fixture
+def specs(specs) -> tuple[ModuleSpec, ...]:
     RAN.clear()
-    spec = ModuleSpec("sink", ModuleConfig, (Take,))
-    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, spec), raising=False)
+    return (*specs, ModuleSpec("sink", ModuleConfig, (Take,)))
 
 
 def test_the_cli_refuses_an_operation_that_needs_a_value_with_its_hint(acme, run):

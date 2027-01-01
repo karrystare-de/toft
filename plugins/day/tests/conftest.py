@@ -58,14 +58,13 @@ def personal(s) -> Iterator[Session]:
 
 
 @pytest.fixture
-def without(monkeypatch) -> Callable[[str], Session]:
+def without() -> Callable[[str], Session]:
     """`without("work")`: a session of tenant t in a toft that has no such module."""
     opened: list[Any] = []
 
     def without(module: str) -> Session:
         left = tuple(one for one in toft.modules.MODULES if one.name != module)
-        monkeypatch.setattr(toft.modules, "MODULES", left)
-        held = inline_session(modules=MODULES)
+        held = inline_session(modules=MODULES, specs=left)
         opened.append(held)
         return held.__enter__()
 

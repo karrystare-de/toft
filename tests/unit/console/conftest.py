@@ -13,7 +13,7 @@ import http.client
 import json
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -380,6 +380,7 @@ def start() -> Iterator[Callable[..., Setup]]:
                 "open_commands": fields.pop("open_commands", lambda: commands),
             }
             console = Console(
+                specs=modules.MODULES,
                 **openers,
                 open_passing=fields.pop("open_passing", open_session or open_fake),
                 open_in=fields.pop("open_in", lambda level, _: open_fake(level)),
@@ -404,24 +405,30 @@ def start() -> Iterator[Callable[..., Setup]]:
 
 @contextlib.contextmanager
 def over_own_sessions(
-    open_session: Callable[[str], Session] = lambda level: Session(level, opened_by="console"),
+    open_session: Callable[[str], Session] | None = None,
     tidies: bool | Tells = False,
+    specs: Sequence[ModuleSpec] | None = None,
     **fields: Any,
 ) -> Iterator[Browser]:
-    """A browser in a console over toft's own sessions."""
+    """A browser in a console over toft's own sessions, each with the modules `specs` (toft's own
+    by default), but for those that the test opens itself."""
+    specs = modules.given(specs)
+
+    def open_in(level: str, environment: str | None = None) -> Session:
+        return Session(level, environment, specs=specs, opened_by="console")
+
     openers = {
-        "open_session": open_session,
+        "open_session": open_session or open_in,
         "open_reader": fields.pop(
-            "open_reader", lambda level, environment=None: reader(level, environment)
+            "open_reader", lambda level, environment=None: reader(level, environment, specs)
         ),
-        "open_commands": lambda: TenantCommands(opened_by="console"),
+        "open_commands": lambda: TenantCommands(specs=specs, opened_by="console"),
     }
     console = Console(
+        specs=specs,
         **openers,
-        open_passing=lambda level: passing(level, None),
-        open_in=fields.pop(
-            "open_in", lambda level, other: Session(level, other, opened_by="console")
-        ),
+        open_passing=lambda level: passing(level, None, specs),
+        open_in=fields.pop("open_in", open_in),
         tidy=_tidy(tidies, **openers),
         pages=PAGES,
         **fields,

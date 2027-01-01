@@ -290,9 +290,9 @@ def test_a_lookup_that_is_not_there_is_refused_before_a_request(with_lookups, se
     )
 
 
-def test_a_lookup_without_the_lookups_plugin_says_what_it_needs(server, monkeypatch):
-    monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)  # no plugin but ours
-    with inline_session(modules=(toft_httpapi.MODULE,)) as s:
+def test_a_lookup_without_the_lookups_plugin_says_what_it_needs(server):
+    ours = (toft_httpapi.MODULE,)  # and no other plugin
+    with inline_session(modules=ours, specs=modules.MANAGING) as s:
         add_http(s, "crm")
         res = s.dispatch("httpapi.fetch_all", profile="crm", path="/{{lookup:x}}")
     assert "binds" in failed(res, "NEEDS_LOOKUPS").hint and server.sent == []

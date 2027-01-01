@@ -8,8 +8,11 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from toft import modules
 from toft.contracts import Issue, Status
+from toft.dispatch import ModuleSpec
 from toft.session import Session
+from toft_toolkit.module import module_of
 
 # what the kits' shared block gives a script with the interface (toolkit/template/kit_util.py)
 SHARED = '''\
@@ -34,6 +37,12 @@ class Config:
 
 
 '''
+
+
+def with_kits(checkout: Path) -> tuple[ModuleSpec, ...]:
+    """Main's modules, whose toolkit has the kits that are in `checkout` now."""
+    others = (m for m in modules.MODULES if m.name != "toolkit")
+    return (*others, module_of(checkout))
 
 
 def make_kit(

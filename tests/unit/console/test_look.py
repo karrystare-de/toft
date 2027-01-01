@@ -152,9 +152,9 @@ def test_the_first_page_waits_a_moment_for_it_and_later_ones_hardly(acme_and_bet
     go = threading.Event()
     waits = iter([2 * LATER_S])  # of the first read: each that follows waits for `go`
 
-    def slow(level: str) -> Any:
+    def slow(level: str, specs: Any) -> Any:
         go.wait(next(waits, 60))
-        return as_it_stands(level)
+        return as_it_stands(level, specs)
 
     monkeypatch.setattr("toft.console.look.as_it_stands", slow)
     monkeypatch.setattr("toft.console.look.LATER_S", LATER_S)
@@ -199,8 +199,8 @@ def test_a_catalog_that_another_program_holds_is_not_waited_for_once_the_page_we
     """Of the few turns that Personal has for its reads, each page that opens would take one."""
     reading = threading.Semaphore(0)
 
-    def told(level: str) -> Any:
-        there = as_it_stands(level)
+    def told(level: str, specs: Any) -> Any:
+        there = as_it_stands(level, specs)
         close = there.close
         monkeypatch.setattr(there, "close", lambda: (close(), reading.release()))
         return there

@@ -10,6 +10,7 @@ when its ticket names it. To import them all takes longer than a short call does
 from __future__ import annotations
 
 import importlib
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from toft.core.checkout import INSTALL
@@ -58,6 +59,14 @@ def managing(name: str) -> ModuleSpec | None:
     """The MODULE of toft's own module `name`, imported now, and no other; None when toft has no
     such module."""
     return importlib.import_module(f"toft.{OWN[name]}").MODULE if name in OWN else None
+
+
+def given(specs: Iterable[ModuleSpec] | None) -> tuple[ModuleSpec, ...]:
+    """The modules that a call has: `specs`, or `MODULES`, read no sooner than now, when whoever
+    makes the call gives none."""
+    if specs is not None:
+        return tuple(specs)
+    return globals().get("MODULES") or __getattr__("MODULES")
 
 
 def __getattr__(name: str) -> Any:
