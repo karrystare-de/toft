@@ -172,7 +172,7 @@ def test_a_module_can_tell_that_anyone_did_anything_to_its_artifact(s, by):
     marks = lambda: ok(s.dispatch("artifacts.marks", ids=[a, "gone"]))["artifacts"]  # noqa: E731
     was = marks()
     assert [(one["id"], one["links"], one["pinned"]) for one in was] == [(a, [link], False)]
-    ok(s.dispatch("artifacts.visit", id=a))
+    ok(s.dispatch("artifacts.visit", page=f"artifacts/{a}"))
     ok(s.dispatch("artifacts.get", id=a))
     ok(s.dispatch("artifacts.tag", id=b, tags=["star"]))
     assert marks() == was  # it was looked at, and another one changed

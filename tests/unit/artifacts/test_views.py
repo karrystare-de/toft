@@ -1,4 +1,5 @@
-"""Saved views, pins and recent artifacts, kept per level (ticket 13, criterion 6)."""
+"""Saved views, pins and recent artifacts, kept per level (ticket 13, criterion 6). What is pinned
+and seen of pages, and what goes and comes back, is in `test_pages.py`."""
 
 from __future__ import annotations
 
@@ -61,7 +62,7 @@ def test_a_dry_run_of_each_action_changes_nothing_and_says_what_then_happens(s):
         {"action": "unpin", "name": "old"},
         {"action": "pin", "id": a},
         {"action": "unpin", "id": b},
-        {"action": "visit", "id": a},
+        {"action": "visit", "id": b},
     ):
         before = views(s)
         said = views(s, **given, dry_run=True)
@@ -92,10 +93,11 @@ def test_pins_and_recent_artifacts_are_kept(s):
     views(s, action="pin", id=a)
     views(s, action="pin", id="b")  # by name, kept by id
     views(s, action="pin", id=a)  # pinned again: nothing changes
-    assert [p["id"] for p in views(s)["pins"]] == [b, a]  # the newest pin first
+    assert [p["id"] for p in views(s)["pins"]] == [a, b]  # in the order they were pinned
     views(s, action="unpin", id=a)
     assert [(p["id"], p["name"]) for p in views(s)["pins"]] == [(b, "b")]
     err(s.dispatch("artifacts.views", action="unpin", id=a), "VIEW_NOT_FOUND")
+    views(s, action="unpin", id=b)
     for aid in (a, b, a):
         views(s, action="visit", id=aid)
     assert [r["id"] for r in views(s)["recent"]] == [a, b]  # once each, the newest first
@@ -107,8 +109,8 @@ def test_pins_and_recent_artifacts_say_what_a_screen_opens_them_by(s):
     for aid in (old, plan):
         views(s, action="pin", id=aid)
     ok(s.dispatch("artifacts.set_status", id=old, status="archived"))
-    said = [(p["id"], p["status"], p["kind"]) for p in ok(s.read("artifacts.saved"))["pins"]]
-    assert said == [(plan, "active", "design"), (old, "archived", None)]
+    said = [(p["id"], p["status"], p["kind"]) for p in ok(s.read("artifacts.pages"))["pins"]]
+    assert said == [(old, "archived", None), (plan, "active", "design")]
 
 
 def test_a_pin_of_personals_says_so_when_what_it_names_is_gone(home):
@@ -116,36 +118,37 @@ def test_a_pin_of_personals_says_so_when_what_it_names_is_gone(home):
         theirs = reg(p, "theirs")
     with Session("acme") as s:
         views(s, action="pin", id=f"personal:{theirs}")
-        (pin,) = ok(s.read("artifacts.saved"))["pins"]
+        (pin,) = ok(s.read("artifacts.pages"))["pins"]
         assert (pin["id"], pin["name"]) == (f"personal:{theirs}", "personal:theirs")
         with ArtifactCatalog.for_tenant(TenantContext.at(toft_home(), "personal")) as catalog:
             catalog.delete(theirs)  # a tenant's pin is not in the catalog it goes from
-        (pin,) = ok(s.read("artifacts.saved"))["pins"]
-        assert pin["id"] == f"personal:{theirs}"
-        assert (pin["type"], pin["status"], pin["kind"]) == ("-", "missing", None)
+        (pin,) = ok(s.read("artifacts.pages"))["pins"]
+        assert (pin["id"], pin["gone"]) == (f"personal:{theirs}", True)
+        assert (pin["type"], pin["status"], pin["kind"]) == ("report", "missing", None)
         gone = {"action": "unpin", "id": f"personal:{theirs}", "name": "(gone)", "dry_run": False}
         said = views(s, action="unpin", id=f"personal:{theirs}", dry_run=True)
         assert said == {**gone, "dry_run": True}  # and it is there yet, for the next call
         # or it would stay for good
         assert views(s, action="unpin", id=f"personal:{theirs}") == gone
-        assert ok(s.read("artifacts.saved"))["pins"] == []
+        assert ok(s.read("artifacts.pages"))["pins"] == []
         err(s.dispatch("artifacts.views", action="unpin", id=f"personal:{theirs}"),
             "ARTIFACT_NOT_FOUND")  # fmt: skip
 
 
 def test_the_one_looked_at_last_is_the_first_though_the_clock_was_put_back(s, monkeypatch):
-    made = [reg(s, f"r{n}") for n in range(23)]
-    for clock, some in (("Z", made[:21]), ("A", made[21:])):  # a row's id has its time in front
+    made = [reg(s, f"r{n}") for n in range(12)]
+    for clock, some in (("Z", made[:10]), ("A", made[10:])):  # a row's id has its time in front
         ids = (f"{clock}{n:025}" for n in count())
-        monkeypatch.setattr(import_module("toft.artifacts.views"), "new_id", partial(next, ids))
+        monkeypatch.setattr(import_module("toft.artifacts.pages"), "new_id", partial(next, ids))
         for aid in some:
             views(s, action="visit", id=aid)
             views(s, action="pin", id=aid)
-    assert [r["id"] for r in views(s)["recent"]] == made[::-1][:20]
-    assert [r["id"] for r in views(s)["pins"]] == made[::-1]
+    everything = ok(s.read("artifacts.pages", with_pinned=True))
+    assert [r["id"] for r in everything["recent"]] == made[::-1]
+    assert [r["id"] for r in everything["pins"]] == made
 
 
-def test_recent_artifacts_keep_the_newest_twenty(s):
+def test_a_list_has_the_twenty_that_were_opened_last(s):
     made = [reg(s, f"r{n}") for n in range(23)]
     for aid in made:
         views(s, action="visit", id=aid)
@@ -195,14 +198,15 @@ def test_a_view_holds_every_filter_and_no_sort_of_find(s):
 
 
 def test_the_console_reads_the_same_and_how_many_each_view_shows(s):
-    a = reg(s, "a")
+    a, b = reg(s, "a"), reg(s, "b")
     reg(s, "n", type_="note")
     views(s, action="save", name="notes", filter={"type": "note"})
     views(s, action="pin", id=a)
-    views(s, action="visit", id=a)
-    saved = ok(s.read("artifacts.saved"))
+    views(s, action="visit", id=b)
+    saved, both = ok(s.read("artifacts.saved")), ok(s.read("artifacts.pages"))
     assert [view.pop("valid") for view in saved["views"]] == [True]  # and it could be saved again
-    assert saved == views(s)
+    assert saved | {"pins": both["pins"], "recent": both["recent"]} == views(s)
+    assert (len(both["pins"]), len(both["recent"])) == (1, 1)
     (view,) = ok(s.read("artifacts.saved", counted=True))["views"]
     assert view["artifacts"] == 1
     assert s.read("artifacts.views").errors[0].code == "NOT_A_READ"  # it may change something
@@ -210,7 +214,7 @@ def test_the_console_reads_the_same_and_how_many_each_view_shows(s):
 
 def test_a_view_says_how_many_it_shows_with_what_is_in_the_trash_or_without(s):
     """The Knowledge home lists the trash by itself, and Artifacts among what is archived."""
-    _, thrown, old, here = (
+    _, thrown, old, _ = (
         reg(s, name, type_="document", who="writer") for name in ("plan", "thrown", "old", "here")
     )
     ok(s.dispatch("artifacts.set_status", id=old, status="archived"))
@@ -221,30 +225,6 @@ def test_a_view_says_how_many_it_shows_with_what_is_in_the_trash_or_without(s):
         for more in ({}, {"trash": True}, {"trash": False})
     ]
     assert counted == [4, 4, 3]
-    for one in (thrown, here):
-        views(s, action="pin", id=one)
-    assert {one["name"]: one["gone"] for one in views(s)["pins"]} == {"thrown": True, "here": False}
-
-
-def test_a_visit_is_recorded_as_no_run_and_refused_where_a_change_is(home):
-    with Session("personal") as me:
-        mine = reg(me, "mine")
-    with Session("acme") as s:
-        aid = reg(s, "a")
-        before = ok(s.read("runs.list", all=True))["runs"]
-        said = {"id": aid, "name": "a"}
-        assert ok(s.dispatch("artifacts.visit", id=aid)) == {**said, "pinned": False}
-        views(s, action="pin", id=aid)
-        assert ok(s.dispatch("artifacts.visit", id=aid)) == {**said, "pinned": True}
-        views(s, action="unpin", id=aid)
-        ok(s.dispatch("artifacts.visit", id=f"personal:{mine}"))
-        after = ok(s.read("runs.list", all=True))["runs"]
-        assert [r for r in after if r["operation"] != "artifacts.views"] == before
-        recent = [(r["id"], r["name"]) for r in ok(s.read("artifacts.saved"))["recent"]]
-        assert recent == [(f"personal:{mine}", "personal:mine"), (aid, "a")]
-        err(s.personal.dispatch("artifacts.visit", id=mine), "PERSONAL_READ_ONLY")
-    with Session("beta") as other:
-        assert ok(other.read("artifacts.saved"))["recent"] == []
 
 
 def test_a_view_may_show_the_columns_of_a_wide_list(s):

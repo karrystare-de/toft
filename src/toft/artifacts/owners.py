@@ -490,7 +490,7 @@ class Marks(Read):
                     "id": row.id,
                     "changed": row.updated_at,
                     "links": sorted(k.id for k in cat.links_from(row.id) + cat.links_to(row.id)),
-                    "pinned": cat.view("pin", row.id) is not None,
+                    "pinned": cat.page("pin", row.id) is not None,
                     **({"typed": True} if cat.has_draft(row.id) else {}),
                 }
                 for row in rows
