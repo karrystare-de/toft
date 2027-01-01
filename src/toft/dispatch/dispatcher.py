@@ -96,7 +96,7 @@ from toft.core.catalog import held_catalog
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.interrupts import finishes, interruptible, one_call, unbroken
+from toft.core.interrupts import finishes, interruptible, one_call, surrounds, unbroken
 from toft.core.packages import damaged
 from toft.core.params import (
     Params,
@@ -747,7 +747,7 @@ class Dispatcher:
     def _level(self) -> Level:
         return run_level(self.tenant.name if self.tenant is not None else None)
 
-    @contextlib.contextmanager
+    @surrounds
     def at_home(self, context: HandlerContext) -> Iterator[HandlerContext]:
         """What `HandlerContext.at_home` calls. The calls made there are children of the call in
         progress here: in its run, its log and its secrets. NOT_EXECUTOR for any module but the
@@ -1570,7 +1570,7 @@ class Dispatcher:
             raise interrupted
         return problems
 
-    @contextlib.contextmanager
+    @surrounds
     def serving_cursor(self, cursor_id: str) -> Iterator[None]:
         """Run the block as a step of cursor `cursor_id`, which a ticket's call left open in
         this runtime (`TicketRun`): inside that call, so what its source calls is that
@@ -1759,6 +1759,7 @@ class Dispatcher:
     def __enter__(self) -> Dispatcher:
         return self
 
+    @finishes
     def __exit__(self, *exc_info: object) -> None:
         for issue in self.close():
             logger.warning("%s: %s", issue.code, issue.message)

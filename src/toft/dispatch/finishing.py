@@ -5,20 +5,19 @@ to stderr: under the cell in a notebook, beside a command's output; never to std
 
 from __future__ import annotations
 
-import contextlib
 import sys
 import threading
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from toft.core.interrupts import start_thread, unbroken
+from toft.core.interrupts import start_thread, surrounds, unbroken
 
 SLOW_S = 1.5  # how long finishing one may take before the session says what it does
 MOST_PLACES = 3  # how many of the folders files went to a line names
 LEFT = "left by a session that is gone"
 
 
-@contextlib.contextmanager
+@surrounds
 def said_when_slow(operation: str) -> Iterator[None]:
     """Around a job of `operation` being finished: say so once that has taken `SLOW_S`."""
     timer = threading.Timer(SLOW_S, say, (working(operation),))
