@@ -366,9 +366,9 @@ def _one_query_only(*, both: bool) -> HandlerError:
         "INVALID_PARAMS",
         "it takes the query's text (`sql`) or the name of a saved one (`saved_query`)"
         + (", and was given both" if both else ""),
-        "For a text: toft dataset write-query sales.by_region --mode new --sql 'SELECT region, "
-        "count(*) AS orders FROM sales.orders GROUP BY region'. For a saved query over the lakes: "
-        "--saved-query NAME (toft query list).",
+        "For a text: toft dataset write-query sales.big --mode new --sql 'SELECT * FROM "
+        "sales.orders WHERE amount > 900'. For a saved query over the lakes: --saved-query NAME "
+        "(toft query list).",
         param="sql",
     )
 

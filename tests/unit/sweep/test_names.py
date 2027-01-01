@@ -72,6 +72,7 @@ GOES_WITH = {
     "dataset.check.rules_scope": {"rules_file": "a.toml"},
     "db.download.objects": {"sql": None, "format": "sql", "to_name": None},
     "dataset.contract.rules_scope": {"rules": None, "rules_file": "a.toml"},
+    "dataset.write_query.saved_query": {"sql": None},
     "storage.trash.path": {"scope": "raw"},
     "pipeline.new.scope": {"query": None, "profile": None, "file": "orders.csv"},
 }

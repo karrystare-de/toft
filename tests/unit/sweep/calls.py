@@ -52,6 +52,7 @@ CALLS: dict[str, dict[str, Any]] = {
     "dataset.restore": {"trash_id": "{dropped}"},
     "dataset.stats": {"table": "sales.orders"},
     "dataset.write": {"table": "sales.new"},
+    "dataset.write_query": {"table": "sales.more", "mode": "new", "sql": "SELECT 1 AS id"},
     "day.seen": {"runs": ["{failed}"]},
     "day.tick": {"line": "{plan_line}"},
     "day.undo": {"run_id": "{before}"},

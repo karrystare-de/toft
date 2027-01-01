@@ -133,7 +133,7 @@ def _with_sql(p: WriteQueryParams, ask: refs.Locator) -> tuple[WriteQueryParams,
             "ENGINE_MISMATCH",
             f"the query `{name}` is written for {found['engine']}, and this one reads the lakes",
             "The rows of a database go to a lake table with a fetch: toft query fetch-all "
-            f"{name} --profile PROFILE --to {p.table}",
+            f"{name} PROFILE --to {p.table}",
         )
     said = {"query": name, "query_id": found["id"], "rev": found["rev"]}
     return dataclasses.replace(p, sql=found["sql"], saved_query=None, rev=None), said

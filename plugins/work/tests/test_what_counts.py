@@ -46,6 +46,12 @@ def table(s: Session) -> str:
     return orders(s, 1, 2).artifacts[0]
 
 
+def add(source: str) -> Callable[[Session], ExecutionResult]:
+    """A query's rows, added to the table."""
+    sql = f"SELECT range AS id FROM {source}"
+    return call("dataset.write_query", table="sales.orders", mode="append", sql=sql)
+
+
 def a_pipeline(s: Session) -> str:
     table(s)
     return ok(s.dispatch("pipeline.save", document=pipeline("id > 1")))["id"]
@@ -280,6 +286,7 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
         lambda s: orders(s, 3, mode="append"),
         lambda s: orders(s, mode="append"),
     ),
+    "dataset.write_query": (table, add("range(3)"), add("range(0)")),
     "dataset.contract": (
         table,
         call("dataset.contract", table="sales.orders", rules=RULES),

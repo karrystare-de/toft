@@ -42,6 +42,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.tally` | main | S0 | Count the lakes' tables and, when asked, how large they were on each day (modules only). |
 | `dataset.whereabouts` | main | S0 | Where the table of an artifact is: there, in the trash, or gone from it. |
 | `dataset.write` | main | S1 | Write rows to a lake table: append, overwrite or merge by key; the first write makes it. |
+| `dataset.write_query` | main | S1 | Write the rows of one SELECT over the lakes to a lake table, as one version. |
 
 ## Features
 
@@ -90,6 +91,7 @@ the write runs in the job's runtime, as a child its plan granted:
 ```sh
 toft dataset fetch-all sales.raw --to sales.orders
 toft dataset fetch-all sales.changes --to sales.orders --mode merge --keys id
+toft dataset write-query sales.big --mode new --sql 'select * from sales.orders where amount > 900'
 toft dataset tables --lake sales
 toft dataset show sales.orders            # version, who wrote it, rows, columns, note, contract
 toft dataset history sales.orders         # each commit with the run that made it
@@ -421,6 +423,57 @@ there. PowerShell 7 (`pwsh`) and bash take the line above as it is.
   `Conversion Error`), with the code `SQL_ERROR`. Run history keeps the query, with any token,
   password or connection string in it hidden: a value it
   quotes (`WHERE name = 'ACME'`) is kept with it.
+
+### A query's rows into a table
+
+`dataset.write_query` puts the rows of one SELECT over the lakes into a lake table, as one version:
+
+```sh
+toft dataset write-query sales.by_region --mode new \
+    --sql 'select region, count(*) as orders from sales.orders group by region'
+toft dataset write-query sales.orders --mode replace --sql 'select distinct * from sales.orders'
+toft dataset write-query sales.all --mode append --saved-query orders-of-a-day --binds day=@yesterday
+toft dataset write-query sales.orders --mode replace --sql - --dry-run < orders_again.sql
+```
+
+```python
+done = s.dataset.write_query(table="sales.by_region", mode="replace", sql="SELECT ...")
+```
+
+- **`mode` says what becomes of a table that is there**, and nobody's is taken for them: `replace` takes
+  the query's rows and columns in place of its own, and `append` adds the rows to it. `new` makes a table,
+  and refuses one that is there (`TABLE_EXISTS`); the other two refuse one that isn't (`TABLE_NOT_FOUND`).
+- **The query** is `sql`, with its `binds`, or a saved one over the lakes by its name (`saved_query`, and
+  `rev` for a revision of it). It is read as `fetch-all --sql` reads it, in the same sandbox. The rows of a
+  database's query go to a table with `toft query fetch-all NAME PROFILE --to TABLE`.
+- **The query may read the table that it writes.** It reads the version from before.
+- **The version before stays readable.** The report has it (`version_before`), and the command that puts its
+  rows back as the newest version (`restore`): `toft dataset fetch-all sales.orders@3 --to sales.orders
+  --mode overwrite`.
+- **What can be refused is refused before a row is made**: an unknown name, two columns of one name, a type
+  that a lake can't keep, a column that an append's table has not. A dry run refuses the same, and says the
+  query's columns with their types, the version the table is at and what the write would do to it. It makes
+  no row, so what only the rows tell is not in it: how many there are, a value that can't be read as a
+  number, and the contract (`CONTRACT_NOT_TESTED`).
+- **The table's contract is tested** as for every write, and nothing is written when a rule of level `error`
+  fails. A query that gives no rows is written all the same, with a warning (`NO_ROWS`): a `replace` leaves
+  the table empty then.
+- **Nothing that another write did is lost.** Rows made for one version go to no later one: when the table
+  changed since the call began, `replace` and `new` are `TABLE_CHANGED` and write nothing, and so is an
+  `append` whose query reads the table. An append of rows that are made of other tables goes after the other
+  write. (`dataset.write` with `overwrite` lets rows stay that were appended meanwhile.)
+- **Whatever ends it leaves the table at its old version**: an error in the last row, a full disk, Ctrl-C, a
+  process that is killed. Only what comes once the version is made comes too late, and the run says so.
+- **The rows are as strict as the strictest lake that the query reads**, not as the strictest there is, as
+  a fetch's. A query that may read others than it names (`SHOW TABLES`, `query_table(...)`) counts as one
+  that reads them all. The report has the `level` and the lake that it comes from.
+- **The run says what the rows are made of**: `read`, `versions` and `version_ids`, as a query's. The table's
+  version names the run (`toft dataset history`, then `toft runs show`).
+- **Memory.** The rows go to the table as they come. 5 million of them, in a process of its own on Windows
+  with 16 cores: made by the query itself 0.3 GB (4 columns) and 0.8 GB (60 columns, 2.1 GB of rows), copied
+  from another table 0.7 GB and 2.0 GB. Twice as many take no more.
+- **What happens every day is a pipeline**, not this: it keeps the query, its tests and its order, and a
+  schedule runs it.
 
 ### Stats, check and reconcile
 

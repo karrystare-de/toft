@@ -534,6 +534,12 @@ def test_bound_values_are_in_no_result_run_or_log(t, capfd):
     assert bound["note"] not in "".join(capfd.readouterr())
 
 
+def test_a_password_in_the_text_is_hidden_in_history(t):
+    sql = "SELECT * FROM sales.orders WHERE note <> 'postgresql://ann:hunter22@db/x'"
+    ok(into(t, "sales.x", "new", sql))
+    assert "SELECT * FROM sales.orders" in history(t) and "hunter22" not in history(t)
+
+
 def test_a_date_word_is_its_day_and_the_report_says_which(t):
     sql = "SELECT id, CAST($day AS DATE) AS day FROM sales.orders"
     done = ok(into(t, "sales.x", "new", sql, binds={"day": "@last-month"}, today="2026-12-29"))
@@ -624,6 +630,7 @@ def test_a_saved_query_that_is_not_there_or_not_of_the_lakes_is_refused(q):
     e = error(named(q, "of-erp"))
     assert e.code == "ENGINE_MISMATCH" and "toft query fetch-all of-erp" in e.hint
     assert error(named(q, "of-orders")).code == "BIND_MISMATCH"
+    assert error(named(q, "personal:of-orders")).code == "PERSONAL_NOT_COPIED"
 
 
 # -- many rows -------------------------------------------------------------------------------------
