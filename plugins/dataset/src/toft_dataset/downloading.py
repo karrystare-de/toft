@@ -12,7 +12,6 @@ import contextlib
 from collections.abc import Mapping
 from typing import Any
 
-from toft.core import ages
 from toft.core.days import DATE_NAMES, DATES, IN_PATH, Dated
 from toft.core.params import named_by_day
 from toft.dispatch import Handler, Outcome, Request
@@ -57,8 +56,7 @@ class Download(DatasetHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: DownloadParams = request.params
-        now = ages.now().astimezone()
-        named = named_at(p, now)
+        named = named_at(p, self.context.called_at)
         name = own_name(p.to_name, run_id=request.run_id, now=named, example=f"orders.{p.format}")
         refuse_other_format(p.to_name, p.format, writes=FORMATS)
         folder = fill_dir_template(p.to_dir, run_id=request.run_id, now=named)

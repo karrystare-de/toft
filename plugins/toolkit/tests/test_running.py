@@ -13,6 +13,7 @@ import pytest
 
 from toft.api import Item
 from toft.contracts import Status
+from toft.dispatch import Handler
 from toft.session import operations
 from toft.testing import clock_at, plan_of
 from toft_toolkit import placing
@@ -734,6 +735,18 @@ def test_history_does_not_say_which_value_stands_in_a_kit_s_file_s_name(
         kept = json.dumps(report, default=dict)
         said = kept.replace(to_name, "").replace(to_dir, "")
         assert beside not in said, report["operation"]
+
+
+@PLACES
+def test_a_kit_s_file_has_the_day_its_call_was_made_when_midnight_passes_meanwhile(
+    kits, start, needs, monkeypatch
+):
+    with clock_at(datetime(2031, 5, 6, 23, 59, 59)) as clock:  # the computer's own time
+        s, look = looked(kits, start, needs, "7", to_dir="{date}", to_name="{date}.txt")
+        monkeypatch.setattr(Handler, "on_init", lambda self, context: clock.move(seconds=2))
+        ok(look())
+        assert clock.at.day == 7
+    assert tree(folder(s, "work")) == {"2031-05-06/2031-05-06.txt": "abc"}
 
 
 def test_a_value_in_a_name_only_the_kit_knew_keeps_the_file_out(kits, start):

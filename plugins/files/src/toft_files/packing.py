@@ -27,7 +27,6 @@ from functools import partial
 from typing import IO, Any
 
 from toft.contracts import Issue
-from toft.core import ages
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import same_name_key
@@ -116,7 +115,7 @@ class Pack(Handler):
         p: PackParams = request.params
         validate_names(p.names)
         folder = source_dir(p.dir)
-        now = ages.now().astimezone()
+        now = self.context.called_at
         name = _zip_name(p, folder, run_id=request.run_id, now=now)
         to_dir = fill_dir_template(p.to_dir, run_id=request.run_id, now=now)
         check_folder(to_dir, "to_dir")

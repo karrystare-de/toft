@@ -148,7 +148,7 @@ class KitOperation(Handler):
         files = inputs.find(inputs.given_of(shape, params), inputs.asked_by(self.context), request)
         name = getattr(params, PROFILE, None)
         found = None if name is None else profile.in_call(name, shape.script, self.context)
-        asked = Asked.of(shape, params, files, found, placing.when_of(request))
+        asked = Asked.of(shape, params, files, found, placing.when_of(self.context, request))
         dry_run = getattr(params, "dry_run", False)
         if asked.target is not None and (dry_run or not job):
             try:

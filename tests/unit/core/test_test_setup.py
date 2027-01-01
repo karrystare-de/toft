@@ -79,6 +79,47 @@ def test_two_tests_never_share_a_toft_home(suite, monkeypatch):
         assert tenant == "None"
 
 
+SESSIONS = """
+import pytest
+
+import toft
+from toft.session import Session
+from toft.testing import make_tenants
+
+
+@pytest.fixture(autouse=True)
+def acme():
+    make_tenants("acme")
+
+
+def test_closes_it():
+    Session("acme").close()
+
+
+def test_opens_the_process_s_current_one():
+    toft.init(tenant="acme")  # which each test's setup closes after it
+
+
+def test_leaves_two():
+    test_leaves_two.kept = [Session("acme"), Session("acme")]
+
+
+def test_after_it():
+    pass
+"""
+
+
+def test_a_test_that_leaves_a_session_open_fails_itself(suite):
+    """Another one failed in its place, where the two ran in one process."""
+    suite.makeconftest((ROOT / "conftest.py").read_text(encoding="utf-8"))
+    suite.makepyfile(test_open=SESSIONS)
+
+    result = suite.runpytest_subprocess("-p", "no:xdist")  # else this test's own setup hears it
+
+    result.assert_outcomes(passed=4, errors=1)
+    result.stdout.fnmatch_lines(["*this test leaves 2 of its sessions open*"])
+
+
 DOCTOR = """
 import pytest
 
