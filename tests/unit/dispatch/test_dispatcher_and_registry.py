@@ -1,5 +1,6 @@
 """A Dispatcher and its registry (`_registry.py`; `test_registry.py` has that one by itself): the
-one lock they share, and what the Dispatcher says before it asks."""
+one lock they share, as its calls in progress do too (`_frames.py`), and what the Dispatcher says
+before it asks."""
 
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from toft.core.config import ModuleConfig
 from toft.dispatch import (
     Dispatcher,
     Handler,
+    HandlerContext,
     HandlerError,
     ModuleSpec,
     NullRunStore,
@@ -21,18 +23,19 @@ from toft.dispatch import (
 )
 from toft.dispatch._ticketrun import TicketRun
 
-ASKS: dict[str, Callable[[Dispatcher], object]] = {
-    "register": lambda d: d.register(ModuleSpec("b", ModuleConfig, ())),
-    "modules": lambda d: d.modules(),
-    "operations": lambda d: d.operations(),
-    "executor_module": lambda d: d.executor_module(),
-    "handler_for": lambda d: d.handler_for("a.start"),
+ASKS: dict[str, Callable[[Dispatcher, HandlerContext], object]] = {
+    "register": lambda d, c: d.register(ModuleSpec("b", ModuleConfig, ())),
+    "modules": lambda d, c: d.modules(),
+    "operations": lambda d, c: d.operations(),
+    "executor_module": lambda d, c: d.executor_module(),
+    "handler_for": lambda d, c: d.handler_for("a.start"),
+    "mark_secret": lambda d, c: d.mark_secret(c, "met"),
 }
 
 
 @pytest.mark.parametrize("asked", ASKS)
 def test_another_thread_waits_while_a_handler_starts(asked):
-    """The Dispatcher holds its lock as long as `on_init` runs. Had the registry one of its own,
+    """The Dispatcher holds its lock as long as `on_init` runs. Had one of its parts one of its own,
     one thread could hold the first and wait for the second while another does the opposite."""
     asking: list[threading.Thread] = []
 
@@ -45,7 +48,8 @@ def test_another_thread_waits_while_a_handler_starts(asked):
         needs_tenant = False
 
         def on_init(self, context) -> None:
-            thread = threading.Thread(target=ASKS[asked], args=(context.dispatcher,), daemon=True)
+            given = (context.dispatcher, context)
+            thread = threading.Thread(target=ASKS[asked], args=given, daemon=True)
             thread.start()
             thread.join(0.2)  # with a lock of its own it would have its answer in far less
             asking.append(thread)

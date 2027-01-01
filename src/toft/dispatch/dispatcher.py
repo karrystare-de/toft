@@ -30,7 +30,7 @@
   its handler; without one it is refused with NO_EXECUTOR. The executor's module records
   the runs a runtime sends back under the call's run (`record_imported`).
 - An operation in main may be `planned_in_main`: its call is planned first, as a job's is, and
-  its handler then runs in a temp scope of its own and is held to that plan (`_Frame.bounds`,
+  its handler then runs in a temp scope of its own and is held to that plan (`Frame.bounds`,
   the same `Grants` a ticket gives). When the plan said so (`Planner.at_end`), the operation it
   `ends_with` is run there and then, with the status `running`, and once more as the call ends,
   whatever ended it.
@@ -62,8 +62,8 @@
   recorded run keeps the call's log, what it wrote to stderr (`toft.dispatch.runlog`). A
   failing store never fails the run, it adds a RUN_NOT_RECORDED warning.
 - A child dispatched from a thread a handler started has the handler's run as its parent:
-  the Dispatcher keeps the calls in progress of each module, and a context with none on its
-  thread takes its module's latest. What resolves a secret (the vault) marks it
+  the Dispatcher keeps the calls in progress of each module (`_frames.py`), and a context with
+  none on its thread takes its module's latest. What resolves a secret (the vault) marks it
   (`HandlerContext.mark_secret`), and it is redacted from the call's log and history.
 - Metrics are numbers: an Outcome whose metrics are not is INVALID_RESULT.
 - An unexpected exception becomes UNEXPECTED_ERROR naming its type only: a driver's message
@@ -79,17 +79,14 @@ import functools
 import logging
 import math
 import queue
-import re
 import sys
 import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
-from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
-from pathlib import PurePosixPath
 from typing import Any, Concatenate
 
 from toft.contracts import ExecutionResult, Issue, Status
@@ -99,7 +96,7 @@ from toft.core.catalog import held_catalog
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.interrupts import finishes, interruptible, one_call, stopped_by, unbroken
+from toft.core.interrupts import finishes, interruptible, one_call, unbroken
 from toft.core.packages import damaged
 from toft.core.params import (
     Params,
@@ -108,7 +105,6 @@ from toft.core.params import (
     parse,
     sanitize,
     secret_values,
-    texts_of,
     unused_days,
 )
 from toft.core.paths import give_to_its_person, one_wait
@@ -117,6 +113,7 @@ from toft.core.redact import Scrubber
 from toft.core.scoped_paths import OutsidePlacement, ScopedPath
 from toft.core.tenant import tenant_required, toft_home
 from toft.dispatch import files, programs
+from toft.dispatch._frames import Frame, Frames, caught
 from toft.dispatch._history import CANCELLED_JOB as CANCELLED_JOB  # taken from here by others
 from toft.dispatch._history import (
     History,
@@ -169,11 +166,8 @@ from toft.dispatch.handoff import HandedBy, HandOff, handed_on, refuse_hand_off,
 from toft.dispatch.loaded import updated
 from toft.dispatch.module import ModuleSpec
 from toft.dispatch.planner import Ending, Planner, call_of, local_now, secrets_of
-from toft.dispatch.runlog import Capture, RunLog, capturing, followed
-from toft.dispatch.scrubbing import (
-    Scrub,
-    scrubbed_result,
-)
+from toft.dispatch.runlog import Capture, followed
+from toft.dispatch.scrubbing import scrubbed_result
 from toft.dispatch.tally import Told
 from toft.dispatch.values import answered_path
 from toft.dispatch.wire import to_json
@@ -188,63 +182,6 @@ RUNS_MODULE = "runs"  # the module that makes a call again, as whoever asked for
 ENDED_KEPT = 256  # why a released cursor ended is kept for this many cursors, the latest
 
 
-@dataclass
-class _Telling:
-    """How telling of a call's end goes: `whole` until something that keeps how it ended could not
-    be told (its run's history, the operation it ends with); `cancelled`: it was a job, and its
-    run is no failed one; `after`: what the executor does then (`RuntimeCall.after_end`)."""
-
-    whole: bool = True
-    cancelled: bool = False
-    after: list[AfterEnd] = field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class _Frame:
-    """A call in progress: the runs it is inside (its own last), those of them recorded, and
-    its call's capture (the log and secrets of the outermost recorded run; None for an
-    unrecorded call that no recorded one holds). `owns_log`: this run keeps the log.
-    `quiet`: a read with recording off (`Dispatcher.read`), whose reads are not recorded
-    either. `started`: when the last recorded run started. `module` and `caller`: whose operation
-    it is, and who called it (`Request.caller`). `applied`: the runs whose runtime result was
-    applied in this call (`record_imported`), so none is applied twice. `operation`: the last
-    run's; "" for a finished job, whose result main applies, and `tenant` the level that one was
-    called at. `bounds`: what main's plan of the call allows its handler
-    (`Handler.planned_in_main`); None when it had none. `telling`: how telling of its end goes.
-    `at`: the call's one time (`Dispatcher.call_time`), and `days`: its params that have a day
-    nobody gave it now: that one (`toft.core.params.on_day`), or the one it had before. `notes`:
-    warnings for its result that its handler does not give: what went wrong around the call, though
-    not in it, and what a child told its caller of (`Handler.warns_caller`). `made`: what the calls
-    that it made in its caller's place gave (`Dispatcher.dispatch_as_called`)."""
-
-    runs: tuple[str, ...]
-    recorded: tuple[str, ...]
-    capture: Capture | None
-    module: str
-    caller: str | None
-    owns_log: bool = False
-    quiet: bool = False
-    started: datetime | None = None
-    applied: set[str] = field(default_factory=set, compare=False)
-    operation: str = ""
-    tenant: str | None = None
-    bounds: Grants | None = None
-    telling: _Telling = field(default_factory=_Telling, compare=False)
-    at: datetime = field(default_factory=local_now)
-    days: frozenset[str] = frozenset()
-    notes: list[Issue] = field(default_factory=list, compare=False)
-    made: list[ExecutionResult] = field(default_factory=list, compare=False)
-
-    def log(self) -> RunLog | None:
-        """The call's log, for the run that keeps it."""
-        return self.capture.log() if self.owns_log and self.capture is not None else None
-
-    @property
-    def scrub(self) -> Scrub:
-        """What takes the call's secrets out of a text."""
-        return (self.capture.scrubber if self.capture is not None else Scrubber()).scrub
-
-
 @dataclass(frozen=True)
 class _CursorRun:
     """An open cursor's run: the call that opened it, as it was framed (its run, log and
@@ -254,7 +191,7 @@ class _CursorRun:
     operation: str
     module: str
     history_keys: tuple[str, ...]
-    frame: _Frame
+    frame: Frame
     recorded: bool
     held: HeldCursor | None = None
 
@@ -372,7 +309,7 @@ class Dispatcher:
         self._configs = dict(configs)
         self._executor: Executor | None = None
         self._lock = threading.RLock()
-        # given this lock, as every part is: see `Registry`
+        # given this lock, as `Frames` is: `Registry` says why there is but one
         self._registry = Registry(self._configs, rules=self._rules, lock=self._lock)
         self._history = History(
             run_store,
@@ -384,20 +321,13 @@ class Dispatcher:
         self._ready: dict[str, Handler] = {}
         self._started: list[Handler] = []  # every handler whose init ran, in start order
         self._failed_inits: dict[str, Handler] = {}  # the last failed init of each operation
-        # the one context of each module, given to its handlers, its executor and the planner
-        # acting for it: a child call is taken only from one of these
-        self._contexts: dict[str, HandlerContext] = {}
-        # the call this thread is inside: a child's parent is its last run
-        self._frame: ContextVar[_Frame | None] = ContextVar(f"toft-call-{id(self)}", default=None)
-        # each module's calls in progress, oldest first: a thread a handler started has no
-        # frame of its own, and takes its module's latest
-        self._calls: dict[str, list[_Frame]] = {}
+        # set once `interrupt` was called: the executor's waits look at it, and a query's in main
+        self.interrupted = threading.Event()
+        self._frames = Frames(lock=self._lock, interrupted=self.interrupted)
         self._cursors = _Cursors(in_runtime=self._rules.in_runtime)  # fetch_many's, by id
         # a cursor main holds, from its opening call until its run keeps it (`_keep_if_open`)
         self._opening: dict[str, HeldCursor] = {}
         self._closed = False
-        # set once `interrupt` was called: the executor's waits look at it, and a query's in main
-        self.interrupted = threading.Event()
         self._ticket_capture: Capture | None = None  # in a runtime: its secrets (see below)
         # by run, the temp scope a call in main made for itself, while it has it (`own_temp`):
         # where its children find a file it shares with them (`values.shared_file`)
@@ -453,7 +383,7 @@ class Dispatcher:
         """The one time of the call in progress: this computer's local time, with its UTC offset,
         as it was made, or that of the plan it is made for (`Planner.planned_at`), which a job has
         from its ticket. Every day in the call is the day of this."""
-        frame = self._frame.get()
+        frame = self._frames.now()
         return local_now() if frame is None else frame.at
 
     def refuse_by_tenant(self, cls: type[Handler]) -> None:
@@ -496,8 +426,7 @@ class Dispatcher:
         holder = self.executor_module()
         if context.module != holder:
             raise _not_executor(context.module, module, holder)
-        if not self._gave(context):
-            raise _not_a_handler_context(context.module)
+        self._frames.refuse_forged(context)
         return Planner(
             self._context(module),
             contexts=self._context,
@@ -542,7 +471,7 @@ class Dispatcher:
         quiet: bool = False,
     ) -> ExecutionResult:
         """A call from outside any handler: nobody's child."""
-        top = self._frame.get() is None  # outside any call: a safe point, before and after
+        top = self._frames.now() is None  # outside any call: a safe point, before and after
         if top:
             self.close_released()
         ended: list[ExecutionResult] = []
@@ -617,7 +546,7 @@ class Dispatcher:
         ticket = rules.ticket_call if caller is None else None  # a runtime's own call
         ticket_call = ticket is not None  # main records this run, not the runtime
         run_id = ticket.run_id if ticket is not None else new_id()
-        outer = self._frame.get()
+        outer = self._frames.now()
         runs = outer.runs if outer else ()
         bounds = outer.bounds if outer is not None else None
         planned: set[str] = set()  # what the calls that a ticket's may make keep secret
@@ -673,14 +602,14 @@ class Dispatcher:
         quiet = quiet and cls.reads_only
         if not cls.recorded or ticket_call or quiet:
             started = outer.started if outer else None
-            frame = _Frame(
+            frame = Frame(
                 (*runs, run_id), recorded, capture, cls.module, caller, quiet=quiet,
                 started=started, operation=operation, at=at, days=days, notes=notes,
             )  # fmt: skip
             if capture is not None:
                 capture.add_params(secret_values(params))
             try:
-                with self._in(cls.module, frame):
+                with self._frames.running(cls.module, frame):
                     result = self._outcome(cls, request, handed_by, at_once)
             finally:
                 if ended is not None:
@@ -693,7 +622,7 @@ class Dispatcher:
         call = Capture(self._history.max_log_bytes) if capture is None else capture
         call.add_params(secret_values(params))
         started = _now()
-        frame = _Frame(
+        frame = Frame(
             (*runs, run_id), (*recorded, run_id), call, cls.module, caller,
             owns_log=capture is None, started=started, operation=operation, at=at, days=days,
             notes=notes,
@@ -719,7 +648,7 @@ class Dispatcher:
         with contextlib.nullcontext() if recorded else programs.call(run_id):
             note = self._history.begin(start)
             try:
-                with shown, self._in(cls.module, frame), _caught(frame):
+                with shown, self._frames.running(cls.module, frame), caught(frame):
                     result = self._outcome(cls, request, handed_by, at_once)
                 note = self._began_there(note, cls, start)
                 if handed_by is not None and handed_by.capture is not None:
@@ -772,7 +701,7 @@ class Dispatcher:
         self,
         result: ExecutionResult,
         keys: Sequence[str],
-        frame: _Frame,
+        frame: Frame,
         names: Sequence[str] = (),
     ) -> Issue | None:
         """Finish the run of `result` in history (`History.end`), with the log and the secrets of
@@ -789,7 +718,7 @@ class Dispatcher:
         frame.telling.whole &= failed is None
         return failed
 
-    def _after_end(self, frame: _Frame) -> list[Issue]:
+    def _after_end(self, frame: Frame) -> list[Issue]:
         """Do what the executor left for when the end of `frame`'s call is told, each once: a job's
         answer stays on disk until then. Ctrl-C waits for it."""
 
@@ -802,7 +731,7 @@ class Dispatcher:
         return unbroken(each)() if frame.telling.after else []
 
     def _cancelled(
-        self, run_id: str, frame: _Frame, exc: BaseException, *, recorded: bool = True
+        self, run_id: str, frame: Frame, exc: BaseException, *, recorded: bool = True
     ) -> None:
         """Ctrl-C or SIGTERM stopped run `run_id`: record it cancelled, with its log, and name
         it on `exc`. Each level names its run on the way out, so the outermost's is left. When
@@ -819,21 +748,6 @@ class Dispatcher:
         return run_level(self.tenant.name if self.tenant is not None else None)
 
     @contextlib.contextmanager
-    def _in(self, module: str, frame: _Frame) -> Iterator[None]:
-        """Run the block as `frame`, a call of `module`'s: on this thread, and as the call a
-        thread one of `module`'s handlers starts belongs to."""
-        token = self._frame.set(frame)
-        with self._lock:
-            self._calls.setdefault(module, []).append(frame)
-        try:
-            with stopped_by(self.interrupted):
-                yield
-        finally:
-            with self._lock:
-                self._calls[module].remove(frame)
-            self._frame.reset(token)
-
-    @contextlib.contextmanager
     def at_home(self, context: HandlerContext) -> Iterator[HandlerContext]:
         """What `HandlerContext.at_home` calls. The calls made there are children of the call in
         progress here: in its run, its log and its secrets. NOT_EXECUTOR for any module but the
@@ -841,105 +755,52 @@ class Dispatcher:
         holder = self.executor_module()
         if context.module != holder:
             raise _not_executor_at_home(context.module, holder)
-        if not self._gave(context):
-            raise _not_a_handler_context(context.module)
+        self._frames.refuse_forged(context)
         if self._home is None:
             yield context
             return
-        frame = self._frame_of(context)
-        with contextlib.nullcontext() if frame is None else self._home._in(context.module, frame):
+        frame = self._frames.of(context)
+        there = self._home._frames
+        with contextlib.nullcontext() if frame is None else there.running(context.module, frame):
             yield self._home._context(context.module)
 
-    def _frame_of(self, context: HandlerContext) -> _Frame | None:
-        """The call `context` acts in: this thread's, else (a thread its handler started) its
-        module's latest call in progress. THREAD_HAS_NO_CALL when there are several and one is
-        held to a plan: nothing tells which of them started the thread, and it must neither get
-        another's answers nor do what no plan named."""
-        frame = self._frame.get()
-        if frame is not None:
-            return frame
-        calls = self._calls_of(context.module)
-        several = len({call.runs[-1:] for call in calls}) > 1
-        if several and any(call.bounds is not None for call in calls):
-            raise internal_error(
-                "THREAD_HAS_NO_CALL",
-                f"a thread that a handler of {context.module} started has no call of its own, "
-                f"and {context.module} has several in progress, one of them held to its plan",
-                "Start the thread with its call's context: "
-                "contextvars.copy_context().run(work), or pool.submit(copy_context().run, work).",
-            )
-        return calls[-1] if calls else None
-
-    def _calls_of(self, module: str) -> list[_Frame]:
-        """The calls of `module` in progress on any thread, the latest last."""
-        with self._lock:
-            return list(self._calls.get(module) or ())
-
     def mark_secret(self, context: HandlerContext, value: str) -> None:
-        """Redact `value` from the log and history of the call `context` acts in: what
-        `HandlerContext.mark_secret` calls, for a secret a handler resolved. A context this
-        Dispatcher did not give is NOT_A_HANDLER_CONTEXT."""
-        for capture in self._captures_of(context):
-            capture.add_secrets((value,))
+        """What `HandlerContext.mark_secret` calls, for a secret a handler resolved. A context this
+        Dispatcher did not give is NOT_A_HANDLER_CONTEXT, here and for the other marks."""
+        self._frames.mark_secret(context, value)
 
     def mark_planned(self, context: HandlerContext, params: Params) -> None:
-        """What `params` keep secret, those of a call that is planned in the one `context` acts in,
-        is a secret of that one too (`Planner.child`). Its plan, a job's record and its result say
-        where the files of such a call go, long before it runs."""
-        values = secret_values(params)
-        for capture in self._captures_of(context):
-            capture.add_planned(values)
+        """What `Planner.child` calls, for a call that is planned in the one `context` acts in."""
+        self._frames.mark_planned(context, params)
 
     def secrets_of(self, context: HandlerContext) -> frozenset[str]:
-        """Every secret the call `context` acts in has met so far, for who writes down what of it
-        run history does not (a job's record)."""
-        return frozenset().union(*(c.secrets for c in self._captures_of(context)))
+        """Every secret the call `context` acts in has met so far (`Frames.secrets_of`)."""
+        return self._frames.secrets_of(context)
 
     def mark_names(self, context: HandlerContext, names: Collection[str]) -> None:
-        """What `HandlerContext.mark_names` calls, for each way a name is said (`_said_as`). Give
-        them all at once: the call's scrubber is made again for what is new."""
-        for capture in self._captures_of(context):
-            scrub = capture.scrubber.scrub
-            texts = {text for name in names if scrub(name) != name for text in _said_as(name)}
-            capture.add_secrets([text for text in texts if scrub(text) != text])
+        """What `HandlerContext.mark_names` calls."""
+        self._frames.mark_names(context, names)
 
-    def _captures_of(self, context: HandlerContext) -> list[Capture]:
-        """The capture of the call `context` acts in. On a thread of its own, nothing says for sure
-        which that is, and a secret must stay in none: every one of its module's."""
-        if not self._gave(context):
-            raise _not_a_handler_context(context.module)
-        frame = self._frame.get()
-        calls = self._calls_of(context.module) if frame is None else (frame,)
-        return [call.capture for call in calls if call.capture is not None]
+    def mark_open(self, context: HandlerContext, values: Iterable[Any]) -> None:
+        """What `HandlerContext.mark_open` calls."""
+        self._frames.mark_open(context, values)
 
     def waits_for(
         self, context: HandlerContext, stop: Callable[[], None], keeps: str | None = None
     ) -> AbstractContextManager[None]:
         """What `HandlerContext.waits_for` calls: the call's outermost recorded run is the one
         that can be cancelled. A call that is not recorded has none to name."""
-        if not self._gave(context):
-            raise _not_a_handler_context(context.module)
-        frame = self._frame.get()
+        self._frames.refuse_forged(context)
+        frame = self._frames.now()
         if frame is None or not frame.recorded:
             return contextlib.nullcontext()
         return programs.waits_for(frame.recorded[0], stop, keeps)
 
-    def mark_open(self, context: HandlerContext, values: Iterable[Any]) -> None:
-        """What `HandlerContext.mark_open` calls, for the call `context` acts in; nothing on a
-        thread that can't say which that is, where a value that is redacted for nothing does no
-        harm."""
-        if not self._gave(context):
-            raise _not_a_handler_context(context.module)
-        frame = self._frame.get()
-        if frame is not None and frame.capture is not None:
-            frame.capture.mark_open({text for value in values for text in texts_of(value)})
-
     def drop_day(self, context: HandlerContext, param: str) -> bool:
         """What `HandlerContext.drop_day` calls: False when the call in progress was given its
         `param`, a day. Else the day is toft's, and run history forgets it."""
-        if not self._gave(context):
-            raise _not_a_handler_context(context.module)
-        frame = self._frame.get()
+        self._frames.refuse_forged(context)
+        frame = self._frames.now()
         if frame is None or param not in frame.days:
             return False
         if frame.recorded and frame.runs[-1] == frame.recorded[-1]:
@@ -980,7 +841,7 @@ class Dispatcher:
 
     def _parent_run(self) -> str | None:
         """The run in progress on this thread: the parent of a call made now."""
-        frame = self._frame.get()
+        frame = self._frames.now()
         return frame.runs[-1] if frame and frame.runs else None
 
     def dispatch_child(
@@ -1014,9 +875,11 @@ class Dispatcher:
         progress, never one that is given: any other module, and a thread with no call of its
         own, is RUNS_MODULE_ONLY. It opens no cursor, as a child doesn't: nothing could step or
         close it. Raises no HandlerError but DISPATCH_IN_TRANSACTION."""
-        if not self._gave(context):
-            return _failed(new_id(), operation, _not_a_handler_context(context.module))
-        frame = self._frame.get()
+        try:
+            self._frames.refuse_forged(context)
+        except HandlerError as exc:
+            return _failed(new_id(), operation, exc)
+        frame = self._frames.now()
         if context.module != RUNS_MODULE or frame is None or frame.module != RUNS_MODULE:
             return _failed(new_id(), operation, _not_the_runs_module(context.module))
         cls = self._registry.find(operation)
@@ -1053,8 +916,7 @@ class Dispatcher:
         here as a child of the call in progress; what is refused before it runs there, and any
         dry run, is recorded in neither. Only a call of the tenants module may; any other module,
         and a thread with no call of its own, is GATEWAY_OWNED."""
-        if not self._gave(context):
-            raise _not_a_handler_context(context.module)
+        self._frames.refuse_forged(context)
         if (frame := self._reaching()) is None:
             raise gateway_owned(context.module)
         self._refuse_in_transaction(context, frame, "")
@@ -1086,8 +948,7 @@ class Dispatcher:
     ) -> list[Told]:
         """What `HandlerContext.tally_level` gives: each module's tally of `level`, by the gateway.
         Only a call of the tenants module may ask (GATEWAY_OWNED), and no run is recorded."""
-        if not self._gave(context):
-            raise _not_a_handler_context(context.module)
+        self._frames.refuse_forged(context)
         if (frame := self._reaching()) is None:
             raise gateway_owned(context.module)
         self._refuse_in_transaction(context, frame, "")
@@ -1117,9 +978,9 @@ class Dispatcher:
             if spec.tally is not None and (spec.tally.busy or not params.get("busy"))
         ]
 
-    def _reaching(self) -> _Frame | None:
+    def _reaching(self) -> Frame | None:
         """This thread's call, when it is one of the module that may reach another level."""
-        frame = self._frame.get()
+        frame = self._frames.now()
         return frame if frame is not None and frame.module == GATEWAY_MODULE else None
 
     def _preflight_there(self, operation: str, *, dry_run: bool) -> type[Handler]:
@@ -1134,7 +995,7 @@ class Dispatcher:
     @finishes  # Ctrl-C waits, so that a run that starts ends in history; what it runs it stops
     def _recorded_here(
         self,
-        frame: _Frame,
+        frame: Frame,
         level: str,
         cls: type[Handler],
         params: Params,
@@ -1169,6 +1030,7 @@ class Dispatcher:
         failed = self._history.end(result, cls.history_keys, scrub=capture.scrubber.scrub)
         return _noted(result, failed or note)
 
+    @finishes  # Ctrl-C waits for what joins and leaves the call; what the child runs it stops
     def _child(
         self,
         context: HandlerContext,
@@ -1184,17 +1046,19 @@ class Dispatcher:
         """Run a child call as `caller`, if `context` is one this Dispatcher gave out.
         DISPATCH_IN_TRANSACTION, raised so that no caller takes it for a failed child, while its
         thread holds a catalog's lock."""
-        if not self._gave(context):
-            return _failed(new_id(), operation, _not_a_handler_context(context.module))
-        own = self._frame.get()
-        self._refuse_in_transaction(context, own, operation)
-        try:  # a thread the handler started has no call of its own: it acts in its module's
-            frame = self._frame_of(context)
+        try:
+            self._frames.refuse_forged(context)
         except HandlerError as exc:
             return _failed(new_id(), operation, exc)
-        token = self._frame.set(frame)
+        own = self._frames.now()
+        self._refuse_in_transaction(context, own, operation)
+        try:  # a thread the handler started has no call of its own: it acts in its module's
+            frame = self._frames.of(context)
+        except HandlerError as exc:
+            return _failed(new_id(), operation, exc)
+        leave = self._frames.join(frame)
         try:
-            with contextlib.nullcontext() if own is not None else _caught(frame, joined=True):
+            with contextlib.nullcontext() if own is not None else caught(frame, joined=True):
                 result = self._dispatch(
                     operation,
                     value,
@@ -1210,10 +1074,10 @@ class Dispatcher:
                 frame.notes.extend(result.warnings)
             return result
         finally:
-            self._frame.reset(token)
+            leave()
 
     def _refuse_in_transaction(
-        self, context: HandlerContext, own: _Frame | None, operation: str
+        self, context: HandlerContext, own: Frame | None, operation: str
     ) -> None:
         """DISPATCH_IN_TRANSACTION, raised, while this thread holds a catalog's lock."""
         held = held_catalog()
@@ -1236,7 +1100,7 @@ class Dispatcher:
         """The result of running the request, a failure included; the end of a planned call
         written (`_end`), whatever ended it."""
         run_id, operation = request.run_id, request.operation
-        frame = self._frame.get()
+        frame = self._frames.now()
         assert frame is not None  # `_dispatch` runs every call in one
         notes = frame.notes
         ending = Ending()  # what its plan says its end is told, when it says so
@@ -1300,7 +1164,7 @@ class Dispatcher:
             return ()
         given, status = None, "cancelled"
         if result is not None and not ending.cancelled:  # a cancelled job's says only that
-            frame = self._frame.get()
+            frame = self._frames.now()
             scrub = frame.scrub if frame is not None else Scrubber().scrub
             given = scrubbed_result(result.to_dict(), scrub, cls.result_names)
             status = result.status.value
@@ -1312,7 +1176,7 @@ class Dispatcher:
     ) -> Sequence[Issue]:
         """Tell the operation `cls` ends with how run `run_id` ended; a problem as a warning."""
         done = self._tell(cls, run_id, params, status, given)
-        frame = self._frame.get()
+        frame = self._frames.now()
         assert frame is not None  # the call's own: this is its end
         if told_whole(done):
             return done.warnings
@@ -1381,9 +1245,9 @@ class Dispatcher:
     def _held_to(self, bounds: Grants, handler: Handler, request: Request) -> Outcome:
         """Run `handler` with nothing granted but what `bounds` names. Ctrl-C stops the handler
         at once, and waits for the rest."""
-        frame = self._frame.get()
+        frame = self._frames.now()
         assert frame is not None  # `_dispatch` runs every call in one
-        with self._in(handler.module, dataclasses.replace(frame, bounds=bounds)):
+        with self._frames.running(handler.module, dataclasses.replace(frame, bounds=bounds)):
             planned = dataclasses.replace(request, planned=bounds.planned)
             return interruptible(handler.handle)(planned)
 
@@ -1406,7 +1270,7 @@ class Dispatcher:
 
     def _left_for_the_end(self) -> list[AfterEnd]:
         """What the executor leaves for the end of the call in progress (`_after_end`)."""
-        frame = self._frame.get()
+        frame = self._frames.now()
         assert frame is not None  # `_dispatch` runs every call in one
         return frame.telling.after
 
@@ -1451,27 +1315,19 @@ class Dispatcher:
                 self._executor = self._registry.spec(module).executor(self._context(module))
             return self._executor
 
-    def _gave(self, context: HandlerContext) -> bool:
-        """Whether `context` is the one this Dispatcher gave its module."""
-        with self._lock:
-            return self._contexts.get(context.module) is context
-
     def _context(self, module: str) -> HandlerContext:
-        """The context that dispatches as `module`, made on first use: one per module, so
-        planning many calls keeps no more of them. Never handed out but to that module's own
-        handlers, its executor and a planner acting for it: it could act as the module.
-        UNKNOWN_MODULE, with a close name, for a module that is not registered."""
-        with self._lock:
-            context = self._contexts.get(module)
-            if context is not None:
-                return context
-            spec = self._registry.spec(module)
-            config = self._configs.get(module)
-            if config is None:
-                config = spec.config_cls()
-            context = HandlerContext(self.tenant, config, module, self)
-            self._contexts[module] = context
-            return context
+        """The context that dispatches as `module` (`Frames.context`). Never handed out but to that
+        module's own handlers, its executor and a planner acting for it: it could act as the
+        module. UNKNOWN_MODULE, with a close name, for a module that is not registered."""
+        return self._frames.context(module, self._make_context)
+
+    def _make_context(self, module: str) -> HandlerContext:
+        """A new context that dispatches as `module`, for `Frames.context`, which keeps the one."""
+        spec = self._registry.spec(module)
+        config = self._configs.get(module)
+        if config is None:
+            config = spec.config_cls()
+        return HandlerContext(self.tenant, config, module, self)
 
     def _check_open(self) -> None:
         if self._closed:
@@ -1558,9 +1414,8 @@ class Dispatcher:
         holder = self.executor_module()
         if context.module != holder:
             raise _not_executor(context.module, "runs", holder)
-        if not self._gave(context):
-            raise _not_a_handler_context(context.module)
-        frame = self._frame_of(context)
+        self._frames.refuse_forged(context)
+        frame = self._frames.of(context)
         if frame is None or frame.runs[-1:] != (run_id,):
             raise _not_this_call(run_id)
         with self._lock:
@@ -1598,19 +1453,18 @@ class Dispatcher:
         holder = self.executor_module()
         if context.module != holder:
             raise _not_executor(context.module, "jobs", holder)
-        if not self._gave(context):
-            raise _not_a_handler_context(context.module)
+        self._frames.refuse_forged(context)
         capture = Capture(self._history.max_log_bytes)
         if capture.keeps_log:
             for piece in job.log:
                 capture.write(piece)
         module = context.module  # never the owner's call: what it applies, a job asked for
-        frame = _Frame(
+        frame = Frame(
             (job.run_id,), (job.run_id,), capture, module, module,
             owns_log=True, started=job.started, tenant=job.tenant,
         )  # fmt: skip
         try:
-            with self._in(context.module, frame):
+            with self._frames.running(context.module, frame):
                 outcome = collect()
         except HandlerError as exc:
             outcome = Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
@@ -1620,7 +1474,7 @@ class Dispatcher:
         if cls is not None and cls.ends_with is not None and job.at_end is not None:
             given = scrubbed_result(result.to_dict(), frame.scrub, cls.result_names)
             given = with_progress(given, job.progress)
-            with self._in(cls.module, frame):
+            with self._frames.running(cls.module, frame):
                 told = self._tell_end(cls, job.run_id, job.at_end, result.status.value, given)
             result = _noted(result, *told)
         keys, names = (cls.history_keys, cls.result_names) if cls else ((), ())
@@ -1725,11 +1579,11 @@ class Dispatcher:
         cursor = self._cursors.get(cursor_id)
         if cursor is None:
             raise cursor_not_found(cursor_id)
-        with self._in(cursor.module, cursor.frame), _caught(cursor.frame):
+        with self._frames.running(cursor.module, cursor.frame), caught(cursor.frame):
             yield
 
     def _keep_if_open(
-        self, cls: type[Handler], result: ExecutionResult, frame: _Frame, *, recorded: bool
+        self, cls: type[Handler], result: ExecutionResult, frame: Frame, *, recorded: bool
     ) -> bool:
         """Keep the frame of a call that left its cursor open: in main, its run, to finish
         when the cursor closes; in a runtime, the ticket's call, whose cursor's next steps
@@ -1814,7 +1668,7 @@ class Dispatcher:
         finishes its run; Ctrl-C leaves it cancelled, its effects dropped."""
         frame = cursor.frame
         try:
-            with self._in(cursor.module, frame), _caught(frame):
+            with self._frames.running(cursor.module, frame), caught(frame):
                 outcome = self._executor_step(cursor_id, cursor, size, close=close)
             result = _result(cursor_id, cursor.operation, _cursor_outcome(outcome, cursor_id))
             if outcome.cursor is not None and not close:  # a batch: the cursor stays open
@@ -1874,7 +1728,7 @@ class Dispatcher:
             handlers, self._started = self._started[::-1], []
             self._ready.clear()
             self._failed_inits.clear()
-            self._contexts.clear()
+            self._frames.forget_contexts()
         # left by a close that Ctrl-C stopped: the executor drops its own, main its sources
         for left in self._cursors.clear():
             if left.held is not None:
@@ -2094,17 +1948,6 @@ def ended_run(exc: BaseException, operation: str) -> ExecutionResult | None:
     return next((done for called, done in found if called == operation), None)
 
 
-@contextlib.contextmanager
-def _caught(frame: _Frame | None, *, joined: bool = False) -> Iterator[None]:
-    """Catch what this thread writes to stderr in the call's log: from the run that keeps
-    it, or (`joined`) from a thread a handler started, for the child it runs."""
-    if frame is None or frame.capture is None or not (frame.owns_log or joined):
-        yield
-        return
-    with capturing(frame.capture):
-        yield
-
-
 def _failed(run_id: str, operation: str, exc: HandlerError) -> ExecutionResult:
     return ExecutionResult.failed(run_id, operation, Issue.from_error(exc))
 
@@ -2200,15 +2043,6 @@ def _now() -> datetime:
     return ages.now()
 
 
-def _said_as(name: str) -> tuple[str, ...]:
-    """What is said of a file at `name`: the path, each folder on the way, its last name, and the
-    two parts of that which storage puts a number between for a free name (`a-2.tar.gz`)."""
-    last = re.split(r"[/\\]", name)[-1]
-    cut = last.find(".", 1)
-    parts = () if cut == -1 else (last[:cut], last[cut:])
-    return (name, *map(str, PurePosixPath(name).parents), last, *parts)
-
-
 def _shut_down(handler: Handler) -> list[Issue]:
     """Shut a handler down; what failed, as SHUTDOWN_FAILED naming the exception's type."""
     try:
@@ -2284,14 +2118,4 @@ def _in_transaction(by: str, operation: str, catalog: str) -> HandlerError:
         "A bug in toft or a plugin: report it. An operation writes to catalogs of its own, and "
         "every process that writes to this one waits meanwhile, so call it before the "
         "transaction, or after it.",
-    )
-
-
-def _not_a_handler_context(module: str) -> HandlerError:
-    return HandlerError(
-        ErrorCategory.PERMISSION,
-        "NOT_A_HANDLER_CONTEXT",
-        f"a call as module {module!r} came with a context this Dispatcher did not give",
-        "Dispatch a child call (or plan one) from a handler, through its own context: "
-        "self.context.dispatch(operation, ...).",
     )

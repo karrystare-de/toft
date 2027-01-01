@@ -498,8 +498,8 @@ def test_a_kit_that_never_rests_gives_no_zip(s, demo, monkeypatch):
         return real(path, **how)
 
     monkeypatch.setattr(api, "verify_zip", changes)
-    for size in ("slim", "box"):
-        error(s.dispatch("toolkit.zip", name="demo", size=size), "KIT_CHANGING")
+    for of in ({"size": "slim"}, {"size": "box", "system": "windows"}):
+        error(s.dispatch("toolkit.zip", name="demo", **of), "KIT_CHANGING")
     assert kept(s) == [] and temp_scopes(s) == []
 
 
@@ -510,8 +510,8 @@ def test_no_value_of_a_settings_file_gets_into_one(s, demo, releases):
     releases.meanwhile = filled  # while uv comes
     done = s.dispatch("toolkit.zip", name="demo", system="windows")
     assert "DEMO_VALUE" in error(done, "ENV_NOT_PLACEHOLDER").message
-    for size in ("slim", "box"):
-        done = s.dispatch("toolkit.zip", name="demo", size=size)
+    for of in ({"size": "slim"}, {"size": "box", "system": "windows"}):
+        done = s.dispatch("toolkit.zip", name="demo", **of)
         assert MARK not in str(error(done, "ENV_NOT_PLACEHOLDER"))
     ok(s.dispatch("toolkit.zip_sizes", name="demo"))
     left_nothing(s, MARK)
