@@ -280,7 +280,8 @@ Its module says where the thing is (`ModuleSpec.whereabouts`), and `artifacts.wh
 reads it for a page: `there`, in the `trash` (and until when), `gone`, or `away`, when the module
 has no trash to ask and archived it as its file went. The artifact of a profile that was archived
 in the vault is `gone` too: its secret was deleted, and nothing takes that back. One you archived
-yourself is `there`, and is made active as ever. One of personal's is asked about in personal.
+yourself is `there`, and is made active as ever. One of personal's is asked about in personal's own
+catalogs, which a tenant only reads, and its restore is a command of personal.
 
 **`[[Name]]` in a text** is a `mentions` link that the text's module writes, a document's today
 (`plugins/docs/README.md` says what may stand between the brackets). Two hidden operations are for
@@ -551,7 +552,10 @@ toft --tenant acme artifacts views forget                                 # empt
 - **Only the pin of a filtered list takes a name,** of 60 characters at most. Without one it is called by its page and its filter.
 - **A thirteenth pin is refused** (`PINS_FULL`). One whose thing is in the trash takes no place meanwhile.
 - **What is in the trash is in neither list,** and is back in both with its restore, at its place. What is gone for
-  good is in Recent no more. A pin of it stays, with `gone`, until it is taken off.
+  good is in Recent no more. A pin of it stays, with `gone`, until it is taken off. Each module says it of its own things, in
+  one call for all of them: a dropped table, and one whose lake is in the trash; a folder of a lake that toft did not write, by
+  its name; a removed runtime; a profile that was archived. A query, a pipeline and a preset have no trash: an archived one stays in
+  both. A notebook whose file is not there is marked too, until the notebook module finds it again.
 - **`forget` empties Recent.** In a terminal nothing takes that back, so it asks first. What is forgotten in
   the console has an Undo for an hour, and the console asks nothing: it keeps the list in memory meanwhile, and no file has it.
   What you opened since stays in front of what comes back.

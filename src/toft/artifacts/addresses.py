@@ -99,10 +99,10 @@ class Thing:
 
 
 ANY = ("*",)  # an artifact of whatever type
-RUN, DAY, WEEK, TENANT = "run", "day", "week", "tenant"
+RUN, DAY, WEEK, TENANT, OPERATION = "run", "day", "week", "tenant", "operation"
 THINGS: Mapping[str, Thing] = {
     "artifacts": Thing("artifact", ANY),
-    "commands": Thing("operation"),
+    "commands": Thing(OPERATION),
     "daily": Thing(DAY),
     "design": Thing("document", ("document",)),
     "documents": Thing("document", ("document",)),

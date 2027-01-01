@@ -252,17 +252,26 @@ def test_a_day_and_a_week_are_named_by_their_date(s):
 
 
 def test_a_thing_that_is_no_artifact_is_called_as_its_page_calls_it(s):
-    visit(s, "storage/scopes/temp-of-a-run", "temp-of-a-run")
-    visit(s, "commands/dataset.write", "dataset.write")
+    raw = ok(s.dispatch("storage.create", scope="work/raw", kind="folder"))["id"]
+    with ArtifactCatalog(s_catalog()) as cat:  # as if it could not be made then
+        cat.execute("DELETE FROM artifacts WHERE id = ?", (raw,))
+    visit(s, "storage/scopes/work%2Fraw", "work/raw")
+    visit(s, "commands/artifacts.find", "artifacts.find")
     visit(s, "templates/decision", "Decision template")
     assert [(one["page"], one["type"], one["name"], one["gone"]) for one in menu(s)["recent"]] == [
         ("templates/decision", "template", "Decision template", False),
-        ("commands/dataset.write", "operation", "dataset.write", False),
-        ("storage/scopes/temp-of-a-run", "scope", "temp-of-a-run", False),
+        ("commands/artifacts.find", "operation", "artifacts.find", False),
+        ("storage/scopes/work%2Fraw", "scope", "work/raw", False),
     ]
     # a page that found nothing says no title, and what stood in its address is not kept
-    err(s.dispatch("artifacts.visit", page="lakes/hunter.two"), "PAGE_NOT_FOUND")
-    err(s.dispatch("artifacts.visit", page="lakes/personal:a.b", title="a.b"), "PAGE_NOT_FOUND")
+    err(s.dispatch("artifacts.visit", page="templates/decision"), "PAGE_NOT_FOUND")
+
+
+@pytest.mark.parametrize("page", ["commands/hunter2", "storage/scopes/hunter2", "queries/hunter2",
+                                  "lakes/hunter.two", "lakes/personal:a.b"])  # fmt: skip
+def test_what_its_module_does_not_know_is_not_kept_whatever_its_page_calls_itself(s, page):
+    err(s.dispatch("artifacts.visit", page=page, title="A page"), "PAGE_NOT_FOUND")
+    err(s.dispatch("artifacts.views", action="pin", page=page, title="A page"), "PAGE_NOT_FOUND")
 
 
 def test_what_became_an_artifact_since_is_opened_and_pinned_as_that(s):
@@ -270,9 +279,7 @@ def test_what_became_an_artifact_since_is_opened_and_pinned_as_that(s):
     with clock_at(datetime(2027, 1, 4, 9).astimezone()):
         visit(s, "templates/decision", "Decision template")
         views(s, action="pin", page="templates/decision", title="Decision template")
-        own = reg(s, "decision template", type_="note")
-        with ArtifactCatalog(s_catalog()) as cat:
-            cat.execute("UPDATE artifacts SET type = 'template' WHERE id = ?", (own,))
+        own = reg(s, "decision template", type_="template", who="writer")
         visit(s, "templates/decision", "Decision template")
     assert (pinned(s), recent(s, by_day=True)) == ([own], [own])
 
@@ -282,9 +289,7 @@ def test_it_is_that_on_each_day_it_was_open(s):
         for _ in range(3):
             visit(s, "templates/decision", "Decision template")
             clock.move(days=1)
-        own = reg(s, "decision template", type_="note")
-        with ArtifactCatalog(s_catalog()) as cat:
-            cat.execute("UPDATE artifacts SET type = 'template' WHERE id = ?", (own,))
+        own = reg(s, "decision template", type_="template", who="writer")
         clock.move(days=-1)
         visit(s, f"artifacts/{own}")  # on a day that the page has too
         assert len(by_day(s)) == 4
@@ -523,11 +528,25 @@ def test_what_is_in_the_trash_is_in_neither_list_and_comes_back_with_its_restore
         visit(s, f"documents/{doc}")
     views(s, action="pin", id=gone)
     views(s, action="pin", id=kept)
-    for state in (Where.TRASH, Where.AWAY, None):  # its module can't say: it is no less gone
+    for state in (Where.TRASH, None):  # its module can't say: it is no less gone
         put_away(s, gone, state)
         assert (pinned(s), recent(s, by_day=True)) == ([kept], [kept])
     brought_back(s, gone)
     assert (pinned(s), recent(s, by_day=True)) == ([gone, kept], [gone, kept])
+
+
+def test_one_whose_module_says_no_more_than_that_it_is_not_there_is_marked_till_it_is(s):
+    """A notebook whose file is not there: its module has no trash."""
+    aid = reg(s, "sales.ipynb")
+    visit(s, f"artifacts/{aid}")
+    views(s, action="pin", id=aid)
+    status = ("maker", "artifacts.set_status")
+    ok(as_(s, *status, id=aid, status="archived", because="gone"))
+    assert [(one["id"], one["gone"]) for one in menu(s)["pins"]] == [(aid, True)]
+    assert recent(s, by_day=True) == []
+    ok(as_(s, *status, id=aid, status="active"))
+    assert [(one["id"], one["gone"]) for one in menu(s)["pins"]] == [(aid, False)]
+    assert recent(s, by_day=True) == [aid]
 
 
 def test_each_day_of_a_thing_goes_to_the_trash_with_it_and_for_good(s):

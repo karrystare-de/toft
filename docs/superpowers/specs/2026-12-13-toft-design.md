@@ -2107,9 +2107,11 @@ after it.
     `archived_because = gone` alone needs no read, but misses each one that was archived by hand or
     superseded before it went to the trash, and a dropped table, and has no date and no command. To
     let Unarchive restore it would make one key do two things, and a restore may have to ask (a
-    taken name, a scope that is in the trash too). The read costs one call for each page. A runtime
-    needs none: its artifact goes with it. One of personal's, seen from a tenant, goes by its own
-    row, as a tenant reads no trash of personal's.
+    taken name, a scope that is in the trash too). The read costs one call for each page, and
+    one for each module, whatever the number of things, where a list asks *(ticket 155)*. A runtime's
+    artifact goes with it, and its module says so for a page that is pinned. One of personal's, seen
+    from a tenant, is asked about in personal's own catalog, read-only *(ticket 155; before, it went by
+    its row, so a pin of it could not tell the trash from gone for good)*.
   - **"Nothing found" is true** *(call, 2026-12-26)*, in the search of artifacts, documents,
     queries and lookups. FTS5 takes many a page that was overwritten for one without the word. So a
     search that found nothing reads the pages its words are looked up in, and is

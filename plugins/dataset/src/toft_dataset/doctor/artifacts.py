@@ -9,7 +9,6 @@ from functools import partial
 from typing import Any
 
 from toft.contracts import Issue
-from toft.core.ids import is_id
 from toft.dispatch import HandlerContext
 from toft.dispatch.fetch import LAKE_TABLE, Ask
 from toft_dataset import manage, refs
@@ -54,7 +53,7 @@ def _dropped(
     """An archived artifact a drop tagged, none of whose drops' trash items is left (two tags:
     its restore could not untag the first). ARTIFACT_STILL_ARCHIVED when its table is there again
     and has no other: a restore was cut short, or could not change it. Else ARTIFACT_TRASH_GONE."""
-    tids = _tagged(row, manage.TRASH_TAG)
+    tids = refs.tagged(row, manage.TRASH_TAG)
     if not tids or any(tid in trash for tid in tids):
         return []
     aid, name, of = str(row["id"]), str(row["name"]), _lakes_of(row, lakes)
@@ -140,7 +139,7 @@ def _left_behind(row: Mapping[str, Any], lakes: Sequence[ReadLake]) -> _Left | N
     alias, _, folder = name.partition(".")
     if not folder or any(lake.alias == alias for lake in lakes):
         return None
-    tagged = frozenset(_tagged(row, refs.LAKE_TAG))
+    tagged = frozenset(refs.tagged(row, refs.LAKE_TAG))
     own = [lake for lake in lakes if lake.lake_id in tagged] if tagged else lakes
     seen = [(lake, lake.look(folder)) for lake in own]
     homes = [lake for lake, here in seen if here is Seen.TABLE]
@@ -225,19 +224,10 @@ def _change(context: HandlerContext, operation: str, done: str, **params: Any) -
     return done
 
 
-def _tagged(row: Mapping[str, Any], prefix: str) -> list[str]:
-    """The ids that follow `prefix` in an artifacts.find row's tags (given joined with ", ":
-    a tag has no comma): the trash ids of `trash-<id>`, the lake ids of `lake-<id>`. A user's
-    tag of that shape with no id after the dash (`trash-later`) is not toft's."""
-    tags = str(row["tags"] or "").split(", ")
-    ids = (tag.removeprefix(prefix) for tag in tags if tag.startswith(prefix))
-    return [i for i in ids if is_id(i)]
-
-
 def _lakes_of(row: Mapping[str, Any], lakes: Sequence[ReadLake]) -> frozenset[str]:
     """The lake an artifact is of: its `lake-<id>` tag, else its name's alias, if a lake
     has it (none: a run that names a lake leaves it out)."""
-    tagged = _tagged(row, refs.LAKE_TAG)
+    tagged = refs.tagged(row, refs.LAKE_TAG)
     if tagged:
         return frozenset(tagged)
     alias = str(row["name"]).partition(".")[0]

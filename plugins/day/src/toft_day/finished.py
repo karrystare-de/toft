@@ -75,7 +75,8 @@ def _finished(asked: Asked, row: WeekRow) -> Report:
         type=DOCUMENT, ids=[row.document_id], status="all", level=asked.own_level,
     )  # fmt: skip
     found = [] if about is None else about["artifacts"]
-    where = asked.read_beside("where its document is", "docs.whereabouts", id=row.document_id) or {}
+    said = asked.read_beside("where its document is", "docs.whereabouts", ids=[row.document_id])
+    where = {} if said is None else said["ids"][row.document_id]
     state, restore = where.get("state"), where.get("restore")
     report: Report = {
         "at": row.finished_at if asked.wide else local_time(row.finished_at),

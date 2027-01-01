@@ -31,13 +31,13 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Any
 
-from toft.artifacts.addresses import ANY, DAY, RUN, TENANT, WEEK, Address
+from toft.artifacts.addresses import ANY, DAY, OPERATION, RUN, TENANT, WEEK, Address
 from toft.artifacts.base import ArtifactsHandler, Report
 from toft.artifacts.catalog import ArtifactCatalog, PageList, PageRow, now
 from toft.artifacts.fields import NAME_MAX, Naming, invalid, name_key
 from toft.artifacts.levels import UNREAD, Found, Levels
 from toft.artifacts.reads import Read
-from toft.artifacts.whereabouts import by_its_row, refuse_away, whereabouts
+from toft.artifacts.whereabouts import Asked, refuse_not_there
 from toft.core.ages import stamp
 from toft.core.descriptions import one_line
 from toft.core.errors import ErrorCategory, HandlerError
@@ -132,8 +132,9 @@ def page_kept(context: HandlerContext, levels: Levels, page: str, title: str | N
     found = artifact_at(levels, address)
     if found is not None:
         return of_artifact(found, at)
-    is_none = thing.by_name or not thing.artifacts  # it may be there, and be no artifact
-    if title is None or not is_none or personal_part(name) is not None:
+    if title is None or personal_part(name) is not None:
+        raise nothing_there()
+    if by_address(context, address, Asked(context, named=asked_for([address]))) is not Where.THERE:
         raise nothing_there()
     return Kept(thing.type, title, at=at)
 
@@ -159,6 +160,30 @@ def artifact_at(levels: Levels, address: Address) -> Found | None:
             raise
         return None
     return found if thing.artifacts == ANY or found.row.type in thing.artifacts else None
+
+
+def asked_for(addresses: Iterable[Address]) -> list[tuple[str, str]]:
+    """What their modules are asked for, of the things that are no artifact."""
+    return [
+        (address.thing.artifacts[0], str(address.name))
+        for address in addresses
+        if address.thing is not None and address.thing.by_name
+    ]
+
+
+def by_address(context: HandlerContext, address: Address, asked: Asked) -> Where:
+    """Where the thing is that a page is kept for by its address. A day, a week, a run and a level
+    are always there: what history has lost of a run is told by its name (`Look`)."""
+    thing, name = address.thing, str(address.name)
+    if thing is None or thing.type in (DAY, WEEK, RUN, TENANT):
+        return Where.THERE
+    if (
+        thing.by_name
+    ):  # no module says where a query, a pipeline or a preset is: each is an artifact
+        at = asked.named(thing.artifacts[0], name)
+        return Where.GONE if at is None else at.state
+    handlers = (one.name for module in context.dispatcher.modules() for one in module.handlers)
+    return Where.THERE if thing.type == OPERATION and name in handlers else Where.GONE
 
 
 def nothing_there() -> HandlerError:
@@ -187,6 +212,13 @@ class Look:
         self._context = context
         self._levels = levels
         rows = {row.key: row for row in rows}
+        self._found = {key: levels.find(key) for key, row in rows.items() if row.artifact}
+        self._addresses = {key: self._address(row) for key, row in rows.items() if row.page}
+        self._asked = Asked(
+            context,
+            [found for found in self._found.values() if found is not None],
+            asked_for(filter(None, self._addresses.values())),
+        )
         ids = [str(row.page).partition("/")[2] for row in rows.values() if row.type == RUN]
         try:
             self._runs = runs_of(context, ids)
@@ -207,36 +239,43 @@ class Look:
         found = self._levels.find(row.key) if row.artifact is not None else None
         return found.name if found is not None else row.title or GONE
 
+    @staticmethod
+    def _address(row: PageRow) -> Address | None:
+        try:
+            return Address.read(str(row.page))
+        except HandlerError:  # a screen that only another toft has
+            return None
+
     def _line(self, row: PageRow) -> Report | None:
         return self._page(row) if row.artifact is None else self._thing(row, row.artifact)
 
     def _thing(self, row: PageRow, artifact: str) -> Report | None:
-        found = self._levels.find(artifact)
+        found = self._found[artifact]
         if found is not None:
             there = self._where(found)
-            if there in (Where.TRASH, Where.AWAY):
+            if there is None or there is Where.TRASH:
                 return None
-            return {**found.shown(), "page": None, "gone": there is Where.GONE}
+            return {**found.shown(), "page": None, "gone": there is not Where.THERE}
         line = {"id": artifact, "type": row.type or "-", "kind": None, "page": None}
         if self._levels.unread(artifact):
             return {**line, "name": HIDDEN, "status": UNREAD, "gone": False}
         return {**line, "name": row.title or GONE, "status": "missing", "gone": True}
 
-    def _where(self, found: Found) -> Where:
-        if found.row.archived_because != "gone":  # most are there, and none of those is asked for
-            return Where.THERE
-        try:
-            return whereabouts(self._context, found).state
-        except HandlerError:
-            return by_its_row(found.row).state
+    def _where(self, found: Found) -> Where | None:
+        """Where its thing is: None for one that is not there while its module can't say more."""
+        at, why_not = self._asked.told(found)
+        return None if at.state is Where.AWAY and why_not is not None else at.state
 
-    def _page(self, row: PageRow) -> Report:
+    def _page(self, row: PageRow) -> Report | None:
         name, gone = row.title, False
-        try:
-            address = Address.read(str(row.page))
-        except HandlerError:  # a screen that only another toft has
+        address = self._addresses[row.key]
+        if address is None:
             gone = True
         else:
+            there = self._there(address)
+            if there is Where.TRASH:
+                return None
+            gone = there is Where.GONE
             for ref in address.names:
                 name = name.replace(ref, self._called(ref))
             if run := self._runs.get(str(address.name)) if row.type == RUN else None:
@@ -246,6 +285,12 @@ class Look:
             "id": None, "type": row.type, "name": name,
             "status": "missing" if gone else "active", "kind": None, "page": row.page, "gone": gone,
         }  # fmt: skip
+
+    def _there(self, address: Address) -> Where:
+        try:
+            return by_address(self._context, address, self._asked)
+        except HandlerError:  # what can't be told is not gone
+            return Where.THERE
 
     def _called(self, ref: str) -> str:
         found = self._levels.find(ref)
@@ -365,7 +410,7 @@ class Pins:
         """Pin it, last or at its `place`; one that is pinned stays as it is."""
         name = own_name(name, one.type)
         if one.found is not None and self._cat.pin(one.key) is None:
-            refuse_away(self._context, one.found, None)
+            refuse_not_there(one.found, Asked(self._context, [one.found]).told(one.found)[0])
         with self._cat.transaction():
             rows = self._cat.pages("pin")
             there = [row.key for row in self._in_sight(rows)]

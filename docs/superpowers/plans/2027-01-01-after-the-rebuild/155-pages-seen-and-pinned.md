@@ -25,3 +25,15 @@ kind and when. Operations for it, and one list of both for the menu.
       criteria ticked).
 
 ## Comments
+
+**What is not asked for, when a list says whether a thing is still there** (each other kind is asked of its module, in one call for
+all of a module's things):
+
+- **A screen, a day, a week and a level** are always there. A run is marked once run history has lost it.
+- **A query, a pipeline and a preset** have no trash, and no command removes one: their artifact says all there is to say. One that was
+  archived stays in both lists, and opens on its artifact's page.
+- **A notebook** is as its module last saw it (`notebook sync`, or a start of JupyterLab): until then a pin of one whose file was deleted
+  by hand opens on a page that says so.
+- **The folder of a table in one of personal's lakes, seen from a tenant.** To look for it a tenant would read the files of
+  personal's lake for each menu. A drop is seen, and so is its lake in the trash. Of a folder that was deleted by hand the pin stays as it
+  was, and its page says `TABLE_NOT_FOUND`. In personal itself it is marked.

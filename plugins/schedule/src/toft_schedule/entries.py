@@ -144,7 +144,8 @@ class Entries(Titled[Entry, ScheduleCatalog]):
     def where(self, document: str) -> dict[str, Any]:
         """Whether a document is there, in the trash or gone, and what brings it back: an archived
         one is there."""
-        return dict(self.context.dispatch("docs.whereabouts", id=document).report)
+        said = self.context.dispatch("docs.whereabouts", ids=[document]).report
+        return dict(said["ids"][document])
 
     def register_all(self, titles: Sequence[str]) -> list[str]:
         """Make an artifact for each of `titles`, all or none; their ids."""
