@@ -149,6 +149,11 @@ class FakeDownloads:
         (d / "libclntsh.so.23.1").write_bytes(b"lib")
         return d
 
+    def compared(self, part):
+        from toft_kit.downloads import hashes
+
+        return hashes(part)
+
 
 @pytest.fixture
 def fake_downloads(tmp_path):

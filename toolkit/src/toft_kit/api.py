@@ -17,11 +17,19 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from toft_kit.bundle import MODES, TARGETS, build, git_state, run_command, sha256_file
+from toft_kit.bundle import (
+    CLIENT_ENV_BLOCK,
+    MODES,
+    TARGETS,
+    build,
+    git_state,
+    run_command,
+    sha256_file,
+)
 from toft_kit.catalog import Kit, KitSource, find_source, get_kit
 from toft_kit.catalog import list_kits as _list_kits
 from toft_kit.downloads import Downloads, default_cache_dir
-from toft_kit.envfile import parse_env, read_env
+from toft_kit.envfile import EnvFile, decode_env, parse_env, read_env
 from toft_kit.errors import InvalidInput, KitError, check_choice, did_you_mean
 from toft_kit.kinds import Kind
 from toft_kit.programs import find_program
@@ -274,8 +282,14 @@ def verify_zip(
             )
         members = {n.split("/", 1)[1]: n for n in archive.namelist() if "/" in n}
         env_data = _member(archive, members[".env"], ENV_LIMIT) if ".env" in members else b""
-        env = parse_env(env_data.decode("utf-8-sig", "replace"))
+        try:
+            # toft's own words under it have settings in a comment, and no value of anybody's
+            env = parse_env(decode_env(env_data.removesuffix(CLIENT_ENV_BLOCK.encode()), ".env"))
+        except InvalidInput as exc:
+            env = EnvFile((), (), ())
+            problems.append(exc.message)
         problems += [f".env line {n} is not KEY=VALUE or a comment" for n in env.not_understood]
+        problems += [f".env line {n} has a value in a comment" for n in env.in_comments]
         if env.filled:
             problems.append(f".env has real values for {', '.join(env.filled)}")
         sums = path.with_name(path.name + ".sha256")

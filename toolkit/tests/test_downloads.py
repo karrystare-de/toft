@@ -5,6 +5,8 @@ import errno
 import gzip
 import hashlib
 import io
+import itertools
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -14,7 +16,14 @@ from pathlib import Path
 
 import pytest
 
-from toft_kit.downloads import CachedDownloads, default_cache_dir, fetch_apart, run_checked
+from toft_kit.bundle import build
+from toft_kit.downloads import (
+    UV_VERSION,
+    CachedDownloads,
+    default_cache_dir,
+    fetch_apart,
+    run_checked,
+)
 from toft_kit.errors import ExecutionFailed
 
 NEEDS_SYMLINKS = pytest.mark.skipif(
@@ -519,6 +528,49 @@ def files_in(folder: Path) -> list[Path]:
     return sorted(p for p in folder.rglob("*") if p.is_file())
 
 
+@pytest.mark.parametrize(
+    ("part", "change"),
+    [("uv", "torn"), *itertools.product(["python", "wheels"], ["torn", "another", "gone"])],
+)
+def test_what_is_packed_is_what_was_compared(tmp_path, oracle_kit, monkeypatch, part, change):
+    """A package takes minutes to get, and its first part is compared at the start of them."""
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: f"/usr/bin/{name}")
+    cache = tmp_path / "cache"
+
+    class Meanwhile(CachedDownloads):
+        changes = True
+
+        def wheels(self, kit, target):
+            folder = super().wheels(kit, target)
+            if self.changes:
+                one = files_in(next((cache / part).rglob("linux")))[0]
+                if change == "torn":
+                    one.write_bytes(b"another program")
+                elif change == "another":
+                    one.with_name("another").write_bytes(b"x")
+                else:
+                    one.unlink()
+            return folder
+
+    gets = Meanwhile(cache, fetch=FakeFetch(), run=RecordRun(), uv_sha256={}, notice=lambda m: None)
+    out = tmp_path / "out"
+
+    def package():
+        return build(oracle_kit, mode="package", target="linux", out_dir=out, downloads=gets)
+
+    if change != "another":  # one that was not compared is no part of it
+        with pytest.raises(ExecutionFailed) as err:
+            package()
+        assert err.value.code == "PART_CHANGED" and "run it again" in err.value.hint.lower()
+        assert not list(out.glob("*"))
+        gets.changes = False  # what was changed comes again
+    with zipfile.ZipFile(package().path) as z:
+        names = [name.removeprefix("oracle/") for name in z.namelist()]
+        assert z.read("oracle/uv").endswith(b"echo fake uv\n")
+        assert z.read("oracle/python/cpython-3.12.13-fake/python") == b"fake"
+    assert [n for n in names if n.startswith("wheels/o")] and "another" not in str(names)
+
+
 def test_a_python_with_uvs_link_to_it_is_downloaded_once(tmp_path, monkeypatch):
     """uv makes `cpython-3.12-...`, a link (a junction on Windows) to where it put the Python: after
     the folder is moved it leads nowhere there."""
@@ -643,6 +695,10 @@ def test_what_a_bundle_needs_says_what_is_there_and_how_much_is_not(
     had = ("uv", UV_BYTES["linux"], True)
     assert needs("box") == [had]
     assert needs("package") == [had, python, ("wheels", 3, True)]
+    (tmp_path / "c" / "uv" / UV_VERSION / "linux" / "uv").unlink()  # its hash is still there
+    for folder in (tmp_path / "c" / "wheels").glob("*/linux"):
+        shutil.rmtree(folder)
+    assert needs("package") == [("uv", UV_BYTES["linux"], False), python, ("wheels", None, False)]
 
 
 def test_a_computer_without_uv_needs_one_of_its_own_to_get_the_rest(

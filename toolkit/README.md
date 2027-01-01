@@ -138,7 +138,11 @@ proxies). The same variables work when `kit` builds bundles.
 ## Settings are never shipped filled in
 
 `kit bundle` refuses to build if a kit's `.env` has anything other than empty values or
-`<placeholders>`, so real credentials cannot end up in a zip or in Git. Try a kit in an
+`<placeholders>`, so real credentials cannot end up in a zip or in Git. Its comments go into the
+zip too, and an old password often stands in one. So `# KEY=value` is refused, and so is a value
+after a value's own `#` (`KEY=  # 5432`): write a `<placeholder>`, or a sentence above the key.
+What is not looked at: the words of a comment that is a sentence, and the data files that a kit
+declares (`data` in `[tool.kit]`). Try a kit in an
 unzipped copy, never by editing the files under `toolkit/tools/` or `toolkit/utils/`. Each zip
 records the commit it was built from in its archive comment (`unzip -z`), and `kit bundle`
 warns when the kit has uncommitted changes.

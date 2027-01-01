@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from toft_kit import api
+from toft_kit.bundle import CLIENT_ENV_BLOCK
 from toft_kit.errors import KitError
 
 COMMENT = b"kit:csvdoctor mode=slim target=- commit=- dirty=false kit=0.1.0"
@@ -60,6 +61,20 @@ def test_an_env_too_big_to_be_one_is_no_kit_zip(tmp_path, env):
     with pytest.raises(KitError) as caught:
         api.verify_zip(_zip(tmp_path / "x.zip", {"csvdoctor/.env": env}))
     assert caught.value.code == "BAD_ZIP" and caught.value.hint
+
+
+@pytest.mark.parametrize(
+    ("env", "problem"),
+    [
+        (b"KEY=<x>\n# KEY=hunter2\n", ".env line 2 has a value in a comment"),
+        ("# KEY\nKEY=hunter2\n".encode("utf-16-le"), ".env is not UTF-8 text"),
+        (b"KEY=\n" + CLIENT_ENV_BLOCK.encode(), None),  # toft's own words, and no value
+    ],
+)
+def test_a_value_that_another_kit_let_through_is_a_problem(tmp_path, env, problem):
+    path = _zip(tmp_path / "x.zip", {"csvdoctor/.env": env})
+    found = api.verify_zip(path, kits_dir=tmp_path)["problems"]
+    assert found == ([] if problem is None else [problem])
 
 
 def test_a_torn_member_is_a_bad_zip(tmp_path):

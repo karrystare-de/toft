@@ -234,6 +234,8 @@ def test_the_cache_is_in_the_toolkits_scope(s, monkeypatch, tmp_path):
 
 
 def test_a_box_downloads_into_the_toolkits_cache(monkeypatch, capsys):
+    from toft_kit.downloads import hashes
+
     seen = {}
 
     class Downloads:
@@ -243,6 +245,9 @@ def test_a_box_downloads_into_the_toolkits_cache(monkeypatch, capsys):
         def uv_binary(self, target):
             seen["cache"].joinpath("uv").write_bytes(b"uv")
             return seen["cache"] / "uv"
+
+        def compared(self, part):
+            return hashes(part)
 
     monkeypatch.setattr("toft_kit.downloads.CachedDownloads", Downloads)
     with inline_session() as s:

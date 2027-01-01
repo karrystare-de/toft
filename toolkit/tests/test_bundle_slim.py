@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import sys
 import zipfile
 
@@ -122,3 +123,6 @@ def test_what_a_zip_is_made_from_has_one_hash(make_kit):
         assert source_sha256(kit) != before, name
         (folder / name).write_bytes(whole)
     assert source_sha256(kit) == before
+    other = folder.with_name("other")  # a copy is another kit: its name is all through its zip
+    shutil.copytree(folder, other)
+    assert source_sha256(load(other)) != before

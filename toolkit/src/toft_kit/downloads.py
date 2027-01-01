@@ -99,6 +99,10 @@ class Downloads(Protocol):
 
     def instant_client(self, target: Target) -> Path: ...
 
+    def compared(self, part: Path) -> Mapping[str, str]:
+        """What was in ``part``, one of the above, when it was last compared: see ``hashes``."""
+        ...
+
 
 def default_cache_dir() -> Path:
     if override := os.environ.get("TOFT_KIT_CACHE"):
@@ -200,17 +204,30 @@ def _is_link(path: Path) -> bool:
     return path.is_symlink() or os.path.isjunction(path)
 
 
-def _tree_sha256(folder: Path) -> str:
-    """One hash over all that is in ``folder``: each file by its name and its own hash, a link by
-    where it leads (uv's own, a junction on Windows, leads nowhere once the folder was moved)."""
-    digest = hashlib.sha256()
-    for here, folders, files in os.walk(folder):
+LINK = "to "  # what ``hashes`` has of a link begins so, and no hash does
+
+
+def hashes(part: Path) -> dict[str, str]:
+    """Each file in the folder ``part`` with its hash, and each link with where it leads (uv's own,
+    a junction on Windows, leads nowhere once the folder was moved); of a file, that one."""
+    if not part.is_dir():
+        return {part.name: _sha256(part)}
+    found: dict[str, str] = {}
+    for here, folders, files in os.walk(part):
         links = [name for name in folders if _is_link(Path(here) / name)]
         folders[:] = sorted({*folders} - {*links})
         for name in sorted([*files, *links]):
             path = Path(here) / name
-            held = f"to {os.readlink(path)}" if _is_link(path) else _sha256(path)
-            digest.update(f"{path.relative_to(folder).as_posix()}\0{held}\0".encode())
+            held = f"{LINK}{os.readlink(path)}" if _is_link(path) else _sha256(path)
+            found[path.relative_to(part).as_posix()] = held
+    return found
+
+
+def _tree_sha256(held: Mapping[str, str]) -> str:
+    """One hash over all of ``hashes``."""
+    digest = hashlib.sha256()
+    for name, one in held.items():
+        digest.update(f"{name}\0{one}\0".encode())
     return digest.hexdigest()
 
 
@@ -292,6 +309,11 @@ def _record(part: Path) -> Path:
     return part.with_name(part.name + ".sha256")
 
 
+def _is_there(part: Path) -> bool:
+    """Whether the cache has ``part``, as far as a look tells."""
+    return part.exists() and _record(part).is_file()
+
+
 @dataclass(frozen=True)
 class Part:
     """Something a bundle is made from: ``uv``, ``python`` or ``wheels``. ``bytes``: what there is
@@ -327,6 +349,10 @@ class CachedDownloads:
         self._uv_sha256 = uv_sha256
         self._part = part
         self._getting = getting
+        self._compared: dict[Path, Mapping[str, str]] = {}
+
+    def compared(self, part: Path) -> Mapping[str, str]:
+        return self._compared[part]
 
     # -- helpers -----------------------------------------------------------------------
 
@@ -348,8 +374,9 @@ class CachedDownloads:
         """Whether ``folder`` is in the cache, as it was downloaded."""
         if not folder.is_dir():
             return False
-        record = _record(folder)
-        if record.is_file() and record.read_bytes() == _tree_sha256(folder).encode("ascii"):
+        record, held = _record(folder), hashes(folder)
+        if record.is_file() and record.read_bytes() == _tree_sha256(held).encode("ascii"):
+            self._compared[folder] = held
             return True
         self._notice(f"{what} in the cache is not as it came: downloading it again")
         return False
@@ -357,12 +384,13 @@ class CachedDownloads:
     def _keep(self, staging: Path, folder: Path) -> None:
         """Move ``staging``, which is whole, to ``folder``, and keep its hash. Without one (its
         process was killed just then) it counts as not whole."""
-        digest = _tree_sha256(staging)
+        held = hashes(staging)
         folder.parent.mkdir(parents=True, exist_ok=True)
         _record(folder).unlink(missing_ok=True)
         shutil.rmtree(folder, ignore_errors=True)
         os.replace(staging, folder)
-        _record(folder).write_bytes(digest.encode("ascii"))
+        _record(folder).write_bytes(_tree_sha256(held).encode("ascii"))
+        self._compared[folder] = held
 
     def _install_atomically(self, source: Path, folder: Path) -> None:
         """Copy ``source`` to ``folder`` through a staging folder renamed into place, so an
@@ -406,19 +434,19 @@ class CachedDownloads:
         compares no hash."""
         if mode == "slim":
             return []
-        uv = Part("uv", target, UV_BYTES[target], _record(self._uv(target)).is_file())
+        uv = Part("uv", target, UV_BYTES[target], _is_there(self._uv(target)))
         if mode == "box":
             return [uv]
         folder = self._python(target)
-        python = Part("python", target, PYTHON_BYTES[target], _record(folder).is_file())
+        python = Part("python", target, PYTHON_BYTES[target], _is_there(folder))
         folder = self._wheels(kit, target)
-        there = _record(folder).is_file()
+        there = _is_there(folder)
         size = sum(p.stat().st_size for p in folder.glob("*.whl")) if there else None
         wheels = Part("wheels", target, size, there)
         found = [uv, python, wheels]
         host = self._host()
         if host not in (None, target) and not (python.there and wheels.there):
-            own = _record(self._uv(host)).is_file()
+            own = _is_there(self._uv(host))
             found.insert(1, Part("uv", host, UV_BYTES[host], own))
         return found
 
@@ -457,7 +485,9 @@ class CachedDownloads:
     def uv_binary(self, target: Target) -> Path:
         exe, record = self._uv(target), _record(self._uv(target))
         if exe.is_file():
-            if record.is_file() and record.read_bytes() == _sha256(exe).encode("ascii"):
+            held = hashes(exe)
+            if record.is_file() and record.read_bytes() == held[exe.name].encode("ascii"):
+                self._compared[exe] = held
                 return exe
             self._notice(f"the uv in the cache for {target} is damaged: downloading it again")
         with self._getting("uv", target):
@@ -482,7 +512,9 @@ class CachedDownloads:
             os.replace(tmp, exe)
         finally:
             tmp.unlink(missing_ok=True)
-        _record(exe).write_bytes(hashlib.sha256(data).hexdigest().encode("ascii"))
+        digest = hashlib.sha256(data).hexdigest()
+        _record(exe).write_bytes(digest.encode("ascii"))
+        self._compared[exe] = {exe.name: digest}
         return exe
 
     @staticmethod

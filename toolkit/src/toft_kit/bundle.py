@@ -9,7 +9,7 @@
 
 Symlinks inside the bundled Python and client: Linux bundles keep links that point inside the
 tree, as relative links (``unzip`` restores them). Windows bundles store the linked file
-instead. Links to directories outside the tree and broken links are dropped.
+instead. Links that lead out of the tree and broken links are dropped.
 
 Everything is validated before anything is written, and the zip is written to a temporary
 file and moved into place, so a failed build never leaves a half-written zip behind.
@@ -23,17 +23,17 @@ import subprocess
 import sys
 import zipfile
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, get_args
 
 from toft_kit import __version__
 from toft_kit.atomic import write_text_atomic
 from toft_kit.catalog import Kit
-from toft_kit.downloads import PYTHON_PATCH, PYTHON_VERSION, UV_VERSION
-from toft_kit.envfile import parse_env
-from toft_kit.errors import InvalidInput, check_choice
+from toft_kit.downloads import LINK, PYTHON_PATCH, PYTHON_VERSION, UV_VERSION
+from toft_kit.envfile import decode_env, parse_env
+from toft_kit.errors import ExecutionFailed, InvalidInput, check_choice
 from toft_kit.programs import find_program
 
 if TYPE_CHECKING:
@@ -41,8 +41,8 @@ if TYPE_CHECKING:
 
 Mode = Literal["slim", "box", "package"]
 Target = Literal["linux", "windows"]
-MODES: tuple[str, ...] = ("slim", "box", "package")
-TARGETS: tuple[str, ...] = ("linux", "windows")
+MODES: tuple[str, ...] = get_args(Mode)
+TARGETS: tuple[str, ...] = get_args(Target)
 
 FILE_MODE = 0o644
 EXEC_MODE = 0o755
@@ -157,8 +157,8 @@ class _ZipWriter:
         self.files += 1
         self.added(len(data))
 
-    def add_file(self, rel: str, source: Path, *, executable: bool = False) -> None:
-        self.add_bytes(rel, source.read_bytes(), executable=executable)
+    def add_file(self, rel: str, source: Path) -> None:
+        self.add_bytes(rel, source.read_bytes())
 
     def add_dir(self, rel: str) -> None:
         info = zipfile.ZipInfo(f"{self.root}/{rel}/", date_time=(1980, 1, 1, 0, 0, 0))
@@ -173,41 +173,59 @@ class _ZipWriter:
         self.archive.writestr(info, target)
         self.files += 1
 
-    def add_tree(
-        self, rel: str, source: Path, *, keep_links: bool, skip: frozenset[str] = frozenset()
-    ) -> None:
-        """Add a directory tree. See the module docstring for how symlinks are handled."""
-        top = source.resolve()
-        for dirpath, dirnames, filenames in os.walk(source):
-            here = Path(dirpath)
-            if here == source:
-                dirnames[:] = [d for d in dirnames if d not in skip]
-                filenames = [f for f in filenames if f not in skip]
-            for name in sorted(dirnames):
-                if (here / name).is_symlink():
-                    self._add_symlink(rel, source, top, here / name, keep_links)
-            dirnames[:] = sorted(d for d in dirnames if not (here / d).is_symlink())
-            for name in sorted(filenames):
-                path = here / name
-                if path.is_symlink():
-                    self._add_symlink(rel, source, top, path, keep_links)
-                    continue
-                self.add_file(
-                    f"{rel}/{path.relative_to(source).as_posix()}",
-                    path,
-                    executable=bool(path.stat().st_mode & 0o111),
-                )
+    def add_part(self, rel: str, source: Path, sha256: str, *, executable: bool = False) -> None:
+        """A file of what was downloaded: the bytes that were compared, and no others. Getting the
+        rest can have taken minutes since."""
+        try:
+            data, mode = source.read_bytes(), source.stat().st_mode
+        except FileNotFoundError:
+            raise _changed(rel) from None
+        if hashlib.sha256(data).hexdigest() != sha256:
+            raise _changed(rel)
+        self.add_bytes(rel, data, executable=executable or bool(mode & 0o111))
 
-    def _add_symlink(self, rel: str, source: Path, top: Path, path: Path, keep: bool) -> None:
+    def add_tree(
+        self,
+        rel: str,
+        source: Path,
+        compared: Mapping[str, str],
+        *,
+        keep_links: bool,
+        skip: frozenset[str] = frozenset(),
+    ) -> None:
+        """Add a directory tree: what was ``compared`` of it, and nothing that came there later. See
+        the module docstring for how symlinks are handled."""
+        for inner, held in compared.items():
+            if inner.split("/", 1)[0] in skip:
+                continue
+            if held.startswith(LINK):
+                self._add_symlink(rel, source, inner, compared, keep_links)
+            else:
+                self.add_part(f"{rel}/{inner}", source / inner, held)
+
+    def _add_symlink(
+        self, rel: str, source: Path, inner: str, compared: Mapping[str, str], keep: bool
+    ) -> None:
+        name, path, top = f"{rel}/{inner}", source / inner, source.resolve()
+        if not path.is_symlink():  # a junction that uv made: its folder is there by itself
+            return
+        if LINK + os.readlink(path) != compared[inner]:
+            raise _changed(name)
         resolved = path.resolve()
-        if not resolved.exists():
-            return  # broken link
-        inside = resolved == top or top in resolved.parents
-        name = f"{rel}/{path.relative_to(source).as_posix()}"
-        if keep and inside:
+        if not resolved.exists() or not (resolved == top or top in resolved.parents):
+            return
+        if keep:
             self.add_link(name, Path(os.path.relpath(resolved, path.parent.resolve())).as_posix())
         elif resolved.is_file():
-            self.add_file(name, resolved, executable=bool(resolved.stat().st_mode & 0o111))
+            self.add_part(name, resolved, compared[resolved.relative_to(top).as_posix()])
+
+
+def _changed(name: str) -> ExecutionFailed:
+    return ExecutionFailed(
+        "PART_CHANGED",
+        f"{name} was changed in the cache while the zip was made",
+        hint="Run it again: what was changed is downloaded again.",
+    )
 
 
 # uv resolves a project for every platform unless told otherwise, and the bundled wheels cover
@@ -392,9 +410,9 @@ def packed_size(kit: Kit) -> int:
 
 
 def source_sha256(kit: Kit) -> str:
-    """One hash over what a zip of ``kit`` is made from: its files as they are now, and which uv
-    and Python go with them."""
-    digest = hashlib.sha256(f"{__version__} {UV_VERSION} {PYTHON_PATCH}\0".encode())
+    """One hash over what a zip of ``kit`` is made from: its name, which its folder gives it, its
+    files as they are now, and which uv and Python go with them."""
+    digest = hashlib.sha256(f"{kit.name}\0{__version__} {UV_VERSION} {PYTHON_PATCH}\0".encode())
     for name in _own_files(kit):
         digest.update(f"{name}\0{sha256_file(kit.path / name)}\0".encode())
     return digest.hexdigest()
@@ -403,7 +421,7 @@ def source_sha256(kit: Kit) -> str:
 def _placeholders(kit: Kit) -> bytes:
     """The kit's .env, which may hold no real value: the very bytes that were looked over."""
     data = (kit.path / ".env").read_bytes()
-    env = parse_env(data.decode("utf-8-sig"))
+    env = parse_env(decode_env(data, f"{kit.name}/.env"))
     if unreadable := env.not_understood:
         raise InvalidInput(
             "ENV_NOT_UNDERSTOOD",
@@ -418,6 +436,13 @@ def _placeholders(kit: Kit) -> bytes:
             f"{kit.name}/.env has real values for {', '.join(filled)}; only empty values or "
             "<placeholders> may ship",
             hint="Empty them in the source .env, and test in an unzipped copy instead.",
+        )
+    if lines := env.in_comments:
+        raise InvalidInput(
+            "ENV_NOT_PLACEHOLDER",
+            f"{kit.name}/.env has a value in a comment, in line {', '.join(map(str, lines))}",
+            hint="A comment goes into the zip too. Take the value out, or write a <placeholder>; "
+            "a comment that is a sentence can stay.",
         )
     return data
 
@@ -490,7 +515,7 @@ def build(
             for name in kit.other_files:
                 writer.add_file(name, kit.path / name)
             if uv is not None:
-                writer.add_file(uv.name, uv, executable=True)
+                writer.add_part(uv.name, uv, downloads.compared(uv)[uv.name], executable=True)
                 if target == "windows":
                     writer.add_bytes(
                         "run.cmd",
@@ -504,13 +529,15 @@ def build(
                     )
             keep_links = target == "linux"
             if python is not None:
-                writer.add_tree("python", python, keep_links=keep_links, skip=PYTHON_SKIP)
+                compared = downloads.compared(python)
+                writer.add_tree("python", python, compared, keep_links=keep_links, skip=PYTHON_SKIP)
             if wheels is not None:
                 # A kit with no dependencies still needs the folder: uv reads find-links.
                 writer.add_dir("wheels")
-                writer.add_tree("wheels", wheels, keep_links=False)
+                writer.add_tree("wheels", wheels, downloads.compared(wheels), keep_links=False)
             if client is not None:
-                writer.add_tree("instantclient", client, keep_links=keep_links)
+                compared = downloads.compared(client)
+                writer.add_tree("instantclient", client, compared, keep_links=keep_links)
             archive.comment = (
                 f"kit:{kit.name} mode={mode} target={target or '-'} commit={commit or '-'} "
                 f"dirty={str(dirty).lower()} kit={__version__}"
