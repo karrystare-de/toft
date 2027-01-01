@@ -57,10 +57,10 @@ def _internal(code: str, message: str, hint: str) -> HandlerError:
 
 class Registry:
     """The modules registered with one Dispatcher, and their operations. `configs`: each module's
-    config, which a module refuses that is of another class. `rules`: those of the place the
+    config; a module whose config is of another class is refused. `rules`: those of the place the
     Dispatcher runs in, which say what an unknown operation is there. `lock`: the Dispatcher's own,
-    which is held while a handler starts too. A second one here would bring an order between
-    the two, and who takes them the other way round waits for ever."""
+    which it holds while a handler starts, too. With a second one here, a thread could hold the
+    one and wait for the other while another thread does the opposite."""
 
     def __init__(
         self,
