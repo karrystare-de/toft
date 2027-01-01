@@ -453,6 +453,16 @@ def test_what_was_done_again_in_the_same_moment_is_a_change_since(s, id_, what):
         assert design(s, id_) == was
 
 
+def test_another_line_that_was_removed_later_is_no_change_since(s, id_):
+    """Of each that is gone the same is left: nothing."""
+    for text in ("Ask Ana", "Ask Bo"):
+        add(s, id_, text)
+    first = remove(s, id_, LINES + 1)
+    remove(s, id_, LINES + 2)
+    undo(s, first["undo"])
+    assert own(s, id_) == {LINES + 1: "Ask Ana"}
+
+
 @pytest.mark.parametrize("what", ["a tick", "the baseline"])
 def test_the_last_one_is_undone_though_the_clock_was_put_back(s, id_, what, monkeypatch):
     """The ids of its run and its time are lower then than those of the changes before it."""

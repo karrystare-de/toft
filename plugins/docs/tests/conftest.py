@@ -173,6 +173,7 @@ def index_before(con: sqlite3.Connection) -> None:
     for table in TEMPLATES_KEPT:  # and these
         con.execute(f"DROP TABLE {table}")
     con.execute("ALTER TABLE designs DROP COLUMN template_version")
+    con.execute("ALTER TABLE design_changes DROP COLUMN came")
 
 
 def catalog_file(level: str = "t", module: str = "docs") -> Path:
