@@ -159,6 +159,16 @@ def test_a_dropped_table_is_in_the_trash_though_another_has_its_name_now(s, cloc
     assert (shown(s, old), shown(s, new)) == (GONE, IN_BOTH)
 
 
+def test_what_a_restore_left_on_a_table_says_nothing_of_it(s):
+    """Its tag of the trash, which the restore takes off last."""
+    id_ = table(s)
+    keep(s, id=id_)
+    entry = do(s, "dataset.drop", table=TABLE)["trash_id"]
+    do(s, "dataset.restore", trash_id=entry)
+    do(s, "artifacts.tag", id=id_, tags=[f"trash-{entry}"])
+    assert shown(s, id_) == IN_BOTH
+
+
 @pytest.mark.parametrize("kind", KINDS.values(), ids=KINDS)
 def test_personal_s_are_no_other_for_a_tenant_that_reads_them(s, clock, kind):
     with inline_session("personal") as me:
