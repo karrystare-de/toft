@@ -148,14 +148,12 @@ def test_a_runtime_that_is_gone(lakes):
     assert "etl" in said and "toft runtimes" in fix
 
 
-def test_a_plugin_that_was_taken_out(jobs, local, monkeypatch):
+def test_a_plugin_that_was_taken_out(jobs, local):
     keep(jobs, QUERY, write("sales.a"))
     assert found(jobs) == {}
-    with monkeypatch.context() as patched:
-        left = tuple(module for module in modules.MODULES if module.name != "db")
-        patched.setattr(modules, "MODULES", left)
-        with inline_session("t") as without:
-            assert "db.fetch_all" in found(without)["p"][0]
+    left = tuple(module for module in modules.MODULES if module.name != "db")
+    with inline_session("t", specs=left) as without:
+        assert "db.fetch_all" in found(without)["p"][0]
 
 
 def test_of_many_steps_the_first_is_told_and_the_others_counted(lakes):

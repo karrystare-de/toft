@@ -9,10 +9,11 @@ import sys
 import pytest
 
 from toft.core.errors import HandlerError
+from toft.testing import tenant_cli
 from toft_toolkit.kits import kits_of
 from toft_toolkit.params import Shape, shape_of
 
-from .toolkit_helpers import error, folder, make_kit, ok, put, tree
+from .toolkit_helpers import error, folder, make_kit, ok, put, tree, with_kits
 
 MANY = """
 @dataclass(frozen=True, kw_only=True)
@@ -153,9 +154,9 @@ def test_an_interface_toft_cannot_serve_is_that_kits_problem(kits, change, inter
     assert caught.value.code == code and "many" in caught.value.message and caught.value.hint
 
 
-def test_the_cli_takes_a_kits_params_and_says_what_was(kits, start, cli, tmp_path, capsys):
+def test_the_cli_takes_a_kits_params_and_says_what_was(kits, tmp_path, capsys, monkeypatch):
     make_kit(kits, "many", MANY, interface="writes = true")
-    start()  # the CLI has these kits now
+    cli = tenant_cli(capsys, monkeypatch, specs=with_kits(kits))
     (tmp_path / "a.txt").write_text("a", encoding="utf-8")
     assert cli("storage", "create", "raw")[0] == 0 == cli("storage", "create", "work")[0]
     assert cli("storage", "copy-in", "raw", str(tmp_path / "a.txt"))[0] == 0
