@@ -130,6 +130,7 @@ def bundle_kit(
     cwd: Path | None = None,
     downloads: Downloads | None = None,
     progress: Callable[[str], None] | None = None,
+    added: Callable[[int], None] = lambda size: None,
 ) -> dict[str, Any]:
     check_choice("BAD_MODE", "mode", mode, MODES)
     if target is not None:
@@ -148,6 +149,7 @@ def bundle_kit(
         with_client=with_client,
         downloads=downloads,
         progress=progress,
+        added=added,
     )
     return result.to_dict()
 

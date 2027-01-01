@@ -31,7 +31,7 @@ from toft_kit import __version__
 from toft_kit.atomic import write_text_atomic
 from toft_kit.catalog import Kit
 from toft_kit.downloads import PYTHON_VERSION
-from toft_kit.envfile import read_env
+from toft_kit.envfile import parse_env
 from toft_kit.errors import InvalidInput, check_choice
 from toft_kit.programs import find_program
 
@@ -132,11 +132,17 @@ def git_state(path: Path) -> tuple[str | None, bool]:
 
 
 class _ZipWriter:
-    """Adds files under one top folder and counts them."""
+    """Adds files under one top folder and counts them. ``added`` is told the size of each."""
 
-    def __init__(self, archive: zipfile.ZipFile, root: str) -> None:
+    def __init__(
+        self,
+        archive: zipfile.ZipFile,
+        root: str,
+        added: Callable[[int], None] = lambda size: None,
+    ) -> None:
         self.archive = archive
         self.root = root
+        self.added = added
         self.files = 0
 
     def add_bytes(self, rel: str, data: bytes, *, executable: bool = False) -> None:
@@ -148,6 +154,7 @@ class _ZipWriter:
         info.external_attr = ((EXEC_MODE if executable else FILE_MODE) | 0o100000) << 16
         self.archive.writestr(info, data)
         self.files += 1
+        self.added(len(data))
 
     def add_file(self, rel: str, source: Path, *, executable: bool = False) -> None:
         self.add_bytes(rel, source.read_bytes(), executable=executable)
@@ -374,8 +381,10 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _check_placeholders(kit: Kit) -> None:
-    env = read_env(kit.path / ".env")
+def _placeholders(kit: Kit) -> bytes:
+    """The kit's .env, which may hold no real value: the very bytes that were looked over."""
+    data = (kit.path / ".env").read_bytes()
+    env = parse_env(data.decode("utf-8-sig"))
     if unreadable := env.not_understood:
         raise InvalidInput(
             "ENV_NOT_UNDERSTOOD",
@@ -391,6 +400,7 @@ def _check_placeholders(kit: Kit) -> None:
             "<placeholders> may ship",
             hint="Empty them in the source .env, and test in an unzipped copy instead.",
         )
+    return data
 
 
 def build(
@@ -403,9 +413,10 @@ def build(
     with_client: bool = False,
     downloads: Downloads | None = None,
     progress: Callable[[str], None] | None = None,
+    added: Callable[[int], None] = lambda size: None,
 ) -> BuildResult:
     mode, target = _validate(kit, mode, target, with_client)
-    _check_placeholders(kit)
+    _placeholders(kit)  # before any download
     out_dir = Path(out_dir)
     if not out_dir.is_absolute():
         out_dir = Path.cwd() / out_dir
@@ -439,8 +450,8 @@ def build(
     tmp = path.with_name(path.name + ".tmp")
     try:
         with zipfile.ZipFile(tmp, "w") as archive:
-            writer = _ZipWriter(archive, kit.name)
-            env = (kit.path / ".env").read_bytes()
+            writer = _ZipWriter(archive, kit.name, added)
+            env = _placeholders(kit)  # again: the downloads took their time
             if client is not None:
                 env = env.rstrip(b"\n") + b"\n" + CLIENT_ENV_BLOCK.encode()
             writer.add_bytes(".env", env)
