@@ -466,27 +466,26 @@ def test_git_runs_with_hooks_and_fsmonitor_off(d, files, uv, tmp_path, monkeypat
     assert not (root / ".git/hooks/pre-commit").exists()
 
 
-def test_without_git_it_is_not_installed_and_nothing_is_made(d, home, files, uv, monkeypatch):
-    monkeypatch.setattr(projects, "find_git", lambda: None)
+def test_without_git_it_is_not_installed_and_nothing_is_made(d, home, files, uv, programs):
+    programs.found["git"] = None
     e = err(d.dispatch("storage.create", scope="p", kind="project"), "NOT_INSTALLED")
     assert "git" in e.message and "git" in e.hint.lower()
     assert not (files / "p").exists() and rows(home) == []
 
 
-def test_without_uv_it_is_not_installed_and_nothing_is_made(d, home, files, monkeypatch):
-    monkeypatch.setattr(projects, "find_uv", lambda: None)
+def test_without_uv_it_is_not_installed_and_nothing_is_made(d, home, files, programs):
+    programs.found["uv"] = None
     e = err(d.dispatch("storage.create", scope="p", kind="project"), "NOT_INSTALLED")
     assert "uv" in e.message and "uv" in e.hint
     assert not (files / "p").exists() and rows(home) == []
 
 
-def test_a_failed_first_commit_leaves_no_row_folder_or_git(d, home, files, uv, monkeypatch):
-    real = projects.git_output
+def test_a_failed_first_commit_leaves_no_row_folder_or_git(d, home, files, uv, programs):
+    def failing(argv, **how):
+        failed = subprocess.CompletedProcess(argv, 1)
+        return failed if "commit" in argv else programs.real.ask(argv, **how)
 
-    def failing(git_exe, root, env, *args):
-        return None if "commit" in args else real(git_exe, root, env, *args)
-
-    monkeypatch.setattr(projects, "git_output", failing)
+    programs.asks = failing
     err(d.dispatch("storage.create", scope="a/p", kind="project", project=CONFIG), "GIT_FAILED")
     assert not (files / "a").exists() and rows(home) == []
     # an adopted folder keeps its own files; only what toft wrote goes, its .git too

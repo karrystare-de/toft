@@ -19,9 +19,9 @@ from .conftest import as_, err, ok
 
 
 @pytest.fixture
-def root(d, files, monkeypatch) -> Path:
+def root(d, files, programs) -> Path:
     """Project `work/fx`'s folder."""
-    monkeypatch.setattr(projects, "find_uv", lambda: "uv")
+    programs.found["uv"] = "uv"
     ok(d.dispatch("storage.create", scope="work/fx", kind="project"))
     return files / "work/fx"
 
@@ -291,8 +291,8 @@ def _row(d: Dispatcher, name: str) -> Any:
         return cat.scope(name)
 
 
-def test_what_it_is_made_of_is_in_no_history(home, monkeypatch) -> None:
-    monkeypatch.setattr(projects, "find_uv", lambda: "uv")
+def test_what_it_is_made_of_is_in_no_history(home, programs) -> None:
+    programs.found["uv"] = "uv"
     from toft.testing import inline_session
 
     with inline_session("acme") as s:

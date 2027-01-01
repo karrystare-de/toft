@@ -1,7 +1,6 @@
-"""Storage's environment operations for runtimes (`env_*`). A `FakeUv` stands in for uv
-(`projects.spawn`): it records every call and answers as uv would, from a tiny index of fake
-wheels. Nothing here needs the network; `tests/integration/test_env_ops.py` runs the real uv
-offline."""
+"""Storage's environment operations for runtimes (`env_*`). A `FakeUv` stands in for uv: it
+records every call and answers as uv would, from a tiny index of fake wheels. Nothing here needs
+the network; `tests/integration/test_env_ops.py` runs the real uv offline."""
 
 from __future__ import annotations
 
@@ -34,15 +33,15 @@ from toft.core import locks
 from toft.core.config import ModuleConfig
 from toft.core.paths import shown_home
 from toft.core.processes import kernel32
-from toft.core.redact import Scrubber
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, Outcome, Request
 from toft.storage import MODULE as STORAGE
 from toft.storage import envdef, envhandlers, envs, envuv, procs, projects, template, wheels
 from toft.storage.envdef import RuntimeDef, pin_at, pinned, read_runtime_toml, write_runtime_toml
+from toft.testing import FakeRun
 
-from .conftest import DATASET, CallParams, err, ok
+from .conftest import DATASET, CallParams, InSpawnsPlace, err, ok
 
 CHECKOUT = Path(envdef.__file__).resolve().parents[3]
 STORE = "runtimes/store"
@@ -143,13 +142,8 @@ def put_in(packages: Path, dist: str, version: str) -> None:
     (info / "RECORD").write_text(listed, encoding="utf-8")
 
 
-@dataclasses.dataclass
-class Call:
-    argv: list[str]  # uv's words, without uv itself
-    cwd: Path
-    env: dict[str, str]
-    hide: tuple[str, ...]
-    keeps: str | None = None  # why it can't be cancelled
+class Call(FakeRun):
+    """One whose `argv` has uv's words, without uv itself."""
 
     @property
     def cmd(self) -> str:
@@ -164,13 +158,13 @@ class Call:
         return self.argv[self.argv.index(flag) + 1]
 
 
-class FakeUv:
-    """`projects.spawn` for uv: records each call and answers like uv from `index` (name ->
+class FakeUv(InSpawnsPlace):
+    """uv, for `programs.runs`: records each call and answers like uv from `index` (name ->
     version) and `pins` (the workspace lock: distribution -> the names it pins). `fail[cmd]`
     is (exit code, what uv says) instead of running; `hooks[cmd](call)` runs first."""
 
-    def __init__(self, exe: str = "uv", real: Callable[..., int] | None = None) -> None:
-        self.exe, self.real = exe, real  # anything but uv runs for real (the doctor)
+    def __init__(self, exe: str = "uv", real: bool = False) -> None:
+        self.exe, self.real = exe, real  # `real`: anything but uv runs for real (the doctor)
         self.calls: list[Call] = []
         self.index = {"pyarrow": "26.0.1", "hatchling": "1.27.0", "requests": "2.32.3"}
         self.index |= {"editables": "0.5", "pytest": PYTEST}
@@ -184,27 +178,19 @@ class FakeUv:
         self.hooks: dict[str, Callable[[Call], None]] = {}
         self.says = "uv 0.13.0 (4ecd0eff2 2026-10-09 x86_64-pc-windows-msvc)"  # its --version
 
-    def __call__(
-        self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None, show=None
-    ) -> int:
-        if self.real is not None and str(argv[0]) != self.exe:
-            return self.real(argv, cwd=cwd, env=env, hide=hide, tail=tail, stdout=stdout)
-        if list(argv[1:]) == ["--version"]:  # asked before the calls that the tests look at
-            stdout.write(self.says.encode())
+    def runs(self, run: FakeRun) -> int | list[str]:
+        if self.real and str(run.argv[0]) != self.exe:
+            return run.argv
+        if run.argv[1:] == ["--version"]:  # asked before the calls that the tests look at
+            run.stdout.write(self.says.encode())
             return 0
-        keeps = waits_for.keywords["keeps"] if waits_for else None  # `HandlerContext.waits_for`
-        call = Call([str(a) for a in argv[1:]], Path(cwd), dict(env), tuple(hide), keeps)
+        call = Call(**{**vars(run), "argv": [str(a) for a in run.argv[1:]]})
         self.calls.append(call)
         if hook := self.hooks.get(call.cmd):
             hook(call)
         answer = getattr(self, "_" + call.cmd.replace(" ", "_"), None)
         code, said = self.fail.get(call.cmd) or (answer(call) if answer else None) or (0, "")
-        scrubber = Scrubber(hide)  # as spawn shows a line
-        for raw in said.splitlines(keepends=True):
-            line = scrubber.scrub(raw)
-            (show or sys.stderr.write)(line)
-            if tail is not None:
-                tail.append(line)
+        run.says(said)
         return code
 
     def exe_changed(self) -> None:
@@ -355,15 +341,15 @@ def passing(name: str, tier: str = "S1") -> ModuleSpec:
 
 
 @pytest.fixture
-def uv(monkeypatch, tmp_path) -> FakeUv:
+def uv(programs, tmp_path) -> FakeUv:
     """The uv toft finds (a stand-in, never run) and the fake that runs instead."""
     folder = tmp_path / "uv-bin"
     folder.mkdir()
     exe = folder / ("uv.exe" if os.name == "nt" else "uv")
     exe.write_bytes(b"")
-    monkeypatch.setattr(projects, "find_uv", lambda: str(exe))
-    fake = FakeUv(str(exe), projects.spawn)
-    monkeypatch.setattr(projects, "spawn", fake)
+    programs.found["uv"] = str(exe)
+    fake = FakeUv(str(exe), real=True)
+    programs.runs = fake.runs
     return fake
 
 
@@ -540,9 +526,9 @@ def test_store_must_exist(d, uv):
     assert uv.calls == []
 
 
-def test_missing_uv_is_not_installed(d, uv, monkeypatch):
+def test_missing_uv_is_not_installed(d, uv, programs):
     make_envs(d)
-    monkeypatch.setattr(projects, "find_uv", lambda: None)
+    programs.found["uv"] = None
     e = err(rt(d, "env_add", scope=DEV, features=["echo"]), "NOT_INSTALLED")
     assert "uv" in e.hint
 
@@ -706,19 +692,23 @@ def test_pip_gets_the_indexes_uv_gets_with_their_logins(monkeypatch, given, inde
     assert "PIP_EXTRA_INDEX_URL" not in envuv.pip_variables({}, False)  # offline: none
 
 
-def test_a_named_indexs_login_reaches_pip_only_through_its_variables(d, uv, runs, monkeypatch):
+def test_a_named_indexs_login_reaches_pip_only_through_its_variables(
+    d, uv, runs, monkeypatch, capsys
+):
     monkeypatch.delenv("UV_INDEX_URL", raising=False)
     monkeypatch.setenv("UV_INDEX", "other=https://pkgs.example/simple")
     monkeypatch.setenv("UV_INDEX_OTHER_USERNAME", "dave")
     monkeypatch.setenv("UV_INDEX_OTHER_PASSWORD", "hunter2")
     make_envs(d)
+    uv.hooks["pip download"] = lambda call: call.says("dave, hunter2.\n")
     res = rt(d, "env_download", store=STORE, features=["echo"])
     ok(res)
     pip = uv.last("pip download")
     assert pip.env["PIP_EXTRA_INDEX_URL"] == "https://dave:hunter2@pkgs.example/simple"
     assert not any("hunter2" in word for call in uv.calls for word in call.argv)
-    assert "hunter2" in pip.hide
-    assert "hunter2" not in repr(res.to_dict()) + "".join(runs.seen)
+    shown = capsys.readouterr().err
+    assert "<redacted>, <redacted>.\n" in shown
+    assert "hunter2" not in shown + repr(res.to_dict()) + "".join(runs.seen)
 
 
 def hostile_user_config(tmp_path: Path, monkeypatch) -> Path:
@@ -1771,9 +1761,13 @@ def test_proxy_and_index_values_never_reach_a_report_an_error_or_run_history(
     monkeypatch.setenv("UV_INDEX", "other=https://carol:hunter2@other.example/simple")
     make_envs(d)
     uv.fail["pip compile"] = (1, NETWORK)
+    uv.hooks["pip compile"] = lambda call: [  # each alone: an address is hidden whatever it has
+        call.says(f"{marker}.\n") for marker in MARKERS if marker in repr(call.env)
+    ]
     res = rt(d, "env_add", scope=DEV, features=["echo"], packages=["requests"])
     err(res, "PACKAGES_UNAVAILABLE")
     shown = capsys.readouterr()
+    assert "<redacted>.\n" * 3 in shown.err
     everything = [repr(res.to_dict()), *runs.seen, shown.out, shown.err]
     for marker in MARKERS:
         assert not any(marker in text for text in everything), marker
@@ -1781,8 +1775,6 @@ def test_proxy_and_index_values_never_reach_a_report_an_error_or_run_history(
     online = [c for c in uv.calls if "UV_INDEX_URL" in c.env]
     assert online and all(c.cmd in ("pip compile", "pip download") for c in online)
     assert all("UV_INDEX_URL" not in c.env for c in uv.calls if c.cmd in ("export", "add"))
-    assert {"s3cret", "t0ken", "hunter2"} <= {m for c in online for h in c.hide for m in MARKERS
-                                                if m in h}  # fmt: skip
 
 
 def test_uv_failure_text_is_classified():
