@@ -16,14 +16,15 @@ from toft.__main__ import main
 from toft.capture import shortcut
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import last_worked, toft_home
+from toft.dispatch import ModuleSpec
 
 cli_main = import_module("toft.cli.main")  # the package has the function of that name
-EVERY = modules.MODULES  # the tests beside these run without the plugins
 
 
-@pytest.fixture(autouse=True)
-def every_module(demo, monkeypatch) -> None:
-    monkeypatch.setattr(modules, "MODULES", EVERY)
+@pytest.fixture
+def specs() -> tuple[ModuleSpec, ...]:
+    """Every module: the tests beside these run without the plugins."""
+    return modules.MODULES
 
 
 @pytest.fixture

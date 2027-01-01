@@ -8,7 +8,6 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from toft import modules
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
@@ -23,14 +22,18 @@ class PaintParams(Params):
 
 
 @pytest.fixture
-def reads(monkeypatch) -> list[str]:
-    """The kits whose params were read, in a module of two such kits and one operation that
-    has its own."""
-    read: list[str] = []
+def reads() -> list[str]:
+    """The kits whose params were read."""
+    return []
+
+
+@pytest.fixture
+def specs(reads) -> tuple[ModuleSpec, ...]:
+    """With a module of two such kits and one operation that has its own params."""
 
     def params_of(name: str) -> LateParams:
         def load() -> type[Params]:
-            read.append(name)
+            reads.append(name)
             if name == "broken":
                 raise HandlerError(
                     ErrorCategory.UNSUPPORTED, "KIT_NOT_READY", "broken has no interface", "Wait."
@@ -49,8 +52,7 @@ def reads(monkeypatch) -> list[str]:
 
     kits = (kit("paint", params_of("paint")), kit("broken", params_of("broken")))
     spec = ModuleSpec("kits", ModuleConfig, (*kits, kit("own", PaintParams)))
-    monkeypatch.setattr(modules, "MODULES", (*MANAGING, spec), raising=False)
-    return read
+    return (*MANAGING, spec)
 
 
 def test_help_groups_and_completion_read_no_late_params(run, reads, capsys):

@@ -10,7 +10,6 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from toft import modules
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, NameSource, Outcome, Request
@@ -88,10 +87,9 @@ RELAY = ModuleSpec(
 )
 
 
-@pytest.fixture(autouse=True)
-def relay(monkeypatch) -> ModuleSpec:
-    monkeypatch.setattr(modules, "MODULES", (*MANAGING, DEMO, RELAY), raising=False)
-    return RELAY
+@pytest.fixture
+def specs() -> tuple[ModuleSpec, ...]:
+    return (*MANAGING, DEMO, RELAY)
 
 
 def report(run, *argv: str) -> dict:
