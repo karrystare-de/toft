@@ -8,6 +8,8 @@
 
 **Design:** "Diagrams" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
+**Mockup:** board Diagrams of https://claude.ai/artifact/QqP13S1zJPrGwi8TG26Ush, approved by the owner
+
 **Port from:** nothing: new in toft.
 
 ## Acceptance criteria
@@ -20,6 +22,8 @@
 - [ ] Nothing from the editor within 15 s: words of toft's own, the last picture, and "Get it again". A frame that crashes takes nothing of toft's page with it (the trial saw it twice, unexplained).
 - [ ] Earlier versions show as pictures, two side by side, and one can be made the latest.
 - [ ] One CI job runs the real editor through the list under "Tests", with every way out closed; nothing was asked for outside.
+- [ ] Alt+S *Versions*, Alt+K *Save in…* and Alt+P *Picture…* work with the focus in the drawing *(owner)*, without F6 first as the board has it; F8 shows the drawing alone.
+- [ ] Below 1,280 px toft's menu folds by itself on this page. The box for the picture says that it gives away what lies under another shape.
 - [ ] The README, the help text and the design where this makes it false are updated, and this ticket's status (`Status: done`,
       criteria ticked).
 

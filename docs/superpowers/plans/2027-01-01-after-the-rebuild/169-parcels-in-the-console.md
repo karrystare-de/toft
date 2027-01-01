@@ -8,6 +8,8 @@
 
 **Design:** "Export, detach, attach" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
+**Mockup:** board Parcels of https://claude.ai/artifact/QqP13S1zJPrGwi8TG26Ush, approved by the owner
+
 **Port from:** nothing: new in toft.
 
 ## Acceptance criteria
@@ -18,6 +20,9 @@
 - [ ] Progress with Stop, which leaves things as they were. Another page can be used meanwhile; the header shows it as a running job.
 - [ ] The list of what is left to do after an attach stays until each is done or put away.
 - [ ] No name of a tenant that is being attached shows in another tenant's pages.
+- [ ] New tenant, Archive and Bring back are on the same page, each what its operation does in a terminal.
+- [ ] For a file that is dropped the page says that it is copied first, and offers the path instead for a large one.
+- [ ] "Too new" is said before the password is asked for, all else after it, as only version and size can be read without it.
 - [ ] The README, the help text and the design where this makes it false are updated, and this ticket's status (`Status: done`,
       criteria ticked).
 

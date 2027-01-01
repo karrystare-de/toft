@@ -18,6 +18,8 @@ ends one of them.
 - [ ] Stop does what the design's table says for each kind. In another process it is a wish in that row, done within 5 seconds.
 - [ ] JupyterLab and a notebook's kernel are ended only by the owner's own act, which says what is lost.
 - [ ] At Global: kind, level, memory, times, and no text of a query, no name of a table, profile or notebook; a test looks for markers.
+- [ ] A lake query says how much it has written to disk, and that it is at its limit. A notebook says when its kernel worked last, and whether a cell runs now. The answer has the computer's memory: all, free, toft's.
+- [ ] What could not be ended is told with its process number and what it waits for: a job after 5 seconds, a result of another process after 15.
 - [ ] `toft running` and `toft running stop ID` in the terminal. A list of 200 takes under 300 ms.
 - [ ] The README, the help text and the design where this makes it false are updated, and this ticket's status (`Status: done`,
       criteria ticked).
