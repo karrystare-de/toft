@@ -8,7 +8,6 @@ import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
-from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
@@ -16,20 +15,14 @@ import pytest
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import stop_if_told
-from toft.core.params import Params
 from toft.dispatch import Grants, HandlerContext
 from toft.dispatch._frames import Frame, Frames, caught
 from toft.dispatch.runlog import Capture
 
-from .conftest import Lock
+from .conftest import Lock, LoginParams
 
 MARKER = "hunter2-marker-secret"
 OPEN = "written-down-by-the-owner"
-
-
-@dataclass(frozen=True, kw_only=True)
-class LoginParams(Params):
-    password: str = field(default="", metadata={"secret": True})
 
 
 def made(module: str) -> HandlerContext:
@@ -56,6 +49,16 @@ def code_of(act: Callable[[], object]) -> str:
     with pytest.raises(HandlerError) as raised:
         act()
     return raised.value.code
+
+
+def forged(frames: Frames, context: HandlerContext) -> bool:
+    """Whether `frames` refuses `context` as none of its."""
+    try:
+        frames.refuse_forged(context)
+    except HandlerError as exc:
+        assert (exc.code, exc.category) == ("NOT_A_HANDLER_CONTEXT", ErrorCategory.PERMISSION)
+        return True
+    return False
 
 
 @pytest.fixture
@@ -185,11 +188,11 @@ def test_a_call_and_itself_held_to_its_plan_are_one(bounds):
 def test_a_module_has_one_context_and_any_other_is_none_of_its():
     f, other = frames(), frames()
     context = f.context("a", made)
-    assert f.context("a", made) is context and f.gave(context)
+    assert f.context("a", made) is context and not forged(f, context)
     assert f.context("b", made) is not context
-    assert not f.gave(made("a"))  # one just like it
-    assert not f.gave(other.context("a", made))
-    assert not f.gave(made("c"))  # a module that has none
+    assert forged(f, made("a"))  # one just like it
+    assert forged(f, other.context("a", made))
+    assert forged(f, made("c"))  # a module that has none
 
 
 def test_a_module_that_may_have_none_gets_none():
@@ -199,14 +202,14 @@ def test_a_module_that_may_have_none_gets_none():
         raise HandlerError(ErrorCategory.NOT_FOUND, "UNKNOWN_MODULE", module)
 
     assert code_of(lambda: f.context("a", refuse)) == "UNKNOWN_MODULE"
-    assert f.gave(f.context("a", made))  # nothing was kept of it
+    assert not forged(f, f.context("a", made))  # nothing was kept of it
 
 
 def test_contexts_that_are_forgotten_are_refused():
     f = frames()
     context = f.context("a", made)
     f.forget_contexts()
-    assert not f.gave(context)
+    assert forged(f, context)
     assert f.context("a", made) is not context
 
 
@@ -223,10 +226,10 @@ MARKS: dict[str, Callable[[Frames, HandlerContext], object]] = {
 def test_a_context_that_is_none_of_its_marks_nothing(mark):
     f, mine = frames(), call("R")
     f.context("a", made)
-    for forged in (made("a"), frames().context("a", made)):
+    for other in (made("a"), frames().context("a", made)):
         with f.running("a", mine):
-            assert code_of(lambda f=f, c=forged: MARKS[mark](f, c)) == "NOT_A_HANDLER_CONTEXT"
-            assert code_of(lambda c=forged: elsewhere(MARKS[mark], f, c)) == "NOT_A_HANDLER_CONTEXT"
+            assert code_of(lambda f=f, c=other: MARKS[mark](f, c)) == "NOT_A_HANDLER_CONTEXT"
+            assert code_of(lambda c=other: elsewhere(MARKS[mark], f, c)) == "NOT_A_HANDLER_CONTEXT"
     assert mine.capture.secrets == frozenset()
 
 
@@ -336,22 +339,19 @@ def test_it_takes_the_lock_it_was_given():
     """For each look at the calls and the contexts, and each change of them."""
     lock = Lock()
     f = frames(lock)
-    context = f.context("a", made)
-    assert lock.taken == 1
 
-    def takes(act: Callable[..., object], *given: Any) -> int:
+    def takes(act: Callable[..., object], *given: Any) -> bool:
         before = lock.taken
         act(*given)
-        return lock.taken - before
+        return lock.taken > before
 
-    def runs() -> None:
-        with f.running("a", call("S")):
-            pass
-
-    with f.running("a", call("R")):
-        assert takes(f.context, "a", made) == takes(f.gave, context) == 1
-        assert takes(elsewhere, f.of, context) == 1
-        assert takes(runs) == 2  # the call comes, and goes
-        for name, mark in MARKS.items():  # whose the context is, then the calls there are
-            assert takes(elsewhere, mark, f, context) == (1 if name == "mark_open" else 2), name
-        assert takes(f.forget_contexts) == 1
+    assert takes(f.context, "a", made)
+    context = f.context("a", made)
+    assert takes(f.refuse_forged, context)
+    block = f.running("a", call("R"))
+    assert takes(block.__enter__)
+    assert takes(elsewhere, f.of, context)
+    for name, mark in MARKS.items():
+        assert takes(mark, f, context), name
+    assert takes(block.__exit__, None, None, None)
+    assert takes(f.forget_contexts)

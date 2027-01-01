@@ -115,6 +115,13 @@ class Lock:
         pass
 
 
+@dataclass(frozen=True, kw_only=True)
+class LoginParams(Params):
+    """Params that have a secret."""
+
+    password: str = dataclasses.field(default="", metadata={"secret": True})
+
+
 def op(name: str, **declared: object) -> type[Handler]:
     """A handler named `name`, of the module that the name begins with unless it is `declared`. It
     gives an empty outcome unless an `on_handle` is."""

@@ -113,7 +113,7 @@ from toft.core.redact import Scrubber
 from toft.core.scoped_paths import OutsidePlacement, ScopedPath
 from toft.core.tenant import tenant_required, toft_home
 from toft.dispatch import files, programs
-from toft.dispatch._frames import Frame, Frames, caught, not_a_handler_context
+from toft.dispatch._frames import Frame, Frames, caught
 from toft.dispatch._history import CANCELLED_JOB as CANCELLED_JOB  # taken from here by others
 from toft.dispatch._history import (
     History,
@@ -309,7 +309,7 @@ class Dispatcher:
         self._configs = dict(configs)
         self._executor: Executor | None = None
         self._lock = threading.RLock()
-        # given this lock, as every part is: see `Registry`
+        # given this lock, as `Frames` is: `Registry` says why there is but one
         self._registry = Registry(self._configs, rules=self._rules, lock=self._lock)
         self._history = History(
             run_store,
@@ -426,8 +426,7 @@ class Dispatcher:
         holder = self.executor_module()
         if context.module != holder:
             raise _not_executor(context.module, module, holder)
-        if not self._frames.gave(context):
-            raise not_a_handler_context(context.module)
+        self._frames.refuse_forged(context)
         return Planner(
             self._context(module),
             contexts=self._context,
@@ -756,8 +755,7 @@ class Dispatcher:
         holder = self.executor_module()
         if context.module != holder:
             raise _not_executor_at_home(context.module, holder)
-        if not self._frames.gave(context):
-            raise not_a_handler_context(context.module)
+        self._frames.refuse_forged(context)
         if self._home is None:
             yield context
             return
@@ -792,8 +790,7 @@ class Dispatcher:
     ) -> AbstractContextManager[None]:
         """What `HandlerContext.waits_for` calls: the call's outermost recorded run is the one
         that can be cancelled. A call that is not recorded has none to name."""
-        if not self._frames.gave(context):
-            raise not_a_handler_context(context.module)
+        self._frames.refuse_forged(context)
         frame = self._frames.now()
         if frame is None or not frame.recorded:
             return contextlib.nullcontext()
@@ -802,8 +799,7 @@ class Dispatcher:
     def drop_day(self, context: HandlerContext, param: str) -> bool:
         """What `HandlerContext.drop_day` calls: False when the call in progress was given its
         `param`, a day. Else the day is toft's, and run history forgets it."""
-        if not self._frames.gave(context):
-            raise not_a_handler_context(context.module)
+        self._frames.refuse_forged(context)
         frame = self._frames.now()
         if frame is None or param not in frame.days:
             return False
@@ -879,8 +875,10 @@ class Dispatcher:
         progress, never one that is given: any other module, and a thread with no call of its
         own, is RUNS_MODULE_ONLY. It opens no cursor, as a child doesn't: nothing could step or
         close it. Raises no HandlerError but DISPATCH_IN_TRANSACTION."""
-        if not self._frames.gave(context):
-            return _failed(new_id(), operation, not_a_handler_context(context.module))
+        try:
+            self._frames.refuse_forged(context)
+        except HandlerError as exc:
+            return _failed(new_id(), operation, exc)
         frame = self._frames.now()
         if context.module != RUNS_MODULE or frame is None or frame.module != RUNS_MODULE:
             return _failed(new_id(), operation, _not_the_runs_module(context.module))
@@ -918,8 +916,7 @@ class Dispatcher:
         here as a child of the call in progress; what is refused before it runs there, and any
         dry run, is recorded in neither. Only a call of the tenants module may; any other module,
         and a thread with no call of its own, is GATEWAY_OWNED."""
-        if not self._frames.gave(context):
-            raise not_a_handler_context(context.module)
+        self._frames.refuse_forged(context)
         if (frame := self._reaching()) is None:
             raise gateway_owned(context.module)
         self._refuse_in_transaction(context, frame, "")
@@ -951,8 +948,7 @@ class Dispatcher:
     ) -> list[Told]:
         """What `HandlerContext.tally_level` gives: each module's tally of `level`, by the gateway.
         Only a call of the tenants module may ask (GATEWAY_OWNED), and no run is recorded."""
-        if not self._frames.gave(context):
-            raise not_a_handler_context(context.module)
+        self._frames.refuse_forged(context)
         if (frame := self._reaching()) is None:
             raise gateway_owned(context.module)
         self._refuse_in_transaction(context, frame, "")
@@ -1049,8 +1045,10 @@ class Dispatcher:
         """Run a child call as `caller`, if `context` is one this Dispatcher gave out.
         DISPATCH_IN_TRANSACTION, raised so that no caller takes it for a failed child, while its
         thread holds a catalog's lock."""
-        if not self._frames.gave(context):
-            return _failed(new_id(), operation, not_a_handler_context(context.module))
+        try:
+            self._frames.refuse_forged(context)
+        except HandlerError as exc:
+            return _failed(new_id(), operation, exc)
         own = self._frames.now()
         self._refuse_in_transaction(context, own, operation)
         try:  # a thread the handler started has no call of its own: it acts in its module's
@@ -1415,8 +1413,7 @@ class Dispatcher:
         holder = self.executor_module()
         if context.module != holder:
             raise _not_executor(context.module, "runs", holder)
-        if not self._frames.gave(context):
-            raise not_a_handler_context(context.module)
+        self._frames.refuse_forged(context)
         frame = self._frames.of(context)
         if frame is None or frame.runs[-1:] != (run_id,):
             raise _not_this_call(run_id)
@@ -1455,8 +1452,7 @@ class Dispatcher:
         holder = self.executor_module()
         if context.module != holder:
             raise _not_executor(context.module, "jobs", holder)
-        if not self._frames.gave(context):
-            raise not_a_handler_context(context.module)
+        self._frames.refuse_forged(context)
         capture = Capture(self._history.max_log_bytes)
         if capture.keeps_log:
             for piece in job.log:

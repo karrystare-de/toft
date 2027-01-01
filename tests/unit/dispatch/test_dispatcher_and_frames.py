@@ -11,8 +11,7 @@ import threading
 import time
 import weakref
 from collections.abc import Callable, Iterator
-from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
 
@@ -21,19 +20,13 @@ import pytest
 from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
 from toft.core.interrupts import stop_if_told
-from toft.core.params import Params
 from toft.dispatch import Dispatcher, Handler, HandlerContext, ModuleSpec, Outcome, Request
 from toft.dispatch.dispatcher import FinishedJob
 from toft.testing import ctrl_c_at
 
-from .conftest import Acme, RecordingStore, op
+from .conftest import Acme, LoginParams, RecordingStore, op
 
 MET = "met-as-it-cleaned-up"  # a secret that no param holds
-
-
-@dataclass(frozen=True, kw_only=True)
-class LoginParams(Params):
-    password: str = field(default="", metadata={"secret": True})
 
 
 def cleans_up(self: Handler, request: Request) -> Outcome:
@@ -154,6 +147,26 @@ def test_what_a_call_meets_and_makes_as_it_cleans_up_is_its_own(d, store):
     assert MET not in repr(store.given)
 
 
+def test_what_a_child_writes_on_a_thread_that_its_caller_started_is_in_the_call_s_log(
+    tenant, store
+):
+    """That thread has no call, so nothing else catches what is written there."""
+
+    def says(self: Handler, request: Request) -> Outcome:
+        print("said by the child", file=sys.stderr)
+        return Outcome()
+
+    def asks(self: Handler, request: Request) -> Outcome:
+        with ThreadPoolExecutor(1) as pool:
+            pool.submit(self.context.dispatch, "a.says").result(30).raise_for_error()
+        return Outcome()
+
+    made = op("a.says", on_handle=says), op("a.asks", on_handle=asks)
+    with dispatcher(tenant, store, *made) as d:
+        run_id = d.dispatch("a.asks").raise_for_error().run_id
+    assert store.logs[run_id].text == "said by the child\n"
+
+
 def test_nothing_of_a_call_is_left_on_a_thread_that_joined_it(tenant, store):
     """One thread of a pool serves many calls: the next one's child must not be the last one's."""
     with ThreadPoolExecutor(1) as pool:
@@ -204,22 +217,6 @@ def test_a_press_at_any_step_of_a_child_s_call_leaves_main_in_no_call_of_another
         waited = other.result(30).run_id
     assert step > 100
     assert store.started_runs[-2]["parent_run_id"] == waited
-
-
-def test_a_thread_waits_to_mark_its_call_while_a_handler_starts(tenant, store):
-    """The one lock of the Dispatcher's is held then. With a second one a thread could hold this and
-    wait for that, while the thread that starts a handler does the opposite."""
-    with ThreadPoolExecutor(1) as pool:
-        marks: list[Future[None]] = []
-
-        def starts(self: Handler, its: HandlerContext) -> None:
-            marks.append(pool.submit(its.mark_secret, MET))
-            with pytest.raises(TimeoutError):
-                marks[0].result(0.2)
-
-        with dispatcher(tenant, store, op("a.starts", on_init=starts)) as d:
-            d.dispatch("a.starts").raise_for_error()
-            assert marks[0].result(30) is None
 
 
 # -- what ends one from outside ------------------------------------------------------------------

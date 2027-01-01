@@ -32,7 +32,7 @@ edits, so a reviewer reads the first with `git show --color-moved=dimmed-zebra`.
 
 ## Comments
 
-- `Frames` has three things more than the ticket names: `gave` (is this context genuine), `join` (a thread that a handler started, for the one child it
+- `Frames` has three things more than the ticket names: `refuse_forged` (a context that is not genuine), `join` (a thread that a handler started, for the one child it
   makes) and `forget_contexts` (the Dispatcher closes). `caught`, which catches a call's log, stands beside the class.
 - `context` takes what makes a context as its second argument, `context(module, make)`, and does not keep it: it is the Dispatcher's own method, and a closed
   Dispatcher would stay in memory until the garbage collector comes. A test holds that it goes at once, as before.
@@ -41,7 +41,11 @@ edits, so a reviewer reads the first with `git show --color-moved=dimmed-zebra`.
 - `Dispatcher._context` stays too, as one line: `toft.testing` and three test files call it.
 - One thing is better than before. A press of Ctrl-C right after a child's call had joined another thread's call left main in that one. `join` takes it back.
 - `test_rerun.py` names its files as well, so `_frames` is among them: five of its 57 steps are in `running`.
-- Seen and left as it was: `Dispatcher.finish_job` runs its call outside what `finishes`. A press at one of two steps there leaves that call in the
-  list for as long as the Dispatcher lives. It harms little: only a thread in no call could be taken for its.
+- Seen and left as it was, as main does the same; one mend for both comes right after this ticket. Two in main run a call outside what `finishes`:
+  - `Dispatcher.at_home` runs in a handler's block, which a press stops. A Ctrl-C at some steps of `running` there leaves main inside the dead call: what main calls
+    next is a child of that run, at that call's time, and keeps no log of its own.
+  - `Dispatcher.finish_job`: a Ctrl-C at some steps of either of its two `running` leaves that job's call in the list for as long as the Dispatcher lives. Until then a
+    thread in no call may be taken for the job's. And where it is the second, in the module of the job's operation, a planned call of that module whose
+    handler calls toft from a plain thread is refused with `THREAD_HAS_NO_CALL`. No handler of toft's own that is planned in main (`pipeline.run`, `echo.trip`) starts a thread.
 - For 151: `_CursorRun.frame` is a `Frame`. A step runs in `Frames.running(module, frame)` and `caught(frame)`, both from `_frames.py`, and its end is told with
   `frame.scrub`, `frame.log()` and `frame.telling`. It needs no `now` and no `of`.
