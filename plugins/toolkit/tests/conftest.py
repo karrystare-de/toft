@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from toft_kit import downloads
 
-from toft.dispatch import running
+from toft.dispatch import outside_programs
 from toft.session import Session
 from toft.testing import FakePrograms, TenantCli, inline_session, tenant_cli
 
@@ -71,8 +71,8 @@ def releases(monkeypatch) -> Iterator[Releases]:
 @pytest.fixture
 def uv(releases) -> Iterator[FakePrograms]:
     """This computer's uv, which makes up what it gets; toft's own download runs as it is."""
-    fake = FakePrograms(running.current())
+    fake = FakePrograms(outside_programs.current())
     fake.runs = uv_makes
-    real = running.use(fake)
+    real = outside_programs.use(fake)
     yield fake
-    running.use(real)
+    outside_programs.use(real)

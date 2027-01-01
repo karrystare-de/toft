@@ -69,7 +69,7 @@ class Programs(Protocol):
 
 
 class Together:
-    """A program of a project, with what it starts, for whoever ends it: uv starts a project's
+    """An outside program, with what it starts, for whoever ends it: uv, say, starts a project's
     command as a program of its own, which on Windows goes on without uv, and still writes to the
     pipe that toft reads. There the program runs nothing before it is in a job object, so whatever
     it starts is in it too, and ends with a toft that is killed. Once toft is through with it, what

@@ -27,34 +27,14 @@ import pytest
 from toft.core import processes
 from toft.core.errors import HandlerError
 from toft.core.interrupts import finishes, interruptible
-from toft.dispatch import running
+from toft.dispatch import outside_programs
 from toft.storage import procs, projects
 from toft.testing import ctrl_c_at
 
-from ..conftest import started_by
+from ..conftest import PARENT, WAIT_S, started_by, ticks_after
 
 if sys.platform == "win32":
     import msvcrt
-
-WAIT_S = 60  # how long a test waits on a real process before it fails
-
-# the grandchild: prints its pid, then adds a line to the file `ticks` every 50 ms (so a test
-# sees it still runs) until it is killed
-GRANDCHILD = """
-import os, time
-print(os.getpid(), flush=True)
-while True:
-    with open("ticks", "a", encoding="utf-8") as ticks:
-        ticks.write("t\\n")
-    time.sleep(0.05)
-"""
-# prints its own pid and the grandchild's, then waits to be killed
-PARENT = f"""
-import os, subprocess, sys, time
-child = subprocess.Popen([sys.executable, "-I", "-c", {GRANDCHILD!r}], stdout=subprocess.PIPE)
-print(os.getpid(), child.stdout.readline().decode().strip(), flush=True)
-time.sleep(600)
-"""
 
 # as PARENT, but it ends by itself once main's end of its stdin is gone, and its child stays
 LEAVER = PARENT.replace("time.sleep(600)", "sys.stdin.read()")
@@ -376,7 +356,7 @@ def test_when_main_is_killed_a_jobs_process_runs_on_and_any_process_can_end_it(
         main.kill()
         main.wait(timeout=WAIT_S)
         assert main_watch.gone_within(WAIT_S)
-        _ticks_after(tmp_path)  # main is gone, and the grandchild still runs
+        ticks_after(tmp_path)  # main is gone, and the grandchild still runs
         assert [w.gone_within(0) for w in watches] == [False, False, False]
         found = processes.started_at(int(launcher))
         assert found is not None
@@ -557,16 +537,6 @@ def _main(tmp_path: Path, kind: str, code: str = PARENT) -> subprocess.Popen[byt
     )
 
 
-def _ticks_after(folder: Path) -> None:
-    """Wait until the grandchild adds a line to `ticks` (PARENT): it still runs now."""
-    ticks = folder / "ticks"
-    before = ticks.stat().st_size if ticks.exists() else 0
-    deadline = time.monotonic() + WAIT_S
-    while not ticks.exists() or ticks.stat().st_size <= before:
-        assert time.monotonic() < deadline, "the grandchild stopped"
-        time.sleep(0.05)
-
-
 def _said(main: subprocess.Popen[bytes]) -> list[str]:
     """What the stand-in for main printed: the process's pid, its job object's name ("-" for
     none), whether it ends with main anyway (0 or 1), then the real Python's pid and its
@@ -578,127 +548,13 @@ def _said(main: subprocess.Popen[bytes]) -> list[str]:
 # -- a program of a project ------------------------------------------------------------------
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows has job objects")
-def test_a_program_runs_nothing_before_it_is_in_its_job(monkeypatch):
-    """What it started before would be in no job, and outlive a cancel."""
-    let_run = running.job_objects.run
-    held: list[int] = []
-    monkeypatch.setattr(running.job_objects, "run", held.append)
-    process = running.Together().start([sys.executable, "-I", "-c", "pass"])
-    try:
-        with pytest.raises(subprocess.TimeoutExpired):
-            process.wait(1)
-        let_run(held[0])
-        assert process.wait(WAIT_S) == 0
-    finally:
-        process.kill()
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows has job objects")
-def test_a_program_that_can_not_be_let_run_is_no_process_left(monkeypatch):
-    started = []
-    popen = subprocess.Popen
-
-    def starts(*args: Any, **options: Any) -> Any:
-        started.append(popen(*args, **options))
-        return started[0]
-
-    def refuses(process: int) -> None:
-        raise OSError("Windows refused")
-
-    monkeypatch.setattr(procs.subprocess, "Popen", starts)
-    monkeypatch.setattr(running.job_objects, "run", refuses)
-    with pytest.raises(OSError, match="refused"):
-        running.Together().start([sys.executable, "-I", "-c", "pass"])
-    assert started[0].wait(WAIT_S) != 0
-
-
-# starts `LEFT` with the flags it is given, and ends at once
-LEAVES = """
-import subprocess, sys
-flags = int(sys.argv[1])
-nothing = subprocess.DEVNULL
-subprocess.Popen([sys.executable, "-I", "-c", sys.argv[2], sys.argv[3]], stdin=nothing,
-                 stdout=nothing, stderr=nothing, creationflags=flags)
-"""
-LEFT = """
-import sys, time
-from pathlib import Path
-folder, until = Path(sys.argv[1]), time.monotonic() + 60
-while not (folder / "asks").exists() and time.monotonic() < until:
-    time.sleep(0.02)
-(folder / "answer").write_text("here")
-"""
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows has job objects")
-@pytest.mark.parametrize("flag", ["", "CREATE_BREAKAWAY_FROM_JOB"])
-def test_what_a_program_leaves_running_goes_on_as_in_a_terminal(tmp_path, flag):
-    """A server a task started, say; and one that asks to leave the job object may."""
-    base = getattr(sys, "_base_executable", sys.executable)  # a venv's one has a job of its own
-    flags = str(getattr(subprocess, flag) if flag else 0)
-    program = running.Together()
-    process = program.start([base, "-I", "-c", LEAVES, flags, LEFT, str(tmp_path)])
-    assert process.wait(WAIT_S) == 0
-    del program, process  # and the handle of its job object
-    gc.collect()
-    (tmp_path / "asks").touch()
-    until = time.monotonic() + WAIT_S
-    while not (tmp_path / "answer").exists():
-        assert time.monotonic() < until, "it ended with the program"
-        time.sleep(0.02)
-
-
-# a stand-in for main: runs PARENT as a program of a project, says what it printed, and is gone
-# without warning once it is told to be
-RUNS = """
-import os, signal, sys
-from toft.dispatch import running
-program = running.Together()
-process = program.start([sys.executable, "-I", "-c", sys.argv[1]], stdout=-1)
-print(process.stdout.readline().decode().strip(), flush=True)
-sys.stdin.readline()
-os.kill(os.getpid(), signal.SIGTERM)
-"""
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows has job objects")
-def test_a_program_ends_with_a_main_that_is_killed(tmp_path, process_watch):
-    """A kernel that crashes, say. History says that its call was interrupted, and to run it again:
-    the program must not still be at it, with no window to see it in."""
-    main = subprocess.Popen(
-        [sys.executable, "-c", RUNS, PARENT],
-        cwd=tmp_path, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-    )  # fmt: skip
-    try:
-        assert main.stdout is not None
-        watches = [process_watch(int(pid)) for pid in main.stdout.readline().split()]
-        _ticks_after(tmp_path)
-        assert [w.gone_within(0) for w in watches] == [False, False]
-        main.communicate(b"now\n", timeout=WAIT_S)
-        assert main.returncode != 0
-        assert [w.gone_within(WAIT_S) for w in watches] == [True, True]
-    finally:
-        main.kill()
-
-
-def test_a_program_that_was_to_end_before_it_started_ends():
-    program = running.Together()
-    program.end()
-    process = program.start([sys.executable, "-I", "-c", "import time; time.sleep(600)"])
-    try:
-        assert process.wait(WAIT_S) != 0
-    finally:
-        process.kill()
-
-
 def test_ctrl_c_wherever_it_comes_leaves_no_program(tmp_path):
     """On Windows one that is not let run yet waits for good, and holds its own .exe: a press came
     as `Popen` had made it, and toft had no hold of it."""
     python = getattr(sys, "_base_executable", sys.executable)  # one process, not a venv's two
     waits = [python, "-I", "-S", "-c", "print(1, flush=True); import time; time.sleep(600)"]
     before = set(started_by(os.getpid()))
-    looked_at = {module.__file__ for module in (procs, running, projects, subprocess)}
+    looked_at = {module.__file__ for module in (procs, outside_programs, projects, subprocess)}
     for step in itertools.count():
         steps, said = itertools.count(), []
 

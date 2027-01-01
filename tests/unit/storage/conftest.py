@@ -44,7 +44,7 @@ from toft.dispatch import (
     RunLog,
     RunStart,
 )
-from toft.dispatch import running as the_computers
+from toft.dispatch import outside_programs as the_computers
 from toft.storage import MODULE as STORAGE
 from toft.storage import projects
 from toft.testing import FakePrograms, FakeRun, Made

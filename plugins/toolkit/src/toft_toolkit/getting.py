@@ -2,7 +2,7 @@
 it, and with what there is so far told as it comes.
 
 Each download is a program of its own, uv's release too (`toft_kit.fetch`): so Ctrl-C and Cancel end
-it at once, with all that it started, also while the network hangs (`toft.dispatch.running`). What
+it at once, with all that it started, also while the network hangs (`outside_programs`). What
 is on its way lies in `part/` of the cache: how much lies there is how far it is, and what a killed
 process left there is deleted by the next call that holds the cache."""
 
@@ -28,7 +28,7 @@ from toft.core.interrupts import start_thread
 from toft.core.locks import LockFolder, unlock, wait_for
 from toft.core.sizes import Progress, human_size
 from toft.core.tenant import TenantContext
-from toft.dispatch import HandlerContext, running
+from toft.dispatch import HandlerContext, outside_programs
 from toft_toolkit.kits import MODULE
 from toft_toolkit.weights import NAMES
 
@@ -145,7 +145,7 @@ class Getting:
     def _ran(self, cmd: list[str]) -> tuple[int, str]:
         """Run `cmd` to its end: its exit code, and the last it said."""
         last: deque[str] = deque(maxlen=20)
-        code = running.current().run(
+        code = outside_programs.current().run(
             cmd,
             cwd=self._part,
             # pip makes a folder of its own for what it downloads

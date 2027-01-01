@@ -132,7 +132,7 @@ def test_what_the_program_started_ends_with_it(specs):
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no signal to ask with")
 def test_one_that_does_not_end_when_asked_is_ended(monkeypatch, specs):
-    monkeypatch.setattr("toft.dispatch.running.STOPS_WITHIN_S", 0.2)
+    monkeypatch.setattr("toft.dispatch.outside_programs.STOPS_WITHIN_S", 0.2)
     deaf = "import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
     Program.starts = (deaf + STARTS,)
     monkeypatch.setitem(globals(), "WAITS", deaf + WAITS)

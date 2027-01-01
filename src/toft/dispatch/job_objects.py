@@ -1,5 +1,6 @@
-"""Windows job objects, for `toft.storage.procs` and `toft.dispatch.running`: a process is started
-inside one, so that no moment passes in which it runs, or waits to run, outside it. Windows only.
+"""Windows job objects, for `toft.storage.procs` and `toft.dispatch.outside_programs`:
+a process is started inside one, so that no moment passes in which it runs, or waits to run,
+outside it. Windows only.
 
 - `create(name)`: a job object that ends every process in it once its last handle closes, as
   Windows closes them when the process that holds them dies, however it dies.

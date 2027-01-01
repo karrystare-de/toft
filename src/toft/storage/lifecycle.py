@@ -32,7 +32,7 @@ from toft.core.programs import find_on_path
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.core.terminal import ask, interactive
-from toft.dispatch import Outcome, Request, running
+from toft.dispatch import Outcome, Request, outside_programs
 from toft.dispatch.needed_runs import NeedsRuns
 from toft.dispatch.profiles import NamesProfile, Naming
 from toft.storage import built, env_files, rebuilding, scopes, template, tree, uv
@@ -698,7 +698,7 @@ class Open(ProjectHandler):
         p: ScopeParams = request.params
         row = self.project(p.scope)
         root = scopes.checked_folder(self.tenant, row.name)
-        code = running.current().find("code")
+        code = outside_programs.current().find("code")
         if code is None:
             raise not_installed("VS Code's `code` command", CODE_HINT.format(scope=row.name))
         variables = code_variables(self.tenant, row)

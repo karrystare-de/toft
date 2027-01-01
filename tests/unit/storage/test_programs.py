@@ -1,11 +1,10 @@
-"""The computer's programs as storage finds and runs them (`toft.dispatch.running`), and a test's in
-their place (`toft.testing.FakePrograms`): what toft does with what one prints is toft's own code
-with either. Ctrl-C at each moment of a real one's start is `test_procs.py`'s."""
+"""What storage makes of the computer's programs (`toft.dispatch.outside_programs`): what toft does
+with what one prints is toft's own code with a test's (`toft.testing.FakePrograms`) and with a real
+one. Ctrl-C at each moment of a real one's start is `test_procs.py`'s."""
 
 from __future__ import annotations
 
 import ast
-import contextlib
 import functools
 import json
 import os
@@ -13,7 +12,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -21,10 +20,10 @@ import pytest
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher
-from toft.dispatch import running as seam
+from toft.dispatch import outside_programs as seam
 from toft.storage import MODULE as STORAGE
 from toft.storage import projects
-from toft.testing import FakePrograms, FakeRun
+from toft.testing import FakeRun
 
 from .conftest import Store, as_, err, ok
 
@@ -100,45 +99,6 @@ def test_a_file_that_something_else_misses_is_no_program_that_is_gone(tmp_path, 
         projects.spawn(argv, cwd=tmp_path, env=env, **fails)
 
 
-# -- the computer's own --------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("name", ["uv", "git", "code"])
-def test_a_program_is_the_one_on_path_or_none(tmp_path, monkeypatch, name):
-    program = tmp_path / (name + (".cmd" if os.name == "nt" else ""))
-    program.touch(0o755)
-    monkeypatch.setenv("PATH", str(tmp_path))
-    found = seam.current().find(name)
-    assert found is not None and Path(found).samefile(program)
-    monkeypatch.setenv("PATH", "")
-    assert seam.current().find(name) is None
-
-
-def test_an_end_that_comes_before_the_program_started_ends_it(tmp_path):
-    """A cancel may come at any moment: whoever waits is told how to end it first."""
-
-    @contextlib.contextmanager
-    def cancelled(end: Callable[[], None]) -> Iterator[None]:
-        end()
-        yield
-
-    waits = [sys.executable, "-I", "-c", "import time; time.sleep(30)"]
-    given = {"cwd": tmp_path, "env": dict(os.environ), "read": lambda stream: stream.read()}
-    assert seam.current().run(waits, **given, waits_for=cancelled) != 0
-
-
-def test_a_question_is_answered_as_it_was_printed_or_takes_too_long():
-    """Byte for byte: a file's text is not toft's to change. Nothing given is the end at once."""
-    asks = "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read() + b'.'); sys.exit(4)"
-    argv, env = [sys.executable, "-I", "-c", asks], dict(os.environ)
-    for given in (b"", b"a\r\nb\xff\n"):
-        done = seam.current().ask(argv, env=env, given=given, timeout=60)
-        assert (done.returncode, done.stdout) == (4, given + b".")
-    with pytest.raises(subprocess.TimeoutExpired):
-        waits = [sys.executable, "-I", "-c", "import time; time.sleep(30)"]
-        seam.current().ask(waits, env=env, timeout=0.2)
-
-
 @pytest.mark.parametrize(
     ("said", "answer"),
     [(b"a\r\nb\rc\xff\n", "a\nb\nc\ufffd\n"), ("fails", None), ("too slow", None)],
@@ -180,26 +140,6 @@ def test_a_git_that_is_too_slow_is_git_failed(d, programs, uv, who, operation, q
 # -- a test's ------------------------------------------------------------------------------------
 
 
-def test_what_a_test_says_nothing_of_fails_it_when_no_real_ones_were_given(tmp_path):
-    fake = FakePrograms(uv="C:/uv.exe", git=None)
-    assert fake.find("uv") == "C:/uv.exe" and fake.find("git") is None
-    with pytest.raises(AssertionError, match="code"):
-        fake.find("code")
-    with pytest.raises(AssertionError, match="uv"):
-        fake.run(["uv", "sync"], cwd=tmp_path, env={}, read=lambda stream: None)
-    with pytest.raises(AssertionError, match="git"):
-        fake.ask(["git", "status"], env={}, timeout=1)
-
-
-def test_a_wait_that_does_not_say_what_a_cancel_may_end_fails_the_test(tmp_path):
-    """Else `keeps` would be None, as for a program that can be ended."""
-    fake = FakePrograms()
-    fake.runs = lambda run: 0
-    given = {"cwd": tmp_path, "env": {}, "read": lambda stream: None}
-    with pytest.raises(AttributeError, match="keywords"):
-        fake.run(["uv"], **given, waits_for=lambda end: contextlib.nullcontext())
-
-
 def test_no_program_of_a_project_is_the_owners_vs_code(d, programs, uv, tmp_path):
     """The root `conftest.py` fails a test that would start it, this way too."""
     code = str(tmp_path / "code.cmd")  # not there: without the guard nothing could start
@@ -220,7 +160,7 @@ def test_no_program_of_a_project_is_the_owners_vs_code(d, programs, uv, tmp_path
 FINDS = {"find_program", "find_code"}
 RUNS = {"run", "call", "check_call", "check_output", "Popen"}  # of `subprocess`
 STARTS = re.compile(r"system|popen|startfile|exec\w*|(posix_)?spawn\w*")  # of `os`
-HAVE = {"subprocess", "os", "toft.dispatch.running"}  # asked by their own names alone
+HAVE = {"subprocess", "os", "toft.dispatch.outside_programs"}  # asked by their own names alone
 
 
 def named(code: str) -> set[str]:
@@ -235,9 +175,9 @@ def named(code: str) -> set[str]:
                 found.add(f"subprocess.{name}")
             case ast.Attribute(value=ast.Name(id="os"), attr=name) if STARTS.fullmatch(name):
                 found.add(f"os.{name}")
-            case ast.Attribute(value=ast.Name(id="running"), attr="current"):
+            case ast.Attribute(value=ast.Name(id="outside_programs"), attr="current"):
                 if node not in chained:  # `test_reads_programs.py` would not see its use
-                    found.add("running.current() in a name of its own")
+                    found.add("outside_programs.current() in a name of its own")
             case ast.Import(names=names) | ast.ImportFrom(names=names):
                 of = getattr(node, "module", None)
                 whole = {f"{of}.{n.name}" if of else n.name for n in names if n.asname}
@@ -268,15 +208,18 @@ def test_nothing_else_in_storage_finds_or_starts_one():
         "os.popen('git status')",
         "os.spawnv(os.P_WAIT, git, argv)",
         "from os import system",
-        "own = running.current()",
-        "tell(running.current)",
-        "from toft.dispatch.running import current",
-        "from toft.dispatch import running as own",
+        "own = outside_programs.current()",
+        "tell(outside_programs.current)",
+        "from toft.dispatch.outside_programs import current",
+        "from toft.dispatch import outside_programs as own",
     ],
 )
 def test_another_way_to_one_is_seen(code):
     assert named(code)
-    assert named("import os, subprocess\nrunning.current().ask(argv, timeout=os.getpid())") == set()
+    assert (
+        named("import os, subprocess\noutside_programs.current().ask(argv, timeout=os.getpid())")
+        == set()
+    )
 
 
 PAST = {"spawn", "find_uv", "find_git", "find_code", "git_output"}
