@@ -8,6 +8,7 @@ import threading
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,7 @@ import pytest
 from toft.console.screens.scratch import ON_A_PROFILE
 from toft.console.server import Limits
 from toft.console.yeses import HOLDS_S, Yeses
-from toft.testing import add_profile, inline_session
+from toft.testing import add_profile, clock_at, inline_session
 
 from .conftest import START_S, Browser, over_own_sessions
 from .test_queries_screen import save, when
@@ -545,6 +546,19 @@ def test_a_run_shows_no_row_of_a_profile_that_was_changed_as_it_began(page, othe
     assert "`erp-prod`" in now["error"]["message"] and "Run it again" in now["error"]["hint"]
     assert (now["rows"], now["batch"]) == (0, None)
     assert run(page, yes=yes)["asks"] == [ASKS]
+
+
+def test_nor_of_one_that_was_changed_and_changed_back_in_one_moment(page, shop, other, meanwhile):
+    """A row that was read in between may be of the other database."""
+    with clock_at(datetime(2026, 12, 1, 9, tzinfo=UTC)):
+        with session("acme") as s:  # so that its last change is of this moment too
+            s.dispatch("vault.edit", name="erp-prod", tag="prod").raise_for_error()
+        yes = said_yes(page)
+        meanwhile("erp-prod", settings={"path": str(shop)})  # the last one to be made
+        meanwhile("erp-prod", settings={"path": str(other)})
+        now = when(page, run(page, yes=yes)["started"], "ended")
+        assert (now["how"], now["error"]["code"]) == ("failed", "PROFILE_CHANGED")
+        assert run(page, yes=yes)["asks"] == [ASKS]  # the yes was to the one before
 
 
 def test_nor_of_one_that_became_production_s_as_it_began(page, shop, meanwhile):

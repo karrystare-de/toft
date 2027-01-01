@@ -234,10 +234,11 @@ PERSONAL_NUMBER = 1  # and 0 is the global view's: both for good
 
 @dataclass(frozen=True)
 class TenantRecord:
-    """One row of the tenant list. Times are ISO 8601 in UTC, to the second. `number` is the
-    tenant's for good: Alt and the number opens it in the console. `colour` is a `TenantColour`,
-    or the name of one that only a later toft has; None for personal, which has one of its own
-    that no tenant can have."""
+    """One row of the tenant list. Times are ISO 8601 in UTC, to the second; `archived_at` is finer,
+    and tells an archive from every other one (`ages.own_stamp`), as an unarchive clears it.
+    `number` is the tenant's for good: Alt and the number opens it in the console. `colour` is a
+    `TenantColour`, or the name of one that only a later toft has; None for personal, which has one
+    of its own that no tenant can have."""
 
     name: str
     display_name: str | None
@@ -402,7 +403,7 @@ class TenantCatalog(Catalog):
         status = TenantStatus.ARCHIVED if archived else TenantStatus.ACTIVE
         self.execute(
             "UPDATE tenants SET status = ?, archived_at = ? WHERE name = ?",
-            (status.value, _now() if archived else None, name),
+            (status.value, ages.own_stamp(ages.now()) if archived else None, name),
         )
 
     # -- settings -----------------------------------------------------------------------------

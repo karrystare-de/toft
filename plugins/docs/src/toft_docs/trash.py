@@ -17,7 +17,7 @@ from itertools import batched
 from typing import Any
 
 from toft.contracts import Issue, Status
-from toft.core.ages import stamp
+from toft.core.ages import own_stamp, stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.search import INDEX_STALE
 from toft.core.sizes import human_size
@@ -59,7 +59,7 @@ class Delete(DocsChange):
             self.context.dispatch("artifacts.remove", id=found.id)
             report["note"] = "it had no text (making it stopped halfway), so it is gone"
             return Outcome(report=report)
-        at = stamp(clock.now())
+        at = own_stamp(clock.now())
         with documents.to_write() as catalog:
             catalog.set_trashed(found.id, at)
         if found.about["status"] == "active":

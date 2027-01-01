@@ -289,7 +289,7 @@ def _holds_credential(where: str, kept: str) -> HandlerError:
 
 
 def _now() -> str:
-    return ages.now().isoformat(timespec="seconds")
+    return ages.own_stamp(ages.now())  # by it a repair tells an entry from the one it listed
 
 
 HANDLERS: tuple[type[Handler], ...] = (Annotate, Contract, ContractRules)
