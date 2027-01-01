@@ -112,7 +112,7 @@ from toft.core.params import (
     unused_days,
 )
 from toft.core.paths import give_to_its_person, one_wait
-from toft.core.personal import PERSONAL, personal_read_only
+from toft.core.personal import personal_read_only
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import OutsidePlacement, ScopedPath
 from toft.core.tenant import tenant_required, toft_home
@@ -124,7 +124,7 @@ from toft.dispatch._history import (
     Opener,
     RunStart,
     RunStore,
-    level_of,
+    run_level,
 )
 from toft.dispatch._history import NullRunStore as NullRunStore
 from toft.dispatch._history import runs_told as runs_told
@@ -775,14 +775,15 @@ class Dispatcher:
         frame: _Frame,
         names: Sequence[str] = (),
     ) -> Issue | None:
-        """Finish the run of `result` in history, with its log: both scrubbed of every
-        secret the call met. A problem recording it, as a warning to add."""
+        """Finish the run of `result` in history (`History.end`), with the log and the secrets of
+        `frame`, its call. A problem recording it, as a warning to add; the call then knows that
+        its end was not kept (`telling.whole`)."""
         failed = self._history.end(
             result,
             keys,
             scrub=frame.scrub,
             names=names,
-            log=frame.log,
+            log=frame.log(),
             cancelled=frame.telling.cancelled,
         )
         frame.telling.whole &= failed is None
@@ -804,7 +805,8 @@ class Dispatcher:
         self, run_id: str, frame: _Frame, exc: BaseException, *, recorded: bool = True
     ) -> None:
         """Ctrl-C or SIGTERM stopped run `run_id`: record it cancelled, with its log, and name
-        it on `exc`. Each level names its run on the way out, so the outermost's is left."""
+        it on `exc`. Each level names its run on the way out, so the outermost's is left. When
+        that could not be recorded, the call knows that its end was not kept (`telling.whole`)."""
         if recorded:
             failed = self._history.cancel(
                 run_id, type(exc).__name__, log=frame.log, warnings=left_by(exc)
@@ -814,7 +816,7 @@ class Dispatcher:
             exc.toft_run_id = run_id  # type: ignore[attr-defined]
 
     def _level(self) -> Level:
-        return level_of(self.tenant.name if self.tenant is not None else None)
+        return run_level(self.tenant.name if self.tenant is not None else None)
 
     @contextlib.contextmanager
     def _in(self, module: str, frame: _Frame) -> Iterator[None]:
@@ -1151,7 +1153,7 @@ class Dispatcher:
             caller=frame.module,
             parent_run_id=frame.recorded[-1] if frame.recorded else None,
             tenant=level,
-            level="personal" if level == PERSONAL else "tenant",
+            level=run_level(level),
             environment=None,
             session_id=self.session_id,
             params=sanitize(params, scrub=capture.scrubber.scrub),
@@ -1546,18 +1548,13 @@ class Dispatcher:
     def record_imported(
         self, context: HandlerContext, run_id: str, records: Sequence[Mapping[str, Any]]
     ) -> list[Issue]:
-        """Take the runtime result of run `run_id`, the call `context` acts in, and record
-        the runs the runtime ran for it, as if they had run in main: each under the run it
-        names when that is one of `records`, else under the call's run, with main's tenant,
-        level, environment and session, and the runtime's times kept within the call's own
-        (from its start to now). The runtime sanitized them; main scrubs them again with the
-        call's secrets, but for the names of the operation's own params, and keeps of each result
-        only what history keeps of its operation's.
+        """Take the runtime result of run `run_id`, the call `context` acts in, and record the
+        runs the runtime ran for it, each as `History.take` does, with the call's run, secrets and
+        times. Gives what that noted, each note once.
 
         Only the executor's module may (NOT_EXECUTOR for any other), for the call in
         progress (TICKET_MISMATCH for another), once: a second time is RESULT_APPLIED, so one
-        envelope's effects are never applied twice. A record that is not one toft's worker
-        writes is a RUN_RECORD_INVALID note, and one the store cannot keep RUN_NOT_RECORDED."""
+        envelope's effects are never applied twice."""
         holder = self.executor_module()
         if context.module != holder:
             raise _not_executor(context.module, "runs", holder)
@@ -1581,7 +1578,7 @@ class Dispatcher:
                 parent=parent,
                 scrub=frame.scrub,
                 window=window,
-                called_at=frame.tenant,
+                level=frame.tenant,
             )
             if note is not None and note not in notes:
                 notes.append(note)

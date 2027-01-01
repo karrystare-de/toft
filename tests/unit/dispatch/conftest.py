@@ -41,75 +41,49 @@ class Acme:
 
 
 class RecordingStore:
-    """A run store that keeps what it is told; `fail=True` makes `started` raise. It keeps
-    no log unless a test sets `max_log_bytes`."""
+    """A run store that keeps what it is told. `given`: all that it was ever handed, by the method's
+    name, a try that failed too. `fails`: what each try of a method raises, in turn, by its name;
+    None, or no more of them: it works. It keeps no log unless a test sets `max_log_bytes`."""
 
     def __init__(self) -> None:
+        self.given: list[tuple[str, tuple, dict[str, Any]]] = []
+        self.fails: dict[str, Iterator[BaseException | None]] = {}
         self.events: list[tuple] = []
         self.started_runs: list[dict] = []
         self.results: dict[str, ExecutionResult] = {}  # what `finished` was given, by run
         self.logs: dict[str, RunLog | None] = {}  # what `finished` or `cancelled` was given
-        self.fail = False
         self.max_log_bytes = 0
-
-    def started(self, run: RunStart) -> None:
-        if self.fail:
-            raise OSError("disk full")
-        self.started_runs.append(dataclasses.asdict(run))
-        self.events.append(("started", run.run_id, run.operation))
-
-    def finished(
-        self, result: ExecutionResult, *, log: RunLog | None = None, at: datetime | None = None
-    ) -> None:
-        self.results[result.run_id] = result
-        self.logs[result.run_id] = log
-        self.events.append(("finished", result.run_id, result.status))
-
-    def cancelled(
-        self,
-        run_id: str,
-        reason: str,
-        *,
-        log: RunLog | None = None,
-        at: datetime | None = None,
-        **_,
-    ) -> None:
-        self.logs[run_id] = log
-        self.events.append(("cancelled", run_id, reason))
-
-
-class WholeStore(RecordingStore):
-    """A `RecordingStore` with the two methods more that a store may have. `given`: all that it was
-    ever handed, by the method's name, a try that failed too. `fails`: what each try of a method
-    raises, in turn, by its name; None, or no more of them: it works."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.given: list[tuple[str, tuple, dict[str, Any]]] = []
-        self.fails: dict[str, Iterator[BaseException | None]] = {}
 
     def _hear(self, method: str, *args: object, **kept: object) -> None:
         self.given.append((method, args, kept))
         if (error := next(self.fails.get(method, iter(())), None)) is not None:
             raise error
 
+    def methods(self) -> list[str]:
+        return [method for method, _, _ in self.given]
+
     def started(self, run: RunStart) -> None:
         self._hear("started", run)
-        super().started(run)
+        self.started_runs.append(dataclasses.asdict(run))
+        self.events.append(("started", run.run_id, run.operation))
 
     def finished(self, result: ExecutionResult, **kept: Any) -> None:
         self._hear("finished", result, **kept)
-        super().finished(result, **kept)
+        self.results[result.run_id] = result
+        self.logs[result.run_id] = kept.get("log")
+        self.events.append(("finished", result.run_id, result.status))
 
     def cancelled(self, run_id: str, reason: str, **kept: Any) -> None:
         self._hear("cancelled", run_id, reason, **kept)
-        super().cancelled(run_id, reason, **kept)
+        self.logs[run_id] = kept.get("log")
+        self.events.append(("cancelled", run_id, reason))
+
+
+class WholeStore(RecordingStore):
+    """A `RecordingStore` with the two methods more that a store may have."""
 
     def param_dropped(self, run_id: str, param: str) -> None:
         self._hear("param_dropped", run_id, param)
-
-    def methods(self) -> list[str]:
-        return [method for method, _, _ in self.given]
 
     @contextlib.contextmanager
     def kept_open(self) -> Iterator[None]:

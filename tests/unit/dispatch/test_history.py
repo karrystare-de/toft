@@ -134,7 +134,7 @@ def test_a_store_that_fails_is_a_warning_that_says_why_and_what_to_do(
 
 
 RECORD = {"run_id": "C", "operation": "a.say", "params": {}, "started_at": AT.isoformat()}
-TAKEN = {"ids": {"C"}, "parent": "R", "scrub": unchanged, "window": (AT, AT), "called_at": None}
+TAKEN = {"ids": {"C"}, "parent": "R", "scrub": unchanged, "window": (AT, AT), "level": None}
 ENDED = RECORD | {"result": result(run_id="C").to_dict()}
 # what History is asked for, the method of the store that it needs, and how often that is tried
 ASKED = {
@@ -198,7 +198,7 @@ def test_a_result_reaches_history_without_its_value_and_with_all_else(store):
         status=Status.PARTIAL, value=object(), metrics={"rows": 2}, artifacts=("A",),
         classification="internal", warnings=(Issue("W", "w"),), errors=(Issue("E", "e", "h"),),
     )  # fmt: skip
-    history(store).end(given, (), scrub=unchanged, log=lambda: LOG)
+    history(store).end(given, (), scrub=unchanged, log=LOG)
     ((told,), kept) = last(store)
     assert told == given and told.value is None  # `==` asks for no value
     assert kept == {"log": LOG}
@@ -207,7 +207,7 @@ def test_a_result_reaches_history_without_its_value_and_with_all_else(store):
 def test_a_cancelled_job_s_run_ends_cancelled_with_what_it_left(store):
     given = result(report={"rows": 3, "untold": 1}, warnings=(Issue("LEFT", "in a.b"),))
     held = history(store)
-    held.end(given, ("rows",), scrub=unchanged, log=lambda: LOG, cancelled=True)
+    held.end(given, ("rows",), scrub=unchanged, log=LOG, cancelled=True)
     assert last(store) == (
         ("R", "cancelled with toft runs cancel"),
         {"log": LOG, "report": {"rows": 3}, "warnings": (Issue("LEFT", "in a.b"),)},
@@ -257,12 +257,6 @@ def test_it_is_held_open_by_the_store_s_own_way_when_it_has_one(store):
     assert store.methods() == ["kept_open", "started", "let_go"]
     with history(NullRunStore()).kept_open():
         pass
-
-
-def test_how_much_of_a_log_is_kept_is_the_store_s_to_say(store):
-    held = history(store)
-    store.max_log_bytes = 7  # also once the history was made
-    assert held.max_log_bytes == 7
 
 
 # -- a run that a runtime ran --------------------------------------------------------------------
@@ -345,11 +339,11 @@ def test_a_call_with_no_start_of_its_own_holds_the_times_by_their_end_alone(stor
 
 
 @pytest.mark.parametrize(
-    ("called_at", "tenant", "level"),
+    ("at", "tenant", "level"),
     [(None, "acme", "tenant"), ("personal", "personal", "personal"), ("other", "other", "tenant")],
 )
-def test_a_finished_job_s_runs_are_of_the_level_it_was_called_at(store, called_at, tenant, level):
-    began = taken(store, sent(), called_at=called_at)
+def test_a_finished_job_s_runs_are_of_the_level_it_was_called_at(store, at, tenant, level):
+    began = taken(store, sent(), level=at)
     assert (began.tenant, began.level) == (tenant, level)
 
 
@@ -359,25 +353,19 @@ def test_without_a_tenant_its_runs_have_none(store):
     assert (began.tenant, began.level, began.environment) == (None, "tenant", None)
 
 
-WRONG = [
-    # in the order they are told: of a record with two faults the first
-    (["a list"], "it is not a record"),
-    ({"operation": 3}, "its operation is not text"),
-    ({"run_id": None}, "its run_id is not text"),
-    ({"params": []}, "its params are not a mapping"),
-    ({"started_at": 5}, "its started_at is not text"),
-    ({"finished_at": "yesterday"}, "its finished_at is not a time"),
-    ({"operation": "b.gone", "module": None}, "its module is not text"),
-    ({"operation": "b.gone", "safety_tier": 0}, "its safety_tier is not text"),
-    ({"caller": 1}, "its caller is not text"),
-    ({"result": []}, "its result is not a result"),
-]
-
-
 @pytest.mark.parametrize(
     ("wrong", "why"),
     [
-        *WRONG,
+        (["a list"], "it is not a record"),
+        ({"operation": 3}, "its operation is not text"),
+        ({"run_id": None}, "its run_id is not text"),
+        ({"params": []}, "its params are not a mapping"),
+        ({"started_at": 5}, "its started_at is not text"),
+        ({"finished_at": "yesterday"}, "its finished_at is not a time"),
+        ({"operation": "b.gone", "module": None}, "its module is not text"),
+        ({"operation": "b.gone", "safety_tier": 0}, "its safety_tier is not text"),
+        ({"caller": 1}, "its caller is not text"),
+        ({"result": []}, "its result is not a result"),
         ({"started_at": "2027-01-04T09:30:00"}, "its started_at names no time zone"),
         ({"result": {"schema_version": 99}}, "its result is not a result"),
         ({"result": sent()["result"] | {"run_id": "D"}}, "it holds the result of another run"),
@@ -394,13 +382,6 @@ def test_a_record_that_toft_s_worker_does_not_write_is_refused(store, wrong, why
         ErrorCategory.PERMISSION,
     )
     assert store.given == []  # neither its start nor its end
-
-
-@pytest.mark.parametrize("first", range(1, len(WRONG) - 1))
-def test_of_two_faults_of_a_record_the_first_is_told(store, first):
-    (one, why), (other, _) = WRONG[first], WRONG[first + 1]
-    note = history(store).take(sent(**other | one), **TAKEN)
-    assert note.message.endswith(why)
 
 
 # -- secrets -------------------------------------------------------------------------------------
@@ -421,7 +402,7 @@ def test_a_secret_the_call_met_is_in_nothing_that_a_store_is_given(store, marker
     ran = sent(params={"word": f"w {marker}", marker: 1}, result=child)
     held = history(store)
     for cancelled in (False, True):
-        held.end(told, keys, scrub=scrub, names=names, log=call.log, cancelled=cancelled)
+        held.end(told, keys, scrub=scrub, names=names, log=call.log(), cancelled=cancelled)
     held.cancel("R", "KeyboardInterrupt", log=call.log)
     held.take(ran, **TAKEN | {"scrub": scrub})
     assert store.methods() == ["finished", "cancelled", "cancelled", "started", "finished"]

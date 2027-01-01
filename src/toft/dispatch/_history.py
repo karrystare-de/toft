@@ -153,12 +153,17 @@ def _no_log() -> None:
 
 
 class History:
-    """How the runs of one Dispatcher are written in its run store. A store may fail or be busy, and
-    that never fails a call, which did what it did: what could not be written is a RUN_NOT_RECORDED
-    warning for the call's result. `find`: the handler class of an operation, or None
-    (`Registry.find`). `tenant`, `session_id` and `opener`: the Dispatcher's, for a run that a
-    runtime sent back and that says none of them (`take`). It takes no lock: it keeps nothing of
-    its own, and a store works from any thread."""
+    """How the runs of one Dispatcher are written in its run store. A store may fail to write, or be
+    busy, and that never fails a call, which did what it did: what could not be written is a
+    RUN_NOT_RECORDED warning for the call's result. Only what its `kept_open` raises does fail the
+    call: toft's own opens nothing before it has something to write. `find`: the handler class of
+    an operation, or None (`Registry.find`). `tenant`, `session_id` and `opener`: the Dispatcher's,
+    for a run that a runtime sent back and that says none of them (`take`). It takes no lock: it
+    keeps nothing of its own, and a store works from any thread.
+
+    A press of Ctrl-C stops `begin`, `end` and `cancel`. So they are called inside what `finishes`,
+    where a run that began gets its end, or where that end can be written again
+    (`Dispatcher.finish_job`). `take` has a press wait itself."""
 
     def __init__(
         self,
@@ -202,21 +207,20 @@ class History:
         *,
         scrub: Scrub,
         names: Sequence[str] = (),
-        log: Callable[[], RunLog | None] = _no_log,
+        log: RunLog | None = None,
         cancelled: bool = False,
     ) -> Issue | None:
         """Record the end of the run of `result`: what history keeps of it (`_for_history`, which
         says what `keys`, `scrub` and `names` are), with its `log`. `cancelled`: that of a job that
         was, which whoever cancelled it may be gone too soon to tell."""
         kept = _for_history(result, keys, scrub, names)
-        its_log = log()
 
         def write() -> None:
             if cancelled:
                 more = {"report": kept.to_dict()["report"], "warnings": kept.warnings}
-                self._store.cancelled(kept.run_id, CANCELLED_JOB, log=its_log, **more)
+                self._store.cancelled(kept.run_id, CANCELLED_JOB, log=log, **more)
             else:
-                self._store.finished(kept, log=its_log)
+                self._store.finished(kept, log=log)
 
         event = "cancelled" if cancelled else "finished"
         # once more: a short lock should not leave the run `running`
@@ -231,7 +235,8 @@ class History:
         warnings: Sequence[Issue] = (),
     ) -> Issue | None:
         """Record that run `run_id` was stopped, for `reason`; `warnings`: what it left. Who asks is
-        on the way out with what stopped it, so a `log` that can't be read is a warning too."""
+        on the way out with what stopped it, so `log` gives the log: one that can't be read is a
+        warning too."""
         more = {"warnings": warnings} if warnings else {}
         return self._record(
             "cancelled", lambda: self._store.cancelled(run_id, reason, log=log(), **more)
@@ -252,15 +257,18 @@ class History:
         parent: str | None,
         scrub: Scrub,
         window: tuple[datetime | None, datetime],
-        called_at: str | None = None,
+        level: str | None = None,
     ) -> Issue | None:
-        """Record a run that a runtime ran and sent back as `record`: under the run it names when
-        that is one of `ids`, those that came with it, else under `parent`. Its texts are scrubbed
-        again (`scrub`), and its times kept within `window` (from the call's start to now).
-        `called_at`: the level of a finished job's call, which may have read personal; None: this
-        Dispatcher's. RUN_RECORD_INVALID when it is no record that toft's worker writes."""
+        """Record a run that a runtime ran and sent back as `record`, as if it had run in main: with
+        the Dispatcher's tenant, environment and session, and under the run it names when that is
+        one of `ids`, those that came with it, else under `parent`. The runtime sanitized it; here
+        its texts are scrubbed again (`scrub`), but for the names of the operation's own params, and
+        of its result only what history keeps of that operation's stays. Its times are kept within
+        `window` (from the call's start to now). `level`: where a finished job was called, by its
+        name, as that may have read personal; None: in the Dispatcher's tenant.
+        RUN_RECORD_INVALID when it is no record that toft's worker writes."""
         try:
-            run = self._imported(record, ids, parent, scrub, window, called_at)
+            run = self._imported(record, ids, parent, scrub, window, level)
         except HandlerError as exc:
             return Issue.from_error(exc)
         return self._record("imported", lambda: self._keep(run))
@@ -289,7 +297,7 @@ class History:
                 hint,
             )
 
-    @finishes
+    @finishes  # a press between its two writes would leave the run `running`
     def _keep(self, run: _ImportedRun) -> None:
         """Record one run a runtime sent back, its start and its end at once."""
         self._store.started(run.start)
@@ -305,7 +313,7 @@ class History:
         parent: str | None,
         scrub: Scrub,
         window: tuple[datetime | None, datetime],
-        called_at: str | None,
+        level: str | None,
     ) -> _ImportedRun:
         """The record that `take` is given, read: RUN_RECORD_INVALID when a field is missing or of
         another type, or its result is of another run."""
@@ -322,7 +330,7 @@ class History:
         began = _clamped(_time(record, "started_at"), *window)
         ended = window[1] if record.get("finished_at") is None else _time(record, "finished_at")
         tenant = self._tenant
-        name = called_at or (tenant.name if tenant else None)
+        name = level or (tenant.name if tenant else None)
         own = [f.name for f in dataclasses.fields(cls.params_cls)] if cls else ()
         start = RunStart(
             run_id=run_id,
@@ -332,7 +340,7 @@ class History:
             caller=None if caller is None else _text(record, "caller"),
             parent_run_id=named if named in ids else parent,
             tenant=name,
-            level=level_of(name),
+            level=run_level(name),
             environment=tenant.environment if tenant else None,
             session_id=self._session_id,
             params=scrubbed_params(params, scrub, own),
@@ -383,7 +391,7 @@ def _for_history(
     )
 
 
-def level_of(tenant: str | None) -> Level:
+def run_level(tenant: str | None) -> Level:
     """Which level a run is of that ran in `tenant` (None: in none)."""
     return "personal" if tenant == PERSONAL else "tenant"
 

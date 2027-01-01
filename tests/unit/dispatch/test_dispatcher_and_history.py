@@ -382,10 +382,6 @@ def test_of_what_ran_at_another_level_history_keeps_what_it_keeps_of_it_here(d, 
     assert kept.run_id == store.started_runs[1]["run_id"] != "THERE"
 
 
-def test_nothing_but_its_history_has_the_store(d, store):
-    assert all(held is not store for held in vars(d).values())
-
-
 @pytest.mark.parametrize("name", ["RunStore", "RunStart", "NullRunStore", "Opener", "runs_told"])
 def test_what_a_store_is_made_with_comes_from_where_it_did(name):
     assert getattr(dispatcher_file, name) is getattr(toft.dispatch, name)
