@@ -154,7 +154,7 @@ def test_uv_binary_checksum_mismatch(tmp_path):
 
 
 def test_python_dir_uses_uv_python_install(tmp_path, monkeypatch):
-    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/uv")
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: "/usr/bin/uv")
     run = RecordRun()
     rt = CachedDownloads(tmp_path, fetch=no_fetch, run=run)
     d = rt.python_dir("windows")
@@ -168,14 +168,14 @@ def test_python_dir_uses_uv_python_install(tmp_path, monkeypatch):
 def test_python_dir_leaves_the_users_own_python_alone(tmp_path, monkeypatch, target):
     """Without these flags uv links python3.12 into the user's bin folder and, on Windows,
     registers the interpreter, both pointing into a staging folder that is gone a moment later."""
-    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/uv")
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: "/usr/bin/uv")
     run = RecordRun()
     CachedDownloads(tmp_path, fetch=no_fetch, run=run).python_dir(target)
     assert {"--no-bin", "--no-registry"} <= set(run.calls[0])
 
 
 def test_wheels_resolve_for_target_platform(tmp_path, oracle_kit, monkeypatch):
-    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: f"/usr/bin/{name}")
     run = RecordRun()
     rt = CachedDownloads(tmp_path, fetch=no_fetch, run=run)
     d = rt.wheels(oracle_kit, "linux")
@@ -188,7 +188,7 @@ def test_wheels_resolve_for_target_platform(tmp_path, oracle_kit, monkeypatch):
 def test_wheels_honour_a_tool_glibc_floor(tmp_path, oracle_kit, monkeypatch):
     import dataclasses
 
-    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: f"/usr/bin/{name}")
     run = RecordRun()
     rt = CachedDownloads(tmp_path, fetch=no_fetch, run=run)
     rt.wheels(dataclasses.replace(oracle_kit, glibc="2.28"), "linux")
@@ -264,7 +264,7 @@ def test_archive_with_escaping_entry_is_refused(tmp_path):
 
 
 def test_failed_python_install_does_not_poison_the_cache(tmp_path, monkeypatch):
-    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/uv")
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: "/usr/bin/uv")
 
     def failing(cmd):
         d = Path(cmd[cmd.index("--install-dir") + 1])
@@ -319,7 +319,7 @@ def test_python_key_pins_a_patch_version():
 
 
 def test_wheels_build_pure_sdist(tmp_path, oracle_kit, monkeypatch):
-    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: f"/usr/bin/{name}")
     run = SdistRun("purepkg-1.0-py3-none-any.whl")
     d = CachedDownloads(tmp_path, fetch=no_fetch, run=run).wheels(oracle_kit, "windows")
     assert sorted(p.name for p in d.iterdir()) == [
@@ -330,7 +330,7 @@ def test_wheels_build_pure_sdist(tmp_path, oracle_kit, monkeypatch):
 
 
 def test_wheels_reject_native_sdist(tmp_path, oracle_kit, monkeypatch):
-    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: f"/usr/bin/{name}")
     run = SdistRun("purepkg-1.0-cp312-cp312-linux_x86_64.whl")
     rt = CachedDownloads(tmp_path, fetch=no_fetch, run=run)
     with pytest.raises(ExecutionFailed) as err:
@@ -341,7 +341,7 @@ def test_wheels_reject_native_sdist(tmp_path, oracle_kit, monkeypatch):
 def test_wheels_for_a_kit_without_dependencies_is_an_empty_folder(tmp_path, make_kit, monkeypatch):
     from toft_kit.catalog import KitSource, get_kit
 
-    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: f"/usr/bin/{name}")
     kit = get_kit(KitSource(make_kit().parent, "override"), "demo")
 
     def run(cmd):
@@ -358,7 +358,7 @@ def test_wheels_for_a_kit_without_dependencies_is_an_empty_folder(tmp_path, make
 def test_wheels_fall_back_to_free_resolution_for_sdist_only_dependencies(
     tmp_path, oracle_kit, monkeypatch
 ):
-    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: f"/usr/bin/{name}")
     run = SdistRun("purepkg-1.0-py3-none-any.whl")
     compiles = []
 
@@ -402,7 +402,7 @@ def test_interrupted_wheel_copy_leaves_no_folder(tmp_path, oracle_kit, monkeypat
 
     from toft_kit import downloads
 
-    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: f"/usr/bin/{name}")
 
     def broken_copy(*args, **kwargs):
         raise KeyboardInterrupt
@@ -419,7 +419,7 @@ def test_interrupted_wheel_copy_leaves_no_folder(tmp_path, oracle_kit, monkeypat
 def test_wheels_are_checked_against_their_resolved_hashes(tmp_path, oracle_kit, monkeypatch):
     """uv resolves the kit's dependencies with a hash for each file, and pip downloads from
     that file: pip refuses any wheel whose hash differs."""
-    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("toft_kit.downloads.find_program", lambda name: f"/usr/bin/{name}")
     run = RecordRun()
     CachedDownloads(tmp_path, fetch=no_fetch, run=run).wheels(oracle_kit, "linux")
     compile_cmd = next(c for c in run.calls if "compile" in c)

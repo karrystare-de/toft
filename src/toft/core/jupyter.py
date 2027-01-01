@@ -76,6 +76,7 @@ from toft.core.paths import (
     write_atomic,
 )
 from toft.core.processes import Liveness, ProcessIdentity, end, liveness, start_or_empty
+from toft.core.programs import find_program
 from toft.core.tenant import (
     ENVIRONMENT_VARIABLE,
     HOME_VARIABLE,
@@ -353,7 +354,7 @@ LAUNCH_TIMEOUT = 120  # seconds: `code` hands the folder to VS Code and ends
 
 def find_code() -> str | None:
     """VS Code's `code` command, or None when it is not on PATH."""
-    return shutil.which("code")
+    return find_program("code")
 
 
 def open_browser(page: Path) -> None:

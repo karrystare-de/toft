@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from toft_kit.errors import ExecutionFailed
+from toft_kit.programs import find_program
 
 if TYPE_CHECKING:
     from toft_kit.bundle import Target
@@ -291,7 +292,7 @@ class CachedDownloads:
         return dest
 
     def _host_uv(self) -> str:
-        if found := shutil.which("uv"):
+        if found := find_program("uv"):
             return found
         from toft_kit.bundle import default_target
 

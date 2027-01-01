@@ -104,6 +104,11 @@ def _scrubber(secrets: frozenset[str], written_in: tuple[str, ...]) -> BytesScru
     return BytesScrubber(secrets, written_in)
 
 
+def find_program(name: str) -> str | None:
+    """Program `name` on main's own PATH."""
+    return find_on_path(name, os.environ.get("PATH", ""))
+
+
 def find_on_path(name: str, path: str) -> str | None:
     """Program `name` in the folders of `path` (a PATH value) alone. An entry that is no
     folder of its own is skipped: a relative one (`bin`, `.`: main's current folder), one

@@ -11,7 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.programs import find_in, find_on_path
+from toft.core.programs import find_in, find_program
 
 EVERY_S = 2.0  # how often `run_editor` calls `meanwhile`
 # editors that hand the file to a window and end at once, unless they are told to wait
@@ -58,7 +58,7 @@ def _program(name: str) -> str | None:
     if not name:
         return None
     if not folder:
-        return find_on_path(name, os.environ.get("PATH", ""))
+        return find_program(name)
     return find_in(folder, name) if os.path.isabs(folder) else None
 
 
