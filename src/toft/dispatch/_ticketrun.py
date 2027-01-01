@@ -32,7 +32,7 @@ from __future__ import annotations
 import dataclasses
 import inspect
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any, ClassVar, NotRequired, TypedDict
 
@@ -46,6 +46,7 @@ from toft.contracts import (
     Status,
     Ticket,
 )
+from toft.core import ages
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.redact import Scrubber
@@ -197,7 +198,7 @@ def _scrubbed_run(run: dict[str, Any], scrub: Scrub) -> dict[str, Any]:
 
 def _stamp(moment: datetime | None) -> str:
     """`moment` (now when None) as a record carries it."""
-    return (moment or datetime.now(UTC)).isoformat()
+    return (moment or ages.now()).isoformat()
 
 
 class TicketRun:

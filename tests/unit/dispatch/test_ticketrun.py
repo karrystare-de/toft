@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -28,6 +29,7 @@ from toft.dispatch import (
     Request,
 )
 from toft.dispatch._ticketrun import TicketRun
+from toft.testing import clock_at
 
 from .conftest import planned_outside
 
@@ -229,6 +231,15 @@ def test_a_main_operation_marked_child_in_runtime_runs_here_as_a_planned_child(m
     outcome = TicketRun(make_ticket("probe.calls", children=(child,)), (PROBE,)).result().outcome
     assert outcome.status is Status.SUCCESS, outcome.errors
     assert dict(outcome.report) == {"ran": "here"} and opened == ["probe.lake"]
+
+
+def test_a_child_s_run_is_recorded_by_toft_s_one_clock(make_ticket):
+    """Its end too, which the Dispatcher leaves to the one that records it."""
+    ticket = make_ticket("probe.calls", children=(Call("probe", "probe.lake", {}),))
+    at = datetime(2031, 5, 6, 9, tzinfo=UTC)
+    with clock_at(at):
+        (run,) = TicketRun(ticket, (PROBE,)).result().child_runs
+    assert run["started_at"] == run["finished_at"] == at.isoformat()
 
 
 @pytest.mark.parametrize("grant", ["none", "answer"])

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
+from toft.core import ages
 from toft_schedule import zones
 
 
@@ -14,8 +15,8 @@ def zone() -> ZoneInfo:
 
 
 def now() -> datetime:
-    """The time, in UTC (a seam too)."""
-    return datetime.now(UTC)
+    """The time, in UTC, by toft's one clock (a test sets it with `toft.testing.clock_at`)."""
+    return ages.now()
 
 
 def today() -> date:

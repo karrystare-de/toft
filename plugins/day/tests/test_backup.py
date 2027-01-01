@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
 
 import pytest
-
-from toft.core.ages import stamp
 
 from .conftest import ok, show
 
@@ -29,13 +26,13 @@ def test_none_yet_is_said_with_what_makes_one(s, backups):
     assert line["hint"] == one["hint"]
 
 
-def test_one_of_the_last_seven_days_is_nothing_to_speak_of(s, backups):
+def test_one_of_the_last_seven_days_is_nothing_to_speak_of(s, backups, clock):
     ok(s.dispatch("backup.create", passphrase="a passphrase"))
     said = show(s, "backup", wide=True)["backup"]
     assert said["newest"] and said["old"] is False and said["problems"] == []
     (manifest,) = backups.rglob("backup.json")
     body = json.loads(manifest.read_bytes())
-    body["made_at"] = stamp(datetime.now(UTC) - timedelta(days=9))
+    body["made_at"] = clock.ago(days=9)
     manifest.write_text(json.dumps(body), encoding="utf-8")
     said = show(s, "backup", wide=True)["backup"]
     assert said["old"] is True and "9 days old" in said["problems"][0]["message"]

@@ -19,11 +19,12 @@ import json
 import sqlite3
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import asdict, dataclass, field, fields
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any, Literal, NamedTuple, Self, get_args
 
 from toft.artifacts.fields import has_tags
 from toft.artifacts.nearness import name_near
+from toft.core import ages
 from toft.core.ages import stamp
 from toft.core.catalog import Row
 from toft.core.search import (
@@ -328,7 +329,7 @@ type Texts = dict[str, str | list[str]]  # what was typed for an operation's par
 
 def now() -> str:
     """The time a row records now: `find` sorts on it."""
-    return stamp(datetime.now(UTC))
+    return stamp(ages.now())
 
 
 @dataclass(frozen=True)
@@ -1285,7 +1286,7 @@ class ArtifactCatalog(IndexedCatalog):
         """Erase the changes that can't be undone any more, as what they replaced is kept for
         nothing else. Each call that may write does it: a read writes nothing, and so waits for
         no writer."""
-        old = stamp(datetime.now(UTC) - UNDO_FOR)
+        old = stamp(ages.now() - UNDO_FOR)
         self.execute("DELETE FROM changes WHERE made_at <= ?", (old,))
 
     def kept_change(self, run_id: str) -> ChangeRow | None:
@@ -1295,7 +1296,7 @@ class ArtifactCatalog(IndexedCatalog):
         """Those that can be undone, the newest first: older ones stay until the next call that
         may write (`forget_changes`), so their hour is looked at too."""
         sql = "SELECT * FROM changes WHERE made_at > ? ORDER BY rowid DESC"
-        return self.query(sql, (stamp(datetime.now(UTC) - UNDO_FOR),), row=ChangeRow)
+        return self.query(sql, (stamp(ages.now() - UNDO_FOR),), row=ChangeRow)
 
     def drop_change(self, run_id: str) -> None:
         self.execute("DELETE FROM changes WHERE run_id = ?", (run_id,))

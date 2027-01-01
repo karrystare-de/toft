@@ -1,5 +1,5 @@
 """The work plugin's fixtures: an inline session in tenant t (`s`), one in personal beside it
-(`personal`), its CLI (`cli`), a clock that stands still (`clock`, Monday 21 December 2026, 9 in
+(`personal`), its CLI (`cli`), a clock that the test moves (`clock`, Monday 21 December 2026, 9 in
 the morning in Oslo), and what the tests share to check a result."""
 
 from __future__ import annotations
@@ -24,7 +24,15 @@ from toft.core.params import Params
 from toft.core.tenant import toft_home
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.session import Session
-from toft.testing import TenantCli, inline_commands, inline_session, run_cli, tenant_cli
+from toft.testing import (
+    TenantCli,
+    TickingClock,
+    clock_at,
+    inline_commands,
+    inline_session,
+    run_cli,
+    tenant_cli,
+)
 
 OSLO = timezone(timedelta(hours=1))
 
@@ -50,14 +58,11 @@ class Call(Handler):
 MAKER = ModuleSpec("maker", ModuleConfig, (Call,), artifact_types=("made",))
 
 
-class Clock:
-    """The computer's clock, where a test puts it."""
+class Clock(TickingClock):
+    """toft's clock, where a test puts it, and the zone that the computer is in then."""
 
     def __init__(self) -> None:
-        self.at = datetime(2026, 12, 21, 9, 0, tzinfo=OSLO)
-
-    def __call__(self) -> datetime:
-        return self.at
+        super().__init__(datetime(2026, 12, 21, 9, 0, tzinfo=OSLO))
 
     def set(self, *at: int, tz: timezone = OSLO) -> None:
         self.at = datetime(*at, tzinfo=tz)
@@ -67,10 +72,10 @@ class Clock:
 
 
 @pytest.fixture(autouse=True)
-def clock(monkeypatch) -> Clock:
-    clock = Clock()
-    monkeypatch.setattr("toft_work.clock.now", clock)
-    return clock
+def clock(monkeypatch) -> Iterator[Clock]:
+    with clock_at(Clock()) as clock:
+        monkeypatch.setattr("toft_work.clock.here", lambda at: at.astimezone(clock.at.tzinfo))
+        yield clock
 
 
 @pytest.fixture

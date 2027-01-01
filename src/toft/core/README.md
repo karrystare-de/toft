@@ -21,7 +21,7 @@ tenant a call runs in:
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
 | `names.py` | The name rules: `validate_segment` (a segment of a scope's name), `validate_scope_name` (a whole one; `is_scope_name` and `is_segment` for a name read from a file, which may be anything), `validate_tenant_name` (tenants, environments), `validate_row_name` (a catalog row's name, such as a lookup's: the segment's pattern alone, as it is no file), `is_reserved`, `slug` and `tenant_slug` (the closest name that follows the rule), `kebab` (a title in kebab case). |
 | `sizes.py` | `human_size` (`3.4 GiB`), `Progress`, the progress lines of a long copy, or of anything counted, and `watched`, which tells a function how far every copy in its block is (the console shows it). |
-| `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`; `parse_moment`: an age back from now, or an ISO time; `stamp`: a moment as UTC ISO text to the millisecond, so stamps compare as text. `zone_names`: what a Linux or a macOS calls its time zone (`Europe/Oslo`), by `TZ` and by its own setting. |
+| `ages.py` | `now`: the time in UTC, by toft's one clock, and `use_clock`, which puts a test's in the computer's place. `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`; `parse_moment`: an age back from now, or an ISO time; `stamp`: a moment as UTC ISO text to the millisecond, so stamps compare as text. `zone_names`: what a Linux or a macOS calls its time zone (`Europe/Oslo`), by `TZ` and by its own setting. |
 | `days.py` | `parse_day`: a day as a person types it (`24 Dec`, `fri`, `tomorrow`, `2026-12-24`), or its refusal; `day_at_end`: the day that ends a line and where it begins there, or None where that is in doubt; `monday`, `day_text`. `date_word`: the date word a text is (`@yesterday`, `@today-7`, `@month`), or None; `day_of_word`: the day one stands for; `almost_date_word`: a slip of one (`@@today` is none: that is how the text is written); `date_words`: all there are, the nearest first; `wrong_word`: the refusal of a word in a place that takes the other kind (`@last` for a day, `@today` for a name). `day_given`: what a value that may be a date word is (its day, as `Dated`; the text that `@@bob` is; or its refusal), for a query's binds and a pipeline alike; `as_own_text`: the other way around; `run_day` and `refuse_today`: the day of a call (`day_words`). Which day today is, its caller says: the computer's own, never UTC's. |
 | `repeats.py` | `parse_repeat`: a repeat rule, the part of iCalendar's `RRULE` toft has (every day, week, month or year, with an end or none), or its refusal with what to write; `Repeat` keeps it in one form (`text`), says it (`words`: every Mon, Thu) and gives its dates (`dates`), those of a span however long after its first (`between`), and its last one (`last`). |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps; `for_tenant` gives a tenant's, `existing` gives it only when the file is there (a read makes nothing), and `in_memory` is one of a file's bytes, for a look into a backup's that changes nothing. A Ctrl-C waits until SQLite is done with a statement: what is raised in a function that SQLite calls (`create_function`) is lost. |
@@ -1216,7 +1216,7 @@ one holds needs a new version.
 ```python
 import sys
 
-from toft.core.ages import parse_age, parse_moment, stamp
+from toft.core.ages import now, parse_age, parse_moment, stamp
 from toft.core.ids import new_id
 from toft.core.names import validate_segment, slug
 from toft.core.sizes import human_size
@@ -1226,6 +1226,7 @@ print(len(new_id()))  # 26
 print(validate_segment("erp-2"))  # erp-2
 print(slug("My ERP"))  # my-erp
 print(human_size(3650722202))  # 3.4 GiB
+print(now().tzname())  # UTC
 print(parse_age("2d", "since"))  # 2 days, 0:00:00
 print(parse_moment("2026-12-01T10:30+01:00", "since"))  # 2026-12-01 09:30:00+00:00
 print(stamp(parse_moment("2026-12-01T10:30+01:00", "since")))  # 2026-12-01T09:30:00.000+00:00
@@ -1252,6 +1253,11 @@ print(is_terminal(sys.stdin))  # False when stdin is a pipe, a file or < NUL
   `CLASSIFICATION_BLOCKED`, whose hint names `--allow-classification` and the
   `toft storage mark` that raises the scope; an `allow` that covers the data lets it through
   and gives back the override to record (`{"value", "scope", "allowed"}`).
+- **The time** is `ages.now()`, in UTC, and never `datetime.now()`: then a test that sets the clock has
+  set it for all of toft (`toft.testing.clock_at`), in every thread, but for the places that ticket 146
+  lists. `now().astimezone()` is the owner's own time; a handler that means the day of its call takes
+  `context.called_at`. New ids (`new_id`), waits (`time.monotonic`), files' own times and worker
+  processes stay on the computer's clock, whatever a test sets.
 - **Ages** are a whole number of up to 5 digits and a unit: `s`, `m`, `h` or `d`. Anything
   else is `INVALID_PARAMS`, with examples in the hint. A **moment** (`--since`, `--before`) is
   an age back from now or an ISO time (`2026-12-01`, `2026-12-01T09:30`), in local time

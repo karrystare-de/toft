@@ -7,7 +7,7 @@ import json
 import shutil
 import sqlite3
 import threading
-from importlib import import_module
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -18,6 +18,7 @@ from toft.core.ids import new_id
 from toft.core.level_copy import carry_over
 from toft.dispatch import Where, Whereabouts
 from toft.session import Session
+from toft.testing import clock_at
 
 from .conftest import MARKER, THINGS, as_, catalog_bytes, err, ok, reg
 
@@ -81,13 +82,13 @@ def test_a_screen_a_list_and_a_thing_are_seen_each_once_the_newest_first(s):
     ]
 
 
-def test_it_counts_at_its_newest_time_by_the_day_it_was_here(s, monkeypatch):
-    pages = import_module("toft.artifacts.pages")
-    for at in ("2027-01-01T09:00:00+00:00", "2027-01-05T09:00:00+00:00"):
-        monkeypatch.setattr(pages, "now", lambda at=at: at)
+def test_it_counts_at_its_newest_time_by_the_day_it_was_here(s):
+    with clock_at(datetime(2027, 1, 1, 9, tzinfo=UTC)) as clock:
+        see(s, "runs")
+        clock.move(days=4)
         see(s, "runs")
     (one,) = menu(s)["recent"]
-    assert (one["at"], one["day"]) == ("2027-01-05T09:00:00+00:00", "2027-01-05")
+    assert (one["at"][:16], one["day"]) == ("2027-01-05T09:00", "2027-01-05")
 
 
 def test_the_last_hundred_can_be_asked_for_with_a_filter_and_the_menu_s_few(s):

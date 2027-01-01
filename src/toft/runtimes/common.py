@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
 
+from toft.core import ages
 from toft.core.checkout import LOCK, checkout, not_a_checkout
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import toft_version
@@ -35,7 +36,7 @@ class NameParams(Params):
 
 def timestamp() -> str:
     """Now, as the catalog records it."""
-    return datetime.now(UTC).isoformat(timespec="seconds")
+    return ages.now().isoformat(timespec="seconds")
 
 
 def progress(name: str, what: str) -> None:

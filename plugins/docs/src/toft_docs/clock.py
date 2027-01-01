@@ -3,14 +3,16 @@ day it is."""
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
+
+from toft.core import ages
 
 UNDO_FOR = timedelta(hours=1)  # how long a change can be undone, as those of tasks and artifacts
 
 
 def now() -> datetime:
-    """The time, in UTC (a seam: a test moves it, so call it as `clock.now()`)."""
-    return datetime.now(UTC)
+    """The time, in UTC, by toft's one clock (a test sets it with `toft.testing.clock_at`)."""
+    return ages.now()
 
 
 def day_of(at: str) -> date:
