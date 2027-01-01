@@ -5,7 +5,7 @@ profile.
 
 **Blocked by:** nothing
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "A query over lake tables" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
