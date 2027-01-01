@@ -5,7 +5,7 @@ Then ruff refuses a new one (rule `TID251`), so that a test that sets the clock 
 
 **Blocked by:** 144 One clock
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The inside" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
