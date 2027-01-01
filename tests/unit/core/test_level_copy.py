@@ -129,10 +129,14 @@ def test_what_is_made_again_is_skipped_and_each_runtime_toml_is_kept(level, tmp_
     write(level / "app/web/node_modules/x/index.js")
     write(level / "app/src/__pycache__/main.pyc")
     write(level / "raw/node_modules/data.csv")  # no project: it may be the owner's own
+    write(level / "kits/cache/uv/uv.exe")
+    write(level / "kits/dist/demo.zip")
+    write(level / "raw/kits/cache/data.csv")
     skips = Skips(
         runtimes=frozenset({"runtimes/default"}),
         stores=frozenset({"runtimes/store"}),
         projects=frozenset({"app"}),
+        made_again=frozenset({"kits/cache", "kits/gone"}),
     )
     held, _ = copied(level, tmp_path / "copy", skips)
     files = {name for name, data in tree(tmp_path / "copy").items() if data is not None}
@@ -141,11 +145,13 @@ def test_what_is_made_again_is_skipped_and_each_runtime_toml_is_kept(level, tmp_
         "app/src/main.py",
         "app/.git/HEAD",
         "raw/node_modules/data.csv",
+        "raw/kits/cache/data.csv",
+        "kits/dist/demo.zip",
     }
     assert (tmp_path / "copy/runtimes/store").is_dir()  # the scope is there, its files are not
     assert sorted(held.skipped) == [
-        "app/.venv", "app/src/__pycache__", "app/web/node_modules", "runtimes/default",
-        "runtimes/store",
+        "app/.venv", "app/src/__pycache__", "app/web/node_modules", "kits/cache",
+        "runtimes/default", "runtimes/store",
     ]  # fmt: skip
     assert held.left_out == []
     measured = level_copy.measure_files(level, skips)

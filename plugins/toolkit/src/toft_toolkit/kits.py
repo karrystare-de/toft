@@ -30,6 +30,7 @@ MAIN_HAS = frozenset({"requests", "cryptography", "defusedxml", "duckdb", "pyarr
 # the operations of the toolkit itself, so no kit's
 CATALOG = frozenset(
     {"list", "show", "bundle", "verify", "cache", "doctor", "connector_schema", "probe"}
+    | {"zip", "zips", "zip_sizes", "zip_delete", "zip_open", "gc"}
 )
 _NAME = re.compile(r"[a-z][a-z0-9_]*")  # an operation's, so a kit's folder's, and a platform's
 _REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[)?")

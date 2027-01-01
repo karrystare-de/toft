@@ -54,6 +54,7 @@ NO_DRY_RUN = {
     "storage.run": OWN_WORDS,
     "storage.uv": OWN_WORDS,
     "tenant.promote": "it is one, unless it is told to go on",
+    "toolkit.zip_delete": ONE_ASKED,
     "vault.edit": ONE_ASKED,
     "work.add": TAGS,
     "work.create": TAGS,
@@ -77,7 +78,7 @@ OWN = re.compile(
 # what a dry run says otherwise than the call, by why
 OTHERWISE = {
     "backup.create.bytes": "about how large it will be",
-    "backup.create.size": "the same in words, which may be rounded the other way",
+    "backup.create.size": "the same, as people read it",
     "pipeline.run.samples": "the first rows of each step, which are kept of no real run",
     "runs.gc.before": "90 days before now",
     "runs.gc.size_was": "the dry run is in the history too, which may be a page larger by then",

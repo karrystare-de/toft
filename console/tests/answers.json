@@ -2219,7 +2219,7 @@
       "name": "backup.create",
       "usage": "toft backup create",
       "help": "Back up the level: its catalogs, its files and its secrets. Only the secrets are encrypted.",
-      "about": "The passphrase encrypts them, and toft keeps it nowhere. Whoever can read the backup's folder\ncan read the rest: the files, each query's SQL, and the hosts and users of the profiles.\nIts settings (the promote word list) are in it too. What toft or a project's own tools make\nagain is skipped: runtimes (but for their runtime.toml), the package store, temp scopes,\n.venv, node_modules and __pycache__. So are the folders, files and lake tables in the trash; a\ndocument in the trash is in the backup, with its text.",
+      "about": "The passphrase encrypts them, and toft keeps it nowhere. Whoever can read the backup's folder\ncan read the rest: the files, each query's SQL, and the hosts and users of the profiles.\nIts settings (the promote word list) are in it too. What toft or a project's own tools make\nagain is skipped: runtimes (but for their runtime.toml), the package store, temp scopes, the\ntoolkit's zips and cache, .venv, node_modules and __pycache__. So are the folders, files and\nlake tables in the trash; a document in the trash is in the backup, with its text.",
       "tier": "S1",
       "does": "changes",
       "changes_with": [],
