@@ -61,7 +61,7 @@ from toft_query.params import (
 )
 from toft_query.saved import NOT_LISTED, QueryAt, SavedQueries, sql_in
 from toft_query.saving import Saved, TypedAs
-from toft_query.usage import COLUMNS, LAST_RUNS, Usage
+from toft_query.usage import COLUMNS, LAST_RUNS, NEEDED, Usage
 
 type Report = dict[str, Any]
 
@@ -161,6 +161,11 @@ class Show(QueryHandler):
     params_cls = ShowParams
     reads_only = True
     history_keys = ("name", "engine", "rev", "latest", "sha256")
+    shows_first = {
+        "runs": ("started_at", "status", "rows", "seconds", "opened_by", "opener", "code"),
+        "used_by": ("kind", "name", "how", "status", "due", "times"),
+        "revisions": ("rev", "saved_at", "added", "removed"),
+    }
 
     def on_handle(self, request: Request[ShowParams]) -> Outcome:
         p, saved = request.params, self.saved
@@ -264,6 +269,7 @@ class List(QueryHandler):
     params_cls = ListParams
     reads_only = True
     tables = {"queries": LINE | COLUMNS}
+    shows_first = {"queries": ("name", *NEEDED)}
 
     def on_handle(self, request: Request[ListParams]) -> Outcome:
         p = request.params
@@ -295,6 +301,7 @@ class Search(QueryHandler):
     params_cls = SearchParams
     reads_only = True
     tables = {"queries": {**LINE, "found_in": list, "line": int, "snippet": str}}
+    shows_first = {"queries": ("name", "found_in", "line", "snippet", "engine")}
 
     def on_handle(self, request: Request[SearchParams]) -> Outcome:
         p = request.params
@@ -421,6 +428,9 @@ class Forget(QueryHandler):
     name = "query.forget"
     params_cls = ForgetParams
     safety_tier = "S1"
+    asks_first = (
+        "What was typed for the query's binds last is forgotten, and toft keeps no copy of it."
+    )
 
     def on_handle(self, request: Request[ForgetParams]) -> Outcome:
         saved = self.saved

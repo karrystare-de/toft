@@ -151,6 +151,7 @@ CALLS: dict[str, dict[str, Any]] = {
     "query.fetch_all": {"name": "shop", "profile": "app"},
     "query.fetch_many": {"name": "shop", "profile": "app", "size": 1},
     "query.fetch_one": {"name": "shop", "profile": "app"},
+    "query.forget": {"name": "shop"},
     "query.rename": {"name": "shop", "to": "renamed"},
     "query.save": {"name": "another", "sql": "SELECT 1", "engine": "sqlite"},
     "runs.preset_run": {"name": "raw"},

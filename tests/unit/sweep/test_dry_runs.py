@@ -42,6 +42,7 @@ NO_DRY_RUN = {
     "lookups.set": ONE_ASKED,
     "notebook.stop": ONE_ASKED,
     "query.draft": "`discard` throws away the one draft that it names, and says so itself",
+    "query.forget": ONE_ASKED,
     "runs.cancel": ONE_ASKED,
     "runtimes.download": "it only fetches, for later: nothing that is there changes",
     "schedule.create": TAGS,
@@ -76,6 +77,7 @@ OWN = re.compile(
 # what a dry run says otherwise than the call, by why
 OTHERWISE = {
     "backup.create.bytes": "about how large it will be",
+    "backup.create.size": "the same in words, which may be rounded the other way",
     "pipeline.run.samples": "the first rows of each step, which are kept of no real run",
     "runs.gc.before": "90 days before now",
     "runs.gc.size_was": "the dry run is in the history too, which may be a page larger by then",
@@ -133,6 +135,6 @@ def test_each_that_changes_nothing_is_of_the_first_tier():
 
 
 def test_each_reason_is_of_a_field_there_is():
-    named = ("bytes", "samples", "packages", "edit", "before", "size_was")
+    named = ("bytes", "size", "samples", "packages", "edit", "before", "size_was")
     fields = {f"{o.name}.{f}" for o in DRY for f in named}
     assert OTHERWISE.keys() <= fields

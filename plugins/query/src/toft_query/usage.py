@@ -51,6 +51,8 @@ COLUMNS = {
     "last_run": str,
     "runs_30d": int,
 }
+# those of them that a person looks for in the list, the most wanted first
+NEEDED = ("last_status", "last_run_at", "last_rows", "runs_30d", "profile", "pinned", "tags")
 
 
 @dataclass

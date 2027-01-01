@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -180,3 +181,75 @@ def test_a_terminal_says_once_which_day_a_date_word_was(cli, orders, local):
         assert code == 0, err
         said = out + err
         assert said.count("@today") == 1 and "region" in said, said
+
+
+# -- a list where a person reads it: a terminal has what it has room for --------------------------
+
+NEEDED = ["name", "last_status", "last_run_at", "last_rows", "runs_30d"]
+
+
+@pytest.fixture
+def fetched(cli, orders, local) -> None:
+    """`orders` ran once, and `never` didn't."""
+    assert cli("query", "save", "never", "SELECT 1", "--engine", "sqlite")[0] == 0
+    words = ("local", "--binds", "region=EU")
+    code, out, err = cli("query", "fetch-all", "orders", *words)
+    assert code == 0, out + err
+
+
+def first_line(out: str) -> list[str]:
+    return out.splitlines()[0].split()
+
+
+def test_a_narrow_terminal_has_the_columns_that_matter_first(cli, fetched, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "80")
+    code, out, err = cli("query", "list", tty=True)
+    assert code == 0 and max(map(len, out.splitlines())) < 80
+    assert first_line(out)[: len(NEEDED)] == NEEDED
+    assert err.startswith("hint: ") and "description" in err and "--json" in err
+    assert not set(first_line(out)) & set(err.replace(",", " ").split())
+
+
+def test_a_terminal_with_room_has_every_column_and_says_nothing(cli, fetched, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "600")
+    _, out, err = cli("query", "list", tty=True)
+    assert sorted(first_line(out)) == sorted(report(cli, "query", "list")["queries"][0])
+    assert err == ""
+
+
+def test_wide_has_every_column_however_narrow_the_terminal(cli, fetched, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "80")
+    assert " --wide or --json has them" in cli("query", "list", tty=True)[2]
+    _, out, err = cli("query", "list", "--wide", tty=True)
+    assert first_line(out) == list(report(cli, "query", "list", "--wide")["queries"][0])
+    assert err == ""
+
+
+def test_a_search_says_in_a_narrow_terminal_where_each_hit_is(cli, fetched, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "80")
+    _, out, err = cli("query", "search", "region", tty=True)
+    assert first_line(out)[:3] == ["name", "found_in", "line"]
+    assert max(map(len, out.splitlines())) < 80 and "updated" in err
+
+
+def test_a_terminal_says_when_it_ran_by_its_own_clock(cli, fetched, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "80")
+    _, out, _ = cli("query", "list", tty=True)
+    (at,) = filter(None, (line["last_run_at"] for line in report(cli, "query", "list")["queries"]))
+    assert f" {datetime.fromisoformat(at).astimezone():%Y-%m-%d %H:%M} " in out
+
+
+def test_a_pipe_has_every_column_however_wide(cli, fetched, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "80")
+    _, out, err = cli("query", "list")
+    assert first_line(out) == list(report(cli, "query", "list")["queries"][0]) and err == ""
+
+
+def test_the_lists_of_one_query_have_room_too(cli, fetched, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "80")
+    code, out, err = cli("query", "show", "orders", tty=True)
+    lines = out.splitlines()
+    runs, revisions = lines.index("runs:"), lines.index("revisions:")
+    assert code == 0 and all(len(x) < 80 for x in lines[runs : runs + 3] + lines[revisions:])
+    assert lines[runs + 1].split()[:4] == ["started_at", "status", "rows", "seconds"]
+    assert err.startswith("hint: ") and "run_id" in err and "sha256" in err

@@ -346,7 +346,7 @@ def _wide(more: str = "") -> Any:
         default=False,
         metadata={
             "help": "More columns: how many lines the last change added and removed, and the "
-            f"first of them{more}."
+            f"first of them{more}. A narrow terminal then has them all too."
         },
     )
 
