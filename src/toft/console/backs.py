@@ -175,7 +175,7 @@ def _file(read: Read, at: str) -> Thing:
 
 
 def _query(read: Read, at: str) -> Thing:
-    now = read("query.show", name=at)
+    now = read("query.show", name=at, brief=True)
     facts = {key: now[key] for key in ("id", "name", "engine", "latest")}
     return Thing(now["name"], facts, {"draft": now["id"]})
 
@@ -833,5 +833,5 @@ def _with_text(call: Call, read: Read) -> Call:
     if operation != REVISION:
         return call
     given = dict(params)
-    given["sql"] = read("query.show", name=given["name"], rev=given.pop("rev"))["sql"]
+    given["sql"] = read("query.show", name=given["name"], rev=given.pop("rev"), brief=True)["sql"]
     return operation, given

@@ -347,7 +347,7 @@ def pin_query(
             ask("db.connector_schema", platform=platform, values=given)
     if args.saved_query is None:
         return {}, None
-    found = ask("query.show", name=args.saved_query, limit=1)
+    found = ask("query.show", name=args.saved_query, limit=1, brief=True)
     if found["sql"] is None:
         raise HandlerError(
             ErrorCategory.RESOURCE,
@@ -394,7 +394,7 @@ def _moved(
 def _is_at(name: str, rev: int, sha256: str | None, ask: Ask) -> bool:
     """Whether the query `name` has `sha256` at `rev`, or has a `rev` at all when none is known."""
     try:
-        found = ask("query.show", name=name, rev=rev, limit=1)
+        found = ask("query.show", name=name, rev=rev, limit=1, brief=True)
     except HandlerError as exc:
         if exc.code != QUERY_NOT_FOUND:
             raise

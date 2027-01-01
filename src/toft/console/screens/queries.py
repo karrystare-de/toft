@@ -38,7 +38,7 @@ def queries(asked: Asked) -> Report:
     that have the tag `tag`, when it is given; and how many have each tag."""
     limit = limit_of(asked)
     text = str(asked.given.get("text", "")).strip()
-    every = asked.read("query.list", wide=True)["queries"]
+    every = asked.read("query.list", wide=True, brief=True)["queries"]
     found = every
     if text:
         found = asked.read("query.search", text=text, limit=MOST, wide=True)["queries"]
@@ -68,7 +68,7 @@ def last_runs(asked: Asked) -> Report:
     ran = asked.read("runs.latest", operations=list(FETCHES), key="id", param="name")
     by_id, by_name = ({run["value"]: run for run in ran[of]} for of in ("latest", "by_param"))
     last = {}
-    for query in asked.read("query.list")["queries"]:
+    for query in asked.read("query.list", brief=True)["queries"]:
         named = by_name.get(query["name"])
         runs = [by_id.get(query["id"]), named if named and named["run_id"] > query["id"] else None]
         if newest := max(filter(None, runs), key=lambda run: run["came"], default=None):
@@ -78,7 +78,7 @@ def last_runs(asked: Asked) -> Report:
 
 def count(asked: Asked) -> Report:
     """How many queries the level has of its own: all that Global shows of them."""
-    rows = asked.read("query.list")["queries"]
+    rows = asked.read("query.list", brief=True)["queries"]
     return {"queries": sum(not query["name"].startswith(PREFIX) for query in rows)}
 
 
@@ -91,7 +91,7 @@ def query(asked: Asked) -> Report:
     saved (`typed`), for a query of this level."""
     rev = asked.given.get("rev")
     shown = asked.read(
-        "query.show", name=asked.path["name"], limit=REVISIONS,
+        "query.show", name=asked.path["name"], limit=REVISIONS, brief=True,
         **({"rev": rev} if rev else {}),
     )  # fmt: skip
     links = asked.read("artifacts.related", id=shown["id"])["links"]
