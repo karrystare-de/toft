@@ -1548,9 +1548,9 @@ class FakeServer:
 
 @dataclass(frozen=True, eq=False)
 class FakeRun:
-    """A program that `FakePrograms` runs: what it was started with, what it has `printed`, and
-    whether toft has `ended` it. `stdout`: the file that its stdout goes to, when toft reads that
-    as data; what it `says` is shown either way."""
+    """A program that `FakePrograms` runs: what it was started with, and what it has `printed`.
+    `stdout`: the file that its stdout goes to, when toft reads that as data; what it `says` is
+    shown either way."""
 
     argv: list[str]
     cwd: Path
@@ -1558,7 +1558,6 @@ class FakeRun:
     keeps: str | None  # why a cancel can't end it (`HandlerContext.waits_for`)
     stdout: IO[bytes] | None
     printed: io.BytesIO = field(default_factory=io.BytesIO)
-    ended: threading.Event = field(default_factory=threading.Event)
 
     def says(self, text: str) -> None:
         self.printed.write(text.encode())
@@ -1593,9 +1592,10 @@ class FakePrograms:
     ) -> int:
         does: int | list[str] = list(argv)
         if self.runs is not None:
-            keeps = getattr(waits_for, "keywords", {}).get("keeps")
+            alone = waits_for is contextlib.nullcontext  # no call waits, as in a test of `spawn`
+            keeps = None if alone else waits_for.keywords["keeps"]
             run = FakeRun(list(argv), Path(cwd), dict(env), keeps, stdout)
-            with waits_for(run.ended.set):
+            with waits_for(lambda: None):
                 does = self.runs(run)
                 if isinstance(does, int):
                     run.printed.seek(0)

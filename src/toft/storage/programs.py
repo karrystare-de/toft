@@ -23,6 +23,10 @@ from toft.storage import procs
 type WaitsFor = Callable[[Callable[[], None]], AbstractContextManager[None]]
 
 
+class NotThere(FileNotFoundError):
+    """There is no such program to start: nothing that a program's run opens or reads is meant."""
+
+
 class Programs(Protocol):
     """The computer's programs, as storage sees them."""
 
@@ -44,8 +48,8 @@ class Programs(Protocol):
         gets what it prints, stdout and stderr together, as it comes, and reads it to its end;
         with `stdout` (a file) its stdout goes there, and `read` gets its stderr alone. It ends
         with all that it started when `waits_for`, which is told how before it starts, says so,
-        and when `read` or a Ctrl-C raises. OSError when it can't start: FileNotFoundError when
-        there is no such program."""
+        and when `read` or a Ctrl-C raises. OSError when it can't start: `NotThere` when there is
+        no such program."""
         ...
 
     def ask(
@@ -76,14 +80,17 @@ class LocalPrograms:
         program = procs.Together()
         with waits_for(program.end):  # before it starts, as an end may come first
             try:
-                process = program.start(
-                    argv,
-                    cwd=cwd,
-                    env=env,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE if stdout is None else stdout,
-                    stderr=subprocess.STDOUT if stdout is None else subprocess.PIPE,
-                )
+                try:
+                    process = program.start(
+                        argv,
+                        cwd=cwd,
+                        env=env,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE if stdout is None else stdout,
+                        stderr=subprocess.STDOUT if stdout is None else subprocess.PIPE,
+                    )
+                except FileNotFoundError as gone:
+                    raise NotThere(*gone.args) from gone
                 shown = process.stdout if stdout is None else process.stderr
                 assert shown is not None
                 read(shown)

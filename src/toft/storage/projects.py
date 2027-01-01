@@ -471,7 +471,7 @@ def spawn(
             stdout=stdout,
             waits_for=waits_for,
         )
-    except FileNotFoundError:
+    except programs.NotThere:
         hint = "Check that it is still installed, then retry."
         raise not_installed(Path(argv[0]).stem, hint) from None
 

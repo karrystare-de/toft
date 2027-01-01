@@ -32,3 +32,7 @@ edits, so a reviewer reads the first with `git show --color-moved=dimmed-zebra`.
 - [x] The README of each package that is touched, and this ticket's status, are updated (`Status: done`, criteria ticked).
 
 ## Comments
+
+- **`InSpawnsPlace` in `tests/unit/storage/conftest.py` is there for a while only.** Tests of console and sweep still put the two `FakeUv` classes in the place of
+  `projects.spawn`, and were to work unedited, so it gives those classes that shape. It goes when the fixture `programs` moves to `tests/unit/conftest.py` and those tests
+  say `programs.runs = uv.runs`: for 146 or a later mover.
