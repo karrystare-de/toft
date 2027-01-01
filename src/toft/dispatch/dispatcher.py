@@ -89,13 +89,13 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
-from typing import Any, Concatenate, Literal, Protocol, get_args
+from typing import Any, Concatenate, Literal, Protocol
 
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.contracts.result import failed_without_error
 from toft.core.catalog import held_catalog
 from toft.core.config import ModuleConfig
-from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.interrupts import finishes, interruptible, one_call, stopped_by, unbroken
 from toft.core.packages import damaged
@@ -115,15 +115,18 @@ from toft.core.redact import Scrubber
 from toft.core.scoped_paths import OutsidePlacement, ScopedPath
 from toft.core.tenant import tenant_required, toft_home
 from toft.dispatch import files, programs
+from toft.dispatch._registry import (
+    CLI_COMMANDS,  # noqa: F401 - toft.dispatch imports it from here
+    RUNTIMES_FOLDER,  # noqa: F401 - this one too
+    SESSION_CALLER,
+    Registry,
+    _internal,
+    _operation_info,
+    _unknown_module,
+)
 from toft.dispatch.calls import own_temp
 from toft.dispatch.channel import doctor_hint
-from toft.dispatch.connectors import (
-    refuse_connector_without_default,
-    refuse_connector_without_schema,
-    refuse_owned_platform,
-)
 from toft.dispatch.debug import print_where
-from toft.dispatch.doctor import refuse_unrunnable_doctor
 from toft.dispatch.executor import (
     AfterEnd,
     Executor,
@@ -149,18 +152,13 @@ from toft.dispatch.handler import (
     Placement,
     Request,
     Returns,
-    RunsIn,
-    SafetyTier,
     Tenant,
     day_unused,
-    has_late_params,
-    moved_hint,
-    refuse_reserved_params,
     value_required_error,
 )
 from toft.dispatch.handoff import HandedBy, HandOff, handed_on, refuse_hand_off, refuse_target
 from toft.dispatch.loaded import updated
-from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
+from toft.dispatch.module import ModuleSpec
 from toft.dispatch.planner import Ending, Planner, call_of, local_now, secrets_of
 from toft.dispatch.runlog import Capture, RunLog, capturing, followed
 from toft.dispatch.scrubbing import (
@@ -170,7 +168,7 @@ from toft.dispatch.scrubbing import (
     scrubbed_params,
     scrubbed_result,
 )
-from toft.dispatch.tally import TallyHandler, Told
+from toft.dispatch.tally import Told
 from toft.dispatch.values import answered_path
 from toft.dispatch.wire import to_json
 from toft.dispatch.writes import left_by
@@ -178,23 +176,10 @@ from toft.dispatch.writes import left_by
 logger = logging.getLogger("toft.dispatch")
 
 MAX_DEPTH = 8  # child dispatch nesting; deeper means a cycle
-SAFETY_TIERS: tuple[str, ...] = get_args(SafetyTier)
-RUNS_IN: tuple[str, ...] = get_args(RunsIn)
 RUNNING = "running"  # the status of a call that has not ended, for the operation it ends with
-_TOLD = frozenset(("run", "status"))  # what the operation a call ends with is told, always
-SESSION_CALLER = "session"  # the caller of what a session runs for itself (its temp sweep)
 CANCELLED_JOB = "cancelled with toft runs cancel"  # why the run of a cancelled job is
 SESSIONS_MODULE = "sessions"  # the module that records sessions, and finishes the gone ones
 RUNS_MODULE = "runs"  # the module that makes a call again, as whoever asked for it
-# toft's own commands beside the modules' command groups (`toft completion`, `toft doctor`), and
-# its short words for an operation (`toft use`): a module of one of these names would make every
-# command fail to parse
-CLI_COMMANDS = ("completion", "doctor", "console", "use", "today", "capture", "log")
-# the plain folder in a tenant's files that holds the runtimes and the package store, which
-# the runtimes module makes through storage: no scope, and no module's own scope either
-RUNTIMES_FOLDER = "runtimes"
-OPERATION_RULE = "lower-case letters, digits and `_`, starting with a letter"
-_OPERATION = re.compile(r"[a-z][a-z0-9_]*")
 # why a run was not recorded, where the catalog itself knows what to do about it
 SAYS_MORE = frozenset((MISSING, "CATALOG_CORRUPT", "CATALOG_TOO_NEW", "CATALOG_WAL_UNAVAILABLE"))
 HISTORY_TEXT_MAX = 200  # run history keeps a report's text up to this long, no longer
@@ -465,12 +450,6 @@ def _not_a_read(cls: type[Handler]) -> HandlerError:
     )
 
 
-def _internal(code: str, message: str, hint: str) -> HandlerError:
-    """An INTERNAL error: a bug in toft or a plugin (a module that breaks a rule, a call
-    cycle), never in what the caller gave."""
-    return HandlerError(ErrorCategory.INTERNAL, code, message, hint)
-
-
 def _with_history_open[**P, R](
     call: Callable[Concatenate[Dispatcher, P], R],
 ) -> Callable[Concatenate[Dispatcher, P], R]:
@@ -484,7 +463,7 @@ def _with_history_open[**P, R](
     return held
 
 
-class Dispatcher:
+class Dispatcher(Registry):
     def __init__(
         self,
         tenant: Tenant | None,
@@ -537,126 +516,9 @@ class Dispatcher:
 
     # -- registering ------------------------------------------------------------------
 
-    def register(self, spec: ModuleSpec) -> None:
-        """Register a module and its handlers, or refuse the whole spec."""
-        with self._lock:
-            self._check_spec(spec)
-            names: set[str] = set()
-            for h in spec.handlers:
-                _check_handler(h, spec.name)
-                if h.name in self._ops or h.name in names:
-                    raise _internal(
-                        "OPERATION_EXISTS",
-                        f"operation {h.name!r} is already registered",
-                        "Give each handler a unique `<module>.<operation>` name.",
-                    )
-                names.add(h.name)
-            refuse_unrunnable_doctor(spec)  # once its handlers passed: it reads them
-            _check_ends(spec)
-            _check_tally(spec, self._specs.values())
-            if not self._rules.in_runtime:  # there a main operation is a stand-in
-                _check_days(spec)
-            refuse_connector_without_schema(spec)
-            refuse_connector_without_default(spec)
-            refuse_owned_platform(spec, self._specs.values())
-            self._specs[spec.name] = spec
-            self._ops.update({h.name: h for h in spec.handlers})
-
-    def _check_spec(self, spec: ModuleSpec) -> None:
-        if spec.name == SESSION_CALLER:  # a module by that name could act as the session
-            raise _internal(
-                "MODULE_NAME_RESERVED",
-                f"no module may be named {SESSION_CALLER!r}",
-                f"`{SESSION_CALLER}` is the caller of what a session runs for itself (its temp "
-                "sweep); give the module another name.",
-            )
-        if spec.name in CLI_COMMANDS:
-            raise _internal(
-                "MODULE_NAME_RESERVED",
-                f"no module may be named {spec.name!r}: `toft {spec.name}` is a command of "
-                "toft's own",
-                "Its command group would hide toft's own command: give the module another name.",
-            )
-        top = (spec.scope or "").split("/")[0]
-        if spec.owns_scope and top == RUNTIMES_FOLDER:
-            raise _internal(
-                "MODULE_SCOPE_RESERVED",
-                f"module {spec.name!r} may not keep its own scope at {spec.scope!r}: "
-                f"{RUNTIMES_FOLDER!r} is the folder that holds the runtimes and the package "
-                "store, and no scope",
-                f'Give the module another scope: ModuleSpec(..., scope="{spec.name}-files")'
-                if spec.name == RUNTIMES_FOLDER
-                else "Give the module another scope: ModuleSpec(..., scope=NAME) with another "
-                "NAME, or none for its own name.",
-            )
-        if spec.name in self._specs:
-            raise _internal(
-                "MODULE_EXISTS",
-                f"module {spec.name!r} is already registered",
-                "Register each module once per Dispatcher.",
-            )
-        if spec.executor is not None:
-            holder = self.executor_module()
-            if holder is not None:
-                raise _internal(
-                    "EXECUTOR_EXISTS",
-                    f"module {spec.name!r} provides an executor, but {holder!r} already does",
-                    f"Only one module may provide the executor, and `{holder}` has it. "
-                    f"Remove it from `{spec.name}`.",
-                )
-        for kind in spec.names:
-            holder = next((m.name for m in self._specs.values() if kind in m.names), None)
-            if holder is not None:
-                raise _internal(
-                    "NAME_SOURCE_EXISTS",
-                    f"module {spec.name!r} lists the names of {kind!r}; {holder!r} already does",
-                    f"One module lists each `complete` type's names, and `{holder}` lists "
-                    f"{kind!r}. Remove it from `{spec.name}`, or give the field another type.",
-                )
-        for word in spec.shortcuts:
-            if word not in SHORTCUT_WORDS:
-                raise _internal(
-                    "SHORTCUT_UNKNOWN",
-                    f"module {spec.name!r} fills the shortcut {word!r}, which is none of toft's",
-                    f"Fill one of {', '.join(SHORTCUT_WORDS)}, or leave it out.",
-                )
-            holder = next((m.name for m in self._specs.values() if word in m.shortcuts), None)
-            if holder is not None:
-                raise _internal(
-                    "SHORTCUT_EXISTS",
-                    f"module {spec.name!r} fills {word}; {holder!r} already does",
-                    f"One module fills each shortcut, and `{holder}` fills {word}. Remove it "
-                    f"from `{spec.name}`.",
-                )
-        config = self._configs.get(spec.name)
-        if config is not None and not isinstance(config, spec.config_cls):
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_CONFIG",
-                f"the config for module {spec.name!r} is a {type(config).__name__}",
-                f"Pass a {spec.config_cls.__name__} for module `{spec.name}`.",
-            )
-
-    def modules(self) -> list[ModuleSpec]:
-        """Every registered module's spec, in the order they were registered (storage reads
-        `owns_scope` from them, the vault `connector_configs`)."""
-        with self._lock:
-            return list(self._specs.values())
-
-    def operations(self) -> list[OperationInfo]:
-        """One record per registered operation, in name order, hidden and child-only ones
-        included: the CLI's help, shell completion and the facades read them."""
-        with self._lock:
-            return [_operation_info(h) for _, h in sorted(self._ops.items())]
-
     def operation(self, name: str) -> OperationInfo:
         """The record of one operation; UNKNOWN_OPERATION, with a close name, for none."""
         return _operation_info(self.handler_for(name))
-
-    def executor_module(self) -> str | None:
-        """The name of the module whose spec provides the executor, if any."""
-        with self._lock:
-            return next((s.name for s in self._specs.values() if s.executor is not None), None)
 
     def handler_for(self, operation: str) -> type[Handler]:
         """The handler class of `operation` (the planner reads its tier and params from it);
@@ -1732,25 +1594,6 @@ class Dispatcher:
             raise no_executor(cls)
         return cls
 
-    def _unknown(self, operation: str) -> HandlerError:
-        refused = self._rules.unknown(None, operation)
-        if refused is not None:  # a runtime has only what the ticket needs
-            return refused
-        if moved := moved_hint(operation):
-            return _unknown_operation(operation, moved)
-        module = operation.split(".")[0]
-        names = sorted(self._ops)
-        ops = [n for n in names if n.split(".")[0] == module]
-        # within the module first, then over every full name (`echo` finds `a.echo`)
-        near = did_you_mean(operation, ops) or did_you_mean(operation, names)
-        modules = sorted({n.split(".")[0] for n in names} | set(self._specs))
-        listing = (
-            f"Operations in `{module}`: {', '.join(ops)}."
-            if ops
-            else f"Modules: {', '.join(modules) or '(none registered)'}."
-        )
-        return _unknown_operation(operation, f"{near} {listing}".lstrip())
-
     def _acquire(self, cls: type[Handler], notes: list[Issue]) -> Handler:
         """The handler of `cls`, started on its first call. A failed init is retried on the
         next call with a new handler, after the failed one is shut down; a failure of that
@@ -2281,41 +2124,6 @@ class Dispatcher:
             logger.warning("%s: %s", issue.code, issue.message)
 
 
-# What a class declares never changes, and a session registers every handler of toft more than
-# once: what is made of a class, and that it passed, is kept. A refusal is not: it is raised again.
-@functools.cache
-def _operation_info(handler: type[Handler]) -> OperationInfo:
-    """The record of one handler class, as `Dispatcher.operations()` gives it."""
-    first, _, rest = (handler.__doc__ or "").strip().partition("\n")
-    return OperationInfo(
-        name=handler.name,
-        module=handler.module,
-        safety_tier=handler.safety_tier,
-        help=first.strip(),
-        more_help=" ".join(rest.split()) if handler.full_help else "",
-        handler=handler,
-        needs_tenant=handler.needs_tenant,
-        hidden=handler.hidden,
-        child_only=handler.child_only,
-        runs_in=handler.runs_in,
-        tables={name: dict(columns) for name, columns in handler.tables.items()},
-        returns=handler.returns,
-        value_required=handler.value_required,
-        needs_terminal=handler.needs_terminal,
-        needs_level_alone=handler.needs_level_alone,
-        asks_first=handler.asks_first,
-        deletes_for_good=handler.deletes_for_good,
-        persons_words=handler.persons_words,
-        none_found=handler.none_found,
-    )
-
-
-def _unknown_operation(operation: str, hint: str) -> HandlerError:
-    return HandlerError(
-        ErrorCategory.NOT_FOUND, "UNKNOWN_OPERATION", f"unknown operation {operation!r}", hint
-    )
-
-
 def tenant_archived(name: str, operation: str) -> HandlerError:
     """An archived tenant refuses `operation`, which could change it (any tier but S0)."""
     return HandlerError(
@@ -2704,16 +2512,6 @@ def _shut_down(handler: Handler) -> list[Issue]:
     return []
 
 
-def _unknown_module(module: str, modules: list[str]) -> HandlerError:
-    near = did_you_mean(module, modules)
-    return HandlerError(
-        ErrorCategory.NOT_FOUND,
-        "UNKNOWN_MODULE",
-        f"unknown module {module!r}",
-        f"{near} Modules: {', '.join(modules) or '(none registered)'}.".lstrip(),
-    )
-
-
 def _not_executor(module: str, acting_for: str, holder: str | None) -> HandlerError:
     return HandlerError(
         ErrorCategory.PERMISSION,
@@ -2794,191 +2592,4 @@ def _not_a_handler_context(module: str) -> HandlerError:
         f"a call as module {module!r} came with a context this Dispatcher did not give",
         "Dispatch a child call (or plan one) from a handler, through its own context: "
         "self.context.dispatch(operation, ...).",
-    )
-
-
-@functools.cache  # as `_operation_info`
-def _check_handler(h: type[Handler], module: str) -> None:
-    """Refuse a handler that does not declare what every handler must."""
-    if getattr(h, "module", None) != module:
-        raise _internal(
-            "HANDLER_MODULE_MISMATCH",
-            f"handler {h.__name__} has module {getattr(h, 'module', None)!r}",
-            f"Set `module = {module!r}` on {h.__name__}.",
-        )
-    _check_name(h, module)
-    if getattr(h, "safety_tier", None) not in SAFETY_TIERS:
-        raise _internal(
-            "INVALID_SAFETY_TIER",
-            f"handler {h.__name__} has safety_tier {getattr(h, 'safety_tier', None)!r}",
-            f"Set `safety_tier` to one of: {', '.join(SAFETY_TIERS)}.",
-        )
-    if getattr(h, "runs_in", None) not in RUNS_IN:
-        raise _internal(
-            "INVALID_RUNS_IN",
-            f"handler {h.__name__} has runs_in {getattr(h, 'runs_in', None)!r}",
-            f"Set `runs_in` to one of: {', '.join(RUNS_IN)}.",
-        )
-    if h.reads_only and (h.safety_tier, h.runs_in) != ("S0", "main"):
-        raise _internal(
-            "INVALID_READS_ONLY",
-            f"handler {h.__name__} says it only reads, and is {h.safety_tier} in {h.runs_in}: "
-            "only an S0 operation that runs in main can say that",
-            f"Remove `reads_only` from {h.__name__}: its calls are recorded, as every run is.",
-        )
-    if not h.changes_tenant and (module != GATEWAY_MODULE or h.runs_in != "main"):
-        raise _internal(
-            "INVALID_CHANGES_TENANT",
-            f"handler {h.__name__} says it never changes the tenant it runs in, so that an "
-            "archived one runs it: only the tenants module's own operations can say that",
-            f"Remove `changes_tenant` from {h.__name__}.",
-        )
-    if h.planned_in_main and (h.runs_in != "main" or h.returns is Returns.CURSOR):
-        raise _internal(
-            "INVALID_PLANNED_IN_MAIN",
-            f"handler {h.__name__} is planned in main, and "
-            + ("opens a cursor" if h.runs_in == "main" else f"runs in {h.runs_in}"),
-            f"Remove `planned_in_main` from {h.__name__}: main plans an operation that runs in "
-            "a runtime anyway, and holds a cursor open past its call.",
-        )
-    if h.may_be_job and not h.planned_in_main:
-        raise _internal(
-            "INVALID_PLANNED_IN_MAIN",
-            f"handler {h.__name__} says that a call of it may be a job, and is not planned in main",
-            f"Set `planned_in_main = True` on {h.__name__}, whose plan then says which call is one "
-            "(`planner.as_job()`), or remove `may_be_job`.",
-        )
-    ends = h.ends_with
-    if ends is not None and not (h.planned_in_main and ends.startswith(f"{module}.")):
-        raise _internal(
-            "INVALID_ENDS_WITH",
-            f"handler {h.__name__} ends with {ends!r}: only one planned in main ends with an "
-            "operation, and that is one of its own module",
-            f"Set `planned_in_main = True` on {h.__name__} and name one of {module}'s "
-            "operations, or remove `ends_with`.",
-        )
-    if not has_late_params(h):  # late ones are held to it as they are read
-        refuse_reserved_params(h.name, h.params_cls)
-        _check_deletes(h)
-
-
-def _check_deletes(h: type[Handler]) -> None:
-    """INVALID_DELETES_FOR_GOOD unless a person can be told first what one that deletes for good
-    would delete, and be asked with the sentence that says what is lost."""
-    fields = dataclasses.fields(h.params_cls)
-    own = h.deletes_for_good is not None
-    if not own and not any("deletes_for_good" in f.metadata for f in fields):
-        return
-    if "dry_run" in {f.name for f in fields} and (h.asks_first or not own):
-        return
-    raise _internal(
-        "INVALID_DELETES_FOR_GOOD",
-        f"handler {h.__name__} says that it deletes for good, and has no `dry_run` or no "
-        "`asks_first`",
-        "Give its params a `dry_run` that refuses what the call refuses and says what would go, "
-        "and say in `asks_first` what is lost: a person who types it is shown the one and asked "
-        "with the other.",
-    )
-
-
-def _field_names(params_cls: type[Params]) -> set[str]:
-    return {f.name for f in dataclasses.fields(params_cls)}
-
-
-def _check_ends(spec: ModuleSpec) -> None:
-    """INVALID_ENDS_WITH unless each operation that one of `spec`'s ends with is there, runs in
-    main unplanned, and takes what it is told: else every call would warn that its end was not
-    recorded, and none would say why."""
-    handlers = {h.name: h for h in spec.handlers}
-    for h in spec.handlers:
-        if h.ends_with is None:
-            continue
-        found = handlers.get(h.ends_with)
-        if found is None:
-            wrong = f"{spec.name} has no such operation. {did_you_mean(h.ends_with, handlers)}"
-        elif found.runs_in != "main" or found.planned_in_main:
-            wrong = "It must run in main, and be no planned call itself."
-        elif not has_late_params(found) and not _field_names(found.params_cls) >= _TOLD:
-            wrong = "It must take the params `run` and `status`."
-        else:
-            continue
-        raise _internal(
-            "INVALID_ENDS_WITH",
-            f"handler {h.__name__} ends with {h.ends_with!r}, which can't be told of its calls",
-            f"{wrong.rstrip()} Name the hidden, child-only operation of {spec.name} that keeps "
-            "them.",
-        )
-
-
-def _check_days(spec: ModuleSpec) -> None:
-    """INVALID_DAYS_BY unless each operation that says the days of another's calls (`days_by`) is
-    there, only reads, and takes nothing that those calls have not: else a screen could say no day
-    of any of them."""
-    handlers = {h.name: h for h in spec.handlers}
-    for h in spec.handlers:
-        if h.days_by is None:
-            continue
-        found = handlers.get(h.days_by)
-        if found is None:
-            wrong = f"{spec.name} has no such operation. {did_you_mean(h.days_by, handlers)}"
-        elif not found.reads_only:
-            wrong = "It must only read (`reads_only`): a screen asks it again and again."
-        elif not _field_names(found.params_cls) <= _field_names(h.params_cls):
-            wrong = f"Each of its params must be one of {h.name}'s, whose values it is given."
-        else:
-            continue
-        raise _internal(
-            "INVALID_DAYS_BY",
-            f"handler {h.__name__} has its days said by {h.days_by!r}, which can't say them",
-            f"{wrong.rstrip()} Name the hidden read of {spec.name} that does, or remove `days_by`.",
-        )
-
-
-def _check_tally(spec: ModuleSpec, others: Iterable[ModuleSpec]) -> None:
-    """INVALID_TALLY unless what tells the global view of the module is an operation of its own that
-    was made for that, as no other may be asked across levels, and tells what no other module
-    does."""
-    if spec.tally is None:
-        return
-    handlers = {h.name: h for h in spec.handlers}
-    found = handlers.get(spec.tally.operation)
-    tells = {*spec.tally.held, *spec.tally.daily}
-    twice = [
-        f"{other.name} tells `{name}`"
-        for other in others
-        if other.tally is not None and other.name != spec.name
-        for name in sorted(tells & {*other.tally.held, *other.tally.daily})
-    ]
-    if found is None:
-        wrong = f"{spec.name} has no such operation. {did_you_mean(spec.tally.operation, handlers)}"
-    elif not issubclass(found, TallyHandler):
-        wrong = "It must be a `TallyHandler`, which tells numbers and moments alone."
-    elif not (found.reads_only and found.child_only and found.hidden) or found.recorded:
-        wrong = "It must stay hidden, child-only and unrecorded, and only read, as its base is."
-    elif spec.tally.busy and found.busy is TallyHandler.busy:
-        wrong = "It never says when the level's owner is busy: give it a `busy`."
-    elif twice:
-        wrong = f"{', '.join(twice)}: each number has one module that tells it."
-    else:
-        return
-    raise _internal(
-        "INVALID_TALLY",
-        f"module {spec.name!r} has its tally told by {spec.tally.operation!r}, which can't tell it",
-        wrong.rstrip(),
-    )
-
-
-def _check_name(h: type[Handler], module: str) -> None:
-    """Refuse a name that is not `<module>.<operation>`, the operation following the rule."""
-    name = getattr(h, "name", None)
-    operation = name.partition(".")[2] if isinstance(name, str) else ""
-    if name == f"{module}.{operation}" and _OPERATION.fullmatch(operation):
-        return
-    what = f"is named {name!r}" if isinstance(name, str) else "has no name"
-    fix = f"{module}.{operation}" if _OPERATION.fullmatch(operation) else f"{module}.<operation>"
-    raise _internal(
-        "HANDLER_NAME_INVALID",
-        f"handler {h.__name__} {what}",
-        f"Name it `{fix}`: the module, a dot, then the operation in {OPERATION_RULE} (e.g. "
-        f"`{module}.fetch_all`).",
     )
