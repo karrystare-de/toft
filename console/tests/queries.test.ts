@@ -1255,7 +1255,14 @@ describe('a query over the lakes', () => {
     expect(page.of('/scratch/names')).toHaveLength(1)
     expect(page.of('/names/').length).toBe(0)
     expect(page.text).toContain('Names of 1 lake table')
-    expect((await editorOf(page)).contentDOM.querySelector('.sql-bind')?.textContent).toBe('$region') // as DuckDB's SQL is read
+    const editor = await editorOf(page)
+    expect(editor.contentDOM.querySelector('.sql-bind')?.textContent).toBe('$region') // as DuckDB's SQL is read
+    await write(page, 'SELECT id FROM ')
+    editor.focus()
+    editor.dispatch({ selection: { anchor: editor.state.doc.length } })
+    await typeIn(editor, 'sales.')
+    await settled()
+    expect([...editor.dom.querySelectorAll('.cm-names [role=option]')].map((row) => row.textContent)).toEqual(['orderslake table'])
   })
   it('keeps with the query how its values are typed, and that it has no profile', async () => {
     const page = await over()

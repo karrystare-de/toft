@@ -396,7 +396,7 @@ def test_the_readme_s_commands_make_one_each(jobs, app_db, rates, monkeypatch, c
     add_profile(jobs, "erp", "sqlite", settings={"path": str(app_db)})
     ok(jobs.dispatch("query.save", name="orders_by_day", sql="SELECT 1", engine="sqlite"))
     ok(jobs.dispatch("query.save", name="of-a-region", sql="SELECT 1", engine="lakes"))
-    ok(jobs.dispatch("storage.trash", scope="work/hr"))  # its rows may go into no laxer lake than it
+    ok(jobs.dispatch("storage.trash", scope="work/hr"))  # else the rows are as strict as it
     monkeypatch.setenv("TOFT_TENANT", "t")
     for line in block.splitlines():
         assert main(shlex.split(line)[1:]) == 0, capsys.readouterr().err
