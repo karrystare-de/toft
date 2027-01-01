@@ -504,11 +504,16 @@ def test_a_query_that_reads_no_table_has_none_that_is_newer(lakes):
 
 
 def test_what_the_query_of_another_revision_read_is_not_known(lakes):
-    """It may be another text by now, and read other tables."""
+    """It is another text now, and reads another table."""
+    put(lakes, "sales.people")
     ok(asked(lakes, "SELECT id FROM sales.orders"))
-    step = {"op": "source", "args": {"saved_query": "q"}, "inputs": []}
-    ok(lakes.dispatch("pipeline.save", document=chain(step, ("limit", {"n": 1}), write("hr.a"))))
+    op, args = query(lakes, "SELECT id FROM sales.people")
+    step = {"id": "q", "op": op, "args": args, "inputs": []}
+    saved = lakes.dispatch("pipeline.save", document=chain(step, write("hr.a")))
+    assert saved.ok and [w.code for w in saved.warnings] == ["QUERY_PIN_MOVED"]
+    put(lakes)
     assert (of(lakes)["state"], not_known(lakes)) == ("other_revision", [("query", "q")])
+    assert newer(lakes) == []
 
 
 @pytest.mark.parametrize("kept", ["3", '"x"', "[3]", '[{"table":"sales.orders"}]', "null"])

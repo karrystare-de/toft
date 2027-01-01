@@ -48,7 +48,7 @@ function showAll(): void {
   <p v-if="!lines.length" class="muted small">{{ uses ? none : failed ? 'Which pipelines use it is not known: the console could not look.' : 'Looking for the pipelines that use it…' }}</p>
   <ul v-if="queries.length" class="linked-to" :aria-label="`Saved queries that read this ${what}`">
     <li v-for="line in queries" :key="line.name">
-      <RouterLink class="mono" :to="pageIn(level, 'queries', line.name)">{{ visible(line.name) }}</RouterLink>
+      <RouterLink class="mono" :to="openNamed(level, 'query', line.name)">{{ visible(line.name) }}</RouterLink>
       <span class="muted small">{{ ` ${line.how}` }}</span>
     </li>
   </ul>

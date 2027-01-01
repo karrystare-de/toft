@@ -198,7 +198,7 @@ def rows(asked: Action) -> Report:
     by now, and then nothing runs."""
     given = asked.given
     once, size = once_and_size(asked)
-    name, profile = asked.path["name"], profile_of(asked)
+    name, profile = asked.path["name"], _profile_of(asked)
     values, problems = values_of(given.get("binds"))
     if problems:
         return begun(problems=problems)
@@ -220,8 +220,9 @@ def rows(asked: Action) -> Report:
     return begun(started=asked.open(operation, call.params, once, call.environment, still=still))
 
 
-def profile_of(asked: Asked) -> str | None:
-    """The profile that a run is on; None when the page says that it is over the lakes."""
+def _profile_of(asked: Asked) -> str | None:
+    """The profile that a run is on; None when the page says that it is over the lakes. One that
+    says nothing of it is refused: an edited text of a database would run over the lakes."""
     if "profile" in asked.given and asked.given["profile"] is None:
         return None
     return text_of(asked, "profile")

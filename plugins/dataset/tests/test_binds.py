@@ -226,6 +226,25 @@ def test_a_value_is_in_no_run_no_log_no_error_and_no_file(paid, caplog, capfd):
     assert [str(p) for p in files if BOUND.encode() in p.read_bytes()] == []
 
 
+@pytest.mark.parametrize(
+    ("sql", "value"),
+    [
+        ("SELECT * FROM query($it)", "SELECT 1 FRM {} here"),
+        ("SELECT * FROM query($it)", "SELECT {}"),
+        ("SELECT * FROM query($it)", "SELECT 1::{}"),
+        ("SELECT * FROM query_table($it)", "{}"),
+        ("SELECT * FROM query_table($it)", '"{}'),
+        ("SELECT list_aggregate([1], $it)", "{}"),
+        ("SELECT current_setting($it)", "{}"),
+        ("SELECT struct_extract({'a': 1}, $it)", "{}"),
+    ],
+)
+def test_duckdb_s_own_words_are_told_without_the_part_of_a_value_they_repeat(paid, sql, value):
+    res = fetch(paid, sql, binds={"it": value.format("zxq58213")})
+    assert res.status == Status.FAILED
+    assert "zxq58213" not in as_json(res) + history(paid)
+
+
 def test_a_wrong_word_keeps_its_place_in_a_query_with_values(paid):
     e = error(fetch(paid, "SELECT id,\n regin FROM sales.paid WHERE id > $n", binds={"n": 1}))
     assert (e.code, e.message) == ("NO_SUCH_COLUMN", "line 2: regin: there is no such column")

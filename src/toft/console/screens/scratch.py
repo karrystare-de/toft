@@ -33,7 +33,6 @@ from toft.console.screens.queries import (
     ON_THE_LAKES,
     offered,
     once_and_size,
-    profile_of,
     text_of,
     values_of,
 )
@@ -92,11 +91,16 @@ def profile_named(asked: Asked, name: str) -> Report:
     )
 
 
+def _profile_of(asked: Asked) -> str | None:
+    """The profile that a statement is for; None over the lakes, for which a page names none."""
+    return None if asked.given.get("profile") is None else text_of(asked, "profile")
+
+
 def binds(asked: Asked) -> Report:
     """The binds of a statement that is to run on a profile, or over the lakes (no `profile`); and
     first of all whether one for a profile only reads: nobody types a value for one that will be
     refused."""
-    profile, sql = profile_of(asked), text_of(asked, "sql")
+    profile, sql = _profile_of(asked), text_of(asked, "sql")
     engine = LAKES
     if profile is not None:
         row = profile_named(asked, profile)
@@ -152,11 +156,12 @@ def rows(asked: Action) -> Report:
     with the id that the yes to it is to name. Each answer has the `profile` as the vault has it
     now, which may be another than what the page shows: what it says of the run is said by that."""
     once, size = once_and_size(asked)
-    name, sql = profile_of(asked), text_of(asked, "sql")
+    name, sql = _profile_of(asked), text_of(asked, "sql")
     row = None if name is None else profile_named(asked, name)
     if row is not None:
         _refuse_changes(asked, sql, row)
-    values, problems = values_of(asked.given.get("binds"))
+    none = [] if row is None else None  # one over the lakes may come without any
+    values, problems = values_of(asked.given.get("binds", none))
     profile = None if row is None else _offered(row)
     if problems:
         return {**begun(problems=problems), "yes": None, "profile": profile}
