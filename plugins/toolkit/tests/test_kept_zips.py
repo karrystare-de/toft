@@ -103,6 +103,17 @@ def test_one_that_is_damaged_and_open_is_not_given_again(s):
 
 
 @on_windows
+def test_one_that_is_damaged_is_not_given_though_its_record_is_open_too(s):
+    made = slim(s)
+    place = Path(str(made["path"]))
+    place.write_bytes(place.read_bytes()[:-1] + b"!")
+    with open(place, "rb"), open(place.with_name("zip.json"), "rb"):  # toft can't mark it
+        for already in (False, True):
+            given = slim(s)
+            assert given["already"] is already and digest(given["path"]) == given["sha256"]
+
+
+@on_windows
 def test_an_old_one_that_is_still_open_is_in_nobodys_way(s):
     with clock_at(MONDAY) as clock:
         made = slim(s)
