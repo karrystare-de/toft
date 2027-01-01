@@ -61,7 +61,7 @@ HOSTILE = [
 
 
 def test_a_name_that_is_no_scope_s_is_refused_before_anything_changes(filled, name):
-    for kind in ("stores", "runtimes", "projects"):
+    for kind in ("stores", "runtimes", "projects", "made_again"):
         for bad in HOSTILE:
             edit(place() / name, skips=skips(**{kind: [bad]}))
             code = "BACKUP_DAMAGED" if isinstance(bad, str) else "BACKUP_UNREADABLE"

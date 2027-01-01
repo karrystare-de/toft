@@ -971,6 +971,7 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`, with:
 - `owns_scope` and `scope` (its scope's top-level name, by default its name; `notebooks` for
   `notebook`). A scope at or under `runtimes` is refused (`MODULE_SCOPE_RESERVED`): that
   folder only groups the runtimes and the store;
+- `made_again`: the folders in that scope that it makes again, which no backup has *(ticket 153)*;
 - `artifact_types`: the artifact types it registers, and `shared_names`: those of them whose
   active artifacts may share a name *(ticket 57)*;
 - `stages`: those of them whose artifacts have a stage, each with the kinds that do and the hidden
@@ -8862,7 +8863,9 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
     it was built (Task 17b)", the restore path);
   - runtime scopes, the package store, temp scopes and `temp/` are skipped. They are
     rebuildable or throwaway, and each `runtime.toml` is kept *(call)*. In a project,
-    `.venv`, `node_modules` and `__pycache__` are skipped for the same reason;
+    `.venv`, `node_modules` and `__pycache__` are skipped for the same reason, and so are the
+    folders that a module makes again in its own scope (`ModuleSpec.made_again`): the toolkit's
+    `cache` and the zips it keeps for seven days *(ticket 153)*;
   - `tenants.sqlite` is no part of a level, but for the tenant's own settings, of which a
     backup has a copy *(ticket 94)*. A tenant that is not in the tenant list has no
     backups to list or restore until `toft tenant create NAME` adds it again. A backup goes

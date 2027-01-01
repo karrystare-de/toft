@@ -165,4 +165,6 @@ toft toolkit zip-delete csvdoctor-box-windows.zip           # before its last da
   a comment: `# KEY=value`, or `KEY=  # value`. What is not looked at, and goes into the zip as it is:
   the words of a comment that is a sentence, the kit's script and README, and the data files that it
   declares (`data` in its `[tool.kit]`).
+- **No backup has these zips, nor the cache**, nor what you unpacked beside one: `toft toolkit zip`
+  makes a zip again.
 <!-- notes: end -->

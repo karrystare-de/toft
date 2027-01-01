@@ -10,7 +10,9 @@ from typing import ClassVar
 from toft.core.checkout import checkout, indexed_plugin_extras
 from toft.core.config import ConnectorConfig, ModuleConfig, ProfileForm, ProfileSetting
 from toft.dispatch import ModuleSpec, NameSource, connector_schema_handler
+from toft_toolkit.cache import CACHE
 from toft_toolkit.catalog import catalog_of
+from toft_toolkit.kept_zips import ZIPS
 from toft_toolkit.kits import MODULE as NAME
 from toft_toolkit.kits import Kit, kits_of
 from toft_toolkit.params import optional
@@ -62,7 +64,7 @@ def module_of(root: Path | None) -> ModuleSpec:
     zips = NameSource("toolkit.zips", key="zips", field="file", beside="last_day", said="zip")
     return ModuleSpec(
         NAME, ToolkitConfig, handlers,
-        owns_scope=True,
+        owns_scope=True, made_again=(CACHE, ZIPS),
         connector_configs=platforms, names={KEPT_ZIP: zips},
     )  # fmt: skip
 

@@ -162,6 +162,7 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 |---|---|
 | `name`, `config_cls`, `handlers` | The module's name, its `ModuleConfig` class and its handler classes. |
 | `owns_scope`, `scope` | Whether it owns a scope, and the scope's top-level name: its own name unless set (`notebooks` for `notebook`). |
+| `made_again` | The folders in that scope that it makes again (the toolkit's `cache` and `zips`): no backup has them. |
 | `artifact_types` | The artifact types it registers. |
 | `shared_names` | Those of its artifact types whose active artifacts may share a name (`task`); every other artifact's name is its type's once. |
 | `stages` | Those of its artifact types whose artifacts have a stage, each to `Staged(kinds=(), unfinished=None)`: of which kinds (all, when it names none), and the hidden read that says what is still open of one by its `id`, which a move to a later stage warns of (`artifacts.set_stage`). It reports `unfinished`: per warning its `code`, `message`, `hint` and `names`, the owner's words in it. |

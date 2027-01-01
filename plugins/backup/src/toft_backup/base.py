@@ -3,7 +3,7 @@ a folder), what the level holds beside its files, and how a backup is reported."
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Any, cast
@@ -17,7 +17,7 @@ from toft.core.level_copy import LeftOut, Shortfall, Skips
 from toft.core.paths import FILES
 from toft.core.sizes import human_size
 from toft.core.tenant import TenantContext
-from toft.dispatch import Handler, HandlerContext
+from toft.dispatch import Handler, HandlerContext, ModuleSpec
 from toft_backup.configs import BackupConfig
 from toft_backup.params import RestoreParams
 
@@ -106,13 +106,15 @@ def waiting_jobs(context: HandlerContext) -> list[dict[str, Any]]:
     return listed.report["jobs"] if listed.ok else []
 
 
-def skips_of(scopes: Mapping[str, Sequence[str]]) -> Skips:
-    """The scopes a copy treats apart, of the level's `scopes` by kind."""
+def skips_of(scopes: Mapping[str, Sequence[str]], modules: Iterable[ModuleSpec]) -> Skips:
+    """The scopes a copy treats apart, of the level's `scopes` by kind, and what the `modules` make
+    again in their own."""
     return Skips(
         runtimes=frozenset(scopes.get("runtime", ())),
         stores=frozenset(scopes.get("store", ())),
         projects=frozenset(scopes.get("project", ())),
         lakes=frozenset(scopes.get("lake", ())),
+        made_again=frozenset(f"{m.scope}/{folder}" for m in modules for folder in m.made_again),
     )
 
 

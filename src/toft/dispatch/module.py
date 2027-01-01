@@ -138,6 +138,7 @@ class ModuleSpec:
     handlers: tuple[type[Handler], ...]
     owns_scope: bool = False
     scope: str | None = None  # its scope's top-level name when owns_scope; None: its name
+    made_again: tuple[str, ...] = ()  # folders in its scope that it makes again: in no backup
     artifact_types: tuple[str, ...] = ()
     # those of them whose active artifacts may share a name, as a task's title does; an
     # artifact of any other type has its name alone
