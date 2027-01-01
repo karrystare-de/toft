@@ -211,6 +211,17 @@ class TemplatesTable(Catalog):
         sql = "SELECT * FROM kept_changes WHERE run_id = ? AND made_at > ?"
         return self.one(sql, (run_id, after), row=_change)
 
+    def made_again(self, one: KeptChange) -> bool:
+        """Whether a later run that is not undone made the same of it: then it is as `one` left it,
+        and still changed since. What is compared may be a time, which two changes of one
+        millisecond share; their runs' ids say which was later."""
+        sql = (
+            "SELECT 1 FROM kept_changes WHERE artifact_id = ? AND operation = ? AND became = ? "
+            "AND run_id > ?"
+        )
+        its = (one.artifact_id, one.operation, json.dumps(one.became), one.run_id)
+        return self.one(sql, its) is not None
+
     def changes_since(self, after: str) -> list[KeptChange]:
         sql = "SELECT * FROM kept_changes WHERE made_at > ?"
         return self.query(sql, (after,), row=_change)

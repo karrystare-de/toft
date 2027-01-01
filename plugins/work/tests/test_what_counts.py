@@ -13,10 +13,13 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
+from toft.artifacts.linked import Relink
 from toft.contracts import ExecutionResult
 from toft.modules import MODULES
 from toft.session import Session
-from toft_docs import clock
+from toft.testing import act_before
+from toft_docs import clock as docs_clock
+from toft_docs.line_tasks import MakeTask
 from toft_work.moved import ASKED_FOR, UPKEEP
 
 from .conftest import artifact, initiative, initiatives, link, new, ok, start
@@ -53,9 +56,9 @@ def a_pipeline(s: Session) -> str:
 
 def days_logs(s: Session) -> str:
     """Yesterday's log, with two lines to carry over, and today's: its id."""
-    today = clock.now()
+    today = docs_clock.now()
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(clock, "now", lambda: today - timedelta(days=1))
+        patch.setattr(docs_clock, "now", lambda: today - timedelta(days=1))
         before = ok(s.dispatch("docs.daily"))["id"]
         ok(s.dispatch("docs.save", doc=before, text="- [ ] One\n- [ ] Two\n"))
     return ok(s.dispatch("docs.daily"))["id"]
@@ -358,11 +361,13 @@ def test_every_operation_has_its_answer():
     assert unknown == []
 
 
-def test_a_capture_that_is_sorted_into_one_says_so_once_and_as_what_it_is(s):
+def test_a_capture_that_is_sorted_into_one_says_so_once_and_as_what_it_is(s, clock, monkeypatch):
     start(s, "Billing")
     captured = [ok(s.dispatch("inbox.capture", text=text))["id"] for text in ("Bo", "Load failed")]
+    clock.move(seconds=1)
     ok(s.dispatch("inbox.sort", captures=captured[:1], as_="note", initiative="Billing"))
     assert [what for what, _ in moves(s)] == ["Bo belongs to it now", "Bo was made", "Made"]
+    act_before(monkeypatch, Relink, "run", lambda: clock.move(seconds=1))  # its next step
     ok(s.dispatch("inbox.sort", captures=captured[1:], as_="problem", initiative="Billing"))
     assert [what for what, _ in moves(s)][:2] == [
         "Load failed belongs to it now",
@@ -399,10 +404,11 @@ def test_a_stage_moves_it_whichever_way_it_is_set(s):
     assert said == [1, 2, 2]  # the last one found it at that stage
 
 
-def test_the_first_stage_of_a_new_document_is_its_making(s):
+def test_the_first_stage_of_a_new_document_is_its_making(s, clock):
     """`docs.new` sets it through the artifacts module: a run of toft's own, not of yours."""
     start(s, "Billing")
     id_ = document("idea")(s)
+    clock.move(seconds=1)
     link(s, "Billing", id_)
     assert [what for what, _ in moves(s)][:2] == ["Plan belongs to it now", "Plan was made"]
 
@@ -437,13 +443,16 @@ def test_a_library_file_that_is_there_already_or_gets_another_title_moves_nothin
         assert ok(upkeep) and [run for _, run in moves(s)] == [run for _, run in was]
 
 
-def test_a_line_that_became_a_task_says_so_of_both(s):
+def test_a_line_that_became_a_task_says_so_of_both(s, clock, monkeypatch):
     start(s, "Billing")
     text = "- [ ] Ask\n"
     link(s, "Billing", ok(s.dispatch("docs.new", title="Plan", kind="note", text=text))["id"])
     was = [what for what, _ in moves(s)]
     ok(s.dispatch("docs.make_task", doc="Plan"))  # it only lists them
     assert [what for what, _ in moves(s)] == was
+    clock.move(seconds=1)
+    # the task is made first, and a moment later its link is written
+    act_before(monkeypatch, MakeTask, "linked", lambda: clock.move(seconds=1))
     ok(s.dispatch("docs.make_task", doc="Plan", line=1))
     assert [what for what, _ in moves(s)] == ["Plan changed", "“Ask” was added", *was]
 
@@ -467,13 +476,14 @@ def test_a_table_that_is_emptied_or_dropped(s):
     assert dropped.ok and dropped.run_id not in [run for _, run in moves(s)]
 
 
-def test_the_notebook_of_a_new_pipeline_was_made_for_it(s):
+def test_the_notebook_of_a_new_pipeline_was_made_for_it(s, clock):
     start(s, "Billing")
     ok(s.dispatch("storage.create", scope="raw"))
     ok(s.dispatch("storage.create", scope="sales", kind="lake"))
     ok(s.dispatch("storage.write_file", b"code\nEUR\n", scope="raw", path="rates.csv"))
     its = {"scope": "raw", "file": "rates.csv", "table": "sales.rates"}
     (notebook,) = s.dispatch("pipeline.new", name="rates", **its).artifacts
+    clock.move(seconds=1)
     link(s, "Billing", notebook)
     said = [what for what, _ in moves(s)][:2]
     assert said == ["rates.ipynb belongs to it now", "rates.ipynb was made"]

@@ -59,7 +59,7 @@ class KindManyParams(Params):
     seen: Mapping[str, str] = field(
         default_factory=dict,
         metadata={
-            "help": "How you saw each: its id, and its `updated` in the list (toft --json docs "
+            "help": "How you saw each: its id, and its `mark` in the list (toft --json docs "
             "list). One that changed since is left as it is and told, and the rest goes through.",
             "unrecorded": True,
         },
@@ -166,6 +166,8 @@ def named(documents: Documents, p: KindManyParams, operation: str) -> list[Docum
         try:
             is_here = there is not None and not there.trashed
             one = there if there and is_here else documents.to_change(given_, operation)
+            if p.seen and one is not there:  # found by its title, which says no mark
+                one = by_ids(documents, [one.id]).get(one.id, one)
             one.whole  # noqa: B018 - one made halfway has no text to look at
         except HandlerError as exc:
             if len(p.docs) > 1:
@@ -176,13 +178,15 @@ def named(documents: Documents, p: KindManyParams, operation: str) -> list[Docum
     if p.seen.keys() - found.keys():
         raise invalid(
             "`seen` has a key that is the id of none of `docs`",
-            "Give it the `id` and the `updated` that the list has: toft --json docs list",
+            "Give it the `id` and the `mark` that the list has: toft --json docs list",
         )
     return list(found.values())
 
 
 def why_left(one: Document, p: KindManyParams) -> str | None:
-    if p.seen.get(one.id, one.about["updated_at"]) != one.about["updated_at"]:
+    seen = p.seen.get(one.id)
+    # its time does too, as for many artifacts (`toft.artifacts.many`)
+    if seen is not None and seen not in (one.about.get("mark"), one.about["updated_at"]):
         return CHANGED
     if one.kind.name == DESIGN or one.kind.dated:
         return f"a {one.kind.name} keeps its kind"
@@ -253,8 +257,8 @@ def set_kinds(
     now: Mapping[str, Any],
     takes_back: Mapping[str, Sequence[str]] | None = None,
 ) -> dict[str, list[str]]:
-    """Set each one's kind and stage, all or none; when each was changed last before that, and by
-    that. `takes_back`: those times of the change that this one takes back."""
+    """Set each one's kind and stage, all or none; the mark that each had before that, and has by
+    it. `takes_back`: those marks of the change that this one takes back."""
 
     def of_kind(what: Mapping[str, Any]) -> dict[str, Any]:
         return {name: what[name] for name in OF_KIND}
@@ -269,7 +273,7 @@ def set_kinds(
 def timed(
     documents: Documents, run_id: str, now: Mapping[str, Any], times: Mapping[str, Any]
 ) -> None:
-    """Keep when each was changed, for its undo: it is last changed then when it was before."""
+    """Keep the marks of each, for its undo: it is last changed then when it was before."""
     with documents.to_write() as catalog:
         catalog.became(run_id, {id_: one | {"at": times[id_]} for id_, one in now.items()})
 

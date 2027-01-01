@@ -26,7 +26,7 @@ def settled(context: HandlerContext, run_id: str, steps: Sequence[Step]) -> Step
     step = dict(steps[-1])
     run = shown(context, run_id)
     if step["did"] == "filed":
-        return filed(context, step, run["started_at"])
+        return filed(context, step, run["run_id"])
     known = {one.get("run") for one in steps}
     calls = [
         one["run_id"] for one in run["children"]
@@ -43,7 +43,7 @@ def settled(context: HandlerContext, run_id: str, steps: Sequence[Step]) -> Step
     if not ended(step, call["run_id"], said) or not is_there(context, step):
         return None
     if step["did"] == "made":
-        step["left"] = as_made(context, step, said.get("by") or call["finished_at"])
+        step["left"] = as_made(context, step, call, said.get("by") or call["finished_at"])
     return step
 
 
@@ -85,17 +85,33 @@ def is_there(context: HandlerContext, step: Step) -> bool:
     return all(one["code"] != "CHANGE_NOT_FOUND" for one in refused)
 
 
-def as_made(context: HandlerContext, step: Step, at: str) -> dict[str, Any] | None:
-    """What tells later that nobody did anything to it since, when nobody did by now: it was last
-    changed when it was made, `at`, and what was typed, pinned or saved again is the owner's."""
+def as_made(
+    context: HandlerContext, step: Step, call: Mapping[str, Any], at: str
+) -> dict[str, Any] | None:
+    """What tells later that nobody did anything to it since, when nobody did by now: the `call`
+    that made it, which had done that `at` then, was the last to change it, and what was typed,
+    pinned or saved again is the owner's."""
     now = as_it_is(context, step["type"], step["id"])
-    same = now["changed"] <= at and now.get("edit", 1) == 1 and not now["pinned"]
+    changed, _, _ = now["changed"].partition(" ")  # the time of its mark (`artifacts.marks`)
+    same = changed < at or (changed == at and made_last(context, step["id"], call))
+    same = same and now.get("edit", 1) == 1 and not now["pinned"]
     return now if same and "typed" not in now else None
 
 
-def filed(context: HandlerContext, step: Step, began: str) -> Step | None:
+def made_last(context: HandlerContext, id_: str, call: Mapping[str, Any]) -> bool:
+    """Whether no run changed it after the `call` that made it and that call's parts. Run history
+    has them in their order, also those that ended in one millisecond."""
+    last = context.read(
+        "runs.touching", artifacts={id_: [id_]}, leave_out={"*.undo": {}}, limit=1
+    ).report["groups"][0]["runs"]
+    its = {call["run_id"], *(one["run_id"] for one in call["children"])}
+    return all(run["run_id"] in its for run in last)
+
+
+def filed(context: HandlerContext, step: Step, run_id: str) -> Step | None:
     """A change of artifacts' that was made whole or not at all: it was when a link that it wanted
-    is there which is no older than the call, or when what was to leave the Inbox is out of it."""
+    is there which was made after the call `run_id` began, or when what was to leave the Inbox is
+    out of it. Their ids say which was first, also in one millisecond (`toft.core.ids`)."""
     wanted = {(link["source"], link["type"], link["target"]) for link in step["wanted"]}
     sources = sorted({source for source, _, _ in wanted})
     links = []
@@ -103,7 +119,7 @@ def filed(context: HandlerContext, step: Step, began: str) -> Step | None:
         links = context.read("artifacts.linked", ids=sources, direction="out").report["links"]
     added = [
         {"id": link["link_id"]} for link in links
-        if (link["of"], link["type"], link["id"]) in wanted and link["created_at"] >= began
+        if (link["of"], link["type"], link["id"]) in wanted and link["link_id"] > run_id
     ]  # fmt: skip
     if not added and not is_out(context, step["sorted"]):
         return None

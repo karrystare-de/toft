@@ -12,7 +12,8 @@ from typing import Any
 import pytest
 
 from toft.contracts import Status
-from toft.testing import inline_session, tenant_command
+from toft.testing import clock_at, inline_session, tenant_command
+from toft_docs import clock
 from toft_docs.design_templates import DESIGNS
 from toft_docs.templates import TEMPLATES
 
@@ -429,6 +430,34 @@ def test_an_undo_changes_nothing_that_was_changed_since(s, id_):
     baseline(s, id_)
     refused(s.dispatch("docs.undo", run_id=marked["undo"]), "CHANGED_SINCE")
     assert design(s, id_)["baseline"] == 2
+
+
+@pytest.mark.parametrize("what", ["a tick", "the baseline"])
+def test_what_was_done_again_in_the_same_moment_is_a_change_since(s, id_, what):
+    """Its time says nothing then: it is ticked, or the baseline, as the first one left it."""
+    do, drop = {
+        "a tick": (lambda: tick(s, id_, 1), lambda: tick(s, id_, 1, off=True)),
+        "the baseline": (lambda: baseline(s, id_), lambda: baseline(s, id_, clear=True)),
+    }[what]
+    with clock_at(clock.now()):
+        was = design(s, id_)
+        first = do()
+        is_done = design(s, id_)
+        since = [drop(), do()]
+        assert design(s, id_) == is_done
+        refused(s.dispatch("docs.undo", run_id=first["undo"]), "CHANGED_SINCE")
+        assert design(s, id_) == is_done
+        for one in (*reversed(since), first):  # the last first, each can go
+            undo(s, one["undo"])
+        assert design(s, id_) == was
+
+
+def test_a_change_of_another_line_since_does_not_stop_an_undo(s, id_):
+    with clock_at(clock.now()):
+        first = tick(s, id_, 1)
+        tick(s, id_, 2)
+        undo(s, first["undo"])
+    assert ticked(s, id_) == [2]
 
 
 def test_an_undo_is_for_an_hour_and_keeps_nothing_after_it(s, on, id_):

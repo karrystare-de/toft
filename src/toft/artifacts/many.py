@@ -6,8 +6,10 @@ tasks (`toft_work.several`):
 
 - **Named by hand**, all of them change or none: one that can't be named or changed refuses the
   call, which says which one it is.
-- **Picked from a list**, the caller says with `seen` how it saw each (its `updated_at` there). One
-  that changed since, or is gone, is left as it is and told, and the rest goes through.
+- **Picked from a list**, the caller says with `seen` how it saw each (its `mark` there). One that
+  changed since, or is gone, is left as it is and told, and the rest goes through. Its `updated_at`
+  does too, for a page that was open before lists had a mark, and a script of then: that one says
+  nothing of a change in the same millisecond.
 
 One that is so already is `unchanged`, which is no refusal: of twenty that get a tag, three may have
 it. A tag is taken off by its whole name: `oracle` finds `oracle/performance` too, and leaves it.
@@ -44,8 +46,8 @@ IDS = {
     "complete": "artifact",
 }
 SEEN = {
-    "help": "How you saw each: its id, and its `updated_at` in the list (toft --json artifacts "
-    "find). One that changed since is left as it is and told, and the rest goes through.",
+    "help": "How you saw each: its id, and its `mark` in the list (toft --json artifacts find "
+    "--wide). One that changed since is left as it is and told, and the rest goes through.",
     "unrecorded": True,  # a key may be a name by mistake; and 200 of them are 12 kB in each run
 }
 DRY_RUN = {"help": "Say what would change, and change nothing."}
@@ -163,13 +165,13 @@ class Many[P: ManyParams](Change):
                 if len(p.ids) > 1:
                     exc.message = f"artifact {at} of {len(p.ids)}: {exc.message}"
                 raise
-            same = p.seen.get(row.id, row.updated_at) == row.updated_at
+            same = p.seen.get(row.id, row.mark) in (row.mark, row.updated_at)
             found.setdefault(row.id, row if same else Left(row.id, CHANGED, row))
         if p.seen.keys() - found.keys():
             raise fields.invalid(
                 "`seen` has a key that is the id of none of `ids`",
-                "Give it the `id` and the `updated_at` that the list has: toft --json artifacts "
-                "find",
+                "Give it the `id` and the `mark` that the list has: toft --json artifacts find "
+                "--wide",
             )
         return list(found.values())
 

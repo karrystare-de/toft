@@ -11,6 +11,7 @@ import toft_docs.kinds_many
 import toft_docs.titled
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.session import Session
+from toft.testing import clock_at
 from toft_docs import clock
 from toft_docs.kinds import KINDS
 from toft_docs.kinds_many import AT_ONCE
@@ -29,9 +30,9 @@ def state(s: Session, *ids: str) -> list[tuple[Any, ...]]:
     ]
 
 
-def seen(s: Session) -> dict[str, str]:
+def seen(s: Session, by: str = "mark") -> dict[str, str]:
     listed = ok(s.dispatch("docs.list", status="all"))["documents"]
-    return {one["id"]: one["updated"] for one in listed}
+    return {one["id"]: one[by] for one in listed}
 
 
 def template(s: Session, kind: str, text: str) -> None:
@@ -155,6 +156,39 @@ def test_one_that_was_changed_or_went_since_it_was_seen_is_left_and_told(s, thre
     assert state(s, three[0]) == [("note", "written since", None, "active")]
     e = refused(s.dispatch(SET, docs=[kept], kind="idea", seen={three[0]: "x"}), "INVALID_PARAMS")
     assert "`seen`" in e.message
+
+
+@pytest.mark.parametrize("by_title", [False, True])
+def test_one_that_was_changed_in_the_moment_it_was_seen_in_is_left_too(s, three, by_title):
+    with clock_at(clock.now()):
+        ok(s.dispatch("docs.save", doc=three[0], text="seen"))
+        held = seen(s)
+        ok(s.dispatch("docs.save", doc=three[0], text="written since"))
+        docs = ["Written", "Untouched", "Settled"] if by_title else three
+        report = s.dispatch(SET, docs=docs, kind="idea", seen=held).report
+    assert [one["why"] for one in report["documents"]] == ["changed meanwhile", None, None]
+
+
+def test_who_saw_only_the_time_of_each_is_understood(s, three):
+    """A page that was open before toft was updated, and a script of then, have no mark."""
+    held = seen(s, by="updated")
+    ok(s.dispatch("docs.save", doc=three[0], text="written since"))
+    report = s.dispatch(SET, docs=three, kind="idea", seen=held).report
+    assert [one["why"] for one in report["documents"]] == ["changed meanwhile", None, None]
+
+
+def test_an_undo_hides_no_change_of_the_same_moment(s, three):
+    """What made the document before both is not as it was (`artifacts.marks`)."""
+    marks = lambda: ok(s.dispatch("artifacts.marks", ids=three[:1]))["artifacts"]  # noqa: E731
+    with clock_at(clock.now()):
+        was = marks()
+        made = ok(s.dispatch(SET, docs=three[:1], kind="idea"))
+        ok(s.dispatch(UNDO, run_id=made["undo"]))
+        assert marks() == was
+        made = ok(s.dispatch(SET, docs=three[:1], kind="idea"))
+        ok(s.dispatch("artifacts.tag", id=three[0], tags=["mine"]))
+        ok(s.dispatch(UNDO, run_id=made["undo"]))
+        assert marks() != was
 
 
 @pytest.mark.parametrize("many", [0, AT_ONCE + 1])

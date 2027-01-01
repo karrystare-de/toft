@@ -191,8 +191,8 @@ class RelinkParams(Params):
     takes_back: dict[str, list[str]] = field(
         default_factory=dict,
         metadata={
-            "help": "Per artifact when it was last changed before the change that is taken back "
-            "now, and after it: when nothing changed it since, it was last changed before that."
+            "help": "Per artifact the mark it had before the change that is taken back now, and "
+            "after it: when nothing changed it since, it was last changed before that."
         },
     )
     look: bool = field(
@@ -265,8 +265,8 @@ class Relink(ArtifactsHandler):
             for id_, tags in p.tags.items():
                 self.retag(cat, levels, id_, tags)
             for id_, (before, after) in p.takes_back.items():
-                if (row := took[id_]) is not None and row.updated_at == after:
-                    cat.changed_at(id_, before)
+                if (row := took[id_]) is not None and row.mark == after:
+                    cat.set_mark(id_, before)
             if p.look:
                 raise _Looked  # nothing of it is kept
         return {

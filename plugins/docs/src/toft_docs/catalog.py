@@ -839,6 +839,16 @@ class DocsCatalog(LibraryTable, StartsTable, TemplatesTable, IndexedCatalog):
         sql = "SELECT * FROM design_changes WHERE run_id = ? AND made_at > ?"
         return self.one(sql, (run_id, after), row=_design_change)
 
+    def made_again_of_design(self, one: DesignChange) -> bool:
+        """Whether a later run that is not undone made the same of that line, or of the baseline:
+        see `made_again`, which says it of the other changes that are kept."""
+        sql = (
+            "SELECT 1 FROM design_changes WHERE document_id = ? AND line IS ? AND became = ? "
+            "AND run_id > ?"
+        )
+        its = (one.document_id, one.line, json.dumps(one.became), one.run_id)
+        return self.one(sql, its) is not None
+
     # -- writes: each a caller's transaction, or one of its own ------------------------------
 
     def add(

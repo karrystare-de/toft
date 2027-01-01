@@ -93,12 +93,13 @@ def test_a_secret_is_no_name_and_no_goal(s):
     assert names(s) == []
 
 
-def test_two_active_ones_never_share_a_name(s):
+def test_two_active_ones_never_share_a_name(s, clock):
     first = start(s, "Billing")
     error = refused(
         s.dispatch("work.initiative_create", name="BILLING", goal=GOAL), "INITIATIVE_EXISTS"
     )
     assert ("Billing" in error.message, error.param) == (False, "name")
+    clock.move(seconds=1)
     other = start(s, "Payroll")
     assert refused(update(s, other, name="billing"), "INITIATIVE_EXISTS").param == "name"
     secret = update(s, other, name="password=hunter2-hunter2")

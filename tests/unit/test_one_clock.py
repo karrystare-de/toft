@@ -4,7 +4,6 @@ module keeps are of its day, whichever thread writes them."""
 from __future__ import annotations
 
 import sys
-import threading
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -22,7 +21,7 @@ from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.dispatch.http.connection import retry_after
 from toft.runtimes.common import timestamp
 from toft.session import TenantCommands
-from toft.testing import TickingClock, add_profile, clock_at, inline_session, ok
+from toft.testing import add_profile, clock_at, inline_session, ok
 
 NINE = datetime(2031, 5, 6, 9, tzinfo=UTC)
 ROWS = ("run", "its end", "task", "document", "artifact", "session")
@@ -39,14 +38,6 @@ def test_it_stands_still_until_it_is_moved():
         assert ages.now() == NINE
 
 
-def test_a_clock_that_ticks_gives_no_two_looks_one_time():
-    with clock_at(TickingClock(NINE)) as clock:
-        first, second = ages.now(), ages.now()
-        assert second - first == timedelta(milliseconds=1)
-        clock.move(days=1)
-        assert ages.now() > second + timedelta(days=1)
-
-
 @pytest.mark.parametrize("fold", (0, 1))
 def test_a_move_is_as_long_as_it_says_where_the_hour_comes_twice(fold):
     """In Oslo 02:30 comes twice on 25 October 2026: in summer time, and an hour later without."""
@@ -59,10 +50,6 @@ def test_a_move_is_as_long_as_it_says_where_the_hour_comes_twice(fold):
         assert ages.now() - began == timedelta(hours=1)
         clock.move(hours=-1)
         assert ages.now() == began and clock.at.tzinfo is oslo
-    with clock_at(TickingClock(at)):
-        assert [ages.now() - began for _ in range(2)] == [
-            timedelta(milliseconds=1), timedelta(milliseconds=2)
-        ]  # fmt: skip
 
 
 @pytest.fixture
@@ -76,33 +63,14 @@ def restless() -> Iterator[None]:
         sys.setswitchinterval(was)
 
 
-def test_no_two_threads_get_one_time_of_a_clock_that_ticks(restless):
-    with clock_at(TickingClock(NINE)), ThreadPoolExecutor(4) as pool:
-        looks = [pool.submit(lambda: [ages.now() for _ in range(2000)]) for _ in range(4)]
-        seen = [at for look in looks for at in look.result(timeout=60)]
-    assert len(set(seen)) == len(seen)
-
-
-@pytest.mark.parametrize("how", ("move", "at"))
-def test_a_clock_that_ticks_is_moved_while_a_thread_looks_at_it(restless, how):
-    over = threading.Event()
-
-    def look() -> None:
-        while not over.is_set():
-            ages.now()
-
-    with clock_at(TickingClock(NINE)) as clock, ThreadPoolExecutor(1) as pool:
-        looking = pool.submit(look)
-        try:
-            for day in range(1000):
-                assert clock.at >= NINE + timedelta(days=day)
-                if how == "move":
-                    clock.move(days=1)
-                else:
-                    clock.at = NINE + timedelta(days=day + 1)
-        finally:
-            over.set()
-        looking.result(timeout=60)
+def test_no_move_is_lost_when_several_threads_move_it(restless):
+    with clock_at(NINE) as clock, ThreadPoolExecutor(4) as pool:
+        moving = [
+            pool.submit(lambda: [clock.move(milliseconds=1) for _ in range(2000)]) for _ in range(4)
+        ]
+        for one in moving:
+            one.result(timeout=60)
+        assert ages.now() == NINE + timedelta(seconds=8)
 
 
 def test_the_clock_before_it_is_back_when_the_block_fails_too():
