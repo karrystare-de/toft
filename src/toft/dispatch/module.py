@@ -126,9 +126,31 @@ class Whereabouts:
 
 @dataclass(frozen=True, kw_only=True)
 class WhereaboutsParams(Params):
-    """What a read of `ModuleSpec.whereabouts` takes: an artifact of the call's own level."""
+    """What a read of `ModuleSpec.whereabouts` takes: things of its module, any number of them at
+    once, as a list has many."""
 
-    id: str = field(metadata={"help": "The artifact, by its whole id."})
+    ids: list[str] = field(
+        default_factory=list, metadata={"help": "Artifacts, each by its whole id."}
+    )
+    names: list[str] = field(
+        default_factory=list,
+        metadata={
+            "help": "Things that have no artifact, each by its name, as the address of its page "
+            "in the console has it."
+        },
+    )
+    personal: bool = field(
+        default=False, metadata={"help": "They are personal's, and the call is a tenant's."}
+    )
+
+    def told(
+        self, of: Callable[[str], Whereabouts], named: Callable[[str], Whereabouts]
+    ) -> dict[str, dict[str, Any]]:
+        """What the read reports: where each is, by its id and by its name."""
+        return {
+            "ids": {one: of(one).report() for one in self.ids},
+            "names": {one: named(one).report() for one in self.names},
+        }
 
 
 @dataclass(frozen=True)
@@ -144,9 +166,9 @@ class ModuleSpec:
     shared_names: tuple[str, ...] = ()
     # those of them whose artifacts have a stage; one of any other type or kind has none
     stages: Mapping[str, Staged] = MappingProxyType({})
-    # those of them whose thing goes to a trash while its artifact stays, each to the module's
-    # hidden read-only operation that says where it is now (`WhereaboutsParams`, `Whereabouts`).
-    # While that is not `there`, only the module makes the artifact active
+    # those of them whose thing can go without its artifact, or have none, each to the module's
+    # hidden read-only operation that says where some of them are now (`WhereaboutsParams`,
+    # `Whereabouts`). While that is not `there`, only the module makes the artifact active
     whereabouts: Mapping[str, str] = MappingProxyType({})
     # what it tells the global view of a level, and its hidden, child-only read that does
     # (`toft.dispatch.tally`): how many, how much and when, never what

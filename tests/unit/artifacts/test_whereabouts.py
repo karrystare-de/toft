@@ -152,21 +152,25 @@ def test_one_that_a_person_put_away_is_made_active_as_before(s):
         assert get(s, aid)["status"] == "active"
 
 
-def test_a_tenant_hears_of_personal_s_that_it_is_away(s):
-    """Where it is only personal says: its trash is no tenant's to read."""
+def test_a_tenant_hears_where_personal_s_is_and_what_brings_it_back_there(s):
     with Session("personal") as p:
         gone, kept = scope(p), scope(p, "kept")
-        ok(p.dispatch("storage.trash", scope="raw"))
+        tid = ok(p.dispatch("storage.trash", scope="raw"))["trash_id"]
         ok(p.dispatch("artifacts.set_status", id=kept, status="archived"))
-        assert where(p, gone)["state"] == "trash"
-    assert where(s, f"personal:{gone}")["state"] == "away"
+        said = where(p, gone)
+        assert (said["state"], said["restore"]) == ("trash", f"toft storage restore {tid}")
+    theirs = said | {
+        "id": f"personal:{gone}", "restore": f"toft --tenant personal storage restore {tid}"
+    }  # fmt: skip
+    assert where(s, f"personal:{gone}") == theirs
     assert where(s, f"personal:{kept}")["state"] == "there"
     e = err(s.dispatch(STATUS[0], id=f"personal:{gone}", **STATUS[1]), "PERSONAL_READ_ONLY")
     assert "personal" in e.hint
 
 
 def test_an_id_that_storage_does_not_know_is_gone(s):
-    assert ok(s.dispatch("storage.whereabouts", id=new_id()))["state"] == "gone"
+    said = ok(s.dispatch("storage.whereabouts", ids=[id_ := new_id()], names=["work/raw"]))
+    assert [said["ids"][id_]["state"], said["names"]["work/raw"]["state"]] == ["gone", "gone"]
 
 
 def test_neither_a_supersedes_link_nor_its_end_takes_one_from_where_it_is(s):

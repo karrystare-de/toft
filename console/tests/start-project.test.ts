@@ -30,7 +30,6 @@ function server(more: Answers = {}): Answers {
     [TEXT]: () => text(made ? 'building' : 'captured'),
     [`${LEVEL}/documents/words`]: REAL.documents.words,
     [LINKS]: () => (made ? REALS.started_page : REALS.page),
-    [`POST ${LINKS}/visit`]: {},
     [`POST ${AT}/start`]: () => { made = true; return REALS.started },
     [`POST ${LEVEL}/changes/${REALS.started.undo ?? ''}/undo`]: () => { made = false; return {} },
     [`POST ${TEXT}/fields`]: { ...REAL.documents.fielded, warnings: [] },
@@ -412,7 +411,7 @@ it('starts none in an archived tenant or from one of personal’s, and says why'
   const path = (of: string) => `${LEVEL}/${of}/${encodeURIComponent(id)}`
   const its = await design({
     [path('designs')]: { ...REALS.design, id, read_only: true }, [path('documents')]: { ...REALS.document, id, level: 'personal', read_only: true },
-    [path('artifacts')]: { ...REALS.page, artifact: { ...REALS.page.artifact, id } }, [`POST ${path('artifacts')}/visit`]: {}, [`${LEVEL}/documents/words`]: REAL.documents.words,
+    [path('artifacts')]: { ...REALS.page, artifact: { ...REALS.page.artifact, id } }, [`${LEVEL}/documents/words`]: REAL.documents.words,
     [`${LEVEL}/designs/templates`]: REAL.designs.templates,
   }, id)
   expect(start(its).textContent).toMatch(/read-only/)

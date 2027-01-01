@@ -18,6 +18,7 @@ from typing import Any, NamedTuple, Protocol
 from toft.contracts import Issue
 from toft.core.classification import Classification, lakes_seen, strictest
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.ids import is_id
 from toft.core.names import RESERVED_TEXT, TENANT_NAME_RULE, is_reserved
 from toft.core.personal import personal_part
 from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
@@ -454,6 +455,15 @@ def lake_tag(lake_id: str) -> str:
     alias change keeps (the name, alias.table, it does not). One word, well within the 50
     characters a tag may have."""
     return f"{LAKE_TAG}{lake_id}"
+
+
+def tagged(row: Mapping[str, Any], prefix: str) -> list[str]:
+    """The ids that follow `prefix` in an artifacts.find row's tags (given joined with ", ":
+    a tag has no comma): the trash ids of `trash-<id>`, the lake ids of `lake-<id>`. A user's
+    tag of that shape with no id after the dash (`trash-later`) is not toft's."""
+    tags = str(row["tags"] or "").split(", ")
+    ids = (tag.removeprefix(prefix) for tag in tags if tag.startswith(prefix))
+    return [i for i in ids if is_id(i)]
 
 
 def artifact_id(ask: Ask, ref: TableRef) -> str | None:

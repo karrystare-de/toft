@@ -107,7 +107,7 @@ const ID = DOCS.document.id
 const TEXT = `# Keep\n\n${'Nothing of note.\n'.repeat(30)}\n## The orders\n\n${'Seven years.\n'.repeat(30)}\n## [The customers](https://a.b)\n\nEnd.\n`
 const served = (text = TEXT, more: object = {}): Answers => ({
   [`${AT}/documents`]: DOCS.list, [`${AT}/documents/words`]: DOCS.words, [`${AT}/documents/${ID}`]: { ...DOCS.document, title: 'Retention', text, draft: false, place: { line: 1, letter: 2 }, ...more },
-  [`${AT}/artifacts/${ID}`]: { ...DOCS.linked, links: [] }, [`POST ${AT}/artifacts/${ID}/visit`]: {}, [`POST ${AT}/documents/${ID}/place`]: {}, [`POST ${AT}/documents/${ID}/draft`]: { ...DOCS.drafted, edit: 9 },
+  [`${AT}/artifacts/${ID}`]: { ...DOCS.linked, links: [] }, [`POST ${AT}/documents/${ID}/place`]: {}, [`POST ${AT}/documents/${ID}/draft`]: { ...DOCS.drafted, edit: 9 },
 })
 const editor = (page: ShownPage, nth = 0): EditorView => {
   const view = EditorView.findFromDOM(page.all('.editor')[nth]?.shadowRoot?.querySelector('.cm-content') as HTMLElement)

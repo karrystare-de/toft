@@ -560,7 +560,8 @@ At a terminal `gc` shows what would go and asks before it deletes; `--confirm` l
 
 A scope's artifact is archived while the scope is in the trash, and only its restore makes it active
 again: `toft artifacts set-status ID active` is `ARTIFACT_TRASHED`, with the restore's command as its
-hint. (`storage.whereabouts` tells artifacts where a scope is, by its id.)
+hint. (`storage.whereabouts` tells artifacts where scopes are, by their ids, and the dataset module what
+became of a table, by its entry in the trash.)
 
 `toft storage trash` with nothing after it is `trash_list`: every entry of the trash, oldest first,
 as `gc` lists one (its id, scope, path, kind, size and age), and `trash_days`, how long the trash keeps

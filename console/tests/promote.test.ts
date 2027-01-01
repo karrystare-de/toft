@@ -122,7 +122,7 @@ describe('what the owner wrote', () => {
       ['All3', 'Documents1', 'Queries1', 'Pipelines0', 'Presets0', 'Projects1'])
     expect(page.text).toContain('Lake tables, files in scopes, a project’s inputs and outputs, and runs are data: they never leave acme.')
     await later(40_000)
-    expect(page.asked.filter(({ method }) => method !== 'GET')).toEqual([])
+    expect(page.asked.filter(({ method }) => method !== 'GET').map(({ path }) => path)).toEqual(['/api/levels/acme/pages/visit']) // that it was open, which is no run
     expect(page.of('/promote').length).toBeGreaterThan(2)
     expect(page.of('/promote/before')).toHaveLength(1)
   })

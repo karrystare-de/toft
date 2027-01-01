@@ -8,7 +8,6 @@ import { labelOf, notActive } from '../../levels'
 import { tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { useVisit } from '../artifacts/visit'
 import { useComing } from './fresh'
 import { findKeeper, type Keeper, keepText } from './keeper'
 import { type Document, titleOf } from './shapes'
@@ -88,7 +87,6 @@ export function useDocument(opening: Opening) {
     take(null)
     await now()
   }
-  const visit = useVisit(level, () => document.value?.id)
 
   const personal = computed(() => level !== 'personal' && document.value?.level === 'personal')
   const trashed = computed(() => document.value?.status === 'trashed')
@@ -102,7 +100,7 @@ export function useDocument(opening: Opening) {
   useComing(() => !!failure.value || !!fixed.value)
   watch(failure, (now) => { if (now && !keeper.value && isTextAwaited('find')) meant() })
   return {
-    words, document, keeper, elsewhere: computed(() => !!keeper.value?.state.elsewhere), fixed, failure, now, personal, trashed, visit,
+    words, document, keeper, elsewhere: computed(() => !!keeper.value?.state.elsewhere), fixed, failure, now, personal, trashed,
     /** Whether its text is on its way: the page has the key of its find until then, which opens as it comes
      * (`textfind.ts`). */
     isOnItsWay: computed(() => !keeper.value && !failure.value),

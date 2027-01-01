@@ -19,7 +19,7 @@ be opened, and open itself again every few seconds, with no secret read for it."
 
 from __future__ import annotations
 
-from collections.abc import Container, Iterable, Mapping
+from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -27,6 +27,7 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.params import Params
+from toft.core.personal import PERSONAL, level_catalog
 from toft.dispatch import (
     Handler,
     HandlerContext,
@@ -44,6 +45,7 @@ from toft.vault.profiles import check_settings, lacking, merged
 
 TEST = "vault.test"
 LAST_TESTS = {"operations": [TEST], "key": "name", "param": "name"}  # of `runs.latest`
+UPGRADE = f"toft --tenant {PERSONAL} vault list"  # brings personal's catalog up to date
 LOST = "SECRET_UNAVAILABLE"  # what a call is refused with when the keyring has no entry
 
 
@@ -316,7 +318,7 @@ class CheckSettings(_PageRead):
 
 
 class WhereIs(_PageRead):
-    """Where the profile of an artifact is: there, or gone since it was archived.
+    """Where profiles are: each there, or gone since it was archived.
 
     Its secret was deleted then, so nothing makes that profile active again."""
 
@@ -325,15 +327,18 @@ class WhereIs(_PageRead):
     recorded = False
 
     def on_handle(self, request: Request) -> Outcome:
-        id_ = request.params.id
-        cat = VaultCatalog.existing(self.tenant)
+        p: WhereaboutsParams = request.params
+        cat = level_catalog(VaultCatalog, self.tenant, UPGRADE, personal=p.personal)
         rows: list[ProfileRow] = []
         if cat is not None:
             with cat:
-                rows = cat.every()
-        there = any(row.artifact_id == id_ and row.archived_at is None for row in rows)
-        at = Whereabouts(Where.THERE if there else Where.GONE)
-        return Outcome(report={"id": id_, **at.report()})
+                rows = cat.all()
+
+        def where(there: Container[str | None]) -> Callable[[str], Whereabouts]:
+            return lambda one: Whereabouts(Where.THERE if one in there else Where.GONE)
+
+        ids, names = {row.artifact_id for row in rows}, {row.name for row in rows}
+        return Outcome(report=p.told(where(ids), where(names)))
 
 
 HANDLERS: tuple[type[Handler], ...] = (
