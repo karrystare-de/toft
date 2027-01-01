@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import itertools
-from collections.abc import Iterable
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -75,7 +75,7 @@ def refusal(code: str) -> HandlerError:
     return HandlerError(ErrorCategory.RESOURCE, code, "its message", ITS_OWN)
 
 
-def always(error: BaseException) -> Iterable[BaseException]:
+def always(error: BaseException) -> Iterator[BaseException]:
     return itertools.repeat(error)
 
 
@@ -293,8 +293,8 @@ def test_a_runtime_s_run_is_kept_as_if_it_had_run_in_main(store):
         tenant="acme", level="tenant", environment="dev", session_id="S", opener=OPENER,
         started_at=AT,
     )  # fmt: skip
-    (_, ((told,), kept)) = store.methods(), last(store)
     assert store.methods() == ["started", "finished"]
+    ((told,), kept) = last(store)
     assert dict(told.report) == {"rows": 2}  # what history keeps of this operation's
     assert kept == {"at": AT + timedelta(seconds=3)}
 
@@ -334,8 +334,8 @@ def test_its_times_are_kept_within_the_call_s(store, began, ended, kept):
         return AT + timedelta(seconds=seconds)
 
     run = sent(started_at=after(began).isoformat(), finished_at=after(ended).isoformat())
-    start = taken(store, run, window=(after(0), after(60)))
-    assert (start.started_at, last(store)[1]["at"]) == (after(kept[0]), after(kept[1]))
+    began_at = taken(store, run, window=(after(0), after(60))).started_at
+    assert (began_at, last(store)[1]["at"]) == (after(kept[0]), after(kept[1]))
 
 
 def test_a_call_with_no_start_of_its_own_holds_the_times_by_their_end_alone(store):
@@ -413,7 +413,7 @@ def test_a_secret_the_call_met_is_in_nothing_that_a_store_is_given(store, marker
     call.add_secrets([marker])
     scrub, leaks = call.scrubber.scrub, Issue("LEAK", f"saw {marker}", f"change {marker}")
     told = result(
-        report={"said": f"it was {marker}", "table": "sales.hunter2"}, errors=(leaks,),
+        report={"said": f"it was {marker}", "table": "sales.orders"}, errors=(leaks,),
         warnings=(leaks,), value=marker,
     )  # fmt: skip
     keys, names = SAY.history_keys, SAY.result_names

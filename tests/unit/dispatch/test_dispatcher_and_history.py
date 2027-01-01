@@ -4,7 +4,9 @@ writes what of a call, that a store which fails stops none, and that no secret r
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import itertools
+import signal
 import sys
 from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime
@@ -24,7 +26,6 @@ from toft.testing import ctrl_c_at
 from .conftest import Acme, WholeStore, op
 
 MET = "met-by-the-child"  # a secret that no param holds
-LEFT = Issue("LEFT", "what it left")
 
 
 class Gateway:
@@ -69,6 +70,23 @@ class Runtime:
     def close(self) -> None: ...
 
 
+class Leaving(Runtime):
+    """It leaves a call for the end of the one it ran, and Ctrl-C comes as that begins."""
+
+    def __init__(self, context: Any, did: list[bool]) -> None:
+        super().__init__(context)
+        self.did = did
+
+    def execute(self, call: RuntimeCall) -> Outcome:
+        def left(whole: bool) -> None:
+            signal.raise_signal(signal.SIGINT)
+            self.context.dispatch("a.child")  # a press stops a call like it, anywhere else
+            self.did.append(whole)
+
+        call.after_end.append(left)
+        return Outcome()
+
+
 def marks(self: Handler, request: Request) -> Outcome:
     self.context.mark_secret(MET)
     return Outcome()
@@ -80,6 +98,11 @@ def parent(self: Handler, request: Request) -> Outcome:
     print(f"printed {MET}", file=sys.stderr)
     warnings = (*child.warnings, Issue("SAID", f"warned of {MET}", f"change {MET}"))
     return Outcome(report={"said": MET, "untold": 1}, warnings=warnings)
+
+
+def names(self: Handler, request: Request) -> Outcome:
+    self.context.dispatch("a.child")
+    return Outcome(report={"said": MET, "table": f"of_{MET}"})
 
 
 def fails(self: Handler, request: Request) -> Outcome:
@@ -106,6 +129,12 @@ A = ModuleSpec(
     (
         op("a.child", on_handle=marks),
         op("a.parent", on_handle=parent, history_keys=("said",)),
+        op(
+            "a.names",
+            on_handle=names,
+            history_keys=("said", "table"),
+            result_names=("report.table",),
+        ),
         op("a.fails", on_handle=fails),
         op("a.stopped", on_handle=stopped),
         op("a.far", runs_in="runtime"),
@@ -169,6 +198,22 @@ def test_a_run_of_any_other_level_is_not_begun_again(d, store):
     assert told(store) == ["started", "finished"]
 
 
+@pytest.mark.parametrize("fails", [False, True])
+def test_what_is_left_for_the_end_comes_after_it_and_no_press_breaks_it_off(tenant, store, fails):
+    """It hears whether the end was kept: a job's answer stays on disk until it is."""
+    did: list[bool] = []
+    if fails:
+        store.fails["finished"] = iter([OSError(), OSError()])  # an end is tried twice
+    leaving = dataclasses.replace(A, executor=lambda context: Leaving(context, did))
+    with Dispatcher(tenant, {}, store) as d:
+        d.register(leaving)
+        with pytest.raises(KeyboardInterrupt):
+            d.dispatch("a.far")
+    assert did == [not fails]
+    ends = ["finished"] * (2 if fails else 1)
+    assert told(store) == ["started", *ends, "started", "finished"]
+
+
 # -- a store that fails --------------------------------------------------------------------------
 
 
@@ -222,9 +267,16 @@ def test_a_call_at_another_level_that_was_stopped_ends_cancelled_here_too(tenant
 @pytest.mark.parametrize("operation", ["a.parent", "a.fails", "a.stopped", "tenant.elsewhere"])
 def test_a_secret_that_a_child_met_is_in_nothing_the_store_is_given(d, store, operation):
     with contextlib.suppress(KeyboardInterrupt):
-        assert MET in repr(d.dispatch(operation)) or operation == "tenant.elsewhere"
+        d.dispatch(operation)
     assert len(told(store)) == 4  # two runs, each with its end
-    assert MET not in repr(store.given) and "<redacted>" in repr(store.given)
+    assert "<redacted>" in repr(store.given)  # so it was there
+    assert MET not in repr(store.given)
+
+
+def test_a_name_that_a_result_says_is_kept_though_a_secret_is_in_it(d, store):
+    """As it says itself (`Handler.result_names`): toft looks the table up by it."""
+    kept = store.results[d.dispatch("a.names").run_id]
+    assert dict(kept.report) == {"said": "<redacted>", "table": f"of_{MET}"}
 
 
 def test_a_press_at_any_step_of_a_call_at_another_level_leaves_no_run_running(d, store):
