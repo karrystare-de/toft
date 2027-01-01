@@ -8,11 +8,11 @@ page asks for tells nothing: one that is only left open asks as often as one tha
 from __future__ import annotations
 
 import threading
-import time
 from collections.abc import Callable
 from typing import Any
 
 from toft.console.screens.fields import invalid
+from toft.core import ages
 from toft.core.names import is_tenant_name
 
 
@@ -21,7 +21,9 @@ class Worked:
     theirs at the same moment, and one that is held up may come after a later one: the one whose
     owner did something last stays."""
 
-    def __init__(self, note: Callable[[str], bool], now: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self, note: Callable[[str], bool], now: Callable[[], float] = lambda: ages.now().timestamp()
+    ) -> None:
         self._note, self._now = note, now
         self._asked, self._writes = threading.Lock(), threading.Lock()
         self._last = 0.0  # when somebody did something, of all that was said

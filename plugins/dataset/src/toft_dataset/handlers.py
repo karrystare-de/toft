@@ -14,10 +14,10 @@ import contextlib
 import dataclasses
 import sys
 from collections.abc import Collection, Iterator, Mapping, Sequence
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue, Status
+from toft.core import ages
 from toft.core import rules as core_rules
 from toft.core.classification import Classification, check_classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError
@@ -375,7 +375,7 @@ class Write(DatasetHandler):
             mode=write.params.mode,
             keys=fits.keys,
             spill=_own_folder(scratch),
-            now=datetime.now(UTC),
+            now=ages.now(),
             sample=self.context.config.sample_rows,
         )
 

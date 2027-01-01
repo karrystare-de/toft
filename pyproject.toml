@@ -150,4 +150,21 @@ src = ["src", "tests", "plugins/*/src"]
 extend-exclude = ["docs/*"]  # not plugins/docs: a bare name is any folder of that name
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "SIM"]
+select = ["E", "F", "I", "B", "UP", "SIM", "TID251"]
+
+# toft has one clock, so that a test that sets it (`toft.testing.clock_at`) has set it for all of
+# toft. `time.time` says the same moment, so it is refused too: a line that means a file's own time,
+# or makes an id, has the computer's clock, and says so (`noqa: TID251`).
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"datetime.datetime.now".msg = "ask `toft.core.ages.now()`, and `.astimezone()` of it for the local time: a test can set that clock"
+"datetime.datetime.utcnow".msg = "ask `toft.core.ages.now()`: a test can set that clock"
+"datetime.datetime.today".msg = "ask `toft.core.ages.now().astimezone()`: a test can set that clock"
+"datetime.date.today".msg = "ask `toft.core.ages.now().astimezone().date()`: a test can set that clock"
+"time.time".msg = "ask `toft.core.ages.now()` for a moment: a test can set that clock. `time.monotonic()` measures how long something takes"
+"time.time_ns".msg = "ask `toft.core.ages.now()` for a moment: a test can set that clock. `time.monotonic()` measures how long something takes"
+"toft.core.ages.use_clock".msg = "only a test sets toft's clock, and does it with `toft.testing.clock_at`"
+
+[tool.ruff.lint.per-file-ignores]
+"src/toft/core/ages.py" = ["TID251"]  # the clock itself: it asks the computer
+"src/toft/testing.py" = ["TID251"]  # `clock_at` sets it, and `server_certificate` is for TLS, which looks at the real day
+"!{src,plugins/*/src}/**/*.py" = ["TID251"]  # tests and scripts: what is no part of toft as it runs

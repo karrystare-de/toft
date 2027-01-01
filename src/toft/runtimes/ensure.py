@@ -45,10 +45,11 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, Literal
 
 from toft.contracts import Issue
+from toft.core import ages
 from toft.core.checkout import split_feature
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import fetch_hint, toft_version
@@ -238,7 +239,7 @@ class _Ensure(RuntimeChanges):
         self.looked: _Look | None = None
 
     def run(self, asked: _Asked) -> Ready:
-        now = datetime.now(UTC)
+        now = ages.now()
         with RuntimeCatalog.for_tenant(self.context.tenant) as cat:  # type: ignore[arg-type]
             for row in cat.all():  # past its expiry: never chosen again until rebuilt
                 if row.status == "ready" and row.expires_at and expired(row, now):
@@ -254,7 +255,7 @@ class _Ensure(RuntimeChanges):
                 target = got
 
     def foresee(self, asked: _Asked) -> Foreseen:
-        now = datetime.now(UTC)
+        now = ages.now()
         there = RuntimeCatalog.existing(self.context.tenant)  # type: ignore[arg-type]
         rows: list[RuntimeRow] = []
         if there is not None:

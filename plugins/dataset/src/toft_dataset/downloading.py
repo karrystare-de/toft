@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Mapping
-from datetime import datetime
 from typing import Any
 
+from toft.core import ages
 from toft.dispatch import Handler, Outcome, Request
 from toft.dispatch.calls import own_temp
 from toft.dispatch.files import (
@@ -51,7 +51,7 @@ class Download(DatasetHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: DownloadParams = request.params
-        now = datetime.now().astimezone()
+        now = ages.now().astimezone()
         name = own_name(p.to_name, run_id=request.run_id, now=now, example=f"orders.{p.format}")
         refuse_other_format(p.to_name, p.format, writes=FORMATS)
         folder = fill_dir_template(p.to_dir, run_id=request.run_id, now=now)

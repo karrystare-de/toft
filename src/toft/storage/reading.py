@@ -16,10 +16,10 @@ import os
 import stat
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from typing import Any
 
 from toft.contracts import Issue
+from toft.core import ages
 from toft.core.ages import parse_age
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import WINDOWS_NAME_RULE
@@ -94,7 +94,7 @@ class Window:
 
 
 def window(p: SearchParams) -> Window:
-    now = datetime.now(UTC)
+    now = ages.now()
     low = (now - parse_age(p.newer_than, "newer_than")).timestamp() if p.newer_than else None
     high = (now - parse_age(p.older_than, "older_than")).timestamp() if p.older_than else None
     for key, value, lowest in (
