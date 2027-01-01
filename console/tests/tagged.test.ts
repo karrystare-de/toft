@@ -43,7 +43,7 @@ describe('the field', () => {
   const show = async (more: Answers = {}): Promise<[ShownPage, string[]]> => {
     const taken: string[] = []
     const page = await open(`/l/acme/artifacts/${ID}`, {
-      [`${AT}/artifacts/${ID}`]: linked, [`${AT}/artifacts/${ID}/runs`]: REAL.touched, [`${AT}/artifacts/words`]: REAL.words, [`POST ${AT}/artifacts/${ID}/visit`]: {}, [`${AT}/artifacts/counts`]: counts,
+      [`${AT}/artifacts/${ID}`]: linked, [`${AT}/artifacts/${ID}/runs`]: REAL.touched, [`${AT}/artifacts/words`]: REAL.words, [`${AT}/artifacts/counts`]: counts,
       [`POST ${AT}/artifacts/${ID}/tag`]: ({ body }: Asked) => { taken.push(...(body as { tags: string[] }).tags); return undoneBy() }, ...more,
     })
     await page.press('Alt+G')

@@ -1,0 +1,638 @@
+"""Recent and what is pinned in a level, things and pages of the console alike
+(`toft.artifacts.pages`, ticket 155): beside the artifacts, and in no other level."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+from datetime import UTC, datetime
+
+import pytest
+
+from toft.artifacts.catalog import ArtifactCatalog
+from toft.cli.main import main
+from toft.core.ids import new_id
+from toft.core.level_copy import carry_over
+from toft.dispatch import Where
+from toft.session import Session
+from toft.testing import clock_at
+
+from .conftest import MARKER, as_, catalog_bytes, err, ok, reg
+from .lists import (
+    FAILED,
+    both,
+    brought_back,
+    by_day,
+    document,
+    kept,
+    menu,
+    pinned,
+    put_away,
+    recent,
+    s_catalog,
+    set_version,
+    views,
+    visit,
+)
+
+# -- Recent ----------------------------------------------------------------------------------------
+
+
+def test_a_screen_a_list_and_a_thing_are_opened_each_once_the_newest_first(s):
+    doc = document(s, "Plan", kind="design")
+    for page, title in (
+        ("runs", "Runs and jobs"),
+        (f"documents/{doc}", "another title"),
+        (FAILED, "Runs and jobs: Status failed"),
+        ("runs", "Runs and jobs"),
+    ):
+        visit(s, page, title)
+    assert [
+        (one["page"], one["id"], one["type"], one["kind"], one["name"]) for one in menu(s)["recent"]
+    ] == [
+        ("runs", None, "screen", None, "Runs and jobs"),
+        (FAILED, None, "list", None, "Runs and jobs: Status failed"),
+        (None, doc, "document", "design", "Plan"),  # the thing's own name, whatever was said
+    ]
+
+
+def test_it_counts_at_its_newest_time_by_the_day_it_was_here(s):
+    with clock_at(datetime(2027, 1, 1, 9, tzinfo=UTC)) as clock:
+        visit(s, "runs")
+        clock.move(days=4)
+        visit(s, "runs")
+    (one,) = menu(s)["recent"]
+    assert (one["at"][:16], one["day"]) == ("2027-01-05T09:00", "2027-01-05")
+
+
+def test_all_of_them_has_a_page_once_for_each_day_it_was_open(s):
+    """What was open on Monday is there though it was open on Tuesday too. The menu has it once."""
+    with clock_at(datetime(2027, 1, 4, 9).astimezone()) as clock:
+        for page in ("runs", "tasks", "runs"):
+            visit(s, page)
+            clock.move(minutes=1)
+        clock.move(days=1)
+        for page in ("runs", "inbox", "runs"):
+            visit(s, page)
+            clock.move(hours=1)
+    monday, tuesday = "2027-01-04", "2027-01-05"
+    assert by_day(s) == [
+        ("runs", tuesday), ("inbox", tuesday), ("runs", monday), ("tasks", monday),
+    ]  # fmt: skip
+    said = menu(s)
+    assert [(one["page"], one["day"]) for one in said["recent"]] == [
+        ("runs", tuesday), ("inbox", tuesday), ("tasks", monday),
+    ]  # fmt: skip
+    assert said["opened"] == 4
+    assert said["recent"][0]["at"] > said["recent"][1]["at"]  # the newest time that it was open
+    assert [one["page"] for one in menu(s, limit=2)["recent"]] == ["runs", "inbox"]
+    assert [one["page"] for one in views(s)["recent"]] == ["runs", "inbox", "tasks"]
+
+
+def test_a_day_stands_together_also_when_the_clock_was_put_back(s):
+    """Who shows them by day begins each day once."""
+    with clock_at(datetime(2027, 1, 5, 9).astimezone()) as clock:
+        for page, days in (("runs", -1), ("tasks", 1), ("lakes", 0)):
+            visit(s, page)
+            clock.move(days=days)
+    assert by_day(s) == [("lakes", "2027-01-05"), ("runs", "2027-01-05"), ("tasks", "2027-01-04")]
+
+
+def test_a_day_begins_at_midnight_where_its_owner_is(s):
+    with clock_at(datetime(2027, 1, 4, 23, 58).astimezone()) as clock:
+        for _ in range(4):  # 23:58, 23:59, 0:00 and 0:01
+            visit(s, "runs")
+            clock.move(minutes=1)
+    assert by_day(s) == [("runs", "2027-01-05"), ("runs", "2027-01-04")]
+
+
+SEEN_TWICE = """
+from datetime import UTC, datetime
+from toft.testing import clock_at, inline_session
+
+with inline_session() as s, clock_at(datetime(2027, 1, 4, 9, 30, tzinfo=UTC)) as clock:
+    for _ in range(2):
+        s.dispatch("artifacts.visit", page="runs").raise_for_error()
+        clock.move(hours=1)
+    said = s.read("artifacts.pages", by_day=True).raise_for_error().report["recent"]
+print([one["day"] for one in said])
+"""
+
+
+@pytest.mark.parametrize(
+    ("zone", "days"),
+    [
+        ("TST-14", ["2027-01-05", "2027-01-04"]),  # east of Greenwich: 23:30, and 0:30
+        ("TST+12", ["2027-01-03"]),
+    ],
+)
+def test_that_day_is_the_computer_s_own_and_not_utc_s(tmp_path, zone, days):
+    env = {**os.environ, "TZ": zone, "TOFT_HOME": str(tmp_path / "home")}
+    out = subprocess.run([sys.executable, "-c", SEEN_TWICE], env=env, capture_output=True,
+                         text=True, timeout=120, check=True)  # fmt: skip
+    assert out.stdout.strip() == str(days)
+
+
+def test_the_last_hundred_can_be_asked_for_with_a_filter_and_the_menu_s_few(s):
+    made = [document(s, f"Paper {n}") for n in range(103)]
+    for doc in made:
+        visit(s, f"documents/{doc}")
+    assert recent(s, limit=1000) == made[::-1][:100]
+    assert recent(s, limit=8) == made[::-1][:8]
+    assert len(recent(s)) == 20
+    said = menu(s, limit=5, text="PÀPER 10")
+    assert [one["name"] for one in said["recent"]] == [
+        "Paper 102", "Paper 101", "Paper 100", "Paper 10",
+    ]  # fmt: skip
+    assert said["opened"] == 100  # that there are, whatever is asked for
+    err(s.read("artifacts.pages", limit=0), "INVALID_PARAMS")
+
+
+def test_a_day_of_a_page_counts_among_the_last_hundred(s):
+    days = [f"daily/2026-11-{day:02}" for day in range(1, 31)]
+    with clock_at(datetime(2027, 1, 1, 9).astimezone()) as clock:
+        for _ in range(4):
+            for page in days:
+                visit(s, page)
+            clock.move(days=1)
+    assert recent(s, limit=1000) == days[::-1]
+    said = by_day(s)
+    assert (len(said), menu(s)["opened"]) == (100, 100)
+    assert said[-1] == (days[20], "2027-01-01")  # the oldest twenty went
+
+
+def test_what_is_pinned_is_not_among_the_recent_but_when_all_are_asked_for(s):
+    doc = document(s, "Plan")
+    for page in ("runs", FAILED, f"documents/{doc}"):
+        visit(s, page)
+    views(s, action="pin", id=doc)
+    views(s, action="pin", page=FAILED, title="Failed")
+    assert recent(s) == ["runs"]
+    everything = menu(s, by_day=True)
+    assert [(one["page"] or one["id"], one["pinned"]) for one in everything["recent"]] == [
+        (doc, True), (FAILED, True), ("runs", False),
+    ]  # fmt: skip
+    views(s, action="unpin", id=doc)
+    assert recent(s) == [doc, "runs"]
+
+
+def test_a_thing_is_one_whatever_address_it_was_opened_at(s):
+    doc = document(s, "Plan", kind="design")
+    for page in (f"documents/{doc}", f"design/{doc}", f"artifacts/{doc}", "documents/Plan"):
+        assert visit(s, page)["id"] == doc
+    assert recent(s) == [doc]
+
+
+def test_a_run_is_named_by_its_operation_and_what_it_was_about(s, home):
+    """What it was about is run history's alone: it may be a param of the run."""
+    run = s.dispatch("artifacts.find", text="ledger").run_id
+    visit(s, f"runs/{run}", "what the page says")
+    (one,) = menu(s)["recent"]
+    assert (one["page"], one["type"], one["id"]) == (f"runs/{run}", "run", None)
+    assert one["name"] == "artifacts.find ledger"
+    err(s.dispatch("artifacts.visit", page=f"runs/{new_id()}", title="x"), "PAGE_NOT_FOUND")
+    s.close()
+    assert b"ledger" in catalog_bytes(home, name="runs")
+    assert b"ledger" not in catalog_bytes(home)
+
+
+def test_a_day_and_a_week_are_named_by_their_date(s):
+    visit(s, "daily/2026-12-30", "Daily log, yesterday")
+    visit(s, "review/2026-W53", "what the page says")
+    assert [(one["type"], one["name"]) for one in menu(s)["recent"]] == [
+        ("week", "Weekly review, week 53 of 2026"), ("day", "Daily log, Wed 30 Dec 2026"),
+    ]  # fmt: skip
+
+
+def test_a_thing_that_is_no_artifact_is_called_as_its_page_calls_it(s):
+    raw = ok(s.dispatch("storage.create", scope="work/raw", kind="folder"))["id"]
+    with ArtifactCatalog(s_catalog()) as cat:  # as if it could not be made then
+        cat.execute("DELETE FROM artifacts WHERE id = ?", (raw,))
+    visit(s, "storage/scopes/work%2Fraw", "work/raw")
+    visit(s, "commands/artifacts.find", "artifacts.find")
+    visit(s, "templates/decision", "Decision template")
+    assert [(one["page"], one["type"], one["name"], one["gone"]) for one in menu(s)["recent"]] == [
+        ("templates/decision", "template", "Decision template", False),
+        ("commands/artifacts.find", "operation", "artifacts.find", False),
+        ("storage/scopes/work%2Fraw", "scope", "work/raw", False),
+    ]
+    # a page that found nothing says no title, and what stood in its address is not kept
+    err(s.dispatch("artifacts.visit", page="templates/decision"), "PAGE_NOT_FOUND")
+
+
+def test_who_opens_or_pins_a_thing_does_not_change_it(s):
+    """An undo and a change of many see by its mark that somebody changed it."""
+    doc = document(s, "Plan")
+
+    def mark() -> str:
+        return ok(s.read("artifacts.find", wide=True))["artifacts"][0]["mark"]
+
+    before = mark()
+    visit(s, f"documents/{doc}")
+    for action in ("pin", "unpin", "visit"):
+        views(s, action=action, id=doc)
+    views(s, action="forget")
+    assert mark() == before
+
+
+def test_what_became_an_artifact_since_is_opened_and_pinned_as_that(s):
+    """A template that toft has built in, until its owner writes their own."""
+    with clock_at(datetime(2027, 1, 4, 9).astimezone()):
+        visit(s, "templates/decision", "Decision template")
+        views(s, action="pin", page="templates/decision", title="Decision template")
+        own = reg(s, "decision template", type_="template", who="writer")
+        visit(s, "templates/decision", "Decision template")
+    assert (pinned(s), recent(s, by_day=True)) == ([own], [own])
+
+
+def test_it_is_that_on_each_day_it_was_open(s):
+    with clock_at(datetime(2027, 1, 4, 9).astimezone()) as clock:
+        for _ in range(3):
+            visit(s, "templates/decision", "Decision template")
+            clock.move(days=1)
+        own = reg(s, "decision template", type_="template", who="writer")
+        clock.move(days=-1)
+        visit(s, f"artifacts/{own}")  # on a day that the page has too
+        assert len(by_day(s)) == 4
+        clock.move(days=1)
+        visit(s, "templates/decision", "Decision template")
+    assert by_day(s) == [(own, f"2027-01-0{day}") for day in (7, 6, 5, 4)]
+
+
+def test_a_visit_is_no_run_and_refused_where_a_change_is(home):
+    with Session("personal") as me:
+        mine = reg(me, "mine")
+    with Session("acme") as s:
+        before = ok(s.read("runs.list", all=True))["runs"]
+        visit(s, "runs")
+        visit(s, f"artifacts/personal:{mine}")
+        assert recent(s) == [f"personal:{mine}", "runs"]
+        assert ok(s.read("runs.list", all=True))["runs"] == before
+        err(s.personal.dispatch("artifacts.visit", page="runs"), "PERSONAL_READ_ONLY")
+    assert main(["tenant", "archive", "acme"]) == 0
+    with Session("acme", opened_by="script") as s:
+        err(s.dispatch("artifacts.visit", page="tasks"), "TENANT_ARCHIVED")
+        assert recent(s) == [f"personal:{mine}", "runs"]  # and it can still be read
+
+
+# -- forget, and back ------------------------------------------------------------------------------
+
+
+def test_forget_empties_recent_and_leaves_the_pins(s, home):
+    visit(s, "runs", "Runs and jobs")
+    visit(s, FAILED, "a title to forget")
+    views(s, action="pin", page="runs")
+    assert views(s, action="forget") == {"action": "forget", "dry_run": False, "forgotten": 2}
+    said = menu(s, by_day=True)
+    assert (said["recent"], said["opened"], len(said["pins"])) == ([], 0, 1)
+    s.close()
+    assert b"a title to forget" not in catalog_bytes(home)
+
+
+def test_what_was_forgotten_comes_back_at_its_times_behind_what_was_opened_since(s):
+    """What is in the trash too; but not what is gone for good since, and no day twice."""
+    plan, thrown, gone = (document(s, name) for name in ("Plan", "Thrown", "Gone"))
+    with clock_at(datetime(2027, 1, 4, 9).astimezone()) as clock:
+        for page in ("runs", "tasks", *(f"documents/{one}" for one in (plan, thrown, gone))):
+            visit(s, page, page.title())
+            clock.move(minutes=1)
+        put_away(s, thrown)
+        clock.move(days=1)
+        visit(s, FAILED, "Failed")
+        was, rows = menu(s, by_day=True)["recent"], kept(s)
+        assert [one["id"] or one["page"] for one in rows] == [
+            FAILED, gone, thrown, plan, "tasks", "runs",
+        ]  # fmt: skip
+        views(s, action="forget")
+        assert kept(s) == []
+        ok(as_(s, "writer", "artifacts.remove", id=gone))
+        clock.move(minutes=1)
+        visit(s, FAILED, "Failed again")
+        visit(s, "tasks", "Tasks")
+        assert ok(s.dispatch("artifacts.visit_again", visits=rows)) == {"visits": 4}
+    tuesday, monday = "2027-01-05", "2027-01-04"
+    assert by_day(s) == [
+        ("tasks", tuesday), (FAILED, tuesday), (plan, monday), ("tasks", monday), ("runs", monday),
+    ]  # fmt: skip
+    assert menu(s)["recent"][1]["name"] == "Failed again"
+    assert menu(s, by_day=True)["recent"][2:] == [one for one in was[1:] if one["id"] != gone]
+    brought_back(s, thrown)
+    assert (thrown, monday) in by_day(s)
+    assert ok(s.dispatch("artifacts.visit_again", visits=rows)) == {"visits": 0}  # each is there
+
+
+def test_what_comes_back_is_no_more_than_the_last_hundred(s):
+    for page in (f"daily/2026-{month:02}-{day:02}" for month in (8, 10) for day in range(1, 32)):
+        visit(s, page)
+    rows = kept(s)
+    views(s, action="forget")
+    for day in range(1, 32):
+        visit(s, f"daily/2026-12-{day:02}")
+        visit(s, f"daily/2026-05-{day:02}")
+    assert ok(s.dispatch("artifacts.visit_again", visits=rows)) == {"visits": 38}
+    said = [page for page, _ in by_day(s)]
+    assert len(said) == 100
+    assert said[61:63] == ["daily/2026-12-01", "daily/2026-10-31"]
+    assert said[-1] == "daily/2026-08-25"
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        {"page": f"runs?text={MARKER}"},
+        {"page": f"{MARKER}"},
+        {"id": MARKER},
+        {"page": "runs", "title": f"password={MARKER}"},
+        {"page": "runs", "day": MARKER},
+        {"page": "runs", "at": MARKER},
+        {"page": "runs", "id": new_id()},
+        {},
+    ],
+)
+def test_what_comes_back_is_held_to_what_can_be_kept(s, home, given):
+    row = {"title": "x", "at": "2027-01-04T09:00:00.000+00:00", "day": "2027-01-04", **given}
+    said = s.dispatch("artifacts.visit_again", visits=[row])
+    assert MARKER not in str(said)
+    assert [one.code for one in said.errors] in ([], ["INVALID_PARAMS"], ["SECRET_IN_TEXT"])
+    assert kept(s) == []
+    s.close()
+    for name in ("artifacts", "runs"):
+        assert MARKER.encode() not in catalog_bytes(home, name=name)
+
+
+def test_personal_s_things_come_back_with_no_name_though_it_can_t_be_read(home):
+    with Session("personal") as me:
+        mine = document(me, "What only I call it")
+    with Session("acme", opened_by="script") as s:
+        err(s.personal.read("artifacts.visits"), "PAGES_OF_PERSONAL")
+        visit(s, f"documents/personal:{mine}")
+        rows = kept(s)
+        assert [(one["id"], one["title"]) for one in rows] == [(f"personal:{mine}", "")]
+        views(s, action="forget")
+    catalog = home / "tenants" / "personal" / "catalogs" / "artifacts.sqlite"
+    set_version(catalog, 1)
+    with Session("acme", opened_by="script") as s:
+        assert ok(s.dispatch("artifacts.visit_again", visits=rows)) == {"visits": 1}
+    set_version(catalog, len(ArtifactCatalog.MIGRATIONS))
+    with Session("acme", opened_by="script") as s:
+        assert recent(s) == [f"personal:{mine}"]
+    assert b"What only I" not in catalog_bytes(home)
+
+
+# -- what goes, and comes back ---------------------------------------------------------------------
+
+
+def test_what_is_in_the_trash_is_in_neither_list_and_comes_back_with_its_restore(s):
+    kept, gone = document(s, "Kept"), document(s, "Thrown")
+    for doc in (kept, gone):
+        visit(s, f"documents/{doc}")
+    views(s, action="pin", id=gone)
+    views(s, action="pin", id=kept)
+    for state in (Where.TRASH, None):  # its module can't say: it is no less gone
+        put_away(s, gone, state)
+        assert (pinned(s), recent(s, by_day=True)) == ([kept], [kept])
+    brought_back(s, gone)
+    assert (pinned(s), recent(s, by_day=True)) == ([gone, kept], [gone, kept])
+
+
+def test_one_whose_module_says_no_more_than_that_it_is_not_there_is_marked_till_it_is(s):
+    """A notebook whose file is not there: its module has no trash."""
+    aid = reg(s, "sales.ipynb")
+    visit(s, f"artifacts/{aid}")
+    views(s, action="pin", id=aid)
+    status = ("maker", "artifacts.set_status")
+    ok(as_(s, *status, id=aid, status="archived", because="gone"))
+    assert [(one["id"], one["gone"]) for one in menu(s)["pins"]] == [(aid, True)]
+    assert recent(s, by_day=True) == []
+    ok(as_(s, *status, id=aid, status="active"))
+    assert [(one["id"], one["gone"]) for one in menu(s)["pins"]] == [(aid, False)]
+    assert recent(s, by_day=True) == [aid]
+
+
+def test_each_day_of_a_thing_goes_to_the_trash_with_it_and_for_good(s):
+    doc = document(s, "Plan")
+    with clock_at(datetime(2027, 1, 4, 9).astimezone()) as clock:
+        for _ in range(2):
+            visit(s, f"documents/{doc}")
+            clock.move(days=1)
+    was = by_day(s)
+    assert was == [(doc, "2027-01-05"), (doc, "2027-01-04")]
+    put_away(s, doc)
+    assert (by_day(s), menu(s)["opened"]) == ([], 0)
+    brought_back(s, doc)
+    assert by_day(s) == was
+    ok(as_(s, "writer", "artifacts.remove", id=doc))
+    assert by_day(s) == []
+
+
+def test_a_renamed_thing_has_its_new_name(s):
+    doc = document(s, "Plan")
+    visit(s, f"documents/{doc}")
+    views(s, action="pin", id=doc)
+    ok(as_(s, "writer", "artifacts.rename", id=doc, name="Roadmap"))
+    said = menu(s, by_day=True)
+    assert [one["name"] for one in (*said["pins"], *said["recent"])] == ["Roadmap", "Roadmap"]
+    assert recent(s, text="plan", by_day=True) == []
+
+
+@pytest.mark.parametrize("how", ["its row stays", "its row goes"])
+def test_what_is_gone_for_good_leaves_the_list_and_its_pin_says_so_until_it_is_taken_off(s, how):
+    doc, after = document(s, "Plan"), document(s, "After")
+    for one in (doc, after):
+        visit(s, f"documents/{one}")
+        views(s, action="pin", id=one)
+    ok(as_(s, "writer", "artifacts.rename", id=doc, name="Roadmap"))
+    put_away(s, doc, Where.GONE)
+    if how == "its row goes":
+        ok(as_(s, "writer", "artifacts.remove", id=doc))
+    assert recent(s, by_day=True) == [after]
+    said = menu(s)["pins"]
+    assert [(one["name"], one["type"], one["gone"]) for one in said] == [
+        ("Roadmap", "document", True), ("After", "document", False),
+    ]  # fmt: skip
+    assert views(s)["pins"] == said  # and it stays so, however often one looks
+    assert views(s, action="unpin", id=doc)["name"] == "Roadmap"
+    assert pinned(s) == [after]
+
+
+def test_a_run_that_was_deleted_is_gone_for_good(s):
+    runs = [s.dispatch("artifacts.find", text=text).run_id for text in "ab"]
+    for run in runs:
+        visit(s, f"runs/{run}")
+        views(s, action="pin", page=f"runs/{run}")
+    with sqlite3.connect(s_catalog().with_name("runs.sqlite")) as con:
+        con.execute("DELETE FROM runs WHERE id = ?", (runs[0],))
+    con.close()
+    assert recent(s, by_day=True) == [f"runs/{runs[1]}"]
+    assert [(one["page"], one["name"], one["gone"]) for one in menu(s)["pins"]] == [
+        (f"runs/{runs[0]}", "artifacts.find", True), (f"runs/{runs[1]}", "artifacts.find b", False),
+    ]  # fmt: skip
+
+
+def test_the_initiative_of_a_filter_is_called_by_its_name_now(s):
+    billing = reg(s, "Billing", type_="initiative", who="writer")
+    page = f"tasks?initiative={billing}"
+    visit(s, page, f"Tasks: Initiative {billing}")
+    views(s, action="pin", page=page, title=f"Tasks: Initiative {billing}")
+    assert menu(s)["pins"][0]["name"] == "Tasks: Initiative Billing"
+    ok(as_(s, "writer", "artifacts.rename", id=billing, name="Invoices"))
+    assert menu(s, by_day=True)["recent"][0]["name"] == "Tasks: Initiative Invoices"
+    ok(as_(s, "writer", "artifacts.remove", id=billing))
+    assert menu(s)["pins"][0]["name"] == "Tasks: Initiative (gone)"
+
+
+def test_personal_s_things_keep_no_name_in_a_tenant(home):
+    with Session("personal") as me:
+        mine = document(me, "What only I call it")
+    with Session("acme") as s:
+        visit(s, f"documents/personal:{mine}", "What only I call it")
+        views(s, action="pin", id=f"personal:{mine}")
+        (one,) = menu(s)["pins"]
+        assert (one["id"], one["name"]) == (f"personal:{mine}", "personal:What only I call it")
+    assert b"What only I" not in catalog_bytes(home)
+    with Session("personal") as me:
+        ok(as_(me, "writer", "artifacts.remove", id=mine))
+    with Session("acme", opened_by="script") as s:
+        assert recent(s, by_day=True) == []
+        (one,) = menu(s)["pins"]
+        assert (one["name"], one["gone"], one["type"]) == ("(gone)", True, "document")
+
+
+def test_what_personal_has_is_not_gone_while_it_can_t_be_read(home):
+    with Session("personal") as me:
+        mine = document(me, "Mine")
+    with Session("acme") as s:
+        visit(s, f"documents/personal:{mine}")
+        views(s, action="pin", id=f"personal:{mine}")
+    catalog = home / "tenants" / "personal" / "catalogs" / "artifacts.sqlite"
+    set_version(catalog, 1)
+    with Session("acme", opened_by="script") as s:
+        said = s.read("artifacts.pages", by_day=True)
+        assert [one.code for one in said.warnings] == ["CATALOG_OUTDATED"]
+        for one in (*said.report["pins"], *said.report["recent"]):
+            assert (one["id"], one["gone"], one["status"]) == (f"personal:{mine}", False, "unread")
+
+
+# -- of one level ----------------------------------------------------------------------------------
+
+
+def test_each_level_has_its_own_and_none_can_ask_for_another_s(home):
+    with Session("personal") as me:
+        visit(me, "inbox", "Inbox")
+        views(me, action="pin", page="today")
+    with Session("acme") as s:
+        visit(s, "runs", "Runs and jobs")
+        err(s.personal.read("artifacts.pages"), "PAGES_OF_PERSONAL")
+        listed = ok(s.personal.dispatch("artifacts.views"))
+        assert (listed["pins"], listed["recent"]) == ([], [])
+        for page in ("tenants/beta", "l/beta/runs", "global", "global/tasks", "/l/acme/runs"):
+            refused = err(s.dispatch("artifacts.visit", page=page, title="x"), "INVALID_PARAMS")
+            assert "beta" not in str(refused)
+        visit(s, "tenants/acme", "acme")
+        assert recent(s) == ["tenants/acme", "runs"]
+        views(s, action="forget")
+    with Session("beta") as other:
+        assert menu(other) == {"pins": [], "recent": [], "opened": 0}
+    with Session("personal", opened_by="script") as me:
+        assert (recent(me), pinned(me)) == (["inbox"], ["today"])
+
+
+# -- two at once, a backup, an older catalog ------------------------------------------------------
+
+
+def test_two_that_visit_and_move_at_once_lose_nothing(s):
+    pages = ["runs", "tasks", "lakes", "inbox"]
+    for page in pages:
+        views(s, action="pin", page=page)
+
+    def busy(own: Session, mine: str, other: str) -> None:
+        for n in range(8):
+            views(own, action="move", page=mine, place=n % 4 + 1)
+            visit(own, mine)
+            visit(own, "daily")  # which the two open at once
+            visit(own, other)
+
+    with clock_at(datetime(2027, 1, 4, 9).astimezone()):
+        both([lambda own: busy(own, "runs", "tasks"), lambda own: busy(own, "lakes", "inbox")])
+    assert sorted(pinned(s)) == sorted(pages)
+    assert [one["place"] for one in menu(s)["pins"]] == [1, 2, 3, 4]
+    assert sorted(recent(s, by_day=True)) == sorted([*pages, "daily"])
+
+
+def test_a_backup_has_both_lists_and_a_restore_brings_them_back(s, home, tmp_path):
+    visit(s, FAILED, "Failed")
+    views(s, action="pin", page="tasks?due=late", name="Late")
+    catalogs = home / "tenants" / "acme" / "catalogs"
+    s.close()
+    shutil.copytree(catalogs, tmp_path / "staged")
+    with Session("acme", opened_by="script") as now:
+        views(now, action="forget")
+        views(now, action="unpin", page="tasks?due=late")
+    assert carry_over(tmp_path / "staged", catalogs, {"artifacts": ArtifactCatalog}) == []
+    shutil.copy(tmp_path / "staged" / "artifacts.sqlite", catalogs / "artifacts.sqlite")
+    with Session("acme", opened_by="script") as then:
+        assert recent(then) == [FAILED]
+        assert [one["name"] for one in menu(then)["pins"]] == ["Late"]
+
+
+@pytest.mark.parametrize("version", [9, 10])
+def test_the_pins_and_recents_of_an_older_toft_are_there(s, home, version):
+    """Its newest pin was shown first, and it had no limit: each stays where it was. 9: before an
+    artifact had the mark of its last change, which it has in 10 and keeps."""
+    made = [document(s, f"d{n}") for n in range(15)]
+    views(s, action="save", name="mine", filter={"type": "report"})
+    views(s, action="pin", name="mine")
+    s.close()
+    catalog = home / "tenants" / "acme" / "catalogs" / "artifacts.sqlite"
+    rows = [(f"P{n:02}", "pin", doc) for n, doc in enumerate(made)]
+    opened = [*made[:3], "personal:" + "A" * 26]
+    rows += [(f"R{n:02}", "recent", doc) for n, doc in enumerate(opened)]
+
+    class Older(ArtifactCatalog):
+        MIGRATIONS = ArtifactCatalog.MIGRATIONS[:version]
+
+    older = catalog.with_name("older.sqlite")
+    with Older(older) as cat, ArtifactCatalog(catalog) as now:
+        has = {one["name"] for one in cat.query("SELECT name FROM pragma_table_info('artifacts')")}
+        every = now.query("SELECT * FROM artifacts ORDER BY id")
+        assert ("last_change" in has, {bool(row["last_change"]) for row in every}) == (
+            version == 10, {True},
+        )  # fmt: skip
+        for row in every:
+            given = {name: value for name, value in row.items() if name in has}
+            names, marks = ", ".join(given), ", ".join("?" * len(given))
+            cat.execute(f"INSERT INTO artifacts ({names}) VALUES ({marks})", tuple(given.values()))
+        at = datetime(2026, 12, 20, 0, 30).astimezone().isoformat()  # a day of the owner's own
+        for id_, kind, artifact in rows:
+            cat.execute(
+                "INSERT INTO views (id, kind, artifact, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (id_, kind, artifact, at, at),
+            )
+        cat.execute(
+            "INSERT INTO views (id, kind, name, filter, pinned, created_at, updated_at) "
+            "VALUES ('V', 'view', 'mine', ?, 1, ?, ?)", (json.dumps({"type": "report"}), at, at),
+        )  # fmt: skip
+    for left in catalog.parent.glob("artifacts.sqlite*"):
+        left.unlink()
+    older.rename(catalog)
+    with Session("acme", opened_by="script") as now:
+        assert pinned(now) == made[::-1]
+        # each once, by the day it was opened last; and personal's is not there
+        assert by_day(now) == [(doc, "2026-12-20") for doc in made[:3][::-1]]
+        assert menu(now)["pins"][0]["name"] == "d14"
+        (view,) = views(now)["views"]
+        assert (view["name"], view["pinned"], view["filter"]) == ("mine", True, {"type": "report"})
+        err(now.dispatch("artifacts.views", action="pin", page="runs"), "PINS_FULL")
+        with ArtifactCatalog(catalog) as cat:
+            ((now_is,),) = (row.values() for row in cat.query("PRAGMA user_version"))
+            assert now_is == len(ArtifactCatalog.MIGRATIONS) == 11
+            lost = {} if version == 10 else {"last_change": ""}
+            rows = cat.query("SELECT * FROM artifacts ORDER BY id")
+            assert list(map(dict, rows)) == [{**row, **lost} for row in every]
+        ok(as_(now, "writer", "artifacts.remove", id=made[0]))
+        assert menu(now)["pins"][-1]["name"] == "d0"

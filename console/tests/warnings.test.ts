@@ -12,7 +12,7 @@ const warned = (answer: object) => ({ ...answer, warnings: [OLD] })
 const ANSWERS: Answers = {
   [`${LEVEL}/artifacts`]: warned(REAL.artifacts), [`${LEVEL}/artifacts/counts`]: warned(REAL.artifact_counts),
   [`${LEVEL}/artifacts/${ID}`]: warned(ONE), [`${LEVEL}/artifacts/${ID}/runs`]: { runs: [], more: false },
-  [`${LEVEL}/views`]: warned(REAL.views), [`${LEVEL}/search`]: warned(REAL.search),
+  [`${LEVEL}/views`]: warned(REAL.views), [`${LEVEL}/pages`]: warned(REAL.pages), [`${LEVEL}/search`]: warned(REAL.search),
   [`${LEVEL}/commands`]: warned({ operations: REAL.operations }), [`${LEVEL}/commands/storage.create`]: warned(formOf('storage.create')),
   [`${LEVEL}/runs`]: warned({ runs: [], more: false }), [`${LEVEL}/sessions`]: warned({ sessions: [] }),
   [`${LEVEL}/search/matches`]: warned({ artifacts: 0, more: false }),

@@ -110,3 +110,22 @@ def test_one_whose_definition_cant_be_read_shows_the_rest(d, storage, monkeypatc
     storage.fail["storage.read_path"] = failure("FILE_NOT_FOUND", ErrorCategory.NOT_FOUND)
     shown = ok(d.read("runtimes.show", name="dev"))
     assert shown["definition"] is None and shown["installed"]
+
+
+# -- where one is ----------------------------------------------------------------------------------
+
+
+def test_a_runtime_that_is_removed_is_gone_from_recent_and_marked_among_the_pins(d, storage):
+    ok(d.dispatch("runtimes.create", name="dev"))
+
+    def gone() -> list[list[bool]]:
+        both = ok(d.dispatch("artifacts.pages", by_day=True))
+        return [[one["gone"] for one in both[of]] for of in ("pins", "recent")]
+
+    for action in ("visit", "pin"):
+        ok(d.dispatch("artifacts.views", action=action, page="runtimes/dev"))
+    assert gone() == [[False], [False]]
+    where = ok(d.dispatch("runtimes.whereabouts", names=["dev", "old"]))["names"]
+    assert [where[name]["state"] for name in ("dev", "old")] == ["there", "gone"]
+    ok(d.dispatch("runtimes.remove", name="dev"))
+    assert gone() == [[True], []]

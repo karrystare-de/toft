@@ -172,7 +172,7 @@ def test_reading_a_task_is_no_work_on_it(s, weekly):
     others were changed."""
     report = done(s, weekly)
     after = report["tasks"][0]["next_id"]
-    artifact(s, "visit", id=after)
+    artifact(s, "visit", page=f"tasks/{after}")
     show(s, after)
     artifact(s, "tag", id=weekly, tags=["another"])
     ok(s.dispatch("work.undo", run_id=report["undo"]))

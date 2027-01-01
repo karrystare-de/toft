@@ -18,7 +18,7 @@ const document_ = (more: Partial<Document>): Document => ({ ...DOCS.document, te
 
 const served = (its: Partial<Document> = {}, more: Answers = {}): Answers => ({
   [`${AT}/documents`]: DOCS.list, [`${AT}/documents/words`]: DOCS.words, [`${AT}/documents/${ID}`]: document_(its),
-  [`${AT}/artifacts/${ID}`]: { ...DOCS.linked, links: [] }, [`POST ${AT}/artifacts/${ID}/visit`]: {}, [`POST ${AT}/documents/${ID}/place`]: {},
+  [`${AT}/artifacts/${ID}`]: { ...DOCS.linked, links: [] }, [`POST ${AT}/documents/${ID}/place`]: {},
   [`POST ${AT}/documents/${ID}/draft`]: { ...DOCS.drafted, edit: 9 }, [`POST ${AT}/documents/${ID}/save`]: { ...DOCS.saved, edit: 9 }, ...more,
 })
 const editor = (page: ShownPage, nth = 0): EditorView => {
@@ -67,7 +67,7 @@ it('today’s log at the end of its Log, and an older one where it was', async (
   const text = '## Plan\n\n## Log\n\n- 9:00 one\n\n## Open questions\n'
   const day = DAILY.offered
   const its = { id: day.id as string, kind: 'daily log', text, place: { line: 1, letter: 0 } }
-  const more = (one: object) => ({ [`${AT}/daily/today`]: one, [`${AT}/documents/${day.id}`]: document_(its), [`POST ${AT}/artifacts/${day.id}/visit`]: {} })
+  const more = (one: object) => ({ [`${AT}/daily/today`]: one, [`${AT}/documents/${day.id}`]: document_(its), })
   const page = await show({}, more(day), '/l/acme/daily')
   expect([now(page), isIn(page)]).toEqual([text.replace('one\n', 'one¦\n'), true])
   for (const keeper of [...keepers]) keeper.drop()

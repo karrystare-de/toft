@@ -4,7 +4,7 @@
 // saved (`drafts.ts`): Esc closes the form and nothing is lost. One that repeats says which ones a change
 // is of: the day it was opened on, or every one.
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { type Failure, failureOf, get, inLevel, post } from '../../api'
 import type { Change } from '../../changes'
 import DraftLine from '../../components/DraftLine.vue'
@@ -23,13 +23,13 @@ import { useDrafted } from '../../forms'
 import { labelOf, pageIn, start } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
 import { usePoll } from '../../poll'
+import { useRecentWhile } from '../../recent'
 import { isNotRun } from '../../sending'
 import { visible } from '../../text'
 import type { Told } from '../../undos'
 import ArtifactPicker from '../artifacts/ArtifactPicker.vue'
 import { endOf, openIn } from '../artifacts/address'
 import type { ArtifactPage } from '../artifacts/shapes'
-import { useVisit } from '../artifacts/visit'
 import RepeatField from '../tasks/RepeatField.vue'
 import { isPersonals, titleOf } from '../tasks/tasks'
 import { putBack, quoted, remove, saidOfChange, saidOfNew, saidOfSeries, type Scope, sentence } from './changes'
@@ -80,7 +80,8 @@ const opened = shallowRef<Fields | null>(props.id ? null : { ...NEW, ...props.be
 const form = reactive<Fields>({ ...NEW, ...props.begins })
 const isNew = !props.id
 const title = computed(() => (found.value ? titleOf(found.value) : ''))
-useVisit(props.level, () => found.value?.id)
+const route = useRoute()
+useRecentWhile(() => (found.value && route.params.id !== found.value.id ? { level: props.level, page: `schedule/${encodeURIComponent(found.value.id)}`, title: title.value } : null))
 const isSeries = computed(() => !!found.value?.series)
 const theDay = computed(() => (found.value ? shortDay(found.value.day, props.today) : ''))
 /** Why nothing of it can be changed here. */

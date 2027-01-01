@@ -180,7 +180,7 @@ export const SAMPLES: Record<string, { at: string; typed?: Record<string, string
     answers: {
       '/api/levels/acme/artifacts': { ...REAL.artifacts, more: true },
       '/api/levels/acme/artifacts/counts': REAL.artifact_counts,
-      '/api/levels/acme/views': { views: [{ name: 'x', filter: { text: 'x', level: 'all' }, columns: [], sort: null, pinned: true }], pins: [], recent: [] },
+      '/api/levels/acme/views': { views: [{ name: 'x', filter: { text: 'x', level: 'all' }, columns: [], sort: null, pinned: true }] },
     },
   },
   'artifacts/:id': {

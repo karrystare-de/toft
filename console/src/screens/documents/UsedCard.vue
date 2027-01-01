@@ -7,22 +7,18 @@ import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TimeOf from '../../components/TimeOf.vue'
+import { sortOf, stateOf, type Thing, thingsOf, usePages } from '../../pages'
 import { inWords, visible } from '../../text'
-import { isToldBy, openIn } from '../artifacts/address'
-import { openedOf, pinnedOf, stateOf } from '../artifacts/saved'
-import type { Kept, Saved } from '../artifacts/shapes'
-import { tellVisit } from '../artifacts/visit'
+import { openIn } from '../artifacts/address'
 
-const props = defineProps<{ level: string; saved: Saved }>()
-const PINS = 12
+const props = defineProps<{ level: string }>()
 const RECENT = 8
-const pins = computed(() => pinnedOf(props.saved))
+const { pages } = usePages(() => props.level, { again: true })
 const parts = computed(() => [
-  { name: 'Pinned', all: pins.value.slice(0, PINS), isPinned: true }, { name: 'Opened last', all: openedOf(props.saved, RECENT), isPinned: false },
+  { name: 'Pinned', all: thingsOf(pages.value?.pins ?? []), isPinned: true }, { name: 'Opened last', all: thingsOf(pages.value?.recent ?? []).slice(0, RECENT), isPinned: false },
 ].filter(({ all, isPinned }) => isPinned || all.length))
-const nameOf = ({ name }: Kept) => visible(name.replace(/^personal:/, ''))
-const isPersonals = ({ id }: Kept) => id.startsWith('personal:')
-const told = (one: Kept) => { if (isToldBy(props.level, one)) tellVisit(props.level, one.id) }
+const nameOf = ({ name }: Thing) => visible(name.replace(/^personal:/, ''))
+const isPersonals = ({ id }: Thing) => id.startsWith('personal:')
 </script>
 
 <template>
@@ -32,9 +28,9 @@ const told = (one: Kept) => { if (isToldBy(props.level, one)) tellVisit(props.le
         <h2>{{ name }}</h2>
         <ul v-if="all.length" class="recent">
           <li v-for="one in all" :key="one.id">
-            <RouterLink :to="openIn(level, one)" @click="told(one)">{{ nameOf(one) }}</RouterLink>
+            <RouterLink :to="openIn(level, one)">{{ nameOf(one) }}</RouterLink>
             <span class="row tight muted small">
-              <LevelDot v-if="isPersonals(one)" personal said />{{ visible(one.kind ?? inWords(one.type)) }}
+              <LevelDot v-if="isPersonals(one)" personal said />{{ visible(one.kind ?? inWords(sortOf(one))) }}
               <template v-if="!isPinned">· <TimeOf :at="one.at" /></template>
               <span v-if="one.gone" class="pill">{{ stateOf(one) }}</span>
               <StatusPill v-else-if="one.status !== 'active'" :status="one.status" />
@@ -42,7 +38,6 @@ const told = (one: Kept) => { if (isToldBy(props.level, one)) tellVisit(props.le
           </li>
         </ul>
         <p v-else class="muted small">Nothing yet. <b>Pin</b> <KeyHint act="pin" said /> on the page of a document, a query, a table or a task puts it here, and first in Ctrl+K.</p>
-        <p v-if="isPinned && pins.length > PINS" class="muted small">{{ pins.length - PINS }} more are pinned: Ctrl+K has them all.</p>
       </template>
     </section>
   </aside>

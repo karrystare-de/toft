@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from toft.artifacts.addresses import FILTERS, THINGS, Address, Names, Values
 from toft.artifacts.catalog import SHOWN
 from toft.console.screens.asleft import STILL
 from toft.contracts import Issue
@@ -304,10 +305,23 @@ VALUES = {
     "storage classification": ("storage.create", "classification"),
 }  # fmt: skip
 
+# addresses with what a browser and the server could each write in its own way
+PAGES = (
+    "runs", "runs?status=failed", "runs?started=7d&status=failed,partial",
+    "runs?artifact=01K00000000000000000000021&status=failed",
+    "knowledge?tags=orders%2Feu,a%20%26%20b&kind=decision", "queries?tag=100%25+(x)!*'~",
+    "tasks?initiative=none", "storage/trash?which=past", "designs/new",
+    "lakes/sales.orders", "lakes/personal:sales.orders", "lakes/r%C3%BCck%20(1).a%2Bb",
+    "storage/scopes/work%2Fq3", "templates/daily-log", "daily/2026-12-30", "review/2026-W53",
+    "commands/docs.new", "artifacts/personal:01K00000000000000000000021",
+)  # fmt: skip
+
 
 def test_the_page_s_tests_have_what_the_server_knows_of_each_filter():
     """`kept.json`: which filters the server looks after (`STILL`), and the values that each of the
-    others can have. `keeps.test.ts` holds the page's own table to it, both ways."""
+    others can have. And what can be kept of a page's address when it is pinned or in Recent: of
+    each filter the values, which thing it is of, and how one is written. `keeps.test.ts` and
+    `recent.test.ts` hold the page's own tables to it, both ways."""
     asked = {op for op, _ in VALUES.values()}
     of = {h.name: h for spec in MODULES for h in spec.handlers if h.name in asked}
     takes = {
@@ -323,7 +337,26 @@ def test_the_page_s_tests_have_what_the_server_knows_of_each_filter():
     told = {
         "still": sorted(" ".join(one) for one in STILL),
         "takes": takes | {"artifacts sort": list(SHOWN)},
+        "pages": {
+            "screens": {
+                at: {name: _values(takes) for name, takes in names.items()}
+                for at, names in sorted(FILTERS.items())
+            },
+            "things": {
+                at: {"types": thing.artifacts, "by_name": thing.by_name, "named": thing.named}
+                for at, thing in sorted(THINGS.items())
+            },
+            "as_kept": {page: Address.read(page).text for page in PAGES},
+        },
     }
     if os.environ.get("TOFT_WRITE_ANSWERS"):
         KEPT.write_text(json.dumps(told, indent=1) + "\n", encoding="utf-8", newline="\n")
-    assert json.loads(KEPT.read_text(encoding="utf-8")) == told
+    assert json.loads(KEPT.read_text(encoding="utf-8")) == json.loads(json.dumps(told))
+
+
+def _values(takes: Values) -> dict[str, list[str]]:
+    """The words that a filter takes, and what else it names."""
+    return {
+        "words": [one for one in takes if not isinstance(one, Names)],
+        "names": [one for one in takes if isinstance(one, Names)],
+    }

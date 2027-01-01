@@ -199,7 +199,12 @@ def artifacts_of(browser: Browser, s: Session) -> dict[str, Any]:
         ("views", {"action": "save", "name": "mine", "filter": {"tags": ["orders"]}}),
         ("views", {"action": "pin", "name": "mine"}),
         ("views", {"action": "pin", "id": raw}),
-        ("visit", {"id": sales}),
+        ("visit", {"page": f"artifacts/{sales}"}),
+        ("visit", {"page": "runs?status=failed", "title": "Runs: Failed"}),
+        (
+            "views",
+            {"action": "pin", "page": f"runs?artifact={sales}", "title": f"Runs: {sales}"},
+        ),
     ):
         s.dispatch(f"artifacts.{operation}", **params).raise_for_error()
     with ArtifactCatalog.for_tenant(TenantContext.at(toft_home(), "acme")) as catalog:
@@ -216,6 +221,10 @@ def artifacts_of(browser: Browser, s: Session) -> dict[str, Any]:
         "matches": get("search/matches?text=sales&part=true"),
         "graph": {"level": get("graph?limit=500"), "near": get(f"graph?id={sales}&limit=60")},
         "views": get("views?counted=true"),
+        "pages": {
+            **(seen := get("pages?by_day=true")),
+            "recent": [{**one, "day": "2026-12-22"} for one in seen["recent"]],
+        },
         "at_once": {
             what: browser.post(f"/api/{at}/many/{what}", {**body, "dry_run": True}).json()
             for what, body in many_changes(sales, old).items()

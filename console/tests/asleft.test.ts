@@ -465,7 +465,7 @@ describe('every other screen', () => {
   })
   it('keeps the view and the filters that a saved view shows once it is pressed, and what its reader opens from Ctrl+K not', async () => {
     const view = { name: 'Mine', filter: { type: 'query', text: 'orders' }, columns: ['name', 'type'], sort: 'name', pinned: true, artifacts: 1 }
-    const page = await open('/l/acme/artifacts', { '/api/levels/acme/views': { views: [view], pins: [], recent: [] } })
+    const page = await open('/l/acme/artifacts', { '/api/levels/acme/views': { views: [view] } })
     await page.click(page.button('Mine'))
     await later(1000)
     expect(told(page, 'artifacts')).toEqual([expect.objectContaining({ type: 'query', level: 'tenant', sort: 'name', columns: 'type' })])

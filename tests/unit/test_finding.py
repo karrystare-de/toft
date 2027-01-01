@@ -27,6 +27,7 @@ FINDS: dict[str, dict[str, Any]] = {
     "artifacts.find.name": {},
     "artifacts.find.text": {},
     "artifacts.linkable.text": {},
+    "artifacts.pages.text": {},
     "artifacts.search.text": {},
     "docs.design_list.title": {},
     "docs.library_list.title": {},
@@ -59,6 +60,7 @@ OTHERS = {
     "pipeline.new_look.name", "pipeline.new_look.query",  # an answer to say what is wrong with
     "tenant.overview.name",
     "tenant.personal_things.typed",  # of names that have small letters and digits alone
+    "artifacts.views.title", "artifacts.visit.title",  # what a page of the console calls itself
     "storage.entries.typed",  # the start of a path, for the shell to complete
     "db.object_names.typed",  # the start of a name that a database keeps, for the shell too
     "db.list.pattern", "db.sqlite.pattern", "files.fetch_all.name", "files.fetch_many.name",
@@ -120,6 +122,8 @@ def _made(s: Session, folder: Path, name: str, said: str) -> None:
     )
     for operation, params in calls:
         s.dispatch(operation, **params).raise_for_error()
+    page = {"said": "lakes", "other": "vault"}[name]  # a screen is called what it says of itself
+    s.dispatch("artifacts.visit", page=page, title=said).raise_for_error()
     scope = s.dispatch("storage.path", scope="work/files").raise_for_error().report["path"]
     shutil.copy(file, scope)
 
@@ -138,6 +142,8 @@ def test_words_are_found_without_their_marks_in_any_order(filled, monkeypatch, p
             return next(row["runs"] for row in report["counts"] if row["filter"] == "total")
         if operation == "runs.log_find":
             return int(report["found"] is not None)
+        if operation == "artifacts.pages":
+            return len(report["recent"])
         return len(next(value for value in report.values() if isinstance(value, list)))
 
     typed = ["hang DOI", "Đo\u0302\u0301i  soa\u0301t", "đồi – hàng", "doi xe"]

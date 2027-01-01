@@ -5,7 +5,7 @@ storage's runtime operations, and the executor that runs every runtime call in o
 from __future__ import annotations
 
 from toft.dispatch import ModuleSpec, NameSource
-from toft.runtimes import doctor, explain, handlers, jobs, maintenance, prepare
+from toft.runtimes import doctor, explain, handlers, jobs, maintenance, prepare, whereabouts
 from toft.runtimes.catalog import RuntimeCatalog
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.executor import RuntimeExecutor
@@ -41,9 +41,11 @@ MODULE = ModuleSpec(
         *doctor.HANDLERS,
         *explain.HANDLERS,
         *prepare.HANDLERS,
+        *whereabouts.HANDLERS,
         TallyRuntimes,
     ),
     artifact_types=(ARTIFACT_TYPE,),
+    whereabouts={ARTIFACT_TYPE: whereabouts.WhereIs.name},
     catalog=RuntimeCatalog,
     tally=TALLIED,
     names=NAMES,

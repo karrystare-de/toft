@@ -2083,8 +2083,12 @@ after it.
     one artifact's alone, also while it is put away (`instead_of` of `artifacts.register` and
     `artifacts.rename`: the library's files), a row whose artifact has that very name says that
     another took it *(ticket 53)*;
-  - **`views`:** saved views (a name, a filter, columns and a sort), pins and recent items,
-    per level *(call)*;
+  - **`views`:** saved views (a name, a filter, columns and a sort), per level *(call)*;
+  - **`pages`:** what is pinned (12 at most, in the owner's order) and Recent, what was opened last (100 rows, one for
+    each day of a page, in the owner's own time), per level: each an artifact by its id, or a page of the console by its
+    address without the level, which has nothing in it that was typed: a filter is kept with a value that can be picked
+    from its list, and else left out. What was opened and is forgotten is in no file any
+    more: the console alone keeps it, in memory and for an hour, for its Undo *(ticket 155)*;
   - **`screens`:** what each screen of the console was left with in the level: names and values, never a
     word that was typed *(ticket 135)*. `artifacts.screen` and `artifacts.keep_screen` (both hidden) read
     and merge it, and neither is a run.
@@ -2107,9 +2111,11 @@ after it.
     `archived_because = gone` alone needs no read, but misses each one that was archived by hand or
     superseded before it went to the trash, and a dropped table, and has no date and no command. To
     let Unarchive restore it would make one key do two things, and a restore may have to ask (a
-    taken name, a scope that is in the trash too). The read costs one call for each page. A runtime
-    needs none: its artifact goes with it. One of personal's, seen from a tenant, goes by its own
-    row, as a tenant reads no trash of personal's.
+    taken name, a scope that is in the trash too). The read costs one call for each page, and
+    one for each module, whatever the number of things, where a list asks *(ticket 155)*. A runtime's
+    artifact goes with it, and its module says so for a page that is pinned. One of personal's, seen
+    from a tenant, is asked about in personal's own catalog, read-only *(ticket 155; before, it went by
+    its row, so a pin of it could not tell the trash from gone for good)*.
   - **"Nothing found" is true** *(call, 2026-12-26)*, in the search of artifacts, documents,
     queries and lookups. FTS5 takes many a page that was overwritten for one without the word. So a
     search that found nothing reads the pages its words are looked up in, and is
@@ -9813,8 +9819,8 @@ a field, an editor, a grid or a box is never the way to another screen, and a ju
   with the shortest first word is on top, so "run" is Runs and jobs and not Runtimes. A screen that is not
   built yet is found but never first, or Enter would open a page that only says so.
 - With nothing typed, what is pinned and what was used last come first, as before. What was used last is what
-  was opened, by whatever way: its page says so once, which is no run and asks for nothing. A runtime and a
-  scope count when Ctrl+K opens them, as their pages don't know which artifact they show.
+  was opened, by whatever way: the console tells of each page that was open for two seconds, which is no run
+  *(ticket 155)*. A project, runtime or profile of Personal's opens in Personal, and counts there.
 - **Each type has one place where it opens,** and one table says it for Ctrl+K, a link in a document, what
   a run touched, a graph, a list and every other link. A test goes through the types that toft knows, so a
   new one can't be left out, and another through the console's sources, so no page makes
@@ -10003,8 +10009,9 @@ criteria of the tickets that were still open.
     earlier revision, where the one that was the latest before is it again, and a first save archives the
     query; a query's name; a saved view; a table's note and contract; a preset, where the one it replaced comes
     back; a tenant that was archived or brought back; a backup that was just made; a copy that Use here
-    took of something of personal's, which is archived; and *(ticket 130)* what was restored from the trash,
-    which goes there again, and a lake table that a page dropped.
+    took of something of personal's, which is archived; *(ticket 130)* what was restored from the trash,
+    which goes there again, and a lake table that a page dropped; and *(ticket 155)* a pin, its place and its
+    name, and Recent that is forgotten, which comes back behind what was opened since.
   - **What is asked before it.** The console reads the thing again right before, by its id, and refuses
     with `CHANGED_SINCE` when what the change changed is no longer as it left it. When taking it back puts
     the whole thing away, all of it must be so: a document that was written in since stays, and so does a
@@ -11191,9 +11198,9 @@ else. Pressed again, as **Unpin**, it takes that back.
 - **It is a change like any other:** a run (`artifacts.views`), a notice, and Undo. *(A: a press that says nothing,
   as the button itself turns. B, taken: Alt+P was another key's on four of these pages, so a hand that is used to
   that one has to be told what it did.)*
-- **The page asks nothing more for it.** The visit that every page tells of anyway answers whether the thing is pinned.
-- **A thing in the trash keeps its pin,** and has it when it comes back; one that is gone for good has none. The lists of
-  pins say "in the trash" of it, not that it is archived, which it is too.
+- **Whether the thing is pinned is in the one list of pins,** which a page asks for once and everything that shows it shares.
+- **A thing in the trash keeps its pin,** and has it when it comes back; meanwhile it is in no list. The pin of one that is
+  gone for good stays and says so, until it is taken off *(ticket 155)*.
 - **The daily log and the weekly review have none:** a day is found by its date, and Alt+P goes to the day before there.
   The document that a log is has one on its own page, as any document.
 - **It says the same everywhere at once:** on both sides of the window, and in the list of the Knowledge home beside it.
@@ -11205,8 +11212,8 @@ else. Pressed again, as **Unpin**, it takes that back.
 **The Knowledge home's own places** *(calls, ticket 138)*.
 
 - **Beside its list stand what is pinned and what was opened last,** in place of "Recently changed", which said the
-  first rows of the list again. They are things of any type, as in Ctrl+K: twelve that are pinned, then the eight
-  opened last that are not. What is gone for good is left out. *(A: documents alone. B, taken: what is used daily is
+  first rows of the list again. They are things of any type, as in Ctrl+K: what is pinned, twelve at most, then the eight
+  opened last that are not. *(A: documents alone. B, taken: what is used daily is
   a query and two tables beside a note, and this page is where the day's reading begins.)* A level that has pinned
   nothing says there how that is done.
 - **A saved view of the Knowledge home is one of Artifacts,** of documents alone. There is one set of views by one

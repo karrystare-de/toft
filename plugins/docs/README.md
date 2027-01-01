@@ -87,7 +87,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
 | `docs.unlinked` | main | S0 | Say where other texts have a document's title in plain words, with the sentence around it. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
-| `docs.whereabouts` | main | S0 | Where a document, a library file or a template is: there, in the trash, or gone. |
+| `docs.whereabouts` | main | S0 | Where documents, library files and templates are: there, in the trash, or gone. |
 | `docs.written` | main | S0 | Tell which of the level's own documents were made or changed on some days. |
 
 ## Features

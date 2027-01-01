@@ -10,7 +10,7 @@ import { untilNextLook, usePoll } from '../../poll'
 import { atWords } from '../../sought'
 import { many } from '../../text'
 import { midnight, timed } from '../../time'
-import { isToldBy, openIn, openNamed } from '../artifacts/address'
+import { openIn, openNamed } from '../artifacts/address'
 import type { Hit } from '../artifacts/shapes'
 import { dueText, isClosed, lower, type Status } from '../tasks/tasks'
 
@@ -182,7 +182,6 @@ export function placeOfHit(level: string, { id, ...hit }: DeepHit, typed = ''): 
   const address = openIn(level, { ...hit, id })
   return hit.in_text && typed ? atWords(address, { id, text: typed, snippet: hit.snippet }) : address
 }
-export const toldOf = (level: string, { id, ...hit }: DeepHit): string | undefined => (id !== null && isToldBy(level, { ...hit, id }) ? id : undefined)
 
 /** Whether the line that was found says no more than the name of its artifact, as its level has it. */
 export function isOnlyName(name: string, line: readonly Piece[]): boolean {

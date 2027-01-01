@@ -79,9 +79,15 @@ def test_a_superseded_document_stays_so_in_the_trash(s):
 
 
 def test_one_that_docs_does_not_know_is_gone(s):
-    assert ok(s.dispatch("docs.whereabouts", id=new_id()))["state"] == "gone"
+    unknown = new_id()
+    assert ok(s.dispatch("docs.whereabouts", ids=[unknown]))["ids"][unknown]["state"] == "gone"
     new(s)
-    assert ok(s.dispatch("docs.whereabouts", id=new_id()))["state"] == "gone"
+    assert ok(s.dispatch("docs.whereabouts", ids=[unknown]))["ids"][unknown]["state"] == "gone"
+
+
+def test_a_template_that_is_built_in_is_there_by_its_kind(s):
+    said = ok(s.dispatch("docs.whereabouts", names=["decision", "hunter2"]))["names"]
+    assert [said[kind]["state"] for kind in ("decision", "hunter2")] == ["there", "gone"]
 
 
 # -- a template of the level's own: it has no trash ------------------------------------------------
