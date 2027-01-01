@@ -1216,7 +1216,7 @@ one holds needs a new version.
 ```python
 import sys
 
-from toft.core.ages import now, parse_age, parse_moment, stamp
+from toft.core.ages import now, own_stamp, parse_age, parse_moment, stamp
 from toft.core.ids import new_id
 from toft.core.names import validate_segment, slug
 from toft.core.sizes import human_size
@@ -1230,6 +1230,7 @@ print(now().tzname())  # UTC
 print(parse_age("2d", "since"))  # 2 days, 0:00:00
 print(parse_moment("2026-12-01T10:30+01:00", "since"))  # 2026-12-01 09:30:00+00:00
 print(stamp(parse_moment("2026-12-01T10:30+01:00", "since")))  # 2026-12-01T09:30:00.000+00:00
+print(own_stamp(now()) == own_stamp(now()))  # False, in the same moment too
 print(is_terminal(sys.stdin))  # False when stdin is a pipe, a file or < NUL
 ```
 
@@ -1258,7 +1259,10 @@ print(is_terminal(sys.stdin))  # False when stdin is a pipe, a file or < NUL
 - **The time** is `ages.now()`, in UTC, and never `datetime.now()`: then a test that sets the clock
   (`toft.testing.clock_at`) has set it for all of toft in its process, in every thread.
   `now().astimezone()` is the owner's own time, and `.date()` of that their day; a handler that means the
-  day of its call takes `context.called_at`. What stays on the computer's clock all the same, and where
+  day of its call takes `context.called_at`. A catalog keeps a time as `stamp(now())`. One that is
+  compared later, to tell whether the thing was changed since it was seen, is an `own_stamp(now())`:
+  the same time, with six digits more that tell it from every other, as two changes may come in one step
+  of the clock, and a clock may be put back. `time_of` gives the time of one alone. What stays on the computer's clock all the same, and where
   such a test mixes the two, stands in the text of `clock_at`.
 - **Ruff refuses another clock** (`TID251`) in toft and its plugins: `datetime.now()`, `date.today()`,
   `time.time()`, and what reads the clock when it is given no moment, as `time.localtime()`. A line that

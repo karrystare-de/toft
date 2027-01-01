@@ -65,7 +65,7 @@ run and asks the keyring nothing:
 
 - `overview`: every profile, the archived ones too, with its artifact, its settings and those that its
   platform needs and it lacks (`lacks`), how its last test went and whether that was before its last
-  change, and its secret as one word: `set`, `not_set`, `needs_none` (its platform has none), `gone`
+  change (by the order of their runs, whatever the clock said), and its secret as one word: `set`, `not_set`, `needs_none` (its platform has none), `gone`
   (its last test found none in the keyring) or `deleted` (with an archived profile). `tests_known` is
   false when the run history can't be read: then no profile has a last test.
 - `named_by NAME`: the pipelines, presets and projects that name it, and would fail without it.

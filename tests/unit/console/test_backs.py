@@ -12,7 +12,7 @@ import unicodedata
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, get_args, get_type_hints
 
 import pyarrow as pa
@@ -603,6 +603,52 @@ def test_what_was_changed_since_stays(page, hand, kind):
     refused_and_left(page, hand, one, run)
 
 
+def again(operation: str, back: str, param: str, its: Callable[[Hand], str]) -> Any:
+    """Another hand takes the change back, and makes it anew."""
+
+    def since(s: Hand) -> None:
+        id_ = its(s)
+        for one in (back, operation):
+            do(s, one, **{param: id_})
+
+    return since
+
+
+IN_TRASH = {
+    "docs.delete": again(
+        "docs.delete", "docs.restore", "doc", lambda s: documents(s, "trashed")[0][0]
+    ),
+    "docs.library_delete": again(
+        "docs.library_delete", "docs.library_restore", "file", lambda s: files(s)[0][0]
+    ),
+}
+
+
+@pytest.mark.parametrize("later", [0, 3600, -3600])  # as the clock has it
+@pytest.mark.parametrize("archived", [False, True])  # on purpose, before it was deleted
+@pytest.mark.parametrize("kind", ["a document in the trash", "a file in the trash"])
+def test_what_another_hand_put_in_the_trash_again_stays_there(page, hand, kind, archived, later):
+    """That is another deletion, in the same moment too. The one that the page made can be taken
+    back for as long as it is the last."""
+    one = KINDS[kind]
+    operation, given_ = one.make
+    with clock_at(datetime(2026, 12, 1, 9, tzinfo=UTC)) as clock:
+        its = one.before(hand)
+        if archived:
+            put = "docs.archive" if operation == "docs.delete" else "artifacts.set_status"
+            how = {"doc": its} if operation == "docs.delete" else {"id": its, "status": "archived"}
+            do(hand, put, **how)
+        was = one.state(hand)
+        assert undo(page, change(page, operation, **given_)) is None and one.state(hand) == was
+        run = change(page, operation, **given_)
+        clock.move(seconds=later)
+        if later:
+            IN_TRASH[operation](hand)
+            clock.move(seconds=-later)
+        IN_TRASH[operation](hand)
+        refused_and_left(page, hand, one, run)
+
+
 BY_ID = ("a document's kind", "a document's field", "a version restored", "sections added")
 
 
@@ -889,6 +935,21 @@ def test_a_tenant_goes_back_by_the_one_it_was_and_as_it_was(page, act):
         assert tenant() == now
     error = undo(page, new_id(), of=TENANTS)
     assert error is not None and error["code"] == "CHANGE_NOT_FOUND"
+
+
+@pytest.mark.parametrize("later", [0, 3600, -3600])  # as the clock has it
+def test_a_tenant_that_another_hand_archived_again_stays_archived(page, later):
+    """In the same moment too, and however the clock was put meanwhile."""
+    with clock_at(datetime(2026, 12, 1, 9, tzinfo=UTC)) as clock, TenantCommands() as commands:
+        ok(commands.dispatch("tenant.create", name="beta"))
+        (made,) = page.post(f"{TENANTS}beta/archive", {}).json()["runs_made"]
+        for seconds in (later, -later) if later else (0,):
+            clock.move(seconds=seconds)
+            ok(commands.dispatch("tenant.unarchive", name="beta"))
+            ok(commands.dispatch("tenant.archive", name="beta"))
+        error = undo(page, made["run_id"], of=TENANTS)
+        assert error is not None and error["code"] == "CHANGED_SINCE"
+        assert commands.read("tenant.show", name="beta").report["status"] == "archived"
 
 
 def test_a_swap_of_two_colours_goes_back_until_another_tenant_takes_part(page):
