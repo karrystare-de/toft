@@ -15,9 +15,10 @@ platform, outside strings, comments and quoted names:
 
 A text whose binds can't be read is refused with SQL_UNREADABLE: a quote, a quoted name or a
 comment that never ends; a bind with no plain name (`?`, `:1`, `:"Region"`, `%s`,
-`%(order-id)s`), which no call can give a value; and on PostgreSQL, in a text with binds, any
-other `%` (`has_stray_percent`), since psycopg then reads each one as a bind's start, in strings
-and comments too.
+`%(order-id)s`), which no call can give a value; on PostgreSQL, in a text with binds, any other `%`
+(`has_stray_percent`), since psycopg then reads each one as a bind's start, in strings and comments
+too; and over the lakes a `$` with no name right after it (`$ region`), and a letter that is not
+ASCII right after a bind, which DuckDB reads as a part of its name.
 
 `match_binds` holds a call's binds against the ones its SQL declares, and `refuse_other_platform`
 a saved query's platform against its profile's: before a server is asked anything.
@@ -36,6 +37,7 @@ a word of it: a string, a number and a quoted name may be a value.
 from __future__ import annotations
 
 import re
+import unicodedata
 from bisect import bisect_right
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -367,11 +369,13 @@ def _marked_binds(sql: str, platform: str) -> dict[int, str]:
                 found = None  # day::date: PostgreSQL's cast, an error here, and no bind
             colon_ends = token.end
         after_string = token.kind == "string"
+        of_ours = platform in (DUCKDB, LAKES)
+        if found is None and of_ours and _is(token, "$"):
+            raise placed(_unreadable(*_BARE_DOLLAR), sql, platform, token.start, with_word=False)
         if found is not None:
             name = found["name"]
             plain = name is not None and BIND_NAME.fullmatch(name)
             if not plain or (platform == ORACLE and name.startswith("_")):
-                of_ours = platform in (DUCKDB, LAKES)
                 such = "?, $1 ..." if of_ours else '?, :1, :"Region" ...'
                 raise _unreadable(
                     f"the SQL holds a bind with no plain name ({such}), so no call can give it a "
@@ -381,7 +385,26 @@ def _marked_binds(sql: str, platform: str) -> dict[int, str]:
                 )
             names[token.start] = name
             past = found.end()
+            if of_ours and not sql[past : past + 1].isascii():
+                raise placed(_glued(sql[past]), sql, platform, token.start)
     return names
+
+
+_BARE_DOLLAR = (  # a refusal's message and hint
+    "a bind's name does not stand right after its $",
+    "Write them as one word: WHERE region = $region.",
+)
+
+
+def _glued(letter: str) -> HandlerError:
+    """What DuckDB would say is that no value is given for a bind, whose name looks right."""
+    name, code = unicodedata.name(letter, "").lower(), f"U+{ord(letter):04X}"
+    article = "an" if name.startswith(("a", "e", "i", "o", "u")) else "a"
+    said = f"{article} {name} ({code})" if name else f"the letter {code}"
+    return _unreadable(
+        f"{said} stands right after it, and DuckDB reads that as a part of the bind's name",
+        "Put a plain space there instead: text that is copied from a page has such letters.",
+    )
 
 
 def _psycopg_names(sql: str) -> list[str]:

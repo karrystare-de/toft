@@ -93,6 +93,8 @@ def test_the_rows_come_as_they_are_asked_for_and_are_not_all_made_first(s):
         ("SELECT 1", {"region": BOUND}, "BIND_MISMATCH", "bind `region` is not in its SQL"),
         ("SELECT $a", {"a": 1, "A": BOUND}, "BIND_MISMATCH", "bind `A` is given twice"),
         ("SELECT ?", {}, "SQL_UNREADABLE", "a bind with no plain name"),
+        ("SELECT $ region", {"region": BOUND}, "SQL_UNREADABLE", "right after its $"),
+        ("SELECT $a\u00a0AS a", {"a": BOUND}, "SQL_UNREADABLE", "no-break space (U+00A0)"),
         ("SELECT $1", {"1": BOUND}, "INVALID_PARAMS", "bind 1 is not named with letters"),
         ("SELECT $a", {"a": [BOUND]}, "INVALID_PARAMS", "bind `a` is a list"),
         ("SELECT $a; SELECT 1", {"a": BOUND}, "READ_ONLY_SQL", ""),

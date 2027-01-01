@@ -147,6 +147,50 @@ def test_a_text_whose_binds_can_not_be_read_is_refused_without_its_words(platfor
         assert error.at and error.message.startswith("line 1: the SQL holds")
 
 
+@pytest.mark.parametrize("platform", [DUCKDB, LAKES])
+@pytest.mark.parametrize(
+    "bind", ["$ region", "$\nregion", "$/* of */region", '$"region"', "$\u00a0r"]
+)
+def test_a_dollar_with_no_name_right_after_it_is_told_where_it_stands(platform, bind):
+    """DuckDB takes the first word behind it for the bind's name, blanks and comments or not."""
+    with pytest.raises(HandlerError) as caught:
+        bind_names(f"SELECT $day,\n '$ no', {bind} FROM t", platform)
+    error = caught.value
+    assert (error.code, error.at and error.at.line) == (SQL_UNREADABLE, 2)
+    assert error.message == "line 2: a bind's name does not stand right after its $"
+    assert "$region" in error.hint
+
+
+@pytest.mark.parametrize(
+    ("letter", "said"),
+    [
+        ("\u00a0", "a no-break space (U+00A0)"),
+        ("\u200b", "a zero width space (U+200B)"),
+        ("\u3000", "an ideographic space (U+3000)"),
+        ("\u2013", "an en dash (U+2013)"),
+        ("\ue000", "the letter U+E000"),
+    ],
+)
+def test_a_letter_that_is_glued_to_a_bind_is_told_by_its_name(letter, said):
+    """DuckDB reads each that is not ASCII as a part of the name; a text from a page has them."""
+    with pytest.raises(HandlerError) as caught:
+        bind_names(f"SELECT id\u00a0FROM t\nWHERE region = $region{letter}AND id > $least", LAKES)
+    error = caught.value
+    assert (error.code, error.at and error.at.line) == (SQL_UNREADABLE, 2)
+    assert error.message == (
+        f"line 2: $region: {said} stands right after it, and DuckDB reads that as a part of the "
+        "bind's name"
+    )
+    assert error.hint and "plain space" in error.hint
+
+
+@pytest.mark.parametrize(
+    "sql", ["SELECT $a \u00a0, $b", "SELECT\u00a0$a,\u00a0$b", "SELECT $a::\u00a0int, $b"]
+)
+def test_such_a_letter_elsewhere_is_a_blank(sql):
+    assert bind_names(sql, LAKES) == ("a", "b")
+
+
 @pytest.mark.parametrize(
     ("platform", "unit"),
     [
