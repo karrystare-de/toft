@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import shutil
 import subprocess
 import sys
 import zipfile
@@ -34,6 +33,7 @@ from toft_kit.catalog import Kit
 from toft_kit.downloads import PYTHON_VERSION
 from toft_kit.envfile import read_env
 from toft_kit.errors import InvalidInput, check_choice
+from toft_kit.programs import find_program
 
 if TYPE_CHECKING:
     from toft_kit.downloads import Downloads
@@ -104,7 +104,7 @@ def run_command(kit: Kit, mode: Mode, target: Target | None) -> str:
 
 def git_state(path: Path) -> tuple[str | None, bool]:
     """The commit checked out around ``path`` and whether ``path`` has uncommitted changes."""
-    git = shutil.which("git")
+    git = find_program("git")
     if git is None:
         return None, False
     try:

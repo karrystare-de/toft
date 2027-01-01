@@ -36,7 +36,7 @@ from toft.core import shell
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.paths import is_within, real_path, when_let_go
-from toft.core.programs import Printed
+from toft.core.programs import Printed, find_program
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import (
@@ -166,12 +166,12 @@ FORMAT_GOES_ON = "the project's files are being written, and one could be left c
 
 def find_uv() -> str | None:
     """The uv toft uses: the one on main's PATH."""
-    return shutil.which("uv")
+    return find_program("uv")
 
 
 def find_git() -> str | None:
     """The git on main's PATH."""
-    return shutil.which("git")
+    return find_program("git")
 
 
 def not_installed(tool: str, hint: str) -> HandlerError:

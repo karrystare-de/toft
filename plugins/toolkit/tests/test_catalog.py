@@ -266,7 +266,7 @@ def test_doctor_is_offline_and_writes_nothing(s, monkeypatch):
 
 
 def test_without_git_the_doctor_notes_it_and_finds_nothing(s, monkeypatch):
-    monkeypatch.setattr("toft_toolkit.catalog.shutil.which", lambda name: None)
+    monkeypatch.setattr("toft_toolkit.catalog.find_program", lambda name: None)
     res = ok(s.dispatch("toolkit.doctor"))
     (note,) = res.report["notes"]
     assert note["code"] == "GIT_MISSING" and "PATH" in note["message"] and res.warnings == ()

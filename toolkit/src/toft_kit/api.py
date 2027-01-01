@@ -24,6 +24,7 @@ from toft_kit.downloads import Downloads, default_cache_dir
 from toft_kit.envfile import parse_env, read_env
 from toft_kit.errors import InvalidInput, KitError, check_choice, did_you_mean
 from toft_kit.kinds import Kind
+from toft_kit.programs import find_program
 
 
 def _source(kits_dir: Path | None, cwd: Path | None) -> KitSource:
@@ -390,7 +391,7 @@ def doctor(
     def add(name: str, ok: bool, detail: str) -> None:
         checks.append({"name": name, "status": "ok" if ok else "problem", "detail": detail})
 
-    uv = shutil.which("uv")
+    uv = find_program("uv")
     version = ""
     if uv:
         with contextlib.suppress(OSError, subprocess.SubprocessError):
@@ -403,7 +404,7 @@ def doctor(
                 errors="replace",
             ).stdout.strip()
     add("uv", bool(uv), version or "not on PATH; box and package bundles download their own")
-    add("git", bool(shutil.which("git")), "records the commit in each zip")
+    add("git", bool(find_program("git")), "records the commit in each zip")
     root = default_cache_dir()
     try:
         root.mkdir(parents=True, exist_ok=True)
