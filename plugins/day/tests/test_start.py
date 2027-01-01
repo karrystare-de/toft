@@ -4,6 +4,7 @@ ready for work are there, each told by what there is and never by what was press
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
@@ -220,7 +221,8 @@ def test_the_first_backup_is_there_once_it_went_through(s, backups):
     said = line(s, "backup")
     assert (said["state"], said["note"]) == ("there", None)
     assert said["at"] <= stamp(datetime.now(UTC)) and said["size"]
-    assert "2026-" in str(show(s, "start")["start"]["lines"][3]["what"])
+    what = str(show(s, "start")["start"]["lines"][3]["what"])
+    assert re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d, ", what), what
 
 
 def test_a_backup_that_failed_is_none(s, backups):
