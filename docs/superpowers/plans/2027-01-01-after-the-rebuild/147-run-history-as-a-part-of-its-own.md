@@ -6,7 +6,7 @@ at the same places as now.
 
 **Blocked by:** 144 One clock, 145 The Dispatcher's registry
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The inside" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
