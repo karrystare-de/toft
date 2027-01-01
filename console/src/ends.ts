@@ -12,9 +12,13 @@ type Said = Pick<Notice, 'text' | 'hint' | 'failed'>
 
 const nameOf = ({ operation, dry_run: dry }: Call) => (dry ? `The dry run of ${operation}` : operation)
 
+/** A kit as a zip: the page that asked for it has the browser save it, and is gone. */
+const isZip = ({ operation, status }: Call) => operation === 'toolkit.zip' && status === 'success'
+
 function one(call: Call, here: string | null): Said {
   const mine = call.level === here
   const what = `${nameOf(call)}${mine ? '' : ` in ${labelOf(call.level)}`}`
+  if (isZip(call)) return { text: `A zip of a kit is made${mine ? '' : ` in ${labelOf(call.level)}`}.`, hint: 'toft keeps it for 7 days: Tools has it, under its list.' }
   const { message, hint, code } = call.error ?? {}
   const known = mine && message !== undefined
   // one that was refused before history had its run has nothing but the code
@@ -34,6 +38,7 @@ export function endOf(calls: readonly Call[], here: string | null, open: (level:
   if (!first) return { text: '' }
   if (calls.length === 1) {
     const { level, run_id: run } = first
+    if (isZip(first)) return { ...one(first, here), act: { label: 'To the zips', run: () => open(level, 'tools') } }
     return { ...one(first, here), act: run ? { label: 'Open its run', run: () => open(level, 'runs', run) } : undefined }
   }
   const counted = HOW.flatMap(([status, how]) => {

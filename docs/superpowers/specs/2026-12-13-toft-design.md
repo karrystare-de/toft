@@ -7471,6 +7471,12 @@ storage, runs the process, and storage puts the repaired file in `clean`.
     moved: a zip that is being read stays until the next cleaning.
   - What is on its way lies in `part/` of the cache, with a word on how far it is (`making.json`), which
     `toolkit.zips` gives the page. Each download is a program of its own that ends with the call.
+  - **In the console** *(ticket 154)* it is **Get as zip** on a kit's page and in the menu of its line in the list. The
+    page asks `toolkit.zip` as a started call, so it goes on without the page; the page that asked hands the file to
+    the browser once it is there. Another page, or the same one after a reload, says that it is there and hands over nothing by itself
+    *(call)*: a file that comes with no click is one that nobody expects. The size and the system that were picked
+    last are kept with how personal's screens were left, for every level, as it is about the other computer and not
+    about a tenant *(call)*. Delete asks, and has no Undo: what takes it back is making it again *(call)*.
 - **The tool catalog *(owner)*.** The console's Tools screen lists every operation
   (`Dispatcher.operations`) and every kit, each with a run form built from its typed params
   (`params.describe`), and the presets saved for it (see "Runs"). Only kits that fit a
@@ -12384,7 +12390,8 @@ Each catalog answers one question.
 
 - **Tools: what can I run?** Every operation and every kit, each with a run form built from
   its typed params, and saved presets (see "Runs"). A kit gets its form once the toolkit plugin
-  gives it its interface; until then the screen shows how to run it by hand.
+  gives it its interface; until then the screen shows how to run it by hand. Each kit can be had as a
+  zip for another computer *(ticket 154, see "The toolkit plugin")*, and each line of the list has a menu.
 - **Lakes: what data do I hold?** As built (see "Dataset").
 - **Queries:** saved queries with revisions (see "query").
 - **Knowledge base, library and designs:** see above.

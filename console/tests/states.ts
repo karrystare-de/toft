@@ -8,6 +8,7 @@ import { changed } from '../src/notices'
 import { keepers } from '../src/screens/documents/keeper'
 import { forgetGiven } from '../src/screens/queries/given'
 import { forgetKeepers } from '../src/screens/queries/keeper'
+import type { Zip } from '../src/screens/tools/zips'
 import { beside } from '../src/tabs'
 import { inPage } from '../src/undos'
 import { A_DAY, A_WEEK, aTemplate, FILES_IT, SAMPLES } from './addresses'
@@ -16,6 +17,7 @@ import { Calls } from './calling'
 import { REVIEW, SCHEDULED } from './scheduling'
 import { type Answers, type Asked, carrying, close, hand, later, level, refused, settled, type ShownPage, START, undoneBy } from './page'
 import { giveRoom, widen } from './width'
+import { aZip, Zips } from './zipping'
 
 const { schedule: SCHEDULES } = REAL
 const [WEEK, SERIES] = ['/l/acme/schedule?when=2026-12-21', `/l/acme/schedule/${REVIEW}?on=2026-12-24T14:30`]
@@ -31,6 +33,15 @@ export interface State {
   go: (page: ShownPage) => Promise<void> | void
 }
 const AT = '/api/levels/acme'
+/** A kit's page, or the list with kits in it, where a zip is made or was. */
+function ofKit(go: (page: ShownPage, zips: Zips) => Promise<void> | void, ...there: Zip[]): Omit<State, 'name'> {
+  let zips = new Zips()
+  return {
+    address: '/l/acme/commands/toolkit.csvdoctor',
+    answers: () => { zips = new Zips(...there); return { [`${AT}/tools`]: REAL.tools.list, [`${AT}/commands/toolkit.csvdoctor`]: { ...formOf('storage.create'), operation: 'toolkit.csvdoctor' }, ...zips.answers } },
+    go: (page) => go(page, zips),
+  }
+}
 const said409 = ({ error }: { error: { code: string; message: string; hint?: string | null } }) => refused(409, error.code, error.message, error.hint ?? '')
 
 /** Type `text` at the end of the editor in `box`. */
@@ -347,6 +358,15 @@ export const FURTHER: State[] = [
   { name: 'every tenant archived', address: '/l/personal/runs', answers: { '/api/start': { ...START, levels: [...START.levels.slice(0, 1), ...[2, 3, 4, 5, 6, 7, 8, 9].map((at) => level(`t${at}`, at, 'teal', { status: 'archived' }))] } }, go: () => undefined },
   { name: 'the colours of a tenant', address: '/l/acme/tenants', answers: { '/api/tenants': REAL.tenants }, go: (page) => page.click(page.the('button', 'Colour of acme')) },
   { name: 'a tool that has no form', address: '/l/acme/commands/toolkit.x', answers: { [`${AT}/tools`]: { operations: [{ ...REAL.tools.list.operations.find(({ kit, no_form }) => kit && no_form), name: 'toolkit.x' }] }, [`${AT}/commands/toolkit.x`]: () => refused(403, 'OPERATION_NOT_OFFERED', 'no', 'Elsewhere.') }, go: () => undefined },
+  { name: 'a kit to get as a zip, with others that toft has', ...ofKit(() => undefined, aZip({ size: 'slim', system: null })) },
+  { name: 'a kit whose zip is being made', ...ofKit(async (page, zips) => { await page.press('Alt+B'); await zips.comes(5_242_880) }) },
+  { name: 'a kit whose zip was saved', ...ofKit(async (page, zips) => { await page.press('Alt+B'); await zips.ends() }) },
+  { name: 'a kit whose zip did not come', ...ofKit(async (page, zips) => { await page.press('Alt+B'); await zips.fails('DOWNLOAD_FAILED', 'uv did not come', 'Check the network.', { said: 'no route' }) }) },
+  { name: 'the menu of a kit in the list', ...ofKit(async (page) => { page.the('table.tools a', 'toolkit.csvdoctor').focus(); await page.press('Alt+U') }), address: '/l/acme/tools?of=kits' },
+  { name: 'a kit in the list, with the focus', ...ofKit((page) => { page.the('table.tools a', 'toolkit.csvdoctor').focus() }), address: '/l/acme/tools?of=kits' },
+  { name: 'a zip of another kit that is made, under the list', ...ofKit(async (page, zips) => { page.the('table.tools a', 'toolkit.csvdoctor').focus(); await page.press('Alt+B'); await zips.comes(5_242_880) }), address: '/l/acme/tools?of=kits' },
+  { name: 'a zip that toft has, under the list', ...ofKit((page) => { page.all('[data-rows=zips] a')[0]?.focus() }, aZip(), aZip({ kit: 'kafka' })), address: '/l/acme/tools' },
+  { name: 'a zip that is to be deleted', ...ofKit(async (page) => { page.all('[data-rows=zips] a')[0]?.focus(); await page.press('Delete'); await later(600) }, aZip(), aZip({ kit: 'kafka' })), address: '/l/acme/tools' },
   { name: 'a copy of Personal’s to take', address: '/l/acme/presets/personal%3Afetch-rates', answers: { [`${AT}/presets/personal%3Afetch-rates`]: { ...REAL.preset, id: REAL.use.look.from, name: 'personal:fetch-rates' }, [`POST ${AT}/use/look`]: REAL.use.look }, go: (page) => page.press('Alt+N') },
   { name: 'a search that found some of a kind', address: '/l/acme/search?type=document', typed: { text: 'sales' }, answers: { [`${AT}/commands`]: { operations: REAL.operations }, [`${AT}/search`]: { ...REAL.search, artifacts: REAL.search.artifacts.map((hit, at) => ({ ...hit, kind: at ? 'runbook' : 'design' })) } }, go: () => undefined },
   { name: 'Ctrl+K', address: '/l/acme/runs', answers: { [`${AT}/commands`]: { operations: REAL.operations }, [`${AT}/views`]: REAL.views, [`${AT}/pages`]: REAL.pages }, go: async (page) => { await page.press('Ctrl+K'); await page.fill('Search and commands', 'sto'); await later(300) } },
