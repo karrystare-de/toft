@@ -21,6 +21,7 @@
 - [ ] toft's own policy is as before but for one address in `frame-src`; its test says so.
 - [ ] The list of licences names draw.io 33.0.9 with its licence. Its logo is nowhere.
 - [ ] Doctor says when files are missing or changed, and its fix fetches them again.
+- [ ] The fetching is a run with progress in bytes and Stop. A picked file is looked at first: a wrong version is told with the one it looks like. The page shows the address of the archive to copy, for a computer without internet.
 - [ ] The README, the help text and the design where this makes it false are updated, and this ticket's status (`Status: done`,
       criteria ticked).
 

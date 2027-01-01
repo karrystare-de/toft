@@ -7,7 +7,10 @@ this order, on 1 January 2027.
 - **Numbers go on from the first plan's** (`2026-12-14-toft-rebuild.md`, 01 to 143), so that "ticket 79" in the code and the designs is
   one ticket.
 - **Slices, blockers and status** are as there and in `docs/agents/issue-tracker.md`.
-- **No screen before its mockup:** every ticket with a screen waits for 152, which is the owner's. All others can start.
+- **No screen before its mockup:** every ticket with a screen waited for 152. The owner approved all eleven boards on 1 January 2027
+  (https://claude.ai/artifact/QqP13S1zJPrGwi8TG26Ush), so all can start as their other blockers allow.
+- **190 to 193 came with the mockups' approval**: one wish of the owner's, one fault, and two pieces without a screen that can be built before
+  their pages.
 - **Each part is whole without the next one.** Within a part, what can run at once runs at once, two builders at a time.
 
 ## Part 1: the inside, the menus, pinned and recent, three small things
@@ -30,6 +33,8 @@ this order, on 1 January 2027.
 | 157 | [The Global dashboard](2027-01-01-after-the-rebuild/157-the-global-dashboard.md) | 152, 156 | Overview at Global: what needs a look, a card for each level, the week; the comparisons in a second tab. |
 | 158 | [A saved query over lake tables](2027-01-01-after-the-rebuild/158-a-saved-query-over-lake-tables.md) | none | `query.save(engine="lakes")`: a saved query that needs no profile. |
 | 159 | [A query's rows into a lake table](2027-01-01-after-the-rebuild/159-a-querys-rows-into-a-lake-table.md) | 158 | `dataset.write_query`: the rows of a statement become a version of a lake table. |
+| 190 | [Spell help in documents alone](2027-01-01-after-the-rebuild/190-spell-help-in-documents-alone.md) | none | The browser's spell help is off in every field but where a document is written. |
+| 191 | [An undo sees a change of the same moment](2027-01-01-after-the-rebuild/191-an-undo-sees-a-change-of-the-same-moment.md) | 144 | Two changes within one step of the clock are told apart. |
 | 160 | [Today leaves out a mended failure](2027-01-01-after-the-rebuild/160-today-leaves-out-a-mended-failure.md) | none | A run that failed and ran well since is no longer among Today's failures. |
 
 The structure work (144 to 151) has two lanes: 145, 147, 149 and 151 are all in `dispatcher.py` and go one after the other; 144, 146, 148 and
@@ -49,8 +54,10 @@ The structure work (144 to 151) has two lanes: 145, 147, 149 and 151 are all in 
 | 168 | [A parcel for someone else](2027-01-01-after-the-rebuild/168-a-parcel-for-someone-else.md) | 165, 166 | What may not leave stays here, is named here, and not there. |
 | 169 | [Parcels in the console](2027-01-01-after-the-rebuild/169-parcels-in-the-console.md) | 152, 167, 168 | Export, Detach and Attach on the pages, with what stays and what is missing in plain sight. |
 | 170 | [As a file: the Share sheet's first tile](2027-01-01-after-the-rebuild/170-as-a-file-the-share-sheets-first-tile.md) | 152, 168 | Share on every thing, with one tile: a file. |
-| 171 | [The Queries catalog](2027-01-01-after-the-rebuild/171-the-queries-catalog.md) | 152, 158, 159 | G Q: all saved queries on the left, the one in focus on the right, its rows when it is run. |
-| 172 | [The quick panel](2027-01-01-after-the-rebuild/172-the-quick-panel.md) | 152, 155 | Ctrl+`: a query, a login, a table, a preset or a tool, without leaving the page. |
+| 192 | [What the catalog of queries asks](2027-01-01-after-the-rebuild/192-what-the-catalog-of-queries-asks.md) | 158 | All that the page shows of a query in one answer: uses, runs, what was typed last. |
+| 193 | [What the quick panel asks](2027-01-01-after-the-rebuild/193-what-the-quick-panel-asks.md) | 155 | One search over five kinds, what was used last, and a short look at a table. |
+| 171 | [The Queries catalog](2027-01-01-after-the-rebuild/171-the-queries-catalog.md) | 152, 158, 159, 192 | G Q: all saved queries on the left, the one in focus on the right, its rows when it is run. |
+| 172 | [The quick panel](2027-01-01-after-the-rebuild/172-the-quick-panel.md) | 152, 155, 193 | Ctrl+`: a query, a login, a table, a preset or a tool, without leaving the page. |
 
 ## Part 3: Running, the Notepad, diagrams
 
@@ -60,7 +67,7 @@ The structure work (144 to 151) has two lanes: 145, 147, 149 and 151 are all in 
 | 174 | [Open results close by a clock](2027-01-01-after-the-rebuild/174-open-results-close-by-a-clock.md) | 151 | A result unused for 10 minutes closes by itself, in main as in a worker; a session that was dropped is closed. |
 | 175 | [Who is running, and Stop](2027-01-01-after-the-rebuild/175-who-is-running-and-stop.md) | 174 | `sessions.running`: all that toft has going on, in every process, and a way to end each. |
 | 176 | [The Running page](2027-01-01-after-the-rebuild/176-the-running-page.md) | 152, 175 | One page that shows it all, in a level and at Global. |
-| 177 | [The Notepad: its document](2027-01-01-after-the-rebuild/177-the-notepad-its-document.md) | none | One notepad in each level, made at the first letter, and out of it a document, task, query, capture or diary line. |
+| 177 | [The Notepad: its document](2027-01-01-after-the-rebuild/177-the-notepad-its-document.md) | none | One notepad in each level, made at the first letter, and out of it a document, task, query, capture or a line of the log. |
 | 178 | [The Notepad page](2027-01-01-after-the-rebuild/178-the-notepad-page.md) | 152, 177 | After G: Z. A page to write on before things have a place. |
 | 179 | [draw.io on this computer, in a frame of its own](2027-01-01-after-the-rebuild/179-draw-io-on-this-computer-in-a-frame-of-its-own.md) | none | draw.io is fetched once, checked file by file, and served apart from toft's page. |
 | 180 | [A diagram: kept, versioned, shown in documents](2027-01-01-after-the-rebuild/180-a-diagram-kept-versioned-shown-in-documents.md) | none | The artifact type `diagram`, with versions, search, pictures and `![[title]]`. |

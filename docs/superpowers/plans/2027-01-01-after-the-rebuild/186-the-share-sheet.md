@@ -9,6 +9,8 @@ reached.
 
 **Design:** "Share, from the sender's side", "Who has to be reachable" (`docs/superpowers/specs/2027-01-01-sharing-between-computers-design.md`)
 
+**Mockup:** board Share of https://claude.ai/artifact/QqP13S1zJPrGwi8TG26Ush, approved by the owner
+
 **Port from:** nothing: new in toft.
 
 ## Acceptance criteria
@@ -20,6 +22,7 @@ reached.
 - [ ] Before the first opening of the door the page says what Windows will ask, what a yes and a No mean, and shows the rule to copy. toft changes no rule.
 - [ ] Esc closes the sheet and the sending goes on; the header shows it with Stop.
 - [ ] Nothing of a PIN or password stays in the page after it.
+- [ ] In the PIN's last five seconds the sheet says to wait for the next one. Closing the sheet while a PIN shows ends the sharing; a parcel that waits for a known computer goes on for an hour at most.
 - [ ] The README, the help text and the design where this makes it false are updated, and this ticket's status (`Status: done`,
       criteria ticked).
 

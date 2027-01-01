@@ -20,6 +20,8 @@
 - [ ] A picture that is behind its text is told by the sum kept with it, and the document says so.
 - [ ] A `.drawio` file, and an SVG or PNG with the drawing inside, are brought in; several pages become one diagram each. `Đơn hàng` comes back as `Đơn hàng`.
 - [ ] A backup and a restore bring it back with all versions. Once 161 is there, a parcel carries it.
+- [ ] A diagram can be put into a design under a heading that is named, and a new design can start with it, each in one operation. The `/` menu of documents has "Diagram, drawn" for it and "Diagram, written" for Mermaid *(owner)*.
+- [ ] Beside an earlier version it can be asked which shapes came, went and changed since.
 - [ ] The README, the help text and the design where this makes it false are updated, and this ticket's status (`Status: done`,
       criteria ticked).
 
