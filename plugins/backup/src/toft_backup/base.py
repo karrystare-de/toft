@@ -5,10 +5,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, cast
 
 from toft.contracts import Issue
+from toft.core import ages
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.level_backup import Backup, Holds, Level
@@ -26,7 +27,7 @@ COPIED = ("folder", "project", "lake")  # the kinds of scope whose files a backu
 
 
 def now() -> datetime:
-    return datetime.now(UTC)
+    return ages.now()
 
 
 class BackupHandler(Handler):

@@ -479,14 +479,14 @@ def test_one_that_was_interrupted_is_told_in_the_week_it_began(s, clock):
     assert week(s, "failed")["failed"]["total"] == 0
 
 
-def test_a_week_whose_runs_were_deleted_never_says_that_nothing_failed(s, clock, monkeypatch):
+def test_a_week_whose_runs_were_deleted_never_says_that_nothing_failed(s, clock):
     for day in ("2026-12-15T10:00", "2026-12-15T11:00", "2026-12-21T08:00"):
         at(clock, day)
         failed = ran(s, clock)
     at(clock, "2026-12-21T09:00")
     before = week(s, "failed", week="last")["failed"]
     assert before["total"] == 2 and "deleted" not in before
-    assert clean_up(s, clock, monkeypatch, "2d") == 4  # each with the run it made
+    assert clean_up(s, "2d") == 4  # each with the run it made
     after = week(s, "failed", week="last")["failed"]
     assert after["total"] == 0 and "toft runs gc" in after["deleted"] and "hint" not in after
     assert week(s, "failed", week="last", wide=True)["failed"]["deleted"] == after["deleted"]
@@ -495,7 +495,7 @@ def test_a_week_whose_runs_were_deleted_never_says_that_nothing_failed(s, clock,
     ran(s, clock, "success"), ran(s, clock, "success")
     at(clock, "2026-12-23T09:00")
     ran(s, clock)
-    assert clean_up(s, clock, monkeypatch, "1d") > 0
+    assert clean_up(s, "1d") > 0
     this = week(s, "failed")["failed"]
     # `day.needs_runs` keeps the failures of the last days; what else of them went is not known
     assert this["total"] == 2 and "toft runs gc" in this["deleted"]

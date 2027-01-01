@@ -8,6 +8,8 @@
 
 **Design:** "The menus and the Global dashboard" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
+**Mockup:** board Global of https://claude.ai/artifact/QqP13S1zJPrGwi8TG26Ush, approved by the owner
+
 **Port from:** nothing: new in toft.
 
 ## Acceptance criteria
@@ -18,6 +20,9 @@
 - [ ] **Numbers** has all that screen 34 has now, and its address still leads there.
 - [ ] A level that can't be read says so on its card and holds up none of the others; the page is there in under a second with ten levels of 10,000 runs.
 - [ ] With one level, and with none, the page says what to do next.
+- [ ] A failed run counts until the list of failed runs of its level was open after it failed; where that is kept is not emptied by "Forget recent".
+- [ ] A quiet morning says when Doctor looked last and how old the oldest backup is. A level that can't be read makes the week say that free hours may not be free.
+- [ ] In the week a tenant's entry is its name and a length, never a title; personal's has its title.
 - [ ] The README, the help text and the design where this makes it false are updated, and this ticket's status (`Status: done`,
       criteria ticked).
 

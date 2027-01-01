@@ -9,9 +9,10 @@ long the server asks to wait.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC
 from email.utils import parsedate_to_datetime
 
+from toft.core import ages
 from toft.core.errors import HandlerError
 from toft.dispatch.http.errors import HttpErrors
 from toft.dispatch.http.transport import Answer, Failure, Sent, Transport, TransportFailed
@@ -75,4 +76,4 @@ def retry_after(value: str | None) -> float | None:
         return None
     if when.tzinfo is None:
         when = when.replace(tzinfo=UTC)
-    return min(max((when - datetime.now(UTC)).total_seconds(), 0.0), float(MAX_WAIT_S))
+    return min(max((when - ages.now()).total_seconds(), 0.0), float(MAX_WAIT_S))

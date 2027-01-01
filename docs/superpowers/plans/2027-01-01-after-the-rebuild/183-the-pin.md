@@ -20,6 +20,8 @@
 - [ ] Remember: kept only when both said yes, mine or someone else's asked at each, a name that is there asks whether it is the same computer.
 - [ ] The PIN is in no run, log, error, address, shell history or the browser's storage. `spake2>=0.9,<0.10` is used in one module, which checks the length first.
 - [ ] Every answer that depends on the PIN goes out 250 ms after its question, right or wrong.
+- [ ] *Add* is a PIN share of nothing: both are known to each other after it, and nothing else moved.
+- [ ] Closing what shows the PIN ends the sharing.
 - [ ] The README, the help text and the design where this makes it false are updated, and this ticket's status (`Status: done`,
       criteria ticked).
 

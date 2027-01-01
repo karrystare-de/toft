@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
+
+from toft.core import ages
 
 UNDO_FOR = timedelta(hours=1)  # as every module has it
 
 
 def now() -> datetime:
-    """The time, in UTC (a seam: a test moves it, so call it as `clock.now()`)."""
-    return datetime.now(UTC)
+    """The time, in UTC, by toft's one clock (a test sets it with `toft.testing.clock_at`)."""
+    return ages.now()

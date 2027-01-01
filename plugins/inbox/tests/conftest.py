@@ -1,13 +1,13 @@
 """The inbox plugin's fixtures: an inline session in tenant t (`s`), one in personal beside it
-(`personal`), its CLI (`cli`), a clock that stands still (`clock`, Monday 21 December 2026, 9 in the
-morning), and what the tests share to check a result."""
+(`personal`), its CLI (`cli`), a clock that the test moves (`clock`, Monday 21 December 2026,
+9 in the morning), and what the tests share to check a result."""
 
 from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,33 +17,24 @@ import toft_inbox
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.tenant import toft_home
 from toft.session import Session
-from toft.testing import TenantCli, inline_session, tenant_cli
+from toft.testing import TenantCli, TickingClock, clock_at, inline_session, tenant_cli
 
 MODULES = (toft_inbox.MODULE,)
 
 
-class Clock:
-    """The computer's clock, where a test puts it, for every module that asks for the day."""
+class Clock(TickingClock):
+    """toft's clock, where a test puts it."""
 
     def __init__(self) -> None:
-        self.at = datetime(2026, 12, 21, 9, 0).astimezone()
+        super().__init__(datetime(2026, 12, 21, 9, 0).astimezone())
 
-    def __call__(self) -> datetime:
-        return self.at.astimezone(UTC)
-
-    def later(self, **by: float) -> None:
-        self.at += timedelta(**by)
+    later = TickingClock.move
 
 
 @pytest.fixture(autouse=True)
-def clock(monkeypatch) -> Clock:
-    clock = Clock()
-    for module in ("toft_inbox", "toft_docs"):
-        monkeypatch.setattr(f"{module}.clock.now", clock)
-    monkeypatch.setattr("toft_work.clock.now", lambda: clock.at)
-    captured = clock.at.date()  # an artifact's own stamp is the real clock's
-    monkeypatch.setattr("toft_inbox.clock.day_of", lambda at: captured)
-    return clock
+def clock() -> Iterator[Clock]:
+    with clock_at(Clock()) as clock:
+        yield clock
 
 
 @pytest.fixture

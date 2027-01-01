@@ -16,9 +16,9 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any
 
+from toft.core import ages
 from toft.core.search import IndexedCatalog, SearchIndex, Typed, index_text
 
 SEARCH = "lookups_words"
@@ -163,7 +163,7 @@ class SearchHit:
 
 def now() -> str:
     """A change's time: ISO 8601 in UTC, to the microsecond."""
-    return datetime.now(UTC).isoformat(timespec="microseconds")
+    return ages.now().isoformat(timespec="microseconds")
 
 
 class LookupCatalog(IndexedCatalog):

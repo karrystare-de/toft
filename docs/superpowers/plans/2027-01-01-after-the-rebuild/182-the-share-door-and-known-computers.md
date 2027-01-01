@@ -12,6 +12,7 @@
 
 ## Acceptance criteria
 
+- [ ] `share.mark` makes a known computer mine (it asks, as logins may go there then) or someone else's; `share.rename` names this computer for others too. `share.fetch(dry_run=True)` says what is offered, or that nothing waits.
 - [ ] The key is in the keyring, named after the certificate; on the disk it is only encrypted and for the moment in which `ssl` loads it. The certificate has no name of a person or computer.
 - [ ] The door is closed at every start, opens on one private IPv4 address and port 53420, and closes at its time, with its sheet, when the address is gone, after sleep and with the console. Each tried with a clock and a tick that are handed in.
 - [ ] TLS 1.3 alone, ALPN `toft-share/1`, no client certificate, no tickets. The caller leaves before its first byte when the key isn't the picked computer's. The listener checks the signature over `BIND`.

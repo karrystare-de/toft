@@ -1,0 +1,206 @@
+"""One clock for all of toft in a test (`toft.testing.clock_at`): a run, a session and what each
+module keeps are of its day, whichever thread writes them."""
+
+from __future__ import annotations
+
+import sys
+import threading
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from toft.core import ages
+from toft.core.ages import use_clock
+from toft.core.config import ModuleConfig
+from toft.core.params import Params
+from toft.core.tenant import read_tenants, toft_home
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request
+from toft.dispatch.http.connection import retry_after
+from toft.runtimes.common import timestamp
+from toft.session import TenantCommands
+from toft.testing import TickingClock, add_profile, clock_at, inline_session, ok
+
+NINE = datetime(2031, 5, 6, 9, tzinfo=UTC)
+ROWS = ("run", "its end", "task", "document", "artifact", "session")
+
+
+def test_it_stands_still_until_it_is_moved():
+    with clock_at(NINE) as clock:
+        assert ages.now() == ages.now() == clock.at == NINE
+        clock.move(days=31, minutes=1)
+        assert ages.now() == clock.at == datetime(2031, 6, 6, 9, 1, tzinfo=UTC)
+        clock.move(days=-31)
+        assert ages.now() == NINE + timedelta(minutes=1)
+        clock.at = NINE
+        assert ages.now() == NINE
+
+
+def test_a_clock_that_ticks_gives_no_two_looks_one_time():
+    with clock_at(TickingClock(NINE)) as clock:
+        first, second = ages.now(), ages.now()
+        assert second - first == timedelta(milliseconds=1)
+        clock.move(days=1)
+        assert ages.now() > second + timedelta(days=1)
+
+
+@pytest.mark.parametrize("fold", (0, 1))
+def test_a_move_is_as_long_as_it_says_where_the_hour_comes_twice(fold):
+    """In Oslo 02:30 comes twice on 25 October 2026: in summer time, and an hour later without."""
+    oslo = ZoneInfo("Europe/Oslo")
+    at = datetime(2026, 10, 25, 2, 30, tzinfo=oslo, fold=fold)
+    with clock_at(at) as clock:
+        began = ages.now()
+        assert began == datetime(2026, 10, 25, fold, 30, tzinfo=UTC)
+        clock.move(hours=1)
+        assert ages.now() - began == timedelta(hours=1)
+        clock.move(hours=-1)
+        assert ages.now() == began and clock.at.tzinfo is oslo
+    with clock_at(TickingClock(at)):
+        assert [ages.now() - began for _ in range(2)] == [
+            timedelta(milliseconds=1), timedelta(milliseconds=2)
+        ]  # fmt: skip
+
+
+@pytest.fixture
+def restless() -> Iterator[None]:
+    """Python changes threads as often as it can: one that holds no lock is soon interrupted."""
+    was = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        yield
+    finally:
+        sys.setswitchinterval(was)
+
+
+def test_no_two_threads_get_one_time_of_a_clock_that_ticks(restless):
+    with clock_at(TickingClock(NINE)), ThreadPoolExecutor(4) as pool:
+        looks = [pool.submit(lambda: [ages.now() for _ in range(2000)]) for _ in range(4)]
+        seen = [at for look in looks for at in look.result(timeout=60)]
+    assert len(set(seen)) == len(seen)
+
+
+@pytest.mark.parametrize("how", ("move", "at"))
+def test_a_clock_that_ticks_is_moved_while_a_thread_looks_at_it(restless, how):
+    over = threading.Event()
+
+    def look() -> None:
+        while not over.is_set():
+            ages.now()
+
+    with clock_at(TickingClock(NINE)) as clock, ThreadPoolExecutor(1) as pool:
+        looking = pool.submit(look)
+        try:
+            for day in range(1000):
+                assert clock.at >= NINE + timedelta(days=day)
+                if how == "move":
+                    clock.move(days=1)
+                else:
+                    clock.at = NINE + timedelta(days=day + 1)
+        finally:
+            over.set()
+        looking.result(timeout=60)
+
+
+def test_the_clock_before_it_is_back_when_the_block_fails_too():
+    with clock_at(NINE):
+        with pytest.raises(RuntimeError), clock_at(NINE + timedelta(days=1)):
+            assert ages.now() > NINE
+            raise RuntimeError("the test fails")
+        assert ages.now() == NINE
+    assert abs(ages.now() - datetime.now(UTC)) < timedelta(minutes=1)
+
+
+def days_kept(title: str) -> dict[str, str]:
+    """A session in which a task is done and a document saved: the day of each row of them."""
+    with inline_session() as s:
+
+        def report(operation: str, **params: Any) -> Any:
+            return ok(s.dispatch(operation, **params)).report
+
+        task = report("work.create", title=title)["id"]
+        report("work.set_status", tasks=[task], status="done")
+        document = report("docs.new", kind="note", title=title)["id"]
+        saved = ok(s.dispatch("docs.save", doc=document, text="By region."))
+        moments = {
+            "run": report("runs.show", run_id=saved.run_id)["started_at"],
+            "its end": report("runs.show", run_id=saved.run_id)["finished_at"],
+            "task": report("work.show", task=task)["closed_at"],
+            "document": report("docs.versions", doc=document)["versions"][0]["saved_at"],
+            "artifact": report("docs.show", doc=document)["created_at"],
+            "session": report("sessions.list")["sessions"][0]["opened_at"],
+        }
+    return {what: moment[:10] for what, moment in moments.items()}
+
+
+def in_a_thread(work: Callable[[], Any]) -> Any:
+    """What `work` gives in a thread of its own, as the console runs its calls."""
+    with ThreadPoolExecutor(max_workers=1) as threads:
+        return threads.submit(work).result()
+
+
+@pytest.mark.parametrize("where", [lambda work: work(), in_a_thread], ids=["here", "in a thread"])
+def test_all_that_a_session_keeps_is_of_the_clocks_day(where):
+    with clock_at(NINE) as clock:
+        assert where(lambda: days_kept("Orders")) == dict.fromkeys(ROWS, "2031-05-06")
+        clock.move(days=31)
+        assert where(lambda: days_kept("Customers")) == dict.fromkeys(ROWS, "2031-06-06")
+
+
+def test_the_other_modules_keep_their_times_by_it_too():
+    with clock_at(NINE), inline_session() as s:
+        ok(s.dispatch("storage.create", scope="erp"))
+        add_profile(s, "crm", "oracle", secret="not a real one")
+        ok(s.dispatch("backup.create", passphrase="a passphrase"))
+        (tenant,) = (one for one in read_tenants(toft_home()) if one.name == "t")
+        days = {
+            "tenant": tenant.created_at,
+            "scope": ok(s.dispatch("storage.show", scope="erp")).report["created_at"],
+            "profile": ok(s.dispatch("vault.list")).report["profiles"][0]["updated_at"],
+            "lookup": ok(s.dispatch("lookups.set", name="region", data="EU")).report["updated_at"],
+            "backup": ok(s.dispatch("backup.list")).report["backups"][0]["made_at"],
+            "runtime": timestamp(),  # a session with a real one has to build it
+        }
+    assert {what: at[:10] for what, at in days.items()} == dict.fromkeys(days, "2031-05-06")
+
+
+def test_what_a_tenant_s_setting_replaced_is_kept_for_an_hour_of_it():
+    with clock_at(NINE) as clock, inline_session(), TenantCommands() as levels:
+        ok(levels.dispatch("tenant.set_promote_words", name="t", words=["Globex"]))
+
+        def undo() -> Any:
+            return ok(levels.read("tenant.settings", name="t")).report["changes"][0]["undo"]
+
+        assert undo()
+        clock.move(minutes=61)
+        assert undo() is None
+
+
+def test_a_server_s_date_is_waited_for_by_it():
+    with clock_at(NINE):
+        assert retry_after("Tue, 06 May 2031 09:00:30 GMT") == 30
+
+
+class LongCall(Handler):
+    """A call that goes on past midnight, and says its day before and after."""
+
+    name, module, params_cls, safety_tier = "probe.long", "probe", Params, "S0"
+
+    def on_handle(self, request: Request[Params]) -> Outcome:
+        before = self.context.called_at
+        use_clock(lambda: NINE + timedelta(days=1))
+        days = [before, self.context.called_at, ages.now().astimezone()]
+        return Outcome(report={"days": [day.isoformat() for day in days]})
+
+
+PROBE = ModuleSpec("probe", ModuleConfig, (LongCall,))
+
+
+def test_a_call_keeps_its_own_day_when_the_clock_moves_on():
+    called = NINE.astimezone().isoformat()  # the owner's own time
+    with clock_at(NINE), inline_session(modules=(PROBE,)) as s:
+        days = ok(s.dispatch("probe.long")).report["days"]
+    assert days == [called, called, (NINE + timedelta(days=1)).astimezone().isoformat()]

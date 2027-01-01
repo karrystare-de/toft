@@ -28,8 +28,9 @@ writes files, and `finish_dead_sessions` ends the sessions of the processes a te
 `ArrowHeld` says how much Arrow held while a block ran, for a test that rows are never all in
 memory; `ctrl_c` presses Ctrl-C while one runs, and `ctrl_c_at` at each step of one that a test
 asks for. `SlowDisk` makes each flush of a catalog take long, and counts those one lock is held
-for; `wait_for_all` lets a test's processes start at once. `read_all` reads every
-file of a folder that others work in. `start_kernel` starts a real kernel.
+for; `wait_for_all` lets a test's processes start at once. `clock_at` gives a test one clock for
+all of toft, which stands still until the test moves it; a `TickingClock` tells two changes apart.
+`read_all` reads every file of a folder that others work in. `start_kernel` starts a real kernel.
 `FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with `http_answer`s, and
 keeps what was sent; a server a test really runs on 127.0.0.1 takes its certificate from
 `server_certificate`. `Made` makes a home once for a test worker and gives each test a copy, for
@@ -68,6 +69,7 @@ from urllib.parse import parse_qsl
 
 from toft import modules as known_modules
 from toft.contracts import ExecutionResult, Issue, Status
+from toft.core.ages import use_clock
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
@@ -546,6 +548,63 @@ def wait_for_all(folder: Path, me: str, count: int) -> None:
         if time.monotonic() > deadline:
             raise TimeoutError(f"waited 120 s for the {count} processes of the test")
         time.sleep(0.001)
+
+
+class StillClock:
+    """The clock that `clock_at` gives: it stands at `at` until `move`, or until `at` is set.
+    Any thread may look at it meanwhile, and none of this is lost."""
+
+    def __init__(self, at: datetime) -> None:
+        self._lock = threading.RLock()
+        self._at = at
+
+    @property
+    def at(self) -> datetime:
+        return self._at
+
+    @at.setter
+    def at(self, at: datetime) -> None:
+        with self._lock:
+            self._at = at
+
+    def __call__(self) -> datetime:
+        return self._at
+
+    def move(self, **by: float) -> datetime:
+        """So much later, as `timedelta` takes it (`days=31`), or earlier; the time it is then."""
+        with self._lock:
+            # in UTC: a zone's own hours are not as long where summer time begins or ends
+            moved = self._at.astimezone(UTC) + timedelta(**by)
+            self._at = moved.astimezone(self._at.tzinfo)
+            return self._at
+
+
+class TickingClock(StillClock):
+    """One that is a millisecond later at each look, for a test of changes: toft tells a later
+    change of a thing by its time, and two that are made while the clock stands still have one."""
+
+    def __call__(self) -> datetime:
+        return self.move(milliseconds=1)
+
+
+@contextlib.contextmanager
+def clock_at(at: datetime | StillClock) -> Iterator[StillClock]:
+    """While the block runs it is `at` for all of toft in this process (but for the places that
+    ticket 146 lists), in every thread, and it stays so until the block moves the clock it is
+    given:
+
+        with clock_at(datetime(2026, 12, 23, 9, tzinfo=UTC)) as clock:
+            ...
+            clock.move(days=31)
+
+    `at` may be a clock of the test's own too (a `TickingClock`, or one with more to it). New ids,
+    waits, files' own times and other processes stay on the computer's clock."""
+    clock = at if isinstance(at, StillClock) else StillClock(at)
+    replaced = use_clock(clock)
+    try:
+        yield clock
+    finally:
+        use_clock(replaced)
 
 
 class Stopped:
@@ -1542,6 +1601,7 @@ class FakeServer:
 
 
 KERNEL_S = 60.0  # how long a real kernel has to answer
+BEAT_S = 5  # and its heartbeat, once it has answered
 STARTS = 3  # how many times one is started at most, while others take its ports
 
 
@@ -1575,12 +1635,12 @@ def _kernel(how: Mapping[str, Any]) -> tuple[KernelManager, BlockingKernelClient
     while silent := _is_silent(client):
         if _port_taken(said) or not manager.is_alive() or time.monotonic() > ends:
             break
-    if not silent and not _port_taken(said):
+    if not silent and not _port_taken(said) and _beats(client):
         return manager, client
     client.stop_channels()
     manager.shutdown_kernel(now=True)
     hears.join(5)  # to its last word
-    why = _PortTaken if _port_taken(said) else RuntimeError
+    why = RuntimeError if silent and not _port_taken(said) else _PortTaken
     raise why(f"the kernel {'did not answer' if silent else 'lacks a port'}:\n{''.join(said)}")
 
 
@@ -1590,6 +1650,16 @@ def _is_silent(client: BlockingKernelClient) -> bool:
     except RuntimeError:
         return True
     return False
+
+
+def _beats(client: BlockingKernelClient) -> bool:
+    """Its heartbeat is a thread of its own: without its port that ends, and the kernel answers all
+    the same. What the thread says of it may never come to stderr, which the kernel takes over for
+    its cells at about that time."""
+    with client.connect_hb() as heart:
+        heart.linger = 0
+        heart.send(b"ping")
+        return bool(heart.poll(BEAT_S * 1000))
 
 
 def _port_taken(said: Sequence[str]) -> bool:

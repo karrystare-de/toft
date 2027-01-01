@@ -1,13 +1,13 @@
 """The schedule plugin's fixtures: an inline session in tenant t (`s`), one in personal beside it
-(`personal`), its CLI (`cli`), a clock that stands still in Oslo (`clock`, Monday 21 December 2026,
-9 in the morning), and what the tests share to check a result."""
+(`personal`), its CLI (`cli`), a clock in Oslo that the test moves (`clock`, Monday 21 December
+2026, 9 in the morning), and what the tests share to check a result."""
 
 from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -17,28 +17,24 @@ import toft_schedule
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.tenant import toft_home
 from toft.session import Session
-from toft.testing import TenantCli, inline_session, tenant_cli
+from toft.testing import TenantCli, TickingClock, clock_at, inline_session, tenant_cli
 
 from .files import CUSTOM, OSLO, calendar, saved
 
 MODULES = (toft_schedule.MODULE,)
 
 
-class Clock:
-    """The computer's clock and its time zone, where a test puts them."""
+class Clock(TickingClock):
+    """toft's clock and the computer's time zone, where a test puts them."""
 
     def __init__(self) -> None:
         self.zone = ZoneInfo("Europe/Oslo")
-        self.at = datetime(2026, 12, 21, 9, 0, tzinfo=self.zone)
-
-    def __call__(self) -> datetime:
-        return self.at.astimezone(UTC)
+        super().__init__(datetime(2026, 12, 21, 9, 0, tzinfo=self.zone))
 
     def on(self, day: str, at: str = "09:00") -> None:
         self.at = datetime.fromisoformat(f"{day}T{at}").replace(tzinfo=self.zone)
 
-    def later(self, **by: float) -> None:
-        self.at = self.at.astimezone(UTC) + timedelta(**by)
+    later = TickingClock.move
 
     def travel(self, zone: str) -> None:
         """The computer is in another zone from now on."""
@@ -46,11 +42,10 @@ class Clock:
 
 
 @pytest.fixture(autouse=True)
-def clock(monkeypatch) -> Clock:
-    clock = Clock()
-    monkeypatch.setattr("toft_schedule.clock.now", clock)
-    monkeypatch.setattr("toft_schedule.clock.zone", lambda: clock.zone)
-    return clock
+def clock(monkeypatch) -> Iterator[Clock]:
+    with clock_at(Clock()) as clock:
+        monkeypatch.setattr("toft_schedule.clock.zone", lambda: clock.zone)
+        yield clock
 
 
 @pytest.fixture
@@ -65,8 +60,6 @@ def full(monkeypatch, clock) -> Iterator[Session]:
     import toft_docs
     import toft_work
 
-    for module in ("toft_work", "toft_docs"):
-        monkeypatch.setattr(f"{module}.clock.now", clock)
     monkeypatch.setattr("toft_work.clock.today", lambda: clock.at.date())
     with inline_session(modules=(*MODULES, toft_work.MODULE, toft_docs.MODULE)) as session:
         yield session

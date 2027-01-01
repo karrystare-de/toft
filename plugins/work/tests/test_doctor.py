@@ -65,14 +65,16 @@ def test_a_task_made_halfway_is_found_and_taken_back(s, clock):
     assert found(s) == [] and titles(s) == ["x"] == names(s)
 
 
-def test_a_task_whose_row_is_lost_becomes_an_open_task(s):
+def test_a_task_whose_row_is_lost_becomes_an_open_task(s, clock):
     """Also beside a change that stopped halfway: that takes back only what it began itself, a task
     of its title that is made after it began."""
+    clock.at -= timedelta(minutes=2)  # the one that is killed has the computer's clock
     older, other = new(s, "Half"), new(s, "Another")
     killed_adding("work.create", title="Half")
     later = new(s, "Later")
     assert len(names(s)) == 4
     rows("DELETE FROM tasks")
+    clock.at += timedelta(minutes=2)
     assert found(s) == ["TASK_UNFINISHED"] * 4
     found(s, repair=True)
     assert found(s) == [] and names(s) == ["Another", "Half", "Later"]
@@ -126,10 +128,11 @@ def test_an_older_personal_catalog_is_found_from_a_tenant(s, personal):
     assert found(s) == ["CATALOG_OUTDATED"]
 
 
-def test_an_initiative_whose_row_is_lost_is_active_again_with_its_goal_to_write(s):
+def test_an_initiative_whose_row_is_lost_is_active_again_with_its_goal_to_write(s, clock):
     id_ = start(s, "Billing")
     link(s, id_, new(s, "Load erp"))
     rows("DELETE FROM initiatives")
+    clock.at += timedelta(minutes=2)
     assert initiatives(s) == []
     error = refused(s.dispatch("work.initiative_show", initiative=id_), "INITIATIVE_UNFINISHED")
     assert "doctor" in error.hint
@@ -206,9 +209,10 @@ def test_an_undo_of_an_initiative_s_making_that_stopped_halfway_is_ended(s, cloc
     start(s, "Billing")
 
 
-def test_two_repairs_at_once_mend_a_task_once(s, monkeypatch):
+def test_two_repairs_at_once_mend_a_task_once(s, monkeypatch, clock):
     task = new(s, "x")
     rows("DELETE FROM tasks")
+    clock.at += timedelta(minutes=2)
 
     def meanwhile():
         with inline_session(modules=(toft_work.MODULE,)) as window:

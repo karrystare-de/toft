@@ -346,7 +346,9 @@ toft dataset fetch-all --sql 'select * from sales.orders where region = $region'
 ```
 
 ```python
-rows = s.dataset.fetch_all(sql="SELECT * FROM sales.orders WHERE day >= $since", binds={"since": "@month"})
+rows = s.dataset.fetch_all(
+    sql="SELECT * FROM sales.orders WHERE day >= $since", binds={"since": "@month"}
+)
 ```
 
 - **In double quotes bash and PowerShell read `$region` as a variable of their own.** Take single

@@ -1,6 +1,6 @@
 # After the rebuild: quick access, parcels, diagrams
 
-Status: draft of 1 January 2027, for the owner. The first design, `2026-12-13-toft-design.md`,
+Status: approved by the owner on 1 January 2027, with its mockups. The first design, `2026-12-13-toft-design.md`,
 stays what toft is; this one says what comes on top, and each ticket puts right the sentences there
 that it makes false. Sharing between computers has a design of its own,
 `2027-01-01-sharing-between-computers-design.md`. What the owner decided is marked *(owner)*; the
@@ -21,7 +21,11 @@ along** (a tenant in one file, a thing to a colleague), and that **nothing runs 
 | 3 | Running; the Notepad; diagrams |
 | 4 | Sharing between computers |
 
-Each part is whole without the next one. A screen is built once its mockup is approved.
+Each part is whole without the next one.
+
+**The mockups** are eleven boards on one private page (https://claude.ai/artifact/QqP13S1zJPrGwi8TG26Ush), all approved by the owner
+on 1 January 2027. A screen is built as its board shows it. Where a board and this text differ, this text holds; it says so
+where that is known.
 
 **Turned down by the owner, 1 January 2027:** hiding a tenant, encrypting one while it is attached, a visual
 editor for pipelines, a form that fetches rows into a lake. **Still on the list "Later"** of the
@@ -40,7 +44,7 @@ Pinned and Recent.
 **At Global** the menu has five entries and no groups: **Overview**, **Schedule**, **Tenants**,
 **Running**, **Doctor and backups**. With part 4 come **Known computers** and **Arrivals**. Under them
 stand the levels themselves, each with its dot, name and number, as what one does at Global is mostly to
-go into one.
+go into one. Global has no Pinned and no Recent: its pages are all in its menu, and would only be there twice.
 
 - The pages "pick a level" that the other screens have at Global stay for an address that is typed or
   kept, and for G and a letter. They are in no menu.
@@ -51,10 +55,13 @@ go into one.
 
 1. **What needs a look**, over all levels, worst first: runs that failed and were not seen, what is late,
    what Doctor found, a level whose last backup is older than its rule says, parcels that wait. Each line
-   is a count, a level and a link to the page there that shows it.
+   is a count, a level and a link to the page there that shows it. A failed run **was seen** once the list of failed runs
+   of its level was open after it failed. A quiet morning still says when Doctor looked last and how old the oldest backup
+   is, so that "nothing" can be believed.
 2. **A card for each level:** dot, name, number; due today and late; runs going on; captures waiting; last
    active; the size. The whole card leads to that level's Today. Archived ones fold into one line.
-3. **The week**, as now on screen 34: when which level is busy.
+3. **The week**, as now on screen 34: when which level is busy. A tenant's entry is its name and a length ("northwind, 1.5 h"),
+   personal's has its title. When a level can't be read, the week says that hours which look free may not be.
 
 The comparisons of today's screen 34 (trends, growth, the table side by side) are its second tab,
 **Numbers**. Nothing of them goes.
@@ -65,30 +72,32 @@ waiting, and the age of the last backup.
 
 ## Pinned and recent *(owner)*
 
-Two short lists at the top of the menu, for each level and for Global on its own, as Windows Explorer's
-Quick access.
+Two short lists at the top of a level's menu, each level's own, as Windows Explorer's Quick access.
 
 - **They hold pages as well as things:** a screen ("Queries", "Runs, failed ones"), a document, a table, a
   query, a profile, a project, a run, a day.
 - **Pinned:** what the owner pinned, in their order, 12 at most. The act `pin` does it on every page that
   has a title, with **Alt+.** *(call: Alt+P, which it has now, is another act's on Runs, Scratch and a profile)*; the
-  same key takes it off. A pin of a filtered list keeps the filter and may have a
-  name of its own.
+  same key takes it off. A pin of a filtered list keeps the filter, takes the filter's words as its name, and can be given
+  another; every other pin has the name of its thing. A thirteenth is refused, with the reason. After G, **1 to 9** open the
+  first nine pins.
 - **Recent:** the last eight pages, each once, newest first, without those that are pinned. "All of them"
   shows the last 100, by day, with a filter. A page counts once it was open for two seconds: walking
-  through a list leaves no trail.
+  through a list leaves no trail. What is open now isn't in it either, as the list would jump under the mouse.
 - **Where it is kept:** artifacts' catalog has this for artifacts already (`views`: 20 kept, pins 12). It
   grows a row for a page: its address in the console without the level, its title, its kind, when. *Chosen
   over* the browser's storage, which another browser doesn't have and a backup doesn't hold.
 - **What goes is not left behind.** A thing in the trash leaves both lists and comes back with a Restore. A
-  renamed one shows its new name. What can't be found any more is taken out at the next look, and a pin
-  says so once.
+  renamed one shows its new name. What can't be found any more is taken out at the next look; a pin of it is struck through, says so
+  once when it is opened, and offers the search.
 - The Knowledge home and Ctrl+K show the same two lists, not ones of their own.
 - "Forget recent" empties the list of this level.
+- The two lists make the menu longer than the screen. So the groups below are closed, but for the one of the page that is open; a
+  group that one opens stays open.
 
 ## The quick panel *(owner)*
 
-One key, **Ctrl+`** *(call)*, over any page: a narrow panel at the right edge. It finds a saved query, a login, a table, a preset or
+One key, **Ctrl+`** *(owner)*, and a button at the right end of the header, as a key that nobody sees is not found. Over any page of a level: a narrow panel at the right edge. It finds a saved query, a login, a table, a preset or
 a tool, shows it, and lets one copy or run it, while the page beside it stays as it is, with the cursor
 where it was.
 
@@ -96,18 +105,26 @@ where it was.
   in the same level, and nothing in it leads away unless one says so (Enter shows, Ctrl+Enter opens the page).
   *Options:* a preview inside Ctrl+K would be one thing less to learn, but it lies over the page one wants to
   work in, and closes with the first click beside it. **A panel.**
-- **It opens with the last things used in it**, by kind: Queries, Logins, Tables, Presets, Tools. Typing finds over
+- **The page beside it gets narrower and is not covered** *(owner)*, so the line one writes stays in sight. At 1,024 px the menu folds
+  while the panel is open, and comes back after. Under 1,000 px the panel covers the page, and closes after an insert.
+- **It opens with the last things used in it**, by kind: Queries, Logins, Tables, Presets, Tools. That is a list of its own beside Recent, as
+  copying a login's password opens no page. Typing finds over
   all of them; a letter and a colon narrows (`q:`, `l:`, `t:`).
 - **A query:** its SQL, its parameters as fields, the last run. *Copy SQL*, *Insert* (into the SQL box or text that
-  the cursor was in), *Run*: the first 100 rows, with *Copy* and *Open in Queries*.
+  the cursor was in), *Run*: the first 100 rows, with *Copy* and *Open in Queries*. Inserted into a document it is a block with its language, into
+  Scratch a statement with its `;`.
 - **A login:** platform, environment, host and user as the Vault page shows them. *Copy user*, *Copy password*, *Copy
   address*, *Test*. The password is never shown *(owner)*: it goes the way that "Copy without showing" goes now,
   and leaves the clipboard after the same time.
 - **A table** of a lake or of a profile whose names are loaded: columns and types, when it was written, the
   first 20 rows of a lake's. *Copy name*, *Copy column names*, *Query it*.
-- **Production asks** as on every page: the panel has no yes of its own, and a yes given on a page doesn't
-  hold in it.
-- It is 420 px wide; under 1,000 px it covers the page. It runs one thing at a time.
+- **A preset or a tool:** what it is, its command and its page. Their forms do not fit into 420 px.
+- **Esc goes back one step** (from a query to the list), then closes. The panel's key goes into it from the text, and from it closes
+  it, with the cursor back where it was; a thin mark shows that place meanwhile.
+- **Production asks** before each run: a yes holds for that run, and one that was given on a page doesn't hold in the panel. It
+  can't be pressed in its first half second, so an Enter that was meant for the run doesn't say it.
+- It is for one level, and closes with a change of level. At Global it does not open, and its button says why.
+- It is 420 px wide and runs one thing at a time.
 - A window of its own, which would also stand over other programs, is for later *(owner)*.
 
 ## Queries, as a catalog *(owner)*
@@ -120,10 +137,15 @@ G Q opens the saved queries. Scratch is the second tab; the menu's entry, and th
 - **Right, the query that has the focus,** read alone: description, SQL in colours, parameters with what they stood at
   last, what it runs on, who uses it (presets, pipelines, documents, tasks), the last five runs with rows and
   time. Walking the list with the arrows changes it; nothing runs by that.
+- **One result is open at a time.** Walking on leaves it as it is; it closes when another query is run or the page is left. Else the arrows
+  over 120 queries could leave many connections open.
+- The order is made anew when the filter or the sort changes, and not by a run: the line would jump away under the hand.
 - **Its rows** show once it is run from here (Alt+R). toft keeps no rows of a run *(owner, 22 December 2026)*, so
   before that the place says when it ran last and offers Run.
 - **Acts:** Run, Edit, Copy SQL, Copy as Python, Make a pipeline from it, Share, Pin, Rename, Trash. With several ticked:
-  tag, share, trash.
+  tag, share, trash. *Edit* opens the query's own page, which has the box, the drafts and the revisions; after a refused SQL at the line that
+  was wrong. At 1,024 px *Copy SQL* and *Share* are in the menu.
+- **Keys here:** Alt+K *Save rows as a table…*, Alt+L the sort, Alt+P what it runs on.
 - **Parameters keep what was typed last** for this query, in the query plugin's drafts, unless they are marked
   secret. Run history has no values, as now.
 
@@ -136,7 +158,8 @@ G Q opens the saved queries. Scratch is the second tab; the menu's entry, and th
 
 ### Its rows into a lake table *(owner, one of the three)*
 
-- **"Save rows as a table…"** on a statement over the lakes, saved or in Scratch: table, and replace, append or new. One
+- **"Save rows as a table…"** on a statement over the lakes, saved or in Scratch: table, and replace, append or new. For a table that is there one of the first two
+  has to be picked; neither stands there at first. One
   operation, `dataset.write_query(sql=…, table=…, mode=…)`, in the runtime's or main's DuckDB as `dataset.fetch`
   has it now, batch by batch, committed as one version. *Chosen over* a fetch and a write one after the other,
   which would hold all rows at once and would know nothing of where they came from.
@@ -156,6 +179,10 @@ still says how many there were ("2 failed and ran well since"), and opens them. 
 One page that shows everything toft has going on this computer, and lets one end it. It stands in Operations, and at
 Global for all levels; after G it is **S R**.
 
+**It is one table in three parts, by how a thing ends** *(owner)*: by itself, when you end it, where it was started. So memory and age compare
+down one column, and each part says what happens when one does nothing. *Chosen over* a box for each kind, where the largest eater of memory is
+found by reading seven of them. Above it stands what toft holds of this computer's memory.
+
 | What | Shown | Stop does |
 |---|---|---|
 | A job in a worker | operation, since when, memory, its log's last line | Cancel, as on its run's page |
@@ -163,10 +190,18 @@ Global for all levels; after G it is **S R**.
 | A lake query in main | its first words, memory | stops it |
 | A notebook | its name, its kernel's state, memory, unused since | ends the kernel, and says that its variables are lost |
 | JupyterLab | since when, memory | stops it with its kernels, asks first |
-| A session | who opened it (terminal, notebook, script), since when | nothing, it says where to close it |
+| A session | who opened it (terminal, notebook, script), since when | *Finish now*, as on the Sessions page |
 | The console itself | memory, since when | nothing |
 
 - **At Global** there are no names, only kind, level, memory, times, and Stop: a query's text is a tenant's content.
+- **Stop has four words:** *Cancel* a job, *Stop* a query, *Close* a result, *End* a notebook. A job, a notebook and JupyterLab ask first; a query
+  and a result don't, as they can be run again, and the notice offers that.
+- **What could not be ended says so:** after 5 seconds the line has the process's number and what it waits for, and *Try again*. A result that
+  another process holds can close only when that process looks, and not while its main thread reads: it says "is being stopped…" so long, and after
+  15 seconds that it could not be stopped.
+- **A session's line** leads to where it is closed, and has *Finish now* as the Sessions page has it.
+- The header's number still counts jobs alone: one that is never 0 says nothing.
+- **Keys here:** Alt+C stops the line one stands on, Alt+K keeps a result open, Alt+T tries again.
 - **It is looked at, not watched.** While the page is open it asks every 3 seconds. Nobody looks: nothing is counted.
 - **How toft knows:** see "The inside", 5. Memory, and whether a process still lives, come from the system by its pid and start
   time. What a dead process left is not shown, and goes.
@@ -192,9 +227,16 @@ One page for each level, to write down what has no place yet. It stands in Home;
 - It is in no list of documents and never in a review: it is no piece of knowledge. Trash and Archive are not
   offered.
 - **From words to a place:** pick a part (or stand in a paragraph) and press one key: **Document**, **Task**, **Query**,
-  **Capture** or **Diary line of today**. The new thing opens filled in; when it is kept, the part in the notepad becomes a link to
+  **Capture** or **Line of today's log**. A capture and a log line are kept at once *(owner)*, as there is nothing to fill in; a document, a task
+  and a query first show their form, filled in. When the thing is kept, the part in the notepad becomes a link to
   it. Undo takes back both. "And take it out of here" leaves nothing behind instead.
-- **Lines older than 30 days** have a thin mark at the edge, so that what was forgotten is seen. Nothing is deleted.
+- **What one key takes without picking:** a block of SQL or a table whole; a heading with what follows to the first empty line; a paragraph, with
+  the heading right above it; a list's line alone. The foot says it before one presses. The first choice is the likely one: SQL a query, one line a
+  task, the rest a document. A task's day is read from the words ("by Tuesday"), and the form says so.
+- **Lines older than 30 days** have a thin mark at the edge, so that what was forgotten is seen. As it is easy to miss, the foot says how many there
+  are, and Alt+F walks over them. Nothing is deleted.
+- **Keys here:** Alt+K, then D, T, Q, C or G, or S to try it in Scratch; L there: a link stays, or nothing; Alt+N names the page beside it.
+- Global has none: it would be the only page there with content of its own.
 - Scratch stays what it is: SQL. The two link to each other.
 
 ## A tool as a zip *(owner)*
@@ -204,8 +246,12 @@ On a kit's page and in its row's menu on Tools: **Get as zip**.
 - **Three sizes:** *the tool alone* (needs uv there), *with uv* (the rest is downloaded there), *with everything* (for a
   computer with no internet). For the last two: Windows or Linux. They are `toolkit.bundle`'s `slim`, `box` and `package`.
   What was picked last stands there the next time, so it is one click.
-- The browser saves the zip. Until it is made the page shows what is being downloaded, and Stop.
-- **The zip stays in toft for 7 days** and can be had again from the kit's page; then it is deleted, with its
+- The sizes and what has to be downloaded stand there before one asks. The first time *with uv* for Windows is picked. *The tool alone* is the same
+  file for both systems.
+- The browser saves the zip. Until it is made the page shows what is being downloaded, and Stop, which leaves the parts that are whole for the next
+  time. It goes on when one leaves the page. Then the page says what to type on the other computer.
+- **Keys:** Alt+B *Get as zip*, Alt+Y copies what to type there.
+- **The zip stays in toft for 7 days** and can be had again from the kit's page, or deleted earlier under the list of tools; then it is deleted, with its
   `.sha256`, by the cleaning up that runs are cleaned up by. Made again from the same kit at the same version, the same
   file is given. Zips that were bundled into a scope of the owner's are theirs and stay.
 - Its settings file holds names and no values, as every bundle's.
@@ -230,10 +276,13 @@ A diagram is drawn in toft's own page, in the editor of draw.io, which runs from
 ### Where it shows
 
 - **In a document or a design:** `![[its title]]` shows its picture, which follows light and dark; a click opens the
-  diagram. The `/` menu has *Diagram*: an existing one, or a new one, which then is part of the design or linked to the document.
-- **From a diagram:** *Start a design* from it; *Show in…* a document; who shows it, as for every document.
+  diagram. The `/` menu has *Diagram, drawn*: an existing one, or a new one, which then is part of the design or linked to the document. The block of
+  Mermaid, which was *Diagram* there, is *Diagram, written* *(owner)*.
+- **From a diagram:** *Save in…* has four places: Knowledge, a design (under a heading that one picks), a new design that starts with it, and a document.
+  *Start a design* from it; *Show in…* a document; who shows it, as for every document.
 - **Out of toft:** copied or saved as a picture, as its `.drawio` file, or in a parcel through Share. The picture is an SVG or a PNG (white behind it, twice the
-  size) and **has the drawing inside**, so that it can be opened in any draw.io again *(owner)*.
+  size) and **has the drawing inside**, so that it can be opened in any draw.io again *(owner)*. So it gives away what lies under another shape too, and
+  the box says so.
 - **Into toft:** a `.drawio` file, or a picture with the drawing inside, dropped on Knowledge or brought in, becomes a diagram.
 
 The picture is made when the drawing was quiet for two seconds, and is kept with the sum of the text it was made from. One that is behind, as
@@ -245,8 +294,8 @@ after a crash, is made again when the diagram is opened, and the document says s
 |---|---|
 | Start | about 2 s the first time in a browser, then 1.3 s; 300 shapes load in half a second (measured) |
 | Shapes | general, flowchart, UML and ER at once; C4, data flow, Kubernetes, AWS, Google and Azure can be switched on |
-| Look | light or dark with toft; from 1,024 px up. draw.io's menus for its clouds, plug-ins, printing and its own files are gone |
-| Keys | toft's own (the menu, search, quick panel, capture, help) work with the focus in the drawing. All others are draw.io's there; F6 leaves it |
+| Look | light or dark with toft; from 1,024 px up. Below 1,280 px toft's menu folds by itself on this page, else 320 px are left for the drawing. F8 shows the drawing alone. draw.io's menus for its clouds, plug-ins, printing and its own files are gone |
+| Keys | toft's own (the menu, search, quick panel, capture, help) work with the focus in the drawing, and so do this page's: Alt+S *Versions*, Alt+K *Save in…*, Alt+P *Picture…* *(owner; the mockup still wants F6 first)*. All others are draw.io's there; F6 leaves it |
 | Failure | no answer in 15 s: toft says so, shows the last picture, and offers to fetch draw.io again |
 
 ### draw.io is fetched, not shipped
@@ -339,8 +388,8 @@ toft as a whole is built on it: export, detach, attach, and sharing between comp
 - **The first frame is the head:** what it holds, for whom, sizes, which toft made it, the version of each part. So a
   parcel of 20 GB says in a second what it is, and one that is too new is refused before anything is copied
   (`PARCEL_TOO_NEW`, "update toft here").
-- **A password that is lost opens nothing**, and toft keeps none *(owner)*. It is asked for twice. What is too short for a
-  backup is too short here.
+- **A password that is lost opens nothing**, and toft keeps none *(owner)*. It is asked for twice, and has at least 12 characters, as the file may lie
+  anywhere. Before it is typed only the version and the size can be read, so "too new" comes before the password and all else after it.
 - **Things are written as documents, not as rows**: for each one JSON with a version of its own, which a reader takes
   with fields it doesn't know. Rows of a catalog would tie a colleague's toft to this one's tables for good. **A whole tenant for
   me** is the catalogs and files that a backup has, as those are complete and toft can bring old ones up to date. **A whole tenant for
@@ -430,7 +479,15 @@ In main. `parcel.detach`, `attach`, `bring_back` and `detached` run at no level,
 | `parcel.doctor` | S0 | What a dead process left, a detached one past its 30 days. |
 
 In the console: **Export…** and **Detach…** on a tenant, **Attach…** on the Tenants page at Global, which could only read until
-now; for things, "As a file" of the Share sheet, which is in part 2 already with that one tile.
+now and gets *New tenant*, *Archive* and *Bring back* with them. A file that is dropped goes through the browser and is copied first, one whose path is typed is
+not: for a large one the page offers the path first. What is left to do after an attach is a list that stays until it is empty. For things, "As a file" of the Share sheet *(owner: two words, as one is for a tenant and one for things)*, which is in part 2 already with that one tile.
+
+## The browser's spell help *(owner)*
+
+Edge, as it comes, sent something to Microsoft's addresses while one typed in any text field of a page (seen in the trial of draw.io on
+1 January 2027, with every way out closed; what it would have sent wasn't seen). So spell help is **off in every field of toft but where a document is
+written**: documents, designs, the daily log and the Notepad. There it stays as it is, as a long text is where it helps, and the
+console's README says what the browser may send and how to switch that off.
 
 ## The inside *(owner)*
 
