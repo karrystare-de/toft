@@ -27,10 +27,11 @@ text that is dropped, or a draft that began a password, is overwritten in the fi
 runs were last given in the console. No value is there.
 
 The values are in `binds` (`toft_query.given`): the binds of each query's latest revision, in the
-order the SQL names them, each with whether it is secret and, unless it is, the value that was typed for
-it last. The save that makes a revision the latest writes them, and `bound` says whose they are, so
-a list of thousands has every query's without reading its SQL. A bind that was marked secret keeps
-its row, with no place, when the SQL loses it: one of that name that comes back is secret too."""
+order the SQL names them, each with whether it is secret and, unless it is, the value that was
+typed for it last. The save that makes a revision the latest writes them, and `bound` says whose
+they are, so a list of thousands has every query's without reading its SQL. A bind that was marked
+secret keeps its row, with no place, when the SQL loses it: one of that name that comes back is
+secret too."""
 
 from __future__ import annotations
 
