@@ -93,7 +93,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   the page's line under the title "2 failed and ran well since", which shows them; in a terminal
   `toft today failures --wide` has them too (`mended_runs`), each with the run that went well (`ran_well`). One that
   went well and then failed again is a failure. Neither a dry run that went well mends one, as it did nothing,
-  nor one that still runs, nor one that was cancelled. So a dry run that failed stays until you have seen it. The week's
+  nor one that still runs, nor one that was cancelled. So a dry run that failed stays until you have seen it, or the three days are over. The week's
   review goes by the same rule, and lists all that failed: it looks back. "Seen" takes one of
   them out of that number as well. None of them holds a time away open: when only such are left from before the three
   days, they go with your next look.
