@@ -27,6 +27,7 @@ from toft.core.tenant import read_tenants, tenant_not_found, worked_in
 from toft.core.terminal import unattended
 
 if TYPE_CHECKING:
+    from toft.dispatch import ModuleSpec
     from toft.session import Session
 
 CAPTURE = "inbox.capture"
@@ -35,10 +36,11 @@ OURS = "sent:window-"  # what a draft of a window's is of, before the id of its 
 
 
 class Home:
-    """toft in one home. Only the thread that made the first call may make the others."""
+    """toft in one home, with the modules `specs` (toft's own by default). Only the thread that
+    made the first call may make the others."""
 
-    def __init__(self, home: Path) -> None:
-        self._home = home
+    def __init__(self, home: Path, specs: Sequence[ModuleSpec] | None = None) -> None:
+        self._home, self._specs = home, specs
         self._sessions: dict[str, Session] = {}
         # how often the draft of a thought was changed when it was looked at last, by whomever
         self._edits: dict[tuple[str, str], int] = {}
@@ -204,7 +206,7 @@ class Home:
             self._close(level)
             session = None
         if session is None:
-            session = self._sessions[level] = Session(level, record=False)
+            session = self._sessions[level] = Session(level, record=False, specs=self._specs)
         return session
 
 

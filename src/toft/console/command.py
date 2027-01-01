@@ -25,7 +25,7 @@ from toft.core.checkout import INSTALL
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id
 from toft.core.tenant import default_environment, resolve_tenant, toft_home, worked_in
-from toft.dispatch import OperationInfo, failed_result
+from toft.dispatch import ModuleSpec, failed_result
 from toft.session import Session, TenantCommands
 
 if TYPE_CHECKING:
@@ -60,10 +60,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def run(args: argparse.Namespace, ops: Sequence[OperationInfo]) -> int:
+def run(args: argparse.Namespace, specs: Sequence[ModuleSpec]) -> int:
     """Serve until Ctrl-C (exit 0) or SIGTERM."""
     try:
-        console = _console(args)
+        console = _console(args, specs)
     except HandlerError as exc:
         return render(failed_result(COMMAND, exc), as_json=args.json)
 
@@ -86,7 +86,8 @@ def run(args: argparse.Namespace, ops: Sequence[OperationInfo]) -> int:
     return EXIT_TERMINATED if terminated else 0
 
 
-def _console(args: argparse.Namespace) -> Console:
+def _console(args: argparse.Namespace, specs: Sequence[ModuleSpec]) -> Console:
+    """The console, whose sessions and whose screens have the same modules, `specs`."""
     try:
         from toft.console.server import Console
     except ModuleNotFoundError as exc:
@@ -108,19 +109,23 @@ def _console(args: argparse.Namespace) -> Console:
     environment = default_environment() if args.environment is None else args.environment
 
     def open_session(level: str) -> Session:
-        return Session(level, environment, opened_by="console")
+        return open_in(level, environment)
+
+    def open_in(level: str, other: str | None) -> Session:
+        return Session(level, other, specs=specs, opened_by="console")
 
     def open_reader(level: str, other: str | None = None) -> Session:
-        return reader(level, other or environment)
+        return reader(level, other or environment, specs)
 
     def open_commands() -> TenantCommands:
-        return TenantCommands(opened_by="console")
+        return TenantCommands(specs=specs, opened_by="console")
 
     return Console(
+        specs=specs,
         open_session=open_session,
         open_reader=open_reader,
-        open_passing=lambda level: passing(level, environment),
-        open_in=lambda level, other: Session(level, other, opened_by="console"),
+        open_passing=lambda level: passing(level, environment, specs),
+        open_in=open_in,
         open_commands=open_commands,
         tidy=Tidy(open_commands, open_reader, open_session, _untidied),
         unkept=_unkept,

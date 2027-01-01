@@ -33,11 +33,11 @@ WAITS = """
 import sys, time
 from pathlib import Path
 
-import toft
 from toft import modules
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, Outcome
+from toft.session import Session
 
 up, go = Path(sys.argv[1]), Path(sys.argv[2])
 
@@ -52,8 +52,8 @@ class Waits(Handler):
         return Outcome()
 
 
-modules.MODULES = (*modules.MANAGING, ModuleSpec("waits", ModuleConfig, (Waits,)))
-with toft.init(tenant="acme") as s:
+specs = (*modules.MANAGING, ModuleSpec("waits", ModuleConfig, (Waits,)))
+with Session("acme", specs=specs) as s:
     result = s.dispatch("waits.here")
     assert result.ok and not result.warnings, result
 """

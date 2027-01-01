@@ -66,9 +66,9 @@ def record(
 
 
 @pytest.fixture
-def reader(home) -> Iterator[Session]:
+def reader(home, specs) -> Iterator[Session]:
     """A session that reads and records no run of its own."""
-    with Session("acme", opened_by="console") as session:
+    with Session("acme", opened_by="console", specs=specs) as session:
         yield session
 
 
@@ -430,9 +430,9 @@ def test_a_history_that_was_kept_badly_breaks_no_find(home, reader, kept):
     assert ids(reader, find="etl") == [run]
 
 
-def test_the_filters_are_in_the_cli_with_their_help(home, mixed, capsys):
+def test_the_filters_are_in_the_cli_with_their_help(home, mixed, capsys, specs):
     argv = ["--tenant", "acme", "runs", "list", "--wide", "--runtime", "spark"]
-    assert main(argv) == 0
+    assert main(argv, specs) == 0
     head, line = capsys.readouterr().out.splitlines()
     assert "runs_in" in head and "spark" in line and "orders.ipynb" in line
 

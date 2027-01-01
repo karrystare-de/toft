@@ -30,7 +30,7 @@ import queue
 import threading
 import time
 from collections import Counter
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from concurrent.futures import Future
 from dataclasses import asdict
 from typing import Any, Protocol
@@ -40,7 +40,7 @@ from toft.console.run_script import toft_here
 from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.terminal import unattended
-from toft.dispatch import OperationInfo
+from toft.dispatch import ModuleSpec, OperationInfo
 from toft.dispatch.loaded import updated
 from toft.session import Session
 
@@ -139,16 +139,16 @@ class LevelSession(Calls, Protocol):
     def operations(self) -> list[OperationInfo]: ...
 
 
-def reader(level: str, environment: str | None) -> Session:
+def reader(level: str, environment: str | None, specs: Sequence[ModuleSpec]) -> Session:
     """A session that keeps no record of itself, so it finishes no expired session either, and
     sweeps nothing: what it reads leaves the level as it was."""
-    return Session(level, environment, record=False, runs=False, opened_by="console")
+    return Session(level, environment, record=False, runs=False, specs=specs, opened_by="console")
 
 
-def passing(level: str, environment: str | None) -> Session:
+def passing(level: str, environment: str | None, specs: Sequence[ModuleSpec]) -> Session:
     """A session as a command of the terminal has one: its runs are in history, itself is not.
     What `toft doctor` finds and does in one, the console's Doctor does in this."""
-    return Session(level, environment, record=False, opened_by="console")
+    return Session(level, environment, record=False, specs=specs, opened_by="console")
 
 
 type OpenSession = Callable[[str], LevelSession]

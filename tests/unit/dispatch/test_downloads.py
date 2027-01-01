@@ -12,7 +12,6 @@ from typing import IO, Any, ClassVar
 
 import pytest
 
-from toft import modules
 from toft.contracts import Status
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
@@ -42,7 +41,9 @@ from toft.dispatch.downloads import (
     would_write,
 )
 from toft.session import Session
-from toft.testing import finish_left_jobs, inline_session, killed_mid_job, ok, plan_of
+from toft.testing import finish_left_jobs, killed_mid_job, ok, plan_of
+
+from .conftest import managing_session
 
 LEVEL = Classification.INTERNAL
 
@@ -263,11 +264,10 @@ BOX = (Get, GetAll, GetNamed, GetTwice, GetGiven, GetDeep)
 
 @pytest.fixture
 def s(monkeypatch) -> Iterator[Session]:
-    monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)
     monkeypatch.setattr(Get, "got", 0)
     monkeypatch.setattr(GetAll, "got", [])
     monkeypatch.setattr(GetAll, "rooms", [])
-    with inline_session(modules=(ModuleSpec("box", ModuleConfig, BOX),)) as session:
+    with managing_session(modules=(ModuleSpec("box", ModuleConfig, BOX),)) as session:
         session.dispatch("storage.create", scope="pub", classification="internal").raise_for_error()
         yield session
 

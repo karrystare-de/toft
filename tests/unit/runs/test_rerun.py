@@ -14,10 +14,8 @@ from pathlib import Path
 
 import pytest
 
-import toft
-from toft import modules
 from toft.contracts import ErrorCategory
-from toft.dispatch import ended_run
+from toft.dispatch import ModuleSpec, ended_run
 from toft.runs import again
 from toft.runs.catalog import RunHistory
 from toft.session import Session, TenantCommands
@@ -30,10 +28,10 @@ from .shop import CALLERS, HANDLERS, SEEN, SHOP, OrderParams
 MARK = "hunter2-marker"  # in each secret and each bound value: it must be nowhere
 
 
-@pytest.fixture(autouse=True)
-def shop(monkeypatch, probe) -> None:
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, probe, SHOP), raising=False)
+@pytest.fixture
+def specs(specs) -> tuple[ModuleSpec, ...]:
     SEEN.clear()
+    return (*specs, SHOP)
 
 
 def order(s, operation: str = "shop.order", **given) -> str:
@@ -408,14 +406,14 @@ def test_a_param_that_no_longer_fits_is_the_operations_own_refusal(home, s):
     ok(rerun(s, first, params={"if_exists": "fail"}))
 
 
-def test_a_run_in_another_environment_is_made_again_there(home, s):
+def test_a_run_in_another_environment_is_made_again_there(home, s, specs):
     first = order(s)
     s.close()
-    with toft.init(tenant="acme", environment="prod") as prod:
+    with Session("acme", environment="prod", specs=specs) as prod:
         e = err(rerun(prod, first))
         assert e.code == "RERUN_REFUSED" and "environment" in e.message and "prod" in e.message
         there = order(prod)
-    with toft.init(tenant="acme") as plain:
+    with Session("acme", specs=specs) as plain:
         e = err(rerun(plain, there))
         assert "--environment prod" in e.hint
 
@@ -430,12 +428,12 @@ def test_a_run_at_personal_is_not_made_again_in_the_tenant(s):
 # -- its tier, and what it asks first --------------------------------------------------------------
 
 
-def test_it_carries_its_operations_own_tier(home, s):
+def test_it_carries_its_operations_own_tier(home, s, specs):
     first, look = order(s), order(s, "shop.look")
     s.close()
-    with TenantCommands() as commands:
+    with TenantCommands(specs=specs) as commands:
         ok(commands.dispatch("tenant.archive", name="acme"))
-    with toft.init(tenant="acme") as archived:
+    with Session("acme", specs=specs) as archived:
         SEEN.clear()
         e = err(rerun(archived, first))
         assert e.code == "TENANT_ARCHIVED" and "shop.order" in e.message and SEEN == []
@@ -549,10 +547,10 @@ def test_a_file_of_the_owners_goes_to_the_trash_again(home, s):
     assert not file.exists()
 
 
-def test_what_the_owner_is_refused_is_refused_again(home):
+def test_what_the_owner_is_refused_is_refused_again(home, specs):
     """An export with no file to write gives its bytes to a module alone."""
     configs = {"vault": VaultConfig(secret_store=MemorySecrets())}
-    with Session("acme", configs=configs, opened_by="script") as s:
+    with Session("acme", configs=configs, opened_by="script", specs=specs) as s:
         given = {"passphrase": "correct horse battery staple 1"}
         first = s.dispatch("vault.export", **given)
         assert err(first).code == "EXPORT_PATH_REQUIRED"
@@ -580,8 +578,8 @@ def test_every_operation_of_the_shop_is_tried_here():
     assert OrderParams.__dataclass_fields__.keys() >= DROPPED.keys()
 
 
-def test_its_new_run_is_the_sessions_as_any_run_is(home):
-    with Session("acme", opened_by="console") as s:
+def test_its_new_run_is_the_sessions_as_any_run_is(home, specs):
+    with Session("acme", opened_by="console", specs=specs) as s:
         first = order(s)
         new = show(s, ok(rerun(s, first))["new_run"])
         assert (new["session_id"], new["opened_by"]) == (s.token, "console")

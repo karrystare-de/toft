@@ -17,7 +17,6 @@ from typing import Literal
 
 import pytest
 
-from toft import modules
 from toft.cli.complete import LazyRunner, NameFinder
 from toft.cli.prompts import ask_missing, read_stdin
 from toft.core.config import ModuleConfig
@@ -378,9 +377,7 @@ def test_no_secret_appears_in_output_errors_or_prompts(acme, run, tty, monkeypat
     assert all(MARKER not in text for text in said), said
     assert all(MARKER not in prompt for _, prompt in asked)
     with pytest.raises(SystemExit):
-        from toft.cli import main
-
-        main(["demo", "login", "--help"])
+        run("demo", "login", "--help")
     assert MARKER not in capsys.readouterr().out
 
 
@@ -637,13 +634,14 @@ class Guess(Handler):
         return Outcome(report={"kind": request.params.kind})
 
 
-def test_a_field_is_asked_for_after_the_refusal_its_metadata_names(acme, run, tty, monkeypatch):
+def test_a_field_is_asked_for_after_the_refusal_its_metadata_names(
+    acme, run, tty, specs, monkeypatch
+):
     """`ask_after` in a field's metadata, as `ask` and `confirm` are: the refusal is shown,
     then the field asked for once, and the call run again with the answer."""
     guess = ModuleSpec("guess", ModuleConfig, (Guess,))
-    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, guess), raising=False)
     asked = answers(monkeypatch, "round")
-    code, out, err = run("guess", "it")
+    code, out, err = run("guess", "it", specs=(*specs, guess))
     assert code == 0, err
     assert "kind: round" in out and "cannot tell the kind:" in err
     assert [p.split(" ")[0] for _, p in asked] == ["kind"]

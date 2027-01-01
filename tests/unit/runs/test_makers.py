@@ -39,6 +39,6 @@ def test_one_that_is_no_part_says_where_it_was_started_and_a_run_that_is_not_the
     }
 
 
-def test_a_history_that_is_not_there_has_none(home):
-    with Session("personal", opened_by="script") as s:
+def test_a_history_that_is_not_there_has_none(home, specs):
+    with Session("personal", opened_by="script", specs=specs) as s:
         assert makers(s, "R") == {}

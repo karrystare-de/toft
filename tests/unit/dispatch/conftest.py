@@ -15,6 +15,7 @@ from typing import Any, ClassVar
 
 import pytest
 
+from toft import modules
 from toft.contracts import ExecutionResult, Issue, PlannedOutside, Ticket
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
@@ -24,6 +25,15 @@ from toft.core.params import Params
 from toft.core.scoped_paths import OutsidePath
 from toft.core.tenant import toft_home
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request, RunLog, RunStart
+from toft.session import Session
+from toft.testing import inline_session
+
+
+def managing_session(**given: Any) -> Session:
+    """An inline session with no plugin but the `modules` that it is given: core's tests run where
+    none is installed, and a stand-in `dataset` or `files` would clash with the real one
+    (MODULE_EXISTS)."""
+    return inline_session(specs=modules.MANAGING, **given)
 
 
 @dataclass(frozen=True)

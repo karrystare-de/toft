@@ -16,7 +16,6 @@ import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 import pytest
 
-from toft import modules
 from toft.contracts import Status
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
@@ -37,17 +36,12 @@ from toft.dispatch.downloads import kept_file
 from toft.dispatch.fetch import Ask
 from toft.dispatch.files import FileSource
 from toft.session import Session
-from toft.testing import RemoteBox, inline_session, plan_of
+from toft.testing import RemoteBox, plan_of
+
+from .conftest import managing_session
 
 INTERNAL = Classification.INTERNAL
 CONFIDENTIAL = Classification.CONFIDENTIAL
-
-
-@pytest.fixture(autouse=True)
-def only_managing_modules(monkeypatch) -> None:
-    """Main's modules without a plugin: core's tests run where none is installed, and the
-    stand-in `files` and `dataset` would clash with the real ones (MODULE_EXISTS)."""
-    monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)
 
 
 # -- the stand-in files plugin ---------------------------------------------------------------
@@ -140,7 +134,7 @@ def _reset(monkeypatch) -> None:
 
 @pytest.fixture
 def s(box) -> Iterator[Session]:
-    with inline_session(modules=(FILES, box.module)) as session:
+    with managing_session(modules=(FILES, box.module)) as session:
         yield session
 
 
@@ -202,7 +196,7 @@ def test_a_cursor_closed_early_gives_its_temp_scope_back(s):
 
 def test_the_calling_module_s_config_sets_the_limits_not_the_files_one(box):
     mine, theirs = FetchConfig(max_rows=4, fetch_size=2), FetchConfig(max_rows=9, fetch_size=9)
-    with inline_session(modules=(FILES, box.module), remote=mine, files=theirs) as s:
+    with managing_session(modules=(FILES, box.module), remote=mine, files=theirs) as s:
         res = s.dispatch("remote.fetch_all", name="long.csv")
         assert res.status is Status.PARTIAL and ids(res.value) == [0, 1, 2, 3]
         (warning,) = res.warnings
@@ -216,7 +210,7 @@ def test_the_calling_module_s_config_sets_the_limits_not_the_files_one(box):
 
 def test_fetch_all_to_writes_the_file_s_rows_at_the_source_s_level(box, lake_write, lake_module):
     box.level = CONFIDENTIAL
-    with inline_session(modules=(FILES, box.module, lake_module)) as s:
+    with managing_session(modules=(FILES, box.module, lake_module)) as s:
         res = s.dispatch(
             "remote.fetch_all", name="orders.csv", to="sales.orders", mode="merge", keys=["id"]
         )
@@ -256,7 +250,7 @@ class Keep(Handler):
 def test_a_file_s_rows_can_be_kept_for_the_job_that_asked_for_them(box):
     box.level = CONFIDENTIAL
     keep = ModuleSpec("keep", ModuleConfig, (Keep,))
-    with inline_session(modules=(FILES, box.module, keep)) as s:
+    with managing_session(modules=(FILES, box.module, keep)) as s:
         res = s.dispatch("keep.rows")
     assert res.status is Status.SUCCESS and res.warnings == (), res.errors
     assert res.report["ids"] == [0, 1] and res.report["value"] is False
@@ -286,7 +280,7 @@ class KeepTwo(Handler):
 
 def test_two_downloads_of_one_job_do_not_take_each_other_s_place(box):
     keep = ModuleSpec("keep", ModuleConfig, (KeepTwo,))
-    with inline_session(modules=(FILES, box.module, keep)) as s:
+    with managing_session(modules=(FILES, box.module, keep)) as s:
         res = s.dispatch("keep.two")
     assert res.status is Status.SUCCESS, res.errors
     assert res.report["rows"] == [2, 2]
@@ -331,13 +325,13 @@ def test_the_format_can_be_given_for_a_name_that_says_none(s):
 
 
 def test_a_write_refused_while_planning_downloads_nothing(box, lake_module):
-    with inline_session(modules=(FILES, box.module, lake_module)) as s:
+    with managing_session(modules=(FILES, box.module, lake_module)) as s:
         res = s.dispatch("remote.fetch_all", name="orders.csv", to="nowhere.orders")
     assert res.errors[0].code == "LAKE_NOT_FOUND" and box.downloaded == []
 
 
 def test_a_shortcut_without_the_files_plugin_says_what_it_needs(box):
-    with inline_session(modules=(box.module,)) as s:
+    with managing_session(modules=(box.module,)) as s:
         res = s.dispatch("remote.fetch_all", name="orders.csv")
     error = res.errors[0]
     assert error.code == "NEEDS_FILES" and "remote.download" in error.hint
@@ -424,7 +418,7 @@ class Nosy(Handler):
 
 
 def test_kept_file_is_the_call_s_own_temp_scope_only():
-    with inline_session(modules=(ModuleSpec("nosy", ModuleConfig, (Nosy,)),)) as s:
+    with managing_session(modules=(ModuleSpec("nosy", ModuleConfig, (Nosy,)),)) as s:
         assert s.dispatch("nosy.look").raise_for_error().report["found"] is False
 
 

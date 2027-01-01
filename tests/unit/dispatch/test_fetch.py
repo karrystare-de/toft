@@ -33,22 +33,14 @@ from toft.dispatch import (
 from toft.dispatch._inline import InlineExecutor
 from toft.dispatch._ticketrun import TicketRun
 from toft.session import Session
-from toft.testing import EXECUTOR_MODULE, inline_session, without_runtimes
+from toft.testing import EXECUTOR_MODULE, without_runtimes
 
-
-@pytest.fixture(autouse=True)
-def no_dataset_plugin(monkeypatch) -> None:
-    """Main's modules without the dataset plugin. These are core's tests: they run where the
-    dataset plugin is not installed (CI's light-main job), so they must not need it; and the
-    real `dataset` module would clash with conftest's stand-in lake write under the same name
-    (MODULE_EXISTS). The plugin's own tests (plugins/dataset/tests) run fetch_all(to=) against
-    the real write."""
-    monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)
+from .conftest import managing_session
 
 
 @pytest.fixture
 def s() -> Iterator[Session]:
-    with inline_session(modules=(toft_echo.MODULE,)) as session:
+    with managing_session(modules=(toft_echo.MODULE,)) as session:
         yield session
 
 
@@ -80,7 +72,7 @@ class _Paged(FetchHandler):
 def test_a_source_that_may_have_more_is_not_read_ahead(stored_runs):
     """Its last batch may then hold no rows; the cursor closes with it all the same."""
     module = ModuleSpec("paged", FetchConfig, handlers=_Paged.verbs())
-    with inline_session(modules=(module,)) as s:
+    with managing_session(modules=(module,)) as s:
         cur = s.paged.fetch_many(size=2)
         steps = [(cur.to_arrow().num_rows, len(_Paged.read), cur.done)]
         while not cur.done:
@@ -157,7 +149,7 @@ def test_fetch_all_past_max_rows_is_partial_truncated_and_names_fetch_many(s, id
 
 
 def test_fetch_all_stops_at_the_modules_max_rows_when_the_call_names_none():
-    with inline_session(modules=(toft_echo.MODULE,), echo=FetchConfig(max_rows=5)) as s:
+    with managing_session(modules=(toft_echo.MODULE,), echo=FetchConfig(max_rows=5)) as s:
         res = s.dispatch("echo.fetch_all", n=6)
     assert res.status is Status.PARTIAL and res.value.num_rows == 5
 
@@ -317,7 +309,7 @@ def lake(lake_write, lake_module, monkeypatch) -> Iterator[Session]:
     MADE.clear()
     monkeypatch.setattr(lake_write, "writes", WRITES)
     monkeypatch.setattr(lake_write, "progress", staticmethod(lambda: len(MADE)))
-    with inline_session(modules=(toft_echo.MODULE, COUNT, lake_module)) as session:
+    with managing_session(modules=(toft_echo.MODULE, COUNT, lake_module)) as session:
         yield session
 
 
@@ -471,7 +463,7 @@ STAGING = ModuleSpec("staging", FetchConfig, _Staging.verbs())
 @pytest.mark.parametrize("verb", ["fetch_one", "fetch_many", "fetch_all"])
 def test_stage_source_runs_last_after_the_sources_plan(verb):
     STEPS.clear()
-    with inline_session(modules=(STAGING,)) as s:
+    with managing_session(modules=(STAGING,)) as s:
         res = s.dispatch(f"staging.{verb}")  # the session closes a cursor it left open
         assert res.status is Status.SUCCESS, res.errors
     assert STEPS == ["source", "stage"]
@@ -479,7 +471,7 @@ def test_stage_source_runs_last_after_the_sources_plan(verb):
 
 def test_a_write_refused_while_planning_stages_nothing(lake_module):
     STEPS.clear()
-    with inline_session(modules=(STAGING, lake_module)) as s:
+    with managing_session(modules=(STAGING, lake_module)) as s:
         res = s.dispatch("staging.fetch_all", to="nowhere.orders")
     assert res.errors[0].code == "LAKE_NOT_FOUND" and STEPS == ["source"]
 
@@ -512,7 +504,7 @@ READER = ModuleSpec("reader", ModuleConfig, (Reader,))
 
 
 def test_a_child_call_cannot_open_a_cursor_but_can_fetch_all(stored_runs):
-    with inline_session(modules=(toft_echo.MODULE, READER)) as s:
+    with managing_session(modules=(toft_echo.MODULE, READER)) as s:
         assert s.dispatch("reader.read", verb="fetch_all").report["rows"] == 3
         res = s.dispatch("reader.read", verb="fetch_many")
     error = res.errors[0]
@@ -567,7 +559,7 @@ def test_a_source_knows_how_many_rows_its_call_reads_first(verb, params, first):
     sized = ModuleSpec("sized", FetchConfig, _Sized.verbs())
     seen_first.clear()
     config = FetchConfig(max_rows=12, fetch_size=4)
-    with inline_session(modules=(sized,), sized=config) as s:
+    with managing_session(modules=(sized,), sized=config) as s:
         res = s.dispatch(f"sized.{verb}", **params)
         assert res.ok, res.errors
     assert seen_first == [first]
@@ -577,7 +569,7 @@ def test_fetch_all_to_reads_every_row_so_it_bounds_nothing(lake_write, lake_modu
     sized = ModuleSpec("sized", FetchConfig, _Sized.verbs())
     seen_first.clear()
     monkeypatch.setattr(lake_write, "writes", [])
-    with inline_session(modules=(sized, lake_module)) as s:
+    with managing_session(modules=(sized, lake_module)) as s:
         res = s.dispatch("sized.fetch_all", to="sales.orders")
         assert res.ok, res.errors
     assert seen_first == [None]
@@ -607,7 +599,7 @@ def test_a_source_param_named_like_a_verbs_is_fetch_param_clash():
 
 def test_a_module_without_a_fetch_config_is_refused_with_how_to_fix_it():
     plain = ModuleSpec("plain", ModuleConfig, _Plain.verbs())
-    with inline_session(modules=(plain,)) as s:
+    with managing_session(modules=(plain,)) as s:
         res = s.dispatch("plain.fetch_all")
     assert res.errors[0].code == "NOT_A_FETCH_CONFIG" and "FetchConfig" in res.errors[0].hint
 
@@ -634,7 +626,7 @@ def test_batches_with_another_schema_fail_the_call_as_schema_changed():
             yield pa.RecordBatch.from_pydict({"y": ["a"]})
 
     spec = ModuleSpec("plain", FetchConfig, Drifting.verbs())
-    with inline_session(modules=(spec,)) as s:
+    with managing_session(modules=(spec,)) as s:
         res = s.dispatch("plain.fetch_all")
     assert res.errors[0].code == "SCHEMA_CHANGED"
 
@@ -668,7 +660,7 @@ def test_a_source_whose_level_cannot_be_read_fails_and_is_closed_in_the_call(ver
     alive.clear()  # first: a source the last test left goes before the count starts
     closed.clear()
     spec = ModuleSpec("plain", FetchConfig, Leveled.verbs())
-    with inline_session(modules=(spec,)) as s:
+    with managing_session(modules=(spec,)) as s:
         res = s.dispatch(f"plain.{verb}", **({"size": 1} if verb == "fetch_many" else {}))
         assert res.errors[0].code == "LEVEL_UNKNOWN"
         assert closed == ["closed"]  # closed by the call, not by the garbage collector
@@ -687,7 +679,7 @@ class Confidential(_Plain):
 
 def test_the_sources_level_reaches_the_result_and_a_cursors_run_when_it_closes(stored_runs):
     spec = ModuleSpec("plain", FetchConfig, Confidential.verbs())
-    with inline_session(modules=(spec,)) as s:
+    with managing_session(modules=(spec,)) as s:
         for verb in ("fetch_one", "fetch_all"):
             res = s.dispatch(f"plain.{verb}").raise_for_error()
             assert res.classification == "confidential"
@@ -719,7 +711,7 @@ def ticket_of(create, monkeypatch) -> Iterator[Any]:
     monkeypatch.setattr(Keeping, "tickets", [])
     create("t")
     runtimes = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (), executor=lambda c: Keeping(c))
-    specs = (*without_runtimes(modules.MODULES), toft_echo.MODULE)  # the stand-in replaces it
+    specs = (*without_runtimes(modules.MANAGING), toft_echo.MODULE)  # the stand-in replaces it
     with Session("t", specs=(*specs, runtimes)) as s:
 
         def ticket(operation: str, **params: Any) -> tuple[Ticket, tuple[ModuleSpec, ...]]:
@@ -783,7 +775,7 @@ def test_a_source_reads_its_call_and_none_is_held_once_it_ends(verb):
     """A source's `batches` reads `self.request`, the call its verb set; once the call ends
     it is cleared, and reading it is REQUEST_OUTSIDE_A_CALL saying where it can be read."""
     SEEN.clear()
-    with inline_session(modules=(ASKING,)) as s:
+    with managing_session(modules=(ASKING,)) as s:
         res = s.dispatch(f"asking.{verb}")
         assert res.status is Status.SUCCESS, res.errors
     ((operation, handler),) = SEEN
