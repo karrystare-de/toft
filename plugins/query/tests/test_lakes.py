@@ -176,7 +176,7 @@ def test_a_profile_is_for_a_query_of_a_platform_and_for_no_other(s, verb):
     for refusal in (fetch(s, verb, profile="erp"), s.dispatch("runtimes.explain", **asked)):
         e = refused(refusal, "ENGINE_MISMATCH")
         assert "reads the lakes" in e.message and "Leave the profile out" in e.hint
-    e = refused(fetch(s, verb, name="on-a-file", binds={}), "PROFILE_NEEDED")
+    e = refused(fetch(s, verb, name="on-a-file", binds={}), "PROFILE_REQUIRED")
     assert "sqlite" in e.message and "toft vault list" in e.hint
 
 
@@ -283,4 +283,4 @@ def test_a_terminal_saves_runs_and_asks_for_a_profile_only_where_one_is_needed(c
     assert code != 0 and [one.split(" ")[0] for one in asked] == ["profile"]
     assert "on-a-file" in err and "nowhere" in err
     code, out, err = cli("query", "fetch-all", "on-a-file")
-    assert code != 0 and "PROFILE_NEEDED" in err and "vault list" in err
+    assert code != 0 and "PROFILE_REQUIRED" in err and "vault list" in err

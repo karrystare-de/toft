@@ -6929,7 +6929,7 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   - **It runs by dataset** with no profile: the fetch verbs make the call (`QueryFetch.made`), which is
     `dataset.fetch_*` or `db.fetch_*`, and all else of them is one code. So it runs in main, in dataset's
     sandbox, over this level's active lakes alone. A profile with it is `ENGINE_MISMATCH`; a query of a
-    platform with none is `PROFILE_NEEDED`.
+    platform with none is `PROFILE_REQUIRED`.
   - **A save doesn't look for its tables** *(call)*, as it doesn't at a database's: a query may be kept
     before its table is there. A run tells one that is missing with the closest name, before it reads a row.
   - **Its run keeps `read`**, the tables of the statement with their versions, as the run of a typed one does.

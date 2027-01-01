@@ -689,7 +689,7 @@ nothing and reads no row.
 - **All that is wrong is told at once,** each at its param, before anything is written: a name that a
   pipeline has (`PIPELINE_EXISTS`) or a notebook, in any case of its letters (`FILE_EXISTS`), a query,
   a profile, a scope, a file or a lake that is not there, a query for another platform than the
-  profile's (`ENGINE_MISMATCH`), one of a database without a profile (`PROFILE_NEEDED`), and a lake that
+  profile's (`ENGINE_MISMATCH`), one of a database without a profile (`PROFILE_REQUIRED`), and a lake that
   may not hold what the source gives (`CLASSIFICATION_BLOCKED`), which the dry run would refuse. A level
   without a lake is told how to make one (`LAKE_NOT_FOUND`).
 - **The name** is a pipeline's and a file's, so it is none that Windows keeps for itself (`con`). It

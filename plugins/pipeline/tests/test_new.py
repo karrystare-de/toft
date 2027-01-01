@@ -216,7 +216,7 @@ def test_a_query_over_the_lakes_needs_no_profile(jobs, orders):
 
 
 def test_a_query_of_a_database_is_told_that_it_needs_a_profile(jobs, orders):
-    error = refused(new(jobs, query="all_orders"), "PROFILE_NEEDED")
+    error = refused(new(jobs, query="all_orders"), "PROFILE_REQUIRED")
     assert error.param == "profile" and "sqlite" in error.message
 
 
@@ -428,7 +428,7 @@ def test_an_archived_tenant_gets_none(jobs, orders):
         ({"query": None}, "query", "VALUE_REQUIRED"),
         ({"query": "elsewhere"}, "profile", "ENGINE_MISMATCH"),
         ({"profile": "nope"}, "profile", "PROFILE_NOT_FOUND"),
-        ({"profile": None}, "profile", "PROFILE_NEEDED"),
+        ({"profile": None}, "profile", "PROFILE_REQUIRED"),
         ({"query": None, "profile": None}, "query", "VALUE_REQUIRED"),
         ({"scope": "raw"}, "scope", "INVALID_PARAMS"),
         ({"file": "a.csv"}, "file", "INVALID_PARAMS"),

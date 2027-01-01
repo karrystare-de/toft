@@ -12,7 +12,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_row_name
 from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath
-from toft.core.sql_text import PROFILE_NEEDED
+from toft.core.sql_text import PROFILE_REQUIRED
 from toft.dispatch.fetch import FetchAll, FetchMany, FetchOne
 from toft.dispatch.writing import NUMBER_MAX, Writing
 from toft_query.credentials import with_credentials
@@ -373,7 +373,7 @@ class FetchParams(Params):
             "lakes takes none.",
             "positional": True,
             "complete": "profile",
-            "ask_after": (PROFILE_NEEDED,),  # only the query says whether it needs one
+            "ask_after": (PROFILE_REQUIRED,),  # only the query says whether it needs one
         },
     )
     binds: Mapping[str, Any] = field(

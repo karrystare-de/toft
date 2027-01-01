@@ -51,7 +51,7 @@ SQLITE = "sqlite"
 DUCKDB = "duckdb"  # the SQL toft runs itself; no server's
 LAKES = "lakes"  # what a saved query over the lake tables is written for: DuckDB's SQL too
 SQL_UNREADABLE = "SQL_UNREADABLE"
-PROFILE_NEEDED = "PROFILE_NEEDED"
+PROFILE_REQUIRED = "PROFILE_REQUIRED"
 _CLOSE = "Close it: what follows it is read as part of it."
 
 BIND_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
@@ -313,7 +313,7 @@ def _match_hint(names: list[str], platform: str, *, unknown: bool) -> str:
 
 def needs_profile(query: str, engine: str, profile: str | None) -> bool:
     """Whether `query`, written for `engine`, runs with a profile: each does but one over the
-    lakes. Refused when it needs one and has none (PROFILE_NEEDED), and when it is given one that
+    lakes. Refused when it needs one and has none (PROFILE_REQUIRED), and when it is given one that
     it would not use (ENGINE_MISMATCH)."""
     if engine == LAKES and profile is not None:
         raise HandlerError(
@@ -326,7 +326,7 @@ def needs_profile(query: str, engine: str, profile: str | None) -> bool:
     if engine != LAKES and profile is None:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
-            PROFILE_NEEDED,
+            PROFILE_REQUIRED,
             f"the query `{query}` is written for {engine}, and runs with a profile on it",
             "Give it one. The profiles there are: toft vault list",
         )

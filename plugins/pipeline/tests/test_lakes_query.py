@@ -155,7 +155,7 @@ def test_what_the_step_may_not_say_is_refused_as_it_is_saved(lakes):
     sql = {"saved_query": None, "query": BIG}
     for args, code, said in (
         ({"profile": "erp"}, "ENGINE_MISMATCH", "Leave the profile out"),
-        ({"saved_query": "of-a-file", "binds": {}}, "PROFILE_NEEDED", "toft vault list"),
+        ({"saved_query": "of-a-file", "binds": {}}, "PROFILE_REQUIRED", "toft vault list"),
         (sql, "INVALID_PIPELINE", "--engine lakes"),
         ({"oracle": {"x": 1}}, "INVALID_PIPELINE", "`oracle`"),
         ({"postgres": {"x": 1}}, "INVALID_PIPELINE", "`postgres`"),
@@ -173,7 +173,9 @@ def test_a_query_that_is_another_s_now_is_refused_before_a_row_is_read(lakes):
     """A document that was never saved has the query as it is now, whatever it is written for."""
     keep(lakes, "SELECT 1 AS id", name="big", engine="sqlite")
     draft = chain(step(binds={}), INTO)
-    error = refused(lakes.dispatch("pipeline.run", document=draft, dry_run=True), "PROFILE_NEEDED")
+    error = refused(
+        lakes.dispatch("pipeline.run", document=draft, dry_run=True), "PROFILE_REQUIRED"
+    )
     assert error.message.startswith("step `s1` (source): ")
 
 

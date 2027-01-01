@@ -98,7 +98,7 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   - **It runs by `dataset`**, so what [SQL over lake tables](../dataset/README.md#sql-over-lake-tables)
     says holds: the sandbox, a version by name (`sales."orders@3"`), and rows that are as strict as the
     strictest lake. A profile with it is refused (`ENGINE_MISMATCH`), and a query of a database without
-    one too (`PROFILE_NEEDED`).
+    one too (`PROFILE_REQUIRED`).
   - **A table that is not there** is told with the closest name as the query is read, before any row is.
     The save does not look, as with a database's.
   - **Its run keeps which version it read** of each table it names (`read`, in `toft runs show`).

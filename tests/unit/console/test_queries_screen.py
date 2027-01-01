@@ -901,7 +901,7 @@ def test_a_page_that_names_no_profile_by_mistake_runs_nothing_of_a_database(lake
     save(lake)
     saved = lake.get(f"{ACME}query/orders").json()["query"]
     began = run(lake, seen=1, of=saved["id"], profile=None, values=EU)
-    assert when(lake, began["started"], "ended")["error"]["code"] == "PROFILE_NEEDED"
+    assert when(lake, began["started"], "ended")["error"]["code"] == "PROFILE_REQUIRED"
     body = {"size": 50, "once": "1", "binds": [], "sql": "SELECT 1"}  # and says none at all
     assert lake.post(f"{ACME}query/orders/rows", body).error["code"] == "INVALID_REQUEST"
 
