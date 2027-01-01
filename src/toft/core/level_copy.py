@@ -40,6 +40,7 @@ from toft.core.interrupts import unbroken
 from toft.core.names import MAX_NAME_BYTES, is_segment, name_problem, same_name_key
 from toft.core.paths import (
     LAKE_LOCKS,
+    TEMP,
     Seen,
     folder_closed,
     held_open,
@@ -383,7 +384,9 @@ def caught_running() -> HandlerError:
 def carry_over(folder: Path, today: Path, classes: Classes) -> list[str]:
     """Let each catalog in `folder` take over what it must from today's in folder `today`
     (`Catalog.carry_over`). A module whose catalog is not in the backup gets one if today's
-    has rows to hand over. Returns the names of today's that can't be read."""
+    has rows to hand over. Where today has none, what the backup says of `temp/` holds only for what
+    is there (`Catalog.forget_gone`). Returns the names of today's that can't be read."""
+    temp = today.parent / TEMP
     unread, staged, there = [], catalog_names(folder), catalog_names(today)
     for name, cls in sorted(classes.items()):
         if cls.carry_over is catalog.Catalog.carry_over or name not in {*staged, *there}:
@@ -391,6 +394,7 @@ def carry_over(folder: Path, today: Path, classes: Classes) -> list[str]:
         with cls(folder / f"{name}{SUFFIX}") as new:
             if name not in there:
                 new.carry_over(None)
+                new.forget_gone(temp)
                 continue
             try:
                 with cls(today / f"{name}{SUFFIX}") as old:
@@ -400,6 +404,7 @@ def carry_over(folder: Path, today: Path, classes: Classes) -> list[str]:
                     raise
                 unread.append(name)
                 new.carry_over(None)
+                new.forget_gone(temp)
     return unread
 
 

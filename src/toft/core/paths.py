@@ -38,6 +38,7 @@ TENANTS = "tenants"
 CATALOGS = "catalogs"
 FILES = "files"
 TEMP = "temp"
+TRASH = "trash"  # temp/trash/: one slot per entry, by its id
 OWN_AREAS = (CATALOGS, FILES, TEMP)
 # A lake's folder holds its tables, the file storage writes so the folder describes itself,
 # and what file browsers leave in any folder. Storage writes the first; the dataset doctor

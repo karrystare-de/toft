@@ -13,6 +13,7 @@ import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any, NamedTuple, Self
 
 from toft.core import rules as core_rules
@@ -20,6 +21,7 @@ from toft.core.ages import parse_age
 from toft.core.catalog import Catalog, Row
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
+from toft.core.paths import TRASH
 from toft.core.rules import RuleType
 from toft_dataset.refs import Located
 
@@ -166,6 +168,13 @@ class DatasetCatalog(Catalog):
         with self.transaction():
             self.execute("DELETE FROM entries WHERE trash_id IS NOT NULL")
             self.take_rows(today, "entries", "trash_id IS NOT NULL", over=False)
+
+    def forget_gone(self, temp: Path) -> None:
+        """The entry of a dropped table goes that is not in the trash."""
+        with self.transaction():
+            for row in self.query("SELECT trash_id FROM entries WHERE trash_id IS NOT NULL"):
+                if not (temp / TRASH / row["trash_id"]).exists():
+                    self.execute("DELETE FROM entries WHERE trash_id = ?", (row["trash_id"],))
 
     def entry(self, key: Key) -> Entry | None:
         """The table's entry; None when it has none, or only a dropped table's."""
