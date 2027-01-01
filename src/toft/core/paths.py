@@ -30,6 +30,7 @@ from typing import Any, Literal, NamedTuple, Protocol
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
+from toft.core.interrupts import surrounds
 from toft.core.personal import PERSONAL
 
 # TOFT_HOME's layout: the one place its folders' names are spelled.
@@ -190,7 +191,7 @@ class _Waits:
 _waits: ContextVar[_Waits | None] = ContextVar("toft-waits", default=None)
 
 
-@contextlib.contextmanager
+@surrounds
 def one_wait(for_s: float = DENIED_S, *, anew: bool = False) -> Iterator[None]:
     """In this block (and thread) `while_held` waits `for_s` seconds in all, and not for each file,
     for what is never let go: a call that goes on past a file (gc, a sweep, a move's originals) says
@@ -198,17 +199,17 @@ def one_wait(for_s: float = DENIED_S, *, anew: bool = False) -> Iterator[None]:
     nothing: for what the next toft does all the same. A wait that ended well takes nothing of it,
     as whoever held that file only looks at each one. One within another never waits longer than
     the outer one has left, and what it takes is the outer one's too. `anew`: this one is within
-    none, whatever is there: a Ctrl-C as a block is entered or left can leave its bound behind, and
-    in a notebook nothing would be waited for from then on."""
-    before = _waits.get()
-    outer = None if anew else before
+    none, whatever is there, and nothing is once it ends: a Ctrl-C as a block ends that is in no
+    call (`surrounds`) can leave its bound behind, and in a notebook nothing would be waited for
+    from then on."""
+    outer = None if anew else _waits.get()
     has = for_s if outer is None else min(for_s, outer.left)
     mine = _Waits(has)
+    _waits.set(mine)
     try:
-        _waits.set(mine)  # in here: a Ctrl-C as it returns is raised at once
         yield
     finally:
-        _waits.set(before)
+        _waits.set(outer)
         if outer is not None:
             outer.left = max(outer.left - (has - mine.left), 0)
 
