@@ -11,12 +11,14 @@ platform, outside strings, comments and quoted names:
 | Oracle | `:region`, in any case, and `: region` | a colon after a string: `JSON_OBJECT('id':id)` |
 | PostgreSQL | `%(region)s` (or `b`, `t`): psycopg's form | `:region`, `day::date`, `a[1:2]` |
 | SQLite | `:region`, `@region`, `$region` | `day::date` |
+| DuckDB (a query over the lakes) | `$region`, in any case | `:region`, `day::date`, `l[1:n]` |
 
 A text whose binds can't be read is refused with SQL_UNREADABLE: a quote, a quoted name or a
 comment that never ends; a bind with no plain name (`?`, `:1`, `:"Region"`, `%s`,
-`%(order-id)s`), which no call can give a value; and on PostgreSQL, in a text with binds, any
-other `%` (`has_stray_percent`), since psycopg then reads each one as a bind's start, in strings
-and comments too.
+`%(order-id)s`), which no call can give a value; on PostgreSQL, in a text with binds, any other `%`
+(`has_stray_percent`), since psycopg then reads each one as a bind's start, in strings and comments
+too; and over the lakes a `$` with no name right after it (`$ region`), and a letter that is not
+ASCII right after a bind, which DuckDB reads as a part of its name.
 
 `match_binds` holds a call's binds against the ones its SQL declares, and `refuse_other_platform`
 a saved query's platform against its profile's: before a server is asked anything.
@@ -35,9 +37,11 @@ a word of it: a string, a number and a quoted name may be a value.
 from __future__ import annotations
 
 import re
+import unicodedata
 from bisect import bisect_right
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any, Literal, NamedTuple
 
 from toft.core.errors import ErrorCategory, HandlerError, Place
@@ -47,7 +51,9 @@ ORACLE = "oracle"
 POSTGRES = "postgres"
 SQLITE = "sqlite"
 DUCKDB = "duckdb"  # the SQL toft runs itself; no server's
+LAKES = "lakes"  # what a saved query over the lake tables is written for: DuckDB's SQL too
 SQL_UNREADABLE = "SQL_UNREADABLE"
+PROFILE_REQUIRED = "PROFILE_REQUIRED"
 _CLOSE = "Close it: what follows it is read as part of it."
 
 BIND_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
@@ -112,12 +118,15 @@ _DIALECTS = {
     DUCKDB: _Dialect(  # PostgreSQL's parser once, with quoted names of its own
         re.compile(r"[^\W\d][\w$]*"),
         {'"': '"', "`": "`"},
+        bind=re.compile(r"\$(?P<name>\w+)|(?P<unnamed>\?)"),
         line_end=re.compile(r"[\r\n]"),
         nested_comments=True,
         e_strings=True,
         dollar_quotes=True,
     ),
 }
+_DIALECTS[LAKES] = _DIALECTS[DUCKDB]
+_ANY_CASE = frozenset({ORACLE, DUCKDB, LAKES})  # where `region` and `REGION` are one bind
 _SQLITE = _Dialect(
     _ANY_WORD,
     {'"': '"', "`": "`", "[": "]"},
@@ -241,8 +250,9 @@ def certain_binds(sql: str) -> frozenset[str]:
 
 
 def bind_key(name: str, platform: str) -> str:
-    """What makes two bind names one: Oracle reads them in any case, the others as written."""
-    return name.upper() if platform == ORACLE else name
+    """What makes two bind names one: Oracle and DuckDB read them in any case, the others as
+    written."""
+    return name.upper() if platform in _ANY_CASE else name
 
 
 def bind_label(name: object, place: int) -> str:
@@ -255,10 +265,10 @@ def bind_label(name: object, place: int) -> str:
 def match_binds(
     declared: Iterable[str], given: Mapping[str, Any], *, platform: str, of: str
 ) -> dict[str, Any]:
-    """The given values under the names the SQL of `of` declares them by (Oracle takes a name in
-    any case). BIND_MISMATCH when they are not exactly the declared ones: it names binds, never a
-    value, and a given name that is no bind's, which may be a value typed in its place, by its
-    place."""
+    """The given values under the names the SQL of `of` declares them by (Oracle and DuckDB take a
+    name in any case). BIND_MISMATCH when they are not exactly the declared ones: it names binds,
+    never a value, and a given name that is no bind's, which may be a value typed in its place, by
+    its place."""
     names = {bind_key(name, platform): name for name in declared}
     values: dict[str, Any] = {}
     wrong: list[str] = []
@@ -292,13 +302,37 @@ def _first(texts: list[str]) -> list[str]:
 def _match_hint(names: list[str], platform: str, *, unknown: bool) -> str:
     if names:
         listed = ", ".join(_first([f"`{name}`" for name in names]))
-        case = ", in any case" if platform == ORACLE else ""
+        case = ", in any case" if platform in _ANY_CASE else ""
         hint = f"Give a value for each bind and no other: its SQL declares {listed}{case}."
     else:
         hint = "Leave binds out: its SQL declares none."
     if unknown and platform == POSTGRES:
         hint += " On PostgreSQL a bind is written %(name)s: `:name` is none."
+    if unknown and platform in (DUCKDB, LAKES):
+        hint += " Over the lakes a bind is written $name: `:name` is none."
     return hint
+
+
+def needs_profile(query: str, engine: str, profile: str | None) -> bool:
+    """Whether `query`, written for `engine`, runs with a profile: each does but one over the
+    lakes. Refused when it needs one and has none (PROFILE_REQUIRED), and when it is given one that
+    it would not use (ENGINE_MISMATCH)."""
+    if engine == LAKES and profile is not None:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "ENGINE_MISMATCH",
+            f"the query `{query}` reads the lakes, and was given a profile",
+            "Leave the profile out: it runs on this level's own lake tables. For a database, save "
+            "its SQL under another name, with the platform as its engine.",
+        )
+    if engine != LAKES and profile is None:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            PROFILE_REQUIRED,
+            f"the query `{query}` is written for {engine}, and runs with a profile on it",
+            "Give it one. The profiles there are: toft vault list",
+        )
+    return engine != LAKES
 
 
 def refuse_other_platform(query: str, engine: str, profile: str, platform: str) -> None:
@@ -316,8 +350,8 @@ def refuse_other_platform(query: str, engine: str, profile: str, platform: str) 
 
 
 def _marked_binds(sql: str, platform: str) -> dict[int, str]:
-    """Oracle's and SQLite's binds: a mark, then the name right after it. Each name, by the place
-    of its mark."""
+    """Oracle's, SQLite's and DuckDB's binds: a mark, then the name right after it. Each name, by
+    the place of its mark."""
     dialect = _DIALECTS.get(platform, _SQLITE)
     assert dialect.bind is not None
     names: dict[int, str] = {}
@@ -335,18 +369,42 @@ def _marked_binds(sql: str, platform: str) -> dict[int, str]:
                 found = None  # day::date: PostgreSQL's cast, an error here, and no bind
             colon_ends = token.end
         after_string = token.kind == "string"
+        of_ours = platform in (DUCKDB, LAKES)
+        if found is None and of_ours and _is(token, "$"):
+            raise placed(_unreadable(*_BARE_DOLLAR), sql, platform, token.start, with_word=False)
         if found is not None:
             name = found["name"]
             plain = name is not None and BIND_NAME.fullmatch(name)
             if not plain or (platform == ORACLE and name.startswith("_")):
+                such = "?, $1 ..." if of_ours else '?, :1, :"Region" ...'
                 raise _unreadable(
-                    'the SQL holds a bind with no plain name (?, :1, :"Region" ...), so no '
-                    "call can give it a value",
-                    "Name each bind with a letter, then letters, digits and _: :region.",
+                    f"the SQL holds a bind with no plain name ({such}), so no call can give it a "
+                    "value",
+                    "Name each bind with a letter, then letters, digits and _: "
+                    f"{'$' if of_ours else ':'}region.",
                 )
             names[token.start] = name
             past = found.end()
+            if of_ours and not sql[past : past + 1].isascii():
+                raise placed(_glued(sql[past]), sql, platform, token.start)
     return names
+
+
+_BARE_DOLLAR = (  # a refusal's message and hint
+    "a bind's name does not stand right after its $",
+    "Write them as one word: WHERE region = $region.",
+)
+
+
+def _glued(letter: str) -> HandlerError:
+    """What DuckDB would say is that no value is given for a bind, whose name looks right."""
+    name, code = unicodedata.name(letter, "").lower(), f"U+{ord(letter):04X}"
+    article = "an" if name.startswith(("a", "e", "i", "o", "u")) else "a"
+    said = f"{article} {name} ({code})" if name else f"the letter {code}"
+    return _unreadable(
+        f"{said} stands right after it, and DuckDB reads that as a part of the bind's name",
+        "Put a plain space there instead: text that is copied from a page has such letters.",
+    )
 
 
 def _psycopg_names(sql: str) -> list[str]:
@@ -586,6 +644,102 @@ def _names_in(sql: str, tokens: list[SqlToken]) -> list[SqlName]:
     return found
 
 
+# -- the tables that a query over the lakes reads ---------------------------------------------
+
+
+class LakeTables(NamedTuple):
+    """The lake tables that a query over the lakes names: `ones`, each as the lake's alias and the
+    table, folded and with no version; `others`: it may read another one too, as it gives one of
+    DuckDB's functions a table's name, or a whole query, as a value."""
+
+    ones: frozenset[tuple[str, str]]
+    others: bool
+
+
+# DuckDB's functions that stand in a FROM and make their rows of values alone
+MAKE_ROWS = frozenset({"range", "generate_series", "unnest", "json_each", "json_tree"})
+_TABLE_FOLLOWS = frozenset({"FROM", "JOIN", "LATERAL", "PIVOT", "UNPIVOT"})
+_ENDS_TABLES = frozenset(
+    {"SELECT", "WHERE", "GROUP", "HAVING", "ORDER", "LIMIT", "OFFSET", "WINDOW", "QUALIFY"}
+    | {"UNION", "INTERSECT", "EXCEPT"}
+)
+_HAS_A_FROM = frozenset({"EXTRACT", "SUBSTRING", "TRIM", "OVERLAY"})  # extract(year FROM day)
+
+
+def lake_tables(sql: str) -> LakeTables:
+    """The tables that `sql`, a query over the lakes, names, told from its text alone. A column
+    that is written as a table is (`sales.orders`, of a table called `sales` there) counts too:
+    who asks what uses a table is better told one too many.
+
+    So is a function in a FROM that is given a text, a bind or what another one makes: it may be a
+    table's name (`query_table($t)`, `histogram('sales.orders', id)`), and a list of those that
+    read one would miss the next that DuckDB has."""
+    tokens = _tokens(sql, LAKES)
+    names = _names_in(sql, tokens)
+    ones = {(lake, t.partition("@")[0]) for name in names for lake, t in pairwise(name.parts)}
+    return LakeTables(frozenset(ones), any(_given_a_value(tokens, i) for i in _in_a_from(tokens)))
+
+
+def _in_a_from(tokens: list[SqlToken]) -> Iterator[int]:
+    """The `(` of each function that stands where a table may, but those of `MAKE_ROWS`."""
+    follows = False  # a table may stand next
+    lists = [False]  # of each bracket that is open: a comma in it stands between tables
+    calls = [""]  # and what is called there
+    before, i = "", 0  # the word before this one
+    while i < len(tokens):
+        token, path = tokens[i], _path(tokens, i)
+        i += max(len(path), 1)
+        word = token.text if token.kind == "word" and len(path) == 1 else ""
+        if path:
+            is_called = i < len(tokens) and _is(tokens[i], "(")
+            if word == "FROM" and (before == "DISTINCT" or calls[-1] in _HAS_A_FROM):
+                follows = False  # a IS DISTINCT FROM b
+            elif word in _TABLE_FOLLOWS:
+                follows = True
+                lists[-1] = lists[-1] or word == "FROM"
+            elif word in _ENDS_TABLES:
+                follows = lists[-1] = False
+            elif follows and i < len(tokens) and _is(tokens[i], ":"):
+                i += 1  # its alias, written before it
+            else:
+                if follows and is_called and path[-1].text.casefold() not in MAKE_ROWS:
+                    yield i
+                follows = False
+        elif _is(token, "("):
+            lists.append(False)
+            calls.append(before)
+        elif _is(token, ")"):
+            follows = False
+            if len(lists) > 1:
+                lists.pop()
+                calls.pop()
+        else:
+            follows = lists[-1] and _is(token, ",")
+        before = word
+
+
+def _given_a_value(tokens: list[SqlToken], i: int) -> bool:
+    """Whether what is called at the `(` that token `i` is gets a text, a bind, or what another
+    function makes. A quoted name with a dot in it (`"sales.orders"`) is a text there too."""
+    depth = 0
+    for n in range(i, len(tokens)):
+        token = tokens[n]
+        depth += _is(token, "(") - _is(token, ")")
+        if depth == 0:
+            return False
+        if token.kind == "string" or (token.kind == "name" and "." in token.text):
+            return True
+        if _is(token, "$") or _is(token, "?"):
+            return True
+        if n > i and _is(token, "(") and tokens[n - 1].kind in _NAMES:
+            return True
+    return True  # it never ends, so nobody can tell
+
+
+def _is(token: SqlToken, sign: str) -> bool:
+    return token.kind == "other" and token.text == sign
+
+
 def condition_names(text: str) -> list[SqlName] | None:
     """The names that a condition asks about, as it is copied out of a query of any platform
     (`o.customer_id = 1 and region is null`); None when `text` is no condition. A value is none of
@@ -709,13 +863,9 @@ def _path(tokens: list[SqlToken], i: int) -> list[SqlToken]:
     if tokens[i].kind not in _NAMES:
         return []
     end = i + 1
-    while end + 1 < len(tokens) and _is_dot(tokens[end]) and tokens[end + 1].kind in _NAMES:
+    while end + 1 < len(tokens) and _is(tokens[end], ".") and tokens[end + 1].kind in _NAMES:
         end += 2
     return tokens[i:end]
-
-
-def _is_dot(token: SqlToken) -> bool:
-    return token.kind == "other" and token.text == "."
 
 
 def _bind_at(sql: str, platform: str, at: int) -> str:

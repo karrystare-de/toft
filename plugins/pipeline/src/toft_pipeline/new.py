@@ -22,12 +22,19 @@ from functools import cache
 from typing import Any
 
 from toft.contracts import ExecutionResult, Issue, Status
-from toft.core.classification import LEVELS, Classification, check_classification, strictest
+from toft.core.classification import (
+    LEVELS,
+    Classification,
+    check_classification,
+    lakes_seen,
+    strictest,
+    strictest_lake,
+)
 from toft.core.errors import ErrorCategory, HandlerError, about, close_names
 from toft.core.names import free_names, same_name_key, slug, validate_segment
 from toft.core.params import Params
 from toft.core.personal import LevelName, from_tenant, personal_part
-from toft.core.sql_text import refuse_other_platform
+from toft.core.sql_text import LAKES, needs_profile, refuse_other_platform
 from toft.dispatch import Handler, HandlerContext, Outcome, Request
 from toft.dispatch.fetch import LAKE_TABLE
 from toft.dispatch.files import format_of, is_pattern
@@ -66,7 +73,7 @@ _NAME = {
 }
 _QUERY = _asked("The saved query it reads with.", "query", ask=True, ask_unless=_FROM_FILE)
 _PROFILE = _asked(
-    "The profile that connects to the query's database.",
+    "The profile that connects to the query's database. A query over the lakes needs none.",
     "profile",
     ask=True,
     ask_unless=_FROM_FILE,
@@ -260,7 +267,7 @@ class _Look:
             self._problem(file[0], bad_args(*_ONE_SOURCE))
             return
         if self.whole:
-            asked = _FROM_FILE if file else _FROM_QUERY
+            asked = _FROM_FILE if file else _FROM_QUERY[:1]  # the query says of its profile
             if not query and not file:
                 self._problem("query", _missing(*_NO_SOURCE))
                 return
@@ -278,6 +285,11 @@ class _Look:
             with self._at("query"):
                 asked = self.context.read("query.show", name=query, limit=1).report
                 self.known.about = asked["description"]
+            if asked is not None and (asked["engine"] == LAKES or (self.whole and not profile)):
+                with self._at("profile"):
+                    needs_profile(query, asked["engine"], profile)
+                    self._over_lakes(query, asked["binds"])
+                return
         if profile is None:
             return
         with self._at("profile"):
@@ -293,6 +305,13 @@ class _Look:
                 binds=tuple(asked["binds"]),
                 environment=row["environment"],
             )
+
+    def _over_lakes(self, query: str, binds: Sequence[str]) -> None:
+        """A query over the lakes: its rows are as strict as the strictest lake it can see."""
+        seen = lakes_seen(self.context.read("storage.list", kind="lake").report["scopes"])
+        levels = {row["alias"]: row["classification"] for row in seen}
+        self.known.level, self.known.platform = strictest_lake(levels).level, LAKES
+        self.known.source = QuerySource(query=query, binds=tuple(binds))
 
     def _profile(self, name: str) -> Mapping[str, Any]:
         rows = self.context.read("vault.list").report["profiles"]
@@ -423,7 +442,7 @@ class _Lake:
 
 _ONE_SOURCE = (
     "a pipeline that begins here reads one source, and this is a second one",
-    "Give a query and a profile, or a scope and a file. The notebook takes more sources.",
+    "Give a query with its profile, or a scope and a file. The notebook takes more sources.",
 )
 _NO_KIND = (
     "its name does not say what kind of file it is",
@@ -437,7 +456,7 @@ _THEIRS = (
 )
 _NO_SOURCE = (
     "it needs a source",
-    "Give a saved query and a profile, or a scope and a file.",
+    "Give a saved query, with a profile unless it is over the lakes, or a scope and a file.",
 )
 
 

@@ -3,7 +3,9 @@ the plugin starts no runtime and opens no connection. A fetch turns the saved qu
 call db takes (its SQL, the profile, its binds) and makes it: `fetch_one` and `fetch_all` as a
 child, so db's screen, its read-only connection and the profile's level hold as for SQL typed by
 hand; `fetch_many` hands its call off (`toft.dispatch.HandOff`), because the caller steps and
-closes the cursor, and only a top-level call opens one.
+closes the cursor, and only a top-level call opens one. A query over the lake tables (engine
+`lakes`) is dataset's call in the same way: its SQL and its binds, no profile, and dataset's
+sandbox, its views of this level's lakes and their level.
 
 A save and a rename name the query's artifact on their run, which `@last` reads. A read and a
 fetch name none, as toft's other reads: looking at one query never moves `@last` off the one
@@ -13,6 +15,7 @@ just saved. Ported from debox dc3289409f21,
 from __future__ import annotations
 
 import dataclasses
+import re
 from collections.abc import Iterator
 from typing import Any, ClassVar
 
@@ -24,7 +27,13 @@ from toft.core.interrupts import last
 from toft.core.params import has_date_word
 from toft.core.personal import LevelName, from_tenant
 from toft.core.search import INDEX_STALE, check_limit, search_words
-from toft.core.sql_text import bind_names, match_binds, refuse_other_platform
+from toft.core.sql_text import (
+    LAKES,
+    bind_names,
+    match_binds,
+    needs_profile,
+    refuse_other_platform,
+)
 from toft.dispatch import Handler, HandOff, Outcome, Planner, Request, Returns
 from toft.dispatch.fetch import FetchAll, FetchMany, FetchOne
 from toft.dispatch.handler import raised_or_errors
@@ -52,6 +61,7 @@ from toft_query.saving import Saved, TypedAs
 
 type Report = dict[str, Any]
 
+_ITS_VERB = re.compile(r"\b(?:db|dataset)\.fetch_")
 SEARCH_EXAMPLE = 'toft query search "orders region"'
 
 
@@ -325,49 +335,53 @@ class Rename(QueryHandler):
 
 
 class QueryFetch(QueryHandler):
-    """Base of the fetch verbs: the db call a saved query is."""
+    """Base of the fetch verbs: the call a saved query is, db's on the profile it is given, or
+    dataset's for one over the lakes, which takes no profile."""
 
     params_cls = FetchParams
-    history_keys = ("query", "id", "rev", "engine")
+    history_keys = ("query", "id", "rev", "engine", "read")
     tables = {"dates": DATES}
     result_names = DATE_NAMES
-    operation: ClassVar[str]  # db's verb
     verb: ClassVar[type[FetchOne] | type[FetchMany] | type[FetchAll]]
 
     @classmethod
     def runtime_call(cls, params: FetchParams, planner: Planner) -> tuple[str, dict[str, Any]]:
-        """Db's call, for an explain, which refuses what `call` does."""
+        """The call it is, for an explain, which refuses what `call` does."""
         query = planner.ask("query.text", name=params.name, rev=params.revision)
         refuse_another(query["name"], query["id"], params.id)
-        profile = planner.ask("vault.resolve", name=params.profile)
-        refuse_other_platform(query["name"], query["engine"], params.profile, profile["platform"])
-        return cls.operation, cls.db_params(params, query["name"], query["engine"], query["sql"])
+        if needs_profile(query["name"], query["engine"], params.profile):
+            platform = planner.ask("vault.resolve", name=params.profile)["platform"]
+            refuse_other_platform(query["name"], query["engine"], params.profile, platform)
+        return cls.made(params, query["name"], query["engine"], query["sql"])
 
     @classmethod
-    def db_params(cls, p: FetchParams, name: str, engine: str, sql: str) -> dict[str, Any]:
-        """The params of db's verb that run `sql`, the query's: its binds are given and no
-        other, and the verb's own options are given on."""
+    def made(cls, p: FetchParams, name: str, engine: str, sql: str) -> tuple[str, dict[str, Any]]:
+        """The operation that runs `sql`, the text of the query `name`, and its params: its binds
+        are given and no other, and the verb's own options are given on."""
         binds = match_binds(
             bind_names(sql, engine), p.binds, platform=engine, of=f"the query `{name}`"
         )
         options = {option: getattr(p, option) for option, *_ in cls.verb.own_fields()}
-        if has_date_word(p.binds):  # db works it out, and says so in its report
+        if has_date_word(p.binds):  # the one that runs it works it out, and says so in its report
             options["today"] = p.today
-        return {"profile": p.profile, "sql": sql, "binds": binds, **options}
+        module, on = ("dataset", {}) if engine == LAKES else ("db", {"profile": p.profile})
+        return f"{module}.{cls.verb.op}", {**on, "sql": sql, "binds": binds, **options}
 
-    def call(self, request: Request) -> tuple[QueryAt, dict[str, Any]]:
-        """The query's revision, and the params of db's verb that run it. Refused in this
-        order: a query that may not run here, another than the one that was meant, a profile on
-        another platform, a text that is not the one saved, binds that are not the SQL's; all
-        before db is asked anything."""
+    def call(self, request: Request) -> tuple[QueryAt, str, dict[str, Any]]:
+        """The query's revision, and the operation that runs it with its params. Refused in this
+        order: a query that may not run here, another than the one that was meant, a profile that
+        is missing, on another platform or given for nothing, a text that is not the one saved,
+        binds that are not the SQL's; all before db or dataset is asked anything."""
         p, saved = request.params, self.saved
         name = saved.name(p.name)
         self.refuse_personal(name)
         at = saved.at(name, p.revision)
         refuse_another(name.shown, at.artifact.id, p.id)
-        platform = self.context.dispatch("vault.resolve", name=p.profile).report["platform"]
-        refuse_other_platform(name.shown, at.query.engine, p.profile, platform)
-        return at, self.db_params(p, name.shown, at.query.engine, saved.text(at))
+        engine = at.query.engine
+        if needs_profile(name.shown, engine, p.profile):
+            platform = self.context.dispatch("vault.resolve", name=p.profile).report["platform"]
+            refuse_other_platform(name.shown, engine, p.profile, platform)
+        return at, *self.made(p, name.shown, engine, saved.text(at))
 
     def refuse_personal(self, name: LevelName) -> None:
         """PERSONAL_NOT_COPIED for one of personal's queries in a tenant session, through the
@@ -387,14 +401,14 @@ class QueryFetch(QueryHandler):
 
 
 class ChildFetch(QueryFetch):
-    """A verb whose rows are whole when it ends: db's call is its child, and its result, the
+    """A verb whose rows are whole when it ends: the call it is is its child, and its result, the
     rows, their level, a partial one's error, is the child's."""
 
     returns = Returns.VALUE
 
     def on_handle(self, request: Request) -> Outcome:
-        at, params = self.call(request)
-        done = last(self.context.dispatch)(self.operation, check=False, **params)
+        at, operation, params = self.call(request)
+        done = last(self.context.dispatch)(operation, check=False, **params)
         done = dataclasses.replace(
             done,
             warnings=tuple(map(own, done.warnings)),
@@ -416,7 +430,6 @@ class QueryFetchOne(ChildFetch):
 
     name = "query.fetch_one"
     params_cls = FetchOneParams
-    operation = "db.fetch_one"
     verb = FetchOne
 
 
@@ -426,7 +439,6 @@ class QueryFetchAll(ChildFetch):
     name = "query.fetch_all"
     params_cls = FetchAllParams
     changes_with = ("--to",)
-    operation = "db.fetch_all"
     verb = FetchAll
 
 
@@ -434,17 +446,17 @@ class QueryFetchMany(QueryFetch):
     """Run a saved query and read its rows in batches, with a cursor to step and close.
 
     Two runs: this one, which finds the SQL and matches the binds, and the db.fetch_many it
-    opens, which holds the rows and whose id the cursor is."""
+    opens (dataset.fetch_many for a query over the lakes), which holds the rows and whose id the
+    cursor is."""
 
     name = "query.fetch_many"
     params_cls = FetchManyParams
     returns = Returns.CURSOR
-    operation = "db.fetch_many"
     verb = FetchMany
 
     def on_handle(self, request: Request) -> Outcome:
-        at, params = self.call(request)
-        call = HandOff(self.operation, params, own)
+        at, operation, params = self.call(request)
+        call = HandOff(operation, params, own)
         return Outcome(report=self.source(at), value=call)
 
 
@@ -462,10 +474,11 @@ def refuse_another(name: str, id_: str, meant: str | None) -> None:
 
 
 def own(issue: Issue) -> Issue:
-    """What db's call says, in this module's words: it names db's verbs (`read it in batches
-    with db.fetch_many`), and the caller ran this module's, which take the same params."""
+    """What the call it is says, in this module's words: db and dataset name their own verbs (`read
+    it in batches with db.fetch_many`), and the caller ran this module's, which take the same
+    params."""
     said = (issue.message, issue.hint)
-    message, hint = (text and text.replace("db.fetch_", "query.fetch_") for text in said)
+    message, hint = (text and _ITS_VERB.sub("query.fetch_", text) for text in said)
     return dataclasses.replace(issue, message=message, hint=hint)
 
 

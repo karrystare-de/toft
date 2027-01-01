@@ -38,7 +38,7 @@ from toft.core.sql import (
     tables_read,
     words_of,
 )
-from toft.core.sql_text import DUCKDB, names_of, placed
+from toft.core.sql_text import DUCKDB, bind_names, match_binds, names_of, placed
 from toft_dataset.refs import Located, TableRef, VisibleLake, parse_table, refuse_link, scan
 from toft_dataset.rulesets import no_query, not_run, rule_cannot_run
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, Needed
@@ -510,14 +510,23 @@ class Query:
     """One SELECT over the tables of `lakes`, each that it names a view "<alias>"."<table>" at
     its latest version, on a sandboxed connection of its own that spills into `spill`; and over
     each older version that it names, a view "<alias>"."<table>@<N>". The version is a part of
-    the name, so no statement can name one and read another. `versions` (each view's table
-    version), `read` (those the statement names) and `skipped` (TABLE_SKIPPED warnings) fill in
-    as it opens."""
+    the name, so no statement can name one and read another. DuckDB is given the values of `binds`
+    (`$region`) beside the text: they are never a part of it, and no error says one. `versions`
+    (each view's table version), `read` (those the statement names), `version_ids` (what tells the
+    version of each of these from another of its number) and `skipped` (TABLE_SKIPPED warnings)
+    fill in as it opens."""
 
     def __init__(
-        self, sql: str, lakes: Sequence[VisibleLake], *, spill: ScopedPath, size: int
+        self,
+        sql: str,
+        lakes: Sequence[VisibleLake],
+        *,
+        binds: Mapping[str, Any],
+        spill: ScopedPath,
+        size: int,
     ) -> None:
         self.sql = sql
+        self.binds = binds  # by the names the caller gave, and as the text declares them once run
         self.lakes = lakes
         self.spill = spill  # a folder of the call's own: DuckDB's only files, its spill files
         self.size = size
@@ -525,6 +534,7 @@ class Query:
         self.versions: dict[str, int] = {}
         # those of `versions` that the statement names: a level may have a thousand tables
         self.read: tuple[str, ...] = ()
+        self.version_ids: dict[str, str | None] = {}  # None: its log does not tell it
         self.skipped: list[Issue] = []
         self._made: dict[str, tables.Whole] = {}  # what each view is registered as: its table
 
@@ -544,15 +554,25 @@ class Query:
                 raise refused.unread(exc, self.sql) from None
             # before any lake is read: refused, nothing opened
             single_select(con, self.sql, instead=INSTEAD)
+            names = bind_names(self.sql, DUCKDB)
+            self.binds = match_binds(names, self.binds, platform=DUCKDB, of="the query")
             views = self._views(con)
             try:
-                reader = con.run(lambda db: db.sql(self.sql).to_arrow_reader(self.size))
+                reader = con.run(self._reader)
             except (db.Error, pa.ArrowException, OSError) as exc:
                 raise self._unread(exc) or self._wrong(db, con, exc, views) from None
             try:
                 yield from self._rows(db, con, reader)
             finally:
                 con.run(lambda _: reader.close())
+
+    def _reader(self, db: Any) -> pa.RecordBatchReader:
+        """The rows as DuckDB makes them, none before it is asked for."""
+        values = {"params": dict(self.binds)} if self.binds else {}
+        return db.sql(self.sql, **values).to_arrow_reader(self.size)
+
+    def _error(self, exc: BaseException) -> HandlerError:
+        return sql_error(exc, self.sql, self.binds.values())
 
     def _rows(
         self, db: Any, con: core_sql.Stoppable[Any], reader: pa.RecordBatchReader
@@ -568,7 +588,7 @@ class Query:
             try:
                 batch = con.run(lambda _: next(batches, None))
             except (db.Error, pa.ArrowException, OSError) as exc:
-                raise self._unread(exc) or sql_error(exc, self.sql) from None
+                raise self._unread(exc) or self._error(exc) from None
             if batch is None:
                 break
             empty = False
@@ -581,7 +601,7 @@ class Query:
     ) -> HandlerError:
         """What is wrong with the query (`refused.wrong_sql`), when it is its text."""
         if not isinstance(exc, db.CatalogException | db.BinderException):
-            return sql_error(exc, self.sql)
+            return self._error(exc)
         written = {part for name in names_of(self.sql, DUCKDB) for part in name.parts}
         named = {part.partition("@")[0] for part in written}
         columns = [
@@ -590,7 +610,7 @@ class Query:
             if read.found.ref.table.casefold() in named
             for field in read.table.schema().fields
         ]
-        return refused.wrong_sql(con, exc, self.sql, views, columns)
+        return refused.wrong_sql(con, exc, self.sql, self.binds, views, columns)
 
     def _unread(self, exc: BaseException) -> HandlerError | None:
         """What is wrong with the table whose files `exc` says could not be read; None when it
@@ -632,20 +652,23 @@ class Query:
             older |= self._older(lake, {*names, *skipped}, read_by_name)
         for alias in sorted({f.ref.alias for f in (*found, *older.values())}):
             con.execute(f"CREATE SCHEMA {ident(alias)}")
+        opened: dict[str, tables.Whole] = {}
         for n, (name, table) in enumerate(older.items(), start=len(found)):
             read = self._made[f"__lake_{n}"] = self._view_of_older(con, table, f"__lake_{n}", name)
-            self.versions[f"{table.ref.name}@{read.version}"] = read.version
+            opened[f"{table.ref.name}@{read.version}"] = read
         for n, table in enumerate(found):
             if not needed(table.ref):
                 continue
             try:
                 read = self._made[f"__lake_{n}"] = _view(con, table, f"__lake_{n}")
-                self.versions[table.ref.name] = read.version
+                opened[table.ref.name] = read
             except unreadable as exc:
                 self.skipped.append(_skipped(table.ref, exc))
                 unread.add(table.ref)
+        self.versions = {name: read.version for name, read in opened.items()}
         named |= {f"{x.ref.name}@{x.ref.version}" for x in older.values()}  # written `orders@01`
         self.read = tuple(name for name in sorted(self.versions) if name in named)
+        self.version_ids = {name: _version_id(opened[name]) for name in self.read}
         views = {table.ref for table in found} - unread
         return sorted(views, key=lambda ref: (ref.alias, ref.table))
 
@@ -689,6 +712,14 @@ class Query:
             None,
         )
         return error if at is None else placed(error, self.sql, DUCKDB, at)
+
+
+def _version_id(read: tables.Whole) -> str | None:
+    """`tables.version_id`; None when the log does not tell it: the rows are read all the same."""
+    try:
+        return tables.version_id(read)
+    except HandlerError:
+        return None
 
 
 def _view(con: Lake, found: Located, registered: str, name: str | None = None) -> tables.Whole:

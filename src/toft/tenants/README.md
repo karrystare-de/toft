@@ -400,10 +400,11 @@ scan looks for the tenant's name alone, and says so (`NO_PROMOTE_WORDS`).
 - **What it names is not copied with it**: the query a preset runs, a pipeline's lake tables, the
   scope of a file it reads, a lookup, a profile (also one in a project's `[tool.toft.secrets]`). The
   dry run has a note for each, and says whether personal has one of that name. A lake table that the
-  copy writes is made by its first run, in a lake that has to be there.
+  copy writes is made by its first run, in a lake that has to be there. The tables in the SQL of a
+  query have no note, over the lakes as in a database: look for them yourself.
 - **A pipeline that runs a saved query** needs one of that name in personal, or it is refused there:
   take the query along in the same call, and it is copied first. The copy runs the revision that
-  personal's query is at.
+  personal's query is at. So it is with a query over the lakes, whose step names no profile.
 - **A project** goes as its committed text files, into a new project with one commit. Its git
   history, `inputs/`, `outputs/` and links stay behind. A notebook goes without its outputs. What can't be
   looked through stays too, each with a note: a file that is not text or is over 5 MB, a `.env`, a

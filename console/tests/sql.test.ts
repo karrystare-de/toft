@@ -31,6 +31,7 @@ it('and by its engine: what is a text on one is none on another', () => {
   expect(kinds("SELECT q'[it's]' FROM t")).toEqual([['SELECT', 'word'], ["q'[it's]'", 'text'], ['FROM', 'word']])
   expect(kinds('SELECT $$ FROM $$ /* a /* b */ */', 'postgres')).toEqual([['SELECT', 'word'], ['$$ FROM $$', 'text'], ['/* a /* b */ */', 'comment']])
   expect(kinds('SELECT [from], `from`', 'sqlite')).toEqual([['SELECT', 'word']])
+  expect(kinds('SELECT {a:b}, c[d:e] FROM t WHERE f = $day', 'duckdb')).toEqual([['SELECT', 'word'], ['FROM', 'word'], ['WHERE', 'word'], ['$day', 'bind']])
 })
 it('the editor shows the colours, also of what is typed', () => {
   const view = opened('SELECT 1')

@@ -108,6 +108,7 @@ _WRITTEN_AS = {
 _MACROS = "SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_type LIKE '%macro'"
 _ASKED = "EXPLAIN "
 _VERSION = re.compile(r"@\d{1,19}")  # of a table, as it follows the table's name
+_COLON_BIND = re.compile(r":[A-Za-z_]")
 _VERSION_AT_END = re.compile(r"(.*?)(@\d{1,19})?", re.DOTALL)
 
 
@@ -116,7 +117,8 @@ def unread(exc: BaseException, sql: str) -> HandlerError:
     misspelled only where DuckDB says at which place."""
     at = _letter(sql, data_of(exc).get("position"))
     if at is not None:
-        return refused_sql(sql, DUCKDB, NOT_READ, at, hint=_unquoted_version(sql, at))
+        hint = _unquoted_version(sql, at) or _other_bind(sql, at)
+        return refused_sql(sql, DUCKDB, NOT_READ, at, hint=hint)
     if _DEPTH in words_of(exc):
         return sql_error(exc, sql)
     kind = words_of(exc).partition(": ")[0]
@@ -141,6 +143,13 @@ def _unquoted_version(sql: str, at: int) -> str:
     )
 
 
+def _other_bind(sql: str, at: int) -> str:
+    """A hint where a bind is written as on a database (`:region`); "" elsewhere."""
+    if _COLON_BIND.match(sql, at) is None:
+        return ""
+    return "Over the lakes a bind is written with a $: WHERE region = $region."
+
+
 def wrong_version(error: HandlerError, alias: str) -> HandlerError:
     """`error` about a version that a query names, its hint with the name as SQL writes it: what
     it says of the command line and of Python (`sales.orders@3`) is no name in a query."""
@@ -155,12 +164,13 @@ def wrong_sql(
     con: Stoppable[Any],
     exc: BaseException,
     sql: str,
+    binds: Mapping[str, Any],
     views: Sequence[TableRef],
     columns: Iterable[str],
 ) -> HandlerError:
-    """What is wrong with a `sql` that DuckDB read and cannot run over `views` (`exc`, a catalog
-    or a binder error). `columns` are those of the tables it names."""
-    asked = _asked(con, sql)
+    """What is wrong with a `sql` that DuckDB read and cannot run over `views` with the values
+    `binds` (`exc`, a catalog or a binder error). `columns` are those of the tables it names."""
+    asked = _asked(con, sql, binds)
     if type(asked) is type(exc):
         exc = asked
     if _DEPTH in words_of(exc):
@@ -186,11 +196,11 @@ def _lake_at(sql: str, at: int | None) -> str:
     return there.parts[-2] if there and len(there.parts) > 1 else ""
 
 
-def _asked(con: Stoppable[Any], sql: str) -> BaseException | None:
+def _asked(con: Stoppable[Any], sql: str, binds: Mapping[str, Any]) -> BaseException | None:
     """DuckDB's refusal of `sql` with its place, None when it takes it. It gives none to a query
     that is asked for as rows are (a relation). Nothing of it runs: only its plan is asked for."""
     try:
-        con.execute(f"{_ASKED}{sql}")
+        con.execute(f"{_ASKED}{sql}", *([dict(binds)] if binds else []))
     except Exception as exc:  # the driver's boundary: any error of it is an answer
         return exc
     return None
