@@ -9,13 +9,14 @@ from typing import ClassVar
 
 from toft.core.checkout import checkout, indexed_plugin_extras
 from toft.core.config import ConnectorConfig, ModuleConfig, ProfileForm, ProfileSetting
-from toft.dispatch import ModuleSpec, connector_schema_handler
+from toft.dispatch import ModuleSpec, NameSource, connector_schema_handler
 from toft_toolkit.catalog import catalog_of
 from toft_toolkit.kits import MODULE as NAME
 from toft_toolkit.kits import Kit, kits_of
 from toft_toolkit.params import optional
 from toft_toolkit.running import operations_of
 from toft_toolkit.script import script_of
+from toft_toolkit.zips import KEPT_ZIP
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -58,7 +59,11 @@ def module_of(root: Path | None) -> ModuleSpec:
     handlers = (*catalog_of(kits, root), *operations_of(kits))
     if platforms:
         handlers = (*handlers, connector_schema_handler(NAME))
-    return ModuleSpec(NAME, ToolkitConfig, handlers, owns_scope=True, connector_configs=platforms)
+    zips = NameSource("toolkit.zips", key="zips", field="file", beside="last_day", said="zip")
+    return ModuleSpec(
+        NAME, ToolkitConfig, handlers,
+        owns_scope=True, connector_configs=platforms, names={KEPT_ZIP: zips},
+    )  # fmt: skip
 
 
 def _platform(kit: Kit) -> type[ConnectorConfig]:

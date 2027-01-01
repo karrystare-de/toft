@@ -18,7 +18,7 @@ Plugin `toft-toolkit` (import `toft_toolkit`), module `toolkit`.
 | `toolkit.cache` | main | S1 | Show what bundles were built from (uv, Python, packages, Oracle's client), or delete it. |
 | `toolkit.connector_schema` | main | S0 | List a platform's connector fields and settings; test the ones given (vault.add, vault.edit). |
 | `toolkit.doctor` | main | S0 | Look over the kits, each problem with its fix. It changes nothing. |
-| `toolkit.gc` | main | S1 | Delete the zips whose last day is over, and what a killed call left half downloaded: what |
+| `toolkit.gc` | main | S1 | Delete the zips whose last day is over, and what a killed call left half downloaded. |
 | `toolkit.list` | main | S0 | List the kits: what each does, where it runs, and whether toft can run it yet. |
 | `toolkit.show` | main | S0 | Show one kit: its files, packages and .env keys, what a profile gives it, how it runs. |
 | `toolkit.verify` | main | S0 | Look over a bundle: its checksum, its .env and whether the kit has changed since. |
@@ -26,7 +26,7 @@ Plugin `toft-toolkit` (import `toft_toolkit`), module `toolkit`.
 | `toolkit.zip_delete` | main | S1 | Delete a zip that toft keeps before its last day is over; the same call makes it again. |
 | `toolkit.zip_open` | main | S0 | Give a zip that toft keeps, to read: for a download. |
 | `toolkit.zip_sizes` | main | S0 | Say how large each zip of a kit gets and what has to be downloaded for it, before it is made. |
-| `toolkit.zips` | main | S0 | List the zips that toft keeps, each with the last day that it is there, and what is being |
+| `toolkit.zips` | main | S0 | List the zips that toft keeps, with the last day of each and what is being made just now. |
 | `toolkit.<kit>` | main or runtime | S0 or S1 | One for each kit, e.g. `toolkit.csvdoctor`; `toft toolkit list` lists them, with where each runs and whether toft can run it yet. |
 
 ## Features

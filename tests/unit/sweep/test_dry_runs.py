@@ -53,6 +53,7 @@ NO_DRY_RUN = {
     "storage.run": OWN_WORDS,
     "storage.uv": OWN_WORDS,
     "tenant.promote": "it is one, unless it is told to go on",
+    "toolkit.zip_delete": ONE_ASKED,
     "vault.edit": ONE_ASKED,
     "work.add": TAGS,
     "work.create": TAGS,

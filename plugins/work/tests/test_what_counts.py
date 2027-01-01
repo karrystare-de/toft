@@ -306,7 +306,8 @@ NAMES_NOTHING = (
     "storage.debug", "storage.format", "storage.git", "storage.lock", "storage.mkdir",
     "storage.project_reset", "storage.project_update", "storage.python_pin", "storage.remove",
     "storage.run", "storage.sync", "storage.upgrade", "storage.uv", "storage.write_file",
-    "storage.write_files", "storage.write_staged", "toolkit.*", "transfer.*",
+    "storage.write_files", "storage.write_staged", "transfer.*",
+    "toolkit.[!g]*", "toolkit.g[!c]*", "toolkit.gc?*",  # each but toolkit.gc, which is upkeep
 )  # fmt: skip
 
 

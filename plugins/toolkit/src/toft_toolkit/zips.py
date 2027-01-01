@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 from toft.contracts import Issue, Status
 from toft.core import checkout
 from toft.core.ages import now, stamp
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.locks import unlock
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
@@ -43,6 +43,7 @@ TRIES = 3  # a kit that is changed while it is zipped is zipped again, this ofte
 ZIP_MEDIA = "application/zip"
 _KEPT = {"id": str, "file": str, "bytes": int, "made_at": str, "last_day": str}
 SEE_ZIPS = "Those that are there: toft toolkit zips"
+KEPT_ZIP = "kept_zip"  # the type that Tab completes: `module.py` says where they are listed
 
 
 class Key(NamedTuple):
@@ -288,8 +289,7 @@ class ZipsParams(Params):
 
 
 class Zips(_ZipHandler):
-    """List the zips that toft keeps, each with the last day that it is there, and what is being
-    made just now."""
+    """List the zips that toft keeps, with the last day of each and what is being made just now."""
 
     name = "toolkit.zips"
     params_cls = ZipsParams
@@ -302,6 +302,8 @@ class Zips(_ZipHandler):
         kit = request.params.kit
         zips, cache = self.looked_at(), self._to_read(CACHE)
         rows = [zip_.report(zips.at) for zip_ in zips.all() if kit in (None, zip_.kit)]
+        if kit is not None and not rows and kit not in self.kits.by_name:
+            self._kit(kit)  # says which is meant; one that is gone may have left a zip
         making = None if cache is None else being_made(self.context, cache)
         if making is None or kit not in (None, making["kit"]):
             return Outcome(report={"zips": rows})
@@ -348,6 +350,7 @@ class OneZipParams(Params):
     zip: str = field(
         metadata={
             "positional": True,
+            "complete": KEPT_ZIP,
             "help": "Its id, or its file's name when one zip has it: toft toolkit zips.",
         }
     )
@@ -389,11 +392,12 @@ class ZipOpen(_ZipHandler):
 
 def one_of(zips: KeptZips, given: str) -> KeptZip:
     """The kept zip with the id or the file's name `given`."""
-    found = [zip_ for zip_ in zips.all() if given in (zip_.id, zip_.file)]
+    there = zips.all()
+    found = [zip_ for zip_ in there if given in (zip_.id, zip_.file)]
     if not found:
-        raise HandlerError(
-            ErrorCategory.NOT_FOUND, "ZIP_NOT_FOUND", "toft keeps no such zip", SEE_ZIPS
-        )
+        near = did_you_mean(given, [name for zip_ in there for name in (zip_.id, zip_.file)])
+        hint = f"{near} {SEE_ZIPS}".strip()
+        raise HandlerError(ErrorCategory.NOT_FOUND, "ZIP_NOT_FOUND", "toft keeps no such zip", hint)
     if len(found) > 1:
         ids = ", ".join(zip_.id for zip_ in found)
         raise invalid(f"{len(found)} zips have that name", f"Give one by its id: {ids}")
@@ -406,8 +410,9 @@ class GcParams(Params):
 
 
 class Gc(_ZipHandler):
-    """Delete the zips whose last day is over, and what a killed call left half downloaded: what
-    `runs.gc` and the console as it starts call."""
+    """Delete the zips whose last day is over, and what a killed call left half downloaded.
+
+    `runs.gc` and the console as it starts call it."""
 
     name = "toolkit.gc"
     params_cls = GcParams

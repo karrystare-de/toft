@@ -307,6 +307,7 @@ def _more(s: Session, folder: Path, there: dict[str, str]) -> dict[str, Any]:
     (folder / "new.txt").write_text("new", "utf-8")
     zipped = do("toolkit.bundle", names=["csvdoctor"], to_scope="exports").report
     ids["bundle"] = f"exports:{zipped['files'][0]['to_name']}"
+    ids["zip"] = do("toolkit.zip", name="csvdoctor", size="slim").report["file"]
     ids["backup"] = do("backup.create", passphrase=PASSPHRASE).report["name"]
     do("vault.export", path=str(folder / "v.tftvault"), passphrase=PASSPHRASE)
     return ids

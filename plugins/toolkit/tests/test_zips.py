@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import sys
 import zipfile
 from pathlib import Path
@@ -16,9 +17,9 @@ from toft.core.scoped_paths import ScopedPath
 from toft.core.sizes import watched
 from toft.core.tenant import toft_home
 from toft.session import Session
-from toft.testing import FakeRun, clock_at, fill_disk, read_all
+from toft.testing import FakeRun, clock_at, fill_disk, inline_session, read_all
 
-from .toolkit_helpers import error, folder, left_nothing, ok, temp_scopes
+from .toolkit_helpers import error, folder, left_nothing, make_kit, ok, temp_scopes, with_kits
 from .zip_helpers import LOCK, MONDAY, SYSTEMS, kept, on_its_way, uv_makes
 
 MARK = "a-value-of-the-owners"
@@ -236,6 +237,13 @@ def test_one_that_can_not_be_read_just_now_is_not_taken_for_a_damaged_one(s, mon
     assert [z["id"] for z in ok(s.dispatch("toolkit.zips")).report["zips"]] == [made["id"]]
 
 
+def test_a_name_typed_almost_right_gets_the_one_that_is_meant(s):
+    made = ok(s.dispatch("toolkit.zip", name="demo", size="slim")).report
+    for near in (made["file"] + "s", made["id"] + "0"):
+        found = error(s.dispatch("toolkit.zip_delete", zip=near), "ZIP_NOT_FOUND")
+        assert f"Did you mean `{near[:-1]}`?" in found.hint
+
+
 # -- looking and deleting --------------------------------------------------------------------------
 
 
@@ -247,9 +255,21 @@ def test_they_are_listed_with_their_last_day_and_none_is_no_error(s, demo):
         clock.move(days=1)
         box = ok(s.dispatch("toolkit.zip", name="demo", system="linux")).report
         rows = ok(s.dispatch("toolkit.zips", kit="demo")).report["zips"]
-        assert ok(s.dispatch("toolkit.zips", kit="other")).report["zips"] == []
     keys = ["run", "id", "kit", "size", "system", "file", "bytes", "weighs", "made_at", "last_day"]
     assert rows == [{key: made[key] for key in keys} for made in (box, slim)]
+
+
+def test_the_zips_of_one_kit_are_listed_also_when_the_kit_is_gone(kits, demo, start):
+    make_kit(kits, "other", "print('other')\n", where="tools")
+    with start() as s:
+        ok(s.dispatch("toolkit.zip", name="demo", size="slim"))
+        assert ok(s.dispatch("toolkit.zips", kit="other")).report["zips"] == []
+        near = error(s.dispatch("toolkit.zips", kit="demoo"), "UNKNOWN_KIT")
+        assert "Did you mean `demo`?" in near.hint
+    shutil.rmtree(demo)
+    with inline_session(specs=with_kits(kits)) as later:
+        (kept_one,) = ok(later.dispatch("toolkit.zips", kit="demo")).report["zips"]
+    assert kept_one["file"] == "demo-slim.zip"
 
 
 def test_one_is_deleted_early_by_its_id_or_its_files_name(s, demo):
