@@ -28,9 +28,9 @@ writes files, and `finish_dead_sessions` ends the sessions of the processes a te
 `ArrowHeld` says how much Arrow held while a block ran, for a test that rows are never all in
 memory; `ctrl_c` presses Ctrl-C while one runs, and `ctrl_c_at` at each step of one that a test
 asks for. `SlowDisk` makes each flush of a catalog take long, and counts those one lock is held
-for; `wait_for_all` lets a test's processes start at once. `clock_at` gives a test one clock
-for all of toft, which stands still until the test moves it. `read_all` reads every
-file of a folder that others work in. `start_kernel` starts a real kernel.
+for; `wait_for_all` lets a test's processes start at once. `clock_at` gives a test one clock for
+all of toft, which stands still until the test moves it; a `TickingClock` tells two changes apart.
+`read_all` reads every file of a folder that others work in. `start_kernel` starts a real kernel.
 `FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with `http_answer`s, and
 keeps what was sent; a server a test really runs on 127.0.0.1 takes its certificate from
 `server_certificate`. `Made` makes a home once for a test worker and gives each test a copy, for
@@ -564,8 +564,17 @@ class StillClock:
         self.at += timedelta(**by)
 
 
+class TickingClock(StillClock):
+    """One that is a millisecond later at each look, for a test of changes: toft tells a later
+    change of a thing by its time, and two that are made while the clock stands still have one."""
+
+    def __call__(self) -> datetime:
+        self.move(milliseconds=1)
+        return self.at
+
+
 @contextlib.contextmanager
-def clock_at(at: datetime) -> Iterator[StillClock]:
+def clock_at(at: datetime | StillClock) -> Iterator[StillClock]:
     """While the block runs it is `at` for all of toft in this process, in every thread, and it
     stays so until the block moves the clock it is given:
 
@@ -573,8 +582,9 @@ def clock_at(at: datetime) -> Iterator[StillClock]:
             ...
             clock.move(days=31)
 
-    New ids, waits, files' own times and other processes stay on the computer's clock."""
-    clock = StillClock(at)
+    `at` may be a clock of the test's own too (a `TickingClock`, or one with more to it). New ids,
+    waits, files' own times and other processes stay on the computer's clock."""
+    clock = at if isinstance(at, StillClock) else StillClock(at)
     replaced = use_clock(clock)
     try:
         yield clock

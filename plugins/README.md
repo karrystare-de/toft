@@ -468,7 +468,8 @@ def list_files(profile, secret, context, transport):
   and no `TOFT_TENANT`.
 - `toft.testing` has what plugins' tests share: `add_profile` and `MemorySecrets` (a vault with
   no keyring), `plan_of` (a call's plan), `ok` and `failed` (a result), `tenant_cli` (the plugin's
-  commands on a tenant, as a person types them), `answer_prompts`, `refused_imports` (a missing
+  commands on a tenant, as a person types them), `answer_prompts`, `clock_at` (one clock for all of
+  toft, where the test puts it: `plugins/day/tests/conftest.py`), `refused_imports` (a missing
   driver), `RemoteBox` (a plugin with files to download), `FakeServer` (what a plugin's HTTP
   requests reach, with no network), `killed_mid_job` with `finish_left_jobs` (a job that
   outlives its kernel, for an operation whose job writes files), `start_kernel` (a real

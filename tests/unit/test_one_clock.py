@@ -15,7 +15,7 @@ from toft.core.ages import use_clock
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
-from toft.testing import clock_at, inline_session, ok
+from toft.testing import TickingClock, clock_at, inline_session, ok
 
 NINE = datetime(2031, 5, 6, 9, tzinfo=UTC)
 ROWS = ("run", "its end", "task", "document", "artifact", "session")
@@ -30,6 +30,14 @@ def test_it_stands_still_until_it_is_moved():
         assert ages.now() == NINE + timedelta(minutes=1)
         clock.at = NINE
         assert ages.now() == NINE
+
+
+def test_a_clock_that_ticks_gives_no_two_looks_one_time():
+    with clock_at(TickingClock(NINE)) as clock:
+        first, second = ages.now(), ages.now()
+        assert second - first == timedelta(milliseconds=1)
+        clock.move(days=1)
+        assert ages.now() > second + timedelta(days=1)
 
 
 def test_the_clock_before_it_is_back_when_the_block_fails_too():

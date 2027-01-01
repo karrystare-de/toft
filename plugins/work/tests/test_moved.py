@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from toft.core import ages
 from toft.core.ages import stamp
 from toft.core.ids import new_id
 
@@ -53,7 +54,7 @@ def moved(s, ref: str) -> str:
 def a_run(operation: str, *changed: str, status: str = "success", at: str | None = None,
           status_: str | None = None, **report) -> str:  # fmt: skip
     """A run of another module's, as run history keeps it."""
-    id_, at = new_id(), at or stamp(datetime.now(OSLO))
+    id_, at = new_id(), at or stamp(ages.now())
     said = json.dumps({"report": {"changed": 1, "status": status_, **report}})
     rows(
         "INSERT INTO runs (id, operation, module, safety_tier, level, status, started_at, "
@@ -400,4 +401,5 @@ def test_one_that_history_and_links_say_nothing_of_moved_when_it_was_made(s):
     page = initiative(s, billing)
     (line,) = page["moves"]
     assert (line["what"], line["run_id"]) == ("Made", None)
-    assert line["at"][:19] == page["created_at"][:19]
+    made = datetime.fromisoformat(line["at"])  # by its id, which is on the computer's clock
+    assert abs(made - datetime.now(UTC)) < timedelta(minutes=1)

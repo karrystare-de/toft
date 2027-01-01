@@ -365,6 +365,7 @@ def titles(s: Session) -> list[str]:
 def test_repair_spares_an_entry_of_the_same_title_that_is_just_being_made(s, monkeypatch, clock):
     """It has its artifact and no row yet, as what a kill left of the other one has."""
     clock.at = datetime.now(UTC) - timedelta(minutes=2)
+    act_before(monkeypatch, Entries, "register", lambda: clock.move(minutes=2))  # it took so long
     killed(s, monkeypatch, "Talk")
     clock.at = datetime.now(UTC) + timedelta(seconds=50)  # the killed one's artifact is as young
 
