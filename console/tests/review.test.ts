@@ -374,7 +374,7 @@ describe('archiving', () => {
     await later(600)
     await page.press('Delete')
     expect(archived()).toEqual([])
-    say({ pipelines: [], may: [], contracts: [], said: [] })
+    say({ pipelines: [], may: [], contracts: [], queries: [], said: [] })
     await settled()
     expect(archived()).toEqual(['U'])
   })
@@ -387,7 +387,7 @@ describe('archiving', () => {
     expect(page.asked.filter(({ method }) => method === 'POST')).toEqual([])
   })
   it('a query that a pipeline runs is asked about first, and it is that one that goes', async () => {
-    const page = await show({ ...server(), '/api/levels/acme/pipelines/uses': { pipelines: [], may: [], contracts: [], said: ['The pipeline daily runs it.'] } })
+    const page = await show({ ...server(), '/api/levels/acme/pipelines/uses': { pipelines: [], may: [], contracts: [], queries: [], said: ['The pipeline daily runs it.'] } })
     await go(page, 'orders')
     await page.press('Delete')
     expect(page.the('dialog.confirm', '').textContent).toContain('The pipeline daily runs it.')

@@ -980,7 +980,33 @@ def queries_of(folder: Path) -> dict[str, Any]:
             "typed": typed_in(browser, at, saved["id"], second),
             "save_form": get("commands/db.download"),
             "all_saved": all_saved(),
+            "over_lakes": over_lakes(session("shop"), browser, at),
         }
+
+
+def over_lakes(own: Session, browser: Browser, at: str) -> dict[str, Any]:
+    """What is said of a saved query over the level's lakes: itself, its rows, and who reads the
+    table that it reads."""
+    with own as s:
+        s.dispatch("storage.create", scope="sales", kind="lake").raise_for_error()
+        orders = pa.table({"id": [1, 2], "region": ["EU", "US"]})
+        s.dispatch("dataset.write", orders, table="sales.orders").raise_for_error()
+        sql = "SELECT id FROM sales.orders WHERE region = $region\n"
+        s.dispatch("query.save", name="of_a_region", sql=sql, engine="lakes").raise_for_error()
+    binds = [{"name": "region", "kind": "text", "value": "US"}]
+    body = {"profile": None, "size": 50, "binds": binds, "once": "l1"}
+    begun = browser.post(f"{at}/query/of_a_region/rows", body).json()
+    look = f"{at}/cursors/{begun['started']}?have=0"
+
+    def ended() -> Any:
+        return found if (found := browser.get(look).json())["state"] == "ended" else None
+
+    return {
+        "query": browser.get(f"{at}/query/of_a_region").json(),
+        "rows": until(ended),
+        "uses": browser.get(f"{at}/pipelines/uses?table=sales.orders").json(),
+        "save_form": browser.get(f"{at}/commands/dataset.download").json(),
+    }
 
 
 def typed_in(browser: Browser, at: str, query: str, saved: str) -> dict[str, Any]:

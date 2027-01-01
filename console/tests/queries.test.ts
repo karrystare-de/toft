@@ -876,7 +876,7 @@ it('a letter after Enter goes on in the new name of a query, also on its page un
   expect(page.the('.notice', '').textContent).toContain('Renamed orders to sales')
 })
 it('a query says which pipelines run it, and again before it is renamed', async () => {
-  const uses = { pipelines: [{ id: 'P', name: 'daily', reads: ['db'], writes: [], through: [] }], may: [], contracts: [], said: ['One pipeline uses it: `daily` runs it in step db.'] }
+  const uses = { pipelines: [{ id: 'P', name: 'daily', reads: ['db'], writes: [], through: [] }], may: [], contracts: [], queries: [], said: ['One pipeline uses it: `daily` runs it in step db.'] }
   const page = await edit({ [`${AT}/pipelines/uses`]: uses, [`POST ${ONE}/rename`]: () => ({ name: 'sales' }) })
   expect(page.of('/pipelines/uses').map(({ query }) => query)).toEqual([{ query: 'orders' }])
   expect(page.the('ul', 'Pipelines that use this query').textContent).toContain('daily runs it in step db')
@@ -1206,6 +1206,85 @@ it('Ctrl+C copies the whole value of a cell', async () => {
   await page.press('Ctrl+C')
   expect(copied).toEqual(['9007199254740993', said.cells.texts[0]])
 })
+
+describe('a query over the lakes', () => {
+  const its = said.over_lakes
+  const OVER = `${AT}/query/of_a_region`
+  const NAMES = { left: 0, lost: 0, over: 0, mark: 'M', tables: [{ lake: 'sales', name: 'orders', columns: [['id', 'int64'], ['region', 'string']] }] }
+  /** Its page, its bind given and its rows asked for, when it is to `run`. */
+  async function over(more: Answers = {}, run = true) {
+    const page = await edit({
+      [OVER]: its.query, [`POST ${OVER}/rows`]: { ...said.begun, started: 'C' }, [`${AT}/cursors/C`]: its.rows, [`${AT}/scratch/names`]: NAMES,
+      ...drafting(its.query.typed as Typed, its.query.query.id).answers,
+      [`POST ${AT}/queries/binds`]: ({ body }: Asked) => ({ binds: ((body as { sql: string }).sql.match(/\$\w+/g) ?? []).map((name) => name.slice(1)) }), ...more,
+    }, '/l/acme/queries/of_a_region')
+    await editorOf(page)
+    if (!run) return page
+    await page.fill('$region', 'US')
+    await page.press('Ctrl+Enter')
+    await later(200)
+    return page
+  }
+  const ROWS = ['/of_a_region/rows', 'POST'] as const
+  it('says so where a profile stands, and runs with none', async () => {
+    const page = await over()
+    const card = page.the('section', 'Run it')
+    expect(card.textContent).toMatch(/Runs on\s*The lakes of acme/)
+    expect([...card.querySelectorAll('select')].map((one) => one.getAttribute('aria-label'))).toEqual(['What $region is', 'Rows at a time'])
+    for (const none of ['profile', 'the database']) expect(card.textContent).not.toContain(none)
+    expect(page.of(...ROWS).map(({ body }) => body)).toEqual([{
+      profile: null, size: 200, binds: [{ name: 'region', kind: 'text', value: 'US' }], seen: 1, of: its.query.query.id, once: expect.any(String),
+    }])
+    expect(cells(page)).toEqual([['2']])
+    expect(page.text).toContain('the lakes of acme, rev 1')
+    expect(page.text).toContain('sales.orders@0 (the newest then)')
+  })
+  it('runs as it is edited, with the binds that DuckDB has of it', async () => {
+    const page = await over({}, false)
+    const edited = 'SELECT id FROM sales.orders WHERE region = $shop'
+    await write(page, edited)
+    await later(400)
+    expect(page.of('/queries/binds', 'POST').at(-1)?.body).toEqual({ sql: edited, engine: 'lakes' })
+    await page.fill('$shop', 'EU')
+    await page.press('Ctrl+Enter')
+    await later(200)
+    expect(page.of(...ROWS).at(-1)?.body).toEqual({ profile: null, size: 200, binds: [{ name: 'shop', kind: 'text', value: 'EU' }], sql: edited, once: expect.any(String) })
+  })
+  it('is offered the lakes’ tables as it is typed, and not a profile’s', async () => {
+    const page = await over({}, false)
+    expect(page.of('/scratch/names')).toHaveLength(1)
+    expect(page.of('/names/').length).toBe(0)
+    expect(page.text).toContain('Names of 1 lake table')
+    expect((await editorOf(page)).contentDOM.querySelector('.sql-bind')?.textContent).toBe('$region') // as DuckDB's SQL is read
+  })
+  it('keeps with the query how its values are typed, and that it has no profile', async () => {
+    const page = await over()
+    await page.fill('Rows at a time', '50')
+    expect(page.of('/remember', 'POST').at(-1)?.body).toEqual({ profile: null, size: 50, kinds: { region: 'text' } })
+  })
+  it('has every row saved by the download of the lakes, with its values and no profile', async () => {
+    const page = await over({
+      [`${AT}/commands/dataset.download`]: its.save_form, [`POST ${AT}/commands/dataset.download/start`]: { problems: [], asks: [], started: 'S' },
+      [`${AT}/started/S`]: said.all_saved,
+    })
+    await page.press('Alt+S')
+    const box = page.the('dialog', 'Save all rows of of_a_region')
+    expect(box.textContent).toMatch(/Runs on\s*the lakes of acme/)
+    expect(box.textContent).toMatch(/With the values you gave:\s*\$region is US/)
+    await page.fill('to_scope', 'out')
+    await page.press('Ctrl+Enter')
+    await later(500)
+    const [{ body } = { body: null }] = page.of('/commands/dataset.download/start', 'POST')
+    expect((body as { params: object }).params).toEqual({ sql: its.query.query.sql, binds: '{"region":"US"}', to_scope: 'out', to_name: 'of_a_region_{date}.parquet', format: 'parquet' })
+  })
+  it('runs in an archived tenant too, as it needs no runtime', async () => {
+    const levels = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }
+    const page = await over({ '/api/start': levels })
+    expect(page.of('/queries/ready')).toEqual([])
+    expect(page.of(...ROWS)).toHaveLength(1)
+  })
+})
+
 /** What the server answers to "Save all rows": the form, and that the call it starts ended as `ended`. */
 const downloads = (ended: object = said.all_saved): Answers => ({
   [`${AT}/commands/db.download`]: said.save_form,

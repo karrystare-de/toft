@@ -13,6 +13,7 @@ import { changed } from '../../notices'
 import { visible } from '../../text'
 import { takenBack, type Told } from '../../undos'
 import { refuseTyped } from './keeper'
+import { OVER_LAKES } from './shapes'
 
 const props = defineProps<{
   level: string
@@ -48,7 +49,7 @@ function save(): void {
 
 <template>
   <FormBox title="Save as query" @cancel="emit('close')">
-    <p class="muted">{{ called }} becomes rev 1 of a query that runs on {{ engine }}. It stays on the Scratch page too.</p>
+    <p class="muted">{{ called }} becomes rev 1 of a query that runs on {{ engine === OVER_LAKES ? 'the lakes' : engine }}. It stays on the Scratch page too.</p>
     <KeptHere :form="form" />
     <label class="stack">Name<input v-model="now.name" class="line mono" type="text" maxlength="100" autocomplete="one-time-code" form="nowhere" spellcheck="false" placeholder="for example orders_of_today"></label>
     <label class="stack">What it answers, in a few words<input v-model="now.about" class="line" type="text" maxlength="2000" autocomplete="one-time-code" form="nowhere"></label>

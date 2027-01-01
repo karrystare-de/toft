@@ -40,7 +40,7 @@ import QueriesHead from './QueriesHead.vue'
 import ResultCard from './ResultCard.vue'
 import { everyRow, useRun } from './run'
 import SaveScratch from './SaveScratch.vue'
-import type { LastText, Library, OnWhat as On, Profile, Typed } from './shapes'
+import { type LastText, type Library, type OnWhat as On, OVER_LAKES, type Profile, type Typed } from './shapes'
 import { type Sent, useToRun } from './torun'
 import { useUntil, useYeses } from './yeses'
 
@@ -141,8 +141,8 @@ let cursorWas = false // whether a cursor was open as the page was left: it is t
 /** The console says the binds of the statement on the profile once it knows that the statement only
  * reads. One that is being typed on keeps those that it had; one that is refused has none of another's. */
 const { shown, live, next, end, whole, failed, problems, asks, starting, known, askSoon, ready, alone, send } = useRun(() => level, () => { cursorWas = true }, () => {
-  const [sql, name] = [sqlNow() ?? '', profile.value?.name]
-  return name && sql.trim() ? { at: inLevel(level, 'scratch', 'binds'), body: { profile: name, sql }, which: `${name} ${part.value?.no}`, none: [] } : null
+  const [sql, name] = [sqlNow() ?? '', onLakes.value ? null : profile.value?.name]
+  return name !== undefined && sql.trim() ? { at: inLevel(level, 'scratch', 'binds'), body: { profile: name, sql }, which: `${on.value} ${part.value?.no}`, none: [] } : null
 })
 let closed: typeof notice.value = null // what said last that the next run asks
 function tellClosed(words: string): void {
@@ -180,8 +180,8 @@ const called = computed(() => (!part.value || !sure.value ? 'the statement' : pa
 const large = (words: string) => `${words[0]?.toUpperCase()}${words.slice(1)}`
 const isBlank = computed(() => !text.value.trim())
 
-const binds = computed(() => (onLakes.value || isBlank.value ? [] : known.value?.binds ?? []))
-watch([toRun, () => profile.value?.name], askSoon, { immediate: true })
+const binds = computed(() => (isBlank.value ? [] : known.value?.binds ?? []))
+watch([toRun, onLakes, () => profile.value?.name], askSoon, { immediate: true })
 
 // -- a run ------------------------------------------------------------------------------------
 
@@ -202,7 +202,7 @@ const does = computed(() => (part.value && sure.value ? `Run ${called.value}` : 
 /** Take what runs now, when all of it is known; else say why not, where its reader is. */
 async function press(): Promise<Pressed | null> {
   if (!await ready(refusal())) return null
-  if (!onLakes.value && known.value?.issue) {
+  if (known.value?.issue) {
     failed.value = take().placed(known.value.issue)
     return null
   }
@@ -222,12 +222,12 @@ async function begin(now: Pressed, said = false): Promise<void> {
   const lakes = now.on === LAKES
   const begun = await send({
     path: ['scratch', 'rows'],
-    body: { sql, size, profile: lakes ? null : now.on, ...(lakes ? {} : { binds: now.binds, yes: yeses.idOf(now.on), said }) },
+    body: { sql, size, profile: lakes ? null : now.on, binds: now.binds, ...(lakes ? {} : { yes: yeses.idOf(now.on), said }) },
     ran({ profile: its }) {
       const from = lakes ? `the lakes of ${levelName}` : `${now.on}, ${its?.environment ?? 'no environment'}`
       return {
         from: `${from}, ${now.called}`, what: 'query', size, placed,
-        all: lakes ? { operation: 'dataset.download', sent: { sql }, file: 'rows', sql, on: from } : everyRow(sql, now.on, now.engine, now.binds, 'rows', from),
+        all: everyRow(sql, lakes ? null : now.on, now.engine, now.binds, 'rows', from),
       }
     },
     placed, on: now.on, again: () => void alone(() => begin(now, true)),
@@ -277,14 +277,13 @@ const changesIt = computed(() => (shown.value?.error?.code === 'READ_ONLY_SQL' &
 const saving = shallowRef<{ sql: string; engine: string; called: string } | null>(null)
 const whyNoName = computed(() => {
   if (fixed.value) return fixed.value
-  if (onLakes.value) return 'A saved query runs on a profile, and not on lake tables'
-  if (!profile.value) return 'Pick what it runs on first'
+  if (!onLakes.value && !profile.value) return 'Pick what it runs on first'
   if (isBlank.value) return 'There is no statement to save'
   return sure.value && (part.value?.many ?? 1) > 1 ? 'More than one statement is picked' : null
 })
 function nameIt(): void {
   failed.value = refusal() // of a very long text it is known only now
-  if (!failed.value) saving.value = { sql: sqlNow() ?? '', engine: engine.value, called: large(calledNow() ?? 'the statement') }
+  if (!failed.value) saving.value = { sql: sqlNow() ?? '', engine: onLakes.value ? OVER_LAKES : engine.value, called: large(calledNow() ?? 'the statement') }
 }
 
 /** Put a statement into the box, and the cursor at it. `more` is what else the notice says of it, asked
@@ -402,7 +401,7 @@ onBeforeUnmount(() => {
       <div v-if="binds.length" class="stack scratch-values">
         <b class="small">Values of {{ called }}</b>
         <div class="run-fields"><BindFields ref="fields" :level="level" :query="SCRATCH" :engine="engine" :binds="binds" :problems="problems" @kind="keep" /></div>
-        <p class="muted small">The values reach only the database: no run, error or log keeps them, but for a date word such as <code>@yesterday</code>, which the run keeps with the day it was. They stay in this page until you leave it.</p>
+        <p class="muted small">The values reach only the {{ onLakes ? 'query' : 'database' }}: no run, error or log keeps them, but for a date word such as <code>@yesterday</code>, which the run keeps with the day it was. They stay in this page until you leave it.</p>
       </div>
     </section>
     <p v-else-if="!unasked" class="muted">Asking what there is to run on…</p>

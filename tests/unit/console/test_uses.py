@@ -31,12 +31,16 @@ def found(
     *pipelines: dict[str, Any],
     may: tuple[str, ...] = (),
     contracts: dict[str, bool] | None = {},  # noqa: B006
+    queries: dict[str, bool] | None = {},  # noqa: B006
     **more: Any,
 ) -> dict[str, Any]:
     unread = [{"id": f"ID-{name}", "name": name} for name in may]
     looking = contracts and [{"table": k, "readable": v} for k, v in contracts.items()]
     looking = None if contracts is None else looking or []
-    return {USES: {"pipelines": list(pipelines), "may": unread, "contracts": looking}, **more}
+    saved = queries and [{"id": f"ID-{k}", "name": k, "sure": v} for k, v in queries.items()]
+    saved = None if queries is None else saved or []
+    uses = {"pipelines": list(pipelines), "may": unread, "contracts": looking, "queries": saved}
+    return {USES: uses, **more}
 
 
 def asks(up: Any, operation: str = "dataset.drop", **params: Any) -> list[str]:
@@ -143,6 +147,35 @@ def test_contracts_that_nobody_can_tell_of_are_no_none(start):
     assert asks(up)[1:] == [unknown]
 
 
+def test_a_saved_query_over_the_lakes_that_reads_it_is_told_too(start):
+    up = start(found(queries={"of_a_day": True, "any_table": False}))
+    said = [
+        "The saved query `of_a_day` reads it.",
+        "The saved query `any_table` may read it: which table that is, is given as it runs.",
+    ]
+    told = up.browser.get(f"{ACME}pipelines/uses?table=sales.orders").json()
+    assert (told["said"], [one["name"] for one in told["queries"]]) == (
+        said, ["of_a_day", "any_table"],
+    )  # fmt: skip
+    fails = "A saved query that reads it fails until it is there again."
+    assert asks(up)[1:] == [*said, fails]
+    both = start(found(by("daily", ("orders",)), queries={"a": True, "b": True}))
+    assert asks(both)[1:] == [
+        "One pipeline uses it: `daily` reads it in step orders.",
+        "The saved queries `a`; `b` read it.",
+        "A pipeline or a saved query that reads it fails until it is there again.",
+    ]
+    may = asks(start(found(queries={"a": False, "b": False})))[1]
+    assert may == (
+        "The saved queries `a`; `b` may read it: which table that is, is given as each runs."
+    )
+
+
+def test_saved_queries_that_nobody_can_tell_of_are_no_none(start):
+    unknown = "Whether a saved query reads it is not known."
+    assert asks(start(found(queries=None)))[1:] == [unknown]
+
+
 LAKE = {"storage.show": {"id": "S", "name": "work/sales", "kind": "lake", "alias": "sales"}}
 
 
@@ -174,6 +207,9 @@ def test_the_question_before_a_lake_goes_or_is_called_another_names_who_uses_a_t
     assert fails.startswith("A pipeline that uses one fails until") and until in fails
     assert "whose contract looks at one is refused until" in refused and until in refused
     assert [given for _, name, given in up.calls if name == USES] == [{"lake": "sales"}]
+    reading = asks(start(found(queries={"of_a_day": True}, **LAKE)), operation, **params)[-2:]
+    assert reading[0] == "The saved query `of_a_day` reads a table of it."
+    assert reading[1].startswith("A saved query that uses one fails until") and until in reading[1]
     many = [by(f"p{n}", ("s1",)) for n in range(7)]
     sentence = asks(start(found(*many, **LAKE)), operation, **params)[-2]
     assert "`p4`" in sentence and "`p5`" not in sentence and sentence.endswith("; and 2 more.")

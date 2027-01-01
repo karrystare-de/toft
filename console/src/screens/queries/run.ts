@@ -10,7 +10,7 @@ import type { BegunRows } from './shapes'
 
 /** What the binds are asked for of. While they can't be told it keeps those of the one before, when
  * that was the same (`which`), else it has `none`. */
-interface Asking { at: string; body: { sql: string; profile?: string; engine?: string }; which?: string; none: string[] }
+interface Asking { at: string; body: { sql: string; profile?: string | null; engine?: string }; which?: string; none: string[] }
 interface Known { of: string; sql: string; which: string | undefined; binds: string[]; issue: Issue | null }
 /** A question that stands before a run: `again` is the yes to it. */
 interface Question { on: string; said: string; holds: number; again: () => void }
@@ -26,9 +26,10 @@ interface Sending {
   again: (asked: string[]) => void
 }
 
-/** The call that writes every row that `sql` gives on `profile`, which is said as `on`. */
-export const everyRow = (sql: string, profile: string, engine: string, binds: Bind[], file: string, on = profile): Everything => ({
-  operation: 'db.download', sent: { profile, sql, ...(binds.length ? { binds: asJson(binds) } : {}) }, file,
+/** The call that writes every row that `sql` gives on `profile`, or over the lakes (null), which is said as `on`. */
+export const everyRow = (sql: string, profile: string | null, engine: string, binds: Bind[], file: string, on: string): Everything => ({
+  operation: profile === null ? 'dataset.download' : 'db.download',
+  sent: { ...(profile === null ? {} : { profile }), sql, ...(binds.length ? { binds: asJson(binds) } : {}) }, file,
   sql, on, values: binds.map((one) => [bindIn(engine, one.name), saidOf(one)]),
 })
 

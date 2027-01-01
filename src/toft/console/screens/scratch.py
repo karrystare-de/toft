@@ -26,15 +26,22 @@ from toft import modules
 from toft.console.columns import Table
 from toft.console.screens.base import Action, Asked, Report, Route
 from toft.console.screens.commands import begun
-from toft.console.screens.fields import invalid
 from toft.console.screens.production import PRODUCTION, ask_about, in_force, unchanged, yes_of
-from toft.console.screens.queries import BODY, offered, once_and_size, text_of, values_of
+from toft.console.screens.queries import (
+    BODY,
+    ON_A_PROFILE,
+    ON_THE_LAKES,
+    offered,
+    once_and_size,
+    profile_of,
+    text_of,
+    values_of,
+)
 from toft.console.screens.search import look_at_lakes
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.redact import CONNECTION_STRING, REDACTED
+from toft.core.sql_text import LAKES
 from toft.dispatch.needed_runs import last_texts
-
-ON_A_PROFILE, ON_THE_LAKES = "db.fetch_many", "dataset.fetch_many"
 
 
 def _databases() -> frozenset[str]:
@@ -86,11 +93,16 @@ def profile_named(asked: Asked, name: str) -> Report:
 
 
 def binds(asked: Asked) -> Report:
-    """The binds of a statement that is to run on a profile; and first of all whether it only reads:
-    nobody types a value for one that will be refused."""
-    row, sql = profile_named(asked, text_of(asked, "profile")), text_of(asked, "sql")
-    _refuse_changes(asked, sql, row)
-    found = asked.read("query.binds", from_cli=False, sql=sql, engine=row["platform"])
+    """The binds of a statement that is to run on a profile, or over the lakes (no `profile`); and
+    first of all whether one for a profile only reads: nobody types a value for one that will be
+    refused."""
+    profile, sql = profile_of(asked), text_of(asked, "sql")
+    engine = LAKES
+    if profile is not None:
+        row = profile_named(asked, profile)
+        _refuse_changes(asked, sql, row)
+        engine = row["platform"]
+    found = asked.read("query.binds", from_cli=False, sql=sql, engine=engine)
     return {"binds": found["binds"]}
 
 
@@ -135,23 +147,22 @@ def _named(table: Table, has_columns: bool) -> Report:
 
 
 def rows(asked: Action) -> Report:
-    """Open a cursor on a statement: on a profile, with a value for each bind, or over the lakes
+    """Open a cursor on a statement, with a value for each bind: on a profile, or over the lakes
     (no `profile`). Or say what is wrong with a value (`problems`), or what to ask first (`asks`),
     with the id that the yes to it is to name. Each answer has the `profile` as the vault has it
     now, which may be another than what the page shows: what it says of the run is said by that."""
     once, size = once_and_size(asked)
-    sql = text_of(asked, "sql")
-    if asked.given.get("profile") is None:
-        if asked.given.get("binds"):
-            raise invalid("a query of the lakes has no binds", "Reload the page.")
-        cursor = asked.open(ON_THE_LAKES, {"sql": sql, "size": size}, once, None)
-        return {**begun(started=cursor), "yes": None, "profile": None}
-    row = profile_named(asked, text_of(asked, "profile"))
-    _refuse_changes(asked, sql, row)
+    name, sql = profile_of(asked), text_of(asked, "sql")
+    row = None if name is None else profile_named(asked, name)
+    if row is not None:
+        _refuse_changes(asked, sql, row)
     values, problems = values_of(asked.given.get("binds"))
-    profile = _offered(row)
+    profile = None if row is None else _offered(row)
     if problems:
         return {**begun(problems=problems), "yes": None, "profile": profile}
+    if row is None:
+        cursor = asked.open(ON_THE_LAKES, {"sql": sql, "binds": values, "size": size}, once, None)
+        return {**begun(started=cursor), "yes": None, "profile": None}
     yes = None
     if row["environment"] == PRODUCTION:
         yes = in_force(asked, row)

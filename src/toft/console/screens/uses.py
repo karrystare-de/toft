@@ -1,8 +1,8 @@
 """Which pipelines use a lake table or a saved query: for the page of that one, and in the question
 before it is dropped, renamed or archived, or a whole lake goes. It says which can't be read too, as
 one of those may use it: a question that left them out would be answered with less than toft knows.
-It names the tables whose contract looks at a table as well: a write to one is refused once that
-table is gone, whoever writes it."""
+It names the saved queries over the lakes that read a table, and the tables whose contract looks at
+it as well: a write to one is refused once that table is gone, whoever writes it."""
 
 from __future__ import annotations
 
@@ -14,14 +14,14 @@ from toft.console.screens.base import Asked, Report
 from toft.core.errors import HandlerError
 from toft.core.params import Params
 
-NAMED = 5  # pipelines, or tables, that a sentence names
+NAMED = 5  # pipelines, queries or tables that a sentence names
 
 
 @dataclass(frozen=True, kw_only=True)
 class _About:
-    """What a question is about, as `pipeline.uses` asks for it, and what comes of the call: for a
-    pipeline that uses it, and for a write to a table whose contract looks at it. `along`: the
-    lake's tables go with it, and their contracts too."""
+    """What a question is about, as `pipeline.uses` asks for it, and what comes of the call: for
+    `who` uses it, a pipeline or a saved query, and for a write to a table whose contract looks at
+    it. `along`: the lake's tables go with it, and their contracts too."""
 
     of: Mapping[str, str]
     fails: str
@@ -31,14 +31,16 @@ class _About:
 
 def uses(asked: Asked) -> Report:
     """The pipelines that use the `table` or the `query`, those that `may`, as they can't be read,
-    the tables whose `contracts` look at it, and the same in sentences (`said`)."""
+    the saved `queries` that read it, the tables whose `contracts` look at it, and the same in
+    sentences (`said`)."""
     found = asked.read("pipeline.uses", **asked.given)
     return {**found, "said": in_sentences(found, "query" if "query" in asked.given else "table")}
 
 
 def before(asked: Asked, operation: str, params: Params) -> list[str]:
-    """What a call says of the pipelines and the contracts that use what it changes, for its
-    question; nothing for a call that changes nothing of the kind, or when none uses it."""
+    """What a call says of the pipelines, the saved queries and the contracts that use what it
+    changes, for its question; nothing for a call that changes nothing of the kind, or when none
+    uses it."""
     if operation not in _BEFORE or getattr(params, "dry_run", False):
         return []
     try:
@@ -52,7 +54,13 @@ def before(asked: Asked, operation: str, params: Params) -> list[str]:
     if kind == "lake":
         found = _of_lake(found, name, about.along)
     said = in_sentences(found, kind)
-    fails = [about.fails] if found["pipelines"] or found["may"] else []
+    who = " or ".join(
+        [
+            *(["a pipeline"] if found["pipelines"] or found["may"] else []),
+            *(["a saved query"] if found["queries"] else []),
+        ]
+    )
+    fails = [about.fails.format(who=f"A{who[1:]}")] if who else []
     return [*said, *fails, *([about.refused] if found["contracts"] else [])]
 
 
@@ -62,7 +70,7 @@ def before(asked: Asked, operation: str, params: Params) -> list[str]:
 def _drop(asked: Asked, params: Any) -> _About:
     return _About(
         of={"table": params.table},
-        fails="A pipeline that reads it fails until it is there again.",
+        fails="{who} that reads it fails until it is there again.",
         refused="A write to a table whose contract looks at it is refused until it is there "
         "again, unless the rule only warns.",
     )
@@ -70,7 +78,7 @@ def _drop(asked: Asked, params: Any) -> _About:
 
 def _rename(asked: Asked, params: Any) -> _About:
     return _About(
-        of={"query": params.name}, fails="A pipeline that runs it fails until it has the new name."
+        of={"query": params.name}, fails="{who} that runs it fails until it has the new name."
     )
 
 
@@ -80,7 +88,7 @@ def _trash(asked: Asked, params: Any) -> _About | None:
         return None
     return _About(
         of={"lake": alias},
-        fails="A pipeline that uses one fails until the lake is back.",
+        fails="{who} that uses one fails until the lake is back.",
         refused="A write to a table whose contract looks at one is refused until the lake is "
         "back, unless the rule only warns.",
         along=True,
@@ -93,7 +101,7 @@ def _mark(asked: Asked, params: Any) -> _About | None:
         return None
     return _About(
         of={"lake": alias},
-        fails="A pipeline that uses one fails until it has the new alias.",
+        fails="{who} that uses one fails until it has the new alias.",
         refused="A write to a table whose contract looks at one is refused until the contract has "
         "the new alias, unless the rule only warns.",
     )
@@ -144,7 +152,22 @@ def in_sentences(found: Mapping[str, Any], kind: str) -> list[str]:
     if may:
         what = "a pipeline that may" if len(may) == 1 else f"{len(may)} pipelines, and each may"
         said.append(f"toft can't read {what} use it: {_few(may)}.")
-    return said + _contracts(found["contracts"], _IT[kind])
+    it = _IT[kind]
+    return [*said, *_queries(found["queries"], it), *_contracts(found["contracts"], it)]
+
+
+def _queries(found: Sequence[Mapping[str, Any]] | None, it: str) -> list[str]:
+    if found is None:
+        return [f"Whether a saved query reads {it} is not known."]
+    said = []
+    if sure := [f"`{one['name']}`" for one in found if one["sure"]]:
+        whose, reads = ("query", "reads") if len(sure) == 1 else ("queries", "read")
+        said.append(f"The saved {whose} {_few(sure)} {reads} {it}.")
+    if may := [f"`{one['name']}`" for one in found if not one["sure"]]:
+        whose, runs = ("query", "it runs") if len(may) == 1 else ("queries", "each runs")
+        given = f"which table that is, is given as {runs}"
+        said.append(f"The saved {whose} {_few(may)} may read {it}: {given}.")
+    return said
 
 
 def _contracts(found: Sequence[Mapping[str, Any]] | None, it: str) -> list[str]:
