@@ -147,6 +147,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "pipeline.show": {"name": "daily"},
     "pipeline.uses": {"table": "raw.b"},
     "query.binds": {"sql": "SELECT :x", "engine": "sqlite"},
+    "query.reads": {"table": "sales.orders"},
     "query.compare": {"name": "orders", "sql": "SELECT 1"},
     "query.diff": {"name": "orders", "a": 1, "b": 1},
     "query.drafts": {},

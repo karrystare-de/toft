@@ -29,6 +29,7 @@ from toft.core.sql_text import (
     certain_binds,
     condition_names,
     is_name,
+    lake_tables,
     letters_in,
     name_at,
     names_of,
@@ -431,6 +432,21 @@ def test_a_text_between_dollars_may_have_a_tag_of_any_letters(platform, tag):
 )
 def test_a_statement_without_what_ends_it(platform, sql, statement):
     assert without_end(sql, platform) == statement
+
+
+@pytest.mark.parametrize(
+    ("sql", "ones", "others"),
+    [
+        ('SELECT o.id FROM Sales."Orders@3" o', {("sales", "orders"), ("o", "id")}, False),
+        ("FROM memory.sales.orders", {("memory", "sales"), ("sales", "orders")}, False),
+        ("SELECT 'sales.orders', orders -- sales.orders", set(), False),
+        ("SELECT query, query_table FROM t", set(), False),
+        ("FROM query_table($t)", set(), True),
+        ("FROM main.query('FROM sales.orders')", {("main", "query")}, True),
+    ],
+)
+def test_the_lake_tables_that_a_query_names(sql, ones, others):
+    assert lake_tables(sql) == (ones, others)
 
 
 def test_the_names_of_a_text():

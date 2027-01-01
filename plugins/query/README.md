@@ -25,6 +25,7 @@ Plugin `toft-query` (import `toft_query`), module `query`.
 | `query.fetch_one` | main | S0 | Run a saved query and get its first row, as a one-row table. |
 | `query.list` | main | S0 | List the queries by name: the tenant's, then, from a tenant, personal's (personal:NAME). |
 | `query.needs_runs` | main | S0 | Tell the last fetch of each saved query: when it ran last, and how that went. |
+| `query.reads` | main | S0 | Tell which saved queries over the lakes read a lake table, or a table of a lake. |
 | `query.remember` | main | S1 | Keep what the runs of a query, or of Scratch, were given last, for its page to have again. |
 | `query.rename` | main | S1 | Give a query another name; its revisions, tags and links stay with it. |
 | `query.save` | main | S1 | Keep SQL under a name: a new query, or a new revision of one when the text changed. |

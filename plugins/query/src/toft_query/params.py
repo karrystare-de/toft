@@ -12,6 +12,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_row_name
 from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath
+from toft.core.sql_text import PROFILE_NEEDED
 from toft.dispatch.fetch import FetchAll, FetchMany, FetchOne
 from toft.dispatch.writing import NUMBER_MAX, Writing
 from toft_query.credentials import with_credentials
@@ -20,7 +21,6 @@ QUERY = "query"  # the `complete` type of a query's name: `query.list` lists the
 SHOWN_REVISIONS = 20
 # what the SQL is written for: a platform db runs it on, or the lake tables, which dataset reads
 Engine = Literal["oracle", "postgres", "sqlite", "lakes"]
-PROFILE_NEEDED = "PROFILE_NEEDED"
 Kind = Literal["text", "number", "date", "yes_no"]  # an empty text and null are values themselves
 KINDS_MAX, BIND_MAX = 1000, 200
 OWN_NAME_HELP = (

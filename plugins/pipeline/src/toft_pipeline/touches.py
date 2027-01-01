@@ -52,6 +52,19 @@ def touched(step: Step) -> Touched:
     return Touched(reads=table, query=query)
 
 
+def over_lakes(step: Step) -> str | None:
+    """The sha256 of the saved query over the lakes that `step` runs, as the pipeline was saved
+    with it: its text alone says which tables it reads. None of any other step."""
+    return str(step.args.get("sha256")) if _is_over_lakes(_named(step) or ()) else None
+
+
+def _is_over_lakes(named: Sequence[GivenName]) -> bool:
+    """Whether a step that names these runs a saved query over the lakes: no other runs without a
+    profile."""
+    types = {one.type for one in named}
+    return "query" in types and "profile" not in types
+
+
 class SourceKind(StrEnum):
     """What a pipeline's rows and values come from outside it."""
 
@@ -59,6 +72,7 @@ class SourceKind(StrEnum):
     DATABASE = "database"  # by its profile
     ADDRESS = "address"  # of an API, by its profile
     FILES = "files"  # by their scope
+    QUERY = "query"  # the lake tables that a saved query names, which only a run of it tells
     LOOKUP = "lookup"
     CONTRACT = "contract"  # of a table it writes, which can't be tested: the write is refused
     OTHER = "other"  # another source, by its step
@@ -86,8 +100,8 @@ _SOURCE_OPS = {
 
 def sources(step: Step) -> list[Source]:
     """What `step` reads from outside its pipeline, each once: the table, the database, the
-    address or the files its rows come from, and each lookup its texts and its expressions read.
-    One that this toft can't read may read anything, and says so."""
+    address, the files or the query over the lakes its rows come from, and each lookup its texts
+    and its expressions read. One that this toft can't read may read anything, and says so."""
     op, named = OPS.get(step.op), _named(step)
     if op is None or named is None:
         return [Source(SourceKind.STEP, step.id or "")]
@@ -99,6 +113,8 @@ def sources(step: Step) -> list[Source]:
         found[_table(one)] = None
     if op.kind is OpKind.SOURCE and not tables:
         kind, by = _SOURCE_OPS.get(op.name, (SourceKind.OTHER, ""))
+        if _is_over_lakes(named):
+            kind, by = SourceKind.QUERY, "query"
         name = next((one.name for one in named if one.type == by), None)
         found[Source(kind, name or step.id or "")] = None
     lookups = [one.name for one in named if one.type == LOOKUP]

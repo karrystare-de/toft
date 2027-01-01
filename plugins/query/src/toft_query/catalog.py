@@ -284,6 +284,14 @@ class QueryCatalog(IndexedCatalog):
             row=RevisionRow,
         )
 
+    def any_with(self, sha256: str) -> RevisionRow | None:
+        """A revision with the text of `sha256`, of any query: whose it is does not matter."""
+        return self.one(
+            f"SELECT {_REVISION} FROM revisions WHERE sha256 = ? LIMIT 1",
+            (sha256,),
+            row=RevisionRow,
+        )
+
     def saved_with(self, sha256: str, engine: str | None) -> set[str]:
         """The ids of the queries, for `engine` when it is given, that hold the text of `sha256`."""
         rows = self.query(

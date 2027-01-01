@@ -234,10 +234,11 @@ class Op:
     input; in Python a handle may stand there too.
 
     Of an op with a `call`: `in_runtime` says that the operation it calls runs in a runtime, so the
-    run of a pipeline with a step like it is one job there. `binds` names the arg that holds a
-    value for each bind of what it asks, which its operation takes under that name too: a run may
-    give another. `resolve` gives the params that only main knows, and `pin` what a saved pipeline
-    keeps so that a rerun reads the same.
+    run of a pipeline with a step like it is one job there; or it names the arg that says so, when
+    only a step that is given one needs a runtime (`needs_runtime`). `binds` names the arg that
+    holds a value for each bind of what it asks, which its operation takes under that name too: a
+    run may give another. `resolve` gives the params that only main knows, and `pin` what a saved
+    pipeline keeps so that a rerun reads the same.
 
     `dated` names the arg that is the path of a file to read, in which `{date}` is the day of the
     run (`toft_pipeline.dates`)."""
@@ -257,7 +258,7 @@ class Op:
     call: Callable[[Any], Call] | None = None
     makes: Callable[[Any], Made] | None = None
     lake: str | None = None
-    in_runtime: bool = False
+    in_runtime: bool | str = False
     binds: str | None = None
     resolve: Resolve | None = None
     pin: Pin | None = None
@@ -275,6 +276,12 @@ class Op:
     def on_rows(self) -> bool:
         """Whether it works on rows a caller may hold, and through no other operation."""
         return self.call is None and self.max_inputs != 0
+
+    def needs_runtime(self, args: Mapping[str, Any]) -> bool:
+        """Whether a step with these args makes its pipeline's run a job."""
+        if isinstance(self.in_runtime, str):
+            return args.get(self.in_runtime) is not None
+        return self.in_runtime
 
     def lake_table(self, args: Mapping[str, Any]) -> Any:
         """The lake table that a step with these args reads in place of an input, or None."""

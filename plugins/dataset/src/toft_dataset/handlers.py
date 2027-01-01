@@ -1006,7 +1006,10 @@ class _QueryRows:
         """What the query could see, at which version, and the lake that set its level."""
         if self._query is None:
             return {}
-        report: dict[str, Any] = {"versions": dict(sorted(self._query.versions.items()))}
+        report: dict[str, Any] = {
+            "versions": dict(sorted(self._query.versions.items())),
+            "version_ids": dict(self._query.version_ids),
+        }
         if self._query.read:
             report["read"] = _said_read(self._query.read, self._query.versions)
         if self._strictest is not None:
@@ -1050,7 +1053,8 @@ class Rows(FetchHandler):
     database (SQL_SANDBOX_REFUSED), timestamps in UTC. Its result is as strict as the
     strictest lake it can see, even when it reads none of them (fail-closed: the level is told
     before the query runs); the report names that lake (`strictest_lake`) and the version read of
-    each table that the query names (`versions`, and `read` in words), also while a cursor is open.
+    each table that the query names (`versions`, `read` in words, and `version_ids`, which no other
+    version of that number has), also while a cursor is open.
     Only those tables are opened, or every one for a query that lists them (`SHOW TABLES`). One
     that cannot be read is no table to the query, with a TABLE_SKIPPED warning."""
 

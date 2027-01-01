@@ -27,7 +27,13 @@ from toft.core.interrupts import last
 from toft.core.params import has_date_word
 from toft.core.personal import LevelName, from_tenant
 from toft.core.search import INDEX_STALE, check_limit, search_words
-from toft.core.sql_text import LAKES, bind_names, match_binds, refuse_other_platform
+from toft.core.sql_text import (
+    LAKES,
+    bind_names,
+    match_binds,
+    needs_profile,
+    refuse_other_platform,
+)
 from toft.dispatch import Handler, HandOff, Outcome, Planner, Request, Returns
 from toft.dispatch.fetch import FetchAll, FetchMany, FetchOne
 from toft.dispatch.handler import raised_or_errors
@@ -36,7 +42,6 @@ from toft_query.catalog import INDEX, RevisionRow
 from toft_query.configs import QueriesConfig
 from toft_query.listing import LINE, Hit, found, levels
 from toft_query.params import (
-    PROFILE_NEEDED,
     BindsParams,
     CompareParams,
     DiffParams,
@@ -453,28 +458,6 @@ class QueryFetchMany(QueryFetch):
         at, operation, params = self.call(request)
         call = HandOff(operation, params, own)
         return Outcome(report=self.source(at), value=call)
-
-
-def needs_profile(name: str, engine: str, profile: str | None) -> bool:
-    """Whether the query `name` runs with a profile: each but one over the lakes. Refused when it
-    needs one and has none (PROFILE_NEEDED), or the other way round."""
-    if engine == LAKES and profile is not None:
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "ENGINE_MISMATCH",
-            f"the query `{name}` reads the lakes, and was given a profile",
-            "Leave the profile out: dataset runs it, on this level's own lake tables. For a "
-            "database, save its SQL under another name with the platform as its engine.",
-        )
-    if engine != LAKES and profile is None:
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            PROFILE_NEEDED,
-            f"the query `{name}` is written for {engine}, and runs with a profile on it",
-            f"Give one: toft query fetch-all {name} PROFILE. The profiles there are: toft vault "
-            "list",
-        )
-    return engine != LAKES
 
 
 def refuse_another(name: str, id_: str, meant: str | None) -> None:

@@ -39,6 +39,7 @@ import re
 from bisect import bisect_right
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any, Literal, NamedTuple
 
 from toft.core.errors import ErrorCategory, HandlerError, Place
@@ -50,6 +51,7 @@ SQLITE = "sqlite"
 DUCKDB = "duckdb"  # the SQL toft runs itself; no server's
 LAKES = "lakes"  # what a saved query over the lake tables is written for: DuckDB's SQL too
 SQL_UNREADABLE = "SQL_UNREADABLE"
+PROFILE_NEEDED = "PROFILE_NEEDED"
 _CLOSE = "Close it: what follows it is read as part of it."
 
 BIND_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
@@ -307,6 +309,28 @@ def _match_hint(names: list[str], platform: str, *, unknown: bool) -> str:
     if unknown and platform in (DUCKDB, LAKES):
         hint += " Over the lakes a bind is written $name: `:name` is none."
     return hint
+
+
+def needs_profile(query: str, engine: str, profile: str | None) -> bool:
+    """Whether `query`, written for `engine`, runs with a profile: each does but one over the
+    lakes. Refused when it needs one and has none (PROFILE_NEEDED), and when it is given one that
+    it would not use (ENGINE_MISMATCH)."""
+    if engine == LAKES and profile is not None:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "ENGINE_MISMATCH",
+            f"the query `{query}` reads the lakes, and was given a profile",
+            "Leave the profile out: it runs on this level's own lake tables. For a database, save "
+            "its SQL under another name, with the platform as its engine.",
+        )
+    if engine != LAKES and profile is None:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            PROFILE_NEEDED,
+            f"the query `{query}` is written for {engine}, and runs with a profile on it",
+            "Give it one. The profiles there are: toft vault list",
+        )
+    return engine != LAKES
 
 
 def refuse_other_platform(query: str, engine: str, profile: str, platform: str) -> None:
@@ -595,6 +619,28 @@ def _names_in(sql: str, tokens: list[SqlToken]) -> list[SqlName]:
             plain = all(token.kind != "name" for token in path)
             found.append(SqlName(parts, path[0].start, path[-1].end, called, plain))
     return found
+
+
+class LakeTables(NamedTuple):
+    """The lake tables that a query over the lakes names: `ones`, each as the lake's alias and the
+    table, folded and with no version; `others`: it may read another one too, as it gives DuckDB a
+    table's name, or a whole query, as a value."""
+
+    ones: frozenset[tuple[str, str]]
+    others: bool
+
+
+_READS_A_VALUE = ("query", "query_table")  # DuckDB's functions that read one as SQL
+
+
+def lake_tables(sql: str) -> LakeTables:
+    """The tables that `sql`, a query over the lakes, names, told from its text alone. A column
+    that is written as a table is (`sales.orders`, of a table called `sales` there) counts too:
+    who asks what uses a table is better told one too many."""
+    names = names_of(sql, LAKES)
+    ones = {(lake, t.partition("@")[0]) for name in names for lake, t in pairwise(name.parts)}
+    others = any(name.called and name.parts[-1] in _READS_A_VALUE for name in names)
+    return LakeTables(frozenset(ones), others)
 
 
 def condition_names(text: str) -> list[SqlName] | None:

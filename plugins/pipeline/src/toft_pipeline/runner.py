@@ -127,7 +127,7 @@ class _Ran:
     """How a step went. `output` is what the steps after it take, None when it has none;
     `count` the rows its line gives; `verdicts` all that its rules said; `wrote` its write,
     when that was committed, and `error` why it failed, which can be both; `read` the version of
-    the lake table it read."""
+    the lake table it read, and `query_read` those of the tables its query did."""
 
     output: _Output | None = None
     count: int | None = None
@@ -135,6 +135,7 @@ class _Ran:
     wrote: report.Write | None = None
     error: Issue | None = None
     read: Mapping[str, Any] | None = None
+    query_read: tuple[Mapping[str, Any], ...] | None = None
 
 
 class _Run:
@@ -298,6 +299,7 @@ class _Run:
                 findings=report.findings(ran.verdicts),
                 error=error,
                 read=ran.read,
+                query_read=ran.query_read,
             )
         )
         self.verdicts += [
@@ -351,10 +353,13 @@ class _Run:
         rows = StepFile(file, strictest(res.classification), ready.name)
         columns = self.db.show(ready.id, file)
         output = _Output(rows, columns, count, self.cap if cut else None)
-        read = report.read_from(res.report)
+        read, of_query = report.read_from(res.report), report.query_read(res.report)
         if read is not None and ready.names_no_version:
             self._compare(ready, read)
-        return _Ran(output, count, read=read)
+        for one in of_query or ():
+            if not one["names"]:
+                self._compare(ready, one)
+        return _Ran(output, count, read=read, query_read=of_query)
 
     def _compare(self, ready: Runnable, read: Mapping[str, Any]) -> None:
         """Say so when a step before this one read or wrote another version of its table. The run
