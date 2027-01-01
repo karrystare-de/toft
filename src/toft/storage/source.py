@@ -10,7 +10,6 @@ a submodule, a pointer Git LFS left; a name that not every machine can hold."""
 from __future__ import annotations
 
 import re
-import subprocess
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,11 +21,9 @@ from toft.core.scoped_paths import relative_parts
 from toft.dispatch import Outcome, Request
 from toft.storage import env_files, scopes
 from toft.storage.projects import (
-    GIT_READS,
-    GIT_SAFE,
-    GIT_TIMEOUT,
     ProjectHandler,
     ScopeParams,
+    ask_git,
     git_command,
     git_output,
     git_variables,
@@ -203,18 +200,8 @@ def _run(
     git: str, root: Path, env: Mapping[str, str], args: tuple[str, ...], given: bytes = b""
 ) -> bytes:
     """A git command's stdout, as bytes; GIT_FAILED when it fails."""
-    try:
-        done = subprocess.run(
-            [git, "-C", str(root), *GIT_SAFE, *args],
-            env={**env, **GIT_READS},
-            input=given,
-            capture_output=True,
-            timeout=GIT_TIMEOUT,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        raise _git_failed() from None
-    if done.returncode != 0:
+    done = ask_git(git, root, env, *args, given=given)
+    if done is None or done.returncode != 0:
         raise _git_failed()
     return done.stdout
 

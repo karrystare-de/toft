@@ -16,7 +16,6 @@ from toft.artifacts import MODULE as ARTIFACTS
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
-from toft.storage import projects
 
 from .conftest import as_, err, ok, remove_git, stand_in
 
@@ -450,8 +449,8 @@ def test_a_gitignore_that_git_cannot_read_is_left_to_the_owner(d, project):
     assert "UTF-8" in told.hint and all(line in told.hint for line in LINES)
 
 
-def test_without_git_the_text_says_it(d, project, monkeypatch):
-    monkeypatch.setattr(projects, "find_git", lambda: None)
+def test_without_git_the_text_says_it(d, project, programs):
+    programs.found["git"] = None
     older(project, "*.env\n.env.*\n")
     assert ok(d.dispatch("storage.project_update", scope="p"))["added"] == []
     older(project)

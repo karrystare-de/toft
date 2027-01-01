@@ -36,7 +36,7 @@ from toft.core import shell
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.paths import is_within, real_path, when_let_go
-from toft.core.programs import Printed, find_program
+from toft.core.programs import Printed
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import (
@@ -47,7 +47,7 @@ from toft.core.tenant import (
 from toft.dispatch import HandlerContext, Outcome, Request
 from toft.storage import (
     buttons,
-    procs,
+    programs,
     putback,
     rebuilding,
     scopes,
@@ -166,12 +166,12 @@ FORMAT_GOES_ON = "the project's files are being written, and one could be left c
 
 def find_uv() -> str | None:
     """The uv toft uses: the one on main's PATH."""
-    return find_program("uv")
+    return programs.current().find("uv")
 
 
 def find_git() -> str | None:
     """The git on main's PATH."""
-    return find_program("git")
+    return programs.current().find("git")
 
 
 def not_installed(tool: str, hint: str) -> HandlerError:
@@ -444,9 +444,7 @@ def spawn(
     hide: Sequence[str] = (),
     tail: deque[str] | None = None,
     stdout: IO[bytes] | None = None,
-    waits_for: Callable[
-        [Callable[[], None]], contextlib.AbstractContextManager[None]
-    ] = contextlib.nullcontext,
+    waits_for: programs.WaitsFor = contextlib.nullcontext,
     show: uv.Show | None = None,
 ) -> int:
     """Run `argv` (a list, never a shell string) in `cwd` with exactly `env`, and give its
@@ -464,35 +462,34 @@ def spawn(
     A Python in there writes UTF-8 (the one variable added to `env`), as it does in a terminal:
     into a pipe it would write Windows' own encoding, and end with an error at a letter that this
     lacks. What another program writes in that encoding is read as that."""
-    scrubber, program, say = Scrubber(hide), procs.Together(), show or sys.stderr.write
-    printed = Printed(lambda: hide)
-    with waits_for(program.end):
-        try:
-            try:
-                process = program.start(
-                    argv,
-                    cwd=cwd,
-                    env={**env, "PYTHONIOENCODING": "utf-8"},
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE if stdout is None else stdout,
-                    stderr=subprocess.STDOUT if stdout is None else subprocess.PIPE,
-                )
-            except FileNotFoundError:
-                hint = "Check that it is still installed, then retry."
-                raise not_installed(Path(argv[0]).stem, hint) from None
-            shown = process.stdout if stdout is None else process.stderr
-            assert shown is not None
-            for raw in printed.lines(shown):
-                line = scrubber.scrub(raw)
-                say(line)
-                if tail is not None:
-                    tail.append(line)
-            return process.wait()
-        except BaseException:  # Ctrl-C too, from the moment there is a program
-            program.end()
-            raise
-        finally:
-            program.close()
+    try:
+        return programs.current().run(
+            argv,
+            cwd=cwd,
+            env={**env, "PYTHONIOENCODING": "utf-8"},
+            read=reader(hide, tail, show),
+            stdout=stdout,
+            waits_for=waits_for,
+        )
+    except programs.NotThere:
+        hint = "Check that it is still installed, then retry."
+        raise not_installed(Path(argv[0]).stem, hint) from None
+
+
+def reader(
+    hide: Sequence[str], tail: deque[str] | None, show: uv.Show | None
+) -> Callable[[IO[bytes]], None]:
+    """How `spawn` reads what a program prints: each line without its secrets, shown and kept."""
+    scrubber, printed, say = Scrubber(hide), Printed(lambda: hide), show or sys.stderr.write
+
+    def read(stream: IO[bytes]) -> None:
+        for raw in printed.lines(stream):
+            line = scrubber.scrub(raw)
+            say(line)
+            if tail is not None:
+                tail.append(line)
+
+    return read
 
 
 def spawn_hiding(
@@ -682,24 +679,26 @@ def _outside(path: str, root: Path, git_folder: Path) -> bool:
     return not is_within(real_path(full), real_path(root))
 
 
-def git_output(git: str, root: Path, env: Mapping[str, str], *args: str) -> str | None:
-    """`git -C root args` with hooks and fsmonitor off: its stdout, or None when it fails. A file
-    that a partial clone lacks is not fetched for it."""
+def ask_git(
+    git: str, root: Path, env: Mapping[str, str], *args: str, given: bytes = b""
+) -> subprocess.CompletedProcess[bytes] | None:
+    """`git -C root args` with hooks and fsmonitor off, and `given` as its input: what it answers,
+    or None when it does not. A file that a partial clone lacks is not fetched for it."""
+    argv = [git, "-C", str(root), *GIT_SAFE, *args]
     try:
-        done = subprocess.run(
-            [git, "-C", str(root), *GIT_SAFE, *args],
-            env={**env, **GIT_READS},
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=GIT_TIMEOUT,
-            check=False,
+        return programs.current().ask(
+            argv, env={**env, **GIT_READS}, given=given, timeout=GIT_TIMEOUT
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return done.stdout if done.returncode == 0 else None
+
+
+def git_output(git: str, root: Path, env: Mapping[str, str], *args: str) -> str | None:
+    """What `ask_git` prints, as text whose every line end is a line feed, or None when it fails."""
+    done = ask_git(git, root, env, *args)
+    if done is None or done.returncode != 0:
+        return None
+    return done.stdout.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
 
 
 # -- the template --------------------------------------------------------------------------------

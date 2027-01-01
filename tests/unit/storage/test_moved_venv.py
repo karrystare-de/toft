@@ -1,6 +1,6 @@
 """A project whose folder toft moved: its venv's programs (pytest, a command of its own) hold the
 old folder's path and don't start, so the next call that syncs makes the venv again. A recorder
-stands in for uv (`projects.spawn`), which writes a venv's `activate` as uv does; the real one's is
+stands in for uv, which writes a venv's `activate` as uv does; the real one's is
 `tests/integration/test_project_template.py`'s."""
 
 # the fixtures of the tests beside it, and tests that take them
@@ -36,7 +36,7 @@ def made_at(root: Path, words: str = UVS, named: Path | None = None) -> Path:
 
 
 @pytest.fixture
-def fake(monkeypatch) -> FakeUv:
+def fake(programs) -> FakeUv:
     """uv, whose sync makes the venv where there is none."""
     recorder = FakeUv()
 
@@ -47,7 +47,7 @@ def fake(monkeypatch) -> FakeUv:
             (root / ".venv/first.txt").unlink()
 
     recorder.does["sync"] = sync
-    monkeypatch.setattr(projects, "spawn", recorder)
+    programs.runs = recorder.runs
     return recorder
 
 
