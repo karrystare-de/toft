@@ -15,7 +15,7 @@ def zone() -> ZoneInfo:
 
 
 def now() -> datetime:
-    """The time, in UTC (a seam too)."""
+    """The time, in UTC, by toft's one clock (a test sets it with `toft.testing.clock_at`)."""
     return ages.now()
 
 

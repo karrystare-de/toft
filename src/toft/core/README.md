@@ -1254,10 +1254,10 @@ print(is_terminal(sys.stdin))  # False when stdin is a pipe, a file or < NUL
   `toft storage mark` that raises the scope; an `allow` that covers the data lets it through
   and gives back the override to record (`{"value", "scope", "allowed"}`).
 - **The time** is `ages.now()`, in UTC, and never `datetime.now()`: then a test that sets the clock has
-  set it for all of toft (`toft.testing.clock_at`), in every thread. `now().astimezone()` is the
-  owner's own time; a handler that means the day of its call takes `context.called_at`. New ids
-  (`new_id`), waits (`time.monotonic`), files' own times and worker processes stay on the computer's
-  clock, whatever a test sets.
+  set it for all of toft (`toft.testing.clock_at`), in every thread, but for the places that ticket 146
+  lists. `now().astimezone()` is the owner's own time; a handler that means the day of its call takes
+  `context.called_at`. New ids (`new_id`), waits (`time.monotonic`), files' own times and worker
+  processes stay on the computer's clock, whatever a test sets.
 - **Ages** are a whole number of up to 5 digits and a unit: `s`, `m`, `h` or `d`. Anything
   else is `INVALID_PARAMS`, with examples in the hint. A **moment** (`--since`, `--before`) is
   an age back from now or an ISO time (`2026-12-01`, `2026-12-01T09:30`), in local time

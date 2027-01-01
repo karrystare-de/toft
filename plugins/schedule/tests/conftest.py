@@ -7,7 +7,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -34,8 +34,7 @@ class Clock(TickingClock):
     def on(self, day: str, at: str = "09:00") -> None:
         self.at = datetime.fromisoformat(f"{day}T{at}").replace(tzinfo=self.zone)
 
-    def later(self, **by: float) -> None:
-        self.at = self.at.astimezone(UTC) + timedelta(**by)
+    later = TickingClock.move
 
     def travel(self, zone: str) -> None:
         """The computer is in another zone from now on."""

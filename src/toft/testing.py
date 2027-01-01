@@ -550,18 +550,33 @@ def wait_for_all(folder: Path, me: str, count: int) -> None:
         time.sleep(0.001)
 
 
-@dataclass
 class StillClock:
-    """The clock that `clock_at` gives: it stands at `at` until `move`, or until `at` is set."""
+    """The clock that `clock_at` gives: it stands at `at` until `move`, or until `at` is set.
+    Any thread may look at it meanwhile, and none of this is lost."""
 
-    at: datetime
+    def __init__(self, at: datetime) -> None:
+        self._lock = threading.RLock()
+        self._at = at
+
+    @property
+    def at(self) -> datetime:
+        return self._at
+
+    @at.setter
+    def at(self, at: datetime) -> None:
+        with self._lock:
+            self._at = at
 
     def __call__(self) -> datetime:
-        return self.at
+        return self._at
 
-    def move(self, **by: float) -> None:
-        """So much later, as `timedelta` takes it (`days=31`), or earlier."""
-        self.at += timedelta(**by)
+    def move(self, **by: float) -> datetime:
+        """So much later, as `timedelta` takes it (`days=31`), or earlier; the time it is then."""
+        with self._lock:
+            # in UTC: a zone's own hours are not as long where summer time begins or ends
+            moved = self._at.astimezone(UTC) + timedelta(**by)
+            self._at = moved.astimezone(self._at.tzinfo)
+            return self._at
 
 
 class TickingClock(StillClock):
@@ -569,14 +584,14 @@ class TickingClock(StillClock):
     change of a thing by its time, and two that are made while the clock stands still have one."""
 
     def __call__(self) -> datetime:
-        self.move(milliseconds=1)
-        return self.at
+        return self.move(milliseconds=1)
 
 
 @contextlib.contextmanager
 def clock_at(at: datetime | StillClock) -> Iterator[StillClock]:
-    """While the block runs it is `at` for all of toft in this process, in every thread, and it
-    stays so until the block moves the clock it is given:
+    """While the block runs it is `at` for all of toft in this process (but for the places that
+    ticket 146 lists), in every thread, and it stays so until the block moves the clock it is
+    given:
 
         with clock_at(datetime(2026, 12, 23, 9, tzinfo=UTC)) as clock:
             ...

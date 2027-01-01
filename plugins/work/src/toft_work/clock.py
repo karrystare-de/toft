@@ -9,7 +9,8 @@ from toft.core import ages
 
 
 def now() -> datetime:
-    """The time, in the computer's zone (a seam: a test moves it, so call it as `clock.now()`)."""
+    """The time, in the computer's zone, by toft's one clock (a test sets it with
+    `toft.testing.clock_at`)."""
     return here(ages.now())
 
 
@@ -18,7 +19,8 @@ def today() -> date:
 
 
 def here(at: datetime) -> datetime:
-    """A moment in the computer's zone as it was then, with summer time or without (a seam too)."""
+    """A moment in the computer's zone as it was then, with summer time or without (a seam:
+    a test puts the computer in another)."""
     return at.astimezone()
 
 
