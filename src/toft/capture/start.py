@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +18,7 @@ from toft.core.tenant import HOME_VARIABLE, toft_home
 
 if TYPE_CHECKING:
     from toft.capture.drawn import Drawn
+    from toft.dispatch import ModuleSpec
 
 SOON_MS, IDLE_MS = 10, 150  # between two looks at what is done: while something is, and else
 END_S = 10.0  # for toft to close its catalogs
@@ -45,10 +46,11 @@ def run_for(home: str | None, asked: str | None = None) -> bool:
     return run(toft_home(), asked)
 
 
-def run(home: Path, asked: str | None = None) -> bool:
+def run(home: Path, asked: str | None = None, specs: Sequence[ModuleSpec] | None = None) -> bool:
     """Show the window of `home`, and return once it is closed (True); at once when one is open
-    already, which comes to the front (False), and goes to the level that was `asked` for. Raises
-    HandlerError when there is no level, or no screen."""
+    already, which comes to the front (False), and goes to the level that was `asked` for. `specs`
+    are the modules that it captures with, toft's own by default. Raises HandlerError when there is
+    no level, or no screen."""
     first_level(home, levels_of(home), asked)  # a wrong one is said where it was typed
     try:
         alone = one.take(home, asked)
@@ -62,13 +64,13 @@ def run(home: Path, asked: str | None = None) -> bool:
     if alone is None:
         return False
     try:
-        _show(home, asked, alone)
+        _show(Home(home, specs), home, asked, alone)
     finally:
         alone.end()
     return True
 
 
-def _show(home: Path, asked: str | None, alone: one.One) -> None:
+def _show(toft: Home, home: Path, asked: str | None, alone: one.One) -> None:
     windows.begin()
     try:
         import tkinter as tk
@@ -80,7 +82,6 @@ def _show(home: Path, asked: str | None, alone: one.One) -> None:
         root = Root()
     except tk.TclError as exc:
         raise no_window("there is no screen here to show a window on") from exc
-    toft = Home(home)
     worker = Worker(toft, close=toft.close)
     looks = _Looks(root, lambda: _look(worker, alone, again))
 

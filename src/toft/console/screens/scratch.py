@@ -22,7 +22,6 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from toft import modules
 from toft.console.columns import Table
 from toft.console.screens.base import Action, Asked, Report, Route
 from toft.console.screens.commands import begun
@@ -37,11 +36,11 @@ from toft.dispatch.needed_runs import last_texts
 ON_A_PROFILE, ON_THE_LAKES = "db.fetch_many", "dataset.fetch_many"
 
 
-def _databases() -> frozenset[str]:
+def _databases(asked: Asked) -> frozenset[str]:
     """The platforms that SQL runs on: those of the db plugin."""
     return frozenset(
         platform
-        for spec in modules.MODULES
+        for spec in asked.modules
         if spec.name == "db"
         for platform in spec.connector_configs
     )
@@ -67,7 +66,7 @@ def _offered(row: Mapping[str, Any]) -> Report:
 
 
 def _rows(asked: Asked) -> list[Report]:
-    databases = _databases()
+    databases = _databases(asked)
     return [row for row in asked.read("vault.list")["profiles"] if row["platform"] in databases]
 
 

@@ -440,7 +440,6 @@ from toft.vault.configs import VaultConfig
 from toft_pipeline import handlers, saved
 from toft_pipeline.ops import register
 
-modules.MODULES = (*modules.MODULES, running.PROBE)
 for op in running.RUNNABLE:
     register(op)
 def killed(*args, **kwargs):
@@ -473,7 +472,7 @@ configs = {
     "vault": VaultConfig(secret_store=MemorySecrets()),
     "runtimes": RuntimesConfig(auto_create=False, auto_install=False),
 }
-with Session("t", configs=configs) as s:
+with Session("t", configs=configs, specs=(*modules.MODULES, running.PROBE)) as s:
     s.dispatch("pipeline.save", document=json.loads(sys.argv[2])).raise_for_error()
     if at == "load":
         saved.SavedPipelines.load = killed

@@ -72,12 +72,11 @@ def test_a_run_the_backup_caught_is_interrupted_in_both_places(caught):
 
 
 def test_without_the_pipeline_plugin_its_index_goes_back_as_it_is_and_it_says_so(
-    caught, monkeypatch
+    caught,
 ):
     name, run_id = caught
     left = tuple(m for m in modules.MODULES if m.name != "pipeline")
-    monkeypatch.setattr(modules, "MODULES", left)
-    with real_session() as s:
+    with real_session(specs=left) as s:
         result = s.dispatch("backup.restore", name=name, passphrase=PASSPHRASE)
         assert result.status is Status.SUCCESS
         (warning,) = result.warnings

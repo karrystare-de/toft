@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 
-from toft import modules
 from toft.cli.flags import flag
 from toft.console.screens import tools
 from toft.contracts import Issue
@@ -20,7 +19,7 @@ from toft.session import Session, TenantCommands, operations
 from toft.testing import make_tenants, run_cli
 
 from ..conftest import opens
-from ..runs.shop import SEEN, SHOP
+from ..runs.shop import SEEN, WITH_SHOP
 from .conftest import Browser, failed, over_own_sessions, result
 from .test_commands import begin, ended
 
@@ -173,11 +172,10 @@ def test_every_real_kit_is_in_the_list(real):
 
 
 @pytest.fixture
-def shop(monkeypatch) -> Iterator[Browser]:
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, SHOP), raising=False)
+def shop() -> Iterator[Browser]:
     SEEN.clear()
     make_tenants("acme", "beta")
-    with over_own_sessions() as found:
+    with over_own_sessions(specs=WITH_SHOP) as found:
         yield found
 
 
@@ -242,7 +240,7 @@ def test_a_preset_is_saved_from_one_thing_and_of_what_the_console_runs(shop):
     ):
         body = {"name": "x", "operation": operation, "params": {}}
         assert shop.post(f"{ACME}presets", body).error["code"] == code
-    with TenantCommands() as commands:
+    with TenantCommands(specs=WITH_SHOP) as commands:
         commands.dispatch("tenant.archive", name="acme").raise_for_error()
     assert typed(shop, "x", {"name": "pens"}).error["code"] == "TENANT_ARCHIVED"
 
@@ -261,7 +259,7 @@ def test_the_command_of_a_form_makes_the_same_call(shop, capsys, monkeypatch):
     words = shlex.split(said["command"])
     assert words[:3] == ["toft", "--tenant", "acme"]
     ended(shop, begin(shop, "shop.order", **given).json()["started"])
-    assert run_cli(words[1:], capsys, monkeypatch)[0] == 0
+    assert run_cli(words[1:], capsys, monkeypatch, specs=WITH_SHOP)[0] == 0
     assert SEEN[-1] == SEEN[-2] and len(SEEN) == 2
 
 

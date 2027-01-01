@@ -127,14 +127,14 @@ def dropped(asked: Asked, run: Report) -> list[Report]:
 
 
 def rerun_form(asked: Asked) -> Report:
-    return _form(_offered(asked, kept := _kept_run(asked)), kept)
+    return _form(asked, _offered(asked, kept := _kept_run(asked)), kept)
 
 
 def preset_form(asked: Asked) -> Report:
-    return _form(_offered(asked, kept := _kept_preset(asked)), kept)
+    return _form(asked, _offered(asked, kept := _kept_preset(asked)), kept)
 
 
-def _form(info: OperationInfo, kept: Report) -> Report:
+def _form(asked: Asked, info: OperationInfo, kept: Report) -> Report:
     """The operation's form; `values`: each param that is kept and not its default, as the form
     types it; `again`: those to give again, why, and what is left of each; `added`: those the
     operation has gained since; `wrong`: what is wrong with a value it takes no longer;
@@ -144,7 +144,7 @@ def _form(info: OperationInfo, kept: Report) -> Report:
     again = [_again(each) for each in kept["asks_for"]]
     # a text to put right is changed where it stands: a long one is not typed again
     values |= {one["field"]: one["left"] for one in again if one["marked"]}
-    form = form_of(info)
+    form = form_of(asked, info)
     hidden = {one["field"] for one in again if one["why"] == Why.SECRET}
     for field in form["fields"]:  # a block with a secret in it is typed hidden as a whole
         field["secret"] = field["secret"] or field["name"] in hidden

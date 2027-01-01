@@ -32,8 +32,8 @@ def test_a_field_may_have_a_flag_of_another_name(run, acme, capsys):
     assert code == 2 and "--var" in err
 
 
-def test_a_command_that_runs_in_no_tenant_takes_no_tenant_flags():
-    ops = {o.name: o for o in operations()}
+def test_a_command_that_runs_in_no_tenant_takes_no_tenant_flags(specs):
+    ops = {o.name: o for o in operations(specs)}
     assert [g.name for g in globals_of([ops["tenant.list"]])] == ["json"]
     assert [g.name for g in globals_of([ops["demo.say"]])] == [g.name for g in GLOBALS]
     say = ops["demo.say"]

@@ -5,9 +5,11 @@ needs no tenant (the tenant commands), a Dispatcher with none. Running an operat
 from __future__ import annotations
 
 import argparse
+from collections.abc import Sequence
 from typing import Protocol
 
 from toft.contracts import ExecutionResult
+from toft.dispatch import ModuleSpec
 from toft.session import Session, TenantCommands
 
 
@@ -24,10 +26,10 @@ class Runner(Protocol):
     def close(self) -> None: ...
 
 
-def runner_for(needs_tenant: bool, args: argparse.Namespace) -> Runner:
+def runner_for(needs_tenant: bool, args: argparse.Namespace, specs: Sequence[ModuleSpec]) -> Runner:
     """A session that records nothing of itself on the tenant the global flags chose, or
-    for an operation that needs no tenant, the tenant commands' runner. TENANT_REQUIRED
-    when the session finds no tenant to choose."""
+    for an operation that needs no tenant, the tenant commands' runner, each with the modules
+    `specs`. TENANT_REQUIRED when the session finds no tenant to choose."""
     if not needs_tenant:
-        return TenantCommands()
-    return Session(args.tenant, args.environment, record=False)
+        return TenantCommands(specs=specs)
+    return Session(args.tenant, args.environment, record=False, specs=specs)

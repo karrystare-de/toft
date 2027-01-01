@@ -33,14 +33,13 @@ def work(s) -> Path:
 
 
 @pytest.fixture
-def cli(s, monkeypatch, capsys) -> Callable[..., tuple[int, str, str]]:
+def cli(s, capsys) -> Callable[..., tuple[int, str, str]]:
     """`toft ...` in the session's tenant, its runtime calls run inline:
     `cli("files", "fetch-all", ...)` returns (exit code, stdout, stderr)."""
     listed = (*without_runtimes(modules.MODULES), INLINE_RUNTIMES)
-    monkeypatch.setattr(modules, "MODULES", listed, raising=False)
 
     def run(*argv: str) -> tuple[int, str, str]:
-        code = main(["--tenant", "t", *argv])
+        code = main(["--tenant", "t", *argv], listed)
         out, err = capsys.readouterr()
         return code, out, err
 

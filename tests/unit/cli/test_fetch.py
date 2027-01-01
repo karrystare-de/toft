@@ -11,13 +11,13 @@ import signal
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import partial
 
 import pyarrow as pa
 import pytest
 
 import toft_echo
 from toft import artifacts, modules
-from toft.cli.main import main
 from toft.core.params import Params
 from toft.dispatch import FetchConfig, FetchHandler, HandlerContext, ModuleSpec
 from toft.testing import INLINE_RUNTIMES, answer_prompts, row_ids, without_runtimes
@@ -52,10 +52,15 @@ class Probe(FetchHandler):
 PROBE = ModuleSpec("probe", FetchConfig, Probe.verbs())
 
 
-@pytest.fixture(autouse=True)
-def echo(demo, monkeypatch, acme) -> None:
+@pytest.fixture
+def specs() -> tuple[ModuleSpec, ...]:
     """toft's modules, echo, the probe and an inline runtime: what these commands see."""
-    monkeypatch.setattr(modules, "MODULES", (*OTHERS, toft_echo.MODULE, PROBE, INLINE_RUNTIMES))
+    return (*OTHERS, toft_echo.MODULE, PROBE, INLINE_RUNTIMES)
+
+
+@pytest.fixture(autouse=True)
+def tenant(acme) -> None:
+    """Each command runs in acme."""
 
 
 def no_prompt(monkeypatch) -> None:
@@ -189,7 +194,7 @@ def test_allow_classification_takes_one_level_and_says_it_is_for_the_target_to_w
     run: Run, capsys
 ):
     with pytest.raises(SystemExit):
-        main(["echo", "fetch-all", "--help"])
+        run("echo", "fetch-all", "--help")
     out = " ".join(capsys.readouterr().out.split())
     line = out[out.rindex("--allow-classification") :][:200]  # its help, not the usage
     assert "repeat the flag" not in line and "Not without `to`" in line
@@ -213,17 +218,14 @@ def test_ctrl_c_at_the_prompt_closes_the_cursor_as_closing_early_does(
 ):
     """The run is a success and its effects are applied: Ctrl-C there stops the paging, and
     the command's session closes the cursor on the way out."""
-    monkeypatch.setattr(
-        modules,
-        "MODULES",
-        (*without_runtimes(modules.MANAGING), toft_echo.MODULE, INLINE_RUNTIMES),
-    )
+    kept = (*without_runtimes(modules.MANAGING), toft_echo.MODULE, INLINE_RUNTIMES)
 
     def interrupt(prompt: str = "") -> str:
         raise KeyboardInterrupt
 
     monkeypatch.setattr(builtins, "input", interrupt)
-    code, out, err = run("echo", "fetch-many", "--n", "9", "--size", "2", "--register", "kept")
+    words = ("echo", "fetch-many", "--n", "9", "--size", "2", "--register", "kept")
+    code, out, err = run(*words, specs=kept)
     assert code == 130 and "interrupted" in err
     assert row_ids(out) == [0, 1]
     runs = stored_runs.in_tenant("acme")
@@ -236,15 +238,16 @@ def test_ctrl_c_at_the_prompt_closes_the_cursor_as_closing_early_does(
 
 
 @pytest.fixture
-def lakes(monkeypatch, run) -> None:
-    """The dataset and pipeline modules beside the others, and the lake `sales`."""
+def with_lakes(run) -> Run:
+    """`run` with the dataset and pipeline modules beside the others, and the lake `sales`."""
     import toft_dataset
     import toft_pipeline
 
     more = (artifacts.MODULE, toft_dataset.MODULE, toft_pipeline.MODULE)
-    monkeypatch.setattr(modules, "MODULES", (*OTHERS, *more, PROBE, INLINE_RUNTIMES))
-    code, _, err = run("storage", "create", "sales", "--kind", "lake")
+    call = partial(run, specs=(*OTHERS, *more, PROBE, INLINE_RUNTIMES))
+    code, _, err = call("storage", "create", "sales", "--kind", "lake")
     assert code == 0, err
+    return call
 
 
 def stopped(monkeypatch, words: list[str]) -> None:
@@ -254,7 +257,7 @@ def stopped(monkeypatch, words: list[str]) -> None:
     def ctrl_c(self, request) -> None:
         raise KeyboardInterrupt
 
-    (handler,) = [h for m in modules.MODULES for h in m.handlers if h.name == operation]
+    (handler,) = [h for m in (*modules.MODULES, PROBE) for h in m.handlers if h.name == operation]
     monkeypatch.setattr(handler, "on_handle", ctrl_c)
 
 
@@ -267,24 +270,24 @@ def stopped(monkeypatch, words: list[str]) -> None:
     ],
 )
 def test_ctrl_c_on_a_call_that_writes_to_a_lake_says_to_look_before_it_is_run_again(
-    run: Run, lakes, monkeypatch, words, table
+    with_lakes: Run, monkeypatch, words, table
 ):
     """deltalake answers Ctrl-C once its write is done: an append run again adds its rows twice."""
     stopped(monkeypatch, words)
-    code, out, err = run(*words)
+    code, out, err = with_lakes(*words)
     assert code == 130, err
     first, said = err.strip().splitlines()[-2:]
     assert first == "interrupted" and out == ""
     assert said.startswith("hint: ") and f"toft dataset history {table}" in said
     assert said.index("dataset history") < said.index("again")
-    code, out, _ = run(*words, "--json")
+    code, out, _ = with_lakes(*words, "--json")
     assert f"toft dataset history {table}" in json.loads(out)["errors"][0]["hint"]
 
 
-def test_the_command_to_look_with_has_the_tenant_that_was_typed(run: Run, lakes, monkeypatch):
+def test_the_command_to_look_with_has_the_tenant_that_was_typed(with_lakes: Run, monkeypatch):
     words = ["probe", "fetch-all", "--to", "sales.copy"]
     stopped(monkeypatch, words)
-    said = run("--tenant", "acme", *words)[2]
+    said = with_lakes("--tenant", "acme", *words)[2]
     assert "toft --tenant acme dataset history sales.copy" in said
 
 
@@ -298,8 +301,8 @@ def test_the_command_to_look_with_has_the_tenant_that_was_typed(run: Run, lakes,
     ],
 )
 def test_ctrl_c_on_a_call_that_writes_to_no_lake_says_that_alone(
-    run: Run, lakes, monkeypatch, words
+    with_lakes: Run, monkeypatch, words
 ):
     stopped(monkeypatch, words)
-    code, out, err = run(*words)
+    code, out, err = with_lakes(*words)
     assert code == 130 and err.strip().splitlines()[-1] == "interrupted" and "hint" not in err

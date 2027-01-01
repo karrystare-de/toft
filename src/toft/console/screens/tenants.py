@@ -49,7 +49,7 @@ def create(asked: Action) -> Report:
 def command(asked: Asked) -> Report:
     """The `toft` command that makes the tenant a form describes, for bash and PowerShell alike;
     without a name yet, a placeholder stands for it."""
-    info = next(info for info in operations() if info.name == "tenant.create")
+    info = next(i for i in operations(asked.modules) if i.name == "tenant.create")
     given = {name: text for name, text in asked.given.items() if text}
     start, hard = started_by()
     line = spell.command(info, given, () if given.get("name") else ("name",), hard=hard)

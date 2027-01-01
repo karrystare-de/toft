@@ -57,8 +57,9 @@ import dataclasses, os, sys
 from toft import modules
 from toft.testing import inline_session
 
+specs = modules.MODULES
 if sys.argv[1] == "register":
-    artifacts = next(m for m in modules.MODULES if m.name == "artifacts")
+    artifacts = next(m for m in specs if m.name == "artifacts")
     real = next(h for h in artifacts.handlers if h.name == "artifacts.register")
 
     class Register(real):
@@ -70,12 +71,12 @@ if sys.argv[1] == "register":
 
     handlers = tuple(Register if h is real else h for h in artifacts.handlers)
     broken = dataclasses.replace(artifacts, handlers=handlers)
-    modules.MODULES = tuple(broken if m is artifacts else m for m in modules.MODULES)
+    specs = tuple(broken if m is artifacts else m for m in specs)
 else:
     from toft_query.catalog import QueryCatalog
 
     QueryCatalog.keep = lambda *args, **kwargs: os._exit(9)  # the file is written, no row is
-with inline_session() as s:
+with inline_session(specs=specs) as s:
     s.dispatch("query.save", name="orders", sql="SELECT 'lost'", engine="oracle")
 """
 

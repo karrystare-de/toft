@@ -285,25 +285,32 @@ class _MemoryHeld:
 
 
 def run_cli(
-    argv: Sequence[str], capsys: Any, monkeypatch: Any, *, tty: bool | None = None
+    argv: Sequence[str],
+    capsys: Any,
+    monkeypatch: Any,
+    *,
+    tty: bool | None = None,
+    specs: Sequence[ModuleSpec] | None = None,
 ) -> tuple[int, str, str]:
     """`toft ARGV...` run in this process: its exit code, stdout and stderr (pytest's `capsys`
-    reads them). With `tty`, stdin and stdout are a terminal or not for it; it is set at each
-    call, as pytest swaps its own stdout in after the fixtures. None leaves them as they are."""
+    reads them). `specs` are the modules it has, toft's own by default. With `tty`, stdin and
+    stdout are a terminal or not for it; it is set at each call, as pytest swaps its own stdout
+    in after the fixtures. None leaves them as they are."""
     from toft.cli import main  # the CLI imports every module's: only a CLI test needs it
 
     if tty is not None:
         monkeypatch.setattr(sys.stdin, "isatty", lambda: tty)
         monkeypatch.setattr(sys.stdout, "isatty", lambda: tty)
-    code = main(list(argv))
+    code = main(list(argv), specs)
     out, err = capsys.readouterr()
     return code, out, err
 
 
 def inline_commands(monkeypatch: Any, *modules: ModuleSpec, clipboard: Any = None) -> MemorySecrets:
-    """Run each of the CLI's commands on a tenant in an inline session with `modules`. The
-    sessions share the memory store returned, as a person's commands share the OS keyring, and
-    `clipboard` (default a new `MemoryClipboard`), as they share the machine's."""
+    """Run each of the CLI's commands on a tenant in an inline session with the modules the command
+    has (`run_cli`'s `specs`) and `modules`. The sessions share the memory store returned, as a
+    person's commands share the OS keyring, and `clipboard` (default a new `MemoryClipboard`), as
+    they share the machine's."""
     import importlib
 
     store = MemorySecrets()
@@ -311,12 +318,16 @@ def inline_commands(monkeypatch: Any, *modules: ModuleSpec, clipboard: Any = Non
     commands = importlib.import_module("toft.cli.main")  # the module: the package's main is
     real = commands.runner_for  # the function
 
-    def runner_for(needs_tenant: bool, args: Any) -> Any:
+    def runner_for(needs_tenant: bool, args: Any, specs: Sequence[ModuleSpec]) -> Any:
         if not needs_tenant:
-            return real(needs_tenant, args)
-        configs = _with_memory_store({}, known_modules.MODULES, store, board)
+            return real(needs_tenant, args, specs)
+        configs = _with_memory_store({}, specs, store, board)
         return inline_session(
-            args.tenant or "acme", modules=modules, environment=args.environment, **configs
+            args.tenant or "acme",
+            modules=modules,
+            specs=specs,
+            environment=args.environment,
+            **configs,
         )
 
     monkeypatch.setattr(commands, "runner_for", runner_for)
@@ -326,17 +337,19 @@ def inline_commands(monkeypatch: Any, *modules: ModuleSpec, clipboard: Any = Non
 type TenantCli = Callable[..., tuple[int, str, str]]
 
 
-def tenant_cli(capsys: Any, monkeypatch: Any, *modules: ModuleSpec) -> TenantCli:
+def tenant_cli(
+    capsys: Any, monkeypatch: Any, *modules: ModuleSpec, specs: Sequence[ModuleSpec] | None = None
+) -> TenantCli:
     """`cli(*argv, tty=False)` on a new tenant acme, for a plugin's `cli` fixture: the exit
     code, stdout and stderr of a command that runs with `modules` (`inline_commands`), stdin and
-    stdout a terminal when `tty`."""
-    code, out, err = run_cli(("tenant", "create", "acme"), capsys, monkeypatch)
+    stdout a terminal when `tty`. `specs` are the modules it has, as for `run_cli`."""
+    code, out, err = run_cli(("tenant", "create", "acme"), capsys, monkeypatch, specs=specs)
     assert code == 0, out + err
     inline_commands(monkeypatch, *modules)
 
     def cli(*argv: str, tty: bool = False) -> tuple[int, str, str]:
         whole = argv if argv[:1] == ("_complete",) else ("--tenant", "acme", *argv)
-        return run_cli(whole, capsys, monkeypatch, tty=tty)
+        return run_cli(whole, capsys, monkeypatch, tty=tty, specs=specs)
 
     return cli
 
@@ -1032,8 +1045,8 @@ def _inline_executor(context: HandlerContext) -> InlineExecutor:
     return InlineExecutor(context)
 
 
-# the runtimes module's stand-in for the CLI's own session (`toft.modules` lists it in place of
-# the real one: `(*without_runtimes(modules.MODULES), INLINE_RUNTIMES)`): runtime calls run
+# the runtimes module's stand-in for the CLI's own session (a command is given it in place of the
+# real one: `specs=(*without_runtimes(modules.MODULES), INLINE_RUNTIMES)`): runtime calls run
 # inline, and `runtimes explain` plans them, as in `inline_session`
 INLINE_RUNTIMES = ModuleSpec(
     EXECUTOR_MODULE, ModuleConfig, _INLINE_HANDLERS, executor=_inline_executor
@@ -1044,6 +1057,7 @@ def inline_session(
     tenant: str = "t",
     *,
     modules: Sequence[ModuleSpec] = (),
+    specs: Sequence[ModuleSpec] | None = None,
     environment: str | None = None,
     **configs: ModuleConfig,
 ) -> Session:
@@ -1054,6 +1068,7 @@ def inline_session(
     runtime part, as its `runtimes.ensure` and `runtimes.conflicts` do. A module in both (a
     first-party plugin's MODULE) is registered once; another module with a listed name is
     MODULE_EXISTS. `configs` are per-module configs, as for `toft.init()`.
+    `specs` take the place of what `toft.modules` lists: a test's own list.
     The vault keeps its secrets where its config says (`vault=VaultConfig(secret_store=...)`,
     a `MemorySecrets` to share one between sessions); with no vault config, in a new
     `MemorySecrets`, never the OS keyring, and copies them to a new `MemoryClipboard`.
@@ -1065,7 +1080,7 @@ def inline_session(
     if environment is not None:
         validate_tenant_name(environment, "environment name")
     # the stand-in replaces the real runtimes module, which is never registered here
-    managing = without_runtimes(known_modules.MODULES)
+    managing = without_runtimes(known_modules.given(specs))
     specs = _with_modules(managing, modules)  # before the tenant: a refusal leaves none
     configs = _with_memory_store(dict(configs), specs)
     if tenant not in {r.name for r in read_tenants(toft_home())}:
@@ -1074,7 +1089,7 @@ def inline_session(
     def executor(context: HandlerContext) -> InlineExecutor:
         return InlineExecutor(context, specs)
 
-    real = next(spec for spec in known_modules.MODULES if spec.name == EXECUTOR_MODULE)
+    real = next(spec for spec in known_modules.MANAGING if spec.name == EXECUTOR_MODULE)
     runtimes = ModuleSpec(
         EXECUTOR_MODULE,
         ModuleConfig,

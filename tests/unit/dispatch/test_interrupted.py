@@ -195,13 +195,13 @@ def test_more_presses_at_any_step_leave_it_cancelled(d, store, operation, once):
 
 
 @pytest.mark.parametrize("once", [True, False])
-@pytest.mark.parametrize("step", ["next_batch", "close_cursor"])
+@pytest.mark.parametrize("step", ["next_batch", "close_cursor", "close_cursors"])
 def test_a_press_at_any_step_of_a_cursor_leaves_it_open_or_ended(d, store, step, once):
     """A batch's cursor stays when the press came after it; a close always ends it."""
     opened: list[str] = []
 
     def call() -> None:
-        getattr(d, step)(opened[-1])
+        getattr(d, step)(*(() if step == "close_cursors" else opened[-1:]))
 
     OPEN.clear()
     opened.append(d.dispatch("rows.fetch_many", size=1).run_id)

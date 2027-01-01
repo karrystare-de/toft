@@ -15,7 +15,6 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from toft import modules
 from toft.contracts import Status
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
@@ -33,12 +32,8 @@ from toft.dispatch import (
 )
 from toft.dispatch.calls import own_temp
 from toft.session import Session
-from toft.testing import inline_session
 
-
-@pytest.fixture(autouse=True)
-def only_managing_modules(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)
+from .conftest import managing_session
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -152,7 +147,7 @@ WHERE = ("keep.main", "keep.job")
 def s() -> Iterator[Session]:
     for seen in (Count.given, Count.asked, Count.closed):
         seen.clear()
-    with inline_session(modules=(KEEP, COUNT), count=FetchConfig(fetch_size=8)) as session:
+    with managing_session(modules=(KEEP, COUNT), count=FetchConfig(fetch_size=8)) as session:
         yield session
 
 
@@ -175,7 +170,7 @@ def test_a_child_fetch_keeps_every_row_in_its_callers_temp_scope(s, operation):
 
 def test_the_modules_max_rows_does_not_cut_a_file():
     config = FetchConfig(max_rows=5)
-    with inline_session(modules=(KEEP, COUNT), count=config) as s:
+    with managing_session(modules=(KEEP, COUNT), count=config) as s:
         res = s.dispatch("keep.main", n=9)
     assert res.status is Status.SUCCESS and res.report["ids"] == list(range(9))
 

@@ -13,7 +13,7 @@ which a command that needs no tenant lists; `demo.import` is a Python keyword;
 from __future__ import annotations
 
 import signal
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -310,10 +310,9 @@ DEMO = ModuleSpec(
 )
 
 
-def fill_shortcut(monkeypatch, word: str, shortcut: Shortcut) -> None:
-    """A module that fills shortcut `word` (as artifacts will `@last`), beside demo."""
-    keeper = ModuleSpec("keeper", ModuleConfig, (), shortcuts={word: shortcut})
-    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, keeper), raising=False)
+def keeper(word: str, shortcut: Shortcut) -> ModuleSpec:
+    """A module that fills shortcut `word` (as artifacts will `@last`)."""
+    return ModuleSpec("keeper", ModuleConfig, (), shortcuts={word: shortcut})
 
 
 type Run = Callable[..., tuple[int, str, str]]
@@ -326,11 +325,11 @@ type Run = Callable[..., tuple[int, str, str]]
 MANAGING = tuple(m for m in modules.MANAGING if m.name not in ("runs", "artifacts"))
 
 
-@pytest.fixture(autouse=True)
-def demo(monkeypatch) -> ModuleSpec:
-    """toft's modules and the demo module: what every command in these tests sees."""
-    monkeypatch.setattr(modules, "MODULES", (*MANAGING, DEMO), raising=False)
-    return DEMO
+@pytest.fixture
+def specs() -> tuple[ModuleSpec, ...]:
+    """toft's modules and the demo module: what every command that `run` runs has. A file that
+    tests another module has a `specs` of its own."""
+    return (*MANAGING, DEMO)
 
 
 @pytest.fixture
@@ -341,12 +340,14 @@ def terminal() -> dict[str, bool | None]:
 
 
 @pytest.fixture
-def run(capsys, monkeypatch, terminal) -> Run:
-    """`run(*argv)`: the CLI's exit code, stdout and stderr. stdin and stdout are made a
-    terminal or not at each call, as pytest swaps its own stdout in after the fixtures."""
+def run(capsys, monkeypatch, terminal, specs) -> Run:
+    """`run(*argv)`: the CLI's exit code, stdout and stderr, with the modules `specs` (another list
+    for one call: `run(*argv, specs=...)`). stdin and stdout are made a terminal or not at each
+    call, as pytest swaps its own stdout in after the fixtures."""
+    usual = specs
 
-    def call(*argv: str) -> tuple[int, str, str]:
-        return run_cli(argv, capsys, monkeypatch, tty=terminal["tty"])
+    def call(*argv: str, specs: Sequence[ModuleSpec] = usual) -> tuple[int, str, str]:
+        return run_cli(argv, capsys, monkeypatch, tty=terminal["tty"], specs=specs)
 
     return call
 

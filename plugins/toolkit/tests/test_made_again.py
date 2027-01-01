@@ -7,12 +7,10 @@ from collections.abc import Callable
 
 import pytest
 
-from toft import modules
 from toft.session import Session
 from toft.testing import inline_session
-from toft_toolkit.module import module_of
 
-from .toolkit_helpers import as_json, error, make_kit, ok, put
+from .toolkit_helpers import as_json, error, make_kit, ok, put, with_kits
 
 SAMPLE = "SAMPLE-MARKER 12"
 COUNTS = '''
@@ -59,7 +57,7 @@ def test_a_kits_run_is_made_again_in_a_terminal_by_its_own_flags(cli):
 
 
 @pytest.fixture
-def opened(tmp_path, monkeypatch) -> Callable[..., Session]:
+def opened(tmp_path) -> Callable[..., Session]:
     """A session whose toolkit has the one kit `counts`, its script with these params, in a
     checkout of its own: the kit as it was, or as it is now."""
 
@@ -67,9 +65,7 @@ def opened(tmp_path, monkeypatch) -> Callable[..., Session]:
         root = tmp_path / f"checkout{len(list(tmp_path.glob('checkout*')))}"
         root.mkdir()
         make_kit(root, kit, COUNTS.format(fields="\n    ".join(fields), given=given))
-        others = tuple(m for m in modules.MODULES if m.name != "toolkit")
-        monkeypatch.setattr(modules, "MODULES", (*others, module_of(root)), raising=False)
-        return inline_session()
+        return inline_session(specs=with_kits(root))
 
     return open_
 

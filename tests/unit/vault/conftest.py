@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
 from typing import Any
@@ -73,12 +73,15 @@ def session(
     secrets: Any = None,
     clipboard: Any = None,
     modules: tuple[ModuleSpec, ...] = (),
+    specs: Sequence[ModuleSpec] | None = None,
 ) -> Session:
     """An inline session with echo and the asker, its secrets in `secrets` (default a new
-    MemorySecrets), what it copies on `clipboard` (default a new MemoryClipboard)."""
+    MemorySecrets), what it copies on `clipboard` (default a new MemoryClipboard). `specs` take
+    the place of toft's own modules."""
     return inline_session(
         tenant,
         modules=(toft_echo.MODULE, ASKER, *modules),
+        specs=specs,
         environment=environment,
         vault=VaultConfig(
             secret_store=secrets if secrets is not None else MemorySecrets(),

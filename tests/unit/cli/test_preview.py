@@ -11,7 +11,6 @@ from dataclasses import dataclass, field
 import pyarrow as pa
 import pytest
 
-from toft import modules
 from toft.contracts import Issue
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
@@ -45,10 +44,9 @@ class Look(Handler):
         return Outcome(report={"name": name, "names": ["x", "y"]}, value=table, warnings=warnings)
 
 
-@pytest.fixture(autouse=True)
-def shelf(monkeypatch, demo) -> None:
-    spec = ModuleSpec("shelf", ModuleConfig, (Look,))
-    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, spec), raising=False)
+@pytest.fixture
+def specs(specs) -> tuple[ModuleSpec, ...]:
+    return (*specs, ModuleSpec("shelf", ModuleConfig, (Look,)))
 
 
 def test_the_preview_comes_after_the_report(acme, run):

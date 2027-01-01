@@ -4,6 +4,7 @@ backup module, as its restore does."""
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 
 import pytest
 
@@ -34,13 +35,11 @@ class AsBackup(Ask):
     module = "backup"
 
 
-@pytest.fixture(autouse=True)
-def _backup_asks(monkeypatch) -> None:
-    listed = tuple(
-        replace(m, handlers=(*m.handlers, AsBackup)) if m.name == "backup" else m
-        for m in modules.MODULES
-    )
-    monkeypatch.setattr(modules, "MODULES", listed)
+BACKUP_ASKS = tuple(
+    replace(m, handlers=(*m.handlers, AsBackup)) if m.name == "backup" else m
+    for m in modules.MODULES
+)
+session = partial(session, specs=BACKUP_ASKS)
 
 
 @pytest.fixture

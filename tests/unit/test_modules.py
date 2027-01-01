@@ -68,6 +68,17 @@ def test_the_first_party_plugins_are_imported_when_modules_is_first_read(unread,
     assert modules.MODULES is listed  # read once, kept
 
 
+def test_a_list_that_is_given_reads_none_of_toft_s_own(unread, monkeypatch):
+    monkeypatch.delitem(sys.modules, "toft_echo", raising=False)
+    monkeypatch.setattr(modules, "FIRST_PARTY", ("echo",))
+    some = modules.MANAGING[:1]
+    assert modules.given(iter(some)) == some and modules.given(()) == ()
+    assert "toft_echo" not in sys.modules
+    listed = modules.given(None)
+    assert listed == (*modules.MANAGING, sys.modules["toft_echo"].MODULE)
+    assert modules.given(None) is listed is modules.MODULES
+
+
 def test_main_lists_the_managing_modules_then_the_first_party_plugins():
     names = [m.name for m in modules.MODULES]
     assert names == [*(m.name for m in modules.MANAGING), *modules.FIRST_PARTY]
