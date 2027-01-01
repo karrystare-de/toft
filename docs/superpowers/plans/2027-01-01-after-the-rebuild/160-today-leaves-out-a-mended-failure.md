@@ -4,7 +4,7 @@
 
 **Blocked by:** nothing
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Today leaves out a mended failure" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
