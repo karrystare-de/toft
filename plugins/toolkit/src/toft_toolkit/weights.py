@@ -45,7 +45,7 @@ class Weight:
         kept."""
         bytes_ = self.bytes if there is None else there.bytes
         least = "at least " if self.at_least and there is None else ""
-        gets = [p for p in self.parts if not p.there] if there is None else []
+        gets = [p for p in self.parts if not p.there and p.bytes != 0] if there is None else []
         return {
             "bytes": bytes_,
             "weighs": least + human_size(bytes_),

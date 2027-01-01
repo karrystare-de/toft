@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 from toft.contracts import Issue, Status
 from toft.core.classification import DEFAULT_LEVEL, Classification
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.locks import unlock
+from toft.core.locks import unlock, wait_for
 from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath, scope_path
 from toft.dispatch import Outcome, Request
@@ -409,7 +409,8 @@ class Cache(CatalogHandler):
         return Outcome(report={**info, **report})
 
     def _clean(self, api: Any, what: str, root: Path) -> int:
-        if (gate := locks(self.context).take_gate()) is None:
+        gate = wait_for(locks(self.context).take_gate, wait_s=1)  # a look holds it a moment too
+        if gate is None:
             raise _cache_busy("a zip is being built from the cache, so nothing of it was deleted")
         try:
             return api.cache_clean(what, root)["bytes"]

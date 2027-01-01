@@ -12,6 +12,8 @@ import pytest
 from toft_kit import api, bundle, downloads
 
 from toft.core import paths
+from toft.core.scoped_paths import ScopedPath
+from toft.core.sizes import watched
 from toft.core.tenant import toft_home
 from toft.session import Session
 from toft.testing import FakeRun, clock_at, fill_disk, read_all
@@ -218,6 +220,22 @@ def test_one_that_is_not_what_its_hash_says_is_made_again(s):
     assert len(kept(s)) == 3 and temp_scopes(s) == []
 
 
+def test_one_that_can_not_be_read_just_now_is_not_taken_for_a_damaged_one(s, monkeypatch):
+    made = ok(s.dispatch("toolkit.zip", name="demo", size="slim")).report
+    with monkeypatch.context() as held:
+        real = ScopedPath.read_bytes
+
+        def read_bytes(self: ScopedPath) -> bytes:
+            if self.name == "zip.json":
+                raise PermissionError(13, "Permission denied")
+            return real(self)
+
+        held.setattr(ScopedPath, "read_bytes", read_bytes)
+        assert ok(s.dispatch("toolkit.zips")).report["zips"] == []
+        assert ok(s.dispatch("toolkit.gc")).report["deleted"] == 0
+    assert [z["id"] for z in ok(s.dispatch("toolkit.zips")).report["zips"]] == [made["id"]]
+
+
 # -- looking and deleting --------------------------------------------------------------------------
 
 
@@ -287,6 +305,14 @@ def test_before_one_is_made_it_says_what_it_weighs_and_what_is_downloaded(s, rel
         assert row["at_least"] is False
         assert row["bytes"] > python[system] + wheels + uv[system]
     assert releases.asked == [] and list(folder(s, "raw").parent.glob("toolkit/*")) == []
+
+
+def test_who_watches_the_call_hears_how_far_it_is(s, releases):
+    told: list[tuple[int, int]] = []
+    with watched(lambda done, total: told.append((done, total))):
+        ok(s.dispatch("toolkit.zip", name="demo", system="windows"))
+    size = len(releases.archives["windows"])
+    assert told[-1] == (size, size) and told == sorted(told)
 
 
 def test_what_is_there_is_not_counted_and_a_zip_that_is_kept_needs_nothing(s, releases):

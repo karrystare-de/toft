@@ -170,7 +170,7 @@ class Getting:
         def look() -> None:
             while True:
                 got = here() // UNPACKED.get(name, 1)
-                part.got = min(got, part.bytes or got)
+                part.got = max(part.got, min(got, part.bytes or got))
                 if part.bytes:
                     shown.add(part.got - shown.done)
                 self._tell()
@@ -181,11 +181,14 @@ class Getting:
         start_thread(looks)
         try:
             yield
-            part.state, part.got = "whole", part.bytes or part.got
         finally:
             over.set()
             looks.join()
-            self._tell()
+        part.state, part.got = "whole", part.bytes or part.got
+        if part.bytes:
+            shown.add(part.bytes - shown.done)
+            shown.finish()
+        self._tell()
 
     def _tell(self) -> None:
         said = {"schema_version": MAKING_VERSION, **self._about, "step": self._step}

@@ -77,7 +77,8 @@ class KeptZip:
 
 
 def _read(folder: ScopedPath) -> KeptZip | None:
-    """The zip in `folder`; None when it is none of toft's. Damaged when it can't be used."""
+    """The zip in `folder`; None when it is none of toft's. Damaged when it can't be used, and an
+    OSError when it can't be read just now."""
     try:
         said = json.loads((folder / RECORD).read_bytes())
     except (FileNotFoundError, NotADirectoryError):
@@ -93,7 +94,7 @@ def _read(folder: ScopedPath) -> KeptZip | None:
         at = datetime.fromisoformat(found.made_at)
         if at.tzinfo is None or (folder / found.file).stat().st_size != found.bytes:
             raise Damaged
-    except (AttributeError, KeyError, TypeError, ValueError, OSError, HandlerError):
+    except (AttributeError, KeyError, TypeError, ValueError, FileNotFoundError, HandlerError):
         raise Damaged from None
     return found if found.id == folder.name else None
 
@@ -174,17 +175,22 @@ class KeptZips:
                     (self._folder / zip_.id / RECORD).write_bytes(now.record())
 
     def _each(self) -> Iterator[tuple[str, KeptZip | None]]:
-        """Each that toft put there, by its id; None for a damaged one."""
+        """Each that toft put there, by its id; None for a damaged one. One that another program
+        keeps from being read is left out, until the next look."""
         try:
             folders = [] if self._folder is None else [*self._folder.iterdir()]
         except FileNotFoundError:
             return
         for folder in folders:
             try:
-                if folder.note is None and (found := _read(folder)) is not None:
-                    yield folder.name, found
+                found = None if folder.note is not None else _read(folder)
             except Damaged:
                 yield folder.name, None
+            except OSError:
+                continue
+            else:
+                if found is not None:
+                    yield folder.name, found
 
     @contextmanager
     def _alone(self) -> Iterator[None]:
