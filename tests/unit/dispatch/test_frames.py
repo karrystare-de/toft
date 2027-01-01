@@ -302,7 +302,7 @@ def test_what_the_owner_wrote_down_is_no_secret_of_a_call_it_plans():
         f.mark_planned(context, LoginParams(password=MARKER))
         elsewhere(f.mark_open, context, (OPEN,))  # a thread that can't say whose: nothing
         assert f.secrets_of(context) == {OPEN, MARKER}
-        f.mark_open(context, (OPEN, {"and": [OPEN]}))
+        f.mark_open(context, (7, {"in": [OPEN]}))  # a bind may hold its texts in a list
         assert f.secrets_of(context) == {MARKER}
 
 

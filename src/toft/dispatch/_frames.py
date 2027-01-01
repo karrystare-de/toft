@@ -132,7 +132,7 @@ class Frames:
         """The call that this thread is in; None outside any, and on a thread a handler started."""
         return self._frame.get()
 
-    def join(self, frame: Frame | None) -> Callable[[], None]:
+    def join(self, frame: Frame | None) -> Callable[[], object]:
         """Have this thread act in `frame`, which `of` gave, until what this gives is called, in a
         `finally`. That is a function of C's, which a press of Ctrl-C comes after: one of toft's own
         could be stopped at its first step, and the thread would stay in the call."""
