@@ -248,7 +248,7 @@ def test_they_are_listed_with_their_last_day_and_none_is_no_error(s, demo):
         box = ok(s.dispatch("toolkit.zip", name="demo", system="linux")).report
         rows = ok(s.dispatch("toolkit.zips", kit="demo")).report["zips"]
         assert ok(s.dispatch("toolkit.zips", kit="other")).report["zips"] == []
-    keys = ["id", "kit", "size", "system", "file", "bytes", "weighs", "made_at", "last_day"]
+    keys = ["run", "id", "kit", "size", "system", "file", "bytes", "weighs", "made_at", "last_day"]
     assert rows == [{key: made[key] for key in keys} for made in (box, slim)]
 
 

@@ -53,6 +53,7 @@ class KeptZip:
     file: str
     bytes: int
     sha256: str
+    run: str  # what to type where it is unpacked
     made_at: str
     source: str
     dirty: bool

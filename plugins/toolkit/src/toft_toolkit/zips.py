@@ -214,7 +214,8 @@ class Zip(_ZipHandler, Builder):
                 zip_ = KeptZip(
                     id=key.id, kit=kit.name, size=size, system=system,
                     file=PurePath(made["path"]).name, bytes=made["bytes"], sha256=made["sha256"],
-                    made_at=stamp(now()), source=key.source, dirty=key.dirty,
+                    run=made["run_command"], made_at=stamp(now()),
+                    source=key.source, dirty=key.dirty,
                 )  # fmt: skip
                 (staged / RECORD).write_bytes(zip_.record())
                 there = zips.add(zip_, staged)
@@ -268,17 +269,14 @@ class Zip(_ZipHandler, Builder):
             raise KeyboardInterrupt
 
     def _answer(self, zip_: KeptZip, already: bool) -> Outcome:
-        from toft_kit.bundle import run_command
-
-        zips, kit = self.looked_at(), self._kit(zip_.kit)
+        zips = self.looked_at()
         report = {
             **zip_.report(zips.at),
             "sha256": zip_.sha256,
             "already": already,
             "path": str(zips.file(zip_).os_path_to_read()),
-            "run": run_command(self.source(kit), zip_.size, zip_.system),
         }
-        warnings = (uncommitted(kit.name, "zip"),) if zip_.dirty else ()
+        warnings = (uncommitted(zip_.kit, "zip"),) if zip_.dirty else ()
         return Outcome(report=report, warnings=warnings)
 
 
