@@ -5,7 +5,7 @@ The browser saves the zip, to run the tool elsewhere.
 
 **Blocked by:** 152 The mockups of January approved, 153 A tool's zip is kept for seven days
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "A tool as a zip" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
