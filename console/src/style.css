@@ -849,6 +849,7 @@ aside.commands { width: 280px; gap: 4px; }
 .tools th:nth-child(4) { width: 11%; }
 .tools th:nth-child(5) { width: 52px; }
 .tools td:last-child { text-align: right; }
+.tools [aria-expanded=true] > .in-row { display: none; } /* its menu is there, with a key of its own in that place */
 aside.of-operation { width: 300px; }
 .of-operation .grow { flex-basis: 120px; }
 .of-operation .recent { gap: 6px; }

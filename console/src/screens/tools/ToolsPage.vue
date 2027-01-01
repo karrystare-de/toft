@@ -2,7 +2,7 @@
 // Screen 26: everything toft can do, the presets to run, and what ran lately. A module, a subject
 // or a word opens a table of what is found; an operation's form is a page of its own. Under either, the
 // zips of kits that toft still has.
-import { computed, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import ChoiceRow, { type Choice } from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
@@ -116,6 +116,13 @@ async function copyCall(tool: Tool | undefined): Promise<void> {
 }
 useKey(() => (front.value ? undefined : 'getZip'), () => get(focusedTool()), { enabled: () => !!focusedTool(), spare: true, does: () => 'Get the kit of a line as a zip, as the last one' })
 useKey(() => (front.value ? undefined : 'copyCall'), () => void copyCall(focusedTool()), { enabled: () => !!focusedTool(), does: () => 'Copy how the tool of a line is called' })
+/** The one that has its menu open. */
+const menuOf = ref<string | null>(null)
+function closeMenu(back: boolean): void {
+  const its = table.value?.querySelector<HTMLElement>('[aria-expanded=true]')
+  menuOf.value = null
+  if (back) its?.focus()
+}
 const more = inRow('menu')
 useKey(() => (front.value ? undefined : 'menu'), more.press, more)
 const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: id, ...(filters.value.does ? { does: filters.value.does } : {}) })
@@ -179,7 +186,10 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
               <td><MarkedText :pieces="marked(tool.help, words)" /></td>
               <td><span v-if="isAlone(tool)" class="pill is-quiet">no form yet</span><SafetyPill v-else :of="tool" /></td>
               <td>{{ isAlone(tool) ? 'uv, by hand' : PLACES[tool.in].in }}</td>
-              <td><RowMenu :level="level" :tool="tool" @open="open(tool)" @get="get(tool)" @sizes="pickSize(tool)" @copy="copyCall(tool)" /></td>
+              <td class="pop">
+                <KeyButton in-row="menu" small :label="`Menu of ${visible(tool.name)}`" :aria-expanded="menuOf === tool.name" @press="menuOf = menuOf === tool.name ? null : tool.name">⋯</KeyButton>
+                <RowMenu v-if="menuOf === tool.name" :level="level" :tool="tool" @close="closeMenu" @open="open(tool)" @get="get(tool)" @sizes="pickSize(tool)" @copy="copyCall(tool)" />
+              </td>
             </tr>
           </tbody>
         </table>

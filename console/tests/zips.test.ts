@@ -81,6 +81,34 @@ describe('on the page of a kit', () => {
     expect(says(page)).toContain('with names and no values')
     expect(notice(page)).toBe('') // the page says it
   })
+  it('knows that toft has it, also of one that was there too fast to be seen', async () => {
+    const zips = new Zips()
+    const page = await show(zips)
+    await pick(page, 'The tool alone')
+    await page.press('Alt+B')
+    await zips.ends()
+    expect(page.button('Save it again').getAttribute('aria-keyshortcuts')).toBe('Alt+B')
+    expect(says(page)).toContain('toft still has it, until Tue 29 Dec')
+  })
+  it('shows that it is there before the list of what toft has comes', async () => {
+    const zips = new Zips()
+    const page = await show(zips)
+    await page.press('Alt+B')
+    await zips.comes(9)
+    page.answers[`${LEVEL}/zips`] = () => new Promise(() => undefined)
+    await zips.ends()
+    expect(says(page)).toContain('is saved by the browser')
+    expect(says(page)).not.toContain('Being made')
+  })
+  it('has it there once, also before the sizes say that toft has it', async () => {
+    const zips = new Zips()
+    zips.sizesNow = () => zips.sizes
+    const page = await show(zips)
+    await page.press('Alt+B')
+    await zips.ends()
+    expect(says(page)).toContain('is saved by the browser')
+    expect(page.all('aside button').map(plain).filter((one) => one.includes('Save'))).toEqual([])
+  })
   it.each([['jsonflatten', 'a kit'], ['avrodecode', 'a utility'], ['kafka', 'a kit that has no form yet']])('gets %s by its key too, %s', async (kit) => {
     const zips = new Zips()
     const page = await show(zips, `/l/acme/commands/toolkit.${kit}`)
