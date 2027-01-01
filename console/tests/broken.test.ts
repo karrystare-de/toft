@@ -30,7 +30,6 @@ async function show(list: unknown, more: Answers = {}, { text = TEXT, isOpen = t
     [`${LEVEL}/documents/words`]: DOCS.words,
     [`${LEVEL}/documents/${ID}`]: { ...DOCS.document, text, draft: false, ...doc } as Document,
     [`${LEVEL}/artifacts/${ID}`]: DOCS.linked,
-    [`POST ${LEVEL}/artifacts/${ID}/visit`]: {},
     [`${LEVEL}/documents/${ID}/broken_links`]: list as object,
     ...more,
   })

@@ -159,7 +159,7 @@ describe('where it is', () => {
   it('looks without a run: nothing is posted before something is typed', async () => {
     const page = await show()
     await later(60_000)
-    expect(page.asked.filter(({ method }) => method !== 'GET')).toEqual([])
+    expect(page.asked.filter(({ method }) => method !== 'GET').map(({ path }) => path)).toEqual(['/api/levels/acme/pages/visit']) // that it was open, which is no run
     expect(page.text).toContain('Nothing typed yet: the box above is ready')
   })
 })

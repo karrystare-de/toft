@@ -13,7 +13,7 @@ const AT = `${LEVEL}/artifacts/${ID}`
 const RUN = REAL.changed.runs_made?.[0]?.run_id ?? ''
 const project = { ...linked, artifact: { ...linked.artifact, type: 'project' } }
 const ANSWERS: Answers = {
-  [AT]: linked, [`${AT}/runs`]: REAL.touched, [`${LEVEL}/artifacts/words`]: REAL.words, [`POST ${AT}/visit`]: {},
+  [AT]: linked, [`${AT}/runs`]: REAL.touched, [`${LEVEL}/artifacts/words`]: REAL.words,
   [`${LEVEL}/artifacts/counts`]: REAL.artifact_counts, [`${LEVEL}/artifacts`]: REAL.artifacts,
 }
 type Page = Awaited<ReturnType<typeof open>>
@@ -81,12 +81,6 @@ describe('an artifact’s page', () => {
     }
     const page = await show({ [`${AT}/runs`]: { runs: [], more: false, deleted: null } })
     expect(page.text).toContain('No run of this level has touched it')
-  })
-  it('is among the recent ones from then on', async () => {
-    const page = await show()
-    expect(page.of('/visit', 'POST')).toHaveLength(1)
-    await later(30_000)
-    expect(page.of('/visit', 'POST')).toHaveLength(1)
   })
   it('that is gone says what to do next', async () => {
     const page = await show({ [AT]: refused(404, 'ARTIFACT_NOT_FOUND', `no artifact ${ID}`, 'Find them: toft artifacts find') })
@@ -457,7 +451,7 @@ describe('personal’s, in a tenant', () => {
   const mine = { ...project, artifact: { ...project.artifact, id: PERSONAL, name: 'personal:sales' }, links: [] }
   const there = `${LEVEL}/artifacts/${encodeURIComponent(PERSONAL)}`
   it('is read-only: nothing changes it, by a button or a key', async () => {
-    const page = await show({ [there]: mine, [`${there}/runs`]: { runs: [], more: false }, [`POST ${there}/visit`]: {} }, PERSONAL)
+    const page = await show({ [there]: mine, [`${there}/runs`]: { runs: [], more: false }, }, PERSONAL)
     expect(page.the('.personal-note', '').textContent).toContain('read-only in acme')
     for (const keys of CHANGES) await page.press(keys)
     expect(page.all('main .form-row, main textarea')).toEqual([])

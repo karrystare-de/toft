@@ -39,7 +39,7 @@ afterEach(() => {
 const served = (text = TEXT, more: Answers = {}): Answers => ({
   [`${AT}/search`]: { artifacts: [hit()], more: false }, [`${AT}/commands`]: { operations: [] }, [`${AT}/documents`]: DOCS.list, [`${AT}/documents/words`]: DOCS.words,
   [`${AT}/documents/${ID}`]: { ...DOCS.document, title: 'Retention', text, draft: false, place: { line: 1, letter: 2 } }, [`${AT}/artifacts/${ID}`]: { ...DOCS.linked, links: [] },
-  [`POST ${AT}/artifacts/${ID}/visit`]: {}, [`POST ${AT}/documents/${ID}/place`]: {}, [`POST ${AT}/documents/${ID}/draft`]: { ...DOCS.drafted, edit: 9 }, ...more,
+  [`POST ${AT}/documents/${ID}/place`]: {}, [`POST ${AT}/documents/${ID}/draft`]: { ...DOCS.drafted, edit: 9 }, ...more,
 })
 const editor = (page: ShownPage, nth = 0): EditorView => {
   const view = EditorView.findFromDOM(page.all('.editor')[nth]?.shadowRoot?.querySelector('.cm-content') as HTMLElement)
@@ -172,7 +172,7 @@ describe('from the Search page', () => {
     const text = { ...DOCS.document, id: found.id, title: 'Retention', kind: found.kind, text: TEXT, draft: false, read_only: found.level === 'personal' }
     const page = await search({
       [`${AT}/search`]: { artifacts: [found], more: false }, [`${AT}/designs/${its}`]: { ...REAL.designs.design, id: ID, title: 'Retention' }, [`${AT}/documents/${its}`]: text,
-      [`${AT}/artifacts/${its}`]: { ...DOCS.linked, links: [] }, [`POST ${AT}/artifacts/${its}/visit`]: {}, [`${AT}/designs/templates`]: REAL.designs.templates,
+      [`${AT}/artifacts/${its}`]: { ...DOCS.linked, links: [] }, [`${AT}/designs/templates`]: REAL.designs.templates,
     })
     await page.click(page.link('Retention'))
     await ready(page)
@@ -517,7 +517,7 @@ describe('Ctrl+F', () => {
   })
   it('waits for the answer of the daily log too', async () => {
     let come: (answer: object) => void = () => undefined
-    const page = await open('/l/acme/daily', { ...served(), [`${AT}/daily/today`]: DAILY.offered, [`POST ${AT}/artifacts/${LOG}/visit`]: {}, [`${AT}/documents/${LOG}`]: () => new Promise((ok) => { come = ok }) })
+    const page = await open('/l/acme/daily', { ...served(), [`${AT}/daily/today`]: DAILY.offered, [`${AT}/documents/${LOG}`]: () => new Promise((ok) => { come = ok }) })
     expect(page.all('.editor')).toEqual([])
     expect(await taken(page, 'Ctrl+F')).toBe(true)
     come({ ...DOCS.document, id: LOG, kind: 'daily log', text: '## Log\n\nOne.\n' })
@@ -537,7 +537,7 @@ describe('Ctrl+F', () => {
     expect(await taken(page, 'Ctrl+F')).toBe(false)
   })
   it('goes into the daily log', async () => {
-    const page = await open('/l/acme/daily', { ...served(), [`${AT}/daily/today`]: DAILY.offered, [`POST ${AT}/artifacts/${LOG}/visit`]: {}, [`${AT}/documents/${LOG}`]: { ...DOCS.document, id: LOG, kind: 'daily log', text: '## Log\n\nOne.\n' } })
+    const page = await open('/l/acme/daily', { ...served(), [`${AT}/daily/today`]: DAILY.offered, [`${AT}/documents/${LOG}`]: { ...DOCS.document, id: LOG, kind: 'daily log', text: '## Log\n\nOne.\n' } })
     await ready(page)
     ;(document.activeElement as HTMLElement | null)?.blur()
     expect(await taken(page, 'Ctrl+F')).toBe(true)

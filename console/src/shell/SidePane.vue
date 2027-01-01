@@ -12,6 +12,7 @@ import { followFocus } from '../focus'
 import { broken } from '../opened'
 import { type Place, placeOf } from '../looking'
 import { besideRouter } from '../router'
+import { useSeen } from '../seen'
 import { beside, levelOf } from '../tabs'
 import { visible } from '../text'
 import { TITLE } from '../title'
@@ -42,6 +43,7 @@ const title = ref<string | null>(null)
 const visit = shallowRef<Visit>(new Map())
 const visits = new WeakMap<object, Visit>() // by the step of the history it is
 provide(TITLE, title)
+useSeen(router, title)
 provide(VISIT, visit)
 let asked: RouteLocationRaw = '' // where a link here leads, with what it looks for
 const go = router.push

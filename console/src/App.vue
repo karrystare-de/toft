@@ -22,6 +22,7 @@ import { useOtherTabs } from './othertabs'
 import { usePoll } from './poll'
 import { ELSEWHERE } from './rows'
 import { FIRST } from './screens'
+import { useSeen } from './seen'
 import CaptureBox from './screens/inbox/CaptureBox.vue'
 import { boxOf, capturing, type Capturing, goesOn, readTyped } from './screens/inbox/capturing'
 import { labs } from './screens/notebooks/frames'
@@ -61,6 +62,7 @@ guardDrops()
 useOneLines()
 useTips()
 useKeeping()
+useSeen(router, title)
 const inGlobal = computed(() => route.path.startsWith('/global'))
 /** The level this page is in; null in Global. */
 const level = computed(() => {

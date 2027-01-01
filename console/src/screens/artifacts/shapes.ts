@@ -44,16 +44,6 @@ export interface Hit {
 }
 export interface Hits { artifacts: Hit[]; more: boolean }
 
-export interface Kept {
-  id: string
-  type: string
-  name: string
-  status: string
-  kind: string | null
-  at: string
-  /** Whether it is in the trash, or was removed. */
-  gone?: boolean
-}
 export interface View {
   name: string
   filter: Record<string, unknown>
@@ -63,7 +53,7 @@ export interface View {
   /** How many it shows; null for one this toft can't run any more. */
   artifacts?: number | null
 }
-export interface Saved { views: View[]; pins: Kept[]; recent: Kept[] }
+export interface Saved { views: View[] }
 
 export interface Artifact {
   id: string

@@ -202,7 +202,7 @@ describe('the keys', () => {
 describe('what it opens', () => {
   const TEXT = '# Keep\n\nOne.\n\nWe keep the orders of A.\n'
   const DOCUMENT: Answers = {
-    [`${AT}/documents/${ID}`]: { ...DOCS.document, title: 'Retention', text: TEXT, draft: false }, [`${AT}/artifacts/${ID}`]: { ...DOCS.linked, links: [] }, [`POST ${AT}/artifacts/${ID}/visit`]: {},
+    [`${AT}/documents/${ID}`]: { ...DOCS.document, title: 'Retention', text: TEXT, draft: false }, [`${AT}/artifacts/${ID}`]: { ...DOCS.linked, links: [] },
     ...texts(text(ID, { title: 'Retention', snippet: '# Keep One. We keep the **orders** of A. ' })), ...titled(0),
   }
   const editor = (page: ShownPage) => EditorView.findFromDOM(page.all('.editor')[0]?.shadowRoot?.querySelector('.cm-content') as HTMLElement) as EditorView

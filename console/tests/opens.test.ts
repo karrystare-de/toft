@@ -6,8 +6,8 @@ import { newRouter } from '../src/router'
 import ArtifactPage from '../src/screens/artifacts/ArtifactPage.vue'
 import { endOf, hasPage, NO_PAGE, openIn } from '../src/screens/artifacts/address'
 import { SAMPLES } from './addresses'
-import { projectOf, REAL } from './answers'
-import { type Answers, close, later, open, settled } from './page'
+import { REAL } from './answers'
+import { type Answers, close, later, open } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -138,13 +138,10 @@ describe('Ctrl+K', () => {
     await later(100)
     return page
   }
-  it.each(TYPES)('opens a %s on its screen, and has it among what was used last', async (type) => {
+  it.each(TYPES)('opens a %s on its screen', async (type) => {
     const page = await palette(one(type))
     await page.press('Enter')
     expect(at()).toBe(`/l/acme/${THERE[type]}`)
-    await settled()
-    // a page that knows which artifact it shows says so itself, as below: the others are told here
-    expect(page.of(`/artifacts/${ID}/visit`, 'POST')).toHaveLength(['runtime', 'scope', 'lake'].includes(type) ? 1 : 0)
   })
   it('says before that a runtime of Personal’s opens there, as a tenant has no page for it', async () => {
     const page = await palette(one('runtime', { id: `personal:${ID}`, name: 'personal:orders' }))
@@ -153,12 +150,11 @@ describe('Ctrl+K', () => {
     expect(at()).toBe('/l/personal/runtimes/orders')
   })
   it('opens what was used last, and what is pinned, where it is now', async () => {
-    const kept = (type: string, more = {}) => ({ ...one(type, more), at: '2026-12-22T14:00:00.000+00:00' })
-    const views = { views: [], pins: [kept('query')], recent: [kept('query'), kept('preset', { id: OTHER, status: 'archived' })] }
+    const kept = (type: string, more = {}) => ({ ...one(type, more), page: null, at: '2026-12-22T14:00:00.000+00:00' })
+    const pages = { pins: [kept('query')], recent: [kept('preset', { id: OTHER, status: 'archived' })], all: 2 }
     for (const [down, address] of [[0, '/l/acme/queries/orders'], [1, `/l/acme/artifacts/${OTHER}`]] as const) {
-      const page = await palette({}, { [`${LEVEL}/views`]: views })
+      const page = await palette({}, { [`${LEVEL}/pages`]: pages })
       await page.fill('Search and commands', '')
-      // the query stands above as it is pinned, and not a second time
       expect(page.all('.palette [role=option]').slice(0, 2).map((one) => one.textContent?.includes('archived'))).toEqual([false, true])
       for (let i = 0; i < down; i += 1) await page.press('ArrowDown')
       await page.press('Enter')
@@ -212,32 +208,6 @@ describe('a link on a page', () => {
     await page.press('Ctrl+Enter')
     await later(300)
     expect(at()).toBe(DESIGN)
-  })
-})
-
-/** What was opened last is first in Ctrl+K, by whatever way it was opened: its page says so. */
-describe('a page says what was opened', () => {
-  const { answers: KNOWN } = SAMPLES['vault/:profile'] ?? {}
-  const pages: [path: string, sample: string, id: string | undefined, more?: Answers][] = [
-    ['queries/orders', '', REAL.queries.typed.query.query.id, { [`${LEVEL}/query/orders`]: REAL.queries.typed.query }],
-    ['presets/say-why', 'presets/:name', REAL.preset.id], ['tasks/W', 'tasks/:id', (SAMPLES['tasks/:id']?.answers[`${LEVEL}/tasks/W`] as { id: string }).id],
-    ['projects/scn-extract', 'projects/:name', projectOf('one').id], ['pipelines/nightly', 'pipelines/:name', REAL.pipelines.one.nightly.id],
-    ['vault/dwh', '', REAL.vault.one.dwh.profile.artifact_id ?? '', KNOWN], [`vault/${REAL.vault.archived.profile.id}`, '', REAL.vault.archived.profile.artifact_id ?? '', KNOWN],
-    ['lakes/sales.returns', 'lakes/:name', REAL.lakes.table['sales.returns'].artifact_id ?? ''],
-  ]
-  it.each(pages)('%s, once, and by no other name', async (path, sample, id, more) => {
-    expect(id).toMatch(/^\w+$/)
-    const page = await open(`/l/acme/${path}`, more ?? SAMPLES[sample]?.answers)
-    await later(31_000) // it asks again and again what there is now
-    expect(page.asked.filter((one) => one.path.endsWith('/visit')).map((one) => one.path)).toEqual([`${LEVEL}/artifacts/${id}/visit`])
-  })
-  it('Personal’s that a tenant’s Ctrl+K opened there is among what was used last here', async () => {
-    const page = await open('/l/acme/sessions', { [`${LEVEL}/search`]: { artifacts: [{ ...REAL.search.artifacts[0], snippet: '', ...one('project', { id: `personal:${ID}`, name: 'personal:orders' }) }], more: false } })
-    await page.press('Ctrl+K')
-    await page.fill('Search and commands', 'zz orders')
-    await later(100)
-    await page.press('Enter')
-    expect(page.of('/visit', 'POST').map((asked) => asked.path)).toEqual([`${LEVEL}/artifacts/personal%3A${ID}/visit`])
   })
 })
 

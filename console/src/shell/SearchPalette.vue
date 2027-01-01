@@ -24,15 +24,14 @@ import { lookingFor, type Place } from '../looking'
 import { bare, holds, marked, type Piece, piecesOf, wordsOf } from '../marks'
 import { closeBox, openOver } from '../modal'
 import { useSecond } from '../moment'
+import { stateOf, thingsOf, usePages } from '../pages'
 import { usePicker } from '../picker'
 import { usePoll } from '../poll'
 import { visible } from '../text'
-import { isToldBy, openIn, opensInPersonal } from '../screens/artifacts/address'
-import { openedOf, pinnedOf, stateOf } from '../screens/artifacts/saved'
+import { openIn, opensInPersonal } from '../screens/artifacts/address'
 import type { Hits, Saved } from '../screens/artifacts/shapes'
-import { tellVisit } from '../screens/artifacts/visit'
 import { placeOf } from '../screens/documents/views'
-import { besidesOf, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, nameOf, placeOfHit, tablesAsOf, toldOf, useClosest, useDeeper, useStanding } from '../screens/search/deeper'
+import { besidesOf, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, nameOf, placeOfHit, tablesAsOf, useClosest, useDeeper, useStanding } from '../screens/search/deeper'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from '../screens/search/operations'
 
 /** `aside`: it was opened from the page beside. */
@@ -50,10 +49,9 @@ const LONG = 1000 // ms that the names may take, before the rest is looked for a
 const LETTERS = 500 // that the field takes: the server looks for no longer text
 const AGAIN = 250 // ms between two looks at what else the page can do, as it may still be loading
 const SEEN = 300 // ms in which nobody can have seen that another line stands there now
-/** One with no `to` is the sheet of keys, or what the page can do (`act`). `used`: an artifact whose page
- * does not say itself that it was opened, by its id. `press`: what is pressed on the page that opens.
+/** One with no `to` is the sheet of keys, or what the page can do (`act`). `press`: what is pressed on the page that opens.
  * `begin`: what it does right here, over the page; one with a `to` as well opens that in a tab or beside. `why`: it can't be picked now. */
-interface Pick extends Omit<Way, 'to'> { under?: Piece[]; to?: Place; used?: string; quiet?: boolean; act?: PageAct; press?: Wanted; begin?: () => void; why?: string | null }
+interface Pick extends Omit<Way, 'to'> { under?: Piece[]; to?: Place; quiet?: boolean; act?: PageAct; press?: Wanted; begin?: () => void; why?: string | null }
 interface Group { name: string; picks: Pick[]; old?: boolean; /** Said once, beside its name. */ besides?: string }
 
 const here = shallowRef(pageActs()) // before this is over the page
@@ -91,7 +89,8 @@ onBeforeUnmount(() => clearInterval(looks))
 /** The text the artifacts are asked for; '' for none. */
 const wanted = computed(() => (props.level === null || onlyOperations(typed.value) ? '' : looked.value))
 
-const saved = shallowRef<Saved>({ views: [], pins: [], recent: [] })
+const saved = shallowRef<Saved>({ views: [] })
+const { pages, failure: notKnown, warnings: pageWarnings } = usePages(() => props.level, { own: 'all' })
 const operations = shallowRef<Operation[]>([])
 const listed = ref(props.level === null) // in Global there is nothing to ask for
 const { failure: notListed, warnings: listWarnings } = usePoll({
@@ -136,7 +135,7 @@ const { warnings: foundWarnings } = usePoll({
 const old = computed(() => !!wanted.value && found.value.of !== wanted.value)
 /** Whether something is still to come. Nothing is marked by itself before all is there: what
  * comes first in the list is what Enter opens, and an artifact may come above what is shown. */
-const waiting = computed(() => old.value || !(listed.value || notListed.value))
+const waiting = computed(() => old.value || !(listed.value || notListed.value) || !(props.level === null || pages.value || notKnown.value))
 
 // what says it elsewhere comes after the names, and under everything else
 const deep = ref('')
@@ -153,8 +152,8 @@ const deeper = useDeeper(() => props.level, () => (deep.value ? { text: deep.val
 const { standing, isLate } = useStanding(deeper, GRACE)
 const seeking = computed(() => wanted.value.length > 1 && !FROM.every(deeper.isWhole))
 
-const warnings = computed(() => once([...listWarnings.value, ...foundWarnings.value, ...deeper.failures.value]))
-const failure = computed(() => (old.value ? null : found.value.failure) ?? notListed.value)
+const warnings = computed(() => once([...listWarnings.value, ...pageWarnings.value, ...foundWarnings.value, ...deeper.failures.value]))
+const failure = computed(() => (old.value ? null : found.value.failure) ?? notListed.value ?? notKnown.value)
 
 // Global: how many match in each level
 const counts = useAcross(
@@ -168,7 +167,7 @@ const plain = (text: string): Piece[] => [{ text, hit: false }]
 const artifactPick = (group: string, one: { id: string; name: string; type: string; status: string; kind: string | null; gone?: boolean }): Pick => ({
   key: `${group} ${one.id}`, label: marked(one.name, inNames.value),
   hint: [one.kind ?? one.type, stateOf(one), opensInPersonal(props.level, one) ? 'opens in Personal' : ''].filter(Boolean).join(' · '),
-  to: openIn(props.level, one), used: isToldBy(props.level, one) ? one.id : undefined,
+  to: openIn(props.level, one),
 })
 const operationPick = ({ name, help, in: runsIn }: Operation): Pick => ({
   key: `operation ${name}`, label: marked(name, words.value), under: marked(help, words.value),
@@ -196,7 +195,7 @@ function deepGroups(level: string): Group[] {
       const line = lineOf(hit)
       return {
         key: `${one.from} ${keyOf(hit)}`, label: nameOf(hit, words.value), under: isOnlyName(hit.name, line) ? undefined : line,
-        hint: [HINTS[one.from], howFar(hit)].filter(Boolean).join(' · '), to: placeOfHit(level, hit), used: toldOf(level, hit),
+        hint: [HINTS[one.from], howFar(hit)].filter(Boolean).join(' · '), to: placeOfHit(level, hit),
       }
     }),
   }))
@@ -234,10 +233,10 @@ const there = computed<Group[]>(() => {
           key: `view ${view.name}`, label: plain(view.name), hint: 'saved view',
           to: placeOf(view, level),
         })),
-        ...pinnedOf(saved.value).map((one) => artifactPick('pin', one)),
+        ...thingsOf(pages.value?.pins ?? []).map((one) => artifactPick('pin', one)),
       ],
     })
-    all.push({ name: 'Recent', picks: openedOf(saved.value, MOST).map((one) => artifactPick('recent', one)) })
+    all.push({ name: 'Recent', picks: thingsOf(pages.value?.recent ?? []).slice(0, MOST).map((one) => artifactPick('recent', one)) })
   }
   if (wanted.value) {
     all.push({
@@ -312,7 +311,6 @@ function open(where: Where, pick = active.value): void {
     if (does && where === 'here') return emit('do', does)
     if (!pick.to) return emit('keys')
     picked = !pick.press // the page has the focus again when the button is one of its own
-    if (pick.used) tellVisit(props.level ?? '', pick.used)
     emit('open', pick.to, where, pick.press)
   } else if (waiting.value || seeking.value) {
     clearTimeout(pause)

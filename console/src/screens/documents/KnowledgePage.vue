@@ -95,7 +95,6 @@ const { now: count } = usePoll({
   every: () => 30_000,
 })
 const saved = useSaved(props.level, false) // the trash is a list of its own here
-const { saved: used } = saved
 const byTheirTitle = () => (loading.value ? null : rows.value.map(({ id }) => id))
 const total = computed(() => (counts.value.length ? countIn(counts.value, 'total') : null))
 const scope = computed(() => scopeOf('document', whole.value, name.value, inTenant.value))
@@ -234,7 +233,7 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
         <p v-if="isTrash" class="muted small">A document goes for good 30 days after it was deleted, the next time the console starts or <TypedCommand :command="`--tenant ${level} docs gc`" /> runs.</p>
         <p v-else-if="inTenant" class="muted small">Personal documents are read-only inside a tenant.</p>
       </div>
-      <UsedCard :level="level" :saved="used" />
+      <UsedCard :level="level" />
     </div>
   </section>
 </template>

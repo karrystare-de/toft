@@ -42,7 +42,6 @@ function served(more: Answers = {}): Answers {
       now = { ...now, latest: now.latest + (isNew ? 1 : 0), draft: false }
       return { ...DOCS.saved, ...about(), version: now.latest, name, new: isNew, ...back }
     },
-    [`POST /api/levels/acme/artifacts/${ID}/visit`]: {},
     [`/api/levels/acme/artifacts/${ID}`]: { ...artifactOf('linked'), artifact: { ...artifactOf('linked').artifact, id: ID, type: 'document' } },
     ...more,
   }
@@ -210,7 +209,7 @@ it('shows the text as it is kept, and nothing of it is recorded', async () => {
   expect(page.of(ID)[0]?.query).toEqual({})
   await later(10_000)
   expect(page.of(ID).at(-1)?.query).toEqual({ unless_edit: String(DOCS.document.edit) })
-  expect(page.asked.filter(({ method }) => method === 'POST').map(({ path }) => path)).toEqual([`/api/levels/acme/artifacts/${ID}/visit`])
+  expect(page.asked.filter(({ method }) => method === 'POST').map(({ path, body }) => [path, body])).toEqual([['/api/levels/acme/pages/visit', { page: `documents/${ID}`, title: DOCS.document.title }]])
   expect(page.text).toContain('Version 5')
 })
 
@@ -281,7 +280,7 @@ See [[Why five years]], [the page](https://example.com/a_b) and ![[chart.png]]. 
 \t+ three
 9. nine
 - [ ] open
-- [X] done  
+- [X] done
 > [!NOTE]
 > A quote
 

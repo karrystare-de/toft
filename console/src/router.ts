@@ -18,7 +18,7 @@ function routesOf(screen: Screen): RouteRecordRaw[] {
       path: `/l/:level/${screen.path}`,
       component: LaterPage,
       props: ({ params }) => ({ ...params, screen }),
-      meta: { title: screen.label },
+      meta: { title: screen.label, isLater: true },
     }]
   }
   return pagesOf(screen, '/l/:level')

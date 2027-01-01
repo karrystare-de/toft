@@ -133,14 +133,14 @@ describe('a view and the filters', () => {
 })
 
 describe('beside the list', () => {
-  const thing = (id: string, more = {}) => ({ id, type: 'document', name: `Thing ${id}`, status: 'active', kind: 'note', at: '2026-12-22T09:00:00+00:00', ...more })
+  const thing = (id: string, more = {}) => ({ id, type: 'document', page: null, name: `Thing ${id}`, status: 'active', kind: 'note', gone: false, at: '2026-12-22T09:00:00+00:00', ...more })
   const card = (page: ShownPage) => page.the('aside.activity', '')
   const lines = (page: ShownPage) => page.all('aside.activity h2').map((head) => [head.textContent, ...[...head.nextElementSibling?.querySelectorAll('a') ?? []].map((one) => one.textContent)])
-  const kept = (pins: object[], recent: object[] = []): Answers => keeping([], { pins, recent }).answers
+  const kept = (pins: object[], recent: object[] = []): Answers => ({ [`${AT}/pages`]: { pins, recent, all: recent.length } })
 
   it('stand what is pinned and what was opened last, of any type, each once', async () => {
     const [a, b, c] = [thing('A'), thing('B', { type: 'query', name: 'orders', kind: null }), thing('C', { kind: 'design' })]
-    const page = await home(kept([a, b], [c, a]))
+    const page = await home(kept([a, b], [c]))
     expect(lines(page)).toEqual([['Pinned', 'Thing A', 'orders'], ['Opened last', 'Thing C']])
     expect(page.all<HTMLAnchorElement>('aside.activity a').map((one) => one.getAttribute('href'))).toEqual(['/l/acme/documents/A', '/l/acme/queries/orders', '/l/acme/design/C'])
     expect(card(page).textContent).toMatch(/orders\s*query/)
@@ -153,35 +153,33 @@ describe('beside the list', () => {
     expect(rust?.querySelector('a')?.getAttribute('href')).toBe('/l/acme/documents/personal%3AP')
     expect([rust?.textContent?.includes('Personal'), archived?.textContent?.includes('archived')]).toEqual([true, true])
   })
-  it('stands one that is in the trash with that word, which Ctrl+K has too', async () => {
-    const page = await home(kept([thing('D', { status: 'archived', gone: true }), thing('S', { type: 'scope', status: 'archived', gone: true })]))
+  it('stands one that is gone for good with that word, which Ctrl+K has too', async () => {
+    const page = await home(kept([thing('D', { status: 'archived', gone: true })]))
     const said = page.all('aside.activity li').map((one) => one.textContent?.replace(/\s+/g, ' ').trim())
-    expect(said).toEqual([expect.stringMatching(/ in the trash$/), expect.stringMatching(/ gone$/)])
+    expect(said).toEqual([expect.stringMatching(/ gone$/)])
     await page.press('Ctrl+K')
     await settled()
-    expect(page.the('[role=option]', 'Thing D').textContent).toContain('in the trash')
+    expect(page.the('[role=option]', 'Thing D').textContent).toContain('note · gone')
   })
   it('stands how to pin one while nothing is', async () => {
     const page = await home(kept([], [thing('A')]))
     expect(lines(page)).toEqual([['Pinned'], ['Opened last', 'Thing A']])
     expect(card(page).textContent).toContain('Nothing yet. Pin AltP on the page of a document')
   })
-  it('stand twelve that are pinned and eight that were opened, and how many more there are', async () => {
-    const page = await home(kept(Array.from({ length: 15 }, (_, at) => thing(`P${at}`)), Array.from({ length: 20 }, (_, at) => thing(`R${at}`))))
+  it('stand all that are pinned, and eight of the things that were opened', async () => {
+    const page = await home(kept(Array.from({ length: 12 }, (_, at) => thing(`P${at}`)), Array.from({ length: 20 }, (_, at) => thing(`R${at}`))))
     expect(lines(page).map((part) => part.length - 1)).toEqual([12, 8])
-    expect(card(page).textContent).toContain('3 more are pinned: Ctrl+K has them all.')
   })
-  it('one whose page can’t tell that it was opened is told of as it is opened', async () => {
-    const page = await home(kept([thing('S', { type: 'scope', name: 'raw', kind: null }), thing('A')]))
-    await page.click(page.the('aside.activity a', 'raw'))
-    expect(page.of('/visit', 'POST').map(({ path }) => path)).toEqual([`${AT}/artifacts/S/visit`])
-    close()
-    const other = await home(kept([thing('A')]))
-    await other.click(other.the('aside.activity a', 'Thing A'))
-    expect(other.of('/visit', 'POST')).toEqual([]) // its own page says so once it shows
+  it('stands no page that is no thing, here or in Ctrl+K: the menu has those', async () => {
+    const runs = { ...thing('R'), id: null, page: 'runs?status=failed', type: 'list', name: 'Runs: Failed' }
+    const page = await home(kept([runs, thing('A')], [runs, thing('B')]))
+    expect(lines(page)).toEqual([['Pinned', 'Thing A'], ['Opened last', 'Thing B']])
+    await page.press('Ctrl+K')
+    await settled()
+    expect(page.all('[role=option]').filter((one) => /Runs: Failed/.test(one.textContent ?? ''))).toEqual([])
   })
   it('Ctrl+K has each once too: what is pinned above, and under it the others that were opened', async () => {
-    const page = await home(kept([thing('A')], [thing('B'), thing('A')]))
+    const page = await home(kept([thing('A')], [thing('B')]))
     await page.press('Ctrl+K')
     await settled()
     expect(page.all('[role=option]').map((one) => /Thing [AB]/.exec(one.textContent ?? '')?.[0]).filter(Boolean)).toEqual(['Thing A', 'Thing B'])

@@ -6,7 +6,7 @@ import { type Answers, type Asked, close, later, open, refused, settled } from '
 afterEach(close)
 const LEVEL = '/api/levels/acme'
 const ANSWERS: Answers = {
-  [`${LEVEL}/views`]: REAL.views, [`${LEVEL}/commands`]: { operations: REAL.operations }, [`${LEVEL}/search`]: REAL.search,
+  [`${LEVEL}/views`]: REAL.views, [`${LEVEL}/pages`]: REAL.pages, [`${LEVEL}/commands`]: { operations: REAL.operations }, [`${LEVEL}/search`]: REAL.search,
 }
 const hit = (name: string, more = {}) => ({ ...REAL.search.artifacts[0], id: `ID-${name}`, name, snippet: '', ...more })
 type Page = Awaited<ReturnType<typeof open>>
@@ -37,7 +37,7 @@ describe('Ctrl+K', () => {
     const field = document.activeElement
     expect(document.getElementById(field?.getAttribute('aria-activedescendant') ?? '')?.textContent).toContain('sales')
     await page.press('Enter')
-    expect(at()).toBe(`/l/acme/storage/scopes/${REAL.views.recent[0]?.name}`)
+    expect(at()).toBe(`/l/acme/storage/scopes/${REAL.pages.recent.find(({ type }) => type === 'scope')?.name}`)
     expect(page.all('dialog')).toEqual([])
     expect(document.activeElement?.id).toBe('main')
   })
@@ -257,8 +257,9 @@ describe('the marked row', () => {
 
 it('shows what is not written in the open for what it is', async () => {
   const bad = 'x\u202Ey'
-  const views = { views: [{ ...REAL.views.views[0], name: bad, pinned: true }], pins: [], recent: [hit(bad, { type: bad })] }
-  const page = await open('/l/acme/runs', { ...ANSWERS, [`${LEVEL}/views`]: views, [`${LEVEL}/search`]: { artifacts: [hit(bad, { kind: bad })], more: false } })
+  const views = { views: [{ ...REAL.views.views[0], name: bad, pinned: true }] }
+  const pages = { pins: [], recent: [hit(bad, { type: bad })], all: 1 }
+  const page = await open('/l/acme/runs', { ...ANSWERS, [`${LEVEL}/views`]: views, [`${LEVEL}/pages`]: pages, [`${LEVEL}/search`]: { artifacts: [hit(bad, { kind: bad })], more: false } })
   await page.press('Ctrl+K')
   expect(page.the('.palette', '').textContent).toContain('x⟨202E⟩y')
   expect(page.shown).not.toContain('\u202E')

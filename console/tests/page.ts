@@ -5,6 +5,7 @@ import { createApp, nextTick, type App as VueApp } from 'vue'
 import type { Router } from 'vue-router'
 import { vi } from 'vitest'
 import { forgetLeft } from '../src/asleft'
+import { forgetPages } from '../src/pages'
 import { forgetSent, forgetToft, type Issue } from '../src/api'
 import App from '../src/App.vue'
 import { forgetDrafts } from '../src/drafts'
@@ -103,7 +104,8 @@ const NOTHING: Record<string, object> = {
   '/artifacts': { artifacts: [], more: false },
   '/artifacts/counts': { counts: [{ filter: 'total', value: null, artifacts: 0 }] },
   '/artifacts/words': { types: [], stages: [], links: [] },
-  '/views': { views: [], pins: [], recent: [] },
+  '/views': { views: [] },
+  '/pages': { pins: [], recent: [], all: 0 },
   '/commands': { operations: [] },
   '/presets': { presets: [] },
   '/tools': { operations: [] },
@@ -360,7 +362,7 @@ export class ShownPage {
     if (answer === undefined) answer = NOTHING[name.replace(/^\/api\/levels\/[^/]+/, '')]
     if (answer === undefined) answer = this.drafts.answer(asked.path, asked.body as object ?? {})
     if (answer === undefined) answer = takenBack(asked)
-    if (answer === undefined && /^POST .*\/artifacts\/[^/]+\/visit$/.test(name)) answer = { pinned: false } // as every level answers
+    if (answer === undefined && /^POST .*\/pages\/visit$/.test(name)) answer = {} // as every level answers
     if (answer === undefined) answer = refused(404, 'NOT_FOUND', `no answer for ${name}`, 'Add it.')
     const said = await (typeof answer === 'function' ? answer(asked) : answer)
     this.drafts.after(asked, said)
@@ -538,6 +540,7 @@ export function close(): void {
   shown = undefined
   forgetDrafts() // nothing is sent as the page goes
   forgetLeft()
+  forgetPages()
   app?.unmount()
   router?.options.history.destroy() // or it hears of each step that a later page takes, and stays for good
   const error = broken.value

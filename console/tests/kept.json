@@ -190,5 +190,180 @@
    "created_at",
    "updated_at"
   ]
+ },
+ "pages": {
+  "screens": {
+   "artifacts": [
+    "type",
+    "kind",
+    "without_kind",
+    "stage",
+    "level",
+    "tags",
+    "status",
+    "broken",
+    "since",
+    "before",
+    "unsorted"
+   ],
+   "capture": [],
+   "daily": [],
+   "designs": [
+    "stages",
+    "initiative",
+    "project",
+    "implemented",
+    "level"
+   ],
+   "designs/new": [],
+   "graph": [
+    "level",
+    "kinds",
+    "tags",
+    "links",
+    "linked"
+   ],
+   "inbox": [
+    "kind"
+   ],
+   "initiatives": [
+    "status",
+    "personal"
+   ],
+   "knowledge": [
+    "kind",
+    "without_kind",
+    "stage",
+    "level",
+    "tags",
+    "status"
+   ],
+   "lakes": [
+    "show"
+   ],
+   "library": [
+    "type",
+    "level",
+    "tags",
+    "status"
+   ],
+   "notebooks": [],
+   "pipelines": [
+    "show"
+   ],
+   "presets": [],
+   "projects": [
+    "kind",
+    "stage"
+   ],
+   "promote": [
+    "type"
+   ],
+   "queries": [
+    "tag"
+   ],
+   "review": [],
+   "review-queue": [
+    "why"
+   ],
+   "runs": [
+    "started",
+    "status",
+    "runtime",
+    "module",
+    "in_environment",
+    "opened_by",
+    "artifact"
+   ],
+   "runtimes": [
+    "status",
+    "made"
+   ],
+   "schedule": [
+    "personal"
+   ],
+   "scratch": [],
+   "search": [
+    "type",
+    "kind",
+    "level",
+    "stage",
+    "tags",
+    "since",
+    "unsorted"
+   ],
+   "sessions": [],
+   "storage": [
+    "kind",
+    "status",
+    "classification"
+   ],
+   "storage/backups": [],
+   "storage/doctor": [
+    "of"
+   ],
+   "storage/trash": [
+    "which"
+   ],
+   "storage/usage": [],
+   "tasks": [
+    "priority",
+    "initiative",
+    "personal",
+    "due"
+   ],
+   "templates": [],
+   "tenants": [],
+   "today": [],
+   "tools": [
+    "does"
+   ],
+   "vault": [
+    "show"
+   ]
+  },
+  "things": [
+   "artifacts",
+   "commands",
+   "daily",
+   "design",
+   "documents",
+   "initiatives",
+   "lakes",
+   "library",
+   "pipelines",
+   "presets",
+   "projects",
+   "queries",
+   "review",
+   "runs",
+   "runtimes",
+   "schedule",
+   "storage/scopes",
+   "tasks",
+   "templates",
+   "tenants",
+   "vault"
+  ],
+  "as_kept": {
+   "runs": "runs",
+   "runs?status=failed": "runs?status=failed",
+   "runs?started=7d&status=failed,partial": "runs?started=7d&status=failed%2Cpartial",
+   "runs?artifact=01K00000000000000000000021&status=failed": "runs?status=failed&artifact=01K00000000000000000000021",
+   "knowledge?tags=orders%2Feu,a%20%26%20b&kind=decision": "knowledge?kind=decision&tags=orders%2Feu%2Ca%20%26%20b",
+   "queries?tag=100%25+(x)!*'~": "queries?tag=100%25%20(x)!*'~",
+   "tasks?initiative=none": "tasks?initiative=none",
+   "storage/trash?which=past": "storage/trash?which=past",
+   "designs/new": "designs/new",
+   "lakes/sales.orders": "lakes/sales.orders",
+   "lakes/personal:sales.orders": "lakes/personal%3Asales.orders",
+   "lakes/r%C3%BCck%20(1).a%2Bb": "lakes/r%C3%BCck%20(1).a%2Bb",
+   "storage/scopes/work%2Fq3": "storage/scopes/work%2Fq3",
+   "templates/daily-log": "templates/daily-log",
+   "daily/2026-12-30": "daily/2026-12-30",
+   "review/2026-W53": "review/2026-W53",
+   "commands/docs.new": "commands/docs.new",
+   "artifacts/personal:01K00000000000000000000021": "artifacts/personal%3A01K00000000000000000000021"
+  }
  }
 }
