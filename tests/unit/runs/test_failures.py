@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 
 from toft.core.ages import stamp
+from toft.core.ids import new_id
 from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath
 from toft.dispatch.handler import LateParams
@@ -209,6 +210,87 @@ def test_one_that_was_run_again_well_says_so(s, home):
     change(home, again, rerun_of=failed, operation="probe.fail")
     ran_well = failures(s)["failures"][0]["ran_well"]
     assert ran_well["run_id"] == again and ran_well["at"]
+
+
+def called(s, home, *calls: str, text: str = "orders", **columns) -> list[str]:
+    """Runs of one call of `probe.any`, one after the other, each of which ended so."""
+    made = []
+    for status in calls:
+        run_id = s.dispatch("probe.fail" if status == "failed" else "probe.ok", text=text).run_id
+        ended = {"finished_at": None} if status == "running" else {}
+        change(home, run_id, operation="probe.any", status=status, **ended, **columns)
+        made.append(run_id)
+    return made
+
+
+def mended(report: dict) -> list[str]:
+    return [run["run_id"] for run in report["mended_runs"]]
+
+
+def test_those_that_ran_well_since_can_be_left_out_and_are_told_apart(s, home):
+    first, again = called(s, home, "failed", "success")
+    other = s.dispatch("probe.fail", text="orders").run_id  # of another operation
+    (elsewhere,) = called(s, home, "failed", text="customers")
+    called(s, home, "success", text="suppliers")
+    report = failures(s, mended=False)
+    assert ids(report) == [elsewhere, other] and report["total"] == 2
+    assert mended(report) == [first] and report["mended"] == 1
+    assert report["mended_runs"][0]["ran_well"]["run_id"] == again
+    assert [one["ran_well"] for one in report["failures"]] == [None, None]
+    report = failures(s)  # for who keeps the runs, or looks back at a week
+    assert set(ids(report)) == {first, other, elsewhere} and report["total"] == 3
+    assert (report["mended"], report["mended_runs"]) == (0, [])
+
+
+def test_one_that_failed_again_after_it_went_well_is_a_failure(s, home):
+    first, _, last = called(s, home, "failed", "success", "failed")
+    report = failures(s, mended=False)
+    assert (ids(report), mended(report)) == ([last], [first])
+
+
+@pytest.mark.parametrize("then", ["cancelled", "running", "partial", "failed"])
+def test_only_a_run_that_ended_well_mends_one(s, home, then):
+    """What somebody cancelled is not done, and of one that goes on nobody knows yet."""
+    bad, _ = called(s, home, "failed", then)
+    report = failures(s, mended=False)
+    assert bad in ids(report) and report["mended"] == 0
+    (well,) = called(s, home, "success")
+    assert failures(s)["failures"][-1]["ran_well"]["run_id"] == well
+
+
+@pytest.mark.parametrize("record", [{"dry_run": True}, {"text": "orders", "dry_run": True}])
+def test_a_dry_run_that_went_well_mends_nothing(s, home, record):
+    """Not by itself, and not as a re-run: it did nothing of what was to be done."""
+    bad, good = called(s, home, "failed", "success")
+    change(home, good, params_json=json.dumps(record))
+    change(home, good, rerun_of=bad)
+    report = failures(s, mended=False)
+    assert ids(report) == [bad] and report["mended"] == 0
+    change(home, bad, params_json=json.dumps(record))  # a dry run itself
+    assert failures(s)["failures"][0]["ran_well"] is None
+    (real,) = called(s, home, "success", rerun_of=bad)
+    assert mended(failures(s, mended=False)) == [bad]
+    assert failures(s)["failures"][0]["ran_well"]["run_id"] == real
+
+
+def test_one_that_was_seen_or_refused_is_not_counted_among_those_that_ran_well(s, home, typed):
+    seen, late, _ = called(s, home, "failed", "failed", "success")
+    wrong = typed.dispatch("probe.fail", text="orders").run_id
+    refusal(home, wrong)
+    again = typed.dispatch("probe.ok", text="orders").run_id
+    change(home, again, operation="probe.fail")
+    report = failures(s, mended=False, refusals=False, but=[seen])
+    assert (ids(report), mended(report)) == ([], [late])
+    assert (report["total"], report["mended"]) == (0, 1)
+    assert (report["left_out"], report["refused"]) == (1, 1)
+
+
+def test_a_limit_is_of_each_of_the_two_and_hides_no_number(s, home):
+    bad = called(s, home, "failed", "failed", "failed", "success")[:3]
+    stay = [s.dispatch("probe.fail", token="x").run_id for _ in range(3)]
+    report = failures(s, mended=False, limit=2)
+    assert (ids(report), report["total"]) == (stay[:0:-1], 3)
+    assert (mended(report), report["mended"]) == (bad[:0:-1], 3)
 
 
 def test_who_only_counts_them_is_not_told_whether_they_ran_well(s, home, monkeypatch):
@@ -463,6 +545,8 @@ def test_a_history_that_is_not_there_has_none(home, specs):
             "total": 0,
             "left_out": 0,
             "refused": 0,
+            "mended": 0,
+            "mended_runs": [],
             "deleted": None,
         }
 
@@ -493,6 +577,25 @@ def test_many_failures_of_one_operation_that_ran_often_since_are_read_quickly(s,
     assert ids(report) == failed[::-1]
     assert [one["ran_well"] is None for one in report["failures"]] == [text != "n"] * 50
     assert is_done_in(lambda: failures(s), 0.4)
+
+
+def test_many_calls_that_failed_while_a_server_was_down_and_ran_well_since_are_told_quickly(
+    s, home
+):
+    """A script's 2,000 loads, each another call, and each made again: which is whose is no matter
+    of comparing each with each. Today asks for it again and again."""
+    (one,) = called(s, home, "failed")
+    with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat, cat.transaction():
+        (row,) = cat.query("SELECT * FROM runs WHERE id = ?", (one,))
+        columns, marks = ", ".join(row), ", ".join("?" * len(row))
+        for status in ("failed", "success"):
+            for n in range(2000):
+                its = {"id": new_id(), "status": status, "params_json": json.dumps({"text": n})}
+                values = tuple({**row, **its}.values())
+                cat.execute(f"INSERT INTO runs ({columns}) VALUES ({marks})", values)
+    report = failures(s, mended=False, limit=1)
+    assert (ids(report), report["total"], report["mended"]) == ([one], 1, 2000)
+    assert is_done_in(lambda: failures(s, mended=False, limit=1), 2)
 
 
 def test_each_failure_has_the_first_good_run_after_it(s, home, monkeypatch):

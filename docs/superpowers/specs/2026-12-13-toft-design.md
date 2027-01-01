@@ -2377,7 +2377,9 @@ after it.
   has some words) *(ticket 127)*. A job that goes on though the call which started it is over (the
   `db.fetch_all` of a `query.fetch_all`, whose main was killed) is listed and counted by itself
   until it ends. That call is no failure meanwhile, and then one whose error says how the job ended
-  *(2026-12-30, ticket 99)*. A failure ran well since when a later run of the same call did.
+  *(2026-12-30, ticket 99)*. A failure ran well since when a later run of the same call did, and no dry run:
+  that did nothing of it. Who asks for what is to be looked at (`mended=False`) has those left out and told apart
+  *(2027-01-02, ticket 160)*.
   What the callers saw is no part of it (`as_seen`), so a pipeline or a query that was mended and run from its page
   counts. Two calls with the same id are of the same thing, and with two ids of two; where one has none, as in a
   terminal, the name decides (`is_id`). In another environment it is another call; a relative path may be another file's; a file that is
