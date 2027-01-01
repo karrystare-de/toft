@@ -7,11 +7,10 @@ import pytest
 from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import toft_home
-from toft.runs import failing
 from toft.runs.failing import Failures
 from toft.session import Session
 
-from .conftest import clean_up, ok, ran, refused, rows, runs, show
+from .conftest import clean_up, mend, ok, ran, refused, rows, runs, show
 
 
 def failures(s, **params):
@@ -73,7 +72,7 @@ def test_what_a_person_typed_and_was_refused_is_none_and_the_card_says_how_many(
         ran(typed, clock, hours=2), ran(typed, clock, hours=1)
     worked = ran(s, clock, hours=3)  # nobody typed it: a script's
     said = failures(s)
-    assert ids(s) == [worked] and (said["total"], said["to_look_at"]) == (1, 1)
+    assert ids(s) == [worked] and said["total"] == 1
     assert said["refused"] == 2
     ok(s.dispatch("day.seen", runs=[worked]))
     said = failures(s)
@@ -240,10 +239,10 @@ def test_one_of_today_goes_as_it_is_seen_with_its_counts_and_comes_back_with_its
     done = ok(s.dispatch("day.seen", runs=[first, third]))
     assert (done["seen"], done["left"]) == (2, 1)
     said = failures(s)
-    assert (ids(s), said["total"], said["to_look_at"], said["older"]) == ([second], 1, 1, 0)
+    assert (ids(s), said["total"], said["older"]) == ([second], 1, 0)
     ok(s.dispatch("day.seen", runs=[second]))
     said = failures(s)
-    assert (said["runs"], said["total"], said["to_look_at"]) == ([], 0, 0) and said["hint"]
+    assert (said["runs"], said["total"]) == ([], 0) and said["hint"]
     assert len(ok(s.dispatch("runs.list", operation="docs.archive"))["runs"]) == 3  # kept
     ok(s.dispatch("day.undo", run_id=done["undo"]))
     assert ids(s) == [third, first]
@@ -383,12 +382,101 @@ def test_those_from_a_time_away_show_beside_a_long_list_of_new_ones(s, clock, mo
     assert ids(s) == [new[2], new[1], old[0]]
 
 
-def test_how_many_are_to_be_looked_at_leaves_out_what_ran_well_since(s, clock, monkeypatch):
-    first, _ = ran(s, clock, hours=3), ran(s, clock, hours=2)
-    well = {"run_id": "01J000000000000000000000AA", "at": clock.ago(hours=1)}
-    monkeypatch.setattr(failing, "_ran_well", lambda *_: {first: well})
+def test_what_ran_well_since_is_left_out_and_counted(s, clock):
+    """In a terminal, whose hint says where they are, as for the page, which has them too."""
+    first, second = ran(s, clock, hours=3), ran(s, clock, hours=2)
+    assert "mended" not in failures(s)
+    again = mend(s, clock, first, hours=1)
     said = failures(s)
-    assert (said["total"], said["to_look_at"]) == (2, 1)
+    assert (ids(s), said["total"], said["mended"]) == ([second], 1, 1)
+    assert "1 failed and ran well since: toft today failures --wide" in said["hint"]
+    assert "toft day seen" in said["hint"] and "mended_runs" not in said
+    wide = failures(s, wide=True)
+    assert (wide["total"], wide["mended"]) == (1, 1)
+    (one,) = wide["mended_runs"]
+    assert (one["run_id"], one["ran_well"]["run_id"], one["older"]) == (first, again, False)
+    assert "--wide" not in wide["hint"]  # that is what was asked
+    mend(s, clock, second, minutes=5)
+    said = failures(s)
+    assert (said["runs"], said["total"], said["mended"]) == ([], 0, 2)
+    assert "Nothing failed" not in said["hint"]
+    assert said["hint"].startswith("Nothing is left to look at. 2 failed and ran well since: toft ")
+
+
+def test_midnight_is_no_matter_and_what_failed_after_it_went_well_is_a_failure(s, clock):
+    clock.later(hours=-8, minutes=-50)  # ten past midnight
+    before = ran(s, clock, minutes=20)  # yesterday
+    mend(s, clock, before, minutes=5)
+    assert (ids(s), failures(s)["mended"]) == ([], 1)
+    last = ran(s, clock, minutes=1)
+    assert (ids(s), failures(s)["mended"]) == ([last], 1)
+
+
+def test_the_day_and_the_week_go_by_one_rule(s, clock):
+    """What a later dry run, or one that somebody cancelled, did not do is still to be looked at."""
+    well, dry, cancelled, _ = (ran(s, clock, minutes=minutes) for minutes in (9, 8, 7, 6))
+    mend(s, clock, well, minutes=5)
+    params = "UPDATE runs SET params_json = ? WHERE id = ?"
+    rows("runs", params, '{"dry_run": true}', mend(s, clock, dry, minutes=4))
+    status = "UPDATE runs SET status = 'cancelled' WHERE id = ?"
+    rows("runs", status, mend(s, clock, cancelled, minutes=3))
+    said = failures(s)
+    assert (said["total"], said["mended"]) == (3, 1)
+    week = ok(s.dispatch("day.week", parts=["failed"]))["failed"]
+    assert (week["total"], week["still"]) == (4, 3)
+    assert [one["run_id"] for one in week["runs"] if one["ran_well"]] == [well]
+
+
+def test_one_that_was_seen_is_not_among_those_that_ran_well_either(s, clock):
+    seen, other = ran(s, clock, hours=3), ran(s, clock, hours=2)
+    undo = ok(s.dispatch("day.seen", runs=[seen]))["undo"]
+    mend(s, clock, seen, hours=1)
+    assert (ids(s), "mended" in failures(s)) == ([other], False)
+    ok(s.dispatch("day.undo", run_id=undo))
+    assert (ids(s), failures(s)["mended"]) == ([other], 1)
+    # the page may have it still as its reader says so: that is no wrong name
+    done = ok(s.dispatch("day.seen", runs=[seen]))
+    assert (done["seen"], done["left"]) == (1, 1) and "mended" not in failures(s)
+
+
+def test_a_question_offers_none_that_ran_well_since_and_has_none_left_then(s, clock):
+    first, second = ran(s, clock, hours=3), ran(s, clock, hours=2)
+    mend(s, clock, first, hours=1)
+    assert [one["run_id"] for one in ok(s.read("day.unseen"))["failures"]] == [second]
+    assert ok(s.dispatch("day.seen", runs=[second]))["left"] == 0
+    assert ok(s.read("day.unseen"))["asks"]["runs"] is None
+    none = ok(s.dispatch("day.seen"))
+    assert none["seen"] == 0 and "is left to look at" in none["hint"]
+
+
+def test_one_that_ran_well_since_holds_no_time_away_open(s, clock):
+    """Nobody says "Seen" to what is not shown: the days would go back to that visit for good."""
+    visit(s, clock)
+    clock.later(days=5)
+    missed, other = ran(s, clock, days=4), ran(s, clock, days=4)
+    mend(s, clock, missed, days=3, hours=1)
+    said = failures(s)
+    assert (ids(s), said["older"], said["mended"]) == ([other], 1, 1)
+    ok(s.dispatch("day.seen", runs=[other]))
+    assert failures(s)["back_to"] is None
+    clock.later(days=9)
+    missed = ran(s, clock, days=5)
+    mend(s, clock, missed, days=4)
+    assert failures(s)["back_to"] is not None
+    visit(s, clock)
+    assert failures(s)["back_to"] is None
+
+
+def test_those_that_ran_well_since_fill_no_place_of_what_is_to_be_looked_at(s, clock, monkeypatch):
+    monkeypatch.setattr("toft_day.failures.SHOWN", 2)
+    left = ran(s, clock, hours=9)
+    mended = [ran(s, clock, hours=hours) for hours in (5, 4, 3)]
+    for one in mended:
+        mend(s, clock, one, hours=1)
+    said = failures(s, wide=True)
+    assert [one["run_id"] for one in said["runs"]] == [left]
+    assert [one["run_id"] for one in said["mended_runs"]] == mended[:0:-1]
+    assert (said["total"], said["mended"]) == (1, 3)
 
 
 def test_a_clean_up_of_the_history_leaves_the_failures_that_show(s, clock):
@@ -397,11 +485,11 @@ def test_a_clean_up_of_the_history_leaves_the_failures_that_show(s, clock):
     seen = ran(s, clock, hours=1)
     visit(s, clock)
     clock.later(days=5)
-    missed, well = ran(s, clock, days=4), ran(s, clock, "success", days=4)
+    missed = ran(s, clock, days=4)
+    well = mend(s, clock, missed, days=4)
     ran(s, clock, days=2), ran(s, clock, "success", days=2)  # the last ones of the operation
-    rows("runs", "UPDATE runs SET rerun_of = ? WHERE id = ?", missed, well)
     before = failures(s, wide=True)
-    assert [one["ran_well"] is not None for one in before["runs"]] == [False, True]
+    assert (before["total"], before["mended"]) == (1, 1)
     assert clean_up(s, "1d") == 2
     assert failures(s, wide=True) == before
     left = {id_ for (id_,) in rows("runs", "SELECT id FROM runs")}

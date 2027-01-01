@@ -217,7 +217,7 @@ def test_global_is_told_how_many_and_no_word_of_a_level(start):
     parts = {
         "tasks": {"due": [{"title": "Load the ledger"}], "total": 3, "late": 1},
         "running": {"runs": [{"about": "ledger"}], "total": 2},
-        "failures": {"runs": [{"about": "ledger"}], "total": 2, "to_look_at": 1},
+        "failures": {"runs": [{"about": "ledger"}], "total": 1, "mended": 2},
         "inbox": {"total": 4, "captures": [{"title": "secret"}]},
     }
     up = start({"day.show": lambda session, **asked: _one_part(parts, **asked)})
@@ -245,7 +245,7 @@ def test_global_says_of_a_count_that_it_is_not_known(start):
 
 def test_global_says_of_a_count_that_may_be_more_that_it_is_not_known(start):
     def said(session, **asked):
-        known = {"tasks": {"total": 0, "late": 0}, "failures": {"to_look_at": 0}}
+        known = {"tasks": {"total": 0, "late": 0}, "failures": {"total": 0}}
         its = _one_part(known, **asked)
         return its | {"not_whole": ["failures"]} if asked["parts"] == ["failures"] else its
 

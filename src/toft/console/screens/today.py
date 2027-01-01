@@ -71,13 +71,13 @@ def put_away(asked: Action) -> Report:
 def counts(asked: Asked) -> Report:
     """What Global says of a level: how many, never which; None of what is not known. Personal's
     tasks count in Personal alone, though each tenant's page shows them too. The failures are those
-    to look at, as the level's own page counts them: not one that ran well since."""
+    to look at, as the level's own page counts them: none that ran well since."""
     tasks = part_known(asked, "day.show", "tasks", own=True)
     return {
         "due": tasks.get("total"),
         "late": tasks.get("late"),
         "running": part_known(asked, "day.show", "running", own=True).get("total"),
-        "failures": part_known(asked, "day.show", "failures", own=True).get("to_look_at"),
+        "failures": part_known(asked, "day.show", "failures", own=True).get("total"),
         "waiting": part_known(asked, "day.show", "inbox", own=True).get("total"),
     }
 

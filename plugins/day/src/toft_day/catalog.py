@@ -120,7 +120,8 @@ class WeekRow:
 @dataclass(frozen=True, kw_only=True)
 class Window:
     """Which failures show at a moment: those that ended after `since`, which is `back_to` when
-    that is longer ago than `SPAN`; but for `but`, which were seen. `early`: where `SPAN` begins."""
+    that is longer ago than `SPAN`; but for `but`, which were seen, and for those that ran well
+    since. `early`: where `SPAN` begins."""
 
     since: str
     early: str
@@ -129,7 +130,7 @@ class Window:
 
     def asks(self) -> dict[str, Any]:
         """What `runs.failures` is asked with for them."""
-        return {"since": self.since, "but": list(self.but), **NO_FAILURE}
+        return {"since": self.since, "but": list(self.but), "mended": False, **NO_FAILURE}
 
 
 def window(looked: Looked | None, seen: tuple[str, ...], now: datetime) -> Window:

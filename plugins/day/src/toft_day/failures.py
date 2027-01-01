@@ -1,6 +1,10 @@
 """The failures the owner has not seen: those of the last three days, and, after a longer time away,
 every one since they last looked. Each goes as they say that they have seen it (`toft_day.seeing`).
 
+One after which the same call went well is mended, and not among them: the day says how many such
+there were (`mended`), and a page has them too (`mended_runs`). Which those are, `runs.failures`
+says.
+
 What a person typed and toft refused before anything ran is no failure: they read why at once. The
 card says how many such there were (`refused`)."""
 
@@ -15,9 +19,11 @@ from toft.core.tenant import TenantContext
 from toft_day.asked import Asked, Report, local_time
 from toft_day.catalog import DayCatalog, Window, window
 
-SHOWN = 50  # runs, and as many from before the last three days; `total` counts the rest
+# runs, and as many from before the last three days, and of those that ran well since; `total` and
+# `mended` count the rest
+SHOWN = 50
 _SEEN = "Once you have seen one: toft day seen RUN_ID"
-TOLD = ("operation", "about", "status", "ended", "error", "ran_well", "run_id")
+TOLD = ("operation", "about", "status", "ended", "error", "run_id")
 
 
 def failures(asked: Asked) -> Report:
@@ -36,23 +42,35 @@ def failures(asked: Asked) -> Report:
             {**one, "older": _is_older(one, seen)} if asked.wide else _line(one) for one in runs
         ],
         "total": total,
-        # one that does not show may have run well too, which nobody looked for
-        "to_look_at": total - sum(one["ran_well"] is not None for one in runs),
         "since": local_time(seen.back_to or seen.since) if not asked.wide else seen.since,
         "back_to": seen.back_to,
         "older": older,
     }
+    if mended := said["mended"]:
+        report["mended"] = mended
+        if asked.wide:
+            report["mended_runs"] = [
+                {**one, "older": _is_older(one, seen)} for one in said["mended_runs"]
+            ]
     if refused := said["refused"]:
         report["refused"] = refused
-    if not total and refused:
-        report["hint"] = asked.none(f"Nothing failed since then. {said_refused(refused)}")
-    elif not total:
-        report["hint"] = asked.none("Nothing failed since then. Every run: toft runs list")
-    elif older:
-        report["hint"] = f"{older} ended more than three days ago, while you were away. {_SEEN}"
-    else:
-        report["hint"] = f"What happened: toft runs show RUN_ID, and toft runs log RUN_ID. {_SEEN}"
+    report["hint"] = _hint(asked, total, older, mended, refused)
     return report
+
+
+def _hint(asked: Asked, total: int, older: int, mended: int, refused: int) -> str:
+    well = [f"{mended} failed and ran well since: toft today failures --wide"]
+    well = well if mended and not asked.wide else []  # who asked for all there is has them
+    if not total:
+        none = "Nothing is left to look at" if mended else "Nothing failed since then"
+        more = [*well, *([said_refused(refused)] if refused else [])]
+        return asked.none(". ".join([none, *(more or ["Every run: toft runs list"])]))
+    what = (
+        f"{older} ended more than three days ago, while you were away"
+        if older
+        else "What happened: toft runs show RUN_ID, and toft runs log RUN_ID"
+    )
+    return ". ".join([what, _SEEN, *well])
 
 
 def said_refused(calls: int) -> str:
@@ -86,10 +104,5 @@ def _window(asked: Asked) -> Window:
 
 
 def _line(run: Mapping[str, Any]) -> Report:
-    well = run["ran_well"]
-    line = {
-        **run,
-        "ended": None if run["ended_at"] is None else local_time(run["ended_at"]),
-        "ran_well": None if well is None else local_time(well["at"]),
-    }
+    line = {**run, "ended": None if run["ended_at"] is None else local_time(run["ended_at"])}
     return {key: line[key] for key in TOLD}

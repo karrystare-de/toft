@@ -10,7 +10,8 @@ keeps it.
 
 **After more than three days away**, the failures go back to the last visit, and stay so until each
 that ended before the last three days was seen: only then is what lies behind those days done with.
-When none did, the next visit lets go of it: there is nothing to say "Seen" to."""
+When none did, or each of them ran well since and is not shown, the next visit lets go of it: there
+is nothing to say "Seen" to."""
 
 from __future__ import annotations
 
@@ -95,7 +96,7 @@ class Seen(DayHandler):
         if unseen(self.context, seen, older=False):
             raise HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", _NO_RUN, _SHOWN)
         since = seen.back_to or seen.since
-        hint = f"Nothing failed since {local_time(since)} that you haven't seen."
+        hint = f"Nothing failed since {local_time(since)} that is left to look at."
         report = {"seen": 0, "left": 0, "since": seen.since}
         return Outcome(report={**report, "hint": f"{hint} Every run: toft runs list"})
 
@@ -119,10 +120,11 @@ class Seen(DayHandler):
         return tuple(said)
 
     def ended(self, seen: Window, ids: Sequence[str]) -> list[tuple[str, str]]:
-        """Which of these runs are failures that show, each with when it ended."""
+        """Which of these runs are failures that show, or ran well since, each with when it ended:
+        a page may have one of those still, or show them."""
         found = self.context.read(
             "runs.failures",
-            **{**seen.asks(), "but": []},
+            **{**seen.asks(), "but": [], "mended": True},
             ids=list(ids),
             well=False,
             limit=max(len(ids), 1),
@@ -169,7 +171,7 @@ class Unseen(DayHandler):
         else:
             with catalog:
                 seen = catalog.window(now)
-        said = self.context.read("runs.failures", **seen.asks(), well=False, limit=OFFERED)
+        said = self.context.read("runs.failures", **seen.asks(), limit=OFFERED)
         failures = [
             {
                 "run_id": one["run_id"],
@@ -219,7 +221,7 @@ def unseen(
 ) -> int | None:
     """How many failures show, those alone that ended before the last three days when `older`; None
     when it isn't known."""
-    asks = {**seen.asks(), "well": False, "limit": 1} | ({"until": seen.early} if older else {})
+    asks = {**seen.asks(), "limit": 1} | ({"until": seen.early} if older else {})
     said = context.read("runs.failures", check=check, **asks)
     return int(said.report["total"]) if said.ok else None
 

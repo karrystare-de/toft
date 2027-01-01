@@ -12276,8 +12276,9 @@ starts that time again *(owner, ticket 56)*.
     and what a tick closes are always the same task.
   - **A task that repeats** goes to its next day, as anywhere, and its line in the plan stays ticked and
     shows as done. The line of the next day is about the next one.
-  - **Failures** are those of the last three days: also one that was run again well since, which
-    says so. After a longer time away they go back to the visit before it, and the card says of which day that
+  - **Failures** are those of the last three days, without those after which the same call went well
+    *(2027-01-02, ticket 160; until then each of those stayed, and said so)*: the line under the title says how many
+    those are ("2 failed and ran well since"), and shows them in the card. After a longer time away they go back to the visit before it, and the card says of which day that
     was. Each goes from the list and from every count once it was "Seen", however new it is
     *(2026-12-29, ticket 99; until then only one from before the three days did)*; that means the ones
     that stood there as it was pressed. Older ones stay until then. When
@@ -12897,7 +12898,7 @@ today and what each would cost):
 - a plugin that does not load stops its own commands alone (1 day);
 - `toft doctor` is faster on a large home (1 day);
 - a pipeline's page opens the notebook it was made in (half a day);
-- Today leaves out a failure that a later run mended (half a day);
+- Today leaves out a failure that a later run mended (half a day) *(built: ticket 160)*;
 - Tab offers the tags of lookups and of kits (2 hours).
 
 **Wished for in the last reviews,** also for the owner to say yes or no:

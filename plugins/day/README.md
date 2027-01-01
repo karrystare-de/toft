@@ -62,7 +62,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   | `tasks` | the tasks due today and those carried over (due before, still to do), the latest first; with `Chase: WHO` for one that waits for somebody and whose day has come, and how the pipeline or preset that a task links to ran last | `work` |
   | `log` | today's daily log: its plan, line by line, with what is ticked and the state of each task a line links to, and its last entries; before there is one, how many lines the last one left | `docs` |
   | `running` | what runs now | `runs` |
-  | `failures` | what failed in the last three days, and, after a longer time away, since the visit before it, until you have seen it | `runs`, and this plugin |
+  | `failures` | what failed in the last three days, and, after a longer time away, since the visit before it, until you have seen it or the same call went well | `runs`, and this plugin |
   | `inbox` | how many captures wait, and the last three | `inbox` |
   | `review` | the weekly review that waits to be finished, and how many entries of it are left to plan or to drop | this plugin |
   | `pipelines` | those that read a table with a newer version than their last good run read | `pipeline` |
@@ -76,19 +76,27 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   what to do next. What a part cuts it counts (`total`, `plan_after`).
 - **It makes nothing and leaves no run.** Today's log is made when you ask for it (`toft docs daily`).
   The day is this computer's, and one for all parts, also at midnight.
-- **Failures.** Those of the last three days show, also one that was run again well since, which
-  says so (`ran_well`). When you were away for longer, they go back to the visit before that (`back_to`),
-  and stay until each of those older ones was seen. One that you have seen goes at once, from the list and
+- **Failures.** Those of the last three days show. When you were away for longer, they go back to the visit
+  before that (`back_to`), and stay until each of those older ones was seen. One that you have seen goes at once, from the list and
   from its counts, however new it is: `toft day seen RUN_ID`, or "Seen" on the page, which means
   the failures that stood there as you pressed it, and no other. Without an id the command asks, with the
   failures that show and what each was: pick several by their numbers (`1 3`). When none shows it asks
   nothing and says since when nothing failed. Of several ids it marks those that show and names the others; a
   run of Personal's or of another tenant is seen at its own level. Run history keeps them. Only opening or using the console's Today
   counts as a look; a page left open does not, nor does `toft today`. A long list shows the last 50, and
-  50 of those from the time away in any case. `to_look_at` is how many there are without those that show
-  and ran well since: Global and the line under Today's title both say that number. A run that you
+  50 of those from the time away in any case. `total` is how many there are: Global and the line under
+  Today's title both say that number. A run that you
   cancelled is no failure, nor is what `day` itself or `runs cancel` refused, nor the columns of a table that a SQL box
   could not read at its first dot (`OWN` in `catalog.py`): that was told where it was asked for.
+- **A failure that was mended is left out**: after it the same call went well, on whatever day, as a re-run
+  or typed again (`runs.failures` has what "the same call" is). `mended` says how many such there are, and
+  the page's line under the title "2 failed and ran well since", which shows them; in a terminal
+  `toft today failures --wide` has them too (`mended_runs`), each with the run that went well (`ran_well`). One that
+  went well and then failed again is a failure. Neither a dry run that went well mends one, as it did nothing,
+  nor one that still runs, nor one that was cancelled. So a dry run that failed stays until you have seen it. The week's
+  review goes by the same rule, and lists all that failed: it looks back. "Seen" takes one of
+  them out of that number as well. None of them holds a time away open: when only such are left from before the three
+  days, they go with your next look.
 - **What you typed and toft refused at once is no failure**, neither here nor in a week: a wrong name, one
   that is taken, a value that won't do. You read why there and then. `refused` says how many there were,
   in both, and so do the pages; `toft runs list --status failed` has them. What a job, a pipeline, a kit, a preset, a script or a
