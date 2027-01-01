@@ -18,7 +18,6 @@ from typing import Any
 
 import pytest
 
-import toft
 from toft.cli import main
 from toft.core import processes
 from toft.runs import RunsConfig
@@ -88,12 +87,12 @@ def test_reading_run_history_is_not_itself_a_run(s):
     assert [r["operation"] for r in runs(s, all=True)] == ["probe.ok"]
 
 
-def test_the_sessions_bookkeeping_is_not_recorded(home):
-    with toft.init(tenant="acme") as s:
+def test_the_sessions_bookkeeping_is_not_recorded(home, specs):
+    with Session("acme", specs=specs) as s:
         s.dispatch("probe.ok")
         s.use(environment="dev")
         s.dispatch("probe.ok")
-    with toft.init(tenant="acme") as s:
+    with Session("acme", specs=specs) as s:
         assert [r["operation"] for r in runs(s, all=True)] == ["probe.ok", "probe.ok"]
 
 
@@ -143,21 +142,21 @@ def test_personal_read_from_a_tenant_session_finding_no_run_says_where_they_are(
     assert error.code == "NO_RUNS" and 's.runs.list(level="personal")' in error.hint
 
 
-def test_a_cli_command_records_its_run_without_a_session_token(home, capsys):
-    assert main(["--tenant", "acme", "probe", "ok", "hello"]) == 0
+def test_a_cli_command_records_its_run_without_a_session_token(home, capsys, specs):
+    assert main(["--tenant", "acme", "probe", "ok", "hello"], specs) == 0
     (row,) = rows(home)
     assert row["operation"] == "probe.ok" and row["status"] == "success"
     assert row["session_id"]  # the command's own session, which keeps no record of itself
 
 
-def test_each_run_keeps_what_its_session_was_opened_by(home, capsys, monkeypatch):
-    with Session("acme", opened_by="console") as console:
+def test_each_run_keeps_what_its_session_was_opened_by(home, capsys, monkeypatch, specs):
+    with Session("acme", opened_by="console", specs=specs) as console:
         ok(console.dispatch("probe.parent"))
-    with Session("acme") as script:
+    with Session("acme", specs=specs) as script:
         ok(script.dispatch("probe.ok"))
-    assert main(["--tenant", "acme", "probe", "ok"]) == 0
+    assert main(["--tenant", "acme", "probe", "ok"], specs) == 0
     monkeypatch.setenv("JPY_SESSION_NAME", str(home / "secret-client" / "orders.ipynb"))
-    with Session("acme") as notebook:
+    with Session("acme", specs=specs) as notebook:
         ok(notebook.dispatch("probe.ok"))
     kept = [(r["opened_by"], r["notebook"]) for r in rows(home)]
     assert kept == [
@@ -168,9 +167,9 @@ def test_each_run_keeps_what_its_session_was_opened_by(home, capsys, monkeypatch
     ]
 
 
-def test_tenant_commands_and_completion_record_no_run(home, capsys):
-    assert main(["tenant", "list"]) == 0
-    assert main(["_complete", "runs", "show", ""]) == 0
+def test_tenant_commands_and_completion_record_no_run(home, capsys, specs):
+    assert main(["tenant", "list"], specs) == 0
+    assert main(["_complete", "runs", "show", ""], specs) == 0
     assert not (home / "tenants" / "acme" / "catalogs" / "runs.sqlite").exists()
 
 
@@ -210,7 +209,7 @@ def test_a_secret_reaches_no_byte_of_the_runs_catalog(s, home):
 
 
 def test_no_secret_any_other_way_reaches_the_catalog_or_what_runs_prints(
-    s, home, capsys, monkeypatch
+    s, home, capsys, monkeypatch, specs
 ):
     """The review's leak probe as a test: logging, a warning, a printed traceback, connection
     strings in an error and in stderr, a child's secret printed by its parent, and a secret
@@ -232,7 +231,7 @@ def test_no_secret_any_other_way_reaches_the_catalog_or_what_runs_prints(
     printed = ""
     for run in runs(s, all=True):
         for command in ("show", "log"):
-            assert main(["--tenant", "acme", "--json", "runs", command, run["run_id"]]) == 0
+            assert main(["--tenant", "acme", "--json", "runs", command, run["run_id"]], specs) == 0
             printed += capsys.readouterr().out
     text = log(s, res.run_id)["log"]
     assert "logged <redacted>" in text and "warned <redacted>" in text
@@ -482,9 +481,9 @@ def test_an_unknown_run_is_run_not_found_with_the_list_command(s):
     assert err(s.dispatch("runs.show", run_id="  ")).code == "INVALID_PARAMS"
 
 
-def test_show_and_list_read_no_history_that_is_not_there(home):
+def test_show_and_list_read_no_history_that_is_not_there(home, specs):
     """Before the first run the catalog does not exist, and reading it makes nothing."""
-    with toft.init(tenant="acme") as s:
+    with Session("acme", specs=specs) as s:
         assert runs(s) == [] and ok(s.dispatch("runs.recent")) == {"runs": []}
         assert err(s.dispatch("runs.show", run_id="01J")).code == "RUN_NOT_FOUND"
         assert not (home / "tenants" / "acme" / "catalogs" / "runs.sqlite").exists()
@@ -508,26 +507,26 @@ def test_recent_gives_the_latest_runs_with_the_artifacts_they_touched(s):
     assert err(s.dispatch("runs.recent", limit=0)).code == "INVALID_PARAMS"
 
 
-def test_at_last_run_is_the_latest_top_level_run_in_the_facade_and_the_cli(s, capsys):
+def test_at_last_run_is_the_latest_top_level_run_in_the_facade_and_the_cli(s, capsys, specs):
     error = err(s.dispatch("runs.show", run_id="@last-run"))
     assert error.code == "NO_RUNS"
     top = s.dispatch("probe.parent")  # its children are newer; @last-run is the parent
     assert s.runs.show(run_id="@last-run").run_id == top.run_id
-    assert main(["--tenant", "acme", "runs", "show", "@last-run"]) == 0
+    assert main(["--tenant", "acme", "runs", "show", "@last-run"], specs) == 0
     assert f"run_id: {top.run_id}" in capsys.readouterr().out
 
 
-def test_run_ids_and_at_last_run_complete_in_the_shell(s, capsys):
+def test_run_ids_and_at_last_run_complete_in_the_shell(s, capsys, specs):
     top = s.dispatch("probe.ok")
     for op in ("show", "log"):
-        assert main(["_complete", "--tenant", "acme", "runs", op, ""]) == 0
+        assert main(["_complete", "--tenant", "acme", "runs", op, ""], specs) == 0
         words = capsys.readouterr().out.split()
         assert top.run_id in words and "@last-run" in words and "@last" not in words
 
 
-def test_the_filters_complete_with_what_history_has(s, home, capsys):
+def test_the_filters_complete_with_what_history_has(s, home, capsys, specs):
     def offered(*words: str) -> list[str]:
-        assert main(["_complete", "--tenant", "acme", "runs", *words]) == 0
+        assert main(["_complete", "--tenant", "acme", "runs", *words], specs) == 0
         return capsys.readouterr().out.split()
 
     assert offered("list", "--module", "") == []  # nothing ran yet
@@ -551,9 +550,9 @@ def test_the_filters_complete_with_what_history_has(s, home, capsys):
 # -- the CLI ----------------------------------------------------------------------------------
 
 
-def test_cli_list_is_a_table(s, capsys):
+def test_cli_list_is_a_table(s, capsys, specs):
     s.dispatch("probe.ok")
-    assert main(["--tenant", "acme", "runs", "list"]) == 0
+    assert main(["--tenant", "acme", "runs", "list"], specs) == 0
     head, line = capsys.readouterr().out.splitlines()
     assert head.split() == ["run_id", "operation", "level", "status", "started", "duration",
                             "children", "parent"]  # fmt: skip
@@ -570,20 +569,20 @@ def test_cli_list_is_a_table(s, capsys):
         ["log", "@last-run"],
     ],  # fmt: skip
 )
-def test_every_runs_command_takes_json(s, capsys, argv):
+def test_every_runs_command_takes_json(s, capsys, argv, specs):
     s.dispatch("probe.ok", say="hello")
-    assert main(["--tenant", "acme", "--json", "runs", *argv]) == 0
+    assert main(["--tenant", "acme", "--json", "runs", *argv], specs) == 0
     printed = json.loads(capsys.readouterr().out)
     assert printed["schema_version"] == 1 and printed["status"] == "success"
     assert printed["operation"] == f"runs.{argv[0]}"
 
 
-def test_a_bad_filter_in_the_cli_names_its_flag(s, capsys):
-    assert main(["--tenant", "acme", "runs", "list", "--limit", "0"]) == 2
+def test_a_bad_filter_in_the_cli_names_its_flag(s, capsys, specs):
+    assert main(["--tenant", "acme", "runs", "list", "--limit", "0"], specs) == 2
     assert "--limit 20" in capsys.readouterr().err
-    assert main(["--tenant", "acme", "runs", "list", "--limit", "abc"]) == 2
+    assert main(["--tenant", "acme", "runs", "list", "--limit", "abc"], specs) == 2
     assert "whole number, e.g. --limit 50" in capsys.readouterr().err
-    assert main(["--tenant", "acme", "runs", "list", "--since", ""]) == 2
+    assert main(["--tenant", "acme", "runs", "list", "--since", ""], specs) == 2
     assert "--since" in capsys.readouterr().err
 
 
@@ -606,7 +605,7 @@ def test_the_sessions_running_jobs_are_read_without_recording_a_run(s):
     """Ticket 30's review: `current()` read them with `sessions.list`, a run of its own,
     which moved `@last-run` off the call the user made."""
     assert s.dispatch("probe.ok").ok
-    assert toft.current().jobs == () and s.current().jobs == ()
+    assert s.current().jobs == ()
     assert [r["operation"] for r in runs(s, all=True)] == ["probe.ok"]
 
 

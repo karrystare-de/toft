@@ -49,10 +49,10 @@ def test_other_operations_and_runs_that_kept_nothing_there_are_left_out(s):
     assert list(latest(s, "probe.partial", "probe.ok")) == ["a"]
 
 
-def test_a_history_that_is_not_there_has_none(home):
+def test_a_history_that_is_not_there_has_none(home, specs):
     from toft.session import Session
 
-    with Session("personal", opened_by="script") as s:
+    with Session("personal", opened_by="script", specs=specs) as s:
         assert latest(s) == {}
 
 

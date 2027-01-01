@@ -12,15 +12,14 @@ from datetime import date
 
 import pytest
 
-import toft
 from toft import modules
 from toft.artifacts.changes import Describe
 from toft.contracts import ErrorCategory
 from toft.core.errors import HandlerError
-from toft.dispatch import Dispatcher
+from toft.dispatch import Dispatcher, ModuleSpec
 from toft.runs import catalog as runs_catalog
 from toft.runs.catalog import RunCatalog
-from toft.session import TenantCommands
+from toft.session import Session, TenantCommands
 from toft.testing import act_before, ctrl_c_at, inline_session
 
 from .conftest import catalog_bytes, err, ok, runs, show
@@ -28,10 +27,10 @@ from .shop import SEEN, SHOP
 from .test_rerun import DROPPED, MARK, edit, order
 
 
-@pytest.fixture(autouse=True)
-def shop(monkeypatch, probe) -> None:
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, probe, SHOP), raising=False)
+@pytest.fixture
+def specs(specs) -> tuple[ModuleSpec, ...]:
     SEEN.clear()
+    return (*specs, SHOP)
 
 
 def save(s, name: str = "pens", operation: str = "shop.order", given=None, **options):
@@ -510,11 +509,11 @@ def test_the_list_says_when_each_last_ran_and_how_it_went(s):
     assert at == show(s, second)["started_at"]
 
 
-def test_a_list_with_none_makes_nothing(home, s):
+def test_a_list_with_none_makes_nothing(home, s, specs):
     s.close()
-    with TenantCommands() as commands:
+    with TenantCommands(specs=specs) as commands:
         ok(commands.dispatch("tenant.create", name="empty"))
-    with toft.init(tenant="empty") as empty:
+    with Session("empty", specs=specs) as empty:
         assert listed(empty) == []
 
 
@@ -594,23 +593,23 @@ def test_an_artifact_with_no_call_is_told_and_completed_by_a_save(home, s):
 
 
 @pytest.fixture
-def of_personal(home):
+def of_personal(home, specs):
     """Save a preset at personal, in a personal session."""
 
     def make(name: str = "pens", **options) -> dict:
-        with inline_session("personal", modules=(SHOP,)) as personal:
+        with inline_session("personal", modules=(SHOP,), specs=specs) as personal:
             return ok(save(personal, name, **options))
 
     return make
 
 
-def test_a_tenant_lists_personals_and_runs_none_until_it_has_a_copy(of_personal, home):
+def test_a_tenant_lists_personals_and_runs_none_until_it_has_a_copy(of_personal, home, specs):
     made = of_personal()
-    with inline_session("personal", modules=(SHOP,)) as personal:
+    with inline_session("personal", modules=(SHOP,), specs=specs) as personal:
         ok(run(personal))
         assert listed(personal)[0]["last_run"]
     SEEN.clear()
-    with inline_session("acme", modules=(SHOP,)) as s:
+    with inline_session("acme", modules=(SHOP,), specs=specs) as s:
         ok(save(s, "mine"))
         assert [p["name"] for p in listed(s)] == ["mine", "personal:pens"]
         assert listed(s)[1]["last_run"] is None  # it ran, at personal, whose runs stay there
@@ -631,35 +630,35 @@ def test_a_tenant_lists_personals_and_runs_none_until_it_has_a_copy(of_personal,
         assert "`personal:pens`" in e.hint
 
 
-def test_personal_runs_its_own(of_personal):
+def test_personal_runs_its_own(of_personal, specs):
     of_personal()
-    with inline_session("personal", modules=(SHOP,)) as personal:
+    with inline_session("personal", modules=(SHOP,), specs=specs) as personal:
         assert [p["name"] for p in listed(personal)] == ["pens"]
         ok(run(personal))
         ok(run(personal, "personal:pens"))
 
 
-def test_an_archived_tenant_runs_what_reads_and_changes_nothing(home, s):
+def test_an_archived_tenant_runs_what_reads_and_changes_nothing(home, s, specs):
     ok(save(s, "order"))
     ok(save(s, "look", "shop.look"))
     s.close()
-    with TenantCommands() as commands:
+    with TenantCommands(specs=specs) as commands:
         ok(commands.dispatch("tenant.archive", name="acme"))
-    with toft.init(tenant="acme") as archived:
+    with Session("acme", specs=specs) as archived:
         assert err(run(archived, "order")).code == "TENANT_ARCHIVED"
         ok(run(archived, "look"))
         assert err(save(archived, "new")).code == "TENANT_ARCHIVED"
 
 
 def test_a_personal_catalog_of_an_older_toft_is_left_out_with_how_to_bring_it(
-    of_personal, home, monkeypatch
+    of_personal, home, monkeypatch, specs
 ):
     of_personal()
     newer = (*runs_catalog.MIGRATIONS, "CREATE TABLE later (id TEXT) STRICT")
-    with inline_session("acme", modules=(SHOP,)) as s:
+    with inline_session("acme", modules=(SHOP,), specs=specs) as s:
         ok(save(s, "mine"))
     monkeypatch.setattr(RunCatalog, "MIGRATIONS", newer)
-    with inline_session("acme", modules=(SHOP,)) as s:
+    with inline_session("acme", modules=(SHOP,), specs=specs) as s:
         ok(save(s, "other"))
         result = s.dispatch("runs.presets")
         assert [p["name"] for p in ok(result)["presets"]] == ["mine", "other"]
@@ -676,7 +675,9 @@ def test_a_preset_keeps_what_last_run_meant_when_it_was_saved(s):
 
 
 @pytest.mark.parametrize("version", [5, 6])  # before a history found an operation's runs, and after
-def test_a_history_of_an_older_toft_keeps_its_runs_and_says_when_its_presets_run(home, s, version):
+def test_a_history_of_an_older_toft_keeps_its_runs_and_says_when_its_presets_run(
+    home, s, version, specs
+):
     ok(save(s))
     order(s)
     before = [r["run_id"] for r in runs(s)]
@@ -689,7 +690,7 @@ def test_a_history_of_an_older_toft_keeps_its_runs_and_says_when_its_presets_run
     with closing(sqlite3.connect(history)) as con:
         con.executescript(f"{'; '.join(undone)}; PRAGMA user_version = {version};")
 
-    with inline_session("acme", modules=(SHOP,)) as again:
+    with inline_session("acme", modules=(SHOP,), specs=specs) as again:
         assert [r["run_id"] for r in runs(again)] == before
         assert listed(again)[0]["last_run"] is None
         made = ok(run(again))["new_run"]
@@ -715,13 +716,12 @@ def test_a_preset_names_the_profile_its_call_is_given(s):
     ]
 
 
-def test_a_preset_whose_plugin_is_gone_may_name_what_it_was_given(s, monkeypatch):
+def test_a_preset_whose_plugin_is_gone_may_name_what_it_was_given(s):
     """Which of its params is a profile, only its plugin knew."""
     ok(save(s, "gone", "shop.order", {"name": "Erp"}))
     ok(save(s, "far", "shop.order", {"name": "ink"}))  # it says the name nowhere
     ok(save(s, "kept", "vault.test", {"name": "erp"}))
-    monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)
-    with toft.init(tenant="acme") as later:
+    with Session("acme", specs=modules.MANAGING) as later:
         result = later.read("runs.names_profile", profile="erp")
         assert ok(result) == {"named": [{"type": "preset", "name": "kept"}], "total": 1}
         (warning,) = result.warnings
