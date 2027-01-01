@@ -6,7 +6,7 @@ import { type Filters, filtersOf, viewOf } from '../src/screens/documents/views'
 import { REAL } from './answers'
 import cases from './documentviews.json'
 import { keeping, view } from './keptviews'
-import { addressesSeen, type Answers, close, focused, later, open, settled, type ShownPage } from './page'
+import { addressesSeen, type Answers, type Asked, close, focused, later, open, settled, type ShownPage } from './page'
 
 const { documents: DOCS } = REAL
 const AT = '/api/levels/acme'
@@ -177,6 +177,11 @@ describe('beside the list', () => {
     await page.press('Ctrl+K')
     await settled()
     expect(page.all('[role=option]').filter((one) => /Runs: Failed/.test(one.textContent ?? ''))).toEqual([])
+  })
+  it('stand things that were opened before many pages that are none', async () => {
+    const pages = [...Array.from({ length: 99 }, (_, at) => ({ ...thing(`R${at}`), id: null, page: `runs/R${at}`, type: 'run' })), thing('A')]
+    const page = await home({ [`${AT}/pages`]: ({ query }: Asked) => ({ pins: [], recent: pages.slice(0, Number(query.limit ?? 20)), all: 100 }) })
+    expect(lines(page)).toEqual([['Pinned'], ['Opened last', 'Thing A']])
   })
   it('Ctrl+K has each once too: what is pinned above, and under it the others that were opened', async () => {
     const page = await home(kept([thing('A')], [thing('B')]))

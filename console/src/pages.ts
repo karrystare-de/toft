@@ -37,7 +37,7 @@ export const thingsOf = <T extends Kept>(rows: readonly T[]): Thing<T>[] =>
 /** What is to know of one before it is opened; '' for one in use. */
 export const stateOf = ({ status, gone }: { status: string; gone?: boolean }): string => (gone ? 'gone' : status === 'active' ? '' : status)
 
-const MOST = 40 // seen last: more than any list shows, as some have things alone
+const MOST = 100 // seen last: all that is kept, as some lists have things alone, and those may be the last of them
 const known = shallowReactive(new Map<string, Pages>()) // by the level
 const users = new Set<{ level: () => string | null; now: () => Promise<void> }>()
 /** Have whoever shows a level's lists ask for them again: something was pinned or seen. */
