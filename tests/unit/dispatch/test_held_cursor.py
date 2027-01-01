@@ -152,7 +152,7 @@ class Clock:
 
 def test_a_cursor_in_use_is_not_idle(events, monkeypatch):
     clock = Clock()
-    for counts_idle_time in ("toft.dispatch.fetch", "toft.dispatch.dispatcher"):
+    for counts_idle_time in ("toft.dispatch.fetch", "toft.dispatch._cursors"):
         monkeypatch.setattr(importlib.import_module(counts_idle_time), "time", clock)
     with inline_session(modules=(LINES,), lines=FetchConfig(cursor_idle_s=10)) as s:
         cur = ok(s.dispatch("lines.fetch_many", n=9, size=1))

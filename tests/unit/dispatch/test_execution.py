@@ -219,9 +219,9 @@ def test_a_cursor_that_is_released_while_a_call_runs_is_closed_as_that_ends(
 
 
 def test_only_the_latest_reasons_are_kept(tenant, store, monkeypatch):
-    from toft.dispatch import dispatcher as dispatcher_module
+    from toft.dispatch import _cursors
 
-    monkeypatch.setattr(dispatcher_module, "ENDED_KEPT", 2)
+    monkeypatch.setattr(_cursors, "ENDED_KEPT", 2)
     d, _ = dispatcher(tenant, store)
     ids = [d.dispatch("r.open").run_id for _ in range(3)]
     for cursor_id in ids:
