@@ -5,7 +5,6 @@ whose settings only the script knows.
 
 from __future__ import annotations
 
-import shutil
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +15,7 @@ from toft.core.checkout import plugin_project
 from toft.core.config import field_default, required, type_text
 from toft.core.errors import HandlerError
 from toft.core.params import Params
+from toft.core.programs import find_program
 from toft.dispatch import DoctorNote, Handler, Outcome, Request
 from toft_toolkit.bundling import Bundle, Cache, Verify
 from toft_toolkit.kits import MODULE, Kit, Kits
@@ -174,7 +174,7 @@ class Doctor(CatalogHandler):
             for site in reached
             if site["status"] != "ok"
         ]
-        if shutil.which("git") is None:
+        if find_program("git") is None:
             notes.append(
                 DoctorNote(
                     code="GIT_MISSING",

@@ -1,9 +1,12 @@
 """Whatever reads what a program prints reads it with `toft.core.programs.Printed`, which knows a
-secret in whatever page the program wrote it, or stands here with why nothing of it is shown."""
+secret in whatever page the program wrote it, or stands here with why nothing of it is shown. And
+no program is found with `shutil.which`, which looks in the current folder first on Windows."""
 
 from __future__ import annotations
 
 import ast
+import importlib
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -113,6 +116,47 @@ def found() -> dict[str, str]:
         if path != ROOT / "src/toft/testing.py"
     }
     return {f"{at} {who}": text for at, text in texts.items() for who in readers(ast.parse(text))}
+
+
+@pytest.mark.parametrize(
+    ("module", "find"),
+    [
+        ("toft.storage.projects", "find_uv"),
+        ("toft.storage.projects", "find_git"),
+        ("toft.core.jupyter", "find_code"),
+    ],
+)
+def test_a_program_in_the_folder_toft_runs_in_is_not_the_one_on_path(
+    tmp_path, monkeypatch, module, find
+):
+    """A folder from elsewhere may hold a `git.exe`, and toft is started in it."""
+    # where it is set, Windows itself leaves the current folder out
+    monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+    here, on_path = tmp_path / "here", tmp_path / "on path"
+    name = find.removeprefix("find_") + (".cmd" if os.name == "nt" else "")
+    for folder in (here, on_path):
+        folder.mkdir()
+        (folder / name).write_text("", encoding="utf-8")
+        (folder / name).chmod(0o755)
+    monkeypatch.chdir(here)
+    monkeypatch.setenv("PATH", str(on_path))
+    found = getattr(importlib.import_module(module), find)
+    assert Path(found()).parent == on_path
+    monkeypatch.setenv("PATH", os.pathsep.join([".", str(tmp_path)]))
+    assert found() is None
+
+
+def test_nothing_looks_a_program_up_with_which():
+    texts = {path: path.read_text("utf-8") for root in CODE for path in root.rglob("*.py")}
+    asks = {
+        path.relative_to(ROOT).as_posix()
+        for path, text in texts.items()
+        for node in ast.walk(ast.parse(text))
+        if isinstance(node, ast.Attribute | ast.Name | ast.alias)
+        and "which" in (getattr(node, "attr", None), getattr(node, "id", None))
+        and "shutil" in text
+    }
+    assert asks == {"toolkit/src/toft_kit/programs.py"}  # one folder at a time, by its full path
 
 
 def test_each_that_reads_a_programs_output_takes_the_secrets_out_or_says_why_not():

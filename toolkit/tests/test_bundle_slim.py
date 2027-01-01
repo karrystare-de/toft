@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import shutil
 import sys
 import zipfile
 
@@ -73,7 +72,7 @@ def test_clean_tool_has_commit_and_no_warning(make_kit_in_git_repo, tmp_path):
 
 
 def test_git_state_without_git(monkeypatch, tmp_path):
-    monkeypatch.setattr(shutil, "which", lambda _: None)
+    monkeypatch.setattr("toft_kit.bundle.find_program", lambda _: None)
     assert git_state(tmp_path) == (None, False)
 
 
