@@ -1030,6 +1030,7 @@ class Dispatcher:
         failed = self._history.end(result, cls.history_keys, scrub=capture.scrubber.scrub)
         return _noted(result, failed or note)
 
+    @finishes  # Ctrl-C waits for what joins and leaves the call; what the child runs it stops
     def _child(
         self,
         context: HandlerContext,
