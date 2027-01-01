@@ -345,6 +345,7 @@ def test_a_console_told_to_stop_before_it_serves_ends_as_it_starts():
     """Ctrl-C the moment after `toft console`."""
     commands = FakeSession("", {})
     console = Console(
+        specs=(),
         open_session=pytest.fail,
         open_reader=pytest.fail,
         open_passing=pytest.fail,

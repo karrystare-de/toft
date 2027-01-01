@@ -68,7 +68,7 @@ def in_effect(asked: Asked, ran: Sequence[Report]) -> list[Report]:
                 gone.update(undoes)
         elif gone & {run_id, _kept_by(run)} or (kept is not None and kept.same):
             continue
-        elif is_change(run["operation"], run["params"], run["report"]):
+        elif is_change(run["operation"], run["params"], run["report"], asked.modules):
             found.append(run)
     return found
 

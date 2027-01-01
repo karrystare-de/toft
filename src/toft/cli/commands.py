@@ -18,18 +18,19 @@ from toft.cli.render import say
 from toft.cli.scripts import SCRIPTS, SHELLS, unix_lines
 from toft.console import command as console
 from toft.contracts import ExecutionResult
-from toft.dispatch import OperationInfo
+from toft.dispatch import ModuleSpec, OperationInfo
 
 
 @dataclass(frozen=True)
 class TopCommand:
     """A command of toft's own: its name and help, the arguments its parser takes, what runs
-    it (its exit code), the flags it takes, and the words its one positional takes."""
+    it (its exit code) with the operations and the modules that this call of toft has, the flags
+    it takes, and the words its one positional takes."""
 
     name: str
     help: str
     add_arguments: Callable[[argparse.ArgumentParser], None]
-    run: Callable[[argparse.Namespace, Sequence[OperationInfo]], int]
+    run: Callable[[argparse.Namespace, Sequence[OperationInfo], Sequence[ModuleSpec]], int]
     flags: tuple[str, ...]
     choices: tuple[str, ...] = ()
 
@@ -44,7 +45,7 @@ def _shell(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("shell", choices=SHELLS)
 
 
-def _print_script(args: argparse.Namespace, ops: Sequence[OperationInfo]) -> int:
+def _print_script(args: argparse.Namespace, *_: object) -> int:
     unix_lines()
     say(SCRIPTS[args.shell].removesuffix("\n"))
     return 0

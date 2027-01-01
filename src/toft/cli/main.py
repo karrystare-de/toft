@@ -74,6 +74,7 @@ from toft.core.params import FieldInfo, describe, list_type, pairs_type, parse, 
 from toft.core.tenant import toft_home, worked_in
 from toft.core.terminal import letters_of_pipe
 from toft.dispatch import (
+    ModuleSpec,
     OperationInfo,
     Returns,
     cancelled_run,
@@ -491,6 +492,7 @@ class _Typed:
     info: OperationInfo
     args: argparse.Namespace
     ops: list[OperationInfo]
+    specs: Sequence[ModuleSpec]  # the modules that these are of
     is_answered: bool = False  # what is left is to close the session
 
     def answered(self, code: int) -> int:
@@ -581,6 +583,7 @@ def _flags_ignored(args: argparse.Namespace) -> Issue | None:
 
 def _run(typed: _Typed) -> int:
     args, info, ops, on_level = typed.args, typed.info, typed.ops, typed.on_level
+    specs = typed.specs
     fields = describe(info.params_cls)
     raw = _under(args, PREFIX)
     runner: Runner | None = None
@@ -596,17 +599,17 @@ def _run(typed: _Typed) -> int:
         try:
             said = []  # what OPERATION's own command says of its words
             _take_globals(args, fields)  # they may say the tenant, for the runner
-            runner = runner_for(info.needs_tenant, args) if _of_kept(fields) else None
+            runner = runner_for(info.needs_tenant, args, specs) if _of_kept(fields) else None
             nested = _nested(args, raw, fields, ops, runner)
             said = fields
             raw = _split_file_name(read_stdin(raw, fields), fields)
-            runner = runner or runner_for(info.needs_tenant, args)
+            runner = runner or runner_for(info.needs_tenant, args, specs)
             # the command's own runner lists names too; a tenant command has no session
             own = LazyRunner(given=runner)
             if info.needs_tenant:
-                finder = NameFinder(modules.MODULES, ops, in_tenant=own)
+                finder = NameFinder(specs, ops, in_tenant=own)
             else:
-                finder = NameFinder(modules.MODULES, ops, in_tenant=LazyRunner(), tenantless=own)
+                finder = NameFinder(specs, ops, in_tenant=LazyRunner(), tenantless=own)
             ask = not args.json and interactive()
             if ask:
                 had = set(raw)
@@ -914,7 +917,7 @@ def _with_warning(result: ExecutionResult, warning: Issue) -> ExecutionResult:
     return dataclasses.replace(result, warnings=(warning, *result.warnings))
 
 
-def _complete(words: list[str]) -> int:
+def _complete(words: list[str], specs: Sequence[ModuleSpec] | None) -> int:
     """`toft _complete WORDS...`: one candidate a line, in UTF-8. bash gives the line instead
     (`--bash LINE BREAKS`) and gets each as the line takes it, and PowerShell the words after
     `--escaped`: it has a place for what an id is of, which it gets after a tab. A module that
@@ -925,7 +928,8 @@ def _complete(words: list[str]) -> int:
         if escaped := words[:1] == [ESCAPED]:
             words = unescaped(words[1:])
         typed = read_line(*words[1:]) if words[:1] == ["--bash"] and len(words) == 3 else None
-        found = complete(typed.words if typed else words, operations(), modules.MODULES)
+        specs = modules.MODULES if specs is None else specs
+        found = complete(typed.words if typed else words, operations(specs), specs)
         if typed:
             offered = [typed.goes_on(name) for name in found if typed.takes(name)]
         else:
@@ -982,11 +986,13 @@ def read_words(info: OperationInfo, words: list[str]) -> dict[str, Any] | None:
     return {k: getattr(parsed, k) for k in raw}
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(argv: Sequence[str] | None = None, specs: Sequence[ModuleSpec] | None = None) -> int:
+    """`toft ARGV...` and its exit code. `specs` are the modules that the call has, as a `Session`
+    takes them: toft's own (`toft.modules.MODULES`) by default, which nothing reads before this."""
     argv = list(sys.argv[1:] if argv is None else argv)
     _escape_what_cannot_be_shown()
     if argv[:1] == ["_complete"]:
-        return _complete(argv[1:])
+        return _complete(argv[1:], specs)
     if argv[:1] == [ESCAPED]:
         try:
             argv = unescaped(argv[1:])
@@ -998,7 +1004,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     previous = signal.signal(signal.SIGTERM, _raise_on_sigterm) if on_main else None
     try:
         try:
-            ops = operations()
+            specs = modules.MODULES if specs is None else specs
+            ops = operations(specs)
         except HandlerError as exc:  # a module that breaks a rule: its fix, not a traceback
             return render(failed_result("toft", exc), as_json=as_json)
         parser = build_parser(ops)
@@ -1028,7 +1035,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return render(failed_result("toft", exc), as_json=as_json)
         if (command := top_command(args.command)) is not None:
             operation = command.name
-            return command.run(args, ops)
+            return command.run(args, ops, specs)
         info: OperationInfo | None = getattr(args, "info", None)
         if info is None:
             hint = f"Run: toft {args.command} --help"
@@ -1048,7 +1055,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     say(said)
                 return 0
         info = meant(info, bool(_under(args, PREFIX)), ops)
-        operation, typed = info.name, _Typed(info, args, ops)
+        operation, typed = info.name, _Typed(info, args, ops, specs)
         return _run(typed)
     except (KeyboardInterrupt, Terminated) as exc:
         if typed is not None:  # --json may stand among the words after a run's id

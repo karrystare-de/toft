@@ -23,6 +23,7 @@ from typing import TextIO
 import pytest
 
 import toft.console
+from toft import modules
 from toft.cli import main
 from toft.console import pages
 from toft.console.address import take
@@ -33,9 +34,12 @@ from toft.session import Session
 from toft.sessions.catalog import SessionsCatalog
 from toft.testing import add_profile, make_tenants, refused_imports
 
-from .conftest import START_S, Browser
+from ..runs.shop import SEEN, SHOP
+from .conftest import START_S, Browser, until
+from .test_commands import begin, ended
 
 ROOT = Path(__file__).parents[3]
+GIVEN = (*modules.MANAGING, SHOP)
 
 
 @pytest.fixture(autouse=True)
@@ -94,10 +98,10 @@ class _At:
 
 @pytest.fixture
 def visit(monkeypatch) -> Callable[..., Visit]:
-    def make(*argv: str, code: int = 0, **fields) -> Visit:
+    def make(*argv: str, code: int = 0, specs=None, **fields) -> Visit:
         made = Visit(**fields)
         monkeypatch.setattr(webbrowser, "open", made.open)
-        assert main([*argv, "console"]) == code
+        assert main([*argv, "console"], specs) == code
         assert not [g for g in made.got if isinstance(g, BaseException)], made.got
         return made
 
@@ -121,6 +125,40 @@ def test_it_opens_the_browser_at_its_link_and_ctrl_c_closes_its_sessions(visit, 
     assert statuses("acme") == ["closed"]
     out, err = capsys.readouterr()
     assert OPENED in out and "stopped" in out and err == ""
+
+
+def test_its_sessions_and_its_screens_have_the_modules_that_the_command_was_given(visit):
+    """`shop` is no module of toft's own list, and that list's `dataset` is not in this one. Each
+    kind of session that the console opens is asked: a level's own, a reader, one that passes, one
+    of a started call, and the tenant commands."""
+    SEEN.clear()
+
+    def ask(browser: Browser) -> object:
+        level = "/api/levels/acme"
+        form = browser.get(f"{level}/commands/shop.order").json()
+        unknown = browser.get(f"{level}/commands/dataset.tables").error["code"]
+        names = browser.get(f"{level}/commands/runs.preset_show/names?field=name").json()["names"]
+        browser.post(f"{level}/storage/doctor", {"once": "1"})
+        look = until(lambda: _ended_look(browser.get(f"{level}/storage/doctor").json()))
+        begun = begin(browser, "shop.order", name="pens").json()
+        said = ended(browser, begun["started"])
+        tenants = browser.get("/api/tenants").json()["tenants"]
+        doctors = {one["operation"].partition(".")[0] for one in look["doctors"]}
+        return form["name"], unknown, names, doctors, said["status"], len(tenants)
+
+    with Session("acme", specs=GIVEN) as s:
+        kept = {"name": "pens", "operation": "shop.order", "params": {"name": "pens"}}
+        s.dispatch("runs.preset_save", **kept).raise_for_error()
+    ((form, unknown, names, doctors, status, tenants),) = visit(ask=ask, specs=GIVEN).got
+    assert (form, unknown, names) == ("shop.order", "UNKNOWN_OPERATION", ["pens"])
+    assert doctors <= {spec.name for spec in GIVEN} and "runs" in doctors
+    assert (status, tenants) == ("success", 3)
+    assert [operation for operation, _ in SEEN] == ["shop.order"]
+
+
+def _ended_look(said: dict) -> dict | None:
+    look = said["look"]
+    return look if look and not look["going"] else None
 
 
 def test_the_link_is_not_printed_where_it_would_be_kept(visit, capsys):

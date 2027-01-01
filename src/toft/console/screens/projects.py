@@ -73,7 +73,7 @@ def form(asked: Asked) -> Report:
     first = {name: at for at, name in enumerate(ASKED_FIRST)}
     asks = sorted([fields["scope"], *describe(config)], key=lambda f: first.get(f.name, len(first)))
     # what a dry run of `storage.create` says, that the name is free, the call itself says too
-    return {**form_of(info), "dry_run": False, "fields": fields_of(asks)}
+    return {**form_of(asked, info), "dry_run": False, "fields": fields_of(asks, asked.modules)}
 
 
 def place(asked: Asked) -> Report:

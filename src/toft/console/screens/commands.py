@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from toft.console.screens.base import Action, Asked, Place, Report, Route
-from toft.console.screens.days import DAYS, handler_of, has_days, settled, shown
+from toft.console.screens.days import DAYS, has_days, settled, shown
 from toft.console.screens.drafts import DRAFT, saves
 from toft.console.screens.fields import (
     error_said,
@@ -121,21 +121,21 @@ def commands(asked: Asked) -> Report:
 
 
 def form(asked: Asked) -> Report:
-    return form_of(offered(asked, asked.path["operation"]))
+    return form_of(asked, offered(asked, asked.path["operation"]))
 
 
-def form_of(info: OperationInfo) -> Report:
+def form_of(asked: Asked, info: OperationInfo) -> Report:
     fields = describe(info.params_cls)
     return {
         "name": info.name,
         "usage": usage(info, fields),
         "help": info.help,
-        "about": _about(info.name),
+        "about": _about(info),
         **does(info),
         "in": runs_in(info),
         "dry_run": info.dry_run,
         "dated": has_days(info),
-        "fields": fields_of(fields),
+        "fields": fields_of(fields, asked.modules),
     }
 
 
@@ -161,9 +161,9 @@ def runs_in(info: OperationInfo) -> str:
     return "either" if info.handler.may_be_job else info.runs_in
 
 
-def _about(operation: str) -> str:
+def _about(info: OperationInfo) -> str:
     """What `toft GROUP VERB --help` says after its first line; "" when that is all."""
-    _, _, more = (handler_of(operation).__doc__ or "").strip().partition("\n")
+    _, _, more = (info.handler.__doc__ or "").strip().partition("\n")
     return "\n".join(line.strip() for line in more.strip().splitlines())
 
 

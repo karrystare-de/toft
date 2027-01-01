@@ -1609,16 +1609,17 @@ class TenantCommands:
     a Dispatcher with no tenant and every module, which refuses the operations that need one
     (TENANT_REQUIRED). It is no session: it has no tenant to fix. Each command is recorded in
     the history of the tenant it is about (`_HistoryOfNamed`), with what opened this
-    (`opened_by`, a CLI command by default). A shortcut word names nothing here
-    (NOT_AVAILABLE)."""
+    (`opened_by`, a CLI command by default). `specs` are its modules, as a `Session` takes
+    them. A shortcut word names nothing here (NOT_AVAILABLE)."""
 
     def __init__(
         self,
         *,
         configs: Mapping[str, ModuleConfig] | None = None,
         opened_by: OpenedBy = "cli",
+        specs: Sequence[ModuleSpec] | None = None,
     ) -> None:
-        specs = tuple(modules.MODULES)
+        specs = self._specs = tuple(modules.MODULES if specs is None else specs)
         tenants = next(s for s in specs if s.name == TENANT_MODULE)
         config = tenants.config_cls(goes_on=self._goes_on)  # type: ignore[call-arg]
         configs = {TENANT_MODULE: config, **(configs or {})}
@@ -1630,10 +1631,9 @@ class TenantCommands:
         self._ops = {o.name: o for o in self._dispatcher.operations()}
         self._shortcuts = shortcuts_of(specs)
 
-    @staticmethod
-    def _goes_on(name: str) -> dict[str, int]:
+    def _goes_on(self, name: str) -> dict[str, int]:
         """`goes_on` in tenant `name`, read with recording off by the modules that know."""
-        specs = [s for s in modules.MODULES if s.name in (SESSIONS_MODULE, RUNS_MODULE)]
+        specs = [s for s in self._specs if s.name in (SESSIONS_MODULE, RUNS_MODULE)]
         reader = Dispatcher(TenantContext.at(toft_home(), name), {}, NullRunStore())
         with _registered(reader, specs):
             return goes_on(lambda op, **params: reader.read(op, **params).raise_for_error().report)

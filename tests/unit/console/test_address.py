@@ -302,6 +302,7 @@ def running_at(address: Address) -> Iterator[None]:
         return FakeSession(level, {})
 
     console = Console(
+        specs=(),
         open_session=open_fake, open_reader=open_fake, open_passing=open_fake,
         open_in=lambda level, _: open_fake(level), open_commands=lambda: open_fake(""),
         pages=PAGES, at=address,

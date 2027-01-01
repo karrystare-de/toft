@@ -27,7 +27,7 @@ def runtimes(asked: Asked) -> Report:
 
 def _with_fixes(asked: Asked, row: Mapping[str, Any]) -> Report:
     """A runtime's findings as Doctor's page shows them, with what runs their fix from here."""
-    ops, level, environment = operations(), asked.level, asked.environment
+    ops, level, environment = operations(asked.modules), asked.level, asked.environment
     issues = [Issue(f["code"], f["why"], f["fix"]) for f in row["findings"]]
     said = [finding_said("warning", issue, ops, level, environment) for issue in issues]
     return {**row, "findings": said}
