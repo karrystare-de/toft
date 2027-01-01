@@ -212,7 +212,75 @@ On a kit's page and in its row's menu on Tools: **Get as zip**.
 
 ## Diagrams *(owner)*
 
-*(Waits for the trial of draw.io.)*
+A diagram is drawn in toft's own page, in the editor of draw.io, which runs from this computer's disk. It was tried on
+1 January 2027 with draw.io 33.0.9: no internet, and nothing asked for outside toft's own address ([ADR 0008](../../adr/0008-diagrams-in-draw-io-that-toft-fetches.md)).
+
+### What a diagram is
+
+- **A kind of thing of its own** in the docs plugin (artifact type `diagram`), with title, tags, links, versions, draft, trash and a place in the
+  search and the backup, all of them those of a document. It is listed on Knowledge, and **New diagram** stands beside New document.
+- **What is kept is the drawing's text** (`.drawio`, XML, not packed), with the window's size (`dx`, `dy`) taken out: it changes with
+  each window and is nothing of the drawing. Every picture is made from it and can be made again.
+- **It keeps itself as one draws**, as a document does. Ctrl+S makes a version. An earlier version is looked at as a picture, beside the
+  latest one if wanted, and can be made the latest.
+- **It has one page.** draw.io's pages are hidden, as a picture can show one only. A file with several that is brought in
+  becomes one diagram for each.
+- **Search finds the words in its shapes.**
+
+### Where it shows
+
+- **In a document or a design:** `![[its title]]` shows its picture, which follows light and dark; a click opens the
+  diagram. The `/` menu has *Diagram*: an existing one, or a new one, which then is part of the design or linked to the document.
+- **From a diagram:** *Start a design* from it; *Show in…* a document; who shows it, as for every document.
+- **Out of toft:** copied or saved as a picture, as its `.drawio` file, or in a parcel through Share. The picture is an SVG or a PNG (white behind it, twice the
+  size) and **has the drawing inside**, so that it can be opened in any draw.io again *(owner)*.
+- **Into toft:** a `.drawio` file, or a picture with the drawing inside, dropped on Knowledge or brought in, becomes a diagram.
+
+The picture is made when the drawing was quiet for two seconds, and is kept with the sum of the text it was made from. One that is behind, as
+after a crash, is made again when the diagram is opened, and the document says so until then.
+
+### The editor
+
+| | |
+|---|---|
+| Start | about 2 s the first time in a browser, then 1.3 s; 300 shapes load in half a second (measured) |
+| Shapes | general, flowchart, UML and ER at once; C4, data flow, Kubernetes, AWS, Google and Azure can be switched on |
+| Look | light or dark with toft; from 1,024 px up. draw.io's menus for its clouds, plug-ins, printing and its own files are gone |
+| Keys | toft's own (the menu, search, quick panel, capture, help) work with the focus in the drawing. All others are draw.io's there; F6 leaves it |
+| Failure | no answer in 15 s: toft says so, shows the last picture, and offers to fetch draw.io again |
+
+### draw.io is fetched, not shipped
+
+The first **New diagram** says what is to come: "draw.io, 58 MB, from GitHub; 25 MB stay on this computer". On the owner's yes
+toft downloads the source archive of one fixed version, takes 750 files out of it without unpacking it, and compares each with a list
+of sums that comes with toft. One that is missing or different: nothing is kept. They lie in `TOFT_HOME/drawio/33.0.9/`, for all levels, with
+draw.io's licence. The archive can also be given as a file, for a computer with no internet. `toft docs get-drawio` does the same in a
+terminal. No backup holds them, and a parcel doesn't either.
+
+- **Not shipped**, because its licence allows it, but one library in it is LGPL and some icon sets have rules of their own.
+- **Its name and logo are somebody's mark:** the screen is called Diagram, and toft's licences say "drawn with draw.io 33.0.9".
+- **Another version** is a ticket: a new list, and the checks below again. The makers support this way of using it on their own site only.
+
+### Kept apart from toft
+
+The editor is a stranger's code, 5 MB of it, and a drawing can come from a stranger too. So it runs in a frame that has **no origin**
+(`sandbox="allow-scripts"`, never `allow-same-origin`, and the same said by every answer below `/draw/`). From inside, toft's
+page, its cookie and its operations were tried and can't be reached. It gets the drawing, a title, light or dark, and toft's keys by messages,
+and gives back text and pictures; toft takes a message only from that frame's window.
+
+- **The policy of `/draw/`** lets in its own scripts, styles and pictures and nothing else: no inline script, no address outside. A drawing that names
+  a font or picture on the internet does not get it, and the page says so. Only this policy stops that: none of draw.io's settings does.
+- **toft's own policy** gains one address in `frame-src`, and nothing else.
+- **The guard has one exception:** a frame without an origin sends no cookie, so toft answers GET for exactly the 750 files of the list without one,
+  after it looked at the address (`Host`) as always. They are public. What a stranger's page can learn by it: that toft runs here, and with which
+  draw.io. The editor's page itself wants the cookie.
+- **A picture is always shown as a picture** (`<img>`), never put into the page as markup. A hostile one was tried: nothing in it ran or was asked for.
+
+### Tests
+
+The messages are tested with a stand-in for the editor. One job in CI fetches the real one (Linux, as `uv` and the databases have theirs) and
+goes through: open, draw, type Vietnamese, copy and paste, export both pictures, open each again with the same text, dark, 300 shapes; with
+every way out closed and written down.
 
 ## Parcels *(owner)*
 

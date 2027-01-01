@@ -745,7 +745,8 @@ address for good, stop the console and delete `console.json`.
   browser's settings, under Languages, so a Vietnamese text has red lines everywhere until Vietnamese is
   among them; it is turned off there too. toft sends no text anywhere, but the browser can: with "Microsoft Editor" in
   Edge, or "Enhanced spell check" in Chrome, it sends what you type to Microsoft or Google. The **Basic**
-  one stays on the computer: pick that for what must not leave it.
+  one stays on the computer: pick that for what must not leave it. It is so for every other field you type words in
+  too, not only for documents.
 - **A document opens where your cursor last was,** with the cursor in the text, also the next day and in another
   browser. Today's log opens at the end of its Log section, and a document that nobody opened yet under its
   first heading. A link to a section goes to that section, and **Back** to where you were. toft keeps
