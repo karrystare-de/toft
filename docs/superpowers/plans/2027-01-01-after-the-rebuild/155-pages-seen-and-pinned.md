@@ -5,7 +5,7 @@ kind and when. Operations for it, and one list of both for the menu.
 
 **Blocked by:** nothing
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Pinned and recent" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
