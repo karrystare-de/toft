@@ -4,8 +4,12 @@ contexts are genuine, and what a handler marks on its call."""
 from __future__ import annotations
 
 import contextlib
+import functools
 import re
-from collections.abc import Collection, Iterable, Iterator
+import threading
+from collections.abc import Callable, Collection, Iterable, Iterator
+from contextlib import AbstractContextManager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import PurePosixPath
@@ -37,7 +41,7 @@ class _Telling:
 
 
 @dataclass(frozen=True)
-class _Frame:
+class Frame:
     """A call in progress: the runs it is inside (its own last), those of them recorded, and
     its call's capture (the log and secrets of the outermost recorded run; None for an
     unrecorded call that no recorded one holds). `owns_log`: this run keeps the log.
@@ -83,8 +87,34 @@ class _Frame:
 
 
 class Frames:
+    """The calls in progress of one Dispatcher, on every thread, and the one context that each of
+    its modules acts with. A thread that a handler started is in no call by itself: `of` says which
+    of its module's it acts in, and what it marks goes to each that it may be of.
+
+    `lock`: the Dispatcher's own RLock, as every part is given (`Registry` says why): who starts a
+    handler holds it, and asks for that one's context. `interrupted`: set from any thread, it ends
+    what waits in a call (`Dispatcher.interrupt`).
+
+    A press of Ctrl-C between two steps of `running` itself would leave its call in progress for
+    good. So who runs one is inside what `finishes`, where a press waits for them, but for
+    `Dispatcher.finish_job`, and `serving_cursor` in a runtime."""
+
+    def __init__(
+        self, *, lock: AbstractContextManager[object], interrupted: threading.Event
+    ) -> None:
+        self._lock = lock
+        self.interrupted = interrupted
+        # given to its module's handlers, its executor and the planner acting for it: a child call
+        # is taken only from one of these
+        self._contexts: dict[str, HandlerContext] = {}
+        # the call this thread is inside: a child's parent is its last run
+        self._frame: ContextVar[Frame | None] = ContextVar(f"toft-call-{id(self)}", default=None)
+        # each module's calls in progress, oldest first: a thread a handler started has no
+        # frame of its own, and takes its module's latest
+        self._calls: dict[str, list[Frame]] = {}
+
     @contextlib.contextmanager
-    def _in(self, module: str, frame: _Frame) -> Iterator[None]:
+    def running(self, module: str, frame: Frame) -> Iterator[None]:
         """Run the block as `frame`, a call of `module`'s: on this thread, and as the call a
         thread one of `module`'s handlers starts belongs to."""
         token = self._frame.set(frame)
@@ -98,7 +128,23 @@ class Frames:
                 self._calls[module].remove(frame)
             self._frame.reset(token)
 
-    def _frame_of(self, context: HandlerContext) -> _Frame | None:
+    def now(self) -> Frame | None:
+        """The call that this thread is in; None outside any, and on a thread a handler started."""
+        return self._frame.get()
+
+    def join(self, frame: Frame | None) -> Callable[[], None]:
+        """Have this thread act in `frame`, which `of` gave, until what this gives is called, in a
+        `finally`. That is a function of C's, which a press of Ctrl-C comes after: one of toft's own
+        could be stopped at its first step, and the thread would stay in the call."""
+        leave = functools.partial(self._frame.set, self._frame.get())
+        try:
+            self._frame.set(frame)
+        except BaseException:  # a press that came right after it
+            leave()
+            raise
+        return leave
+
+    def of(self, context: HandlerContext) -> Frame | None:
         """The call `context` acts in: this thread's, else (a thread its handler started) its
         module's latest call in progress. THREAD_HAS_NO_CALL when there are several and one is
         held to a plan: nothing tells which of them started the thread, and it must neither get
@@ -118,15 +164,13 @@ class Frames:
             )
         return calls[-1] if calls else None
 
-    def _calls_of(self, module: str) -> list[_Frame]:
+    def _calls_of(self, module: str) -> list[Frame]:
         """The calls of `module` in progress on any thread, the latest last."""
         with self._lock:
             return list(self._calls.get(module) or ())
 
     def mark_secret(self, context: HandlerContext, value: str) -> None:
-        """Redact `value` from the log and history of the call `context` acts in: what
-        `HandlerContext.mark_secret` calls, for a secret a handler resolved. A context this
-        Dispatcher did not give is NOT_A_HANDLER_CONTEXT."""
+        """Redact `value` from the log and history of the call `context` acts in."""
         for capture in self._captures_of(context):
             capture.add_secrets((value,))
 
@@ -144,8 +188,9 @@ class Frames:
         return frozenset().union(*(c.secrets for c in self._captures_of(context)))
 
     def mark_names(self, context: HandlerContext, names: Collection[str]) -> None:
-        """What `HandlerContext.mark_names` calls, for each way a name is said (`_said_as`). Give
-        them all at once: the call's scrubber is made again for what is new."""
+        """Redact each of `names` in which a secret of the call stands, whole, and each way it is
+        said (`_said_as`). Give them all at once: the call's scrubber is made again for what is
+        new."""
         for capture in self._captures_of(context):
             scrub = capture.scrubber.scrub
             texts = {text for name in names if scrub(name) != name for text in _said_as(name)}
@@ -154,30 +199,46 @@ class Frames:
     def _captures_of(self, context: HandlerContext) -> list[Capture]:
         """The capture of the call `context` acts in. On a thread of its own, nothing says for sure
         which that is, and a secret must stay in none: every one of its module's."""
-        if not self._gave(context):
-            raise _not_a_handler_context(context.module)
+        if not self.gave(context):
+            raise not_a_handler_context(context.module)
         frame = self._frame.get()
         calls = self._calls_of(context.module) if frame is None else (frame,)
         return [call.capture for call in calls if call.capture is not None]
 
     def mark_open(self, context: HandlerContext, values: Iterable[Any]) -> None:
-        """What `HandlerContext.mark_open` calls, for the call `context` acts in; nothing on a
-        thread that can't say which that is, where a value that is redacted for nothing does no
-        harm."""
-        if not self._gave(context):
-            raise _not_a_handler_context(context.module)
+        """Redact nothing for `values`, binds of calls that the one `context` acts in makes; nothing
+        on a thread that can't say which that is, where a value that is redacted for nothing does
+        no harm."""
+        if not self.gave(context):
+            raise not_a_handler_context(context.module)
         frame = self._frame.get()
         if frame is not None and frame.capture is not None:
             frame.capture.mark_open({text for value in values for text in texts_of(value)})
 
-    def _gave(self, context: HandlerContext) -> bool:
-        """Whether `context` is the one this Dispatcher gave its module."""
+    def gave(self, context: HandlerContext) -> bool:
+        """Whether `context` is the one that its module was given here. Any other is refused with
+        `not_a_handler_context`: it could act as a module that it is not of."""
         with self._lock:
             return self._contexts.get(context.module) is context
 
+    def context(self, module: str, make: Callable[[str], HandlerContext]) -> HandlerContext:
+        """The context that acts as `module`: one per module, so planning many calls keeps no more
+        of them, made with `make` on first use. `make` is not kept: it is the Dispatcher's own, and
+        a closed one would stay in memory until the garbage collector finds it."""
+        with self._lock:
+            context = self._contexts.get(module)
+            if context is None:
+                context = self._contexts[module] = make(module)
+            return context
+
+    def forget_contexts(self) -> None:
+        """Take none of the contexts given so far any more (the Dispatcher closes)."""
+        with self._lock:
+            self._contexts.clear()
+
 
 @contextlib.contextmanager
-def _caught(frame: _Frame | None, *, joined: bool = False) -> Iterator[None]:
+def caught(frame: Frame | None, *, joined: bool = False) -> Iterator[None]:
     """Catch what this thread writes to stderr in the call's log: from the run that keeps
     it, or (`joined`) from a thread a handler started, for the child it runs."""
     if frame is None or frame.capture is None or not (frame.owns_log or joined):
@@ -196,7 +257,7 @@ def _said_as(name: str) -> tuple[str, ...]:
     return (name, *map(str, PurePosixPath(name).parents), last, *parts)
 
 
-def _not_a_handler_context(module: str) -> HandlerError:
+def not_a_handler_context(module: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.PERMISSION,
         "NOT_A_HANDLER_CONTEXT",

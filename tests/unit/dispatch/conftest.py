@@ -102,6 +102,19 @@ class WholeStore(RecordingStore):
         self.given.append(("let_go", (), {}))
 
 
+class Lock:
+    """The lock that a part of the Dispatcher is given, which counts how often it is taken. Like the
+    Dispatcher's it may be taken by who has it."""
+
+    taken = 0
+
+    def __enter__(self) -> None:
+        self.taken += 1
+
+    def __exit__(self, *exc_info: object) -> None:
+        pass
+
+
 def op(name: str, **declared: object) -> type[Handler]:
     """A handler named `name`, of the module that the name begins with unless it is `declared`. It
     gives an empty outcome unless an `on_handle` is."""
