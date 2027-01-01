@@ -24,12 +24,12 @@ from toft.dispatch import Dispatcher, NullRunStore
 from toft.runs.catalog import RunCatalog
 from toft.session import Session
 from toft.storage import MODULE as STORAGE
-from toft.storage import lifecycle, projects
+from toft.storage import lifecycle
 from toft.testing import MemorySecrets, add_profile, inline_session
 from toft.vault.configs import VaultConfig
 
 from .conftest import err, ok
-from .test_project_runs import SYNC_STEPS, Recorder, edit_pyproject, task_words
+from .test_project_runs import Recorder, edit_pyproject, task_words, tasks_on
 
 MARKER = "S3CRET-PROJECT-MARKER-7e2f"
 PROBE = """\
@@ -79,25 +79,16 @@ def s(project) -> Iterator[Session]:
 
 
 @pytest.fixture
-def spawned(monkeypatch) -> Recorder:
+def spawned(programs) -> Recorder:
     recorder = Recorder()
-    monkeypatch.setattr(projects, "spawn", recorder)
+    programs.runs = recorder
     return recorder
 
 
 @pytest.fixture
-def real_tasks(monkeypatch) -> None:
+def real_tasks(programs) -> None:
     """A task's `python` runs for real (this Python); toft's own sync does nothing."""
-    real_spawn = projects.spawn
-
-    def uv(argv, *, cwd, env, **kwargs):
-        if argv[1] in SYNC_STEPS:
-            return 0
-        words = argv[argv.index("--") + 1 :]
-        assert argv[1] == "run" and words[0] == "python", argv
-        return real_spawn([sys.executable, *words[1:]], cwd=cwd, env=env, **kwargs)
-
-    monkeypatch.setattr(projects, "spawn", uv)
+    programs.runs = tasks_on(sys.executable)
 
 
 def approve(s: Session) -> dict:
@@ -233,8 +224,9 @@ def test_a_run_checks_its_profiles_before_it_syncs(s, project, spawned, op):
     assert not spawned.calls  # no sync came first
 
 
-def test_an_approved_task_gets_exactly_its_secrets(s, project, uv, spawned):
+def test_an_approved_task_gets_exactly_its_secrets(s, project, uv, spawned, capsys):
     approve(s)
+    spawned.output = (f"it is {MARKER}",)
     result = s.dispatch("storage.run", scope="s", task="probe")
     ok(result)
     *syncs, run = spawned.calls
@@ -244,7 +236,7 @@ def test_an_approved_task_gets_exactly_its_secrets(s, project, uv, spawned):
     for sync in syncs:  # toft's own sync never gets a secret
         assert not [k for k in sync.env if k.startswith("API_")]
         assert MARKER not in json.dumps(sync.env)
-    assert MARKER in run.hide  # what the task prints is hidden
+    assert "it is <redacted>\n" in capsys.readouterr().err  # what the task prints is hidden
     assert MARKER not in text_of(result) + run_rows(s)
 
 
@@ -328,12 +320,14 @@ def test_a_project_asking_for_no_secret_runs_without_the_vault(home, spawned):
     assert not [k for k in spawned.last.env if k.startswith("API_")]
 
 
-def test_a_debug_run_gets_the_approved_secrets(s, spawned, monkeypatch):
+def test_a_debug_run_gets_the_approved_secrets(s, spawned, monkeypatch, capsys):
     monkeypatch.setattr(lifecycle, "port_taken", lambda port: False)  # the recorder runs nothing
     approve(s)
+    spawned.output = (f"it is {MARKER}",)
     result = s.dispatch("storage.debug", scope="s", task="probe")
     ok(result)
-    assert spawned.last.env["API_SECRET"] == MARKER and MARKER in spawned.last.hide
+    assert spawned.last.env["API_SECRET"] == MARKER
+    assert "it is <redacted>\n" in capsys.readouterr().err
     assert MARKER not in text_of(result) + run_rows(s)
 
 

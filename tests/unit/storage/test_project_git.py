@@ -25,9 +25,9 @@ from .conftest import err, ok, remove_git
 
 
 @pytest.fixture
-def project(d, files, monkeypatch, tmp_path) -> Path:
+def project(d, files, programs, tmp_path) -> Path:
     """Project `p`, with a file changed since its first commit."""
-    monkeypatch.setattr(projects, "find_uv", lambda: "uv")
+    programs.found["uv"] = "uv"
     ok(d.dispatch("storage.create", scope="p", kind="project"))
     root = files / "p"
     (root / "README.md").write_text("changed\n", encoding="utf-8")
@@ -211,9 +211,9 @@ def test_harmless_keys_and_the_owners_global_config_are_fine(
     assert "README.md" in capsys.readouterr().err
 
 
-def test_diff_log_and_show_never_run_an_external_diff_or_textconv(d, project, monkeypatch):
+def test_diff_log_and_show_never_run_an_external_diff_or_textconv(d, project, programs):
     calls = []
-    monkeypatch.setattr(projects, "spawn", lambda argv, **kw: calls.append(argv) or 0)
+    programs.runs = lambda run: calls.append(run.argv) or 0
     for command in ("diff", "log", "show"):
         ok(d.dispatch("storage.git", scope="p", args=(command, "--stat")))
         words = calls[-1][calls[-1].index(command) :]
@@ -222,7 +222,9 @@ def test_diff_log_and_show_never_run_an_external_diff_or_textconv(d, project, mo
     assert calls[-1][-1] == "status"
 
 
-def test_git_never_climbs_out_of_the_project_to_a_repo_above(monkeypatch, tmp_path, create):
+def test_git_never_climbs_out_of_the_project_to_a_repo_above(
+    monkeypatch, programs, tmp_path, create
+):
     """A project with no .git of its own, in a home inside someone's repository: git stops
     at the project, and never reads or changes the repository above."""
     outer = tmp_path / "outer"
@@ -232,7 +234,7 @@ def test_git_never_climbs_out_of_the_project_to_a_repo_above(monkeypatch, tmp_pa
     git(outer, *who, "commit", "-q", "--allow-empty", "-m", "outer commit")
     inner_home = outer / "home"
     monkeypatch.setenv("TOFT_HOME", str(inner_home))
-    monkeypatch.setattr(projects, "find_uv", lambda: "uv")
+    programs.found["uv"] = "uv"
     create("acme")
     with Dispatcher(TenantContext.at(inner_home, "acme"), {}, NullRunStore()) as d:
         d.register(STORAGE)
@@ -247,15 +249,15 @@ def test_git_never_climbs_out_of_the_project_to_a_repo_above(monkeypatch, tmp_pa
 
 
 @pytest.fixture
-def ended_git(monkeypatch):
+def ended_git(monkeypatch, programs):
     """`storage.git` runs what the test gives in git's place, and that is ended part way."""
 
     def ends(does) -> None:
-        def spawn(argv, **kwargs) -> int:
+        def ended(run) -> int:
             does()
             raise KeyboardInterrupt
 
-        monkeypatch.setattr(projects, "spawn", spawn)
+        programs.runs = ended
         monkeypatch.setattr(halfway, "PASSING_S", 0.0)
 
     return ends
@@ -349,14 +351,9 @@ def test_a_git_that_fails_on_a_lock_says_which_file_and_what_to_do(d, project):
     [(("add", "."), False), (("fetch", "origin"), False), (("checkout", "main"), True),
      (("commit", "-m", "x"), True)],
 )  # fmt: skip
-def test_a_git_that_changes_the_files_goes_on_to_its_end(d, project, monkeypatch, args, goes_on):
+def test_a_git_that_changes_the_files_goes_on_to_its_end(d, project, programs, args, goes_on):
     said = []
-
-    def spawn(argv, *, waits_for, **kwargs) -> int:
-        said.append(waits_for.keywords["keeps"])
-        return 0
-
-    monkeypatch.setattr(projects, "spawn", spawn)
+    programs.runs = lambda run: said.append(run.keeps) or 0
     ok(d.dispatch("storage.git", scope="p", args=args))
     assert [why is not None for why in said] == [goes_on]
 
@@ -379,15 +376,15 @@ def test_an_include_that_goes_as_toft_looks_is_still_one_of_the_project(
 
 @pytest.mark.skipif(sys.platform != "win32", reason="how Windows says where a file is")
 @pytest.mark.parametrize("after", [False, True], ids=["as it is asked", "right after"])
-def test_a_submodule_that_goes_as_toft_looks_is_listed_once(tmp_path, monkeypatch, after):
+def test_a_submodule_that_goes_as_toft_looks_is_listed_once(tmp_path, monkeypatch, programs, after):
     top = tmp_path / "p/.git"
     kept = top / "modules/lib"
     kept.mkdir(parents=True)
     (kept / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
     (tmp_path / "p/lib").mkdir()
     (tmp_path / "p/lib/.git").write_text("gitdir: ../.git/modules/lib\n", encoding="utf-8")
-    index = {tmp_path / "p": "160000 " + "0" * 40 + " 0\tlib\0"}
-    monkeypatch.setattr(projects, "git_output", lambda _git, at, *_: index.get(at))
+    index = {str(tmp_path / "p"): b"160000 " + b"0" * 40 + b" 0\tlib\0"}  # git's `-C`
+    programs.asks = lambda argv, **_: subprocess.CompletedProcess(argv, 0, index.get(argv[2], b""))
     act_as_looked_up(monkeypatch, kept, lambda: kept.rename(tmp_path / "gone"), after=after)
     listed = list(projects._submodules("git", {}, tmp_path / "p", top))
     assert [name for name, _ in listed] == ["lib"] and not kept.exists()

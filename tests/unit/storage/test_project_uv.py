@@ -1,6 +1,6 @@
 """uv on a project from main: `storage.uv` for any uv command that stays on the project, and
 the package operations (`add`, `remove`, `sync`, `lock`, `upgrade`, `outdated`,
-`python_pin`). A fake stands in for uv (`projects.spawn`): it records what it was asked to
+`python_pin`). A fake stands in for uv: it records what it was asked to
 run, and can print, fail or write a file as uv would. Nothing here needs the network.
 
 Each test gets its own TOFT_HOME, copied from one made once for the worker: making project
@@ -23,14 +23,15 @@ import pytest
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.cli import main
 from toft.core import locks
-from toft.core.redact import REDACTED, Scrubber
+from toft.core.redact import REDACTED
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
-from toft.storage import projects, putback, template
+from toft.storage import putback, template
 from toft.storage.catalog import ScopeRow, StorageCatalog, now
+from toft.testing import FakeRun
 
-from .conftest import DATASET, NOTES, Store, err, ok
+from .conftest import DATASET, NOTES, InSpawnsPlace, Store, err, ok
 
 PY = "3.12"
 PYTHONS = b'[{"key": "cpython-3.13.1-windows-x86_64-none", "version": "3.13.1", "path": null}]'
@@ -52,44 +53,28 @@ def home(made, create, uv) -> Path:
 
 
 @dataclass
-class Call:
-    argv: list[str]
-    cwd: Path
-    env: dict[str, str]
-    hide: tuple[str, ...]
-    keeps: str | None = None  # why it can't be cancelled
-
-
-@dataclass
-class FakeUv:
-    """`projects.spawn` for uv: records each call; `exits[command]` is what a command (`add`,
+class FakeUv(InSpawnsPlace):
+    """uv, for `programs.runs`: records each call; `exits[command]` is what a command (`add`,
     `pip list`) exits with (0 otherwise), `says[command]` the lines it prints, `writes[command]`
     what it puts on stdout when toft reads it (a Python answers any version asked of
     `python list`), and `does[command](call)` what it changes."""
 
-    calls: list[Call] = field(default_factory=list)
+    calls: list[FakeRun] = field(default_factory=list)
     exits: dict[str, int] = field(default_factory=dict)
     says: dict[str, list[str]] = field(default_factory=dict)
     writes: dict[str, bytes] = field(default_factory=lambda: {"python list": PYTHONS})
-    does: dict[str, Callable[[Call], None]] = field(default_factory=dict)
+    does: dict[str, Callable[[FakeRun], None]] = field(default_factory=dict)
 
-    def __call__(
-        self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None, show=None
-    ) -> int:
-        keeps = waits_for.keywords["keeps"]  # of `HandlerContext.waits_for`
-        call = Call(list(argv), Path(cwd), dict(env), tuple(hide), keeps)
-        self.calls.append(call)
+    def runs(self, run: FakeRun) -> int:
+        self.calls.append(run)
+        argv = run.argv
         command = argv[1] if argv[1] not in ("pip", "python") else " ".join(argv[1:3])
-        scrubber = Scrubber(hide)  # as spawn shows a line
         for said in self.says.get(command, []):
-            line = scrubber.scrub(said)
-            sys.stderr.write(line + "\n")
-            if tail is not None:
-                tail.append(line + "\n")
-        if stdout is not None and command in self.writes:
-            stdout.write(self.writes[command])
+            run.says(said + "\n")
+        if run.stdout is not None and command in self.writes:
+            run.stdout.write(self.writes[command])
         if command in self.does:
-            self.does[command](call)
+            self.does[command](run)
         return self.exits.get(command, 0)
 
     @property
@@ -98,9 +83,9 @@ class FakeUv:
 
 
 @pytest.fixture
-def fake(monkeypatch) -> FakeUv:
+def fake(programs) -> FakeUv:
     recorder = FakeUv()
-    monkeypatch.setattr(projects, "spawn", recorder)
+    programs.runs = recorder.runs
     return recorder
 
 
@@ -606,7 +591,7 @@ def test_sync_is_the_same_calls_a_task_makes_first(d, project, fake):
     synced, task_synced = fake.calls[:3], fake.calls[3:6]
     assert [c.argv[1:] for c in synced] == sync(project)
     for call, task_call in zip(synced, task_synced, strict=True):
-        assert (call.argv, call.env, call.hide) == (task_call.argv, task_call.env, task_call.hide)
+        assert (call.argv, call.env) == (task_call.argv, task_call.env)
     assert report == {"scope": "p", "python": PY, "exit_code": 0}
 
 
@@ -843,7 +828,7 @@ def test_a_dry_run_lists_what_the_lock_would_change_and_changes_nothing(
     lock.write_text(locked(p="0.1.0", six="1.16.0", httpx="0.27.0"), encoding="utf-8")
     before = {path: path.read_bytes() for path in (lock, pyproject)}
 
-    def changes(call: Call) -> None:  # as uv would
+    def changes(call: FakeRun) -> None:  # as uv would
         if command != "lock":
             uv_writes(project, "httpx>=0.27")
         lock.write_text(locked(p="0.1.0", six="1.17.0", polars="1.2.0"), encoding="utf-8")
@@ -884,7 +869,7 @@ def test_a_dry_run_that_died_before_its_put_back_is_put_back_by_the_next_operati
     lock.write_text(locked(p="0.1.0", six="1.16.0"), encoding="utf-8")
     before = {path: path.read_bytes() for path in (lock, pyproject)}
 
-    def changes(call: Call) -> None:  # as uv would
+    def changes(call: FakeRun) -> None:  # as uv would
         uv_writes(project, "six>=1.17")
         lock.write_text(locked(p="0.1.0", six="1.17.0"), encoding="utf-8")
 
@@ -923,7 +908,7 @@ def test_an_edit_saved_during_a_dry_run_stays(d, project, fake, monkeypatch):
     monkeypatch.setenv("UV_INDEX_URL", INDEX)
     pyproject = project / "pyproject.toml"
 
-    def changes(call: Call) -> None:
+    def changes(call: FakeRun) -> None:
         uv_writes(project, "httpx>=0.27")
         add_to_pyproject(project, "[tool.mine]\nkey = 1\n")
 
@@ -945,10 +930,10 @@ def state(root: Path) -> dict[str, bytes | None]:
     return {n: (root / n).read_bytes() if (root / n).is_file() else None for n in STATE}
 
 
-def ends(*changes: Callable[[], Any]) -> Callable[[Call], None]:
+def ends(*changes: Callable[[], Any]) -> Callable[[FakeRun], None]:
     """uv makes `changes`, and is ended."""
 
-    def does(call: Call) -> None:
+    def does(call: FakeRun) -> None:
         for change in changes:
             change()
         raise KeyboardInterrupt
@@ -1124,7 +1109,7 @@ def test_upgrade_upgrades_every_package_or_the_named_ones_then_syncs(d, project,
     assert fake.argvs[1:] == sync(project) and report["packages"] == ["polars", "httpx"]
 
 
-def pin(call: Call) -> None:
+def pin(call: FakeRun) -> None:
     """`uv python pin VERSION`, as uv does it."""
     (call.cwd / ".python-version").write_text(call.argv[3] + "\n", encoding="utf-8")
 
@@ -1310,19 +1295,14 @@ raise SystemExit(3)
 
 
 @pytest.mark.parametrize("op", ["storage.uv", "storage.add", "storage.sync", "storage.test"])
-def test_the_network_settings_never_show(recorded, monkeypatch, capsys, op):
+def test_the_network_settings_never_show(recorded, programs, monkeypatch, capsys, op):
     """A real process stands in for uv: it prints the proxy and index variables it got, then
     fails quoting them. They show nowhere: not in the terminal, the error, run history or the
     run's log."""
     d, store = recorded
     for name, value in NETWORK.items():
         monkeypatch.setenv(name, value)
-    real_spawn = projects.spawn
-
-    def uv(argv, *, cwd, env, **kwargs):
-        return real_spawn([sys.executable, "-c", SAYS], cwd=cwd, env=env, **kwargs)
-
-    monkeypatch.setattr(projects, "spawn", uv)
+    programs.runs = lambda run: [sys.executable, "-c", SAYS]
     params: dict[str, Any] = {
         "storage.uv": {"args": ("lock",)},
         "storage.add": {"packages": ("polars",)},
@@ -1343,18 +1323,20 @@ def test_the_network_settings_never_show(recorded, monkeypatch, capsys, op):
         assert secret not in everything, secret
 
 
-def test_the_network_settings_never_show_in_a_task_or_git_either(d, project, monkeypatch):
+def test_the_network_settings_never_show_in_a_task_or_git_either(
+    d, project, programs, monkeypatch, capsys
+):
     """Proxies reach a task (uv's index does not): spawn hides them from its output too, and
     a path segment that looks like a credential on its own."""
-    calls: list[tuple[str, ...]] = []
-    monkeypatch.setattr(
-        projects, "spawn", lambda argv, **kw: calls.append(tuple(kw.get("hide", ()))) or 0
-    )
-    monkeypatch.setenv("HTTPS_PROXY", NETWORK["HTTPS_PROXY"] + "/" + GITHUB_TOKEN + "/x")
+    programs.runs = lambda run: run.says(f"{run.argv[1]}: Pr0xy-S3cret, {RANDOM_TOKEN}.\n") or 0
+    monkeypatch.setenv("HTTPS_PROXY", NETWORK["HTTPS_PROXY"] + "/" + RANDOM_TOKEN + "/x")
+    capsys.readouterr()
     ok(d.dispatch("storage.test", scope="p"))
     ok(d.dispatch("storage.git", scope="p", args=("status",)))
-    for hide in calls:
-        assert "Pr0xy-S3cret" in hide and GITHUB_TOKEN in hide
+    shown = capsys.readouterr().err
+    for program in ("run", "-C"):  # the task's, and git's
+        assert f"{program}: <redacted>, <redacted>.\n" in shown
+    assert "Pr0xy-S3cret" not in shown and RANDOM_TOKEN not in shown
 
 
 GITHUB_TOKEN = "ghp_" + "a1B2c3D4e5F6g7H8i9J0" * 2  # core knows its shape
@@ -1401,16 +1383,20 @@ def test_an_index_path_of_plain_words_and_ids_is_kept(d, project, fake, monkeypa
     ok(d.dispatch("storage.sync", scope="p"))
 
 
-def test_an_index_login_given_by_name_reaches_uv_hidden(d, project, fake, monkeypatch):
+def test_an_index_login_given_by_name_reaches_uv_hidden(d, project, fake, monkeypatch, capsys):
     """`UV_INDEX_<NAME>_USERNAME` and `_PASSWORD`, the login of a `name=URL` entry, reach
     uv as the index does, and its output hides them."""
     monkeypatch.setenv("UV_INDEX", "corp=https://corp.example/simple")
     monkeypatch.setenv("UV_INDEX_CORP_USERNAME", "corp-reader")
     monkeypatch.setenv("UV_INDEX_CORP_PASSWORD", "C0rp-Passw0rd")
+    fake.does["sync"] = lambda call: [
+        call.says(f"{value}.\n") for name, value in call.env.items() if "INDEX_CORP" in name
+    ]
     ok(d.dispatch("storage.sync", scope="p"))
     call = fake.calls[0]  # the sync's first step: the one that reaches the index
     assert call.env["UV_INDEX_CORP_PASSWORD"] == "C0rp-Passw0rd"
-    assert "C0rp-Passw0rd" in call.hide and "corp-reader" in call.hide
+    shown = capsys.readouterr().err
+    assert "<redacted>.\n" * 2 in shown and "C0rp-Passw0rd" not in shown
 
 
 @pytest.mark.parametrize("op", ["storage.uv", "storage.sync"])
@@ -1423,7 +1409,7 @@ def test_a_credential_uv_writes_into_the_project_is_taken_back(d, project, fake,
     lock = project / "uv.lock"
     assert not lock.exists()
 
-    def writes_the_login(call: Call) -> None:
+    def writes_the_login(call: FakeRun) -> None:
         url = call.env["UV_INDEX_URL"]
         lock.write_text(f'[[package]]\nsource = {{ registry = "{url}" }}\n', encoding="utf-8")
         pyproject.write_bytes(before + f"\n# {url}\n".encode())
@@ -1581,9 +1567,9 @@ def test_every_operation_refuses_a_scope_that_is_not_a_project(
 
 
 @pytest.mark.parametrize(("operation", "params"), OPERATIONS)
-def test_without_uv_each_is_not_installed(d, project, fake, monkeypatch, operation, params):
+def test_without_uv_each_is_not_installed(d, project, fake, programs, operation, params):
     venv_python(project)
-    monkeypatch.setattr(projects, "find_uv", lambda: None)
+    programs.found["uv"] = None
     e = err(d.dispatch(operation, scope="p", **params), "NOT_INSTALLED")
     assert "docs.astral.sh/uv" in e.hint
 

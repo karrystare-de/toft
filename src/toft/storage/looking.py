@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import contextlib
 import os
-import subprocess
 from collections.abc import Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -29,14 +28,12 @@ from toft.storage import scopes, temp_folders, template, uv
 from toft.storage.browsing import listed_in, place_of, shown_entry
 from toft.storage.catalog import OutdatedThen, ScopeRow, TaskResult, read_catalog
 from toft.storage.projects import (
-    GIT_READS,
-    GIT_SAFE,
-    GIT_TIMEOUT,
     KEPT_TASKS,
     PROJECT_FIELD,
     ProjectHandler,
     ScopeParams,
     Settings,
+    ask_git,
     clean_variables,
     git_command,
     git_folder,
@@ -324,17 +321,8 @@ def ignored(tenant: TenantContext, row: ScopeRow, paths: list[str]) -> set[str]:
     if not paths:
         return set()
     git, root, env = git_to_read(tenant, row)
-    try:
-        done = subprocess.run(
-            [git, "-C", str(root), *GIT_SAFE, "check-ignore", "--stdin", "-z"],
-            env={**env, **GIT_READS},
-            input="\0".join(paths).encode("utf-8", "surrogateescape"),
-            capture_output=True,
-            timeout=GIT_TIMEOUT,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        done = None
+    given = "\0".join(paths).encode("utf-8", "surrogateescape")
+    done = ask_git(git, root, env, "check-ignore", "--stdin", "-z", given=given)
     if done is None or done.returncode not in (0, 1):  # 1: none of them
         raise HandlerError(
             ErrorCategory.EXTERNAL,

@@ -5,7 +5,7 @@
 
 **Blocked by:** nothing
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Design:** "The inside" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
@@ -22,13 +22,17 @@ edits, so a reviewer reads the first with `git show --color-moved=dimmed-zebra`.
 
 ## Acceptance criteria
 
-- [ ] No visible change: `tests/unit/storage`, `tests/unit/runtimes`, `tests/unit/console`, `tests/unit/sweep` and `tests/e2e` are green with the label `macos`, and the workflow `uv` is green too (the real uv and git).
-- [ ] In storage nothing else calls `find_program` or `subprocess.run`. Workers stay as they are (`procs.start`), and so does the start of VS Code (`core/jupyter.launch`); `find("code")` asks `core/jupyter.find_code`.
-- [ ] No test in `tests/unit/storage` patches `spawn`, `find_uv`, `find_git`, `find_code` or `git_output`. Tests elsewhere that patch these names still work, unedited.
-- [ ] With `FakePrograms`, a secret that uv prints is `<redacted>` in the terminal and in the run's log, by `projects.spawn`'s own code and not by the fake's.
-- [ ] Ctrl-C and `runs.cancel` end a real program and all it started, on all three systems (`tests/unit/storage/test_procs.py`, `test_project_runs.py`).
-- [ ] The root `conftest.py` still fails a test that would start the owner's real VS Code.
-- [ ] No new module in `toft.core`, and no new operation, param, error code, message or config field.
-- [ ] The README of each package that is touched, and this ticket's status, are updated (`Status: done`, criteria ticked).
+- [x] No visible change: `tests/unit/storage`, `tests/unit/runtimes`, `tests/unit/console`, `tests/unit/sweep` and `tests/e2e` are green with the label `macos`, and the workflow `uv` is green too (the real uv and git).
+- [x] In storage nothing else calls `find_program` or `subprocess.run`. Workers stay as they are (`procs.start`), and so does the start of VS Code (`core/jupyter.launch`); `find("code")` asks `core/jupyter.find_code`.
+- [x] No test in `tests/unit/storage` patches `spawn`, `find_uv`, `find_git`, `find_code` or `git_output`. Tests elsewhere that patch these names still work, unedited.
+- [x] With `FakePrograms`, a secret that uv prints is `<redacted>` in the terminal and in the run's log, by `projects.spawn`'s own code and not by the fake's.
+- [x] Ctrl-C and `runs.cancel` end a real program and all it started, on all three systems (`tests/unit/storage/test_procs.py`, `test_project_runs.py`).
+- [x] The root `conftest.py` still fails a test that would start the owner's real VS Code.
+- [x] No new module in `toft.core`, and no new operation, param, error code, message or config field.
+- [x] The README of each package that is touched, and this ticket's status, are updated (`Status: done`, criteria ticked).
 
 ## Comments
+
+- **`InSpawnsPlace` in `tests/unit/storage/conftest.py` is there for a while only.** Tests of console and sweep still put the two `FakeUv` classes in the place of
+  `projects.spawn`, and were to work unedited, so it gives those classes that shape. It goes when the fixture `programs` moves to `tests/unit/conftest.py` and those tests
+  say `programs.runs = uv.runs`: for 146 or a later mover.

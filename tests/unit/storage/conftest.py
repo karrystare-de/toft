@@ -21,7 +21,7 @@ import os
 import shutil
 import stat
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -45,7 +45,9 @@ from toft.dispatch import (
     RunStart,
 )
 from toft.storage import MODULE as STORAGE
-from toft.testing import Made
+from toft.storage import programs as the_computers
+from toft.storage import projects
+from toft.testing import FakePrograms, FakeRun, Made
 
 on_windows = pytest.mark.skipif(
     sys.platform != "win32", reason="only Windows refuses to move an open file"
@@ -171,17 +173,37 @@ def made(tmp_path_factory) -> Made:
 
 
 @pytest.fixture
-def uv(monkeypatch, tmp_path) -> Path:
-    """The uv toft uses: a stand-in in a folder of its own, never run (a test's fake spawn
-    stands in for what it would do)."""
-    from toft.storage import projects
+def programs() -> Iterator[FakePrograms]:
+    """uv, git and VS Code as storage finds and runs them: this computer's, but for what the test
+    says of them."""
+    fake = FakePrograms(the_computers.current())
+    real = the_computers.use(fake)
+    yield fake
+    the_computers.use(real)
 
+
+@pytest.fixture
+def uv(programs, tmp_path) -> Path:
+    """The uv toft uses: a stand-in in a folder of its own, never run (`programs.runs` is what it
+    would do)."""
     folder = tmp_path / "uv-bin"
     folder.mkdir()
     exe = folder / ("uv.exe" if os.name == "nt" else "uv")
     exe.write_bytes(b"")
-    monkeypatch.setattr(projects, "find_uv", lambda: str(exe))
+    programs.found["uv"] = str(exe)
     return exe
+
+
+class InSpawnsPlace:
+    """A fake uv whose `runs` is for `programs.runs`. The tests of other folders put it in the
+    place of `projects.spawn`: toft reads what it prints there as anywhere else."""
+
+    runs: Callable[[FakeRun], int | list[str]]
+
+    def __call__(self, argv, *, hide=(), tail=None, show=None, **how) -> int:
+        fake = FakePrograms()
+        fake.runs = self.runs
+        return fake.run(argv, read=projects.reader(hide, tail, show), **how)
 
 
 @dataclass
