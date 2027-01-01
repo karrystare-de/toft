@@ -412,7 +412,7 @@ def over_own_sessions(
 ) -> Iterator[Browser]:
     """A browser in a console over toft's own sessions, each with the modules `specs` (toft's own
     by default), but for those that the test opens itself."""
-    specs = modules.MODULES if specs is None else specs
+    specs = modules.given(specs)
 
     def open_in(level: str, environment: str | None = None) -> Session:
         return Session(level, environment, specs=specs, opened_by="console")

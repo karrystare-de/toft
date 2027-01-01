@@ -25,7 +25,7 @@ from toft.core.checkout import INSTALL
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id
 from toft.core.tenant import default_environment, resolve_tenant, toft_home, worked_in
-from toft.dispatch import ModuleSpec, OperationInfo, failed_result
+from toft.dispatch import ModuleSpec, failed_result
 from toft.session import Session, TenantCommands
 
 if TYPE_CHECKING:
@@ -60,7 +60,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def run(args: argparse.Namespace, ops: Sequence[OperationInfo], specs: Sequence[ModuleSpec]) -> int:
+def run(args: argparse.Namespace, specs: Sequence[ModuleSpec]) -> int:
     """Serve until Ctrl-C (exit 0) or SIGTERM."""
     try:
         console = _console(args, specs)

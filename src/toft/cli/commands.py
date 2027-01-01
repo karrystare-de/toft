@@ -24,13 +24,13 @@ from toft.dispatch import ModuleSpec, OperationInfo
 @dataclass(frozen=True)
 class TopCommand:
     """A command of toft's own: its name and help, the arguments its parser takes, what runs
-    it (its exit code) with the operations and the modules that this call of toft has, the flags
-    it takes, and the words its one positional takes."""
+    it (its exit code) with the modules that this call of toft has, the flags it takes, and the
+    words its one positional takes."""
 
     name: str
     help: str
     add_arguments: Callable[[argparse.ArgumentParser], None]
-    run: Callable[[argparse.Namespace, Sequence[OperationInfo], Sequence[ModuleSpec]], int]
+    run: Callable[[argparse.Namespace, Sequence[ModuleSpec]], int]
     flags: tuple[str, ...]
     choices: tuple[str, ...] = ()
 
@@ -45,7 +45,7 @@ def _shell(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("shell", choices=SHELLS)
 
 
-def _print_script(args: argparse.Namespace, *_: object) -> int:
+def _print_script(args: argparse.Namespace, specs: Sequence[ModuleSpec]) -> int:
     unix_lines()
     say(SCRIPTS[args.shell].removesuffix("\n"))
     return 0
@@ -98,10 +98,11 @@ class Beside(Protocol):
     def add_arguments(self, parser: argparse.ArgumentParser) -> None: ...
 
     def run(
-        self, args: argparse.Namespace, given: Sequence[str]
+        self, args: argparse.Namespace, given: Sequence[str], specs: Sequence[ModuleSpec]
     ) -> tuple[ExecutionResult, str] | None:
         """Its result, and what to say of it in a terminal; None when the arguments are the
-        operation's own. `given` are the params that were typed. Raises HandlerError."""
+        operation's own. `given` are the params that were typed, and `specs` the modules that
+        this call of toft has. Raises HandlerError."""
         ...
 
     def offered(self, before: str | None) -> list[str]:

@@ -9,23 +9,24 @@ given here."""
 
 from __future__ import annotations
 
-import re
+import ast
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pytest
 
 from toft import modules
+from toft.artifacts.screens import Screen
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
-from toft.session import TenantCommands
-from toft.testing import make_tenants, run_cli
+from toft.session import Session, TenantCommands
+from toft.testing import make_tenants, run_cli, tenant_cli
 
-from .console.conftest import over_own_sessions
+from .console.conftest import Browser, over_own_sessions, until
 from .console.test_commands import begin, ended
-from .stock import ORDERED, STOCKED
+from .stock import ORDERED, SHELF, STOCK, STOCKED
 
 CONSOLE = Path(__file__).parents[2] / "src" / "toft" / "console"
 
@@ -83,6 +84,18 @@ def test_the_tenant_commands_have_the_modules_they_are_given():
         assert _refused(commands, "dataset.tables") == "TENANT_REQUIRED"
 
 
+@pytest.mark.parametrize("words", [["shelf", "all"], ["doctor"]])
+def test_a_list_without_the_tenant_commands_is_an_error_with_words(toft, words):
+    """Only a test can give one."""
+    with pytest.raises(ValueError, match="specs has no module 'tenant'"):
+        toft(*words, specs=(STOCK, SHELF))
+
+
+def test_a_plugin_s_commands_have_their_list_as_their_tenant_is_made(capsys, monkeypatch):
+    with pytest.raises(AssertionError, match="invalid choice: 'tenant'"):
+        tenant_cli(capsys, monkeypatch, specs=(STOCK, SHELF))
+
+
 def _refused(commands: TenantCommands, operation: str, **params: object) -> str:
     (error,) = commands.dispatch(operation, **params).errors
     return error.code
@@ -114,29 +127,88 @@ class ThreeRun(Handler):
 
 
 def test_a_console_has_the_modules_it_is_given():
+    """Its forms, its names and its doctors are in `console/test_command.py`."""
     with over_own_sessions(specs=STOCKED) as browser:
         tools = browser.get("/api/levels/acme/tools").json()["operations"]
         assert {"stock.order"} == {"stock.order", "dataset.tables"} & {one["name"] for one in tools}
-        form = browser.get("/api/levels/acme/commands/stock.order")
-        assert form.status == 200 and form.json()["about"] == ""
-        unknown = browser.get("/api/levels/acme/commands/dataset.tables")
-        assert unknown.error["code"] == "UNKNOWN_OPERATION"
+        # what it did is a change, or is none, by what its module says of it
+        counted = ended(browser, begin(browser, "stock.count").json()["started"])
+        assert counted["status"] == "success" and "runs_made" not in counted
 
-        begun = begin(browser, "stock.order", good="pens")
-        made = ended(browser, begun.json()["started"])
-        assert made["status"] == "success" and len(made["runs_made"]) == 1  # it is a change
-        counted = ended(browser, begin(browser, "stock.count", "k2").json()["started"])
-        assert counted["status"] == "success" and "runs_made" not in counted  # and this is none
-    assert ORDERED == ["pens"]
+
+def test_the_look_of_a_console_s_pages_is_read_by_the_modules_it_is_given():
+    """It is read beside the sessions, before anyone opens Personal."""
+    artifacts = next(spec for spec in modules.MANAGING if spec.name == "artifacts")
+    handlers = tuple(Dark if h.name == Dark.name else h for h in artifacts.handlers)
+    dark = replace(artifacts, handlers=handlers)
+    specs = tuple(dark if spec is artifacts else spec for spec in modules.MANAGING)
+    with Session("personal", specs=specs):
+        pass
+    with over_own_sessions(specs=specs) as browser:
+        # None: it could not be told in time
+        look = until(lambda: {"is": said} if (said := _look(browser)) is not None else None)
+        assert look == {"is": "dark"}
+
+
+def _look(browser: Browser) -> str | None:
+    return browser.get("/api/start").json()["look"]
+
+
+class Dark(Screen):
+    """Every screen was left dark."""
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"screen": request.params.screen, "kept": {"look": "dark"}})
+
+
+# what reads toft's own list with none given, and how many arguments it has before the list (None:
+# the list is given by its name alone)
+LISTED = {"operations": 0, "as_it_stands": 1, "Session": None, "TenantCommands": None}
 
 
 def test_no_part_of_the_console_reads_a_list_of_its_own():
-    """A screen with another list than its sessions would offer a form that none of them knows."""
-    own = re.compile(r"\bMODULES\b|(?<![.\w])operations\(\)")
-    found = {
-        f"{path.name}: {line.strip()}"
+    """A screen with another list than its sessions would offer a form that none of them knows. So
+    none of it imports `toft.modules`, and whatever reads that by default is given a list."""
+    own = {
+        f"{path.name}:{node.lineno}: {ast.unparse(node)}"
         for path in CONSOLE.rglob("*.py")
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if own.search(line) and not line.lstrip().startswith("def ")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if _reads_its_own(node)
     }
-    assert found == set()
+    assert own == set()
+
+
+def _reads_its_own(node: ast.AST) -> bool:
+    match node:
+        case ast.Import(names=names):
+            return any(one.name == "toft.modules" for one in names)
+        case ast.ImportFrom(module="toft", names=names):
+            return any(one.name == "modules" for one in names)
+        case ast.ImportFrom(module="toft.modules"):
+            return True
+        case ast.Call(func=ast.Name(id=name), args=args, keywords=named) if name in LISTED:
+            before = LISTED[name]
+            by_place = before is not None and len(args) > before
+            return not by_place and all(one.arg != "specs" for one in named)
+    return False
+
+
+@pytest.mark.parametrize(
+    ("code", "own"),
+    [
+        ("from toft import modules", True),
+        ("from toft.modules import MODULES", True),
+        ("import toft.modules", True),
+        ("operations()", True),
+        ("operations(asked.modules)", False),
+        ("self._session.operations()", False),  # a session's own
+        ("as_it_stands(PERSONAL)", True),
+        ("as_it_stands(PERSONAL, specs)", False),
+        ("Session(level, opened_by='console')", True),
+        ("Session(level, specs=specs)", False),
+        ("TenantCommands(opened_by='console')", True),
+        ("TenantCommands(specs=specs)", False),
+    ],
+)
+def test_what_reads_a_list_of_its_own(code, own):
+    assert any(_reads_its_own(node) for node in ast.walk(ast.parse(code))) is own

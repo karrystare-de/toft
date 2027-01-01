@@ -928,7 +928,7 @@ def _complete(words: list[str], specs: Sequence[ModuleSpec] | None) -> int:
         if escaped := words[:1] == [ESCAPED]:
             words = unescaped(words[1:])
         typed = read_line(*words[1:]) if words[:1] == ["--bash"] and len(words) == 3 else None
-        specs = modules.MODULES if specs is None else specs
+        specs = modules.given(specs)
         found = complete(typed.words if typed else words, operations(specs), specs)
         if typed:
             offered = [typed.goes_on(name) for name in found if typed.takes(name)]
@@ -988,7 +988,8 @@ def read_words(info: OperationInfo, words: list[str]) -> dict[str, Any] | None:
 
 def main(argv: Sequence[str] | None = None, specs: Sequence[ModuleSpec] | None = None) -> int:
     """`toft ARGV...` and its exit code. `specs` are the modules that the call has, as a `Session`
-    takes them: toft's own (`toft.modules.MODULES`) by default, which nothing reads before this."""
+    takes them: toft's own (`toft.modules.MODULES`) by default, which nothing reads before this.
+    The module `tenant` is in every list, as `TenantCommands` says."""
     argv = list(sys.argv[1:] if argv is None else argv)
     _escape_what_cannot_be_shown()
     if argv[:1] == ["_complete"]:
@@ -1004,7 +1005,7 @@ def main(argv: Sequence[str] | None = None, specs: Sequence[ModuleSpec] | None =
     previous = signal.signal(signal.SIGTERM, _raise_on_sigterm) if on_main else None
     try:
         try:
-            specs = modules.MODULES if specs is None else specs
+            specs = modules.given(specs)
             ops = operations(specs)
         except HandlerError as exc:  # a module that breaks a rule: its fix, not a traceback
             return render(failed_result("toft", exc), as_json=as_json)
@@ -1035,7 +1036,7 @@ def main(argv: Sequence[str] | None = None, specs: Sequence[ModuleSpec] | None =
             return render(failed_result("toft", exc), as_json=as_json)
         if (command := top_command(args.command)) is not None:
             operation = command.name
-            return command.run(args, ops, specs)
+            return command.run(args, specs)
         info: OperationInfo | None = getattr(args, "info", None)
         if info is None:
             hint = f"Run: toft {args.command} --help"
@@ -1044,7 +1045,7 @@ def main(argv: Sequence[str] | None = None, specs: Sequence[ModuleSpec] | None =
             given = _under(args, PREFIX)
             named = [flag(f) for f in describe(info.params_cls) if f.name in given]
             try:
-                done = beside.run(args, named)
+                done = beside.run(args, named, specs)
             except HandlerError as exc:
                 return render(failed_result(args.command, exc), as_json=as_json)
             if done is not None:

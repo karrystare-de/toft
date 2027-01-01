@@ -320,8 +320,13 @@ def inline_commands(monkeypatch: Any, *modules: ModuleSpec, clipboard: Any = Non
         if not needs_tenant:
             return real(needs_tenant, args, specs)
         configs = _with_memory_store({}, specs, store, board)
-        given = {"modules": modules, "specs": specs, "environment": args.environment}
-        return inline_session(args.tenant or "acme", **given, **configs)
+        return inline_session(
+            args.tenant or "acme",
+            modules=modules,
+            specs=specs,
+            environment=args.environment,
+            **configs,
+        )
 
     monkeypatch.setattr(commands, "runner_for", runner_for)
     return store
@@ -336,7 +341,7 @@ def tenant_cli(
     """`cli(*argv, tty=False)` on a new tenant acme, for a plugin's `cli` fixture: the exit
     code, stdout and stderr of a command that runs with `modules` (`inline_commands`), stdin and
     stdout a terminal when `tty`. `specs` are the modules it has, as for `run_cli`."""
-    code, out, err = run_cli(("tenant", "create", "acme"), capsys, monkeypatch)
+    code, out, err = run_cli(("tenant", "create", "acme"), capsys, monkeypatch, specs=specs)
     assert code == 0, out + err
     inline_commands(monkeypatch, *modules)
 
@@ -1081,7 +1086,7 @@ def inline_session(
     if environment is not None:
         validate_tenant_name(environment, "environment name")
     # the stand-in replaces the real runtimes module, which is never registered here
-    managing = without_runtimes(known_modules.MODULES if specs is None else specs)
+    managing = without_runtimes(known_modules.given(specs))
     specs = _with_modules(managing, modules)  # before the tenant: a refusal leaves none
     configs = _with_memory_store(dict(configs), specs)
     if tenant not in {r.name for r in read_tenants(toft_home())}:

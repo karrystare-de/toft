@@ -9,7 +9,7 @@ toft [--tenant T] [--environment E] [--json] <module> <operation> [--field value
 
 | File | What it does |
 |---|---|
-| `main.py` | `main(argv, specs)`: builds the parser from `Dispatcher.operations()`, runs the command, closes its session, and reports Ctrl-C and SIGTERM. `specs` are the modules toft has, as `Session(specs=...)` takes them; with none given they are `toft.modules.MODULES`. They are read here alone, and everything below is handed them, so a test gives a list of its own (`toft.testing.run_cli(..., specs=...)`) and patches nothing. |
+| `main.py` | `main(argv, specs)`: builds the parser from `Dispatcher.operations()`, runs the command, closes its session, and reports Ctrl-C and SIGTERM. |
 | `flags.py` | How the CLI spells things: the global flags (one table the parser, the hints and completion read), a field as `--flag` or `NAME`, and the flags each operation takes. |
 | `deleting.py` | The question before a command that deletes for good, and what it shows first. |
 | `on_level.py` | The level that was typed, put into each command that an answer names. |
@@ -21,6 +21,12 @@ toft [--tenant T] [--environment E] [--json] <module> <operation> [--field value
 | `runners.py` | What runs an operation: a session on the chosen tenant, or the tenant commands' runner for one that needs no tenant. Running an operation and `toft doctor` both choose it here. |
 | `scripts.py` | The scripts `toft completion SHELL` prints. |
 | `doctor.py` | `toft doctor`: every module's doctor in one summary. |
+
+`specs` are the modules that the call has, as `Session(specs=...)` takes them; with none given they
+are `toft.modules.MODULES`. `main` reads that once and hands the list to whatever the command uses:
+the parser, the session or the tenant commands that run it, Tab, `toft doctor`, `toft console` and
+the window of `toft capture --window`. So a test gives a list of its own
+(`toft.testing.run_cli(..., specs=...)`) and patches nothing. The module `tenant` is in every list.
 
 ## Commands
 

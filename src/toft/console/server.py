@@ -224,7 +224,7 @@ class Console:
         self.toft = toft  # what a command line starts with, as the owner types it
         waits = {"busy_s": limits.busy_s, "alone_s": limits.alone_s}
         self.levels = Levels(open_session, open_reader, open_passing, open_commands, **waits)
-        self.look = look or Look(kept_in(self.levels))
+        self.look = look or Look(kept_in(self.levels, self.modules))
         self.answered = answered or Answered()
         self.worked = Worked(worked)
         self.backs = Backs(self.modules)

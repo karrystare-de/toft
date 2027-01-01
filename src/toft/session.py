@@ -323,8 +323,7 @@ def operations(specs: Iterable[ModuleSpec] | None = None) -> list[OperationInfo]
     """Every operation of `specs` (main's modules, `toft.modules.MODULES`, by default) as a
     Dispatcher registers them, without a session or a tenant: the CLI's parser and shell
     completion read them. A spec that breaks a rule is refused here as in a session."""
-    chosen = modules.MODULES if specs is None else specs
-    with _registered(Dispatcher(None, {}, NullRunStore()), chosen) as dispatcher:
+    with _registered(Dispatcher(None, {}, NullRunStore()), modules.given(specs)) as dispatcher:
         return dispatcher.operations()
 
 
@@ -342,8 +341,7 @@ def as_it_stands(level: str, specs: Iterable[ModuleSpec] | None = None) -> Dispa
         raise being_restored(level)
     if there.missing:
         raise level_missing(there)
-    chosen = modules.MODULES if specs is None else specs
-    return _registered(Dispatcher(there, {}, NullRunStore()), chosen)
+    return _registered(Dispatcher(there, {}, NullRunStore()), modules.given(specs))
 
 
 def run_store_of(
@@ -652,7 +650,7 @@ class Session(_Facades):
             environment = default_environment()
         choice = Choice(tenant, environment)
         self._home = toft_home()
-        self._specs: tuple[ModuleSpec, ...] = tuple(modules.MODULES if specs is None else specs)
+        self._specs = modules.given(specs)
         self._configs = dict(configs or {})
         self._records = record
         self._keeps_runs = runs
@@ -1610,7 +1608,8 @@ class TenantCommands:
     (TENANT_REQUIRED). It is no session: it has no tenant to fix. Each command is recorded in
     the history of the tenant it is about (`_HistoryOfNamed`), with what opened this
     (`opened_by`, a CLI command by default). `specs` are its modules, as a `Session` takes
-    them. A shortcut word names nothing here (NOT_AVAILABLE)."""
+    them, and the module `tenant` is one of them (ValueError). A shortcut word names nothing
+    here (NOT_AVAILABLE)."""
 
     def __init__(
         self,
@@ -1619,8 +1618,10 @@ class TenantCommands:
         opened_by: OpenedBy = "cli",
         specs: Sequence[ModuleSpec] | None = None,
     ) -> None:
-        specs = self._specs = tuple(modules.MODULES if specs is None else specs)
-        tenants = next(s for s in specs if s.name == TENANT_MODULE)
+        specs = self._specs = modules.given(specs)
+        tenants = next((s for s in specs if s.name == TENANT_MODULE), None)
+        if tenants is None:
+            raise ValueError(f"specs has no module {TENANT_MODULE!r}, whose commands these are")
         config = tenants.config_cls(goes_on=self._goes_on)  # type: ignore[call-arg]
         configs = {TENANT_MODULE: config, **(configs or {})}
         _refuse_unknown_modules(configs, specs)

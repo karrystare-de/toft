@@ -32,7 +32,7 @@ def shown(monkeypatch) -> list[tuple[Path, str | None]]:
     """The windows that were asked for, instead of showing one."""
     asked: list[tuple[Path, str | None]] = []
 
-    def run(home: Path, level: str | None = None) -> bool:
+    def run(home: Path, level: str | None = None, specs: object = None) -> bool:
         asked.append((home, level))
         return len(asked) == 1
 
@@ -78,6 +78,14 @@ def test_the_window_opens_in_the_level_that_is_named(shown, capsys, words, level
         assert "It was open already" in capsys.readouterr().out
 
 
+def test_the_window_captures_with_the_modules_of_its_command(monkeypatch, specs):
+    given: list[object] = []
+    monkeypatch.setattr("toft.capture.start.run", lambda home, level, its: given.append(its))
+    some = tuple(spec for spec in specs if spec.name != "day")
+    assert cli_main.main(["capture", "--window"], some) == 0
+    assert given == [some]
+
+
 def test_what_is_typed_most_is_not_kept_waiting_by_the_cli():
     """The window shows in a second, and the CLI alone takes longer than that to read."""
     code = (
@@ -94,7 +102,7 @@ def test_what_is_typed_most_is_not_kept_waiting_by_the_cli():
 
 @pytest.mark.parametrize("quick", [True, False])
 def test_what_it_refuses_is_said_as_by_any_command(monkeypatch, capsys, quick):
-    def run(home: Path, level: str | None = None) -> bool:
+    def run(home: Path, level: str | None = None, specs: object = None) -> bool:
         raise HandlerError(ErrorCategory.UNSUPPORTED, "NO_WINDOW", "there is no screen", "Type it.")
 
     monkeypatch.setattr("toft.capture.start.run", run)

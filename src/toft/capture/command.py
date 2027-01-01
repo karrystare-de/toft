@@ -12,6 +12,7 @@ from toft.contracts import ExecutionResult, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.tenant import toft_home
+from toft.dispatch import ModuleSpec
 
 COMMAND = "capture"
 WINDOW, SHORTCUT, DRY_RUN = "--window", "--shortcut", "--dry-run"
@@ -40,9 +41,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def run(args: argparse.Namespace, given: Sequence[str]) -> tuple[ExecutionResult, str] | None:
+def run(
+    args: argparse.Namespace, given: Sequence[str], specs: Sequence[ModuleSpec]
+) -> tuple[ExecutionResult, str] | None:
     """Do what these arguments ask for: the result, and what to say of it in a terminal. None when
-    they are the operation's own. `given` are its params that were typed."""
+    they are the operation's own. `given` are its params that were typed, and the window captures
+    with the modules `specs`."""
     if not (args.window or args.shortcut is not None or args.dry_run):
         return None
     if args.window and args.shortcut is not None:
@@ -55,7 +59,7 @@ def run(args: argparse.Namespace, given: Sequence[str]) -> tuple[ExecutionResult
     if args.environment is not None:
         raise _wrong(f"{word} takes no --environment", "Leave it out.")
     if args.window:
-        return _window(args.tenant)
+        return _window(args.tenant, specs)
     if args.tenant is not None:
         raise _wrong(
             f"{SHORTCUT} takes no --tenant",
@@ -72,8 +76,8 @@ def _wrong(message: str, hint: str) -> HandlerError:
     return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_ARGS", message, hint)
 
 
-def _window(tenant: str | None) -> tuple[ExecutionResult, str]:
-    is_new = start.run(toft_home(), tenant)
+def _window(tenant: str | None, specs: Sequence[ModuleSpec]) -> tuple[ExecutionResult, str]:
+    is_new = start.run(toft_home(), tenant, specs)
     said = "" if is_new else start.WAS_OPEN
     return _done({"window": "closed" if is_new else "in front"}), said
 

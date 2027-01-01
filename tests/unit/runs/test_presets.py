@@ -597,7 +597,7 @@ def of_personal(home, specs):
     """Save a preset at personal, in a personal session."""
 
     def make(name: str = "pens", **options) -> dict:
-        with inline_session("personal", modules=(SHOP,), specs=specs) as personal:
+        with inline_session("personal", specs=specs) as personal:
             return ok(save(personal, name, **options))
 
     return make
@@ -605,11 +605,11 @@ def of_personal(home, specs):
 
 def test_a_tenant_lists_personals_and_runs_none_until_it_has_a_copy(of_personal, home, specs):
     made = of_personal()
-    with inline_session("personal", modules=(SHOP,), specs=specs) as personal:
+    with inline_session("personal", specs=specs) as personal:
         ok(run(personal))
         assert listed(personal)[0]["last_run"]
     SEEN.clear()
-    with inline_session("acme", modules=(SHOP,), specs=specs) as s:
+    with inline_session("acme", specs=specs) as s:
         ok(save(s, "mine"))
         assert [p["name"] for p in listed(s)] == ["mine", "personal:pens"]
         assert listed(s)[1]["last_run"] is None  # it ran, at personal, whose runs stay there
@@ -632,7 +632,7 @@ def test_a_tenant_lists_personals_and_runs_none_until_it_has_a_copy(of_personal,
 
 def test_personal_runs_its_own(of_personal, specs):
     of_personal()
-    with inline_session("personal", modules=(SHOP,), specs=specs) as personal:
+    with inline_session("personal", specs=specs) as personal:
         assert [p["name"] for p in listed(personal)] == ["pens"]
         ok(run(personal))
         ok(run(personal, "personal:pens"))
@@ -655,10 +655,10 @@ def test_a_personal_catalog_of_an_older_toft_is_left_out_with_how_to_bring_it(
 ):
     of_personal()
     newer = (*runs_catalog.MIGRATIONS, "CREATE TABLE later (id TEXT) STRICT")
-    with inline_session("acme", modules=(SHOP,), specs=specs) as s:
+    with inline_session("acme", specs=specs) as s:
         ok(save(s, "mine"))
     monkeypatch.setattr(RunCatalog, "MIGRATIONS", newer)
-    with inline_session("acme", modules=(SHOP,), specs=specs) as s:
+    with inline_session("acme", specs=specs) as s:
         ok(save(s, "other"))
         result = s.dispatch("runs.presets")
         assert [p["name"] for p in ok(result)["presets"]] == ["mine", "other"]
@@ -690,7 +690,7 @@ def test_a_history_of_an_older_toft_keeps_its_runs_and_says_when_its_presets_run
     with closing(sqlite3.connect(history)) as con:
         con.executescript(f"{'; '.join(undone)}; PRAGMA user_version = {version};")
 
-    with inline_session("acme", modules=(SHOP,), specs=specs) as again:
+    with inline_session("acme", specs=specs) as again:
         assert [r["run_id"] for r in runs(again)] == before
         assert listed(again)[0]["last_run"] is None
         made = ok(run(again))["new_run"]
