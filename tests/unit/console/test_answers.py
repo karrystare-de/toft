@@ -830,7 +830,7 @@ def in_a_text(browser: Browser) -> dict[str, Any]:
     links = ["![[preset:nightly]]", "![[preset:count-folders]]", "![[personal:preset:nightly]]"]
     links += ["![[personal:folders]]", "![[preset:old-count]]", "![[preset:nobody]]"]
     at = "/api/levels/acme/documents"
-    line = "- [ ] Count the folders fri"
+    line = "- [ ] Count the folders 2031-01-10"  # a day of its own: `fri` is another each week
     text = "\n".join([line, *links])
     its = f"{at}/{browser.post(f'{at}/new', {'title': 'Every night', 'text': text}).json()['id']}"
     return {
