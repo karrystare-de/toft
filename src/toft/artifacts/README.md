@@ -116,7 +116,7 @@ toft --tenant acme artifacts counts --level all --tags finance       # how many 
 tenant, and `--level personal` lists only those. `--sort COLUMN` sorts by any column an artifact
 has, and `--sort=-COLUMN` the last first; what has no value there goes last both ways, and a
 stage goes by its place in the list above. `--wide` adds the kind, the level, the classification,
-how many links it has and whether one of its own is broken. `counts` says how many artifacts each
+how many links it has and whether one of its own is broken, and with `--json` its `mark`. `counts` says how many artifacts each
 value of each filter would leave, given the other filters: what the console's Artifacts screen
 shows beside its list. `--no-trash` leaves out what is in the trash, as `graph` does.
 
