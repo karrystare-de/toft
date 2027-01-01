@@ -615,7 +615,8 @@ class OperationInfo:
     needs_level_alone: bool = False  # `Handler.needs_level_alone`: the console steps aside
     more_help: str = ""  # what `--help` says after `help` (`Handler.full_help`)
     none_found: str = ""  # `Handler.none_found`: said under an empty listing
-    shows_first: Mapping[str, tuple[str, ...]] = MappingProxyType({})  # `Handler.shows_first`
+    # `Handler.shows_first`: what a narrow terminal has of each listing
+    shows_first: Mapping[str, tuple[str, ...]] = field(default_factory=dict, hash=False)
 
     @property
     def late(self) -> bool:

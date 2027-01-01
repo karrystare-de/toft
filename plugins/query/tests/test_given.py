@@ -13,7 +13,10 @@ from typing import Any
 
 import pytest
 
+from toft.core.config import ModuleConfig
+from toft.core.params import Params
 from toft.core.tenant import toft_home
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.runs.catalog import RunCatalog
 from toft.session import Session
 from toft.testing import MemorySecrets, add_profile, inline_session, read_all
@@ -236,11 +239,30 @@ def test_a_tenant_sees_nothing_of_what_was_typed_in_personal(s, personal):
     assert given(personal) == {"region": VALUE}
 
 
-def test_another_module_that_reads_a_query_gets_no_value(s, orders):
+class Ask(Handler):
+    """Another module that reads all it can of a query."""
+
+    name = "asker.ask"
+    module = "asker"
+    safety_tier = "S0"
+    params_cls = Params
+
+    def on_handle(self, request: Request[Params]) -> Outcome:
+        shown = self.context.read("query.show", name="orders").report
+        every = self.context.read("query.overview").report["queries"]
+        return Outcome(report={"show": dict(shown), "overview": every})
+
+
+def test_another_module_that_reads_a_query_gets_no_value():
     """It may put what it got where a value may not be."""
-    remember(s, orders, region=VALUE)
-    shown = ok(s.dispatch("query.show", name="orders", brief=True))
-    assert VALUE not in json.dumps(shown)
+    asker = ModuleSpec("asker", ModuleConfig, (Ask,))
+    with inline_session(modules=(*MODULES, asker)) as s:
+        remember(s, save(s, sql=SQL)["id"], region=VALUE)
+        told = ok(s.dispatch("asker.ask"))
+        assert told["show"]["values"] == told["overview"][0]["values"] == {}
+        assert VALUE not in json.dumps(told)
+        brief = ok(s.dispatch("query.show", name="orders", brief=True))
+        assert VALUE not in json.dumps(brief)
 
 
 # -- with the query ------------------------------------------------------------------------------
@@ -264,6 +286,21 @@ def test_forget_overwrites_it_in_the_file(s, orders):
     assert given(s) == {} and given(s, "other") == {"region": "of-another-one"}
     assert holding(VALUE) == holding(OTHER) == []
     assert ok(s.dispatch("query.forget", name="orders"))["forgotten"] == 0
+
+
+def test_it_is_gone_from_the_file_s_log_too_while_another_program_has_it_open(s, orders):
+    """SQLite then keeps its log beside the file, with what was overwritten in it."""
+    with closing(sqlite3.connect(catalog())) as con:
+        con.execute("SELECT count(*) FROM binds").fetchall()
+        remember(s, orders, region=VALUE)
+        assert holding(VALUE)
+        remember(s, orders, region=OTHER)
+        assert holding(VALUE) == []
+        ok(s.dispatch("query.forget", name="orders"))
+        assert holding(OTHER) == []
+        remember(s, orders, region=VALUE)
+        save(s, sql=SQL, secret=["region"])
+        assert holding(VALUE) == []
 
 
 def test_forget_reaches_what_was_called_so_in_the_trash_too(s, orders):
