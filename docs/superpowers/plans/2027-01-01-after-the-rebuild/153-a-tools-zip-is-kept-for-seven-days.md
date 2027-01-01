@@ -5,7 +5,7 @@ terminal `toft toolkit zip NAME` says where it is.
 
 **Blocked by:** nothing
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "A tool as a zip" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
