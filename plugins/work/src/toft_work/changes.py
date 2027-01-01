@@ -454,8 +454,8 @@ class Update(WorkChange):
         title: str | None,
         at: list[str] | None,
     ) -> tuple[TaskRow, Report]:
-        """Change the row; it as it is then, and what is said of the change. `at`: when its artifact
-        was last changed before it got the `title`, and then."""
+        """Change the row; it as it is then, and what is said of the change. `at`: the marks of
+        its artifact before it got the `title`, and then."""
         with self.tasks.to_write() as catalog, changing(catalog, request, making) as journal:
             row = catalog.task(found.id)
             if row is None:  # undone just now

@@ -14,7 +14,7 @@ const [SCOPE] = REAL.artifacts.artifacts
 afterEach(close)
 
 type Line = NonNullable<typeof FIRST>
-const doc = (title: string, more: Partial<Line> = {}): Line => ({ ...FIRST as Line, id: title, title, kind: 'note', state: null, tags: [], updated: 'T1', ...more })
+const doc = (title: string, more: Partial<Line> = {}): Line => ({ ...FIRST as Line, id: title, title, kind: 'note', state: null, tags: [], mark: 'T1', ...more })
 /** A level whose documents may change, and what was asked for many of them. `leaves`: those it leaves, and why. */
 function serving(first: Line[], more: Answers = {}, leaves: Record<string, string> = {}) {
   let lines = first
@@ -23,7 +23,7 @@ function serving(first: Line[], more: Answers = {}, leaves: Record<string, strin
     const { dry_run: dry, docs, ids, seen, tags = [], kind } = body as { dry_run?: boolean; docs?: string[]; ids?: string[]; seen: Record<string, string>; tags?: string[]; kind?: string }
     const its = (docs ?? ids ?? []).map((id) => {
       const line = lines.find((one) => one.id === id)
-      const why = leaves[id] ?? (!line ? 'gone' : line.updated === seen[id] ? null : 'changed meanwhile')
+      const why = leaves[id] ?? (!line ? 'gone' : line.mark === seen[id] ? null : 'changed meanwhile')
       const [was, now] = what === 'kind' ? [line?.kind ?? null, kind ?? null] : [line?.tags.join(', ') ?? null, [...line?.tags ?? [], ...tags].join(', ')]
       return { id, name: line?.title ?? null, title: line?.title ?? null, was, tags: now, kind: now, status: 'archived', changes: !why && (what === 'archive' || was !== now), why }
     })
@@ -33,7 +33,7 @@ function serving(first: Line[], more: Answers = {}, leaves: Record<string, strin
     did.push({ what, body: body as Record<string, unknown> })
     const before = lines
     lines = lines.filter((line) => what !== 'archive' || !its.some((one) => one.id === line.id && one.changes))
-      .map((line) => (its.some((one) => one.id === line.id && one.changes) ? { ...line, updated: 'T9', ...(what === 'kind' ? { kind: kind ?? '' } : { tags: [...line.tags, ...tags] }) } : line))
+      .map((line) => (its.some((one) => one.id === line.id && one.changes) ? { ...line, mark: 'T9', ...(what === 'kind' ? { kind: kind ?? '' } : { tags: [...line.tags, ...tags] }) } : line))
     return { ...answer, ...(changed ? undoneBy(() => { lines = before; return {} }) : { runs_made: undefined }) }
   }
   const answers: Answers = {
@@ -202,7 +202,7 @@ describe('while the list is read again', () => {
     const page = await show(level)
     await tick(page, 'Select One')
     await tick(page, 'Select Two')
-    level.turn((line) => (line.id === 'Two' ? { ...line, kind: 'decision', updated: 'T5' } : line))
+    level.turn((line) => (line.id === 'Two' ? { ...line, kind: 'decision', mark: 'T5' } : line))
     await again()
     await page.fill(TAGS, 'q4')
     await page.press('Ctrl+Enter')
@@ -217,7 +217,7 @@ describe('while the list is read again', () => {
     const level = serving(three())
     const page = await show(level)
     await tick(page, 'Select Two')
-    level.turn((line) => ({ ...line, updated: 'T5' }))
+    level.turn((line) => ({ ...line, mark: 'T5' }))
     await again()
     await page.fill(TAGS, 'q4')
     await page.press('Ctrl+Enter')
@@ -395,7 +395,7 @@ describe('what is done to them', () => {
 })
 
 describe('on Artifacts', () => {
-  const line = (name: string, more = {}) => ({ ...SCOPE, id: name, name, level: 'tenant', status: 'active', broken: false, tags: '', updated_at: 'T1', ...more })
+  const line = (name: string, more = {}) => ({ ...SCOPE, id: name, name, level: 'tenant', status: 'active', broken: false, tags: '', mark: 'T1', ...more })
   const list = (lines: object[], more: Answers = {}) => open('/l/acme/artifacts', {
     [`${AT}/artifacts`]: { artifacts: lines, more: false, warnings: [] }, [`${AT}/artifacts/counts`]: REAL.artifact_counts, [`${AT}/artifacts/words`]: REAL.words, [`${AT}/views`]: REAL.views, [`${AT}/documents/words`]: DOCS.words, ...more,
   })
@@ -412,7 +412,7 @@ describe('on Artifacts', () => {
   it('asks before a query is archived that a pipeline runs', async () => {
     const taken: unknown[] = []
     const page = await list([line('orders_late', { type: 'query' }), line('sales')], {
-      [`${AT}/pipelines/uses`]: { pipelines: [], may: [], contracts: null, said: ['The pipeline nightly runs it.'] },
+      [`${AT}/pipelines/uses`]: { pipelines: [], may: [], contracts: null, queries: [], said: ['The pipeline nightly runs it.'] },
       [`POST ${AT}/many/archive`]: ({ body }: Asked) => { taken.push(body); return { changed: 2, unchanged: 0, left: 0, artifacts: [], ...undoneBy() } },
     })
     const all = page.the('input[type=checkbox]', 'Select every artifact shown')
@@ -428,7 +428,7 @@ describe('on Artifacts', () => {
   it('archives what was ticked at the press, and nothing that is ticked while its pipelines are looked for', async () => {
     const [taken, looked]: [unknown[], (() => void)[]] = [[], []]
     const page = await list([line('q0', { type: 'query' }), line('q1', { type: 'query' })], {
-      [`${AT}/pipelines/uses`]: () => new Promise((ok) => { looked.push(() => ok({ pipelines: [], may: [], contracts: null, said: [] })) }),
+      [`${AT}/pipelines/uses`]: () => new Promise((ok) => { looked.push(() => ok({ pipelines: [], may: [], contracts: null, queries: [], said: [] })) }),
       [`POST ${AT}/many/archive`]: ({ body }: Asked) => { taken.push(body); return { changed: 1, unchanged: 0, left: 0, artifacts: [], ...undoneBy() } },
     })
     await tick(page, 'Select q1')

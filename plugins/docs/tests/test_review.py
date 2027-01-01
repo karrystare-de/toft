@@ -15,12 +15,23 @@ import toft_docs
 import toft_query
 import toft_work
 from toft.core.errors import HandlerError
-from toft.testing import inline_session
+from toft.testing import clock_at, inline_session
 from toft_docs import clock, questions
 from toft_docs.checklist import unticked
 from toft_docs.configs import DocsConfig
 
-from .conftest import QUESTIONS, catalog_file, daily, new, ok, refused, rows, runs, show
+from .conftest import (
+    QUESTIONS,
+    catalog_file,
+    daily,
+    ids_of_a_process_ahead,
+    new,
+    ok,
+    refused,
+    rows,
+    runs,
+    show,
+)
 
 ASKED = "## Open questions\n\n- [ ] Who owns it?\n"
 MODULES = (toft_docs.MODULE, toft_work.MODULE, toft_query.MODULE)
@@ -251,6 +262,37 @@ def test_still_right_can_be_undone_once_and_only_while_it_is_the_last_word(s):
     ok(s.dispatch("docs.undo", run_id=first))
     assert stale(s) == ["A"]
     refused(s.dispatch("docs.undo", run_id=first), "CHANGE_NOT_FOUND")
+
+
+def test_one_that_was_said_again_in_the_same_moment_is_undone_last_first(s):
+    id_ = new(s, "A")
+    aged(id_, 100)
+    with clock_at(clock.now()):
+        one, two, three = (said(s, id_)["undo"] for _ in range(3))
+        for early in (one, two):
+            refused(s.dispatch("docs.undo", run_id=early), "CHANGED_SINCE")
+        ok(s.dispatch("docs.undo", run_id=three))
+        refused(s.dispatch("docs.undo", run_id=one), "CHANGED_SINCE")
+        ok(s.dispatch("docs.undo", run_id=two))
+        assert stale(s) == []
+        ok(s.dispatch("docs.undo", run_id=one))
+        assert stale(s) == ["A"]
+
+
+def test_who_said_it_last_is_told_though_the_ids_of_two_processes_say_otherwise(s, monkeypatch):
+    """Two of them in one millisecond: their runs' ids are in any order."""
+    id_ = new(s, "A")
+    aged(id_, 100)
+    with clock_at(clock.now()):
+        another = ids_of_a_process_ahead(monkeypatch)
+        one = said(s, id_)["undo"]
+        another()
+        two = said(s, id_)["undo"]
+        assert two < one
+        refused(s.dispatch("docs.undo", run_id=one), "CHANGED_SINCE")
+        ok(s.dispatch("docs.undo", run_id=two))
+        ok(s.dispatch("docs.undo", run_id=one))
+        assert stale(s) == ["A"]
 
 
 def test_still_right_is_said_of_a_name_and_of_what_the_queue_asks_about_alone(s):

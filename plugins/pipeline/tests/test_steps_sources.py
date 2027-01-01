@@ -96,7 +96,7 @@ def test_each_reads_through_its_own_module_and_its_rows_reach_a_lake(jobs, local
 
 
 def test_an_op_says_that_it_needs_a_runtime_when_its_operation_does(jobs):
-    """`Op.in_runtime` is what makes a run a job, and only the operation knows."""
+    """`Op.needs_runtime` is what makes a run a job, and only the operation knows."""
     made = {
         "file": {"scope": "raw", "path": "a.csv"},
         "source": {"profile": "p", "query": "select 1"},
@@ -109,7 +109,10 @@ def test_an_op_says_that_it_needs_a_runtime_when_its_operation_does(jobs):
     for name, op in calling.items():
         handler = handler_of(op.call(op.args(**made[name])).operation)
         in_job_only = handler.runs_in == "runtime" and not handler.child_in_runtime
-        assert op.in_runtime is in_job_only or handler.module == "dataset", name
+        assert op.needs_runtime(made[name]) is in_job_only or handler.module == "dataset", name
+    over_lakes = {"saved_query": "q"}
+    assert OPS["source"].call(OPS["source"].args(**over_lakes)).operation == "dataset.fetch_all"
+    assert not OPS["source"].needs_runtime(over_lakes)
 
 
 # -- file --------------------------------------------------------------------------------------

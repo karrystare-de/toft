@@ -403,7 +403,8 @@ def take_back_change(catalog: DocsCatalog, changed: DesignChange) -> None:
         row = catalog.document(id_)
         if row is not None and row.trashed_at is not None:
             raise trashed_error(id_)
-        if row is None or catalog.held_of(id_, changed.line) != changed.became:
+        is_so = row is not None and catalog.held_of(id_, changed.line) == changed.became
+        if not is_so or catalog.made_again_of_design(changed):
             what = "the baseline was" if changed.line is None else "that line was"
             how = f"Change it as you want it now; how it is: toft docs design-show {id_}"
             raise changed_since(f"{what} changed since", how)

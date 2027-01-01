@@ -17,12 +17,12 @@ import time
 from collections.abc import Callable, Sequence
 from concurrent import futures
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from typing import Any
 
 from toft.cli.doctor import doctors, examine
 from toft.console.levels import STOPPING, Calls, OpenCommands, OpenSession, Worker, bug, stopping
 from toft.contracts import ExecutionResult
+from toft.core import ages
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
 from toft.dispatch import OperationInfo, failed_result
@@ -45,7 +45,7 @@ class Look:
     once: str
     names: tuple[str, ...]
     before: dict[str, Said] = field(default_factory=dict)
-    at: str = field(default_factory=lambda: stamp(datetime.now(UTC)))
+    at: str = field(default_factory=lambda: stamp(ages.now()))
     began: dict[str, float] = field(default_factory=dict)
     said: dict[str, Said] = field(default_factory=dict)
     going: bool = True  # some doctors have not begun, or the last one still has its time

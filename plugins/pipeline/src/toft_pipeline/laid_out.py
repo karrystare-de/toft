@@ -28,10 +28,10 @@ RULES = 'rows = rows.check([{"type": "row_count", "min": 1, "level": "warn"}])'
 @dataclass(frozen=True, kw_only=True)
 class QuerySource:
     """A saved query, the names its values are bound to, and the profile it is asked with, with
-    the environment the profile is of."""
+    the environment the profile is of; no profile for one over the lakes."""
 
     query: str
-    profile: str
+    profile: str | None = None
     binds: tuple[str, ...] = ()
     environment: str | None = None
 
@@ -40,12 +40,13 @@ class QuerySource:
         return self.environment == PRODUCTION
 
     def said(self) -> str:
-        return f"the saved query {as_code(self.query)} with the profile {as_code(self.profile)}"
+        by = f"with the profile {as_code(self.profile)}" if self.profile else "over the lakes"
+        return f"the saved query {as_code(self.query)} {by}"
 
     def code(self) -> str:
         binds = f", binds={literal(dict.fromkeys(self.binds))}" if self.binds else ""
-        name, profile = literal(self.query), literal(self.profile)
-        return f"rows = p.source({profile}, saved_query={name}{binds})"
+        profile = "" if self.profile is None else f"{literal(self.profile)}, "
+        return f"rows = p.source({profile}saved_query={literal(self.query)}{binds})"
 
 
 @dataclass(frozen=True, kw_only=True)

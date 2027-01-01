@@ -98,14 +98,14 @@ class Record:
     context: HandlerContext
     request: Request[Any]
     steps: list[Step] = field(default_factory=list)
-    times: dict[str, list[str]] = field(default_factory=dict)
+    marks: dict[str, list[str]] = field(default_factory=dict)  # before it all, and after it
     first: str | None = None
     of: str | None = None  # the capture that the next steps are of
     once: str | None = None  # the word that its caller calls it by, kept with its first step
 
     def begin(self, ids: Collection[str]) -> None:
-        """Note when each of the artifacts was last changed, before anything is done to it."""
-        self.times = {id_: [at, at] for id_, at in changed_at(self.context, ids).items()}
+        """Note the mark of each of the artifacts, before anything is done to it."""
+        self.marks = {id_: [mark, mark] for id_, mark in marks_of(self.context, ids).items()}
 
     def do(
         self, artifact: str | None, operation: str, asked: Mapping[str, Any], value: Any = None,
@@ -145,11 +145,11 @@ class Record:
         )  # fmt: skip
 
     def end(self) -> None:
-        """Note when each was last changed now, and how what was made is, to tell a later change."""
+        """Note the mark that each has now, and how what was made is, to tell a later change."""
         made = [step for step in self.steps if step["did"] == "made"]
-        now = changed_at(self.context, [*self.times, *(step["id"] for step in made)])
-        for id_, times in self.times.items():
-            times[1] = now.get(id_, times[1])
+        now = marks_of(self.context, [*self.marks, *(step["id"] for step in made)])
+        for id_, both in self.marks.items():
+            both[1] = now.get(id_, both[1])
         for step in made:
             step["left"] = as_it_is(self.context, step["type"], step["id"])
         self.keep()
@@ -159,7 +159,7 @@ class Record:
         run_id = self.request.run_id
         with InboxCatalog.for_tenant(self.context.tenant) as catalog:  # type: ignore[arg-type]
             if self.steps:
-                catalog.keep(run_id, self.request.operation, self.first, self.steps, self.times)
+                catalog.keep(run_id, self.request.operation, self.first, self.steps, self.marks)
             else:
                 catalog.forget(run_id)
 
@@ -205,8 +205,9 @@ def marks(context: HandlerContext, ids: Iterable[str]) -> dict[str, dict[str, An
     return {str(one["id"]): dict(one) for one in found}
 
 
-def changed_at(context: HandlerContext, ids: Iterable[str]) -> dict[str, str]:
-    return {id_: str(mark["changed"]) for id_, mark in marks(context, ids).items()}
+def marks_of(context: HandlerContext, ids: Iterable[str]) -> dict[str, str]:
+    """The mark of each one's last change (`toft.core.undo_store.marked`)."""
+    return {id_: str(held["changed"]) for id_, held in marks(context, ids).items()}
 
 
 def as_it_is(context: HandlerContext, type_: str, id_: str) -> dict[str, Any]:

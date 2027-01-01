@@ -29,10 +29,10 @@ import dataclasses
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any, cast
 
 from toft.contracts import Issue, json_value
+from toft.core import ages
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import (
     PERSONAL,
@@ -426,7 +426,7 @@ class SavedPipelines:
             rows = catalog.every_latest()
             read = [(one, catalog.steps(rows.get(one.id, (None, None))[1])) for one in lines]
             known = inputs_of(self.context, catalog, read)
-        other, now = IN_PERSONAL if personal else UNREAD, datetime.now(UTC)
+        other, now = IN_PERSONAL if personal else UNREAD, ages.now()
         told = [(one, known.get(one.id, other)) for one in lines]
         return [
             dataclasses.replace(one, inputs=in_words(inputs, now), inputs_detail=inputs)

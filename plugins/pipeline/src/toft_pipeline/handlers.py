@@ -610,7 +610,8 @@ class RecordRun(PipelineHandler):
 
 def _was_job(row: RevisionRow, document: PipelineDocument | None) -> bool:
     """Whether a run of this revision is a job (`needs_runtime`). The row's own ops say it when the
-    document can't be read any more."""
+    document can't be read any more: of one that only some of its steps need a runtime for, that it
+    is, as more is looked for after a job."""
     if document is not None:
         return needs_runtime(document)
     return any(op in OPS and OPS[op].in_runtime for op in row.ops)

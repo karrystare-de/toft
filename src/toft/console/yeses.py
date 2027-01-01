@@ -35,6 +35,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from toft.core import ages
+
 HOLDS_S = 30 * 60.0
 KEPT = 100  # questions and yeses at once; the oldest goes, and its page is asked again
 
@@ -60,7 +62,9 @@ class Yeses:
     """Every question about production whose yes holds for a while, and every yes that does."""
 
     def __init__(
-        self, clock: Callable[[], float] = since_start, wall: Callable[[], float] = time.time
+        self,
+        clock: Callable[[], float] = since_start,
+        wall: Callable[[], float] = lambda: ages.now().timestamp(),
     ) -> None:
         self._clock, self._wall = clock, wall
         self._lock = threading.Lock()

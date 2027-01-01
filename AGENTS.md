@@ -165,7 +165,9 @@ QoL as a finding.**
 ## Coding standards
 
 - Python 3.12 only (`>=3.12,<3.13`). `from __future__ import annotations` at the top.
-- `ruff` is the law: line length 100, rules `E F I B UP SIM`. Format with `ruff format`.
+- `ruff` is the law: line length 100, rules `E F I B UP SIM` and `TID251`. Format with `ruff format`.
+- The time is `toft.core.ages.now()`, never `datetime.now()` (`TID251` refuses it): then a test that
+  sets the clock (`toft.testing.clock_at`) has set it for all of toft in its process.
 - Type every public function. Prefer `dataclass`, `StrEnum`, `Protocol` and `Path` over
   dicts, bare strings and `str` paths.
 - Small functions with one job. Name things after what they mean in the domain

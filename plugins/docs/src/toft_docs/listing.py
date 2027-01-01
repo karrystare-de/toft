@@ -28,6 +28,7 @@ LINE = {
     "draft": bool,
     "status": str,
     "updated": str,
+    "mark": str,  # of its last change: what a change to many takes as `seen`
     "restore_by": str,
     "level": str,
     "id": str,
@@ -167,6 +168,7 @@ def line(one: dict[str, Any], row: DocumentRow | None) -> Line:
         "draft": row is not None and row.draft_at is not None,
         "status": "trashed" if trashed is not None else one["status"],
         "updated": one["updated_at"],
+        "mark": one["mark"],
         "restore_by": stamp(restore_by(trashed)) if trashed is not None else None,
         "level": one["level"],
         "id": one["id"],

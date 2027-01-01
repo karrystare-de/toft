@@ -249,6 +249,7 @@ interface Real {
     cells: { texts: string[] } & Warned
     save_form: Told<Omit<Form, 'fields'>> & { fields: object[] }
     all_saved: Started
+    over_lakes: { query: QueryAnswer & Warned; rows: RowsTold & Warned; uses: Uses & Warned; save_form: Told<Omit<Form, 'fields'>> & { fields: object[] } }
     typed: {
       [asked in 'none' | 'some' | 'new']: { typed: Typed } & Warned
     } & {

@@ -17,18 +17,18 @@ import toft_inbox
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.tenant import toft_home
 from toft.session import Session
-from toft.testing import TenantCli, TickingClock, clock_at, inline_session, tenant_cli
+from toft.testing import StillClock, TenantCli, clock_at, inline_session, tenant_cli
 
 MODULES = (toft_inbox.MODULE,)
 
 
-class Clock(TickingClock):
+class Clock(StillClock):
     """toft's clock, where a test puts it."""
 
     def __init__(self) -> None:
         super().__init__(datetime(2026, 12, 21, 9, 0).astimezone())
 
-    later = TickingClock.move
+    later = StillClock.move
 
 
 @pytest.fixture(autouse=True)

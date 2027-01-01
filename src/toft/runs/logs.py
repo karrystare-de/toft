@@ -18,8 +18,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 
+from toft.core import ages
 from toft.core.errors import HandlerError
 from toft.core.redact import MAX_SPAN, Scrubber
 from toft.core.sizes import human_size
@@ -165,7 +165,7 @@ def _to_line_end(piece: bytes, *, full: bool) -> int:
 
 def _kept(cat: RunCatalog, row: RunRow, config: RunsConfig) -> LogRow | None:
     """The log that was kept of a run when it ended, until it is pruned."""
-    cutoff = log_cutoff(datetime.now(UTC), config.keep_log_days)
+    cutoff = log_cutoff(ages.now(), config.keep_log_days)
     return cat.one(
         "SELECT * FROM logs WHERE run_id = ? AND kept_at >= ?", (row.id, cutoff), row=LogRow
     )

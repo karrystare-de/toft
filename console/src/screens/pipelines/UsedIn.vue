@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// The pipelines that use a table or a query, each with its steps, on the page of that one, and the
-// tables whose contract looks at it. It never says "none" before that is known, nor of one that toft
-// can't read.
+// The pipelines that use a table or a query, each with its steps, on the page of that one, the saved
+// queries that read it, and the tables whose contract looks at it. It never says "none" before that is
+// known, nor of one that toft can't read.
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
@@ -22,8 +22,13 @@ const how = ({ reads, writes, through }: UsedBy) => [
 ].filter(Boolean).join(', ')
 const lines = computed(() => [
   ...(props.uses?.pipelines ?? []).map((one) => ({ name: one.name, how: how(one) })),
-  ...(props.uses?.may ?? []).map(({ name }) => ({ name, how: 'may use it: toft can’t read all of it' })),
+  ...(props.uses?.may ?? []).map(({ name }) => ({ name, how: 'may use it: toft can’t tell' })),
 ])
+const UNSURE = {
+  by_value: 'may read it: it gives a function a text or a bind that may name any table',
+  no_text: 'may read it: its file is missing or was changed by hand',
+}
+const queries = computed(() => (props.uses?.queries ?? []).map(({ name, unsure }) => ({ name, how: unsure ? UNSURE[unsure] : 'reads it' })))
 const contracts = computed(() => (props.uses?.contracts ?? []).map(({ table, readable }) => ({
   table, how: readable ? 'its contract looks at it: a write there is refused once it is gone, unless the rule only warns' : 'its contract may look at it: toft can’t read that',
 })))
@@ -45,6 +50,13 @@ function showAll(): void {
   </ul>
   <div v-if="shown.length < lines.length"><KeyButton alike small @press="showAll">Show all {{ number(lines.length) }} pipelines</KeyButton></div>
   <p v-if="!lines.length" class="muted small">{{ uses ? none : failed ? 'Which pipelines use it is not known: the console could not look.' : 'Looking for the pipelines that use it…' }}</p>
+  <ul v-if="queries.length" class="linked-to" :aria-label="`Saved queries that read this ${what}`">
+    <li v-for="line in queries" :key="line.name">
+      <RouterLink class="mono" :to="openNamed(level, 'query', line.name)">{{ visible(line.name) }}</RouterLink>
+      <span class="muted small">{{ ` ${line.how}` }}</span>
+    </li>
+  </ul>
+  <p v-if="uses && !uses.queries" class="muted small">Whether a saved query reads it is not known here.</p>
   <ul v-if="contracts.length" class="linked-to" :aria-label="`Tables whose contract looks at this ${what}`">
     <li v-for="line in contracts" :key="line.table">
       <RouterLink class="mono" :to="openNamed(level, 'lake_table', line.table)">{{ visible(line.table) }}</RouterLink>

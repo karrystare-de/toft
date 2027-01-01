@@ -72,7 +72,8 @@ def test_the_real_ops_are_registered():
 def test_a_lake_s_rows_are_filtered_and_written(lakes):
     res = run(lakes, LAKE, BIG, write())
     columns = {"id": "BIGINT", "amount": "DOUBLE", "day": "DATE", "note": "VARCHAR"}
-    line = {"columns": columns, "first_rows": None, "findings": [], "error": None}
+    none = {"first_rows": None, "query_read": None, "error": None}
+    line = {"columns": columns, "findings": [], **none}
     document = PipelineDocument.from_dict(chain(LAKE, BIG, write()))
     read = {"table": "sales.orders", "version": 0, "version_id": version_id(lakes, "sales.orders")}
     assert timeless(ok(res)) == {

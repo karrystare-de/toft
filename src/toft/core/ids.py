@@ -16,7 +16,7 @@ def new_id() -> str:
     """26-char Crockford ULID: 48-bit ms time + 80 random bits, monotonic within a ms."""
     global _last
     with _lock:
-        ms = time.time_ns() // 1_000_000
+        ms = time.time_ns() // 1_000_000  # noqa: TID251  # the real time, whatever a test sets
         if ms <= _last >> 80:  # same ms (or clock stepped back): stay monotonic
             _last += 1
         else:

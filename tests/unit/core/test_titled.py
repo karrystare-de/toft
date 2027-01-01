@@ -131,7 +131,7 @@ class Calls:
         return _answer({"id": DUNE})
 
     def rename(self, **params: Any) -> Any:
-        return _answer({"times": ["1", "2"]})
+        return _answer({"marks": ["1", "2"]})
 
     def marks(self, ids: list[str]) -> Any:
         return _answer({"artifacts": [{"id": id_, "tags": ["new"]} for id_ in ids]})

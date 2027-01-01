@@ -158,8 +158,9 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   hang on it, and many can't become a design at once: do that one by one, with `set-kind`. One of those
   three among the documents is left as it is and told (`DOCUMENTS_LEFT`), and the rest goes through. All
   else that is wrong, such as a title that no document has, refuses the whole call, and none is changed.
-  With `--seen` (each id and its `updated` from `toft --json docs list`), one that was changed since, its
-  text too, or that is gone or in the trash, is left and told as well. The undo gives each its kind, its
+  With `--seen` (each id and its `mark` from `toft --json docs list`), one that was changed since, its
+  text too, or that is gone or in the trash, is left and told as well. An `updated` of that list is taken too, as it was before there
+  were marks, and doesn't see a second change in the same millisecond. The undo gives each its kind, its
   text and its place in the list as they were. It leaves what you did since: a stage that you set, and
   text that you wrote in place of the new kind's template. One that was deleted for good since is passed
   over, and the report says how many (`gone`). Tag and archive many with `toft artifacts tag_many` and

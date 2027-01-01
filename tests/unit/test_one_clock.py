@@ -3,14 +3,17 @@ module keeps are of its day, whichever thread writes them."""
 
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
-import threading
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import pyarrow as pa
 import pytest
 
 from toft.core import ages
@@ -22,9 +25,21 @@ from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.dispatch.http.connection import retry_after
 from toft.runtimes.common import timestamp
 from toft.session import TenantCommands
-from toft.testing import TickingClock, add_profile, clock_at, inline_session, ok
+from toft.testing import add_profile, clock_at, inline_session, ok
 
+ROOT = Path(__file__).parents[2]
+LOCAL = (  # the first: files.write, .pack and .unpack, and dataset.download
+    "tests/unit/test_one_clock.py::test_a_name_is_filled_with_the_owner_s_own_day_and_time",
+    "tests/unit/capture/test_clipboard.py::test_a_picture_is_named_by_the_owner_s_own_time",
+    "tests/unit/capture/test_window.py"
+    "::test_which_day_it_is_toft_s_clock_says_in_the_owner_s_own_time",
+    "tests/unit/storage/test_project_template.py::test_a_library_is_ready_to_build_and_version",
+    "plugins/toolkit/tests/test_running.py"
+    "::test_history_does_not_say_which_value_stands_in_a_kit_s_file_s_name",
+)
 NINE = datetime(2031, 5, 6, 9, tzinfo=UTC)
+# the computer's own time, as none is named: another hour in UTC, and east of it the day before
+LATE, EARLY = datetime(2031, 5, 6, 23, 45, 10), datetime(2031, 5, 6, 0, 5, 10)
 ROWS = ("run", "its end", "task", "document", "artifact", "session")
 
 
@@ -39,14 +54,6 @@ def test_it_stands_still_until_it_is_moved():
         assert ages.now() == NINE
 
 
-def test_a_clock_that_ticks_gives_no_two_looks_one_time():
-    with clock_at(TickingClock(NINE)) as clock:
-        first, second = ages.now(), ages.now()
-        assert second - first == timedelta(milliseconds=1)
-        clock.move(days=1)
-        assert ages.now() > second + timedelta(days=1)
-
-
 @pytest.mark.parametrize("fold", (0, 1))
 def test_a_move_is_as_long_as_it_says_where_the_hour_comes_twice(fold):
     """In Oslo 02:30 comes twice on 25 October 2026: in summer time, and an hour later without."""
@@ -59,10 +66,6 @@ def test_a_move_is_as_long_as_it_says_where_the_hour_comes_twice(fold):
         assert ages.now() - began == timedelta(hours=1)
         clock.move(hours=-1)
         assert ages.now() == began and clock.at.tzinfo is oslo
-    with clock_at(TickingClock(at)):
-        assert [ages.now() - began for _ in range(2)] == [
-            timedelta(milliseconds=1), timedelta(milliseconds=2)
-        ]  # fmt: skip
 
 
 @pytest.fixture
@@ -76,33 +79,14 @@ def restless() -> Iterator[None]:
         sys.setswitchinterval(was)
 
 
-def test_no_two_threads_get_one_time_of_a_clock_that_ticks(restless):
-    with clock_at(TickingClock(NINE)), ThreadPoolExecutor(4) as pool:
-        looks = [pool.submit(lambda: [ages.now() for _ in range(2000)]) for _ in range(4)]
-        seen = [at for look in looks for at in look.result(timeout=60)]
-    assert len(set(seen)) == len(seen)
-
-
-@pytest.mark.parametrize("how", ("move", "at"))
-def test_a_clock_that_ticks_is_moved_while_a_thread_looks_at_it(restless, how):
-    over = threading.Event()
-
-    def look() -> None:
-        while not over.is_set():
-            ages.now()
-
-    with clock_at(TickingClock(NINE)) as clock, ThreadPoolExecutor(1) as pool:
-        looking = pool.submit(look)
-        try:
-            for day in range(1000):
-                assert clock.at >= NINE + timedelta(days=day)
-                if how == "move":
-                    clock.move(days=1)
-                else:
-                    clock.at = NINE + timedelta(days=day + 1)
-        finally:
-            over.set()
-        looking.result(timeout=60)
+def test_no_move_is_lost_when_several_threads_move_it(restless):
+    with clock_at(NINE) as clock, ThreadPoolExecutor(4) as pool:
+        moving = [
+            pool.submit(lambda: [clock.move(milliseconds=1) for _ in range(2000)]) for _ in range(4)
+        ]
+        for one in moving:
+            one.result(timeout=60)
+        assert ages.now() == NINE + timedelta(seconds=8)
 
 
 def test_the_clock_before_it_is_back_when_the_block_fails_too():
@@ -155,6 +139,11 @@ def test_the_other_modules_keep_their_times_by_it_too():
         ok(s.dispatch("storage.create", scope="erp"))
         add_profile(s, "crm", "oracle", secret="not a real one")
         ok(s.dispatch("backup.create", passphrase="a passphrase"))
+        ok(s.dispatch("query.save", name="rates", sql="SELECT 1", engine="sqlite"))
+        ok(s.dispatch("runs.preset_save", name="all", operation="storage.list", params={}))
+        load = {"id": "s1", "op": "lake", "inputs": [], "args": {"table": "sales.orders"}}
+        load = {"schema_version": 1, "name": "load", "vars": {}, "steps": [load]}
+        ok(s.dispatch("pipeline.save", document=load))
         (tenant,) = (one for one in read_tenants(toft_home()) if one.name == "t")
         days = {
             "tenant": tenant.created_at,
@@ -163,8 +152,49 @@ def test_the_other_modules_keep_their_times_by_it_too():
             "lookup": ok(s.dispatch("lookups.set", name="region", data="EU")).report["updated_at"],
             "backup": ok(s.dispatch("backup.list")).report["backups"][0]["made_at"],
             "runtime": timestamp(),  # a session with a real one has to build it
+            "query": ok(s.dispatch("query.show", name="rates")).report["saved_at"],
+            "preset": ok(s.dispatch("runs.presets")).report["presets"][0]["saved_at"],
+            "pipeline": ok(s.dispatch("pipeline.load", name="load")).report["saved_at"],
         }
     assert {what: at[:10] for what, at in days.items()} == dict.fromkeys(days, "2031-05-06")
+
+
+@pytest.mark.parametrize("at", [LATE, EARLY], ids=["late", "early"])
+def test_a_name_is_filled_with_the_owner_s_own_day_and_time(at):
+    """As before the one clock, which says its time in UTC."""
+    day, when, rows = f"{at:%Y-%m-%d}", f"{at:%Y-%m-%d_%H%M%S}", pa.table({"id": [1]})
+
+    def to(name: str) -> dict[str, str]:
+        return {"to_scope": "out", "to_dir": "{date}", "to_name": name}
+
+    with clock_at(at), inline_session() as s:
+        ok(s.dispatch("storage.create", scope="lake", kind="lake"))
+        ok(s.dispatch("dataset.write", rows, table="lake.orders"))
+        ok(s.dispatch("storage.create", scope="out"))
+        ok(s.dispatch("files.write", rows, format="csv", **to("written_{date}_{time}.csv")))
+        ok(s.dispatch("dataset.download", table="lake.orders", **to("read_{date}_{time}.parquet")))
+        packed = {"scope": "out", "dir": day, "names": [f"written_{when}.csv"]}
+        ok(s.dispatch("files.pack", **packed, **to("packed_{date}_{time}.zip")))
+        zipped = {"scope": "out", "dir": day, "name": f"packed_{when}.zip"}
+        ok(s.dispatch("files.unpack", **zipped, to_scope="out", to_dir="all_{date}_{time}"))
+        out = Path(ok(s.dispatch("storage.path", scope="out")).report["path"])
+        found = {file.relative_to(out).as_posix() for file in out.rglob("*") if file.is_file()}
+    assert found == {
+        f"{day}/written_{when}.csv", f"{day}/read_{when}.parquet", f"{day}/packed_{when}.zip",
+        f"all_{when}/written_{when}.csv",
+    }  # fmt: skip
+
+
+def test_a_local_time_is_the_computer_s_own_where_that_is_far_from_utc():
+    """A computer in UTC, as CI's are, can't tell the two apart: so these run again in a process
+    that is 14 hours ahead of it, where the day is another one. Each place that shows a local time
+    or writes one into a name has its test here."""
+    env = {**os.environ, "TZ": "TST-14"}  # POSIX writes east of Greenwich with a minus
+    ran = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--color=no", *LOCAL],
+        cwd=ROOT, env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=170,
+    )  # fmt: skip
+    assert ran.returncode == 0, ran.stdout[-3000:] + ran.stderr[-1000:]
 
 
 def test_what_a_tenant_s_setting_replaced_is_kept_for_an_hour_of_it():

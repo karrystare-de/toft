@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ import pytest
 from toft.core.tenant import TenantContext, toft_home
 from toft.storage import projects
 from toft.storage.catalog import StorageCatalog
+from toft.testing import clock_at
 
 from .conftest import err, ok, remove_git
 
@@ -352,11 +354,12 @@ def test_vscode_recommends_the_extensions(d, files, uv):
 
 
 def test_a_library_is_ready_to_build_and_version(d, files, uv):
-    make(d, scope="lib", kind="library")
+    with clock_at(datetime(2031, 5, 6, 0, 5)):  # the computer's own time: in UTC maybe the 5th
+        make(d, scope="lib", kind="library")
     root = files / "lib"
     assert (root / "src/lib/py.typed").is_file()
     changelog = (root / "CHANGELOG.md").read_text("utf-8")
-    assert "## [Unreleased]" in changelog and "## [0.1.0]" in changelog
+    assert "## [Unreleased]" in changelog and "## [0.1.0] - 2031-05-06\n" in changelog
     meta = tomllib.loads((root / "pyproject.toml").read_text("utf-8"))
     assert meta["project"]["version"] == "0.1.0" and meta["project"]["readme"] == "README.md"
 

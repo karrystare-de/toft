@@ -31,6 +31,7 @@ from toft.core.interrupts import (
     start_thread,
     stop_if_told,
 )
+from toft.core.sql_text import MAKE_ROWS
 
 if TYPE_CHECKING:
     from concurrent.futures import Future
@@ -187,9 +188,6 @@ def tables_read(con: Statements, sql: str) -> list[tuple[str, str]]:
     ]
 
 
-_MAKE_ROWS = frozenset({"range", "generate_series", "unnest", "json_each", "json_tree"})
-
-
 def reads_only_named(con: Statements, sql: str, schemas: Container[str]) -> bool:
     """Whether `sql`, which `single_select` let through, can see no table but those of `schemas`
     (folded) that `tables_read` gives. False for what lists the tables (`SHOW TABLES`,
@@ -203,7 +201,7 @@ def reads_only_named(con: Statements, sql: str, schemas: Container[str]) -> bool
                 schema = (part.get("schema_name") or "").casefold()
                 known = schema in schemas if schema else table in own
             case "TABLE_FUNCTION":
-                known = part["function"]["function_name"].casefold() in _MAKE_ROWS
+                known = part["function"]["function_name"].casefold() in MAKE_ROWS
             case "SHOW_REF":  # a DESCRIBE has what it describes in it, and no name
                 known = not table
             case _:

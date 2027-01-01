@@ -23,13 +23,13 @@ from collections.abc import Callable, Collection, Mapping
 from concurrent.futures import Future
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from toft.console.backs import ENDED_WELL, Backs, reads_in
 from toft.console.levels import CANCELLED as CALL_CANCELLED
 from toft.console.levels import LevelSession, OpenSession, Worker, bug, stopping
 from toft.contracts import ExecutionResult, Issue, Status
+from toft.core import ages
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
@@ -76,7 +76,7 @@ class Started:
     failure: Issue | None = None
     gone: bool = False  # its answer was given, or nobody is there to ask for it
     dry: bool = False  # it changes nothing, and only says what it would do
-    began_at: str = field(default_factory=lambda: stamp(datetime.now(UTC)))
+    began_at: str = field(default_factory=lambda: stamp(ages.now()))
     ended_at: str | None = None
     status: str = RUNNING
     error: Issue | None = None  # why it failed: the first of its errors
@@ -89,7 +89,7 @@ class Started:
         return self.result is not None or self.failure is not None
 
     def end(self, status: str, error: Issue | None) -> None:
-        self.ended_at = stamp(datetime.now(UTC))
+        self.ended_at = stamp(ages.now())
         self.status = CANCELLED if error is not None and error.code in STOPPED else status
         self.error = error
 

@@ -411,8 +411,10 @@ describe('what it runs on', () => {
     await run(page)
     expect(runs(page).at(-1)).toMatchObject({ profile: 'erp', size: 50 })
   })
-  it('the lakes are a choice beside the profiles: no bind is asked for, and no name can be given', async () => {
-    const page = await show(new Server({ run: { profile: null, size: 200, kinds: {} } }))
+  /** The server's answer on binds, as DuckDB has them. */
+  const DOLLARS = { [`POST ${AT}/scratch/binds`]: ({ body }: Asked) => ({ binds: ((body as { sql: string }).sql.match(/\$\w+/g) ?? []).map((name) => name.slice(1)) }) }
+  it('the lakes are a choice beside the profiles', async () => {
+    const page = await show(new Server({ run: { profile: null, size: 200, kinds: {} }, more: DOLLARS }))
     expect((page.the('select', 'Run on') as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('The lakes of acme')
     await page.fill('Rows at a time', '50')
     expect(page.of('/queries/scratch/remember', 'POST').at(-1)?.body).toEqual({ profile: null, size: 50, kinds: {} })
@@ -420,9 +422,41 @@ describe('what it runs on', () => {
     expect(env(page)).toBe('lake tables')
     await write(page, "select ':x'")
     await run(page)
-    expect(runs(page)).toEqual([{ profile: null, sql: "select ':x'", size: 200, once: expect.any(String) }])
-    expect(page.of('/scratch/binds', 'POST')).toEqual([])
-    expect(page.button('Save as query…').textContent).toContain('A saved query runs on a profile, and not on lake tables')
+    expect(runs(page)).toEqual([{ profile: null, sql: "select ':x'", size: 200, binds: [], once: expect.any(String) }])
+  })
+  const OF_A_REGION = 'select id from sales.orders where region = $region'
+  it('a statement over the lakes runs with a value for each bind, and its rows are saved with them', async () => {
+    const page = await show(new Server({ run: { profile: null, size: 200, kinds: {} }, more: { ...DOLLARS, [`${AT}/commands/dataset.download`]: QUERIES.over_lakes.save_form } }))
+    await write(page, OF_A_REGION)
+    await later(400)
+    expect(page.of('/scratch/binds', 'POST').at(-1)?.body).toEqual({ profile: null, sql: OF_A_REGION })
+    await run(page)
+    expect(runs(page)).toEqual([]) // it has no value yet
+    await page.fill('$region', 'EU')
+    await run(page)
+    const binds = [{ name: 'region', kind: 'text', value: 'EU' }]
+    expect(runs(page)).toEqual([{ profile: null, sql: OF_A_REGION, size: 200, binds, once: expect.any(String) }])
+    await page.press('Alt+S')
+    expect(page.the('dialog', 'Save all rows of the Scratch page').textContent).toMatch(/\$region is EU/)
+  })
+  it('a statement over the lakes is saved as a query over them', async () => {
+    const page = await show(new Server({ run: { profile: null, size: 200, kinds: {} }, more: { ...DOLLARS, [`POST ${AT}/query/of_a_region/save`]: { id: 'Q', name: 'of_a_region', rev: 1 } } }))
+    await write(page, OF_A_REGION)
+    await later(400)
+    await page.click(page.button('Save as query…'))
+    expect(page.the('dialog', 'Save as query').textContent).toContain('a query that runs on the lakes.')
+    await page.fill('Name', 'of_a_region')
+    await page.press('Ctrl+Enter')
+    await later(200)
+    expect(page.of('/of_a_region/save', 'POST').map(({ body }) => body)).toEqual([{ sql: OF_A_REGION, engine: 'lakes', after: 0 }])
+  })
+  it('a bind that the lakes can’t read is told, and nothing runs', async () => {
+    const unread = refused(400, 'UNBINDABLE', 'the SQL has a `?`', 'Name it: $day.')
+    const page = await show(new Server({ run: { profile: null, size: 200, kinds: {} }, more: { [`POST ${AT}/scratch/binds`]: unread } }))
+    await write(page, 'select ? from sales.orders')
+    await run(page)
+    expect(page.the('.error', 'UNBINDABLE').textContent).toContain('Name it: $day.')
+    expect(runs(page)).toEqual([])
   })
   it('a level with no profile has its lakes, and says how to add one', async () => {
     const server = new Server()

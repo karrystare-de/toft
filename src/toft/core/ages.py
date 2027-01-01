@@ -15,7 +15,7 @@ AGE = re.compile(r"^([0-9]{1,5})([smhd])$")  # at most 5 ASCII digits: no date s
 AGE_UNITS = {"d": "days", "h": "hours", "m": "minutes", "s": "seconds"}
 
 # not a ContextVar: a thread that a test did not start itself is to have the test's clock too
-_CLOCK: list[Callable[[], datetime]] = [lambda: datetime.now(UTC)]
+_CLOCK: list[Callable[[], datetime]] = [lambda: datetime.now(UTC)]  # noqa: TID251  # this is it
 
 
 def now() -> datetime:

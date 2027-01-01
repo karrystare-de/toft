@@ -22,35 +22,27 @@ a text shows beyond doubt and `screen_sql` leaves to the server, which refuses e
 that inserts, updates, deletes or merges, in a part of it or as its statement; `SELECT ... INTO`;
 `FOR UPDATE` and `FOR SHARE`, which lock rows; and a second statement after a `;`.
 
-`with_days` puts the day of each date word in a call's binds (`@last-month`), as a pipeline does.
-`validate_binds` keeps a call's binds to values a ticket can carry: each named like an
-identifier, with text, a number, true/false or null. A message names a bind by its name when
-run history would keep that name, else by its place (`bind 2`): a key typed wrong can be a
-value.
+`refuse_binds` is every caller's rule for a bind (`toft.dispatch.binds`), and psycopg's own.
 """
 
 from __future__ import annotations
 
-import dataclasses
 from collections.abc import Mapping, Sequence
-from typing import Any, Protocol, cast
+from typing import Any
 
-from toft.core.days import Dated, day_given, run_day
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sql_text import (
-    BIND_NAME,
     ORACLE,
     POSTGRES,
     STRAY_PERCENT,
     SqlToken,
     UnendedSql,
-    bind_label,
     has_stray_percent,
     placed,
     sql_tokens,
     sql_words,
 )
-from toft.dispatch import SHORTCUT_WORDS
+from toft.dispatch.binds import validate_binds
 from toft_db.errors import read_only_sql
 
 # the words a query may start with, by platform (SQLite's are the default)
@@ -89,6 +81,14 @@ def screen_sql(sql: str, platform: str) -> None:
     if advances := next((t for t in code if _advances(t, platform)), None):
         error = read_only_sql("the SQL reads a sequence's NEXTVAL, which advances the sequence")
         raise placed(error, sql, platform, advances.start, with_word=False)
+
+
+def refuse_binds(binds: Mapping[str, Any], sql: str | None, platform: str) -> None:
+    """INVALID_PARAMS for a bind that `validate_binds` refuses; on PostgreSQL, for a % in SQL with
+    binds that psycopg would read as a bind."""
+    validate_binds(binds)
+    if platform == POSTGRES and binds and sql is not None and has_stray_percent(sql):
+        raise HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", *STRAY_PERCENT)
 
 
 def refuse_changes(sql: str, platform: str) -> None:
@@ -184,51 +184,6 @@ def _lock(parts: _Parts) -> int | None:
     return None
 
 
-def validate_binds(binds: Mapping[str, Any], *, sql: str | None, platform: str) -> None:
-    """INVALID_PARAMS for a bind whose name is not an identifier, or whose value is not text,
-    a number, true/false or null (a ticket carries JSON values only); on PostgreSQL, for a %
-    in SQL with binds that psycopg would read as a bind."""
-    for place, (name, value) in enumerate(binds.items(), start=1):
-        label = bind_label(name, place)
-        if not isinstance(name, str) or not BIND_NAME.fullmatch(name):
-            raise _invalid(
-                f"{label} is not named with letters, digits and _",
-                "Name each bind as the SQL does (:region on Oracle and SQLite, %(region)s on "
-                "PostgreSQL): binds={'region': 'EU'}.",
-            )
-        if value is not None and not isinstance(value, str | int | float | bool):
-            raise _invalid(
-                f"{label} is a {type(value).__name__}: a bind is text, a number, true/false "
-                "or null",
-                "Pass a date or a decimal as text and convert it in the query, e.g. "
-                "TO_DATE(:day, 'YYYY-MM-DD') on Oracle or CAST(%(day)s AS date) on PostgreSQL.",
-            )
-    if platform == POSTGRES and binds and sql is not None and has_stray_percent(sql):
-        raise _invalid(*STRAY_PERCENT)
-
-
-class _Dated(Protocol):
-    """A call with binds, and the day that their date words count from."""
-
-    @property
-    def binds(self) -> Mapping[str, Any]: ...
-
-    @property
-    def today(self) -> str | None: ...
-
-
-def with_days[P: _Dated](p: P) -> tuple[P, list[Dated]]:
-    """`p`, whose binds are checked (`validate_binds`), with the day of each date word in them, and
-    what became of each: the same in the plan and in the job, as both have the call's day."""
-    today = None if p.today is None else run_day(p.today)  # none for a call without a word
-    binds, dates = {}, []
-    for place, (name, value) in enumerate(p.binds.items(), start=1):
-        who = f"the {bind_label(name, place)}"
-        binds[name], found = day_given(name, value, today, who=who, names=SHORTCUT_WORDS)
-        dates += [found] if found else []
-    return cast(P, dataclasses.replace(cast(Any, p), binds=binds)), dates
-
-
 def _refuse_first(code: list[SqlToken], sql: str, platform: str) -> None:
     first = next((t for t in code if t.text != "("), None)
     starts = _STARTS.get(platform, _DEFAULT_STARTS)
@@ -261,7 +216,3 @@ def _advances(token: SqlToken, platform: str) -> bool:
     if token.kind == "word":
         return token.text == "NEXTVAL"
     return platform == ORACLE and token.kind == "name" and token.text == "NEXTVAL"
-
-
-def _invalid(message: str, hint: str) -> HandlerError:
-    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)
