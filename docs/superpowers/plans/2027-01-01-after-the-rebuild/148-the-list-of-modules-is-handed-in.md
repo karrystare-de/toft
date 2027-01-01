@@ -34,4 +34,4 @@ edits, so a reviewer reads the first with `git show --color-moved=dimmed-zebra`.
 
 - 2027-01-01, as built: `TenantCommands`, `main` and a command of toft's own (`doctor`, `console`, the window of `capture`) take `specs`; `Console` is made with one list, which it has no default for, and nothing at all under
   `src/toft/console` names `modules.MODULES` (`tests/unit/test_given_modules.py` looks). 23 patches are left: 19 for `toft.init()` and a README's example, 4 in tests of the list itself.
-- The tests took more lines than the estimate says (about 890 of 1,090): a session or a command that read the patched list without saying so is now given it, each on its line. The product has 140.
+- The tests took more lines than the estimate says (about 1,010 of 1,280): a session or a command that read the patched list without saying so is now given it, each on its line. The product has 200.
