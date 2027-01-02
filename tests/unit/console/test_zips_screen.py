@@ -8,22 +8,26 @@ import json
 import threading
 import zipfile
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import pytest
 from toft_kit import downloads
 
+from toft.console.screens import base
+from toft.console.transfers import Going
 from toft.contracts import ExecutionResult
+from toft.core.errors import ErrorCategory
 from toft.core.locks import LockFolder, unlock
 from toft.core.tenant import toft_home
 from toft.dispatch import programs
 from toft.session import Session, TenantCommands
 from toft.testing import clock_at
 
-from .conftest import Browser, Setup, result
+from .conftest import Browser, Setup, failed, result
 from .test_commands import ended
 
 ACME = "/api/levels/acme/"
@@ -66,6 +70,35 @@ def test_the_sizes_of_a_kit_are_asked_for_beside_the_page(start):
     up = start({"toolkit.zip_sizes": sizes})
     assert up.browser.get(ACME + "kits/csvdoctor/sizes").json() == {**sizes, "warnings": []}
     assert up.calls == [("read", "toolkit.zip_sizes", {"name": "csvdoctor"})]
+
+
+@pytest.mark.parametrize(
+    ("path", "operation"),
+    [
+        ("kits/csvdoctor/sizes", "toolkit.zip_sizes"),
+        (f"zips/{ID}", "toolkit.zip_open"),
+        (f"zips/{ID}/file", "toolkit.zip_open"),
+    ],
+)
+def test_no_other_page_waits_while_files_are_read(start, path, operation):
+    """The sizes ask git, and the hash of a zip is taken over all of it: 45 MiB and more."""
+    begun, go = threading.Event(), threading.Event()
+
+    def slow(session: Any, **_: Any) -> ExecutionResult:
+        begun.set()
+        assert go.wait(30)
+        return failed(operation, "ZIP_NOT_FOUND", ErrorCategory.NOT_FOUND)
+
+    up = start({operation: slow, "toolkit.zips": {"zips": [ROW]}})
+    with ThreadPoolExecutor(1) as beside:
+        asked = beside.submit(up.browser.get, ACME + path)
+        try:
+            assert begun.wait(30)
+            assert up.browser.get(ACME + "zips").json()["zips"] == [ROW]
+            assert not asked.done()
+        finally:
+            go.set()
+        assert asked.result(30).status == 404
 
 
 # -- one is made -----------------------------------------------------------------------------------
@@ -172,6 +205,19 @@ def test_one_that_something_changed_is_not_saved(real):
         assert (refused.status, refused.error["code"]) == (409, "ZIP_NOT_WHOLE")
         assert "toft toolkit zip csvdoctor" in refused.error["hint"]
     assert make(real, once="b")["already"] is False
+
+
+def test_one_can_be_deleted_while_the_browser_saves_it(real, monkeypatch):
+    made = make(real)
+    (path,) = (toft_home() / "tenants" / "acme").rglob(made["file"])
+
+    def given(opened: IO[bytes], *args: Any, **how: Any) -> Going:
+        path.unlink()  # Windows refuses it while the file is open, but for one that shares it
+        return Going(opened, *args, **how)
+
+    monkeypatch.setattr(base, "Going", given)
+    saved = real.get(f"{ACME}zips/{made['id']}/file")
+    assert saved.status == 200 and len(saved.body) == made["bytes"] and not path.exists()
 
 
 def test_one_that_is_deleted_as_it_is_given_is_not_found(real, deleted_once_found):

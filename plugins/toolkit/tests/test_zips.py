@@ -13,11 +13,21 @@ import pytest
 from toft_kit import api, bundle, downloads
 
 from toft.core import paths
+from toft.core.ids import new_id
 from toft.core.scoped_paths import ScopedPath
 from toft.core.sizes import watched
 from toft.core.tenant import toft_home
 from toft.session import Session
-from toft.testing import FakeRun, clock_at, fill_disk, inline_session, read_all
+from toft.testing import (
+    LINK_KINDS,
+    FakeRun,
+    clock_at,
+    fill_disk,
+    folder_link,
+    inline_session,
+    read_all,
+    remove_folder_link,
+)
 from toft_toolkit.package import SIZES, SYSTEMS
 
 from .toolkit_helpers import error, folder, left_nothing, make_kit, ok, temp_scopes, with_kits
@@ -214,6 +224,48 @@ def test_only_what_toft_put_there_is_looked_at(s):
     assert ok(s.dispatch("toolkit.zips")).report["zips"] == []
     assert ok(s.dispatch("toolkit.gc")).report["deleted"] == 3
     assert kept(s) == ["mine/notes.txt"]
+
+
+def test_a_record_that_names_another_file_gives_none_and_loses_none(s):
+    made = ok(s.dispatch("toolkit.zip", name="demo", size="slim")).report
+    its = Path(made["path"]).parent
+    notes = its / "notes.txt"
+    notes.write_text("the owner's", encoding="utf-8")
+    said = json.loads((its / "zip.json").read_text(encoding="utf-8"))
+    hash_ = hashlib.sha256(notes.read_bytes()).hexdigest()
+    other = {**said, "file": notes.name, "bytes": notes.stat().st_size, "sha256": hash_}
+    (its / "zip.json").write_text(json.dumps(other), encoding="utf-8")
+    assert ok(s.dispatch("toolkit.zips")).report["zips"] == []
+    error(s.read("toolkit.zip_open", zip=made["id"]), "ZIP_NOT_FOUND")
+    ok(s.dispatch("toolkit.gc"))
+    assert kept(s) == [f"{made['id']}/notes.txt"]
+
+
+def test_a_folder_that_somebody_copied_is_no_second_zip(s):
+    made = ok(s.dispatch("toolkit.zip", name="demo", size="slim")).report
+    its = Path(made["path"]).parent
+    shutil.copytree(its, its.with_name(new_id()))
+    assert [z["id"] for z in ok(s.dispatch("toolkit.zips")).report["zips"]] == [made["id"]]
+    assert ok(s.dispatch("toolkit.gc")).report["deleted"] == 1
+    assert {path.split("/")[0] for path in kept(s)} == {made["id"]}
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+def test_a_link_to_a_folder_elsewhere_is_refused_and_loses_nothing(s, tmp_path, kind):
+    made = ok(s.dispatch("toolkit.zip", name="demo", size="slim")).report
+    its = Path(made["path"]).parent
+    elsewhere = tmp_path / its.name
+    its.rename(elsewhere)
+    folder_link(its, elsewhere, kind)
+    there = sorted(elsewhere.iterdir())
+    with clock_at(MONDAY) as clock:
+        clock.move(days=30)
+        for operation in ("toolkit.zips", "toolkit.gc"):
+            why = error(s.dispatch(operation), "PATH_OUTSIDE_SCOPE")
+            assert "Remove the link" in why.hint
+    remove_folder_link(its)
+    assert sorted(elsewhere.iterdir()) == there
+    assert ok(s.dispatch("toolkit.zips")).report["zips"] == []
 
 
 def test_one_that_is_not_what_its_hash_says_is_made_again(s):
