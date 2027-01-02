@@ -532,6 +532,7 @@ def test_a_page_goes_no_less_far_back_than_the_days_do(s, clock):
     assert [one["run_id"] for one in failures(s, back_to=clock.ago(days=5))["runs"]] == [missed]
     for name in ("day.show", "day.seen"):
         refused(s.dispatch(name, back_to="yesterday-ish"), "INVALID_PARAMS")
+    refused(s.dispatch("day.show", standup=True, back_to=visited), "INVALID_PARAMS")  # no failures
 
 
 def test_those_that_ran_well_since_fill_no_place_of_what_is_to_be_looked_at(s, clock, monkeypatch):

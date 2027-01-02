@@ -163,11 +163,11 @@ class Show(Handler):
 
     def _standup(self, p: ShowParams) -> Outcome:
         """The update as a text alone, to be pasted or piped as it is printed."""
-        if p.parts or p.wide:
+        if p.parts or p.wide or p.back_to is not None:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
                 "INVALID_PARAMS",
-                "`standup` is all that it gives, so it goes without `parts` and `wide`",
+                "`standup` is all that it gives, so it goes without `parts`, `wide` and `back_to`",
                 "Leave them out: toft today --standup. Its lines by head: toft today update",
             )
         said = gathered(
