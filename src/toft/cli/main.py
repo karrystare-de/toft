@@ -641,6 +641,7 @@ def _run(typed: _Typed) -> int:
         value = result.value if info.returns is not Returns.REPORT else None
         preview = info.returns is Returns.PREVIEW
         how = {"fields": shown, "value": value, "preview": preview, "on_level": on_level}
+        how["shows_first"] = {} if raw.get("wide") else info.shows_first
         none_found = info.none_found and typed.at_level().text(info.none_found)
         return typed.answered(render(result, as_json=args.json, none_found=none_found, **how))
     finally:

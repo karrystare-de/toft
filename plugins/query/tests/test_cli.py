@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from toft.testing import TenantCli, answer_prompts, inline_session, row_ids
+from toft_query.handlers import Forget
 
 from .conftest import MODULES, ORDERS, save
 
@@ -84,8 +85,8 @@ def test_names_complete_with_last_and_personal_s_after_the_tenant_s(cli, orders)
     for op in ("show", "save", "rename", "diff", "fetch-one", "fetch-many", "fetch-all"):
         assert complete(cli, "query", op, "") == names, op
     assert complete(cli, "query", "") == [
-        "diff", "doctor", "draft", "drafts", "fetch_all", "fetch_many", "fetch_one", "list",
-        "rename", "save", "search", "show", "typed",
+        "diff", "doctor", "draft", "drafts", "fetch_all", "fetch_many", "fetch_one", "forget",
+        "list", "rename", "save", "search", "show", "typed",
     ]  # fmt: skip
     assert complete(cli, "query", "save", "x", "SELECT 1", "--engine", "") == [
         "oracle",
@@ -180,3 +181,121 @@ def test_a_terminal_says_once_which_day_a_date_word_was(cli, orders, local):
         assert code == 0, err
         said = out + err
         assert said.count("@today") == 1 and "region" in said, said
+
+
+# -- a list where a person reads it: a terminal has what it has room for --------------------------
+
+NEEDED = ["name", "last_status", "last_run_at", "last_rows", "runs_30d"]
+
+
+@pytest.fixture
+def fetched(cli, orders, local) -> None:
+    """`orders` ran once, and `never` didn't."""
+    assert cli("query", "save", "never", "SELECT 1", "--engine", "sqlite")[0] == 0
+    words = ("local", "--binds", "region=EU")
+    code, out, err = cli("query", "fetch-all", "orders", *words)
+    assert code == 0, out + err
+
+
+def first_line(out: str) -> list[str]:
+    return out.splitlines()[0].split()
+
+
+def test_a_narrow_terminal_has_the_columns_that_matter_first(cli, fetched, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "80")
+    code, out, err = cli("query", "list", tty=True)
+    assert code == 0 and max(map(len, out.splitlines())) < 80
+    assert first_line(out)[: len(NEEDED)] == NEEDED
+    assert err.startswith("hint: ") and "description" in err and "--json" in err
+    assert not set(first_line(out)) & set(err.replace(",", " ").split())
+
+
+def test_a_terminal_with_room_has_every_column_and_says_nothing(cli, fetched, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "600")
+    _, out, err = cli("query", "list", tty=True)
+    assert sorted(first_line(out)) == sorted(report(cli, "query", "list")["queries"][0])
+    assert err == ""
+
+
+def test_wide_has_every_column_however_narrow_the_terminal(cli, fetched, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "80")
+    assert " --wide or --json has them" in cli("query", "list", tty=True)[2]
+    _, out, err = cli("query", "list", "--wide", tty=True)
+    assert first_line(out) == list(report(cli, "query", "list", "--wide")["queries"][0])
+    assert err == ""
+
+
+def test_a_search_says_in_a_narrow_terminal_where_each_hit_is(cli, fetched, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "80")
+    _, out, err = cli("query", "search", "region", tty=True)
+    assert first_line(out)[:3] == ["name", "found_in", "line"]
+    assert max(map(len, out.splitlines())) < 80 and "updated" in err
+
+
+@pytest.mark.parametrize("width", [60, 72, 80, 100])
+def test_a_search_in_a_narrow_terminal_says_what_was_found_before_all_else(
+    cli, fetched, monkeypatch, width
+):
+    """The text around a hit is cut around it, to the room there is: an engine is not worth it."""
+    sql = f"SELECT {', '.join(f'column_{n}' for n in range(20))} FROM warehouse WHERE day >= :day"
+    assert cli("query", "save", "orders.of_all_regions", sql, "--engine", "sqlite")[0] == 0
+    monkeypatch.setenv("COLUMNS", str(width))
+    _, out, err = cli("query", "search", "warehouse", tty=True)
+    assert first_line(out)[:4] == ["name", "found_in", "line", "snippet"]
+    assert "**warehouse**" in out.splitlines()[1] and max(map(len, out.splitlines())) < width
+    assert ("engine" in first_line(out)) is (width == 100) is not ("engine" in err)
+
+
+def test_a_terminal_says_a_time_as_every_listing_does(cli, fetched, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "80")
+    _, out, _ = cli("query", "list", tty=True)
+    (at,) = filter(None, (line["last_run_at"] for line in report(cli, "query", "list")["queries"]))
+    assert f" {at} " in out
+
+
+def test_a_list_says_of_a_query_over_the_lakes_that_it_runs_on_them(cli, fetched, monkeypatch):
+    assert cli("query", "save", "all", "SELECT 1", "--engine", "lakes")[0] == 0
+    monkeypatch.setenv("COLUMNS", "100")
+    _, out, _ = cli("query", "list", tty=True)
+    assert "runs_on" in first_line(out)
+    told = {line["name"]: line["runs_on"] for line in report(cli, "query", "list")["queries"]}
+    assert told == {"all": "the lakes", "never": None, "orders": "local"}
+
+
+def test_a_pipe_has_every_column_however_wide(cli, fetched, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "80")
+    _, out, err = cli("query", "list")
+    assert first_line(out) == list(report(cli, "query", "list")["queries"][0]) and err == ""
+
+
+def test_the_lists_of_one_query_have_room_too(cli, fetched, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "80")
+    code, out, err = cli("query", "show", "orders", tty=True)
+    lines = out.splitlines()
+    runs, revisions = lines.index("runs:"), lines.index("revisions:")
+    assert code == 0 and all(len(x) < 80 for x in lines[runs : runs + 3] + lines[revisions:])
+    assert lines[runs + 1].split()[:4] == ["started_at", "status", "rows", "seconds"]
+    assert err.startswith("hint: ") and "run_id" in err and "sha256" in err
+
+
+@pytest.mark.parametrize(
+    ("operation", "says"),
+    [
+        ("list", ("runs on", "last run", "last 30 days", "pinned", "personal alone")),
+        ("show", ("profile", "last five runs", "last 30 days", "who uses it", "--secret")),
+        ("forget", ("backup", "archived", "--secret BIND")),
+    ],
+)
+def test_the_help_says_what_is_told_of_a_query_and_what_stays(cli, capsys, operation, says):
+    with pytest.raises(SystemExit):
+        cli("query", operation, "--help")
+    about = " ".join(capsys.readouterr().out.split("options:")[0].split())
+    assert [words for words in says if words not in about] == []
+
+
+def test_forget_asks_with_what_a_backup_keeps_and_brief_says_what_it_leaves_out(cli, capsys):
+    assert "backup" in str(Forget.asks_first)
+    with pytest.raises(SystemExit):
+        cli("query", "show", "--help")
+    brief = " ".join(capsys.readouterr().out.split("--brief, --no-brief")[1].split())
+    assert "what was typed" not in brief  # show never tells that, brief or not

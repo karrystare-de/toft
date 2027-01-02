@@ -5233,6 +5233,9 @@
           "added": 1,
           "removed": 1,
           "changed": "SELECT id, region, note, amount",
+          "found_in": [
+            "sql"
+          ],
           "line": 1,
           "snippet": "SELECT id, region, note, **amount** FROM orders WHERE region = :region ORDER BY id ",
           "in_line": "SELECT id, region, note, **amount**"
@@ -5287,6 +5290,8 @@
           "binds": [
             "region"
           ],
+          "secret_binds": [],
+          "kept_binds": [],
           "sql": "SELECT id, region, note, amount\nFROM orders\nWHERE region = :region\nORDER BY id\n",
           "revisions": [
             {
@@ -5356,6 +5361,8 @@
           "bytes": 15,
           "saved_at": "2026-12-22T14:00:00.000+00:00",
           "binds": [],
+          "secret_binds": [],
+          "kept_binds": [],
           "sql": "SELECT 1 AS one",
           "revisions": [
             {
@@ -5401,6 +5408,8 @@
           "bytes": 15,
           "saved_at": "2026-12-22T14:00:00.000+00:00",
           "binds": [],
+          "secret_binds": [],
+          "kept_binds": [],
           "sql": "SELECT 1 AS day",
           "revisions": [
             {
@@ -5439,6 +5448,8 @@
         "binds": [
           "region"
         ],
+        "secret_binds": [],
+        "kept_binds": [],
         "sql": "SELECT id, region, note\nFROM orders\nWHERE region = :region\nORDER BY id\n",
         "revisions": [
           {
@@ -5531,6 +5542,7 @@
       "binds": [
         "region"
       ],
+      "secret_binds": [],
       "saved_at": "2026-12-22T14:00:00.000+00:00",
       "runs_made": [
         {
@@ -5786,6 +5798,8 @@
             "day": "date"
           }
         },
+        "kept": [],
+        "not_kept": {},
         "warnings": []
       },
       "some": {
@@ -5856,6 +5870,8 @@
           "binds": [
             "region"
           ],
+          "secret_binds": [],
+          "kept_binds": [],
           "sql": "SELECT id, region, note, amount\nFROM orders\nWHERE region = :region\nORDER BY id\n",
           "revisions": [
             {
@@ -6373,6 +6389,8 @@
           "binds": [
             "region"
           ],
+          "secret_binds": [],
+          "kept_binds": [],
           "sql": "SELECT id FROM sales.orders WHERE region = $region\n",
           "revisions": [
             {

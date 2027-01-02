@@ -43,8 +43,9 @@ class Doctor(QueryHandler):
     catalog has no revision for (a save died, or the catalog was lost); repair reads them in as
     revisions, and the latest stays. QUERY_CORRUPT: a revision's file is gone or changed; only
     its text saved again puts it back. CATALOG_OUTDATED: from a tenant, personal's catalog is
-    older than this toft, so list and search leave personal out. It notes DRAFT_LEFT too: what
-    was typed for a query that is not active any more is kept."""
+    older than this toft, so list and search leave personal out. VALUES_LEFT: what was typed for
+    the binds of a query that is gone for good is still kept; repair forgets it. It notes
+    DRAFT_LEFT too: what was typed for a query that is not active any more is kept."""
 
     name = "query.doctor"
     params_cls = DoctorParams
@@ -65,6 +66,7 @@ class Doctor(QueryHandler):
             yield from self.of_files(saved, files, one)
         if catalog is not None:
             yield from self.of_index(saved, catalog)
+            yield from self.of_values(saved, catalog)
         if saved.named.from_tenant:
             yield from of_personal(QueryCatalog, UPGRADE, "queries")
 
@@ -140,7 +142,28 @@ class Doctor(QueryHandler):
                 self.make_index,
             )
 
+    def of_values(self, saved: SavedQueries, catalog: QueryCatalog) -> Iterator[Finding]:
+        """What was typed for queries that have no artifact any more: no name asks to forget it."""
+        with catalog:
+            kept = catalog.typed_of()
+        if not kept:
+            return
+        every = saved.named.every(personal=False, status="all")[0]
+        for id_ in sorted(kept - {one.id for one in every}):
+            yield Finding(
+                "VALUES_LEFT",
+                f"what was typed for the binds of query {id_}, which is gone, is still kept",
+                INDEX.repair,
+                partial(self.forget, id_),
+            )
+
     # -- what --repair does ------------------------------------------------------------------
+
+    def forget(self, query_id: str) -> None:
+        with QueryCatalog.for_tenant(self.saved.tenant) as catalog:
+            with catalog.transaction():
+                catalog.type_values(query_id, {})
+            catalog.empty_log()
 
     def make_index(self) -> None:
         files = self.saved.files(personal=False)

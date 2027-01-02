@@ -668,7 +668,7 @@ class Catalog:
         def fetch() -> list[sqlite3.Row]:
             return _all(self._connection(), sql, tuple(args))
 
-        return [_typed(found, row) for found in self._attempt(fetch, self._statement_failed)]
+        return _typed(self._attempt(fetch, self._statement_failed), row)
 
     execute = query
 
@@ -685,7 +685,7 @@ class Catalog:
             return _first(self._connection(), sql, tuple(args))
 
         found = self._attempt(fetch, self._statement_failed)
-        return None if found is None else _typed(found, row)
+        return None if found is None else _typed([found], row)[0]
 
     def empty_log(self, *, waits: bool = True) -> None:
         """Fold SQLite's write-ahead log into the file and empty it, after a transaction that
@@ -896,6 +896,12 @@ def _move_in(made: Path, place: Path) -> bool:
         return True
 
 
-def _typed(found: sqlite3.Row, row: Callable[..., Any] | None) -> Any:
-    columns = dict(found)
-    return columns if row is None else row(**columns)
+def _typed(found: Sequence[sqlite3.Row], row: Callable[..., Any] | None) -> list[Any]:
+    """The rows as dicts, or as `row(**columns)`. Their names are taken once: a `sqlite3.Row` looks
+    for each value by its column's name, which a list of thousands feels."""
+    names = found[0].keys() if found else []
+    if getattr(row, "_fields", None) == tuple(names):  # a plain tuple takes them as they are
+        return [row._make(one) for one in found]
+    once = len(set(names)) == len(names)  # of two columns of one name the first is meant
+    columns = (dict(zip(names, one, strict=True)) if once else dict(one) for one in found)
+    return list(columns) if row is None else [row(**one) for one in columns]

@@ -73,7 +73,7 @@ def _short(value: Any, width: int = TEXT_WIDTH) -> str:
     return _clip(cell(value[: width + 1] if isinstance(value, str | bytes) else value), width)
 
 
-def _around_hit(value: Any) -> str:
+def around_hit(value: Any, room: int = TEXT_WIDTH) -> str:
     """The snippet of a search as `_short` gives a value, cut around its hit: at its beginning
     alone nobody sees what was found. An escape makes it longer, so it is cut to fewer letters until
     it fits: once it was written out, a cut would leave half an escape."""
@@ -81,10 +81,10 @@ def _around_hit(value: Any) -> str:
 
     if not isinstance(value, str):
         return _short(value)
-    cut = ""
-    for width in range(TEXT_WIDTH, HIT_WIDTH - 1, -1):
+    cut, room = "", min(max(room, HIT_WIDTH), TEXT_WIDTH)
+    for width in range(room, HIT_WIDTH - 1, -1):
         cut = visible(narrowed(value, width))
-        if len(cut) <= TEXT_WIDTH:
+        if len(cut) <= room:
             break
     return cut
 
@@ -106,7 +106,7 @@ def text_table(rows: Sequence[Mapping[str, Any]], header: Sequence[str] | None =
     records' keys, as an operation gives them), so a table with no rows still shows them."""
     cols = list(header) if header is not None else columns(rows)
     names = [_clip(heading(c)) for c in cols]
-    own = {SNIPPET: _around_hit, HELP: cell} if header is None else {}  # an operation's columns
+    own = {SNIPPET: around_hit, HELP: cell} if header is None else {}  # an operation's columns
     texts = {c: own.get(c, _short) for c in cols}
     body = [[texts[c](r.get(c)) for c in cols] for r in rows]
     widths = [max([len(n), *(len(b[i]) for b in body)]) for i, n in enumerate(names)]

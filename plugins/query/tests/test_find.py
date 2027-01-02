@@ -17,6 +17,7 @@ from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.testing import inline_session
 from toft_query import listing
+from toft_query.usage import COLUMNS
 
 from .conftest import MODULES, ORDERS, folder, names, ok, refused, save
 
@@ -149,7 +150,7 @@ def test_list_gives_each_query_by_name(s):
     made = save(s, name="customers", sql=CUSTOMERS, engine="oracle")
     rows = ok(s.dispatch("query.list"))["queries"]
     assert [r["name"] for r in rows] == ["customers", "orders"]
-    assert rows[0] == {
+    itself = {
         "name": "customers",
         "engine": "oracle",
         "rev": 1,
@@ -158,6 +159,9 @@ def test_list_gives_each_query_by_name(s):
         "updated": made["saved_at"],
         "id": made["id"],
     }
+    never_ran = dict.fromkeys(COLUMNS) | {"pinned": False, "runs_30d": 0}
+    assert rows[0] == {**itself, **never_ran}
+    assert ok(s.dispatch("query.list", brief=True))["queries"][0] == itself
     assert s.query.list().to_arrow().num_rows == 2
 
 
@@ -179,6 +183,24 @@ def test_search_finds_a_query_by_its_name_description_tags_and_sql(s):
     assert found("amount") == []  # only the latest revision is searched
     save(s)
     assert found("amount") == ["orders"]
+
+
+def test_each_hit_says_where_the_words_were_found(s):
+    save(s, "late", "SELECT id FROM orders", description="What the warehouse asks")
+    id_ = save(s, "orders", "SELECT 1", description="Each of the orders, by đối soát")["id"]
+    ok(s.dispatch("artifacts.tag", id=id_, tags=["daily", "warehouse"]))
+
+    def where(text: str, **given) -> dict[str, list[str]]:
+        hits = ok(s.dispatch("query.search", text=text, **given))["queries"]
+        return {one["name"]: one["found_in"] for one in hits}
+
+    assert where("orders") == {"orders": ["name", "description"], "late": ["sql"]}
+    assert where("warehouse") == {"orders": ["tags"], "late": ["description"]}
+    assert where("daily orders") == {"orders": ["name", "tags", "description"]}
+    assert where("late orders warehouse") == {"late": ["name", "description", "sql"]}
+    assert where("doi") == {"orders": ["description"]}
+    assert where("ord", part=True) == {"orders": ["name", "description"], "late": ["sql"]}
+    assert where("id orders", sql=True) == {"late": ["sql"]}
 
 
 def test_a_search_marks_the_words_in_the_sql(s):

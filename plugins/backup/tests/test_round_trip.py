@@ -296,6 +296,20 @@ def test_what_was_typed_for_a_query_comes_back_and_no_page_of_today_goes_over_it
     failed(filled.dispatch("query.draft", of=made, **late), "DRAFT_STALE")
 
 
+def test_a_value_that_was_forgotten_is_still_in_the_backup_of_before(filled, secrets):
+    sql = "SELECT * FROM orders WHERE region = :region"
+    made = ok(filled.dispatch("query.save", name="orders", sql=sql, engine="sqlite"))["id"]
+    with session(secrets=secrets, opened_by="console") as page:
+        ok(page.dispatch("query.remember", of=made, values={"region": "EU-north"}))
+    name = back_up(filled)
+    ok(filled.dispatch("query.forget", name="orders"))
+    assert ok(filled.dispatch("query.show", name="orders"))["kept_binds"] == []
+    ok(restore(filled, name))
+    assert ok(filled.dispatch("query.show", name="orders"))["kept_binds"] == ["region"]
+    with session(secrets=secrets, opened_by="console") as page:
+        assert ok(page.read("query.values", of=made))["values"] == {"region": "EU-north"}
+
+
 def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     """Its run history has no index by operation, and its queries' revisions say nothing of what
     each changed: both came with the console's Queries screen. Nor do its runs name their preset,
@@ -325,11 +339,14 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
             "DROP TRIGGER runs_touched_new",
             "DROP TRIGGER runs_touched_ended",
             "DROP TABLE touched",
+            "DROP INDEX runs_of",
             "DROP INDEX runs_of_preset",
             "ALTER TABLE runs DROP COLUMN preset",
             "DROP INDEX runs_by_operation",
         ],
         "query": [
+            "DROP TABLE binds",
+            "ALTER TABLE queries DROP COLUMN bound",
             "DROP TABLE drafts",
             "DROP TABLE remembered",
             *(f"ALTER TABLE revisions DROP COLUMN {c}" for c in ("added", "removed", "changed")),
@@ -382,7 +399,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
         ],
     }
     # how many the steps take back, where it is not one
-    migrations = {"runs": 4, "docs": 9, "artifacts": 7, "query": 3}
+    migrations = {"runs": 5, "docs": 9, "artifacts": 7, "query": 4}
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
     for catalog in manifest["catalogs"]:
