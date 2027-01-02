@@ -52,6 +52,7 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
     ops = {o.name: o for o in d.operations()}
     assert set(ops) == {
         "dataset.write",
+        "dataset.write_query",
         "dataset.register",
         "dataset.show",
         "dataset.history",
@@ -90,13 +91,14 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
     }
     assert [n for n, o in ops.items() if not o.help.endswith(".")] == []
     tiers = {n: o.safety_tier for n, o in ops.items() if o.safety_tier != "S0"}
-    changes = ("write", "register", "drop", "restore", "annotate", "contract")
+    changes = ("write", "write_query", "register", "drop", "restore", "annotate", "contract")
     assert tiers == {f"dataset.{op}": "S1" for op in (*changes, "download")}
     # a job runs the lake write and reads itself, as granted children; a rules file is read
     # in main (dataset.read_rules), never in a runtime
     handler = d.handler_for
     assert {n for n in ops if handler(n).child_in_runtime} == {
         "dataset.write",
+        "dataset.write_query",
         "dataset.fetch_one",
         "dataset.fetch_many",  # refused all the same: a child opens no cursor
         "dataset.fetch_all",
@@ -125,9 +127,11 @@ def test_params_are_typed_and_the_write_needs_its_value():
         "allow_classification",
         "classification",
         "level_from",
+        "onto",
+        "onto_id",
         "parquet",
     ]
-    for internal in dataclasses.fields(write_params)[-3:]:  # callers only
+    for internal in dataclasses.fields(write_params)[-5:]:  # callers only
         assert internal.metadata["internal"] is True, internal.name
     (info,) = [o for o in d.operations() if o.name == "dataset.write"]
     assert "s.dataset.write(" in info.value_required

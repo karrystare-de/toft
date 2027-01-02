@@ -44,9 +44,9 @@ import time
 from abc import abstractmethod
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple, Protocol
 
-from toft.contracts import Issue, Status
+from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.classification import LEVELS, Classification, strictest
 from toft.core.config import ModuleConfig, at_least
 from toft.core.errors import ErrorCategory, HandlerError
@@ -727,9 +727,37 @@ class _Verb(FetchHandler):
         )
 
 
+class IntoTable(NamedTuple):
+    """What became of `into_lake_table`'s write: its result, its errors as the caller's own, and how
+    many rows it was sent."""
+
+    done: ExecutionResult
+    errors: tuple[Issue, ...]
+    rows: int
+
+
+def into_lake_table(
+    context: HandlerContext,
+    schema: pa.Schema,
+    batches: Iterator[pa.RecordBatch],
+    write: Mapping[str, Any],
+) -> IntoTable:
+    """Every row of `batches`, as they come, to a lake table through the `dataset.write` child that
+    `write` gives the params of: in a job the one its plan declared. A source that fails on the way
+    raises its own error, not the write's."""
+    import pyarrow as pa
+
+    sent = _Sent()
+    rows = pa.RecordBatchReader.from_batches(schema, sent.counted(batches))
+    done = last(context.dispatch)(LAKE_WRITE, rows, check=False, **write)
+    if not done.ok and sent.failed is not None:
+        raise sent.failed
+    return IntoTable(done, raised_or_errors(done), sent.rows)
+
+
 @dataclass
 class _Sent:
-    """What fetch_all(to=)'s write read of the source: its rows, and the source's own error,
+    """What a write to a lake table read of the source: its rows, and the source's own error,
     should it fail as the write reads it."""
 
     rows: int = 0
@@ -953,8 +981,6 @@ class FetchAll(_Verb):
         that fails on the way fails the call with its own error, not the write's. The
         write's warnings (TIMESTAMP_TRUNCATED) are the call's, and so is a failure it
         returned with a report (CONTRACT_FAILED): `written` keeps its verdicts."""
-        import pyarrow as pa
-
         ask = Asking(self.context)
         planned = self.planned_classification(params, ask)
         origin = self.classification_origin(params, ask)
@@ -968,14 +994,8 @@ class FetchAll(_Verb):
             return self._failed(_not_planned(level, planned, self.name), reader, level)
         if not reader.schema.names:  # no table can take rows with no columns
             return self._no_records(params, reader, planned)
-        sent = _Sent()
-        rows = pa.RecordBatchReader.from_batches(
-            reader.schema, sent.counted(itertools.chain(() if first is None else (first,), batches))
-        )
-        done = last(self.context.dispatch)(LAKE_WRITE, rows, check=False, **write)
-        if not done.ok and sent.failed is not None:
-            raise sent.failed
-        errors = raised_or_errors(done)
+        every = itertools.chain(() if first is None else (first,), batches)
+        done, errors, sent = into_lake_table(self.context, reader.schema, every, write)
         problem = reader.close()
         return Outcome(
             status=done.status,
@@ -983,7 +1003,7 @@ class FetchAll(_Verb):
             errors=errors,
             # the write's own (a cut timestamp, a contract's) are the call's too
             warnings=(*((problem,) if problem else ()), *self.source_warnings(), *done.warnings),
-            metrics={**done.metrics, "rows": sent.rows},  # the write's, its batches too
+            metrics={**done.metrics, "rows": sent},  # the write's, its batches too
             classification=(
                 strictest(planned, level, done.classification)
                 if planned or level or done.classification
