@@ -125,6 +125,7 @@ from toft.dispatch import (
     finishing,
     runlog,
 )
+from toft.dispatch.gateway import Elsewhere
 from toft.dispatch.tally import Told
 from toft.notebook import MODULE as NOTEBOOK
 
@@ -133,6 +134,7 @@ SWEEP = "storage.temp_sweep"  # what a session runs when it opens and when it cl
 COLLECT = "runtimes.collect"  # what it runs as it opens and before each call: gone jobs
 HELD = "sessions.held_jobs"  # where `current()` reads its running jobs, recording no run
 HOLD = "storage.temp_hold"  # its lock, from its start: a session whose lock is free is gone
+HAS = "artifacts.has"  # which of some ids another level has: a parcel's may be a tenant's own
 RESUME = "sessions.resume"  # what a session runs as it opens: finish the one it carries on from
 TENANT_MODULE = "tenant"  # the module of the tenant commands,
 CREATE_TENANT = "tenant.create"  # and the one that makes the tenant it names
@@ -1284,6 +1286,34 @@ class _Gateway:
         """LEVEL_OUT_OF_REACH: only the tenant commands ask, which run in no level."""
         raise _out_of_reach()
 
+    def elsewhere(self, ids: Sequence[str]) -> Elsewhere:
+        """Every other level is asked as it stands, an archived one too: nothing is made, brought
+        up to date or kept there. One that can't be read is counted; one that is in use for a
+        moment (locked, being restored) raises, as it can be asked again.
+
+        `TOFT_TENANT` holds no one back from it, though it keeps a process out of every other
+        tenant: nothing is opened there for the caller, and a notebook takes parcels in too."""
+        found: set[str] = set()
+        unread = 0
+        for record in read_tenants(self._home):
+            if record.name == self._here.name:
+                continue
+            there = TenantContext.at(self._home, record.name, read_only=True)
+            if is_restoring(there.root):
+                raise being_restored(record.name)
+            if there.missing:
+                unread += 1
+                continue
+            with _registered(Dispatcher(there, {}, NullRunStore()), self._specs) as asked:
+                said = asked.dispatch(HAS, ids=list(ids))
+            if said.ok:
+                found.update(said.report["ids"])
+            elif said.errors[0].code == "CATALOG_BUSY":
+                said.raise_for_error()
+            else:
+                unread += 1
+        return Elsewhere(frozenset(found), unread)
+
     def _refuse(self, level: str) -> None:
         if level != PERSONAL or self._here.name == PERSONAL or self._here.read_only:
             raise _out_of_reach()
@@ -1327,6 +1357,10 @@ class _ToCount:
         all other levels are told after it."""
         with brief_waits(COUNT_WAIT_MS), as_it_stands(level, self._specs) as asked:
             return asked.tallies(params)
+
+    def elsewhere(self, ids: Sequence[str]) -> Elsewhere:
+        """LEVEL_OUT_OF_REACH: with no level there is no other one."""
+        raise _out_of_reach()
 
 
 def _sweep(dispatcher: Dispatcher, *, closing: bool) -> None:

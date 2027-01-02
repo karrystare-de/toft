@@ -46,6 +46,7 @@ from .conftest import job_starter, watched
 CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.away": {"type": "task"},
     "artifacts.carried": {"ids": ["{artifact}"]},
+    "artifacts.has": {"ids": ["{artifact}"]},
     "artifacts.copies": {},
     "artifacts.counts": {"level": "all", "tags": ["star"]},
     "artifacts.find": {"text": "raw", "status": "all", "level": "all", "wide": True},
@@ -225,6 +226,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "storage.whereabouts": {"ids": ["{artifact}"]},
     "tenant.list": {},
     "tenant.overview": "through a gateway, by itself: tests/unit/test_overview.py",
+    "tenant.elsewhere": "a child, through one too: tests/unit/tenants/test_elsewhere.py",
     "tenant.week": "the same: tests/unit/test_week.py",
     "tenant.made_from": {"id": "{artifact}"},
     "tenant.personal_things": {"typed": "personal:"},

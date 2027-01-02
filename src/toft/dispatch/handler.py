@@ -18,7 +18,7 @@ import dataclasses
 import inspect
 import re
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -31,7 +31,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import surrounds
 from toft.core.params import GLOBAL_FLAG_NAMES, Params, global_flag_clashes
-from toft.dispatch.gateway import RunThere
+from toft.dispatch.gateway import Elsewhere, RunThere
 
 if TYPE_CHECKING:
     from toft.dispatch.dispatcher import Dispatcher
@@ -251,6 +251,12 @@ class HandlerContext:
         nothing recorded anywhere (`toft.dispatch.tally`). For the tenants module's global view,
         from no level; any other module is GATEWAY_OWNED."""
         return self.dispatcher.tally_level(self, level, params)
+
+    def elsewhere(self, ids: Sequence[str]) -> Elsewhere:
+        """Which of these ids another level has, and how many levels could not say: never which
+        level, nor what a thing is. For the tenants module (`tenant.elsewhere`); any other is
+        GATEWAY_OWNED."""
+        return self.dispatcher.elsewhere(self, ids)
 
     def mark_secret(self, value: str) -> None:
         """Redact `value` from the log and run history of the call this handler runs in, as a

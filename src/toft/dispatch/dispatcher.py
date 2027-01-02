@@ -139,6 +139,7 @@ from toft.dispatch.executor import (
 from toft.dispatch.fetch import LAKE_WRITE, SourceCursor
 from toft.dispatch.gateway import (
     GATEWAY_MODULE,
+    Elsewhere,
     RunThere,
     TenantGateway,
     gateway_owned,
@@ -847,6 +848,17 @@ class Dispatcher:
         if self._gateway is None:
             raise no_gateway()
         return self._gateway.tally(level, params)
+
+    def elsewhere(self, context: HandlerContext, ids: Sequence[str]) -> Elsewhere:
+        """What `HandlerContext.elsewhere` gives, by the gateway. Only a call of the tenants module
+        may ask (GATEWAY_OWNED), and no run is recorded."""
+        self._frames.refuse_forged(context)
+        if (frame := self._reaching()) is None:
+            raise gateway_owned(context.module)
+        self._refuse_in_transaction(context, frame, "")
+        if self._gateway is None:
+            raise no_gateway()
+        return self._gateway.elsewhere(ids)
 
     def tallies(self, params: Mapping[str, Any]) -> list[Told]:
         """What each module here tells the global view (`ModuleSpec.tally`), as the tenants module

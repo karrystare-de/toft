@@ -564,7 +564,12 @@ process that `TOFT_TENANT` holds to its tenant gets `TENANT_LOCKED`.
 `context.at_level(level, dry_run=True)` only asks: every operation there runs with `dry_run=True`,
 and neither history has it. An operation whose params have no `dry_run` is `NO_DRY_RUN`.
 
-Either way the level is in use for as long as the `with`: a restore of it is refused meanwhile
+`context.elsewhere(ids)` is the one thing that a call in a tenant learns of another tenant: which of
+these ids some other level has, and how many levels could not say. It is for `tenant.elsewhere`, which a
+parcel asks before it takes anything in; any other module is `GATEWAY_OWNED`. Every other level is asked
+as it stands, an archived one too, and nothing is written there.
+
+Either way the level of `at_level` is in use for as long as the `with`: a restore of it is refused meanwhile
 (`LEVEL_IN_USE`). While it is being restored, the `with` waits a moment for the end, and is then
 `LEVEL_BEING_RESTORED`.
 

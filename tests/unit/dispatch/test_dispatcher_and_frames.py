@@ -88,6 +88,7 @@ TAKES: dict[str, Callable[[Dispatcher, HandlerContext], Any]] = {
     "dispatch_as_called": lambda d, c: d.dispatch_as_called(c, "a.child").raise_for_error(),
     "at_level": lambda d, c: entered(d.at_level(c, "beta")),
     "tally_level": lambda d, c: d.tally_level(c, "beta", {}),
+    "elsewhere": lambda d, c: d.elsewhere(c, [MET]),
     "dispatch_child": lambda d, c: d.dispatch_child(c, "a.child").raise_for_error(),
     "read_child": lambda d, c: d.read_child(c, "a.child").raise_for_error(),
     "dispatch_for": lambda d, c: d.dispatch_for(c, "b", "a.child").raise_for_error(),
@@ -125,7 +126,7 @@ def test_a_context_that_it_did_not_give_is_refused_wherever_it_takes_one(
 def test_the_one_it_gave_is_taken_everywhere_until_it_is_closed(d):
     """So what the test above is refused is the context, and nothing else of the call."""
     context = d.dispatch("a.gives").value
-    later = {"dispatch_as_called", "at_level", "tally_level", "record_imported"}
+    later = {"dispatch_as_called", "at_level", "tally_level", "elsewhere", "record_imported"}
     for name, takes in TAKES.items():
         if name not in later:  # these ask next whose call this is, and there is none
             takes(d, context)

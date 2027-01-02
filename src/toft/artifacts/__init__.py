@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from toft.artifacts.away import Away
+from toft.artifacts.away import Away, Has
 from toft.artifacts.carried import HANDLERS as _CARRIED
 from toft.artifacts.catalog import ArtifactCatalog
 from toft.artifacts.changes import HANDLERS as _CHANGES
@@ -35,7 +35,7 @@ from toft.dispatch.fetch import LAKE_TABLE
 
 HANDLERS = (
     *_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, *_MANY, *_STAGES, *_LINKED, *_MENTIONS, *_UNDO,
-    *_VIEWS, *_PAGES, *_DRAFTS, *_SCREENS, *_WHEREABOUTS, *_RUNS_NEEDED, *_CARRIED, Away,
+    *_VIEWS, *_PAGES, *_DRAFTS, *_SCREENS, *_WHEREABOUTS, *_RUNS_NEEDED, *_CARRIED, Away, Has,
     Linkable, NearNames, Doctor,
 )  # fmt: skip
 
