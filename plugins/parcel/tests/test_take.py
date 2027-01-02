@@ -337,7 +337,8 @@ def test_a_dry_run_promises_the_links_that_the_take_makes(work, home, out):
         c = note(s, "C", "[[B]]")
         d = note(s, "D")
         a = note(s, "A", "[[B]] [[C]] [[D]] ![[personal:shared.png]]")
-        ok(s.dispatch("artifacts.link", source=d, target=b, type="supports"))
+        for source, target in ((d, b), (b, a)):  # B stays personal's, and so do its links
+            ok(s.dispatch("artifacts.link", source=source, target=target, type="supports"))
         in_personal = export(s, out, b, c)
         in_trash = export(s, out, d)
         path = export(s, out, a, b, c, d)
