@@ -154,7 +154,7 @@ A part has five minutes, and should stay well under 200 seconds on a slow runner
 | `src/days.ts` | A day (`2026-12-24`) without a time, as a task is due on one: how near it is in words, its week, and the days after it. |
 | `src/changes.ts` | `useChanges`: a page's changes, one at a time, each with its Undo. `change` does nothing while one is made, so that a second press is none; `changeOf` does so for one thing of several, as a row is, and has two presses on two things be two (a button in each row takes it, with `makingOf` of its row, and its list gets a line in `tests/two-rows.test.ts`); `inTurn` waits for it, for what was typed or set down. What the notice says may come from the answer, and `refused` shows a refusal where it belongs, such as on its field. A page that says more than that of a change takes `attempt` and `changed` (`src/notices.ts`), and `useOneAtATime` (with `aloneOf` for a row) or `useInTurn`: a second press that means something else, such as another stage, is taken after the first, and shows at once. |
 | `src/copy.ts` | `copyText`: put a text on the clipboard, or say why the browser did not. |
-| `src/notices.ts` | `attempt` a change, then say it was `changed`, with `takenBack` of its answer (see **Undo** below), and with what the reader may want next (`act`, `Alt+D`): the run that a re-run became. Its notice shows the answer's warnings too. `heard`: what another tab did to what shows here, with an Undo that goes with its notice. `awayFrom(level, text)`: for a notice that says a name of something in a level. Give it as `on`, and on a page of another level or of Global the notice says whose it is and `text`, which names nothing. `changed`, `partly` and every form of `src/forms.ts` do so by themselves. |
+| `src/notices.ts` | `attempt` a change, then say it was `changed`, with `takenBack` of its answer (see **Undo** below), and with what the reader may want next (`act`, `Alt+D`): the run that a re-run became. Its notice shows the answer's warnings too. `heard`: what another tab did to what shows here, with an Undo that goes with its notice. `on`, with `awayFrom(level, text)`: what it says in another level and in Global; see **A notice names a thing in its own level alone** below. |
 | `src/undos.ts` | The changes that `Ctrl+Z` goes back through, by their runs: this page's, and of the level it shows those of every tab (`GET …/changes`). They are in the page's memory, as their words may be a level's alone. `onChanged` tells of each change that this page made and each Undo, in whatever level, for what shows names of things. |
 | `src/undoing.ts` | What a press of `Ctrl+Z` does, one after the other, and what it says: which change was taken back, why not, or what is newer and can't be. |
 | `src/keys.ts`, `src/text.ts` | The keyboard (`pageActs`: the buttons of the page that Ctrl+K lists, also while it is open over it; `pressNow`, `pressSoon`: press one from elsewhere); text of other programs. `number` and `many` (`text.ts`) write every count, `1,675`: `tests/counts.test.ts` opens each page with thousands of everything, and finds a bare one. |
@@ -517,11 +517,26 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   word itself, and shows no line that is of what was typed before. A form has it when its operation says
   so (`dated`). A word that can't be read is said at its field: a page with a field for each variable
   gives `placed`, which finds it. What is kept of a form, in the page or as a draft, is the word.
+- **A notice names a thing in its own level alone** (`src/notices.ts`). Another level, or Global, may be open when it comes, or be
+  opened while it shows. There it says whose it is, what kind of thing happened and whether something is left to do, and no name.
+  For a new notice:
+  - A text that stands in the source as it is needs nothing: `tell('Copied.')`. Once something is put into it the types ask for
+    `on`: `tell(`Copied ${name}.`, { on: awayFrom(level, 'the name of a table was copied.') })`. Take `level` before the first
+    `await`, or from the props of the page, never from what is open by then.
+  - `on: null` says that it names nothing of a level: a number, a tenant, a tool. `tests/noticewords.test.ts` has a list of those with
+    the reason of each, and fails until yours is in it.
+  - `changed` with the Undo of its answer (`takenBack`, `inPage`), `partly`, `heard`, `tellNotDone` and every form of `src/forms.ts` have
+    the words by themselves. So has what the console refused or warned of: `src/api.ts` gives it the level it was asked in
+    (`Failure.level`), and `attempt` and `tellFailure(failure)` say elsewhere only that a page of that level says why. So give a failure that the page
+    composes itself the `level` of what it names.
+    `takenBack` wants the answer itself: when no run was made, a copy of it (`{ ...answer }`) has lost its level.
+  - A button whose label has a name takes `elsewhere: { level, label }` besides.
+  - What the shell says above every page of a text that is not kept (`failing` in `src/poll.ts`) has `on` in the same way.
 - **One rule for every form** *(2026-12-29, ticket 99)*, held by `src/forms.ts` and by no form itself:
   - *What is typed outlives the form.* After `Esc`, Back, another page or another level it is there when the
     form is opened again for the same thing, until it was sent or thrown away. It is in the page's memory only,
     so the browser asks before a reload. A notice says that it is kept, with **Discard**, and in another level it
-    names nothing (`awayFrom`); a notice that a form has of its own, as `EntryBox.vue`, still may. The cursor is at its
+    names nothing, as every notice. The cursor is at its
     end then, and at the end of a refused one that is put in the form, so the next letter goes on in it. Only a
     text that was sent, or the one that a thing has, is picked for the next letter to take its place.
   - *A form that is opened in two ways is two forms.* What was typed in one is found by its address alone

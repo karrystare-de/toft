@@ -11385,7 +11385,16 @@ text; the document opens at that very line, and never says it is there when it i
 - **A pin belongs to the level in which it was begun.** Its answer, its name, its notice and its Undo go there, whatever level is open by then,
   and over another level the notice says which it was, and no name: what a level calls its things is said in no other, and not in Global.
   So does what `src/forms.ts` says of a form that was left: what its reader typed is there said to be kept, or not done, and a page of its level
-  says the rest. Another notice may still say a name there, as the Schedule's own does of an entry that was changed and left.
+  says the rest. Every other notice does the same:
+- **No notice says elsewhere what a level calls its things** *(settled 2027-01-02)*. In another level than its own, and in Global, it
+  says which level it is of, what kind of thing happened and whether something is left to do: "In acme: something was not done. A page
+  of acme says why here." Why a call failed and what it warned of are the server's words, which may hold a name, so its level alone has
+  them. What the notice offers, and its Undo, still go to its own level. What stands above every page of a text that is typed and not
+  kept does so too, and the text can be copied and let go there. The name of a tenant, a tool or a kit is no level's own, so it is said
+  everywhere. *(Options. A: a page hands the words for elsewhere where it thinks of them. So it was, and most places had none.
+  B: every function of a notice is told its level. That is noise for the many that name nothing, and it has still no words to say
+  elsewhere. C, taken: a text that something was put into is refused by its type without those words, or without the `null` that says it
+  names nothing; and each refusal and warning of the server knows the level that it was asked in.)*
 - **Nothing goes from under the mouse or the cursor.** What is open now is not in Recent, so a click would take the line that was clicked
   from the list, and the others would move up. So as long as the mouse or the focus is in the menu, Recent stays as it is but
   for what was pinned out of it.
