@@ -1010,6 +1010,7 @@ class Dispatcher:
                 run_id, operation, unexpected_error(run_id, operation, exc)
             )
         except BaseException:  # Ctrl-C, SIGTERM
+            self._cursors.let_go(run_id)
             self._end(cls, request, ending, None)
             raise
         if notes:
@@ -1162,6 +1163,7 @@ class Dispatcher:
         assert frame is not None  # `_dispatch` runs every call in one
         return frame.telling.after
 
+    @finishes  # a press between two of its steps would leave a source that nobody closes
     def _open_held(self, cls: type[Handler], request: Request, notes: list[Issue]) -> Outcome:
         """fetch_many of a source that runs in main, called here: main holds the cursor
         (`Cursors.hold`) and serves its steps from memory; its run keeps it once the call is
@@ -1169,18 +1171,18 @@ class Dispatcher:
         cursors open at once each keep their source's state; it is shut down with the
         cursor."""
         handler = cls()
+        shut_down = functools.partial(_shut_down, handler)
         try:
-            self._init(handler)
-            outcome = handler.handle(request)
+            interruptible(self._init)(handler)
+            outcome = interruptible(handler.handle)(request)
         except BaseException:  # its init or its source failed: nothing is held
-            notes.extend(_shut_down(handler))
+            notes.extend(interruptible(shut_down)())
             raise
         if not isinstance(outcome.value, SourceCursor):  # it failed before its source opened
-            notes.extend(_shut_down(handler))
+            notes.extend(interruptible(shut_down)())
             if isinstance(outcome.value, HandOff):  # the call it hands off to has the cursor
                 return outcome
             return cursor_outcome(outcome, request.run_id)
-        shut_down = functools.partial(_shut_down, handler)
         return self._cursors.hold(request.run_id, outcome, shut_down=shut_down)
 
     def _executor_for_call(self, cls: type[Handler]) -> Executor:

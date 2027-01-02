@@ -4,6 +4,7 @@ with a Dispatcher, `tests/unit/runtimes/test_cursors.py` with a runtime."""
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -34,10 +35,12 @@ class Lines(FetchHandler):
     module = "lines"
     runs_in = "main"
     as_it_closes: Callable[[], object]
+    as_it_runs_out: Callable[[], object]
 
     def batches(self, params, context) -> Iterator[pa.RecordBatch]:
         for number in range(2):
             yield pa.record_batch({"line": pa.array([number])})
+        self.as_it_runs_out()
 
     def source_report(self) -> dict[str, object]:
         self.as_it_closes()
@@ -49,15 +52,18 @@ class Lines(FetchHandler):
 
 class Here:
     """Cursors, with a history, calls in progress and an executor: it is that itself, and serves
-    each of its cursors two batches too. `as_it_closes`: what any source does as it is closed."""
+    each of its cursors two batches too. `as_it_closes`: what any source does as it is closed;
+    `as_it_runs_out`: what one in main does then."""
 
     def __init__(
         self, *, in_runtime: bool = False, lock: AbstractContextManager[object] | None = None
     ) -> None:
         self.store = RecordingStore()
         self.as_it_closes: Callable[[], object] = lambda: None
+        self.as_it_runs_out: Callable[[], object] = lambda: None
         self.interrupted = threading.Event()
         self.frames = Frames(lock=Lock(), interrupted=self.interrupted)
+        self.drained = 0
         self.shut_down: set[str] = set()  # the runs whose handler in main was: once more is none
         self.cursors = Cursors(
             history=History(
@@ -80,6 +86,7 @@ class Here:
             return result_of(run, MANY.name, cursor_outcome(Outcome(cursor=run), run))
         handler = MANY()
         handler.as_it_closes = lambda: self.as_it_closes()
+        handler.as_it_runs_out = lambda: self.as_it_runs_out()
         handler.init(HandlerContext(None, FetchConfig(), "lines", None))
         opened = handler.handle(Request(run, MANY.name, MANY.params_cls(size=1)))
 
@@ -89,9 +96,9 @@ class Here:
 
         return result_of(run, MANY.name, self.cursors.hold(run, opened, shut_down=shut_down))
 
-    def keep(self, run: str, result: ExecutionResult) -> bool:
+    def keep(self, run: str, result: ExecutionResult, *, recorded: bool = True) -> bool:
         frame = Frame((run,), (run,), Capture(0), "lines", None)
-        return self.cursors.keep_if_open(MANY, result, frame, recorded=True)
+        return self.cursors.keep_if_open(MANY, result, frame, recorded=recorded)
 
     def open(self, run: str, holder: str) -> None:
         self.keep(run, self.opens(run, holder))
@@ -106,7 +113,8 @@ class Here:
         self.as_it_closes()
         return Outcome()
 
-    def drain(self) -> None: ...
+    def drain(self) -> None:
+        self.drained += 1
 
 
 @pytest.fixture
@@ -123,6 +131,17 @@ CLOSES: dict[str, Callable[[Cursors], object]] = {
     "its owner drops it": lambda c: (c.release("C"), c.close_released()),
     "all are closed": lambda c: c.close_all(),
     "all are, and it was dropped": lambda c: (c.release("C"), c.close_all()),
+}
+
+
+LOOKS: dict[str, Callable[[Here], object]] = {
+    "has": lambda here: here.cursors.has("C"),
+    "next": lambda here: here.cursors.next("C", 1),
+    "close": lambda here: here.cursors.close("C"),
+    "close_released": lambda here: here.cursors.close_released(),
+    "close_all": lambda here: here.cursors.close_all(),
+    "abandon_all": lambda here: here.cursors.abandon_all(),
+    "keep_if_open": lambda here: here.keep("D", here.opens("D", "main")),
 }
 
 
@@ -190,6 +209,27 @@ def test_one_whose_close_fails_ends_its_run_failed_and_is_gone(here, holder, clo
     assert here.shut_down == ({"C"} if holder == "main" else set())
 
 
+def test_a_bug_in_a_batch_ends_its_run_failed_with_its_source_closed(here):
+    def fails() -> None:
+        raise RuntimeError("hunter2")
+
+    here.as_it_runs_out = fails
+    here.open("C", "main")
+    assert here.cursors.next("C", None).value.num_rows == 1  # what it read before that is given
+    assert code_of(here.cursors.next("C", None)) == "UNEXPECTED_ERROR"
+    assert here.shut_down == {"C"} and not here.cursors.has("C")
+    assert here.store.events == [("finished", "C", Status.FAILED)]
+
+
+@pytest.mark.parametrize("step", ["next", "close"])
+@pytest.mark.parametrize("holder", HOLDERS)
+def test_one_whose_run_history_does_not_keep_has_no_end_there(here, holder, step):
+    here.keep("C", here.opens("C", holder), recorded=False)
+    ended = here.cursors.next("C", None) if step == "next" else here.cursors.close("C")
+    assert ended.ok and ended.report["done"] and not here.cursors.has("C")
+    assert here.store.events == []
+
+
 @pytest.mark.parametrize("holder", HOLDERS)
 def test_ctrl_c_as_all_are_closed_stops_one_and_the_rest_close(here, holder):
     stops = iter([KeyboardInterrupt()])
@@ -225,14 +265,17 @@ def test_what_a_stopped_close_left_open_main_lets_go_of_and_the_executor_its_own
     assert not here.cursors.has("C") and not here.cursors.has("D")
 
 
-def test_a_batch_that_is_stopped_after_another_thread_closed_it_ends_no_run_again(here):
-    """`interrupt` ends the step that waits: the run has its end by then."""
+@pytest.mark.parametrize("stopped", [True, False])
+def test_a_batch_that_ends_after_another_thread_closed_it_ends_no_run_again(here, stopped):
+    """It was the last one, or `interrupt` ended its wait: the run has its end by then."""
     asked, closed = threading.Event(), threading.Event()
 
     def next_batch(cursor_id: str, size: int | None) -> Outcome:
         asked.set()
         assert closed.wait(60)
-        raise KeyboardInterrupt
+        if stopped:
+            raise KeyboardInterrupt
+        return Outcome()
 
     here.next_batch = next_batch
     here.open("C", "executor")
@@ -241,9 +284,16 @@ def test_a_batch_that_is_stopped_after_another_thread_closed_it_ends_no_run_agai
         assert asked.wait(60)
         here.cursors.close("C")
         closed.set()
-        with pytest.raises(KeyboardInterrupt):
+        with pytest.raises(KeyboardInterrupt) if stopped else contextlib.nullcontext():
             batch.result(60)
     assert here.store.events == [("finished", "C", Status.SUCCESS)]
+
+
+@pytest.mark.parametrize("step", ["close_released", "next", "close"])
+def test_the_executor_gives_back_what_it_held_at_each_safe_point(here, step):
+    here.open("C", "executor")
+    LOOKS[step](here)
+    assert here.drained == 1
 
 
 # -- its lock ------------------------------------------------------------------------------------
@@ -260,17 +310,6 @@ def test_a_release_waits_for_nobody_and_only_queues(holder):
     assert here.cursors.has("C") and here.store.events == []
     here.cursors.close_released()
     assert not here.cursors.has("C")
-
-
-LOOKS: dict[str, Callable[[Here], object]] = {
-    "has": lambda here: here.cursors.has("C"),
-    "next": lambda here: here.cursors.next("C", 1),
-    "close": lambda here: here.cursors.close("C"),
-    "close_released": lambda here: here.cursors.close_released(),
-    "close_all": lambda here: here.cursors.close_all(),
-    "abandon_all": lambda here: here.cursors.abandon_all(),
-    "keep_if_open": lambda here: here.keep("D", here.opens("D", "main")),
-}
 
 
 @pytest.mark.parametrize("looks", LOOKS)

@@ -1176,7 +1176,8 @@ session ends or changes environment (`close()` closes every open cursor first). 
 finished run has `rows` and `batches` in its metrics. Next-batch requests are no runs. The
 cursor's effects (deferred writes) are applied when it closes, as children of its run. A
 source that fails in a later batch closes the cursor `FAILED`, its effects so far applied;
-Ctrl-C during a batch records the run `cancelled` and drops its effects. A session whose
+Ctrl-C during a batch, or while the cursor opens, records the run `cancelled`, drops its effects
+and closes the source. A session whose
 process died with a cursor open leaves the run `running`; finishing that session ends it
 `interrupted` (`runs.session_finished`).
 

@@ -194,15 +194,21 @@ class Cursors:
         call gives, its first batch. `shut_down`: what shuts down the handler that the cursor has
         to itself, once its source is closed (`HeldCursor`)."""
         held = HeldCursor(run_id, opened, shut_down=shut_down)
-        try:
-            outcome = held.opening()
-        except BaseException:  # a bug or Ctrl-C closing a cursor done at once
-            held.abandon()
-            raise
-        if outcome.cursor is not None:
+        with self._lock:
+            self._opening[run_id] = held  # first: whatever ends the call finds it there
+        outcome = interruptible(held.opening)()
+        if outcome.cursor is None:  # its first batch had every row, and it is closed
             with self._lock:
-                self._opening[run_id] = held
+                del self._opening[run_id]
         return cursor_outcome(outcome, run_id)
+
+    def let_go(self, run_id: str) -> None:
+        """Ctrl-C stopped call `run_id`: close the source of the cursor that it was opening in
+        main, as nobody has that cursor."""
+        with self._lock:
+            held = self._opening.pop(run_id, None)
+        if held is not None:
+            interruptible(held.abandon)()
 
     def keep_if_open(
         self, cls: type[Handler], result: ExecutionResult, frame: Frame, *, recorded: bool

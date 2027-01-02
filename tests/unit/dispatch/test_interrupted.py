@@ -99,6 +99,7 @@ class StoppedParent(Fine):
 
 
 OPEN: set[object] = set()  # a mark of each source that is read and not closed
+STARTED: set[object] = set()  # each handler of `Rows` that is started and not shut down
 
 
 class Rows(FetchHandler):
@@ -106,6 +107,12 @@ class Rows(FetchHandler):
 
     module = "rows"
     runs_in = "main"
+
+    def on_init(self, context):
+        STARTED.add(self)
+
+    def on_shutdown(self):
+        STARTED.discard(self)
 
     def batches(self, params, context):
         mark = object()  # its own: Python may drop one that an earlier test left, any time
@@ -217,6 +224,27 @@ def test_a_press_at_any_step_of_a_cursor_leaves_it_open_or_ended(d, store, step,
         ends(store)
         OPEN.clear()
         opened.append(d.dispatch("rows.fetch_many", size=1).run_id)
+
+
+@pytest.mark.parametrize("size", [1, 3])  # it stays open, or its first batch has every row
+def test_a_press_at_any_step_as_a_cursor_opens_leaves_it_open_or_nothing_of_it(d, store, size):
+    """In main, whose Dispatcher reads the source, with a handler that is this cursor's own."""
+
+    def call() -> None:
+        OPEN.clear()
+        STARTED.clear()
+        d.dispatch("rows.fetch_many", size=size)
+
+    call()  # its module's context is made once, in steps that are not tried again
+    d.close_cursors()
+    ends(store)
+    for got in each_step(call, once=True, after=False):
+        runs = [end for name, end in ends(store) if name == "rows.fetch_many"]
+        still = [run["run_id"] for run in store.started_runs if d.has_cursor(run["run_id"])]
+        assert runs.count("running") == len(still), got.pressed
+        assert (len(OPEN), len(STARTED)) == (len(still), len(still)), got.pressed
+        d.close_cursors()
+        ends(store)
 
 
 class Staging(Fine):
