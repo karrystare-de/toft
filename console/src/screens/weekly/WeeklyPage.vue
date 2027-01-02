@@ -8,6 +8,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { type Failure, inLevel } from '../../api'
 import { useChanges } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import TimedWords from '../../components/TimedWords.vue'
 import { plus, shortDay, weekOf } from '../../days'
@@ -119,7 +120,7 @@ followLost(() => !!finished.value, () => (cards.finished.value ?? notes.value)?.
   <section class="page">
     <div class="row">
       <div class="grow">
-        <h1>Weekly review{{ nth ? ` · week ${nth}` : '' }}</h1>
+        <PageTitle>Weekly review{{ nth ? ` · week ${nth}` : '' }}</PageTitle>
         <div class="muted">{{ days }}<template v-if="level !== 'personal'"> · Personal’s are reviewed in Personal</template></div>
         <div v-if="unfinished" class="muted">Week {{ numberOf(unfinished) }} is not finished yet: <RouterLink :to="pageIn(level, 'review', unfinished)">look back at it</RouterLink>.</div>
       </div>

@@ -9,6 +9,7 @@ import KeptBox from '../../components/KeptBox.vue'
 import KeptLine from '../../components/KeptLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import WarningList from '../../components/WarningList.vue'
 import { focusIfLost } from '../../focus'
@@ -119,7 +120,7 @@ async function useHere(): Promise<void> {
         <div class="grow">
           <div class="row tight">
             <LevelDot :personal="working.isTheirs || level === 'personal'" said />
-            <h1>{{ capital(called) }}</h1>
+            <PageTitle>{{ capital(called) }}</PageTitle>
             <span class="pill is-quiet">template</span>
             <span v-if="page.own" class="pill template-own">{{ working.isTheirs ? 'Personal' : here }}’s own</span><span v-else class="pill is-quiet">built in</span>
             <span v-if="working.isTyped" class="pill template-unsaved">not saved</span>

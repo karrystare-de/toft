@@ -13,9 +13,9 @@ export interface Words {
 }
 export interface Notice extends Words {
   failed?: boolean
-  /** Its words on a page of level `here`, when they are not the same on every page: a level's own
-   * names are said in that level alone. */
-  on?: (here: string | null) => Words
+  /** Its words on a page of level `here` (null: Global), when they are not the same on every page: a level's
+   * own names are said in that level alone. Null where it says what it says by itself. */
+  on?: (here: string | null) => Words | null
   /** The change it tells of, when that can be taken back. Without it the notice of a change says so. */
   undo?: Change
   /** What the reader may want next, such as to open what was made. */
@@ -68,23 +68,30 @@ export function hide(): void {
 
 const failedWith = ({ message, hint }: Issue): Notice => ({ text: message, hint, failed: true })
 
-type More = Pick<Notice, 'hint' | 'act' | 'warnings'>
+/** For a notice that says a name of something in `level` (null: of no level): on a page of another one, or of
+ * Global, it says whose it is and `text`, which names nothing. */
+export const awayFrom = (level: string | null, text: string, hint: string | null = null): Notice['on'] =>
+  (here) => (isAway({ level }, here) ? { text: `In ${labelOf(level ?? '')}: ${text}`, hint } : null)
+/** What such a notice says there of why something was not done, as that may say a name too. */
+export const whyIn = (level: string | null): string => `A page of ${labelOf(level ?? '')} says why here.`
+
+type More = Pick<Notice, 'hint' | 'act' | 'warnings' | 'on'>
 /** Say something that changed nothing (`Copied`). */
 export const tell = (text: string, more: More = {}): void => show({ text, ...more, warnings: withBesides(more.warnings) })
 /** Say what went wrong with something nobody waits for any more; it stays until it is read. */
-export const tellFailure = (failure: Issue, act?: Notice['act']): void => show({ ...failedWith(failure), act, warnings: withBesides() })
+export const tellFailure = (failure: Issue, act?: Notice['act'], on?: Notice['on']): void => show({ ...failedWith(failure), act, on, warnings: withBesides() })
 
 /** The same of something whose page was left: `what` was not `done`, or as `not` says that. When what
- * the console answered got lost, nobody can tell that it was not. */
-export const tellNotDone = (failure: Issue, what: string, done: string, not = `${what} was not ${done}`, act?: Notice['act']): void =>
-  tellFailure({ ...failure, message: `${failure.unsure ? `${what} may be ${done} or not` : not}: ${failure.message}` }, act)
+ * the console answered got lost, nobody can tell that it was not. `on`: its words in another level, where `what`
+ * says a name. */
+export const tellNotDone = (failure: Issue, what: string, done: string, not = `${what} was not ${done}`, act?: Notice['act'], on?: Notice['on']): void =>
+  tellFailure({ ...failure, message: `${failure.unsure ? `${what} may be ${done} or not` : not}: ${failure.message}` }, act, on)
 
 /** Say how calls ended that nobody waits for on the page (`following.ts`). */
 export const showEnds = (ends: readonly Call[], said: Notice, quiet: boolean): void => show({ ...said, ends, quiet, warnings: withBesides(said.warnings) })
 
-/** The words of a change, and in another level than its own only what was done there and when. */
-const wordsOf = (change: Change, words: Words, away: string | null) => (here: string | null): Words =>
-  (isAway(change, here) ? { text: `In ${labelOf(change.level ?? '')}: ${sayOf(change, here)}`, hint: away } : words)
+/** In another level than its own, a change says only what was done there and when. */
+const wordsOf = (change: Change, hint: string | null): Notice['on'] => (here) => awayFrom(change.level, sayOf(change, here), hint)?.(here) ?? null
 
 /** After every change: what was done, with Undo when it can be undone, which Ctrl+Z does for an hour
  * after the notice went. `undo`: what `takenBack` makes of the change's answer; without it nothing is
@@ -94,7 +101,7 @@ export function changed(text: string, undo: Undo | undefined, { hint, act, warni
   const change = undo && keep(text, undo)
   const never = change?.undoable ? null : "This can't be undone."
   const words = { text, hint: [hint, never].filter(Boolean).join(' ') || null, warnings: withBesides(warnings) }
-  show({ ...words, on: change && wordsOf(change, words, never), undo: change?.undoable ? change : undefined, act })
+  show({ ...words, on: change && wordsOf(change, never), undo: change?.undoable ? change : undefined, act })
 }
 
 /** Say what another page changed in what shows here, with an `undo` for as long as the notice is there:
@@ -107,8 +114,7 @@ export const heard = (text: string, undo: Undo): void =>
 export function partly(text: string, warnings: Issue[], undo?: Undo): void {
   const change = undo && (undo.undoable || undo.runs.length) ? keep(text, undo) : undefined
   const words = { text, warnings: withBesides(warnings) }
-  const on = change && wordsOf(change, words, `Not all of it was done: a page of ${labelOf(change.level ?? '')} says why here.`)
-  show({ ...words, on, undo: change?.undoable ? change : undefined, failed: true })
+  show({ ...words, on: change && wordsOf(change, `Not all of it was done. ${whyIn(change.level)}`), undo: change?.undoable ? change : undefined, failed: true })
 }
 
 /** Do a change, and say how it went: true when it was done. Its answer's warnings are shown by

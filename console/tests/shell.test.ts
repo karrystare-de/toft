@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { changed } from '../src/notices'
 import { inPage } from '../src/undos'
 import { GLOBAL, GROUPS } from '../src/screens'
-import { type Asked, close, counts, later, level, open, refused, row, settled, START } from './page'
+import { type Asked, close, counts, goTo, later, level, open, refused, row, settled, START } from './page'
 
 afterEach(close)
 const at = () => location.pathname + location.search
@@ -17,7 +17,7 @@ describe('the navigation', () => {
   it('shows a link to each, and says which one is open and which are not built', async () => {
     const page = await open('/l/acme/runs')
     const nav = page.the('nav', 'toft')
-    expect(nav.querySelectorAll('a[href^="/l/acme/"], a[href="/global"]').length).toBe(34)
+    expect(nav.querySelectorAll('.menu-group a[href^="/l/acme/"]').length).toBe(33)
     expect(page.link('Runs and jobs').getAttribute('aria-current')).toBe('page')
     const dictionaries = page.link('Dictionaries')
     expect(dictionaries.getAttribute('aria-current')).toBe(null)
@@ -102,8 +102,9 @@ describe('the level switcher', () => {
   it('says so for a level that does not exist, with the ones that do', async () => {
     const page = await open('/l/nowhere/runs')
     expect(page.the('main', '').textContent).toContain('There is no level nowhere')
-    // how its screen and its menu were left is asked for before anybody knows which levels there are, and nothing else is
-    expect(page.asked.map((a) => a.path)).toEqual(['/api/levels/nowhere/screens/menu', '/api/levels/nowhere/screens/runs', '/api/start'])
+    // how its screen and its menu were left, and what is pinned there, is asked for before anybody knows which levels there
+    // are, and nothing else is
+    expect(page.asked.map((a) => a.path)).toEqual(['/api/levels/nowhere/screens/menu', '/api/levels/nowhere/screens/runs', '/api/levels/nowhere/pages', '/api/start'])
     await page.click(page.the('main a', 'borealis'))
     expect(at()).toBe('/l/borealis/today')
   })
@@ -120,8 +121,7 @@ describe('global', () => {
       '/api/levels/acme/runs/counts': counts(9, ['status', 'failed', 2], ['status', 'running', 1]),
       '/api/levels/borealis/runs/counts': refused(500, 'CATALOG_CORRUPT', 'broken', 'Restore it.'),
     })
-    await page.press('Alt+0')
-    expect(at()).toBe('/global/runs')
+    await goTo('/global/runs')
     page.asked.length = 0
     await later(10_000)
     const main = page.the('main', '')

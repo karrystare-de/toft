@@ -13,6 +13,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelSquare from '../../components/LevelSquare.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { plus, wholeDay } from '../../days'
@@ -156,7 +157,7 @@ const added = (report: Record<string, unknown>) => saidOfNew(report as unknown a
   <section class="page">
     <div class="row">
       <div class="grow">
-        <h1>Tasks</h1>
+        <PageTitle>Tasks</PageTitle>
         <div class="muted">{{ found ? line : `Asking for the tasks of ${name}…` }}</div>
       </div>
       <KeyButton ref="addButton" act="add" look="main" :unavailable="stopped" @press="adding = true">New task…</KeyButton>

@@ -6,6 +6,7 @@ import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { many, number, visible } from '../../text'
@@ -43,7 +44,7 @@ function besides({ fields, fill_ins: fillIns }: Line): string {
 <template>
   <section class="page">
     <div>
-      <h1>Templates</h1>
+      <PageTitle>Templates</PageTitle>
       <div class="muted">What each kind of document starts with in {{ name }}, the ones you make most first.{{ found ? ` ${says}` : '' }}</div>
     </div>
     <div v-if="notActive(level)" class="muted">{{ notActive(level) }}: its templates can be looked at, and not changed.</div>

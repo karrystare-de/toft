@@ -5,6 +5,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import TimedWords from '../../components/TimedWords.vue'
 import { useFilters } from '../../filters'
 import { labelOf, pageIn } from '../../levels'
@@ -78,7 +79,7 @@ async function changed(ended?: Started): Promise<void> {
     <template v-if="one">
       <CallBox v-if="calling" :level="level" :operation="calling.operation" :filled="calling.filled" :then="changed" @done="calling = null" />
       <div class="row" data-del>
-        <div class="row grow"><h1 class="mono">{{ visible(one.name) }}</h1><ScopeTags :scope="one" /></div>
+        <div class="row grow"><PageTitle class="mono">{{ visible(one.name) }}</PageTitle><ScopeTags :scope="one" /></div>
         <template v-if="!fixed">
           <KeyButton act="mark" @press="call('storage.mark')">Mark…</KeyButton>
           <KeyButton act="copyIn" @press="call('storage.copy_in', inFolder)">Copy in…</KeyButton>

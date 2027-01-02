@@ -108,7 +108,7 @@ describe('the level switcher', () => {
     await page.click(one(page)[0] as HTMLElement)
     const list = page.the('header .pop-list', '')
     expect([...list.querySelectorAll('button, .pop-name')].map((line) => line.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
-      '1Personal Alt1', '2acme Alt2', '3borealis Alt3', `5${NAME} Alt5`, '0Global Alt0', 'Archived', expect.stringMatching(/^4cobalt since .*Alt4$/),
+      '1Personal Alt1', '2acme Alt2', '3borealis Alt3', `5${NAME} Alt5`, 'Archived', expect.stringMatching(/^4cobalt since .*Alt4$/),
     ])
     expect(focused()).toContain('acme')
     await page.press('ArrowDown')
@@ -120,7 +120,7 @@ describe('the level switcher', () => {
   it('keeps the key of each level while its list is closed, of an archived one too', async () => {
     widen(700)
     const page = await open('/l/acme/runs', ANSWERS)
-    for (const [key, to] of [['Alt+3', '/l/borealis/runs'], ['Alt+4', '/l/cobalt/runs'], ['Alt+0', '/global/runs'], ['Alt+1', '/l/personal/runs']] as const) {
+    for (const [key, to] of [['Alt+3', '/l/borealis/runs'], ['Alt+4', '/l/cobalt/runs'], ['Alt+0', '/global'], ['Alt+1', '/l/personal/today']] as const) {
       await page.press(key)
       expect(at()).toBe(to)
     }

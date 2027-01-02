@@ -8,6 +8,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelSquare from '../../components/LevelSquare.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
@@ -59,7 +60,7 @@ followLost(tenants, () => archiveButton.value)
         <div class="grow">
           <div class="row">
             <LevelSquare :of="tenant" />
-            <h1>{{ visible(calledOf(tenant)) }}</h1>
+            <PageTitle>{{ visible(calledOf(tenant)) }}</PageTitle>
             <span class="tag mono">{{ shown }}</span>
             <StatusPill :status="tenant.status" />
           </div>

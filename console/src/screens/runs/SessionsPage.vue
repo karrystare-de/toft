@@ -5,6 +5,7 @@ import { RouterLink } from 'vue-router'
 import { get, inLevel, post } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { labelOf, pageIn } from '../../levels'
 import { attempt, changed } from '../../notices'
@@ -46,7 +47,7 @@ async function finish(): Promise<void> {
 
 <template>
   <section class="page">
-    <div><h1>Runs and jobs</h1><div class="muted">The sessions open in {{ name }}.</div></div>
+    <div><PageTitle>Runs and jobs</PageTitle><div class="muted">The sessions open in {{ name }}.</div></div>
     <RunsTabs :level="level" :sessions="sessions?.length ?? null" />
     <template v-if="sessions?.length">
       <div class="scroll">

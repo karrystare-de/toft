@@ -10,6 +10,7 @@ import ConfirmBox from '../../components/ConfirmBox.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { followLost } from '../../focus'
@@ -152,7 +153,7 @@ usePartKeys({
   <section class="page">
     <div class="row lab-head">
       <div class="grow">
-        <h1 ref="heading" tabindex="-1">Notebooks</h1>
+        <PageTitle ref="heading" tabindex="-1">Notebooks</PageTitle>
         <div class="muted" :title="server ? wholeMoment(server.since) : undefined">
           <template v-if="server">JupyterLab for {{ name }} · running since <TimeOf :at="server.since" /> · rooted at the notebooks scope · kernels on main’s Python, locked to {{ name }}</template>
           <template v-else-if="server === undefined">Asking whether JupyterLab runs for {{ name }}…</template>

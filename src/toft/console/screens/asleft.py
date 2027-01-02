@@ -25,7 +25,7 @@ from toft.core.personal import PERSONAL
 from toft.dispatch.named import refuse_unread
 
 EVERYWHERE = "everywhere"  # the screen, in personal, of what every level shares
-MENUS = ("menu", "global-menu")  # a level's, and Global's, which personal has
+MENU = "menu"  # of a level: Global's has nothing to leave, and asks for what every level shares
 NONE = "none"  # as an initiative: in none
 WAIT_MS = 100  # for a catalog that another process has locked, not the 5 s of a change
 
@@ -41,7 +41,7 @@ def left(asked: Asked) -> Report:
 def _left(asked: Asked) -> Report:
     screen = asked.path["screen"]
     kept = asked.read("artifacts.screen", screen=screen)["kept"]
-    if screen in MENUS:
+    if screen == MENU:
         return {"kept": kept, EVERYWHERE: _shared(asked)}
     gone: list[Report] = []
     names: dict[str, str] = {}

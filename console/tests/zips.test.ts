@@ -7,6 +7,7 @@ import { visible } from '../src/text'
 import { midnight } from '../src/time'
 import { formOf, REAL } from './answers'
 import { type Answers, callOf, close, goTo, later, level, open, refused, settled, START } from './page'
+import { Level } from './pinned'
 import { aZip, saves, Zips } from './zipping'
 
 const LEVEL = '/api/levels/acme'
@@ -653,7 +654,7 @@ describe('in the list of tools', () => {
     focus(page, 'toolkit.csvdoctor')
     await page.press('Alt+U')
     expect(page.all('.pop-list button').map(plain)).toEqual([
-      'OpenEnter', 'Get as zip with uv, for WindowsAltB', 'Another size, another system…Enter', 'Copy how to call itAltG', 'Pin it in the menuAltP',
+      'OpenEnter', 'Get as zip with uv, for WindowsAltB', 'Another size, another system…Enter', 'Copy how to call itAltG', 'Pin it in the menuAlt.',
     ])
     await page.press('Escape')
     expect(page.all('.pop-list')).toEqual([])
@@ -684,16 +685,35 @@ describe('in the list of tools', () => {
     expect(location.pathname).toBe(KIT)
     expect(document.activeElement?.matches('[aria-label="What the zip holds"] input:checked')).toBe(true)
   })
-  it('copies how a tool is called, and pins its page, with a way back', async () => {
-    const pages: unknown[] = []
-    const page = await show(new Zips(), LIST, { [`POST ${LEVEL}/pages/pin`]: ({ body }) => { pages.push(body); return { runs_made: [] } } })
+  it('copies how a tool is called', async () => {
+    const page = await show(new Zips(), LIST)
     focus(page, 'toolkit.csvdoctor')
     await page.press('Alt+G')
     expect(copied).toEqual(['toft --tenant acme toolkit csvdoctor'])
+  })
+  it('pins the page of a line in the level of the list, and takes its pin off, as every pin does', async () => {
+    const [acme, borealis] = [new Level(), new Level({ name: 'borealis' })]
+    let say: () => void = () => undefined
+    const pin = acme.answers[`POST ${acme.at}/pin`] as (asked: object) => object
+    const page = await show(new Zips(), LIST, { ...acme.answers, ...borealis.answers, [`POST ${acme.at}/pin`]: (asked) => new Promise((done) => { say = () => done(pin(asked)) }) })
+    const pins = () => page.all('nav .quick-line[data-list=Pinned] .nav-label').map(plain)
+    focus(page, 'toolkit.csvdoctor')
     await page.press('Alt+U')
-    await page.press('Alt+P')
-    expect(pages).toEqual([{ page: 'commands/toolkit.csvdoctor', title: 'toolkit.csvdoctor' }])
-    expect(notice(page)).toContain('Pinned toolkit.csvdoctor')
+    await page.press('Alt+.')
+    expect(page.all('.pop-list')).toEqual([])
+    await page.press('Alt+3') // another level, before the answer is there
+    say()
+    await settled()
+    expect([acme.sent, borealis.sent]).toEqual([[['pin', { page: 'commands/toolkit.csvdoctor', title: 'toolkit.csvdoctor' }]], []])
+    await page.press('Alt+2')
+    expect([pins(), notice(page)]).toEqual([['toolkit.csvdoctor'], expect.stringContaining('Pinned as “toolkit.csvdoctor”: G 1 opens it.')])
+    await later(1000)
+    focus(page, 'toolkit.csvdoctor')
+    await page.press('Alt+U')
+    await page.click(page.the('.pop-list button', 'Take the pin off'))
+    expect([acme.sent.at(-1), pins()]).toEqual([['unpin', { page: 'commands/toolkit.csvdoctor' }], []]) // and the menu says so at once
+    await page.press('Ctrl+Z')
+    expect(pins()).toEqual(['toolkit.csvdoctor'])
   })
   it('has no zip of what is no kit, and says so', async () => {
     const zips = new Zips()
@@ -703,7 +723,7 @@ describe('in the list of tools', () => {
     await page.press('Alt+B')
     expect(notice(page)).toContain(`${name} is no kit. Only a kit runs without toft.`)
     await page.press('Alt+U')
-    expect(page.all('.pop-list button').map(plain)).toEqual(['OpenEnter', 'Copy how to call itAltG', 'Pin it in the menuAltP'])
+    expect(page.all('.pop-list button').map(plain)).toEqual(['OpenEnter', 'Copy how to call itAltG', 'Pin it in the menuAlt.'])
     expect(zips.asked).toEqual([])
   })
   it('says where to stand when Alt+B is pressed on no line', async () => {
@@ -776,7 +796,7 @@ it('pins no page in an archived level, and says why', async () => {
   lineOf(page, 'toolkit.csvdoctor').querySelector('a')?.focus()
   await page.press('Alt+U')
   expect(page.the('.pop-list button', 'Pin it in the menu').getAttribute('aria-disabled')).toBe('true')
-  await page.press('Alt+P')
+  await page.press('Alt+.')
   expect(page.of('/pages/pin', 'POST')).toEqual([])
   expect(page.the('[role=alert]', '').textContent).toContain('acme is archived')
 })

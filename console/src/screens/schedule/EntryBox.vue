@@ -15,6 +15,7 @@ import KeptLine from '../../components/KeptLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import OwnKeys from '../../components/OwnKeys.vue'
+import PagePin from '../../components/PagePin.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import { copyText } from '../../copy'
 import { near, shortDay } from '../../days'
@@ -81,7 +82,8 @@ const form = reactive<Fields>({ ...NEW, ...props.begins })
 const isNew = !props.id
 const title = computed(() => (found.value ? titleOf(found.value) : ''))
 const route = useRoute()
-useRecentWhile(() => (found.value && route.params.id !== found.value.id ? { level: props.level, page: `schedule/${encodeURIComponent(found.value.id)}`, title: title.value } : null))
+const page = computed(() => (found.value ? { level: props.level, page: `schedule/${encodeURIComponent(found.value.id)}`, title: title.value } : undefined))
+useRecentWhile(() => (found.value && route.params.id !== found.value.id ? page.value ?? null : null))
 const isSeries = computed(() => !!found.value?.series)
 const theDay = computed(() => (found.value ? shortDay(found.value.day, props.today) : ''))
 /** Why nothing of it can be changed here. */
@@ -309,7 +311,7 @@ const own = computed(() => found.value?.days ?? [])
 
 <template>
   <FormBox :title="visible(head)" class="entry-form" @cancel="leave">
-    <template #title><LevelDot :personal="level === 'personal' || (!!found && isPersonals(found))" said /> {{ visible(head) }} <span class="muted small">{{ visible(labelOf(found && isPersonals(found) ? 'personal' : level)) }}</span></template>
+    <template #title><LevelDot :personal="level === 'personal' || (!!found && isPersonals(found))" said /> {{ visible(head) }} <span class="muted small">{{ visible(labelOf(found && isPersonals(found) ? 'personal' : level)) }}</span><PagePin v-if="page && !found?.removed" :of="page" /></template>
     <template v-if="failure">
       <ErrorBox :issue="failure"><KeyButton v-if="failure.passing" act="tryAgain" small @press="look">Try again</KeyButton></ErrorBox>
       <DraftLine v-if="draft.text" :draft="draft" opens="" alone />

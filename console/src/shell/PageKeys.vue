@@ -2,10 +2,13 @@
 // The page in here has its keys while `here` says so: two pages side by side have the same ones,
 // and the one with the focus takes them. A side's own bar (`bar`) may take a key of the shell's.
 // The page in `pane` has the keys of its rows too (`rows.ts`), what stays over them (`heads.ts`) and its room
-// (`pageroom.ts`), and one without a filter goes to its rows on the filter's key.
+// (`pageroom.ts`), and one without a filter goes to its rows on the filter's key. Alt+. pins it where no title
+// stands with a pin beside it, or says why it can't.
 import { useHeads } from '../heads'
-import { useKey, usePageKeys } from '../keys'
+import { hasButton, useKey, usePageKeys } from '../keys'
+import { tell } from '../notices'
 import { useRoom } from '../pageroom'
+import { usePagePin } from '../pinning'
 import { type RowKeys, useRowKeys } from '../rows'
 
 const props = defineProps<{ here: () => boolean; bar?: boolean; pane?: () => HTMLElement | null }>()
@@ -14,6 +17,8 @@ const { toFirst, isWayIn, toLast }: Partial<RowKeys> = props.pane ? useRowKeys(p
 if (props.pane) {
   useHeads(props.pane)
   useRoom(props.pane)
+  const { cannot, turn } = usePagePin()
+  useKey(() => 'pin', () => (cannot.value ? tell(`${cannot.value}.`) : turn()), { does: () => '', spare: true, enabled: () => !hasButton('pin') })
 }
 useKey(() => (toFirst ? 'filter' : undefined), () => toFirst?.(), { does: () => 'To the first row', enabled: isWayIn, spare: true })
 defineExpose({ toLast: () => !!toLast?.() })

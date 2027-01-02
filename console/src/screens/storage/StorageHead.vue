@@ -2,6 +2,7 @@
 // What the parts of screen 33 share: the level's storage and Doctor in one line, and the tabs.
 import { computed, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
+import PageTitle from '../../components/PageTitle.vue'
 import TimedWords from '../../components/TimedWords.vue'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { humanSize } from '../../size'
@@ -39,7 +40,7 @@ defineExpose({ focus: () => heading.value?.focus() })
 <template>
   <div class="row">
     <div class="grow">
-      <h1 ref="heading" tabindex="-1">Storage, Doctor and backups</h1>
+      <PageTitle ref="heading" tabindex="-1">Storage, Doctor and backups</PageTitle>
       <div class="muted"><TimedWords :text="line || `Asking for the scopes of ${name}…`" /></div>
     </div>
     <slot />

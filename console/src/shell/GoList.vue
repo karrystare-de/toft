@@ -1,15 +1,20 @@
 <script setup lang="ts">
-// The screens and the letters that open each after G, as the menu groups them.
+// What opens after G: the first nine pins by their number, and the screens by their letters, as the menu groups
+// them.
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
+import KeptLink from '../components/KeptLink.vue'
 import KeyHint from '../components/KeyHint.vue'
 import { isBuilt, screenIn } from '../goto'
+import { BY_DIGIT, calledIn, keyOf, useQuicks } from '../quicks'
 import { type Lettered, startingWith } from './going'
 
 /** `first`: the letter that was typed already. */
 const props = defineProps<{ level: string | null; first?: string }>()
 const emit = defineEmits<{ go: [] }>()
-const groups = computed(() => startingWith(props.first ?? ''))
+const groups = computed(() => startingWith(props.first ?? '', props.level))
+const quicks = useQuicks(() => props.level)
+const pins = computed(() => (props.first ? [] : quicks.value?.pins.slice(0, BY_DIGIT) ?? []))
 /** Its name around the letter that opens it; one that has it nowhere says why. */
 function named({ label, go, also }: Lettered): { before: string; letter: string; after: string; why?: string } {
   const letter = go.slice(-1)
@@ -22,6 +27,12 @@ const shown = computed(() => groups.value.map(({ name, screens }) => ({ name, li
 
 <template>
   <div class="go-list">
+    <div v-if="level !== null && pins.length" class="go-group">
+      <h3>Pinned</h3>
+      <KeptLink v-for="(one, place) in pins" :key="keyOf(one)" :level="level" :one="one" class="go-line" :class="{ 'is-gone': one.gone }" @go="emit('go')">
+        <span class="combos"><KeyHint :keys="`${place + 1}`" said />{{ ' ' }}</span><span class="go-name">{{ calledIn(one) }}<span v-if="one.gone" class="muted"> · gone</span></span>
+      </KeptLink>
+    </div>
     <div v-for="group in shown" :key="group.name" class="go-group">
       <h3>{{ group.name }}</h3>
       <RouterLink v-for="{ screen, isLater, before, letter, after, why } in group.lines" :key="screen.path" class="go-line" :class="{ later: isLater }" :to="screenIn(level, screen)" @click="emit('go')">

@@ -6,7 +6,7 @@ import { shownKeys } from './keys'
 import { labelOf, pageIn, start } from './levels'
 import type { Place } from './looking'
 import { folded, holds, marked, type Piece, wordsOf } from './marks'
-import { FIRST, GLOBAL, type Screen, screenAt, SCREENS } from './screens'
+import { AT_GLOBAL, FIRST, GLOBAL, RECENT, type Screen, screenAt, SCREENS } from './screens'
 import { goToLevel } from './tabs'
 
 export interface Way { key: string; label: Piece[]; hint: string; to: Place }
@@ -14,13 +14,16 @@ export interface Way { key: string; label: Piece[]; hint: string; to: Place }
 /** Where a screen is in `level`; in Global (null), the page that shows it for each level. */
 export const screenIn = (level: string | null, screen: Screen): string =>
   (screen === GLOBAL ? pageIn(null) : pageIn(level, ...screen.path.split('/')))
-/** The list in `level` of the screen that the page at `path` is of. */
-function sameIn(level: string | null, path: string): string {
-  const own = path.split('/').slice(level === null || path.startsWith('/l/') ? 3 : 2)
-  return screenIn(level, screenAt(own.join('/')) ?? FIRST)
+/** The list in `level` of the screen that the page at `path` is of; in Global (null) the page of its own that
+ * is of that screen, else its first. */
+export function sameIn(level: string | null, path: string): string {
+  const screen = screenAt(path.split('/').slice(path.startsWith('/l/') ? 3 : 2).join('/'))
+  if (level === null) return screenIn(null, AT_GLOBAL.find((one) => one.screen === screen)?.screen ?? GLOBAL)
+  return screenIn(level, screen ?? FIRST)
 }
 /** Another level is gone to where it was left, and at the same screen when it was not open yet; the one
- * the reader is in (`here`), at the list of their screen, as a run is one of its own level. */
+ * the reader is in (`here`), at the list of their screen, as a run is one of its own level. Global (null) is
+ * gone to in the same way. */
 export function openLevel(router: Router, level: string | null, here: string | null): void {
   const list = sameIn(level, router.currentRoute.value.path)
   if (level === here) void router.push(list)
@@ -41,8 +44,9 @@ function calledBy({ pages: its }: Screen, at: string): string[] {
   return [at.replace(/.*\//, ''), ...pages.filter(({ path }) => isIts(path)).map(({ title }) => title)].map(folded)
 }
 function spots(level: string | null): Spot[] {
-  const some = SCREENS.map((screen): Spot => ({
-    screen, label: screen.label, to: screenIn(level, screen), words: [String(screen.number), ...screen.also ?? [], ...calledBy(screen, screen.path)],
+  // all that was opened lately is of a level: Global's menu has no Recent
+  const some = SCREENS.filter((screen) => level !== null || screen !== RECENT).map((screen): Spot => ({
+    screen, label: screen.label, to: screenIn(level, screen), words: [String(screen.number ?? ''), ...screen.also ?? [], ...calledBy(screen, screen.path)].filter(Boolean),
   }))
   if (level === null) return some // which shows a screen, and none of its tabs
   return some.flatMap((spot) => [spot, ...(spot.screen.pages ?? [])
@@ -79,7 +83,7 @@ export function screensLike(typed: string, level: string | null): { first: Way[]
     const other = by && !/\d/.test(by) && !starts(name, text) && !single(name).includes(single(by)) ? ` (${by})` : ''
     const way = {
       key: `screen ${to}`, label: marked(`Go to ${label}${other}`, words), to,
-      hint: isBuilt(screen) ? [`screen ${screen.number}`, tab || !screen.go ? '' : `G ${screen.go}`].filter(Boolean).join(' · ') : 'not built yet',
+      hint: isBuilt(screen) ? [screen.number ? `screen ${screen.number}` : 'screen', tab || !screen.go ? '' : `G ${screen.go}`].filter(Boolean).join(' · ') : 'not built yet',
     }
     if (far < Infinity && isBuilt(screen)) first.push({ way, far })
     else if (far < Infinity || holds(label, words)) others.push(way)

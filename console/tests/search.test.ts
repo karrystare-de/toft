@@ -233,8 +233,8 @@ describe('what is searched', () => {
     await later(1000)
     await page.press('Alt+S') // all results
     expect([location.pathname, looked(), page.all('.palette')]).toEqual(['/l/acme/search', `${WORDS}s`, []])
-    await page.click(page.link('Global'))
-    await page.click(page.the('nav a', 'Search and commands'))
+    await page.click(page.link('toft, all levels'))
+    for (const key of ['G', 'F']) await page.press(key)
     await page.type('Search every level', WORDS)
     await page.click(page.the('.level', 'borealis'))
     expect([location.pathname, looked()]).toEqual(['/l/borealis/search', WORDS])

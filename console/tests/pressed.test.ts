@@ -56,6 +56,7 @@ const AT_ONCE: Record<string, string> = {
 }
 /** What the server says where no state has a word on it: it takes each change, and can take it back. */
 const SAYS: [asked: RegExp, answer: Answers[string]][] = [
+  [/^POST .*\/pages\/(un)?pin$/, () => ({ name: 'sales', place: 1, ...undoneBy() })],
   [/^POST .*\/start$/, { problems: [], asks: [], started: 'Z', warnings: [] }],
   [/^POST .*\/zips$/, { started: 'ZIP', warnings: [] }],
   [/^\/api\/.*\/started\/ZIP$/, REAL.zips.made],

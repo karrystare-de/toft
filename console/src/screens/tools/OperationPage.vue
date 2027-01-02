@@ -6,6 +6,7 @@ import { computed, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import { labelOf, pageIn, withQuery } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -52,7 +53,7 @@ useTitle(() => about.value && props.operation)
       <span class="mono">{{ visible(shortOf({ name: operation })) }}</span>
     </div>
     <div class="row">
-      <h1 class="mono">{{ visible(operation) }}</h1>
+      <PageTitle class="mono">{{ visible(operation) }}</PageTitle>
       <template v-if="about">
         <span class="pill is-quiet">{{ tool && isKit(tool) ? 'kit' : 'operation' }}</span>
         <SafetyPill v-if="!tool || !isAlone(tool)" :of="about" />

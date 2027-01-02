@@ -9,6 +9,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -91,7 +92,7 @@ const barsSaid = (line: Line) => before(line).map(({ started_at: moment, status 
   <section class="page">
     <div class="row">
       <div class="grow">
-        <h1>Pipelines</h1>
+        <PageTitle>Pipelines</PageTitle>
         <div class="muted">{{ says }}</div>
       </div>
       <KeyButton ref="addButton" act="add" look="main" :unavailable="stopped" @press="adding = true">New pipeline…</KeyButton>

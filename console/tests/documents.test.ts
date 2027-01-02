@@ -187,7 +187,7 @@ it('is not offered at the global level, and says which levels have one', async (
   for (const path of ['knowledge', 'documents']) {
     const page = await open(`/global/${path}`, { '/api/levels/acme/artifacts/counts': COUNTS })
     expect(page.text).toContain('The knowledge base belongs to a level')
-    expect(page.the('a', 'acme').textContent).toContain('3 documents')
+    expect(page.the('main a', 'acme').textContent).toContain('3 documents')
     expect(page.asked.filter(({ path: asked }) => asked.includes('/documents'))).toEqual([])
     close()
   }

@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { focusedNow } from '../src/keys'
 import { REAL } from './answers'
-import { close, focused, later, level, open, row, settled, type ShownPage, START } from './page'
+import { type Asked, close, counts, focused, later, level, open, row, settled, type ShownPage, START } from './page'
 import { giveRoom, widen } from './width'
 
 const EVERYWHERE = '/personal/screens/everywhere'
@@ -205,6 +205,18 @@ describe('the menu that is folded or closed', () => {
     expect(page.button('Menu').querySelector('.badge')?.textContent).toBe('2')
     await page.press('Ctrl+\\')
     expect(page.link('Storage').textContent).toContain('2 found by Doctor')
+  })
+  it('and so does the group of that screen in the menu, as long as it is closed', async () => {
+    const look = { at: '2026-12-22T14:00:00Z', going: false, doctors: [{ operation: 'vault.doctor', state: 'done', more: 0, issues: ['a', 'b'].map((kind) => ({ kind, message: 'x', hint: '' })) }] }
+    const page = await open('/l/acme/today', { ...RUNS, '/api/levels/acme/storage/doctor': { look }, '/api/levels/acme/runs/counts': ({ query }: Asked) => counts(query.status === 'running' ? 3 : 9) })
+    await later(5)
+    const heading = (name: string) => page.the('nav summary', name)
+    const says = (name: string) => [...heading(name).querySelectorAll('.badge')].map((one) => [one.textContent?.trim(), one.getAttribute('title')])
+    expect([says('Safety and admin'), says('Operations'), says('Data')]).toEqual([[['2 found by Doctor', '2 found by Doctor']], [['3 running', '3 running']], []])
+    const name = (of: string) => [...heading(of).childNodes].find((one) => one.textContent)?.textContent
+    expect([name('Safety and admin'), name('Data')]).toEqual(['Safety and admin ', 'Data']) // Edge tells a screen reader of no space that is a text of its own
+    await page.click(heading('Safety and admin'))
+    expect([says('Safety and admin'), page.link('Storage').querySelector('.badge')?.textContent]).toEqual([[], '2 found by Doctor'])
   })
   it('gives the focus from its button to the other one, so that the same key takes it back', async () => {
     const page = await open('/l/acme/runs', RUNS)

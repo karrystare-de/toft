@@ -9,6 +9,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import TextForm from '../../components/TextForm.vue'
 import TimeOf from '../../components/TimeOf.vue'
@@ -28,7 +29,6 @@ import LinksCard from '../artifacts/LinksCard.vue'
 import NameForm from '../artifacts/NameForm.vue'
 import TagsRow from '../artifacts/TagsRow.vue'
 import TouchedBy from '../artifacts/TouchedBy.vue'
-import PinButton from '../artifacts/PinButton.vue'
 import { useWords } from '../artifacts/words'
 import UnsortedLine from '../inbox/UnsortedLine.vue'
 import { InitiativeField } from '../initiatives/load'
@@ -148,7 +148,7 @@ const facts = computed(() => {
         <div class="row grow">
           <LevelDot :personal="personal || level === 'personal'" said />
           <NameForm v-if="renaming" :level="level" form="work.update" types-on :of="task.id" :called="`another title for “${visible(title)}”`" label="Title" does="Rename" :begin="title" :save="rename" @cancel="close('rename')" />
-          <h1 v-else>{{ title }}</h1>
+          <PageTitle v-else>{{ title }}</PageTitle>
           <span class="pill is-quiet">{{ task.part_of ? 'subtask' : 'task' }}</span>
           <TaskPill :status="task.status" />
           <DuePill v-if="['late', 'chase'].includes(kindOf(task, today))" :task="task" :today="today" />
@@ -156,7 +156,6 @@ const facts = computed(() => {
         <KeyButton act="finish" look="main" :unavailable="fixed ?? making" @press="finish">{{ over ? 'Open it again' : 'Mark done' }}</KeyButton>
         <KeyButton v-if="!renaming" ref="renameButton" act="rename" :unavailable="fixed" @press="renaming = true">Rename</KeyButton>
         <KeyButton v-if="!adding" ref="addButton" act="addLink" :unavailable="fixed" @press="adding = true">Add link</KeyButton>
-        <PinButton :level="level" :of="{ id: task.id, name: title }" />
         <KeyButton act="copyLink" @press="copyLink">Copy link</KeyButton>
       </div>
       <UnsortedLine v-if="task.unsorted" :level="level" :of="{ id: task.id, name: title }" :fixed="fixed" :change="change" />

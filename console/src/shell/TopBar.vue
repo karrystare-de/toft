@@ -4,6 +4,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import KeyButton from '../components/KeyButton.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
 import { openLevel } from '../goto'
+import { useKey } from '../keys'
 import { levelNamed, start } from '../levels'
 import { capturing, goesOn } from '../screens/inbox/capturing'
 import { placeOf } from '../looking'
@@ -13,6 +14,7 @@ import { toneOf } from '../tones'
 import { askFound, foundIn } from './findings'
 import LevelSwitch from './LevelSwitch.vue'
 import RunningNow from './RunningNow.vue'
+import ToAll from './ToAll.vue'
 
 const props = defineProps<{ level: string | null; known: boolean }>()
 const emit = defineEmits<{ search: []; capture: []; beside: []; other: [] }>()
@@ -30,6 +32,7 @@ router.afterEach(step)
 
 const levels = computed(() => start.value?.levels ?? [])
 const go = (level: string | null) => openLevel(router, level, props.level)
+useKey(() => 'global', () => go(null), { does: () => 'All levels' }) // which the name toft does too, wherever it stands
 
 // the menu says it beside its screen, and the button of a menu that is not there says it for it
 watch(() => levelNamed(props.level ?? '')?.name, (level) => {
@@ -64,6 +67,7 @@ const noRoom = computed(() => ({ 'no-room': width.value <= LEAST }))
       >
         <ShapeIcon shape="menu" /><span v-if="found" class="badge">{{ found }}</span>
       </KeyButton>
+      <ToAll v-if="narrow || folded" :level="level" in-header />
       <KeyButton act="back" look="icon" label="Back" :unavailable="back ? null : 'Nothing to go back to'" @press="router.back()">
         <ShapeIcon shape="back" />
       </KeyButton>

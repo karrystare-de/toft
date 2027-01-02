@@ -104,14 +104,10 @@ address for good, stop the console and delete `console.json`.
   eight it shows, at least four are for texts that match, each with the words around them. When one
   of the two searches fails, the other's matches show, and a line says which part is missing and how
   to mend it.
-  Before you type it has the level's pinned views and artifacts and those opened last, by whatever
-  way. A page counts as opened once it was open for two seconds, so a walk through a list leaves no
-  trail. One that you come back to counts again, so a tab that is open for days was opened on each of them. The arrows move, `Enter` opens, `Ctrl`+`Enter` opens in a
+  Before you type it has the menu's **Pinned** and **Recent**, the way to all that was opened lately, and the saved
+  views that you keep there. As you type, those of them that match come first, and a pin that you named is found by the name
+  of its list too. The arrows move, `Enter` opens, `Ctrl`+`Enter` opens in a
   tab, `Alt`+`Enter` beside the page, `Esc` closes.
-  **Pin** (`Alt`+`P`) on the page of a document, a query, a lake table, a pipeline, a task, a project, a file, a
-  preset or an initiative puts it there, for the level you are in; **Unpin** takes it out again, and so does
-  Undo. One of Personal's can be pinned in a tenant. Twelve can be pinned. What is in the trash is in neither
-  list, and is back with its **Restore**; a pin of what is gone for good stays, here and on the Knowledge home, with the word **gone**, until you take it off.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
   - *It looks deeper than names*, a moment after you stop typing (from two letters on): into the SQL of
     saved queries, into tasks (title and description, those left to do first) and into the columns of lake tables,
@@ -178,7 +174,7 @@ address for good, stop the console and delete `console.json`.
   its help; `Enter` opens the first. Above it are the level's presets, the one that ran last first,
   with what each asks for and how it went, and the operations that were used lately. Each line of a
   list has a menu (`⋯`, or `Alt`+`U` while the line has the focus): open it, copy how to call it
-  (`Alt`+`G`), pin its page (`Alt`+`P`), and for a kit get it as a zip.
+  (`Alt`+`G`), pin its page (`Alt`+`.`), and for a kit get it as a zip.
 - **An operation's page** is a form of its params, with the command line's defaults, rules and
   names, each beside the flag or the word it is there (`--kind`, `SCOPE`). It opens at its first
   field. A wrong or missing
@@ -228,7 +224,7 @@ address for good, stop the console and delete `console.json`.
   The settings file in a zip holds names and no values (see [toolkit](../../../plugins/toolkit/README.md)).
 - **Artifacts** (screen 29) lists what the level keeps, and personal's beside it, read-only in a
   tenant. Filter by type, kind, stage, level, status, tag, date, text or a broken link, pick the
-  columns, sort by one, and **save the view** by a name; a pinned view is in Ctrl+K too. Five views
+  columns, sort by one, and **save the view** by a name; its own button keeps it in Ctrl+K too. Five views
   are there from the start: all, building, lake tables, changed this week, and broken links. A view is
   `toft artifacts views`, so the command line has it as well. A date is an age (7 days), so that a
   saved view means the same tomorrow. A list stops at 1,000.
@@ -458,9 +454,29 @@ address for good, stop the console and delete `console.json`.
     without the filters you left there, as a level's count in Global does.
   - *When something else is writing in the level*, as a backup is, a pick may not be kept at once. Your page
     goes by it all the same, and it is kept with the next thing you pick.
-- **The menu** opens with the groups you left open in that level. Its own button, or `Ctrl`+`\`, folds it
-  away, for every level, until you open it again; the key works inside a text too. The button to open it
-  stands before **Back** then. It scrolls by itself, so the head of a page is what you see first after a
+- **The menu** has what you come back to at its top, **Pinned** and **Recent**, and under them the screens of the level in
+  eight groups. Those are closed, but for the one of the page you are on; one that you open stays open, in that level. A closed
+  one shows how many runs there are now and what Doctor found, as its screens do.
+  The name **toft** over it leads to all levels, as `Alt`+`0` does. There the menu has the pages of Global and then each level.
+  - *Pin a page* with the pin beside its title, or with `Alt`+`.` wherever you are on it, also in a text. The same again takes the
+    pin off. Any page that has a title can be pinned: a screen, a list with the filters you picked, a document, a table, a run,
+    a day. One of Personal's can be pinned in a tenant. Twelve can be pinned in each level, and an archived one takes none.
+  - *`G` and a number* from 1 to 9 opens the pin with that number.
+  - *Move a pin* with the mouse. With the keys `Space` picks it up, `↑` and `↓` move it, `Space` sets it down, and `Esc` puts it
+    back. `F2` on the pin of a list with filters gives it a name of your own; every other pin has the name of its thing. The list
+    then says **pinned as** and that name beside its title. A pin that you let go beside the menu is set down where it shows.
+  - *Recent* has the last eight pages that were open for two seconds, so a walk through a list leaves no trail. What is
+    open now is not in it, nor what is pinned. It stays as it is while the mouse or the focus is in the menu. One that you come back to counts
+    again, so a tab that is open for days was opened on each of them. `Alt`+`.` on a line pins it.
+  - *All of them* is the last 100 by day, to look one up in by a part of its name or by its kind. **Forget recent** there empties the
+    list of this level. It asks nothing and has an Undo, for an hour.
+  - *What is in the trash* is in neither list, and is back with its **Restore**. A pin of what is gone for good is struck through: open it, and
+    the pin is taken off, and you are offered the search.
+  - *What you change* shows in both lists at once: a name, a restore, an Undo. What another tab or a terminal changes shows within
+    half a minute, or as soon as you come back to the tab, also when the menu is folded.
+  - *When you go to another level* before a pin is kept, it is kept in the level where you pinned it, and the notice says which.
+- **Fold the menu** with its own button, or `Ctrl`+`\`, for every level, until you open it again; the key works inside a
+  text too. The button to open it stands before **Back** then. It scrolls by itself, so the head of a page is what you see first after a
   click in it.
   - *In a window under 1,000 px* it is a drawer over the page, closed at first. The same button and key open
     it. It closes as a page opens, and the page has the focus; `Esc`, the key or a click beside it closes it too.
@@ -644,10 +660,10 @@ address for good, stop the console and delete `console.json`.
   the words in its title and the others in its text is the last of those. A draft is found once
   it is a version, and what is in the trash by its title alone.
   - **Save current view** (`Alt`+`E`) keeps the filters and the order by a name, over the list from then on; the
-    one that shows can be pinned for Ctrl+K, or deleted. It is a view of Artifacts too, of documents alone.
+    one that shows can be kept in Ctrl+K, or deleted. It is a view of Artifacts too, of documents alone.
   - Tick several documents to tag, archive or give them a kind at once, as in Artifacts. A design keeps its kind,
     and so do a log and a week's review.
-  - Beside the list stand what is **Pinned** in this level, whatever it is, and what was **Opened last**.
+  - Beside the list stand **Pinned** and **Recent**, as in the menu.
   - **New document** (`Alt`+`N`) makes one from its kind's template and opens it, for an initiative of the level
     if you pick one.
   - **In the trash** shows until when each can be restored. The console deletes for good what is over its 30
@@ -1364,10 +1380,10 @@ address for good, stop the console and delete `console.json`.
   - The ones to know: `F2` renames, `Del` moves to the trash, archives or deletes, `Alt`+`R` runs,
     `Ctrl`+`Enter` does what the form is for, `Ctrl`+`S` keeps a version or a revision, `Alt`+`Q` goes to
     the filter (beside a text, to its outline), `Alt`+`X` clears the filters, `Alt`+`M` shows more, `Alt`+`N` makes a new one, `Alt`+`E`
-    edits and `Alt`+`U` is **More**. `Alt`+`1`…`9` picks a level by its number, `Alt`+`0` Global, and
+    edits and `Alt`+`U` is **More**. `Alt`+`.` pins the page or takes its pin off, `Alt`+`1`…`9` picks a level by its number, `Alt`+`0` Global, and
     `Alt`+`←` and `Alt`+`→` go back and forward.
-  - `G`, then a letter, goes to a screen: `G` `Q` is Queries, `G` `D` `L` the design library. The menu shows
-    the letters, and a list of them opens when you wait a third of a second. `Esc`, a click or a letter of
+  - `G`, then a letter, goes to a screen: `G` `Q` is Queries, `G` `D` `L` the design library. With a number from 1 to 9 it opens
+    that pin. The menu shows the letters and the numbers, and a list of them opens when you wait a third of a second. `Esc`, a click or a letter of
     no screen ends it. In a field, a text, the rows of a result or an open box `G` is a letter like any
     other. What you typed and did not send stays for when you come back.
   - **Every list is walked by its rows.** `↓` in the filter goes to the first row, `↓` and `↑` go on from
@@ -1795,7 +1811,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST /api/worked` | none: the owner did something in this `level`, at that time (`at`); so the capture window begins there |
 | `GET /api/calls`, `POST /api/calls/seen` | none: the calls that the pages started, in every level, that run or that ended and no page has shown (`ids`: those that one has shown now). Of an error it says the code alone: the page may be of another level |
 | `GET …/graph` | `artifacts.graph` with its counts: at most 500 artifacts and the newest 4,000 links between them (`more_links` says that they have more); with `id`, its neighbours to a `depth` |
-| `GET …/screens/SCREEN`, `POST` the same | `artifacts.screen`: what the screen was `kept` with, but for what is `gone` since, which it says (`artifacts.find`, `artifacts.named`, `docs.kinds` or `docs.design_list` tell), and the `names` of ids. `artifacts.keep_screen` for what `changed`. The menu's groups are the screen `menu`, and what every level shares is Personal's `everywhere`. No run |
+| `GET …/screens/SCREEN`, `POST` the same | `artifacts.screen`: what the screen was `kept` with, but for what is `gone` since, which it says (`artifacts.find`, `artifacts.named`, `docs.kinds` or `docs.design_list` tell), and the `names` of ids. `artifacts.keep_screen` for what `changed`. The menu's groups are the screen `menu`, whose answer has what every level shares too; that is Personal's `everywhere`, which Global asks for alone, as its menu has no groups. No run |
 | `POST …/many/WHAT` | One change to all that a list ticks, each as the page saw it: `tag`, `untag` and `archive` are `artifacts.tag_many`, `artifacts.untag_many` and `artifacts.archive_many`, `kind` is `docs.set_kind_many`. With `dry_run`, what it would do |
 | `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` a saved view by its `name` |
 | `GET …/pages` | `artifacts.pages`: what is pinned and Recent, things and pages alike, in one answer (`limit`, `text`; `by_day` for each day that one was open, and with what is pinned). No run |

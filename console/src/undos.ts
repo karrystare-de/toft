@@ -82,16 +82,25 @@ export const once = (text: string, { back, ...undo }: Undo): Change => ({
   ...unsaid, ...undo, text, own: false, at: Date.now(),
   back: (step) => back(step).catch((error: unknown) => Promise.reject(Object.assign(failureOf(error), { over: true }))),
 })
+const told: (() => void)[] = []
+/** Have `hear` told each time the console says that this page changed something, in whatever level, or took a change
+ * back: the one place where what shows names of things hears of it (`pages.ts`), whichever page made it. */
+export const onChanged = (hear: () => void): void => { told.push(hear) }
+export const isChanged = (): void => { for (const hear of told) hear() }
+
 const begun = new Set<string>() // the calls that this page started
-/** Keep what an answer says was changed, before the page finds the words for it. */
-function hear(said: unknown): void {
+/** Keep what an answer says was changed, before the page finds the words for it. `path`: what was asked. */
+function hear(said: unknown, path = ''): void {
   const { runs_made: runs, started } = (said ?? {}) as Told & { started?: unknown }
   if (typeof started === 'string') begun.add(started)
+  let isNew = path.endsWith('/undo') // one that was only started is told of once it ended (`undoing.ts`)
   for (const run of runs ?? []) {
     const there = known.find((one) => has(one, run.run_id))
+    isNew ||= !there?.own
     if (there) there.own = true
     else known = [{ ...unsaid, level: run.level, runs: [run], undoable: run.undoable, back: alone, at: Date.parse(run.at) }, ...known]
   }
+  if (isNew) isChanged()
 }
 onAnswer(hear)
 /** The same of calls that ended, when this page started them: another tab's are that tab's. */

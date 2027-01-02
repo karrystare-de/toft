@@ -10,6 +10,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { choicesFrom } from '../../counts'
@@ -100,7 +101,7 @@ const cannot = computed(() => {
 <template>
   <section class="page promote">
     <div>
-      <h1>Promote</h1>
+      <PageTitle>Promote</PageTitle>
       <p class="muted lead">
         Take something you wrote in {{ name }} with you to Personal. toft first looks for what is {{ name }}’s
         in it, and nothing is copied until you have seen that and said yes.

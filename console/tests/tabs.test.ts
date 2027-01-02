@@ -1,7 +1,7 @@
 // Pages in tabs, and two of them side by side ("Console QoL").
 import { afterEach, describe, expect, it } from 'vitest'
 import { artifactOf, REAL } from './answers'
-import { type Answers, close, later, open, refused, settled, START } from './page'
+import { type Answers, close, goTo, later, open, refused, settled, START } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -53,7 +53,7 @@ describe('tabs', () => {
     const page = await open('/l/acme/artifacts', ANSWERS)
     await page.press('Alt+A')
     expect(tabs(page)).toHaveLength(2)
-    await page.click(page.link('old'))
+    await page.click(page.the('main a', 'old'))
     page.answers[`${LEVEL}/artifacts`] = () => new Promise(() => undefined) // no answer comes
     await page.press('Alt+PageUp')
     expect(page.all('.artifacts tbody tr')).toHaveLength(REAL.artifacts.artifacts.length)
@@ -105,7 +105,8 @@ describe('a level', () => {
     await page.press('Alt+3')
     expect(at()).toBe('/l/borealis/vault')
     await page.press('Alt+0')
-    expect(at()).toBe('/global/vault')
+    expect(at()).toBe('/global')
+    await goTo('/global/vault')
     await page.press('Alt+1')
     await page.press('Alt+0')
     expect(at()).toBe('/global/vault')
@@ -138,7 +139,7 @@ describe('a level', () => {
   it('that a link leads into shows there in the tab it has, and Back goes to the level one came from', async () => {
     const page = await open('/l/acme/artifacts', ANSWERS)
     await page.press('Alt+1')
-    await page.press('Alt+0')
+    await goTo('/global/artifacts')
     await page.press('Alt+2')
     for (let times = 0; times < 2; times += 1) {
       await page.press('Alt+0')
@@ -158,7 +159,7 @@ describe('a level', () => {
     const page = await open('/', { ...ANSWERS, ...RUNS })
     expect(at()).toBe('/l/acme/today')
     await page.press('Alt+0')
-    expect(at()).toBe('/global/today')
+    expect(at()).toBe('/global')
   })
   it('that is archived meanwhile is gone back to all the same, and says that it is', async () => {
     const page = await open('/l/borealis/tasks', {})

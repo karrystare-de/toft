@@ -1,7 +1,7 @@
 // What registers a key while a page is there, and from which file; and which act a press would do,
 // without doing it. A test that wants it mocks `src/keys` with `watching`.
 import { getCurrentInstance, onBeforeUnmount, onMounted } from 'vue'
-import type { Act } from '../src/acts'
+import { type Act, ACTS } from '../src/acts'
 import type * as Forms from '../src/forms'
 import type * as Keys from '../src/keys'
 
@@ -24,7 +24,13 @@ export function watching(real: typeof Keys): typeof Keys {
     // a button is of the page whose template has it
     const file = fileOf(/(KeyButton|ChoiceRow|CheckRow)\.vue$/.test(me.type.__file ?? '') ? me.vnode.ctx : me)
     const { inRow } = me.props // a button of a row was there with its key: its list has that, or the page has one for several lists
-    if (inRow) onMounted(() => { if ([...live].some(({ act: one }) => one === inRow)) seen.add(`${file} ${inRow}`) })
+    if (inRow) {
+      onMounted(() => { if ([...live].some(({ act: one }) => one === inRow)) seen.add(`${file} ${inRow}`) })
+      // or its list takes the key itself, while the focus is on a row
+      const walked = () => { if ([...parts].some(({ lines }) => lines().some(([, keys]) => keys === ACTS[inRow]))) seen.add(`${file} ${inRow}`) }
+      document.addEventListener('focusin', walked)
+      onBeforeUnmount(() => document.removeEventListener('focusin', walked))
+    }
     let now: Registered | undefined
     const forget = () => { if (now) live.delete(now) }
     real.useKey(() => {

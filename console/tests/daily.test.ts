@@ -537,9 +537,9 @@ it('says why a day can’t be shown, and leads to today', async () => {
 
 it('tells Global only whether each level has started its log', async () => {
   const page = await open('/global/daily', { '/api/levels/acme/daily': DAILY.offered, '/api/levels/borealis/daily': { ...DAILY.offered, status: 'trashed' } })
-  expect(page.link('acme').textContent).toContain('today’s log is started')
-  expect(page.link('borealis').textContent).toContain('no log for today yet')
-  expect(page.link('Personal').getAttribute('href')).toBe('/l/personal/daily')
+  expect(page.the('main a', 'acme').textContent).toContain('today’s log is started')
+  expect(page.the('main a', 'borealis').textContent).toContain('no log for today yet')
+  expect(page.the('main a', 'Personal').getAttribute('href')).toBe('/l/personal/daily')
   expect(page.shown).not.toContain('grants')
 })
 

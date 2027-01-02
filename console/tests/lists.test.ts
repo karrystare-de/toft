@@ -44,6 +44,7 @@ const LISTS: Record<string, List> = {
   'What is planned': { at: 'review', answers: of('review'), rows: '[data-rows=planned] .week-row', named: 'planned', under: true, rest: 'Show 4 moreEnter' },
   'What was written': { at: 'review', answers: of('review'), rows: '[data-rows=written] .week-row', named: 'written', under: true, rest: 'Show 5 moreEnter' },
   'What failed in the week': { at: 'review', answers: of('review'), rows: '[data-rows=failed] .week-row', named: 'failed', under: true, rest: 'Show 3 moreEnter' },
+  'Everything opened lately': { at: 'recent', answers: of('recent'), rows: 'main .opened-line', filter: 'Filter what was opened' },
   Runs: { at: 'runs', answers: { [`${AT}/runs`]: { runs: [...'CBA'].map((id) => row(id)), more: true }, [`${AT}/runs/counts`]: counts(40) }, rows: 'table.runs tbody tr', filter: 'Filter runs', rest: '3 of 40 shown' },
   Artifacts: { at: 'artifacts', answers: of('artifacts'), rows: 'table.artifacts tbody tr', filter: 'Filter artifacts', rest: '4 of 4 shown' },
   Inbox: { at: 'inbox', answers: { [`${AT}/inbox`]: { ...REAL.inbox.found, waiting: 731 } }, rows: '.captures > li', filter: 'Find a capture', rest: 'These are the last 6 captures of 731. The others show once some of these are sorted.' },

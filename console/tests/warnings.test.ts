@@ -33,7 +33,7 @@ it.each(['artifacts', `artifacts/${ID}`, 'search', 'commands/storage.create', 'r
 it('go when an answer has none any more, and with the page that asked', async () => {
   const page = await open('/l/acme/artifacts', ANSWERS)
   expect(shown(page)).toEqual([SAID])
-  for (const [address, answer] of [['artifacts', REAL.artifacts], ['artifacts/counts', REAL.artifact_counts], ['views', REAL.views]] as const) {
+  for (const [address, answer] of [['artifacts', REAL.artifacts], ['artifacts/counts', REAL.artifact_counts], ['views', REAL.views], ['pages', REAL.pages]] as const) {
     page.answers[`${LEVEL}/${address}`] = answer
   }
   await later(60_000)
@@ -46,7 +46,7 @@ it('go when an answer has none any more, and with the page that asked', async ()
 })
 
 it('are shown in Ctrl+K, which covers the page', async () => {
-  const page = await open('/l/acme/vault', ANSWERS)
+  const page = await open('/l/acme/vault', { ...ANSWERS, [`${LEVEL}/pages`]: REAL.pages })
   await page.press('Ctrl+K')
   expect(shown(page, '.palette')).toEqual([SAID])
   await page.fill('Search and commands', 'sales')
@@ -55,6 +55,13 @@ it('are shown in Ctrl+K, which covers the page', async () => {
   expect(shown(page)).toHaveLength(1)
   // under the rows, not among them: a long list would hide it
   expect(shown(page, '.palette-list')).toEqual([])
+})
+
+it('of what is pinned and recent are shown by the page, which has the menu, and in Ctrl+K too', async () => {
+  const page = await open('/l/acme/vault', { ...ANSWERS, [`${LEVEL}/views`]: REAL.views, [`${LEVEL}/commands`]: { operations: REAL.operations } })
+  expect(shown(page)).toEqual([SAID])
+  await page.press('Ctrl+K')
+  expect([shown(page, 'main'), shown(page, '.palette')]).toEqual([[SAID], [SAID]])
 })
 
 it.each(['a page', 'Ctrl+K'])('are said with a level’s count in Global: 0 would be untrue (%s)', async (where) => {

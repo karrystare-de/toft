@@ -313,8 +313,8 @@ it('what ran lately is there once each, and nothing that no form here has', asyn
 
 it('in Global says how many presets each level keeps, never which', async () => {
   const page = await open('/global/tools', { [`${LEVEL}/artifacts/counts`]: { counts: [{ filter: 'total', value: null, artifacts: 3 }] } })
-  expect(page.link('acme').textContent).toContain('3 presets')
-  expect(page.link('borealis').textContent).toContain('no presets')
+  expect(page.the('main a', 'acme').textContent).toContain('3 presets')
+  expect(page.the('main a', 'borealis').textContent).toContain('no presets')
   expect(page.of(`${LEVEL}/artifacts/counts`).map(({ query }) => query)).toEqual([{ type: 'preset', status: 'active', level: 'tenant' }])
   expect(page.of('/personal/artifacts/counts').map(({ query }) => query.level)).toEqual(['personal'])
 })

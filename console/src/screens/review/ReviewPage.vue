@@ -10,6 +10,7 @@ import ChoiceRow from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import { useFilters } from '../../filters'
 import { focusFrom, focusIfLost, isNobodys } from '../../focus'
 import { focusedNow, useKey } from '../../keys'
@@ -159,7 +160,7 @@ const line = computed(() => {
 <template>
   <section class="page review">
     <div>
-      <h1 ref="head" tabindex="-1">Review queue</h1>
+      <PageTitle ref="head" tabindex="-1">Review queue</PageTitle>
       <div class="row tight muted">
         <span role="status">{{ found ? line : `Asking what waits in ${name}…` }}</span>
         <PersonalsQueue v-if="level !== 'personal' && count()" />

@@ -97,7 +97,7 @@ describe('the list', () => {
 it('says in Ctrl+K what each act of the page is of', async () => {
   const page = await show()
   await write(page, 'x')
-  expect(pageActs().map(({ does }) => does)).toEqual(['Find in the text', 'Save the template', 'Into the text', 'Drop the changes', 'Add a section', 'Add a field…'])
+  expect(pageActs().map(({ does }) => does)).toEqual(['Find in the text', 'Save the template', 'Into the text', 'Pin this page', 'Drop the changes', 'Add a section', 'Add a field…'])
 })
 describe('what is typed', () => {
   it('is no template before Save: it is kept as a draft, and the page says so', async () => {

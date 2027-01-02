@@ -6,6 +6,7 @@ import type { Router } from 'vue-router'
 import { vi } from 'vitest'
 import { forgetLeft } from '../src/asleft'
 import { forgetPages } from '../src/pages'
+import { naming } from '../src/pinning'
 import { forgetSent, forgetToft, type Issue } from '../src/api'
 import App from '../src/App.vue'
 import { forgetDrafts } from '../src/drafts'
@@ -26,6 +27,7 @@ import '../src/screens/notebooks/pages'
 import '../src/screens/pipelines/pages'
 import '../src/screens/projects/pages'
 import '../src/screens/queries/pages'
+import '../src/screens/recent/pages'
 import '../src/screens/review/pages'
 import '../src/screens/runtimes/pages'
 import '../src/screens/schedule/pages'
@@ -531,6 +533,18 @@ export async function open(address: string, answers: Answers = {}, typed: Record
   return page
 }
 
+/** The same of a page that waits for an answer before it shows: time passes until it does. */
+export async function openLate(...how: Parameters<typeof open>): Promise<ShownPage> {
+  let page: ShownPage | undefined
+  let failure: unknown
+  open(...how).then((its) => { page = its }, (error: unknown) => { failure = error })
+  return vi.waitFor(() => {
+    if (failure) throw failure as Error
+    if (!page) throw new Error('It waits for an answer, and shows nothing yet')
+    return page
+  }, { timeout: 30_000, interval: 10 })
+}
+
 /** Go to another page of the console, as a link does. */
 export async function goTo(address: string): Promise<void> {
   await router?.push(address)
@@ -544,6 +558,7 @@ export function close(): void {
   forgetDrafts() // nothing is sent as the page goes
   forgetLeft()
   forgetPages()
+  naming.value = null
   app?.unmount()
   router?.options.history.destroy() // or it hears of each step that a later page takes, and stays for good
   const error = broken.value

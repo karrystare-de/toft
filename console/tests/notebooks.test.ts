@@ -680,8 +680,8 @@ it('opens the folder in VS Code, and says NOT_INSTALLED with its fix without the
 it('Global has none: it says what each level’s does, and leads there', async () => {
   const page = await go('/global/notebooks', levels({ on: ['acme'] }))
   expect(page.text).toContain('Notebooks run in one level')
-  expect(page.link('acme').textContent).toContain('running since')
-  expect(page.link('borealis').textContent).toContain('not running')
-  expect(page.link('acme').getAttribute('href')).toBe('/l/acme/notebooks')
+  expect(page.the('main a', 'acme').textContent).toContain('running since')
+  expect(page.the('main a', 'borealis').textContent).toContain('not running')
+  expect(page.the('main a', 'acme').getAttribute('href')).toBe('/l/acme/notebooks')
   expect(page.asked.filter(({ method }) => method === 'POST')).toEqual([])
 })

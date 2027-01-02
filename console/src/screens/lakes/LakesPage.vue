@@ -9,6 +9,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import TimeOf from '../../components/TimeOf.vue'
@@ -111,7 +112,7 @@ function goesBy({ fact, judged }: Line): string {
 <template>
   <section class="page">
     <div>
-      <h1>Lakes</h1>
+      <PageTitle>Lakes</PageTitle>
       <div class="muted">{{ says }}</div>
     </div>
     <EmptyState v-if="found && !own.length && !filtered" :title="`No lakes in ${name} yet`">

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, reactive } from 'vue'
+import { createApp, defineComponent, h, nextTick, reactive } from 'vue'
 import type { Act } from '../src/acts'
 import KeyButton from '../src/components/KeyButton.vue'
-import { focusedNow, keysNow, onKey, openedBy, shownKeys, useOwnKeys, usePartKeys } from '../src/keys'
+import { focusedNow, keysNow, onKey, openedBy, shownKeys, useKey, useOwnKeys, usePartKeys } from '../src/keys'
 import { meant } from '../src/letters'
 import { broken } from '../src/opened'
 
@@ -167,6 +167,25 @@ describe('keys', () => {
     await nextTick()
     expect(String(broken.value)).toContain('Ctrl+S is for two things in one view')
     app.unmount()
+    broken.value = null
+    said.mockRestore()
+  })
+  it('has a part of the page take a key of the page’s only where it says that it does the same there', async () => {
+    const part = (takes?: readonly Act[]) => defineComponent(() => {
+      useKey(() => 'pin', () => undefined, { does: () => 'Pin this page' })
+      usePartKeys({ name: 'In a list', takes, at: () => null, later: '', lines: () => [['Pin it', 'Alt+.']] })
+      return () => null
+    })
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    for (const takes of [undefined, ['rename'] as const, ['pin'] as const]) {
+      broken.value = null
+      const app = createApp(part(takes))
+      app.mount(document.createElement('div'))
+      await nextTick()
+      await nextTick()
+      expect(String(broken.value)).toContain(takes?.[0] === 'pin' ? 'null' : 'Alt+. is for two things in one view')
+      app.unmount()
+    }
     broken.value = null
     said.mockRestore()
   })

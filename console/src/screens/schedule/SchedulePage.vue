@@ -11,6 +11,7 @@ import DraftLine from '../../components/DraftLine.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { monday, monthsOf, plus, shortDay } from '../../days'
@@ -231,7 +232,7 @@ const notes = (one: { id: string; document: string | null; on: string | null; se
   <section class="page">
     <div class="row">
       <div class="grow">
-        <h1>Schedule</h1>
+        <PageTitle :of="route.params.id ? { level, page: 'schedule', title: 'Schedule' } : undefined">Schedule</PageTitle>
         <NextLine v-if="day" :level="level" :entries="some(day.entries)" :now="day.now" :stopped="stopped" :taken="taken" @open="openEntry" @join="joinAt($event.join)" @notes="notes" />
         <div v-else class="muted">Asking for today…</div>
       </div>

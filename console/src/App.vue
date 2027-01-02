@@ -19,6 +19,8 @@ import { drawer, folded, narrow } from './menu'
 import { show, tell } from './notices'
 import { useOneLines } from './onelines'
 import { useOtherTabs } from './othertabs'
+import { useLists } from './pages'
+import { naming } from './pinning'
 import { usePoll } from './poll'
 import { ELSEWHERE } from './rows'
 import { FIRST } from './screens'
@@ -36,6 +38,7 @@ import LeftOut from './shell/LeftOut.vue'
 import MenuDrawer from './shell/MenuDrawer.vue'
 import NoLevel from './shell/NoLevel.vue'
 import NotAnswered from './shell/NotAnswered.vue'
+import PinName from './shell/PinName.vue'
 import OlderPage from './shell/OlderPage.vue'
 import PageKeys from './shell/PageKeys.vue'
 import SearchPalette from './shell/SearchPalette.vue'
@@ -89,7 +92,9 @@ const levels = usePoll({
   every: () => 30_000,
 })
 useOtherTabs(levels.now)
-useWorked(() => (start.value && known.value ? level.value : null), () => route.fullPath)
+const inIt = () => (start.value && known.value ? level.value : null)
+useWorked(inIt, () => route.fullPath)
+useLists(inIt)
 
 useFollowing(() => level.value, (of, ...path) => router.push(pageIn(of, ...path)), notSaved)
 const shownName = () => title.value ?? (route.meta.title as string | undefined)
@@ -266,6 +271,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
   <GoTo v-if="start" :level="level" @open="(place) => { fromSide = inSide(); void openPicked(place, 'here') }" />
   <KeysHelp ref="help" :level="level" :of="() => (inSide() ? side?.name : visible(shownName() ?? '')) || 'This page'" />
   <CaptureBox v-if="capturing" :key="boxOf(capturing)" :to="capturing" />
+  <PinName v-if="naming" :key="`${naming.level} ${naming.page}`" v-bind="naming" @cancel="naming = null" />
   <NoticeBar :level="known ? level : null" />
   <!-- of which every field is, so that the browser keeps nothing typed in one: tests/fields.test.ts -->
   <form id="nowhere" hidden novalidate autocomplete="off" @submit.prevent />
