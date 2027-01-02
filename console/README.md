@@ -627,11 +627,12 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   says so itself, and sends nothing but a run's id to take one back. So there is no `back: () => post(…)`
   that puts back what was, and no thing found again by its name. `useChanges` does all of that, and so
   does an operation's form (`CallBox`).
-  - *`then`*, the second argument, shows what there is once a change was taken back, or was not.
-  - *`within`*, the third, is for what the page itself has to do around it:
+  - *`then`*, the third argument, shows what there is once a change was taken back, or was not.
+  - *`within`*, the fourth, is for what the page itself has to do around it:
     `(undo) => { …; await undo(); return 'what stays, and why' }`. When it throws, nothing was undone.
-  - *A change that is no call*, such as a text that was thrown away, is `inPage(level, 'what was typed was discarded', back)`: the words are what it is called in other levels. `back` throws
-    `changedSince('the text was typed in since')` when it is no longer as the change left it.
+  - *A change that is no call*, such as a text that was thrown away, is
+    `inPage(level, 'what was typed was discarded', back)`: the words are what it is called in other levels. `back`
+    throws `changedSince('the text was typed in since')` when it is no longer as the change left it.
   - *One call that ended* on the page that follows it (`usePoll`, `follow`) has `runs_made` too, and goes to
     `takenBack` as an answer does.
   - *Which can be undone* is the server's to say: a module's own `undo`, or a row in `BACKS`

@@ -4,7 +4,7 @@ import { effectScope, shallowRef } from 'vue'
 import { Failure, post } from '../src/api'
 import { openEditor } from '../src/editor/editor'
 import { useFoot } from '../src/foot'
-import { attempt, changed, hide, tell } from '../src/notices'
+import { attempt, changed, hide, tell, tellNotDone } from '../src/notices'
 import { undoRun } from '../src/undoing'
 import { changedSince, inPage, type Listed, takenBack } from '../src/undos'
 import { type Answers, type Asked, callOf, callsTold, close, later, open, refused, settled, type ShownPage } from './page'
@@ -865,6 +865,30 @@ describe('a notice', () => {
     make('Renamed it.') // the same words are said again
     await settled()
     expect(polite[0]?.firstElementChild).not.toBe(first)
+  })
+  it('is read out again in another level only where it says other words there', async () => {
+    const page = await shown()
+    const read = (how = 'polite') => page.all(`[aria-live=${how}].hidden`)[0]?.firstElementChild
+    const show = async (say: () => void) => { say(); await settled() }
+    const act = { label: 'Open the run', run: () => undefined }
+    await show(() => tell('Copied the command.', { act }))
+    const once = read()
+    expect(once?.textContent).toBe('Copied the command. Alt+D: Open the run.')
+    for (const keys of ['Alt+3', 'Alt+0', 'Alt+2']) { await page.press(keys); expect(read()).toBe(once) }
+    await show(() => tell('Copied the command.', { act })) // another one, in the same words
+    expect(read()).not.toBe(once)
+    // one that says something else there is read, and not twice where two levels say the same of it
+    await show(() => tellNotDone('acme', { code: 'X', message: 'the run is over', level: 'acme' }, 'The run', 'stopped', { act }))
+    const first = read('assertive')
+    expect(first?.textContent).toContain('The run was not stopped')
+    await page.press('Alt+3')
+    const away = read('assertive')
+    expect(away).not.toBe(first)
+    expect(away?.textContent).toContain('In acme: what you sent was not done.')
+    await page.press('Alt+0')
+    expect(read('assertive')).toBe(away)
+    await page.press('Alt+2')
+    expect(read('assertive')?.textContent).toContain('The run was not stopped')
   })
   it('gives way to the field that is typed in', async () => {
     const page = await shown({}, '/l/acme/artifacts')

@@ -54,16 +54,19 @@ watch(notice, async () => {
 })
 
 // it is read out by a place that is always there: what comes with its own words may not be heard. Once,
-// and without its buttons
+// and without its buttons: on a page of another level again only when it says something else there
 const said = computed(() => {
   if (!notice.value || notice.value.quiet) return null
   const { act, undo: change, failed } = notice.value
   const { text = '', hint, warnings } = words.value ?? {}
   const parts = [text, hint, ...(warnings ?? []).map(({ message }) => message), act && `Alt+D: ${labelOn(act, props.level)}.`, change && (isTyping() ? 'It can be undone.' : 'Ctrl+Z takes it back.')]
-  return { text: visible(plainly(parts.filter(Boolean).join(' '))), failed }
+  return { text: visible(plainly(parts.filter(Boolean).join(' '))), failed, of: notice.value }
 })
 let times = 0
-watch(said, () => { times += 1 }, { flush: 'sync' }) // the same words again are said again
+watch(said, (now, before) => {
+  // another notice in the same words is said again
+  if (now?.of !== before?.of || now?.text !== before?.text || now?.failed !== before?.failed) times += 1
+}, { flush: 'sync' })
 
 // it is at the bottom, but not over the line that is typed in
 const up = ref(false)
