@@ -88,9 +88,14 @@ of it can be saved as a query.
 _Avoid_: scratchpad, console (the console is the web app), worksheet, unsaved query
 
 **Notepad**:
-The one formatted page of a level for what has no place yet. A part of it becomes a document, a
-task, a query or a capture when the owner says so.
-_Avoid_: scratch (that is SQL), inbox, note
+The notes of a level, for what has no place yet or needs none: unsaved ones, and those that were saved
+from it. A part of one becomes a document, a task, a query or a capture when the owner says so.
+_Avoid_: scratch (that is SQL), inbox
+
+**Unsaved note**:
+Words in the Notepad that were given no name: toft keeps them until the owner deletes them, calls them by
+their first line, and shows them nowhere in Knowledge. Saved, it is a document and stays in the Notepad.
+_Avoid_: draft (what is typed and not saved of a thing that has a place), temporary note
 
 **Quick panel**:
 The narrow panel over any page that finds a saved query, a login, a table, a preset or a tool, and lets one copy or
@@ -142,6 +147,11 @@ by another toft or by this one later. It is made *for me* (logins and run histor
 someone else* (without them, and without what is restricted), and can have a password.
 _Avoid_: package (Python's), bundle (a kit's), backup (a level's copy that stays here), archive
 
+**Take in**:
+To bring what a parcel holds into the level one is in: each thing under the id it has, and all of
+them or none. What is there already stays as it is. A whole tenant is attached.
+_Avoid_: import, install, restore (a backup, into the level it was made of)
+
 **Detach**:
 To write a tenant into a parcel and take it out of this toft, once the parcel was opened again and
 found whole.
@@ -149,7 +159,7 @@ _Avoid_: remove, archive (an archived tenant stays, read-only), export (leaves t
 
 **Attach**:
 To take a tenant in from a parcel, under its own name or another.
-_Avoid_: import (single things), restore (a backup, into the level it was made of)
+_Avoid_: import, restore (a backup, into the level it was made of)
 
 **Share**:
 To send a parcel to another computer, or to save it as a file for it.

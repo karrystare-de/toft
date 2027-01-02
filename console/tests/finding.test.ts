@@ -37,6 +37,7 @@ const LISTS: [string, string, Answers, string, (page: ShownPage) => number][] = 
   ['the library by a tag', '/l/acme/library', { [`${AT}/library`]: { ...REAL.library.list, files: first(REAL.library.list.files, { tags: [SAID] }) } }, 'Find a file', rows],
   ['what Personal has, for a new tenant', '/l/acme/today', { [`${AT}/today/start`]: REAL.start_here.empty, [`${AT}/use/theirs`]: { ...REAL.start_here.theirs, theirs: first(REAL.start_here.theirs.theirs, { name: `personal:${SAID}` }) } }, 'Find one by its name', (page) =>
     page.all('.start-theirs li').length],
+  ['what was opened lately', '/l/acme/recent', { [`${AT}/pages`]: { ...REAL.pages, recent: first(REAL.pages.recent, { name: SAID }) } }, 'Filter what was opened', (page) => page.all('.opened-line').length],
   ['levels', '/global/runs', { '/api/start': { ...START, levels: [...START.levels, level('kho', 4, 'brown', { display_name: SAID })] } }, '', (page) =>
     page.all('.palette [role=option]').filter((one) => one.textContent?.includes('Go to kho')).length],
 ]

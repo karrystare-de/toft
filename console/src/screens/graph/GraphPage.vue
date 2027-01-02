@@ -12,6 +12,7 @@ import FiltersPlace from '../../components/FiltersPlace.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import PageFilters from '../../components/PageFilters.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { choicesFrom } from '../../counts'
 import { followLost } from '../../focus'
@@ -206,7 +207,7 @@ async function open(at: GraphNode): Promise<void> {
   <section ref="page" class="page">
     <div class="row">
       <div class="grow">
-        <h1>Knowledge graph</h1>
+        <PageTitle>Knowledge graph</PageTitle>
         <div class="muted" role="status">{{ says }}</div>
       </div>
       <label class="field find">

@@ -8,7 +8,7 @@ let app: App | undefined
 afterEach(() => { app?.unmount(); box.remove() })
 function show(types: Record<string, string>, cells: string[][]): void {
   const columns = Object.entries(types).map(([name, type]) => ({ name, type }))
-  app = createApp({ render: () => h(SampleRows, { label: 'Rows', columns, rows: { columns: Object.keys(types), rows: cells } }) })
+  app = createApp({ render: () => h(SampleRows, { level: 'acme', label: 'Rows', columns, rows: { columns: Object.keys(types), rows: cells } }) })
   document.body.append(box)
   app.mount(box)
 }

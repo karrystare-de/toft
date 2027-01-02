@@ -39,16 +39,16 @@ const nameOf = (one: Element) => (one.matches('button') ? saysOf(one) : one.getA
 /** What each page's Del may be pressed from, besides the page itself: the title and the buttons of the
  * one thing that it takes. Nothing else on the page, and no other link, ever stands here. */
 const HEADS: Record<string, string[]> = {
-  'screens/artifacts/ArtifactPage.vue': ['Add link', 'Archive', 'Copy link', 'Pin', 'Supersede…'],
-  'screens/artifacts/SavedViews.vue': ['Delete it', 'Unpin x', 'x pinned'], // of the view that is open, and no other
-  'screens/documents/MoreMenu.vue': ['Add missing sections…', 'Archive', 'Copy link', 'Focus mode', 'Make a task of the line', 'Make a task…', 'More', 'Move to trash', 'Pin', 'Print or save as PDF', 'Rename…', 'Save version', 'Start a project from this design'],
-  'screens/initiatives/InitiativePage.vue': ['Archive', 'Copy link', 'Edit…', 'Pin'],
+  'screens/artifacts/ArtifactPage.vue': ['Add link', 'Archive', 'Copy link', 'Pin this page', 'Supersede…'],
+  'screens/artifacts/SavedViews.vue': ['Delete it', 'Take x out of Ctrl+K', 'x in Ctrl+K'], // of the view that is open, and no other
+  'screens/documents/MoreMenu.vue': ['Add missing sections…', 'Archive', 'Copy link', 'Focus mode', 'Make a task of the line', 'Make a task…', 'More', 'Move to trash', 'Pin this page', 'Print or save as PDF', 'Rename…', 'Save version', 'Start a project from this design'],
+  'screens/initiatives/InitiativePage.vue': ['Archive', 'Copy link', 'Edit…', 'Pin this page'],
   'screens/lakes/ContractTab.vue': ['Check now', 'Clear it', 'Set other rules…'],
-  'screens/library/FileMenu.vue': ['Archive', 'Copy ![[…]]', 'Copy the link to this page', 'Download', 'Make a task…', 'More', 'Move to the trash', 'Pin', 'Rename', 'its title'],
-  'screens/runtimes/RuntimePage.vue': ['Doctor', 'Install…', 'Remove…', 'Reset…', 'Test a plugin…', 'Uninstall…'],
-  'screens/storage/ScopePage.vue': ['Copy in…', 'Mark…', 'New folder…', 'Trash scope…'],
-  'screens/tenants/TenantPage.vue': ['Archive'],
-  'screens/vault/ProfilePage.vue': ['Archive', 'Edit', 'its title'],
+  'screens/library/FileMenu.vue': ['Archive', 'Copy ![[…]]', 'Copy the link to this page', 'Download', 'Make a task…', 'More', 'Move to the trash', 'Pin this page', 'Rename', 'its title'],
+  'screens/runtimes/RuntimePage.vue': ['Doctor', 'Install…', 'Pin this page', 'Remove…', 'Reset…', 'Test a plugin…', 'Uninstall…'],
+  'screens/storage/ScopePage.vue': ['Copy in…', 'Mark…', 'New folder…', 'Pin this page', 'Trash scope…'],
+  'screens/tenants/TenantPage.vue': ['Archive', 'Pin this page'],
+  'screens/vault/ProfilePage.vue': ['Archive', 'Edit', 'Pin this page', 'its title'],
 }
 const DEL = { key: 'Delete', code: 'Delete' }
 const took = new Map(Object.keys(HEADS).map((file) => [file, new Set<string>()]))
@@ -157,7 +157,7 @@ it('a document’s page says what linking and a line’s task are done with, and
   into(await there(STATES.find((one) => 'path' in one && one.path === 'documents/:id') as State), '.editor')
   const lines = keysNow().flatMap((one) => one.lines).flatMap(({ keys, does }) => keys.split(' | ').map((key) => [key, does] as const))
   expect(lines).toEqual(expect.arrayContaining([
-    ['Alt+B', 'Unlinked'], ['Alt+P', 'Pin'], ['Ctrl+Shift+Enter', 'Show what it leads to, and close that'],
+    ['Alt+B', 'Unlinked'], ['Alt+.', 'Pin this page'], ['Ctrl+Shift+Enter', 'Show what it leads to, and close that'],
     ['Alt+U', 'More'], ['Ctrl+Shift+.', 'Make a task of a checklist’s line; Ctrl+Z right after it takes that back'],
   ]))
   const twice = lines.map(([key]) => key).filter((key, at, all) => HOT.test(key) && all.indexOf(key) !== at)

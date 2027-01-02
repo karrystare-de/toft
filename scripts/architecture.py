@@ -147,6 +147,11 @@ OUTSIDE_FIELDS: dict[str, dict[str, frozenset[str]]] = {
         "LibraryPutBackParams": frozenset({"path"}),
     },
     "inbox": {"CaptureParams": frozenset({"file"})},
+    "parcel": {
+        "ExportParams": frozenset({"to"}),
+        "FileParams": frozenset({"file"}),
+        "HalfParams": frozenset({"folder"}),
+    },
     "schedule": {"ImportParams": frozenset({"file"})},
     "toolkit": {"Given": frozenset({"outside"}), "VerifyParams": frozenset({"zip"})},
 }

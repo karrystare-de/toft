@@ -40,7 +40,7 @@ from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Outcome
+from toft.dispatch import Outcome, sealing
 from toft.dispatch.jobs import LOG_FILE
 from toft.runtimes.catalog import RuntimeCatalog
 from toft.session import Session, TenantCommands
@@ -56,7 +56,6 @@ from toft.testing import (
     make_tenants,
     ok,
 )
-from toft.vault import portable
 from toft.vault.configs import VaultConfig
 from toft.vault.handlers import Test as ProfileTest
 from toft_day.show import PARTS
@@ -318,6 +317,54 @@ def tools_of(browser: Browser) -> dict[str, Any]:
         "command": post("commands/storage.list/command", params=form["params"]),
         "wrong": post("commands/storage.trash/command", params={}),
     }
+
+
+def zips_of(browser: Browser) -> dict[str, Any]:
+    """A kit as a zip: how large each gets, one that is made and one that was there already, the
+    list, what its page asks before it is saved, and its end."""
+    at = "/api/levels/acme"
+
+    def get(path: str) -> Any:
+        return browser.get(f"{at}/{path}").json()
+
+    def make(once: str) -> Any:
+        given = {"kit": "csvdoctor", "size": "slim", "once": once}
+        return ended(browser, browser.post(f"{at}/zips", given).json()["started"])
+
+    whole = {"slim": 22_528, "box": 25_748_783, "package": 47_711_030}
+    parts = {"uv": 25_726_255, "python": 21_962_247, "wheels": 0}
+    loads = {"slim": 0, "box": parts["uv"], "package": parts["uv"] + parts["python"]}
+
+    def steady(value: Any) -> Any:
+        """Without what changes with a kit's text, with the uv and the Python of a zip, with the
+        day and with the folder."""
+        if isinstance(value, list):
+            return [steady(v) for v in value]
+        if not isinstance(value, dict):
+            return value
+        size = value.get("size", "slim")
+        fixed = {
+            "bytes": parts.get(value.get("part", ""), whole[size]), "weighs": "as `bytes` says",
+            "download_bytes": loads[size], "downloads": "as `parts` says",
+            "last_day": "2026-12-29", "path": "zips/csvdoctor-slim.zip",
+        }  # fmt: skip
+        return {
+            k: fixed[k] if k in fixed and v is not None else steady(v) for k, v in value.items()
+        }
+
+    made = make("z1")
+    one = made["report"]["id"]
+    return steady(
+        {
+            "made": made,
+            "again": make("z2"),
+            "list": get("zips"),
+            "sizes": get("kits/csvdoctor/sizes"),
+            "one": get(f"zips/{one}"),
+            "deleted": browser.post(f"{at}/zips/{one}/delete", {}).json(),
+            "gone": get(f"zips/{one}"),
+        }
+    )
 
 
 def backups_of(browser: Browser) -> dict[str, Any]:
@@ -2326,7 +2373,7 @@ def start_of(browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     with monkeypatch.context() as patch, clock_at(noon):
         patch.delenv("TOFT_BACKUP_DIR")  # a folder that nobody chose is made with the first backup
         patch.setattr("toft_backup.configs.DEFAULT_DIR", str(tmp_path))
-        patch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick key
+        patch.setattr(sealing, "LOG2_N", min(sealing.LOG2_N_ACCEPTED))  # a quick key
         with TenantCommands() as commands:
             commands.dispatch("tenant.create", name="mill").raise_for_error()
         said = {"empty": start()}
@@ -2644,6 +2691,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "in_text": in_a_text(browser),
                 "start_here": start_of(browser, tmp_path / "mill", monkeypatch),
                 "names": kept_names(tmp_path / "names"),
+                "zips": zips_of(browser),
             }
         )
 

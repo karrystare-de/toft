@@ -45,7 +45,7 @@ const { failure, now: ask } = usePoll<Pipeline | null>({
     if (pipeline.value?.rev === wanted.value) return null
     const found = await get<Pipeline>(inLevel(props.level, 'pipelines', 'pipeline', name), { rev: wanted.value }, signal)
     if (found.id === id) return found
-    throw new Failure({ code: 'PIPELINE_RENAMED', message: `another pipeline is called \`${name}\` by now`, hint: 'Look for this one in the list of pipelines, by the name it has now.' })
+    throw new Failure({ code: 'PIPELINE_RENAMED', message: `another pipeline is called \`${name}\` by now`, hint: 'Look for this one in the list of pipelines, by the name it has now.', level: props.level })
   },
   got: (found) => { pipeline.value = found ?? pipeline.value },
   every: () => null,

@@ -33,6 +33,8 @@ from toft_docs.line_tasks import HANDLERS as LINE_TASKS
 from toft_docs.missing import HANDLERS as MISSING
 from toft_docs.own_templates import HANDLERS as OWN_TEMPLATES
 from toft_docs.params import ARCHIVED_DOCUMENT, DOCUMENT, KIND, TEMPLATE, TRASHED_DOCUMENT
+from toft_docs.parcels import CARRIED
+from toft_docs.parcels import HANDLERS as PARCELS
 from toft_docs.reviewing import HANDLERS as REVIEWING
 from toft_docs.search import Search
 from toft_docs.start_project import DESIGN_PERSONAL
@@ -108,6 +110,7 @@ MODULE = ModuleSpec(
         Unfinished,
         WhereIs,
         TallyDocuments,
+        *PARCELS,
         Doctor,
     ),
     owns_scope=True,
@@ -120,6 +123,7 @@ MODULE = ModuleSpec(
         )
     },
     whereabouts={kind: WhereIs.name for kind in (DOCUMENT, LIBRARY_FILE, TEMPLATE_TYPE)},
+    carried=CARRIED,
     catalog=DocsCatalog,
     tally=TALLIED,
     names={

@@ -26,7 +26,7 @@ It is one of toft's instant toolkit's utilities: a folder with this README, `.en
 
 2. Copy the zip to the machine, unzip it (on Linux with `unzip` or `tar`).
 3. Fill in `.env` if the defaults do not suit you (see Settings).
-4. Run it: `uv run presign.py` (slim), `./run.sh` (Linux) or `run.cmd` (Windows), with the arguments below.
+4. Run it: `uv run presign.py` (slim), `./run.sh` (Linux) or `.\run.cmd` (Windows), with the arguments below.
 
 ```sh
 uv run presign.py s3://exports/2026/report.csv --expires 2h  # a download link for 2 hours

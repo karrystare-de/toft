@@ -12,6 +12,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import type { Act } from '../../acts'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TimeOf from '../../components/TimeOf.vue'
@@ -29,7 +30,6 @@ import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import NameForm from '../artifacts/NameForm.vue'
 import { type ArtifactPage, implementing } from '../artifacts/shapes'
-import PinButton from '../artifacts/PinButton.vue'
 import TagsRow from '../artifacts/TagsRow.vue'
 import { useDesign } from '../designs/design'
 import { ChecklistPanel, DesignBar, DesignSections, ProjectButton } from '../designs/load'
@@ -195,7 +195,7 @@ const size = computed(() => {
         <div class="row grow">
           <LevelDot :personal="personal || level === 'personal'" said />
           <NameForm v-if="renaming" :level="level" form="docs.rename" types-on :of="document.id" :called="`another title for “${visible(title)}”`" label="Its title" does="Rename" :begin="title" :save="acts.rename" @cancel="renamed" />
-          <h1 v-else>{{ visible(title) }}</h1>
+          <PageTitle v-else :bare="focusing" :fixed="trashed ? 'It is in the trash: restore it first' : null">{{ visible(title) }}</PageTitle>
           <StatusPill v-if="document.status !== 'active'" :status="document.status" />
         </div>
         <div class="row document-acts">
@@ -203,7 +203,6 @@ const size = computed(() => {
           <SaveVersion :keeper="keeper" :fixed="fixed" @saved="now" />
           <FocusButton v-if="keeper" :text="() => editorBox" />
           <ProjectButton v-if="isDesign && !trashed && !focusing" :level="level" :acts="design" :projects="projects" :fixed="fixed" :change="changeArtifact" :making="linking" :keyless="!keeper || ['failing', 'apart'].includes(keeper.state.phase)" @links="showPanel('links')" />
-          <PinButton v-if="!trashed && !focusing" :level="level" :of="{ id: document.id, name: title }" />
           <MoreMenu v-if="!trashed && !focusing" ref="more" :level="level" :document="document" :fixed="fixed" :making="making" :todo="() => editorBox?.todo() ?? null" @rename="renaming = true" @sections="addingSections = true" @task="acts.makeTask" @print="editorBox?.print()" @copy="copyLink" @archive="acts.toggleArchive" @trash="acts.trash" />
         </div>
       </div>

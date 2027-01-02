@@ -5,7 +5,7 @@ import { computed, onBeforeUnmount, shallowRef } from 'vue'
 import { Failure, failureOf, inLevel, type Issue, post } from '../../api'
 import type { Brought, Spot } from '../../editor/files'
 import { labelOf } from '../../levels'
-import { changed, partly, tell, tellFailure } from '../../notices'
+import { awayFrom, changed, NAMES_NOTHING, partly, tell, tellFailure } from '../../notices'
 import { humanSize } from '../../size'
 import { many as counted, visible } from '../../text'
 import { wholeMoment } from '../../time'
@@ -29,6 +29,9 @@ const nameOf = (file: File, how: Bringing['how']): string => {
   return ending ? `Pasted image ${wholeMoment(new Date().toISOString()).replaceAll(':', '.')}.${ending.toLowerCase()}` : file.name
 }
 
+/** What is said in another level of files whose page was left before they were sent. */
+export const leftFrom = (level: string) => awayFrom(level, 'the page of a document was left before its files could be added.')
+
 /** `id`: the document whose text they come to. */
 export function useBringing(level: string, id: string, fixed: () => string | null | undefined) {
   const queue = queueOf(level)
@@ -48,7 +51,7 @@ export function useBringing(level: string, id: string, fixed: () => string | nul
 
   async function bring({ files, folders, spot, how }: Bringing): Promise<void> {
     const why = fixed()
-    if (why) return tellFailure({ code: 'TEXT_READ_ONLY', message: 'This text takes no file.', hint: why })
+    if (why) return tellFailure({ code: 'TEXT_READ_ONLY', message: 'This text takes no file.', hint: why }, undefined, NAMES_NOTHING)
     const issues: Issue[] = folders.map((name) => ({
       code: 'FOLDER_GIVEN', message: `${briefly(visible(name))} is a folder, which a page can’t read`, hint: 'Give the files in it.',
     }))
@@ -56,14 +59,15 @@ export function useBringing(level: string, id: string, fixed: () => string | nul
       issues.push({ code: 'TOO_MANY_FILES', message: `${counted(files.length - AT_ONCE, 'file')} of them did not fit: ${AT_ONCE} go at once`, hint: 'Give the others after these.' })
     }
     const given = files.slice(0, AT_ONCE).map((file) => givenOf(file, nameOf(file, how)))
+    const sayLeft = () => tell(`The page was left before ${wordsOf(given.map(({ title }) => title))} could be added.`, { on: leftFrom(level) })
     let most = 0
     try {
       if (given.length) ({ asks_above: most } = await weigh(level, given, left.signal))
     } catch (error) {
-      if (left.signal.aborted) return given.length ? tell(`The page was left before ${wordsOf(given.map(({ title }) => title))} could be added.`) : undefined
+      if (left.signal.aborted) return given.length ? sayLeft() : undefined
       return tellFailure(failureOf(error))
     }
-    if (left.signal.aborted) return tell(`The page was left before ${wordsOf(given.map(({ title }) => title))} could be added.`)
+    if (left.signal.aborted) return sayLeft()
     // in the order they were given, whatever becomes of each
     const ready: (Ready | null)[] = given.map(() => null)
     const coming: Coming[] = []
@@ -109,7 +113,7 @@ export function useBringing(level: string, id: string, fixed: () => string | nul
       }
     }
     const back = queue.unadd(fresh, `${fresh.length === 1 ? 'The file is' : 'The files are'} in the library’s trash for 30 days.`)
-    const undo: Undo = !back.runs.length ? inPage(level, async () => unlink()) : { ...back, async back(trash) {
+    const undo: Undo = !back.runs.length ? inPage(level, 'links to files were put in a document', async () => unlink()) : { ...back, async back(trash) {
       unlink()
       try {
         await flushed(level, id) // the console asks whether a text shows them still
@@ -121,7 +125,7 @@ export function useBringing(level: string, id: string, fixed: () => string | nul
     } }
     if (!ready.length) {
       const what = issues.some(({ unsure }) => unsure) ? `What was added to ${library} is not known` : `Nothing was added to ${library}`
-      if (issues.length) return partly(`${what}, and the text is as it was.`, issues)
+      if (issues.length) return partly(level, `${what}, and the text is as it was.`, issues)
       return tell(left.signal.aborted ? 'The page was left before a file was added: nothing was kept.' : 'Stopped: nothing was added, and the text is as it was.')
     }
     const all = ready.map(({ title }) => title)
@@ -129,7 +133,7 @@ export function useBringing(level: string, id: string, fixed: () => string | nul
       ? `, and the text shows ${all.length === 1 ? 'it' : 'them'}.`
       : left.signal.aborted ? ', but its page was left before the text showed it.' : ', but the text could not take the link: it is read-only now.'
     const text = said(ready) + end + (stopped ? ` ${counted(stopped, 'other')} ${stopped === 1 ? 'was' : 'were'} stopped.` : '')
-    if (issues.length) partly(text, issues, undo)
+    if (issues.length) partly(level, text, issues, undo)
     else changed(text, undo)
   }
   /** What came of them, by how they came. */

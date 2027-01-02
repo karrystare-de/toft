@@ -1,7 +1,7 @@
 // Every address of the console, each with what the server says there, so that every button it can have
 // is there. A new page gets its line in `SAMPLES`.
 import { vi } from 'vitest'
-import { changed } from '../src/notices'
+import { changed, nextAct } from '../src/notices'
 import { inPage } from '../src/undos'
 import { GLOBAL, GROUPS } from '../src/screens'
 import { artifactOf, DAYS, formOf, initiativeOf, LOOK, madeOf, REAL, taskOf, TASKS, WEEKS } from './answers'
@@ -128,6 +128,7 @@ export const SAMPLES: Record<string, { at: string; typed?: Record<string, string
     at: 'runs?status=failed',
     answers: { [RUNS]: ({ query }: Asked) => (query.before ? { runs: [], more: false } : { runs: [row('A'), row('B', { status: 'failed' })], more: true }) },
   },
+  recent: { at: 'recent', answers: { '/api/levels/acme/pages': { ...REAL.pages, recent: [...REAL.pages.recent, { ...REAL.pages.recent[1], day: '2026-12-21', at: '2026-12-21T14:00:00.000+00:00' }], opened: 3 } } },
   sessions: {
     at: 'sessions',
     answers: { '/api/levels/acme/sessions': { sessions: [{ token: 'T', jobs: [], expires_at: null }] } },
@@ -284,7 +285,7 @@ export async function all(address: string, answers: Answers, typed?: Record<stri
   const page = await open(address, { [`${RUNS}/counts`]: refused(500, 'X', 'no counts', 'Look.'), ...answers }, typed)
   await vi.dynamicImportSettled() // some pages come in a file of their own
   await settled()
-  changed('Moved', inPage('acme', async () => {}), { act: { label: 'Open', run: () => undefined } })
+  changed('Moved', inPage('acme', 'something in the page was changed', async () => {}), { act: nextAct('Open', () => undefined) })
   await settled()
   return page
 }

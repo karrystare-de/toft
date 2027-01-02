@@ -5,7 +5,7 @@
 // is of: the day it was opened on, or every one.
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { type Failure, failureOf, get, inLevel, post } from '../../api'
+import { Failure, failureOf, get, inLevel, post } from '../../api'
 import type { Change } from '../../changes'
 import DraftLine from '../../components/DraftLine.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -15,13 +15,14 @@ import KeptLine from '../../components/KeptLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import OwnKeys from '../../components/OwnKeys.vue'
+import PagePin from '../../components/PagePin.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import { copyText } from '../../copy'
 import { near, shortDay } from '../../days'
 import { savedUndo, type Texts, type Typing, useDraft } from '../../drafts'
 import { useDrafted } from '../../forms'
 import { labelOf, pageIn, start } from '../../levels'
-import { attempt, changed, tell } from '../../notices'
+import { attempt, awayFrom, changed, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { useRecentWhile } from '../../recent'
 import { isNotRun } from '../../sending'
@@ -81,7 +82,8 @@ const form = reactive<Fields>({ ...NEW, ...props.begins })
 const isNew = !props.id
 const title = computed(() => (found.value ? titleOf(found.value) : ''))
 const route = useRoute()
-useRecentWhile(() => (found.value && route.params.id !== found.value.id ? { level: props.level, page: `schedule/${encodeURIComponent(found.value.id)}`, title: title.value } : null))
+const page = computed(() => (found.value ? { level: props.level, page: `schedule/${encodeURIComponent(found.value.id)}`, title: title.value } : undefined))
+useRecentWhile(() => (found.value && route.params.id !== found.value.id ? page.value ?? null : null))
 const isSeries = computed(() => !!found.value?.series)
 const theDay = computed(() => (found.value ? shortDay(found.value.day, props.today) : ''))
 /** Why nothing of it can be changed here. */
@@ -177,7 +179,7 @@ async function repeats(rule: string, refused?: (failure: Failure) => void): Prom
     if (left) return true
     if (said.wrong?.param === 'repeat') {
       const { message, hint } = said.wrong
-      refused?.({ code: 'INVALID_PARAMS', message, hint: hint ?? '' } as Failure)
+      refused?.(new Failure({ code: 'INVALID_PARAMS', message, hint, level: props.level }))
       return false
     }
     form.repeat = said.wrong ? rule : said.repeat ?? ''
@@ -254,7 +256,7 @@ function save(): void {
     try {
       const saved = await post<Changed & Told>(inLevel(level, 'schedule', ...(of ? [of.id, 'update'] : ['create'])), { ...body, ...(saves ? { draft: saves.draft } : {}) })
       void saves?.over(true)
-      changed(of ? saidOfChange(saved) : saidOfNew(saved), keeper && sent ? savedUndo(keeper, sent, saved, then) : undefined)
+      changed(of ? saidOfChange(saved) : saidOfNew(saved), keeper && sent ? savedUndo(keeper, sent, saved, then) : undefined, { on: awayFrom(level, of ? 'an entry was changed.' : 'an entry was added.') })
       await then()
       if (of && draft.text && one.isHere()) await look() // it was typed on: the next save is of what the entry is now
       return true
@@ -279,7 +281,7 @@ async function discard(): Promise<void> {
 }
 /** Esc keeps what is typed. The page has a line for that of a new one, and none for this one's. */
 function leave(): void {
-  if (!isNew && draft.text) tell(`What you typed for ${draft.called()} is kept, and not saved. Open it again to go on.`)
+  if (!isNew && draft.text) tell(`What you typed for ${draft.called()} is kept, and not saved. Open it again to go on.`, { on: awayFrom(props.level, 'what was typed for an entry is kept, and not saved.', 'Open it again to go on.') })
   emit('done')
 }
 const removing = ref(false)
@@ -309,7 +311,7 @@ const own = computed(() => found.value?.days ?? [])
 
 <template>
   <FormBox :title="visible(head)" class="entry-form" @cancel="leave">
-    <template #title><LevelDot :personal="level === 'personal' || (!!found && isPersonals(found))" said /> {{ visible(head) }} <span class="muted small">{{ visible(labelOf(found && isPersonals(found) ? 'personal' : level)) }}</span></template>
+    <template #title><LevelDot :personal="level === 'personal' || (!!found && isPersonals(found))" said /> {{ visible(head) }} <span class="muted small">{{ visible(labelOf(found && isPersonals(found) ? 'personal' : level)) }}</span><PagePin v-if="page && !found?.removed" :of="page" /></template>
     <template v-if="failure">
       <ErrorBox :issue="failure"><KeyButton v-if="failure.passing" act="tryAgain" small @press="look">Try again</KeyButton></ErrorBox>
       <DraftLine v-if="draft.text" :draft="draft" opens="" alone />
@@ -367,7 +369,7 @@ const own = computed(() => found.value?.days ?? [])
         </template>
       </div>
       <ErrorBox v-if="readFailed" :issue="readFailed" />
-      <RepeatField :rule="form.repeat || null" :coming="reads?.coming ?? []" :due="reads?.day ?? found?.day ?? null" :today="today" :fixed="null" :making="null" :keep="repeats" note="" />
+      <RepeatField :level="level" :rule="form.repeat || null" :coming="reads?.coming ?? []" :due="reads?.day ?? found?.day ?? null" :today="today" :fixed="null" :making="null" :keep="repeats" note="" />
       <div v-if="own.length" class="stack entry-own">
         <span class="choices-name bare">Days of their own</span>
         <div v-for="one in own" :key="one.on" class="row">

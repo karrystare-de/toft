@@ -7,7 +7,7 @@ import { type Failure, failureOf, inLevel, post } from '../api'
 import { useOneAtATime } from '../changes'
 import { type Place, savedUndo, settle, useDraft } from '../drafts'
 import { useOwnKeys } from '../keys'
-import { changed, tell, tellNotDone } from '../notices'
+import { changed, NAMES_NOTHING, tell, tellNotDone } from '../notices'
 import { isNotRun } from '../sending'
 import { visible } from '../text'
 import type { Told } from '../undos'
@@ -88,7 +88,7 @@ const save = (over: string) => alone(async () => {
   if (!sent || !saves) {
     if (sent) settle(keeper)
     open.value = false
-    return tell(`Nothing changed: the ${its.value} says so already.`)
+    return tell(`Nothing changed: the ${its.value} says so already.`, { on: NAMES_NOTHING })
   }
   saving.value = true
   try {
@@ -108,10 +108,10 @@ const save = (over: string) => alone(async () => {
       if (!isWell) return
       refused.value = null
       open.value = false
-      tell(`The ${its.value} was saved after all.`)
+      tell(`The ${its.value} was saved after all.`, { on: NAMES_NOTHING })
       await then()
     })
-    if (left) tellNotDone(why, visible(place.name).replace(/^./, (first) => first.toUpperCase()), 'saved')
+    if (left) tellNotDone(place.level, why, visible(place.name).replace(/^./, (first) => first.toUpperCase()), 'saved')
     else refused.value = why
     await then()
   } finally {
@@ -119,7 +119,7 @@ const save = (over: string) => alone(async () => {
   }
 })
 function press(): void {
-  if (meanwhile.value) tell(`The ${its.value} was changed since you began`, { hint: 'Read it first, or save yours over it.' })
+  if (meanwhile.value) tell(`The ${its.value} was changed since you began`, { hint: 'Read it first, or save yours over it.', on: NAMES_NOTHING })
   else void save(typed.value === undefined ? props.now : was.value)
 }
 </script>

@@ -4012,6 +4012,18 @@
           "no_form": null
         },
         {
+          "name": "parcel.doctor",
+          "help": "List what a process that died left of a parcel, each with its fix; --repair clears it.",
+          "tier": "S0",
+          "does": "changes",
+          "changes_with": [
+            "--repair"
+          ],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
           "name": "pipeline.diff",
           "help": "Compare two revisions of a pipeline: what changed in its document from A to B.",
           "tier": "S0",
@@ -30645,6 +30657,237 @@
         "code": "NAMES_CHANGED",
         "message": "the names of erp that this page has are not kept any more",
         "hint": "They were forgotten, or the profile points somewhere else since: load them again."
+      }
+    }
+  },
+  "zips": {
+    "made": {
+      "operation": "toolkit.zip",
+      "ended": true,
+      "run_id": "01K00000000000000000000455",
+      "progress": null,
+      "can_cancel": false,
+      "status": "success",
+      "report": {
+        "id": "01K00000000000000000000456",
+        "kit": "csvdoctor",
+        "size": "slim",
+        "system": null,
+        "file": "csvdoctor-slim.zip",
+        "bytes": 22528,
+        "run": "uv run csvdoctor.py",
+        "made_at": "2026-12-22T14:00:00.000+00:00",
+        "weighs": "as `bytes` says",
+        "last_day": "2026-12-29",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "already": false,
+        "path": "zips/csvdoctor-slim.zip"
+      },
+      "cut": {},
+      "broken": [],
+      "errors": [],
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000455",
+          "level": "acme",
+          "operation": "toolkit.zip",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": false
+        }
+      ],
+      "warnings": []
+    },
+    "again": {
+      "operation": "toolkit.zip",
+      "ended": true,
+      "run_id": "01K00000000000000000000457",
+      "progress": null,
+      "can_cancel": false,
+      "status": "success",
+      "report": {
+        "id": "01K00000000000000000000456",
+        "kit": "csvdoctor",
+        "size": "slim",
+        "system": null,
+        "file": "csvdoctor-slim.zip",
+        "bytes": 22528,
+        "run": "uv run csvdoctor.py",
+        "made_at": "2026-12-22T14:00:00.000+00:00",
+        "weighs": "as `bytes` says",
+        "last_day": "2026-12-29",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "already": true,
+        "path": "zips/csvdoctor-slim.zip"
+      },
+      "cut": {},
+      "broken": [],
+      "errors": [],
+      "warnings": []
+    },
+    "list": {
+      "zips": [
+        {
+          "id": "01K00000000000000000000456",
+          "kit": "csvdoctor",
+          "size": "slim",
+          "system": null,
+          "file": "csvdoctor-slim.zip",
+          "bytes": 22528,
+          "run": "uv run csvdoctor.py",
+          "made_at": "2026-12-22T14:00:00.000+00:00",
+          "weighs": "as `bytes` says",
+          "last_day": "2026-12-29"
+        }
+      ],
+      "making": null,
+      "warnings": []
+    },
+    "sizes": {
+      "kit": "csvdoctor",
+      "sizes": [
+        {
+          "size": "slim",
+          "system": null,
+          "bytes": 22528,
+          "weighs": "as `bytes` says",
+          "at_least": false,
+          "download_bytes": 0,
+          "downloads": "as `parts` says",
+          "parts": [],
+          "id": "01K00000000000000000000456",
+          "last_day": "2026-12-29"
+        },
+        {
+          "size": "box",
+          "system": "windows",
+          "bytes": 25748783,
+          "weighs": "as `bytes` says",
+          "at_least": false,
+          "download_bytes": 25726255,
+          "downloads": "as `parts` says",
+          "parts": [
+            {
+              "part": "uv",
+              "system": "windows",
+              "bytes": 25726255,
+              "there": false
+            }
+          ],
+          "id": null,
+          "last_day": null
+        },
+        {
+          "size": "box",
+          "system": "linux",
+          "bytes": 25748783,
+          "weighs": "as `bytes` says",
+          "at_least": false,
+          "download_bytes": 25726255,
+          "downloads": "as `parts` says",
+          "parts": [
+            {
+              "part": "uv",
+              "system": "linux",
+              "bytes": 25726255,
+              "there": false
+            }
+          ],
+          "id": null,
+          "last_day": null
+        },
+        {
+          "size": "package",
+          "system": "windows",
+          "bytes": 47711030,
+          "weighs": "as `bytes` says",
+          "at_least": false,
+          "download_bytes": 47688502,
+          "downloads": "as `parts` says",
+          "parts": [
+            {
+              "part": "uv",
+              "system": "windows",
+              "bytes": 25726255,
+              "there": false
+            },
+            {
+              "part": "python",
+              "system": "windows",
+              "bytes": 21962247,
+              "there": false
+            },
+            {
+              "part": "wheels",
+              "system": "windows",
+              "bytes": 0,
+              "there": false
+            }
+          ],
+          "id": null,
+          "last_day": null
+        },
+        {
+          "size": "package",
+          "system": "linux",
+          "bytes": 47711030,
+          "weighs": "as `bytes` says",
+          "at_least": false,
+          "download_bytes": 47688502,
+          "downloads": "as `parts` says",
+          "parts": [
+            {
+              "part": "uv",
+              "system": "linux",
+              "bytes": 25726255,
+              "there": false
+            },
+            {
+              "part": "python",
+              "system": "linux",
+              "bytes": 21962247,
+              "there": false
+            },
+            {
+              "part": "wheels",
+              "system": "linux",
+              "bytes": 0,
+              "there": false
+            }
+          ],
+          "id": null,
+          "last_day": null
+        }
+      ],
+      "warnings": []
+    },
+    "one": {
+      "id": "01K00000000000000000000456",
+      "name": "csvdoctor-slim.zip",
+      "media": "application/zip",
+      "bytes": 22528,
+      "warnings": []
+    },
+    "deleted": {
+      "id": "01K00000000000000000000456",
+      "kit": "csvdoctor",
+      "file": "csvdoctor-slim.zip",
+      "bytes": 22528,
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000458",
+          "level": "acme",
+          "operation": "toolkit.zip_delete",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": false
+        }
+      ],
+      "warnings": []
+    },
+    "gone": {
+      "error": {
+        "code": "ZIP_NOT_FOUND",
+        "message": "toft keeps no such zip",
+        "hint": "Those that are there: toft toolkit zips"
       }
     }
   }

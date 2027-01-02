@@ -9,7 +9,7 @@ import QuickField from './QuickField.vue'
 import { partsOf, ruleOf, untilDay } from './tasks'
 
 const props = defineProps<{
-  rule: string | null; coming: string[]; due: string | null; today: string; fixed: string | null; making: string | null
+  level: string; rule: string | null; coming: string[]; due: string | null; today: string; fixed: string | null; making: string | null
   /** Give it a rule; '' takes the one it has away. */
   keep: (rule: string, refused?: (failure: Failure) => void) => Promise<boolean>
   /** What it means for what repeats; a task's, when it is left out. */
@@ -69,8 +69,8 @@ const then = computed(() => props.coming.map((day) => near(day, props.today)).jo
       <div class="row tight" role="group" aria-label="When it ends">
         <KeyButton v-for="[value, label] in ENDS" :key="value" alike small look="chip" :current="end === value" :unavailable="why" @press="setEnd(value)">{{ label }}</KeyButton>
       </div>
-      <QuickField v-if="end === 'UNTIL'" key="until" label="The last day" short :value="parts.UNTIL ? untilDay(parts.UNTIL, today) : ''" placeholder="31 Mar" :fixed="fixed" :keep="keepEnd" />
-      <QuickField v-else-if="end === 'COUNT'" key="count" label="How many times" short :value="parts.COUNT ?? ''" placeholder="6" :fixed="fixed" :keep="keepEnd" />
+      <QuickField v-if="end === 'UNTIL'" key="until" :level="level" label="The last day" short :value="parts.UNTIL ? untilDay(parts.UNTIL, today) : ''" placeholder="31 Mar" :fixed="fixed" :keep="keepEnd" />
+      <QuickField v-else-if="end === 'COUNT'" key="count" :level="level" label="How many times" short :value="parts.COUNT ?? ''" placeholder="6" :fixed="fixed" :keep="keepEnd" />
       <span v-if="then" class="muted small">Then {{ then }}{{ parts.UNTIL || parts.COUNT ? '' : ', …' }}</span>
       <span v-if="note !== ''" class="muted small">{{ note ?? 'Marking it done makes the next one; this one stays done.' }}</span>
     </template>

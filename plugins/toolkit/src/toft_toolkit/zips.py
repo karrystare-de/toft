@@ -200,7 +200,7 @@ class Zip(_ZipHandler, Builder):
                 id_ = new_id()
                 staged: ScopedPath = temp.folder / id_
                 staged.mkdir()
-                made = self._build(kit, size, system, staged)
+                made = self._build(kit, size, system, staged, request.run_id)
                 if made is None or self.key(kit, size, system) != key:
                     say("the kit was changed while it was zipped: once more")
                     continue
@@ -221,16 +221,16 @@ class Zip(_ZipHandler, Builder):
         )
 
     def _build(
-        self, kit: Kit, size: Size, system: System | None, staged: ScopedPath
+        self, kit: Kit, size: Size, system: System | None, staged: ScopedPath, run_id: str
     ) -> Mapping[str, Any] | None:
         """Build it in `staged`, and look it over as `toolkit.verify` does; None when the kit's
-        files are others by now."""
+        files are others by now. `run_id`: of the call, which who watches it can stop."""
         from toft_kit import api
 
         getting = None
         if system is not None:
             needs_ = needs(self.cached(), self.source(kit), size, system, self.lock())
-            about = {"kit": kit.name, "size": size, "system": system}
+            about = {"kit": kit.name, "size": size, "system": system, "run_id": run_id}
             getting = Getting(self.context, self._own_folder(CACHE), about, needs_)
 
         def added(_: int) -> None:
@@ -366,7 +366,9 @@ class ZipDelete(_ZipHandler):
 
 
 class ZipOpen(_ZipHandler):
-    """Give a zip that toft keeps, to read: for a download."""
+    """Give a zip that toft keeps, to read: for a download.
+
+    One that is not what its hash says is given to nobody."""
 
     name = "toolkit.zip_open"
     params_cls = OneZipParams
@@ -377,6 +379,14 @@ class ZipOpen(_ZipHandler):
     def on_handle(self, request: Request[OneZipParams]) -> Outcome:
         zips = self.looked_at()
         zip_ = one_of(zips, request.params.zip)
+        if not zips.is_whole(zip_):
+            system = "" if zip_.system is None else f" --system {zip_.system}"
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "ZIP_NOT_WHOLE",
+                f"{zip_.file} can't be read, or is not what toft made: something changed it since",
+                f"Make it again: toft toolkit zip {zip_.kit} --size {zip_.size}{system}",
+            )
         report = {"id": zip_.id, "name": zip_.file, "media": ZIP_MEDIA, "bytes": zip_.bytes}
         return Outcome(report=report, value=zips.file(zip_))
 

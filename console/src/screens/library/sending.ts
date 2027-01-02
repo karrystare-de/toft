@@ -20,6 +20,7 @@ export class Stopped extends Error {}
 export function sendFile<Answer = Added>(level: string, file: Blob, said: Said, told: (gone: number) => void = () => undefined, at = ['library', 'send']): Sending<Answer> {
   const request = new XMLHttpRequest()
   const head = new Blob([JSON.stringify(said), '\n'])
+  const to = inLevel(level, ...at)
   let isStopped = false
   let key: string | undefined
   let tries = 0
@@ -34,10 +35,10 @@ export function sendFile<Answer = Added>(level: string, file: Blob, said: Said, 
       request.onload = () => {
         void Promise.resolve(check?.((name) => request.getResponseHeader(name))).then(() => {
           const said = readOf(request.responseText)
-          done(heard<Answer & Told>(said !== null && request.status === 200, said, key))
+          done(heard<Answer & Told>(to, said !== null && request.status === 200, said, key))
         }).catch((error: unknown) => failed(unsureOf(error)))
       }
-      request.open('POST', inLevel(level, ...at))
+      request.open('POST', to)
       request.setRequestHeader('Content-Type', SENT)
       for (const [name, value] of Object.entries({ ...headers, ...(key && { [ONCE]: key }) })) request.setRequestHeader(name, value)
       request.send(new Blob([head, file]))

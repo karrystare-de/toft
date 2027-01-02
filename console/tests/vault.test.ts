@@ -291,7 +291,7 @@ describe('a copy', () => {
     const { world, answers } = server()
     const page = await show('vault', { answers })
     await page.click(inRow(page, 'partner', 'Copy secret'))
-    changed('Moved a task', inPage('acme', async () => undefined))
+    changed('Moved a task', inPage('acme', 'something in the page was changed', async () => undefined))
     world.clip = { ...world.clip, state: 'cleared' }
     await later(2500)
     expect(notice(page)).toContain('Moved a task')
@@ -334,7 +334,11 @@ describe('a copy', () => {
     const copied = answers[`POST ${LEVEL}/vault/profile/partner/copy`] as (asked?: Asked) => object
     const page = await show('vault/partner', { answers }, { [`POST ${LEVEL}/vault/profile/partner/copy`]: () => ({ ...copied(), warnings }) })
     await page.press('Alt+P')
-    expect(notice(page)).toContain('Keep that terminal open for the next 30 seconds.')
+    expect(notice(page).split('Keep that terminal open for the next 30 seconds.')).toHaveLength(2) // once
+    await page.press('Alt+0') // there is something left to do, which that level's page says
+    expect(notice(page)).toMatch(/^In acme: a (PRODUCTION )?secret is on the clipboard for 30 s, and shown nowhere\.\s+A page of acme says more here\./)
+    expect(notice(page)).not.toContain('terminal')
+    await page.press('Alt+2')
     await later(10_000) // the notice is gone by then
     expect(notice(page)).toBe('')
     expect(page.the('.vault-clip', '').textContent).toContain('Keep that terminal open')

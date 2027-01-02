@@ -89,6 +89,7 @@ from toft.dispatch.module import (
     Where,
     Whereabouts,
     WhereaboutsParams,
+    for_personal,
     to_undo,
 )
 from toft.dispatch.planner import Plan, Planner, call_of, ticket_params
@@ -187,6 +188,7 @@ __all__ = [
     "cursor_not_found",
     "deleted_for_good",
     "failed_result",
+    "for_personal",
     "is_doctor",
     "notes_of",
     "planned_dir",

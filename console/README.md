@@ -48,7 +48,7 @@ A part has five minutes, and should stay well under 200 seconds on a slow runner
 
 | Path | What it has |
 | --- | --- |
-| `src/screens.ts` | Every screen, in the navigation's order: its number, name, address and pages, the letters that open it after G (`go`, the one place for them), the other words that find it (`also`), and what it shows in Global (`across`). |
+| `src/screens.ts` | Every screen, in the navigation's order: its number, name, address and pages, the letters that open it after G (`go`, the one place for them), the other words that find it (`also`), and what it shows in Global (`across`). `AT_GLOBAL` has the few that Global's own menu names, and `RECENT` the page "All of them", which no menu's group has. |
 | `src/screens/<name>/` | A screen's pages, and what only they use. |
 | `src/shell/` | What is around every page: the navigation, the header, Ctrl+K, the tabs, the page beside, Global. |
 | `src/tabs.ts` | The pages that are open, by level: in the page's memory only. A tab is of one level, so `goToLevel` leads back to where the reader was. The page beside has a router of its own (`shell/SidePane.vue`), so a page asks `useRoute` and `useRouter`, never `window.location`. |
@@ -105,6 +105,7 @@ A part has five minutes, and should stay well under 200 seconds on a slow runner
 | `src/screens/search/started.ts` | `follow`: how a started call goes, until its end. `failureIn`: why a call that ended did not do what it was asked for, null when it did; ask it before you say that something was done, as a call that was stopped may name no error. `make`: a call that needs no form. |
 | `src/brokenrows.ts`, `src/screens/lakes/BrokenRows.vue` | A rule that rows break. `besidesReport`: its error without the words on a report, for a page that says itself where the rows are; `hadRows`: whether some were in a report. `BrokenRows` shows them, a heading for each rule, and `go` takes the reader there. |
 | `src/screens/search/answer.ts` | `useAnswer`: how a call goes that a page began, and its answer, for a page with no form of its own for it. |
+| `src/screens/tools/zips.ts` | A kit as a zip: `useZips`, what a level has and what is being made in it, whoever asked; `getZip`, which the tab that calls it follows to its end and then has the browser save; `notSaved`, the notice of one whose tab is gone, which saves it; `picked` and `pick`, the size and the system of last time. `ZipCard.vue` is a kit's page's, `KeptZips.vue` the list's. For a test, `tests/zipping.ts` is the server's side of it. |
 | `src/screens/projects/`, `src/screens/runtimes/` | `acts.ts`: what a project's **More** has, with the letter of each. `would.ts`: which of a runtime's calls show what they would do. `words.ts` in each: what a call that ended well did, in a sentence. |
 | `src/screens/search/CallBox.vue` | An operation's own form over a page, held to `src/forms.ts` as any other. `sent`: what goes with the call and has no field; `stays`: it stays until the call ended, so a refusal shows beside what was typed; `edits`: what is filled in is what there is, and only what is changed is sent; `undone`: the page's own Undo brings back what is lost, so nothing is asked first; `draft`: what is typed is the page's `useDraft`, so `Esc` keeps it. |
 | `src/unsaved.ts` | `askBeforeLosing`: the browser asks before a reload throws away what is typed and kept only in the page: for as long as the page lives, or the component that it is called in. |
@@ -112,14 +113,14 @@ A part has five minutes, and should stay well under 200 seconds on a slow runner
 | `src/lastword.ts` | `useLastWord`: what a page says to the console as it goes, with `sayLast` (`api.ts`): that its cursor can be closed, say. A page that closes has no time to ask who is there, so while there is something to say the console proves itself every 0.7 s (`staySure`). |
 | `src/recognise.ts`, `src/proven.ts` | Whether it is this page's own console that answers. `get` and `post` see to it by themselves. What the browser asks for by itself needs one of these: `components/ProvenFrame.vue` for a frame, `useProven` for a picture, `onceSure` for one that no component draws, `beSure` (`api.ts`) before a download, `fromConsole` for code (`lazily` has it), `isThere` to end what must not outlive the console. `tests/ways.test.ts` fails for a way to ask that it does not know. |
 | `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `post` gives each change a key, and asks for a lost answer once more with it: the server does nothing twice. `Failure.unsure`: no answer came then either, so it may be done or not, and no screen may say that it was not (`tellNotDone` in `src/notices.ts` has the words). `isSending`, `allSent`: whether something is on its way that `Ctrl+Z` has to wait for. `sayLast`: what a page says as it goes. `Failure`: why not, with its hint. `isOlder`: toft was updated since this page was loaded, which `/api/start` tells; it is asked for that when something is refused or not loaded that a page of its own toft would have (`isUpdated`, `notLoaded`), and `shell/OlderPage.vue` says it. |
-| `src/following.ts`, `src/ends.ts` | The calls that were started here, followed to their end by one question for all of them, at most once a second. `useClaim`, `useClaims` and `saw`: this page shows how a call goes, or several, so no notice does. `turn`, `atOnce`: wait for the turn to ask. `goingOn`: what the tab's title says. `ends.ts` has the words of the notice. |
+| `src/following.ts`, `src/ends.ts` | The calls that were started here, followed to their end by one question for all of them, at most once a second. `useClaim`, `useClaims` and `saw`: this page shows how a call goes, or several, so no notice does. `turn`, `atOnce`: wait for the turn to ask. `goingOn`: what the tab's title says. `ends.ts` has the words of the notice. What a page shows of a call that it does not know it claims by the run (`runKey`) or by the kit of a zip (`zipKey`). |
 | `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. `turn` is what each question waits for, as one about a started call does. `now` asks at once and gives up the one before; `plan` asks when `every` says by now, after the rest that a slow answer is followed by, or at once what is older than it is told. The shell shows what it could not ask, with **Try again**, and a text that this page alone has, to copy or let go (`shell/NotAnswered.vue`), and the warnings of the answers (`shell/LeftOut.vue`): a page has nothing to do for either. |
-| `src/across.ts` | `useAcross`: what each level says in Global. |
+| `src/across.ts` | `useAcross`: what each level says in Global. Of why one can't say it, which the server may say with a name in it, only that its page has that. |
 | `src/size.ts` | `humanSize`: bytes as the command line writes them; `unitOf`: the unit it takes, for several in one. |
 | `src/filters.ts` | `useFilters(picked, typed)`: a list screen's filters. Those picked from a list are in the address; those typed are in none (`looking.ts`), and `typing` waits for a pause. |
 | `src/keeps.ts` | What each screen keeps of how it is left, in one table: the filters that hide something, with the words for them, and an order or a view, which hides nothing. A second one, `KEEPS_NOTHING`, says why each other screen keeps nothing. `tests/keeps.test.ts` opens every page of `src/screens.ts` and fails for one that is in neither, and for a filter that is not in the table. |
 | `src/asleft.ts` | Screens open as they were left. `useFilters` tells it what is picked, and the router asks it before a page opens; a page does nothing for it. `shell/AsLeft.vue` is the line that says what is hidden. A link that must show a list as it is by default takes `asItIs(pageIn(…))` of `looking.ts`. |
-| `src/menu.ts` | The menu as it is left: the open groups by level, and `folded`, for every level. `narrow`: the window has under 1,000 px, so the menu is a drawer (`shell/MenuDrawer.vue`) and a second page opens in a tab. `turnMenu` is what its button and its key do at any width. |
+| `src/menu.ts` | The menu as it is left: the open groups by level (none of them says anything while only the one of the page that is open is, so that is how it starts), and `folded`, for every level. `followMenu` has a page wait for it, and for `awaitPages` as a level opens. `narrow`: the window has under 1,000 px, so the menu is a drawer (`shell/MenuDrawer.vue`) and a second page opens in a tab. `turnMenu` is what its button and its key do at any width. |
 | `src/pageroom.ts` | How much room a page has, which is less than the window's: the menu and a page beside take theirs. Under 1,000 px `components/PageFilters.vue` puts a page's filters behind one button, where the page has its `<FiltersPlace />`. |
 | `src/heads.ts` | What stays under the header while a list scrolls: the row with the filter, and the head of a table. A page does nothing for it: the row is found by its filter, and the heights are measured, before Tab too. As the filter is typed in, the list shows from its start. |
 | `src/focusmode.ts` | Focus mode, F8: `focusing`, by which a page leaves out what is around its text, and `useText`, with which it says that it has one. A page with a text has a `FocusButton`. |
@@ -132,10 +133,15 @@ A part has five minutes, and should stay well under 200 seconds on a slow runner
 | `src/goto.ts` | The screens, and the levels, by words of their name: `screensLike` says which come first. A screen is found by its label, its tabs and what its pages show one of, in either number, so only a word that is none of these is an `also` of its. `screenIn(level, screen)`: a screen's address. |
 | `src/begins.ts` | What Ctrl+K begins in plain words (New task, Back up now): each names a page and the button to press there, what it makes (`thing`), other words that find it, and what keeps a draft of what is typed in its form (`draft`), so that who is led back from it is told where that is (`keptIn`). `tests/begins.test.ts` presses each, and types in each. `newNote` is the last line, and New note, which open quick capture (`takeNote`). |
 | `src/screens/search/deeper.ts` | What says the words elsewhere than in a name or a document: SQL, tasks, columns. `useDeeper` asks each on its own, `useStanding` gives their lines an order that no late answer changes, and `useClosest` has what is called nearly so. Ctrl+K and the Search page use the three. |
-| `src/shell/going.ts`, `GoTo.vue`, `GoList.vue` | G and a letter: what waits, what it opens, and the list, which F1 shows too. The keys themselves are heard in `src/keys.ts` (`hearNext`), as all are. |
+| `src/shell/going.ts`, `GoTo.vue`, `GoList.vue` | G and a letter, or the number of a pin: what waits, what it opens, and the list, which F1 shows too. The keys themselves are heard in `src/keys.ts` (`hearNext`), as all are. |
 | `src/screens/artifacts/address.ts` | Where an artifact opens, by its type: `openIn(level, it)`, and `endOf` for the other end of a link. The one table for all links, so none is built from a type by hand: `tests/opens.test.ts` refuses that in the sources, but for a screen's own folder, which knows what it lists. The type of what you give says what else has to be there: a document's `kind`, and the `status` of what opens by its name. `openNamed(level, type, name)` is for a text or a step that names a thing and has no id of it. One that is archived opens on its artifact page (a profile on its own, by its id: `byIdWhen`), and a design on its own. A new type gets its line in `PAGES`, or in `NO_PAGE` with why; the same test goes through the types of the server. |
 | `src/recent.ts` | What was open for two seconds goes first in Recent: the level is told (`pages/visit`), once for each address and again each time that its tab or window comes back to the front and stays there as long. A page does nothing for it but say its name (`useTitle`): null while it is not known, so that the page of what isn't there is never told of. `pageAt(route, title)` is the page's address as it is kept and pinned, with the filters that `KEEPS` lists and nothing that was typed: of a value that the server can't find among those that can be picked it keeps nothing (`picked.py`). `useRecentWhile` is for what opens over a page and has one of its own. A new screen, or a filter of one, goes in `src/toft/artifacts/addresses.py` too: `tests/recent.test.ts` opens every address, and says what is missing. It also holds the values of each filter, and where each type of thing opens, to what the server has. |
-| `src/pages.ts` | `usePages(level)`: what is pinned and what was opened last, by one call, and `thingsOf` those that are artifacts, also a pin of one that is gone for good: `stateOf` says that of it in a word. `lookAgain(level)` after a change has whatever shows them ask again. |
+| `src/pages.ts` | `usePages(level)`: what is pinned and what was opened last, by one call; `pagesOf(level)` is what is known of it now, without asking. All who show some of it show the same: an answer to an earlier question never comes over a later one. `useLists` (`App.vue`) alone asks by the clock, and `awaitPages` as a level opens, for 250 ms at most. After each change of this page they are asked for again by themselves (`onChanged`, `onUnsure`), so no screen has to say that it changed something; `lookAgain()` is for who waits for them. |
+| `src/quicks.ts` | What stands in Pinned and Recent, for the menu, Ctrl+K, the Knowledge home and G: `useQuicks(level)`. What is open now is not in Recent. `wayTo` is where one opens, `calledIn` its name, `wordOf` and `iconOf` what it is: a document says its kind, where it has one. `components/KeptLink.vue` is its link, which knows what to do with a pin of what is gone. |
+| `src/pinning.ts` | `usePinning(level)`: each change of a pin, with its notice and Undo. It takes the level as the change begins and never again, as another may be open when the answer comes. `usePagePin`: the pin of the page that is open, or of another by `of` (`screens/tools/RowPin.vue`), for `components/PagePin.vue`, which `components/PageTitle.vue` has beside the title. Alt+. is that button's; where none shows, `shell/PageKeys.vue` has the key and says why there is none. |
+| `src/shell/QuickLists.vue`, `QuickLine.vue`, `PinName.vue` | Both lists in the menu: opened, named and taken off, with the mouse and with the keys. While its reader is in the menu (`held`) no line of Recent goes from its place. |
+| `src/shell/carrying.ts`, `CarriedPin.vue` | `useCarrying`: a pin that is moved, with the mouse or with the keys, always by the lists as they are at that moment. From the press until the button is up the window hears of the mouse: a browser takes a pointer's capture back as the line that it pressed is moved. |
+| `src/links.ts` | `byClick`: a link that goes its own way, as to where a level was left, and is still a link for Ctrl and the middle button. |
 | `src/unsent.ts` | `useUnsent(name)`: a line that is typed and not sent yet, there again for who comes back to the page. In the page's memory only, so the browser asks before a reload, and leaving the page tells that it is kept, with **Discard**. Say what became of a line that was sent: `refused(line)` puts it back, also for who left meanwhile, and `taken(line)` forgets one that stayed in its field. `notAdded(line)` in `changes.ts` is the notice that says which it was. |
 | `src/behind.ts` | `useAsked`: what a page has asked for and not got yet, so that no key goes to a row that its filter leaves out. `useFilters`, `useList` and `useSortedList` say it for their page. |
 | `src/rows.ts` | The rows of every list, on the keyboard. A page marks each with `data-row`, and that is all: see "What every screen keeps to". `toRow` goes to one, `inRow` is for the key of a button that each row has, `rowKept` gives the focus back to one, or to its neighbour. `goOn` is for a page that knows better than its neighbour what has the focus after a change, as the trash of Storage does: nothing there takes a second press for half a second. |
@@ -148,8 +154,8 @@ A part has five minutes, and should stay well under 200 seconds on a slow runner
 | `src/days.ts` | A day (`2026-12-24`) without a time, as a task is due on one: how near it is in words, its week, and the days after it. |
 | `src/changes.ts` | `useChanges`: a page's changes, one at a time, each with its Undo. `change` does nothing while one is made, so that a second press is none; `changeOf` does so for one thing of several, as a row is, and has two presses on two things be two (a button in each row takes it, with `makingOf` of its row, and its list gets a line in `tests/two-rows.test.ts`); `inTurn` waits for it, for what was typed or set down. What the notice says may come from the answer, and `refused` shows a refusal where it belongs, such as on its field. A page that says more than that of a change takes `attempt` and `changed` (`src/notices.ts`), and `useOneAtATime` (with `aloneOf` for a row) or `useInTurn`: a second press that means something else, such as another stage, is taken after the first, and shows at once. |
 | `src/copy.ts` | `copyText`: put a text on the clipboard, or say why the browser did not. |
-| `src/notices.ts` | `attempt` a change, then say it was `changed`, with `takenBack` of its answer (see **Undo** below), and with what the reader may want next (`act`, `Alt+D`): the run that a re-run became. Its notice shows the answer's warnings too. `heard`: what another tab did to what shows here, with an Undo that goes with its notice. |
-| `src/undos.ts` | The changes that `Ctrl+Z` goes back through, by their runs: this page's, and of the level it shows those of every tab (`GET …/changes`). They are in the page's memory, as their words may be a level's alone. |
+| `src/notices.ts` | `attempt` a change, then say it was `changed`, with `takenBack` of its answer (see **Undo** below), and with what the reader may want next (`act`, a `nextAct`, `Alt+D`): the run that a re-run became. Its notice shows the answer's warnings too. `heard`: what another tab did to what shows here, with an Undo that goes with its notice. `on`, with `awayFrom(level, text)`: what it says in another level and in Global; see **A notice names a thing in its own level alone** below. |
+| `src/undos.ts` | The changes that `Ctrl+Z` goes back through, by their runs: this page's, and of the level it shows those of every tab (`GET …/changes`). They are in the page's memory, as their words may be a level's alone. `onChanged` tells of each change that this page made and each Undo, in whatever level, for what shows names of things. |
 | `src/undoing.ts` | What a press of `Ctrl+Z` does, one after the other, and what it says: which change was taken back, why not, or what is newer and can't be. |
 | `src/keys.ts`, `src/text.ts` | The keyboard (`pageActs`: the buttons of the page that Ctrl+K lists, also while it is open over it; `pressNow`, `pressSoon`: press one from elsewhere); text of other programs. `number` and `many` (`text.ts`) write every count, `1,675`: `tests/counts.test.ts` opens each page with thousands of everything, and finds a bare one. |
 | `src/letters.ts` | Which letter is typed to nobody, and so is no key of a page: the cursor is on its way, its field is gone, or it follows another letter. A page that sends its reader to a text that takes a while calls `toText()`. |
@@ -169,6 +175,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    import { get, inLevel } from '../../api'
    import { useChanges } from '../../changes'
    import KeyButton from '../../components/KeyButton.vue'
+   import PageTitle from '../../components/PageTitle.vue'
    import { usePoll } from '../../poll'
    import { visible } from '../../text'
    import { useKept } from '../../visits'
@@ -188,13 +195,17 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 
    <template>
      <section class="page">
-       <h1>Recipes</h1>
+       <PageTitle>Recipes</PageTitle>
        <div v-for="one in found" :key="one.id" :data-row="one.id">
          {{ visible(one.name) }} <KeyButton alike small :unavailable="making" @press="star(one.id)">Star</KeyButton>
        </div>
      </section>
    </template>
    ```
+
+   `PageTitle` is the `<h1>` with the pin beside it. A new screen goes in `src/toft/artifacts/addresses.py` too, with its
+   filters, or it can't be pinned: `tests/recent.test.ts` says what is missing. One whose page is no place to come back to,
+   as it goes on to another, has a bare `<h1>`.
 
    A list with filters takes both from the shell, so back gives the reader the same filters,
    rows and place:
@@ -351,7 +362,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   act whose name it can't read: one in a list of the page's own gets its line in `BY_NAME`
   (`tests/buttons.ts`).
 - **The shell's keys are no page's.** The shell has `Alt+1` to `Alt+9` and `Alt+0` (the levels, by their numbers, archived ones too), `Ctrl+\` (the menu), `Alt+←`,
-  `Alt+→`, `Alt+A` (a new tab), `Alt+J` (a page beside), `Ctrl+K`, `Ctrl+Shift+Space`, `Alt+T` (try
+  `Alt+→`, `Alt+A` (a new tab), `Alt+J` (a page beside), `Alt+.` (pin the page), `Ctrl+K`, `Ctrl+Shift+Space`, `Alt+T` (try
   again), `Ctrl+Z` (undo), `Alt+D` and `Alt+H` (a notice), `F1` (the sheet of keys). `?` opens that sheet
   too, and `Alt+Z` undoes too, which the sheet says and no button: it switches a Vietnamese keyboard. While there are
   tabs it has `Alt+PgUp`, `Alt+PgDn` and `Alt+End` too, and `Alt+V` with a page beside. A letter alone is
@@ -374,7 +385,10 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 - **F1 shows what works now, made of what registered**, so nothing writes that list: a button's line is
   its own words, and a key that no button shows says what it `does` (`useKey`). What a part of the page
   takes itself while it has the focus (rows, a picture, a text) it registers with `usePartKeys`, with
-  the few words that a person needs and how to get there.
+  the few words that a person needs and how to get there. What the page has on such a key waits meanwhile, and F1
+  says that too. A key that does the same in there, with what has the focus, is in `takes`: the menu has `pin` and
+  `rename` so, and no other part may have a key of its page's. What takes Esc beside a page, as a pin that the mouse carries, has keys of its own (`useOwnKeys`):
+  the page may have an Esc already.
 - **A row of a list is marked `data-row`, with what it is known by**: its id, or another name that stays
   when its title changes, and is no other row's in the list. `src/rows.ts` does the rest, once for each side of the page, so
   no screen listens for an arrow or looks after the focus of its rows. It walks from the filter (the field
@@ -503,10 +517,32 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   word itself, and shows no line that is of what was typed before. A form has it when its operation says
   so (`dated`). A word that can't be read is said at its field: a page with a field for each variable
   gives `placed`, which finds it. What is kept of a form, in the page or as a draft, is the word.
+- **A notice names a thing in its own level alone** (`src/notices.ts`). Another level, or Global, may be open when it comes, or be
+  opened while it shows. There it says whose it is, what kind of thing happened and whether something is left to do, and no name.
+  For a new notice:
+  - A text that stands in the source as it is needs nothing: `tell('Copied.')`. Once something is put into it the types ask for
+    `on`: `tell(`Copied ${name}.`, { on: awayFrom(level, 'the name of a table was copied.') })`. Take `level` before the first
+    `await`, or from the props of the page, never from what is open by then.
+  - The words for elsewhere take nothing that is put into them: the types refuse it. Of something that failed they are
+    `failedFrom(level, 'a file was not added.')`, which adds that a page of that level says why. They follow "In acme: ", so they begin
+    small, are one whole sentence, and have no second colon.
+  - `on: NAMES_NOTHING` says that the notice names nothing of a level: a number, a tenant, a tool. `namesNothing(text)` says so of words
+    for elsewhere that something is put into, such as an operation. `wordsBy` is for a notice with words of its own in each level.
+    `tests/noticewords.test.ts` has a list of these with the reason of each, and fails until yours is in it. Nothing checks the words that
+    `namesNothing` and `wordsBy` are given: read them twice, and give them a row in `tests/namesaway.test.ts`.
+  - `changed` with the Undo of its answer (`takenBack`, `inPage`), `partly`, `heard`, `tellNotDone` and every form of `src/forms.ts` have
+    the words by themselves. So has what the console refused or warned of: `src/api.ts` gives it the level it was asked in
+    (`Failure.level`), and `attempt` and `tellFailure(failure)` say elsewhere only that a page of that level says why, or says more.
+    So give a failure that the page composes itself the `level` of what it names.
+  - A button is `nextAct('Open it', run)`. One whose label has a name is told what it is called elsewhere:
+    `` nextAct(`Pick ${name}`, run, level, 'Pick where it ran') ``.
+  - No `as` has a place here (`as Notice`, `as Failure`, a text `as 'x'`): it says to the types what nobody has looked at.
+  - What the shell says above every page of a text that is not kept (`failing` in `src/poll.ts`) has `on` in the same way.
 - **One rule for every form** *(2026-12-29, ticket 99)*, held by `src/forms.ts` and by no form itself:
   - *What is typed outlives the form.* After `Esc`, Back, another page or another level it is there when the
     form is opened again for the same thing, until it was sent or thrown away. It is in the page's memory only,
-    so the browser asks before a reload. A notice says that it is kept, with **Discard**. The cursor is at its
+    so the browser asks before a reload. A notice says that it is kept, with **Discard**, and in another level it
+    names nothing, as every notice. The cursor is at its
     end then, and at the end of a refused one that is put in the form, so the next letter goes on in it. Only a
     text that was sent, or the one that a thing has, is picked for the next letter to take its place.
   - *A form that is opened in two ways is two forms.* What was typed in one is found by its address alone
@@ -590,7 +626,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 
   ```ts
   if (await attempt(async () => (answer = await post(inLevel(level, 'notebooks', id, 'close'), {})))) {
-    changed(`Closed ${name}.`, takenBack(answer, now))
+    changed(`Closed ${name}.`, takenBack(level, answer, now))
   }
   ```
 
@@ -598,11 +634,12 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   says so itself, and sends nothing but a run's id to take one back. So there is no `back: () => post(…)`
   that puts back what was, and no thing found again by its name. `useChanges` does all of that, and so
   does an operation's form (`CallBox`).
-  - *`then`*, the second argument, shows what there is once a change was taken back, or was not.
-  - *`within`*, the third, is for what the page itself has to do around it:
+  - *`then`*, the third argument, shows what there is once a change was taken back, or was not.
+  - *`within`*, the fourth, is for what the page itself has to do around it:
     `(undo) => { …; await undo(); return 'what stays, and why' }`. When it throws, nothing was undone.
-  - *A change that is no call*, such as a text that was thrown away, is `inPage(level, back)`; `back` throws
-    `changedSince('the text was typed in since')` when it is no longer as the change left it.
+  - *A change that is no call*, such as a text that was thrown away, is
+    `inPage(level, 'what was typed was discarded', back)`: the words are what it is called in other levels. `back`
+    throws `changedSince('the text was typed in since')` when it is no longer as the change left it.
   - *One call that ended* on the page that follows it (`usePoll`, `follow`) has `runs_made` too, and goes to
     `takenBack` as an answer does.
   - *Which can be undone* is the server's to say: a module's own `undo`, or a row in `BACKS`

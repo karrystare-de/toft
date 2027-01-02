@@ -26,7 +26,7 @@ It is one of toft's instant toolkit's utilities: a folder with this README, `.en
 
 2. Copy the zip to the machine, unzip it (on Linux with `unzip` or `tar`).
 3. Fill in `.env` if the defaults do not suit you (see Settings).
-4. Run it: `uv run jwtdecode.py` (slim), `./run.sh` (Linux) or `run.cmd` (Windows), with the arguments below.
+4. Run it: `uv run jwtdecode.py` (slim), `./run.sh` (Linux) or `.\run.cmd` (Windows), with the arguments below.
 
 ```sh
 uv run jwtdecode.py <token>                     # header, claims and times
@@ -97,7 +97,7 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
 - **The token stays private.** It is never printed, and neither is the secret. The claims are, so mind what you paste them into: they can hold names and emails.
-- **Keep it out of shell history:** `pbpaste | ./run.sh -` (macOS), `Get-Clipboard | run.cmd -` (Windows) or `xclip -o | ./run.sh -`. A leading `Bearer ` is ignored.
+- **Keep it out of shell history:** `pbpaste | ./run.sh -` (macOS), `Get-Clipboard | .\run.cmd -` (Windows) or `xclip -o | ./run.sh -`. A leading `Bearer ` is ignored.
 - **Azure AD / Entra, Keycloak, Okta:** use the issuer's JWKS URL, e.g. `https://login.microsoftonline.com/<tenant>/discovery/v2.0/keys` or `https://<keycloak>/realms/<realm>/protocol/openid-connect/certs`.
 - **Expired is not an error:** an expired token decodes with a warning and exit 0, so you can still read it. A wrong signature, audience or issuer exits 3.
 - **JWE tokens** (five parts) are encrypted; only their header can be read without the private key.

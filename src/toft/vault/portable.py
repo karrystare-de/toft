@@ -5,11 +5,10 @@ An export is an envelope around a JSON document (the design, "Vault and connecto
     magic `TFTVAULT` | version 1 | scrypt log2 N, r, p (one byte each) | salt (16) | nonce (12)
     | AES-GCM ciphertext of the document, with its 16-byte tag
 
-The key is scrypt (`hashlib`) of the passphrase (NFC, UTF-8) and the salt; the whole header is
+The key is scrypt of the passphrase and the salt (`toft.dispatch.sealing`); the whole header is
 the AEAD's associated data, so a changed header fails like a changed body. A reader accepts only
-version 1, r 8, p 1 and log2 N 14-20, and refuses anything else before deriving a key: a crafted
-header must not cost gigabytes of memory. A wrong passphrase and a damaged file are one error,
-EXPORT_NOT_DECRYPTED (AES-GCM can't tell them apart).
+version 1, and refuses a header that asks scrypt for too much before deriving a key. A wrong
+passphrase and a damaged file are one error, EXPORT_NOT_DECRYPTED (AES-GCM can't tell them apart).
 
 The document is main's shape (`format`, `schema_version`, `exported_at`, `profiles`) at schema
 version 2, each profile with its id, settings, connector values, environment and
@@ -25,18 +24,17 @@ runtime (toft with no extra) imports this module.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import struct
-import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from toft.core.checkout import INSTALL
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.dispatch import sealing
+from toft.dispatch.sealing import TAG_BYTES, P, R, accepted, aesgcm, derive
 from toft.vault.catalog import Profile
 
 FORMAT = "toft.vault.profiles"
@@ -44,15 +42,10 @@ SCHEMA_VERSION = 2  # this toft writes; a reader refuses others but OLD_SCHEMA_V
 OLD_SCHEMA_VERSION = 1  # main's metadata-only export, plain JSON
 MAGIC = b"TFTVAULT"
 VERSION = 1
-LOG2_N = 17  # scrypt's cost: N = 2**17 (128 MiB with r 8), read at call time
-R = 8
-P = 1
-LOG2_N_ACCEPTED = range(14, 21)  # 2**20 is 1 GiB of memory: the most a header may ask for
 HEADER = struct.Struct(">8sBBBB16s12s")  # magic, version, log2 N, r, p, salt, nonce
-KEY_BYTES = 32  # AES-256
-TAG_BYTES = 16
 MAX_IMPORT_BYTES = 10 * 1024 * 1024  # main's cap on an import
 
+_NO_CRYPTOGRAPHY = "the vault cannot encrypt or decrypt an export"
 _READS = (
     f"This toft reads schema {SCHEMA_VERSION} (encrypted, from toft vault export) and "
     f"schema {OLD_SCHEMA_VERSION} (main's old metadata-only export, plain JSON)."
@@ -98,11 +91,11 @@ class _Refused(Exception):
 
 def seal(plaintext: bytes, passphrase: str) -> bytes:
     """`plaintext` encrypted with a key from `passphrase`: the header, then the ciphertext."""
-    aesgcm = _aesgcm()  # first: a missing cryptography costs no key derivation
+    cipher = aesgcm(_NO_CRYPTOGRAPHY)  # first: one that is missing costs no key derivation
     salt, nonce = os.urandom(16), os.urandom(12)
-    header = HEADER.pack(MAGIC, VERSION, LOG2_N, R, P, salt, nonce)
-    key = _derive(passphrase, salt, LOG2_N, R, P)
-    return header + aesgcm(key).encrypt(nonce, plaintext, header)
+    header = HEADER.pack(MAGIC, VERSION, sealing.LOG2_N, R, P, salt, nonce)
+    key = derive(passphrase, salt, sealing.LOG2_N, R, P)
+    return header + cipher(key).encrypt(nonce, plaintext, header)
 
 
 def unseal(blob: bytes, passphrase: str) -> bytes:
@@ -113,14 +106,14 @@ def unseal(blob: bytes, passphrase: str) -> bytes:
         raise _unsupported(f"envelope version {blob[len(MAGIC)]}")
     header, body = blob[: HEADER.size], blob[HEADER.size :]
     _, _, log2_n, r, p, salt, nonce = HEADER.unpack(header)
-    if r != R or p != P or log2_n not in LOG2_N_ACCEPTED:
+    if not accepted(log2_n, r, p):
         raise _unsupported(f"key settings log2 N {log2_n}, r {r}, p {p}")
-    aesgcm = _aesgcm()
-    from cryptography.exceptions import InvalidTag  # present: _aesgcm imported cryptography
+    cipher = aesgcm(_NO_CRYPTOGRAPHY)
+    from cryptography.exceptions import InvalidTag  # present: `aesgcm` imported cryptography
 
-    key = _derive(passphrase, salt, log2_n, r, p)
+    key = derive(passphrase, salt, log2_n, r, p)
     try:
-        return aesgcm(key).decrypt(nonce, body, header)
+        return cipher(key).decrypt(nonce, body, header)
     except InvalidTag:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
@@ -128,28 +121,6 @@ def unseal(blob: bytes, passphrase: str) -> bytes:
             "the export could not be decrypted",
             "Check the passphrase; the file may be damaged.",
         ) from None
-
-
-def _derive(passphrase: str, salt: bytes, log2_n: int, r: int, p: int) -> bytes:
-    n = 1 << log2_n
-    # OpenSSL needs 128*r*(N+2) bytes for V and 128*r*p for B; the default allows 32 MiB
-    maxmem = 128 * r * (n + p + 2)
-    secret = unicodedata.normalize("NFC", passphrase).encode("utf-8")
-    return hashlib.scrypt(secret, salt=salt, n=n, r=r, p=p, maxmem=maxmem, dklen=KEY_BYTES)
-
-
-def _aesgcm() -> Any:
-    """The AES-GCM class (`cryptography`, main's extra), imported here only."""
-    try:
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    except ImportError:
-        raise HandlerError(
-            ErrorCategory.UNSUPPORTED,
-            "NOT_INSTALLED",
-            "cryptography is not installed, so the vault cannot encrypt or decrypt an export",
-            INSTALL,
-        ) from None
-    return AESGCM
 
 
 # -- the document ------------------------------------------------------------------------------

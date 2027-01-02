@@ -41,7 +41,7 @@ def test_box_linux_contents_and_exec_bits(oracle_kit, tmp_path, fake_downloads):
 def test_box_windows_uses_exe_and_cmd(oracle_kit, tmp_path, fake_downloads):
     r = build(oracle_kit, mode="box", target="windows", out_dir=tmp_path, downloads=fake_downloads)
     names = set(zipfile.ZipFile(r.path).namelist())
-    assert {"oracle/uv.exe", "oracle/run.cmd"} <= names and r.run_command == "run.cmd"
+    assert {"oracle/uv.exe", "oracle/run.cmd"} <= names and r.run_command == r".\run.cmd"
     assert "oracle/run.sh" not in names
 
 

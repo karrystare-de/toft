@@ -40,6 +40,8 @@ export interface PartKeys {
   later: string
   /** The page's keys that work in there, when every other one is its own. */
   leaves?: readonly Act[]
+  /** Those of the page that do the same in there, with what has the focus: no other may be for two things. */
+  takes?: readonly Act[]
 }
 interface View {
   /** Of two views with a key, the one further above has it. */
@@ -106,8 +108,8 @@ function refuseTwice(): void {
   const twice = bound.find((one, at) => bound.some((other, place) => keysOf(other) === keysOf(one)
     && (viewOf(other) === viewOf(one) ? place < at : clash(viewOf(one), viewOf(other)))))
   // Ctrl+Z takes back what is typed in a text, and the last change outside it: both are Undo
-  const taken = parts.flatMap(({ lines, view }) => lines().flatMap(([, keys]) => keys.split(' | ')).filter((keys) => HOT.test(keys))
-    .map((keys) => ({ keys, of: bound.find((one) => one.act !== 'undo' && keysOf(one) === keys && (viewOf(one) === view || clash(view, viewOf(one)) || clash(viewOf(one), view))) })))
+  const taken = parts.flatMap(({ lines, view, takes = [] }) => lines().flatMap(([, keys]) => keys.split(' | ')).filter((keys) => HOT.test(keys))
+    .map((keys) => ({ keys, of: bound.find((one) => one.act !== 'undo' && !takes.includes(one.act) && keysOf(one) === keys && (viewOf(one) === view || clash(view, viewOf(one)) || clash(viewOf(one), view))) })))
     .find(({ of }) => of)
   const keys = twice ? keysOf(twice) : taken?.keys
   if (!keys) return
@@ -265,10 +267,11 @@ export function keysNow(named?: string): KeyGroup[] {
   const inside = shown.find(isIn)
   const taken = new Set(inside?.lines().flatMap(([, keys]) => keys.split(' | ')))
   const able = bound.filter((one) => isHere(viewOf(one)) && (one.enabled?.() ?? true) && words(one)
-    && !taken.has(keysOf(one)) && (inside?.leaves?.includes(one.act) ?? true))
+    && (inside?.leaves?.includes(one.act) ?? true))
   const first = onTopOf(able)
-  const waits = first.filter((one) => isKept(one, at) && !['Enter', 'Escape', '?'].includes(keysOf(one)))
-  const works = first.filter((one) => !isKept(one, at))
+  const isElse = (one: Bound) => taken.has(keysOf(one)) || isKept(one, at) // here the key is the part's, or the text's
+  const waits = first.filter((one) => isElse(one) && !['Enter', 'Escape', '?'].includes(keysOf(one)))
+  const works = first.filter((one) => !isElse(one))
   const isOpen = (one: Bound) => !everywhere(one) && viewOf(one).above > 1
   const groups: KeyGroup[] = [
     { name: named ?? 'What is open here', lines: linesOf(works.filter(isOpen)) },
@@ -305,7 +308,7 @@ export function pageActs(isUnder = false): PageAct[] {
   return onTopOf(able).sort((a, b) => ORDER.indexOf(a.act) - ORDER.indexOf(b.act)).map((one) => {
     const goes = SEEN.includes(one.act)
     const does = words(one)
-    // one that says something else by now (`Unpin sales`) does that: its reader sees it first
+    // one that says something else by now (`Take the pin off this page`) does that: its reader sees it first
     return { act: one.act, does, goes, press: () => { if (bound.includes(one)) void (goes || !isAble(one) || words(one) !== does ? goTo : run)(one) } }
   })
 }
@@ -477,12 +480,17 @@ let isLatin = true // whether the letter that was typed last is one of A to Z
 /** The letter or the number that a key types, in capitals: by what is typed, as a Dvorak keyboard has it
  * elsewhere, and by its place where another alphabet is typed. That may have a sign at the place of a
  * letter, as Greek has at Q: it counts right after a letter of that alphabet, which G is there. */
-function letterOf({ key, code }: KeyboardEvent): string | null {
+function letterOf({ key, code, shiftKey }: KeyboardEvent): string | null {
   const isLetter = /^\p{L}$/u.test(key)
   if (isLetter) isLatin = /^[a-z]$/i.test(key)
   if (/^[a-z\d]$/i.test(key)) return key.toUpperCase()
+  const digit = shiftKey ? undefined : /^Digit(\d)$/.exec(code)?.[1] // a French keyboard types a sign there, and a Vietnamese one a letter or a tone
+  if (digit) return digit
   return isLetter || !isLatin && [...key].length === 1 ? /^(?:Key|Digit)([A-Z\d])$/.exec(code)?.[1] ?? null : null
 }
+
+/** Whether a button of the page that has the focus, or of its row that has it, is for `act`: pressable or not. */
+export const hasButton = (act: Act): boolean => bound.some((one) => one.act === act && !!one.button?.() && isInReach(one))
 
 /** Whether Esc closes something in the page now, or lets go of it: an open menu, a form, a question, a
  * card that is carried. The letters are that one's then. */
@@ -561,6 +569,8 @@ export function matches(event: KeyboardEvent, keys: string): boolean {
   // by its place too: with Alt, a Mac types another letter
   if (/^[A-Z]$/.test(key)) return event.code === `Key${key}` || event.key.toUpperCase() === key
   if (/^\d$/.test(key)) return event.code === `Digit${key}` || event.key === key
+  // the full stop is where a Dvorak keyboard has V, and a Russian one a letter of its own
+  if (key === '.') return event.key === key || (event.code === 'Period' && !/^[a-z]$/i.test(event.key))
   return event.key === key || event.code === key
 }
 

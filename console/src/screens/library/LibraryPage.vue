@@ -11,6 +11,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import PageFilters from '../../components/PageFilters.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TimeOf from '../../components/TimeOf.vue'
@@ -19,7 +20,7 @@ import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { asItIs } from '../../looking'
-import { tellFailure } from '../../notices'
+import { nextAct, tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { humanSize } from '../../size'
 import { many as counted, number, visible } from '../../text'
@@ -99,7 +100,7 @@ const open = (id: string) => router.push(pageIn(props.level, 'library', id))
 async function restore(line: Line): Promise<void> {
   await changeOf(line.id, ['restore'], () => ({ text: `${briefly(line.title)} is back (docs.library_restore).`, back: ['delete'], left: { status: 'active' } }), {
     // another has its title by now, say: its page brings it back under another
-    refused: (failure) => tellFailure(failure, { label: 'Open it', run: () => open(line.id) }),
+    refused: (failure) => tellFailure(failure, nextAct('Open it', () => open(line.id))),
   })
   await nextTick()
   if (document.activeElement === document.body) heading.value?.focus()
@@ -116,7 +117,7 @@ async function begun(): Promise<void> {
   <section class="page library">
     <div class="row">
       <div class="grow">
-        <h1 ref="heading" tabindex="-1">Library</h1>
+        <PageTitle ref="heading" tabindex="-1">Library</PageTitle>
         <div class="muted">{{ scope }}</div>
       </div>
       <KeyButton act="add" look="main" :unavailable="shut" @press="place?.open()"><ShapeIcon shape="plus" />Add files</KeyButton>

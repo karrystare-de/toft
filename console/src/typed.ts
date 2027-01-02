@@ -14,6 +14,7 @@
 // No storage of the browser, no address and no tab's name holds a word of it.
 import { shallowReactive } from 'vue'
 import { Failure, failureOf, get, inLevel, type Issue, post, warningsIn } from './api'
+import { failedFrom } from './notices'
 import { failing } from './poll'
 import { atClose, bytesOf, type Closing, inTime, isNotRun, pauseAfter } from './sending'
 
@@ -318,8 +319,9 @@ export function keepTyped<T extends object, Its extends Now, Out>({ level, path,
     const what = state.isPartly && !state.other ? `not all you typed for ${name} is kept` : `what you typed for ${name} is not kept`
     if (pages || !why) return
     const { text } = state
-    const failure = new Failure({ code: why.code, message: `${what}: ${why.message}`, hint: why.hint })
-    failing.set(me, { failure, now: me.again, typed: text ? { level, name, text: () => plain(text), letGo } : undefined })
+    const failure = new Failure({ code: why.code, message: `${what}: ${why.message}`, hint: why.hint, level })
+    const on = failedFrom(level, state.isPartly && !state.other ? 'not all that was typed is kept.' : 'what was typed is not kept.')
+    failing.set(me, { failure, on, now: me.again, typed: text ? { level, name, text: () => plain(text), letGo } : undefined })
   }
 
   const me: Keeper<T, Its> = {
@@ -419,7 +421,7 @@ export function keepTyped<T extends object, Its extends Now, Out>({ level, path,
     },
     still(now) {
       if (isSame(state.text, now)) return
-      throw new Failure({ code: 'EDITED_SINCE', message: `an edit of ${name} that began since is not saved`, hint: 'Discard that edit first, or go on with it.' })
+      throw new Failure({ code: 'EDITED_SINCE', message: `an edit of ${name} that began since is not saved`, hint: 'Discard that edit first, or go on with it.', level })
     },
     async back(text, now) {
       me.still(now)
@@ -432,7 +434,7 @@ export function keepTyped<T extends object, Its extends Now, Out>({ level, path,
       if (!state.text) return
       throw new Failure({
         code: 'TYPED_SINCE', message: `something else is typed for ${name} by now, so the text that was saved would be kept nowhere`,
-        hint: 'Copy it first, or save or discard what is typed.',
+        hint: 'Copy it first, or save or discard what is typed.', level,
       })
     },
     async reopen(text) {

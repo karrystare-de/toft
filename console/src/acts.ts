@@ -48,14 +48,14 @@ export const SHARED = {
   focusMode: 'F8', // a text alone on the window, and back; also inside the text
   menu: 'Alt+U',
   copyLink: 'Alt+C', copyCall: 'Alt+G', copyText: 'Alt+Y',
-  addLink: 'Alt+L', tag: 'Alt+G', initiative: 'Alt+N', pin: 'Alt+P',
+  addLink: 'Alt+L', tag: 'Alt+G', initiative: 'Alt+N', pin: 'Alt+.',
   makeTask: 'Alt+F', // about the run, the table, the query or the document that the page shows
   setPicked: 'Alt+K', // the kind, the stage or the fields that were picked beside the button
   restore: 'Alt+W', // out of the trash or the archive, or an older one made the latest
   compare: 'Alt+W',
   dryRun: 'Alt+W', // what would it do?
   stop: 'Alt+C', // what runs, once the question is answered
-  stopReading: 'Alt+C', // what only reads, at once: a job that looks through a table, a cursor
+  stopReading: 'Alt+C', // what loses nothing by it, at once: a job that looks through a table, a cursor, a kit's zip
   openRun: 'Alt+O', openInCode: 'Alt+O',
   test: 'Alt+S', check: 'Alt+K',
   mine: 'Alt+Y', other: 'Alt+N', discard: 'Alt+L', // what was typed here, and what was kept meanwhile
@@ -88,6 +88,7 @@ export const ALONE = {
   earlier: 'Alt+E', follow: 'F', options: 'Alt+O',
   // tools, search
   safety: 'Alt+W', subject: 'Alt+S', sort: 'Alt+N', allResults: 'Alt+S',
+  getZip: 'Alt+B', // a kit for another computer: on its page, on its line in the list, and on that of a zip there
   // tasks
   due: 'Alt+U', finish: 'Alt+K',
   intoNext: 'Alt+F', tomorrow: 'Alt+O', giveDay: 'Alt+G', // to what is late or due today, and there

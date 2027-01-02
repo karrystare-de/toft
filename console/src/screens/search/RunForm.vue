@@ -281,7 +281,7 @@ async function begin(what: Record<string, unknown>, confirmed?: string[], one?: 
     if (!isHere() && !begun.started) {
       const [first] = found
       const message = first ? `${first.field}: ${first.message}` : begun.asks.join(' ') || 'its days are others by now'
-      return { came: new Failure({ code: 'NOT_STARTED', message, hint: first?.hint ?? 'Run it from its form, which asks first.' }) }
+      return { came: new Failure({ code: 'NOT_STARTED', message, hint: first?.hint ?? 'Run it from its form, which asks first.', level: props.level }) }
     }
     if (begun.days) {
       change(what, begun.days)

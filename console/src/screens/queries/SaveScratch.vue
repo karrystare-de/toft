@@ -10,7 +10,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import { OVER_LAKES } from '../../editor/sqlwords'
 import { useForm } from '../../forms'
 import { pageIn } from '../../levels'
-import { changed } from '../../notices'
+import { changed, nextAct } from '../../notices'
 import { visible } from '../../text'
 import { takenBack, type Told } from '../../undos'
 import { refuseTyped } from './keeper'
@@ -35,12 +35,12 @@ function save(): void {
   void form.send(async () => {
     const saved = await post<{ id: string; rev: number; warnings?: Issue[] } & Told>(
       inLevel(level, 'query', its, 'save'), { sql, engine, after: 0, ...(description ? { description } : {}) })
-    changed(`Saved ${its} as rev ${saved.rev}`, takenBack(saved, undefined, async (undo) => {
+    changed(`Saved ${its} as rev ${saved.rev}`, takenBack(level, saved, undefined, async (undo) => {
       refuseTyped(level, saved.id)
       await undo()
       if (router.currentRoute.value.path === pageIn(level, 'queries', its)) await router.replace(pageIn(level, 'scratch'))
       return `${its} is archived. Its text is on the Scratch page as it was.`
-    }), { warnings: saved.warnings, act: { label: 'Open it', run: () => router.push(pageIn(level, 'queries', its)) } })
+    }), { warnings: saved.warnings, act: nextAct('Open it', () => router.push(pageIn(level, 'queries', its))) })
     told()
     return true
   }, { what: visible(its), done: 'saved' })

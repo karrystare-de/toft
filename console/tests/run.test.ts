@@ -31,7 +31,7 @@ describe('a run’s page', () => {
       children: [row('K', { operation: 'storage.write', about: 'lake/orders', runs_in: 'spark', status: 'failed' })],
     }, log('reading orders.csv\n'))
     expect(page.the('h1', '').textContent).toBe('dataset.load')
-    expect(page.the('h1 + *', '').textContent).toBe('sales.orders')
+    expect(page.the('.title-line + *', '').textContent).toBe('sales.orders')
     expect(page.the('section.card', 'Params').textContent).toMatch(/table.*sales\.orders.*columns.*id.*amount/s)
     expect(page.the('section.card', 'Params').textContent).toContain('sanitized before it was kept')
     expect(page.the('section.card', 'Result').textContent).toMatch(/rows.*1200/s)
@@ -221,7 +221,7 @@ describe('a running job', () => {
     await later(500)
     await page.press('Enter')
     expect(page.of('/cancel', 'POST')).toHaveLength(1)
-    expect(page.the('h1 + *', '').textContent + page.text).toContain('cancelled')
+    expect(page.the('.title-line + *', '').textContent + page.text).toContain('cancelled')
     expect(page.the('.notice', '').textContent).toContain('This can\'t be undone')
     expect(page.all('button').some((b) => b.textContent?.includes('Cancel job'))).toBe(false)
   })

@@ -7,7 +7,7 @@ import DraftLine from '../../components/DraftLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { copyText } from '../../copy'
 import { type NowTyped, plain, useDraft } from '../../drafts'
-import { attempt, tell } from '../../notices'
+import { attempt, awayFrom, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { noteOf } from './notes'
@@ -25,7 +25,7 @@ usePoll<{ typed: NowTyped } | null>({
 const draft = useDraft(() => (found.value && found.value !== props.id ? noteOf(props.level, { table: props.name, delta_id: found.value }) : null))
 async function copy(): Promise<void> {
   const { text } = draft
-  if (text && await attempt(() => copyText(plain(text), 'the note'))) tell(`Copied what you typed for the note of ${visible(props.name)}.`)
+  if (text && await attempt(() => copyText(plain(text), 'the note'))) tell(`Copied what you typed for the note of ${visible(props.name)}.`, { on: awayFrom(props.level, 'what was typed was copied.') })
 }
 </script>
 

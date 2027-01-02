@@ -6,7 +6,7 @@ import { Failure, failureOf, inLevel, type Issue, post } from '../../api'
 import { askBeforeLosing } from '../../unsaved'
 import { labelOf } from '../../levels'
 import { KEPT, keptFor } from '../../forms'
-import { changed, partly, tell, tellFailure } from '../../notices'
+import { awayFrom, changed, failedFrom, nextAct, partly, tell, tellFailure } from '../../notices'
 import { many as counted } from '../../text'
 import { takenBack, type Told, type Undo } from '../../undos'
 import { follow, failureIn } from '../search/started'
@@ -125,7 +125,7 @@ export class Queue {
   /** What takes back that files were added: they go to the trash, which `gone` says. */
   unadd(added: readonly Told[], gone: string): Undo {
     const runs_made = added.flatMap((one) => one.runs_made ?? [])
-    return takenBack({ runs_made }, () => { this.last.value = [] }, async (undo) => { await undo(); return gone })
+    return takenBack(this.level, { runs_made }, () => { this.last.value = [] }, async (undo) => { await undo(); return gone })
   }
 }
 
@@ -174,14 +174,14 @@ export async function addFiles(level: string, files: readonly Coming[], details:
     kept,
   ].filter(Boolean).join(' ')
   const [one] = all
-  const act = all.length === 1 && one ? { label: 'Open it', run: () => open(one.id) } : undefined
+  const act = all.length === 1 && one ? nextAct('Open it', () => open(one.id)) : undefined
   // files that were moved have no way back, and one that was missing is not made missing again
   const undo = queue.unadd(made.length ? made : back, `${made.length === 1 ? 'It is' : 'They are'} in the library’s trash for 30 days. What you gave is where it was.`)
   const [first] = why
-  if (first && !all.length && outcomes.length === 1) tellFailure({ ...first, hint: [first.hint, kept && KEPT].filter(Boolean).join(' ') })
-  else if (why.length) partly(text, why, undo)
+  if (first && !all.length && outcomes.length === 1) tellFailure({ ...first, hint: [first.hint, kept && KEPT].filter(Boolean).join(' ') }, undefined, failedFrom(level, 'a file was not added.', kept ? KEPT : null))
+  else if (why.length) partly(level, text, why, undo)
   else if (made.length || back.length) changed(text, undo, { act })
-  else tell(text, { act })
+  else tell(text, { act, on: awayFrom(level, 'no file was added.') })
 }
 
 /** Some by their titles, of many the first three. */

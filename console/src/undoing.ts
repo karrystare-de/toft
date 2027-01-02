@@ -3,23 +3,30 @@
 // after that goes past it. One press is done after the other, and after what is being sent.
 import { allSent, Failure, failureOf, inLevel, isSending, type Issue, post, warningsIn } from './api'
 import { labelOf } from './levels'
-import { notice, show, tell, type Words } from './notices'
+import { failedFrom, NAMES_NOTHING, notice, type On, show, tell, wordsBy } from './notices'
 import { closed, labs } from './screens/notebooks/frames'
 import { follow } from './screens/search/started'
 import { many } from './text'
-import { areBack, asOfNow, type Change, changesFrom, doubt, inItsLevel, isAway, nextAfter, nextOf, ofRun, type Run, sayOf } from './undos'
+import { areBack, asOfNow, type Change, changesFrom, doubt, inItsLevel, isAway, isChanged, nextAfter, nextOf, ofRun, type Run, sayOf } from './undos'
 
 const LONGEST = 20_000 // ms that a press waits for a change that is being sent
 const NAMED = 2 // of the changes that can't be taken back, when there are more
 
+const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 const ended = (text: string) => `${text}${/[.!?…]$/.test(text) ? '' : '.'}`
 const why = ({ message, hint }: Issue, ...more: string[]) =>
-  [ended(`${message.charAt(0).toUpperCase()}${message.slice(1)}`), hint, ...more].filter(Boolean).join(' ')
+  [ended(capital(message)), hint, ...more].filter(Boolean).join(' ')
+/** The same for a failure of a level, which may name what that holds. */
+const notIn = ({ level }: Issue): On => (level ? failedFrom(level, 'nothing was undone.') : NAMES_NOTHING)
 /** Say why nothing was undone. It stays until it is read. */
-const refuse = (words: Words, on?: (here: string | null) => Words): void => {
+const refuse = (words: Says & { on?: On }): void => {
   toRead += 1
-  show({ ...words, on, failed: true })
+  show({ on: NAMES_NOTHING, ...words, failed: true })
 }
+type Says = { text: string; hint: string | null }
+/** Words of each level, for one of a change in `level`: first those of a page of `here`. */
+const saying = (level: string | null, here: string | null, say: (here: string | null) => Says): Says & { on: On } => (
+  { ...say(here), on: wordsBy(level, say) })
 
 // -- one after the other --------------------------------------------------------------------------
 
@@ -36,14 +43,15 @@ function inTurn(work: () => Promise<void>): Promise<void> {
     try {
       if (toRead === before) await work()
     } catch (error) {
-      refuse({ text: 'Nothing was undone', hint: why(failureOf(error)) })
+      const failure = failureOf(error)
+      refuse({ text: 'Nothing was undone', hint: why(failure), on: notIn(failure) })
     }
     presses -= 1
     if (presses && toRead === before) sayUndoing()
   }))
 }
 const sayUndoing = (): void => show({
-  text: 'Undoing…', stays: true, quiet: presses < 2,
+  text: 'Undoing…', stays: true, on: NAMES_NOTHING, quiet: presses < 2,
   hint: presses < 2 ? null : `Ctrl+Z was pressed again: ${presses === 2 ? 'the change before it is next' : `${presses - 1} changes before it are next`}.`,
 })
 
@@ -68,6 +76,7 @@ async function askFor({ level, runs, sure }: Change): Promise<Record<string, unk
   if (said.undone_before) throw new Failure(UNDONE)
   if (!said.started || level === null) return said
   const { errors, report } = await follow(level, said.started, ({ ended }) => ended) // it may take long
+  isChanged()
   if (errors?.[0]) throw new Failure(errors[0])
   return report ?? {}
 }
@@ -94,10 +103,9 @@ function nextIs(change: Change, press: string): string {
 async function takeBack(change: Change, press: 'Ctrl+Z' | 'Undo' = 'Ctrl+Z'): Promise<void> {
   const its = { ...change } // as it is before its runs are taken back
   told = undefined
-  const words = (how: string, hint: string | null, away: string | null, warnings: Issue[] = []) => (here: string | null): Words => ({
-    text: `${how}${inItsLevel(its, here)}: ${sayOf(its, here)}`,
-    ...(isAway(change, here) ? { hint: away } : { hint, warnings }),
-  })
+  const words = (how: string, hint: string | null, away: string | null) => saying(change.level, change.level, (here) => ({
+    text: `${how}${inItsLevel(its, here)}: ${sayOf(its, here)}`, hint: isAway(change, here) ? away : hint,
+  }))
   let failure: Failure
   try {
     let warnings: Issue[] = []
@@ -117,15 +125,11 @@ async function takeBack(change: Change, press: 'Ctrl+Z' | 'Undo' = 'Ctrl+Z'): Pr
     change.asked = undefined
     areBack(its.runs)
     const besides = typeof more === 'string' ? more : are
-    if (!isLate) {
-      const on = words('Undone', besides, null, warnings)
-      return show({ ...on(change.level), on })
-    }
+    if (!isLate) return show({ ...words('Undone', besides, null), warnings })
     const next = nextIs(change, press)
-    const on = words('Undone already', [besides, next].filter(Boolean).join(' '), next)
     toRead += 1 // the next press is for another change
     told = asOfNow()
-    return show({ ...on(change.level), on, stays: true })
+    return show({ ...words('Undone already', [besides, next].filter(Boolean).join(' '), next), stays: true })
   } catch (error) {
     failure = failureOf(error)
   }
@@ -138,8 +142,7 @@ async function takeBack(change: Change, press: 'Ctrl+Z' | 'Undo' = 'Ctrl+Z'): Pr
   told = asOfNow()
   const again = `${press} again ${change.sure ? 'undoes it all the same' : 'tries it once more'}.`
   const next = !change.over && !change.waits ? again : nextIs(change, press)
-  const on = words(how, failure.code === UNDONE.code ? next : why(failure, next), [`A page of ${labelOf(change.level ?? '')} can show why.`, next].filter(Boolean).join(' '))
-  refuse(on(change.level), on)
+  refuse(words(how, failure.code === UNDONE.code ? next : why(failure, next), [`A page of ${labelOf(change.level ?? '')} can show why.`, next].filter(Boolean).join(' ')))
 }
 
 // -- what is pressed ------------------------------------------------------------------------------
@@ -164,7 +167,8 @@ export function undoLast(here: string | null, then: () => void): Promise<void> {
     try {
       changes = await changesFrom(here)
     } catch (error) {
-      return refuse({ text: "Nothing was undone: toft can't tell now what was changed last.", hint: why(failureOf(error)) })
+      const failure = failureOf(error)
+      return refuse({ text: "Nothing was undone: toft can't tell now what was changed last.", hint: why(failure), on: notIn(failure) })
     }
     const { next, newer } = nextOf(changes)
     const other = told !== undefined && next && !next.own && next.at > told
@@ -172,18 +176,18 @@ export function undoLast(here: string | null, then: () => void): Promise<void> {
     if (newer.length || other) {
       for (const one of newer) one.told = true
       told = asOfNow()
-      const on = saysNewer(newer, next)
-      return refuse(on(here), on)
+      return refuse(saysNewer(newer, next, here))
     }
     if (next) return await takeBack(next).finally(next.text ? undefined : then)
     tell(here === null ? 'Nothing to undo' : `Nothing to undo in ${labelOf(here)}`, {
-      hint: 'Ctrl+Z takes back the last ten changes of an hour. A run that can still be undone has Undo on its page.',
+      on: NAMES_NOTHING, hint: 'Ctrl+Z takes back the last ten changes of an hour. A run that can still be undone has Undo on its page.',
     })
   })
 }
 /** That nothing was undone yet, as something newer is there, and what the next press is for. */
-const saysNewer = (newer: readonly Change[], next?: Change) => (here: string | null): Words => {
-  const said = (one: Change) => ended(sayOf(one, here)) + (isAway(one, here) ? ` It was${inItsLevel(one, here)}.` : '')
+const saysNewer = (newer: readonly Change[], next: Change | undefined, at: string | null) => saying(null, at, (here) => {
+  const begins = (one: Change) => (one.runs.length ? sayOf(one, here) : capital(sayOf(one, here))) // an operation is as it is written
+  const said = (one: Change) => ended(begins(one)) + (isAway(one, here) ? ` It was${inItsLevel(one, here)}.` : '')
   const more = newer.length - NAMED
   const named = [...newer.slice(0, NAMED).map(said), more > 0 ? `And ${more} more.` : ''].filter(Boolean).join(' ')
   const what = newer.length === 1 ? 'the last change' : `the last ${newer.length} changes`
@@ -191,7 +195,7 @@ const saysNewer = (newer: readonly Change[], next?: Change) => (here: string | n
     text: newer.length ? `Nothing was undone: ${what} can't be. ${named}` : 'Nothing was undone: something newer was changed meanwhile.',
     hint: next ? `Ctrl+Z again ${next.asked ? 'tries once more' : 'takes back'}${inItsLevel(next, here)}: ${sayOf(next, here)}` : 'Nothing before that can be undone.',
   }
-}
+})
 
 /** For a test: a page that starts anew has pressed nothing. */
 export function forgetPresses(): void {

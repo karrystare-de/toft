@@ -1025,7 +1025,7 @@ describe('running it', () => {
 
     it('though it was saved again: it says so, runs the revision it said, and takes the new one by a key', async () => {
       const page = await typedIn(rev3, { [`POST ${AT}/commands/pipeline.run/command`]: { problems: [], command: 'toft x' } })
-      expect(page.the('h1', '').parentElement?.textContent).toContain('rev 3') // the page behind it goes on
+      expect(page.the('.title-line', '').parentElement?.textContent).toContain('rev 3') // the page behind it goes on
       expect(dialog(page)).toContain('Rev 2, not the latest (rev 3). Writes sales.by_region.')
       expect(dialog(page)).toContain('Rev 3 was saved meanwhile')
       expect(dialog(page)).not.toContain('Filled in as you left it') // it is the same form still

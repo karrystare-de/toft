@@ -187,7 +187,7 @@ it('is not offered at the global level, and says which levels have one', async (
   for (const path of ['knowledge', 'documents']) {
     const page = await open(`/global/${path}`, { '/api/levels/acme/artifacts/counts': COUNTS })
     expect(page.text).toContain('The knowledge base belongs to a level')
-    expect(page.the('a', 'acme').textContent).toContain('3 documents')
+    expect(page.the('main a', 'acme').textContent).toContain('3 documents')
     expect(page.asked.filter(({ path: asked }) => asked.includes('/documents'))).toEqual([])
     close()
   }
@@ -675,6 +675,19 @@ it('keeps what is typed as its tenant is archived, says so wherever the reader g
   await later(15_500)
   expect(now.text).toBe(`${TEXT} More.`)
   expect([page.all('.not-answered').length, keepers.size]).toEqual([0, 0])
+})
+
+it.each([['another level', 'Alt+3'], ['Global', 'Alt+0']])('is not named above the page of %s while what was typed is not kept', async (_, keys) => {
+  const page = await show({ [`POST ${AT}/${ID}/draft`]: refused(503, 'LEVEL_BUSY', 'something else writes “Orders”', 'Close “Orders” there.') })
+  await type(page, ' More.')
+  await later(2500)
+  await page.press(keys)
+  const above = () => page.the('.not-answered', '').textContent ?? ''
+  expect(above()).toContain('In acme: a document does not have what was typed last.')
+  expect(above()).toContain('A page of acme says why here.')
+  for (const name of [DOCS.document.title, 'Orders']) expect(above()).not.toContain(name)
+  await page.press('Alt+1') // Personal: another one again
+  expect(above()).toContain('In acme: a document')
 })
 
 it('can be written in no more once it can’t be changed, and again when it can', async () => {

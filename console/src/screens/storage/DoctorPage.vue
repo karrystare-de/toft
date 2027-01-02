@@ -76,13 +76,14 @@ function fixIt(fix: Fix, key: string): void {
 
 // a card or a note goes when it is mended, and may take the focus with it: the one in its place has it
 const list = useTemplateRef('list')
+const runButton = useTemplateRef('runButton')
 const cards = () => [...list.value?.querySelectorAll<HTMLElement>('.finding, .page > .note') ?? []]
 watch([findings, notes], async () => {
   const at = cards().findIndex((card) => card.contains(document.activeElement))
   if (at < 0) return
   await nextTick()
   const now = cards()
-  focusIfLost(now[Math.min(at, now.length - 1)] ?? list.value?.querySelector<HTMLElement>('button'))
+  focusIfLost(now[Math.min(at, now.length - 1)] ?? runButton.value)
 })
 const left = computed(() => picked.value.reduce((sum, { more }) => sum + more, 0))
 </script>
@@ -90,7 +91,7 @@ const left = computed(() => picked.value.reduce((sum, { more }) => sum + more, 0
 <template>
   <section ref="list" class="page">
     <StorageHead :level="level" :storage="storage" :doctor="doctor">
-      <KeyButton act="run" look="main" :unavailable="busy" @press="run">{{ look ? 'Run Doctor again' : 'Run Doctor' }}</KeyButton>
+      <KeyButton ref="runButton" act="run" look="main" :unavailable="busy" @press="run">{{ look ? 'Run Doctor again' : 'Run Doctor' }}</KeyButton>
     </StorageHead>
     <CallBox
       v-if="fixing?.fix.operation && fixing.fix.values" :level="level" :operation="fixing.fix.operation" :filled="fixing.fix.values" :then="fixing.then"

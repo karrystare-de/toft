@@ -602,6 +602,10 @@ describe('emptying the trash', () => {
     await page.press('Alt+Y')
     expect(notice.value?.text).toContain('Nothing was deleted: what was to go is not in the trash any more')
     expect(names(page)).toEqual([SCOPE.name])
+    for (const keys of ['Alt+3', 'Alt+0']) {
+      await page.press(keys)
+      expect(page.the('.notice-said', '').textContent?.trim()).toBe('In acme: nothing was deleted from the trash.')
+    }
   })
   it('keeps them all with Esc', async () => {
     const { calls, answers } = consoleWith(FOUR)

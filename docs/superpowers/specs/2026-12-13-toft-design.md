@@ -885,8 +885,11 @@ toft code a module or plugin may import.
     bring files in or send them out: `storage.copy_in`'s source, `files.fetch_*(outside=)`,
     `vault.export` / `vault.import`, backup's `dir`, a file added to the knowledge base or
     captured (`docs`), `.ics` import (`schedule`) and an SQLite profile's database file
-    (`db`) *(owner)*, and the file a query's SQL is in (`query.save`'s `file`, from ticket
-    72's review). The checker holds that list, `OUTSIDE_FIELDS`, keyed by module, then
+    (`db`) *(owner)*, the file a query's SQL is in (`query.save`'s `file`, from ticket
+    72's review), and a parcel (`parcel`, from ticket 161): the folder it is written to, the
+    file it is read from, and the folder in which `parcel.doctor` looks for a half one that a
+    process left when it died, and deletes it (`parcel.half`, `parcel.clear`: it is the folder
+    that the export was given, kept in the level's catalog). The checker holds that list, `OUTSIDE_FIELDS`, keyed by module, then
     by params class (one module's other classes can't take one); the docs, schedule and db
     fields are added by the tickets that build them (51, 53, 59, 65, 70).
   - **An outside path reaches exactly what was given** *(settled in ticket 10's review)*.
@@ -2446,6 +2449,11 @@ after it.
   the three that a zip of the toolkit's is made in. One of those left the lock of its cache taken by
   toft itself, and the next zip would have waited an hour for it. A lock that is being taken or
   given back as a press comes is free after it (`toft.core.locks`).
+- Two more accepted gaps are of cursors *(2027-01-02, ticket 151; both were there before it)*. Where a
+  press stops the close of one dropped cursor as a Dispatcher closes by itself, the others are let go
+  of and their runs get no end; a session closes its cursors first, in a call of its own, so it
+  isn't touched. And in the inline runtime, which only tests use, a press at about 100 of the steps
+  of `next_batch` ends the run but leaves its source open. A real runtime's worker is ended with it.
 - Python drops a Ctrl-C itself, with an `Exception ignored in` on the screen, when it comes in
   code that Python runs of its own accord: a `__del__`, a weakref's callback, one of the garbage
   collector's *(found after ticket 53: a source of a billion rows was read on, and a CI job
@@ -6589,7 +6597,7 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
 Built in toft with ticket 36, on scoped paths; no scope holds another there, so what debox
 did about a scope or a lake inside a folder is gone.
 
-- **One ratio rule.** `toft_files/listing.py` (the plugin's light part) holds `RATIO = 100`,
+- **One ratio rule.** `toft.dispatch.archive_listing` (a parcel is held to it too) holds `RATIO = 100`,
   `SMALL = 2**20` and `expands_too_much(size, packed)`: more than `SMALL` and more than
   `RATIO` times `packed`. The workbook guard (`types/excel/package.py`) imports it; the codes
   stay each caller's (`WORKBOOK_UNSAFE`, `ARCHIVE_BOMB`).
@@ -7607,6 +7615,13 @@ storage, runs the process, and storage puts the repaired file in `clean`.
     moved: a zip that is being read stays until the next cleaning.
   - What is on its way lies in `part/` of the cache, with a word on how far it is (`making.json`), which
     `toolkit.zips` gives the page. Each download is a program of its own that ends with the call.
+  - **In the console** *(ticket 154)* it is **Get as zip** on a kit's page and in the menu of its line in the list. The
+    page asks `toolkit.zip` as a started call, so it goes on without the page; the page that asked hands the file to
+    the browser once it is there. Another page, or the same one after a reload, says by a notice that the zip of that
+    kit is there, and its one button saves it: nothing is handed over by itself *(call)*, as a file that comes with no
+    click is one that nobody expects. The page of that kit needs no notice: it has **Save it again**. The size and the system that were picked
+    last are kept with how personal's screens were left, for every level, as it is about the other computer and not
+    about a tenant *(call)*. Delete asks, and has no Undo: what takes it back is making it again *(call)*.
 - **The tool catalog *(owner)*.** The console's Tools screen lists every operation
   (`Dispatcher.operations`) and every kit, each with a run form built from its typed params
   (`params.describe`), and the presets saved for it (see "Runs"). Only kits that fit a
@@ -9777,7 +9792,7 @@ criteria come from this text and its mockup.
 - **Light, dark, or as the computer** *(owner; ticket 132)*: a switch at the foot of the menu, for every level. See
   "What the screen review settled".
 - **Ctrl+K** opens search and commands from anywhere: any artifact by part of its name, any
-  operation, recent and pinned items. An operation whose params or answer are rows for code
+  operation, and with nothing typed what is pinned and what was opened last. An operation whose params or answer are rows for code
   is not offered *(call, ticket 47)*: a notebook runs it. A screen that what is typed begins comes
   first, and a thing opens on the screen of its type (see "One set of keys") *(owner, ticket 115)*. It
   also finds a saved query by its SQL, a task by its description and a table by a column, begins the plain
@@ -9910,7 +9925,8 @@ refusal belongs to the statement that it was asked for: one that comes when anot
 told with its line, and marks nothing.
 
 The letters after G, as the owner approved them (ticket 112). The menu shows them, and so does a list
-that opens a third of a second after G. Quick capture has none, as it has a key of its own.
+that opens a third of a second after G. Since ticket 156 no level's menu names Global, so its **0** shows in that list alone. After G, **1** to **9** open the first nine
+pins of the level. Quick capture has none, as it has a key of its own.
 
 | Group | After G |
 |---|---|
@@ -9943,11 +9959,14 @@ a field, an editor, a grid or a box is never the way to another screen, and a ju
   and who presses a letter of no use waits a second, or presses Esc, before G.
 - The wait after G has no end of its own: who reads the list may take their time. It ends with Esc, a
   click, another page and another window, and with any key that is no letter, which then does what it
-  does. A letter of no screen ends it and does nothing. A second G is the Knowledge graph. G held down is
+  does. A number from 1 to 9 is the pin with that number *(ticket 156)*: by the key's place where the layout has a sign
+  there, as on a French or a Czech keyboard. A number that no pin has says how many there are. In Global it does nothing. A letter of no screen ends it and does nothing. A second G is the Knowledge graph. G held down is
   one G, and what is still held after the jump writes nothing on the page that opened.
 - The list comes a third of a second after G, and at once after D and S, which wait for a second letter.
   It names each screen with its letters, and the ones that are not built yet too. A letter of those opens
   the page that says so, as the menu does. With two pages side by side, the one with the focus changes.
+- The list names the pins with their numbers too, first in a level. At Global it starts with Global's own screens, and in a level it
+  ends with them *(call, ticket 156)*: nowhere else are their letters to be read.
 - A letter opens what its line in the menu opens, which shows the letter: of a screen with tabs the first
   one. So G Q is the Scratch page, with the saved queries one tab on, as a click on Queries has it.
 - The letter is the one typed, so it follows the keyboard's layout; on a keyboard with no Latin letters
@@ -9966,9 +9985,12 @@ a field, an editor, a grid or a box is never the way to another screen, and a ju
   name; and so is what a screen shows one of, table for Lakes. "go to" before it changes nothing. The one
   with the shortest first word is on top, so "run" is Runs and jobs and not Runtimes. A screen that is not
   built yet is found but never first, or Enter would open a page that only says so.
-- With nothing typed, what is pinned and what was used last come first, as before. What was used last is what
-  was opened, by whatever way: the console tells of each page that was open for two seconds, which is no run
-  *(ticket 155)*. A project, runtime or profile of Personal's opens in Personal, and counts there.
+- With nothing typed, what is pinned and what was opened last come first: the same two lists as in the menu, pages and
+  things, and under them "All of them" *(ticket 156; before, things alone)*. The saved views that are kept in Ctrl+K are a group of
+  their own. Once one types, the pins and what was opened lately that have those letters in their name come before the artifacts, each once,
+  and a pin also by what it has a name for. A run that was opened lately comes after the operations, as it has the name of one:
+  who types `storage.create` and Enter gets its form. What was opened last is so by whatever way: the console tells of each page that was open for two seconds, which is no
+  run *(ticket 155)*. A project, runtime or profile of Personal's opens in Personal, and counts there.
 - **Each type has one place where it opens,** and one table says it for Ctrl+K, a link in a document, what
   a run touched, a graph, a list and every other link. A test goes through the types that toft knows, so a
   new one can't be left out, and another through the console's sources, so no page makes
@@ -10079,7 +10101,7 @@ An idea is on E and not on I, as Edge keeps Alt+I for itself in a text *(call, t
 | Focus mode, and out of it, also inside the text *(ticket 138)* | F8 |
 | More actions (the menu of a page) | Alt+U |
 | Copy the link; copy as a command or a call; copy a text | Alt+C; Alt+G; Alt+Y |
-| Add a link; a tag; put it in an initiative; pin it | Alt+L; Alt+G; Alt+N; Alt+P |
+| Add a link; a tag; put it in an initiative; pin the page, or take its pin off | Alt+L; Alt+G; Alt+N; Alt+. |
 | Make a task about what the page shows | Alt+F |
 | Set what was picked beside the button: a kind, a stage, the fields of several tasks | Alt+K |
 | Restore, unarchive, make an older one the latest | Alt+W |
@@ -10110,8 +10132,9 @@ key. A button says its act, not its key.
 - **What ends, deletes, discards or replaces something asks, or leaves an Undo**, at the first press:
   its letter is a harmless act's on another page. `HARMS` in that file names these acts, and a test
   presses each. What does neither has no key: empty the trash, prune backups, uninstall from a runtime,
-  undo a run on its own page, format or build a project, start a form over. Alt+C ends at once only what reads:
-  a job that looks through a table, a cursor.
+  undo a run on its own page, format or build a project, start a form over. Alt+C ends at once only what loses nothing
+  by it: what reads (a job that looks through a table, a cursor), and the zip of a kit that is being made, whose
+  parts that came whole stay for the next one *(ticket 154)*.
 - **No box takes a yes for half a second** after what it asks can be read, by its key or by a click: the
   second of two quick presses was no answer. It counts anew when a dry run has said what it would do, and
   when a second question comes. A form that something was typed in has been read *(call)*.
@@ -10308,8 +10331,9 @@ criteria of the tickets that were still open.
     have no filter, keep nothing.
   - *(call)* **A link that speaks of all shows all:** "All tasks", "Sort now", a count of what waits, each
     level's count in Global, a file that was just added and a capture that was just saved open their list
-    without what was kept. The menu, a screen's own tabs, "back to the list" and the schedule open as they
-    were left. Every way to a list stands in one table of `console/tests/keeps.test.ts`, with its reason
+    without what was kept. So does a pin or a line of Recent that is a list without a filter *(ticket 156)*: the one with a
+    filter may stand beside it, and both would open the same. The menu, a screen's own tabs, "back to the list" and the schedule
+    open as they were left. Every way to a list stands in one table of `console/tests/keeps.test.ts`, with its reason
     where it opens as left.
   - *(call)* It is in the level's own artifacts catalog, so a backup has it, and it goes with the level's
     folder. A level keeps 60 screens at most, with a refusal of its own past that. No
@@ -10317,7 +10341,7 @@ criteria of the tickets that were still open.
     storage was refused, as it outlives the level and goes in no backup; so was a list in the tenants'
     settings, which each change there would write again.
   - What every level shares is Personal's: whether the menu is folded *(owner, ticket 112)*, and, as
-    Global is no level, the open groups of its menu and how its trends are looked at. The menu shows the group of the screen one is on, whatever was left.
+    Global is no level, how its trends are looked at. Its menu has no groups *(ticket 156)*. The menu shows the group of the screen one is on, whatever was left.
   - What a screen keeps stands in one table, `console/src/keeps.ts`, and beside it why each other screen
     keeps nothing. A test opens every screen, and fails for one that is in neither and for a filter that
     is not in the table.
@@ -10935,7 +10959,7 @@ kept with it, never a value.
   reads 64 MB of the log at most; of the versions before that it says nothing, and the button stands
   there: a read that finds a file missing refuses, and says which version. A file that the newest version
   has too is not looked at: when that is missing, the table is damaged, and every read says so.
-- **"Query it"** (Alt+N; Alt+P is the Pin's since ticket 138) stands beside the table's name *(ticket 124)*, and Ctrl+K has it on that page as
+- **"Query it"** (Alt+N) stands beside the table's name *(ticket 124)*, and Ctrl+K has it on that page as
   "Query it in SQL". The statement names the table
   without quotes where DuckDB takes it so (`sales.orders`), and with them for a word of SQL, a dash or a
   number at the start (`"order".orders`).
@@ -11337,35 +11361,81 @@ text; the document opens at that very line, and never says it is there when it i
   one that had it last. A project's README, a SQL box, rows and a run's log keep their own find for while they
   have the focus, and on a list Ctrl+F stays the browser's.
 
-**Pins** *(calls, ticket 138)*. One button, **Pin**, with one key, Alt+P, stands in the head of every document,
-design, file, query, lake table, pipeline, task, project, preset and initiative, and on the artifact page of all
-else. Pressed again, as **Unpin**, it takes that back.
+**Pinned and Recent** *(owner; calls, tickets 138, 155 and 156)*. What they hold and how long is in "Pinned and recent" of
+`2027-01-01-after-the-rebuild-design.md`. Here is how they behave.
 
+- **One button and one key pin a page:** a pin beside its title, and **Alt+.** wherever one is on it, in a text or a SQL box too. The
+  same again takes the pin off. Every page of a level that has a title has it, a run and a day too. It pins what is open: with an
+  entry of the schedule open that entry, and a list with a filter that list with its filter. *(Before ticket 156: a button **Pin** on
+  Alt+P in the head of ten kinds of page, and none on the daily log, where Alt+P is the day before.)*
+- **Where no button shows, the key says why not:** in Global, which has no pins, on a page that is not one to come back to, and
+  where there is nothing to pin, as on the page of what is not there. Over a text that is alone on the window the key works and a notice says what it did.
 - **A pin is the level's that shows the thing.** Personal's note that is pinned in a tenant stands first in that
   tenant, and nothing of Personal changes. An archived tenant takes none.
-- **It is a change like any other:** a run (`artifacts.views`), a notice, and Undo. *(A: a press that says nothing,
-  as the button itself turns. B, taken: Alt+P was another key's on four of these pages, so a hand that is used to
-  that one has to be told what it did.)*
-- **Whether the thing is pinned is in the one list of pins,** which a page asks for once and everything that shows it shares.
+- **It is a change like any other:** a run (`artifacts.views`), a notice, and Undo. A thirteenth is refused, with the reason.
 - **A thing in the trash keeps its pin,** and has it when it comes back; meanwhile it is in no list. The pin of one that is
-  gone for good stays and says so, until it is taken off *(ticket 155)*.
-- **The daily log and the weekly review have none:** a day is found by its date, and Alt+P goes to the day before there.
-  The document that a log is has one on its own page, as any document.
-- **It says the same everywhere at once:** on both sides of the window, and in the list of the Knowledge home beside it.
-  When the level did not say whether the thing is pinned, the button says that it is not known, and does nothing.
-- **What had Alt+P on such a page moved:** "Query it" is on Alt+N, a preview's "Go into it" and "Real size" on Alt+E.
+  gone for good is struck through. Opening it says so, takes it off and offers the search.
+- **The lists are asked for as a level opens,** right after how its menu was left, as a level answers one question after the other. The page waits
+  for them for a quarter of a second at most, so the menu is drawn with them and nothing in it moves. *(Options. A: the
+  menu asks for them by itself, and a place of a fixed height waits for them: it is wrong for who has two pins. B: what the browser kept
+  of them: another browser has none, and it is a second copy that is wrong. C: in one answer with how the menu was left. It was built first, and
+  given up in review: whatever the catalog of artifacts waited for, the menu of every page waited for too. D, taken.)* Where they come
+  later than that, as when the catalog is locked, both stay closed until another page opens or one opens them, so nothing jumps.
+- **What this page changes shows in them at once,** in whatever level it was: a pin, a new name, the trash, a restore, and each Undo, also one that takes
+  long, as it is over. So does a change whose answer got lost, as it may be done. What another tab or a terminal changes shows within 30
+  seconds, and at once as one comes back to the tab, with the menu folded too: G and a number go by these lists. There is one question
+  for all who show them.
+- **A pin belongs to the level in which it was begun.** Its answer, its name, its notice and its Undo go there, whatever level is open by then,
+  and over another level the notice says which it was, and no name: what a level calls its things is said in no other, and not in Global.
+  So does what `src/forms.ts` says of a form that was left: what its reader typed is there said to be kept, or not done, and a page of its level
+  says the rest. Every other notice does the same:
+- **No notice says elsewhere what a level calls its things** *(settled 2027-01-02)*. In another level than its own, and in Global, it
+  says which level it is of, what kind of thing happened and whether something is left to do: "In acme: something was not done. A page
+  of acme says why here." Why a call failed and what it warned of are the server's words, which may hold a name, so its level alone has
+  them: elsewhere the notice says that a page of that level has more. Global says the same of a level that it can't count, and so does
+  a page that asks another level than its own. What the notice offers, and its Undo, still go to its own level. What stands above
+  every page of a text that is typed and not kept does so too, and the text can be copied and let go there. The name of a tenant, a
+  tool or a kit is no level's own, so it is said everywhere. *(Options. A: a page hands the words for elsewhere where it thinks of
+  them. So it was, and most places had none. B: every function of a notice is told its level. That is noise for the many that name
+  nothing, and it has still no words to say elsewhere. C, taken: a text that something was put into is refused by its type without
+  those words, which take nothing that is put into them, or without the mark that says it names nothing, which a test counts with the
+  reason of each; and each refusal and warning of the server knows the level that it was asked in.)*
+- **Nothing goes from under the mouse or the cursor.** What is open now is not in Recent, so a click would take the line that was clicked
+  from the list, and the others would move up. So as long as the mouse or the focus is in the menu, Recent stays as it is but
+  for what was pinned out of it.
+- **A pin is moved** with the mouse, or with the keys: Space picks it up, the arrows move it, Space sets it down, and Esc or leaving the menu puts
+  it back. A screen reader hears its number at each step. The focus stays on the pin that was moved, and goes to the next line when
+  one is taken off. While the mouse carries a pin, Esc is for that, before whatever Esc does on the page beside it. And while a line has
+  the focus, Alt+. is for that line: F1 says so, and that the page's own waits until one is out of the menu.
+- **Only the pin of a list with a filter takes a name of its own** (F2 on it, or **Give it a name** in the notice of pinning). Every other has the name of its
+  thing and follows it. F2 on one of those says so. A name can hide what it stands for, so the list itself says "pinned as …" beside its
+  title, and the pin's tip and its line in Ctrl+K say which list it is.
+- **The groups under the two lists are closed,** but for the one of the page that is open. One that is opened stays open, and so does a
+  group that the owner had opened before. A closed one has beside its name what its screens have beside theirs: how many runs there are
+  now, and what Doctor found.
+- **While a pin is carried the whole window listens,** so one that is let go over the page beside the menu is set down where it shows. When nobody
+  heard the button go up, as outside of the window, it is back at the next move of the mouse. Only the click of that very moment is none, also
+  beside the drawer, which a click there closes.
+- **The lists may change while a pin is carried,** by another tab or a script. It is set down where it shows by then: last, where there are fewer now.
+  One that stands there already, one that is gone and one of a level that was archived meanwhile change nothing, and none stays in the air.
+- **A line of the list of tools** has "Pin it in the menu" in its own menu, which pins the page of that tool. While that menu is open Alt+. is
+  its, and the pin beside the title of the list shows no key.
+- **"All of them"** is a page of the level, `recent`, in no menu of its own: what was opened lately by day, with a filter for a name, the
+  kinds, and a pin at each line. "Forget recent" stands there, asks nothing and has an Undo.
+- **A saved view that is kept in Ctrl+K is no pin.** Its button says so since ticket 156 ("Keep q3 in Ctrl+K"): two buttons that both said
+  Pin stood on one page, and only one of them put something in the menu. It has no key of its own.
+- **What had Alt+P on such a page before keeps its new key:** "Query it" is on Alt+N, a preview's "Go into it" and "Real size" on Alt+E.
   The unlinked mentions share Alt+B with the backlinks: it goes to the backlinks, and from them to the unlinked ones.
   *(A: a key of its own. A document's page has none left. B, taken: the two are a pair, and one key walks both.)*
 
 **The Knowledge home's own places** *(calls, ticket 138)*.
 
-- **Beside its list stand what is pinned and what was opened last,** in place of "Recently changed", which said the
-  first rows of the list again. They are things of any type, as in Ctrl+K: what is pinned, twelve at most, then the eight
-  opened last that are not. *(A: documents alone. B, taken: what is used daily is
+- **Beside its list stand Pinned and Recent,** the same two lists as in the menu *(ticket 156; before, things alone)*, in place of
+  "Recently changed", which said the first rows of the list again. *(A: documents alone. B, taken: what is used daily is
   a query and two tables beside a note, and this page is where the day's reading begins.)* A level that has pinned
   nothing says there how that is done.
 - **A saved view of the Knowledge home is one of Artifacts,** of documents alone. There is one set of views by one
-  component: what is saved here has a name, a count and a pin there too, and one of there shows here when this list
+  component: what is saved here has a name and a count there too, and is kept in Ctrl+K from both, and one of there shows here when this list
   can show all that it says. One that says more (a date, a word of the description, two kinds) shows on Artifacts
   alone. *(A: a set of views for each list, which needs another catalog version, and Ctrl+K two sorts of view.)*
   From Ctrl+K a view opens where it was saved.
@@ -12523,7 +12593,8 @@ Each catalog answers one question.
 
 - **Tools: what can I run?** Every operation and every kit, each with a run form built from
   its typed params, and saved presets (see "Runs"). A kit gets its form once the toolkit plugin
-  gives it its interface; until then the screen shows how to run it by hand.
+  gives it its interface; until then the screen shows how to run it by hand. Each kit can be had as a
+  zip for another computer *(ticket 154, see "The toolkit plugin")*, and each line of the list has a menu.
 - **Lakes: what data do I hold?** As built (see "Dataset").
 - **Queries:** saved queries with revisions (see "query").
 - **Knowledge base, library and designs:** see above.

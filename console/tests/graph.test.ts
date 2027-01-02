@@ -426,7 +426,7 @@ const asked = (page: Page) => {
   delete question.unless_state
   return question
 }
-const headed = (page: Page) => page.the('main h1 + .muted', '').textContent
+const headed = (page: Page) => page.the('main .title-line + .muted', '').textContent
 const card = (page: Page) => page.the('section[aria-label=Picked]', '')
 const at = (page: Page) => document.getElementById(page.the('.graph', '').getAttribute('aria-activedescendant') ?? '')?.textContent ?? null
 const query = () => Object.fromEntries(new URLSearchParams(location.search))

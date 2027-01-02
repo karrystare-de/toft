@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib
 import math
+import signal
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -19,7 +20,14 @@ from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.tenant import RuntimeTenantContext
-from toft.dispatch import FetchConfig, FetchHandler, HandlerContext, ModuleSpec, fetch
+from toft.dispatch import (
+    Dispatcher,
+    FetchConfig,
+    FetchHandler,
+    HandlerContext,
+    ModuleSpec,
+    fetch,
+)
 from toft.testing import inline_session
 
 EVENTS: list[str] = []  # what the source and its handlers did, in order
@@ -175,7 +183,7 @@ class Clock:
 
 def test_a_cursor_in_use_is_not_idle(events, monkeypatch):
     clock = Clock()
-    for counts_idle_time in ("toft.dispatch.fetch", "toft.dispatch.dispatcher"):
+    for counts_idle_time in ("toft.dispatch.fetch", "toft.dispatch._cursors"):
         monkeypatch.setattr(importlib.import_module(counts_idle_time), "time", clock)
     with inline_session(modules=(LINES,), lines=FetchConfig(cursor_idle_s=10)) as s:
         cur = ok(s.dispatch("lines.fetch_many", n=9, size=1))
@@ -207,6 +215,56 @@ def test_the_session_s_end_closes_a_cursor_it_holds(events):
         cur = ok(s.dispatch("lines.fetch_many", n=5, size=1))
     assert events[-2:] == ["close 5", "shutdown"]
     assert cur.run_id  # its run was finished as the session closed
+
+
+@pytest.mark.parametrize("at", ["start", "read", "close"])
+def test_what_takes_long_as_one_opens_is_stopped_by_ctrl_c_at_once(events, at):
+    def takes_long(where: str) -> None:
+        if where == at:
+            signal.raise_signal(signal.SIGINT)
+            events.append("went on")
+
+    class Slow(Lines):
+        def on_init(self, context):
+            super().on_init(context)
+            takes_long("start")
+
+        def batches(self, params, context):
+            takes_long("read")
+            yield from super().batches(params, context)
+
+        def source_report(self):
+            takes_long("close")
+            return super().source_report()
+
+    slow = ModuleSpec("lines", FetchConfig, Slow.verbs())
+    with inline_session(modules=(slow,)) as s:
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("lines.fetch_many", n=1)
+        assert events == [
+            "init",
+            *(["open 1 in main", "close 1"] if at == "close" else []),
+            "shutdown",
+        ]
+
+
+def test_ctrl_c_as_a_dropped_one_closes_leaves_no_other_open_once_its_dispatcher_closes(
+    events, tenant, store
+):
+    class Stopped(Lines):
+        def source_report(self) -> dict[str, int]:
+            if self._n == 5:
+                raise KeyboardInterrupt
+            return super().source_report()
+
+    stopped = ModuleSpec("lines", FetchConfig, Stopped.verbs())
+    d = Dispatcher(tenant, {}, store)
+    d.register(stopped)
+    dropped, _ = (ok(d.dispatch("lines.fetch_many", n=n, size=1)) for n in (5, 6))
+    d.release_cursor(dropped.run_id)
+    with pytest.raises(KeyboardInterrupt):
+        d.close()
+    assert events[-4:] == ["close 5", "shutdown", "close 6", "shutdown"]
 
 
 def test_each_cursor_main_holds_has_a_handler_of_its_own(events):

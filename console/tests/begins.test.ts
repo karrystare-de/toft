@@ -594,9 +594,9 @@ describe('on this page', () => {
   })
   it('does no other thing when the button says another one by now', async () => {
     const page = await box('/l/acme/artifacts', SAMPLES.artifacts?.answers, { text: 'x' })
-    const line = inGroup(page, 'On this page').find((one) => /^Unpin/.test(one)) ?? ''
+    const line = inGroup(page, 'On this page').find((one) => /^Pin this page/.test(one)) ?? ''
     expect(line).toBeTruthy()
-    const button = page.all('main button').find((one) => saysOf(one).startsWith('Unpin')) as HTMLElement
+    const button = page.all('main button').find((one) => saysOf(one).startsWith('Pin this page')) as HTMLElement
     button.setAttribute('aria-label', 'Pin another')
     while (marked(page) !== line) await page.press('ArrowDown')
     await page.press('Enter')

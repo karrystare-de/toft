@@ -24,7 +24,7 @@ along** (a tenant in one file, a thing to a colleague), and that **nothing runs 
 Each part is whole without the next one.
 
 **The mockups** are eleven boards on one private page (https://claude.ai/artifact/QqP13S1zJPrGwi8TG26Ush), all approved by the owner
-on 1 January 2027. A screen is built as its board shows it. Where a board and this text differ, this text holds; it says so
+on 1 January 2027. The Notepad's was drawn again and approved on 2 January; see there. A screen is built as its board shows it. Where a board and this text differ, this text holds; it says so
 where that is known.
 
 **Turned down by the owner, 1 January 2027:** hiding a tenant, encrypting one while it is attached, a visual
@@ -221,25 +221,110 @@ found by reading seven of them. Above it stands what toft holds of this computer
 
 ## The Notepad *(owner)*
 
-One page for each level, to write down what has no place yet. It stands in Home; after G it is **Z** *(call: Z is free)*.
+Many notes in each level, to write down what has no place yet, or never needs one. It stands in Home; after G it is **Z** *(call: Z is
+free)*. It works as Notepad++ does *(owner, 2 January 2027)*: one writes at once, nothing asks for a name, and what was never saved is still
+there tomorrow. It looks as the notes of a phone do: a list, or cards. Before that day it was to be one page for each level.
 
-- **It is a document** of its own kind, `notepad`, one in a level, made at the first letter. So it has the editor with all
-  it can do (headings, lists, tables, pictures, links), keeps itself as one types, has versions, is found by search and
-  is in the backup. *Chosen over* a draft, which one wrong key could empty for good.
-- It is in no list of documents and never in a review: it is no piece of knowledge. Trash and Archive are not
-  offered.
-- **From words to a place:** pick a part (or stand in a paragraph) and press one key: **Document**, **Task**, **Query**,
-  **Capture** or **Line of today's log**. A capture and a log line are kept at once *(owner)*, as there is nothing to fill in; a document, a task
-  and a query first show their form, filled in. When the thing is kept, the part in the notepad becomes a link to
-  it. Undo takes back both. "And take it out of here" leaves nothing behind instead.
+**Its mockup** is a file of its own, "toft mockup the Notepad with many notes", approved by the owner on 2 January 2027. It takes the place of the
+board Notepad on the page of the eleven.
+
+### Unsaved and saved
+
+| | An unsaved note | A saved note |
+|---|---|---|
+| What it is | words in the Notepad, and nowhere else | a document, with a name, a kind and tags |
+| What it is called | its first line | its name |
+| Kept | as one types | as one types |
+| Versions | none: Ctrl+Z takes back what was typed | as every document has |
+| In Knowledge, its lists, its reviews, the graph | no | yes, as it is a document |
+| Found by Ctrl+K and by the Notepad's own search | yes | yes |
+| A `[[link]]` can lead to it | no: its first line changes as one types | yes |
+| In the backup | yes | yes |
+
+- **Not every note goes to Knowledge** *(owner)*. An unsaved one may stay so for good. toft never saves one by itself and never deletes one, however old.
+- **Saving** (Ctrl+S) asks for a name, a kind and tags, filled in: the first line, *Note*, none. Then it is a document **and stays in this
+  list**: one text, opened here or on its own page. A first line that became the name goes out of the text, so it doesn't stand there twice.
+- **From Personal a note can be saved in a tenant** instead. It is kept there alone and leaves Personal's list. From a tenant there is no such choice: that
+  way is Promote's, with its scan.
+- **The saved ones in the list are those that began here.** A document that was made elsewhere isn't there *(call)*: with every document in it, the list
+  would be a second Knowledge.
+- **An empty note** goes by itself when one leaves it.
+
+**How it is kept** *(call)*: the docs plugin's catalog gets a table of notes, one row for each, saved or not. An unsaved one has its text, tags and the place
+of the cursor there. A saved one has the id of its document, which has the text from then on. The note's own id stays, so its address and its pin
+do too.
+
+- *Options.* A: each note is a document from its first letter, of a hidden kind, and saving gives it another kind. B: a row that becomes a document when it is
+  saved. C: drafts, as a query's. **B**: under A every list, count, review, filter, link and parcel would have to leave the hidden kind out, and the one
+  that forgets shows in Knowledge what the owner kept out of it; it would also have a title that changes with each letter. C has no list, no trash and no search.
+- What B costs, and its tickets do: an unsaved note's pictures count as used in the Library, a thing that is renamed has its new name in the links of unsaved notes too,
+  and both are searched in one answer.
+- Two tabs that write in one note follow the rule that documents have ("Two writers", in the first design).
+
+### The list, the cards and the note
+
+- **The list** stands on the left, the note on the right. Three groups: **Pinned**, **Unsaved**, **Saved**, each with the one touched last on top. A row has the
+  name, the day, the first words, and what is in it: a picture, a checklist with how much is done ("2 of 5"), its tags. A note that one writes in
+  moves up only when one leaves it, so that the list doesn't jump.
+- **Cards** (Alt+B) show more of each note, as on a phone, without the note beside them. Above them are filters with their numbers: All, Unsaved, Saved, With a
+  checklist, With SQL, With a picture, Older than 30 days. One that would show nothing isn't there. Enter opens a note; Esc there goes back to the cards.
+- **Search** (Alt+Q) is over the words and tags of all notes of the level, and marks what it found in the list and the text.
+- **A note stays where one left it:** the Notepad opens with the note that was open last, each with the cursor where it was.
+- **Under 700 px** for the page the list and the note take turns; Esc goes from the note to the list.
+- **Pinned** is the level's own list of pins (Alt+.), so a pinned note is on top here and in the menu, and counts as one of the 12.
+- **Notes not touched for 30 days and never saved** have a mark, with the day in its tip, and the foot of the list says how many there are and shows only
+  them. *It was a mark at each old line; with many notes the note is what gets old.*
+- **Several at once:** Space ticks, Shift with an arrow ticks on. Then *Put together* (Alt+O), *Save* (each as a Note, by its first line), *Tag…* and
+  *Move to the trash*. Put together makes one new unsaved note in the order of the list, a line between them. The unsaved ones it was made of go to the trash;
+  saved ones stay as they are.
+- **The trash** keeps a note for 30 days, saved or not. The foot of the list says how many are in it. Nothing asks first: each of these has an Undo, for an hour.
+- In a level without notes the page is an empty note, which says in a few lines what it is for.
+
+### From words to a place
+
+As in the board of January: pick a part (or stand in a paragraph), press **Alt+K** (*Give it a place…*) and one letter: **Document**, **Task**, **Query**,
+**Capture** or **Line of today's log**. It works in an unsaved note and in a saved one.
+
+- A capture and a log line are kept at once *(owner)*, as there is nothing to fill in; a document, a task and a query first show their form, filled in. When the
+  thing is kept, the part becomes a link to it. Undo takes back both. With "Leave a link here" off, nothing stays.
 - **What one key takes without picking:** a block of SQL or a table whole; a heading with what follows to the first empty line; a paragraph, with
   the heading right above it; a list's line alone. The foot says it before one presses. The first choice is the likely one: SQL a query, one line a
   task, the rest a document. A task's day is read from the words ("by Tuesday"), and the form says so.
-- **Lines older than 30 days** have a thin mark at the edge, so that what was forgotten is seen. As it is easy to miss, the foot says how many there
-  are, and Alt+F walks over them. Nothing is deleted.
-- **Keys here:** Alt+K, then D, T, Q, C or G, or S to try it in Scratch; L there: a link stays, or nothing; Alt+N names the page beside it.
-- Global has none: it would be the only page there with content of its own.
+- This gives a *part* its place. Ctrl+S gives the *whole note* a name. The two have two keys, and the page says both.
+
+### Keys here
+
+| | |
+|---|---|
+| The notes | Alt+N *New note*, Alt+B list or cards, Alt+Q search, Alt+X show all again, Alt+P and Alt+F the note before and after, Alt+. pin |
+| In the list and the cards | arrows, Enter into the note, Ctrl+Enter in a tab, Alt+Enter beside, Space tick, Ctrl+A all, Del to the trash; with some ticked Alt+O, Ctrl+S, Alt+G *Tag…*, Alt+C none |
+| In the note | Esc to the list, Ctrl+S save, and a version of a saved one, F2 rename, Alt+G kind and tags, Alt+S versions, Alt+U *More*, F8 the note alone, Alt+V to the page beside |
+| A part | Alt+K, then D, T, Q, C or G, or S to try it in Scratch; L there, and Alt+L in the form: a link stays, or nothing |
+
+Alt+N named the page beside in January. Now it is *New note*; the page that stands beside comes first after `[[`.
+
+### What else holds
+
+- The editor is the one that documents have, with all it can do (headings, lists, tables, pictures, links).
+- Quick capture stays what it is: a capture waits in the Inbox to be sorted. A note waits for nothing.
+- Global has no Notepad: it would be the only page there with content of its own.
 - Scratch stays what it is: SQL. The two link to each other.
+
+### Operations
+
+All in the docs plugin, in main. The text of a note is in no run, as a document's isn't.
+
+| Operation | Tier | What it does |
+|---|---|---|
+| `docs.notes` | S0 | The notes of a level, in their groups, with what a row and a card show; words and a filter narrow it. `trash` shows those in the trash. |
+| `docs.note_show` | S0 | One note, with its text and where the cursor was. |
+| `docs.note_new` | S1 | A new unsaved note, with a text. |
+| `docs.note_draft` | S1 | Keep what was typed (hidden, not in run history, as `docs.draft`). For a saved note the page asks `docs.draft` itself. |
+| `docs.note_save` | S1 | Notes become documents: one with a name, kind, tags and level, or several by their first lines. |
+| `docs.note_tag` | S1 | Give tags to notes. |
+| `docs.note_join` | S1 | Put notes together into a new one; `dry_run`. |
+| `docs.note_delete`, `docs.note_restore` | S1 | Into the trash and back. A saved one takes its document along. |
+| `docs.note_to` | S1 | A part of a note becomes a document, task, query, capture or line of the log. |
 
 ## A tool as a zip *(owner)*
 
@@ -251,7 +336,9 @@ On a kit's page and in its row's menu on Tools: **Get as zip**.
 - The sizes and what has to be downloaded stand there before one asks. The first time *with uv* for Windows is picked. *The tool alone* is the same
   file for both systems.
 - The browser saves the zip. Until it is made the page shows what is being downloaded, and Stop, which leaves the parts that are whole for the next
-  time. It goes on when one leaves the page. Then the page says what to type on the other computer.
+  time. It goes on when one leaves the page. Then the page says what to type on the other computer. Only the tab that asked saves it by
+  itself; after a reload, and in another tab, a notice says that it is there, and one click saves it *(ticket 154)*.
+  While one with a download is made, another one waits, and the tool alone goes beside it.
 - **Keys:** Alt+B *Get as zip*, Alt+Y copies what to type there.
 - **The zip stays in toft for 7 days** and can be had again from the kit's page, or deleted earlier under the list of tools; then it is deleted, with its
   `.sha256`: by the cleaning up that runs are cleaned up by (`runs gc`), and, as that runs only when somebody types it, by the next zip and by the
@@ -352,9 +439,11 @@ toft as a whole is built on it: export, detach, attach, and sharing between comp
 |---|---|---|
 | Logins (the secrets of the profiles) | yes, when the parcel has a password | never: the profile arrives as "needs a login" |
 | Run history | with a whole tenant | never |
+| Unsaved notes | with a whole tenant; one alone is saved first | never: they were kept out of Knowledge, and nobody looked through them |
 | What is restricted | yes | stays out, and is named on the page here. The parcel says nothing of it: its name would be the leak |
 | The promote word list | with a whole tenant | never: it *is* the list of what should not get out |
 | Where a library file came from | yes | no: it can hold a user's name |
+| What was typed in a document and not saved | yes | no, nor a picture that it alone shows. The plan names the document *(ticket 161)* |
 | A notebook's outputs | yes | no, as they hold rows; ticking them in is possible |
 | A project's history (`.git`) | yes | no: it holds names, mail addresses and every secret that was ever committed. Ticked in, it goes as a `git bundle`, which has no config and no hooks |
 | The tenant's name | yes | only with a whole tenant |
@@ -394,12 +483,23 @@ toft as a whole is built on it: export, detach, attach, and sharing between comp
   a salt of its own, each frame bound to its place and the last one marked, so nothing can be moved, left out or cut off
   unseen. It is the format of the kit `filecrypt`, in the plugin, with the vault's limits for what a file may ask scrypt
   for. *Chosen over* a zip with a password *(the owner left the way open)*: Python writes none, those of other
-  programs leave every name readable, and their key is quick to guess.
-- **The first frame is the head:** what it holds, for whom, sizes, which toft made it, the version of each part. So a
+  programs leave every name readable, and their key is quick to guess. What each part is for, and the test that tries it
+  (`plugins/parcel/tests/test_sealed.py`):
+
+  | Someone | Is stopped by | Tried by |
+  |---|---|---|
+  | changes one bit, anywhere | the tag of its frame; the header is bound into each | `test_one_bit_changed_anywhere_is_refused` |
+  | moves, doubles or leaves out a frame | its number, in its nonce | `test_frames_out_of_their_place_are_refused` |
+  | cuts the file off, between two frames too | the mark of the last one, in its nonce | `test_one_that_is_cut_off_is_refused_as_it_is_opened` |
+  | puts in a frame of another parcel with the same password | the salt, which is each file's own, so the key is too | `test_a_frame_of_another_parcel_is_refused` |
+  | asks scrypt for all the memory there is | the vault's limits, before the key is made | `test_what_a_file_may_ask_of_scrypt_is_bounded` |
+  | guesses passwords | scrypt, and 12 characters at least | `test_what_is_wrong_is_refused_before_anything_is_written` (`test_export.py`) |
+- **The head comes first:** what it holds, for whom, sizes, which toft made it, the version of each part. So a
   parcel of 20 GB says in a second what it is, and one that is too new is refused before anything is copied
   (`PARCEL_TOO_NEW`, "update toft here").
 - **A password that is lost opens nothing**, and toft keeps none *(owner)*. It is asked for twice, and has at least 12 characters, as the file may lie
   anywhere. Before it is typed only the version and the size can be read, so "too new" comes before the password and all else after it.
+  A file with a password is called `parcel-DATE.toft` unless it is given a name: anyone can read a file's name.
 - **Things are written as documents, not as rows**: for each one JSON with a version of its own, which a reader takes
   with fields it doesn't know. Rows of a catalog would tie a colleague's toft to this one's tables for good. **A whole tenant for
   me** is the catalogs and files that a backup has, as those are complete and toft can bring old ones up to date. **A whole tenant for
@@ -407,13 +507,18 @@ toft as a whole is built on it: export, detach, attach, and sharing between comp
   is meant to leave (run history, what was deleted), and taken in they would be another toft's state, with its jobs and approvals, that
   no operation ever looked at.
 - Sizes: written in pieces, ZIP64, hashes and frames on the way, progress in bytes, Cancel between two pieces, room
-  looked at before. It is made beside its place and renamed when it is whole.
+  looked at before. It is made beside its place, as `.RUN.toft-part`, and renamed when it is whole.
+- **A reader trusts nothing.** It takes at most 100,000 files, a list of 32 MiB, a JSON of 16 MiB with two million values, and what
+  unpacks to no more than a hundred times its size. It refuses a path that leaves its folder, a name that Windows reserves, two names
+  that differ in case alone, a link, and files that lie over each other (`PARCEL_UNSAFE`). Every file is in a list with its SHA-256, and
+  what is not as the list says is `PARCEL_DAMAGED`. The files that somebody could make to do harm are in `plugins/parcel/tests/hostile.py`.
 
 ### Who knows how a thing is carried
 
 No module may import another, so each says it itself. `ModuleSpec` gets `carried`, by artifact type: the version of its
-document and three hidden operations, `needs` (which things, how large), `out` (documents, and files in the call's temp
-scope), `take` (with a dry run, and with the names that are to be other). The new plugin **`toft-parcel`** asks them, orders
+document and four hidden operations, `needs` (which things, how large), `out` (documents, and how to read each file, so that none is
+copied twice), `take` (with a dry run, and with the names that are to be other) and `back` (into the trash; of a take that never
+came to its end, for good what nobody had yet). The new plugin **`toft-parcel`** asks them, orders
 them, and reads and writes the file. *Chosen over* one table of all kinds in the tenants module, as Promote has it: a thing would
 lose its id and its history, and a plugin could never bring its own kind. Promote can move to these later; it doesn't
 have to.
@@ -439,15 +544,30 @@ have to.
 
 - **Another name goes through everything that came along.** toft reads the names in presets, pipelines, rules and links
   today, and can change only those in links; it learns the rest. In a notebook or a project's code it can't, and says so.
-- **A day's log** of a day that has one here comes as a note. **A profile** whose name is here is mapped to it or gets another
+- **A day's log** of a day that has one here comes as a note. From someone else it always does *(call)*, as a day here is the owner's:
+  that comes with ticket 165, which tells someone else's from mine. **A profile** whose name is here is mapped to it or gets another
   name; the sheet asks.
 - It is shown first, as one list (new, already here, new version, another name, left out), and it is done in one step: a
   failure half way takes back what was done. One run, with an Undo into the trash.
+  *(ticket 161)* What a take brings is written down before the first thing of it comes, each with a digest of it as it comes. So a take
+  that was killed is taken back by the next one, or by `parcel.doctor`: what is still as it came goes for good, and what the owner
+  changed since goes into the trash. Undo has no hour after which it is too late, as the trash keeps everything. Nothing that was
+  here before is changed by a take, as no undo would know how it was: a parcel in which its thing took the place of one that is here
+  (`supersedes`) leaves mine as it is, without that link.
+- **Until ticket 165** a thing that is here and is not the same stays as it is here (`other`), from whomever the other one is, and a name
+  that is taken refuses the whole take until `names` gives another one. What is in the trash here comes back out of it, when it is the same and
+  can come back; else it stays there, as what is in personal's trash does, and the report says so (`trash`) with what helps.
 - **Nothing that came runs** *(owner)*: no environment is made, no VS Code opened, and no secret of a project is approved. What came
   from someone else asks once before its first run here ("What can run is marked", in the sharing design).
-- **Never from one of the owner's tenants into another** *(owner)*: a thing whose id is in another tenant of this toft is refused
-  (`PARCEL_OF_ANOTHER_TENANT`, without the name of the thing there). A whole tenant is attached as
-  a tenant, and a single thing goes back into the one it is from, into personal by Promote, or to another computer.
+- **A take never looks into another tenant** *(owner, 2 January 2027)*, whatever session it runs in: a tenant sees no other one, and a
+  personal session reads none. So toft can't tell that a thing of the parcel is in another of the owner's tenants, and takes it in as
+  new: where a parcel goes is the owner's to choose. What personal has a tenant sees, as it always does: that stays personal's
+  (`personal`), and is not taken in a second time. A whole tenant is attached as a tenant.
+- **A parcel that the owner made in one tenant warns in another** *(owner, 2 January 2027)*, when it is looked at, in a dry run and when it
+  is taken in: `PARCEL_FROM_ANOTHER_TENANT`. It is no refusal. It is made of the tenant that the parcel names and of the name of the level one is in, and
+  nothing else is read. Personal is another level too, as every tenant reads what is there; what was made in personal warns nowhere, and a
+  parcel for someone else names no tenant. The warning says the tenant's name only when the file opened with its password, as
+  anybody can write one into a file without.
 
 ### Export, detach, attach
 
@@ -482,11 +602,11 @@ In main. `parcel.detach`, `attach`, `bring_back` and `detached` run at no level,
 | `parcel.export` | S1 | Write it: `things` or the whole level, `for_whom`, `password`, `to`. |
 | `parcel.look` | S0 | What a file holds. |
 | `parcel.take` | S1 | Its things into this level, with the names that were picked; `dry_run`. |
-| `parcel.undo` | S1 | What one `take` brought goes into the trash. |
+| `parcel.undo` | S1 | What one `take` brought goes into the trash; `dry_run`. |
 | `parcel.detach` | S2 | As above. |
 | `parcel.attach` | S1 | As above; `dry_run`. |
 | `parcel.detached`, `parcel.bring_back` | S0, S1 | What was detached in the last 30 days; one of them back. |
-| `parcel.doctor` | S0 | What a dead process left, a detached one past its 30 days. |
+| `parcel.doctor` | S0 | What a dead process left, a detached one past its 30 days; `repair`. |
 
 In the console: **Export…** and **Detach…** on a tenant, **Attach…** on the Tenants page at Global, which could only read until
 now and gets *New tenant*, *Archive* and *Bring back* with them. A file that is dropped goes through the browser and is copied first, one whose path is typed is
@@ -523,8 +643,9 @@ the next, its modules, configs and run store, goes through the constructor.
    *Chosen over* a seam in `toft.core`, which would take the Windows job objects into core.
 4. **The Dispatcher in parts**, private files of `toft.dispatch`, each with what it hides: `Registry` (the rules a module's spec is checked
    by), `History` (how a run is written, and a store that fails), `Frames` (which thread and context belongs to which call), `Cursors` (open
-   results, and that a run ends once). One lock, the Dispatcher's, for all. It goes from 97 methods to about 70, as its 41 public ones
-   stay, and from 2,984 lines to about 1,800. *Left out:* `_dispatch` itself in three steps, the most risk for the least gain. It
+   results, and that a run ends once). One lock, the Dispatcher's, for all but `Cursors`, which has its own: the Dispatcher's is held while
+   a handler starts, and a session asks both of its Dispatchers for a cursor, so a slow start at personal would hold up the tenant's batches
+   *(ticket 151)*. It goes from 97 methods to 77, as its 41 public ones stay, and from 2,984 lines to about 1,750. *Left out:* `_dispatch` itself in three steps, the most risk for the least gain. It
    can follow when the four have stood for a while.
 5. **Who is running** is built with the page Running, as an interface without a caller would be a guess. In a process, `Frames` and
    `Cursors` know what it holds. Across processes the **sessions** module does, which has the catalog, each process's identity and the

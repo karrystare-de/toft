@@ -11,6 +11,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import PageFilters from '../../components/PageFilters.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StagePill from '../../components/StagePill.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -139,7 +140,7 @@ const restore = (line: Line) => changeOf(line.id, ['restore'], () => ({ text: `â
   <section class="page">
     <div class="row">
       <div class="grow">
-        <h1>Knowledge base</h1>
+        <PageTitle>Knowledge base</PageTitle>
         <div class="muted">{{ scope }}</div>
       </div>
       <KeyButton act="add" look="main" :unavailable="notActive(level)" @press="making = true"><ShapeIcon shape="plus" />New document</KeyButton>

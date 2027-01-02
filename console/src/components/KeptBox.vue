@@ -6,7 +6,7 @@ import { isOlder } from '../api'
 import { useOneAtATime } from '../changes'
 import { copyText } from '../copy'
 import { followLost } from '../focus'
-import { attempt, changed, tell } from '../notices'
+import { attempt, awayFrom, changed, tell } from '../notices'
 import { visible } from '../text'
 import type { Keeper } from '../typed'
 import { inPage } from '../undos'
@@ -43,13 +43,13 @@ const choose = (which: 'mine' | 'other') => alone(async () => {
   const [back, now] = [gone as T | null, keeper.state.text]
   changed(
     which === 'mine' ? `Your text of ${name} goes on, in place of the other one` : `The other text of ${name} goes on, in place of yours`,
-    back ? inPage(keeper.level, () => keeper.back(back, now)) : undefined,
+    back ? inPage(keeper.level, 'of two texts that were typed, one was chosen', () => keeper.back(back, now)) : undefined, { on: awayFrom(keeper.level, 'of two texts that were typed, one was chosen.') },
   )
 })
 followLost(() => [state.value.other, state.value.phase], () => ({ focus: () => emit('gone') }))
 
 async function copy(): Promise<void> {
-  if (await attempt(() => copyText(props.keeper.plain(), 'it'))) tell(`Copied what you typed for ${props.name}.`)
+  if (await attempt(() => copyText(props.keeper.plain(), 'it'))) tell(`Copied what you typed for ${props.name}.`, { on: awayFrom(props.keeper.level, 'what was typed was copied.') })
 }
 const trying = ref(false)
 async function again(): Promise<void> {

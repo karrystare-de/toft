@@ -64,7 +64,8 @@ STAGES: Values = get_args(Stage)
 STATUSES: Values = ("archived", "superseded", "all")  # beside the active ones, which show without
 
 # the screens, by their address, each with the filters of its list that can be kept, and the values
-# of each. Two are left out, as they go on to the document or design that was changed last
+# of each. Three are left out: two go on to the document or design that was changed last, and
+# `recent` is this very list
 FILTERS: Mapping[str, Mapping[str, Values]] = {
     "artifacts": {
         "type": (Names.TYPE,), "kind": (Names.KIND,), "without_kind": (Names.KIND,),

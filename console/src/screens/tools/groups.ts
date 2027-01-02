@@ -27,6 +27,7 @@ export const ABOUT: Record<string, About> = {
   lookups: { about: 'Small named values' },
   storage: { about: 'Scopes, projects, their files', screen: 'storage' },
   backup: { about: 'Copies of a level, and putting one back', words: 'restore prune copy', screen: 'storage/backups' },
+  parcel: { about: 'Things in one file, for another computer', words: 'export import send share encrypt password' },
   artifacts: { about: 'Everything with a name, and its links', screen: 'artifacts' },
   docs: { about: 'Documents and their versions', words: 'markdown note knowledge', screen: 'knowledge' },
   work: { about: 'Tasks', words: 'task todo due', screen: 'tasks' },

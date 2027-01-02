@@ -16,9 +16,11 @@ import { firstLevel, labelOf, levelNamed, loadStart, notActive, pageIn, start } 
 import { withLook } from './look'
 import { type Place, placeOf } from './looking'
 import { drawer, folded, narrow } from './menu'
-import { show, tell } from './notices'
+import { NAMES_NOTHING, show, tell } from './notices'
 import { useOneLines } from './onelines'
 import { useOtherTabs } from './othertabs'
+import { useLists } from './pages'
+import { naming } from './pinning'
 import { usePoll } from './poll'
 import { ELSEWHERE } from './rows'
 import { FIRST } from './screens'
@@ -28,6 +30,7 @@ import { boxOf, capturing, type Capturing, goesOn, readTyped } from './screens/i
 import { labs } from './screens/notebooks/frames'
 import { LabFrames } from './screens/notebooks/load'
 import { keepsLeft, LEFT } from './screens/search/left'
+import { notSaved } from './screens/tools/zips'
 import AsLeft from './shell/AsLeft.vue'
 import GoTo from './shell/GoTo.vue'
 import KeysHelp from './shell/KeysHelp.vue'
@@ -35,6 +38,7 @@ import LeftOut from './shell/LeftOut.vue'
 import MenuDrawer from './shell/MenuDrawer.vue'
 import NoLevel from './shell/NoLevel.vue'
 import NotAnswered from './shell/NotAnswered.vue'
+import PinName from './shell/PinName.vue'
 import OlderPage from './shell/OlderPage.vue'
 import PageKeys from './shell/PageKeys.vue'
 import SearchPalette from './shell/SearchPalette.vue'
@@ -82,15 +86,17 @@ const none = computed(() => !!start.value && (making.value || !start.value.level
 const levels = usePoll({
   ask: withLook(loadStart),
   got: (answer) => {
-    if (!start.value && answer.address?.said) show({ text: answer.address.said, stays: true })
+    if (!start.value && answer.address?.said) show({ text: answer.address.said, stays: true, on: NAMES_NOTHING })
     start.value = answer
   },
   every: () => 30_000,
 })
 useOtherTabs(levels.now)
-useWorked(() => (start.value && known.value ? level.value : null), () => route.fullPath)
+const inIt = () => (start.value && known.value ? level.value : null)
+useWorked(inIt, () => route.fullPath)
+useLists(inIt)
 
-useFollowing(() => level.value, (of, ...path) => router.push(pageIn(of, ...path)))
+useFollowing(() => level.value, (of, ...path) => router.push(pageIn(of, ...path)), notSaved)
 const shownName = () => title.value ?? (route.meta.title as string | undefined)
 watchEffect(() => {
   const of = shownName()
@@ -185,7 +191,7 @@ async function openPicked(place: Place, where: 'here' | 'tab' | 'beside', press?
   const { params, meta } = router.resolve(place)
   const isThere = press && pressSoon(press, (isLast) => onceLeft(isLast, () => {
     const kept = back() && keptIn(press, String(params.level), String(meta.title))
-    if (kept) tell(kept.text, { hint: kept.hint })
+    if (kept) tell(kept.text, { hint: kept.hint, on: NAMES_NOTHING })
   }))
   try {
     if ((where === 'beside' && !narrow.value) || (where === 'here' && fromSide)) return await openBeside(place)
@@ -212,7 +218,7 @@ function capture(): void {
   const of = inSide() ? beside.value?.level ?? null : level.value
   const to = of ?? 'personal'
   const why = notActive(to)
-  if (why) return tell(`${why}.`, { hint: 'Open another level, and capture it there.' })
+  if (why) return tell(`${why}.`, { hint: 'Open another level, and capture it there.', on: NAMES_NOTHING })
   const next: Capturing = { level: to, fromGlobal: of === null, about: aboutIn(inSide() ? side.value?.pane() : main.value) }
   if (capturing.value && boxOf(capturing.value) === boxOf(next)) goesOn.value?.() // while the last one is being kept there
   else capturing.value = next
@@ -239,7 +245,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
       <NotAnswered />
       <LeftOut />
       <template v-if="start">
-        <PageKeys v-if="none || known" ref="mainRows" :here="() => !inSide() && !drawer" :pane="() => main">
+        <PageKeys v-if="none || known" ref="mainRows" :level="level" :here="() => !inSide() && !drawer" :pane="() => main">
           <AsLeft />
           <NoLevel v-if="none" v-model:open="making" />
           <!-- made anew for each tab, level and page, so nothing of one stays for another -->
@@ -265,6 +271,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
   <GoTo v-if="start" :level="level" @open="(place) => { fromSide = inSide(); void openPicked(place, 'here') }" />
   <KeysHelp ref="help" :level="level" :of="() => (inSide() ? side?.name : visible(shownName() ?? '')) || 'This page'" />
   <CaptureBox v-if="capturing" :key="boxOf(capturing)" :to="capturing" />
+  <PinName v-if="naming" :key="`${naming.level} ${naming.page}`" v-bind="naming" @cancel="naming = null" />
   <NoticeBar :level="known ? level : null" />
   <!-- of which every field is, so that the browser keeps nothing typed in one: tests/fields.test.ts -->
   <form id="nowhere" hidden novalidate autocomplete="off" @submit.prevent />

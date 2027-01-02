@@ -98,7 +98,7 @@ describe('it says', () => {
     const page = await open(RUNS)
     await page.press('F1')
     const groups = said(page)
-    expect(Object.keys(groups)).toEqual(['This page', 'On every page'])
+    expect(Object.keys(groups)).toEqual(['This page', 'In the menu', 'On every page'])
     expect(groups['This page']).toContain('To the filter: Alt+Q')
     expect(groups['On every page']).toEqual(expect.arrayContaining(['Change the level: Alt+1 to 3', 'These keys: F1 or ?', 'Search and commands: Ctrl+K']))
     expect(page.the(SHEET, '').textContent).toContain('Runs and jobs. What stands here works now.')

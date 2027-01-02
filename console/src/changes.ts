@@ -3,7 +3,7 @@
 import { onBeforeUnmount, ref, shallowReactive, shallowRef } from 'vue'
 import { type Failure, inLevel, post, warningsIn } from './api'
 import { changes } from './moment'
-import { attempt, changed, partly, tell, tellNotDone } from './notices'
+import { attempt, awayFrom, changed, type Notice, partly, tell, tellNotDone } from './notices'
 import { visible } from './text'
 import { takenBack, type Told } from './undos'
 
@@ -21,8 +21,9 @@ export const butFor = <Answer>(known: readonly string[], answer: Answer): Answer
  * is no surprise: ` It was changed meanwhile: it was “sales”.` `began` is what it showed as its reader began. */
 export const meanwhile = (was: string, began: string | undefined, says: string): string =>
   (began === undefined || visible(was) === visible(began) ? '' : ` It was changed meanwhile: ${says}.`)
-/** What was done, in words: said before the answer comes, or made of it. */
-type Said<Answer> = string | ((answer: Answer) => string)
+/** What was done, in words: said before the answer comes, or made of it, with what its reader may want next. */
+type Says = string | { text: string; hint?: string; act?: Notice['act'] }
+type Said<Answer> = string | ((answer: Answer) => Says)
 type Body = object | (() => Promise<object>)
 type Asked<Answer> = [path: readonly string[], body: Body, what: Said<Answer>, refused?: (failure: Failure) => void, known?: readonly string[]]
 export type Change = ReturnType<typeof useChanges>['change']
@@ -87,23 +88,24 @@ export function useInTurn() {
   }
 }
 
-/** What a form says of a change of it that was `refused`: beside its fields while it is on the
+/** What a form of `level` says of a change of it that was `refused`: beside its fields while it is on the
  * page. Once it was left, a notice says it (`tellNotDone`). */
-export function useRefused() {
+export function useRefused(level: () => string) {
+  const its = level()
   const refused = shallowRef<Failure | null>(null)
   let left = false
   onBeforeUnmount(() => { left = true })
   function refuse(failure: Failure, what: string, done: string, not?: string): void {
-    if (left) tellNotDone(failure, what, done, not)
+    if (left) tellNotDone(its, failure, what, done, { not })
     else refused.value = failure
   }
   return { refused, refuse }
 }
 
-/** The notice of a line that was refused: it says which, as its reader may be on another page by then
+/** The notice of a line that was refused in `level`: it says which, as its reader may be on another page by then
  * (`unsent.ts` has it there again for them). */
-export const notAdded = (line: string) => (failure: Failure): void =>
-  tellNotDone(failure, `“${visible(line)}”`, 'added')
+export const notAdded = (level: string, line: string) => (failure: Failure): void =>
+  tellNotDone(level, failure, `“${visible(line)}”`, 'added')
 
 /** Changes made in `level`, after each of which `then` shows what there is now. */
 export function useChanges(level: () => string, then: () => Promise<unknown>) {
@@ -128,19 +130,23 @@ export function useChanges(level: () => string, then: () => Promise<unknown>) {
   }
   async function make<Answer extends object>(there: string, ...[path, body, what, refused, known = []]: Asked<Answer>): Promise<boolean> {
     let said = ''
+    let more: Exclude<Says, string> | undefined
     let told: Changed = {}
     const done = await attempt(async () => {
       const answer = await post<Answer & Changed>(inLevel(there, ...path), typeof body === 'function' ? await body() : body)
       told = answer
-      said = typeof what === 'string' ? what : what(answer)
+      const says = typeof what === 'string' ? what : what(answer)
+      if (typeof says !== 'string') more = says
+      said = typeof says === 'string' ? says : says.text
       return butFor(known, answer)
     }, refused)
     if (done) {
       // what there is now shows also when it was not undone: something else changed it since
-      const undo = told.runs_made?.length ? takenBack(told, then) : undefined
-      if (told.left) partly(said, [], undo)
-      else if (undo) changed(said, undo)
-      else tell(told.undone ? said : 'Nothing changed: it was so already.')
+      const undo = told.runs_made?.length ? takenBack(there, told, then) : undefined
+      if (told.left) partly(there, said, [], undo)
+      else if (undo) changed(said, undo, more)
+      else if (told.undone) tell(said, { on: awayFrom(there, 'a change was taken back.') })
+      else tell('Nothing changed: it was so already.')
     }
     await then()
     return done

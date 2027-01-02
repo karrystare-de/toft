@@ -65,7 +65,7 @@ export function settle(keeper: Keeper): void {
  * what is saved is none. */
 export function savedUndo(keeper: Keeper, typed: Typing, saved: Told, then: () => unknown): Undo {
   let isTold = false
-  return takenBack(saved, undefined, async (undo) => {
+  return takenBack(keeper.level, saved, undefined, async (undo) => {
     if (!isTold) await keeper.free().catch((why: unknown) => { isTold = true; throw why })
     await undo().finally(then)
     await nextTick()
@@ -105,11 +105,11 @@ export function useDraft(place: () => Place | null) {
       const its = keeper.value
       const was = answer && its?.seen(answer.typed)
       isKnown.value = true
-      if (!was) return
-      const now = its?.state.text ?? null
+      if (!its || !was) return
+      const now = its.state.text
       heard(
         now ? `Another text was typed elsewhere for ${called()}, and shows now` : `What was typed for ${called()} was saved or thrown away elsewhere`,
-        inPage(its?.level ?? '', async () => its?.back(was, now)),
+        its.level, () => its.back(was, now),
       )
     },
     every: () => (key() ? 10_000 : null),
@@ -125,7 +125,7 @@ export function useDraft(place: () => Place | null) {
     if (!its || !await attempt(async () => { was = await its.discard() })) return false
     const [back, now] = [was as Typing | null, its.state.text]
     if (back) {
-      changed(`Discarded what was typed for ${name}${now ? ': what was typed elsewhere shows now' : ''}`, inPage(its.level, async () => {
+      changed(`Discarded what was typed for ${name}${now ? ': what was typed elsewhere shows now' : ''}`, inPage(its.level, 'what was typed was discarded', async () => {
         await its.back(back, now)
         then()
       }))

@@ -11,7 +11,7 @@ import { bareOf, briefly, type LibraryFile } from './shapes'
 const props = defineProps<{ level: string; file: LibraryFile; fixed: string | null }>()
 const emit = defineEmits<{ mend: [] }>()
 const command = `--tenant ${props.level} docs library-put-back ${bareOf(props.file.id)} FILE`
-const copy = () => void attempt(() => copyCommand({ ...whole(command), lacks: ['FILE'] }))
+const copy = () => void attempt(() => copyCommand(props.level, { ...whole(command), lacks: ['FILE'] }))
 </script>
 
 <template>

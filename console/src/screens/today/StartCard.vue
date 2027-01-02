@@ -92,7 +92,7 @@ const { alone, making: dismissing } = useOneAtATime()
 const dismiss = () => alone(async () => {
   if (!await attempt(() => putAway(level, true))) return
   const back = () => putAway(level, false).finally(part.now)
-  changed('Start here is put away.', inPage(level, back), { hint: `The page of ${name.value} under Tenants shows it again.` })
+  changed('Start here is put away.', inPage(level, 'Start here was put away', back), { hint: `The page of ${name.value} under Tenants shows it again.` })
   await part.now()
 })
 </script>

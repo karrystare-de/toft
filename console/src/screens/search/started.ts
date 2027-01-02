@@ -87,7 +87,7 @@ export async function make(level: string, operation: string, params: Record<stri
   let begun = await begin()
   for (let asked = 0; begun.asks.length && asked < 2; asked += 1) begun = await begin(begun.asks) // twice, of tier S2
   const [problem] = begun.problems
-  if (problem) throw new Failure({ code: 'INVALID_PARAMS', message: `${problem.field}: ${problem.message}`, hint: problem.hint })
+  if (problem) throw new Failure({ code: 'INVALID_PARAMS', message: `${problem.field}: ${problem.message}`, hint: problem.hint, level })
   const now = await follow(level, begun.started ?? '', over)
   const failure = failureIn(now)
   if (failure) throw failure

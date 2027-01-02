@@ -209,9 +209,9 @@ def fast_kdf(monkeypatch: pytest.MonkeyPatch) -> None:
     """Exports made with scrypt's smallest accepted cost (log2 N 14), not the default 17 (over
     a second on a slow machine): the format is the same, and `test_portable.py` checks the
     default once."""
-    from toft.vault import portable
+    from toft.dispatch import sealing
 
-    monkeypatch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))
+    monkeypatch.setattr(sealing, "LOG2_N", min(sealing.LOG2_N_ACCEPTED))
 
 
 @pytest.fixture

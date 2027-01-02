@@ -8,6 +8,7 @@ import { useOneAtATime } from '../../changes'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { longDay, monthsOf, shortDay, stripDay } from '../../days'
 import { followLost } from '../../focus'
@@ -87,7 +88,7 @@ followLost(() => `${said.value?.id} ${said.value?.status}`, () => previous.value
     <div v-if="!focusing" class="crumbs"><RouterLink :to="pageIn(level, 'knowledge')">Knowledge base</RouterLink><span>›</span><span>daily log</span></div>
     <ErrorBox v-if="failure" :issue="failure" />
     <div class="row">
-      <h1 class="grow">{{ said ? longDay(said.day) : 'Daily log' }}</h1>
+      <div class="grow"><PageTitle :bare="focusing">{{ said ? longDay(said.day) : 'Daily log' }}</PageTitle></div>
       <template v-if="said && !focusing">
         <KeyButton ref="previous" act="previous" :unavailable="said.previous ? null : 'No earlier day has a log'" @press="open(said.previous!)"><ShapeIcon shape="back" />Previous</KeyButton>
         <KeyButton act="today" :look="isToday ? undefined : 'main'" :unavailable="isToday ? 'This is today' : null" @press="openToday">Today</KeyButton>

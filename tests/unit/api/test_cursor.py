@@ -7,12 +7,14 @@ import dataclasses
 import gc
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
 import time
 import weakref
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from unittest.mock import ANY
 
@@ -22,10 +24,20 @@ import pytest
 import toft_echo
 from toft.api import Cursor, OperationError
 from toft.contracts import Status
+from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.core.tenant import toft_home
-from toft.dispatch import FetchConfig, FetchHandler, HandlerContext, ModuleSpec, Planner
+from toft.dispatch import (
+    Dispatcher,
+    FetchConfig,
+    FetchHandler,
+    Handler,
+    HandlerContext,
+    ModuleSpec,
+    Outcome,
+    Planner,
+)
 from toft.session import Session, TenantCommands
 from toft.testing import inline_session
 
@@ -300,6 +312,56 @@ def test_changing_the_environment_closes_the_cursors_its_old_handlers_held(s, st
     cur.close()  # nothing left to close
 
 
+def test_ctrl_c_stops_what_closes_an_environment_that_a_batch_was_the_last_to_use():
+    """Its handlers and its workers may take long to let go."""
+    heard: list[str] = []
+
+    class Left(Tally):
+        """Its session leaves the environment as the second batch is read."""
+
+        module = "left"
+        runs_in = "main"
+
+        def batches(self, params, context):
+            yield from super().batches(params, context)
+            s.use(environment="dev")
+
+    class Slow(Handler):
+        name = "left.slow"
+        module = "left"
+        safety_tier = "S0"
+
+        def on_handle(self, request):
+            return Outcome()
+
+        def on_shutdown(self) -> None:
+            if not heard:
+                heard.append("begins")
+                signal.raise_signal(signal.SIGINT)
+                heard.append("goes on")
+
+    left = ModuleSpec("left", FetchConfig, (*Left.verbs(), Slow))
+    with inline_session(modules=(left,)) as s:
+        s.dispatch("left.slow").raise_for_error()
+        cur = s.left.fetch_many(n=2, size=1)
+        with pytest.raises(KeyboardInterrupt):
+            cur.fetch_many()
+    assert heard == ["begins"]
+
+
+@pytest.mark.parametrize("step", ["close_released", "next_batch", "close_cursor"])
+def test_ctrl_c_stops_at_once_what_a_session_s_step_does(s, monkeypatch, step):
+    """Also outside the source: it may have much to give back of what was dropped."""
+
+    def takes_long(*_given: object) -> None:
+        signal.raise_signal(signal.SIGINT)
+        pytest.fail("it went on")
+
+    monkeypatch.setattr(Dispatcher, step, takes_long)
+    with pytest.raises(KeyboardInterrupt):
+        getattr(s, step)(*(() if step == "close_released" else ("C",)))
+
+
 def test_a_cursor_released_and_closed_meanwhile_finishes_its_run_once(s, stored_runs):
     cur = s.echo.fetch_many(n=25, size=10)
     s.release_cursor(cur.run_id)
@@ -568,6 +630,47 @@ def test_a_cursor_opened_at_personal_steps_through_personals_dispatcher(s, store
     s.dispatch("echo.say", text="next").raise_for_error()  # a call at the tenant's level
     (run,) = stored_runs("echo.fetch_many")
     assert (run["level"], run["status"]) == ("personal", "success")
+
+
+SLOW_STEPS = {
+    "a batch": lambda s, cursor: s.next_batch(cursor),
+    "its close": lambda s, cursor: s.close_cursor(cursor),
+    "a call": lambda s, cursor: s.dispatch("echo.fetch_all", n=1),
+    "a safe point": lambda s, cursor: s.close_released(),
+}
+
+
+@pytest.mark.parametrize("step", SLOW_STEPS)
+def test_no_step_waits_for_a_handler_that_starts_at_the_other_level(step):
+    """A session has a Dispatcher for each level, and one holds its lock while a handler starts."""
+    begun, go = threading.Event(), threading.Event()
+
+    class Slow(Handler):
+        """Take long to start."""
+
+        name = "slow.look"
+        module = "slow"
+        safety_tier = "S0"
+
+        def on_init(self, context: HandlerContext) -> None:
+            begun.set()
+            go.wait(60)
+
+        def on_handle(self, request: Any) -> Outcome:
+            return Outcome()
+
+    modules = (toft_echo.MODULE, ModuleSpec("slow", ModuleConfig, (Slow,)))
+    with inline_session(modules=modules) as s, ThreadPoolExecutor(2) as pool:
+        opened = s.dispatch("echo.fetch_many", n=3, size=1)
+        slow = pool.submit(lambda: s.personal.slow.look())
+        try:
+            assert begun.wait(30)
+            done = pool.submit(SLOW_STEPS[step], s, opened.run_id).result(20)
+            assert done is None or done.ok
+            assert not slow.done()
+        finally:
+            go.set()
+        slow.result(30)
 
 
 def test_a_cursor_keeps_its_session_alive_until_it_is_dropped(id_values):

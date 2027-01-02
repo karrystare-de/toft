@@ -6,6 +6,7 @@ import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import { useFilters } from '../../filters'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
@@ -100,7 +101,7 @@ const doctor = () => void calls.begin('runtimes.doctor', {}, 'Doctor')
   <section class="page">
     <div class="row">
       <div class="grow">
-        <h1>Runtimes</h1>
+        <PageTitle>Runtimes</PageTitle>
         <div class="muted">{{ found ? says : `The runtimes of ${name}.` }}</div>
       </div>
       <template v-if="found">

@@ -8,10 +8,11 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeysWhile from '../../components/KeysWhile.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import { copyText } from '../../copy'
 import { useFilters } from '../../filters'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
-import { attempt, tell } from '../../notices'
+import { attempt, awayFrom, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { humanSize } from '../../size'
 import { many, number, visible } from '../../text'
@@ -19,7 +20,6 @@ import { when, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import MakeTask from '../inbox/MakeTask.vue'
-import PinButton from '../artifacts/PinButton.vue'
 import { carry } from '../queries/carried'
 import ColumnsTab from './ColumnsTab.vue'
 import ContractTab from './ContractTab.vue'
@@ -124,8 +124,8 @@ const tiles = computed((): [string, string, string, string?][] => {
   ]
 })
 async function copyName(): Promise<void> {
-  const [text, what] = theirs.value ? [readInTenant(bare(props.name)), 'the call'] : [props.name, 'the name']
-  if (await attempt(() => copyText(text, what))) tell(`Copied ${visible(text)}.`)
+  const [text, what] = theirs.value ? [readInTenant(bare(props.name)), 'the call'] as const : [props.name, 'the name'] as const
+  if (await attempt(() => copyText(text, what))) tell(`Copied ${visible(text)}.`, { on: awayFrom(props.level, 'the name of a table was copied.') })
 }
 const router = useRouter()
 const noSql = computed(() => (theirs.value ? `A statement here reads the lakes of ${levelName.value}, and none of Personal’s: open the table in Personal` : table.value && whyNoSql(table.value)))
@@ -156,7 +156,7 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
         <div class="stack grow query-head">
           <div class="row">
             <LevelDot :personal="theirs || level === 'personal'" said />
-            <h1 class="mono">{{ visible(name) }}</h1>
+            <PageTitle class="mono">{{ visible(name) }}</PageTitle>
             <span class="pill is-quiet">lake table</span>
             <span class="pill" :class="`class-${table.classification}`">{{ table.classification }}</span>
           </div>
@@ -165,7 +165,6 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
         </div>
         <KeyButton act="queryIt" :aria-label="theirs ? undefined : 'Query it in SQL'" :unavailable="noSql" @press="queryIt">Query it</KeyButton>
         <KeyButton act="copyCall" @press="copyName">{{ theirs ? 'Copy the call that reads it' : 'Copy name' }}</KeyButton>
-        <PinButton v-if="artifactId" :level="level" :of="{ id: artifactId, name }" />
         <MakeTask v-if="artifactId" :level="level" :about="{ id: artifactId, what: 'table', name }" />
       </div>
       <TrustCard :level="level" :table="table" :judged="judged" :keyed="tab !== 'rows'">

@@ -13,6 +13,7 @@ import unicodedata
 import pytest
 
 from toft.core.errors import HandlerError
+from toft.dispatch import sealing
 from toft.vault import portable
 from toft.vault.portable import Entry
 
@@ -147,7 +148,7 @@ def test_an_unsupported_header_is_refused_before_any_key_derivation(monkeypatch,
     def no_derivation(*args, **kwargs):
         pytest.fail("a key was derived for a header toft does not read")
 
-    monkeypatch.setattr(portable.hashlib, "scrypt", no_derivation)
+    monkeypatch.setattr(sealing.hashlib, "scrypt", no_derivation)
     blob = struct.pack(">8sBBBB16s12s", b"TFTVAULT", *header, b"s" * 16, b"n" * 12) + b"x" * 64
     e = refused("EXPORT_UNSUPPORTED", portable.unseal, blob, PASSPHRASE)
     assert "toft" in e.hint

@@ -8,11 +8,12 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import StagePill from '../../components/StagePill.vue'
 import { useKey } from '../../keys'
 import { toText } from '../../letters'
 import { labelOf, notActive, pageIn } from '../../levels'
-import { changed, tellNotDone } from '../../notices'
+import { changed, nextAct, tellNotDone } from '../../notices'
 import type { Told } from '../../undos'
 import { usePoll } from '../../poll'
 import { many, visible } from '../../text'
@@ -98,7 +99,7 @@ async function make(): Promise<void> {
     isMade(asked.title)
     const open = () => { madeNow(made.id); return router.push(pageIn(level, 'design', made.id)) }
     const undo = unmake(made, level, made.id)
-    const act = left ? { label: 'Open it', run: open } : undefined // nobody is taken away from where they went
+    const act = left ? nextAct('Open it', open) : undefined // nobody is taken away from where they went
     if (!act) await open()
     const where = into ? `, in “${into.name}”` : ''
     changed(`Made “${made.title}”, ${aOf(asked.template)} design${where} (docs.new).`, undo, { act, warnings: warningsIn(made) })
@@ -106,7 +107,7 @@ async function make(): Promise<void> {
     notMade()
     const failure = failureOf(error)
     if (left) {
-      tellNotDone(failure, `“${asked.title}”`, 'made')
+      tellNotDone(level, failure, `“${asked.title}”`, 'made')
       return
     }
     refused.value = failure
@@ -126,7 +127,7 @@ async function findTaken(level: string, said: string): Promise<void> {
   <section class="page">
     <div class="crumbs"><RouterLink :to="pageIn(level, 'designs')">Design library</RouterLink><span>›</span><span>New design</span></div>
     <div>
-      <h1>New design</h1>
+      <PageTitle>New design</PageTitle>
       <div class="muted">Pick a template, look at what it brings, then name the design.</div>
     </div>
     <div v-if="template" class="new-design">

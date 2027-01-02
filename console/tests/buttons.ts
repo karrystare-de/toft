@@ -25,7 +25,7 @@ const BY_NAME: Record<string, readonly Act[]> = {
   'screens/runs/RunsPage.vue: act': ['status', 'runsIn', 'module', 'environment', 'startedFrom'],
   'screens/search/SearchPage.vue: facet.act': ['type', 'kind', 'level', 'stage'],
   'screens/storage/ScopesPage.vue: act': ['kind', 'status', 'classification'],
-  'shell/LevelButton.vue: act': [...LEVELS, 'global'], 'shell/ArchivedLevels.vue: act': LEVELS.slice(1),
+  'shell/LevelButton.vue: act': LEVELS, 'shell/ArchivedLevels.vue: act': LEVELS.slice(1),
   'components/ConfirmBox.vue: by': ['confirm', 'yes'],
   // who has one of these names its act, and is read there
   'components/KeyButton.vue: act.value': [], 'components/ChoiceRow.vue: props.act': [], 'components/CheckRow.vue: props.act': [],

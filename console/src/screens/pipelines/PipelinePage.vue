@@ -8,15 +8,15 @@ import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import { useFilters } from '../../filters'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
-import { tell } from '../../notices'
+import { awayFrom, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { number, visible } from '../../text'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
-import PinButton from '../artifacts/PinButton.vue'
 import type { Run as InHistory } from '../runs/shapes'
 import { useUsual } from '../runs/usual'
 import MadeFrom from '../use/MadeFrom.vue'
@@ -193,7 +193,7 @@ const rowsRead = computed(() => {
 function started(id: string, rev: number): void {
   const dry = form.value === 'dry'
   begin(id, dry, rev)
-  tell(`Started ${dry ? 'a dry run' : 'a run'} of ${props.name}.`)
+  tell(`Started ${dry ? 'a dry run' : 'a run'} of ${props.name}.`, { on: awayFrom(props.level, `${dry ? 'a dry run' : 'a run'} of a pipeline was started.`) })
   void pick({ tab: '', run: '', rev: '', step: '' })
 }
 // its address is of that run, once it is known which it is
@@ -229,7 +229,7 @@ const openRun = () => run.value && router.push(pageIn(runsIn.value, 'runs', run.
         <div class="stack grow query-head">
           <div class="row">
             <LevelDot :personal="personal || level === 'personal'" said />
-            <h1 class="mono">{{ visible(page.name) }}</h1>
+            <PageTitle class="mono">{{ visible(page.name) }}</PageTitle>
             <span class="pill is-quiet">pipeline</span>
             <span class="pill is-quiet">rev {{ page.latest }}</span>
           </div>
@@ -237,7 +237,6 @@ const openRun = () => run.value && router.push(pageIn(runsIn.value, 'runs', run.
           <p class="small"><RouterLink :to="pageIn(level, 'artifacts', page.id)">Its artifact page</RouterLink> <span class="muted">has its tags and links{{ personal ? '' : ', and archives it' }}.</span></p>
           <MadeFrom :id="page.id" :level="level" />
         </div>
-        <PinButton :level="level" :of="page" />
         <KeyButton act="dryRun" :unavailable="cannot" @press="openForm('dry')">Dry run{{ filters.rev ? ` rev ${target}` : '' }}</KeyButton>
         <KeyButton act="run" look="main" :unavailable="cannot" @press="openForm('run')">Run{{ filters.rev ? ` rev ${target}` : '' }}</KeyButton>
       </div>

@@ -40,6 +40,7 @@ import { RuntimePage, RuntimesAcross, RuntimesPage } from './screens/runtimes/lo
 import { ScheduleAcross, SchedulePage } from './screens/schedule/load'
 import SearchAcross from './screens/search/SearchAcross.vue'
 import SearchPage from './screens/search/SearchPage.vue'
+import { RecentPage } from './screens/recent/load'
 import { ReviewAcross, ReviewPage } from './screens/review/load'
 import BackupsPage from './screens/storage/BackupsPage.vue'
 import DoctorPage from './screens/storage/DoctorPage.vue'
@@ -91,7 +92,6 @@ export interface Screen {
 }
 export interface Group {
   name: string
-  open: boolean
   screens: Screen[]
 }
 
@@ -427,7 +427,6 @@ export const GLOBAL: Screen = {
 export const GROUPS: Group[] = [
   {
     name: 'Home',
-    open: false,
     screens: [
       TODAY,
       {
@@ -449,7 +448,6 @@ export const GROUPS: Group[] = [
   },
   {
     name: 'Work',
-    open: false,
     screens: [
       TASKS,
       SCHEDULE,
@@ -458,7 +456,6 @@ export const GROUPS: Group[] = [
   },
   {
     name: 'Knowledge base',
-    open: true,
     screens: [
       KNOWLEDGE,
       DOCUMENTS,
@@ -471,7 +468,6 @@ export const GROUPS: Group[] = [
   },
   {
     name: 'Design space',
-    open: false,
     screens: [
       {
         number: 16,
@@ -507,7 +503,6 @@ export const GROUPS: Group[] = [
   },
   {
     name: 'Data',
-    open: false,
     screens: [
       LAKES,
       later(20, 'Sources', 'sources', 'D S', 'Where data comes from.'),
@@ -518,7 +513,6 @@ export const GROUPS: Group[] = [
   },
   {
     name: 'Build',
-    open: true,
     screens: [
       PROJECTS,
       NOTEBOOKS,
@@ -528,7 +522,6 @@ export const GROUPS: Group[] = [
   },
   {
     name: 'Operations',
-    open: true,
     screens: [
       RUNS,
       ARTIFACTS,
@@ -536,7 +529,6 @@ export const GROUPS: Group[] = [
   },
   {
     name: 'Safety and admin',
-    open: true,
     screens: [
       VAULT,
       PROMOTE,
@@ -546,10 +538,29 @@ export const GROUPS: Group[] = [
   },
 ]
 
+/** What Global's menu has: the pages that are its own. Every other screen asks there which level it is to be of,
+ * and is in no menu: its address leads to it, and G and its letters. */
+export const AT_GLOBAL: readonly { screen: Screen; label: string }[] = [
+  { screen: GLOBAL, label: 'Overview' },
+  { screen: SCHEDULE, label: 'Schedule' },
+  { screen: TENANTS, label: 'Tenants' },
+  { screen: STORAGE, label: 'Doctor and backups' },
+]
+
+/** All that was opened lately in a level. It is in no group: the line under Recent, which has the last eight,
+ * leads there. */
+export const RECENT: Screen = {
+  label: 'Recent',
+  path: 'recent',
+  also: ['opened lately', 'visited'],
+  about: 'The last hundred pages that were opened in a level, by day.',
+  pages: [{ path: 'recent', view: RecentPage, title: 'Recent' }],
+}
+
 /** The screen that the console opens on. */
 export const FIRST = TODAY
 
-export const SCREENS: readonly Screen[] = [...GROUPS.flatMap((g) => g.screens), GLOBAL]
+export const SCREENS: readonly Screen[] = [...GROUPS.flatMap((g) => g.screens), GLOBAL, RECENT]
 
 /** The screen an address after the level belongs to. */
 export function screenAt(path: string): Screen | undefined {

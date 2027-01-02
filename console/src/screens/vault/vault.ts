@@ -7,7 +7,7 @@ import { useOneAtATime } from '../../changes'
 import { focusIfLost } from '../../focus'
 import { openedBy } from '../../keys'
 import { pageIn } from '../../levels'
-import { attempt, changed, tell, tellFailure } from '../../notices'
+import { attempt, awayFrom, changed, failedFrom, nextAct, tell, tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { takenBack, type Told } from '../../undos'
@@ -25,7 +25,7 @@ export const inVault = (level: string, ...path: string[]): string => inLevel(lev
 export const pageOf = (level: string, one: Pick<Profile, 'id' | 'artifact_id' | 'name' | 'archived_at'>): string =>
   openIn(level, { type: 'profile', id: one.artifact_id ?? one.id, name: one.name, status: one.archived_at ? 'archived' : 'active' })
 const openRun = (router: Router, level: string, run: string) =>
-  ({ label: 'Open the run', run: () => router.push(pageIn(level, 'runs', run)) })
+  (nextAct('Open the run', () => router.push(pageIn(level, 'runs', run))))
 
 /** What the forms ask for on each platform; asked once, as only another toft changes it. */
 export function useForms(level: () => string) {
@@ -77,7 +77,7 @@ export function useActs(level: () => string, then: () => Promise<unknown>) {
         asking.value = { one, asks, by }
         return
       }
-      if (problem || !started) return tellFailure({ code: 'INVALID_PARAMS', message: problem?.message ?? 'the test was not started', hint: problem?.hint })
+      if (problem || !started) return tellFailure({ code: 'INVALID_PARAMS', message: problem?.message ?? 'the test was not started', hint: problem?.hint }, undefined, failedFrom(there, 'the test of a profile was not started.'))
       sayTested(there, one, await follow(there, started, ({ ended }) => ended))
     } catch (error) {
       tellFailure(failureOf(error))
@@ -91,9 +91,9 @@ export function useActs(level: () => string, then: () => Promise<unknown>) {
     const name = visible(one.name)
     const act = run ? openRun(router, there, run) : undefined
     const error = failureIn(now)
-    if (error) tellFailure({ code: error.code, message: `${name} failed its test (${error.code}): ${error.message}`, hint: error.hint }, act)
-    else if (report?.ok === false) tellFailure({ code: 'TEST_FAILED', message: `${name} failed its test: its platform says no`, hint: 'Its run has what the platform said.' }, act)
-    else tell(`${name} is good: it ${{ set: 'logged in and ', needs_none: 'opened and ' }[one.secret as string] ?? ''}answered`, { act, warnings })
+    if (error) tellFailure({ code: error.code, message: `${name} failed its test (${error.code}): ${error.message}`, hint: error.hint }, act, failedFrom(there, 'the test of a profile failed.'))
+    else if (report?.ok === false) tellFailure({ code: 'TEST_FAILED', message: `${name} failed its test: its platform says no`, hint: 'Its run has what the platform said.' }, act, failedFrom(there, 'the test of a profile failed.'))
+    else tell(`${name} is good: it ${{ set: 'logged in and ', needs_none: 'opened and ' }[one.secret as string] ?? ''}answered`, { act, warnings, on: awayFrom(there, 'the test of a profile went well.') })
   }
 
   /** Put its secret on the clipboard of the computer that the console runs on, which is this one. Of two that
@@ -117,7 +117,7 @@ export function useActs(level: () => string, then: () => Promise<unknown>) {
     if (done && said) {
       const left = warningsIn(said).some(({ code }) => code === 'SECRET_NOT_DELETED')
       const secret = one.secret === 'set' && !left ? '; its secret is deleted from the OS keyring' : ''
-      changed(`Archived ${visible(said.name)}${secret}`, takenBack(said), { act: openRun(router, there, said.run_id) })
+      changed(`Archived ${visible(said.name)}${secret}`, takenBack(there, said), { act: openRun(router, there, said.run_id) })
     } else await then()
     return done
   })
@@ -135,8 +135,8 @@ export function useActs(level: () => string, then: () => Promise<unknown>) {
     const name = visible(said.name)
     const act = openRun(router, there, said.run_id)
     const warnings = warningsIn(said)
-    if (was) tell(`Saved ${name}. ${over && `It was changed meanwhile: ${over}. `}Test it to see that it still answers`, { act, warnings })
-    else tell(`Added ${name}${said.has_secret === false ? ', with no secret: give it one if it needs one' : '. Test it to see that it answers'}`, { act, warnings })
+    if (was) tell(`Saved ${name}. ${over && `It was changed meanwhile: ${over}. `}Test it to see that it still answers`, { act, warnings, on: awayFrom(there, 'a profile was saved.') })
+    else tell(`Added ${name}${said.has_secret === false ? ', with no secret: give it one if it needs one' : '. Test it to see that it answers'}`, { act, warnings, on: awayFrom(there, 'a profile was added.') })
     return said
   }
   return { test, asking, unask, copy, archive, keep, makingOf }

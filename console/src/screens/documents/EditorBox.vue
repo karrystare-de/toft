@@ -27,7 +27,7 @@ import { forgetFound } from '../../tabs'
 import { visible } from '../../text'
 import { useTextFind } from '../../textfind'
 import { useKept } from '../../visits'
-import type { Bringing } from './bringing'
+import { type Bringing, leftFrom } from './bringing'
 import type { Editing, Keeper } from './keeper'
 import { lookingFor } from './looking'
 import { namingFor } from './naming'
@@ -204,7 +204,7 @@ async function isComing(): Promise<boolean> {
 onBeforeUnmount(() => {
   if (mine) props.keeper.leave(mine)
   const [name, ...more] = waiting.value
-  if (name) tell(`The page was left before ${more.length ? `${more.length + 1} files` : `“${visible(name)}”`} could be added.`)
+  if (name) tell(`The page was left before ${more.length ? `${more.length + 1} files` : `“${visible(name)}”`} could be added.`, { on: leftFrom(props.keeper.level) })
   if (editor) place.value = editor.place()
   editor?.close()
 })

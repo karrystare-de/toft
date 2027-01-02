@@ -589,6 +589,23 @@ def test_many_failures_of_one_operation_that_ran_often_since_are_read_quickly(s,
     assert is_done_in(lambda: failures(s), 0.4)
 
 
+def test_many_good_dry_runs_after_a_real_failure_of_their_call_are_passed_over_quickly(s, home):
+    """They mend nothing of it, and run history says so itself: none is read to be looked at."""
+    failed = s.dispatch("probe.fail", text="n").run_id
+    s.dispatch("probe.ok", text="n")
+    filled(home, 20_000, 500)
+    real, dry = '"dry_run": false', '"dry_run": true'
+    with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat, cat.transaction():
+        cat.execute(
+            "UPDATE runs SET operation = 'probe.ok', params_json ="
+            " CASE WHEN id = ? THEN params_json ELSE replace(params_json, ?, ?) END",
+            (failed, real, dry),
+        )
+    (one,) = failures(s)["failures"]
+    assert (one["run_id"], one["dry_run"], one["ran_well"]) == (failed, False, None)
+    assert is_done_in(lambda: failures(s), 0.2)
+
+
 @pytest.mark.parametrize(
     ("call", "mended"),
     [

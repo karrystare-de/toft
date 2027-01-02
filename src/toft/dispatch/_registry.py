@@ -13,6 +13,13 @@ from typing import get_args
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import Params
+from toft.dispatch.carried import (
+    BackParams,
+    Carried,
+    NeedsParams,
+    OutParams,
+    TakeParams,
+)
 from toft.dispatch.connectors import (
     refuse_connector_without_default,
     refuse_connector_without_schema,
@@ -45,6 +52,10 @@ CLI_COMMANDS = ("completion", "doctor", "console", "use", "today", "capture", "l
 # the plain folder in a tenant's files that holds the runtimes and the package store, which
 # the runtimes module makes through storage: no scope, and no module's own scope either
 RUNTIMES_FOLDER = "runtimes"
+# what each operation of a `Carried` takes
+CARRIED_PARAMS: dict[str, type[Params]] = {
+    "needs": NeedsParams, "out": OutParams, "take": TakeParams, "back": BackParams,
+}  # fmt: skip
 OPERATION_RULE = "lower-case letters, digits and `_`, starting with a letter"
 _OPERATION = re.compile(r"[a-z][a-z0-9_]*")
 
@@ -95,6 +106,7 @@ class Registry:
             _check_tally(spec, self._specs.values())
             if not self._rules.in_runtime:  # there a main operation is a stand-in
                 _check_days(spec)
+                _check_carried(spec)
             refuse_connector_without_schema(spec)
             refuse_connector_without_default(spec)
             refuse_owned_platform(spec, self._specs.values())
@@ -448,6 +460,41 @@ def _check_tally(spec: ModuleSpec, others: Iterable[ModuleSpec]) -> None:
         f"module {spec.name!r} has its tally told by {spec.tally.operation!r}, which can't tell it",
         wrong.rstrip(),
     )
+
+
+def _check_carried(spec: ModuleSpec) -> None:
+    """INVALID_CARRIED unless each type it carries is its own, and each operation is there for the
+    parcel plugin alone to ask: else a parcel would fail half way through somebody's things."""
+    for type_, carried in spec.carried.items():
+        wrong = _wrong_carried(spec, type_, carried)
+        if wrong is not None:
+            raise internal_error(
+                "INVALID_CARRIED",
+                f"module {spec.name!r} can't carry its {type_!r} in a parcel as it says",
+                wrong,
+            )
+
+
+def _wrong_carried(spec: ModuleSpec, type_: str, carried: Carried) -> str | None:
+    if type_ not in spec.artifact_types:
+        return f"{type_!r} is no artifact type of {spec.name}."
+    if carried.schema < 1:
+        return "The version of its document counts from 1 on."
+    handlers = {h.name: h for h in spec.handlers}
+    for word, params_cls in CARRIED_PARAMS.items():
+        name, reads = getattr(carried, word), word in ("needs", "out")
+        found = handlers.get(name)
+        if found is None:
+            no_such = f"{spec.name} has no such operation as {name!r}."
+            return f"{no_such} {did_you_mean(name, handlers)}".rstrip()
+        if not (found.hidden and (reads or found.child_only) and found.runs_in == "main"):
+            alone = "hidden" if reads else "hidden and child-only"
+            return f"{name} must be {alone}, and run in main."
+        if not issubclass(found.params_cls, params_cls):
+            return f"{name} must take {params_cls.__name__}."
+        if found.reads_only != reads:
+            return f"{name} must only read." if reads else f"{name} changes the level: say so."
+    return None
 
 
 def _check_name(h: type[Handler], module: str) -> None:

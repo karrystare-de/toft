@@ -16,7 +16,7 @@ import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { useSortedList } from '../../list'
-import { attempt, changed, partly, tellFailure, tellNotDone } from '../../notices'
+import { attempt, awayFrom, changed, nextAct, partly, tellFailure, tellNotDone } from '../../notices'
 import { goOn } from '../../rows'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
@@ -130,8 +130,8 @@ async function returned(operation: string, trash_id: string, as?: string): Promi
   if (answer) {
     const { back, note } = answer
     const what = `${back.path || back.table ? '' : 'The scope '}${visible(nameOf(back))}`
-    changed(`${what} is back ${as === undefined ? 'where it was' : 'under its new name'} (${operation}).`, takenBack(answer, again), {
-      hint: note && `${note.charAt(0).toUpperCase()}${visible(note.slice(1))}.`, act: { label: 'Open it', run: () => open(back) },
+    changed(`${what} is back ${as === undefined ? 'where it was' : 'under its new name'} (${operation}).`, takenBack(level, answer, again), {
+      hint: note && `${note.charAt(0).toUpperCase()}${visible(note.slice(1))}.`, act: nextAct('Open it', () => open(back)),
     })
   }
   return why
@@ -143,7 +143,7 @@ function open({ scope, path, table }: Back): unknown {
   return router.push({ path: pageIn(level, 'storage', 'scopes', scope), query: folder ? { dir: folder.slice(0, -1) } : {} })
 }
 async function refuse(entry: TrashEntry, why: Failure, was: typeof asked.value): Promise<void> {
-  if (asked.value !== was) return tellNotDone(why, visible(entry.name), 'restored') // the other row asks already
+  if (asked.value !== was) return tellNotDone(level, why, visible(entry.name), 'restored') // the other row asks already
   let help = NO_HELP
   try {
     help = await get<Help>(inLevel(level, 'storage', 'trash', entry.trash_id, 'place'))
@@ -169,8 +169,9 @@ async function ask(): Promise<void> {
 function say(gone: Gone): void {
   const { entries, bytes, stopped } = gone
   const what = `Emptied the trash of ${counted(entries)}, ${humanSize(bytes)}`
-  if (stopped) partly(`${what}, and stopped there (storage.gc).`, [stopped], takenBack(gone))
-  else changed(entries ? `${what} (storage.gc).` : 'Nothing was deleted: what was to go is not in the trash any more (storage.gc).', takenBack(gone))
+  if (stopped) partly(level, `${what}, and stopped there (storage.gc).`, [stopped], takenBack(level, gone))
+  else if (entries) changed(`${what} (storage.gc).`, takenBack(level, gone))
+  else changed('Nothing was deleted: what was to go is not in the trash any more (storage.gc).', undefined, { on: awayFrom(level, 'nothing was deleted from the trash.') })
 }
 async function emptyIt(much: 'past' | 'all'): Promise<void> {
   const going = question.value

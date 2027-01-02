@@ -17,6 +17,7 @@ from toft.session import operations
 TAKES_PERSONALS = {
     ("artifacts.link", "target"): "the link is the tenant's; what it names stays as it is",
     ("lookups.copy", "name"): "the copy is the tenant's",
+    ("parcel.export", "things"): "the parcel has a copy: what is here stays as it is",
     ("tenant.use_here", "name"): "the copy is the tenant's",
     ("work.initiative_link", "things"): "the links are the tenant's",
     ("work.initiative_unlink", "things"): "the links are the tenant's",

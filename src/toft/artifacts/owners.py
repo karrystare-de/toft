@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, ClassVar
 
 from toft.artifacts import fields
 from toft.artifacts.base import (
@@ -166,29 +166,18 @@ class Register(ArtifactsHandler):
     name = "artifacts.register"
     params_cls = RegisterParams
     hidden = True
+    may_give_ids: ClassVar[str | None] = ID_GIVER  # the one module; None: each, of its types
 
     def run(self, levels: Levels, p: RegisterParams, r: Request) -> Report:
         module, spec = self.owner(r, p.type)
-        if p.id and module != ID_GIVER:
+        if p.id and self.may_give_ids not in (None, module):
             raise HandlerError(
                 ErrorCategory.PERMISSION,
                 "NOT_OWNER",
                 f"only {ID_GIVER} registers an artifact under an id it gives, not {module}",
                 "Leave out `id`; register gives the new id.",
             )
-        name = fields.name(p.name)
-        archived = p.stage == "archived"
-        at = now()
-        row = ArtifactRow(
-            id=p.id or new_id(), type=p.type, kind=fields.kind(p.kind), module=module, name=name,
-            name_key=fields.name_key(name), made_in=self.made_in(p.made_in),
-            description=description(p.description),
-            tags=tuple(checked_tags(p.tags)) if p.tags is not None else (),
-            classification=p.classification, status="archived" if archived else "active",
-            superseded_by=None, archived_because="chosen" if archived else None, stage=p.stage,
-            prior_stage=None, unsorted=p.unsorted, shared_name=p.type in spec.shared_names,
-            created_at=at, updated_at=at,
-        )  # fmt: skip
+        row = self.row(p, module, spec)
         cat = self.catalog(levels)
         if p.dry_run:
             alone = row.status == "active" and not row.shared_name
@@ -197,7 +186,7 @@ class Register(ArtifactsHandler):
             return {"type": row.type, "name": row.name, "dry_run": True}
         if p.id and (there := cat.artifact(p.id)) is not None:
             owned(there, module)  # registering again is nothing new for its owner
-            return _already(there)
+            return self.already(there)
         try:
             with cat.transaction():
                 cat.add(row)
@@ -208,6 +197,26 @@ class Register(ArtifactsHandler):
                 raise
             return self.taken(cat, row)
         return {"id": row.id, "type": row.type, "name": row.name, "created": True}
+
+    def row(self, p: RegisterParams, module: str, spec: ModuleSpec) -> ArtifactRow:
+        """What is to be registered, under a new id when none is given."""
+        name = fields.name(p.name)
+        archived = p.stage == "archived"
+        at = now()
+        return ArtifactRow(
+            id=p.id or new_id(), type=p.type, kind=fields.kind(p.kind), module=module, name=name,
+            name_key=fields.name_key(name), made_in=self.made_in(p.made_in),
+            description=description(p.description),
+            tags=tuple(checked_tags(p.tags)) if p.tags is not None else (),
+            classification=p.classification, status="archived" if archived else "active",
+            superseded_by=None, archived_because="chosen" if archived else None, stage=p.stage,
+            prior_stage=None, unsorted=p.unsorted, shared_name=p.type in spec.shared_names,
+            created_at=at, updated_at=at,
+        )  # fmt: skip
+
+    def already(self, there: ArtifactRow) -> Report:
+        """Its owner has one under the id that is given."""
+        return _already(there)
 
     def taken(self, cat: ArtifactCatalog, row: ArtifactRow) -> Report:
         """An active artifact has the name."""

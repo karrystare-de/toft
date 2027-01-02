@@ -43,6 +43,7 @@ from toft.console.screens import (
     use,
     vault,
     weekly,
+    zips,
 )
 from toft.console.screens.base import Action, Asked, Place, Route
 
@@ -83,6 +84,7 @@ ROUTES: tuple[Route, ...] = (
     *everywhere.ROUTES,
     *promote.ROUTES,
     *tools.ROUTES,
+    *zips.ROUTES,
     *undoing.ROUTES,
     *use.ROUTES,
     *vault.ROUTES,

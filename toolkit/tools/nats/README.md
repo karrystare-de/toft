@@ -34,7 +34,7 @@ It is one of toft's instant toolkit's tools: a folder with this README, `.env`, 
    | Mode | Linux | Windows |
    |---|---|---|
    | slim | `uv run nats.py` | `uv run nats.py` |
-   | box, package | `./run.sh` | `run.cmd` |
+   | box, package | `./run.sh` | `.\run.cmd` |
 
    Add flags after the command, for example `./run.sh --all` or `uv run nats.py --json`.
 

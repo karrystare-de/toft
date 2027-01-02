@@ -18,21 +18,21 @@ const said = () => notice.value?.text
 describe('a notice', () => {
   const why = { code: 'CONSOLE_STOPPED', message: 'why', hint: 'how' }
   it('of what was not done says so, in the words of its page where it has any', () => {
-    tellNotDone(why, 'The entry', 'saved')
+    tellNotDone('acme', why, 'The entry', 'saved')
     expect(notice.value).toMatchObject({ failed: true, text: 'The entry was not saved: why', hint: 'how' })
-    tellNotDone(why, 'The project', 'made', 'No project was made')
+    tellNotDone('acme', why, 'The project', 'made', { not: 'No project was made' })
     expect(notice.value).toMatchObject({ text: 'No project was made: why' })
   })
   it('says that it may be done or not when nobody can tell, whatever words its page has', () => {
-    for (const words of [[], ['No project was made']] as [string?][]) {
-      tellNotDone(new Failure({ ...why, unsure: true }), 'The project', 'made', ...words)
+    for (const words of [[], [{ not: 'No project was made' }]] as [{ not: string }?][]) {
+      tellNotDone('acme', new Failure({ ...why, unsure: true }), 'The project', 'made', ...words)
       expect(notice.value).toMatchObject({ failed: true, text: 'The project may be made or not: why', hint: 'how' })
     }
   })
   it('has those words from every form that was left', async () => {
     await open('/l/acme/runs', {})
     let refuse: ReturnType<typeof useRefused>['refuse'] = () => undefined
-    const app = createApp({ setup() { ({ refuse } = useRefused()); return () => null } })
+    const app = createApp({ setup() { ({ refuse } = useRefused(() => 'acme')); return () => null } })
     app.mount(document.createElement('div'))
     app.unmount()
     refuse(new Failure({ ...why, unsure: true }), 'A project', 'started from “T”', 'No project was started from “T”')

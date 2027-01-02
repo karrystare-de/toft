@@ -85,13 +85,14 @@ function swap(): void {
   void main.push(mine)
   void router.push(there)
 }
+const level = computed(() => beside.value?.level ?? null)
 const page = useTemplateRef('page')
 defineExpose({ focus: (how?: FocusOptions) => box.value?.focus(how), toLast: () => !!page.value?.toLast(), here, name, pane: () => box.value, steps: () => steps.value, back })
 </script>
 
 <template>
   <section ref="box" class="beside-page" tabindex="-1" :inert="shows === false" :aria-label="`Beside: ${name}`">
-    <PageKeys :here="here" bar>
+    <PageKeys :here="here" :level="level" bar>
       <div class="beside-bar">
         <KeyButton act="back" look="icon" small label="Back, on this side" :unavailable="steps ? null : 'Nothing to go back to'" @press="back">
           <ShapeIcon shape="back" />
@@ -101,7 +102,7 @@ defineExpose({ focus: (how?: FocusOptions) => box.value?.focus(how), toLast: () 
         <KeyButton alike look="icon" small label="Close this side" @press="beside = null"><ShapeIcon shape="close" /></KeyButton>
       </div>
     </PageKeys>
-    <PageKeys ref="page" :here="here" :pane="() => box">
+    <PageKeys ref="page" :here="here" :level="level" :pane="() => box">
       <template v-if="ready"><AsLeft /><RouterView :key="route.path" /></template>
     </PageKeys>
   </section>

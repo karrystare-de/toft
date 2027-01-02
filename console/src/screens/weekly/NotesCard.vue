@@ -10,7 +10,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeptLine from '../../components/KeptLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { useDraft } from '../../drafts'
-import { attempt, changed, tell, tellFailure, tellNotDone } from '../../notices'
+import { attempt, awayFrom, changed, namesNothing, tell, tellFailure, tellNotDone } from '../../notices'
 import { isNotRun } from '../../sending'
 import { visible } from '../../text'
 import { takenBack, type Told } from '../../undos'
@@ -60,7 +60,7 @@ const finish = () => alone(async () => {
     void saves?.over(true) // before the page shows the finished week, where a draft is one that is left
     return done
   }, (failure) => { why = failure })
-  if (done) changed(`Finished week ${numberOf(week)}: its review is “${visible(done.title)}” (day.week_finish).`, takenBack(done, look))
+  if (done) changed(`Finished week ${numberOf(week)}: its review is “${visible(done.title)}” (day.week_finish).`, takenBack(level, done, look))
   const failure = why as Failure | null
   refused.value = failure
   // a browser sends a request again whose answer was lost, and the second one finds the week finished: the
@@ -70,9 +70,9 @@ const finish = () => alone(async () => {
   const isFinished = await look()
   finishing.value = false
   if (!failure) return
-  if (isFinished && (saves ? await isSaved : isNotRun(failure))) tell(`Week ${numberOf(week)} is finished, though the answer that said so was lost.`)
+  if (isFinished && (saves ? await isSaved : isNotRun(failure))) tell(`Week ${numberOf(week)} is finished, though the answer that said so was lost.`, { on: awayFrom(level, namesNothing(`week ${numberOf(week)} is finished.`)) })
   else if (left && isTwice) tellFailure(failure)
-  else if (left) tellNotDone(failure, `Week ${numberOf(week)}`, 'finished', `Week ${numberOf(week)} was not finished by that`)
+  else if (left) tellNotDone(level, failure, `Week ${numberOf(week)}`, 'finished', { not: `Week ${numberOf(week)} was not finished by that` })
 })
 </script>
 

@@ -7,6 +7,7 @@ import { get, inLevel } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TimeOf from '../../components/TimeOf.vue'
@@ -116,7 +117,7 @@ const NAMES: Record<string, string> = { ready: '', building: 'is-building', brok
       <div class="row" data-del>
         <div class="stack grow query-head">
           <div class="row">
-            <h1 class="mono">{{ visible(page.name) }}</h1>
+            <PageTitle class="mono">{{ visible(page.name) }}</PageTitle>
             <span class="pill" :class="LOOKS[statusOf(page)]">{{ inWords(statusOf(page)) }}</span>
             <span v-if="isStale(page)" class="pill is-partial">stale</span>
           </div>
