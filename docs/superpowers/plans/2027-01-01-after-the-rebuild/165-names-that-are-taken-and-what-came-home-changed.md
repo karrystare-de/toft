@@ -18,6 +18,7 @@
 - [ ] Another name goes through presets, pipelines, rules, links and documents that came along. In a notebook or a project's code it can't, and says where the old name stands.
 - [ ] A query, preset or pipeline from someone else names no profile of mine until I pick one, with its host and environment shown.
 - [ ] One run does all or nothing, and its Undo also puts the old version back on top of what was changed.
+- [ ] A day's log from someone else always comes as a note, also on a day that has no log here, and whatever kind it says it is *(call)*: `toft docs daily` never opens theirs as mine.
 - [ ] What came from someone else keeps "from NAME, DATE, not run here yet", and its first run asks once with what it reaches: profile, host, tables it writes.
 - [ ] The README, the help text and the design where this makes it false are updated, and this ticket's status (`Status: done`,
       criteria ticked).

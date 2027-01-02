@@ -1,5 +1,6 @@
-"""What an archive may hold, for files.unpack and files.pack alike (light: the standard
-library). `archives` opens a zip or a tar and reads its entries; every rule on them is here.
+"""What an archive may hold, for whoever opens one (light: the standard library). files.unpack and
+files.pack open a zip or a tar (`toft_files.archives`), and a parcel is a zip
+(`toft_parcel.zipped`): each reads the entries of its own, and every rule on them is here.
 
 **The ratio rule** a zip's member, a compressed tar, a workbook's part and a Parquet column
 are held to: a small file can declare parts that unpack to gigabytes, so anything over `SMALL`
@@ -21,8 +22,8 @@ first problem:
   dropped: `tar -czf x.tgz .` lists `./a.csv`); a name Windows refuses (`name_problem`)
   ARCHIVE_UNSAFE_NAME;
 - declared sizes: a zip member past the ratio rule, or an archive that unpacks to more than it
-  allows for the archive's own size, is ARCHIVE_BOMB; more than `FilesConfig.max_unpack_bytes`
-  in all ARCHIVE_TOO_LARGE.
+  allows for the archive's own size, is ARCHIVE_BOMB; more in all than its caller allows
+  (`FilesConfig.max_unpack_bytes`) ARCHIVE_TOO_LARGE.
 
 Messages name the archive and members as it lists them (quoted, so no control character
 reaches a terminal), never a member's content.

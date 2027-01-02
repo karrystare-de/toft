@@ -126,7 +126,8 @@ def test_before_the_password_is_known_only_its_size_and_its_toft_are_told(s, out
     note(s, "Kafka naming")
     path = export(s, out, "Kafka naming")
     error = failed(s.dispatch("parcel.look", file=str(path)), "PARCEL_PASSWORD_NEEDED")
-    assert "toft " in error.message and "KiB" in error.message or " B" in error.message
+    assert "toft " in error.message
+    assert "KiB" in error.message or " B" in error.message
     assert "Kafka" not in str(error)
     wrong = {"file": str(path), "password": "another password"}
     assert "Capital" in failed(s.dispatch("parcel.look", **wrong), "PARCEL_NOT_OPENED").hint
