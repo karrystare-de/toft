@@ -1,17 +1,19 @@
 # Tryouts: a quick place for Python
 
-Status: a draft of 2 January 2027, not approved. Nothing of it is built, and it is in no plan. It comes on top of
-`2026-12-13-toft-design.md` and `2027-01-01-after-the-rebuild-design.md`. The owner asked for a draft; everything in it is a
-call of its writer until they say yes.
+Status: approved by the owner on 2 January 2027, as it was proposed. Its mockup is not approved yet, and nothing of it is built. It
+comes on top of `2026-12-13-toft-design.md` and `2027-01-01-after-the-rebuild-design.md`. What the owner decided is marked *(owner)*;
+the rest are calls of its writer.
 
-## For the owner to decide
+## What the owner decided
+
+Each was answered as proposed.
 
 1. **May the console have an editor for one small Python file?** The first design says no: among its non-goals stands "a code
    editor in the console", and ADR 0005 has project code edited in VS Code. This draft asks for one exception, for a tryout
-   alone. *Proposed: yes.* Without it, option B below is what is left.
-2. **May a tryout have a login?** Many things one wants to try are an API or a database. *Proposed: yes, by the rule that projects
-   have: the owner approves each login, and it is there only in a run that toft starts.* It can also come later.
-3. **Is what was typed ever deleted by itself?** *Proposed: no, as in the Notepad.* Only what a run wrote goes, after 30 days.
+   alone. *Yes (owner).* Without it, option B below would be what is left.
+2. **May a tryout have a login?** Many things one wants to try are an API or a database. *Yes (owner), by the rule that projects
+   have: the owner approves each login, and it is there only in a run that toft starts.*
+3. **Is what was typed ever deleted by itself?** *No (owner), as in the Notepad.* Only what a run wrote goes, after 30 days.
 
 ## Intent
 
@@ -72,8 +74,8 @@ it runs on main's Python, where no package may be added, and that is half of wha
 **D. An `experiment` project that is made ahead of time**, so that it is there at once. *For:* no new thing at all. *Against:* each is a
 whole project with Git, tests and 80 MB of environment, made for three lines and thrown away in 8 seconds. It needs VS Code as well.
 
-**Chosen for this draft: A, with B's way in as a button ("Open in VS Code").** The file is a real one in a folder, so both can work on it. C stays what
-it is and is linked. If the owner says no to decision 1, the design is B, and only the page's editor goes.
+**Chosen: A** *(owner)*, **with B's way in as a button ("Open in VS Code").** The file is a real one in a folder, so both can work on it. C stays what
+it is and is linked. B alone was the way to go if decision 1 had been a no.
 
 ## Design
 
@@ -81,13 +83,14 @@ it is and is linked. If the owner says no to decision 1, the design is B, and on
 
 - A file `try.py` in a folder of its own, in a scope that toft owns for this, with `inputs/` and `outputs/` beside it. It has no name: it
   is called by its first comment, or by its first line of code, as an unsaved note is by its first line.
-- It belongs to a level. Personal and each tenant have their own. In an archived tenant they can be read, not run.
+- It belongs to a level. Personal and each tenant have their own; a tenant reads Personal's and runs none of them.
+  In an archived tenant they can be read, not run.
 - It is no artifact until it is kept: no search of Knowledge, no graph and no inbox has it. The page has a search of its own.
 
 ### The page
 
 A tab of Projects, as Scratch is a tab of Queries, since a project is what a tryout most often becomes. Every letter after G is taken, so its
-key is **G**, then **D T** *(call)*. Its mockup is made and approved before it is built, as every screen's.
+key is **G**, then **D T** *(call)*. Its mockup has seven boards (https://claude.ai/artifact/SjZcnG6VfwBKUHa5vCd58t, private); it is built once the owner approved them (ticket 199).
 
 - **On the left** the tryouts, the last used first. **On the right** the file, and under it what it printed.
 - **Ctrl+Enter** runs it, as it does a statement: the text as it stands at that moment. What it prints comes as it is printed. **Stop** ends it.
@@ -118,7 +121,7 @@ key is **G**, then **D T** *(call)*. Its mockup is made and approved before it i
 ### What else holds
 
 - **With a login** *(decision 2)*: a profile is picked on the page and approved as for a project, for this tryout alone. One of production asks at
-  each run, as the Scratch page does. When the file changes after the yes, toft does not ask again, and the page says that *(call: as with a project)*.
+  each run: the 30 minutes of the Scratch page are for what only reads. When the file changes after the yes, toft does not ask again, and the page says that *(call: as with a project)*.
 - **Rows to work on:** the rows of a saved query or of a lake table can be put into `inputs/` as a Parquet file. They are a copy.
 - **A tenant's tryouts** go with it into a backup and, in a whole tenant's parcel, only when it stays the owner's own.
 
@@ -141,16 +144,7 @@ key is **G**, then **D T** *(call)*. Its mockup is made and approved before it i
 - A login stands in no log, no history and no document that was made of a tryout.
 - Another tenant's tryouts can't be listed, read or run.
 
-## Tickets, if the owner says yes
+## Tickets
 
-After part 3 of January's plan, with the next free numbers:
-
-| | What it delivers | Waits for |
-|---|---|---|
-| a | The mockup of the page, approved | the owner |
-| b | Tryouts in the terminal: new, run, list, throw away | |
-| c | The page | a, b |
-| d | Make it a project; write it up | b |
-| e | Logins, and rows to work on | b |
-
-After a, b and c it is of use. d and e can wait until it was used for a while.
+199 to 204 in `docs/superpowers/plans/2027-01-01-after-the-rebuild.md`, after part 3: the mockup, storage runs one file, tryouts in the terminal, the page,
+what it is kept as, logins and rows. With the page it is of use; the last two can wait until it was used for a while.
