@@ -14,6 +14,8 @@ this order, on 1 January 2027.
 - **194 to 197 came on 2 January 2027**, when the owner asked for many notes in the Notepad, unsaved and saved, and approved its new mockup. 177 and 178 keep
   their numbers and say what changed.
 - **198 came on 2 January 2027** too: the owner asked for the main README to be brought up to date.
+- **199 to 204 came on 2 January 2027** as well: Tryouts, a quick place for Python, with a design of its own
+  (`docs/superpowers/specs/2027-01-02-python-tryouts-design.md`). They are built after part 3.
 - **Each part is whole without the next one.** Within a part, what can run at once runs at once, two builders at a time.
 
 ## Part 1: the inside, the menus, pinned and recent, three small things
@@ -80,6 +82,19 @@ The structure work (144 to 151) has two lanes: 145, 147, 149 and 151 are all in 
 | 179 | [draw.io on this computer, in a frame of its own](2027-01-01-after-the-rebuild/179-draw-io-on-this-computer-in-a-frame-of-its-own.md) | none | draw.io is fetched once, checked file by file, and served apart from toft's page. |
 | 180 | [A diagram: kept, versioned, shown in documents](2027-01-01-after-the-rebuild/180-a-diagram-kept-versioned-shown-in-documents.md) | none | The artifact type `diagram`, with versions, search, pictures and `![[title]]`. |
 | 181 | [The diagram's page](2027-01-01-after-the-rebuild/181-the-diagrams-page.md) | 152, 179, 180 | Draw in toft, save in Knowledge or a design, give the picture away. |
+
+## Tryouts: after part 3
+
+| # | Ticket | Blocked by | What it delivers |
+|---|---|---|---|
+| 199 | [The mockup of Tryouts approved](2027-01-01-after-the-rebuild/199-the-mockup-of-tryouts-approved.md) | none | The owner's yes to the seven boards. |
+| 200 | [Storage runs one file](2027-01-01-after-the-rebuild/200-storage-runs-one-file.md) | none | A module has one Python file run, with its own packages and nothing of toft's. |
+| 201 | [Tryouts in the terminal](2027-01-01-after-the-rebuild/201-tryouts-in-the-terminal.md) | 200 | Small Python files without a name, kept as they are typed, run and thrown away. |
+| 202 | [The Tryouts page](2027-01-01-after-the-rebuild/202-the-tryouts-page.md) | 199, 201 | After G: D T. Type, Ctrl+Enter, see what it prints. |
+| 203 | [A tryout is kept: as a project, or written up](2027-01-01-after-the-rebuild/203-a-tryout-is-kept.md) | 201, 202 | One step from a tryout to a project or a document. |
+| 204 | [A tryout with a login, or with rows to work on](2027-01-01-after-the-rebuild/204-a-tryout-with-a-login-or-with-rows.md) | 201, 202 | A login for one tryout, and a copy of a query's rows beside it. |
+
+With 202 it is of use. Whether part 4 comes before or after 203 and 204 is the owner's to say once part 3 is done.
 
 ## Part 4: sharing between computers
 
