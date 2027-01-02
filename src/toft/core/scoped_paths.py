@@ -939,7 +939,8 @@ class _Guarded:
 
     def mkdir(self, *, parents: bool = False, exist_ok: bool = False) -> None:
         """Make this folder (mode 0700), and with `parents` the folders above it that are
-        missing, up to the root, each checked as it is made."""
+        missing, up to the root, each checked as it is made. One that another call makes just
+        before counts as there: fine for a folder above, and for this one with `exist_ok`."""
         self._may_write("making a folder")
         missing: list[Self] = []
         here = self
@@ -953,15 +954,23 @@ class _Guarded:
                 return
             raise FileExistsError(errno.EEXIST, "the folder exists", self.name)
         for folder in missing:
-            real = folder._real()
-            with _Held(self._root, real.parent, self._led_out()) as held:
-                make_private_folder(held.at(real.name), dir_fd=held.fd)
-                try:
-                    held.check_still()
-                except HandlerError:  # made through a junction: remove it from where it went
-                    with contextlib.suppress(OSError):
-                        os.rmdir(Path(os.path.realpath(held.folder), real.name))
+            try:
+                folder._make()
+            except FileExistsError:
+                if not (exist_ok or folder is not missing[-1]) or not folder.is_dir():
                     raise
+
+    def _make(self) -> None:
+        """Make this one folder, in one that is there."""
+        real = self._real()
+        with _Held(self._root, real.parent, self._led_out()) as held:
+            make_private_folder(held.at(real.name), dir_fd=held.fd)
+            try:
+                held.check_still()
+            except HandlerError:  # made through a junction: remove it from where it went
+                with contextlib.suppress(OSError):
+                    os.rmdir(Path(os.path.realpath(held.folder), real.name))
+                raise
 
     def replace_from(self, source: str | os.PathLike[str], *, read_only_too: bool = False) -> None:
         """Move `source`, a file or folder toft staged on this volume (a temp scope's), to
