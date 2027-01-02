@@ -67,7 +67,7 @@ nav { flex: none; width: 232px; padding: 12px 8px 24px; border-right: 1px solid 
 summary { padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); cursor: pointer; }
 summary .count { float: right; font-size: 11px; letter-spacing: 0; }
 details[open] summary .count { display: none; }
-summary .badge { margin: 0 2px 0 6px; letter-spacing: 0; text-transform: none; }
+summary .badge { margin: 0 2px 0 2.5px; letter-spacing: 0; text-transform: none; } /* a space is before it, for a screen reader */
 .nav { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 3px 8px; margin-top: 1px; border-radius: 6px; color: var(--ink); font-size: 12.5px; text-decoration: none; }
 .nav:hover { background: var(--hover-side); color: var(--ink); }
 .nav.later { color: var(--muted); }

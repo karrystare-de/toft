@@ -536,7 +536,7 @@ describe('by keyboard', () => {
     await settled()
     const box = page.all('dialog')[0]
     expect(plain(box)).toContain('this list is pinned no more')
-    expect(plain(box)).toContain('Close this and pin the list again to give it a name.')
+    expect(plain(box)).toContain('Pin it again, and then give it a name.')
     expect([plain(box).includes('toft artifacts'), plain(box?.querySelector('.muted')), (page.the('dialog input', 'Name of this pin') as HTMLInputElement).value]).toEqual([false, 'Runs and jobs: Status failed', 'Failed'])
   })
   it('F2 shows what the pin is, with nothing hidden in it that acts', async () => {

@@ -76,7 +76,7 @@ export function usePinning(level: () => string | null) {
   /** `name`: '' has it called by its page and its filter again. */
   const rename = (page: string, name: string, refused: (failure: Failure) => void): Promise<boolean> =>
     inTurn<Made>(['pages', 'rename'], { page, name }, (made) => `The pin is called “${visible(made.name)}” ${name ? 'now' : 'again'}.`,
-      (failure) => refused(failure.code === 'VIEW_NOT_FOUND' ? new Failure({ ...failure, message: 'this list is pinned no more', hint: 'Close this and pin the list again to give it a name.' }) : failure))
+      (failure) => refused(failure.code === 'VIEW_NOT_FOUND' ? new Failure({ ...failure, message: 'this list is pinned no more', hint: 'Pin it again, and then give it a name.' }) : failure))
   /** Open the pin of what is gone for good: it says so, goes, and leads to the search. */
   function openGone(one: Pin, router: Router): void {
     const [called, its] = [calledIn(one), begin()]
