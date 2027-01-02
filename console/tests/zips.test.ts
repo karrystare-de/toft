@@ -109,10 +109,12 @@ describe('on the page of a kit', () => {
     expect(says(page)).toContain('is saved by the browser')
     expect(page.all('aside button').map(plain).filter((one) => one.includes('Save'))).toEqual([])
   })
-  it.each([['jsonflatten', 'a kit'], ['avrodecode', 'a utility'], ['kafka', 'a kit that has no form yet']])('gets %s by its key too, %s', async (kit) => {
+  it.each([
+    ['jsonflatten', 'a kit', 'key'], ['avrodecode', 'a utility', 'key'], ['avrodecode', 'a utility', 'mouse'], ['kafka', 'a kit that has no form yet', 'key'],
+  ])('gets %s, %s, by the %s', async (kit, _, how) => {
     const zips = new Zips()
     const page = await show(zips, `/l/acme/commands/toolkit.${kit}`)
-    await page.press('Alt+B')
+    await (how === 'key' ? page.press('Alt+B') : page.click(page.button('Get as zip')))
     expect(zips.asked).toEqual([{ kit, size: 'box', system: 'windows' }])
     await zips.ends()
     expect(got.map(([, name]) => name)).toEqual([`${kit}-box-windows.zip`])
