@@ -49,7 +49,7 @@ class Notebook:
         patch.setattr(catalog, "SYNCHRONOUS", "OFF")
         patch.setattr(temp_sweep, "clock", lambda: 0.0)
         self.stands.callback(machine.use, machine.use(FakeMachine()))
-        self.stands.enter_context(stand_ins(patch, self.level.folder))
+        self.stands.enter_context(stand_ins(patch, self.level.folder, self.level.behind))
         watch = self.stands.enter_context(watched())
         at = self.at = Place(self.level, operation, patch, watch)
         patch.setattr(session, "Session", lambda tenant, *_, **__: at.session(tenant))

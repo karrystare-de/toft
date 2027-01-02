@@ -50,7 +50,7 @@ def scrubbed_result(
     stays a code (`scrubbed_code`), and its line a line (`scrubbed_message`)."""
     paths = [tuple(name.split(".")) for name in names]
     out = {
-        k: scrubbed_json(v, None if k in _RESULT_FIELDS else scrub, _below(paths, k))
+        k: scrubbed_json(v, None if k in _RESULT_FIELDS else scrub, below(paths, k))
         for k, v in result.items()
     }
     for key in ("warnings", "errors"):
@@ -199,13 +199,14 @@ def scrubbed_json(value: Any, scrub: Scrub | None, names: Sequence[Path] = ()) -
         return value if scrub is None or () in names else scrub(value)
     if isinstance(value, Mapping):
         return {
-            k if scrub is None or names else scrub(k): scrubbed_json(v, scrub, _below(names, k))
+            k if scrub is None or names else scrub(k): scrubbed_json(v, scrub, below(names, k))
             for k, v in value.items()
         }
     if isinstance(value, list | tuple):
-        return [scrubbed_json(v, scrub, _below(names, _ALL)) for v in value]
+        return [scrubbed_json(v, scrub, below(names, _ALL)) for v in value]
     return value
 
 
-def _below(names: Sequence[Path], key: str) -> list[Path]:
+def below(names: Sequence[Path], key: str) -> list[Path]:
+    """Of `names`, each the keys down to it, those that stand below `key`, from there on."""
     return [path[1:] for path in names if path and path[0] in (key, _ALL)]

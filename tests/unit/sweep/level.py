@@ -16,6 +16,7 @@ import sys
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -25,7 +26,7 @@ import pytest
 from toft.cli import spell
 from toft.cli.main import build_parser as _build_parser
 from toft.contracts import ExecutionResult
-from toft.core import jupyter
+from toft.core import ages, jupyter
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore, OperationInfo
@@ -53,6 +54,7 @@ from .calls import BEFORE, PASSPHRASE, PLANTED, VALUES, call_of, fill
 
 ROOT = Path(__file__).parents[3]
 WORD = "Zqtitle"  # in each title of the level that a person gave
+USED = timedelta(minutes=30)  # how long a worker's tests go on with a level, and more
 
 
 def plugin_tests(plugin: str, name: str) -> ModuleType:
@@ -99,10 +101,14 @@ type Mark = tuple[int, int]  # a file's size and when it was changed
 class Level:
     """The level in `folder`, `ids` of what is in it for the calls to name, and `secrets`, its
     vault's. What a call changed is put back from `kept` (`as_it_was`): that takes a tenth of
-    the time of a copy for each call. An empty level has no `ids`."""
+    the time of a copy for each call. An empty level has no `ids`. `behind`: how far its clock is
+    behind the computer's (`stand_ins`)."""
 
-    def __init__(self, folder: Path, ids: dict[str, Any], secrets: MemorySecrets) -> None:
+    def __init__(
+        self, folder: Path, ids: dict[str, Any], secrets: MemorySecrets, behind: timedelta
+    ) -> None:
         self.folder, self.ids, self.secrets = folder, ids, dict(secrets.entries)
+        self.behind = behind
         self._kept = folder.with_name(folder.name + "-kept")
         shutil.copytree(folder, self._kept, symlinks=True)
         self._made, self._folders = self._holds()
@@ -148,11 +154,29 @@ def _mark(seen: os.stat_result) -> Mark:
     return seen.st_size, seen.st_mtime_ns
 
 
+def behind_now() -> timedelta:
+    """How far the clock of a level that is made now is put back: nothing, but shortly before
+    midnight. What is in a level is of the day it was made, such as the day's log, and a call says
+    "today": over midnight that would be another day."""
+    now = ages.now().astimezone()
+    return USED if (now + USED).date() > now.date() else timedelta()
+
+
 @contextlib.contextmanager
-def stand_ins(monkeypatch: pytest.MonkeyPatch, folder: Path) -> Iterator[None]:
+def _put_back(behind: timedelta) -> Iterator[None]:
+    computer_s = ages.use_clock(lambda: computer_s() - behind)
+    try:
+        yield
+    finally:
+        ages.use_clock(computer_s)
+
+
+@contextlib.contextmanager
+def stand_ins(monkeypatch: pytest.MonkeyPatch, folder: Path, behind: timedelta) -> Iterator[None]:
     """No server, no uv and no editor is the real one: httpapi, mail and transfer have their
     plugins' fake servers, uv does nothing and says that all went well, and an editor writes a
-    line. JupyterLab, VS Code and a browser are `notebook_machine`'s (`tests/unit/conftest.py`)."""
+    line. JupyterLab, VS Code and a browser are `notebook_machine`'s (`tests/unit/conftest.py`).
+    The clock is the level's: the computer's, `behind` put back."""
     api = FakeServer()
     api.on("/v1/orders", http_answer([{"id": 1, "note": "a"}, {"id": 2, "note": "b"}]))
     api.on("/", http_answer({"ok": True}))
@@ -181,19 +205,20 @@ def stand_ins(monkeypatch: pytest.MonkeyPatch, folder: Path) -> Iterator[None]:
 
     monkeypatch.setattr("toft_docs.editing.find_editor", lambda: ["editor"])
     monkeypatch.setattr("toft_docs.editing.run_editor", edits)
-    yield
+    with _put_back(behind):
+        yield
 
 
 def filled_level(folder: Path) -> Level:
     """Tenant acme as `test_reads_only` fills it, with what the operations that change something
     are run on besides. A test of it works in `folder`, on a copy of `Level.home`."""
     folder.mkdir()
-    secrets = MemorySecrets()
+    secrets, behind = MemorySecrets(), behind_now()
     with pytest.MonkeyPatch.context() as patched:
         patched.setenv("TOFT_HOME", str(folder / "toft_home"))
         patched.setenv("TOFT_BACKUP_DIR", str(folder / "toft_backups"))
         patched.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick export
-        with stand_ins(patched, folder):
+        with stand_ins(patched, folder, behind):
             with filling(folder, lambda s: SimpleNamespace(run_id="")) as ids:
                 pass
             reset_process()
@@ -206,20 +231,22 @@ def filled_level(folder: Path) -> Level:
                 commands.dispatch("tenant.archive", name="put_away").raise_for_error()
             ids["gone_session"] = _gone_session()
         reset_process()
-    return Level(folder, ids, secrets)  # nothing is replaced any more: other tests run beside it
+    return Level(
+        folder, ids, secrets, behind
+    )  # nothing is replaced any more: other tests run beside it
 
 
 def empty_level(folder: Path) -> Level:
     """Tenant acme with nothing in it, for what is said before anything is looked up."""
     folder.mkdir()
-    secrets = MemorySecrets()
+    secrets, behind = MemorySecrets(), behind_now()
     with pytest.MonkeyPatch.context() as patched:
         patched.setenv("TOFT_HOME", str(folder / "toft_home"))
         patched.setenv("TOFT_BACKUP_DIR", str(folder / "toft_backups"))
-        with stand_ins(patched, folder), a_session("acme", secrets):
+        with stand_ins(patched, folder, behind), a_session("acme", secrets):
             pass
         reset_process()
-    return Level(folder, {}, secrets)
+    return Level(folder, {}, secrets, behind)
 
 
 def a_session(level: str, secrets: MemorySecrets) -> Session:
