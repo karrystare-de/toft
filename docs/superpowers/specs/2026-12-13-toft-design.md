@@ -9984,7 +9984,9 @@ a field, an editor, a grid or a box is never the way to another screen, and a ju
   built yet is found but never first, or Enter would open a page that only says so.
 - With nothing typed, what is pinned and what was opened last come first: the same two lists as in the menu, pages and
   things, and under them "All of them" *(ticket 156; before, things alone)*. The saved views that are kept in Ctrl+K are a group of
-  their own. What was opened last is so by whatever way: the console tells of each page that was open for two seconds, which is no
+  their own. Once one types, the pins and what was opened lately that have those letters in their name come before the artifacts, each once,
+  and a pin also by what it has a name for. A run that was opened lately comes after the operations, as it has the name of one:
+  who types `storage.create` and Enter gets its form. What was opened last is so by whatever way: the console tells of each page that was open for two seconds, which is no
   run *(ticket 155)*. A project, runtime or profile of Personal's opens in Personal, and counts there.
 - **Each type has one place where it opens,** and one table says it for Ctrl+K, a link in a document, what
   a run touched, a graph, a list and every other link. A test goes through the types that toft knows, so a
@@ -11363,18 +11365,25 @@ text; the document opens at that very line, and never says it is there when it i
   same again takes the pin off. Every page of a level that has a title has it, a run and a day too. It pins what is open: with an
   entry of the schedule open that entry, and a list with a filter that list with its filter. *(Before ticket 156: a button **Pin** on
   Alt+P in the head of ten kinds of page, and none on the daily log, where Alt+P is the day before.)*
-- **Where no button shows, the key says why not:** in Global, which has no pins, on a page that is not one to come back to, and on
-  one that is still being read. Over a text that is alone on the window the key works and a notice says what it did.
+- **Where no button shows, the key says why not:** in Global, which has no pins, on a page that is not one to come back to, and
+  where there is nothing to pin, as on the page of what is not there. Over a text that is alone on the window the key works and a notice says what it did.
 - **A pin is the level's that shows the thing.** Personal's note that is pinned in a tenant stands first in that
   tenant, and nothing of Personal changes. An archived tenant takes none.
 - **It is a change like any other:** a run (`artifacts.views`), a notice, and Undo. A thirteenth is refused, with the reason.
 - **A thing in the trash keeps its pin,** and has it when it comes back; meanwhile it is in no list. The pin of one that is
   gone for good is struck through. Opening it says so, takes it off and offers the search.
-- **The lists come with how the menu was left,** in one answer, so the menu is drawn with them and waits for nothing. *(Options. A: the
+- **The lists are asked for as a level opens,** right after how its menu was left, as a level answers one question after the other. The page waits
+  for them for a quarter of a second at most, so the menu is drawn with them and nothing in it moves. *(Options. A: the
   menu asks for them by itself, and a place of a fixed height waits for them: it is wrong for who has two pins. B: what the browser kept
-  of them: another browser has none, and it is a second copy that is wrong. C, taken: it costs the first answer about 30 ms with both lists full, and nothing
-  moves.)* Where they come later all the same, as when the catalog was locked, both stay closed until another page opens. None
-  of it waits and nothing jumps.
+  of them: another browser has none, and it is a second copy that is wrong. C: in one answer with how the menu was left. It was built first, and
+  given up in review: whatever the catalog of artifacts waited for, the menu of every page waited for too. D, taken.)* Where they come
+  later than that, as when the catalog is locked, both stay closed until another page opens or one opens them, so nothing jumps.
+- **What this page changes shows in them at once,** in whatever level it was: a pin, a new name, the trash, a restore, and each Undo, also one that takes
+  long, as it is over. So does a change whose answer got lost, as it may be done. What another tab or a terminal changes shows within 30
+  seconds, and at once as one comes back to the tab, with the menu folded too: G and a number go by these lists. There is one question
+  for all who show them.
+- **A pin belongs to the level in which it was begun.** Its answer, its name, its notice and its Undo go there, whatever level is open by then,
+  and over another level the notice says which it was.
 - **Nothing goes from under the mouse or the cursor.** What is open now is not in Recent, so a click would take the line that was clicked
   from the list, and the others would move up. So as long as the mouse or the focus is in the menu, Recent stays as it is but
   for what was pinned out of it.
@@ -11383,9 +11392,15 @@ text; the document opens at that very line, and never says it is there when it i
   one is taken off. While the mouse carries a pin, Esc is for that, before whatever Esc does on the page beside it. And while a line has
   the focus, Alt+. is for that line: F1 says so, and that the page's own waits until one is out of the menu.
 - **Only the pin of a list with a filter takes a name of its own** (F2 on it, or **Give it a name** in the notice of pinning). Every other has the name of its
-  thing and follows it. F2 on one of those says so.
+  thing and follows it. F2 on one of those says so. A name can hide what it stands for, so the list itself says "pinned as …" beside its
+  title, and the pin's tip and its line in Ctrl+K say which list it is.
 - **The groups under the two lists are closed,** but for the one of the page that is open. One that is opened stays open, and so does a
-  group that the owner had opened before.
+  group that the owner had opened before. A closed one has beside its name what its screens have beside theirs: how many runs there are
+  now, and what Doctor found.
+- **While a pin is carried the whole window listens,** so one that is let go over the page beside the menu is set down where it shows. When nobody
+  heard the button go up, as outside of the window, it is back at the next move of the mouse. Only the click of that very moment is none.
+- **A line of the list of tools** has "Pin it in the menu" in its own menu, which pins the page of that tool. While that menu is open Alt+. is
+  its, and the pin beside the title of the list shows no key.
 - **"All of them"** is a page of the level, `recent`, in no menu of its own: what was opened lately by day, with a filter for a name, the
   kinds, and a pin at each line. "Forget recent" stands there, asks nothing and has an Undo.
 - **A saved view that is kept in Ctrl+K is no pin.** Its button says so since ticket 156 ("Keep q3 in Ctrl+K"): two buttons that both said

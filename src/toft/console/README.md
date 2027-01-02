@@ -105,7 +105,8 @@ address for good, stop the console and delete `console.json`.
   of the two searches fails, the other's matches show, and a line says which part is missing and how
   to mend it.
   Before you type it has the menu's **Pinned** and **Recent**, the way to all that was opened lately, and the saved
-  views that you keep there. The arrows move, `Enter` opens, `Ctrl`+`Enter` opens in a
+  views that you keep there. As you type, those of them that match come first, and a pin that you named is found by the name
+  of its list too. The arrows move, `Enter` opens, `Ctrl`+`Enter` opens in a
   tab, `Alt`+`Enter` beside the page, `Esc` closes.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
   - *It looks deeper than names*, a moment after you stop typing (from two letters on): into the SQL of
@@ -454,14 +455,16 @@ address for good, stop the console and delete `console.json`.
   - *When something else is writing in the level*, as a backup is, a pick may not be kept at once. Your page
     goes by it all the same, and it is kept with the next thing you pick.
 - **The menu** has what you come back to at its top, **Pinned** and **Recent**, and under them the screens of the level in
-  eight groups. Those are closed, but for the one of the page you are on; one that you open stays open, in that level.
+  eight groups. Those are closed, but for the one of the page you are on; one that you open stays open, in that level. A closed
+  one shows how many runs there are now and what Doctor found, as its screens do.
   The name **toft** over it leads to all levels, as `Alt`+`0` does. There the menu has the pages of Global and then each level.
   - *Pin a page* with the pin beside its title, or with `Alt`+`.` wherever you are on it, also in a text. The same again takes the
     pin off. Any page that has a title can be pinned: a screen, a list with the filters you picked, a document, a table, a run,
     a day. One of Personal's can be pinned in a tenant. Twelve can be pinned in each level, and an archived one takes none.
   - *`G` and a number* from 1 to 9 opens the pin with that number.
   - *Move a pin* with the mouse. With the keys `Space` picks it up, `↑` and `↓` move it, `Space` sets it down, and `Esc` puts it
-    back. `F2` on the pin of a list with filters gives it a name of your own; every other pin has the name of its thing.
+    back. `F2` on the pin of a list with filters gives it a name of your own; every other pin has the name of its thing. The list
+    then says **pinned as** and that name beside its title. A pin that you let go beside the menu is set down where it shows.
   - *Recent* has the last eight pages that were open for two seconds, so a walk through a list leaves no trail. What is
     open now is not in it, nor what is pinned. It stays as it is while the mouse or the focus is in the menu. One that you come back to counts
     again, so a tab that is open for days was opened on each of them. `Alt`+`.` on a line pins it.
@@ -469,7 +472,9 @@ address for good, stop the console and delete `console.json`.
     list of this level. It asks nothing and has an Undo, for an hour.
   - *What is in the trash* is in neither list, and is back with its **Restore**. A pin of what is gone for good is struck through: open it, and
     the pin is taken off, and you are offered the search.
-  - *In another tab* both lists are the same within half a minute, or as soon as you come back to it.
+  - *What you change* shows in both lists at once: a name, a restore, an Undo. What another tab or a terminal changes shows within
+    half a minute, or as soon as you come back to the tab, also when the menu is folded.
+  - *When you go to another level* before a pin is kept, it is kept in the level where you pinned it, and the notice says which.
 - **Fold the menu** with its own button, or `Ctrl`+`\`, for every level, until you open it again; the key works inside a
   text too. The button to open it stands before **Back** then. It scrolls by itself, so the head of a page is what you see first after a
   click in it.
@@ -1806,7 +1811,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST /api/worked` | none: the owner did something in this `level`, at that time (`at`); so the capture window begins there |
 | `GET /api/calls`, `POST /api/calls/seen` | none: the calls that the pages started, in every level, that run or that ended and no page has shown (`ids`: those that one has shown now). Of an error it says the code alone: the page may be of another level |
 | `GET …/graph` | `artifacts.graph` with its counts: at most 500 artifacts and the newest 4,000 links between them (`more_links` says that they have more); with `id`, its neighbours to a `depth` |
-| `GET …/screens/SCREEN`, `POST` the same | `artifacts.screen`: what the screen was `kept` with, but for what is `gone` since, which it says (`artifacts.find`, `artifacts.named`, `docs.kinds` or `docs.design_list` tell), and the `names` of ids. `artifacts.keep_screen` for what `changed`. The menu's groups are the screen `menu` (`global-menu` at Global), which comes with Pinned and Recent (`pages`: `artifacts.pages`), and what every level shares is Personal's `everywhere`. No run |
+| `GET …/screens/SCREEN`, `POST` the same | `artifacts.screen`: what the screen was `kept` with, but for what is `gone` since, which it says (`artifacts.find`, `artifacts.named`, `docs.kinds` or `docs.design_list` tell), and the `names` of ids. `artifacts.keep_screen` for what `changed`. The menu's groups are the screen `menu` (`global-menu` at Global), and what every level shares is Personal's `everywhere`. No run |
 | `POST …/many/WHAT` | One change to all that a list ticks, each as the page saw it: `tag`, `untag` and `archive` are `artifacts.tag_many`, `artifacts.untag_many` and `artifacts.archive_many`, `kind` is `docs.set_kind_many`. With `dry_run`, what it would do |
 | `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` a saved view by its `name` |
 | `GET …/pages` | `artifacts.pages`: what is pinned and Recent, things and pages alike, in one answer (`limit`, `text`; `by_day` for each day that one was open, and with what is pinned). No run |

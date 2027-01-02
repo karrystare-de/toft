@@ -35,18 +35,27 @@ Pinned and Recent, with `pin` on every page that has a title.
 1. `menus.test.ts`, "no menu names Global…", "the name and Alt+0 lead to where Global was left…", "every screen that Global has is still reached by G…";
    each address of Global is opened by `pressed.test.ts` and `inside.test.ts`.
 2. `menus.test.ts`, "has its own pages and no groups…". Running comes with 176.
-3. `quicks.test.ts`, "by keyboard", "by mouse" and "on every page of a level"; `opened.test.ts` for "All of them" and "Forget recent".
-4. `pin.test.ts`, each page with a title; "leaves Alt+P to what has it"; `everykey.test.ts` holds the design's table to the keys.
-5. `knowledgeviews.test.ts` and `palette.test.ts`.
+3. `quicks.test.ts`, "by keyboard", "by mouse" (a pin let go beside the menu or outside of the window too) and "on every page of a level"; `opened.test.ts` for "All of them" and "Forget recent".
+4. `pin.test.ts`, each page with a title, and "does not begin a pin for a page that is not there"; `zips.test.ts` for a line of Tools; "leaves Alt+P to what has it"; `everykey.test.ts` holds the design's table to the keys.
+5. `knowledgeviews.test.ts` and `palette.test.ts` (with nothing typed, and "once one types").
 6. Layout, which no test in CI can see: measured in headless Edge at 1,440 and 1,024 by 768, light and dark, with 12 pins and 8 recent, with
    few, with none, in an archived level and at Global. The numbers are in the pull request (#299).
-7. `quicks.test.ts`, "are there with the menu…" and "that come after the menu was drawn open nothing under the mouse"; `tests/unit/console/test_asleft.py` for
-   the answer that brings both. That no entry moves was measured in Edge too.
+7. `quicks.test.ts`, "are there with the menu…", "keep another level's menu waiting for a quarter of a second" and "that come after the menu was drawn
+   open nothing under the mouse". How the menu was left is an answer of its own again: in one answer with the lists, as it was first, it
+   waited for whatever the catalog of artifacts waited for. That no entry moves was measured in Edge too.
 8. `quicks.test.ts`, "are each level’s own, and Global has none"; `menus.test.ts`, "the groups are closed…", "a group that one opened stays open…".
 9. `going.test.ts`, "G and a number".
 10. `quicks.test.ts`, "have nothing that is open now…" and "nothing moves under the mouse".
 11. `console/README.md`, `src/toft/console/README.md`, `src/toft/artifacts/README.md`, and the sections "Pinned and Recent", "G and a letter" and "Ctrl+K" of
     `docs/superpowers/specs/2026-12-13-toft-design.md`.
+
+**What the two reviews added** (18 points). `pinlevels.test.ts`: a pin, its name, its notice and its Undo stay in the level where they were begun,
+whatever level is open when an answer comes; and what this page changes in any level, and each Undo, shows in the lists at once.
+`readme.test.ts` compiles the sample page of `console/README.md`. Driving the built page in Edge after that found one more: a pin let go over the page
+beside the menu stayed in the air, and the next click was swallowed, as Edge takes back a pointer's capture when the line that it pressed is moved.
+
+**What is left as it is:** a filter that names what is gone is pinned without it, and the page knows that only until it is loaded again: its button
+then says "Pin this page" until it is pressed.
 
 **Not tried:** Alt+. in a real window with a Vietnamese input method switched on. Headless Edge was sent the key as such a method sends it (`Process`, by its
 place), also in the middle of a word.
