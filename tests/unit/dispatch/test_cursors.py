@@ -262,6 +262,29 @@ def test_a_release_waits_for_nobody_and_only_queues(holder):
     assert not here.cursors.has("C")
 
 
+LOOKS: dict[str, Callable[[Here], object]] = {
+    "has": lambda here: here.cursors.has("C"),
+    "next": lambda here: here.cursors.next("C", 1),
+    "close": lambda here: here.cursors.close("C"),
+    "close_released": lambda here: here.cursors.close_released(),
+    "close_all": lambda here: here.cursors.close_all(),
+    "abandon_all": lambda here: here.cursors.abandon_all(),
+    "keep_if_open": lambda here: here.keep("D", here.opens("D", "main")),
+}
+
+
+@pytest.mark.parametrize("looks", LOOKS)
+def test_each_look_at_the_open_ones_takes_the_lock_that_it_was_given(looks):
+    lock = Lock()
+    here = Here(lock=lock)
+    here.open("C", "executor")
+    before = lock.taken
+    here.cursors.release("nobody's")
+    assert lock.taken == before
+    LOOKS[looks](here)
+    assert lock.taken > before
+
+
 @pytest.mark.parametrize("asks", ["has", "close", "next"])
 def test_a_thread_that_looks_for_one_may_ask_again_meanwhile(asks):
     """Python runs code of its own accord in the middle of a look, a `__del__` or the answer to a
