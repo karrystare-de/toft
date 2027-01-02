@@ -44,12 +44,13 @@ MOVES = 7  # how many of the last moves an initiative's page gives
 # of an operation by its name, and those whose report says that nothing changed (all that is named
 # here is so in it). `tests/test_what_counts.py` has every operation there is.
 _NEVER = (
-    "artifacts", "backup", "day", "inbox", "notebook", "runs", "runtimes", "schedule", "sessions",
-    "tenant", "vault",
+    "artifacts", "backup", "day", "inbox", "notebook", "parcel", "runs", "runtimes", "schedule",
+    "sessions", "tenant", "vault",
 )  # fmt: skip
 _UPKEEP = (
     "rename", "undo", "undo_*", "doctor", "restore", "restore_*", "archive", "unarchive", "delete",
     "drop", "trash", "gc", "move", "mark", "sync_artifact", "annotate", "env_*",
+    "take", "back",  # what came in a parcel was worked on where it is from
     "name_version", "library_rename", "library_delete", "library_restore",
     "library_put_back", "still_right",
     "initiative_link", "initiative_unlink",  # the links say it

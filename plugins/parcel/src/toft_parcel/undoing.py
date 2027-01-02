@@ -70,7 +70,7 @@ class Undo(ParcelHandler):
             "run_id": run_id,
             "undone": Take.name,
             "things": things,
-            "trashed": 0 if dry_run else len(things),
+            "trashed": len(things),
             "dry_run": dry_run,
         }
         return Outcome(report=report, artifacts=() if dry_run else tuple(x["id"] for x in things))
@@ -82,7 +82,7 @@ def _no_take() -> HandlerError:
         "CHANGE_NOT_FOUND",
         "no parcel was taken in by that run here, or that was undone already",
         "A toft parcel take says its run as `undo`; one that brought nothing has none. Every run: "
-        "toft runs list --operation parcel.take",
+        "toft runs list parcel.take",
     )
 
 

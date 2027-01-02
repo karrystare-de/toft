@@ -37,6 +37,7 @@ TELL_NOTHING = {
     "inbox": "what it captures are documents and tasks; its own rows are Undo's",
     "day": "its page is made of what the others hold; its own rows are what was seen, which "
     "weeks were finished, and Undo's",
+    "parcel": "what a parcel brought are other modules' things; its own rows are Undo's",
     "db": "the names of a server's tables, a tenant's alone: nothing outside it may hold one",
 }
 

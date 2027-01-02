@@ -97,8 +97,8 @@ class Carrier[C: Coming](ABC):
     def take(self, coming: C) -> None: ...
 
     @abstractmethod
-    def bring_back(self, id_: str) -> None:
-        """Take it out of the trash."""
+    def bring_back(self, id_: str, name: str | None) -> None:
+        """Take it out of the trash, under another `name` when one is given."""
 
     @abstractmethod
     def to_trash(self, id_: str) -> None: ...
@@ -107,8 +107,9 @@ class Carrier[C: Coming](ABC):
     def delete(self, id_: str) -> None:
         """Delete what is there of one that was taken in, and that nobody had yet."""
 
-    def comes(self, coming: C, here: About | None, *, for_someone: bool) -> Comes:
-        """What becomes of it, where artifacts has `here` under its id."""
+    def comes(self, coming: C, here: About | None, name: str | None, *, for_someone: bool) -> Comes:
+        """What becomes of it, where artifacts has `here` under its id. One that is in the trash
+        comes back as it was called here, or under the `name` that is given."""
         kept = self.has_row(coming.id)
         if here is None and not kept:
             taken = not coming.archived and self.taken(coming.title, coming.id)
@@ -123,7 +124,8 @@ class Carrier[C: Coming](ABC):
             return Comes.HERE
         if clock.now() > restore_by(trashed):
             return Comes.OTHER
-        return Comes.TAKEN if self.taken(here["name"], coming.id) else Comes.BACK
+        called = here["name"] if name is None else coming.title
+        return Comes.TAKEN if self.taken(called, coming.id) else Comes.BACK
 
     def mine(self, id_: str, here: About, *, for_someone: bool = False) -> C | None:
         """The one that is here, read as one that comes is; None when toft would take none like it

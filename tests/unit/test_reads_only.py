@@ -147,6 +147,10 @@ CASES: dict[str, dict[str, Any] | str] = {
     "mail.connector_schema": {"platform": "owa"},
     "notebook.list": {},
     "notebook.reach": {},
+    "parcel.half": {"folder": "{parcels}", "file": f".{'0' * 26}.toft-part"},
+    "parcel.look": {"file": "{parcel}"},
+    "parcel.plan": {"things": ["{document}"], "for_whom": "me"},
+    "parcel.undoable": {},
     "pipeline.dates": {"name": "daily"},
     "pipeline.diff": {"name": "daily", "a": 1, "b": 2},
     "pipeline.doctor": {},
@@ -407,6 +411,10 @@ def filling(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         trashed = s.dispatch("storage.trash", scope="old").raise_for_error().report["trash_id"]
         s.dispatch("backup.create", passphrase="a passphrase").raise_for_error()
         zipped = s.dispatch("toolkit.zip", name="sqlite", size="slim").raise_for_error().report
+        parcels = folder / "parcels"
+        parcels.mkdir()
+        going = {"things": [doc], "for_whom": "me", "to": str(parcels)}
+        parcel = s.dispatch("parcel.export", **going).raise_for_error().report["file"]
         hours_later()
         job = start_job(s)
         ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
@@ -414,6 +422,7 @@ def filling(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         ids |= {"initiative": billing, "task_made_by": created.run_id, "zip": zipped["id"]}
         ids["checked"] = promised["contract"]["checked_as"]
         ids |= {"library_file": added.artifacts[0], "file": str(paper), "trashed": trashed}
+        ids |= {"parcels": str(parcels), "parcel": parcel}
         yield ids | {"run": made.run_id, "job": job.run_id, "session": str(s.token)}
 
 

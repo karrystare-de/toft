@@ -82,20 +82,25 @@ class Take(_Parcels, DocsChange):
         p, said = request.params, []
         for came in request.value or ():
             carrier = self.carriers[came.type]
-            coming = carrier.read(came, p.names.get(came.id))
-            here = self.context.read("artifacts.carried", ids=[came.id]).report["artifacts"]
-            comes = carrier.comes(coming, here.get(came.id), for_someone=p.for_someone)
+            name = p.names.get(came.id)
+            coming = carrier.read(came, name)
+            # whatever type it is of: an id is one thing's alone
+            found = self.context.read("artifacts.carried", ids=[came.id]).report["artifacts"]
+            here = found.get(came.id)
+            comes = carrier.comes(coming, here, name, for_someone=p.for_someone)
             if not p.dry_run:
-                self.take(carrier, coming, comes)
+                self.take(carrier, coming, comes, name)
+            renamed = name is not None and comes not in (Comes.HERE, Comes.OTHER)
             said.append({
-                "type": came.type, "id": came.id, "name": coming.title, "comes": comes.value,
+                "type": came.type, "id": came.id, "comes": comes.value,
+                "name": coming.title if here is None or renamed else here["name"],
                 "digest": coming.digest,
             })  # fmt: skip
         taken = sum(one["comes"] in (Comes.NEW, Comes.BACK) for one in said)
         return Outcome(report={"things": said, "taken": taken, "dry_run": p.dry_run})
 
     @staticmethod
-    def take(carrier: Carrier[Any], coming: Any, comes: Comes) -> None:
+    def take(carrier: Carrier[Any], coming: Any, comes: Comes, name: str | None) -> None:
         if comes is Comes.TAKEN:  # since the caller asked
             raise HandlerError(
                 ErrorCategory.CONFLICT,
@@ -106,7 +111,7 @@ class Take(_Parcels, DocsChange):
         if comes is Comes.NEW:
             carrier.take(coming)
         elif comes is Comes.BACK:
-            carrier.bring_back(coming.id)
+            carrier.bring_back(coming.id, None if name is None else coming.title)
 
 
 class Back(_Parcels, DocsChange):

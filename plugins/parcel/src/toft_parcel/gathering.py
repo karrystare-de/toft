@@ -124,6 +124,7 @@ class Gathering:
                 placed.add(own_part(ref))
                 need = self._needs[ref]
                 if isinstance(need, LeftOut):
+                    self.context.mark_secret(need.name)  # a title is the owner's, and not kept
                     found.left_out.append(need)
                 else:
                     found.going.append(

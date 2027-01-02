@@ -87,6 +87,8 @@ NOT_COMPLETED = {
     "docs.library_add.source": "a free text", "docs.library_set_source.source": "a free text",
     "docs.library_rename.to": NAMES_IT, "docs.library_restore.as_": NAMES_IT,
     "docs.name_version.name": NAMES_IT, "docs.rename.to": NAMES_IT,
+    "parcel.export.name": NAMES_IT,
+    "parcel.take.names": "of what is in a file, which is opened with its password",
     "docs.restore.as_": NAMES_IT, "docs.save.name": NAMES_IT,
     "docs.start_project.name": NAMES_IT,
     "httpapi.download.path": SERVER, "httpapi.fetch_all.path": SERVER,

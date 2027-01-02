@@ -93,7 +93,7 @@ def test_a_dry_run_names_them_and_leaves_them(home, path):
     with home.level() as s:
         done = ok(take(s, path)).report
         said = ok(undo(s, done["undo"], dry_run=True)).report
-        assert said["trashed"] == 0 and len(said["things"]) == 3
+        assert said["trashed"] == 3 and len(said["things"]) == 3
         assert documents(s) == ["A", "B"]
         assert ok(undo(s, done["undo"])).report["trashed"] == 3
 

@@ -137,6 +137,14 @@ def left_backup(at: Place) -> None:
     (made.parent / ".making-acme-2026-12-01T0801" / "files").mkdir(parents=True)
 
 
+def half_parcel(at: Place) -> Made:
+    run = new_id()
+    (Path(at.ids["parcels"]) / f".{run}.toft-part").write_bytes(b"half")
+    sql = "INSERT INTO exports VALUES (?, ?, ?, ?)"
+    row(at, "parcel", sql, run, at.ids["parcels"], f".{run}.toft-part", LONG_AGO)
+    return {"new": run}
+
+
 def lost_secret(at: Place) -> None:
     ((id_,),) = row(at, "vault", "SELECT id FROM profiles WHERE name = 'crm'")
     for key in [key for key in at.secrets.entries if id_ in str(key)]:
@@ -446,6 +454,12 @@ PLANTS: dict[str, tuple[Plant, ...]] = {
         Plant("CATALOG_OUTDATED", outdated("lookups"),
               ("toft --tenant personal lookups doctor",)),
     ),
+    "parcel": (
+        Plant("PARCEL_HALF_WRITTEN", half_parcel, ("toft parcel doctor --repair",)),
+        Plant("PARCEL_HALF_TAKEN",
+              rows("parcel", "INSERT INTO takes VALUES (:new, :new, :old, 'begun')"),
+              ("toft parcel doctor --repair",)),
+    ),
     "query": (
         Plant("REVISION_NOT_LISTED", next_revision, (QUERY,)),
         Plant("SEARCH_INDEX_STALE",
@@ -636,6 +650,7 @@ NOT_TYPED = {
                                 "plugins/docs/tests/test_own_templates.py"),
     },
     "lookups": {"LEVEL_MISSING": (BY_HAND, "tests/unit/console/test_levels.py")},
+    "parcel": {"HALF_FILE_NOT_SEEN": (NOTE, "plugins/parcel/tests/test_doctor.py")},
     "notebook": {
         "NOTEBOOK_IN_ARCHIVED_TENANT": ("a JupyterLab that runs: its command is typed there",
                                         "tests/unit/notebook/test_doctor.py"),

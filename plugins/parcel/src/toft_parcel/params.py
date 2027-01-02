@@ -54,6 +54,7 @@ class ExportParams(PlanParams):
             "secret": True,
             "confirm": True,
             "ask": True,
+            "ask_unless": ("dry_run",),
         },
     )
     name: str | None = field(

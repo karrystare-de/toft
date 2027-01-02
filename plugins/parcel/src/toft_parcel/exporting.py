@@ -25,7 +25,7 @@ from toft.core.level_copy import disk_full, is_full
 from toft.core.names import name_problem
 from toft.core.packages import toft_version
 from toft.core.personal import personal_part
-from toft.core.scoped_paths import OutsidePath
+from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.sizes import Progress
 from toft.dispatch import Outcome, Request
 from toft.dispatch.files import safe_name
@@ -282,7 +282,7 @@ def refuse_name(name: str | None) -> None:
         )
 
 
-def free_at(folder: OutsidePath) -> int:
+def free_at(folder: OutsidePath | ScopedPath) -> int:
     return shutil.disk_usage(folder.os_path_to_read()).free
 
 

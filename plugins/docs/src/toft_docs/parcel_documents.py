@@ -247,8 +247,8 @@ class DocumentCarrier(Carrier[ComingDocument]):
             if lines.read(1):
                 raise not_as_it_should("it has more texts than versions")
 
-    def bring_back(self, id_: str) -> None:
-        self.context.dispatch("docs.restore", doc=id_)
+    def bring_back(self, id_: str, name: str | None) -> None:
+        self.context.dispatch("docs.restore", doc=id_, as_=name)
 
     def to_trash(self, id_: str) -> None:
         self.context.dispatch("docs.delete", doc=id_)
@@ -267,8 +267,8 @@ def _line(text: str) -> bytes:
 
 
 def _text_of(line: bytes) -> str:
-    try:
-        text = json.loads(line)
+    try:  # anything but a text isn't read: lists in a list take twenty times what they are
+        text = json.loads(line) if line.startswith(b'"') else None
     except ValueError:
         text = None
     if not isinstance(text, str):

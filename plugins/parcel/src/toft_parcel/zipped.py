@@ -16,7 +16,8 @@ say what is in one of any size.
 that leaves its folder, no name that Windows refuses or that is another one's there, no link, no
 member that unpacks to far more than it is, and no more than `MEMBERS`. Beside those it holds that
 all members together are no larger than the file (they overlap otherwise), that they are the ones
-of its list and of its head and no other, and that each JSON is as small as toft writes one. All of
+of its list and of its head and no other, and that each JSON is as small as toft writes one, by
+its bytes and by the values in it. All of
 it is PARCEL_UNSAFE or PARCEL_DAMAGED before one byte of a thing is copied, and a file is hashed as
 it is copied.
 
@@ -50,6 +51,7 @@ HEAD, LINKS, CONTENTS, THINGS = "parcel.json", "links.json", "contents.json", "t
 MEMBERS = 100_000  # files in one: a document has two
 JSON_MOST = 16 * 2**20  # bytes of a JSON in one: a document with 50,000 versions has as many
 LISTING_MOST = 32 * 2**20  # bytes of the zip's own list, and of `contents.json`
+PARTS_MOST = 2_000_000  # values in a JSON: Python takes 64 bytes or more for each
 CHUNK = 2**20
 FEW = 4 * 2**10  # bytes: with what a zip adds to each, as many of them as there are are no bomb
 PACKS = 50  # a text that packs better than this is put in as it is: half of what the reader takes
@@ -141,7 +143,7 @@ class ParcelWriter:
 
     def _json(self, path: str, value: Any, most: int = JSON_MOST) -> None:
         text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=dict).encode()
-        if len(text) > most:
+        if len(text) > most or _parts_in(text) > PARTS_MOST:
             raise _too_large()
         self._put(path, Carry(lambda: iter((text,)), len(text)))
 
@@ -336,7 +338,14 @@ def _content(said: Fields) -> Content:
     return Content(said.number("bytes"), said.text("sha256", most=64))
 
 
+def _parts_in(data: bytes) -> int:
+    """About how many values a JSON has, without reading it: a comma stands between two."""
+    return data.count(b",")
+
+
 def _parsed(data: bytes) -> Any:
+    if _parts_in(data) > PARTS_MOST:
+        raise unsafe("a part of it is larger than any that toft writes")
     try:
         return json.loads(data, parse_constant=_no_number)
     except (ValueError, RecursionError):  # a list in a list in a list, as deep as Python goes

@@ -4012,6 +4012,18 @@
           "no_form": null
         },
         {
+          "name": "parcel.doctor",
+          "help": "List what a process that died left of a parcel, each with its fix; --repair clears it.",
+          "tier": "S0",
+          "does": "changes",
+          "changes_with": [
+            "--repair"
+          ],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
           "name": "pipeline.diff",
           "help": "Compare two revisions of a pipeline: what changed in its document from A to B.",
           "tier": "S0",

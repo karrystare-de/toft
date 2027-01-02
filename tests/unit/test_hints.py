@@ -71,6 +71,8 @@ NEEDS: dict[str, dict[str, Any]] = {
     "inbox.capture": {"text": "x"},
     "inbox.capture_file": {"value": b"x", "name": "x.txt"},
     "inbox.sort": {"captures": ["{note}"], "as_": "task"},
+    "parcel.export": {"for_whom": "me", "to": "{folder}"},
+    "parcel.plan": {"for_whom": "me"},
     "schedule.create": {"title": "x", "day": "fri", "at": "9:00"},
     "schedule.put_back": {"on": "2027-01-08"},
     "schedule.update": {"entry": "{meeting}", "at": "10:00"},
@@ -125,14 +127,16 @@ def _made(s: Session, operation: str, **params: Any) -> str:
 
 
 def _filled(s: Session, folder: Path, word: str) -> dict[str, str]:
-    file = folder / f"{word} {FILE}"
+    file, out = folder / f"{word} {FILE}", folder / "out"
     file.write_text(word, "utf-8")
+    out.mkdir(exist_ok=True)
     view = {"action": "save", "name": f"{word} {VIEW}", "filter": {"type": "task"}}
     _made(s, "artifacts.views", **view)
     meeting = {"title": f"{word} {MEETING}", "day": "2027-01-08", "at": "9:00"}
     larger = {"name": f"{word} {INITIATIVE}", "goal": "all of it"}
     return {
         "path": str(file),
+        "folder": str(out),
         "plan": _made(s, "docs.new", title=f"{word} {PLAN}"),
         "design": _made(s, "docs.new", title=f"{word} design", template="data pipeline"),
         "file": _made(s, "docs.library_add", file=str(file)),

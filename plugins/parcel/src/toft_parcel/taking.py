@@ -15,7 +15,6 @@ the level's gate, so a row that says `begun` while nobody does is of a dead one.
 
 from __future__ import annotations
 
-import shutil
 import threading
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
@@ -23,24 +22,25 @@ from contextlib import contextmanager
 from typing import Any
 
 from toft.contracts import Issue, Status
-from toft.core.errors import ErrorCategory, HandlerError, add_hint, did_you_mean
+from toft.core.errors import ErrorCategory, HandlerError, add_hint, close_names, did_you_mean
 from toft.core.ids import new_id
 from toft.core.level_copy import disk_full
 from toft.core.locks import LockFolder, unlock
 from toft.core.personal import PERSONAL, PREFIX, own_part
+from toft.core.scoped_paths import ScopedPath
 from toft.core.sizes import Progress
 from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext, Outcome, Request
 from toft.dispatch.calls import own_temp
 from toft.dispatch.carried import Came, Carried, Comes, Thing
 from toft_parcel.base import ParcelHandler, carried, invalid
-from toft_parcel.catalog import ParcelCatalog, TakenRow
+from toft_parcel.catalog import BEGUN, ParcelCatalog, TakenRow
+from toft_parcel.exporting import SPARE, free_at
 from toft_parcel.opening import Parcel, newer_parts, opened, shown
 from toft_parcel.params import TakeParams
 from toft_parcel.zipped import Line
 
 LOCKS = ("parcels", "takes")  # the folder of the gate that one take, or undo, holds at a time
-SPARE = 32 * 2**20  # bytes of room beside the parcel's own
 IN_PERSONAL = "personal"  # personal has it here already, and a tenant sees that
 BRINGS = (Comes.NEW, Comes.BACK)
 THE_THINGS = ("what the parcel holds", "TOFT_HOME")
@@ -53,8 +53,9 @@ class Take(ParcelHandler):
 
     Each thing keeps its id, so the same parcel twice does nothing the second time. What is here
     already stays as it is here. A name that is taken here refuses it all, until --names gives
-    another one; --dry-run says what would become of each. toft parcel undo RUN_ID puts what it
-    brought into the trash."""
+    another one. --dry-run says what would become of each: it reads what each says of itself, and
+    not its files, so one that is damaged is found as it is taken in. toft parcel undo RUN_ID puts
+    what it brought into the trash."""
 
     name = "parcel.take"
     params_cls = TakeParams
@@ -74,8 +75,8 @@ class Take(ParcelHandler):
             newer = newer_parts(parcel.head, self.carried)
             if newer is not None:
                 raise newer
-            parcel.reader.contents  # noqa: B018 - read: all that its head names is there
-            names = names_of(parcel.head.things, p.names)
+            parcel.reader.links()  # read: these, its list, and all that its head names is there
+            names = self._names(parcel.head.things, p.names)
             if p.dry_run:
                 return self._outcome(parcel, *self._look(parcel, names), p, links=0)
             with one_at_a_time(self.context.tenant):
@@ -159,6 +160,22 @@ class Take(ParcelHandler):
             document = parcel.reader.document(line)
             yield Thing(line.type, line.id, line.name, document, files.get(line.id, {}))
 
+    def _names(self, lines: Sequence[Line], given: Mapping[str, str]) -> dict[str, str]:
+        """The names that were given, by the id of the thing each is for. A thing is named by its
+        id, or by the name that it has in the parcel."""
+        ids, by_name = {line.id for line in lines}, dict[str, list[str]]()
+        for line in lines:
+            by_name.setdefault(line.name, []).append(line.id)
+        found = {}
+        for key, name in given.items():
+            its = [key.upper()] if key.upper() in ids else by_name.get(key, [])
+            if len(its) != 1:
+                for one in close_names(key, by_name):  # a title is the owner's, and not kept
+                    self.context.mark_secret(one)
+                raise _no_such_thing(several=bool(its), near=did_you_mean(key, by_name))
+            found[its[0]] = name
+        return found
+
     def _go_on(self) -> None:
         if self._stopped.is_set():
             raise KeyboardInterrupt
@@ -178,31 +195,36 @@ class Take(ParcelHandler):
         lines = [line for line in parcel.head.things if line.id in comes]
         if not lines:
             return 0
-        bytes_ = sum(
-            sum(parcel.reader.files(line).values()) for line in lines if comes[line.id] == Comes.NEW
-        )
-        if free_here(self.context.tenant) < bytes_ + SPARE:
-            raise disk_full(*THE_THINGS)
-        self._progress = Progress(bytes_, verbs=("taking in", "took in"))
-        rows = [TakenRow(type=x.type, id=x.id, comes=comes[x.id], digest=digests[x.id])
-                for x in lines]  # fmt: skip
-        with ParcelCatalog.for_tenant(self.context.tenant) as catalog:
-            catalog.begin_take(request.run_id, parcel.head.parcel, rows)
-        try:
-            for operation, some in calls(self.carried, lines):
-                given = self._copied(request, parcel, some)
-                self._ask(operation, given, parcel, some, names, dry_run=False)
-            self._go_on()
-            links = self.context.dispatch(
-                "artifacts.take_links", links=parcel.reader.links(), came=list(comes)
-            ).report["made"]
+        rows = [
+            TakenRow(type=line.type, id=line.id, comes=comes[line.id], digest=digests[line.id])
+            for line in lines
+        ]
+        sizes = (parcel.reader.files(line).values() for line in lines)
+        bytes_ = sum(sum(some) for some in sizes)
+        with own_temp(self.context, request, purpose="parcel") as temp:
+            if free_at(temp.folder) < bytes_ + SPARE:
+                raise disk_full(*THE_THINGS)
+            self._progress = Progress(bytes_, verbs=("taking in", "took in"))
             with ParcelCatalog.for_tenant(self.context.tenant) as catalog:
-                catalog.end_take(request.run_id)
-        except BaseException as exc:
-            self._undone(request.run_id, exc)
-            raise
+                catalog.begin_take(request.run_id, parcel.head.parcel, rows)
+            try:
+                for operation, some in calls(self.carried, lines):
+                    given = self._copied(parcel, some, temp.folder)
+                    self._ask(operation, given, parcel, some, names, dry_run=False)
+                self._go_on()
+                links = self._linked(parcel, list(comes))
+                with ParcelCatalog.for_tenant(self.context.tenant) as catalog:
+                    catalog.end_take(request.run_id)
+            except BaseException as exc:
+                self._undone(request.run_id, exc)
+                raise
         self._progress.finish()
-        return int(links)
+        return links
+
+    def _linked(self, parcel: Parcel, came: list[str]) -> int:
+        links = parcel.reader.links()
+        done = self.context.dispatch("artifacts.take_links", links=links, came=came)
+        return int(done.report["made"])
 
     def _undone(self, run_id: str, why: BaseException) -> None:
         """Take back what came, as the take failed (`why`) or was stopped."""
@@ -218,19 +240,21 @@ class Take(ParcelHandler):
             add_hint(why, "Nothing of the parcel stayed here.")
 
     def _copied(
-        self, request: Request, parcel: Parcel, lines: Sequence[Line]
+        self, parcel: Parcel, lines: Sequence[Line], temp: ScopedPath
     ) -> Iterator[Thing[Came]]:
-        """Each thing with its files, which lie in a temp scope until its module has them: those of
-        one thing at a time, so that a parcel of any size takes no more room than what it brings."""
+        """Each thing with its files, which lie in the temp scope until its module has them: those
+        of one thing at a time, so that no more than that lies there twice."""
         for line in lines:
-            with own_temp(self.context, request, purpose="parcel") as temp:
-                files = {}
-                for name in parcel.reader.files(line):
-                    path = temp.folder / new_id()
-                    with path.open("wb") as out:
-                        found = parcel.reader.copy(line, name, out, self._wrote)
-                    files[name] = Came(path, found.bytes, found.sha256)
-                yield from self._given(parcel, [line], {line.id: files})
+            files, paths = {}, list[ScopedPath]()
+            for name in parcel.reader.files(line):
+                path = temp / new_id()
+                paths.append(path)
+                with path.open("wb") as out:
+                    found = parcel.reader.copy(line, name, out, self._wrote)
+                files[name] = Came(path, found.bytes, found.sha256)
+            yield from self._given(parcel, [line], {line.id: files})
+            for path in paths:
+                path.unlink(missing_ok=True)
 
     def _wrote(self, count: int) -> None:
         self._go_on()
@@ -321,7 +345,7 @@ def begun(tenant: TenantContext) -> list[str]:
     if catalog is None:
         return []
     with catalog:
-        return [one.run_id for one in catalog.takes("begun")]
+        return [one.run_id for one in catalog.takes(BEGUN)]
 
 
 def taken_back(context: HandlerContext, run_id: str) -> None:
@@ -345,35 +369,7 @@ def back(context: HandlerContext, rows: Sequence[TakenRow], *, as_came: bool) ->
         context.dispatch(operation, ids=[row.id for row in some], as_came=digests)
 
 
-def free_here(tenant: TenantContext) -> int:
-    return shutil.disk_usage(tenant.root).free
-
-
 # -- names -------------------------------------------------------------------------------------
-
-
-def names_of(lines: Sequence[Line], given: Mapping[str, str]) -> dict[str, str]:
-    """The names that were given, by the id of the thing each is for: it is named by its id or by
-    the name it has in the parcel."""
-    ids, by_name = {line.id for line in lines}, dict[str, list[str]]()
-    for line in lines:
-        by_name.setdefault(line.name, []).append(line.id)
-    found = {}
-    for key, name in given.items():
-        if key.upper() in ids:
-            found[key.upper()] = name
-            continue
-        its = by_name.get(key, [])
-        if len(its) != 1:
-            what = "several things in the parcel have" if its else "nothing in the parcel has"
-            near = "" if its else f"{did_you_mean(key, by_name)} "
-            raise invalid(
-                f"`names` gives another name to something that {what} the name of",
-                f"{near}Each is ID=NEW NAME, or the name it has in the parcel and the new one; "
-                "toft parcel look FILE shows both.".lstrip(),
-            )
-        found[its[0]] = name
-    return found
 
 
 def called_otherwise(parcel: Parcel, said: Sequence[Said]) -> bool:
@@ -401,6 +397,15 @@ NAMES_IN_TEXTS = Issue(
     "Open what came in the console, where a link that leads nowhere is marked, and write the new "
     "name into it.",
 )
+
+
+def _no_such_thing(*, several: bool, near: str) -> HandlerError:
+    what = "several things in the parcel have" if several else "nothing in the parcel has"
+    return invalid(
+        f"`names` gives another name to something, and {what} the name that it gives first",
+        f"{'' if several else near} Each is ID=NEW NAME, or the name it has in the parcel and the "
+        "new one; toft parcel look FILE shows both.".lstrip(),
+    )
 
 
 def another_tenants(many: int, of: int, *, from_tenant: bool) -> HandlerError:

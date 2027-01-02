@@ -68,7 +68,9 @@ def test_one_whose_folder_is_gone_is_noted_for_a_month(s, out, clock):
     out.rmdir()
     for repair in (False, True):
         said = s.dispatch("parcel.doctor", repair=repair)
-        assert warned(said) == [] and "drive" in said.report["notes"][0]["hint"]
+        assert warned(said) == []
+        (noted,) = said.report["notes"]
+        assert noted["code"] == "HALF_FILE_NOT_SEEN" and "drive" in noted["hint"]
     clock.move(days=31)
     assert "notes" not in ok(s.dispatch("parcel.doctor", repair=True)).report
     with ParcelCatalog.for_tenant(s.context) as catalog:

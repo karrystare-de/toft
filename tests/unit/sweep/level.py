@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 import stat
 import sys
+import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
@@ -221,6 +222,7 @@ def filled_level(folder: Path) -> Level:
             with filling(folder, lambda s: SimpleNamespace(run_id="")) as ids:
                 pass
             reset_process()
+            ids["sent"] = _sent(patched, folder)
             with a_session("personal", secrets) as mine, a_session("acme", secrets) as s:
                 ids |= _personal(mine)
                 ids |= _more(s, folder, ids)
@@ -337,6 +339,22 @@ def _more(s: Session, folder: Path, there: dict[str, str]) -> dict[str, Any]:
     ids["backup"] = do("backup.create", passphrase=PASSPHRASE).report["name"]
     do("vault.export", path=str(folder / "v.tftvault"), passphrase=PASSPHRASE)
     return ids
+
+
+def _sent(patched: pytest.MonkeyPatch, folder: Path) -> str:
+    """A parcel from another computer, whose things are not in the level."""
+    home, parcel = os.environ["TOFT_HOME"], folder / "parcels"
+    with tempfile.TemporaryDirectory(dir=folder.parent, ignore_cleanup_errors=True) as other:
+        patched.setenv("TOFT_HOME", other)
+        with a_session("acme", MemorySecrets()) as s:
+            more = s.dispatch("docs.new", title=f"{WORD} also sent", text="x").raise_for_error()
+            text = f"[[{WORD} also sent]]"
+            sent = s.dispatch("docs.new", title=f"{WORD} sent", text=text).raise_for_error()
+            going = {"things": [*sent.artifacts, *more.artifacts], "for_whom": "me"}
+            made = s.dispatch("parcel.export", **going, to=str(parcel), name="sent")
+        reset_process()
+    patched.setenv("TOFT_HOME", home)
+    return str(made.raise_for_error().report["file"])
 
 
 def _gone_session() -> str:

@@ -325,7 +325,7 @@ def test_a_file_that_is_not_the_one_it_says_is_taken_back_with_all_the_rest(work
 
 
 def test_no_room_is_said_before_it_is_begun(s, out, monkeypatch):
-    monkeypatch.setattr(taking, "free_here", lambda _: 10)
+    monkeypatch.setattr(taking, "free_at", lambda _: 10)
     failed(take(s, parcel_of(out, zipped(good()))), "DISK_FULL")
     nothing_came(s)
 

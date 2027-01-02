@@ -355,6 +355,7 @@ def test_the_tenant_commands_are_a_managing_module():
         "tenant.personal_things": "S0",
         "tenant.made_from": "S0",
         "tenant.copy_settings": "S0",
+        "tenant.elsewhere": "S0",
         "tenant.restore_settings": "S1",
     }
     assert all(h.__doc__.splitlines()[0].endswith(".") for h in ops.values())  # their help
@@ -363,7 +364,8 @@ def test_the_tenant_commands_are_a_managing_module():
 def test_the_tenant_commands_need_no_tenant_but_what_copies(tenants, create):
     of_a_tenant = [h.name for h in MODULE.handlers if h.needs_tenant]
     copying = ("promote", "promote_kinds", "use_here", "personal_things", "made_from")
-    assert of_a_tenant == [f"tenant.{name}" for name in copying]
+    asking = ("elsewhere",)
+    assert of_a_tenant == [f"tenant.{name}" for name in (*copying, *asking)]
     create("acme")
     assert ok(tenants.dispatch("tenant.archive", name="acme"))["status"] == "archived"
     assert ok(tenants.dispatch("tenant.unarchive", name="acme"))["status"] == "active"

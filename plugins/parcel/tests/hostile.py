@@ -55,10 +55,14 @@ def listed(files: Files) -> bytes:
     )
 
 
-def zipped(files: Files, more: Callable[[zipfile.ZipFile], None] = lambda _: None) -> bytes:
+def zipped(
+    files: Files,
+    more: Callable[[zipfile.ZipFile], None] = lambda _: None,
+    packs: int = zipfile.ZIP_DEFLATED,
+) -> bytes:
     """A zip of `files`, and `more` in it, with a list that has every file."""
     out = io.BytesIO()
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as opened:
+    with zipfile.ZipFile(out, "w", packs) as opened:
         for path, data in files.items():
             opened.writestr(path, data)
         more(opened)
@@ -90,6 +94,13 @@ def link() -> bytes:
         opened.writestr(info, "/etc/passwd")
 
     return zipped(good(), more)
+
+
+def crowded() -> bytes:
+    """A head of five million empty lists: 15 MB that take 300 in Python. They are not packed, so
+    the file is no bomb by its size."""
+    head = packed(GOOD_HEAD)[:-1] + b', "more": [' + b"[]," * 5_000_000 + b"[]]}"
+    return zipped(good() | {HEAD: head}, packs=zipfile.ZIP_STORED)
 
 
 def with_password_inside() -> bytes:
@@ -209,6 +220,7 @@ HOSTILE: dict[str, tuple[Callable[[], bytes], str]] = {
     "another text": (swapped, DAMAGED),
     "cut off": (lambda: zipped(good())[:-40], DAMAGED),
     "only its beginning": (lambda: zipped(good())[:100], DAMAGED),
+    "millions of lists": (crowded, UNSAFE),
     "a list in a list": (lambda: zipped(good() | {HEAD: b"[" * 200_000}), DAMAGED),
     "a head that is none": (lambda: zipped(good() | {HEAD: b"[1]"}), DAMAGED),
     "a head of no things": (lambda: but(things=[]), DAMAGED),

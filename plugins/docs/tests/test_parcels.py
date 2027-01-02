@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import tracemalloc
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
@@ -197,7 +198,9 @@ def test_a_day_s_log_is_that_day_s_there_too_unless_it_has_one(here, there, on):
         assert take(third, things, names={log: f"{name} there"}) == {f"{name} there": "new"}
         assert ok(third.dispatch("docs.daily"))["id"] == mine
         assert ok(third.dispatch("docs.show", doc=log))["kind"] == "note"
-        assert take(third, things) == {name: "here"}  # as a note, which it is for good here
+        assert take(third, things) == {
+            f"{name} there": "here"
+        }  # as a note, which it is for good here
 
 
 def test_for_someone_else_what_is_the_owner_s_alone_stays_out(here, filled):
@@ -294,7 +297,39 @@ def test_a_title_that_another_one_has_is_said_and_another_one_can_be_given(
     names = {doc: "Kafka names", logo: "their logo"}
     assert take(there, things, names=names) == {"their logo": "new", "Kafka names": "new"}
     assert ok(there.dispatch("docs.show", doc=mine))["text"] == "Mine."
-    assert take(there, things) == {"logo.png": "here", "Kafka naming": "here"}
+    assert take(there, things) == {"their logo": "here", "Kafka names": "here"}  # as it is here
+
+
+def test_one_in_the_trash_whose_title_another_one_got_comes_back_under_another(
+    here, there, filled, tmp_path
+):
+    doc, logo = filled
+    things = out(here, logo, doc)
+    take(there, things)
+    ok(there.dispatch("docs.delete", doc=doc))
+    ok(there.dispatch("docs.library_delete", file=logo))
+    new(there, "Kafka naming", "Mine.")
+    other = picture(there, tmp_path, "logo.png", PNG + b"another")  # as logo (2).png
+    ok(there.dispatch("docs.library_rename", file=other, to="logo.png", take_over=True))
+
+    assert set(take(there, things, dry_run=True).values()) == {"taken"}
+    names = {doc: "Kafka names", logo: "their logo"}
+    back = {"their logo": "back", "Kafka names": "back"}
+    assert take(there, things, names=names, dry_run=True) == back
+    assert take(there, things, names=names) == back
+    assert ok(there.dispatch("docs.show", doc=doc))["title"] == "Kafka names"
+    assert ok(there.dispatch("docs.library_show", file=logo))["title"] == "their logo"
+
+
+def test_one_that_was_renamed_here_comes_back_as_it_was_called_here(here, there, filled):
+    doc, _ = filled
+    things = out(here, doc)
+    take(there, things)
+    ok(there.dispatch("docs.rename", doc=doc, to="Topics"))
+    ok(there.dispatch("docs.delete", doc=doc))
+
+    assert take(there, things) == {"Topics": "back"}
+    assert ok(there.dispatch("docs.show", doc=doc))["title"] == "Topics"
 
 
 def test_an_archived_one_takes_no_title(here, there, filled):
@@ -418,6 +453,19 @@ def test_texts_that_are_not_its_versions_are_refused(here, there, texts):
 
     assert code in ("PARCEL_THING_INVALID", "INVALID_PARAMS")
     assert there.dispatch("docs.search", text="Hi").report["documents"] == []
+
+
+def test_a_line_that_is_no_text_is_refused_before_it_takes_memory(here, there):
+    """A million lists in the place of a text are 3 MB that take 60 in Python."""
+    (thing,) = out(here, new(here, "Short", "Hi"))
+    crowd = b"[" + b"[]," * 1_000_000 + b"[]]\n"
+    tracemalloc.start()
+    try:
+        code = refused(ask(there, "docs.take", [replace(thing, files={"texts.jsonl": crowd})]))
+        most = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert code == "PARCEL_THING_INVALID" and most < 30 * 2**20, most
 
 
 def test_a_file_s_type_is_told_by_its_bytes_and_never_by_what_came(here, there, tmp_path):

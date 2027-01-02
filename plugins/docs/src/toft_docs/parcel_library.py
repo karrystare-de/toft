@@ -163,8 +163,8 @@ class LibraryCarrier(Carrier[ComingFile]):
         with self.library.to_write() as cat:
             cat.add_library_file(row)
 
-    def bring_back(self, id_: str) -> None:
-        self.context.dispatch("docs.library_restore", file=id_)
+    def bring_back(self, id_: str, name: str | None) -> None:
+        self.context.dispatch("docs.library_restore", file=id_, as_=name)
 
     def to_trash(self, id_: str) -> None:
         self.context.dispatch("docs.library_delete", file=id_)
