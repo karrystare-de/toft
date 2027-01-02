@@ -37,5 +37,85 @@ Plugin `toft-parcel` (import `toft_parcel`), module `parcel`.
 ## Notes
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
-- (none yet)
+- A **parcel** is one file that takes things out of a toft and into another one: another computer of
+  yours, or somebody else's. What a thing needs comes along (the pictures that a document shows).
+  Today it holds documents, designs and library files.
+
+  ```sh
+  mkdir sent                                                     # a folder that is there
+  toft parcel plan "Kafka naming" --for-whom me                  # what would be in it, and what stays out
+  toft parcel export "Kafka naming" --for-whom me --to sent      # anyone who has the file can read it
+  toft parcel export "Kafka naming" --for-whom me --to sent --password -    # typed hidden, and twice
+  toft parcel look sent/parcel-DATE.toft --password -            # what is in it: nothing is taken in
+  ```
+
+  On the other computer:
+
+  ```sh
+  toft parcel take sent/parcel-DATE.toft --password - --dry-run  # what would become of each thing
+  toft parcel take sent/parcel-DATE.toft --password -
+  toft parcel undo @last-run                                     # what that brought, into the trash
+  ```
+
+  A terminal asks for a password that you leave out: for a new parcel Enter means none. In Python ask
+  for it too. A password that is written in a cell or a script stays there, and Python shows that line
+  again when a call warns:
+
+  ```python
+  from getpass import getpass
+
+  sent = s.parcel.export(things=["Kafka naming"], for_whom="me", to="sent", password=getpass())
+  s.parcel.look(file=sent.file, password=getpass())
+  ```
+
+- **The password.** With one the file is `NAME-DATE.toft`, encrypted from its first byte to its last:
+  before it is typed nobody reads more than the size and which toft made it. **toft keeps it nowhere.
+  Who loses it loses what is in the parcel.** It has at least 12 characters, as the file may lie
+  anywhere: take four words that don't belong together. Without one the file is `NAME-DATE.toft.zip`,
+  a zip like any other. A file with a password is called `parcel`, unless you give `--name`: anyone
+  can read a file's name.
+
+- **For whom.** `--for-whom me` is for another computer of yours. `--for-whom someone` leaves out what
+  is yours alone: where a library file came from, the name of the tenant, when you last said that a
+  document is still right, and that something waits in your inbox. Nobody looks through the texts
+  for you yet, so read them first.
+
+- **Who it is from** toft takes from how it came. A file "for me" that opened with your password is
+  from you. Any other is someone else's, whatever it says of itself: a file without a password too.
+
+- **What becomes of each thing** is in the report, as `comes`. Each keeps its id, so toft knows what it
+  has:
+
+  | `comes` | What it means |
+  |---|---|
+  | `new` | It wasn't here, and is now. |
+  | `back` | It was in the trash here, and is out of it. |
+  | `here` | It is here already, and the same. Nothing was done, so the same parcel twice does no harm. |
+  | `other` | It is here, and not the same. What is here stays as it is. |
+  | `taken` | Another thing here has its name. Nothing of the parcel is taken in until you give it another: `--names ID="NEW NAME"`, once for each. |
+  | `personal` | Personal has it here, where a tenant sees it. |
+
+  A document comes with every version, its draft, its fields and its links; a design with its checklist
+  and its baseline. A link comes when both its ends are in the parcel or here. A day's log comes as a
+  note when that day has a log here.
+
+- **All or nothing.** When something is wrong, or you press Ctrl+C, what came is taken back at once. When
+  toft was ended in the middle, the next take does that, and so does `toft parcel doctor --repair`. It
+  deletes a half file too: its name begins with a dot and ends in `.toft-part`, and nobody can open it.
+
+- **No thing goes from one tenant into another.** When another tenant of this toft has one of the things,
+  nothing is taken in (`PARCEL_OF_ANOTHER_TENANT`). toft says neither which tenant nor which thing. Into
+  personal it goes with `toft tenant promote`.
+
+- **A parcel from a newer toft** is refused before anything is copied (`PARCEL_TOO_NEW`): update toft
+  here. One that could do harm is refused as well (`PARCEL_UNSAFE`): a path that leaves its folder,
+  a name that Windows reserves, a small file that unpacks to a large one. One that is not as it was
+  written is `PARCEL_DAMAGED`. A parcel holds 100,000 files at most.
+
+- **Undo** has no last hour, as all it does is to put things into the trash. `toft parcel undo RUN_ID` takes the
+  run that `take` names as `undo`. What was here before the take stays, and so does what a later take
+  brought.
+
+- **For a plugin's author:** a module says itself how its things are carried (`ModuleSpec.carried`), and
+  this plugin asks it. See `toft.dispatch.carried`, and docs' `parcels.py` for an example.
 <!-- notes: end -->

@@ -190,6 +190,7 @@ toft today
 | **Folders, projects** and the trash | [storage](src/toft/storage/README.md) |
 | **Your own code:** a project that you have goes on in toft with its history. Clone it into `tenants/acme/files/NAME`, then `toft storage create NAME --kind project` | [projects](src/toft/storage/README.md#projects) |
 | **What you write and plan:** documents, designs, tasks, the schedule, the day | [docs](plugins/docs/README.md), [work](plugins/work/README.md), [schedule](plugins/schedule/README.md), [inbox](plugins/inbox/README.md), [day](plugins/day/README.md) |
+| **Things in one file,** for another computer or for somebody else | [parcel](plugins/parcel/README.md) |
 | **How things are linked,** and finding them | [artifacts](src/toft/artifacts/README.md) |
 | **What ran,** its log, running it again | [runs](src/toft/runs/README.md) |
 | **The console:** its screens, and the keys for them | [console](src/toft/console/README.md) |

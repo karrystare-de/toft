@@ -885,8 +885,9 @@ toft code a module or plugin may import.
     bring files in or send them out: `storage.copy_in`'s source, `files.fetch_*(outside=)`,
     `vault.export` / `vault.import`, backup's `dir`, a file added to the knowledge base or
     captured (`docs`), `.ics` import (`schedule`) and an SQLite profile's database file
-    (`db`) *(owner)*, and the file a query's SQL is in (`query.save`'s `file`, from ticket
-    72's review). The checker holds that list, `OUTSIDE_FIELDS`, keyed by module, then
+    (`db`) *(owner)*, the file a query's SQL is in (`query.save`'s `file`, from ticket
+    72's review), and a parcel: the folder it is written to and the file it is read from
+    (`parcel`, from ticket 161). The checker holds that list, `OUTSIDE_FIELDS`, keyed by module, then
     by params class (one module's other classes can't take one); the docs, schedule and db
     fields are added by the tickets that build them (51, 53, 59, 65, 70).
   - **An outside path reaches exactly what was given** *(settled in ticket 10's review)*.
@@ -1245,7 +1246,11 @@ Promote copies something the owner wrote from a tenant to personal.
   another tenant's, recorded in both, or only to ask them (`dry_run`), recorded in neither. Only `tenants` may use it (`GATEWAY_OWNED` for any
   other module). It reads no catalog directly. From a tenant it reaches personal alone
   (`LEVEL_OUT_OF_REACH`), and nothing while `TOFT_TENANT` holds the process to its tenant
-  (`TENANT_LOCKED`). While it is open, for a dry run too, the other level counts as in use, so it
+  (`TENANT_LOCKED`). One question goes further, as no thing may go from one tenant into another
+  *(ticket 161)*: which of these ids does some other level have? The answer is those ids, of the ones
+  that were asked for, and how many levels could not say. It names no level and nothing that one
+  holds, writes nothing, and is asked while `TOFT_TENANT` is set too. Only the hidden
+  `tenant.elsewhere` asks it, which a person can't call. While it is open, for a dry run too, the other level counts as in use, so it
   is not restored meanwhile, and it does not open while that level is being restored *(call, ticket
   95)*.
 
