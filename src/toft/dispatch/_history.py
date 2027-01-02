@@ -42,11 +42,18 @@ class Opener:
     """What opened the session a Dispatcher runs for, as its runs keep it: `notebook` is the
     notebook's file name (never the folders above it), for a notebook's. `typed`: a person asks for
     each call and reads its answer at once, in a terminal or on a page. A command that the
-    computer runs by itself at a time is none."""
+    computer runs by itself at a time is none. `through`: a call of the tenants module reaches the
+    level, so what is asked there, that module asks (`TenantGateway`)."""
 
     kind: OpenedBy
     notebook: str | None = None
     typed: bool = False
+    through: bool = False
+
+    @property
+    def is_console(self) -> bool:
+        """Whether a page of the console makes the session's own calls."""
+        return self.kind == "console" and not self.through
 
 
 @dataclass(frozen=True, kw_only=True)

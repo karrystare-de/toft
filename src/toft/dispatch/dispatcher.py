@@ -514,7 +514,11 @@ class Dispatcher:
         tells = caller is None and not rules.in_runtime
         idle = unused_days(params) if tells else []
         notes = [day_unused(name) for name in idle if name not in days]
-        request = Request(run_id, operation, params, value, caller, parent_run_id, rules.planned)
+        own = outer is None and caller is None  # nobody's child, as `dispatch` in a handler is
+        request = Request(
+            run_id, operation, params, value, caller, parent_run_id, rules.planned,
+            from_console=own and self._opener is not None and self._opener.is_console,
+        )  # fmt: skip
         recorded = outer.recorded if outer else ()
         capture = outer.capture if outer else None
         if ticket_call:  # what the runtime learns is secret, no result it sends back holds
@@ -1580,6 +1584,21 @@ def refuse_unless_caller(
             "NOT_FOR_CALLER",
             f"{operation} is a step of the {' or '.join(callers)} module's work, not for "
             f"{request.caller or 'a direct call'}",
+            hint,
+        )
+
+
+def refuse_unless_console(request: Request, operation: str, hint: str) -> None:
+    """CONSOLE_ONLY unless a page of the console asks for `operation` itself: what no cell, no
+    command, no `--json` and no module is to be given (`Request.from_console`).
+
+    It prevents mistakes, not hostile code: Python that runs as the owner can open a session as the
+    console does, and read the files and the keyring without one."""
+    if not request.from_console:
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "CONSOLE_ONLY",
+            f"{operation} is asked by a page of the console alone",
             hint,
         )
 

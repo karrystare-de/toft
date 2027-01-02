@@ -137,7 +137,7 @@ G Q opens the saved queries. Scratch is the second tab; the menu's entry, and th
   last run, name, or most used. Each row: name, what it runs on, last run and how it went. Pinned ones
   first. Tags, and no folders *(owner)*.
 - **Right, the query that has the focus,** read alone: description, SQL in colours, parameters with what they stood at
-  last, what it runs on, who uses it (presets, pipelines, documents, tasks), the last five runs with rows and
+  last, what it runs on, who uses it (presets, pipelines, notebooks, documents, tasks), the last five runs with rows and
   time. Walking the list with the arrows changes it; nothing runs by that.
 - **One result is open at a time.** Walking on leaves it as it is; it closes when another query is run or the page is left. Else the arrows
   over 120 queries could leave many connections open.
@@ -148,8 +148,8 @@ G Q opens the saved queries. Scratch is the second tab; the menu's entry, and th
   tag, share, trash. *Edit* opens the query's own page, which has the box, the drafts and the revisions; after a refused SQL at the line that
   was wrong. At 1,024 px *Copy SQL* and *Share* are in the menu.
 - **Keys here:** Alt+K *Save rows as a table…*, Alt+L the sort, Alt+P what it runs on.
-- **Parameters keep what was typed last** for this query, in the query plugin's drafts, unless they are marked
-  secret. Run history has no values, as now.
+- **Parameters keep what was typed last** for this query, beside it in the query plugin's catalog, unless they are
+  marked secret. Run history has no values, as now.
 
 ### A query over lake tables *(owner, one of the three)*
 

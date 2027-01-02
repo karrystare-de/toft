@@ -7,6 +7,7 @@ import dataclasses
 import json
 from collections.abc import Iterator, Mapping
 from typing import Any, ClassVar
+from unittest.mock import ANY
 
 import pyarrow as pa
 import pytest
@@ -737,7 +738,7 @@ def test_a_ticket_run_serves_a_cursor_with_batch_and_close_once(ticket_of, id_va
     assert run.batch() == BatchMessage(0, None, True) and run.value.column_names == ["id", "name"]
     final = run.close()
     assert final.outcome.status is Status.SUCCESS
-    assert dict(final.outcome.metrics) == {"rows": 7, "batches": 2}
+    assert dict(final.outcome.metrics) == {"rows": 7, "batches": 2, "seconds": ANY}
     assert run.close() is final  # a second close gives the same envelope
     refused(run.batch, "BATCH_AFTER_CLOSE")
     refused(run.result, "TICKET_USED")

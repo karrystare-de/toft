@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from toft.contracts import Issue
@@ -47,7 +48,8 @@ class Saved:
     latest one. `new`: the save made the revision. `changed`: another one is the latest than
     before. `restored`: it was there with its file damaged, and the save put the file back.
     `indexed`: a search finds the text. `unlisted`: the query's files that no row names, which the
-    save left as they are. `undescribed`: why the description was not changed."""
+    save left as they are. `secret_binds`: those of its latest revision whose value is never kept.
+    `undescribed`: why the description was not changed."""
 
     id: str
     revision: RevisionRow
@@ -57,6 +59,7 @@ class Saved:
     restored: bool = False
     indexed: bool = True
     unlisted: tuple[int, ...] = ()
+    secret_binds: tuple[str, ...] = ()
     undescribed: tuple[Issue, ...] = ()
 
 
@@ -85,7 +88,8 @@ class TypedAs:
 class Saving:
     """A save of `text` as the query `name`, and what it has made so far. `after`: the revision
     the text was made from, 0 for a new query; None: whichever is the latest. `typed_as`: the
-    draft it takes the place of."""
+    draft it takes the place of. `secret`: the binds that the owner marks so, None for those that
+    are."""
 
     def __init__(
         self,
@@ -99,10 +103,11 @@ class Saving:
         description: str | None,
         after: int | None = None,
         typed_as: TypedAs,
+        secret: Sequence[str] | None = None,
     ) -> None:
         self.named, self.catalog, self.files = named, catalog, files
         self.name, self.engine, self.text, self.description = name, engine, text, description
-        self.after, self.typed_as = after, typed_as
+        self.after, self.typed_as, self.secret = after, typed_as, secret
         self.sha256 = digest(text)
         self._wrote: tuple[str, int] | None = None  # the file: a query's id and a number
         self._restored = False  # a damaged file is put back, by whichever attempt
@@ -113,6 +118,8 @@ class Saving:
         with self.named.for_save(self.name, self.description) as artifact:
             try:
                 kept = self._keep(artifact)
+                if self.catalog.a_value_went:  # of a bind that is secret now, or is no more
+                    self.catalog.empty_log()
             except BaseException:  # Ctrl-C too
                 self._take_back()
                 raise
@@ -153,7 +160,10 @@ class Saving:
             self._restored = True
             latest = query.latest if query is not None else kept.rev
             if latest != kept.rev and self.catalog.revision(query_id, latest) is not None:
-                # an earlier revision mended: what a fetch runs stays what it was
+                # an earlier revision mended: what a fetch runs stays what it was, and so do its
+                # binds, but for those that are marked from now on
+                if query is not None:
+                    self.catalog.mark(query, self.secret or ())
                 return Saved(id=query_id, revision=kept, latest=latest, restored=True)
         rev = kept.rev if kept is not None else self._new_file(query_id)
         row = self.catalog.keep(
@@ -162,6 +172,7 @@ class Saving:
             sql=self.text,
             change=self._change(query_id, rev) if kept is None else NO_CHANGE,
             indexed=indexed,
+            marked=self.secret,
         )
         return Saved(
             id=query_id, revision=row, latest=rev, new=kept is None,

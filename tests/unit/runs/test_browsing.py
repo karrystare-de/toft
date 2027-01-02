@@ -542,7 +542,7 @@ def test_history_kept_before_toft_said_where_a_run_ran_is_read_from_its_result(h
     acme = home / "tenants" / "acme" / "catalogs" / "runs.sqlite"
     with closing(sqlite3.connect(acme)) as con:  # as schema version 1 left it
         later = ("runs_told_apart", "runs_by_status", "runs_handed_by", "runs_by_operation")
-        for index in (*later, "runs_of_preset"):
+        for index in (*later, "runs_of_preset", "runs_of"):
             con.execute(f"DROP INDEX {index}")
         for trigger in ("runs_touched_new", "runs_touched_ended"):
             con.execute(f"DROP TRIGGER {trigger}")

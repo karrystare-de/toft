@@ -20,7 +20,14 @@ from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.tenant import RuntimeTenantContext
-from toft.dispatch import Dispatcher, FetchConfig, FetchHandler, HandlerContext, ModuleSpec
+from toft.dispatch import (
+    Dispatcher,
+    FetchConfig,
+    FetchHandler,
+    HandlerContext,
+    ModuleSpec,
+    fetch,
+)
 from toft.testing import inline_session
 
 EVENTS: list[str] = []  # what the source and its handlers did, in order
@@ -94,6 +101,29 @@ def test_a_cursor_from_main_is_served_from_main_s_memory_until_its_rows_run_out(
         run = ok(s.dispatch("runs.show", run_id=cur.run_id)).report
         assert run["status"] == "success"
     assert events == ["init", "open 5 in main", "close 5", "shutdown"]
+
+
+def test_a_cursor_s_run_says_how_long_its_source_worked_and_not_how_long_its_reader_did(
+    monkeypatch,
+):
+    """A page shows the first rows while its reader thinks: that is no time of the query's."""
+    clock = [100.0]
+    monkeypatch.setattr(fetch, "worked_clock", lambda: clock[0])
+    rows = Lines.batches
+
+    def slowly(self, *args):
+        for batch in rows(self, *args):
+            clock[0] += 2
+            yield batch
+
+    monkeypatch.setattr(Lines, "batches", slowly)
+    with inline_session(modules=(LINES,)) as s:
+        cur = ok(s.dispatch("lines.fetch_many", n=5, size=2))
+        clock[0] += 600
+        ok(s.next_batch(cur.run_id, 2))
+        clock[0] += 600
+        last = ok(s.next_batch(cur.run_id, 2))
+    assert last.metrics["seconds"] == 2 * 5  # a batch for each line
 
 
 def test_a_cursor_whose_first_batch_holds_every_row_is_closed_at_once(events):

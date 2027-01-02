@@ -61,7 +61,9 @@ function served(more: Answers = {}): Answers {
     [`POST ${AT}/today/seen`]: ({ body }: Asked) => {
       const { runs } = body as { runs: string[] }
       const now = day.failures.failures
-      day.failures.failures = { ...now, runs: now.runs.filter(({ run_id }) => !runs.includes(run_id)), total: now.total - runs.length, to_look_at: now.to_look_at - runs.length, older: 0 }
+      const left = <Run extends { run_id: string }>(of: Run[] = []): Run[] => of.filter(({ run_id }) => !runs.includes(run_id))
+      const went = now.runs.length - left(now.runs).length
+      day.failures.failures = { ...now, runs: left(now.runs), total: now.total - went, older: 0, mended: (now.mended ?? 0) - runs.length + went, mended_runs: left(now.mended_runs) }
       return { ...REAL.today.seen, seen: runs.length, ...undoneBy(() => { day.failures.failures = now; return {} }) }
     },
     ...more,
@@ -99,7 +101,7 @@ describe('what the day holds', () => {
   it('shows with every part of it, and is no change and no more than one visit', async () => {
     const page = await show()
     expect(page.all('h1')[0]?.textContent).toBe('Today')
-    expect(headline(page)).toBe('Tuesday 22 December 2026 · week 52 · 1 task late · 1 to chase · 2 failures to look at · 1 job running')
+    expect(headline(page)).toBe('Tuesday 22 December 2026 · week 52 · 1 task late · 1 to chase · 2 failures to look at · 1 failed and ran well sinceEnter · 1 job running')
     expect(rows(page, SCHEDULE)).toHaveLength(7)
     expect(rows(page, TASKS)).toHaveLength(4)
     expect(said(page, TASKS)).toContain('1 late, 2 due today, 1 to chase')
@@ -156,7 +158,7 @@ describe('a part that has no answer', () => {
     expect(said(page, TASKS)).toContain('Asking for the tasks…')
     expect(said(page, TASKS)).not.toContain('Nothing')
     expect(headline(page)).toContain('asking…')
-    expect(rows(page, 'Recent failures').length).toBe(3) // it holds up no other
+    expect(rows(page, 'Recent failures').length).toBe(2) // it holds up no other
   })
   it.each(['tasks', 'failures', 'running'])('that is still asked for (%s) is no reason to say that all is well', async (name) => {
     day = copy(EMPTY)
@@ -231,7 +233,7 @@ describe('a part that has no answer', () => {
     day.tasks.tasks = { due: Array.from({ length: 12 }, (_, at) => ({ ...one, id: `T${at}` })), total: 40, late: 37, to_chase: 2 }
     day.log.log = { ...day.log.log, plan_after: 3, unticked_elsewhere: 2, log_before: 5 }
     day.running.running = { ...day.running.running, total: 9 }
-    day.failures.failures = { ...day.failures.failures, total: 70, to_look_at: 69 }
+    day.failures.failures = { ...day.failures.failures, total: 69 }
     day.pipelines.pipelines = { behind: [], total: 9, not_known: 4 }
     const page = await show()
     expect(rows(page, TASKS)).toHaveLength(8)
@@ -245,7 +247,7 @@ describe('a part that has no answer', () => {
     expect([...card(page, 'Recent failures').querySelectorAll('a[href*="status="]')].map((a) => a.getAttribute('href'))).toEqual(
       ['failed', 'interrupted', 'partial'].map((status) => `/l/acme/runs?status=${status}`),
     )
-    expect(headline(page)).toContain('37 tasks late · 2 to chase · 69 failures to look at · 9 jobs running')
+    expect(headline(page)).toContain('37 tasks late · 2 to chase · 69 failures to look at · 1 failed and ran well sinceEnter · 9 jobs running')
     expect(said(page, TASKS)).toContain('37 late, 1 due today, 2 to chase')
     expect(said(page, 'Pipelines to run again')).toContain('Of 4 pipelines nobody can say.')
   })
@@ -892,26 +894,119 @@ describe('what failed', () => {
   const RUNS = WHOLE.failures.failures.runs
   /** With the moments that the answers settle: the last of them ended before the last three days. */
   function dated(): Failed[] {
-    const [last, again, missed] = [nth(RUNS), nth(RUNS, 1), nth(RUNS, 2)]
-    return [{ ...last, ended_at: '2026-12-22T14:00:07.000+00:00' }, again, { ...missed, ended_at: '2026-12-16T12:00:00.000+00:00', older: true }]
+    const [last, missed] = [nth(RUNS), nth(RUNS, 1)]
+    return [{ ...last, ended_at: '2026-12-22T14:00:07.000+00:00' }, { ...missed, ended_at: '2026-12-16T12:00:00.000+00:00', older: true }]
   }
+  const MENDED = nth(WHOLE.failures.failures.mended_runs)
+  const BACK_TO = '2026-12-14T12:00:00.000+00:00'
   beforeEach(() => {
-    day.failures.failures = { runs: dated(), total: 3, to_look_at: 2, since: '2026-12-14T11:59:00.000+00:00', back_to: '2026-12-14T12:00:00.000+00:00', older: 1 }
+    day.failures.failures = { runs: dated(), total: 2, since: '2026-12-14T11:59:00.000+00:00', back_to: BACK_TO, older: 1, mended: 1, mended_runs: [MENDED] }
   })
-  it('goes back to the last visit, says since when, and one that ran well since stays', async () => {
+  it('goes back to the last visit, says since when, and has none that ran well since', async () => {
     const page = await show()
     expect(said(page, 'Recent failures')).toMatch(/since your visit, 14 Dec \d\d:\d\d/)
-    expect(rows(page, 'Recent failures')[1]).toMatch(/Ran well since, \w/)
-    expect(rows(page, 'Recent failures')).toHaveLength(3)
+    expect(said(page, 'Recent failures')).not.toMatch(/Ran well since/)
+    expect(rows(page, 'Recent failures')).toHaveLength(2)
+  })
+  describe('and ran well since', () => {
+    const opener = (page: ShownPage) => page.button('1 failed and ran well since')
+    it('is counted under the title, which shows it in the card and puts it away again', async () => {
+      const page = await show()
+      expect(opener(page).getAttribute('aria-expanded')).toBe('false')
+      opener(page).focus()
+      await page.click(opener(page))
+      expect(opener(page).getAttribute('aria-expanded')).toBe('true')
+      expect(rows(page, 'Recent failures')).toHaveLength(3)
+      expect(rows(page, 'Recent failures')[2]).toMatch(/storage\.show raw.*Ran well since, \w/)
+      expect(page.the('a', 'storage.show raw')).toBe(document.activeElement)
+      expect([...card(page, 'Recent failures').querySelectorAll(`[data-row="${MENDED.run_id}"] a`)].map((a) => a.getAttribute('href'))).toEqual([`/l/acme/runs/${MENDED.run_id}`, `/l/acme/runs/${MENDED.ran_well_run}`])
+      opener(page).focus()
+      await page.click(opener(page))
+      expect(rows(page, 'Recent failures')).toHaveLength(2)
+      expect(opener(page)).toBe(document.activeElement)
+    })
+    it('has nobody look at it when nothing else failed, and nothing says that none did', async () => {
+      day.failures.failures = { ...day.failures.failures, runs: [], total: 0, older: 0 }
+      day.tasks = copy(EMPTY.tasks)
+      day.running = copy(EMPTY.running)
+      const page = await show()
+      expect(headline(page)).toBe('Tuesday 22 December 2026 · week 52 · 1 failed and ran well sinceEnter')
+      expect(said(page, 'Recent failures')).toContain('Nothing is left to look at: 1 failed and ran well since.')
+      expect(said(page, 'Recent failures')).not.toContain('Nothing failed')
+    })
+    it('is not spoken of when there is none, or when it is not known', async () => {
+      day.failures.failures = { ...day.failures.failures, mended: undefined, mended_runs: undefined }
+      expect((await show()).text).not.toContain('ran well since')
+      close()
+      expect((await show({ [`${AT}/today/failures`]: gone })).text).not.toContain('ran well since')
+    })
+    it('is out of that number once it was seen, and is there again with the Undo', async () => {
+      const page = await show()
+      await page.click(opener(page))
+      await page.click(page.button('Seen: storage.show raw'))
+      expect(posted(page, '/today/seen')).toEqual([{ runs: [MENDED.run_id], back_to: BACK_TO }])
+      expect(headline(page)).toContain('2 failures to look at · 1 job running')
+      await page.press('Ctrl+Z')
+      expect(opener(page).getAttribute('aria-expanded')).toBe('true')
+      expect(rows(page, 'Recent failures')).toHaveLength(3)
+    })
+    describe('of a time away, which the look at them ended', () => {
+      const old = { ...MENDED, ended_at: '2026-12-16T12:00:00.000+00:00', older: true }
+      /** As the server has them: the time away ends with the visit, and a page gets what it asks for. */
+      function away(): Answers {
+        const began = { ...day.failures.failures, runs: [], total: 0, older: 0, mended_runs: [old] }
+        const over = { runs: [], total: 0, older: 0, since: '2026-12-19T15:00:00.000+00:00', back_to: null }
+        let looked = false
+        return {
+          [`${AT}/today/failures`]: ({ query }: Asked) => ({ ...day.failures, failures: !looked || query.back_to === BACK_TO ? began : over }),
+          [`POST ${AT}/today/visit`]: () => { looked = true; return {} },
+        }
+      }
+      it('stays with its open rows as long as the page does, and is not there the next time', async () => {
+        const answers = away()
+        const page = await show(answers)
+        await page.click(opener(page))
+        await later(100_000)
+        expect(page.of('/today/failures').length).toBeGreaterThan(2)
+        expect(rows(page, 'Recent failures')).toHaveLength(1)
+        expect(page.the('a', 'storage.show raw')).toBe(document.activeElement)
+        expect(headline(page)).toContain('1 failed and ran well since')
+        await page.click(page.button('Seen: storage.show raw'))
+        expect(posted(page, '/today/seen')).toEqual([{ runs: [old.run_id], back_to: BACK_TO }])
+        close()
+        expect((await show(answers)).text).not.toContain('ran well since')
+      })
+      it('has the card say from when on they are', async () => {
+        const page = await show(away())
+        expect(said(page, 'Recent failures')).toMatch(/since your visit, 14 Dec \d\d:\d\d/)
+        expect(said(page, 'Recent failures')).not.toContain('last 3 days')
+      })
+    })
+    it('is none of those that “All seen” is for, and more of them than are sent are counted', async () => {
+      day.failures.failures = { ...day.failures.failures, total: 90, mended: 1200, mended_runs: [{ ...MENDED, older: true }] }
+      const page = await show()
+      await page.click(page.button('1,200 failed and ran well since'))
+      expect(said(page, 'Recent failures')).toContain('And 1,199 more that ran well since, among the failed runs.')
+      // the last row says how many more there are of its own kind
+      expect([...card(page, 'Recent failures').querySelectorAll('[data-rest]')].map((one) => one.textContent)).toEqual(['And 1,199 more that ran well since, among the failed runs.'])
+      await page.click(page.button('All seen'))
+      expect(posted(page, '/today/seen')).toEqual([{ runs: [nth(RUNS, 1).run_id], back_to: BACK_TO }])
+    })
+  })
+  it('says that it was a dry run, when it was', async () => {
+    const [last, old] = dated() as [Failed, Failed]
+    day.failures.failures = { ...day.failures.failures, runs: [{ ...last, dry_run: true }, old] }
+    const page = await show()
+    expect(rows(page, 'Recent failures').map((row) => row.includes('dry run'))).toEqual([true, false])
   })
   it('goes by “All seen” only for those that stood there, and never for one that came meanwhile', async () => {
     const page = await show()
-    const late: Failed = { ...nth(dated(), 2), run_id: 'LATE' }
-    day.failures.failures = { ...day.failures.failures, runs: [...dated(), late], total: 4, older: 2 } // the page has not asked since
+    const late: Failed = { ...nth(dated(), 1), run_id: 'LATE' }
+    day.failures.failures = { ...day.failures.failures, runs: [...dated(), late], total: 3, older: 2 } // the page has not asked since
     await page.click(page.button('All seen'))
-    expect(posted(page, '/today/seen')).toEqual([{ runs: [nth(RUNS, 2).run_id] }])
+    expect(posted(page, '/today/seen')).toEqual([{ runs: [nth(RUNS, 1).run_id], back_to: BACK_TO }])
     expect(page.text).toContain('Marked 1 failure as seen (day.seen).')
-    expect(rows(page, 'Recent failures')).toHaveLength(3)
+    expect(rows(page, 'Recent failures')).toHaveLength(2)
     expect(page.all('[data-row=LATE]')).toHaveLength(1)
   })
   it('goes one by one too, one of today as well, with an Undo that brings it back', async () => {
@@ -919,7 +1014,7 @@ describe('what failed', () => {
     const { run_id: id, operation, about } = nth(RUNS)
     expect(page.text).toContain('2 failures to look at')
     await page.click(page.button(`Seen: ${operation}${about ? ` ${about}` : ''}`))
-    expect(posted(page, '/today/seen')).toEqual([{ runs: [id] }])
+    expect(posted(page, '/today/seen')).toEqual([{ runs: [id], back_to: BACK_TO }])
     expect(page.text).toContain('Marked 1 failure as seen (day.seen).')
     expect(page.text).toContain('1 failure to look at')
     expect(page.all(`[data-row=${id}]`)).toHaveLength(0)
@@ -927,7 +1022,7 @@ describe('what failed', () => {
     expect(page.all(`[data-row=${id}]`)).toHaveLength(1)
   })
   it('says that some from a time away are behind “Show more”, where nobody sees them yet', async () => {
-    const [last, old] = [nth(dated()), nth(dated(), 2)]
+    const [last, old] = [nth(dated()), nth(dated(), 1)]
     const news = Array.from({ length: 6 }, (_, at) => ({ ...last, run_id: `N${at}` }))
     day.failures.failures = { ...day.failures.failures, runs: [...news, old], total: 80, older: 1 }
     const page = await show()
@@ -936,14 +1031,14 @@ describe('what failed', () => {
     await page.click(page.button('Show 1 more'))
     expect(said(page, 'Recent failures')).not.toContain('further down')
     await page.click(page.button('All seen'))
-    expect(posted(page, '/today/seen')).toEqual([{ runs: [old.run_id] }])
+    expect(posted(page, '/today/seen')).toEqual([{ runs: [old.run_id], back_to: BACK_TO }])
   })
   it('marks none as seen that is behind “Show more”', async () => {
-    const old = nth(dated(), 2)
+    const old = nth(dated(), 1)
     day.failures.failures = { ...day.failures.failures, runs: Array.from({ length: 9 }, (_, at) => ({ ...old, run_id: `R${at}` })), total: 9, older: 9 }
     const page = await show()
     await page.click(page.button('All seen'))
-    expect(posted(page, '/today/seen')).toEqual([{ runs: [0, 1, 2, 3, 4, 5].map((at) => `R${at}`) }])
+    expect(posted(page, '/today/seen')).toEqual([{ runs: [0, 1, 2, 3, 4, 5].map((at) => `R${at}`), back_to: BACK_TO }])
   })
   it('counts as looked at when the page opens or is used, and not while it is only open', async () => {
     const page = await show()

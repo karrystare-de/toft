@@ -50,7 +50,8 @@ def page(monkeypatch: pytest.MonkeyPatch) -> Iterator[Browser]:
     def opened(*args: Any, **fields: Any) -> Session:
         # the console's are opened in threads of its own, the test's hand in this one
         mine = threading.current_thread() is threading.main_thread()
-        return Session(*args, **fields, opened_by=None if mine else "console")
+        fields["opened_by"] = None if mine else "console"
+        return Session(*args, **fields)
 
     monkeypatch.setattr(testing, "Session", opened)
 

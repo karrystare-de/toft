@@ -23,7 +23,7 @@ from toft_day.asked import Asked, Report, local_time
 from toft_day.catalog import NO_FAILURE
 from toft_day.closed import closed
 from toft_day.deciding import EVERY, Open, still_open
-from toft_day.failures import said_refused
+from toft_day.failures import line, said_refused, whole
 from toft_day.finished import reviews, told
 from toft_day.left_behind import rests
 from toft_day.show import gathered, parts_wanted
@@ -167,8 +167,9 @@ def failed(asked: Asked, week: Week) -> Report:
         limit=EVERY, **NO_FAILURE,
     )  # fmt: skip
     found = [one for one in read["failures"] if (one["ended_at"] or one["started_at"]) >= begins]
+    told = whole if asked.wide else partial(line, more=("ran_well",))
     report: Report = {
-        "runs": _lines(asked, found, _run),
+        "runs": [told(one) for one in _first(asked, found)],
         "total": len(found),
         "still": sum(one["ran_well"] is None for one in found),
     }
@@ -184,19 +185,6 @@ def failed(asked: Asked, week: Week) -> Report:
     return report
 
 
-def _run(one: Mapping[str, Any]) -> Report:
-    well = one["ran_well"]
-    return {
-        "operation": one["operation"],
-        "about": one["about"],
-        "status": one["status"],
-        "ended": one["ended_at"] and local_time(one["ended_at"]),
-        "error": one["error"],
-        "ran_well": well and local_time(well["at"]),
-        "run_id": one["run_id"],
-    }
-
-
 def _lines(
     asked: Asked,
     found: Any,
@@ -204,8 +192,12 @@ def _lines(
     most: int | None = None,
 ) -> list[Report]:
     """The first of them: whole ones for a page, and what a person reads for a terminal."""
-    kept = list(found[: most or (WIDE if asked.wide else LINES)])
+    kept = _first(asked, found, most)
     return kept if asked.wide else [line(one) for one in kept]
+
+
+def _first(asked: Asked, found: Any, most: int | None = None) -> list[Any]:
+    return list(found[: most or (WIDE if asked.wide else LINES)])
 
 
 def _more(report: Report, lines: str, how: str) -> Report:

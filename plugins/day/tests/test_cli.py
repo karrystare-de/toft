@@ -83,6 +83,20 @@ def test_a_line_is_ticked_by_what_the_day_lists_and_its_words_are_said(cli):
     assert "undo: " in out
 
 
+def test_one_that_ran_well_since_is_left_out_as_on_the_page(cli):
+    for scope in ("depot", "elsewhere"):
+        assert cli("storage", "show", scope)[0] == 3
+    run(cli, "storage", "create", "depot")
+    run(cli, "storage", "show", "depot")
+    out = run(cli, "today", "failures")
+    assert "no scope 'elsewhere'" in out and "no scope 'depot'" not in out
+    assert "mended: 1" in out and "1 failed and ran well since: toft " in out
+    said = json.loads(run(cli, "today", "--json"))["report"]["failures"]
+    assert (len(said["runs"]), said["total"], said["mended"]) == (1, 1, 1)
+    out = run(cli, "today", "failures", "--wide")
+    assert "mended_runs:" in out and "no scope 'depot'" in out
+
+
 def test_what_was_seen_is_said_by_id_and_taken_back(cli):
     assert cli("docs", "archive", "no such document")[0] == 3
     report = json.loads(run(cli, "today", "--json"))["report"]

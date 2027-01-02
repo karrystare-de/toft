@@ -208,6 +208,18 @@ def test_a_tick_that_names_no_line_as_it_was_or_no_task_is_refused(start):
     assert up.calls == []
 
 
+def test_the_failures_go_as_far_back_as_the_page_says_that_its_look_did(start):
+    """It is opened with them, and each time that it asks again it says so."""
+    up = start({"day.show": {"day": "2026-12-21"}, "day.seen": {"seen": 1}})
+    at = "2026-12-14T12:00:00.000+00:00"
+    assert up.browser.get(f"{ACME}today/failures?back_to={at.replace('+', '%2B')}").status == 200
+    assert up.browser.post(ACME + "today/seen", {"runs": ["A"], "back_to": at}).status == 200
+    assert up.calls == [
+        ("read", "day.show", {"parts": ["failures"], "wide": True, "back_to": at}),
+        ("dispatch", "day.seen", {"runs": ["A"], "back_to": at}),
+    ]
+
+
 def _one_part(said, **asked):
     (part,) = asked["parts"]
     return {"day": "2026-12-21", part: said[part]} if part in said else {"not_here": [part]}
@@ -217,7 +229,7 @@ def test_global_is_told_how_many_and_no_word_of_a_level(start):
     parts = {
         "tasks": {"due": [{"title": "Load the ledger"}], "total": 3, "late": 1},
         "running": {"runs": [{"about": "ledger"}], "total": 2},
-        "failures": {"runs": [{"about": "ledger"}], "total": 2, "to_look_at": 1},
+        "failures": {"runs": [{"about": "ledger"}], "total": 1, "mended": 2},
         "inbox": {"total": 4, "captures": [{"title": "secret"}]},
     }
     up = start({"day.show": lambda session, **asked: _one_part(parts, **asked)})
@@ -245,7 +257,7 @@ def test_global_says_of_a_count_that_it_is_not_known(start):
 
 def test_global_says_of_a_count_that_may_be_more_that_it_is_not_known(start):
     def said(session, **asked):
-        known = {"tasks": {"total": 0, "late": 0}, "failures": {"to_look_at": 0}}
+        known = {"tasks": {"total": 0, "late": 0}, "failures": {"total": 0}}
         its = _one_part(known, **asked)
         return its | {"not_whole": ["failures"]} if asked["parts"] == ["failures"] else its
 

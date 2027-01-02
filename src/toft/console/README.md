@@ -270,7 +270,9 @@ address for good, stop the console and delete `console.json`.
   - *A running job* shows the end of its log as it is written; `Alt`+`C` cancels it, after a question.
   - *Failures* are those of the last three days. When you were away for longer, they go back to your last
     visit. **Seen** takes one away, from the counts too, and **All seen** the older ones that stand there,
-    and no other. What you typed and toft refused at once, such as a wrong name, is none: a line
+    and no other. One after which the same call went well is not in the list: the line under the title says
+    how many such there are ("2 failed and ran well since"), and a press on that shows them below the
+    others, or puts them away. What you typed and toft refused at once, such as a wrong name, is none: a line
     says how many such calls there were, and opens the failed runs, which they are among.
     `Alt`+`R` runs one again, and **Note in log** begins a line about it.
   - *What it shows may be a little old:* a task or an entry 30 seconds, the pipelines 5 minutes, the backup 10. A part
@@ -1751,12 +1753,12 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/search/closest` | `artifacts.names`: up to two that are called nearly so |
 | `GET …/artifacts`, `…/artifacts/counts` | `artifacts.find`, `artifacts.counts` |
 | `GET …/artifacts/words` | `artifacts.types`, and the stages and link types there are |
-| `GET …/today/PART` | `day.show` of one part: `tasks`, `log`, `running`, `failures`, `inbox`, `pipelines` or `backup`. Each is answered beside the level's session, so that one which waits holds up no other. No run |
+| `GET …/today/PART` | `day.show` of one part: `tasks`, `log`, `running`, `failures`, `inbox`, `pipelines` or `backup`. The failures go as far back as `?back_to=` says, which a page that stays open gives as it had it first. Each is answered beside the level's session, so that one which waits holds up no other. No run |
 | `GET …/today/start`, `…/today/start/counts` | `day.show` of the part `start`, a tenant's first things, with whether the card was dismissed (`put_away`, which the level keeps as it keeps how its screens were left: `artifacts.screen`); how many of them are there, lack something or can't be told, and never what, for the tenant's page. Both are `apart`, as they look into folders. No run |
 | `POST …/today/start` | `artifacts.keep_screen`: the card is `put_away`, or shows again. No run |
 | `GET …/today/counts` | How many of each, for Global; null for what is not known. No run |
 | `POST …/today/visit` | `day.visit`: when the failures that the reader saw were read (`at`). No run |
-| `POST …/today/tick`, `…/today/seen` | `day.tick`, with the `line`, its `day`, its `key` and the task that it `closes`; `day.seen`, with the `runs` that stood there |
+| `POST …/today/tick`, `…/today/seen` | `day.tick`, with the `line`, its `day`, its `key` and the task that it `closes`; `day.seen`, with the `runs` that stood there, and the `back_to` of the page that had them |
 | `POST …/today/line` | `docs.daily_line` |
 | `GET …/inbox`, `…/inbox/counts` | `inbox.list`, 500 at most, and `docs.kinds`; how many wait, for Global. No run |
 | `POST …/inbox/line` | `inbox.read`: what a text says while it is typed. No run |
@@ -1889,7 +1891,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/query/NAME`, `…/query/NAME/diff` | `query.show`, `query.typed`, `artifacts.related` and `vault.list`; `query.diff` |
 | `GET …/queries/ID/typed` | `query.typed`: the draft of the query with this id, of the new one (`new`) or of the Scratch page (`scratch`), and what its runs were given |
 | `POST …/queries/ID/draft`, `…/queries/ID/left` | `query.draft`: what was typed, or `discard`; what a closing page had. No run |
-| `POST …/queries/ID/remember` | `query.remember`: the profile, the rows at a time and the kind of each value, never a value. No run |
+| `POST …/queries/ID/remember` | `query.remember`: the profile, the rows at a time and the kind of each value. The page gives no value yet, which the operation would keep (the query plugin's README, "What a query was run with last"). No run |
 | `POST …/queries/binds`, `…/query/NAME/compare` | `query.binds`, `query.compare`: of an edited text, which only a body can hold. They read, and are no runs |
 | `POST …/query/NAME/save`, `…/query/NAME/rename` | `query.save`, `query.rename` |
 | `POST …/query/NAME/rows` | `query.fetch_many`, or `db.fetch_many` for an edited text (`dataset.fetch_many` of a query over the lakes, whose `profile` is null), in a session and a thread of its own. It says the latest revision that the page shows (`seen`), or the one that was picked (`rev`) |
