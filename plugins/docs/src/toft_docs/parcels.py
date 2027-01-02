@@ -92,6 +92,8 @@ class Take(_Parcels, DocsChange):
             found = self.context.read("artifacts.carried", ids=[came.id]).report["artifacts"]
             here = found.get(came.id)
             comes = carrier.comes(coming, here, name, for_someone=p.for_someone)
+            if comes is Comes.NEW:
+                carrier.prove_new(coming)
             if not p.dry_run:
                 self.take(carrier, coming, comes, name)
             renamed = name is not None and comes not in (Comes.HERE, Comes.OTHER)

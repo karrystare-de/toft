@@ -544,7 +544,8 @@ have to.
 
 - **Another name goes through everything that came along.** toft reads the names in presets, pipelines, rules and links
   today, and can change only those in links; it learns the rest. In a notebook or a project's code it can't, and says so.
-- **A day's log** of a day that has one here comes as a note. **A profile** whose name is here is mapped to it or gets another
+- **A day's log** of a day that has one here comes as a note. From someone else it always does *(call)*, as a day here is the owner's:
+  that comes with ticket 165, which tells someone else's from mine. **A profile** whose name is here is mapped to it or gets another
   name; the sheet asks.
 - It is shown first, as one list (new, already here, new version, another name, left out), and it is done in one step: a
   failure half way takes back what was done. One run, with an Undo into the trash.
@@ -554,7 +555,8 @@ have to.
   here before is changed by a take, as no undo would know how it was: a parcel in which its thing took the place of one that is here
   (`supersedes`) leaves mine as it is, without that link.
 - **Until ticket 165** a thing that is here and is not the same stays as it is here (`other`), from whomever the other one is, and a name
-  that is taken refuses the whole take until `names` gives another one. What is in the trash here comes back out of it.
+  that is taken refuses the whole take until `names` gives another one. What is in the trash here comes back out of it, when it is the same and
+  can come back; else it stays there, as what is in personal's trash does, and the report says so (`trash`) with what helps.
 - **Nothing that came runs** *(owner)*: no environment is made, no VS Code opened, and no secret of a project is approved. What came
   from someone else asks once before its first run here ("What can run is marked", in the sharing design).
 - **A take never looks into another tenant** *(owner, 2 January 2027)*, whatever session it runs in: a tenant sees no other one, and a

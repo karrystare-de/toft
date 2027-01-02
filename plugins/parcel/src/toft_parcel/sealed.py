@@ -39,6 +39,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import toft_version
 from toft.core.sizes import human_size
 from toft.dispatch import sealing
+from toft.dispatch.carried import whole
 
 MAGIC = b"TFTPARCL"
 # what a toft must know to read a parcel, with a password or without: a higher one is PARCEL_TOO_NEW
@@ -156,17 +157,23 @@ def open_sealed(raw: IO[bytes], password: str) -> Opened:
     if known < 1 or not sealing.accepted(log2_n, r, p):
         raise damaged("what it says of its password is nothing that toft writes")
     cipher = sealing.aesgcm(_NO_CRYPTOGRAPHY)
+    if not whole(password):  # half a character: no parcel has such a one
+        raise _wrong_password()
     key, wanted = _keys(password, salt, log2_n, r, p)
     if not hmac.compare_digest(test, wanted):
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "PARCEL_NOT_OPENED",
-            "that password does not open the parcel",
-            "Capital letters count. toft keeps no password, so it can't help: without it the "
-            "parcel stays shut. If you are sure of it, the first bytes of the file were changed: "
-            "get it again.",
-        )
+        raise _wrong_password()
     return Opened(raw, cipher(key), head, prefix)
+
+
+def _wrong_password() -> HandlerError:
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "PARCEL_NOT_OPENED",
+        "that password does not open the parcel",
+        "Capital letters count. toft keeps no password, so it can't help: without it the "
+        "parcel stays shut. If you are sure of it, the first bytes of the file were changed: "
+        "get it again.",
+    )
 
 
 class Opened(io.BufferedIOBase):

@@ -11,7 +11,7 @@ A level whose parcel catalog is gone has lost its undo and nothing else."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Self
 
@@ -129,8 +129,15 @@ class ParcelCatalog(Catalog):
                 (DONE, TAKES_KEPT),
             )
 
-    def forget_take(self, run_id: str) -> None:
-        self.execute("DELETE FROM takes WHERE run_id = ?", (run_id,))
+    def forget_take(self, run_id: str, *, but: Collection[str] = ()) -> None:
+        """`but`: the types of those things of it that are to be remembered."""
+        if not but:
+            self.execute("DELETE FROM takes WHERE run_id = ?", (run_id,))
+            return
+        types = ", ".join("?" * len(but))
+        self.execute(
+            f"DELETE FROM taken WHERE run_id = ? AND type NOT IN ({types})", (run_id, *but)
+        )
 
     def take(self, run_id: str) -> TakeRow | None:
         return self.one("SELECT * FROM takes WHERE run_id = ?", (run_id,), row=TakeRow)

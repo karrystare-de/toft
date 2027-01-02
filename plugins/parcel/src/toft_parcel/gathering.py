@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from itertools import batched
 from typing import Any
 
 from toft.contracts import Issue
@@ -170,8 +171,8 @@ class Gathering:
         names = {one.ref: one.need.name for one in gathered.going if one.needed_by is None}
         there = {one.ref for one in gathered.going} | {one.id for one in gathered.left_out}
         found: dict[str, dict[str, Any]] = {}
-        for ids in batches(list(names)):
-            said = self.context.read("artifacts.linked", ids=ids).report["links"]
+        for ids in batched(names, AT_ONCE):
+            said = self.context.read("artifacts.linked", ids=list(ids)).report["links"]
             for link in said:
                 ref = link["id"]
                 if ref in there or link["end_type"] not in self.carried:
@@ -194,8 +195,8 @@ class Gathering:
             )
         ids = [one for one in given if is_id(own_part(one))]
         known = {}
-        for some in batches(ids):
-            said = self.context.read("artifacts.named", ids=some).report["artifacts"]
+        for some in batched(ids, AT_ONCE):
+            said = self.context.read("artifacts.named", ids=list(some)).report["artifacts"]
             known |= {one: line for one, line in zip(some, said, strict=True) if line["type"]}
         found = {}
         for one in given:
@@ -220,9 +221,9 @@ class Gathering:
                     by_operation.setdefault(how.needs, []).append(ref.id)
             came: list[Need] = []
             for operation, ids in by_operation.items():
-                for some in batches(ids):
+                for some in batched(ids, AT_ONCE):
                     said = self.context.read(
-                        operation, ids=some, for_someone=self.for_someone
+                        operation, ids=list(some), for_someone=self.for_someone
                     ).report["things"]
                     came += [need_of(one) for one in said]
             for need in came:
@@ -269,8 +270,3 @@ def second(need: Need, *, asked: bool) -> LeftOut:
 
 def need_of(said: Mapping[str, Any]) -> Need:
     return replace(Need(**said), needs=[Ref(**one) for one in said["needs"]])
-
-
-def batches[T](given: Sequence[T], size: int = AT_ONCE) -> Iterator[list[T]]:
-    for start in range(0, len(given), size):
-        yield list(given[start : start + size])

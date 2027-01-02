@@ -18,7 +18,7 @@ from toft_parcel import taking
 from toft_parcel.catalog import BEGUN, DONE, ParcelCatalog
 
 from .conftest import PASSWORD, PNG, export, file, note, parcel_of, take, warned
-from .hostile import GOOD_DOCUMENT, GOOD_HEAD, ID, LINE, but, good, packed, zipped
+from .hostile import DOCUMENT, GOOD_DOCUMENT, GOOD_HEAD, HEAD, ID, LINE, but, good, packed, zipped
 
 # Vietnamese in both forms, emoji of several parts, a line end of each kind, and none at the end
 ODD = "Chào " + unicodedata.normalize("NFD", "Đặng Tuấn") + " 👩‍💻\r\nhai\rba\u2028bốn\n\n\tnăm  "
@@ -31,6 +31,10 @@ def rows(s: Session, module: str, sql: str) -> list[tuple[Any, ...]]:
         return []
     with closing(sqlite3.connect(path)) as db:
         return db.execute(sql).fetchall()
+
+
+def documents(s: Session) -> list[str]:
+    return sorted(one["title"] for one in ok(s.dispatch("docs.list")).report["documents"])
 
 
 def everything(s: Session) -> dict[str, Any]:
@@ -161,6 +165,66 @@ def test_one_that_is_in_the_trash_comes_back_out_of_it(work, home, out):
         assert ok(s.dispatch("docs.show", doc=doc)).report["text"] == "one"
 
 
+@pytest.mark.parametrize("late", [False, True], ids=["changed since", "too long in it"])
+def test_one_that_stays_in_the_trash_is_said_to_be_there(work, home, out, clock, late):
+    with work.level() as s:
+        doc, logo = note(s, "A", "one"), file(s, "logo.png")
+        path = export(s, out, doc, logo)
+    with home.level() as s:
+        ok(take(s, path))
+        if not late:
+            ok(s.dispatch("docs.save", doc=doc, text="two"))
+            ok(s.dispatch("artifacts.describe", id=logo, text="Changed."))
+        ok(s.dispatch("docs.delete", doc=doc))
+        ok(s.dispatch("docs.library_delete", file=logo))
+        clock.move(days=31 if late else 1)
+
+        for done in (take(s, path, dry_run=True), take(s, path)):
+            assert comes(done.report) == {"A": "trash", "logo.png": "trash"}
+            assert (done.report["trash"], done.report["other"], done.report["undo"]) == (2, 0, None)
+            assert warned(done) == ["PARCEL_THING_IN_TRASH"]
+            (told,) = done.warnings
+            assert told.message.startswith("2 things of the parcel are in the trash here")
+            assert ("toft docs gc" in told.hint) is late
+            assert (f"toft docs restore {doc}." in told.hint) is not late
+        if late:  # and what it says helps
+            ok(s.dispatch("docs.gc"))
+            assert comes(ok(take(s, path)).report) == {"A": "new", "logo.png": "new"}
+
+
+def test_one_in_personals_trash_is_said_to_be_there_and_not_to_be_personals(work, home, out, clock):
+    with work.level() as s:
+        doc, other = note(s, "A"), note(s, "B")
+        path = export(s, out, doc, other)
+    with home.level("personal") as mine:
+        ok(take(mine, path))
+        ok(mine.dispatch("docs.delete", doc=doc))
+    for late in (False, True):
+        with home.level() as s:
+            for done in (take(s, path, dry_run=True), take(s, path)):
+                assert comes(done.report) == {"personal:A": "trash", "personal:B": "personal"}
+                assert warned(done) == ["PARCEL_THING_IN_TRASH"]
+                (told,) = done.warnings
+                assert told.message.startswith("one thing of the parcel is in personal's trash")
+                how = "docs gc" if late else f"docs restore {doc}"
+                assert f"toft --tenant personal {how}" in told.hint
+        clock.move(days=31)
+
+
+def test_when_personals_trash_can_t_be_read_the_take_says_so(work, home, out):
+    with work.level() as s:
+        path = export(s, out, note(s, "A"))
+    with home.level("personal") as mine:
+        ok(take(mine, path))
+        catalog = mine.context.catalog_path("docs")
+    with closing(sqlite3.connect(catalog)) as db:
+        db.execute("PRAGMA user_version = 1")
+    with home.level() as s:
+        done = ok(take(s, path))
+        assert comes(done.report) == {"personal:A": "personal"}
+        assert warned(done) == ["CATALOG_OUTDATED"]
+
+
 def test_a_name_that_is_taken_refuses_it_all_until_it_gets_another(work, home, out):
     with work.level() as s:
         path = export(s, out, note(s, "A", "[[B]]"), note(s, "B", "theirs"), note(s, "C"))
@@ -203,6 +267,59 @@ def test_two_of_one_name_in_the_parcel_are_told_before_anything_is_taken(work, h
 def test_a_name_for_something_that_is_not_in_it(s, out, names, said):
     path = parcel_of(out, zipped(good()))
     assert said in failed(take(s, path, names=names), "INVALID_PARAMS").hint
+
+
+@pytest.mark.parametrize("name", ["", "  ", "n" * 300, "@last", "personal:X", "a\nb"], ids=repr)
+def test_a_name_that_nothing_can_have_is_refused_in_the_parcels_own_words(s, out, name):
+    path = parcel_of(out, zipped(good()))
+    for more in ({"dry_run": True}, {}):
+        error = failed(take(s, path, names={ID: name}, **more), "INVALID_PARAMS")
+        assert "`names`" in error.message and "docs" not in error.hint
+    assert documents(s) == []
+
+
+def test_a_name_for_something_that_is_here_already_is_not_ignored_in_silence(s, out):
+    path = parcel_of(out, zipped(good()))
+    ok(take(s, path))
+    for more in ({"dry_run": True}, {}):
+        done = take(s, path, names={ID: "Another"}, **more)
+        assert warned(done) == ["PARCEL_NAME_NOT_USED"]
+        assert comes(done.report) == {"Kafka naming": "here"}
+    assert warned(take(s, path, names={ID: "Kafka naming"})) == []  # it is called that
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"name": "n" * 300},
+        {"name": "two\nlines"},
+        {"description": "d" * 2001},
+        {"description": "password=Xk3marker9QzT"},
+        {"tags": ["a//b"]},
+        {"versions": [GOOD_DOCUMENT["versions"][0] | {"name": "v" * 300}]},
+    ],
+    ids=["long name", "two lines", "long description", "secret", "tag", "version"],
+)
+def test_what_the_take_would_refuse_the_dry_run_refuses_in_the_same_words(s, out, changes):
+    line = LINE | {"name": changes.get("name", LINE["name"])}
+    files = good() | {
+        DOCUMENT: packed(GOOD_DOCUMENT | changes),
+        HEAD: packed(GOOD_HEAD | {"things": [line]}),
+    }
+    path = parcel_of(out, zipped(files))
+    dry = failed(take(s, path, dry_run=True), "PARCEL_THING_INVALID")
+    done = failed(take(s, path), "PARCEL_THING_INVALID")
+    assert dry.message == done.message and "marker" not in f"{dry.message} {dry.hint}"
+    assert documents(s) == []
+
+
+@pytest.mark.parametrize("changes", [{"name": "Another"}, {"kind": "design"}], ids=repr)
+def test_a_head_that_says_other_than_the_document_is_damaged(s, out, changes):
+    """A look reads the head alone: what it showed must be what comes."""
+    path = parcel_of(out, but(things=[LINE | changes]))
+    for more in ({"dry_run": True}, {}):
+        failed(take(s, path, **more), "PARCEL_DAMAGED")
+    assert documents(s) == []
 
 
 # -- whose it is ---------------------------------------------------------------------------------
@@ -340,7 +457,7 @@ def test_a_document_with_fields_that_this_toft_does_not_know_is_taken(s, out):
 
 def test_a_document_that_is_wrong_leaves_nothing_of_the_others(s, out):
     other = "01KBXH5T3M8C1R9YQ2VZ7WEAFE"
-    lines = [LINE, LINE | {"id": other, "name": "Other"}]
+    lines = [LINE, LINE | {"id": other, "name": "Other", "kind": "no kind"}]
     wrong = GOOD_DOCUMENT | {"name": "Other", "kind": "no kind"}
     files = good() | {
         "parcel.json": packed(GOOD_HEAD | {"things": lines}),

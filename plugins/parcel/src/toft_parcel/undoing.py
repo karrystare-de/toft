@@ -4,14 +4,17 @@ there are, for the page of a run and for Ctrl+Z in the console."""
 
 from __future__ import annotations
 
+from itertools import batched
+
+from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
 from toft_parcel.base import ParcelHandler
 from toft_parcel.catalog import DONE, ParcelCatalog, TakenRow
-from toft_parcel.gathering import batches
+from toft_parcel.gathering import AT_ONCE
 from toft_parcel.params import UndoParams
-from toft_parcel.taking import Take, back, one_at_a_time
+from toft_parcel.taking import Take, back, not_here, one_at_a_time
 
 
 class Undo(ParcelHandler):
@@ -32,14 +35,13 @@ class Undo(ParcelHandler):
         run_id = p.run_id.strip().upper()
         if p.dry_run:
             rows = self._brought(run_id)
-            return self._outcome(run_id, rows, self._named(rows), dry_run=True)
+            left = not_here(self.context, run_id, rows, as_came=False)
+            return self._outcome(run_id, self._named(rows), left, dry_run=True)
         with one_at_a_time(self.context.tenant):
             rows = self._brought(run_id)
             things = self._named(rows)  # first: one that is deleted for good has no name
-            back(self.context, rows, as_came=False)
-            with ParcelCatalog.for_tenant(self.context.tenant) as catalog:
-                catalog.forget_take(run_id)
-        return self._outcome(run_id, rows, things, dry_run=False)
+            left = back(self.context, run_id, rows, as_came=False)
+        return self._outcome(run_id, things, left, dry_run=False)
 
     def _brought(self, run_id: str) -> list[TakenRow]:
         """What the take brought, but for what a later one brought again. CHANGE_NOT_FOUND when
@@ -55,17 +57,18 @@ class Undo(ParcelHandler):
             return [row for row in catalog.taken(run_id) if row.id not in later]
 
     def _named(self, rows: list[TakenRow]) -> list[dict[str, str]]:
-        """Each that is still there, as it is called now."""
-        found = []
-        for some in batches([row.id for row in rows]):
-            said = self.context.read("artifacts.named", ids=some).report["artifacts"]
+        """Each that is still there and that a module here knows, as it is called now."""
+        found, known = [], (row.id for row in rows if row.type in self.carried)
+        for some in batched(known, AT_ONCE):
+            said = self.context.read("artifacts.named", ids=list(some)).report["artifacts"]
             found += [{k: one[k] for k in ("type", "id", "name")} for one in said if one["type"]]
         return found
 
     @staticmethod
     def _outcome(
-        run_id: str, rows: list[TakenRow], things: list[dict[str, str]], *, dry_run: bool
+        run_id: str, things: list[dict[str, str]], left: HandlerError | None, *, dry_run: bool
     ) -> Outcome:
+        """`left`: why some of it stays."""
         report = {
             "run_id": run_id,
             "undone": Take.name,
@@ -73,7 +76,14 @@ class Undo(ParcelHandler):
             "trashed": len(things),
             "dry_run": dry_run,
         }
-        return Outcome(report=report, artifacts=() if dry_run else tuple(x["id"] for x in things))
+        if dry_run:
+            warnings = () if left is None else (Issue.from_error(left),)
+            return Outcome(report=report, warnings=warnings)
+        status = Status.SUCCESS
+        if left is not None:
+            status = Status.PARTIAL if things else Status.FAILED
+        errors = () if left is None else (Issue.from_error(left),)
+        return Outcome(status, report, errors=errors, artifacts=tuple(x["id"] for x in things))
 
 
 def _no_take() -> HandlerError:

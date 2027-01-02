@@ -28,16 +28,19 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
+from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.scoped_paths import ScopedPath
 
 LONGEST_TEXT = 100_000_000  # characters: no text that toft keeps is longer
+MOST_COUNTED = 2**31 - 1  # what toft counts up by one at a time never comes near it
 
 
 @dataclass(frozen=True)
@@ -149,7 +152,8 @@ class Came:
 
 @dataclass(frozen=True)
 class Thing[F]:
-    """A thing in a parcel: its document, and its files by their names (`/` between folders)."""
+    """A thing in a parcel: its document, and its files by their names (`/` between folders). What
+    the document says as `name` and `kind` is what the parcel's head says of the thing."""
 
     type: str
     id: str
@@ -187,6 +191,25 @@ def not_as_it_should(what: str) -> HandlerError:
     )
 
 
+@contextmanager
+def as_the_parcel_has_it(name: str) -> Iterator[None]:
+    """Prove what a document says by the rule that a person's own words are held to: what the rule
+    refuses in the block is PARCEL_THING_INVALID, as nobody typed it here."""
+    try:
+        yield
+    except HandlerError as exc:
+        raise not_as_it_should(f"its `{name}` is refused, as {exc.message}") from None
+
+
+def gone_meanwhile() -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "CHANGED_MEANWHILE",
+        "something that goes into the parcel was renamed or deleted as it was written",
+        "Make the parcel again: nothing of this one is left.",
+    )
+
+
 class Fields:
     """What a document says, read field by field. What is not of its kind is PARCEL_THING_INVALID;
     a field that nobody asks for is one that a newer toft wrote, and is left."""
@@ -206,18 +229,23 @@ class Fields:
         found = self._given.get(name)
         if found is None:
             return None
-        if not isinstance(found, str) or len(found) > most or "\0" in found or not _whole(found):
+        if not isinstance(found, str) or len(found) > most or "\0" in found or not whole(found):
             raise not_as_it_should(f"`{name}` is no text of {most:,} characters at most")
         return found
 
-    def number(self, name: str, *, least: int = 0) -> int:
+    def number(self, name: str, *, least: int = 0, most: int = 2**63 - 1) -> int:
         found = self._given.get(name)
-        if type(found) is not int or not least <= found < 2**63:  # a bool is an int to Python
-            raise not_as_it_should(f"`{name}` is no whole number from {least} on")
+        if type(found) is not int or not least <= found <= most:  # a bool is an int to Python
+            raise not_as_it_should(f"`{name}` is no whole number from {least} to {most}")
         return found
 
-    def maybe_number(self, name: str, *, least: int = 0) -> int | None:
-        return None if self._given.get(name) is None else self.number(name, least=least)
+    def count(self, name: str, *, least: int = 1) -> int:
+        """A number that toft goes on counting from: with the highest that a catalog holds, the
+        next save would fail."""
+        return self.number(name, least=least, most=MOST_COUNTED)
+
+    def maybe_count(self, name: str, *, least: int = 1) -> int | None:
+        return None if self._given.get(name) is None else self.count(name, least=least)
 
     def yes(self, name: str) -> bool:
         found = self._given.get(name, False)
@@ -226,15 +254,15 @@ class Fields:
         return found
 
     def moment(self, name: str) -> str:
-        """A time in UTC, as every catalog keeps one."""
+        """A time in UTC, in the one form in which every catalog keeps it."""
         found = self.text(name, most=40)
         try:
-            its = datetime.fromisoformat(found).utcoffset()
+            its = datetime.fromisoformat(found)
         except ValueError:
             its = None
-        if its != timedelta(0):
+        if its is None or its.utcoffset() != timedelta(0):
             raise not_as_it_should(f"`{name}` is no time in UTC")
-        return found
+        return stamp(its)
 
     def maybe_moment(self, name: str) -> str | None:
         return None if self._given.get(name) is None else self.moment(name)
@@ -260,7 +288,7 @@ class Fields:
         return found
 
 
-def _whole(text: str) -> bool:
+def whole(text: str) -> bool:
     """Whether it can be written: JSON may spell half a character, which no file holds."""
     try:
         text.encode("utf-8")

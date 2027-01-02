@@ -91,11 +91,15 @@ Plugin `toft-parcel` (import `toft_parcel`), module `parcel`.
   | `comes` | What it means |
   |---|---|
   | `new` | It wasn't here, and is now. |
-  | `back` | It was in the trash here, and is out of it. |
+  | `back` | It was in the trash here, the same one, and is out of it. |
   | `here` | It is here already, and the same. Nothing was done, so the same parcel twice does no harm. |
   | `other` | It is here, and not the same. What is here stays as it is. |
   | `taken` | Another thing here has its name. Nothing of the parcel is taken in until you give it another: `--names ID="NEW NAME"`, once for each. |
   | `personal` | Personal has it here, where a tenant sees it. |
+  | `trash` | It is in the trash, here or in personal's, and stayed there: what is there isn't the same, is there for too long, or is personal's. The warning names the command that brings it back. |
+
+  A name that you give to something that stays as it is here changes nothing, and is said
+  (`PARCEL_NAME_NOT_USED`).
 
   A document comes with every version, its fields and its links, and for you with its draft; a design
   with its checklist and its baseline. A link comes when both its ends are in the parcel or here. A day's log comes as a
@@ -118,11 +122,13 @@ Plugin `toft-parcel` (import `toft_parcel`), module `parcel`.
 - **A parcel from a newer toft** is refused before anything is copied (`PARCEL_TOO_NEW`): update toft
   here. One that could do harm is refused as well (`PARCEL_UNSAFE`): a path that leaves its folder,
   a name that Windows reserves, a small file that unpacks to a large one. One that is not as it was
-  written is `PARCEL_DAMAGED`. A parcel holds 100,000 files at most.
+  written is `PARCEL_DAMAGED`, and so is one whose first lines, which `toft parcel look` shows, call a
+  thing otherwise than the thing itself does. A parcel holds 100,000 files at most.
 
 - **Undo** has no last hour, as all it does is to put things into the trash. `toft parcel undo RUN_ID` takes the
   run that `take` names as `undo`. What was here before the take stays as it was, and so does what a later
-  take brought.
+  take brought. A thing of a plugin that you took away since stays too, until that is back
+  (`PARCEL_TYPE_NOT_HERE`).
 
 - **For a plugin's author:** a module says itself how its things are carried (`ModuleSpec.carried`), and
   this plugin asks it. See `toft.dispatch.carried`, and docs' `parcels.py` for an example.

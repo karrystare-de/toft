@@ -14,6 +14,7 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from datetime import date
+from itertools import batched
 from typing import Any
 
 from toft.core import locks
@@ -27,10 +28,11 @@ from toft.core.personal import personal_part
 from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.sizes import Progress
 from toft.dispatch import Outcome, Request
+from toft.dispatch.carried import gone_meanwhile, whole
 from toft.dispatch.files import safe_name
-from toft_parcel.base import ParcelHandler
+from toft_parcel.base import ParcelHandler, calls
 from toft_parcel.catalog import ParcelCatalog
-from toft_parcel.gathering import Gathered, Gathering, Going, and_more, batches
+from toft_parcel.gathering import AT_ONCE, Gathered, Gathering, and_more
 from toft_parcel.params import LEAST, ExportParams
 from toft_parcel.planning import GOING, LEFT_OUT
 from toft_parcel.sealed import sealing_into
@@ -61,7 +63,7 @@ class Export(ParcelHandler):
 
     def on_handle(self, request: Request[ExportParams]) -> Outcome:
         p = request.params
-        refuse_short(p.password)
+        refuse_password(p.password)
         refuse_no_folder(p.to)
         refuse_name(p.name)
         gathered = self.gathered(p)
@@ -152,42 +154,30 @@ class Export(ParcelHandler):
             os.fsync(raw.fileno())
 
     def _things(self, writer: ParcelWriter, gathered: Gathered, *, for_someone: bool) -> None:
-        for operation, some in self._calls(gathered):
-            ids = [one.ref for one in some]
-            given = self.context.dispatch(operation, ids=ids, for_someone=for_someone).value
-            things = {thing.id: thing for thing in given}
-            for one in some:
-                if one.ref not in things:
-                    raise changed_meanwhile()
-                writer.thing(one.line, things[one.ref])
-
-    def _calls(self, gathered: Gathered) -> Iterator[tuple[str, list[Going]]]:
-        """The things in their order, in runs that one module gives in one call."""
-        run: list[Going] = []
-        for one in gathered.going:
-            if run and self.carried[run[0].need.type].out != self.carried[one.need.type].out:
-                yield from self._cut(run)
-                run = []
-            run.append(one)
-        yield from self._cut(run)
-
-    def _cut(self, run: list[Going]) -> Iterator[tuple[str, list[Going]]]:
-        for some in batches(run, OUT_AT_ONCE):
-            yield self.carried[some[0].need.type].out, some
+        for operation, run in calls(gathered.going, lambda one: self.carried[one.need.type].out):
+            for some in batched(run, OUT_AT_ONCE):
+                ids = [one.ref for one in some]
+                given = self.context.dispatch(operation, ids=ids, for_someone=for_someone).value
+                things = {thing.id: thing for thing in given}
+                for one in some:
+                    thing = things.get(one.ref)
+                    if thing is None or not one.line.is_of(thing.document):
+                        raise gone_meanwhile()
+                    writer.thing(one.line, thing)
 
     def _links(self, gathered: Gathered) -> list[dict[str, Any]]:
         """Each link between two things that are in it."""
-        there = [one.ref for one in gathered.going]
+        there = dict.fromkeys(one.ref for one in gathered.going)
         found = []
-        for ids in batches(there):
-            said = self.context.read("artifacts.linked", ids=ids, direction="out").report["links"]
+        for ids in batched(there, AT_ONCE):
+            done = self.context.read("artifacts.linked", ids=list(ids), direction="out")
             found += [
                 {
                     "source": link["of"], "type": link["type"], "target": link["id"],
                     "revision": link["revision"], "created_at": link["created_at"],
                     "written_by": link["written_by"],
                 }
-                for link in said
+                for link in done.report["links"]
                 if link["id"] in there and personal_part(link["of"]) is None
             ]  # fmt: skip
         return found
@@ -238,8 +228,17 @@ def file_names(name: str, day: date, *, sealed: bool) -> Iterator[str]:
 # -- what is refused ---------------------------------------------------------------------------
 
 
-def refuse_short(password: str | None) -> None:
-    if password is not None and len(password) < LEAST:
+def refuse_password(password: str | None) -> None:
+    if password is None:
+        return
+    if not whole(password):
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "PASSWORD_NOT_WHOLE",
+            "the password holds half of a character (a lone surrogate), which nobody can type",
+            "Type it again. One that was cut, in a program say, can end in the middle of an emoji.",
+        )
+    if len(password) < LEAST:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "PASSWORD_TOO_SHORT",
@@ -285,15 +284,6 @@ def not_written(why: str) -> HandlerError:
         f"the parcel can't be written to its folder ({why})",
         "Choose a folder that you can write to, on a drive that stays there: --to FOLDER. Nothing "
         "of the parcel is left.",
-    )
-
-
-def changed_meanwhile() -> HandlerError:
-    return HandlerError(
-        ErrorCategory.CONFLICT,
-        "CHANGED_MEANWHILE",
-        "something that goes into the parcel was deleted as it was written",
-        "Make the parcel again: nothing of this one is left.",
     )
 
 

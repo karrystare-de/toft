@@ -80,6 +80,11 @@ class Line:
     def path(self) -> str:
         return f"{THINGS}/{self.type}/{self.id}"
 
+    def is_of(self, document: Mapping[str, Any]) -> bool:
+        """Whether its document says of it what the head does: a look reads the head alone."""
+        said = document.get("name", self.name), document.get("kind", self.kind)
+        return said == (self.name, self.kind)
+
 
 @dataclass(frozen=True, kw_only=True)
 class Head:
@@ -271,6 +276,8 @@ class ParcelReader:
         said = self._proved_json(f"{line.path}.json")
         if not isinstance(said, dict):
             raise damaged("a document in it can't be read")
+        if not line.is_of(said):
+            raise damaged("its head calls a thing otherwise than the thing itself does")
         return said
 
     def links(self) -> list[Mapping[str, Any]]:

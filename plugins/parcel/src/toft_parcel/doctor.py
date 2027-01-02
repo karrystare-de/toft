@@ -121,7 +121,9 @@ class Doctor(ParcelHandler):
     def _take_back(self, run_id: str) -> tuple[Issue, ...]:
         with taking.one_at_a_time(self.context.tenant):
             if run_id in taking.begun(self.context.tenant):
-                taking.taken_back(self.context, run_id)
+                left = taking.taken_back(self.context, run_id)
+                if left is not None:
+                    raise left
         return ()
 
 

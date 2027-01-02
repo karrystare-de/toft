@@ -11,14 +11,20 @@ from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import own_part, personal_part
-from toft.core.titles import checked_title
-from toft.dispatch.carried import Came, Carry, Fields, Need, Thing, not_as_it_should
+from toft.dispatch.carried import (
+    Came,
+    Carry,
+    Fields,
+    Need,
+    Thing,
+    gone_meanwhile,
+    not_as_it_should,
+)
 from toft_docs.catalog import DocsCatalog
 from toft_docs.documents import Documents
 from toft_docs.library import (
     CHUNK,
     FILES,
-    WORDS,
     LibraryFiles,
     Shelf,
     read_through,
@@ -28,7 +34,7 @@ from toft_docs.library_catalog import LibraryRow
 from toft_docs.library_params import LIBRARY_FILE, SOURCE_MAX
 from toft_docs.library_titles import LibraryTitles
 from toft_docs.library_types import HEAD, SVG, type_of
-from toft_docs.parcel_things import About, Carrier, Coming, about_of, gone_meanwhile, read_about
+from toft_docs.parcel_things import About, Carrier, Coming, about_of, read_about, title_of
 from toft_docs.titles import give
 from toft_docs.unsaved import LIBRARY
 
@@ -108,7 +114,7 @@ class LibraryCarrier(Carrier[ComingFile]):
 
     def read(self, came: Thing[Came], name: str | None) -> ComingFile:
         said = Fields(came.document)
-        title = checked_title(name or said.text("name"), "title", WORDS.example)
+        title = title_of(said, name)
         file = said.text("file", most=NAME_MAX)
         self.documents.unsaid(title, file)
         if not file.isprintable():

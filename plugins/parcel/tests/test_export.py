@@ -326,17 +326,22 @@ def test_a_cancel_between_two_pieces_leaves_nothing(s, out, monkeypatch):
     nothing_left(s, out)
 
 
-def test_something_deleted_while_it_is_written_leaves_nothing(s, out, monkeypatch):
+@pytest.mark.parametrize(
+    "change", ["DELETE FROM artifacts", "UPDATE artifacts SET name = 'B'"],
+    ids=["deleted", "renamed"],
+)  # fmt: skip
+def test_something_changed_while_it_is_written_leaves_nothing(s, out, monkeypatch, change):
+    """One that was renamed would be called otherwise in the head, and be refused as damaged."""
     a = note(s, "A")
     gathered = exporting.Export.gathered
 
-    def deleted(self, *args):
+    def changed(self, *args):
         found = gathered(self, *args)
         with closing(sqlite3.connect(s.context.catalog_path("artifacts"))) as db, db:
-            db.execute("DELETE FROM artifacts WHERE id = ?", (a,))
+            db.execute(f"{change} WHERE id = ?", (a,))
         return found
 
-    monkeypatch.setattr(exporting.Export, "gathered", deleted)
+    monkeypatch.setattr(exporting.Export, "gathered", changed)
     given = {"things": ["A"], "for_whom": "me", "to": str(out)}
     failed(s.dispatch("parcel.export", **given), "CHANGED_MEANWHILE")
     nothing_left(s, out)

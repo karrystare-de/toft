@@ -125,3 +125,15 @@ def test_what_an_encrypted_one_holds_lies_nowhere_in_the_clear_beside_it(work, o
     assert len(files) == 2
     for data in files:
         assert text.encode() not in data and b"planted title" not in data and b"crm" not in data
+
+
+def test_half_a_character_is_no_password_and_opens_nothing(s, out):
+    """What a program cut in the middle of an emoji: no one could ever type it."""
+    half = "correct horse battery \ud83d"
+    given = {"things": [note(s, "A")], "for_whom": "me", "to": str(out)}
+    failed(s.dispatch("parcel.export", **given, password=half), "PASSWORD_NOT_WHOLE")
+    assert list(out.iterdir()) == []
+    path = export(s, out, "A")
+    for operation in ("look", "take"):
+        done = s.dispatch(f"parcel.{operation}", file=str(path), password=half)
+        failed(done, "PARCEL_NOT_OPENED")

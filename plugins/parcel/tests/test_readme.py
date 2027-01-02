@@ -80,7 +80,7 @@ def test_the_python_runs(s, tmp_path, monkeypatch):
 
 def test_each_word_for_what_becomes_of_a_thing_is_told():
     table = README.split("| `comes` | What it means |")[1].split("\n\n")[0]
-    assert set(re.findall(r"(?m)^\s*\| `(\w+)` \|", table)) == {*Comes, "personal"}
+    assert set(re.findall(r"(?m)^\s*\| `(\w+)` \|", table)) == {*Comes, "personal", "trash"}
 
 
 def test_the_designs_table_names_tests_that_are_there():

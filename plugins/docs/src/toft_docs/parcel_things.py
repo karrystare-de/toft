@@ -11,7 +11,9 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from typing import Any, get_args
 
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.descriptions import checked_tags, description
+from toft.core.errors import HandlerError
+from toft.core.titles import checked_title
 from toft.dispatch import HandlerContext
 from toft.dispatch.carried import (
     Came,
@@ -20,6 +22,7 @@ from toft.dispatch.carried import (
     Fields,
     Need,
     Thing,
+    as_the_parcel_has_it,
     digest_of,
     not_as_it_should,
 )
@@ -79,7 +82,7 @@ class Carrier[C: Coming](ABC):
     @abstractmethod
     def read(self, came: Thing[Came], name: str | None) -> C:
         """What came, under another `name` when one is given: PARCEL_THING_INVALID when a field of
-        it is not as it should be."""
+        it is not as it should be, and INVALID_PARAMS when the `name` that was given is none."""
 
     @abstractmethod
     def has_row(self, id_: str) -> bool:
@@ -92,6 +95,9 @@ class Carrier[C: Coming](ABC):
     @abstractmethod
     def taken(self, title: str, id_: str) -> bool:
         """Whether another one has the title, so that this one can't get it."""
+
+    def prove_new(self, coming: C) -> None:  # noqa: B027 - most have nothing to say
+        """Refuse one that is new here and that `take` would refuse, for the dry run."""
 
     @abstractmethod
     def take(self, coming: C) -> None: ...
@@ -155,29 +161,35 @@ def about_of(about: About, *, for_someone: bool) -> dict[str, Any]:
     return said | {"unsorted": about["unsorted"] and not for_someone}
 
 
+def title_of(said: Fields, name: str | None) -> str:
+    """What it is to be called: `name`, which the person gave, or as the parcel has it."""
+    if name is not None:
+        return checked_title(name, "names", '--names ID="NEW NAME"')
+    its = said.text("name")
+    with as_the_parcel_has_it("name"):
+        return checked_title(its, "name", "")
+
+
 def read_about(said: Fields, title: str, kind: str, *, staged: bool = False) -> dict[str, Any]:
-    """What its artifact is registered with (`artifacts.take_in`, which has the rules for its name,
-    its tags and its description); `staged`: one of its kind has a stage."""
+    """What its artifact is registered with (`artifacts.take_in`), by the rules that it has for a
+    description and for tags, so that a dry run hears of them too; `staged`: one of its kind has a
+    stage."""
     stages = {name: said.maybe_text(name) for name in ("stage", "prior_stage")}
     if any(stage not in (None, *get_args(StageName)) for stage in stages.values()):
         raise not_as_it_should("`stage` is none that toft knows")
+    about, tags = said.maybe_text("description"), said.texts("tags")
+    with as_the_parcel_has_it("description"):
+        about = description(about)
+    with as_the_parcel_has_it("tags"):
+        tags = checked_tags(tags) if tags else []
     return {
         "name": title,
         "kind": kind,
-        "description": said.maybe_text("description"),
-        "tags": said.texts("tags"),
+        "description": about,
+        "tags": tags,
         "archived": said.yes("archived"),
         "unsorted": said.yes("unsorted"),
         "created_at": said.moment("created_at"),
         "updated_at": said.moment("updated_at"),
         **(stages if staged else {}),
     }
-
-
-def gone_meanwhile() -> HandlerError:
-    return HandlerError(
-        ErrorCategory.CONFLICT,
-        "CHANGED_MEANWHILE",
-        "something that goes into the parcel was deleted as it was written",
-        "Make the parcel again: nothing of this one is left.",
-    )

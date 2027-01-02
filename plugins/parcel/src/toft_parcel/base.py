@@ -3,8 +3,9 @@ a thing is shown."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from functools import cached_property
+from itertools import groupby
 from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
@@ -26,6 +27,12 @@ def carried(context: HandlerContext) -> Mapping[str, Carried]:
     return {
         type_: how for spec in context.dispatcher.modules() for type_, how in spec.carried.items()
     }
+
+
+def calls[T](things: Iterable[T], operation: Callable[[T], str]) -> Iterator[tuple[str, list[T]]]:
+    """The things in their order, in runs that one operation does in one call."""
+    for name, some in groupby(things, operation):
+        yield name, list(some)
 
 
 def sized(bytes_: int) -> dict[str, Any]:

@@ -21,7 +21,7 @@ from toft_docs.catalog import DocsCatalog
 from toft_docs.library import Shelf
 from toft_docs.parcel_library import LibraryCarrier
 from toft_docs.parcels import Back, Take
-from toft_parcel import undoing, zipped
+from toft_parcel import zipped
 from toft_parcel.catalog import ParcelCatalog
 from toft_parcel.exporting import Export
 
@@ -61,7 +61,7 @@ UNDOES: dict[str, tuple[Any, str]] = {
     "half a document": (DocsCatalog, "set_trashed"),
     "a library file": (library_trash.LibraryDelete, "change"),
     "a document": (trash.Delete, "change"),
-    "all things": (undoing, "back"),
+    "all things": (Back, "change"),
     "done": (ParcelCatalog, "forget_take"),
 }
 STEPS = {

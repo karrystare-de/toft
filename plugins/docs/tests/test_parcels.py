@@ -204,6 +204,15 @@ def test_a_day_s_log_is_that_day_s_there_too_unless_it_has_one(here, there, on):
         }  # as a note, which it is for good here
 
 
+def test_a_log_that_its_owner_made_a_note_is_that_day_s_log_there_too(here, there, on):
+    """So a `day` of a note is nothing that toft never wrote."""
+    log = str(ok(here.dispatch("docs.daily"))["id"])
+    ok(here.dispatch("docs.set_kind", doc=log, kind="note"))
+    things = out(here, log)
+    take(there, things)
+    assert out(there, log) == things and ok(there.dispatch("docs.daily"))["id"] == log
+
+
 def test_one_with_more_versions_than_a_parcel_holds_is_said_before_it_is_made(
     here, filled, monkeypatch
 ):
@@ -482,7 +491,9 @@ VERSION = {"version": 1, "name": None, "saved_at": "2026-12-01T09:00:00.000+00:0
         {"versions": [VERSION | {"version": 0}]},
         {"versions": [VERSION | {"name": "a\x1b[31m"}]},
         {"versions": [VERSION | {"bytes": 1}]},
+        {"versions": [VERSION | {"version": 2**31}]},  # the next save would be one more
         {"edit": 0},
+        {"edit": 2**31},
         {"day": "2026-02-30"},
         {"fields": {"status": 1}},
         {"own_fields": {"a" * 201: "b"}},
@@ -500,7 +511,7 @@ def test_a_document_that_toft_never_wrote_so_is_refused_whole(here, there, field
 
     code = refused(ask(there, "docs.take", [changed(thing, **fields)]))
 
-    assert code in ("PARCEL_THING_INVALID", "INVALID_PARAMS")
+    assert code == "PARCEL_THING_INVALID"
     ok(ask(there, "docs.back", ids=[doc], as_came={doc: "as it came"}))  # as the parcel plugin does
     assert out(there, doc) == []
 
@@ -516,8 +527,24 @@ def test_texts_that_are_not_its_versions_are_refused(here, there, texts):
 
     code = refused(ask(there, "docs.take", [replace(thing, files={"texts.jsonl": texts})]))
 
-    assert code in ("PARCEL_THING_INVALID", "INVALID_PARAMS")
+    assert code == "PARCEL_THING_INVALID"
     assert there.dispatch("docs.search", text="Hi").report["documents"] == []
+
+
+def test_a_time_is_kept_as_every_other_one_is(here, there):
+    """So that times compare as text: another way to write one would stand in a wrong place."""
+    (thing,) = out(here, new(here, "Short", "Hi"))
+    take(there, [changed(thing, created_at="2026-W50-1T00:00:00+00:00")])
+    got = ok(there.dispatch("artifacts.get", id=thing.id))
+    assert got["created_at"] == "2026-12-07T00:00:00.000+00:00"
+
+
+def test_a_text_longer_than_this_toft_takes_is_said_by_the_dry_run_too(here, there):
+    (thing,) = out(here, new(here, "Long", "x" * 2000))
+    with inline_session("small", modules=(toft_docs.MODULE, ASKER),
+                        docs=toft_docs.DocsConfig(max_text_bytes=1000)) as small:  # fmt: skip
+        for more in ({"dry_run": True}, {}):
+            assert refused(ask(small, "docs.take", [thing], **more)) == "TEXT_TOO_LARGE"
 
 
 def test_a_line_that_is_no_text_is_refused_before_it_takes_memory(here, there):

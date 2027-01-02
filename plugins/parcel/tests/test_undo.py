@@ -8,15 +8,12 @@ import pytest
 
 from toft.session import Session
 from toft.testing import failed, ok
+from toft_parcel.catalog import BEGUN, DONE, ParcelCatalog, TakenRow
 from toft_parcel.zipped import LINKS
 
 from .conftest import PNG, export, file, note, parcel_of, take, warned
-from .hostile import AT, ID, good, packed, zipped
-from .test_take import rows
-
-
-def documents(s: Session) -> list[str]:
-    return sorted(one["title"] for one in ok(s.dispatch("docs.list")).report["documents"])
+from .hostile import AT, ID, OTHER_ID, good, packed, zipped
+from .test_take import documents, rows
 
 
 def trash(s: Session) -> list[str]:
@@ -218,3 +215,51 @@ def test_those_that_can_be_undone_are_listed_the_newest_first(home, path):
         assert warned(second) == []
         (one,) = ok(s.dispatch("parcel.undoable")).report["changes"]
         assert one["run_id"] == second.run_id and one["operation"] == "parcel.take"
+
+
+# -- what no module here knows any more -----------------------------------------------------------
+
+
+def holds_a_hologram(s: Session, run_id: str, state: str) -> TakenRow:
+    """Make it a take that brought one thing more, of a plugin that is not here any more."""
+    one = TakenRow(type="hologram", id=OTHER_ID, comes="new", digest="d")
+    with ParcelCatalog.for_tenant(s.context) as catalog, catalog.transaction():
+        catalog.execute("UPDATE takes SET state = ? WHERE run_id = ?", (state, run_id))
+        catalog.execute(
+            "INSERT INTO taken (run_id, seq, type, id, comes, digest) VALUES (?, 99, ?, ?, ?, ?)",
+            (run_id, one.type, one.id, one.comes, one.digest),
+        )
+    return one
+
+
+def remembered(s: Session, run_id: str) -> list[TakenRow]:
+    with ParcelCatalog.for_tenant(s.context) as catalog:
+        return catalog.taken(run_id)
+
+
+def test_an_undo_takes_back_all_but_what_no_module_here_knows(home, path):
+    with home.level() as s:
+        run = ok(take(s, path)).report["undo"]
+        one = holds_a_hologram(s, run, DONE)
+        for _ in range(2):  # the second has that one alone left
+            dry, done = undo(s, run, dry_run=True), undo(s, run)
+            (error,) = done.errors
+            assert warned(dry) == [error.code] == ["PARCEL_TYPE_NOT_HERE"]
+            assert dry.report["things"] == done.report["things"]
+            assert "a hologram" in error.message and run in error.hint
+            assert documents(s) == [] and trash(s) == ["A", "B", "logo.png"]
+            assert remembered(s, run) == [one]
+
+
+def test_a_take_that_stopped_is_taken_back_but_for_it_and_later_takes_go_on(home, path):
+    with home.level() as s:
+        run = ok(take(s, path)).report["undo"]
+        one = holds_a_hologram(s, run, BEGUN)
+        done = ok(take(s, path))
+        assert warned(done) == ["PARCEL_TYPE_NOT_HERE"] and done.report["new"] == 3
+        assert remembered(s, run) == [one] and documents(s) == ["A", "B"]
+
+        mended = s.dispatch("parcel.doctor", repair=True)
+        (error,) = mended.errors
+        assert error.code == "PARCEL_TYPE_NOT_HERE" and mended.status == "partial"
+        assert documents(s) == ["A", "B"]

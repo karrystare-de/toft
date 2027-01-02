@@ -14,9 +14,10 @@ from toft_parcel.zipped import size_of
 class Look(ParcelHandler):
     """Say what a parcel holds, who it is from, how large it is and which toft made it.
 
-    Nothing of it is taken in. Who it is from is told by how it came: only one that is for you, and
-    that opens with its password, is from you. What would become of each thing here says toft parcel
-    take FILE --dry-run."""
+    Nothing of it is taken in, and nothing but its head is read: that each thing is what the head
+    says is proved as it is taken in, and by a dry run. Who it is from is told by how it came: only
+    one that is for you, and that opens with its password, is from you. What would become of each
+    thing here says toft parcel take FILE --dry-run."""
 
     name = "parcel.look"
     params_cls = FileParams

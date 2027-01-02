@@ -25,12 +25,22 @@ from typing import Any
 
 from toft.core.mentions import shows
 from toft.core.personal import own_part, personal_part
-from toft.core.titles import checked_title
-from toft.dispatch.carried import Came, Carry, Fields, Need, Ref, Thing, not_as_it_should
+from toft.dispatch.carried import (
+    Came,
+    Carry,
+    Fields,
+    Need,
+    Ref,
+    Thing,
+    as_the_parcel_has_it,
+    gone_meanwhile,
+    not_as_it_should,
+    whole,
+)
 from toft_docs.catalog import DesignRow, DocsCatalog, LineRow, VersionRow, names_in, size
 from toft_docs.design_lines import LINE_MAX, LINES_MAX, TOPIC_MAX
 from toft_docs.design_templates import DESIGN
-from toft_docs.documents import EXAMPLE, Documents
+from toft_docs.documents import Documents
 from toft_docs.kinds import KINDS, NOTE, STAGE, Kind
 from toft_docs.library_params import LIBRARY_FILE
 from toft_docs.params import DOCUMENT
@@ -39,12 +49,12 @@ from toft_docs.parcel_things import (
     Carrier,
     Coming,
     about_of,
-    gone_meanwhile,
     read_about,
+    title_of,
 )
 from toft_docs.templates import TEMPLATES
 from toft_docs.titles import give
-from toft_docs.writing import checked_name, checked_text
+from toft_docs.writing import checked_name, checked_text, too_large
 
 TEXTS = "texts.jsonl"
 MOST_FIELDS, FIELD_MAX = 100, 200  # of a document's own: how many, and the characters of each
@@ -162,7 +172,7 @@ class DocumentCarrier(Carrier[ComingDocument]):
 
     def read(self, came: Thing[Came], name: str | None) -> ComingDocument:
         said = Fields(came.document)
-        title = checked_title(name or said.text("name"), "title", EXAMPLE)
+        title = title_of(said, name)
         self.documents.unsaid(title)
         kind = KINDS.get(said.text("kind"))
         if kind is None:
@@ -170,6 +180,7 @@ class DocumentCarrier(Carrier[ComingDocument]):
         day = said.maybe_text("day", most=10)
         if day is not None and not _is_day(day):
             raise not_as_it_should("`day` is no day")
+        # of a document of any kind: a log that its owner made a note is that day's log still
         if day is not None and self._has_log(day, came.id):
             day, kind = None, KINDS[NOTE]  # that day has a log of its own here
         versions = [_version(one) for one in said.each("versions")]
@@ -180,7 +191,7 @@ class DocumentCarrier(Carrier[ComingDocument]):
         return ComingDocument(
             type=came.type, id=came.id, title=title, files=came.files,
             about=read_about(said, title, kind.name, staged=kind.field(STAGE) is not None),
-            edit=said.number("edit", least=1),
+            edit=said.count("edit"),
             fields=_words(said, "fields"),
             own_fields=_words(said, "own_fields"),
             still_right=said.maybe_moment("still_right"),
@@ -190,7 +201,7 @@ class DocumentCarrier(Carrier[ComingDocument]):
             draft_at=None if draft is None else draft.moment("saved_at"),
             design=None if design is None else _design_row(design, came.id, kind, numbers),
             lines=[] if design is None else _lines(design),
-            last_line=0 if design is None else design.number("last_line"),
+            last_line=0 if design is None else design.count("last_line", least=0),
         )  # fmt: skip
 
     def _has_log(self, day: str, id_: str) -> bool:
@@ -211,6 +222,10 @@ class DocumentCarrier(Carrier[ComingDocument]):
     def taken(self, title: str, id_: str) -> bool:
         named = self.documents.with_title(title)
         return any(one["id"] != id_ and one["status"] == "active" for one in named)
+
+    def prove_new(self, coming: ComingDocument) -> None:
+        if max(version.bytes for version in coming.versions) > self.most:
+            raise too_large(self.most)
 
     def take(self, coming: ComingDocument) -> None:
         if not coming.archived:
@@ -282,7 +297,7 @@ def _text_of(line: bytes) -> str:
         text = json.loads(line) if line.startswith(b'"') else None
     except ValueError:
         text = None
-    if not isinstance(text, str):
+    if not isinstance(text, str) or not whole(text):
         raise not_as_it_should("a text of it is missing, or can't be read")
     return text
 
@@ -296,9 +311,12 @@ def _is_day(text: str) -> bool:
 
 def _version(said: Fields) -> VersionRow:
     name = said.maybe_text("name")
+    if name is not None:
+        with as_the_parcel_has_it("versions"):
+            name = checked_name(name)
     return VersionRow(
-        version=said.number("version", least=1),
-        name=None if name is None else checked_name(name),
+        version=said.count("version"),
+        name=name,
         saved_at=said.moment("saved_at"),
         bytes=said.number("bytes"),
         added=said.number("added"),
@@ -334,13 +352,13 @@ def _design_row(said: Fields, id_: str, kind: Kind, versions: Sequence[int]) -> 
     template, at = said.text("template"), said.maybe_moment("baseline_at")
     if kind.name != DESIGN or TEMPLATES.get(template) is None:
         raise not_as_it_should("`design` is of no design, or of no template that toft has")
-    baseline = said.maybe_number("baseline", least=1)
+    baseline = said.maybe_count("baseline")
     if baseline not in (None, *versions) or (baseline is None) != (at is None):
         raise not_as_it_should("`baseline` is none of its versions")
     return DesignRow(
         document_id=id_,
         template=template,
-        template_version=said.maybe_number("template_version", least=1),
+        template_version=said.maybe_count("template_version"),
         baseline=baseline,
         baseline_at=at,
     )
@@ -349,7 +367,7 @@ def _design_row(said: Fields, id_: str, kind: Kind, versions: Sequence[int]) -> 
 def _lines(said: Fields) -> list[LineRow]:
     lines = [
         LineRow(
-            line=one.number("line", least=1),
+            line=one.count("line"),
             topic=one.text("topic", most=TOPIC_MAX),
             text=one.text("text", most=LINE_MAX),
             own=one.yes("own"),

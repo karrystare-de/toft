@@ -33,16 +33,18 @@ from toft.core.sizes import Progress
 from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext, Outcome, Request
 from toft.dispatch.calls import own_temp
-from toft.dispatch.carried import Came, Carried, Comes, Thing
-from toft_parcel.base import ParcelHandler, carried, invalid
+from toft.dispatch.carried import Came, Comes, Thing
+from toft_parcel.base import ParcelHandler, a_thing, calls, carried, invalid
 from toft_parcel.catalog import BEGUN, ParcelCatalog, TakenRow
 from toft_parcel.exporting import SPARE, free_at
 from toft_parcel.opening import Parcel, from_another_tenant, newer_parts, opened, shown
 from toft_parcel.params import TakeParams
+from toft_parcel.trashed import stays_in_trash, trashed
 from toft_parcel.zipped import Line
 
 LOCKS = ("parcels", "takes")  # the folder of the gate that one take, or undo, holds at a time
 IN_PERSONAL = "personal"  # personal has it here already, and a tenant sees that
+IN_TRASH = "trash"  # it is in the trash, here or in personal's, and stays there
 BRINGS = (Comes.NEW, Comes.BACK)
 THE_THINGS = ("what the parcel holds", "TOFT_HOME")
 OWNER = "owner"  # who wrote a link that no module did
@@ -62,7 +64,7 @@ class Take(ParcelHandler):
     params_cls = TakeParams
     safety_tier = "S1"
     full_help = True
-    history_keys = ("sealed", "from", "count", "new", "back", "here", "other", "dry_run")
+    history_keys = ("sealed", "from", "count", "new", "back", "here", "other", "trash", "dry_run")
     tables = {
         "things": {
             "type": str, "id": str, "name": str, "kind": str, "bytes": int, "size": str,
@@ -83,8 +85,9 @@ class Take(ParcelHandler):
                 links = self._coming(parcel, said)
                 return self._outcome(parcel, said, digests, warnings, p, links=links)
             with one_at_a_time(self.context.tenant):
-                settle(self.context)
+                left = settle(self.context)
                 said, digests, warnings = self._look(parcel, names)
+                warnings = (*left, *warnings)
                 if any(one["comes"] == Comes.TAKEN for one in said):
                     return self._outcome(parcel, said, digests, warnings, p, links=0)
                 links = self._taken(request, parcel, names, said, digests)
@@ -101,9 +104,11 @@ class Take(ParcelHandler):
         in_personal, warnings = self._in_personal(lines)
         coming = [line for line in lines if line.id not in in_personal]
         comes: dict[str, Said] = {}
-        for operation, some in calls(self.carried, coming):
+        for operation, some in calls(coming, self._takes):
             given = self._given(parcel, some, {})
             comes |= self._ask(operation, given, parcel, some, names, dry_run=True)
+        trash, more = self._in_trash(lines, comes)
+        warnings += more
         said, had = [], set[tuple[str, str]]()
         for line in lines:
             its = comes.get(line.id)
@@ -117,7 +122,28 @@ class Take(ParcelHandler):
                 one["comes"] = Comes.TAKEN.value
             had.add(called)
             said.append(one)
+        for one in said:
+            if one["id"] in trash:
+                one["comes"] = IN_TRASH
+        if any(_not_used(one, names) for one in said):
+            warnings += (NAME_NOT_USED,)
         return said, {id_: one["digest"] for id_, one in comes.items()}, warnings
+
+    def _takes(self, line: Line) -> str:
+        return self.carried[line.type].take
+
+    def _in_trash(
+        self, lines: Sequence[Line], comes: Mapping[str, Said]
+    ) -> tuple[set[str], tuple[Issue, ...]]:
+        """The ids of what is in the trash and doesn't come out of it: of the level's own, one that
+        isn't the same or is there for too long; of personal's, each. And what that warns of."""
+        others = [line for line in lines if _is_other(comes.get(line.id))]
+        personals = [line for line in lines if line.id not in comes]
+        own, unread = trashed(self.context, others, personal=False)
+        theirs, unread_too = trashed(self.context, personals, personal=True)
+        found = own | theirs
+        said = (stays_in_trash(found.values()),) if found else ()
+        return {*found}, (*unread, *unread_too, *said)
 
     def _in_personal(self, lines: Sequence[Line]) -> tuple[set[str], tuple[Issue, ...]]:
         """The ids of what personal has here and this level has not, for a tenant, which reads it;
@@ -207,7 +233,7 @@ class Take(ParcelHandler):
             with ParcelCatalog.for_tenant(self.context.tenant) as catalog:
                 catalog.begin_take(request.run_id, parcel.head.parcel, rows)
             try:
-                for operation, some in calls(self.carried, lines):
+                for operation, some in calls(lines, self._takes):
                     given = self._copied(parcel, some, temp.folder)
                     self._ask(operation, given, parcel, some, names, dry_run=False)
                 self._go_on()
@@ -244,7 +270,8 @@ class Take(ParcelHandler):
     def _undone(self, run_id: str, why: BaseException) -> None:
         """Take back what came, as the take failed (`why`) or was stopped."""
         try:
-            taken_back(self.context, run_id)
+            if (left := taken_back(self.context, run_id)) is not None:
+                raise left
         except HandlerError as error:
             add_hint(
                 why,
@@ -293,7 +320,7 @@ class Take(ParcelHandler):
             **parcel.said(),
             "things": said,
             "count": len(said),
-            **{str(one): many[str(one)] for one in (*Comes, IN_PERSONAL)},
+            **{str(one): many[str(one)] for one in (*Comes, IN_PERSONAL, IN_TRASH)},
             "links": links,
             "dry_run": p.dry_run,
             "undo": undo,
@@ -323,20 +350,6 @@ def new_ones(said: Sequence[Said]) -> list[str]:
 # -- what take, undo and doctor share ----------------------------------------------------------
 
 
-def calls(
-    carried: Mapping[str, Carried], lines: Sequence[Line]
-) -> Iterator[tuple[str, list[Line]]]:
-    """The things in their order, in runs that one module takes in one call."""
-    run: list[Line] = []
-    for line in lines:
-        if run and carried[run[0].type].take != carried[line.type].take:
-            yield carried[run[0].type].take, run
-            run = []
-        run.append(line)
-    if run:
-        yield carried[run[0].type].take, run
-
-
 @contextmanager
 def one_at_a_time(tenant: TenantContext) -> Iterator[None]:
     """Hold the level's gate. PARCEL_BUSY while another take, or undo, does."""
@@ -355,10 +368,11 @@ def one_at_a_time(tenant: TenantContext) -> Iterator[None]:
         unlock(gate)
 
 
-def settle(context: HandlerContext) -> None:
-    """Take back what a take brought whose process died. Its caller holds the gate."""
-    for run_id in begun(context.tenant):
-        taken_back(context, run_id)
+def settle(context: HandlerContext) -> tuple[Issue, ...]:
+    """Take back what a take brought whose process died; what it warns of when a part of that stays.
+    Its caller holds the gate."""
+    lefts = [taken_back(context, run_id) for run_id in begun(context.tenant)]
+    return tuple(Issue.from_error(left) for left in lefts if left is not None)
 
 
 def begun(tenant: TenantContext) -> list[str]:
@@ -370,25 +384,51 @@ def begun(tenant: TenantContext) -> list[str]:
         return [one.run_id for one in catalog.takes(BEGUN)]
 
 
-def taken_back(context: HandlerContext, run_id: str) -> None:
+def taken_back(context: HandlerContext, run_id: str) -> HandlerError | None:
     """Take back a take that never ended, the last thing first: for good what is as it came, into
-    the trash what came out of it, or was changed since."""
+    the trash what came out of it, or was changed since. What `back` says of the rest."""
     with ParcelCatalog.for_tenant(context.tenant) as catalog:
         rows = catalog.taken(run_id)
-    back(context, rows, as_came=True)
-    with ParcelCatalog.for_tenant(context.tenant) as catalog:
-        catalog.forget_take(run_id)
+    return back(context, run_id, rows, as_came=True)
 
 
-def back(context: HandlerContext, rows: Sequence[TakenRow], *, as_came: bool) -> None:
-    """Ask each module to take its things back. `as_came`: of a take that never ended."""
+def back(
+    context: HandlerContext, run_id: str, rows: Sequence[TakenRow], *, as_came: bool
+) -> HandlerError | None:
+    """Ask each module to take back its own of `rows`, and forget the take. `as_came`: it never
+    ended. What no module here knows any more stays, and stays written down, for the day on which
+    its plugin is here again: then PARCEL_TYPE_NOT_HERE, once all the rest is back."""
     how = carried(context)
     by_operation: dict[str, list[TakenRow]] = {}
     for row in reversed(rows):
-        by_operation.setdefault(how[row.type].back, []).append(row)
+        if row.type in how:
+            by_operation.setdefault(how[row.type].back, []).append(row)
     for operation, some in by_operation.items():
         digests = {row.id: row.digest for row in some if as_came and row.comes == Comes.NEW}
         context.dispatch(operation, ids=[row.id for row in some], as_came=digests)
+    with ParcelCatalog.for_tenant(context.tenant) as catalog:
+        catalog.forget_take(run_id, but={row.type for row in rows if row.type not in how})
+    return not_here(context, run_id, rows, as_came=as_came)
+
+
+def not_here(
+    context: HandlerContext, run_id: str, rows: Sequence[TakenRow], *, as_came: bool
+) -> HandlerError | None:
+    """PARCEL_TYPE_NOT_HERE when there is something of `rows` that no module here can take back."""
+    how = carried(context)
+    left = [row for row in rows if row.type not in how]
+    if not left:
+        return None
+    again = "toft parcel doctor --repair" if as_came else f"toft parcel undo {run_id}"
+    first = a_thing(left[0].type)
+    what = first if len(left) == 1 else f"{len(left)} things ({first}, for one)"
+    return HandlerError(
+        ErrorCategory.UNSUPPORTED,
+        "PARCEL_TYPE_NOT_HERE",
+        f"the parcel brought {what} that no plugin here knows any more: that stays, and the rest "
+        "goes back",
+        f"Once the plugin that it is of is installed again: {again}",
+    )
 
 
 # -- names -------------------------------------------------------------------------------------
@@ -410,7 +450,25 @@ def called_otherwise(parcel: Parcel, said: Sequence[Said]) -> bool:
     )
 
 
+def _is_other(said: Said | None) -> bool:
+    return said is not None and said["comes"] == Comes.OTHER
+
+
+def _not_used(one: Said, names: Mapping[str, str]) -> bool:
+    """Whether `names` calls it otherwise than it is called, and it is not taken in."""
+    given = names.get(one["id"])
+    stays = one["comes"] not in (*BRINGS, Comes.TAKEN)
+    return stays and given is not None and given.strip() != own_part(one["name"])
+
+
 # -- what it warns of, and refuses -------------------------------------------------------------
+
+NAME_NOT_USED = Issue(
+    "PARCEL_NAME_NOT_USED",
+    "`names` gives another name to something that is here already, and a take renames nothing that "
+    "is here",
+    "Leave it out, or rename the one that is here. The report says what it is called.",
+)
 
 NAMES_IN_TEXTS = Issue(
     "NAMES_IN_TEXTS",
