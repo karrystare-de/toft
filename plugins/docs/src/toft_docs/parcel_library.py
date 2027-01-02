@@ -57,7 +57,7 @@ class LibraryCarrier(Carrier[ComingFile]):
 
     # -- out -----------------------------------------------------------------------------------
 
-    def need(self, ref: str, about: About) -> Need:
+    def need(self, ref: str, about: About, *, for_someone: bool) -> Need:
         personal = personal_part(ref) is not None
         row = self.library.row(own_part(ref), personal=personal)
         why = None

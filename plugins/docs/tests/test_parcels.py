@@ -213,7 +213,33 @@ def test_for_someone_else_what_is_the_owner_s_alone_stays_out(here, filled):
     assert mine[1].document["source"] == "Ana's laptop"
     assert "Ana" not in repr(theirs)
     assert mine[0].document["still_right"] and theirs[0].document["still_right"] is None
-    assert mine[0].files == theirs[0].files
+
+
+def test_for_someone_else_a_draft_stays_out_and_what_it_alone_shows(here, there, filled, tmp_path):
+    doc, logo = filled
+    typed = picture(here, tmp_path, "typed.png", PNG + b"typed")
+    at = ok(here.dispatch("docs.save", doc=doc, text="Saved."))["edit"]
+    at = ok(here.dispatch("docs.draft", id=doc, text="![[typed.png]] MARKER", base=at))["edit"]
+
+    asked = {"ids": [doc, logo]}
+    (mine, file), (theirs, _) = (
+        ok(ask(here, "docs.needs", **asked, for_someone=whose))["things"] for whose in (False, True)
+    )
+    assert ([one["id"] for one in mine["needs"]], mine["without"]) == ([typed], None)
+    assert (theirs["needs"], theirs["without"]) == ([], "its draft") and file["without"] is None
+
+    (kept,), (given,) = out(here, doc), out(here, doc, for_someone=True)
+    assert b"MARKER" in kept.files["texts.jsonl"]
+    assert b"MARKER" not in given.files["texts.jsonl"] and given.document["draft"] is None
+    assert given.files["texts.jsonl"].count(b"\n") == len(given.document["versions"])
+
+    # it is the same one all the same: here, where the draft is another by now, and there, a second
+    # time
+    ok(here.dispatch("docs.draft", id=doc, text="More of it", base=at))
+    for level, comes in ((here, "here"), (there, "new"), (there, "here")):
+        assert take(level, [given], for_someone=True) == {"Kafka naming": comes}
+    assert ok(there.dispatch("docs.show", doc=doc))["text"] == "Saved."
+    assert ok(here.dispatch("docs.show", doc=doc))["text"] == "More of it"
 
 
 def test_the_same_one_a_second_time_changes_nothing(here, there, filled):

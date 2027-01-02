@@ -51,8 +51,11 @@ class Needs(_Parcels, DocsRead):
     params_cls = NeedsParams
 
     def on_handle(self, request: Request[NeedsParams]) -> Outcome:
-        found = self.abouts(request.params.ids).items()
-        things = [asdict(self.carriers[about["type"]].need(ref, about)) for ref, about in found]
+        p = request.params
+        things = [
+            asdict(self.carriers[about["type"]].need(ref, about, for_someone=p.for_someone))
+            for ref, about in self.abouts(p.ids).items()
+        ]
         return Outcome(report={"things": things})
 
 

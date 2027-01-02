@@ -443,6 +443,7 @@ toft as a whole is built on it: export, detach, attach, and sharing between comp
 | What is restricted | yes | stays out, and is named on the page here. The parcel says nothing of it: its name would be the leak |
 | The promote word list | with a whole tenant | never: it *is* the list of what should not get out |
 | Where a library file came from | yes | no: it can hold a user's name |
+| What was typed in a document and not saved | yes | no, nor a picture that it alone shows. The plan names the document *(ticket 161)* |
 | A notebook's outputs | yes | no, as they hold rows; ticking them in is possible |
 | A project's history (`.git`) | yes | no: it holds names, mail addresses and every secret that was ever committed. Ticked in, it goes as a `git bundle`, which has no config and no hooks |
 | The tenant's name | yes | only with a whole tenant |
@@ -549,7 +550,9 @@ have to.
   failure half way takes back what was done. One run, with an Undo into the trash.
   *(ticket 161)* What a take brings is written down before the first thing of it comes, each with a digest of it as it comes. So a take
   that was killed is taken back by the next one, or by `parcel.doctor`: what is still as it came goes for good, and what the owner
-  changed since goes into the trash. Undo has no hour after which it is too late, as the trash keeps everything.
+  changed since goes into the trash. Undo has no hour after which it is too late, as the trash keeps everything. Nothing that was
+  here before is changed by a take, as no undo would know how it was: a parcel in which its thing took the place of one that is here
+  (`supersedes`) leaves mine as it is, without that link.
 - **Until ticket 165** a thing that is here and is not the same stays as it is here (`other`), from whomever the other one is, and a name
   that is taken refuses the whole take until `names` gives another one. What is in the trash here comes back out of it.
 - **Nothing that came runs** *(owner)*: no environment is made, no VS Code opened, and no secret of a project is approved. What came

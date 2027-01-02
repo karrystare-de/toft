@@ -3,7 +3,8 @@
 **Its document** has all that the docs catalog keeps of it but the texts: its versions with their
 times, its fields, the day whose log it is, a design's checklist and baseline. The texts are one
 file beside it, `texts.jsonl`: a line for each version, as JSON, and one for the draft. So a
-document with a thousand versions is written and read one text at a time.
+document with a thousand versions is written and read one text at a time. A draft is the owner's
+alone: it is in a parcel for them, and in none for someone else.
 
 **What comes along** is each library file that its text shows (`![[...]]`), as it is now and as its
 last version has it. Of a design's template its name comes along: one of the level's own is a thing
@@ -67,6 +68,12 @@ class ComingDocument(Coming):
     lines: Sequence[LineRow]
     last_line: int  # the highest number that a line of its checklist ever had
 
+    def says(self) -> dict[str, Any]:
+        """Not how often somebody changed it: one whose draft was dropped is the same as before."""
+        said = super().says()
+        del said["edit"]
+        return said
+
 
 class DocumentCarrier(Carrier[ComingDocument]):
     def __init__(self, documents: Documents, most: int) -> None:
@@ -82,7 +89,7 @@ class DocumentCarrier(Carrier[ComingDocument]):
 
     # -- out -----------------------------------------------------------------------------------
 
-    def need(self, ref: str, about: About) -> Need:
+    def need(self, ref: str, about: About, *, for_someone: bool) -> Need:
         row = self.documents.row(own_part(ref), personal=personal_part(ref) is not None)
         whole = Need(type=DOCUMENT, id=ref, name=about["name"], kind=about["kind"])
         if row is None:
@@ -92,10 +99,11 @@ class DocumentCarrier(Carrier[ComingDocument]):
         with self.catalog(ref) as cat:
             bytes_ = sum(version.bytes for version in cat.versions(row.id, _EVERY))
             now, last = cat.current(row.id), cat.last_text(row.id)
-        texts = {last or "", now.text if now is not None else ""}
+        stays = for_someone and row.draft_at is not None
+        texts = {last or "", now.text if now is not None and not stays else ""}
         return Need(
             type=DOCUMENT, id=ref, name=whole.name, kind=whole.kind, bytes=bytes_,
-            needs=self._shown(ref, texts),
+            needs=self._shown(ref, texts), without="its draft" if stays else None,
         )  # fmt: skip
 
     def _shown(self, ref: str, texts: Iterable[str]) -> list[Ref]:
@@ -115,7 +123,7 @@ class DocumentCarrier(Carrier[ComingDocument]):
             if now is None:
                 raise gone_meanwhile()
             versions = cat.versions(id_, _EVERY)[::-1]
-            draft = now.text if now.row.draft_at is not None else None
+            draft = None if now.row.draft_at is None or for_someone else now.text
             design = cat.designs([id_]).get(id_)
             right = None if for_someone else cat.said_still_right().get(id_)
             day = cat.day_of(id_)

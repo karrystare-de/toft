@@ -121,7 +121,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.library_text": {"file": "{library_file}"},
     "docs.library_uses": {"files": ["{library_file}"], "sentences": True},
     "docs.list": {"status": "all", "tags": ["star"]},
-    "docs.needs": {"ids": ["{document}"]},
+    "docs.needs": {"ids": ["{document}"], "for_someone": True},
     "docs.out": {"ids": ["{document}"], "for_someone": True},
     "docs.review": {},
     "docs.search": {"text": "two", "part": True},

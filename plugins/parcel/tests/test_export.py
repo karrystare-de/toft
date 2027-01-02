@@ -183,10 +183,32 @@ def test_one_that_got_the_name_while_it_was_written_stays(s, out, monkeypatch):
     assert (out / "A-2026-12-21.toft.zip").read_bytes() == b"mine"
 
 
+def test_a_draft_goes_to_me_and_not_to_someone_else_which_is_said_before_it_goes(s, out):
+    file(s, "typed.png")
+    doc = note(s, "Plan", "Saved.")
+    ok(s.dispatch("docs.draft", id=doc, text="![[typed.png]] MARKER", base=1))
+
+    for whose, holds, without in (("me", ["typed.png", "Plan"], None),
+                                  ("someone", ["Plan"], "its draft")):  # fmt: skip
+        planned = s.dispatch("parcel.plan", things=[doc], for_whom=whose)
+        done = s.dispatch("parcel.export", things=[doc], for_whom=whose, to=str(out))
+        for said in (planned, done):
+            assert names(ok(said).report["things"]) == holds
+            assert said.report["things"][-1]["without"] == without
+            told = [one.message for one in said.warnings if one.code == "PART_LEFT_OUT"]
+            assert told == ([] if without is None else [told[0]])
+            assert all("Plan (its draft)" in one for one in told)
+        with zipfile.ZipFile(done.report["file"]) as opened:
+            parts = b"".join(opened.read(one) for one in opened.namelist())
+        assert (b"MARKER" in parts) == (whose == "me")
+
+
 def test_one_for_someone_else_names_no_level_and_warns_that_nobody_looked_through_it(s, out):
     note(s, "A")
     done = s.dispatch("parcel.export", things=["A"], for_whom="someone", to=str(out))
-    assert warned(done) == ["NOT_LOOKED_THROUGH"]
+    planned = s.dispatch("parcel.plan", things=["A"], for_whom="someone")
+    assert warned(done) == warned(planned) == ["NOT_LOOKED_THROUGH"]
+    assert "every version" in done.warnings[0].message
     with Path(done.report["file"]).open("rb") as raw, ParcelReader(raw) as reader:
         assert (reader.head.level, reader.head.for_someone) == (None, True)
 

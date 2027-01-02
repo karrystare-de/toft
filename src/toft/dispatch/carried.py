@@ -59,16 +59,15 @@ class NeedsParams(Params):
     ids: list[str] = field(
         metadata={"help": "Things of the module, each by its id; personal:ID for personal's."}
     )
+    for_someone: bool = field(
+        default=False,
+        metadata={"help": "It is for someone else: what is the owner's alone stays out."},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
 class OutParams(NeedsParams):
     """What `out` takes."""
-
-    for_someone: bool = field(
-        default=False,
-        metadata={"help": "It is for someone else: what is the owner's alone stays out."},
-    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -113,7 +112,9 @@ class Ref:
 @dataclass(frozen=True, kw_only=True)
 class Need:
     """What `needs` says of one thing; of one that is not there it says nothing. `why_not`: why it
-    can't be carried, as a sentence goes on after its name ("is in the trash"); None: it can."""
+    can't be carried, as a sentence goes on after its name ("is in the trash"); None: it can.
+    `without`: what of it stays out, as the parcel is for someone else, where its owner would miss
+    it ("its draft"); None: nothing."""
 
     type: str
     id: str
@@ -122,6 +123,7 @@ class Need:
     bytes: int = 0
     needs: Sequence[Ref] = ()  # comes along
     why_not: str | None = None
+    without: str | None = None
 
 
 @dataclass(frozen=True)

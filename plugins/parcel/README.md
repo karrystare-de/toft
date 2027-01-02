@@ -76,9 +76,11 @@ Plugin `toft-parcel` (import `toft_parcel`), module `parcel`.
   can read a file's name.
 
 - **For whom.** `--for-whom me` is for another computer of yours. `--for-whom someone` leaves out what
-  is yours alone: where a library file came from, the name of the tenant, when you last said that a
-  document is still right, and that something waits in your inbox. Nobody looks through the texts
-  for you yet, so read them first.
+  is yours alone: what you typed in a document and did not save (its draft, and a picture that only
+  the draft shows), where a library file came from, the name of the tenant, when you last said that a
+  document is still right, and that something waits in your inbox. `toft parcel plan` names each
+  document whose draft stays out. Nobody looks through the texts for you yet, so read them first: a
+  document goes with every version that it ever had.
 
 - **Who it is from** toft takes from how it came. A file "for me" that opened with your password is
   from you. Any other is someone else's, whatever it says of itself: a file without a password too.
@@ -95,13 +97,13 @@ Plugin `toft-parcel` (import `toft_parcel`), module `parcel`.
   | `taken` | Another thing here has its name. Nothing of the parcel is taken in until you give it another: `--names ID="NEW NAME"`, once for each. |
   | `personal` | Personal has it here, where a tenant sees it. |
 
-  A document comes with every version, its draft, its fields and its links; a design with its checklist
-  and its baseline. A link comes when both its ends are in the parcel or here. A day's log comes as a
+  A document comes with every version, its fields and its links, and for you with its draft; a design
+  with its checklist and its baseline. A link comes when both its ends are in the parcel or here. A day's log comes as a
   note when that day has a log here.
 
 - **All or nothing.** When something is wrong, or you press Ctrl+C, what came is taken back at once. When
   toft was ended in the middle, the next take does that, and so does `toft parcel doctor --repair`. It
-  deletes a half file too: its name begins with a dot and ends in `.toft-part`, and nobody can open it.
+  deletes a half file too, whose name begins with a dot and ends in `.toft-part`.
 
 - **No thing goes from one tenant into another.** When another tenant of this toft has one of the things,
   nothing is taken in (`PARCEL_OF_ANOTHER_TENANT`). toft says neither which tenant nor which thing. Into
@@ -113,8 +115,8 @@ Plugin `toft-parcel` (import `toft_parcel`), module `parcel`.
   written is `PARCEL_DAMAGED`. A parcel holds 100,000 files at most.
 
 - **Undo** has no last hour, as all it does is to put things into the trash. `toft parcel undo RUN_ID` takes the
-  run that `take` names as `undo`. What was here before the take stays, and so does what a later take
-  brought.
+  run that `take` names as `undo`. What was here before the take stays as it was, and so does what a later
+  take brought.
 
 - **For a plugin's author:** a module says itself how its things are carried (`ModuleSpec.carried`), and
   this plugin asks it. See `toft.dispatch.carried`, and docs' `parcels.py` for an example.

@@ -16,7 +16,6 @@ from contextlib import contextmanager, nullcontext
 from datetime import date
 from typing import Any
 
-from toft.contracts import Issue
 from toft.core import locks
 from toft.core.ages import now, stamp
 from toft.core.errors import ErrorCategory, HandlerError
@@ -44,12 +43,6 @@ LONGEST = 180  # bytes of a file's name, with its date and its ending
 ALONE = "parcel"  # what a file is called that says nothing of what is in it
 OUT_AT_ONCE = 100  # things a module gives in one call
 THE_PARCEL = ("the parcel", "the folder that it goes to")
-NOT_LOOKED_THROUGH = Issue(
-    "NOT_LOOKED_THROUGH",
-    "nobody looked through the texts in this parcel for passwords and for names that are yours "
-    "alone",
-    "Read what is in it before you send it: toft parcel look FILE names each thing.",
-)
 
 
 class Export(ParcelHandler):
@@ -81,8 +74,6 @@ class Export(ParcelHandler):
             "dry_run": p.dry_run, **gathered.said(),
         }  # fmt: skip
         warnings = gathered.warnings()
-        if p.for_whom == "someone":
-            warnings += (NOT_LOOKED_THROUGH,)
         if p.dry_run:
             return Outcome(report=report, warnings=warnings)
         if free_at(p.to) < gathered.bytes + SPARE:
@@ -99,7 +90,8 @@ class Export(ParcelHandler):
 
     def gathered(self, p: ExportParams) -> Gathered:
         """What goes in. PARCEL_CANT_HOLD when something that was asked for can't."""
-        gathered = Gathering(self.context, self.carried).gather(p.things)
+        someone = p.for_whom == "someone"
+        gathered = Gathering(self.context, self.carried, for_someone=someone).gather(p.things)
         cant = [f"{one.name} {one.why}" for one in gathered.left_out if one.asked]
         if cant:
             raise HandlerError(

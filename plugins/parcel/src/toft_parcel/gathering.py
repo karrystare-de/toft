@@ -21,6 +21,13 @@ from toft_parcel.zipped import Line, line_of
 
 AT_ONCE = 500  # things that a module is asked of in one call
 SHOWN = 3  # names in a sentence
+NOT_LOOKED_THROUGH = Issue(
+    "NOT_LOOKED_THROUGH",
+    "nobody looked through the texts in this parcel for passwords and for names that are yours "
+    "alone, and a document goes with every version that it ever had",
+    "Read them before you send it, the earlier ones too: toft docs versions DOC lists them, and "
+    "toft docs show DOC --version N shows one.",
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -52,6 +59,7 @@ class Going:
             "why": "asked" if self.needed_by is None else "needed",
             "needed_by": self.needed_by,
             "personal": personal,
+            "without": one.without,
         }
 
 
@@ -71,6 +79,9 @@ class LeftOut:
 
 @dataclass
 class Gathered:
+    """What goes, and what doesn't. `for_someone`: into a parcel for somebody else."""
+
+    for_someone: bool
     going: list[Going] = field(default_factory=list)
     left_out: list[LeftOut] = field(default_factory=list)
 
@@ -87,8 +98,14 @@ class Gathered:
         }
 
     def warnings(self) -> tuple[Issue, ...]:
-        if not self.left_out:
-            return ()
+        """What the plan says of it, and the export too."""
+        said = self._left_out() if self.left_out else ()
+        parts = [f"{one.need.name} ({one.need.without})" for one in self.going if one.need.without]
+        if parts:
+            said += (_part_left_out(parts),)
+        return (*said, NOT_LOOKED_THROUGH) if self.for_someone and self.going else said
+
+    def _left_out(self) -> tuple[Issue, ...]:
         many = len(self.left_out)
         named = and_more([f"{one.name} ({one.why})" for one in self.left_out])
         what = "a thing stays" if many == 1 else f"{many} things stay"
@@ -102,20 +119,30 @@ class Gathered:
         )
 
 
+def _part_left_out(parts: Sequence[str]) -> Issue:
+    return Issue(
+        "PART_LEFT_OUT",
+        f"what is yours alone stays out of a parcel for someone else: {and_more(parts)}",
+        "Should they have it too: save it, and make the parcel again.",
+    )
+
+
 def and_more(names: Sequence[str]) -> str:
     left = len(names) - SHOWN
     return "; ".join(names[:SHOWN]) + (f"; and {left} more" if left > 0 else "")
 
 
 class Gathering:
-    def __init__(self, context: HandlerContext, carried: Mapping[str, Carried]) -> None:
-        self.context, self.carried = context, carried
+    def __init__(
+        self, context: HandlerContext, carried: Mapping[str, Carried], *, for_someone: bool
+    ) -> None:
+        self.context, self.carried, self.for_someone = context, carried, for_someone
         self._needs: dict[str, Need | LeftOut] = {}
 
     def gather(self, given: Sequence[str]) -> Gathered:
         asked = self._asked(given)
         self._ask_for([Ref(one["type"], one["id"], one["name"]) for one in asked], asked=True)
-        found, placed = Gathered(), set[str]()
+        found, placed = Gathered(self.for_someone), set[str]()
         names = {one["id"] for one in asked}
         for one in asked:
             for ref, needed_by in self._in_order(one["id"]):
@@ -127,6 +154,8 @@ class Gathering:
                     self.context.mark_secret(need.name)  # a title is the owner's, and not kept
                     found.left_out.append(need)
                 else:
+                    if need.without is not None:  # as its warning names it
+                        self.context.mark_secret(need.name)
                     found.going.append(
                         Going(need=need, needed_by=None if ref in names else needed_by)
                     )
@@ -188,7 +217,9 @@ class Gathering:
             came: list[Need] = []
             for operation, ids in by_operation.items():
                 for some in batches(ids):
-                    said = self.context.read(operation, ids=some).report["things"]
+                    said = self.context.read(
+                        operation, ids=some, for_someone=self.for_someone
+                    ).report["things"]
                     came += [need_of(one) for one in said]
             for need in came:
                 left = LeftOut(need.type, need.id, need.name, need.why_not or "", asked)
