@@ -20,7 +20,6 @@ fill the disk.
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import logging
 import queue
@@ -33,6 +32,7 @@ from typing import Any
 
 from toft.contracts import Issue, Status, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import surrounds
 from toft.core.params import parse
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch.executor import RuntimeCall
@@ -97,7 +97,7 @@ class OwnTemp:
     left: tuple[Issue, ...] = ()
 
 
-@contextlib.contextmanager
+@surrounds
 def own_temp(
     context: HandlerContext, request: Request, *, purpose: str = "run"
 ) -> Iterator[OwnTemp]:

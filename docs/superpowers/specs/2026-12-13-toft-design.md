@@ -2205,10 +2205,23 @@ after it.
       put back;
     - the inbox's, of a call that was killed, compares the time and then asks run history whether
       that call was the last to change it;
-    - the console's own (`toft.console.backs`) compare what each of them reads, which may be a time.
+    - the console's own (`toft.console.backs`) compare what each of them reads, which may be a time:
+      then it is an **own stamp**.
 
     Tasks, initiatives and entries keep theirs in their module's catalog by the same rules, with one class of the core
     (`toft.core.undo_store`), as each is written in two catalogs *(2026-12-27)*.
+  - **Own stamps *(call, 2027-01-02)*.** A time that is held against the one somebody saw, to tell
+    whether the thing was changed since, is an `ages.own_stamp`: the true time to the millisecond, then
+    six digits that are no time but drawn by lot, so two changes of one moment differ, and one made
+    once the clock was put back differs from those before. These are a preset's `saved_at`, a
+    profile's `created_at` and `updated_at`, when a table's note or contract was set,
+    when a document or a library file went to the trash (`deleted_at`), and a tenant's
+    `archived_at`. It needs no column, no new version of a catalog and no memory of the time before,
+    which a restore, an unarchive and a note that is taken away all forget; so "one step later than
+    the last time", and an artifact's mark, which asks for the id of the change beside it, would not
+    have done for these. An older toft reads it as the time it is. What came first, a test of a
+    profile or a change of it, is told by the order of their runs in the history, and by the times
+    only where a run names no profile (an import, a restore).
 - **Types registered by modules:**
   - `scope`, `project`, `lake` (storage);
   - `lake_table` (dataset);
@@ -2416,6 +2429,18 @@ after it.
   short steps, and starts a thread with `start_thread`. The other is what SQLite calls back (the
   artifacts catalog's functions, db's authorizer): SQLite drops what is raised there and says
   only that the statement failed, so Ctrl-C is answered once SQLite is done.
+- A block that puts something on and takes it off again is made with `surrounds`: Ctrl-C waits for
+  both, and stops what runs between them as ever *(2027-01-02, after ticket 149)*. What
+  `contextlib.contextmanager` makes has steps of its own in Python, and a press between two of them
+  left the block half entered: what it had put on stayed until Python dropped it, at some later
+  moment. A read of personal's that was stopped so left main in a call that was over, and the calls
+  after it kept no log. So it is with each block of `toft.dispatch` that a handler enters (a call on
+  its thread, a call's temp scope, a file that is written), and with what bounds a wait for a file
+  or a lock. Accepted gaps: outside any call of toft's, a press can still come at the first step of
+  a block's end; and the blocks of storage and of the plugins are `contextlib`'s as before, but for
+  the three that a zip of the toolkit's is made in. One of those left the lock of its cache taken by
+  toft itself, and the next zip would have waited an hour for it. A lock that is being taken or
+  given back as a press comes is free after it (`toft.core.locks`).
 - Python drops a Ctrl-C itself, with an `Exception ignored in` on the screen, when it comes in
   code that Python runs of its own accord: a `__del__`, a weakref's callback, one of the garbage
   collector's *(found after ticket 53: a source of a billion rows was read on, and a CI job

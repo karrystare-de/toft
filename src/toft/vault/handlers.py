@@ -25,6 +25,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Literal, TypeVar, cast
 
 from toft.contracts import Issue
+from toft.core.ages import time_of
 from toft.core.classification import Classification
 from toft.core.config import is_setting
 from toft.core.errors import ErrorCategory, HandlerError, add_hint
@@ -756,9 +757,10 @@ class Archive(ProfileHandler):
             report["used_by"] = named.report["named"]
             return Outcome(report=report, warnings=tuple(named.warnings))
         when = profiles.timestamp()
-        cat.update(row.id, archived_at=when, updated_at=when)
+        at = time_of(when)
+        cat.update(row.id, archived_at=at, updated_at=when)
         warnings = (*self.archive_artifact(row), *self.delete_secret(row))
-        report = {"dry_run": False, "name": row.name, "id": row.id, "archived_at": when}
+        report = {"dry_run": False, "name": row.name, "id": row.id, "archived_at": at}
         return Outcome(report=report, warnings=warnings)
 
 

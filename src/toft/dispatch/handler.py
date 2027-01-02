@@ -14,7 +14,6 @@ must tolerate a partial init.
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import inspect
 import re
@@ -30,6 +29,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import surrounds
 from toft.core.params import GLOBAL_FLAG_NAMES, Params, global_flag_clashes
 from toft.dispatch.gateway import RunThere
 
@@ -234,7 +234,7 @@ class HandlerContext:
         the module that provides the executor; any other is NOT_EXECUTOR."""
         return self.dispatcher.at_home(self)
 
-    @contextlib.contextmanager
+    @surrounds
     def at_level(self, level: str, *, dry_run: bool = False) -> Iterator[AtLevel]:
         """Another level (`personal`), for the length of the `with`: what is dispatched there runs
         in one session of its own, recorded there as the owner's call and here as a child of the

@@ -20,6 +20,9 @@ next press waits for that too, but one that comes `CLEAN_UP_S` after the first s
 is held by a clean-up that hangs. A clean-up that only waits for something, such as a worker that
 was told to stop, asks `pressed_again` meanwhile, and waits no longer.
 
+A block that puts something on and takes it off again, such as a file that is open meanwhile, is
+made with `surrounds`: a press waits for both.
+
 A press waits for the whole of what is `unbroken`, also for what is `interruptible` in it: for a
 few rows that say what was done, and that no later call would write.
 
@@ -77,7 +80,7 @@ import weakref
 from collections.abc import Callable, Iterator, Mapping
 from contextvars import ContextVar
 from inspect import CO_ASYNC_GENERATOR, CO_COROUTINE, CO_GENERATOR
-from types import CodeType, FrameType
+from types import CodeType, FrameType, TracebackType
 from typing import Any, NamedTuple, cast
 
 CLEAN_UP_S = 10.0  # how long after a press the next one waits for what it stopped
@@ -179,6 +182,55 @@ def unbroken[**P, R](work: Callable[P, R]) -> Callable[P, R]:
         return _whole(work, args, kwargs)
 
     return call
+
+
+def surrounds[**P, T](
+    steps: Callable[P, Iterator[T]],
+) -> Callable[P, contextlib.AbstractContextManager[T]]:
+    """`contextlib.contextmanager`, for a block around which `steps` puts something on and takes it
+    off again. A press waits for each of the two, and stops what runs between them as ever. One that
+    came as it was put on is raised once it is off again, and the block does not run.
+
+    With `contextlib`'s own, a press in between its steps leaves `steps` where it is: what it put on
+    stays, until Python drops the generator at some later time, and it is taken off in the middle of
+    something else. Only in a call that `finishes`, as the work of every Dispatcher's call is:
+    outside any, a press as the block ends may come before this does."""
+    made = contextlib.contextmanager(steps)
+
+    @functools.wraps(steps)
+    def block(*args: P.args, **kwargs: P.kwargs) -> contextlib.AbstractContextManager[T]:
+        return _Surrounds(made(*args, **kwargs))
+
+    return block
+
+
+class _Surrounds[T](contextlib.AbstractContextManager[T]):
+    def __init__(self, steps: contextlib.AbstractContextManager[T]) -> None:
+        self._steps = steps
+        self._on = False
+
+    def __enter__(self) -> T:
+        try:
+            return self._put_on()
+        except BaseException as exc:
+            if self._on:  # a press that waited for it: nobody else would take it off
+                self.__exit__(type(exc), exc, exc.__traceback__)
+            raise
+
+    @finishes
+    def _put_on(self) -> T:
+        given = self._steps.__enter__()
+        self._on = True
+        return given
+
+    @finishes  # itself, and nothing around it: a press would stop that before this is called
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        exc: BaseException | None,
+        where: TracebackType | None,
+    ) -> bool | None:
+        return self._steps.__exit__(kind, exc, where)
 
 
 def one_call[**P, R](work: Callable[P, R]) -> Callable[P, R]:

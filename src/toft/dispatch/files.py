@@ -34,7 +34,6 @@ import string
 import sys
 import unicodedata
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import PurePosixPath
@@ -43,6 +42,7 @@ from typing import IO, TYPE_CHECKING, Any, Literal, Protocol, get_args
 from toft.core.classification import Classification
 from toft.core.config import Config, field_default
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.interrupts import surrounds
 from toft.core.names import (
     FORBIDDEN,
     MAX_NAME_BYTES,
@@ -1109,7 +1109,7 @@ def staging_file(request: Request, name: str) -> ScopedPath:
     return temp_scope(_temp_of(request), writable=True) / safe_name(name)
 
 
-@contextmanager
+@surrounds
 def onto_disk(staged: ScopedPath, name: str | None = None) -> Iterator[IO[bytes]]:
     """`staged`, a file in the call's temp scope, open to write; a full disk is DISK_FULL, and a
     path the system finds too long PATH_TOO_LONG, naming the file (`name`: what the caller calls

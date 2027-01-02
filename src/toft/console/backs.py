@@ -96,7 +96,7 @@ def _changed(fact: str, left: Thing, now: Thing) -> str:
     return f"its {SAID.get(fact, fact)} was changed since"
 
 
-SAID = {"restore_by": "place in the trash", "latest": "latest revision", "saved_at": "call",
+SAID = {"deleted_at": "place in the trash", "latest": "latest revision", "saved_at": "call",
         "params": "call", "bytes": "copy", "files": "copy",
         "archived_at": "status", "held": "content", "unreadable": "contract"}  # fmt: skip
 
@@ -154,7 +154,7 @@ def _digest(text: str) -> str:
 
 def _document(read: Read, at: str) -> Thing:
     now = read("docs.show", doc=at)
-    facts = {key: now[key] for key in ("id", "title", "kind", "status", "restore_by")}
+    facts = {key: now[key] for key in ("id", "title", "kind", "status", "deleted_at")}
     facts |= {key: now[key] for key in ("tags", "description")}
     held = {**now["fields"], **now["own_fields"]}
     facts |= {f"field {name}": value for name, value in held.items()}
@@ -166,7 +166,7 @@ def _document(read: Read, at: str) -> Thing:
 
 def _file(read: Read, at: str) -> Thing:
     now = read("docs.library_show", file=at)
-    facts = {key: now[key] for key in ("id", "title", "status", "restore_by", "source")}
+    facts = {key: now[key] for key in ("id", "title", "status", "deleted_at", "source")}
     facts |= {key: now[key] for key in ("tags", "description")}
     uses = read("docs.library_uses", files=[now["id"]])["uses"].get(now["id"], [])
     shown_by = sorted({one["id"] for one in uses if one["shows"]})

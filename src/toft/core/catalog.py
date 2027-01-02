@@ -32,7 +32,7 @@ from pathlib import Path, PurePath
 from typing import IO, Any, Protocol, Self, overload
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.interrupts import unbroken
+from toft.core.interrupts import surrounds, unbroken
 from toft.core.locks import MAKE_TRIES, NoLocks, drop, lock_or_say, try_lock, unlock
 from toft.core.paths import DENIED_POLL_S, DENIED_S, folder_closed, is_there, while_held
 from toft.core.scoped_paths import ReadOnlyPath, move_new_file
@@ -145,7 +145,7 @@ def held_catalog() -> str | None:
     return next((c.path.name for c in _held.catalogs if c._con is not None), None)
 
 
-@contextmanager
+@surrounds
 def brief_waits(ms: int) -> Iterator[None]:
     """For a look that is no reason to wait long: a catalog that this thread opens in the block is
     CATALOG_BUSY after `ms`, and once one was, the next that is locked is so at once. What locks one

@@ -188,6 +188,7 @@ def details(library: LibraryFiles, found: LibraryFile) -> dict[str, Any]:
         "read_only": found.personal or tenant.read_only or tenant.archived,
         "status": "trashed" if row.trashed_at is not None else about["status"],
         "restore_by": stamp(restore_by(row.trashed_at)) if row.trashed_at is not None else None,
+        "deleted_at": row.trashed_at,
         "added_at": row.added_at,
         "updated_at": about["updated_at"],
     }
