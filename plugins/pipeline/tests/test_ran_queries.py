@@ -39,7 +39,7 @@ def test_a_saved_query_that_a_pipeline_ran_has_its_rows_and_its_seconds(jobs, lo
     kept = ok(jobs.dispatch("pipeline.runs", name="p"))["runs"][0]
     assert one == {
         "run_id": res.run_id, "pipeline": "p", "status": "success", "rows": len(EU),
-        "started_at": kept["started_at"], "code": None,
+        "started_at": kept["started_at"], "code": None, "profile": "local",
     }  # fmt: skip
     assert (step_, seconds) == (kept["steps"][0]["id"], kept["steps"][0]["seconds"])
 

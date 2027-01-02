@@ -43,6 +43,13 @@ class RanQueriesParams(Params):
     names: list[str] | None = field(
         default=None, metadata={"help": "Only the queries of these names (default: every one)."}
     )
+    texts: list[str] = field(
+        default_factory=list,
+        metadata={
+            "help": "With `names`, the runs of these texts too, each by its sha256: a query may "
+            "have been called otherwise when they ran."
+        },
+    )
     last: int = field(default=1, metadata={"help": "Tell this many runs of each, the newest."})
     days: int = field(
         default=DAYS, metadata={"help": f"Count the runs of so many days (default {DAYS})."}
@@ -52,7 +59,7 @@ class RanQueriesParams(Params):
 @dataclass(frozen=True, kw_only=True)
 class QueryRun:
     """A step of a pipeline's run that ran the query, and when that run began. `pipeline` is its
-    name, None once it was removed."""
+    name, None once it was removed, and `profile` what the step ran on, None over the lakes."""
 
     run_id: str
     pipeline: str | None
@@ -62,6 +69,7 @@ class QueryRun:
     seconds: float | None
     rows: int | None
     code: str | None
+    profile: str | None
 
 
 @dataclass(frozen=True)
@@ -73,6 +81,7 @@ class QueryStep:
     step: str
     pipeline_id: str
     rev: int
+    profile: str | None
 
     @property
     def record(self) -> str:
@@ -163,16 +172,19 @@ def _run_by(
 
 
 def _steps(catalog: PipelineCatalog, p: RanQueriesParams) -> Iterator[QueryStep]:
-    """The steps that run a saved query, in every revision that ever ran and can be read."""
+    """The steps that run a saved query that is asked about, in every revision that ever ran and
+    can be read."""
     for row in catalog.revisions_run(SAVED_QUERY):
         for step in catalog.steps(row) or ():
             name = touched(step).query if SAVED_QUERY in step.args else None
-            if name is None or step.id is None or (p.names is not None and name not in p.names):
-                continue
-            sha256 = step.args.get("sha256")
-            yield QueryStep(
-                name, sha256 if isinstance(sha256, str) else None, step.id, row.pipeline_id, row.rev
-            )
+            sha256, profile = (_text(step.args.get(arg)) for arg in ("sha256", "profile"))
+            asked = p.names is None or name in p.names or sha256 in p.texts
+            if name is not None and step.id is not None and asked:
+                yield QueryStep(name, sha256, step.id, row.pipeline_id, row.rev, profile)
+
+
+def _text(arg: Any) -> str | None:
+    return arg if isinstance(arg, str) else None
 
 
 def _told(row: RunRow, of: QueryStep, names: Mapping[str, str]) -> QueryRun | None:
@@ -190,4 +202,5 @@ def _told(row: RunRow, of: QueryStep, names: Mapping[str, str]) -> QueryRun | No
         seconds=step.get("seconds"),
         rows=step.get("rows"),
         code=None if error is None else error.get("code"),
+        profile=of.profile,
     )

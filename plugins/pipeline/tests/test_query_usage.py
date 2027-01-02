@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from toft.testing import add_profile
 from toft_pipeline.catalog import PipelineCatalog
 
 from .conftest import ok
@@ -23,6 +24,20 @@ def shown(s: Any, name: str = "some") -> dict[str, Any]:
     return dict(ok(s.read("query.show", name=name)))
 
 
+def everywhere(s: Any, name: str = "some") -> dict[str, Any]:
+    """What is said of the query, which is the same wherever it is asked: in the list, on its page,
+    and on the page Queries, of all and of this one alone."""
+    told = shown(s, name)
+    (one,) = ok(s.read("query.overview", names=[name]))["queries"]
+    every = {q["name"]: q for q in ok(s.read("query.overview"))["queries"]}[name]
+    of = ("profile", "environment", "pinned", "runs_30d", "runs", "used_by")
+    assert one == every and {key: told[key] for key in of} == {key: one[key] for key in of}
+    its, last = line(s, name), (told["runs"] or [{"run_id": None, "started_at": None}])[0]
+    assert {key: its[key] for key in of[:4]} == {key: told[key] for key in of[:4]}
+    assert (its["last_run"], its["last_run_at"]) == (last["run_id"], last["started_at"])
+    return told
+
+
 def test_a_run_in_a_pipeline_is_a_run_of_the_query_beside_its_own(jobs, local):
     keep(jobs, OF_EU)
     ok(jobs.dispatch("query.fetch_all", name="some", profile="local"))
@@ -31,8 +46,8 @@ def test_a_run_in_a_pipeline_is_a_run_of_the_query_beside_its_own(jobs, local):
     one = line(jobs)
     assert (one["runs_30d"], one["last_run"], one["last_from"]) == (2, last.run_id, "p")
     assert (one["last_status"], one["last_rows"]) == ("success", len(EU))
-    assert one["profile"] == "local"  # a pipeline's run says none: it is the one of the run before
-    told = shown(jobs)
+    assert one["profile"] == "local"
+    told = everywhere(jobs)
     assert [(r["opened_by"], r["opener"]) for r in told["runs"]] == [
         ("pipeline", "p"), ("script", None),
     ]  # fmt: skip
@@ -57,13 +72,43 @@ def test_a_renamed_query_keeps_the_runs_of_its_text_and_the_new_one_of_the_name_
     assert shown(jobs, "was")["used_by"] == []
 
 
+def test_a_renamed_query_keeps_its_runs_wherever_it_is_asked_about(jobs, local):
+    keep(jobs, OF_EU)
+    ok(into_a(jobs))
+    ran = [run(jobs).run_id for _ in range(2)]
+    keep(jobs, OF_US)  # it holds the text of before still
+    ok(jobs.dispatch("query.rename", name="some", to="late"))
+    told = everywhere(jobs, "late")
+    assert told["runs_30d"] == 2 and [one["run_id"] for one in told["runs"]] == ran[::-1]
+    keep(jobs, OF_US)
+    assert into_a(jobs).ok  # it says that it runs the new one from now on
+    ok(run(jobs))  # the text that both hold
+    assert (everywhere(jobs, "late")["runs_30d"], everywhere(jobs)["runs_30d"]) == (2, 1)
+
+
+def test_it_runs_on_what_its_last_run_had_a_pipeline_s_too(jobs, local, app_db):
+    """Nobody is to take a query for one of the test database whose last run was in production."""
+    add_profile(jobs, "live", "sqlite", settings={"path": str(app_db)})
+    keep(jobs, OF_EU)
+    ok(into_a(jobs)), ok(run(jobs))
+    assert everywhere(jobs)["profile"] == "local"  # which no run of its own ever had
+    ok(into_a(jobs, profile="live")), ok(run(jobs))
+    assert everywhere(jobs)["profile"] == "live"
+    ok(jobs.dispatch("query.fetch_all", name="some", profile="local"))
+    assert everywhere(jobs)["profile"] == "local"
+    ok(run(jobs))
+    assert everywhere(jobs)["profile"] == "live"
+    ok(jobs.dispatch("query.remember", of=shown(jobs)["id"], profile="local"))
+    assert everywhere(jobs)["profile"] == "local"  # what its page is set to, and runs it on
+
+
 def test_of_two_that_hold_the_text_the_one_that_was_asked_for_ran(jobs, local):
     keep(jobs, OF_EU), keep(jobs, OF_EU, "twin")
     ok(into_a(jobs))
     ok(run(jobs))
-    assert (line(jobs)["runs_30d"], line(jobs, "twin")["runs_30d"]) == (1, 0)
+    assert (everywhere(jobs)["runs_30d"], everywhere(jobs, "twin")["runs_30d"]) == (1, 0)
     ok(jobs.dispatch("query.rename", name="some", to="was"))  # and now nobody can tell
-    assert (line(jobs, "was")["runs_30d"], line(jobs, "twin")["runs_30d"]) == (0, 0)
+    assert (everywhere(jobs, "was")["runs_30d"], everywhere(jobs, "twin")["runs_30d"]) == (0, 0)
 
 
 def test_a_pipeline_that_can_t_be_read_is_said_beside_who_uses_it(jobs, local):

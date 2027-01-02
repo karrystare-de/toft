@@ -184,7 +184,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   - **A narrow terminal** has the columns that matter most, as many as fit, and a hint names the others.
     A pipe and `--json` have them all.
   - **A pipeline's runs count.** A step that ran the text of a query is a run of it. A dry run is none.
-  - **The profile** is the one that its page was given last, else that of its last run.
+  - **The profile** is the one that its page was given last, else that of its last run, one in a
+    pipeline too.
   - **What nobody can tell is said:** a pipeline that can't be read may run any query, so that is a
     warning (`USES_UNSURE`). Of one of personal's a tenant knows only whether it is pinned there: it runs
     in personal alone.

@@ -370,6 +370,15 @@ class QueryCatalog(IndexedCatalog):
             found.setdefault(row["sha256"], set()).add(row["query_id"])
         return found
 
+    def digests_of(self, ids: Collection[str]) -> list[str]:
+        """The sha256 of every text that these queries ever were saved with."""
+        rows = self.query(
+            "SELECT DISTINCT r.sha256 FROM json_each(?) wanted"
+            " CROSS JOIN revisions r ON r.query_id = wanted.value",
+            (json.dumps(sorted(ids)),),
+        )
+        return [row["sha256"] for row in rows]
+
     def revisions(self, query_id: str, limit: int) -> list[RevisionRow]:
         """A query's revisions, the newest first, up to `limit`."""
         return self.query(

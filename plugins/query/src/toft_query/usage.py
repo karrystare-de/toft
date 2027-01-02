@@ -141,9 +141,12 @@ class Usage:
         )  # fmt: skip
         piped = {}
         if PIPELINES in {module.name for module in self.context.dispatcher.modules()}:
+            these = {}
+            if alone and catalog is not None:  # a pipeline may have called it otherwise
+                these = {"names": list(names), "texts": catalog.digests_of(used)}
             piped = self._ask(
                 "How the pipelines ran the queries", "pipeline.ran_queries",
-                last=last, days=DAYS, names=list(names) if alone else None,
+                last=last, days=DAYS, **these,
             )  # fmt: skip
         self._runs(used, names, ran.get("ran", ()))
         self._steps(used, names, piped.get("queries", ()), catalog)
@@ -211,20 +214,19 @@ class Usage:
                 continue
             used[id_].times += one["times"]
             used[id_].runs += (
-                _run(run, opened_by=PIPELINES, opener=run["pipeline"], profile=None)
+                _run(run, opened_by=PIPELINES, opener=run["pipeline"], profile=run["profile"])
                 for run in one["runs"]
             )
 
     # -- what it runs on, and whether it is pinned -------------------------------------------
 
     def _where(self, used: Mapping[str, Used], catalog: QueryCatalog | None) -> None:
-        """The profile that its page was given last, else the one that its last run had; and that
-        one's environment, None when there is no such profile any more. A query over the lakes
-        runs on none."""
+        """The profile that its page was given last, else the one that its last run had, in a
+        pipeline too; and that one's environment, None when there is no such profile any more. A
+        query over the lakes runs on none."""
         given = catalog.profiles_given() if catalog is not None else {}
         for id_, one in used.items():
-            last = next((run["profile"] for run in one.runs if run["profile"]), None)
-            one.profile = given.get(id_) or last
+            one.profile = given.get(id_) or (one.runs[0]["profile"] if one.runs else None)
         if not any(one.profile for one in used.values()):
             return
         profiles = self._ask("The environment of the profiles", "vault.list").get("profiles", ())
