@@ -34,6 +34,7 @@ from toft_dataset.types.duckdb import engine
 
 from .conftest import (
     LINK_KINDS,
+    NOT_NULL,
     UNIQUE,
     as_json,
     contract,
@@ -61,6 +62,8 @@ class MakeParams(Params):
     mode: str = "append"
     dry_run: bool = False
     level: Classification | None = None
+    onto: str | None = None
+    onto_id: str | None = None
     both: bool = field(default=False, metadata={"help": "Pass a value too."})
 
 
@@ -94,6 +97,8 @@ def asks(p: MakeParams) -> dict[str, Any]:
         "parquet": p.parquet,
         "classification": p.level,
         "level_from": "step `keep`",
+        "onto": p.onto,
+        "onto_id": p.onto_id,
     }
 
 
@@ -566,3 +571,26 @@ def test_the_file_is_let_go_before_the_caller_removes_it(m, monkeypatch):
     res = m.dispatch("maker.main")
     assert error(res).code == "UNEXPECTED_ERROR" and res.warnings == ()
     assert not seen[0].exists()
+
+
+@pytest.mark.parametrize("ruled", [False, True])
+@pytest.mark.parametrize("dry_run", [True, False])
+@pytest.mark.parametrize("make", WHERE)
+def test_rows_made_for_something_else_are_refused_by_the_dry_run_too(m, make, dry_run, ruled):
+    """What the caller says that they are made for: a version, no table, or any one there is."""
+    if ruled:
+        ok(contract(m, rules=[NOT_NULL]))
+    at, new = shown(m)["version_id"], "sales.fresh"
+
+    def made(table: str, onto: str, onto_id: str | None = None) -> Any:
+        how = {"mode": "overwrite", "dry_run": dry_run, "onto": onto, "onto_id": onto_id}
+        return m.dispatch(make, table=table, **how)
+
+    assert error(made("sales.orders", "no_table")).code == "TABLE_CHANGED"
+    assert error(made("sales.orders", "version", "0" * 16)).code == "TABLE_CHANGED"
+    assert error(made(new, "version", at)).code == "TABLE_GONE"
+    assert error(made(new, "any_version")).code == "TABLE_GONE"
+    assert shown(m)["version"] == 0
+    for table, *onto in (("sales.orders", "version", at), ("sales.orders", "any_version"),
+                         (new, "no_table")):  # fmt: skip
+        assert ok(made(table, *onto)).report["rows"] == 3

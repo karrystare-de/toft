@@ -13,7 +13,7 @@ import re
 import stat
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, NamedTuple, Protocol
+from typing import Any, Literal, NamedTuple, Protocol
 
 from toft.contracts import Issue
 from toft.core.classification import Classification, lakes_seen, strictest
@@ -92,11 +92,13 @@ def parse_table(text: str) -> TableRef:
             f"table. See the lakes and their aliases with: {LIST_LAKES}",
         )
     if not is_table_name(table):
+        # on Windows it would be the folder of the table that is named so
+        small = f"Did you mean `{alias}.{table.lower()}`? " if is_table_name(table.lower()) else ""
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "INVALID_NAME",
             f"{table!r} is not a table name",
-            "Table names are 1-100 characters of a-z, 0-9, '_' or '-', start with a letter "
+            f"{small}Table names are 1-100 characters of a-z, 0-9, '_' or '-', start with a letter "
             f"or digit, and are not a name Windows reserves ({RESERVED_TEXT}).",
         )
     if not at:
@@ -440,6 +442,18 @@ def find_table(ask: Locator, ref: TableRef) -> Located:
     found = locate(ask, ref)
     require_table(found)
     return found
+
+
+OntoWhat = Literal["version", "no_table", "any_version"]
+
+
+class Onto(NamedTuple):
+    """What the rows of a write are made for: one `version` of the table, by the id that no other
+    version has (a table that is made anew counts from 0 again); `no_table`, when they may only make
+    it; or `any_version` of a table that is there."""
+
+    what: OntoWhat
+    version_id: str | None = None
 
 
 def touched(artifact: str | None) -> tuple[str, ...]:

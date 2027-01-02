@@ -45,7 +45,7 @@ def places(level: Level, monkeypatch, process_watch) -> Iterator[PlaceFor]:
         made.append(Place(level, operation, monkeypatch, process_watch))
         return made[-1]
 
-    with stand_ins(monkeypatch, level.folder):
+    with stand_ins(monkeypatch, level.folder, level.behind):
         yield of
         for at in made:
             at.closed()

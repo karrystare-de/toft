@@ -103,6 +103,7 @@ NOT_COMPLETED = {
     "query.draft.name": NAMES_IT, "query.rename.to": NAMES_IT,
     "query.fetch_all.rev": NUMBERED, "query.fetch_many.rev": NUMBERED,
     "query.fetch_one.rev": NUMBERED, "query.show.rev": NUMBERED,
+    "dataset.write_query.rev": NUMBERED,
     "query.fetch_all.id": WHOLE_ID, "query.fetch_many.id": WHOLE_ID,
     "query.fetch_one.id": WHOLE_ID, "query.search.ids": WHOLE_ID,
     "runtimes.create.name": NAMES_IT,
