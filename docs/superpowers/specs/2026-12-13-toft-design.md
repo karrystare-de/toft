@@ -2446,6 +2446,11 @@ after it.
   the three that a zip of the toolkit's is made in. One of those left the lock of its cache taken by
   toft itself, and the next zip would have waited an hour for it. A lock that is being taken or
   given back as a press comes is free after it (`toft.core.locks`).
+- Two more accepted gaps are of cursors *(2027-01-02, ticket 151; both were there before it)*. Where a
+  press stops the close of one dropped cursor as a Dispatcher closes by itself, the others are let go
+  of and their runs get no end; a session closes its cursors first, in a call of its own, so it
+  isn't touched. And in the inline runtime, which only tests use, a press at about 100 of the steps
+  of `next_batch` ends the run but leaves its source open. A real runtime's worker is ended with it.
 - Python drops a Ctrl-C itself, with an `Exception ignored in` on the screen, when it comes in
   code that Python runs of its own accord: a `__del__`, a weakref's callback, one of the garbage
   collector's *(found after ticket 53: a source of a billion rows was read on, and a CI job
