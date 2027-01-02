@@ -469,7 +469,9 @@ def list_files(profile, secret, context, transport):
   `TenantCommands(specs=...)`, `run_cli(..., specs=...)` and `tenant_cli(..., specs=...)` take one.
   Never patch `toft.modules.MODULES` for it: only `toft.init()`, which has no such keyword, needs that.
 - The root `conftest.py` gives every test, plugin tests included, a temporary `TOFT_HOME`
-  and no `TOFT_TENANT`.
+  and no `TOFT_TENANT`. A script, or a test outside this repository, has no such file: set
+  `TOFT_HOME` and `TOFT_BACKUP_DIR` to folders of its own first. `toft.testing` refuses to write
+  into your own `~/.toft` and `~/.toft-backups` (`THE_USERS_OWN_FOLDER`).
 - `toft.testing` has what plugins' tests share: `add_profile` and `MemorySecrets` (a vault with
   no keyring), `plan_of` (a call's plan), `ok` and `failed` (a result), `tenant_cli` (the plugin's
   commands on a tenant, as a person types them), `answer_prompts`, `clock_at` (one clock for all of

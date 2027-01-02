@@ -1026,7 +1026,8 @@ straight through, and no report names a runtime.
 is how a test uses it: a session for `tenant` (made in `TOFT_HOME` if missing) with every module
 `toft.modules` lists (or `specs`, in their place), the given `modules`, and a stand-in
 `runtimes` module whose executor is the inline one. A module of a listed name that is not the
-listed one is `MODULE_EXISTS`.
+listed one is `MODULE_EXISTS`. In a script, set `TOFT_HOME` to a folder of its own first: in
+your own, `~/.toft`, it is `THE_USERS_OWN_FOLDER`.
 
 ```python
 import toft_echo

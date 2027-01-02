@@ -36,6 +36,10 @@ keeps what was sent; a server a test really runs on 127.0.0.1 takes its certific
 `server_certificate`. `Made` makes a home once for a test worker and gives each test a copy, for
 one that takes long to make. `FakePrograms` is uv, git and VS Code's `code` as storage asks for
 them, for its own tests.
+
+What writes here in a TOFT_HOME or to the backups refuses the user's own, which toft takes when
+TOFT_HOME or TOFT_BACKUP_DIR is not set (THE_USERS_OWN_FOLDER): a script, and a plugin's tests in a
+repository of their own, set both first, as toft's root conftest.py does for each of its tests.
 """
 
 from __future__ import annotations
@@ -77,11 +81,12 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.interrupts import UnbrokenEvent, unbroken
+from toft.core.level_backup import Level
 from toft.core.names import validate_tenant_name
 from toft.core.params import Params
-from toft.core.paths import long_form, same_path
+from toft.core.paths import is_within, long_form, resolved, same_name_key, same_path
 from toft.core.scoped_paths import ScopedPath, final_path
-from toft.core.tenant import read_tenants, toft_home
+from toft.core.tenant import HOME_VARIABLE, read_tenants, toft_home
 from toft.dispatch import (
     Delivery,
     Dispatcher,
@@ -123,6 +128,50 @@ VAULT_MODULE = "vault"
 LINK_KINDS: tuple[Literal["symlink", "junction"], ...] = (
     ("symlink", "junction") if sys.platform == "win32" else ("symlink",)
 )
+
+# Where toft keeps a person's own things, in the user's folder, when the variable is not set:
+# `toft_home` and the backup plugin's `default_dir` say so
+BACKUP_VARIABLE = "TOFT_BACKUP_DIR"
+_THE_USERS_OWN = {HOME_VARIABLE: ".toft", BACKUP_VARIABLE: ".toft-backups"}
+
+
+def _refuse_the_users_own(place: str | Path | None, variable: str = HOME_VARIABLE) -> None:
+    """THE_USERS_OWN_FOLDER when a helper would write at `place` and that is the folder toft takes
+    when `variable` is not set, or lies in it, whatever it is called there (another spelling, a
+    link); None: it is not set. Each helper that writes asks here, before it makes anything."""
+    name = _THE_USERS_OWN[variable]
+    try:
+        own = Path.home() / name
+    except RuntimeError:
+        return  # this process has no user
+    if place and not is_within(*(same_name_key(str(resolved(one))) for one in (place, own))):
+        return
+    raise HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "THE_USERS_OWN_FOLDER",
+        f"a test needs a {variable} of its own: here it would write into ~/{name}, the user's",
+        f"Set {variable} to a folder that is the test's alone, before anything else. In a test: "
+        f'monkeypatch.setenv("{variable}", str(tmp_path / "{variable.lower()}")). In a script: '
+        f'os.environ["{variable}"] = tempfile.mkdtemp().',
+    )
+
+
+def _but_the_users_own(writes: Callable[..., Any]) -> Callable[..., Any]:
+    """`writes`, a method of `Level` that changes the folder backups go to, but not the user's."""
+
+    @functools.wraps(writes)
+    def write(self: Level, *args: Any, **kwargs: Any) -> Any:
+        _refuse_the_users_own(self.place, BACKUP_VARIABLE)
+        return writes(self, *args, **kwargs)
+
+    return write
+
+
+# Asked as a backup is written, in each process that imports this module, not when a session opens:
+# a test that makes no backup needs no TOFT_BACKUP_DIR, and any may list them
+Level.make = _but_the_users_own(Level.make)  # type: ignore[method-assign]
+Level.using = _but_the_users_own(Level.using)  # type: ignore[method-assign]  # also to delete it
+Level.clear_leftovers = _but_the_users_own(Level.clear_leftovers)  # type: ignore[method-assign]
 
 
 def folder_link(path: Path, target: Path, kind: Literal["symlink", "junction"] = "symlink") -> None:
@@ -298,6 +347,7 @@ def run_cli(
     in after the fixtures. None leaves them as they are."""
     from toft.cli import main  # the CLI imports every module's: only a CLI test needs it
 
+    _refuse_the_users_own(toft_home())
     if tty is not None:
         monkeypatch.setattr(sys.stdin, "isatty", lambda: tty)
         monkeypatch.setattr(sys.stdout, "isatty", lambda: tty)
@@ -313,6 +363,7 @@ def inline_commands(monkeypatch: Any, *modules: ModuleSpec, clipboard: Any = Non
     they share the machine's."""
     import importlib
 
+    _refuse_the_users_own(toft_home())
     store = MemorySecrets()
     board = clipboard or MemoryClipboard()
     commands = importlib.import_module("toft.cli.main")  # the module: the package's main is
@@ -363,6 +414,7 @@ def ok(result: ExecutionResult) -> ExecutionResult:
 def finish_dead_sessions(s: Any) -> list[Issue]:
     """Finish the open sessions of every process but this one, which a test killed: what that
     warns of. `s` is a session or a Dispatcher."""
+    _refuse_the_users_own((s.tenant if isinstance(s, Dispatcher) else s.context).root)
     warned: list[Issue] = []
     for held in ok(s.dispatch("sessions.list")).report["sessions"]:
         if held["pid"] != os.getpid():
@@ -425,6 +477,7 @@ def killed_in_a_move(monkeypatch: Any, *, before: Literal["rename", "commit"]) -
     from toft.core import catalog
 
     home = toft_home()
+    _refuse_the_users_own(home)
     left = Path(tempfile.mkdtemp(prefix="killed-", dir=home.parent)) / "toft_home"
     moves: list[str] = []
 
@@ -834,6 +887,7 @@ class ArrowHeld:
 def damage_page(catalog: Path, table: str | None) -> None:
     """Overwrite the first page of `table` in a catalog that nobody has open, as a disk that fails
     does; None: the first of its list of empty pages, without which SQLite can't write much."""
+    _refuse_the_users_own(catalog)
     with contextlib.closing(sqlite3.connect(catalog)) as con:
         con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         ((size,),) = con.execute("PRAGMA page_size")
@@ -1095,10 +1149,13 @@ def inline_session(
     The vault keeps its secrets where its config says (`vault=VaultConfig(secret_store=...)`,
     a `MemorySecrets` to share one between sessions); with no vault config, in a new
     `MemorySecrets`, never the OS keyring, and copies them to a new `MemoryClipboard`.
+    A script sets TOFT_HOME to a folder of its own first: in the user's own, which toft takes when
+    none is set, this is THE_USERS_OWN_FOLDER.
 
         with inline_session(modules=(toft_echo.MODULE,)) as s:
             assert s.dispatch("echo.say", text="hi").report["text"] == "hi"
     """
+    _refuse_the_users_own(toft_home())
     validate_tenant_name(tenant)
     if environment is not None:
         validate_tenant_name(environment, "environment name")
@@ -1127,6 +1184,7 @@ def inline_session(
 def make_tenants(*names: str) -> None:
     """Create tenants (personal with the first), as `toft tenant create` does, but for the run it
     leaves in the new tenant's history: a test then finds there the runs of its own calls alone."""
+    _refuse_the_users_own(toft_home())
     with Dispatcher(None, {}, NullRunStore()) as commands:
         commands.register(TENANTS)
         for name in names:
@@ -1148,6 +1206,7 @@ class Made:
         run with TOFT_HOME set to a folder of its own."""
         import pytest  # only a test makes a home: toft installs no pytest
 
+        _refuse_the_users_own(toft_home())
         if name not in self.homes:  # in a new folder each time: a failed try leaves its own
             made = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=self.root)) / "toft_home"
             try:
@@ -1192,6 +1251,7 @@ def tenant_command(
     """Run a tenant command (`tenant.archive`) as `toft tenant ...` does, in the history of the
     tenant it names, and assert that it succeeds, and that it warns of `warns` alone, besides what
     archiving always says (`SECRETS_STAY`)."""
+    _refuse_the_users_own(toft_home())
     with TenantCommands() as commands:
         done = commands.dispatch(operation, **params)
     assert done.status is Status.SUCCESS, done.errors
@@ -1331,6 +1391,7 @@ def finish_left_jobs(session: Session) -> list[Mapping[str, Any]]:
 def _another_session(session: Session, store: RunStore, runtimes: ModuleSpec) -> Dispatcher:
     """Another session's Dispatcher in `session`'s tenant, with its modules and configs, but
     for the stand-in `runtimes`."""
+    _refuse_the_users_own(session.context.root)
     dispatcher = Dispatcher(session.context, session._configs, store, session_id=new_id())
     for spec in (*without_runtimes(session._specs), runtimes):
         dispatcher.register(spec)
@@ -1392,6 +1453,7 @@ def add_profile(
     """Add profile `name` on `platform` through `vault.add`; its report (never the secret). A
     platform is owned by a registered module (`ModuleSpec.connector_configs`). `environment`
     is `vault.add`'s `tag`: the one session environment it resolves in."""
+    _refuse_the_users_own(session.context.root)
     return (
         session.dispatch(
             "vault.add",
@@ -1411,6 +1473,7 @@ def add_profile(
 def older_settings(session: Session, name: str, settings: Mapping[str, Any]) -> None:
     """Give profile `name` just `settings`, as `vault.add` took them until 2026-12-29: also one that
     its platform has not, which a call that uses the profile refuses."""
+    _refuse_the_users_own(session.context.root)
     kept = json.dumps({k: v for k, v in settings.items() if v is not None})
     path = session.context.catalog_path("vault")
     with contextlib.closing(sqlite3.connect(path)) as con, con:
@@ -1715,6 +1778,8 @@ def start_kernel(**how: Any) -> tuple[KernelManager, BlockingKernelClient]:
     `cwd`, its `env`). That picks the ports before the kernel has them. Where another program took
     one meanwhile the kernel says so, and ends, or hangs, or lacks a part: then, and only then, it
     is started again, with other ports, up to three times in all."""
+    variables = os.environ if how.get("env") is None else how["env"]
+    _refuse_the_users_own(variables.get(HOME_VARIABLE))
     for _ in range(STARTS - 1):
         with contextlib.suppress(_PortTaken):
             return _kernel(how)
