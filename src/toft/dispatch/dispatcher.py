@@ -572,7 +572,7 @@ class Dispatcher(Cursors):
                     handed_by.capture.add_secrets(call.secrets)
                 result, given = self._open_handed(result, HandedBy(run_id, call))
                 if not self._keep_if_open(cls, result, frame, recorded=True):
-                    note = self._finished(result, cls.history_keys, frame, cls.result_names) or note
+                    note = self._finished(result, frame) or note
                 left = self._after_end(frame)
             except BaseException as exc:  # Ctrl-C, SIGTERM: the run did not finish
                 self._began_there(note, cls, start)
@@ -614,23 +614,12 @@ class Dispatcher(Cursors):
         cls = self._registry.find(own.operation)
         return cls is not None and cls.returns is Returns.CURSOR
 
-    def _finished(
-        self,
-        result: ExecutionResult,
-        keys: Sequence[str],
-        frame: Frame,
-        names: Sequence[str] = (),
-    ) -> Issue | None:
+    def _finished(self, result: ExecutionResult, frame: Frame) -> Issue | None:
         """Finish the run of `result` in history (`History.end`), with the log and the secrets of
         `frame`, its call. A problem recording it, as a warning to add; the call then knows that
         its end was not kept (`telling.whole`)."""
         failed = self._history.end(
-            result,
-            keys,
-            scrub=frame.scrub,
-            names=names,
-            log=frame.log(),
-            cancelled=frame.telling.cancelled,
+            result, scrub=frame.scrub, log=frame.log(), cancelled=frame.telling.cancelled
         )
         frame.telling.whole &= failed is None
         return failed
@@ -944,7 +933,7 @@ class Dispatcher(Cursors):
         except BaseException as exc:  # Ctrl-C, SIGTERM
             self._history.cancel(run_id, type(exc).__name__)
             raise
-        failed = self._history.end(result, cls.history_keys, scrub=capture.scrubber.scrub)
+        failed = self._history.end(result, scrub=capture.scrubber.scrub)
         return _noted(result, failed or note)
 
     @finishes  # Ctrl-C waits for what joins and leaves the call; what the child runs it stops
@@ -1394,8 +1383,7 @@ class Dispatcher(Cursors):
             with self._frames.running(cls.module, frame):
                 told = self._tell_end(cls, job.run_id, job.at_end, result.status.value, given)
             result = _noted(result, *told)
-        keys, names = (cls.history_keys, cls.result_names) if cls else ((), ())
-        note = self._finished(result, keys, frame, names)
+        note = self._finished(result, frame)
         return _noted(result, note), frame.telling.whole
 
     def ticket_secrets(self) -> frozenset[str]:

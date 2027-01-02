@@ -203,17 +203,15 @@ class History:
     def end(
         self,
         result: ExecutionResult,
-        keys: Sequence[str],
         *,
         scrub: Scrub,
-        names: Sequence[str] = (),
         log: RunLog | None = None,
         cancelled: bool = False,
     ) -> Issue | None:
-        """Record the end of the run of `result`: what history keeps of it (`_for_history`, which
-        says what `keys`, `scrub` and `names` are), with its `log`. `cancelled`: that of a job that
-        was, which whoever cancelled it may be gone too soon to tell."""
-        kept = _for_history(result, keys, scrub, names)
+        """Record the end of the run of `result`: what history keeps of it (`_kept`), the call's
+        secrets taken (`scrub`) out, with its `log`. `cancelled`: that of a job that was, which
+        whoever cancelled it may be gone too soon to tell."""
+        kept = self._kept(result, scrub)
 
         def write() -> None:
             if cancelled:
@@ -360,8 +358,14 @@ class History:
             raise _record_invalid("its result is not a result") from None
         if (result.run_id, result.operation) != (run_id, operation):
             raise _record_invalid("it holds the result of another run")
+        return _ImportedRun(start, self._kept(result, scrub), "", finished_at)
+
+    def _kept(self, result: ExecutionResult, scrub: Scrub) -> ExecutionResult:
+        """`result` as history keeps it (`_for_history`): its operation says which keys of the
+        report stay, and what in them is a name. Of one that is not registered none do."""
+        cls = self._find(result.operation)
         keys, names = (cls.history_keys, cls.result_names) if cls else ((), ())
-        return _ImportedRun(start, _for_history(result, keys, scrub, names), "", finished_at)
+        return _for_history(result, keys, scrub, names)
 
 
 def _for_history(

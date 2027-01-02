@@ -34,7 +34,6 @@ class _CursorRun:
 
     operation: str
     module: str
-    history_keys: tuple[str, ...]
     frame: Frame
     recorded: bool
     held: HeldCursor | None = None
@@ -173,7 +172,7 @@ class Cursors:
             held.abandon()
             held = None
         if opened:
-            run = _CursorRun(cls.name, cls.module, cls.history_keys, frame, recorded, held)
+            run = _CursorRun(cls.name, cls.module, frame, recorded, held)
             self._cursors.keep(result.run_id, run)
         return opened and not in_runtime
 
@@ -250,7 +249,7 @@ class Cursors:
                 return result
             if not cursor.recorded:
                 return result
-            note = self._finished(result, cursor.history_keys, frame)
+            note = self._finished(result, frame)
         except BaseException as exc:  # Ctrl-C, SIGTERM: the executor abandoned the cursor
             self._cursors.take(cursor_id)
             self._cancelled(cursor_id, frame, exc, recorded=cursor.recorded)
