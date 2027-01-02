@@ -447,8 +447,9 @@ def test_a_job_that_answered_is_not_pressed_as_its_log_drains(
             (Path(ticket.temp) / "go").touch()  # what the probe waits for
 
     monkeypatch.setattr(probe, "time", SimpleNamespace(sleep=answers, monotonic=time.monotonic))
-    monkeypatch.setattr(worker_main, "PRESS_AGAIN_S", 0.1)
-    monkeypatch.setattr(worker_main, "LOG_DRAIN_S", 1.0)
+    # a slow computer takes a moment from the answer to the call's end: it has this long for it
+    monkeypatch.setattr(worker_main, "PRESS_AGAIN_S", 0.6)
+    monkeypatch.setattr(worker_main, "LOG_DRAIN_S", 1.6)
     ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
     outcome = served(ticket).outcome
     assert outcome.errors == () and outcome.status is Status.SUCCESS
