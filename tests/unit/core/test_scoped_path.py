@@ -360,6 +360,37 @@ def test_text_mode_is_utf_8_on_every_platform_whatever_the_locale(work):
     assert target.read_text() == "café ✓"
 
 
+@pytest.mark.parametrize("quicker", ["raw/new", "raw/new/deep"])
+def test_a_folder_that_another_call_makes_just_before_is_there(work, monkeypatch, quicker):
+    """Two calls find it missing, and one of them is the first to make it."""
+    make = scoped_paths.make_private_folder
+
+    def raced(path, *, dir_fd=None):
+        if (work / quicker).parent.is_dir() and not (work / quicker).exists():
+            (work / quicker).mkdir()
+        make(path, dir_fd=dir_fd)
+
+    monkeypatch.setattr(scoped_paths, "make_private_folder", raced)
+    scoped(work, "raw/new/deep").mkdir(parents=True, exist_ok=True)
+    assert (work / "raw/new/deep").is_dir()
+
+
+def test_what_came_just_before_a_folder_is_made_is_still_refused(work, monkeypatch):
+    """A file where the folder belongs; and a folder that the call was to be the first to make."""
+    make, came = scoped_paths.make_private_folder, [Path.touch, Path.mkdir]
+
+    def raced(path, *, dir_fd=None):
+        came.pop(0)(work / "raw/new")
+        make(path, dir_fd=dir_fd)
+
+    monkeypatch.setattr(scoped_paths, "make_private_folder", raced)
+    with pytest.raises(FileExistsError):
+        scoped(work, "raw/new").mkdir(exist_ok=True)
+    (work / "raw/new").unlink()
+    with pytest.raises(FileExistsError):
+        scoped(work, "raw/new").mkdir()
+
+
 def test_mkdir_iterdir_unlink_and_rmdir_stay_in_the_scope(work):
     deeper = scoped(work, "made/deeper")
     deeper.mkdir(parents=True)

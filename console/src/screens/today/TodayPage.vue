@@ -18,6 +18,7 @@ import { askAgain } from '../../poll'
 import { inRow } from '../../rows'
 import { many, number, visible } from '../../text'
 import type { Told } from '../../undos'
+import { useKept } from '../../visits'
 import type { Started } from '../daily/shapes'
 import { unmake } from '../documents/changes'
 import { madeNow } from '../documents/fresh'
@@ -56,25 +57,38 @@ const stopped = computed(() => notActive(level))
 const now = <N extends 'tasks' | 'failures' | 'running'>(name: N): Part<N>['is'] => (parts[name].failure ? null : (parts[name] as Part<N>).is)
 const NONE = { tasks: 'late', failures: 'failed', running: 'running' }
 const HEAD = Object.keys(NONE) as (keyof typeof NONE)[]
+/** How many failed and ran well since: the line has them as a button, which opens them in the card. */
+const mended = computed(() => now('failures')?.mended ?? 0)
+/** The line up to there, and what comes after it. */
 const line = computed(() => {
   const { late = 0, to_chase = 0 } = now('tasks') ?? {}
-  const [toLookAt, going] = [now('failures')?.to_look_at ?? 0, now('running')?.total ?? 0]
+  const [toLookAt, going] = [now('failures')?.total ?? 0, now('running')?.total ?? 0]
   const counts = [
     late ? `${many(late, 'task')} late` : '', to_chase ? `${number(to_chase)} to chase` : '',
-    toLookAt ? `${many(toLookAt, 'failure')} to look at` : '', going ? `${many(going, 'job')} running` : '',
+    toLookAt ? `${many(toLookAt, 'failure')} to look at` : '',
   ].filter(Boolean)
+  const isSaid = counts.length > 0 || mended.value > 0 || going > 0
   const here = HEAD.filter((name) => !parts[name].notHere)
   const failed = here.filter((name) => parts[name].failure)
   const lacks = here.filter((name) => !parts[name].failure && parts[name].is && !parts[name].whole)
   const asking = here.some((name) => !parts[name].failure && (!parts[name].is || parts[name].old))
   const none = here.map((name) => NONE[name]).join(', ').replace(/, (?=[^,]*$)/, ' or ')
-  return [
-    ...(today.value ? [longDay(today.value), `week ${week.value}`] : []), ...counts,
+  const before = [...(today.value ? [longDay(today.value), `week ${week.value}`] : []), ...counts]
+  const after = [
+    ...(going ? [`${many(going, 'job')} running`] : []),
     ...(failed.length ? [`not known now: the ${failed.map((name) => WORDS[name]).join(', the ')}`] : []),
     ...(lacks.length ? [`not all known: the ${lacks.map((name) => WORDS[name]).join(', the ')}`] : []), ...(asking ? ['asking…'] : []),
-    ...(counts.length || failed.length || lacks.length || asking || !none ? [] : [`nothing ${none}`]),
-  ].join(' · ')
+    ...(isSaid || failed.length || lacks.length || asking || !none ? [] : [`nothing ${none}`]),
+  ]
+  return mended.value ? { before: before.join(' · '), after: after.join(' · ') } : { before: [...before, ...after].join(' · '), after: '' }
 })
+const withMended = ref(false)
+useKept('the day: failures that ran well since', withMended)
+const failuresCard = useTemplateRef('failuresCard')
+function turnMended(): void {
+  withMended.value = !withMended.value
+  if (withMended.value) void failuresCard.value?.toMended()
+}
 
 // -- a tick, and a day later ------------------------------------------------------------------------
 
@@ -146,7 +160,7 @@ function started(id: string): void {
 const { of: rerun, busy, start: again, done: rerunDone } = useRerun()
 const wentAgain = () => void ask('running', 'failures')
 const { changeOf: say, makingOf: saying } = useChanges(() => level, () => ask('failures'))
-const seen = (runs: string[], one: string) => say<{ seen: number }>(one, ['today', 'seen'], { runs }, ({ seen: n }) => `Marked ${many(n, 'failure')} as seen (day.seen).`)
+const seen = (runs: string[], one: string) => say<{ seen: number }>(one, ['today', 'seen'], { runs, back_to: parts.failures.is?.back_to ?? null }, ({ seen: n }) => `Marked ${many(n, 'failure')} as seen (day.seen).`)
 
 // three lists have something to run in their rows: one key for all, as it is one thing on a page
 const run = inRow('run')
@@ -162,7 +176,7 @@ const backup = computed(() => !parts.backup.is || !!parts.backup.failure || part
     <div class="row">
       <div class="grow">
         <PageTitle>Today</PageTitle>
-        <div class="muted">{{ line }}</div>
+        <div class="muted day-line">{{ line.before }}<template v-if="mended"><template v-if="line.before"> · </template><KeyButton alike look="link" :aria-expanded="withMended" @press="turnMended">{{ number(mended) }} failed and ran well since</KeyButton><template v-if="line.after"> · {{ line.after }}</template></template></div>
       </div>
       <KeyButton act="copyUpdate" @press="telling = true">Copy as update…</KeyButton>
       <RouterLink v-if="!parts.log.is || parts.log.is.id || stopped" class="button" :to="pageIn(level, 'daily')">Open the daily log</RouterLink>
@@ -180,7 +194,7 @@ const backup = computed(() => !parts.backup.is || !!parts.backup.failure || part
       </div>
       <div class="day-runs">
         <RunningCard :level="level" :part="parts.running" />
-        <FailuresCard :level="level" :part="parts.failures" :making="saying" :busy="stopped ?? busy" :no-log="noLog" @again="again" @note="logCard?.note($event)" @seen="seen" />
+        <FailuresCard ref="failuresCard" :level="level" :part="parts.failures" :with-mended="withMended" :making="saying" :busy="stopped ?? busy" :no-log="noLog" @again="again" @note="logCard?.note($event)" @seen="seen" />
         <PipelinesCard :level="level" :part="parts.pipelines" @run="about = { type: 'pipeline', name: $event }" />
       </div>
       <div class="day-side">

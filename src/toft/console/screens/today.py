@@ -24,7 +24,8 @@ SCREEN, CARD, AWAY = "today", "start", "away"  # what is kept of "Start here" on
 
 
 def part(asked: Asked) -> Report:
-    return asked.read("day.show", parts=[asked.path["part"]], wide=True)
+    """`back_to`: how far back the failures went when this page was opened (`day.show`)."""
+    return asked.read("day.show", parts=[asked.path["part"]], wide=True, **asked.given)
 
 
 def start(asked: Asked) -> Report:
@@ -71,13 +72,13 @@ def put_away(asked: Action) -> Report:
 def counts(asked: Asked) -> Report:
     """What Global says of a level: how many, never which; None of what is not known. Personal's
     tasks count in Personal alone, though each tenant's page shows them too. The failures are those
-    to look at, as the level's own page counts them: not one that ran well since."""
+    to look at, as the level's own page counts them: none that ran well since."""
     tasks = part_known(asked, "day.show", "tasks", own=True)
     return {
         "due": tasks.get("total"),
         "late": tasks.get("late"),
         "running": part_known(asked, "day.show", "running", own=True).get("total"),
-        "failures": part_known(asked, "day.show", "failures", own=True).get("to_look_at"),
+        "failures": part_known(asked, "day.show", "failures", own=True).get("total"),
         "waiting": part_known(asked, "day.show", "inbox", own=True).get("total"),
     }
 
@@ -123,9 +124,9 @@ ROUTES = (
     Route("GET", "today/start", start, apart=True),
     Route("GET", "today/start/counts", start_counts, apart=True),  # it looks into folders too
     Route("POST", "today/start", put_away, takes=("put_away",)),
-    Route("GET", "today/{part}", part, apart=True),
+    Route("GET", "today/{part}", part, takes=("back_to",), apart=True),
     Route("POST", "today/visit", visit, takes=("at",)),
-    Route("POST", "today/seen", seen, takes=("runs",)),
+    Route("POST", "today/seen", seen, takes=("runs", "back_to")),
     Route("POST", "today/tick", tick, takes=TICK),
     Route("POST", "today/line", line, takes=("text",)),
 )

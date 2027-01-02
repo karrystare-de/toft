@@ -24,7 +24,7 @@ const aDesign: Answers = {
 }
 const TODAY = DAYS.whole
 const [due] = TODAY.tasks.tasks.due
-const [, , failed] = TODAY.failures.failures.runs
+const [, failed] = TODAY.failures.failures.runs
 /** More of each part than it shows at first, some of it older than the last visit, and what only shows then. */
 export const A_DAY: Answers = Object.fromEntries(Object.entries({
   ...TODAY,
