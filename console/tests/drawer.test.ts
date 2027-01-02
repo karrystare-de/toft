@@ -213,7 +213,8 @@ describe('the menu that is folded or closed', () => {
     const heading = (name: string) => page.the('nav summary', name)
     const says = (name: string) => [...heading(name).querySelectorAll('.badge')].map((one) => [one.textContent?.trim(), one.getAttribute('title')])
     expect([says('Safety and admin'), says('Operations'), says('Data')]).toEqual([[['2 found by Doctor', '2 found by Doctor']], [['3 running', '3 running']], []])
-    expect(heading('Safety and admin').textContent).toContain('Safety and admin 2 found by Doctor') // as a screen reader says it
+    const name = (of: string) => [...heading(of).childNodes].find((one) => one.textContent)?.textContent
+    expect([name('Safety and admin'), name('Data')]).toEqual(['Safety and admin ', 'Data']) // Edge tells a screen reader of no space that is a text of its own
     await page.click(heading('Safety and admin'))
     expect([says('Safety and admin'), page.link('Storage').querySelector('.badge')?.textContent]).toEqual([[], '2 found by Doctor'])
   })

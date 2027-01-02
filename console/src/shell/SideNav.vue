@@ -51,7 +51,10 @@ const counts = computed(() => new Map<Screen, { count: number; word: string }>([
   ...(running.value ? [[RUNS, { count: running.value, word: 'running' }] as const] : []),
   ...(props.level && foundIn.get(props.level) ? [[STORAGE, { count: foundIn.get(props.level) ?? 0, word: 'found by Doctor' }] as const] : []),
 ]))
-const countsIn = ({ screens }: Group) => screens.flatMap((screen) => counts.value.get(screen) ?? [])
+/** What a group says of its screens as long as it is closed. */
+const countsIn = (group: Group) => (isOpen(group) ? [] : group.screens.flatMap((screen) => counts.value.get(screen) ?? []))
+/** With a space before what it says: a browser tells a screen reader of none that is a text of its own. */
+const nameOf = (group: Group) => (countsIn(group).length ? `${group.name} ` : group.name)
 
 /** It scrolls by itself: the screen one is on is in sight in it. */
 const nav = useTemplateRef('nav')
@@ -109,7 +112,7 @@ usePartKeys({
     <GlobalMenu v-if="level === null" :open="open" />
     <QuickLists v-else :key="level" ref="quick" :level="level" :held="held" />
     <details v-for="group in level === null ? [] : GROUPS" :key="group.name" class="menu-group" :open="isOpen(group)">
-      <summary @click.prevent="turn(group, $event)">{{ group.name }}<template v-for="{ count, word } in isOpen(group) ? [] : countsIn(group)" :key="word">{{ ' ' }}<span class="badge" :title="`${count} ${word}`">{{ count }}<span class="hidden">{{ ` ${word}` }}</span></span></template><span class="count">{{ group.screens.length }}</span></summary>
+      <summary @click.prevent="turn(group, $event)">{{ nameOf(group) }}<span v-for="{ count, word } in countsIn(group)" :key="word" class="badge" :title="`${count} ${word}`">{{ count }}<span class="hidden">{{ ` ${word}` }}</span></span><span class="count">{{ group.screens.length }}</span></summary>
       <RouterLink
         v-for="screen in group.screens" :key="screen.path" class="nav" :class="{ later: !screen.pages }"
         :to="screenIn(level, screen)" :title="screen.go && saidOf(screen.go) + (screen.pages ? '' : '. Not built yet')" :aria-current="screen !== open ? undefined : quick?.marks ? 'true' : 'page'"
