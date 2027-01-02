@@ -291,8 +291,8 @@ class ShowParams(Params):
     brief: bool = field(
         default=False,
         metadata={
-            "help": "Only the query itself: not what was typed for its binds last, how its runs "
-            "went, nor who uses it."
+            "help": "Only the query itself: not what it runs on, how its runs went, nor who uses "
+            "it."
         },
     )
 

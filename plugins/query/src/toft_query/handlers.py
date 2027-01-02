@@ -151,14 +151,15 @@ def marked(secret: Sequence[str] | None, binds: Sequence[str], engine: str) -> l
 class Show(QueryHandler):
     """Show a query: its SQL, its binds, its engine, and its revisions, the newest first.
 
-    `kept_binds` are those of which the console's page of the query keeps what was typed last. The
-    values are told there alone, and toft query forget takes them away. `secret_binds` are those
-    whose value is never kept. `runs` are its last five,
-    those that a pipeline made of it too, `runs_30d` is how often it ran in the last 30 days, and
-    `used_by` who uses it: pipelines, presets, notebooks, and the documents and tasks that link to
-    it."""
+    With it come the profile that it runs on (`profile`) and that one's environment, its last five
+    runs, a pipeline's too (`runs`), how often it ran in the last 30 days (`runs_30d`), and who uses
+    it (`used_by`): pipelines, presets, notebooks, and the documents and tasks that link to it.
+    `kept_binds` are the binds for which the console keeps what was typed last. Only the query's
+    page there tells the values, and toft query forget takes them away. `secret_binds` are those
+    for which none is ever kept: save the query with --secret BIND to make one so."""
 
     name = "query.show"
+    full_help = True
     params_cls = ShowParams
     reads_only = True
     history_keys = ("name", "engine", "rev", "latest", "sha256")
@@ -265,10 +266,11 @@ class List(QueryHandler):
     """List the queries by name: the tenant's, then, from a tenant, personal's (personal:NAME).
 
     Each says what it runs on, how its last run went, a pipeline's too, how often it ran in the last
-    30 days (`runs_30d`) and whether it is pinned. Nothing of that is known here of one of
-    personal's, which runs in personal alone."""
+    30 days (`runs_30d`) and whether it is pinned. One of personal's runs in personal alone, so here
+    it says only whether it is pinned."""
 
     name = "query.list"
+    full_help = True
     params_cls = ListParams
     reads_only = True
     tables = {"queries": LINE | COLUMNS}
@@ -424,15 +426,17 @@ class Forget(QueryHandler):
     """Forget what was typed for a query's binds last: it is gone from the query's catalog.
 
     The console keeps it with the query, for its page to have again, and never for a bind that is
-    secret. That of an archived query that was called so goes too. A backup of the level that was
-    made before has it still. To have none kept of a bind from now on, save the query with
+    secret. What was typed for an archived query of that name goes too. A backup that was made
+    before has it still. To have none kept of a bind from now on, save the query with
     --secret BIND."""
 
     name = "query.forget"
+    full_help = True
     params_cls = ForgetParams
     safety_tier = "S1"
     asks_first = (
-        "What was typed for the query's binds last is forgotten, and toft keeps no copy of it."
+        "What was typed for the query's binds last is forgotten. Only a backup that was made "
+        "before has it still."
     )
 
     def on_handle(self, request: Request[ForgetParams]) -> Outcome:

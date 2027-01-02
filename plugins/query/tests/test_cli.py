@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 from toft.testing import TenantCli, answer_prompts, inline_session, row_ids
+from toft_query.handlers import Forget
 
 from .conftest import MODULES, ORDERS, save
 
@@ -232,11 +232,34 @@ def test_a_search_says_in_a_narrow_terminal_where_each_hit_is(cli, fetched, monk
     assert max(map(len, out.splitlines())) < 80 and "updated" in err
 
 
-def test_a_terminal_says_when_it_ran_by_its_own_clock(cli, fetched, monkeypatch):
+@pytest.mark.parametrize("width", [60, 72, 80, 100])
+def test_a_search_in_a_narrow_terminal_says_what_was_found_before_all_else(
+    cli, fetched, monkeypatch, width
+):
+    """The text around a hit is cut around it, to the room there is: an engine is not worth it."""
+    sql = f"SELECT {', '.join(f'column_{n}' for n in range(20))} FROM warehouse WHERE day >= :day"
+    assert cli("query", "save", "orders.of_all_regions", sql, "--engine", "sqlite")[0] == 0
+    monkeypatch.setenv("COLUMNS", str(width))
+    _, out, err = cli("query", "search", "warehouse", tty=True)
+    assert first_line(out)[:4] == ["name", "found_in", "line", "snippet"]
+    assert "**warehouse**" in out.splitlines()[1] and max(map(len, out.splitlines())) < width
+    assert ("engine" in first_line(out)) is (width == 100) is not ("engine" in err)
+
+
+def test_a_terminal_says_a_time_as_every_listing_does(cli, fetched, monkeypatch):
     monkeypatch.setenv("COLUMNS", "80")
     _, out, _ = cli("query", "list", tty=True)
     (at,) = filter(None, (line["last_run_at"] for line in report(cli, "query", "list")["queries"]))
-    assert f" {datetime.fromisoformat(at).astimezone():%Y-%m-%d %H:%M} " in out
+    assert f" {at} " in out
+
+
+def test_a_list_says_of_a_query_over_the_lakes_that_it_runs_on_them(cli, fetched, monkeypatch):
+    assert cli("query", "save", "all", "SELECT 1", "--engine", "lakes")[0] == 0
+    monkeypatch.setenv("COLUMNS", "100")
+    _, out, _ = cli("query", "list", tty=True)
+    assert "runs_on" in first_line(out)
+    told = {line["name"]: line["runs_on"] for line in report(cli, "query", "list")["queries"]}
+    assert told == {"all": "the lakes", "never": None, "orders": "local"}
 
 
 def test_a_pipe_has_every_column_however_wide(cli, fetched, monkeypatch):
@@ -253,3 +276,26 @@ def test_the_lists_of_one_query_have_room_too(cli, fetched, monkeypatch):
     assert code == 0 and all(len(x) < 80 for x in lines[runs : runs + 3] + lines[revisions:])
     assert lines[runs + 1].split()[:4] == ["started_at", "status", "rows", "seconds"]
     assert err.startswith("hint: ") and "run_id" in err and "sha256" in err
+
+
+@pytest.mark.parametrize(
+    ("operation", "says"),
+    [
+        ("list", ("runs on", "last run", "last 30 days", "pinned", "personal alone")),
+        ("show", ("profile", "last five runs", "last 30 days", "who uses it", "--secret")),
+        ("forget", ("backup", "archived", "--secret BIND")),
+    ],
+)
+def test_the_help_says_what_is_told_of_a_query_and_what_stays(cli, capsys, operation, says):
+    with pytest.raises(SystemExit):
+        cli("query", operation, "--help")
+    about = " ".join(capsys.readouterr().out.split("options:")[0].split())
+    assert [words for words in says if words not in about] == []
+
+
+def test_forget_asks_with_what_a_backup_keeps_and_brief_says_what_it_leaves_out(cli, capsys):
+    assert "backup" in str(Forget.asks_first)
+    with pytest.raises(SystemExit):
+        cli("query", "show", "--help")
+    brief = " ".join(capsys.readouterr().out.split("--brief, --no-brief")[1].split())
+    assert "what was typed" not in brief  # show never tells that, brief or not

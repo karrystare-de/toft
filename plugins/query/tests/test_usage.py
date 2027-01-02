@@ -64,7 +64,7 @@ def test_a_query_that_never_ran_says_so(s):
     line = listed(s)
     assert line["runs_30d"] == 0 and line["pinned"] is False
     told = {key: value for key, value in line.items() if key.startswith("last_")}
-    assert set(told.values()) == {None} and line["profile"] is None
+    assert set(told.values()) == {None} and line["runs_on"] is None
     assert (shown(s)["runs"], shown(s)["used_by"]) == ([], [])
 
 
@@ -76,7 +76,7 @@ def test_the_last_run_says_when_where_and_how_it_went(s, local):
     ) as cursor:
         cursor.fetch_all()
     line, (last, before) = listed(s), shown(s)["runs"]
-    assert (line["profile"], line["environment"], line["runs_30d"]) == ("local", None, 2)
+    assert (line["runs_on"], line["environment"], line["runs_30d"]) == ("local", None, 2)
     assert (line["last_status"], line["last_rows"], line["last_code"]) == ("success", 3, None)
     assert line["last_from"] == last["opened_by"] == "script" and last["opener"] is None
     for key, its in {"started_at": "last_run_at", "seconds": "last_seconds"}.items():
@@ -93,10 +93,10 @@ def test_a_run_that_was_refused_is_its_last_one_with_why(s, local):
     assert (line["last_status"], line["last_code"]) == ("failed", "PROFILE_NOT_FOUND")
     assert (line["last_rows"], line["runs_30d"]) == (None, 2)
     # where it runs is what its page was given last, or else what its last run was
-    assert (line["profile"], line["environment"]) == ("nothing", None)
+    assert (line["runs_on"], line["environment"]) == ("nothing", None)
     add_profile(s, "live", "sqlite", settings={"path": "live.db"}, environment="production")
     ok(s.dispatch("query.remember", of=line["id"], profile="live"))
-    assert (listed(s)["profile"], listed(s)["environment"]) == ("live", "production")
+    assert (listed(s)["runs_on"], listed(s)["environment"]) == ("live", "production")
 
 
 def test_a_run_of_another_query_that_had_the_name_is_none_of_its(s, local):
@@ -136,7 +136,7 @@ def test_a_query_over_the_lakes_runs_on_no_profile(s, local):
     save(s, "lakes", "SELECT 1 AS n", engine="lakes")
     refused(fetch(s, "lakes", binds={}), "ENGINE_MISMATCH")
     line = listed(s, "lakes")
-    assert (line["engine"], line["profile"], line["environment"]) == ("lakes", None, None)
+    assert (line["engine"], line["runs_on"], line["environment"]) == ("lakes", "the lakes", None)
 
 
 def test_a_clean_up_of_run_history_leaves_the_five_runs_that_are_shown(s, local):
@@ -174,7 +174,7 @@ def test_personal_s_query_can_be_pinned_in_the_tenant(s):
     assert listed(s, "personal:other")["pinned"] is False
     every = ok(s.read("query.overview"))["queries"]
     assert [one["pinned"] for one in every] == [True, False]
-    assert {listed(s, name)[key] for key in ("profile", "runs_30d", "last_run")} == {None}
+    assert {listed(s, name)[key] for key in ("runs_on", "runs_30d", "last_run")} == {None}
 
 
 def test_who_uses_it_is_told_by_kind_name_and_id(s, local):
@@ -297,7 +297,7 @@ def test_a_tenant_can_tell_nothing_of_one_of_personal_s(s, local):
         assert listed(personal)["runs_30d"] == 1
     save(s, "own")
     told = {**listed(s, "personal:orders")}
-    assert {told[key] for key in ("runs_30d", "last_status", "profile")} == {None}
+    assert {told[key] for key in ("runs_30d", "last_status", "runs_on")} == {None}
     its = {key: shown(s, "personal:orders")[key] for key in USED}
     assert its == dict.fromkeys(USED) | {"pinned": False, "used_by": []}
 

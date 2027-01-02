@@ -12,11 +12,12 @@ import shutil
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, TextIO
 
 from toft.api import (
+    SNIPPET,
+    around_hit,
     cell,
     columns,
     heading,
@@ -124,7 +125,8 @@ def issue_lines(kind: str, issue: Issue) -> list[str]:
 @dataclass(frozen=True)
 class Room:
     """What a terminal `width` letters wide has of the lists of a report: of each that `first`
-    names, those columns and then the others, as far as there is room. `left_out` gets the rest."""
+    names, those columns and then the others, as far as there is room; what a search found is cut
+    around its hit to the room that is left. `left_out` gets the rest."""
 
     first: Mapping[str, Sequence[str]]
     width: int
@@ -135,22 +137,18 @@ class Room:
     ) -> Sequence[Mapping[str, Any]]:
         if key not in self.first or not rows:
             return rows
-        times = {name for name in self.first[key] if name.endswith("_at")}
-        rows = [{k: _here(v) if k in times else v for k, v in row.items()} for row in rows]
-        has, left, shown = columns(rows), self.width - 1 - indent, []
+        has, left, shown = columns(rows), self.width - 1 - indent, {}
         for name in dict.fromkeys((*(c for c in self.first[key] if c in has), *has)):
-            needs = max(map(len, text_table([{name: r.get(name)} for r in rows]).splitlines()))
-            if needs <= left:
-                shown.append(name)
+            cells = [row.get(name) for row in rows]
+            if name == SNIPPET:
+                cells = [around_hit(one, left) for one in cells]
+            needs = max(map(len, text_table([{name: one} for one in cells]).splitlines()))
+            if needs <= left or not shown:
+                shown[name] = cells
                 left -= needs + 2  # and the gap before the next
             else:
                 self.left_out.append(name)
-        return [{name: row.get(name) for name in shown} for row in rows]
-
-
-def _here(stamp: str | None) -> str | None:
-    """A time of toft's as a person reads it: this computer's, to the minute."""
-    return stamp and f"{datetime.fromisoformat(stamp).astimezone():%Y-%m-%d %H:%M}"
+        return [dict(zip(shown, row, strict=True)) for row in zip(*shown.values(), strict=True)]
 
 
 def plain(

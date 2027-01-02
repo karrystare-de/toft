@@ -170,10 +170,10 @@ Plugin `toft-query` (import `toft_query`), module `query`.
     from a tenant but not changed there.
   - **A query that was archived or deleted** keeps its draft: the doctor notes it (`DRAFT_LEFT`), and
     how to read it and throw it away.
-- **How a query is used.** `list` says of each what it runs on (`profile`, and the `environment` of
-  that), how its last run went (`last_status`, `last_run_at`, `last_rows`, `last_seconds`, `last_code`,
+- **How a query is used.** `list` says of each what it runs on (`runs_on`, a profile or
+  `the lakes`, and the `environment` of the profile), how its last run went (`last_status`, `last_run_at`, `last_rows`, `last_seconds`, `last_code`,
   `last_from`), how often it ran in the last 30 days (`runs_30d`) and whether it is `pinned`. `show` says
-  that too, with its last five `runs` and who uses it (`used_by`): pipelines and presets that run it,
+  that too, of a profile as `profile`, with its last five `runs` and who uses it (`used_by`): pipelines and presets that run it,
   notebooks that did, and documents, tasks and other things that link to it.
 
   ```sh

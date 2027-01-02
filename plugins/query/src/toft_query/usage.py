@@ -38,9 +38,11 @@ type Report = dict[str, Any]
 FETCHES = fetches_of(QUERY)
 PIPELINES = "pipeline"  # the plugin, which may not be there, and what opened a run of its
 LAST_RUNS = 5  # the runs of a query that its page shows
+THE_LAKES = "the lakes"  # what such a query runs on, which has no profile: no profile is called so
+OF_THE_LEVEL = ("pinned", "used_by")  # of one of personal's, what is the tenant's that reads it
 # a query as list gives it, beside what it says of itself: the columns and their types
 COLUMNS = {
-    "profile": str,
+    "runs_on": str,
     "environment": str,
     "pinned": bool,
     "last_run_at": str,
@@ -53,7 +55,7 @@ COLUMNS = {
     "runs_30d": int,
 }
 # those of them that a person looks for in the list, the most wanted first
-NEEDED = ("last_status", "last_run_at", "last_rows", "runs_30d", "profile", "pinned", "tags")
+NEEDED = ("last_status", "last_run_at", "last_rows", "runs_30d", "runs_on", "pinned", "tags")
 
 
 @dataclass
@@ -63,6 +65,7 @@ class Used:
     tenant but what is the tenant's, whether it is pinned there and what links to it."""
 
     here: bool = True
+    lakes: bool = False
     profile: str | None = None
     environment: str | None = None
     pinned: bool = False
@@ -76,18 +79,21 @@ class Used:
             {
                 "profile": self.profile,
                 "environment": self.environment,
+                "pinned": self.pinned,
                 "runs_30d": self.times,
                 "runs": self.runs,
+                "used_by": self.by,
             }
-        ) | {"pinned": self.pinned, "used_by": self.by}
+        )
 
     def line(self) -> Report:
         """It as a list has it (`COLUMNS`)."""
         last = self.runs[0] if self.runs else {}
         return self._known(
             {
-                "profile": self.profile,
+                "runs_on": THE_LAKES if self.lakes else self.profile,
                 "environment": self.environment,
+                "pinned": self.pinned,
                 "last_run_at": last.get("started_at"),
                 "last_status": last.get("status"),
                 "last_rows": last.get("rows"),
@@ -97,10 +103,10 @@ class Used:
                 "last_run": last.get("run_id"),
                 "runs_30d": self.times,
             }
-        ) | {"pinned": self.pinned}
+        )
 
     def _known(self, told: Report) -> Report:
-        return told if self.here else dict.fromkeys(told)
+        return {k: v if self.here or k in OF_THE_LEVEL else None for k, v in told.items()}
 
 
 @dataclass
@@ -113,7 +119,13 @@ class Asked:
     alone: bool = False
 
     def __post_init__(self) -> None:
-        self.used = {q.artifact.id: Used(here=not q.artifact.name.personal) for q in self.queries}
+        self.used = {
+            q.artifact.id: Used(
+                here=not q.artifact.name.personal,
+                lakes=q.query is not None and q.query.engine == LAKES,
+            )
+            for q in self.queries
+        }
         self.names = {q.artifact.name.name: q.artifact.id for q in self.queries}
 
     @property
@@ -246,11 +258,9 @@ class Usage:
         pipeline too; and that one's environment, None when there is no such profile any more. A
         query over the lakes runs on none."""
         given = asked.catalog.profiles_given() if asked.catalog is not None else {}
-        for query in asked.queries:
-            if query.query is not None and query.query.engine == LAKES:
-                continue
-            one = asked.used[id_ := query.artifact.id]
-            one.profile = given.get(id_) or (one.runs[0]["profile"] if one.runs else None)
+        for id_, one in asked.used.items():
+            if not one.lakes:
+                one.profile = given.get(id_) or (one.runs[0]["profile"] if one.runs else None)
         if not any(one.profile for one in asked.used.values()):
             return
         profiles = self.ask("The environment of the profiles", "vault.list").get("profiles", ())
