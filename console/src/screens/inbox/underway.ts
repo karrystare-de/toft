@@ -144,7 +144,7 @@ function waitsLonger(one: Sent, why: Failure, isFirst: boolean): void {
   Object.assign(one, { state: 'again', why })
   if (!isFirst || isShown(one)) return
   tellFailure({ code: why.code, message: `${why.unsure ? 'Maybe not' : 'Not'} captured to ${inboxOf(one.level)} yet: ${begins(one)}. ${why.message}`, hint: AGAIN }, undefined,
-    awayFrom(one.level, why.unsure ? 'a capture may not be there yet.' : 'a capture is not there yet.', AGAIN))
+    awayFrom(one.level, why.unsure ? 'a capture may not be kept yet.' : 'a capture is not kept yet.', AGAIN))
 }
 /** It goes back into its box when nothing is typed there; else it waits beside it. */
 function refused(one: Sent, why: Failure): void {
@@ -154,7 +154,7 @@ function refused(one: Sent, why: Failure): void {
   else Object.assign(one, { state: 'refused', why })
   if (isBack ? capturing.value && boxOf(capturing.value) === box : isShown(one)) return
   tellFailure({ ...why, message: `${why.unsure ? 'Maybe not' : 'Not'} captured to ${inboxOf(one.level)}: ${why.message}` }, nextAct('Open it again', () => { capturing.value = one.from }),
-    failedFrom(one.level, why.unsure ? 'a capture may not be there.' : 'a capture was not kept.'))
+    failedFrom(one.level, why.unsure ? 'a capture may not be kept.' : 'a capture was not kept.'))
 }
 /** Whether something is typed or put in the box that it came from. */
 export const isTaken = (from: Capturing): boolean => !!draftOf(placeOf(from)).state.text || taken.has(boxOf(from))
@@ -186,7 +186,7 @@ function inLibrary(one: Sent, { id, name, warnings = [] }: Answer): void {
   else if (!isBack) Object.assign(one, { state: 'refused', why: { code: 'LIBRARY_FILE_THERE', message: `${visible(name)} is in the Library already, so nothing took this text`, hint: 'Capture it as a note, or discard it.' } })
   const still = !text ? null : isBack ? 'What you typed is still in the box.' : 'What you typed is still there.'
   tell(`Nothing was captured: ${visible(name)} is in the Library already.${still ? ` ${still}` : ''}`, {
-    on: awayFrom(level, 'nothing was captured: that file is in the Library already.', still), warnings, act: nextAct('Open it', () => { capturing.value = null; void open(openIn(level, { id, type: 'library_file' })) }),
+    on: awayFrom(level, 'nothing was captured, as the Library has that file already.', still), warnings, act: nextAct('Open it', () => { capturing.value = null; void open(openIn(level, { id, type: 'library_file' })) }),
   })
 }
 

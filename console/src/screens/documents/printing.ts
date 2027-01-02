@@ -102,11 +102,11 @@ export function usePrinting({ keeper, title, document: of, read, seen, isMeant }
     if (paper?.phase === 'waiting') return
     leave()
     const first = papers.find(({ phase }) => phase === 'waiting')
-    if (first) return tell(`${briefly(first.title)} is about to be printed: print this one after it.`, { on: awayFrom(first.level, 'a document is about to be printed: print this one after it.') })
+    if (first) return tell(`${briefly(first.title)} is about to be printed: print this one after it.`, { on: awayFrom(first.level, 'a document is about to be printed. Print this one after it.') })
     const mine = put(nothingSeen())
     if (!mine) return tell('The text is not open yet: print it once it shows.')
     const timers = [
-      window.setTimeout(() => tell(`Getting the pictures of ${briefly(mine.title)} for the paper…`, { on: awayFrom(mine.level, 'the pictures of a document are got for the paper.') }), SAID),
+      window.setTimeout(() => tell(`Getting the pictures of ${briefly(mine.title)} for the paper…`, { on: awayFrom(mine.level, 'a document waits for its pictures before it is printed.') }), SAID),
       window.setTimeout(() => mine.ends.abort(), MOST),
     ]
     await mine.ready

@@ -18,7 +18,7 @@ const props = defineProps<{
 const SIZE = 50
 const { shown, start, next, end, whole } = useRows(() => props.level, () => {
   // what the notice before it says, and its Undo, is worth more
-  if (!notice.value?.undo && !notice.value?.failed) tell(`You left ${visible(props.name)}: its cursor was closed.`, { on: awayFrom(props.level, 'you left the rows of a table: their cursor was closed.') })
+  if (!notice.value?.undo && !notice.value?.failed) tell(`You left ${visible(props.name)}: its cursor was closed.`, { on: awayFrom(props.level, 'you left the rows of a table, so their cursor was closed.') })
 })
 watch(() => props.gone, (is) => { if (is) void end(true) })
 const refused = shallowRef<Issue | null>(null)

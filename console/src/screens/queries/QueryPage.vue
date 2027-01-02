@@ -213,7 +213,7 @@ const saveOver = (over?: number) => alone(async () => {
       return since && since.sql !== sql ? { ...since, after: done.latest, rev: done.rev } : null
     }) : await send()
     if (!was) shows(saved)
-    if (saved.latest === before) tell(`Rev ${saved.rev} of ${of.name} has this text already`, { warnings: saved.warnings, on: awayFrom(props.level, 'nothing was saved: the query has that text already.') })
+    if (saved.latest === before) tell(`Rev ${saved.rev} of ${of.name} has this text already`, { warnings: saved.warnings, on: awayFrom(props.level, 'nothing was saved, as the query has that text already.') })
     else {
       const [said, hint] = saved.new
         ? [`Saved ${of.name} as rev ${saved.rev}`, `Rev ${before} is kept, and what used it still has it.`]
@@ -264,7 +264,7 @@ function toRows(): void {
  * saved one. */
 const { shown, live, next, end, whole, failed: runFailure, problems, asks, known, askSoon, ready: isSure, alone: atOnce, send } = useRun(() => props.level, () => {
   // what the notice before it says, and its Undo, is worth more
-  if (!notice.value?.undo && !notice.value?.failed) tell(`You left ${props.name}: its cursor was closed.`, { on: awayFrom(props.level, 'you left a query: its cursor was closed.') })
+  if (!notice.value?.undo && !notice.value?.failed) tell(`You left ${props.name}: its cursor was closed.`, { on: awayFrom(props.level, 'you left a query, so its cursor was closed.') })
 }, () => {
   const [sql, of] = [sqlNow(), query.value]
   return sql === undefined || !of ? null : { at: inLevel(props.level, 'queries', 'binds'), body: { sql, engine: of.engine }, none: of.binds ?? [] }

@@ -114,7 +114,7 @@ export function useWorking(level: string, name: string) {
       besides.value = { version: answer.version ?? 0, issues: warningsIn(answer) }
       changed(
         answer.changed ? `Saved ${called} (docs.template_save).${stay()}` : 'Nothing changed: the template says so already.',
-        answer.changed ? savedUndo(keeper, sent, answer, reload) : undefined, { warnings: left ? besides.value.issues : undefined, on: awayFrom(level, 'nothing changed: the template says so already.') },
+        answer.changed ? savedUndo(keeper, sent, answer, reload) : undefined, { warnings: left ? besides.value.issues : undefined, on: awayFrom(level, 'nothing changed, as the template says so already.') },
       )
       const { text: since } = keeper.state
       if (since) keeper.typed({ ...since, was: { after: String(answer.version), ...textsOf(all) } }) // typed while it was saved

@@ -102,7 +102,7 @@ const focusedTool = (): Tool | undefined => {
   return row && table.value?.contains(row) ? rows.value.find(({ name }) => name === row.dataset.row) : undefined
 }
 const open = (tool: Tool) => router.push(to(tool))
-const ONLY_KITS = { hint: 'Only a kit runs without toft.' }
+const ONLY_KITS = { hint: 'Only a kit runs without toft.' } as const
 function get(tool: Tool | undefined): void {
   if (!tool) return
   if (!isKit(tool)) return tell(`${visible(tool.name)} is no kit.`, { ...ONLY_KITS, on: NAMES_NOTHING })
@@ -117,7 +117,7 @@ async function copyCall(tool: Tool | undefined): Promise<void> {
   if (call && await attempt(() => copyText(call, 'it', `Here it is, to select: ${call}`, null))) tell(`Copied: ${call}`, { hint: 'What it takes comes after it: --help says that.', on: NAMES_NOTHING })
 }
 useKey(() => (front.value ? undefined : 'getZip'), () => get(focusedTool()), {
-  enabled: () => !!focusedTool(), refuse: () => { tell('Stand on a kit first.', { hint: 'Only a kit runs without toft.' }); return true }, spare: true,
+  enabled: () => !!focusedTool(), refuse: () => { tell('Stand on a kit first.', ONLY_KITS); return true }, spare: true,
   does: () => 'Get the kit of a line as a zip, as the last one',
 })
 useKey(() => (front.value ? undefined : 'copyCall'), () => void copyCall(focusedTool()), { enabled: () => !!focusedTool(), does: () => 'Copy how the tool of a line is called' })

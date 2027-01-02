@@ -43,7 +43,7 @@ const choose = (which: 'mine' | 'other') => alone(async () => {
   const [back, now] = [gone as T | null, keeper.state.text]
   changed(
     which === 'mine' ? `Your text of ${name} goes on, in place of the other one` : `The other text of ${name} goes on, in place of yours`,
-    back ? inPage(keeper.level, 'one of two texts was chosen', () => keeper.back(back, now)) : undefined, { on: awayFrom(keeper.level, 'one of two texts was chosen.') },
+    back ? inPage(keeper.level, 'of two texts that were typed, one was chosen', () => keeper.back(back, now)) : undefined, { on: awayFrom(keeper.level, 'of two texts that were typed, one was chosen.') },
   )
 })
 followLost(() => [state.value.other, state.value.phase], () => ({ focus: () => emit('gone') }))

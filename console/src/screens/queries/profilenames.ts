@@ -111,7 +111,7 @@ export function useProfileNames(level: string, of: () => Of | undefined, yeses: 
     const { state, count = 0 } = all.get(name) ?? NONE
     const why = failureIn(now)
     const late = now.warnings.find(({ code }) => code === 'NAMES_NOT_KEPT')
-    if (why?.code === 'JOB_CANCELLED') tell(state === 'kept' ? `Cancelled: the names of ${visible(name)} from before are still offered` : `Cancelled: no name of ${visible(name)} is kept`, { on: awayFrom(level, 'the names of a profile were not loaded: that was cancelled.') })
+    if (why?.code === 'JOB_CANCELLED') tell(state === 'kept' ? `Cancelled: the names of ${visible(name)} from before are still offered` : `Cancelled: no name of ${visible(name)} is kept`, { on: awayFrom(level, 'the names of a profile were not loaded, as that was cancelled.') })
     else if (why) failed.set(name, why)
     else if (late) tell(`${late.message.charAt(0).toUpperCase()}${late.message.slice(1)}`, { hint: late.hint, on: failedFrom(level, 'the names of a profile were not kept.') })
     else if (of()?.name === name) read.value = `Read the names of ${tablesOf(count)} of ${visible(name)}`

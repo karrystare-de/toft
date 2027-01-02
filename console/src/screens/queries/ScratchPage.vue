@@ -147,7 +147,7 @@ const { shown, live, next, end, whole, failed, problems, asks, starting, known, 
 })
 let closed: typeof notice.value = null // what said last that the next run asks
 function tellClosed(words: string): void {
-  tell(words, { on: awayFrom(level, 'the next run on a profile asks again.') })
+  tell(words, { on: awayFrom(level, 'before the next run on a production profile toft asks again.') })
   closed = notice.value
 }
 const yeses = useYeses(level, (name, itsTime) => tellClosed(
@@ -296,7 +296,7 @@ async function putIn(its: string, more: () => { hint: string | null; act?: Notic
   await nextTick()
   take() // what an earlier run says of its text later is of no word here
   if (sqlBox.value) place(sqlBox.value, sql, at)
-  if (where === 'there') tell('It is in the box already: the cursor is at it', { ...more(), on: awayFrom(level, 'that statement was in the box already.') })
+  if (where === 'there') tell('It is in the box already: the cursor is at it', { ...more(), on: awayFrom(level, 'that statement was on the Scratch page already.') })
   else {
     const said = where === 'end' ? 'Put at the end of the box' : 'Put at the start of the box, as a quote or a comment there never ends'
     changed(said, inPage(level, 'a statement was put in the Scratch page', async () => {

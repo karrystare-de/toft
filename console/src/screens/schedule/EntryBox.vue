@@ -281,7 +281,7 @@ async function discard(): Promise<void> {
 }
 /** Esc keeps what is typed. The page has a line for that of a new one, and none for this one's. */
 function leave(): void {
-  if (!isNew && draft.text) tell(`What you typed for ${draft.called()} is kept, and not saved. Open it again to go on.`, { on: awayFrom(props.level, 'what was typed for an entry is kept, and not saved.') })
+  if (!isNew && draft.text) tell(`What you typed for ${draft.called()} is kept, and not saved. Open it again to go on.`, { on: awayFrom(props.level, 'what was typed for an entry is kept, and not saved.', 'Open it again to go on.') })
   emit('done')
 }
 const removing = ref(false)

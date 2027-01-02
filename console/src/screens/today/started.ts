@@ -48,7 +48,7 @@ export async function sayEnd(level: string, startedId: string, { type, name, tas
   const open = run ? nextAct('Open its run', () => router.push(pageIn(level, 'runs', run))) : undefined
   const failure = failureIn(now)
   if (failure) return tellFailure({ code: failure.code, message: `${called} failed: ${failure.message}`, hint: failure.hint }, open, failedFrom(level, its('failed.')))
-  if (status !== 'success') return show({ text: `${called} ended: ${statusLabel(status)}.`, hint: run ? `Run ${shortId(run)} says what it left out.` : null, act: open, warnings, stays: true, on: awayFrom(level, its(`ended ${statusLabel(status)}.`)) })
+  if (status !== 'success') return show({ text: `${called} ended: ${statusLabel(status)}.`, hint: run ? `Run ${shortId(run)} says what it left out.` : null, act: open, warnings, stays: true, on: awayFrom(level, its('ended, but not well.'), run ? 'Its run says what it left out.' : null) })
   if (!task || !await isToDo(level, task)) return tell(`${called} ran well.`, { act: open, warnings, on: awayFrom(level, its('ran well.')) })
   const title = titleOf(task)
   const offer = nextAct('Mark it done', () => finish(task, (failure) => tellNotDone(level, failure, `“${title}”`, 'marked done', { not: `“${title}” is not marked done`, act: offer })))

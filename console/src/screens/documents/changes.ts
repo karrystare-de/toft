@@ -51,7 +51,7 @@ export function useDocumentChanges(level: () => string, then: () => Promise<unkn
       }, refused)
       if (done && answer) {
         const { text, same } = said(answer)
-        if (same) tell(text, { on: awayFrom(there, 'nothing changed: it was so already.') })
+        if (same) tell(text, { on: awayFrom(there, 'nothing changed, as it was so already.') })
         else {
           changed(text, takenBack(there, answer, undefined, async (undo) => {
             undoing?.()

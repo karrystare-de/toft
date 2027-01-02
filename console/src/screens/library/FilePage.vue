@@ -102,7 +102,7 @@ async function keepAway(): Promise<void> {
   restoreButton.value?.focus()
 }
 
-const said = (what: 'it', text: string) => async () => { if (await attempt(() => copyText(text, what))) tell(`Copied ${visible(text)}`, { on: awayFrom(props.level, 'what shows a file was copied.') }) }
+const said = (what: 'it', text: string) => async () => { if (await attempt(() => copyText(text, what))) tell(`Copied ${visible(text)}`, { on: awayFrom(props.level, 'the link that shows a file in a document was copied.') }) }
 const copyEmbed = () => said('it', file.value?.embed ?? '')()
 const copyLink = async () => {
   if (await attempt(() => copyText(window.location.origin + pageIn(props.level, 'library', props.id), 'the link'))) tell('Copied the link to it.')

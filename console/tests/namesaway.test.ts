@@ -134,7 +134,7 @@ const PLACES: Place[] = [
   {
     what: 'rows that were left', shows: () => onTable({ [`POST ${TABLE}/rows`]: { problems: [], asks: [], started: 'C' }, [`${AT}/cursors/C`]: { ...REAL.queries.rows.opened, idle_s: 480 }, [`POST ${AT}/cursors/C/end`]: {} }, '?tab=rows'),
     async does(page) { await page.press('Ctrl+Enter'); await later(100) }, isLate: true,
-    own: [], away: 'In acme: you left the rows of a table: their cursor was closed.', names: ['orders'],
+    own: [], away: 'In acme: you left the rows of a table, so their cursor was closed.', names: ['orders'],
   },
   {
     what: 'what was changed last, which could not be told', shows: () => onTask({ [`${AT}/changes`]: later_(refused(503, 'LEVEL_BUSY', '“Call the bank” is being written', 'Look at “Call the bank”.')) }), does: (page) => page.press('Ctrl+Z'),
