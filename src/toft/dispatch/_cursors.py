@@ -50,9 +50,14 @@ class Cursors:
     Who serves a cursor nobody else has to know: main, for a source that runs in it
     (`HeldCursor`), or the executor, which `executor` gives once there is one. `history` and
     `frames`: the Dispatcher's own. `interrupted`: set from any thread, it ends the step that
-    waits, and each later one (`Dispatcher.interrupt`). `lock`: the Dispatcher's own RLock
-    (`Registry` says why it is the one). Each look at a table here takes it, and nothing more is
-    done with it held; `release` takes none."""
+    waits, and each later one (`Dispatcher.interrupt`).
+
+    `lock`: an RLock of their own, for the tables here. The Dispatcher's is held while a handler
+    starts, and a session asks both of its Dispatchers for a cursor: a slow start at personal would
+    hold up each batch of the tenant's. Who has the Dispatcher's may take this one, never the
+    other way round, so no two threads wait for each other: with this one held, nothing but a look
+    at a table is done. An RLock, as Python may run a `__del__` in the middle of a look, which may
+    look too. `release` takes none."""
 
     def __init__(
         self,

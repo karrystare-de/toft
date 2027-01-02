@@ -523,8 +523,9 @@ the next, its modules, configs and run store, goes through the constructor.
    *Chosen over* a seam in `toft.core`, which would take the Windows job objects into core.
 4. **The Dispatcher in parts**, private files of `toft.dispatch`, each with what it hides: `Registry` (the rules a module's spec is checked
    by), `History` (how a run is written, and a store that fails), `Frames` (which thread and context belongs to which call), `Cursors` (open
-   results, and that a run ends once). One lock, the Dispatcher's, for all. It goes from 97 methods to about 70, as its 41 public ones
-   stay, and from 2,984 lines to about 1,800. *Left out:* `_dispatch` itself in three steps, the most risk for the least gain. It
+   results, and that a run ends once). One lock, the Dispatcher's, for all but `Cursors`, which has its own: the Dispatcher's is held while
+   a handler starts, and a session asks both of its Dispatchers for a cursor, so a slow start at personal would hold up the tenant's batches
+   *(ticket 151)*. It goes from 97 methods to 77, as its 41 public ones stay, and from 2,984 lines to about 1,750. *Left out:* `_dispatch` itself in three steps, the most risk for the least gain. It
    can follow when the four have stood for a while.
 5. **Who is running** is built with the page Running, as an interface without a caller would be a guess. In a process, `Frames` and
    `Cursors` know what it holds. Across processes the **sessions** module does, which has the catalog, each process's identity and the

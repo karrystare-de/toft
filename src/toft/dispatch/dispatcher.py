@@ -224,7 +224,7 @@ class Dispatcher:
         self._configs = dict(configs)
         self._executor: Executor | None = None
         self._lock = threading.RLock()
-        # given this lock, as `Frames` is: `Registry` says why there is but one
+        # given this lock, as `Frames` is: `Registry` says why they share it
         self._registry = Registry(self._configs, rules=self._rules, lock=self._lock)
         self._history = History(
             run_store,
@@ -247,7 +247,7 @@ class Dispatcher:
             frames=self._frames,
             executor=lambda: getattr(here(), "_executor", None),
             interrupted=self.interrupted,
-            lock=self._lock,
+            lock=threading.RLock(),  # not this one's, which is held while a handler starts
             in_runtime=self._rules.in_runtime,
         )
         self._closed = False

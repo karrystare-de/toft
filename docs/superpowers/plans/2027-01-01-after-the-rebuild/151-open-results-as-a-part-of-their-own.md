@@ -43,8 +43,10 @@ edits, so a reviewer reads the first with `git show --color-moved=dimmed-zebra`.
   the Dispatcher. A `Frame` writes the end of its own run (`write_end`, `write_cancelled`), for a call and for a step alike. The Dispatcher is 1,750 lines now.
 - Who ends a run is who took the cursor out of the open ones, and nobody else. So a batch that `interrupt` stopped after another thread had closed its cursor
   writes no second end, as it did before: `cancelled`, over the first one.
-- `Cursors` has the Dispatcher's lock, as the other parts do. It had one of its own, which its own thread could not take twice: a `__del__` that came in the
-  middle of a look and used the session hung for good. `release` takes none, as before.
+- `Cursors` has a lock of its own, as it had before, and an RLock now: with a plain one a `__del__` that came in the middle of a look and used the session
+  hung for good. For a while it had the Dispatcher's, as the other parts do. The review showed what that costs: a session asks both of its Dispatchers
+  for a cursor, and one holds its lock while a handler starts, so a start of 3 s at personal held up each batch and call of the tenant's for 3 s.
+  The Dispatcher's comes first, then this one, never the other way round. `release` takes none, as before.
 - `Session.close_released` and `Session._cursor_step` count who uses a Dispatcher. A press between the count and the `try` that ends it left one too many, and
   an environment that the session left was never closed. They finish now what they count, and what they call a press stops at once as before.
 - Found on the way: a press just after a source in main had opened left it open with nobody to close it, until the session ended. The cursor is known from the
