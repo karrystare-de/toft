@@ -58,7 +58,7 @@ none of it for a statement that names only the columns before it."""
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Self
@@ -878,6 +878,28 @@ class DocsCatalog(LibraryTable, StartsTable, TemplatesTable, IndexedCatalog):
             self.left.linked.add(id_)
         self.left.names_left_out |= names.left_out
 
+    def take_in(
+        self, id_: str, versions: Iterable[tuple[VersionRow, str]], *, fields: Mapping[str, str],
+        edit: int,
+    ) -> None:  # fmt: skip
+        """A document that came in a parcel, each version as it was kept there; the last one is what
+        is searched and linked. One text at a time is held. Run it in a transaction."""
+        sql = "INSERT INTO documents (id, fields, edit) VALUES (?, ?, ?)"
+        self.execute(sql, (id_, json.dumps(fields), edit))
+        text = None
+        for row, text in versions:
+            self.execute(
+                f"INSERT INTO versions (document_id, {_VERSION}, text) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (id_, row.version, row.name, row.saved_at, row.bytes, row.added, row.removed, text),
+            )
+        assert text is not None  # its reader refused one without a version
+        self._index(id_, None, text)
+        names = names_in(text)
+        if self._put_names(id_, names):
+            self.left.linked.add(id_)
+        self.left.names_left_out |= names.left_out
+
     def keep_names(self, id_: str, version: int, names: Names) -> None:
         """Keep what the links of the document's last version name, as read again; not when another
         than `version` is the last one by now: its own were kept with it."""
@@ -1195,9 +1217,20 @@ class DocsCatalog(LibraryTable, StartsTable, TemplatesTable, IndexedCatalog):
             for id_ in ids:
                 if not self.was_trashed_before(id_, before):
                     continue
-                self._index(id_, self.last_text(id_), None)
-                self.execute("DELETE FROM documents WHERE id = ?", (id_,))
-                self.forget_renamings("renamed = ?", id_)
+                self._delete(id_)
                 gone += 1
             self.forget_words()
         return gone
+
+    def untake(self, id_: str) -> None:
+        """Delete a document that was taken in and that nobody had yet, as the call that brought it
+        never ended."""
+        with self.transaction():
+            if self.one("SELECT 1 AS one FROM documents WHERE id = ?", (id_,)) is not None:
+                self._delete(id_)
+                self.forget_words()
+
+    def _delete(self, id_: str) -> None:
+        self._index(id_, self.last_text(id_), None)
+        self.execute("DELETE FROM documents WHERE id = ?", (id_,))
+        self.forget_renamings("renamed = ?", id_)

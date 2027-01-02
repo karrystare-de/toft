@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any
 from toft.contracts import ExecutionResult
 from toft.core.config import ConnectorConfig, ModuleConfig
 from toft.core.params import Params
+from toft.core.personal import PERSONAL
+from toft.dispatch.carried import Carried
 from toft.dispatch.handler import Handler, HandlerContext
 from toft.dispatch.tally import Tallied
 
@@ -124,6 +126,12 @@ class Whereabouts:
         return asdict(self)
 
 
+def for_personal(command: str) -> str:
+    """`command`, which a module gives for its own level (`Whereabouts.restore`), as a tenant gives
+    it for one of personal's."""
+    return command.replace("toft ", f"toft --tenant {PERSONAL} ", 1)
+
+
 @dataclass(frozen=True, kw_only=True)
 class WhereaboutsParams(Params):
     """What a read of `ModuleSpec.whereabouts` takes: things of its module, any number of them at
@@ -171,6 +179,10 @@ class ModuleSpec:
     # hidden read-only operation that says where some of them are now (`WhereaboutsParams`,
     # `Whereabouts`). While that is not `there`, only the module makes the artifact active
     whereabouts: Mapping[str, str] = MappingProxyType({})
+    # those of them whose things a parcel carries, each with the version of its document and the
+    # module's hidden operations that say what it needs, write it, take it in and take that back
+    # (`toft.dispatch.carried`)
+    carried: Mapping[str, Carried] = MappingProxyType({})
     # what it tells the global view of a level, and its hidden, child-only read that does
     # (`toft.dispatch.tally`): how many, how much and when, never what
     tally: Tallied | None = None
@@ -207,5 +219,6 @@ class ModuleSpec:
         )
         object.__setattr__(self, "stages", MappingProxyType(dict(self.stages)))
         object.__setattr__(self, "whereabouts", MappingProxyType(dict(self.whereabouts)))
+        object.__setattr__(self, "carried", MappingProxyType(dict(self.carried)))
         object.__setattr__(self, "names", MappingProxyType(dict(self.names)))
         object.__setattr__(self, "shortcuts", MappingProxyType(dict(self.shortcuts)))

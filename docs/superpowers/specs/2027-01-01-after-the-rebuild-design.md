@@ -443,6 +443,7 @@ toft as a whole is built on it: export, detach, attach, and sharing between comp
 | What is restricted | yes | stays out, and is named on the page here. The parcel says nothing of it: its name would be the leak |
 | The promote word list | with a whole tenant | never: it *is* the list of what should not get out |
 | Where a library file came from | yes | no: it can hold a user's name |
+| What was typed in a document and not saved | yes | no, nor a picture that it alone shows. The plan names the document *(ticket 161)* |
 | A notebook's outputs | yes | no, as they hold rows; ticking them in is possible |
 | A project's history (`.git`) | yes | no: it holds names, mail addresses and every secret that was ever committed. Ticked in, it goes as a `git bundle`, which has no config and no hooks |
 | The tenant's name | yes | only with a whole tenant |
@@ -482,12 +483,23 @@ toft as a whole is built on it: export, detach, attach, and sharing between comp
   a salt of its own, each frame bound to its place and the last one marked, so nothing can be moved, left out or cut off
   unseen. It is the format of the kit `filecrypt`, in the plugin, with the vault's limits for what a file may ask scrypt
   for. *Chosen over* a zip with a password *(the owner left the way open)*: Python writes none, those of other
-  programs leave every name readable, and their key is quick to guess.
-- **The first frame is the head:** what it holds, for whom, sizes, which toft made it, the version of each part. So a
+  programs leave every name readable, and their key is quick to guess. What each part is for, and the test that tries it
+  (`plugins/parcel/tests/test_sealed.py`):
+
+  | Someone | Is stopped by | Tried by |
+  |---|---|---|
+  | changes one bit, anywhere | the tag of its frame; the header is bound into each | `test_one_bit_changed_anywhere_is_refused` |
+  | moves, doubles or leaves out a frame | its number, in its nonce | `test_frames_out_of_their_place_are_refused` |
+  | cuts the file off, between two frames too | the mark of the last one, in its nonce | `test_one_that_is_cut_off_is_refused_as_it_is_opened` |
+  | puts in a frame of another parcel with the same password | the salt, which is each file's own, so the key is too | `test_a_frame_of_another_parcel_is_refused` |
+  | asks scrypt for all the memory there is | the vault's limits, before the key is made | `test_what_a_file_may_ask_of_scrypt_is_bounded` |
+  | guesses passwords | scrypt, and 12 characters at least | `test_what_is_wrong_is_refused_before_anything_is_written` (`test_export.py`) |
+- **The head comes first:** what it holds, for whom, sizes, which toft made it, the version of each part. So a
   parcel of 20 GB says in a second what it is, and one that is too new is refused before anything is copied
   (`PARCEL_TOO_NEW`, "update toft here").
 - **A password that is lost opens nothing**, and toft keeps none *(owner)*. It is asked for twice, and has at least 12 characters, as the file may lie
   anywhere. Before it is typed only the version and the size can be read, so "too new" comes before the password and all else after it.
+  A file with a password is called `parcel-DATE.toft` unless it is given a name: anyone can read a file's name.
 - **Things are written as documents, not as rows**: for each one JSON with a version of its own, which a reader takes
   with fields it doesn't know. Rows of a catalog would tie a colleague's toft to this one's tables for good. **A whole tenant for
   me** is the catalogs and files that a backup has, as those are complete and toft can bring old ones up to date. **A whole tenant for
@@ -495,13 +507,18 @@ toft as a whole is built on it: export, detach, attach, and sharing between comp
   is meant to leave (run history, what was deleted), and taken in they would be another toft's state, with its jobs and approvals, that
   no operation ever looked at.
 - Sizes: written in pieces, ZIP64, hashes and frames on the way, progress in bytes, Cancel between two pieces, room
-  looked at before. It is made beside its place and renamed when it is whole.
+  looked at before. It is made beside its place, as `.RUN.toft-part`, and renamed when it is whole.
+- **A reader trusts nothing.** It takes at most 100,000 files, a list of 32 MiB, a JSON of 16 MiB with two million values, and what
+  unpacks to no more than a hundred times its size. It refuses a path that leaves its folder, a name that Windows reserves, two names
+  that differ in case alone, a link, and files that lie over each other (`PARCEL_UNSAFE`). Every file is in a list with its SHA-256, and
+  what is not as the list says is `PARCEL_DAMAGED`. The files that somebody could make to do harm are in `plugins/parcel/tests/hostile.py`.
 
 ### Who knows how a thing is carried
 
 No module may import another, so each says it itself. `ModuleSpec` gets `carried`, by artifact type: the version of its
-document and three hidden operations, `needs` (which things, how large), `out` (documents, and files in the call's temp
-scope), `take` (with a dry run, and with the names that are to be other). The new plugin **`toft-parcel`** asks them, orders
+document and four hidden operations, `needs` (which things, how large), `out` (documents, and how to read each file, so that none is
+copied twice), `take` (with a dry run, and with the names that are to be other) and `back` (into the trash; of a take that never
+came to its end, for good what nobody had yet). The new plugin **`toft-parcel`** asks them, orders
 them, and reads and writes the file. *Chosen over* one table of all kinds in the tenants module, as Promote has it: a thing would
 lose its id and its history, and a plugin could never bring its own kind. Promote can move to these later; it doesn't
 have to.
@@ -527,15 +544,30 @@ have to.
 
 - **Another name goes through everything that came along.** toft reads the names in presets, pipelines, rules and links
   today, and can change only those in links; it learns the rest. In a notebook or a project's code it can't, and says so.
-- **A day's log** of a day that has one here comes as a note. **A profile** whose name is here is mapped to it or gets another
+- **A day's log** of a day that has one here comes as a note. From someone else it always does *(call)*, as a day here is the owner's:
+  that comes with ticket 165, which tells someone else's from mine. **A profile** whose name is here is mapped to it or gets another
   name; the sheet asks.
 - It is shown first, as one list (new, already here, new version, another name, left out), and it is done in one step: a
   failure half way takes back what was done. One run, with an Undo into the trash.
+  *(ticket 161)* What a take brings is written down before the first thing of it comes, each with a digest of it as it comes. So a take
+  that was killed is taken back by the next one, or by `parcel.doctor`: what is still as it came goes for good, and what the owner
+  changed since goes into the trash. Undo has no hour after which it is too late, as the trash keeps everything. Nothing that was
+  here before is changed by a take, as no undo would know how it was: a parcel in which its thing took the place of one that is here
+  (`supersedes`) leaves mine as it is, without that link.
+- **Until ticket 165** a thing that is here and is not the same stays as it is here (`other`), from whomever the other one is, and a name
+  that is taken refuses the whole take until `names` gives another one. What is in the trash here comes back out of it, when it is the same and
+  can come back; else it stays there, as what is in personal's trash does, and the report says so (`trash`) with what helps.
 - **Nothing that came runs** *(owner)*: no environment is made, no VS Code opened, and no secret of a project is approved. What came
   from someone else asks once before its first run here ("What can run is marked", in the sharing design).
-- **Never from one of the owner's tenants into another** *(owner)*: a thing whose id is in another tenant of this toft is refused
-  (`PARCEL_OF_ANOTHER_TENANT`, without the name of the thing there). A whole tenant is attached as
-  a tenant, and a single thing goes back into the one it is from, into personal by Promote, or to another computer.
+- **A take never looks into another tenant** *(owner, 2 January 2027)*, whatever session it runs in: a tenant sees no other one, and a
+  personal session reads none. So toft can't tell that a thing of the parcel is in another of the owner's tenants, and takes it in as
+  new: where a parcel goes is the owner's to choose. What personal has a tenant sees, as it always does: that stays personal's
+  (`personal`), and is not taken in a second time. A whole tenant is attached as a tenant.
+- **A parcel that the owner made in one tenant warns in another** *(owner, 2 January 2027)*, when it is looked at, in a dry run and when it
+  is taken in: `PARCEL_FROM_ANOTHER_TENANT`. It is no refusal. It is made of the tenant that the parcel names and of the name of the level one is in, and
+  nothing else is read. Personal is another level too, as every tenant reads what is there; what was made in personal warns nowhere, and a
+  parcel for someone else names no tenant. The warning says the tenant's name only when the file opened with its password, as
+  anybody can write one into a file without.
 
 ### Export, detach, attach
 
@@ -570,11 +602,11 @@ In main. `parcel.detach`, `attach`, `bring_back` and `detached` run at no level,
 | `parcel.export` | S1 | Write it: `things` or the whole level, `for_whom`, `password`, `to`. |
 | `parcel.look` | S0 | What a file holds. |
 | `parcel.take` | S1 | Its things into this level, with the names that were picked; `dry_run`. |
-| `parcel.undo` | S1 | What one `take` brought goes into the trash. |
+| `parcel.undo` | S1 | What one `take` brought goes into the trash; `dry_run`. |
 | `parcel.detach` | S2 | As above. |
 | `parcel.attach` | S1 | As above; `dry_run`. |
 | `parcel.detached`, `parcel.bring_back` | S0, S1 | What was detached in the last 30 days; one of them back. |
-| `parcel.doctor` | S0 | What a dead process left, a detached one past its 30 days. |
+| `parcel.doctor` | S0 | What a dead process left, a detached one past its 30 days; `repair`. |
 
 In the console: **Export…** and **Detach…** on a tenant, **Attach…** on the Tenants page at Global, which could only read until
 now and gets *New tenant*, *Archive* and *Bring back* with them. A file that is dropped goes through the browser and is copied first, one whose path is typed is

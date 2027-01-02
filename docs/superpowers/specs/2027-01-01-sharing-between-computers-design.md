@@ -272,9 +272,9 @@ administrator instead (this port, private networks, the local subnet). toft chan
   that isn't mine, or with a PIN, is refused (`PARCEL_NOT_FOR_YOU`).
 - **Refuse** deletes it, so it asks once. What nobody looked at for 30 days goes to the trash, and from there as all does
   *(owner)*.
-- **Never between two of the owner's tenants** *(owner)*. A thing whose id is in *another* tenant of this toft is that tenant's, and is refused
-  (`PARCEL_OF_ANOTHER_TENANT`, without the name of the thing there). It finds what came back through a colleague too. What was deleted
-  here for good is missed; so be it. A parcel for a computer of mine names its tenant; for anyone else it holds no tenant's name.
+- **No take looks into another tenant** *(owner, 2 January 2027; "Taking in" in the design of after the rebuild)*: that a thing is in *another*
+  tenant of this toft nobody can tell, so the tenant is the owner's to choose at Accept. A parcel for a computer of mine names its
+  tenant; for anyone else it holds no tenant's name.
 
 ### Logins on the way
 

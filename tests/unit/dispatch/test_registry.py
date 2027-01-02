@@ -21,6 +21,7 @@ from toft.dispatch import (
     connector_schema_handler,
 )
 from toft.dispatch._registry import Registry
+from toft.dispatch.carried import Carried
 from toft.dispatch.grants import IN_MAIN, CallRules
 
 from .conftest import Lock, op
@@ -189,6 +190,12 @@ REFUSED = {
     "DOCTOR_INVALID": module("b", op("b.doctor", hidden=True)),
     "INVALID_ENDS_WITH": module("b", op("b.run", planned_in_main=True, ends_with="b.end")),
     "INVALID_TALLY": module("b", op("b.tally"), tally=Tallied("b.tally")),
+    "INVALID_CARRIED": module(
+        "b",
+        op("b.out"),
+        artifact_types=("b",),
+        carried={"b": Carried(1, "b.needs", "b.out", "b.take", "b.back")},
+    ),
     "INVALID_DAYS_BY": module("b", op("b.load", days_by="b.load")),
     "CONNECTOR_SCHEMA_MISSING": module("b", op("b.good"), connector_configs={"b": Settings}),
     "CONNECTOR_FIELD_WITHOUT_DEFAULT": module(

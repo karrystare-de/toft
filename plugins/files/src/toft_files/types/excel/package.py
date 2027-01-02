@@ -29,9 +29,9 @@ from zipfile import ZipInfo
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sizes import human_size
+from toft.dispatch.archive_listing import RATIO, expands_too_much
 from toft_files.archives import lists_more
 from toft_files.configs import FilesConfig
-from toft_files.listing import RATIO, expands_too_much
 
 MAX_PARTS = 10_000  # a workbook of a thousand sheets holds a few thousand
 CONTENT_TYPES = "[Content_Types].xml"

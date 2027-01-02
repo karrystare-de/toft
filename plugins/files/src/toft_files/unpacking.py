@@ -15,11 +15,11 @@ from toft.core.classification import Classification
 from toft.core.errors import HandlerError
 from toft.core.shell import word
 from toft.dispatch import Handler, Outcome, Request
+from toft.dispatch.archive_listing import Member
 from toft.dispatch.calls import own_temp
 from toft.dispatch.files import check_folder, fill_dir_template
 from toft_files import archives, listing, sources
 from toft_files.handlers import Locating
-from toft_files.listing import Member
 from toft_files.params import UnpackParams
 from toft_files.sources import Input
 

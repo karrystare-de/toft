@@ -26,8 +26,10 @@ from toft.contracts import Status
 from toft.core.errors import ErrorCategory
 from toft.core.names import WINDOWS_NAME_RULE
 from toft.core.scoped_paths import HeldFolder
+from toft.dispatch import archive_listing as listing
+from toft.dispatch import zips
 from toft.testing import held_open, on_each_move
-from toft_files import archives, listing
+from toft_files import archives
 
 from .files_helpers import (
     BROKEN_TARS,
@@ -834,7 +836,7 @@ def in_headers(data: bytes, name: bytes, change: dict[int, bytes]) -> bytes:
     return bytes(out)
 
 
-@pytest.mark.parametrize("method", archives.ZIP_METHODS)
+@pytest.mark.parametrize("method", zips.ZIP_METHODS)
 def test_a_header_that_lies_about_a_member_s_size(s, work, method):
     """The bytes are counted as they are copied: a member that holds more than its header
     declares stops there, whatever the archive says its checksum is."""

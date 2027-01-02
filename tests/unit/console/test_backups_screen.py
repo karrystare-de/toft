@@ -26,9 +26,9 @@ from toft.core.ids import new_id
 from toft.core.level_swap import being_restored
 from toft.core.sizes import Progress
 from toft.core.tenant import toft_home
+from toft.dispatch import sealing
 from toft.session import Session
 from toft.testing import MemorySecrets, inline_session, ok
-from toft.vault import portable
 from toft.vault.configs import VaultConfig
 
 from .conftest import START_S, Browser, failed, kept_under, over_own_sessions, result
@@ -44,7 +44,7 @@ BUSY = failed("docs.draft", "CATALOG_BUSY", ErrorCategory.RESOURCE, "locked", "C
 
 @pytest.fixture(autouse=True)
 def _fast_exports(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))
+    monkeypatch.setattr(sealing, "LOG2_N", min(sealing.LOG2_N_ACCEPTED))
 
 
 @pytest.fixture

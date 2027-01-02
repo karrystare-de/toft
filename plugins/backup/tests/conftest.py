@@ -14,9 +14,9 @@ import pytest
 import toft_echo
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.tenant import toft_home
+from toft.dispatch import sealing
 from toft.session import Session
 from toft.testing import MemorySecrets, add_profile, inline_session
-from toft.vault import portable
 from toft.vault.configs import VaultConfig
 
 SECRET = "S3CRET-BACKUP-MARKER-7be1"
@@ -33,7 +33,7 @@ def session(tenant: str = "t", secrets: Any = None, **configs: Any) -> Session:
 def _fast_exports(monkeypatch) -> None:
     """Exports made with scrypt's smallest accepted cost, not the default (over half a second
     for each)."""
-    monkeypatch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))
+    monkeypatch.setattr(sealing, "LOG2_N", min(sealing.LOG2_N_ACCEPTED))
 
 
 @pytest.fixture

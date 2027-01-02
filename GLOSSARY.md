@@ -147,6 +147,11 @@ by another toft or by this one later. It is made *for me* (logins and run histor
 someone else* (without them, and without what is restricted), and can have a password.
 _Avoid_: package (Python's), bundle (a kit's), backup (a level's copy that stays here), archive
 
+**Take in**:
+To bring what a parcel holds into the level one is in: each thing under the id it has, and all of
+them or none. What is there already stays as it is. A whole tenant is attached.
+_Avoid_: import, install, restore (a backup, into the level it was made of)
+
 **Detach**:
 To write a tenant into a parcel and take it out of this toft, once the parcel was opened again and
 found whole.
@@ -154,7 +159,7 @@ _Avoid_: remove, archive (an archived tenant stays, read-only), export (leaves t
 
 **Attach**:
 To take a tenant in from a parcel, under its own name or another.
-_Avoid_: import (single things), restore (a backup, into the level it was made of)
+_Avoid_: import, restore (a backup, into the level it was made of)
 
 **Share**:
 To send a parcel to another computer, or to save it as a file for it.

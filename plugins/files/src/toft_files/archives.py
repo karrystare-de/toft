@@ -27,12 +27,9 @@ import copy
 import errno
 import gzip
 import os
-import stat
-import struct
 import sys
 import tarfile
 import zipfile
-import zlib
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, contextmanager
@@ -43,9 +40,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.paths import LONG_PATHS_HINT, path_too_long
 from toft.core.scoped_paths import HeldFolders, ScopedPath
 from toft.core.sizes import human_size
-from toft.dispatch.files import disk_full
-from toft_files import reading
-from toft_files.listing import (
+from toft.dispatch.archive_listing import (
     FROM_ELSEWHERE,
     Entry,
     Listing,
@@ -57,40 +52,30 @@ from toft_files.listing import (
     shown,
     too_many,
 )
+from toft.dispatch.files import disk_full
+from toft.dispatch.zips import (
+    Bounded,
+    TooMany,
+    TooMuch,
+    ZipBytes,
+    broken_errors,
+    entries_of,
+    has_lzma,
+)
+from toft_files import reading
 from toft_files.reading import unreadable
 from toft_files.sources import Input
 
 MAX_COUNTED = 100_000  # the members show counts; an archive of more is not listed
 CHUNK = 2**20  # bytes copied at a time, and the most a tar's header may ask for
-LISTING_BYTES = 16 * 2**20  # a zip's directory: 10,000 members take about 1 MiB
 BLOCK = 512  # a tar's block: its end is at least one block of zeros
 END_READ = 2**20  # what is read of a tar past its last member, to look for its end
 # every name a tar goes by (files.show's too): opened by its first bytes, whatever it says
 TARS = (".tar", ".tgz", ".tar.gz", ".tbz", ".tbz2", ".tar.bz2", ".txz", ".tar.xz")
 FORMATS = (".zip", *TARS)
-ZIP_METHODS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA)
-ZIP_ENTRY, ZIP_ENTRY_SIZE = b"PK\x01\x02", 46  # an entry of a zip's directory, names after it
-UNICODE_PATH = 0x7075  # the extra field that gives a zip entry's name again, in UTF-8
 GZIP = b"\x1f\x8b"
 BZIP2 = b"1AY&SY"  # from the fifth byte: `BZh9` alone could start a plain tar's first name
 XZ = (b"\xfd7zXZ\x00", b"\x5d\x00\x00\x80")  # an xz stream, and lzma's own (as tarfile)
-# what a broken archive raises (lzma's error too, once lzma is loaded: `broken_errors`): a bad
-# header or end, a stream cut short, bad compression; and what the libraries let through from
-# a header made up: a number, a name or a date that is none, a size no memory holds, headers
-# nested past Python's stack
-BROKEN = (
-    OSError,
-    EOFError,
-    zipfile.BadZipFile,
-    tarfile.TarError,
-    zlib.error,
-    struct.error,
-    ValueError,
-    ArithmeticError,
-    LookupError,
-    MemoryError,
-    RuntimeError,
-)
 NO_LZMA_HINT = "Run toft on a Python built with lzma (python.org's and uv's are), or "
 BROKEN_HINT = (
     "Look whether the archive is complete (a copy or a download can stop part way) and is what "
@@ -117,23 +102,6 @@ def not_an_archive(label: str) -> HandlerError:
     )
 
 
-def broken_errors() -> tuple[type[BaseException], ...]:
-    """What a broken archive raises: `BROKEN`, and lzma's error once lzma is loaded (it is
-    never imported here at load, so a Python built without it still loads the plugin;
-    zipfile loads it when it can, `_need_lzma` for an xz tar)."""
-    lzma = sys.modules.get("lzma")
-    return (*BROKEN, lzma.LZMAError) if lzma is not None else BROKEN
-
-
-def has_lzma() -> bool:
-    """Whether this Python reads lzma (xz): a build without its `_lzma` module does not."""
-    try:
-        import lzma  # noqa: F401 - imported only to know it loads
-    except ImportError:
-        return False
-    return True
-
-
 def _broken(label: str, exc: BaseException) -> HandlerError:
     """ARCHIVE_CORRUPT naming the error's type only; a file held open or not readable is the
     readers' ARCHIVE_UNREADABLE, with their hints."""
@@ -146,73 +114,14 @@ def _broken(label: str, exc: BaseException) -> HandlerError:
 # -- an archive opened ------------------------------------------------------------------------
 
 
-class _TooMuch(Exception):
-    """The library asked for more of the archive at once than any real one needs."""
-
-
-class _TooMany(Exception):
-    """The zip's directory lists more members than the caller takes."""
-
-
-class _Bounded:
-    """An open file (or the stream it decompresses to) that gives the library at most `most`
-    bytes at a time. zipfile reads a directory, and tarfile a long name or a pax header,
-    whole, however large its header says it is; one that says more than there is reads short,
-    which each library names itself."""
-
-    def __init__(self, raw: IO[bytes], most: int) -> None:
-        self._raw, self._most = raw, most
-
-    def read(self, size: int = -1, /) -> bytes:
-        data = self._raw.read(size if 0 <= size <= self._most else self._most + 1)
-        if len(data) > self._most:
-            raise _TooMuch
-        return data
-
-    def seek(self, offset: int, whence: int = 0, /) -> int:
-        return self._raw.seek(offset, whence)
-
-    def tell(self) -> int:
-        return self._raw.tell()
-
-    def seekable(self) -> bool:
-        return True
-
-
-class _ZipBytes(_Bounded):
-    """A zip's file. zipfile makes an object of every entry of the directory it reads,
-    whatever number of them its end record says: they are counted in the directory's own
-    bytes first, and more than `members` is `_TooMany`."""
-
-    def __init__(self, raw: IO[bytes], members: int) -> None:
-        super().__init__(raw, LISTING_BYTES)
-        self.members: int | None = members  # None once zipfile has listed them
-
-    def read(self, size: int = -1, /) -> bytes:
-        data = super().read(size)
-        if self.members is not None and _entries_in(data) > self.members:
-            raise _TooMany
-        return data
-
-
-def _entries_in(directory: bytes) -> int:
-    """How many entries `directory` starts with, each as long as it says."""
-    count = at = 0
-    while directory.startswith(ZIP_ENTRY, at) and at + ZIP_ENTRY_SIZE <= len(directory):
-        name, extra, comment = struct.unpack_from("<HHH", directory, at + 28)
-        at += ZIP_ENTRY_SIZE + name + extra + comment
-        count += 1
-    return count
-
-
 def lists_more(raw: IO[bytes], members: int) -> bool:
     """Whether the zip `raw` (a workbook's package too) lists more than `members`, before
     anything makes an object of each. One that is no zip is left to its reader to name;
     `raw` is left at its start."""
     try:
-        source: IO[bytes] = _ZipBytes(raw, members)  # type: ignore[assignment]
+        source: IO[bytes] = ZipBytes(raw, members)  # type: ignore[assignment]
         zipfile.ZipFile(source).close()
-    except (_TooMany, _TooMuch):
+    except (TooMany, TooMuch):
         return True
     except broken_errors():
         return False
@@ -234,18 +143,18 @@ def opened(item: Input, members: int) -> Iterator[Archive]:
         try:
             archive: Archive
             if kind_of(label) == "zip":
-                counted = _ZipBytes(raw, members)
+                counted = ZipBytes(raw, members)
                 source: IO[bytes] = counted  # type: ignore[assignment]
                 archive = _Zip(stack.enter_context(zipfile.ZipFile(source)), label, size, members)
                 counted.members = None
             else:  # any compression tarfile reads, whatever the extension says
                 plain = stack.enter_context(_decompressed(raw, label))
-                stream: IO[bytes] = _Bounded(plain, CHUNK)  # type: ignore[assignment]
+                stream: IO[bytes] = Bounded(plain, CHUNK)  # type: ignore[assignment]
                 tar = stack.enter_context(tarfile.open(fileobj=stream, mode="r:"))
                 archive = _Tar(tar, label, size, members)
-        except _TooMany:
+        except TooMany:
             raise too_many(label, members) from None
-        except _TooMuch:
+        except TooMuch:
             raise headers_too_large(label) from None
         except broken_errors() as exc:
             raise _broken(label, exc) from None
@@ -319,7 +228,7 @@ class Archive(ABC):
         while True:
             try:
                 entry = next(entries, None)
-            except _TooMuch:
+            except TooMuch:
                 raise headers_too_large(self.label) from None
             except broken_errors() as exc:
                 raise _broken(self.label, exc) from None
@@ -403,23 +312,7 @@ class _Zip(Archive):
         self._zip = handle
 
     def _entries(self) -> Iterator[Entry]:
-        for info in self._zip.infolist():
-            method = info.compress_type
-            reads = method in ZIP_METHODS and (method != zipfile.ZIP_LZMA or has_lzma())
-            name = _given_name(info)
-            folder = name.endswith("/")
-            size = info.file_size
-            if folder and method == zipfile.ZIP_STORED:  # a size of 0 may hide what it holds
-                size = max(size, info.compress_size)
-            yield Entry(
-                name,
-                "folder" if folder else _mode_kind(info.external_attr >> 16),
-                size,
-                info.compress_size,
-                bool(info.flag_bits & 0x1),
-                None if reads else method,
-                info,
-            )
+        return entries_of(self._zip)
 
     def _source(self, member: Member) -> IO[bytes]:
         """zipfile stops at the declared size without a word, so a member that holds more
@@ -427,38 +320,6 @@ class _Zip(Archive):
         info = copy.copy(member.entry)
         info.file_size = sys.maxsize
         return self._zip.open(info)
-
-
-def _given_name(info: zipfile.ZipInfo) -> str:
-    """The entry's name as the archive gives it: in its directory, or again as UTF-8 in an
-    extra field (Info-ZIP's Unicode path), which zipfile takes in its place. zipfile ends a
-    name at a NUL, and on Windows reads a backslash as /, before anyone sees it: a name it
-    changed so is given as it was, for the listing to refuse."""
-    for name in (info.orig_filename, *_unicode_names(info.extra)):
-        if name != info.filename and zipfile.ZipInfo(name).filename == info.filename:
-            return name
-    return info.filename
-
-
-def _unicode_names(extra: bytes) -> Iterator[str]:
-    """The names in an entry's Unicode path fields (0x7075: a version, a checksum of the
-    directory's name, the name), whose lengths zipfile looked at."""
-    at = 0
-    while at + 4 <= len(extra):
-        kind, size = struct.unpack_from("<HH", extra, at)
-        if kind == UNICODE_PATH:
-            yield extra[at + 9 : at + 4 + size].decode("utf-8", "replace")
-        at += 4 + size
-
-
-def _mode_kind(mode: int) -> str:
-    """The kind a Unix mode in a zip says; none (0) is a file, as Windows' zips store it."""
-    kind = stat.S_IFMT(mode)
-    if kind in (0, stat.S_IFREG):
-        return "file"
-    if kind == stat.S_IFDIR:
-        return "folder"
-    return "link" if kind == stat.S_IFLNK else "special file"
 
 
 class _Tar(Archive):

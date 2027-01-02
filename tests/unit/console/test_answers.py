@@ -40,7 +40,7 @@ from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Outcome
+from toft.dispatch import Outcome, sealing
 from toft.dispatch.jobs import LOG_FILE
 from toft.runtimes.catalog import RuntimeCatalog
 from toft.session import Session, TenantCommands
@@ -56,7 +56,6 @@ from toft.testing import (
     make_tenants,
     ok,
 )
-from toft.vault import portable
 from toft.vault.configs import VaultConfig
 from toft.vault.handlers import Test as ProfileTest
 from toft_day.show import PARTS
@@ -2374,7 +2373,7 @@ def start_of(browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     with monkeypatch.context() as patch, clock_at(noon):
         patch.delenv("TOFT_BACKUP_DIR")  # a folder that nobody chose is made with the first backup
         patch.setattr("toft_backup.configs.DEFAULT_DIR", str(tmp_path))
-        patch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick key
+        patch.setattr(sealing, "LOG2_N", min(sealing.LOG2_N_ACCEPTED))  # a quick key
         with TenantCommands() as commands:
             commands.dispatch("tenant.create", name="mill").raise_for_error()
         said = {"empty": start()}

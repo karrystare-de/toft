@@ -18,7 +18,7 @@ from toft.core.ages import stamp
 from toft.core.level_backup import Level
 from toft.core.level_swap import Unfinished
 from toft.core.tenant import read_tenants, toft_home
-from toft.dispatch import Outcome
+from toft.dispatch import Outcome, sealing
 from toft.runs.latest import LatestRuns
 from toft.storage.browsing import Browse
 from toft.storage.handlers import ListScopes
@@ -29,7 +29,7 @@ from toft.testing import (
     inline_session,
     tenant_command,
 )
-from toft.vault import VaultConfig, portable
+from toft.vault import VaultConfig
 from toft.vault.handlers import Test as ProfileTest
 from toft.vault.overview import Overview
 
@@ -45,7 +45,7 @@ def backups(tmp_path, monkeypatch) -> Path:
     folder = tmp_path / "backups"
     monkeypatch.setattr("toft_backup.configs.DEFAULT_DIR", str(folder))
     monkeypatch.delenv("TOFT_BACKUP_DIR", raising=False)
-    monkeypatch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick key
+    monkeypatch.setattr(sealing, "LOG2_N", min(sealing.LOG2_N_ACCEPTED))  # a quick key
     return folder
 
 

@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 import stat
 import sys
+import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
@@ -29,7 +30,7 @@ from toft.contracts import ExecutionResult
 from toft.core import ages, jupyter
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Dispatcher, NullRunStore, OperationInfo
+from toft.dispatch import Dispatcher, NullRunStore, OperationInfo, sealing
 from toft.session import Session, TenantCommands, operations, reset_process
 from toft.sessions import MODULE as SESSIONS
 from toft.storage import MODULE as STORAGE
@@ -42,7 +43,6 @@ from toft.testing import (
     inline_session,
     run_cli,
 )
-from toft.vault import portable
 from toft.vault.configs import VaultConfig
 
 from ..conftest import ProcessWatch, job_starter
@@ -217,11 +217,12 @@ def filled_level(folder: Path) -> Level:
     with pytest.MonkeyPatch.context() as patched:
         patched.setenv("TOFT_HOME", str(folder / "toft_home"))
         patched.setenv("TOFT_BACKUP_DIR", str(folder / "toft_backups"))
-        patched.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick export
+        patched.setattr(sealing, "LOG2_N", min(sealing.LOG2_N_ACCEPTED))  # a quick export
         with stand_ins(patched, folder, behind):
             with filling(folder, lambda s: SimpleNamespace(run_id="")) as ids:
                 pass
             reset_process()
+            ids["sent"] = _sent(patched, folder)
             with a_session("personal", secrets) as mine, a_session("acme", secrets) as s:
                 ids |= _personal(mine)
                 ids |= _more(s, folder, ids)
@@ -338,6 +339,22 @@ def _more(s: Session, folder: Path, there: dict[str, str]) -> dict[str, Any]:
     ids["backup"] = do("backup.create", passphrase=PASSPHRASE).report["name"]
     do("vault.export", path=str(folder / "v.tftvault"), passphrase=PASSPHRASE)
     return ids
+
+
+def _sent(patched: pytest.MonkeyPatch, folder: Path) -> str:
+    """A parcel from another computer, whose things are not in the level."""
+    home, parcel = os.environ["TOFT_HOME"], folder / "parcels"
+    with tempfile.TemporaryDirectory(dir=folder.parent, ignore_cleanup_errors=True) as other:
+        patched.setenv("TOFT_HOME", other)
+        with a_session("acme", MemorySecrets()) as s:
+            more = s.dispatch("docs.new", title=f"{WORD} also sent", text="x").raise_for_error()
+            text = f"[[{WORD} also sent]]"
+            sent = s.dispatch("docs.new", title=f"{WORD} sent", text=text).raise_for_error()
+            going = {"things": [*sent.artifacts, *more.artifacts], "for_whom": "me"}
+            made = s.dispatch("parcel.export", **going, to=str(parcel), name="sent")
+        reset_process()
+    patched.setenv("TOFT_HOME", home)
+    return str(made.raise_for_error().report["file"])
 
 
 def _gone_session() -> str:

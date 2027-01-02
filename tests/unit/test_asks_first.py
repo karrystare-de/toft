@@ -104,6 +104,9 @@ NEEDS_NO_QUESTION = {
     "mail.download": MAKES,
     "notebook.open": MAKES,
     "notebook.start": MAKES,
+    "parcel.export": MAKES,
+    "parcel.take": "parcel.undo takes it back, and nothing that is here is replaced",
+    "parcel.undo": "the trash keeps what it takes away",
     "pipeline.new": MAKES,
     "pipeline.prepare": "it changes the pipeline's own runtime alone, as its next run would",
     "pipeline.rename": PUT_BACK,
@@ -183,6 +186,7 @@ NEEDS_NO_QUESTION |= {
     "runs.preset_run": ASKS_FOR_IT,
     "runs.preset_save": "only an overwrite loses something, and that asks",
     "runs.rerun": ASKS_FOR_IT,
+    "parcel.doctor": "its repair deletes only what was never whole, and nobody had",
     "query.doctor": "its repair makes the search index again, and reads in revisions no row names",
     "runs.doctor": "its repair ends runs whose process is gone and makes an index anew, and "
     "deletes only logs that no run has",
