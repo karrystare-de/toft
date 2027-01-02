@@ -85,7 +85,7 @@ describe('Ctrl+K', () => {
   describe('once one types', () => {
     const level = () => new Level({
       pins: [kept('queries', 'Queries'), kept('runs?status=failed', 'Runs and jobs: Status failed', { own_name: 'Night' }), kept('document:DOC1', 'Kế hoạch quý')],
-      recent: [...Array.from({ length: 9 }, (_, n) => kept(`runs/R${n}`, `dataset.write ${n}`)), kept('document:DOC2', 'Night watch'), kept('document:DOC1', 'Kế hoạch quý')],
+      recent: [...Array.from({ length: 9 }, (_, n) => kept(`tasks/T${n}`, `Plan ${n}`)), kept('runs/R1', 'storage.create'), kept('document:DOC2', 'Night watch'), kept('document:DOC1', 'Kế hoạch quý')],
     })
     const show = async (found: readonly string[][] = [], more: Answers = {}) => {
       const its = level()
@@ -109,10 +109,19 @@ describe('Ctrl+K', () => {
       expect(groups(page)[0]).toEqual(['Pinned', ['Night']])
       await look(page, 'ke hoach')
       expect(groups(page)).toEqual([['Pinned', ['Kế hoạch quý']]])
-      await look(page, 'dataset.write 8') // the menu shows eight of those, and this is the ninth
-      expect(groups(page)[0]).toEqual(['Recent', ['dataset.write 8']])
+      await look(page, 'plan 8') // the menu shows eight of those, and this is the ninth
+      expect(groups(page)[0]).toEqual(['Recent', ['Plan 8']])
       await look(page, '> night')
       expect(groups(page)).toEqual([])
+    })
+    it('leaves an operation to who types its name, though a run of it was opened lately', async () => {
+      const page = await show()
+      await look(page, 'storage.create')
+      const [first] = groups(page)
+      expect(first).toEqual(['Operations', [expect.stringMatching(/^storage\.createCreate a scope/)]])
+      expect(groups(page)[1]).toEqual(['Recent', ['storage.create']])
+      await page.press('Enter')
+      expect(at()).toBe('/l/acme/commands/storage.create')
     })
     it('opens a pin at once, whatever the level still looks for', async () => {
       const page = await show([], { [`${LEVEL}/search`]: () => new Promise(() => undefined) })

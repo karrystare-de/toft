@@ -587,6 +587,15 @@ describe('by mouse', () => {
     await point(link, 'pointerup', 195)
     expect([names(page, 'Pinned')[0], page.all('.is-moving').length, its.sent]).toEqual(['Queries', 0, []])
   })
+  it.each([['the system ended', 'pointercancel', {}], ['ended where the menu could not hear it', 'pointermove', { buttons: 0 }]] as const)('after a drag that %s the next click is one, on a line of Recent too', async (_, kind, more) => {
+    const page = await open('/l/acme/today', some().answers)
+    laidOut(page)
+    await point(line(page, 'Pinned', 'Queries'), 'pointerdown', 110)
+    await point(line(page, 'Pinned', 'Queries'), 'pointermove', 190)
+    await point(line(page, 'Pinned', 'Queries'), kind, 190, more)
+    await page.click(line(page, 'Recent', 'Vault'))
+    expect(at()).toBe('/l/acme/vault')
+  })
   it('a press on the button of a line grabs no pin', async () => {
     const page = await open('/l/acme/today', some().answers)
     laidOut(page)

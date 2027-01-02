@@ -80,7 +80,7 @@ export function useCarrying({ all, list, cannot, move }: Pins) {
   // -- the mouse
   const byMouse = computed(() => carried.value?.by === 'mouse')
   let grabbed: { one: Pin; y: number; pointer: number } | null = null
-  let isDrop = false // the click that comes of the button going up is none
+  let isDrop = false // the click that comes of the button going up is none, where the menu hears that
   function grab(event: PointerEvent): void {
     isDrop = false
     const line = (event.target as Element).closest<HTMLElement>('.quick-line')
@@ -90,7 +90,7 @@ export function useCarrying({ all, list, cannot, move }: Pins) {
   }
   function drag({ clientY, pointerId, buttons }: PointerEvent): void {
     if (!grabbed || pointerId !== grabbed.pointer) return
-    if (!(buttons & 1)) return letGo() // it went up outside of the menu, which hears of that only now
+    if (!(buttons & 1)) return lose() // it went up outside of the menu, which hears of that only now
     if (!byMouse.value) {
       if (Math.abs(clientY - grabbed.y) < FAR) return
       isDrop = true
@@ -102,9 +102,9 @@ export function useCarrying({ all, list, cannot, move }: Pins) {
   }
   function drop({ type }: PointerEvent): void {
     if (!grabbed) return
+    if (type === 'pointercancel') return lose()
     grabbed = null
-    if (type === 'pointercancel') putBack()
-    else if (byMouse.value) void setDown()
+    if (byMouse.value) void setDown()
   }
   function clicked(event: MouseEvent): void {
     if (!isDrop) return
@@ -115,6 +115,11 @@ export function useCarrying({ all, list, cannot, move }: Pins) {
   function letGo(): void {
     grabbed = null
     putBack()
+  }
+  /** The same where no click comes any more. */
+  function lose(): void {
+    isDrop = false
+    letGo()
   }
   return { pins, isCarried, said, pickUp, putBack, byKeys, steer, byMouse, grab, drag, drop, clicked, letGo }
 }

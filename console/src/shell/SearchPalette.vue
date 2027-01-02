@@ -96,14 +96,16 @@ const saved = shallowRef<Saved>({ views: [] })
 const { pages, failure: notKnown, warnings: pageWarnings } = usePages(() => props.level)
 const quicks = useQuicks(() => props.level)
 /** Pinned and Recent as the menu has them, and once something is typed those of all that is known which are called so.
- * They are known at once, so they stand first: nothing that comes later moves them. */
+ * They are known at once, so they stand first: nothing that comes later moves them. But `runs`, which were opened
+ * lately and have the name of their operation, stand under it: who types that wants the operation. */
 const standsIn = computed(() => {
-  if (onlyOperations(typed.value) || !looked.value || !pages.value) return onlyOperations(typed.value) ? null : quicks.value
+  if (onlyOperations(typed.value) || !looked.value || !pages.value) return onlyOperations(typed.value) || !quicks.value ? null : { ...quicks.value, runs: [] }
   const { pins, recent } = pages.value
   const isPinned = new Set(pins.map(keptBy))
+  const those = recent.filter((one) => !isPinned.has(keptBy(one)) && holds(calledIn(one), inNames.value))
   return {
     pins: pins.filter((one) => holds(`${calledIn(one)} ${one.title}`, inNames.value)),
-    recent: recent.filter((one) => !isPinned.has(keptBy(one)) && holds(calledIn(one), inNames.value)).slice(0, MOST), opened: 0,
+    recent: those.filter(({ type }) => type !== 'run').slice(0, MOST), runs: those.filter(({ type }) => type === 'run').slice(0, MOST), opened: 0,
   }
 })
 const isStanding = computed(() => !!looked.value && !!(standsIn.value?.pins.length || standsIn.value?.recent.length))
@@ -290,6 +292,7 @@ const there = computed<Group[]>(() => {
     })
   } else if (looked.value || onlyOperations(typed.value)) {
     all.push({ name: 'Operations', picks: (onlyOperations(typed.value) ? some.value : some.value.slice(0, MOST)).map(operationPick) })
+    all.push({ name: 'Recent', picks: (standsIn.value?.runs ?? []).map((one) => keptPick(one, level)) })
   }
   if (!isBefore) all.push(doIt)
   if (looked.value && !onlyOperations(typed.value)) {
