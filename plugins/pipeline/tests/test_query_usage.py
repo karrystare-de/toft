@@ -33,7 +33,8 @@ def everywhere(s: Any, name: str = "some") -> dict[str, Any]:
     of = ("profile", "environment", "pinned", "runs_30d", "runs", "used_by")
     assert one == every and {key: told[key] for key in of} == {key: one[key] for key in of}
     its, last = line(s, name), (told["runs"] or [{"run_id": None, "started_at": None}])[0]
-    assert {key: its[key] for key in of[:4]} == {key: told[key] for key in of[:4]}
+    assert {key: its[key] for key in of[1:4]} == {key: told[key] for key in of[1:4]}
+    assert its["runs_on"] == told["profile"]  # a list has "the lakes" there too
     assert (its["last_run"], its["last_run_at"]) == (last["run_id"], last["started_at"])
     return told
 

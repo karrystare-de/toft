@@ -8124,6 +8124,8 @@
           "allow_classification": null,
           "classification": null,
           "level_from": null,
+          "onto": null,
+          "onto_id": null,
           "parquet": null
         },
         "result": {
@@ -20739,7 +20741,7 @@
       "error": {
         "code": "READ_ONLY_SQL",
         "message": "a DELETE statement cannot run here: only one SELECT may",
-        "hint": "Pass exactly one SELECT statement (a WITH ... SELECT is one): no ;-joined statements, and nothing that changes, sets, loads or attaches anything. A lake table changes by a write: dataset.write puts rows in it (toft dataset write --help)."
+        "hint": "Pass exactly one SELECT statement (a WITH ... SELECT is one): no ;-joined statements, and nothing that changes, sets, loads or attaches anything. A lake table changes by a write: dataset.write_query puts the rows of a SELECT in one (toft dataset write-query --help), and dataset.write those of a program."
       },
       "run_id": "01K00000000000000000000319",
       "read": null,

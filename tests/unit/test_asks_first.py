@@ -44,6 +44,8 @@ NEEDS_NO_QUESTION = {
     "dataset.download": MAKES,
     "dataset.restore": MAKES,
     "dataset.write": "it needs rows, so a form never runs it; a version of the table is kept",
+    "dataset.write_query": "its mode says what becomes of the table, none is picked for anybody, "
+    "and the version before is kept",
     "db.download": MAKES,
     "db.forget_names": "db.load_names reads them again",
     "db.load_columns": "it adds the columns of one table to the names that are there",

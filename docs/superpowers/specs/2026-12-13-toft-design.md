@@ -5671,7 +5671,7 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
 - **The report** is `versions`: each opened table's `alias.table` and the version it read, with the
   `version_ids` that tell a version from one that gets its number later *(ticket 158)*. `read` is a short
   text of those the statement names, `sales.orders@2 (the newest then), sales.orders@1`: a level may
-  have a thousand tables, and run history keeps short texts only. An open cursor has the report as
+  have a thousand tables, and run history keeps short texts of a fetch only. An open cursor has the report as
   well (`FetchHandler.reports_at_once`), as one of `db` has, which says the day of each date word with its
   first rows *(2026-12-30, ticket 99)*. The rows stream from DuckDB's Arrow reader in batches of the module's `fetch_size`; `max_rows`,
   `fetch_one` and a cursor work as for a table.
@@ -5684,6 +5684,59 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
   `duckdb>=2.0,<3`: DuckDB 1.1 has no `allowed_directories` setting, so every query would
   fail, and DuckDB 1 has no `to_arrow_reader`, the reader the engine streams from (DuckDB 2
   deprecates `fetch_arrow_reader` for it).
+- **A scan whose rows are handed on reads few of them ahead** *(2027-01-02, ticket 159)*. Arrow reads 16
+  batches of 131,072 rows of four files at once, whatever they weigh, and DuckDB's memory limit doesn't
+  count them. Where who takes the rows is the slower one (a write, a cursor, a `LIMIT`), all of that is held.
+  So a view's dataset takes one file at a time there, and batches of some 8 MiB, when the columns that the
+  query asks for are wide. Which queries hand their rows on, DuckDB's plan says (`EXPLAIN`, some 2 ms): those
+  with no part on the rows' way that gathers them first. A sum, a sort and a `DISTINCT` take the rows as fast
+  as they come, so they are read as Arrow does it. *Rejected:* by the columns' weight alone, which made a sum
+  over 150 files take nearly twice as long (0.7 and 1.3 s).
+  Copying 5 million rows of 60 columns held 3.4 GB and holds 2.2; a copy of 60 files of them takes a tenth longer.
+
+#### Settled when it was built (ticket 159)
+
+`dataset.write_query(table, mode, sql | saved_query, rev, binds, today, dry_run, allow_classification)`
+(S1): the rows of one SELECT over the lakes become one version of a lake table.
+
+- **It is the two that were there.** The query runs as a fetch's (`QueryRows`), and its rows go as they come
+  to a `dataset.write` child (`toft.dispatch.fetch.into_lake_table`, which `fetch_all(to=)` goes through
+  too). So it runs in main, and in a job as its child, and the contract, the lock, the commit, the artifact
+  and what Ctrl-C does are those of every write. *Chosen over* `to=` with one more mode on the fetch verbs:
+  they know of no saved query, `mode` has a default there, and a form asks one thing.
+- **No mode is taken for anybody** *(owner)*: `mode` is required, and a terminal asks. `replace` is an
+  `overwrite`, `append` an `append`, `new` one that may only make the table (`TABLE_EXISTS`).
+- **Rows are made for a version.** `dataset.write` has an internal `onto`: one `version` of the table, by its
+  id (`onto_id`), `no_table` yet, or `any_version` of one that is there. Anything else is `TABLE_CHANGED`,
+  or `TABLE_GONE`, at the commit, and in a dry run. `replace` and `new` are for the version at the call's start, and so is an
+  append whose query reads the table: what another write added meanwhile would be lost, or added twice. Any
+  other append goes after the other write *(call)*. In a job it is the version that main planned with. An
+  `overwrite` of a plain `dataset.write` lets through what was appended meanwhile, as before: whoever passes
+  rows has read nothing that toft knows of.
+- **The level is the strictest of the lakes whose tables the query reads**, by its text as DuckDB parses it
+  (`engine.reads`), and not of every lake that it could see, as a fetch's is: the rows stay in toft, in a
+  table that has a level of its own. A query that may look at tables it doesn't name has all of them. None
+  at all (`SELECT 1`) is `internal`, as a value that is passed in. *Rejected:* to go by what a run read,
+  which is known once it is too late to refuse. A name that is not there (`sale.orders`) is one that the text
+  doesn't tell from a table of DuckDB's own, so such a query has every lake's level too: before it is refused
+  for that, DuckDB looks at it, and what is wrong with it is told in the level's place. Nobody is to let
+  stricter rows in for a letter that is missing.
+- **Everything is refused that can be before a row is made**: the query is bound, and its columns are fitted
+  to the table's, with a `LIMIT 0` that reads none; and the table's contract is run over those columns with no
+  row, as a rule may name one that the query has not (`INVALID_RULES`). A dry run does the same and ends
+  there. It doesn't count the rows, and says that they are not tested (`CONTRACT_NOT_TESTED`).
+- **No rows** are written, with a warning (`NO_ROWS`) *(call)*: a query that gives none today may be right,
+  and a `replace` that kept yesterday's rows would say something that is not so.
+- **The report** has `version_before` and `restore`, the command that puts that version's rows back as the
+  newest one; what the query read, as a fetch's (`read`, `versions`, `version_ids`), so a table's version
+  leads to the run and to what it was made of; and of a saved query its name, id and revision. Run history
+  keeps `versions` and `version_ids` whole (`history_keys` with `KEY.*`, a mapping of names to short values):
+  `read` is cut after 200 letters, and says nothing of a query that names no table. *Rejected:* a param of the
+  `dataset.write` child, which a job's plan would have to know; and links from table to table, which have no
+  version.
+- **A table of many files is copied on Windows too.** The same command failed there for a table of more
+  than some 64 MiB (`TABLE_NOT_WRITTEN`): a later file's footer was read on a thread of deltalake's
+  runtime, where deltalake can open no file. It is read on a thread of its own now.
 
 ### Settled when it was built (Task 20a)
 
@@ -6998,12 +7051,14 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     make rows of values are known to read none (`range`, `unnest`, `json_each`...). Rejected: a list of those
     that read one, which misses the next that DuckDB has; a test asks DuckDB for all it has. Why nobody can
     tell is told too (`unsure`): that, or a file that is missing or was changed by hand.
-  - **Left for later:** its rows into a lake table (ticket 159, `dataset.write_query`, which takes the same
-    `sql` and `binds`), and the catalog page (ticket 171).
+  - **Its rows go into a lake table** with `dataset.write_query(saved_query=...)` *(ticket 159)*, which asks
+    for the text by the name, as a pipeline's step does. A query of a database has its own way there
+    (`query.fetch_all(to=)`), and is `ENGINE_MISMATCH` with that command.
   - **Its copy says which tables it reads** *(ticket 192)*, as a pipeline's does: promoted alone or taken with
     "Use here", with a note of each that the other level has none of. They are the names that stand in a
     `FROM` (`toft.core.sql_text.tables_in_a_from`). The wider rule of "who reads a table" would name a column
     here (`o.id`), and a note that is false is worse than none.
+  - **Left for later:** the catalog page (ticket 171).
 - **Operations:**
   - `save(name, sql, engine, file=None, description=None)`, which registers a `query` artifact.
     The SQL is `sql` or in `file`, an outside path read as UTF-8 (`SQL_NOT_UTF8`), so that no

@@ -58,6 +58,7 @@ from toft_dataset.params import (
     RowsParams,
     TableParams,
     WriteParams,
+    WriteQueryParams,
     table_or_sql,
 )
 from toft_dataset.rulesets import (
@@ -218,7 +219,7 @@ class Write(DatasetHandler):
         ask = Planning(planner)
         found = refs.locate(ask, ref, write=not (planner.dry_run or params.dry_run))
         refs.require_lake(found)
-        _allowed_level(params, found)  # before a runtime starts or a row is read
+        allowed_level(params, found)  # before a runtime starts or a row is read
         # the rules and their targets' read paths, for the job, as they are at one moment
         with locking.unchanged(found) as stamp:
             contract_of(ask, ref, found.lake_id, stamp=stamp)
@@ -232,13 +233,13 @@ class Write(DatasetHandler):
         found = refs.locate(Locating(self.context), ref, write=not p.dry_run)
         refs.require_lake(found)
         delta = delta_engine()
-        override = _allowed_level(p, found)
+        override = allowed_level(p, found)
         with (
             _telling_what_was_committed(found, request),
             _telling_the_way_out(request.caller),
             self._rows(request) as data,
         ):
-            _validate_columns(ref, data)
+            validate_columns(ref, data.schema)
             there = refs.is_there(found)
             with _held(found, request) as stamp:
                 if there and not refs.is_there(found):  # a drop moved it before this write's hold
@@ -288,7 +289,7 @@ class Write(DatasetHandler):
         except HandlerError as exc:
             if not planned or exc.code != NOT_GRANTED:
                 raise
-            raise (delta_engine().table_gone(found) if gone else _contract_changed(ref)) from None
+            raise (delta_engine().table_gone(found) if gone else contract_changed(ref)) from None
         if gone and contract.rules and not request.params.dry_run:
             raise delta_engine().table_gone(found)
         return _Writing(request, found, data, contract, artifact, override)
@@ -305,6 +306,7 @@ class Write(DatasetHandler):
                     mode=p.mode,
                     batch_rows=batch_rows,
                     scratch=scratch.folder,
+                    onto=p.made_for,
                 )
             outcome = self._written(write, done)
             return dataclasses.replace(outcome, warnings=(*outcome.warnings, *scratch.left))
@@ -315,6 +317,7 @@ class Write(DatasetHandler):
             run_id=write.request.run_id,
             batch_rows=batch_rows,
             handed_over=write.handed_over,
+            onto=p.made_for,
         )
         return self._written(write, done)
 
@@ -343,10 +346,12 @@ class Write(DatasetHandler):
         keys, each of which may come once; the write lock, held until the commit (a dry run
         takes none); the columns again, only if the table changed meanwhile; the contract, over
         the table as the write would leave it; then the commit. If what takes no write lock
-        changed the table meanwhile, the last three are done again."""
+        changed the table meanwhile, the last three are done again; but rows that are made for
+        one version (`onto`) go to no other, and are TABLE_CHANGED."""
         p, found, delta = write.params, write.found, delta_engine()
         batch_rows = self.context.config.write_batch_rows
         first = delta.fit_for_write(found, write.data.schema, p.mode, scratch, p.keys)
+        delta.require_onto(found, p.made_for, first.now)
         with contextlib.ExitStack() as held:
             rows = held.enter_context(delta.staged(write.data, scratch, batch_rows, first.fit))
             nulls = _nulls_in_keys(found.ref, rows.source, first.keys, scratch)
@@ -357,6 +362,7 @@ class Write(DatasetHandler):
                 fits, verdicts = first, []
                 if not delta.unchanged(found, first):
                     fits = delta.fit_for_write(found, rows.schema, p.mode, scratch, p.keys)
+                    delta.require_onto(found, p.made_for, fits.now)
                 if write.contract.rules:
                     version, verdicts = self._tested(write, rows, fits, scratch)
                     if core_rules.failed_rules(verdicts):
@@ -565,7 +571,7 @@ def _telling_the_way_out(caller: str | None) -> Iterator[None]:
         raise
 
 
-def _contract_changed(ref: refs.TableRef) -> HandlerError:
+def contract_changed(ref: refs.TableRef) -> HandlerError:
     """CONTRACT_CHANGED: the contract is not the one the job was planned with, or the table
     was dropped or restored since: its rules are main's to say, so the job can't go on."""
     return HandlerError(
@@ -728,7 +734,7 @@ def _truncated_warning(ref: refs.TableRef, cut: Mapping[str, int]) -> Issue:
     )
 
 
-def _allowed_level(params: WriteParams, found: refs.Located | refs.Lake) -> dict[str, str] | None:
+def allowed_level(params: WriteParams, found: refs.Located | refs.Lake) -> dict[str, str] | None:
     """The rows' level (their producer's, else a top-level value's) against the lake's:
     CLASSIFICATION_BLOCKED, whose hint starts with what set the rows' level, or the
     override `allow_classification` records."""
@@ -768,21 +774,21 @@ def _no_real_write_in_a_dry_run(params: WriteParams, planner: Planner) -> None:
         )
 
 
-def _validate_columns(ref: refs.TableRef, data: pa.Table | pa.RecordBatchReader) -> None:
+def validate_columns(ref: refs.TableRef, schema: pa.Schema) -> None:
     """No table can hold rows with no columns, or with two columns (or two fields of a
     struct) of one name, as Delta takes `a` and `A` as one: refused here, not by Delta, whose
     error says only that the table was not written, or by a pyarrow error that names no
     column."""
     from toft_dataset.types.delta.columns import repeated_names
 
-    if not data.schema.names:
+    if not schema.names:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "NO_COLUMNS",
             f"the rows passed have no columns, so {ref.name} was not written",
             "Pass a table with at least one column.",
         )
-    if repeated := repeated_names(data.schema):
+    if repeated := repeated_names(schema):
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "DUPLICATE_COLUMNS",
@@ -970,14 +976,15 @@ class _TableRows:
         return ()
 
 
-class _QueryRows:
+class QueryRows:
     """What `Rows` reads for `sql=`: one SELECT over every active lake's tables, read where
     the call runs (in main for a call from main), on a DuckDB connection of the call's own
     that spills into a folder of the call's own. Its `binds` have the day of each date word."""
 
-    def __init__(self, params: RowsParams) -> None:
+    def __init__(self, params: RowsParams | WriteQueryParams) -> None:
         validate_binds(params.binds)
         params, self.dates = with_days(params)
+        assert params.sql is not None  # who makes one has it
         self.sql, self.binds = params.sql, params.binds
         self.level: Classification | None = None  # the strictest visible lake's
         self._strictest: str | None = None  # that lake, by alias
@@ -1005,6 +1012,12 @@ class _QueryRows:
                 self.sql, lakes, binds=self.binds, spill=spill.folder, size=size
             )
             yield from self._query.batches()
+
+    def columns(self, ask: refs.Locator) -> pa.Schema:
+        """The columns of its rows, of which it makes none."""
+        lakes = refs.visible_lakes(ask)
+        self._query = duckdb_engine().Query(self.sql, lakes, binds=self.binds, spill=None, size=1)
+        return self._query.columns()
 
     def report(self) -> dict[str, Any]:
         """What the query could see, at which version, and the lake that set its level."""
@@ -1036,10 +1049,10 @@ def _said_read(names: Sequence[str], versions: Mapping[str, int]) -> str:
     return text
 
 
-def source_of(params: RowsParams) -> _TableRows | _QueryRows:
+def source_of(params: RowsParams) -> _TableRows | QueryRows:
     """The one source a call reads, a table or a query, chosen once."""
     if params.sql is not None:
-        return _QueryRows(params)
+        return QueryRows(params)
     if params.table is not None:
         return _TableRows(refs.parse_table(params.table))
     raise table_or_sql(params)  # never: the params refused it as they parsed
@@ -1073,7 +1086,7 @@ class Rows(FetchHandler):
 
     def __init__(self) -> None:
         super().__init__()
-        self._source: _TableRows | _QueryRows | None = None  # the call's, from its start
+        self._source: _TableRows | QueryRows | None = None  # the call's, from its start
         self._days: dict[str, Any] = {}  # what its date words became
 
     @classmethod
@@ -1101,7 +1114,7 @@ class Rows(FetchHandler):
         """`to=`'s write from the lake list alone, the rows' level known before a row is read
         (in a job the plan refused it already): CLASSIFICATION_BLOCKED, or LAKE_NOT_FOUND."""
         target = WriteParams(**write)
-        _allowed_level(target, refs.lake_of(Locating(self.context), _target(target)))
+        allowed_level(target, refs.lake_of(Locating(self.context), _target(target)))
 
     @classmethod
     def planned_classification(cls, params: RowsParams, ask: Ask) -> Classification:
