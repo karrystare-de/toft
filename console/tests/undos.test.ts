@@ -890,6 +890,23 @@ describe('a notice', () => {
     await page.press('Alt+2')
     expect(read('assertive')?.textContent).toContain('The run was not stopped')
   })
+  it('is not read out again when its reader came to a field, or left one, before the next level', async () => {
+    const page = await shown()
+    const read = () => page.all('[aria-live=polite].hidden')[0]?.firstElementChild
+    changed('Archived beta', { level: null, runs: [{ run_id: 'R1', level: null, operation: 'tenant.archive', at: new Date().toISOString(), undoable: true }], undoable: true, back: async () => undefined })
+    await settled()
+    const once = [read(), read()?.textContent]
+    expect(once[1]).toContain('Archived beta')
+    const field = document.createElement('input')
+    document.body.append(field)
+    field.focus()
+    await page.press('Alt+3')
+    expect([read(), read()?.textContent]).toEqual(once)
+    field.blur()
+    await page.press('Alt+0')
+    expect([read(), read()?.textContent]).toEqual(once)
+    field.remove()
+  })
   it('is read out in another level with the button as that is called there', async () => {
     const page = await shown()
     tell('It ran on sales.', { act: nextAct('Pick sales', () => undefined, 'acme', 'Pick where it ran'), on: awayFrom('acme', 'it ran elsewhere.') })

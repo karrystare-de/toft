@@ -3,7 +3,7 @@
 // with what may come next. Ctrl+Z and Alt+Z take back the last changes when it is gone, too. It is in
 // the dialog that is open over the page, while there is one: the page behind that takes no press and
 // no key.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { focusIfLost } from '../focus'
 import { footMoved } from '../foot'
 import { isTyping, useKey, useKeysAnywhere } from '../keys'
@@ -57,16 +57,20 @@ watch(notice, async () => {
 // and without its buttons: on a page of another level again only when it says something else there
 const said = computed(() => {
   if (!notice.value || notice.value.quiet) return null
-  const { act, undo: change, failed } = notice.value
+  const { act, failed } = notice.value
   const { text = '', hint, warnings } = words.value ?? {}
-  const parts = [text, hint, ...(warnings ?? []).map(({ message }) => message), act && `Alt+D: ${labelOn(act, props.level)}.`, change && (isTyping() ? 'It can be undone.' : 'Ctrl+Z takes it back.')]
+  const parts = [text, hint, ...(warnings ?? []).map(({ message }) => message), act && `Alt+D: ${labelOn(act, props.level)}.`]
   return { text: visible(plainly(parts.filter(Boolean).join(' '))), failed, of: notice.value }
 })
 let times = 0
+const read = shallowRef<{ text: string; failed?: boolean; times: number } | null>(null)
 watch(said, (now, before) => {
   // another notice in the same words is said again
-  if (now?.of !== before?.of || now?.text !== before?.text || now?.failed !== before?.failed) times += 1
-}, { flush: 'sync' })
+  if (now?.of === before?.of && now?.text === before?.text) return
+  // the key that takes it back is another one for who types, as it is read
+  const undo = now?.of.undo && (isTyping() ? ' It can be undone.' : ' Ctrl+Z takes it back.')
+  read.value = now && { text: `${now.text}${undo ?? ''}`, failed: now.failed, times: times += 1 }
+}, { flush: 'sync', immediate: true })
 
 // it is at the bottom, but not over the line that is typed in
 const up = ref(false)
@@ -112,7 +116,7 @@ onBeforeUnmount(() => { for (const what of WHEN) document.removeEventListener(wh
 <template>
   <Teleport :to="onTop ?? 'body'" :disabled="!onTop">
     <div v-for="failed in [false, true]" :key="String(failed)" class="hidden" :aria-live="failed ? 'assertive' : 'polite'" aria-atomic="true">
-      <span v-if="said && !!said.failed === failed" :key="times">{{ said.text }}</span>
+      <span v-if="read && !!read.failed === failed" :key="read.times">{{ read.text }}</span>
     </div>
     <div ref="box" class="notice-place" :class="{ up }" @focusin="entered" @focusout="gone">
       <div v-if="notice" class="notice" :class="{ failed: notice.failed }" role="group" aria-label="Notice" @mouseenter="hold('mouse', true)" @mouseleave="hold('mouse', false)">
