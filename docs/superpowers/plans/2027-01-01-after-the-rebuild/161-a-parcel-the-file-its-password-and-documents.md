@@ -5,7 +5,7 @@ The file's two forms, and the way a module says how its things are carried.
 
 **Blocked by:** nothing
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The file", "Who knows how a thing is carried", "Taking in" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
