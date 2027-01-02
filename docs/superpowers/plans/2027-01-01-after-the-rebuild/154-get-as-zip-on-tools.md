@@ -35,7 +35,13 @@ The browser saves the zip, to run the tool elsewhere.
 - Stop says **Stop it**: `Stop` is the word of JupyterLab's button, on another key.
 - Delete asks first and has no Undo: nothing has the file back, but making it again.
 - The browser is sent for the file only after the console has proved that it is the owner's (`beSure`), as for a file of the library.
-- A file is saved by itself only in the tab that asked for it. After a reload, or in another tab, a notice says that it is there.
-- One is made at a time in a level, as one call at a time builds from the cache. The tool alone needs nothing of that, and goes beside another.
+- A file is saved by itself only in the tab that asked for it. After a reload, or in another tab, a notice names the kit, and its **Save it** saves
+  the zip with that one click. On the kit's own page there is no notice: the page has **Save it again**.
+- One with a download is made at a time in a level, as one call at a time builds from the cache. The tool alone needs nothing of that, and goes
+  beside another, this tab's own too. While a terminal makes one, Alt+B says so, and that it is stopped there.
+- A browser names a second file of the same name `… (1).zip`, and no page can tell: a sentence under the lines says so.
+
+**Mended after the two reviews:** the word of a zip that a toft of before makes has no `run_id`, and the list failed on it; a file that is deleted
+between the look and the open was a bug in toft, in the library too; every README of a kit says `.\run.cmd`, as PowerShell finds it only so.
 
 **Tests:** `console/tests/zips.test.ts` (the page), `tests/unit/console/test_zips_screen.py` (what it asks), `console/tests/asksItself.test.ts` (the proof).

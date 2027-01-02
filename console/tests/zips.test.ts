@@ -1,8 +1,12 @@
 // "Get as zip" on Tools: a kit for another computer, on its page and in the list of tools.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { watch } from 'vue'
+import { notice as shownNotice } from '../src/notices'
+import { pick as pickLast } from '../src/screens/tools/zips'
+import { visible } from '../src/text'
 import { midnight } from '../src/time'
 import { formOf, REAL } from './answers'
-import { type Answers, close, goTo, later, level, open, refused, settled, START } from './page'
+import { type Answers, callOf, close, goTo, later, level, open, refused, settled, START } from './page'
 import { aZip, saves, Zips } from './zipping'
 
 const LEVEL = '/api/levels/acme'
@@ -68,16 +72,17 @@ describe('on the page of a kit', () => {
     expect(zips.asked).toEqual([{ kit: 'csvdoctor', size: 'box', system: 'windows' }])
     await zips.comes(5_242_880)
     expect(says(page)).toContain('Being made: with uv, for Windows')
-    expect(page.all('.zip-steps li').map(plain)).toEqual(['✓The kit’s own files', '›uv for Windows5.0 MiB of 24.5 MiB', '·The zip and its checksum'])
+    expect(page.all('.zip-steps li').map(plain)).toEqual(['✓Done: The kit’s own files', '›Now: uv for Windows5.0 MiB of 24.5 MiB', '·Still to come: The zip and its checksum'])
     expect(says(page)).toContain('It goes on when you leave this page.')
     expect(page.all('[aria-label="What the zip holds"]')).toEqual([])
     await zips.packs()
-    expect(page.all('.zip-steps li').map(plain)).toEqual(['✓The kit’s own files', '✓uv for Windows24.5 MiB', '›The zip and its checksum'])
+    expect(page.all('.zip-steps li').map(plain)).toEqual(['✓Done: The kit’s own files', '✓Done: uv for Windows24.5 MiB', '›Now: The zip and its checksum'])
     expect(got).toEqual([])
     await zips.ends()
     expect(got).toEqual([[`${LEVEL}/zips/Z-csvdoctor-box-windows/file`, 'csvdoctor-box-windows.zip']])
     expect(says(page)).toContain('csvdoctor-box-windows.zip is saved by the browser, 24.6 MiB. toft keeps it until Tue 29 Dec.')
     expect(page.the('pre', '').textContent).toBe('tar -xf csvdoctor-box-windows.zip\ncd csvdoctor\n.\\run.cmd --help')
+    expect(says(page)).toContain('If that folder had one of this name already, the browser called this one csvdoctor-box-windows (1).zip: type that name, in quotes.')
     expect(says(page)).toContain('with names and no values')
     expect(notice(page)).toBe('') // the page says it
   })
@@ -86,6 +91,7 @@ describe('on the page of a kit', () => {
     const page = await show(zips)
     await pick(page, 'The tool alone')
     await page.press('Alt+B')
+    expect(page.button('Get as zip').getAttribute('aria-disabled')).toBe('true')
     await zips.ends()
     expect(page.button('Save it again').getAttribute('aria-keyshortcuts')).toBe('Alt+B')
     expect(says(page)).toContain('toft still has it, until Tue 29 Dec')
@@ -271,7 +277,7 @@ describe('what goes wrong', () => {
     await page.press('Alt+B')
     await zips.comes(9)
     await zips.fails(...NO_NET)
-    expect(plain(page.the('.error', ''))).toMatch(/DOWNLOAD_FAILED.*No zip, as uv for Windows did not come: could not download uv: github.com does not answer.*HTTPS_PROXY/)
+    expect(plain(page.the('.error', ''))).toMatch(/DOWNLOAD_FAILED.*No zip, as uv for Windows did not come: could not download uv: github.com does not answer.*Behind a proxy: HTTPS_PROXY has to be set where the console was started\./)
     expect(at()).toContain('Try again')
     await page.click(page.button('The tool alone, no download'))
     expect(zips.asked.at(-1)).toEqual({ kit: 'csvdoctor', size: 'slim', system: null })
@@ -298,14 +304,16 @@ describe('what goes wrong', () => {
     await zips.fails('ENV_NOT_PLACEHOLDER', '.env has a value for KAFKA_PASSWORD', 'Take the value out of the file.')
     expect(plain(page.the('.error', ''))).toMatch(/No zip was made: \.env has a value for KAFKA_PASSWORD.*Take the value out/)
     expect(page.text).not.toContain('The tool alone, no download')
+    expect(page.text).not.toContain('proxy')
     expect(page.button('Try again')).toBeTruthy()
   })
   it('shows a program’s own words, which no run keeps', async () => {
     const zips = new Zips()
     const page = await show(zips)
     await page.press('Alt+B')
-    await zips.fails('COMMAND_FAILED', 'uv did not get the packages', 'Look at its words.', { said: 'error: no such index' })
-    expect(plain(page.the('.error details', ''))).toContain('error: no such index')
+    await zips.fails('COMMAND_FAILED', 'uv did not get the packages', 'Look at its words.', { said: 'error: no such index \u202Egpj.exe' })
+    expect(plain(page.the('.error details', ''))).toContain(`error: no such index ${visible('\u202E')}gpj.exe`)
+    expect(page.text).not.toContain('\u202E')
   })
   it('goes as another is picked', async () => {
     const zips = new Zips()
@@ -381,16 +389,97 @@ describe('while its page is left', () => {
     expect(page.all('pre')).toEqual([])
     expect(says(page)).toContain('toft still has it')
   })
-  it('of a tab that is gone, another one tells that there is one, and where', async () => {
-    const zips = new Zips()
-    zips.asked.push({ kit: 'csvdoctor', size: 'box', system: 'windows' }) // by a page that was closed
-    const page = await show(zips, '/l/acme/runs')
+  /** A page in `address` after the one that asked for the zip is gone, as the zip is made. */
+  async function afterwards(address: string, more: Answers = {}, zips = new Zips()): Promise<Page> {
+    zips.asked.push({ kit: 'csvdoctor', size: 'box', system: 'windows' })
+    const page = await show(zips, address, more)
     zips.end()
     await later(5000)
     expect(got).toEqual([])
+    return page
+  }
+  it('of a tab that is gone, or was loaded again, a notice names the kit and saves the zip with its one click', async () => {
+    const page = await afterwards('/l/acme/runs')
+    expect(notice(page)).toContain('The zip of csvdoctor is there, with uv, for Windows. toft keeps it, until Tue 29 Dec.')
+    await page.click(page.the('.notice button', 'Save it'))
+    expect(got).toEqual([[`${LEVEL}/zips/Z-csvdoctor-box-windows/file`, 'csvdoctor-box-windows.zip']])
+    expect(location.pathname).toBe('/l/acme/runs')
+    expect(notice(page)).toContain('csvdoctor-box-windows.zip is saved by the browser. toft keeps it, until Tue 29 Dec.')
+    await page.click(page.the('.notice button', 'How it starts there'))
+    expect(location.pathname).toBe(KIT)
+    expect(page.the('pre', '').textContent).toContain('tar -xf')
+  })
+  it('tells it in another level too, and saves it from its own', async () => {
+    const two = { '/api/start': { ...START, levels: [level('acme', 2, 'blue', { current: true }), level('beta', 3, 'green')] } }
+    const page = await afterwards('/l/beta/runs', two)
+    expect(notice(page)).toContain('The zip of csvdoctor is there in acme, with uv, for Windows.')
+    await page.click(page.the('.notice button', 'Save it'))
+    expect(got.map(([address]) => address)).toEqual([`${LEVEL}/zips/Z-csvdoctor-box-windows/file`])
+  })
+  it('is no notice on the page of that kit, which has it there, nor on any page after it', async () => {
+    const zips = new Zips()
+    const page = await afterwards(KIT, {}, zips)
+    expect(notice(page)).toBe('')
+    expect(page.button('Save it again')).toBeTruthy()
+    await later(2000)
+    expect(zips.seen).toEqual(['S1'])
+    await goTo('/l/acme/runs')
+    await later(12_000)
+    expect(notice(page)).toBe('')
+  })
+  it('is one on the page of another kit', async () => {
+    expect(notice(await afterwards('/l/acme/commands/toolkit.jsonflatten'))).toContain('The zip of csvdoctor is there')
+  })
+  it('sends nobody for one that is deleted by then', async () => {
+    const zips = new Zips(aZip())
+    const page = await afterwards('/l/acme/runs', {}, zips)
+    zips.zips = []
+    await page.click(page.the('.notice button', 'Save it'))
+    expect(got).toEqual([])
+    expect(notice(page)).toContain('toft keeps no such zip')
+  })
+  it('leads to the zips where nobody can tell any more which one it is', async () => {
+    const page = await afterwards('/l/acme/runs', { [`${LEVEL}/started/S1`]: refused(404, 'NOT_STARTED', 'no such call', '') })
     expect(notice(page)).toContain('A zip of a kit is made. toft keeps it for 7 days: Tools has it, under its list.')
     await page.click(page.the('.notice button', 'To the zips'))
     expect(location.pathname).toBe('/l/acme/tools')
+  })
+  it('is told once it is known which one it is, and not before', async () => {
+    const zips = new Zips()
+    const calls = zips.answers['/api/calls'] as () => { calls: unknown[] }
+    const its = zips.answers[`${LEVEL}/started/S1`] as () => unknown
+    const page = await afterwards('/l/acme/runs', { // another call runs, so that the page asks each second
+      '/api/calls': () => ({ calls: [...calls().calls, callOf('other')] }),
+      [`${LEVEL}/started/S1`]: () => new Promise((over) => { setTimeout(() => over(its()), 4000) }),
+    }, zips)
+    expect(notice(page)).toBe('')
+    await later(4000)
+    expect(notice(page)).toContain('The zip of csvdoctor is there')
+  })
+  it('is named among others that ended too', async () => {
+    const zips = new Zips()
+    const { answers } = zips
+    const calls = answers['/api/calls'] as () => { calls: unknown[] }
+    const more = { '/api/calls': () => ({ calls: [...calls().calls, callOf('other', { status: 'success' })] }) }
+    const page = await afterwards('/l/acme/runs', more, zips)
+    expect(notice(page)).toContain('2 runs ended: 2 well. Tools has the zip of csvdoctor.')
+  })
+  it('follows it on once the console answers again', async () => {
+    const zips = new Zips()
+    const page = await show(zips)
+    await page.press('Alt+B')
+    await zips.comes(9)
+    const { answers } = zips
+    const away = () => { throw new TypeError('Failed to fetch') }
+    for (const path of ['/api/calls', `${LEVEL}/zips`, `${LEVEL}/started/S1`]) page.answers[path] = away
+    await later(10_000)
+    expect(says(page)).toContain('Being made')
+    expect(got).toEqual([])
+    Object.assign(page.answers, answers)
+    zips.end()
+    await later(15_000)
+    expect(got).toHaveLength(1)
+    expect(says(page)).toContain('is saved by the browser')
   })
 })
 
@@ -420,10 +509,93 @@ describe('one that somebody else makes', () => {
     const page = await show(zips)
     await page.press('Alt+B')
     expect(zips.asked).toEqual([])
-    expect(notice(page)).toContain('The zip of kafka is being made. One at a time')
+    expect(notice(page)).toContain('The zip of kafka is being made in a terminal or a notebook. One at a time. Wait until it is there, or stop it where it was started. The tool alone needs no wait.')
     await pick(page, 'The tool alone')
     await page.press('Alt+B')
     expect(zips.asked).toHaveLength(1)
+  })
+  it('of this tab lets the tool alone of another kit go beside it, and each is saved', async () => {
+    const zips = new Zips()
+    const page = await show(zips)
+    await page.press('Alt+B')
+    await zips.comes(5_242_880)
+    await goTo('/l/acme/commands/toolkit.jsonflatten')
+    await pick(page, 'The tool alone')
+    await page.press('Alt+B')
+    expect(zips.asked.map(({ kit }) => kit)).toEqual(['csvdoctor', 'jsonflatten'])
+    await zips.ends({}, {}, 2)
+    expect(got.map(([, name]) => name)).toEqual(['jsonflatten-slim.zip'])
+    expect(says(page)).toContain('jsonflatten-slim.zip is saved by the browser')
+    expect(says(page)).toContain('The zip of csvdoctor is being made, with uv, for Windows: uv for Windows5.0 MiB of 24.5 MiB')
+    await zips.ends({}, {}, 1)
+    expect(got.map(([, name]) => name)).toEqual(['jsonflatten-slim.zip', 'csvdoctor-box-windows.zip'])
+    expect(notice(page)).toContain('csvdoctor-box-windows.zip is saved by the browser.')
+    expect(says(page)).toContain('jsonflatten-slim.zip is saved by the browser') // this page's own stays
+  })
+  it('of this tab says so in a notice where the tool alone of its own kit has no room on the page', async () => {
+    const zips = new Zips()
+    const page = await show(zips, LIST)
+    const line = () => page.the('table.tools a', 'toolkit.csvdoctor')
+    line().focus()
+    await page.press('Alt+B')
+    await zips.comes(9)
+    pickLast({ size: 'slim' })
+    await page.press('Alt+B')
+    await goTo(KIT)
+    await zips.ends({}, {}, 2)
+    expect(says(page)).toContain('Being made: with uv, for Windows')
+    expect(notice(page)).toContain('csvdoctor-slim.zip is saved by the browser.')
+  })
+  it('of this tab makes another with a download wait, and says what stops it', async () => {
+    const zips = new Zips()
+    const page = await show(zips, LIST)
+    page.the('table.tools a', 'toolkit.csvdoctor').focus()
+    await page.press('Alt+B')
+    page.the('table.tools a', 'toolkit.jsonflatten').focus()
+    await page.press('Alt+B')
+    expect(notice(page)).toContain('The zip of csvdoctor is being made. One at a time. It has not begun yet.')
+    await zips.comes(9)
+    await page.press('Alt+B')
+    expect(notice(page)).toContain('The zip of csvdoctor is being made. One at a time. Alt+C stops it.')
+    expect(zips.asked).toHaveLength(1)
+  })
+  it('makes the tool alone of one kit once, however often it is asked for', async () => {
+    const zips = new Zips()
+    const page = await show(zips, LIST)
+    pickLast({ size: 'slim' })
+    page.the('table.tools a', 'toolkit.csvdoctor').focus()
+    for (let at = 0; at < 2; at += 1) await page.press('Alt+B')
+    expect(zips.asked).toHaveLength(1)
+    await zips.goOn()
+    await zips.ends()
+    expect(got).toHaveLength(1)
+    pickLast({ size: 'box' }) // and it holds up no other one once it is there
+    await page.press('Alt+B')
+    expect(zips.asked).toHaveLength(2)
+  })
+  it('lets the tool alone of several kits go at once, each of them once', async () => {
+    const zips = new Zips()
+    const page = await show(zips, LIST)
+    pickLast({ size: 'slim' })
+    const get = async (kit: string) => { page.the('table.tools a', `toolkit.${kit}`).focus(); await page.press('Alt+B') }
+    for (const kit of ['csvdoctor', 'jsonflatten']) await get(kit)
+    await zips.ends({}, {}, 1)
+    await get('jsonflatten')
+    expect(zips.asked.map(({ kit }) => kit)).toEqual(['csvdoctor', 'jsonflatten'])
+    await zips.ends({}, {}, 2)
+    expect(got.map(([, name]) => name)).toEqual(['csvdoctor-slim.zip', 'jsonflatten-slim.zip'])
+  })
+  it('of this tab is not what the tool alone failed for', async () => {
+    const zips = new Zips()
+    const page = await show(zips)
+    await page.press('Alt+B')
+    await zips.comes(9)
+    await goTo('/l/acme/commands/toolkit.jsonflatten')
+    await pick(page, 'The tool alone')
+    await page.press('Alt+B')
+    await zips.fails('COMMAND_FAILED', 'git said no', 'Look at its words.')
+    expect(plain(page.the('.error', ''))).toContain('No zip was made: git said no')
+    expect(says(page)).toContain('The zip of csvdoctor is being made')
   })
   it('that another tab asked for can be stopped here too', async () => {
     const zips = new Zips()
@@ -432,6 +604,32 @@ describe('one that somebody else makes', () => {
     await page.press('Alt+C')
     expect(zips.stopped).toEqual(['R9'])
     expect(notice(page)).toContain('Stopped. No zip was made.')
+  })
+  it.each(['mine', 'that of another tab'])('says once that %s is stopped, however often that is pressed', async (whose) => {
+    const zips = new Zips()
+    if (whose !== 'mine') zips.making = { ...theirs, parts: [...theirs.parts], can_cancel: true, run_id: 'R1' }
+    const page = await show(zips)
+    if (whose === 'mine') {
+      await page.press('Alt+B')
+      await zips.comes(9)
+    }
+    const told: string[] = []
+    const off = watch(shownNotice, (now) => { if (now) told.push(now.text) }, { flush: 'sync' })
+    const cancel = page.answers[`POST ${LEVEL}/runs/R1/cancel`] as () => unknown
+    page.answers[`POST ${LEVEL}/runs/R1/cancel`] = () => (zips.stopped.length ? refused(409, 'NOT_A_RUNNING_JOB', 'R1 is no running job', 'See it in Runs.') : cancel())
+    const stop = page.button('Stop it')
+    for (let at = 0; at < 2; at += 1) stop.click()
+    await settled()
+    await zips.goOn()
+    off()
+    expect(told).toEqual(['Stopped. No zip was made.'])
+  })
+  it('says why it could not be stopped', async () => {
+    const zips = new Zips()
+    zips.making = { ...theirs, parts: [...theirs.parts], can_cancel: true, run_id: 'R9' }
+    const page = await show(zips, KIT, { [`POST ${LEVEL}/runs/R9/cancel`]: refused(503, 'LEVEL_BUSY', 'acme is busy', 'Wait.') })
+    await page.press('Alt+C')
+    expect(notice(page)).toContain('acme is busy Wait.')
   })
 })
 
@@ -496,6 +694,18 @@ describe('in the list of tools', () => {
     expect(page.all('.pop-list button').map(plain)).toEqual(['OpenEnter', 'Copy how to call itAltG', 'Pin it in the menuAltP'])
     expect(zips.asked).toEqual([])
   })
+  it('says where to stand when Alt+B is pressed on no line', async () => {
+    const zips = new Zips(aZip({ kit: 'kafka' }))
+    const page = await show(zips, LIST)
+    page.the('h1', 'Tools').tabIndex = -1
+    page.the('h1', 'Tools').focus()
+    await page.press('Alt+B')
+    expect(notice(page)).toContain('Stand on a kit first. Only a kit runs without toft.')
+    page.the('[data-rows=zips] a', 'kafka').focus() // on a line of the zips it is for that one
+    await page.press('Alt+B')
+    expect(got.map(([, name]) => name)).toEqual(['kafka-box-windows.zip'])
+    expect(zips.asked).toEqual([])
+  })
   it('has the zips that toft still has under it, each with its last day', async () => {
     const page = await show(new Zips(aZip({ last_day: '2026-12-23' }), aZip({ kit: 'kafka', system: 'linux', bytes: 1_048_576 })), '/l/acme/tools')
     expect(plain(page.the('[data-rows=zips]', ''))).toContain('Each for 7 days, 25.6 MiB together')
@@ -547,6 +757,32 @@ it('makes and deletes none in an archived level, and gives the ones that are the
   await page.press('Alt+B')
   expect(notice(page)).toContain('acme is archived')
   expect(zips.asked).toEqual([])
+})
+
+it('pins no page in an archived level, and says why', async () => {
+  const page = await show(new Zips(), LIST, ARCHIVED)
+  lineOf(page, 'toolkit.csvdoctor').querySelector('a')?.focus()
+  await page.press('Alt+U')
+  expect(page.the('.pop-list button', 'Pin it in the menu').getAttribute('aria-disabled')).toBe('true')
+  await page.press('Alt+P')
+  expect(page.of('/pages/pin', 'POST')).toEqual([])
+  expect(page.the('[role=alert]', '').textContent).toContain('acme is archived')
+})
+
+it('shows what would turn the words around in a file’s name, wherever it stands', async () => {
+  const zips = new Zips(aZip({ kit: 'kafka', file: 'kafka\u202Epiz.exe.zip' }))
+  const page = await show(zips, LIST)
+  const names = () => [document.body.textContent, ...page.all('[aria-label]').map((one) => one.getAttribute('aria-label'))].join(' ')
+  const isPlain = () => { expect(names()).not.toContain('\u202E'); expect(names()).toContain('kafka⟨202E⟩piz.exe') }
+  isPlain()
+  await page.click(page.the('[data-rows=zips] button', 'Save'))
+  isPlain()
+  page.the('[data-rows=zips] a', 'kafka').focus()
+  await page.press('Delete')
+  isPlain()
+  await page.press('Escape')
+  await goTo('/l/acme/commands/toolkit.kafka')
+  isPlain() // as the last one that was saved
 })
 
 it('counts its days as they pass', async () => {

@@ -217,10 +217,12 @@ address for good, stop the console and delete `console.json`.
   uv* for Windows. The browser saves the zip. Until it is made the page shows what comes and how much
   of it, and **Stop it** (`Alt`+`C`) ends that; what came whole stays for the next time. Elsewhere in
   the console it goes on, and a notice says when the file is saved. It goes on too when you reload or
-  close the tab: then a notice says that toft has the zip, and a click saves it, as no page saves a
-  file by itself that it was not asked for. The kit's page then has the lines to type on the other
-  computer: **Copy these lines** (`Alt`+`Y`). When
-  the download fails, it says why, and offers the size that needs none.
+  close the tab: then a notice names the kit, and **Save it** in it saves the zip, as no page saves a
+  file by itself that it was not asked for. On the kit's own page **Save it again** does that. While one is
+  made, another one that needs a download waits, and the tool alone does not. The kit's page then has the
+  lines to type on the other computer: **Copy these lines** (`Alt`+`Y`). When
+  the download fails, it says why, and offers the size that needs none. Behind a proxy, `HTTPS_PROXY` has to be
+  set where the console was started: `toft toolkit doctor --network` looks at its own terminal's.
   toft keeps each zip for 7 days. The kit's page gives it again, and under the list of tools stand all
   that the level has, each with its last day, **Save again** and **Delete** (`Del`), which asks first.
   The settings file in a zip holds names and no values (see [toolkit](../../../plugins/toolkit/README.md)).
@@ -1958,6 +1960,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `FORM_TOO_LARGE` | A form holds more than 1 MiB, so it was not sent. Make the call in Python, or put the data in a file. |
 | `FILE_NOT_SENT` | The page was left or its connection dropped while it sent a file: nothing of it was kept. Send it again. When it says that the file may be there, all of it had gone before the connection broke: look for it first. |
 | `NO_PREVIEW` | The browser shows no file of this type here, whatever its name says. Download it. |
+| `FILE_GONE` | The file was deleted just as the page was to get it. Load the page again. |
 | `ZIP_NOT_FOUND`, `ZIP_NOT_WHOLE` | The seven days of a kit's zip are over, it was deleted, or a program changed it. **Get as zip** on the kit's page makes it again. |
 | `DESCRIPTION_CHANGED`, `GOAL_CHANGED`, `NOTE_CHANGED` | The text is another one than when you began: the form shows it. Save yours over it, or discard yours. |
 | `DRAFT_STALE` | Another page typed there meanwhile: the page shows both, and you pick one. |

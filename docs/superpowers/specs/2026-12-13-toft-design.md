@@ -7553,8 +7553,9 @@ storage, runs the process, and storage puts the repaired file in `clean`.
     `toolkit.zips` gives the page. Each download is a program of its own that ends with the call.
   - **In the console** *(ticket 154)* it is **Get as zip** on a kit's page and in the menu of its line in the list. The
     page asks `toolkit.zip` as a started call, so it goes on without the page; the page that asked hands the file to
-    the browser once it is there. Another page, or the same one after a reload, says that it is there and hands over nothing by itself
-    *(call)*: a file that comes with no click is one that nobody expects. The size and the system that were picked
+    the browser once it is there. Another page, or the same one after a reload, says by a notice that the zip of that
+    kit is there, and its one button saves it: nothing is handed over by itself *(call)*, as a file that comes with no
+    click is one that nobody expects. The page of that kit needs no notice: it has **Save it again**. The size and the system that were picked
     last are kept with how personal's screens were left, for every level, as it is about the other computer and not
     about a tenant *(call)*. Delete asks, and has no Undo: what takes it back is making it again *(call)*.
 - **The tool catalog *(owner)*.** The console's Tools screen lists every operation
@@ -10060,8 +10061,9 @@ key. A button says its act, not its key.
 - **What ends, deletes, discards or replaces something asks, or leaves an Undo**, at the first press:
   its letter is a harmless act's on another page. `HARMS` in that file names these acts, and a test
   presses each. What does neither has no key: empty the trash, prune backups, uninstall from a runtime,
-  undo a run on its own page, format or build a project, start a form over. Alt+C ends at once only what reads:
-  a job that looks through a table, a cursor.
+  undo a run on its own page, format or build a project, start a form over. Alt+C ends at once only what loses nothing
+  by it: what reads (a job that looks through a table, a cursor), and the zip of a kit that is being made, whose
+  parts that came whole stay for the next one *(ticket 154)*.
 - **No box takes a yes for half a second** after what it asks can be read, by its key or by a click: the
   second of two quick presses was no answer. It counts anew when a dry run has said what it would do, and
   when a second question comes. A form that something was typed in has been read *(call)*.

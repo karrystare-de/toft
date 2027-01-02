@@ -54,7 +54,7 @@ const loads = computed(() => {
 const going = computed(() => goingIn(props.level))
 const mine = computed(() => (going.value?.kit === props.kit ? going.value : null))
 const isMaking = computed(() => !!mine.value && mine.value.step !== 'begins')
-const ended = computed(() => (there.value.ended?.kit === props.kit && !isMaking.value ? there.value.ended : null))
+const ended = computed(() => (isMaking.value ? undefined : there.value.ended[props.kit]))
 const ready = computed(() => ended.value?.zip ?? null)
 const isThere = (zip: Zip) => !there.value.zips || there.value.zips.some(({ id }) => id === zip.id)
 const keeps = computed(() => {
@@ -67,12 +67,12 @@ const failed = computed(() => {
   if (!failure) return null
   const isMissing = isOfNetwork(failure)
   const title = failure.unsure ? 'It is not known whether the zip was made' : part && isMissing ? `No zip, as ${part} did not come` : 'No zip was made'
-  return { its: its as Which & { said: string | null }, issue: { ...failure, message: `${title}: ${failure.message}` }, other: isMissing && 'size' in its && its.size !== 'slim' }
+  return { its: its as Which & { said: string | null }, issue: { ...failure, message: `${title}: ${failure.message}` }, isProxied: isMissing && failure.code !== 'COMMAND_MISSING', other: isMissing && 'size' in its && its.size !== 'slim' }
 })
 const others = computed(() => (there.value.zips ?? []).filter((zip) => zip.kit === props.kit && zip.id !== ready.value?.id && (isMaking.value || zip.id !== now.value?.id)))
 /** Of the kit as it is: a zip has an id of its own for each state of its files. */
 const isOfNow = (zip: Zip) => !sizes.value.length || sizes.value.some(({ id }) => id === zip.id)
-const told = computed(() => (mine.value && isMaking.value ? `Being made: ${saysOf(mine.value)}. ${toldOf(mine.value)}` : ready.value ? `${ready.value.file} is saved by the browser.` : ''))
+const told = computed(() => (mine.value && isMaking.value ? `Being made: ${saysOf(mine.value)}. ${toldOf(mine.value)}` : ready.value ? `${visible(ready.value.file)} is saved by the browser.` : ''))
 
 const router = useRouter()
 /** To this kit's page, from wherever its reader is once the zip is made. */
@@ -87,15 +87,18 @@ function press(): void {
   void (zip ? saveAgain(props.level, zip, open()) : asks(which.value))
 }
 const cannot = computed(() => {
-  if (there.value.mine?.kit === props.kit) return going.value?.isMine ? 'It is being started' : 'It waits until the other zip is made'
+  if (which.value.size === 'slim' && there.value.alone.includes(props.kit)) return 'It is being started'
+  if (which.value.size !== 'slim' && there.value.mine?.kit === props.kit) return going.value?.isMine ? 'It is being started' : 'It waits until the other zip is made'
   return now.value?.id ? null : notActive(props.level)
 })
 function choose(one: { size?: Size; system?: System }): void {
-  forgetEnded(props.level)
+  forgetEnded(props.level, props.kit)
   pick(one)
 }
 const copy = async () => { if (ready.value && await attempt(() => copyText(linesFor(ready.value as Zip), 'the lines'))) tell('Copied what to type there.', { hint: 'Type it in the folder that the zip is in.' }) }
 
+/** What a browser calls a second file of that name. */
+const secondOf = (file: string) => file.replace(/(\.\w+)$/, ' (1)$1')
 const box = useTemplateRef('box')
 const group = useId()
 // what had the focus goes as the card shows the next thing
@@ -113,11 +116,12 @@ onMounted(() => { // the form, which is there by then, would have it else
     <h2>On another computer</h2>
     <p class="hidden" role="status">{{ told }}</p>
     <div v-if="ready" class="stack zip-ready">
-      <p class="note"><b>{{ ready.file }}</b> is saved by the browser, {{ humanSize(ready.bytes) }}. {{ keeps }}</p>
+      <p class="note"><b>{{ visible(ready.file) }}</b> is saved by the browser, {{ humanSize(ready.bytes) }}. {{ keeps }}</p>
       <WarningList :warnings="ended?.warnings ?? []" />
       <b class="small">There</b>
-      <pre class="zip-there" role="group" tabindex="0" aria-label="What to type there">{{ linesFor(ready) }}</pre>
+      <pre class="zip-there" role="group" tabindex="0" aria-label="What to type there">{{ visible(linesFor(ready)) }}</pre>
       <div class="row"><KeyButton act="copyText" small @press="copy">Copy these lines</KeyButton></div>
+      <p class="muted small">If that folder had one of this name already, the browser called this one <code>{{ visible(secondOf(ready.file)) }}</code>: type that name, in quotes.</p>
       <p class="muted small">Its settings are in <code>.env</code>, with names and no values: no password of toft goes along.</p>
     </div>
     <ZipSteps v-if="mine && isMaking" :level="level()" :going="mine" />
@@ -148,6 +152,7 @@ onMounted(() => { // the form, which is there by then, would have it else
             <KeyButton act="tryAgain" small data-zip="again" @press="asks(failed.its)">Try again</KeyButton>
             <KeyButton v-if="failed.other" alike small @press="asks({ kit, size: 'slim', system: null })">The tool alone, no download</KeyButton>
           </div>
+          <p v-if="failed.isProxied" class="muted small">Behind a proxy: HTTPS_PROXY has to be set where the console was started.</p>
         </ErrorBox>
       </OwnKeys>
       <div class="row">

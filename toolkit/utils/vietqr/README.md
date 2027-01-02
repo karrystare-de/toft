@@ -26,7 +26,7 @@ It is one of toft's instant toolkit's utilities: a folder with this README, `.en
 
 2. Copy the zip to the machine, unzip it (on Linux with `unzip` or `tar`).
 3. Fill in `.env` if the defaults do not suit you (see Settings).
-4. Run it: `uv run vietqr.py` (slim), `./run.sh` (Linux) or `run.cmd` (Windows), with the arguments below.
+4. Run it: `uv run vietqr.py` (slim), `./run.sh` (Linux) or `.\run.cmd` (Windows), with the arguments below.
 
 ```sh
 uv run vietqr.py --bank VCB --account 0011001234567 --amount 150000 --message "HD 1023"  # payload text for a fixed amount

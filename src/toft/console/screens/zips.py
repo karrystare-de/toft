@@ -19,8 +19,7 @@ def zips(asked: Asked) -> Report:
     said = asked.read("toolkit.zips")
     making = said.get("making")
     if making is not None:
-        run = making["run_id"]
-        making = {**making, "can_cancel": run is not None and programs.waiting(run)}
+        making = {**making, "can_cancel": programs.waiting(making["run_id"])}
     return {"zips": said["zips"], "making": making}
 
 

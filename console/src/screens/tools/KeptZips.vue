@@ -38,11 +38,11 @@ async function remove(zip: Zip): Promise<void> {
   <section v-if="zips.length" class="card zips-kept" tabindex="-1" aria-label="Zips that toft still has" data-rows="zips">
     <div class="row"><h2 class="grow">Zips that toft still has</h2><span class="muted small">Each for 7 days, {{ humanSize(zips.reduce((all, { bytes }) => all + bytes, 0)) }} together</span></div>
     <div v-for="zip in zips" :key="zip.id" class="zip-kept" :data-row="zip.id" data-del="row">
-      <RouterLink class="mono" :to="pageOf(zip)">{{ zip.file }}</RouterLink>
+      <RouterLink class="mono" :to="pageOf(zip)">{{ visible(zip.file) }}</RouterLink>
       <span class="muted small grow">{{ humanSize(zip.bytes) }}, made <TimeOf :at="zip.made_at" />, {{ untilDay(zip.last_day) }}</span>
-      <KeyButton in-row="getZip" small :aria-label="`Save ${zip.file} again`" @press="saveAgain(level, zip, () => router.push(pageOf(zip)))">Save again</KeyButton>
-      <KeyButton in-row="remove" small :aria-label="`Delete ${zip.file}`" :unavailable="notActive(level)" @press="asked = zip.id">Delete</KeyButton>
-      <ConfirmBox v-if="asked === zip.id" danger :title="`Delete ${zip.file}?`" keep="Keep it" does="Delete it" @keep="asked = null" @act="remove(zip)">
+      <KeyButton in-row="getZip" small :aria-label="`Save ${visible(zip.file)} again`" @press="saveAgain(level, zip, () => router.push(pageOf(zip)))">Save again</KeyButton>
+      <KeyButton in-row="remove" small :aria-label="`Delete ${visible(zip.file)}`" :unavailable="notActive(level)" @press="asked = zip.id">Delete</KeyButton>
+      <ConfirmBox v-if="asked === zip.id" danger :title="`Delete ${visible(zip.file)}?`" keep="Keep it" does="Delete it" @keep="asked = null" @act="remove(zip)">
         <span>toft can make it again, of the kit as it is then.</span>
       </ConfirmBox>
     </div>

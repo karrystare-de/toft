@@ -14,6 +14,7 @@ const FAR: Record<Part['state'], (part: Part) => string> = {
   waits: ({ bytes }) => (bytes === null ? '' : humanSize(bytes)),
 }
 const MARKS = { done: '✓', now: '›', later: '·' }
+const SAID = { done: 'Done', now: 'Now', later: 'Still to come' } // for who does not see the mark
 const steps = computed((): Step[] => [
   { name: 'The kit’s own files', is: 'done', far: '', share: null },
   ...props.going.parts.filter(({ bytes }) => bytes !== 0).map((part): Step => ({
@@ -29,7 +30,7 @@ const steps = computed((): Step[] => [
     <b>Being made: {{ saysOf(going) }}</b>
     <ul class="zip-steps">
       <li v-for="step in steps" :key="step.name" :class="`is-${step.is}`">
-        <span class="zip-mark" aria-hidden="true">{{ MARKS[step.is] }}</span><span class="grow">{{ step.name }}</span><span class="muted small">{{ step.far }}</span>
+        <span class="zip-mark" aria-hidden="true">{{ MARKS[step.is] }}</span><span class="grow"><span class="hidden">{{ SAID[step.is] }}: </span>{{ step.name }}</span><span class="muted small">{{ step.far }}</span>
         <svg v-if="step.share !== null" class="bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="4" class="bar-all" /><rect :width="step.share" height="4" /></svg>
       </li>
     </ul>

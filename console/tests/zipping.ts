@@ -20,6 +20,9 @@ export const aZip = (more: Partial<Zip> = {}): Zip => {
     made_at: '2026-12-22T14:00:00.000+00:00', last_day: '2026-12-29', ...more,
   }
 }
+const KITS = ['csvdoctor', 'jsonflatten', 'kafka', 'avrodecode']
+/** Each that may come to be there. */
+const EVERY = KITS.flatMap((kit) => ZIPS.sizes.sizes.map(({ size, system }) => aZip({ kit, size, system } as Which)))
 const uv = (system: System): Part => ({ part: 'uv', system, bytes: 25_726_255, state: 'waits', got: 0 })
 
 export class Zips {
@@ -30,6 +33,7 @@ export class Zips {
   /** What was asked for, and the id of each call. */
   readonly asked: Which[] = []
   readonly #ends = new Map<string, Partial<Started>>()
+  readonly #onces = new Map<string, string>()
   readonly seen: string[] = []
   stopped: string[] = []
 
@@ -55,27 +59,30 @@ export class Zips {
       await settled()
     }
   }
-  /** The last one is made; or `end` says how it went. */
-  async ends(end: Partial<Started> = {}, more: Partial<Zip> = {}): Promise<void> {
-    this.end(end, more)
+  /** The last one is made, or the `nth` that was asked for; or `end` says how it went. */
+  async ends(end: Partial<Started> = {}, more: Partial<Zip> = {}, nth = this.asked.length): Promise<void> {
+    this.end(end, more, nth)
     await this.goOn()
   }
-  end(end: Partial<Started> = {}, more: Partial<Zip> = {}): void {
-    const which = this.asked.at(-1) as Which
+  end(end: Partial<Started> = {}, more: Partial<Zip> = {}, nth = this.asked.length): void {
+    const which = this.asked[nth - 1] as Which
     const zip = aZip({ ...which, ...more })
     const isMade = !end.status || end.status === 'success'
     if (isMade && !this.zips.some(({ id }) => id === zip.id)) this.zips = [zip, ...this.zips]
-    this.making = null
-    this.#ends.set(`S${this.asked.length}`, { ...(isMade ? { report: { ...zip, already: false } } : { report: {} }), ...end })
+    if (this.making?.run_id === `R${nth}`) this.making = null
+    this.#ends.set(`S${nth}`, { ...(isMade ? { report: { ...zip, already: false } } : { report: {} }), ...end })
   }
   async fails(code: string, message: string, hint: string, report: Record<string, unknown> = {}): Promise<void> {
     await this.ends({ status: 'failed', report, errors: [{ code, message, hint, field: null }] })
   }
 
   readonly #start = ({ body }: Asked) => {
-    const { kit, size, system } = body as Which
+    const { kit, size, system, once } = body as Which & { once: string }
+    const before = this.#onces.get(once)
+    if (before) return { started: before } // as the console has it: the same call again
     const which = { kit, size, system }
     this.asked.push(which)
+    this.#onces.set(once, `S${this.asked.length}`)
     const there = this.zips.find((one) => one.id === this.#current(which)?.id)
     if (there) this.#ends.set(`S${this.asked.length}`, { report: { ...there, already: true } })
     return { started: `S${this.asked.length}` }
@@ -107,7 +114,7 @@ export class Zips {
     return {
       [`${AT}/zips`]: () => ({ zips: this.zips, making: this.making, warnings: [] }),
       [`POST ${AT}/zips`]: this.#start,
-      ...Object.fromEntries(['csvdoctor', 'jsonflatten', 'kafka', 'avrodecode'].map((kit) => [`${AT}/kits/${kit}/sizes`, () => ({ kit, sizes: this.sizesNow(kit), warnings: [] })])),
+      ...Object.fromEntries(KITS.map((kit) => [`${AT}/kits/${kit}/sizes`, () => ({ kit, sizes: this.sizesNow(kit), warnings: [] })])),
       ...each((at) => [`${AT}/started/S${at}`, () => this.#now(`S${at}`)]),
       ...each((at) => [`POST ${AT}/runs/R${at}/cancel`, () => {
         this.stopped.push(`R${at}`)
@@ -115,14 +122,18 @@ export class Zips {
         else this.making = null
         return { run_id: `R${at}`, status: 'cancelled' }
       }]),
-      ...Object.fromEntries(this.zips.flatMap((zip) => [
-        [`${AT}/zips/${zip.id}`, () => (this.zips.includes(zip) ? { id: zip.id, name: zip.file, media: 'application/zip', bytes: zip.bytes } : this.gone)],
-        [`POST ${AT}/zips/${zip.id}/delete`, () => {
-          if (!this.zips.includes(zip)) return this.gone
-          this.zips = this.zips.filter((one) => one !== zip)
-          return { ...ZIPS.deleted, id: zip.id, kit: zip.kit, file: zip.file }
-        }],
-      ])),
+      ...Object.fromEntries([...new Set([...this.zips, ...EVERY].map(({ id }) => id))].flatMap((id) => {
+        const its = () => this.zips.find((zip) => zip.id === id)
+        return [
+          [`${AT}/zips/${id}`, () => { const zip = its(); return zip ? { id, name: zip.file, media: 'application/zip', bytes: zip.bytes } : this.gone }],
+          [`POST ${AT}/zips/${id}/delete`, () => {
+            const zip = its()
+            if (!zip) return this.gone
+            this.zips = this.zips.filter((one) => one !== zip)
+            return { ...ZIPS.deleted, id, kit: zip.kit, file: zip.file }
+          }],
+        ]
+      })),
       '/api/calls': () => this.#calls(),
       'POST /api/calls/seen': ({ body }: Asked) => { this.seen.push(...(body as { ids: string[] }).ids); return this.#calls() },
     }

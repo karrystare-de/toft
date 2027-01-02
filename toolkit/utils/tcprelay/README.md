@@ -26,7 +26,7 @@ It is one of toft's instant toolkit's utilities: a folder with this README, `.en
 
 2. Copy the zip to the machine, unzip it (on Linux with `unzip` or `tar`).
 3. Fill in `.env` if the defaults do not suit you (see Settings).
-4. Run it: `uv run tcprelay.py` (slim), `./run.sh` (Linux) or `run.cmd` (Windows), with the arguments below.
+4. Run it: `uv run tcprelay.py` (slim), `./run.sh` (Linux) or `.\run.cmd` (Windows), with the arguments below.
 
 ```sh
 uv run tcprelay.py 15210 db1.corp:1521          # local 15210 to the database
