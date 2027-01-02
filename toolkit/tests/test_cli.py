@@ -66,7 +66,7 @@ def test_show_lists_env_keys_without_values(oracle_kit, capsys):
     assert "ORACLE_PASSWORD" in [e["key"] for e in data["env"]]
     assert all(set(e) == {"key", "comment"} for e in data["env"])
     assert data["run"]["slim"] == "uv run oracle.py"
-    assert data["run"]["package"] == {"linux": "./run.sh", "windows": "run.cmd"}
+    assert data["run"]["package"] == {"linux": "./run.sh", "windows": r".\run.cmd"}
 
 
 def test_show_human(oracle_kit, capsys):

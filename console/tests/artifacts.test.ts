@@ -44,15 +44,15 @@ describe('the list', () => {
   it('says over the list what the whole level has, whatever the filters', async () => {
     const none = { counts: [{ filter: 'total', value: null, artifacts: 0 }] }
     const page = await list('', { [`${LEVEL}/artifacts/counts`]: ({ query }: Asked) => (query.text ? none : REAL.artifact_counts) })
-    const said = page.the('main h1 + .muted', '').textContent
+    const said = page.the('main .title-line + .muted', '').textContent
     expect(said).toMatch(/^[1-9]\d* artifacts? in acme, plus [1-9]\d* from Personal/)
     expect(page.of('/artifacts/counts').filter(({ query }) => Object.keys(query).join() === 'level')).toHaveLength(1) // asked once for both
     await page.fill('Filter artifacts', 'zzzz')
     await later(500)
-    expect(page.the('main h1 + .muted', '').textContent).toBe(said)
+    expect(page.the('main .title-line + .muted', '').textContent).toBe(said)
     close()
     const again = await list('', { [`${LEVEL}/artifacts/counts`]: page.answers[`${LEVEL}/artifacts/counts`] ?? {} }, 'zzzz')
-    expect(again.the('main h1 + .muted', '').textContent).toBe(said)
+    expect(again.the('main .title-line + .muted', '').textContent).toBe(said)
   })
   it('says how many All is of a filter that not every artifact has, or nothing', async () => {
     const count = (page: Page, filter: string, value: string) =>
@@ -219,10 +219,10 @@ describe('saved views', () => {
     expect(seen()).not.toMatch(/zebra|cross/)
     vi.restoreAllMocks()
   })
-  it('one that is open is pinned and deleted by its keys, each with an Undo', async () => {
+  it('one that is open is kept in Ctrl+K by its button and deleted by its key, each with an Undo', async () => {
     const { kept, answers } = keeping([view('q3', { filter: { text: 'q3', level: 'all' } })])
     const page = await list('', answers, 'q3')
-    await page.press('Alt+P')
+    await page.click(page.button('Keep q3 in Ctrl+K'))
     expect(kept.get('q3')).toMatchObject({ pinned: true })
     await page.press('Alt+Z')
     expect(kept.get('q3')).toMatchObject({ pinned: false })
@@ -240,13 +240,15 @@ describe('saved views', () => {
     expect(chips(page)).toEqual([])
     expect(focused()).toContain('Save current view')
   })
-  it.each([['Alt+P', 'pin'], ['Delete', 'delete']])('changes once for two quick presses, and keeps its Undo (%s)', async (keys, what) => {
+  it.each([['Enter', 'pin'], ['Delete', 'delete']])('changes once for two quick presses, and keeps its Undo (%s)', async (keys, what) => {
     const { answers } = keeping([view('q3', { filter: { text: 'q3', level: 'all' } })])
     const page = await list('', answers, 'q3')
-    void page.press(keys)
-    await page.press(keys)
+    const twice = keys === 'Enter' ? page.button('Keep q3 in Ctrl+K') : null // an Enter on a button is a click
+    const press = () => (twice ? page.click(twice) : page.press(keys))
+    void press()
+    await press()
     await later(60)
-    await page.press(keys)
+    await press()
     expect(page.of(`/views/${what}`, 'POST')).toHaveLength(1)
     expect(page.of('/views/unpin', 'POST')).toHaveLength(0)
     expect(page.the('.notice', '').textContent).toContain('Undo')

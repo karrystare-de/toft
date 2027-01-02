@@ -84,7 +84,7 @@ const command = computed(() => {
   const [only] = rows.value
   return only && rows.value.length === 1 && typeof only.from === 'string' && !outOf(only) ? addCommand(props.level, only, details.value) : null
 })
-const copy = () => void attempt(() => copyCommand(whole(command.value ?? '')))
+const copy = () => void attempt(() => copyCommand(props.level, whole(command.value ?? '')))
 
 function drop(row: Row): void {
   const at = rows.value.indexOf(row)

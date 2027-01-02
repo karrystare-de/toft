@@ -8,6 +8,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelSquare from '../../components/LevelSquare.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
@@ -59,7 +60,7 @@ followLost(tenants, () => archiveButton.value)
         <div class="grow">
           <div class="row">
             <LevelSquare :of="tenant" />
-            <h1>{{ visible(calledOf(tenant)) }}</h1>
+            <PageTitle>{{ visible(calledOf(tenant)) }}</PageTitle>
             <span class="tag mono">{{ shown }}</span>
             <StatusPill :status="tenant.status" />
           </div>
@@ -112,7 +113,7 @@ followLost(tenants, () => archiveButton.value)
               <dt>Kept in</dt><dd><code>tenants/{{ shown }}</code></dd>
             </dl>
           </section>
-          <StartAgain v-if="active && !tenant.personal" :name="name" :fixed="!level" />
+          <StartAgain v-if="active && !tenant.personal" :name="name" :fixed="!level" :own="own" />
           <section class="card" aria-label="The global schedule">
             <h2>In the global schedule</h2>
             <p v-if="tenant.personal">Personal’s entries show there in full: it is your own level.</p>

@@ -8,7 +8,7 @@ import FormBox from '../../components/FormBox.vue'
 import KeptHere from '../../components/KeptHere.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { type Sent, useForm } from '../../forms'
-import { changed } from '../../notices'
+import { changed, nextAct } from '../../notices'
 import { visible } from '../../text'
 import type { Told } from '../../undos'
 import { openIn } from '../artifacts/address'
@@ -39,7 +39,7 @@ async function make(): Promise<void> {
     const { id, title: called } = made
     madeNow(id)
     page = openIn(level, { id, type: 'document', kind })
-    changed(`Made “${called}”${into ? `, in “${into.name}”` : ''} (docs.new).`, unmake(made, level, id), goes() ? {} : { act: { label: 'Open it', run: () => router.push(page) } })
+    changed(`Made “${called}”${into ? `, in “${into.name}”` : ''} (docs.new).`, unmake(made, level, id), goes() ? {} : { act: nextAct('Open it', () => router.push(page)) })
     return true
   }, { what: `“${visible(title)}”`, done: 'made' })
   if (isWaited) await router.push(page)

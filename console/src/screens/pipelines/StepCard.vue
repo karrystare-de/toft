@@ -132,10 +132,10 @@ const detailOf = (place: number) => props.told?.verdicts.find((one) => one.step 
     </div>
     <p class="muted small">{{ step.writes ? `The rules are ${visible(step.writes)}’s contract, kept with the table.` : 'The rules are this step’s own.' }} Rule 1 is the first of them.</p>
   </template>
-  <BrokenRows ref="brokenRows" :rules="broken" :columns="went?.columns" />
+  <BrokenRows ref="brokenRows" :level="level" :rules="broken" :columns="went?.columns" />
   <section v-if="sample?.rows.length" class="stack" aria-label="Rows after it">
     <h3>The first {{ many(sample.rows.length, 'row') }} after it</h3>
-    <SampleRows label="Rows after it" :rows="sample" :columns="went?.columns" />
+    <SampleRows :level="level" label="Rows after it" :rows="sample" :columns="went?.columns" />
   </section>
   <p v-if="broken.length || sample?.rows.length" class="muted small">These rows are in this page alone, until you reload or close it: run history keeps none.</p>
   <template v-if="went?.columns?.length">

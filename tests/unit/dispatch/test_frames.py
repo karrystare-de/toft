@@ -3,6 +3,7 @@ and where what a handler marks goes. `test_dispatcher_and_frames.py` has the two
 
 from __future__ import annotations
 
+import itertools
 import sys
 import threading
 from collections.abc import Callable
@@ -12,14 +13,16 @@ from typing import Any
 
 import pytest
 
+from toft.contracts import ExecutionResult, Status
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import stop_if_told
-from toft.dispatch import Grants, HandlerContext
+from toft.dispatch import Grants, HandlerContext, Opener, cancelled_run
 from toft.dispatch._frames import Frame, Frames, caught
+from toft.dispatch._history import History
 from toft.dispatch.runlog import Capture
 
-from .conftest import Lock, LoginParams
+from .conftest import Lock, LoginParams, RecordingStore
 
 MARKER = "hunter2-marker-secret"
 OPEN = "written-down-by-the-owner"
@@ -330,6 +333,33 @@ def test_outside_any_call_nothing_is_kept_of_what_is_written(capsys):
         with caught(frame, joined=True):
             print("said", file=sys.stderr)
     assert capsys.readouterr().err == "said\nsaid\n"
+
+
+# -- how its run ended ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kept", [True, False])
+@pytest.mark.parametrize("stopped", [True, False])
+def test_a_call_knows_whether_history_kept_how_its_run_ended(stopped, kept):
+    """What only its end needs, a job's answer on disk, stays until it is kept."""
+    store, frame, stop = RecordingStore(), call("R"), KeyboardInterrupt()
+    if not kept:
+        store.fails = {name: itertools.repeat(OSError()) for name in ("finished", "cancelled")}
+    history = History(
+        store, find=lambda _: None, tenant=None, session_id="S", opener=Opener(kind="script")
+    )
+    if stopped:
+        frame.write_cancelled(history, "R", stop)
+        assert cancelled_run(stop) == "R"
+    else:
+        failed = frame.write_end(
+            history, ExecutionResult(run_id="R", operation="a.say", status=Status.SUCCESS)
+        )
+        assert (failed is None) == kept
+    assert frame.telling.whole == kept
+    assert [event[:2] for event in store.events] == (
+        [("cancelled" if stopped else "finished", "R")] if kept else []
+    )
 
 
 # -- its lock ------------------------------------------------------------------------------------

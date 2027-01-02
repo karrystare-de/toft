@@ -15,7 +15,7 @@ import SqlEditor from '../../components/SqlEditor.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useDrafted } from '../../forms'
 import { pageIn } from '../../levels'
-import { changed } from '../../notices'
+import { changed, nextAct } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { inPage, takenBack, type Told } from '../../undos'
@@ -67,13 +67,13 @@ async function save(): Promise<void> {
       ),
       (_, since) => since, // what was typed while the save was under way is another text: it stays
     )
-    changed(`Saved ${name} as rev ${saved.rev}`, takenBack(saved, undefined, async (undo) => {
+    changed(`Saved ${name} as rev ${saved.rev}`, takenBack(level, saved, undefined, async (undo) => {
       refuseTyped(level, saved.id)
       await undo()
       const isBack = await keeper.reopen(its)
       if (router.currentRoute.value.path === pageIn(level, 'queries', name)) await router.replace(pageIn(level, 'queries'))
       return `${name} is archived. New query has what you typed${isBack ? '' : ' since'}.`
-    }), { warnings: saved.warnings, act: one.goes() ? undefined : { label: 'Open it', run: () => router.push(pageIn(level, 'queries', name)) } })
+    }), { warnings: saved.warnings, act: one.goes() ? undefined : nextAct('Open it', () => router.push(pageIn(level, 'queries', name))) })
     return true
   }, { what: visible(name), done: 'saved' })
   if (isWaited) emit('done', name)
@@ -83,7 +83,7 @@ const discard = () => alone(async () => {
   try {
     const was = await keeper.discard()
     if (!was || keeper.state.text) return // another one, that was typed elsewhere, shows now
-    changed('Discarded what was typed for a new query', inPage(keeper.level, () => keeper.back(was, null)))
+    changed('Discarded what was typed for a new query', inPage(keeper.level, 'what was typed was discarded', () => keeper.back(was, null)))
     emit('cancel')
   } catch (error) {
     failure.value = failureOf(error)

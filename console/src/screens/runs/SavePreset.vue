@@ -48,7 +48,7 @@ function save(replace = false): void {
         return true
       }
       const [first] = said.problems
-      return new Failure({ code: 'INVALID_PARAMS', message: `${first?.field}: ${first?.message}`, hint: 'Close this, and put it right in the form.' })
+      return new Failure({ code: 'INVALID_PARAMS', message: `${first?.field}: ${first?.message}`, hint: 'Close this, and put it right in the form.', level })
     } catch (error) {
       taken.value = failureOf(error).code === 'PRESET_EXISTS' ? called : null
       return failureOf(error)

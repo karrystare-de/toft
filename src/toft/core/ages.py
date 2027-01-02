@@ -16,6 +16,8 @@ from toft.core.errors import ErrorCategory, HandlerError
 AGE = re.compile(r"^([0-9]{1,5})([smhd])$")  # at most 5 ASCII digits: no date sum overflows
 AGE_UNITS = {"d": "days", "h": "hours", "m": "minutes", "s": "seconds"}
 UTC_IS = "+00:00"  # how each stamp ends
+LATELY = 30  # days: how far back "lately" goes, when nobody says
+DAYS_MAX = 36_500  # a hundred years: a count of more days is no wish
 
 # not a ContextVar: a thread that a test did not start itself is to have the test's clock too
 _CLOCK: list[Callable[[], datetime]] = [lambda: datetime.now(UTC)]  # noqa: TID251  # this is it
@@ -48,6 +50,18 @@ def parse_age(text: str, field: str) -> timedelta:
             "m (minutes), h (hours) or d (days), e.g. 90s, 30m, 1h, 2d or 90d.",
         )
     return timedelta(**{AGE_UNITS[m[2]]: int(m[1])})
+
+
+def days_back(days: int) -> datetime:
+    """When the last `days` days began; INVALID_PARAMS for none, and for more than `DAYS_MAX`."""
+    if not 0 < days <= DAYS_MAX:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            f"`days` is not 1 to {DAYS_MAX:,}",
+            f"Give how many days to count, e.g. {LATELY}.",
+        )
+    return now() - timedelta(days=days)
 
 
 def parse_moment(text: str, field: str) -> datetime:

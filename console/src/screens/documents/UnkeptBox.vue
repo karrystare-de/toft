@@ -8,7 +8,7 @@ import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { useOneAtATime } from '../../changes'
-import { attempt, tell } from '../../notices'
+import { attempt, awayFrom, tell } from '../../notices'
 import { openIn } from '../artifacts/address'
 import type { Keeper } from './keeper'
 
@@ -44,7 +44,7 @@ const keepAsNew = () => alone(async () => {
   const { keeper, kind, besides } = props // this box is gone by then
   const title = `${props.title} (kept ${new Date().toLocaleString('sv').slice(0, 16)})`
   if (!await attempt(() => keeper.keepAsNew(title, kind, besides?.given))) return
-  tell(`Kept the text as “${title}” (docs.new).`, besides ? { hint: besides.said } : undefined)
+  tell(`Kept the text as “${title}” (docs.new).`, { hint: besides?.said, on: awayFrom(keeper.level, 'a text was kept as a new document.') })
   await router.push(openIn(keeper.level, { id: keeper.id, type: 'document', kind })) // it goes on there
 })
 </script>

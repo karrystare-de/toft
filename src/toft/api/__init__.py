@@ -14,11 +14,14 @@ from typing import TYPE_CHECKING, Any
 from toft.api.cursor import Cursor, CursorSteps
 from toft.api.errors import OperationError, raise_or_warn
 from toft.api.rows import (
+    SNIPPET,
     Columns,
     Item,
     Previewed,
     Rows,
+    around_hit,
     cell,
+    columns,
     heading,
     is_records,
     is_table,
@@ -50,7 +53,10 @@ __all__ = [
     "OperationError",
     "Previewed",
     "Rows",
+    "SNIPPET",
+    "around_hit",
     "cell",
+    "columns",
     "command_groups",
     "facade_method",
     "facade_result",

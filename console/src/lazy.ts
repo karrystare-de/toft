@@ -4,6 +4,7 @@
 // a form without a draft has. A new visit tries again too.
 import { type Component, defineComponent, h, onBeforeUnmount, shallowRef } from 'vue'
 import { notLoaded } from './api'
+import { NAMES_NOTHING } from './notices'
 import { failing } from './poll'
 import { fromConsole } from './recognise'
 
@@ -32,7 +33,7 @@ export function lazily(load: () => Promise<Component>, part?: string): Component
           const failure = await notLoaded(what, error, { code: 'PAGE_NOT_LOADED', hint: 'Try again. If it stays so, look at the terminal toft console runs in.' })
           if (left) return
           says.value = `Not loaded: ${what}. Why stands above.`
-          failing.set(me, { now, failure })
+          failing.set(me, { now, failure, on: NAMES_NOTHING })
         } finally {
           clearTimeout(soon)
         }

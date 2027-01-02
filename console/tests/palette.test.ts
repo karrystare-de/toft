@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { REAL } from './answers'
 import { type Answers, type Asked, close, later, open, refused, settled } from './page'
+import { kept, Level } from './pinned'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -20,20 +21,19 @@ async function look(page: Page, text: string, ms = 100): Promise<void> {
 const at = () => location.pathname + location.search
 
 describe('Ctrl+K', () => {
-  it('shows the pinned and recent artifacts first, and opens one with the arrows and Enter', async () => {
+  it('shows the two lists of the menu first, and opens one with the arrows and Enter', async () => {
     const page = await open('/l/acme/runs', ANSWERS)
     await page.press('Ctrl+K')
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Search and commands')
-    expect(page.all('.palette-group').map((e) => e.textContent)).toEqual(['Pinned', 'Recent', 'On this page'])
-    expect(picks(page).slice(0, 3)).toEqual(['minesaved view', 'rawscope', 'salesscope'])
-    expect(marked(page)).toContain('mine')
-    await page.press('ArrowDown')
+    expect(page.all('.palette-group').map((e) => e.textContent)).toEqual(['Pinned', 'Recent', 'Saved views', 'On this page'])
+    expect(picks(page).slice(0, 6)).toEqual(['rawscope · G 1', 'Runs: salesfiltered list · G 2', 'Runs: Failedfiltered list', 'salesscope', 'All of them2 opened lately', 'minesaved view'])
     expect(marked(page)).toContain('raw')
+    await page.press('ArrowDown')
+    expect(marked(page)).toContain('Runs: sales')
     await page.press('ArrowUp')
     await page.press('ArrowUp') // around the end
     expect(marked(page)).toContain('New note')
     while (!marked(page).startsWith('sales')) await page.press('ArrowDown')
-    expect(marked(page)).toContain('sales')
     const field = document.activeElement
     expect(document.getElementById(field?.getAttribute('aria-activedescendant') ?? '')?.textContent).toContain('sales')
     await page.press('Enter')
@@ -60,8 +60,77 @@ describe('Ctrl+K', () => {
   it('applies a pinned view', async () => {
     const page = await open('/l/acme/runs', ANSWERS)
     await page.press('Ctrl+K')
-    await page.press('Enter')
+    await page.click(page.the('[role=option]', 'saved view'))
     expect(at()).toBe('/l/acme/artifacts?tags=orders&level=tenant')
+  })
+  it('has what the menu has in both lists, and leads to all that was opened', async () => {
+    const its = new Level({
+      pins: [kept('runs?status=failed', 'Runs and jobs: Status failed'), kept('document:DOC1', 'Kế hoạch quý'), kept('document:DOC2', 'Old plan', { gone: true, status: 'missing' })],
+      recent: [kept('runs', 'Runs and jobs'), ...Array.from({ length: 11 }, (_, n) => kept(`document:R${n}`, `Note ${n}`))],
+    })
+    const page = await open('/l/acme/runs', { ...ANSWERS, ...its.answers })
+    const inMenu = page.all('nav .quick-line .nav-label').map((one) => one.textContent)
+    await page.press('Ctrl+K')
+    await settled()
+    const [pins, recent] = page.all('.palette-list [role=group]')
+    const labels = (group: HTMLElement | undefined) => [...group?.querySelectorAll('.palette-label') ?? []].map((one) => one.textContent)
+    expect([...labels(pins), ...labels(recent)]).toEqual([...inMenu, 'All of them'])
+    expect(labels(recent)).not.toContain('Runs and jobs') // it is open now
+    await page.click(page.the('[role=option]', 'Old plan'))
+    expect([at(), its.sent, page.all('.notice').map((one) => one.textContent).join()]).toEqual(['/l/acme/runs', [['unpin', { id: 'DOC2' }]], expect.stringContaining('“Old plan” is gone')])
+    await page.press('Ctrl+K')
+    await page.click(page.the('[role=option]', 'All of them'))
+    expect(at()).toBe('/l/acme/recent')
+  })
+  describe('once one types', () => {
+    const level = () => new Level({
+      pins: [kept('queries', 'Queries'), kept('runs?status=failed', 'Runs and jobs: Status failed', { own_name: 'Night' }), kept('document:DOC1', 'Kế hoạch quý')],
+      recent: [...Array.from({ length: 9 }, (_, n) => kept(`tasks/T${n}`, `Plan ${n}`)), kept('runs/R1', 'storage.create'), kept('document:DOC2', 'Night watch'), kept('document:DOC1', 'Kế hoạch quý')],
+    })
+    const show = async (found: readonly string[][] = [], more: Answers = {}) => {
+      const its = level()
+      const page = await open('/l/acme/runs', { ...ANSWERS, ...its.answers, [`${LEVEL}/search`]: { artifacts: found.map(([id, name]) => hit(name ?? '', { id })), more: false }, ...more })
+      await page.press('Ctrl+K')
+      return page
+    }
+    const groups = (page: Page) => page.all('.palette-list [role=group]').map((one) => [one.querySelector('.palette-group')?.textContent, [...one.querySelectorAll('.palette-label')].map((label) => label.textContent)])
+    it('finds a pin and what was opened lately by its name, before the artifacts, each once', async () => {
+      const page = await show([['DOC2', 'Night watch'], ['DOC3', 'The night before']])
+      await look(page, 'night')
+      expect(groups(page).slice(0, 3)).toEqual([['Pinned', ['Night']], ['Recent', ['Night watch']], ['Artifacts', ['The night before']]])
+      expect(picks(page)[0]).toBe('NightRuns and jobs: Status failed · filtered list · G 2')
+      expect(page.all('.palette mark').map((one) => one.textContent)).toEqual(['Night', 'Night', 'night'])
+      await page.press('Enter')
+      expect(at()).toBe('/l/acme/runs?status=failed')
+    })
+    it('finds a pin by what it is a name for, and any name without its marks', async () => {
+      const page = await show()
+      await look(page, 'status failed')
+      expect(groups(page)[0]).toEqual(['Pinned', ['Night']])
+      await look(page, 'ke hoach')
+      expect(groups(page)).toEqual([['Pinned', ['Kế hoạch quý']]])
+      await look(page, 'plan 8') // the menu shows eight of those, and this is the ninth
+      expect(groups(page)[0]).toEqual(['Recent', ['Plan 8']])
+      await look(page, '> night')
+      expect(groups(page)).toEqual([])
+    })
+    it('leaves an operation to who types its name, though a run of it was opened lately', async () => {
+      const page = await show()
+      await look(page, 'storage.create')
+      const [first] = groups(page)
+      expect(first).toEqual(['Operations', [expect.stringMatching(/^storage\.createCreate a scope/)]])
+      expect(groups(page)[1]).toEqual(['Recent', ['storage.create']])
+      await page.press('Enter')
+      expect(at()).toBe('/l/acme/commands/storage.create')
+    })
+    it('opens a pin at once, whatever the level still looks for', async () => {
+      const page = await show([], { [`${LEVEL}/search`]: () => new Promise(() => undefined) })
+      await page.fill('Search and commands', 'night')
+      await settled()
+      expect(marked(page)).toContain('Night')
+      await page.press('Enter')
+      expect(at()).toBe('/l/acme/runs?status=failed')
+    })
   })
   it.each([['Escape'], ['Ctrl+K']])('goes away with %s, and the focus is where it was', async (keys) => {
     const page = await open('/l/acme/runs', ANSWERS)
@@ -82,7 +151,7 @@ describe('Ctrl+K', () => {
     expect(page.all('dialog.palette')).toHaveLength(1)
   })
   it('shows what matches as it is typed, with where, and marks it as text', async () => {
-    const page = await open('/l/acme/runs', ANSWERS)
+    const page = await open('/l/acme/runs', { ...ANSWERS, ...new Level().answers })
     await page.press('Ctrl+K')
     await look(page, 'sales')
     expect(page.of('/search').map((a) => a.query)).toEqual([{ text: 'sales', part: 'true', limit: '8' }])
@@ -216,7 +285,7 @@ describe('the marked row', () => {
   })
   it('is none while the operations are not there yet, and does not move when they come', async () => {
     const { answers, now } = held({ [`${LEVEL}/search`]: { artifacts: [], more: false } })
-    const page = await open('/l/acme/runs', answers)
+    const page = await open('/l/acme/runs', { ...answers, ...new Level().answers }) // a pin that is called so would stand first
     await page.press('Ctrl+K')
     await look(page, 'e')
     await now('search')

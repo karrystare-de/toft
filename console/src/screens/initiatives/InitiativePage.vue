@@ -9,6 +9,7 @@ import DraftLine from '../../components/DraftLine.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import TimedWords from '../../components/TimedWords.vue'
 import TypedForGone from '../../components/TypedForGone.vue'
 import LevelDot from '../../components/LevelDot.vue'
@@ -24,7 +25,6 @@ import { midnight, timed } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import TagsRow from '../artifacts/TagsRow.vue'
-import PinButton from '../artifacts/PinButton.vue'
 import CallBox from '../search/CallBox.vue'
 import { type Added, isClosed, isPersonals, saidOfAdded, saidOfStatus as saidOfTasks, type StatusSet as TasksSet, type Typed } from '../tasks/tasks'
 import {
@@ -69,7 +69,7 @@ const toggle = (task: TaskLine) =>
 /** One that is refused is named: its reader may have left the field it would come back to. */
 const add = (typed: Typed) => inTurn<Added>(
   ['tasks', 'add'], { ...typed, initiative: one.value?.id }, (answer) => saidOfAdded(answer, today.value),
-  notAdded(typed.line),
+  notAdded(props.level, typed.line),
 )
 const link = (thing: { id: string }) => change<Linked>(at('link'), { things: [thing.id] }, saidOfLink)
 const unlink = (thing: { id: string }) => changeOf<Linked>(thing.id, at('unlink'), { things: [thing.id] }, saidOfUnlink)
@@ -137,14 +137,13 @@ const facts = computed(() => {
         <div class="stack grow heading">
           <div class="row">
             <LevelDot :personal="personal || level === 'personal'" said />
-            <h1>{{ title }}</h1>
+            <PageTitle>{{ title }}</PageTitle>
             <span class="pill is-quiet">initiative</span>
             <span class="pill" :class="`initiative-${one.status}`">{{ NAMES[one.status].toLowerCase() }}</span>
           </div>
           <p class="the-goal">{{ visible(one.goal) }}</p>
         </div>
         <KeyButton ref="editButton" act="edit" :unavailable="fixed" @press="editing = true">Edit…</KeyButton>
-        <PinButton :level="level" :of="{ id: one.id, name: title }" />
         <KeyButton act="copyLink" @press="copyLink">Copy link</KeyButton>
         <KeyButton v-if="!one.archived" ref="awayButton" act="remove" :unavailable="stopped ?? making" @press="archive">Archive</KeyButton>
       </div>

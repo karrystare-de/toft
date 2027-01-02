@@ -8,6 +8,7 @@ import { get } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
@@ -69,7 +70,7 @@ async function kept({ name: called }: Changed, added: boolean): Promise<void> {
   <section class="page">
     <div class="row top">
       <div class="grow">
-        <h1>Vault</h1>
+        <PageTitle>Vault</PageTitle>
         <div class="muted">{{ found ? lineOf(live, name) : `The profiles of ${name}.` }}</div>
       </div>
       <KeyButton v-if="all.length && !fixed" act="add" look="main" :unavailable="cannotAdd" @press="form = {}">Add a profile</KeyButton>

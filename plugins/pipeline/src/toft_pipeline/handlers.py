@@ -66,6 +66,7 @@ from toft_pipeline.plan import (
     ready,
     refused_as,
 )
+from toft_pipeline.ran_queries import RanQueries
 from toft_pipeline.runner import run_pipeline
 from toft_pipeline.saved import SavedPipelines
 from toft_pipeline.touches import as_own, named_in
@@ -664,6 +665,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     NamedIn,
     List,
     Overview,
+    RanQueries,
     Uses,
     NamesProfileOfPipelines,
     NeedsRunsOfPipelines,

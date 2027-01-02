@@ -32,7 +32,7 @@ const COLUMNS: GridColumn[] = [{ name: 'ID', type: 'int64', kind: 'number' }, { 
 const ROWS: Row[] = [['3', 'Müller', '2026-12-03 00:00:00'], ['1', 'Đặng', '2026-12-01 00:00:00'], ['2', null, '2026-12-02 00:00:00'], ['10', 'muller 2', null]]
 interface Given { rows?: Row[]; columns?: GridColumn[]; before?: number; more?: boolean; tools?: boolean; whole?: (cells: readonly (readonly [number, number])[]) => Promise<string[]> }
 async function show({ rows = ROWS, columns = COLUMNS, ...more }: Given = {}) {
-  const given = shallowRef({ label: 'Rows', columns, rows, tools: true, ...more })
+  const given = shallowRef({ level: 'acme', label: 'Rows', columns, rows, tools: true, ...more })
   app = createApp({ setup: () => () => h(DataGrid, given.value) })
   document.body.append(box)
   app.mount(box)

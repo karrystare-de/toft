@@ -46,12 +46,20 @@ const AT_ONCE: Record<string, string> = {
   'screens/search/RunForm.vue dryRun': 'it changes nothing',
   'screens/tasks/TaskTable.vue dryRun': 'it changes nothing',
   'screens/storage/SizesNote.vue countAgain': 'it reads',
+  'screens/tools/ToolsPage.vue getZip': 'a zip is made beside what there is, and toft drops it after 7 days',
+  'screens/tools/RowMenu.vue getZip': 'as on its line',
+  'screens/tools/ZipCard.vue getZip': 'as in the list',
+  'screens/tools/ZipGoing.vue stopReading': 'what came stays, and the zip can be asked for again',
+  'screens/tools/ZipSteps.vue stopReading': 'what came stays, and the zip can be asked for again',
   'screens/vault/ProfilePage.vue check': 'it reads',
   'screens/vault/SecretCard.vue copySecret': 'it writes the clipboard, for half a minute',
 }
 /** What the server says where no state has a word on it: it takes each change, and can take it back. */
 const SAYS: [asked: RegExp, answer: Answers[string]][] = [
+  [/^POST .*\/pages\/(un)?pin$/, () => ({ name: 'sales', place: 1, ...undoneBy() })],
   [/^POST .*\/start$/, { problems: [], asks: [], started: 'Z', warnings: [] }],
+  [/^POST .*\/zips$/, { started: 'ZIP', warnings: [] }],
+  [/^\/api\/.*\/started\/ZIP$/, REAL.zips.made],
   [/^\/api\/.*\/started\/(Z|undefined)?$/, () => ({ ended: true, run_id: 'RZ', status: 'success', report: { cleared: true }, errors: [], warnings: [], ...undoneBy() })],
   [/^\/api\/levels\/acme\/commands\/[\w.]+$/, formOf('storage.trash')],
   [/^POST .*\/commands\/[\w.]+\/command$/, REAL.command],

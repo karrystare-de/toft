@@ -3,12 +3,12 @@
 // with what may come next. Ctrl+Z and Alt+Z take back the last changes when it is gone, too. It is in
 // the dialog that is open over the page, while there is one: the page behind that takes no press and
 // no key.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { focusIfLost } from '../focus'
 import { footMoved } from '../foot'
 import { isTyping, useKey, useKeysAnywhere } from '../keys'
 import { onTop } from '../modal'
-import { actNow, hide, hold, notice } from '../notices'
+import { actNow, hide, hold, labelOn, notice, wordsOn } from '../notices'
 import { askAgain } from '../poll'
 import { visible } from '../text'
 import { plainly } from '../time'
@@ -21,7 +21,7 @@ import WarningList from './WarningList.vue'
 const props = defineProps<{ level: string | null }>()
 const undo = () => void undoNow(props.level, askAgain)
 /** What it says on this page: a level's own names are said in that level alone. */
-const words = computed(() => notice.value?.on?.(props.level) ?? notice.value)
+const words = computed(() => notice.value && wordsOn(notice.value, props.level))
 useKeysAnywhere()
 // the notice's own button has Ctrl+Z while it shows it. Alt+Z switches a Vietnamese keyboard, also in
 // the middle of a word: in a field it takes back no more than what the reader sees. Nor does either in
@@ -54,16 +54,23 @@ watch(notice, async () => {
 })
 
 // it is read out by a place that is always there: what comes with its own words may not be heard. Once,
-// and without its buttons
+// and without its buttons: on a page of another level again only when it says something else there
 const said = computed(() => {
   if (!notice.value || notice.value.quiet) return null
-  const { act, undo: change, failed } = notice.value
+  const { act, failed } = notice.value
   const { text = '', hint, warnings } = words.value ?? {}
-  const parts = [text, hint, ...(warnings ?? []).map(({ message }) => message), act && `Alt+D: ${act.label}.`, change && (isTyping() ? 'It can be undone.' : 'Ctrl+Z takes it back.')]
-  return { text: visible(plainly(parts.filter(Boolean).join(' '))), failed }
+  const parts = [text, hint, ...(warnings ?? []).map(({ message }) => message), act && `Alt+D: ${labelOn(act, props.level)}.`]
+  return { text: visible(plainly(parts.filter(Boolean).join(' '))), failed, of: notice.value }
 })
 let times = 0
-watch(said, () => { times += 1 }, { flush: 'sync' }) // the same words again are said again
+const read = shallowRef<{ text: string; failed?: boolean; times: number } | null>(null)
+watch(said, (now, before) => {
+  // another notice in the same words is said again
+  if (now?.of === before?.of && now?.text === before?.text) return
+  // the key that takes it back is another one for who types, as it is read
+  const undo = now?.of.undo && (isTyping() ? ' It can be undone.' : ' Ctrl+Z takes it back.')
+  read.value = now && { text: `${now.text}${undo ?? ''}`, failed: now.failed, times: times += 1 }
+}, { flush: 'sync', immediate: true })
 
 // it is at the bottom, but not over the line that is typed in
 const up = ref(false)
@@ -109,7 +116,7 @@ onBeforeUnmount(() => { for (const what of WHEN) document.removeEventListener(wh
 <template>
   <Teleport :to="onTop ?? 'body'" :disabled="!onTop">
     <div v-for="failed in [false, true]" :key="String(failed)" class="hidden" :aria-live="failed ? 'assertive' : 'polite'" aria-atomic="true">
-      <span v-if="said && !!said.failed === failed" :key="times">{{ said.text }}</span>
+      <span v-if="read && !!read.failed === failed" :key="read.times">{{ read.text }}</span>
     </div>
     <div ref="box" class="notice-place" :class="{ up }" @focusin="entered" @focusout="gone">
       <div v-if="notice" class="notice" :class="{ failed: notice.failed }" role="group" aria-label="Notice" @mouseenter="hold('mouse', true)" @mouseleave="hold('mouse', false)">
@@ -118,7 +125,7 @@ onBeforeUnmount(() => { for (const what of WHEN) document.removeEventListener(wh
           <span v-if="words?.hint" class="notice-hint"><SaidWords :text="words.hint" /></span>
           <WarningList :warnings="words?.warnings ?? []" />
         </span>
-        <KeyButton v-if="notice.act" act="noticeAct" look="link" @press="actNow">{{ notice.act.label }}</KeyButton>
+        <KeyButton v-if="notice.act" act="noticeAct" look="link" @press="actNow">{{ labelOn(notice.act, level) }}</KeyButton>
         <KeyButton v-if="notice.undo" v-bind="hasKey ? { act: 'undo' } : { alike: true }" look="link" :key-when="() => !isTyping()" @press="undo">Undo</KeyButton>
         <KeyButton act="hideNotice" look="link" @press="hide">Hide</KeyButton>
       </div>

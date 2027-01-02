@@ -4,7 +4,7 @@
 // the reader opens another page, until the copy has ended.
 import { shallowRef } from 'vue'
 import { get, inLevel, type Issue } from '../../api'
-import { type Notice, notice, tell } from '../../notices'
+import { awayFrom, namesNothing, type Notice, notice, tell } from '../../notices'
 import { visible } from '../../text'
 import type { ClipState, Copied, OnClipboard } from './shapes'
 
@@ -32,11 +32,20 @@ let asking = false
 let mine: Notice | null = null // the notice of the copy, which the one of its end may take the place of
 
 /** How a copy ended, in words. */
-export const ENDED: Record<Exclude<ClipState, 'on'>, (name: string) => string> = {
-  cleared: (name) => `The clipboard was cleared: ${name}’s secret is no longer on it`,
-  changed: () => 'You copied something else since, so toft left the clipboard as it is',
-  unknown: (name) => `toft can’t say whether ${name}’s secret is on the clipboard: copy something else to be sure`,
-}
+export const ENDED = {
+  cleared: {
+    of: (name) => `The clipboard was cleared: ${name}’s secret is no longer on it`,
+    elsewhere: 'the clipboard was cleared, so a secret is no longer on it.',
+  },
+  changed: {
+    of: () => 'You copied something else since, so toft left the clipboard as it is',
+    elsewhere: 'you copied something else after a secret, so toft left the clipboard as it is.',
+  },
+  unknown: {
+    of: (name) => `toft can’t say whether ${name}’s secret is on the clipboard: copy something else to be sure`,
+    elsewhere: 'toft can’t say whether a secret is still on the clipboard. Copy something else to be sure.',
+  },
+} as const satisfies Record<Exclude<ClipState, 'on'>, { of: (name: string) => string; elsewhere: string }>
 
 function show(now: Held): void {
   held.value = now
@@ -49,10 +58,13 @@ function begin(now: Held): void {
   show(now)
 }
 
-/** A secret was copied just now: say so, and how it ends. */
+/** A secret was copied just now: say so, and how it ends. What the copy warned of is in the notice by itself, as `attempt`
+ * made it. */
 export function took(level: string, { profile, copy, clears_in_s: left, warnings }: Copied, act: Notice['act'], production: boolean): void {
   begin({ level, profile, copy, state: 'on', left, of: left, warnings })
-  tell(`The ${production ? 'PRODUCTION ' : ''}secret of ${visible(profile)} is on the clipboard for ${left} s, and shown nowhere`, { act, warnings })
+  tell(`The ${production ? 'PRODUCTION ' : ''}secret of ${visible(profile)} is on the clipboard for ${left} s, and shown nowhere`, {
+    act, on: awayFrom(level, namesNothing(`a ${production ? 'PRODUCTION ' : ''}secret is on the clipboard for ${left} s, and shown nowhere.`)),
+  })
   mine = notice.value
 }
 /** Nobody can tell whether a secret is there that was to be copied: its profile's page says so. */
@@ -90,7 +102,8 @@ function end(state: Exclude<ClipState, 'on'>): void {
   if (!now) return
   show({ ...now, state, left: 0 })
   if (notice.value && notice.value !== mine) return // another change's, with its Undo
-  tell(ENDED[state](visible(now.profile)))
+  const { of, elsewhere } = ENDED[state]
+  tell(of(visible(now.profile)), { on: awayFrom(now.level, elsewhere) })
 }
 /** Start anew, as a page that was just loaded. */
 export function forgetHeld(): void {

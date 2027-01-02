@@ -91,7 +91,7 @@ from toft.core.interrupts import finishes, interruptible
 from toft.core.level_swap import being_restored, is_restoring
 from toft.core.names import is_tenant_name, validate_tenant_name
 from toft.core.params import describe
-from toft.core.paths import FILES, locate, one_wait
+from toft.core.paths import FILES, last_name, locate, one_wait
 from toft.core.personal import PERSONAL
 from toft.core.tenant import (
     TENANT_VARIABLE,
@@ -216,8 +216,8 @@ def _opener(opened_by: OpenedBy | None, notebook: str | None, *, record: bool) -
     record itself, is the CLI's, also from a terminal in a notebook."""
     if opened_by is None:
         opened_by = "cli" if not record else "notebook" if notebook else "script"
-    # split at both separators: VS Code may name a notebook on a remote of another system
-    name = re.split(r"[/\\]", notebook)[-1] if notebook and opened_by == "notebook" else None
+    # VS Code may name a notebook on a remote of another system
+    name = last_name(notebook) if notebook and opened_by == "notebook" else None
     return _opened(opened_by, name)
 
 
@@ -846,6 +846,7 @@ class Session(_Facades):
         configs = (self._configs.get(spec.name) or spec.config_cls() for spec in self._specs)
         return min(getattr(config, "cursor_idle_s", math.inf) for config in configs)
 
+    @finishes  # a press between the count and its end would keep what the session leaves open
     def close_released(self) -> None:
         """Do now what the session's next call does first: close the cursors that were dropped,
         and give back what released values and batches hold on disk (a batch's file)."""
@@ -853,7 +854,7 @@ class Session(_Facades):
             used = self._begun(self._own if self._reader is None else self._reader)
         try:
             for dispatcher in used:
-                dispatcher.close_released()
+                interruptible(dispatcher.close_released)()
         finally:
             self._ended(used)
 
@@ -866,6 +867,7 @@ class Session(_Facades):
             if dispatcher is not None:
                 dispatcher.interrupt()
 
+    @finishes  # as `close_released`
     def _cursor_step(
         self, cursor_id: str, step: Callable[[Dispatcher], ExecutionResult]
     ) -> ExecutionResult:
@@ -878,7 +880,7 @@ class Session(_Facades):
             dispatcher = reader if held and reader is not None else self._own
             used = self._begun(dispatcher)
         try:
-            return step(dispatcher)
+            return interruptible(step)(dispatcher)
         finally:
             self._ended(used)
 
@@ -910,7 +912,7 @@ class Session(_Facades):
                 if dispatcher not in self._retired:
                     return
                 sweep = self._retired.pop(dispatcher)
-            self._end(dispatcher, sweep=sweep)
+            interruptible(self._end)(dispatcher, sweep=sweep)  # it may take long: a press stops it
         finally:
             if others:
                 self._ended(tuple(others))
@@ -1256,7 +1258,7 @@ class _Gateway:
         self._home = home
         self._specs = specs
         self._configs = configs
-        self._opener = _opened(opened_by)
+        self._opener = dataclasses.replace(_opened(opened_by), through=True)
 
     @contextlib.contextmanager
     def open(self, level: str, *, dry_run: bool = False) -> Iterator[RunThere]:

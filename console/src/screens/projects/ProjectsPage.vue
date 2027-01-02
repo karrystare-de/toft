@@ -7,6 +7,7 @@ import { get, inLevel } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StagePill from '../../components/StagePill.vue'
@@ -97,7 +98,7 @@ const making = ref(false)
   <section class="page">
     <div class="row">
       <div class="grow">
-        <h1>Projects</h1>
+        <PageTitle>Projects</PageTitle>
         <div class="muted">{{ found ? says : `The projects of ${name}.` }}</div>
       </div>
       <KeyButton v-if="found" act="add" look="main" :unavailable="notActive(level)" @press="making = true">New project</KeyButton>

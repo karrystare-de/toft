@@ -8,6 +8,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TimeOf from '../../components/TimeOf.vue'
@@ -140,7 +141,7 @@ followLost(() => [one.value, form.value], start) // the button that had it may b
         <div class="stack grow query-head">
           <div class="row">
             <LevelDot :personal="level() === 'personal'" />
-            <h1 class="mono" tabindex="-1">{{ visible(one.name) }}</h1>
+            <PageTitle class="mono" tabindex="-1">{{ visible(one.name) }}</PageTitle>
             <span class="pill is-quiet">{{ visible(one.platform) }} profile</span>
             <span class="pill" :class="`class-${one.classification}`">{{ visible(one.classification) }}</span>
           </div>

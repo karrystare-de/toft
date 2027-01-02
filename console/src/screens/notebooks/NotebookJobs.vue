@@ -52,7 +52,7 @@ async function finish(): Promise<void> {
   finishing.value = null
   if (!one) return
   let answer: Told = {}
-  if (await attempt(async () => (answer = await post<Told>(inLevel(props.level, 'sessions', one.token, 'finish'))))) changed(`Finished the session of ${whose(one)}.`, takenBack(answer))
+  if (await attempt(async () => (answer = await post<Told>(inLevel(props.level, 'sessions', one.token, 'finish'))))) changed(`Finished the session of ${whose(one)}.`, takenBack(props.level, answer))
   await ask()
 }
 const whose = (one: Session) => visible(one.notebook ? fileName(one.notebook) : openedBy(one.opened_by))

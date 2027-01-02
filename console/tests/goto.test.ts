@@ -20,7 +20,7 @@ describe('the letters after G', () => {
     const theirs = Object.fromEntries(rows.map(([, group = '', cell = '']) => [group, [...cell.matchAll(/([^*]+?) \*\*([^*]+)\*\*,? ?/g)].map(([, label, go]) => `${label}: ${go}`)]))
     const ours = [...GROUPS, { name: 'Global', screens: [GLOBAL] }].map(({ name, screens }) => [name, screens.map(({ label, go }) => `${label}: ${go ?? 'none'}`)])
     expect(Object.fromEntries(ours)).toEqual(theirs)
-    expect(SCREENS).toHaveLength(34)
+    expect(SCREENS.filter(({ path }) => path !== 'recent')).toHaveLength(34) // the page of everything opened lately is one of the menu's two lists
   })
   it('are each of one screen, and none begins another', () => {
     const all = SCREENS.flatMap(({ go }) => go ?? [])
@@ -82,7 +82,7 @@ describe('a screen is found', () => {
     expect(screensLike('sources', 'acme').others[0]?.hint).toBe('not built yet')
   })
   it('all of them by “go”, and none by nothing or by the words of “go to” alone', () => {
-    expect(like('go').map((some) => some?.length)).toEqual([0, 41])
+    expect(like('go').map((some) => some?.length)).toEqual([0, 42])
     expect(like('go to')).toEqual(like('go'))
     expect(like('')).toEqual([[], []])
     expect(like('o').flat().join()).not.toContain('Vault')
@@ -135,7 +135,7 @@ describe('Ctrl+K', () => {
   it('has what was used last first while nothing is typed, and an artifact while no screen starts so', async () => {
     const page = await open('/l/acme/sessions', ANSWERS)
     await page.press('Ctrl+K')
-    expect(groups(page)).toEqual(['Pinned', 'Recent'])
+    expect(groups(page)).toEqual(['Pinned', 'Recent', 'Saved views', 'On this page'])
     await look(page, 'may')
     expect(groups(page)[0]).toBe('Artifacts')
   })

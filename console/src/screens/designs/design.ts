@@ -39,7 +39,7 @@ export function useDesign(level: () => string, document: ShallowRef<Document | n
   }
   const add = (text: string, topic: string | null) => inTurn(
     ['designs', id(), 'lines', 'add'], { text, ...(topic ? { topic } : {}) }, `“${text}” is in this design’s checklist (docs.design_add_line).`,
-    notAdded(text),
+    notAdded(level(), text),
   )
   const remove = ({ line, text }: ChecklistLine) => inTurn(
     ['designs', id(), 'lines', 'remove'], { line }, `Took “${text}” out of this design’s checklist (docs.design_remove_line).`,

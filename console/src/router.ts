@@ -2,7 +2,7 @@ import { createMemoryHistory, createRouter, createWebHistory, type Router, type 
 import GlobalPage from './shell/GlobalPage.vue'
 import LaterPage from './shell/LaterPage.vue'
 import OpeningPage from './shell/OpeningPage.vue'
-import { GLOBAL, GROUPS, type Page, type Screen } from './screens'
+import { GLOBAL, GROUPS, type Page, RECENT, type Screen } from './screens'
 import { followLeft } from './asleft'
 import { followAnew } from './looking'
 import { followMenu } from './menu'
@@ -28,7 +28,7 @@ function routesOf(screen: Screen): RouteRecordRaw[] {
 const routes = (): RouteRecordRaw[] => {
   const screens = GROUPS.flatMap((group) => group.screens)
   return [
-    ...screens.flatMap(routesOf),
+    ...[...screens, RECENT].flatMap(routesOf),
     // Global's own addresses begin with /global; a level's screen under it asks for a level
     ...pagesOf(GLOBAL, ''),
     ...screens.flatMap(({ path, label, across }) => (across ? [{ path: `/global/${path}`, component: across, meta: { title: label } }] : [])),

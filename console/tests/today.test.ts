@@ -1321,7 +1321,7 @@ describe('in Global', () => {
     await vi.dynamicImportSettled()
     await settled()
     expect(page.all('.levels a').map((one) => one.textContent)).toEqual([
-      'Personalits catalog can’t be read', 'acme4 tasks due · 1 late · 1 job running · 2 unsorted · not known: its failures', 'borealisnothing due, running, failed or unsorted',
+      'Personalcan’t say now: its page says why', 'acme4 tasks due · 1 late · 1 job running · 2 unsorted · not known: its failures', 'borealisnothing due, running, failed or unsorted',
     ])
   })
 })
@@ -1353,16 +1353,16 @@ describe('in Ctrl+K, which lists what a page can do by its own words alone', () 
   it('each says what it is of', async () => {
     const page = await show()
     nth(page.all('[data-rows=due] .day-row').filter((one) => one.textContent?.includes('See the scopes'))).querySelector('a')?.focus()
-    expect(listed()).toEqual(['To the first row', 'Run…: preset scopes', 'Add a line to the log', 'To what is late or due today', 'Tomorrow: move See the scopes to tomorrow', 'Copy as update…'])
+    expect(listed()).toEqual(['To the first row', 'Run…: preset scopes', 'Add a line to the log', 'Pin this page', 'To what is late or due today', 'Tomorrow: move See the scopes to tomorrow', 'Copy as update…'])
     nth(page.all('[data-rows=running] a')).focus()
-    expect(listed()).toEqual(['To the first row', 'Add a line to the log', 'Cancel…: echo.register', 'To what is late or due today', 'Copy as update…'])
+    expect(listed()).toEqual(['To the first row', 'Add a line to the log', 'Pin this page', 'Cancel…: echo.register', 'To what is late or due today', 'Copy as update…'])
     nth(page.all('[data-rows=failures] a')).focus()
-    expect(listed()).toEqual(['To the first row', 'Re-run: storage.show nowhere', 'Add a line to the log', 'To what is late or due today', 'Copy as update…'])
+    expect(listed()).toEqual(['To the first row', 'Re-run: storage.show nowhere', 'Add a line to the log', 'Pin this page', 'To what is late or due today', 'Copy as update…'])
   })
   it('also of a day that has no log', async () => {
     day = copy(EMPTY)
     await show()
-    expect(listed()).toEqual(['Start today’s log', 'Copy as update…'])
+    expect(listed()).toEqual(['Start today’s log', 'Pin this page', 'Copy as update…'])
   })
 })
 

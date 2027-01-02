@@ -8,7 +8,7 @@ import { inLevel, post } from '../../api'
 import { draw, type Drawn, drawnBefore } from '../../diagrams/draw'
 import type { Pictures, Read } from '../../editor/reading'
 import { labelOf } from '../../levels'
-import { tell } from '../../notices'
+import { awayFrom, NAMES_NOTHING, nextAct, tell } from '../../notices'
 import { onceSure } from '../../recognise'
 import { visible } from '../../text'
 import { midnight, momentsIn } from '../../time'
@@ -48,6 +48,7 @@ interface Paper {
   asked?: Event
   /** What the page is called, and the paper, once it is printed. */
   names?: { page: string; paper: string }
+  level: string
   title: string
   done: () => void
 }
@@ -77,7 +78,7 @@ export function usePrinting({ keeper, title, document: of, read, seen, isMeant }
     const about = part('p', aboutOf(of(), keeper()), ...notes.flatMap((note) => [part('br'), note]))
     about.className = 'printed-about'
     element.append(...(isSaid ? [first] : [part('h1', visible(title()))]), about, text)
-    paper = { element, ready: pictures.ready(), without: pictures.without, ends, phase: asked ? 'left' : 'waiting', asked, title: visible(title()), done }
+    paper = { element, ready: pictures.ready(), without: pictures.without, ends, phase: asked ? 'left' : 'waiting', asked, level: keeper().level, title: visible(title()), done }
     papers.push(paper)
     onlyTheLast()
     return paper
@@ -101,11 +102,11 @@ export function usePrinting({ keeper, title, document: of, read, seen, isMeant }
     if (paper?.phase === 'waiting') return
     leave()
     const first = papers.find(({ phase }) => phase === 'waiting')
-    if (first) return tell(`${briefly(first.title)} is about to be printed: print this one after it.`)
+    if (first) return tell(`${briefly(first.title)} is about to be printed: print this one after it.`, { on: awayFrom(first.level, 'a document is about to be printed. Print this one after it.') })
     const mine = put(nothingSeen())
     if (!mine) return tell('The text is not open yet: print it once it shows.')
     const timers = [
-      window.setTimeout(() => tell(`Getting the pictures of ${briefly(visible(title()))} for the paper…`), SAID),
+      window.setTimeout(() => tell(`Getting the pictures of ${briefly(mine.title)} for the paper…`, { on: awayFrom(mine.level, 'a document waits for its pictures before it is printed.') }), SAID),
       window.setTimeout(() => mine.ends.abort(), MOST),
     ]
     await mine.ready
@@ -130,7 +131,7 @@ export function usePrinting({ keeper, title, document: of, read, seen, isMeant }
     const missing = paper.without.size
     done()
     const [are, their, they] = missing === 1 ? ['1 picture is', 'its name', 'it was'] : [`${missing} pictures are`, 'their names', 'they were']
-    if (missing) tell(`On the paper ${are} there by ${their} only: ${they} not loaded.`, { act: { label: 'Print it again', run: print } })
+    if (missing) tell(`On the paper ${are} there by ${their} only: ${they} not loaded.`, { act: nextAct('Print it again', print), on: NAMES_NOTHING })
   }
   onMounted(() => {
     window.addEventListener('beforeprint', before)

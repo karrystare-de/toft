@@ -18,7 +18,7 @@ const emit = defineEmits<{ close: [] }>()
 const found = shallowRef<MissingSections | null>(null)
 const failure = shallowRef<Failure | null>(null)
 const picked = ref<number[]>([]) // by their place
-const { refused, refuse } = useRefused()
+const { refused, refuse } = useRefused(() => props.level)
 async function look(): Promise<void> {
   failure.value = null
   try {

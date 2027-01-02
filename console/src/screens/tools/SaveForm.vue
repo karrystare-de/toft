@@ -33,7 +33,7 @@ async function open(): Promise<void> {
 const kept = ({ params, asks }: { params: Record<string, unknown>; asks: string[] }) =>
   Object.fromEntries(Object.entries(params).filter(([name]) => !asks.includes(name)))
 function saved(preset: Saved): void {
-  saidSaved(preset)
+  saidSaved(props.level, preset)
   emit('saved')
 }
 </script>

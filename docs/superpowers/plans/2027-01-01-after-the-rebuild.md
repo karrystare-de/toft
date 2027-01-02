@@ -11,6 +11,11 @@ this order, on 1 January 2027.
   (https://claude.ai/artifact/QqP13S1zJPrGwi8TG26Ush), so all can start as their other blockers allow.
 - **190 to 193 came with the mockups' approval**: one wish of the owner's, one fault, and two pieces without a screen that can be built before
   their pages.
+- **194 to 197 came on 2 January 2027**, when the owner asked for many notes in the Notepad, unsaved and saved, and approved its new mockup. 177 and 178 keep
+  their numbers and say what changed.
+- **198 came on 2 January 2027** too: the owner asked for the main README to be brought up to date.
+- **199 to 204 came on 2 January 2027** as well: Tryouts, a quick place for Python, with a design of its own
+  (`docs/superpowers/specs/2027-01-02-python-tryouts-design.md`). They are built after part 3.
 - **Each part is whole without the next one.** Within a part, what can run at once runs at once, two builders at a time.
 
 ## Part 1: the inside, the menus, pinned and recent, three small things
@@ -36,6 +41,7 @@ this order, on 1 January 2027.
 | 190 | [Spell help in documents alone](2027-01-01-after-the-rebuild/190-spell-help-in-documents-alone.md) | none | The browser's spell help is off in every field but where a document is written. |
 | 191 | [An undo sees a change of the same moment](2027-01-01-after-the-rebuild/191-an-undo-sees-a-change-of-the-same-moment.md) | 144 | Two changes within one step of the clock are told apart. |
 | 160 | [Today leaves out a mended failure](2027-01-01-after-the-rebuild/160-today-leaves-out-a-mended-failure.md) | none | A run that failed and ran well since is no longer among Today's failures. |
+| 198 | [The README says what toft is now](2027-01-01-after-the-rebuild/198-the-readme-says-what-toft-is-now.md) | none | The main README names what January brought, and links where toft is going. |
 
 The structure work (144 to 151) has two lanes: 145, 147, 149 and 151 are all in `dispatcher.py` and go one after the other; 144, 146, 148 and
 150 go beside them. Left out on purpose: `_dispatch` itself in three steps.
@@ -67,11 +73,28 @@ The structure work (144 to 151) has two lanes: 145, 147, 149 and 151 are all in 
 | 174 | [Open results close by a clock](2027-01-01-after-the-rebuild/174-open-results-close-by-a-clock.md) | 151 | A result unused for 10 minutes closes by itself, in main as in a worker; a session that was dropped is closed. |
 | 175 | [Who is running, and Stop](2027-01-01-after-the-rebuild/175-who-is-running-and-stop.md) | 174 | `sessions.running`: all that toft has going on, in every process, and a way to end each. |
 | 176 | [The Running page](2027-01-01-after-the-rebuild/176-the-running-page.md) | 152, 175 | One page that shows it all, in a level and at Global. |
-| 177 | [The Notepad: its document](2027-01-01-after-the-rebuild/177-the-notepad-its-document.md) | none | One notepad in each level, made at the first letter, and out of it a document, task, query, capture or a line of the log. |
-| 178 | [The Notepad page](2027-01-01-after-the-rebuild/178-the-notepad-page.md) | 152, 177 | After G: Z. A page to write on before things have a place. |
+| 177 | [The Notepad: its notes](2027-01-01-after-the-rebuild/177-the-notepad-its-notes.md) | none | Many notes in each level, kept as they are typed, without a name and out of Knowledge. |
+| 194 | [A note is saved](2027-01-01-after-the-rebuild/194-a-note-is-saved.md) | 177 | A name, a kind and tags: the note is a document, and stays in the Notepad. |
+| 195 | [A part of a note gets its place](2027-01-01-after-the-rebuild/195-a-part-of-a-note-gets-its-place.md) | 177, 194 | Out of a note a document, task, query, capture or a line of the log. |
+| 178 | [The Notepad page](2027-01-01-after-the-rebuild/178-the-notepad-page.md) | 177, 194 | After G: Z. The list on the left, the note on the right: write at once, save when one wants to. |
+| 196 | [A part gets its place, on the page](2027-01-01-after-the-rebuild/196-a-part-gets-its-place-on-the-page.md) | 178, 195 | Alt+K and a letter, with the form filled in. |
+| 197 | [Cards, and several notes at once](2027-01-01-after-the-rebuild/197-cards-and-several-notes-at-once.md) | 178 | The notes as cards, as on a phone; several put together, saved, tagged or deleted at once. |
 | 179 | [draw.io on this computer, in a frame of its own](2027-01-01-after-the-rebuild/179-draw-io-on-this-computer-in-a-frame-of-its-own.md) | none | draw.io is fetched once, checked file by file, and served apart from toft's page. |
 | 180 | [A diagram: kept, versioned, shown in documents](2027-01-01-after-the-rebuild/180-a-diagram-kept-versioned-shown-in-documents.md) | none | The artifact type `diagram`, with versions, search, pictures and `![[title]]`. |
 | 181 | [The diagram's page](2027-01-01-after-the-rebuild/181-the-diagrams-page.md) | 152, 179, 180 | Draw in toft, save in Knowledge or a design, give the picture away. |
+
+## Tryouts: after part 3
+
+| # | Ticket | Blocked by | What it delivers |
+|---|---|---|---|
+| 199 | [The mockup of Tryouts approved](2027-01-01-after-the-rebuild/199-the-mockup-of-tryouts-approved.md) | none | The owner's yes to the seven boards. |
+| 200 | [Storage runs one file](2027-01-01-after-the-rebuild/200-storage-runs-one-file.md) | none | A module has one Python file run, with its own packages and nothing of toft's. |
+| 201 | [Tryouts in the terminal](2027-01-01-after-the-rebuild/201-tryouts-in-the-terminal.md) | 200 | Small Python files without a name, kept as they are typed, run and thrown away. |
+| 202 | [The Tryouts page](2027-01-01-after-the-rebuild/202-the-tryouts-page.md) | 199, 201 | After G: D T. Type, Ctrl+Enter, see what it prints. |
+| 203 | [A tryout is kept: as a project, or written up](2027-01-01-after-the-rebuild/203-a-tryout-is-kept.md) | 201, 202 | One step from a tryout to a project or a document. |
+| 204 | [A tryout with a login, or with rows to work on](2027-01-01-after-the-rebuild/204-a-tryout-with-a-login-or-with-rows.md) | 201, 202 | A login for one tryout, and a copy of a query's rows beside it. |
+
+With 202 it is of use. Whether part 4 comes before or after 203 and 204 is the owner's to say once part 3 is done.
 
 ## Part 4: sharing between computers
 

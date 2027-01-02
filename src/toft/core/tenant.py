@@ -23,7 +23,17 @@ from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.level_swap import is_restoring, settle
 from toft.core.names import is_tenant_name, validate_segment, validate_tenant_name
-from toft.core.paths import CATALOGS, FILES, TEMP, TENANTS, Area, is_there, while_held, write_atomic
+from toft.core.paths import (
+    CATALOGS,
+    FILES,
+    TEMP,
+    TENANTS,
+    Area,
+    is_there,
+    place_in,
+    while_held,
+    write_atomic,
+)
 from toft.core.personal import MISSING, PERSONAL
 from toft.core.scoped_paths import ReadOnlyPath
 
@@ -134,6 +144,12 @@ class TenantContext:
         moved (`level_swap.settle`)."""
         settle(self.root)
         return self.root / FILES
+
+    def place_of(self, path: str, scope: str) -> str | None:
+        """Where `path` lies in the folder of `scope`, e.g. `q3/orders.ipynb`; None when it is
+        anywhere else (`place_in`): what a program said of a file it opened, by a path that is not
+        looked up."""
+        return place_in(path, self.root / FILES / scope)
 
     @property
     def temp(self) -> Path:

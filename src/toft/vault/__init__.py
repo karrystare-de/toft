@@ -14,6 +14,7 @@ from toft.vault.configs import VaultConfig
 from toft.vault.doctor import HANDLERS as DOCTOR
 from toft.vault.exports import HANDLERS as EXPORTS
 from toft.vault.handlers import ARTIFACT_TYPE, HANDLERS
+from toft.vault.holding import HANDLERS as HOLDING
 from toft.vault.overview import HANDLERS as PAGES
 from toft.vault.overview import WhereIs
 from toft.vault.restoring import HANDLERS as RESTORING
@@ -33,7 +34,7 @@ NAMES = {
 MODULE = ModuleSpec(
     "vault",
     VaultConfig,
-    (*HANDLERS, *EXPORTS, *RESTORING, *DOCTOR, *PAGES, TallyProfiles),
+    (*HANDLERS, *EXPORTS, *RESTORING, *HOLDING, *DOCTOR, *PAGES, TallyProfiles),
     catalog=VaultCatalog,
     tally=TALLIED,
     artifact_types=(ARTIFACT_TYPE,),

@@ -479,6 +479,15 @@ def test_a_missing_file_and_one_there_never_was_are_not_found(real):
     assert real.get(f"/pdf/none/{id_}").error["code"] == "LEVEL_NOT_FOUND"
 
 
+@pytest.mark.parametrize("at", [f"{ACME}library/{{}}/file?save=1", "/pdf/acme/{}"])
+def test_a_file_that_is_deleted_as_it_is_given_is_not_found(real, deleted_once_found, at):
+    id_ = sent(real, PDF, "a.pdf")
+    deleted_once_found("docs.library_open")
+    gone = real.get(at.format(id_))
+    assert (gone.status, gone.error["code"]) == (404, "LIBRARY_FILE_MISSING")
+    assert gone.error["hint"]
+
+
 # -- a PDF inside the page ---------------------------------------------------------------------
 
 

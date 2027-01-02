@@ -737,7 +737,7 @@ describe('production', () => {
     const page = await show(onProd())
     await run(page)
     await yes(page)
-    changed('Saved x as rev 1', inPage('acme', async () => undefined))
+    changed('Saved x as rev 1', inPage('acme', 'something in the page was changed', async () => undefined))
     await page.click(page.the('.tabs a', 'Saved queries'))
     expect(page.the('.notice', 'Saved x as rev 1').textContent).toContain('You left the Scratch page: its cursor was closed, and erp-prod asks again.')
     expect(page.the('.notice button', 'Undo')).toBeTruthy()
@@ -984,6 +984,14 @@ describe('the last texts that ran', () => {
     expect(page.the('.notice', 'Put at the end of the box').textContent).toContain('It ran on erp-prod, and the box is on erp.')
     await page.click(page.button('Pick erp-prod'))
     expect(env(page)).toBe('prod')
+  })
+  it.each([['another level', 'Alt+3'], ['Global', 'Alt+0']])('the notice of it names no profile while %s is open', async (_, keys) => {
+    const page = await show(server('select 9'))
+    await page.click(page.the('.ran-texts button', 'select count(*)'))
+    await page.press(keys)
+    const notice = page.the('.notice', 'In acme: ').textContent ?? ''
+    for (const name of ['erp', 'select']) expect(notice).not.toContain(name)
+    expect(notice).toContain('Pick where it ran')
   })
   it('Undo takes it out again', async () => {
     const page = await show(server('select 9'))

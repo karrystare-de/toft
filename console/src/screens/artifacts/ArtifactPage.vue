@@ -8,6 +8,7 @@ import { useChanges } from '../../changes'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import TimedWords from '../../components/TimedWords.vue'
 import TypedForGone from '../../components/TypedForGone.vue'
 import LevelDot from '../../components/LevelDot.vue'
@@ -33,7 +34,6 @@ import { hasPage, openIn } from './address'
 import { describing } from './describing'
 import DescriptionCard from './DescriptionCard.vue'
 import LinksCard from './LinksCard.vue'
-import PinButton from './PinButton.vue'
 import type { ArtifactPage } from './shapes'
 import StageField from './StageField.vue'
 import SupersedeForm from './SupersedeForm.vue'
@@ -138,7 +138,7 @@ const facts = computed(() => {
       <div class="row" data-del>
         <div class="row grow">
           <LevelDot :personal="personal || level === 'personal'" said />
-          <h1>{{ visible(artifact.name) }}</h1>
+          <PageTitle>{{ visible(artifact.name) }}</PageTitle>
           <span class="pill is-quiet">{{ visible(artifact.type) }}</span>
           <StatusPill :status="artifact.status" />
         </div>
@@ -146,7 +146,6 @@ const facts = computed(() => {
         <KeyButton v-if="!adding" ref="addButton" act="addLink" look="main" :unavailable="fixed" @press="adding = true">Add link</KeyButton>
         <KeyButton v-if="!superseding" ref="supersedeButton" act="supersede" :unavailable="fixed ?? (active ? null : `It is ${artifact.status}`)" @press="superseding = true">Supersede…</KeyButton>
         <KeyButton :act="active ? 'remove' : 'restore'" :unavailable="fixed ?? (active ? null : lost) ?? making ?? looking" @press="toggleArchive">{{ active ? 'Archive' : artifact.status === 'archived' ? 'Unarchive' : 'Make active' }}</KeyButton>
-        <PinButton :level="level" :of="artifact" />
         <KeyButton act="copyLink" @press="copyLink">Copy link</KeyButton>
       </div>
       <UnsortedLine v-if="artifact.unsorted && !personal" :level="level" :of="artifact" :fixed="fixed" :change="change" />

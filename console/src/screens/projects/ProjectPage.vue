@@ -9,6 +9,7 @@ import { useChanges } from '../../changes'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import StagePill from '../../components/StagePill.vue'
 import { notActive, pageIn } from '../../levels'
@@ -17,7 +18,6 @@ import { visible } from '../../text'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import type { ArtifactPage } from '../artifacts/shapes'
-import PinButton from '../artifacts/PinButton.vue'
 import { type Call, useCalls } from '../calls/calls'
 import CallsCard from '../calls/CallsCard.vue'
 import DryRunBox from '../calls/DryRunBox.vue'
@@ -93,7 +93,7 @@ const told = (call: Call) => toldOf(call)
       <div class="row">
         <div class="stack grow query-head">
           <div class="row">
-            <h1 class="mono">{{ visible(page.scope) }}</h1>
+            <PageTitle class="mono">{{ visible(page.scope) }}</PageTitle>
             <span v-if="page.kind" class="pill is-quiet">{{ visible(page.kind) }}</span>
             <StagePill v-if="artifact?.artifact.stage" :stage="artifact.artifact.stage" />
             <span v-if="page.status !== 'open'" class="pill">{{ visible(page.status) }}</span>
@@ -101,7 +101,6 @@ const told = (call: Call) => toldOf(call)
           </div>
           <p v-if="page.purpose" class="muted">{{ visible(page.purpose) }}</p>
         </div>
-        <PinButton :level="level" :of="{ id: page.id, name: page.scope }" />
         <KeyButton act="openInCode" look="main" :unavailable="calls.busy('storage.open')" @press="open">Open in VS Code</KeyButton>
       </div>
       <ActionsCard :project="page" :calls="calls" @form="form = $event" @would="would = $event" />

@@ -12,7 +12,7 @@ import LevelDot from '../../components/LevelDot.vue'
 import { copyText } from '../../copy'
 import { useDrops } from '../../drops'
 import { labelOf, start } from '../../levels'
-import { attempt, changed, tell, tellNotDone } from '../../notices'
+import { attempt, awayFrom, changed, tell, tellNotDone } from '../../notices'
 import { many, number, visible } from '../../text'
 import { takenBack, type Told } from '../../undos'
 import { quoted } from '../library/command'
@@ -105,12 +105,12 @@ const add = () => alone(async () => {
   refused.value = null
   try {
     const done = await ask(level, what, { seen, ...since(), ...(out.value.size ? { leave_out: [...out.value] } : {}) })
-    changed(`Added ${many(done.new, 'entry', 'entries')} from ${visible(nameOf(what))} (schedule.import).`, done.runs_made?.length ? takenBack(done, then) : undefined)
+    changed(`Added ${many(done.new, 'entry', 'entries')} from ${visible(nameOf(what))} (schedule.import).`, done.runs_made?.length ? takenBack(level, done, then) : undefined, { on: awayFrom(level, 'nothing was added to the schedule.') })
     await then()
     emit('done')
   } catch (error) {
     const why = failureOf(error)
-    if (left) return tellNotDone(why, `What ${visible(nameOf(what))} holds`, 'added', `Nothing was added from ${visible(nameOf(what))}`)
+    if (left) return tellNotDone(level, why, `What ${visible(nameOf(what))} holds`, 'added', { not: `Nothing was added from ${visible(nameOf(what))}` })
     if (why.code === 'FILE_CHANGED') await lookAt(what) // what it would add by now, below why
     refused.value ??= why
   }

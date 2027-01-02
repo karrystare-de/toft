@@ -11,6 +11,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import PageFilters from '../../components/PageFilters.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StagePill from '../../components/StagePill.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -132,7 +133,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
   <section class="page">
     <div class="row">
       <div class="grow">
-        <h1>Artifacts</h1>
+        <PageTitle>Artifacts</PageTitle>
         <div class="muted">{{ scope }}</div>
       </div>
       <RouterLink class="button" :to="withQuery(pageIn(level, 'storage', 'doctor'), { of: 'artifacts' })">Broken links in Doctor</RouterLink>

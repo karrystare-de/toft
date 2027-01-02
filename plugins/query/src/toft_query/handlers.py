@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from typing import Any, ClassVar
 
 from toft.contracts import Issue
@@ -25,22 +25,24 @@ from toft.core.diff import TextDiff, text_diff
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import last
 from toft.core.params import has_date_word
-from toft.core.personal import LevelName, from_tenant
+from toft.core.personal import LevelName, from_tenant, refuse_change
 from toft.core.search import INDEX_STALE, check_limit, search_words
 from toft.core.sql_text import (
     LAKES,
+    bind_key,
     bind_names,
     match_binds,
     needs_profile,
     refuse_other_platform,
 )
+from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, HandOff, Outcome, Planner, Request, Returns
 from toft.dispatch.fetch import FetchAll, FetchMany, FetchOne
 from toft.dispatch.handler import raised_or_errors
 from toft.dispatch.named import ranges, to_run
-from toft_query.catalog import INDEX, RevisionRow
+from toft_query.catalog import INDEX, BindRow, QueryCatalog, RevisionRow
 from toft_query.configs import QueriesConfig
-from toft_query.listing import LINE, Hit, found, levels
+from toft_query.listing import LINE, Hit, Listed, found, levels
 from toft_query.params import (
     BindsParams,
     CompareParams,
@@ -49,6 +51,7 @@ from toft_query.params import (
     FetchManyParams,
     FetchOneParams,
     FetchParams,
+    ForgetParams,
     ListParams,
     RenameParams,
     SaveParams,
@@ -58,6 +61,7 @@ from toft_query.params import (
 )
 from toft_query.saved import NOT_LISTED, QueryAt, SavedQueries, sql_in
 from toft_query.saving import Saved, TypedAs
+from toft_query.usage import COLUMNS, NEEDED, Usage
 
 type Report = dict[str, Any]
 
@@ -94,6 +98,7 @@ class Save(QueryHandler):
             assert p.file is not None  # the params take one of the two
             sql = sql_in(p.file, most)
         binds = list(bind_names(sql, p.engine))
+        secret = marked(p.secret, binds, p.engine)
         if p.dry_run:
             name, looked = self.saved.look(
                 p.name, sql, p.engine, p.description, most, p.after, p.of
@@ -101,7 +106,9 @@ class Save(QueryHandler):
             about = {"name": name.name, "engine": p.engine, "binds": binds, "dry_run": True}
             return Outcome(report=about | dataclasses.asdict(looked))
         typed_as = TypedAs(of=p.of, draft=p.draft, sent=p)
-        name, saved = self.saved.save(p.name, sql, p.engine, p.description, most, p.after, typed_as)
+        name, saved = self.saved.save(
+            p.name, sql, p.engine, p.description, most, p.after, typed_as, secret
+        )
         report = {
             "name": name.name,
             "id": saved.id,
@@ -114,19 +121,53 @@ class Save(QueryHandler):
             "sha256": saved.revision.sha256,
             "bytes": saved.revision.bytes,
             "binds": binds,
+            "secret_binds": list(saved.secret_binds),
             "saved_at": saved.revision.saved_at,
         }
         warnings = tuple(told(name, saved))
         return Outcome(report=report, warnings=warnings, artifacts=(saved.id,))
 
 
+def marked(secret: Sequence[str] | None, binds: Sequence[str], engine: str) -> list[str] | None:
+    """The binds of a text that are marked as `secret`, by their names there; None for no change.
+    INVALID_PARAMS for one that the text has not: the mark of a name that was mistyped would keep
+    nothing secret."""
+    if secret is None:
+        return None
+    names = {bind_key(name, engine): name for name in binds}
+    given = [name for name in secret if name]
+    for place, name in enumerate(given, start=1):
+        if bind_key(name, engine) not in names:
+            there = f"Its binds: {', '.join(binds)}." if binds else "It has no bind."
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                f"`secret` {place} is no bind of this SQL",
+                f"{there} Give each by its name, without the mark before it.",
+            )
+    return [names[bind_key(name, engine)] for name in given]
+
+
 class Show(QueryHandler):
-    """Show a query: its SQL, its binds, its engine, and its revisions, the newest first."""
+    """Show a query: its SQL, its binds, its engine, and its revisions, the newest first.
+
+    With it come the profile that it runs on (`profile`) and that one's environment, its last five
+    runs, a pipeline's too (`runs`), how often it ran in the last 30 days (`runs_30d`), and who uses
+    it (`used_by`): pipelines, presets, notebooks, and the documents and tasks that link to it.
+    `kept_binds` are the binds for which the console keeps what was typed last. Only the query's
+    page there tells the values, and toft query forget takes them away. `secret_binds` are those
+    for which none is ever kept: save the query with --secret BIND to make one so."""
 
     name = "query.show"
+    full_help = True
     params_cls = ShowParams
     reads_only = True
     history_keys = ("name", "engine", "rev", "latest", "sha256")
+    shows_first = {
+        "runs": ("started_at", "status", "rows", "seconds", "opened_by", "opener", "code"),
+        "used_by": ("kind", "name", "how", "status", "due", "times"),
+        "revisions": ("rev", "saved_at", "added", "removed"),
+    }
 
     def on_handle(self, request: Request[ShowParams]) -> Outcome:
         p, saved = request.params, self.saved
@@ -139,13 +180,19 @@ class Show(QueryHandler):
         with catalog:
             revisions = catalog.revisions(at.query.id, p.limit)
             count = len(catalog.numbers(at.query.id))
-        sql, warnings = None, ()
+            kept = catalog.binds(at.query) or []
+        sql: str | None = None
+        warnings: list[Issue] = []
         try:
             sql = saved.text(at)
         except HandlerError as exc:
             if exc.code != "QUERY_CORRUPT":
                 raise
-            warnings = (Issue.from_error(exc),)  # the rest of it is still worth showing
+            warnings.append(Issue.from_error(exc))  # the rest of it is still worth showing
+        binds = None if sql is None else bind_names(sql, at.query.engine)
+        keys = {bind_key(one, at.query.engine) for one in binds or ()}
+        kept = [bind for bind in kept if bind.key in keys]  # an earlier revision has others
+        own = not name.personal and is_own_level(saved.tenant)
         report = {
             "name": name.shown,
             "id": at.artifact.shown_id,
@@ -157,12 +204,35 @@ class Show(QueryHandler):
             "sha256": at.revision.sha256,
             "bytes": at.revision.bytes,
             "saved_at": at.revision.saved_at,
-            "binds": None if sql is None else list(bind_names(sql, at.query.engine)),
+            "binds": None if binds is None else list(binds),
+            "secret_binds": [bind.name for bind in kept if bind.secret],
+            "kept_binds": kept_binds(kept) if own else [],
             "sql": sql,
+            **({} if p.brief else self.used(at, warnings)),
             "revisions": [revision_line(row) for row in revisions],
             "count": count,
         }
-        return Outcome(report=report, warnings=warnings)
+        return Outcome(report=report, warnings=tuple(warnings))
+
+    def used(self, at: QueryAt, warnings: list[Issue]) -> Report:
+        """How the query is used."""
+        catalog = self.saved.catalog(personal=at.artifact.name.personal)
+        assert catalog is not None  # `at` was read from it
+        one = Listed(at.artifact, at.query, None)
+        with catalog:
+            used = Usage(self.context, warnings).whole(catalog, [one], alone=True)
+        return used[one.artifact.id].told()
+
+
+def is_own_level(tenant: TenantContext) -> bool:
+    """Whether the level's own session asks, so that what was typed for its queries may be told of:
+    not so of personal as a tenant reads it (`s.personal`)."""
+    return from_tenant(tenant) or not tenant.read_only
+
+
+def kept_binds(binds: Iterable[BindRow]) -> list[str]:
+    """Of which of them a value is kept, by their names: who may have it asks `query.values`."""
+    return [bind.name for bind in binds if bind.value is not None]
 
 
 class Text(QueryHandler):
@@ -193,17 +263,33 @@ class Text(QueryHandler):
 
 
 class List(QueryHandler):
-    """List the queries by name: the tenant's, then, from a tenant, personal's (personal:NAME)."""
+    """List the queries by name: the tenant's, then, from a tenant, personal's (personal:NAME).
+
+    Each says what it runs on, how its last run went, a pipeline's too, how often it ran in the last
+    30 days (`runs_30d`) and whether it is pinned. One of personal's runs in personal alone, so here
+    it says only whether it is pinned."""
 
     name = "query.list"
+    full_help = True
     params_cls = ListParams
     reads_only = True
-    tables = {"queries": LINE}
+    tables = {"queries": LINE | COLUMNS}
+    shows_first = {"queries": ("name", *NEEDED)}
 
     def on_handle(self, request: Request[ListParams]) -> Outcome:
+        p = request.params
         warnings: list[Issue] = []
-        wide = request.params.wide
-        rows = [one.told(wide) for level in levels(self.saved, warnings) for one in level.queries]
+        usage = Usage(self.context, warnings)
+        rows = []
+        for level in levels(self.saved, warnings):
+            told = [one.told(p.wide) for one in level.queries]
+            if not p.brief:
+                used = usage.lines(level.catalog, level.queries)
+                told = [
+                    row | used[one.artifact.id].line()
+                    for row, one in zip(told, level.queries, strict=True)
+                ]
+            rows += told
         report, metrics = {"queries": rows}, {"queries": len(rows)}
         return Outcome(report=report, warnings=tuple(warnings), metrics=metrics)
 
@@ -212,13 +298,15 @@ class Search(QueryHandler):
     """Search the queries' names, descriptions, tags and latest SQL for words, the best first.
 
     Each word must be in the query: part of its name, its description or a tag, or a word of
-    its SQL, in any case and with or without its marks (doi soat finds Đối soát). What has the
-    marks as you typed them comes first. Then the tenant's come, then, from a tenant, personal's."""
+    its SQL, in any case and with or without its marks (doi soat finds Đối soát). `found_in` says in
+    which of them a query has the words. What has the marks as you typed them comes first. Then the
+    tenant's come, then, from a tenant, personal's."""
 
     name = "query.search"
     params_cls = SearchParams
     reads_only = True
-    tables = {"queries": {**LINE, "line": int, "snippet": str}}
+    tables = {"queries": {**LINE, "found_in": list, "line": int, "snippet": str}}
+    shows_first = {"queries": ("name", "found_in", "line", "snippet", "engine")}
 
     def on_handle(self, request: Request[SearchParams]) -> Outcome:
         p = request.params
@@ -332,6 +420,35 @@ class Rename(QueryHandler):
         p = request.params
         id_, name = self.saved.rename(p.name, p.to)
         return Outcome(report={"name": name.name, "id": id_}, artifacts=(id_,))
+
+
+class Forget(QueryHandler):
+    """Forget what was typed for a query's binds last: it is gone from the query's catalog.
+
+    The console keeps it with the query, for its page to have again, and never for a bind that is
+    secret. What was typed for an archived query of that name goes too. A backup that was made
+    before has it still. To have none kept of a bind from now on, save the query with
+    --secret BIND."""
+
+    name = "query.forget"
+    full_help = True
+    params_cls = ForgetParams
+    safety_tier = "S1"
+    asks_first = (
+        "What was typed for the query's binds last is forgotten. Only a backup that was made "
+        "before has it still."
+    )
+
+    def on_handle(self, request: Request[ForgetParams]) -> Outcome:
+        saved = self.saved
+        name = saved.name(request.params.name)
+        refuse_change(name.personal, self.name)
+        called = saved.named.called(name) or [saved.named.found(name)]
+        with QueryCatalog.for_tenant(saved.tenant) as catalog:
+            with catalog.transaction():
+                gone = sum(catalog.type_values(one.id, {}) for one in called)
+            catalog.empty_log()  # it is overwritten in the file, and the log still has it
+        return Outcome(report={"name": name.name, "forgotten": gone})
 
 
 class QueryFetch(QueryHandler):
@@ -548,6 +665,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     Compare,
     Binds,
     Rename,
+    Forget,
     QueryFetchOne,
     QueryFetchMany,
     QueryFetchAll,

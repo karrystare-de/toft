@@ -14,6 +14,7 @@ import KeptLine from '../../components/KeptLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeysWhile from '../../components/KeysWhile.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
 import TimeOf from '../../components/TimeOf.vue'
@@ -22,7 +23,7 @@ import { bindIn, OVER_LAKES } from '../../editor/sqlwords'
 import { useFilters } from '../../filters'
 import { followLost } from '../../focus'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
-import { attempt, changed, heard, notice, tell } from '../../notices'
+import { attempt, awayFrom, changed, heard, NAMES_NOTHING, notice, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { number, visible } from '../../text'
 import { useTitle } from '../../title'
@@ -30,7 +31,6 @@ import type { Writing } from '../../typed'
 import { inPage, takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
-import PinButton from '../artifacts/PinButton.vue'
 import type { Artifact, ArtifactPage } from '../artifacts/shapes'
 import MakeTask from '../inbox/MakeTask.vue'
 import UsedIn from '../pipelines/UsedIn.vue'
@@ -104,10 +104,10 @@ function knows(answer: QueryAnswer): void {
   const now = its.state.text
   const { sql, rev, latest } = answer.query
   // it is no draft any more, and could be none
-  if (!now && rev === latest && sql === was.sql) return tell(`${name} was saved elsewhere: this text is its rev ${rev}`)
+  if (!now && rev === latest && sql === was.sql) return tell(`${name} was saved elsewhere: this text is its rev ${rev}`, { on: awayFrom(props.level, 'a query was saved elsewhere.') })
   heard(
     now ? `${name} was typed on elsewhere, and that text shows now` : `The edit of ${name} was saved or thrown away elsewhere`,
-    inPage(props.level, () => its.back(was, now)),
+    props.level, () => its.back(was, now),
   )
 }
 /** Another query has the name now. What was typed for the one of before shows beside it: it is no
@@ -116,7 +116,7 @@ function isAnother({ id, name, engine }: QueryAnswer['query'], its: Keeper<Edit>
   saveFailure.value = null
   if (!its.state.text) {
     its.leave()
-    tell(`${name} is another query now`, { hint: 'The one that was here was renamed or archived.' })
+    tell(`${name} is another query now`, { hint: 'The one that was here was renamed or archived.', on: awayFrom(props.level, 'a query that was open was renamed or archived.') })
     return
   }
   left.value?.keeper.leave()
@@ -184,13 +184,13 @@ const discard = () => alone(async () => {
   let was: Edit | null = null
   if (!of || !its?.state.text || !await attempt(async () => { was = await its.discard() })) return
   const [back, now] = [was as Edit | null, its.state.text]
-  changed(`Discarded the edit of ${of.name}${now ? ': the one that was typed elsewhere shows now' : ''}`, back ? inPage(its.level, () => its.back(back, now)) : undefined)
+  changed(`Discarded the edit of ${of.name}${now ? ': the one that was typed elsewhere shows now' : ''}`, back ? inPage(its.level, 'what was typed was discarded', () => its.back(back, now)) : undefined, { on: awayFrom(its.level, 'what was typed was discarded.') })
 })
 const saveFailure = shallowRef<Issue | null>(null)
 watch(text, () => { saveFailure.value = null })
 /** Keep the text that shows as the latest revision. */
 function save(): void {
-  if (editing.value && meanwhile.value) tell(`Rev ${meanwhile.value} is the latest now`, { hint: 'See what it changed first, or save over it.' })
+  if (editing.value && meanwhile.value) tell(`Rev ${meanwhile.value} is the latest now`, { hint: 'See what it changed first, or save over it.', on: NAMES_NOTHING })
   else void saveOver()
 }
 interface Saved extends Told { rev: number; latest: number; new: boolean; saved_at: string; binds: string[]; warnings?: Issue[] }
@@ -213,12 +213,12 @@ const saveOver = (over?: number) => alone(async () => {
       return since && since.sql !== sql ? { ...since, after: done.latest, rev: done.rev } : null
     }) : await send()
     if (!was) shows(saved)
-    if (saved.latest === before) tell(`Rev ${saved.rev} of ${of.name} has this text already`, { warnings: saved.warnings })
+    if (saved.latest === before) tell(`Rev ${saved.rev} of ${of.name} has this text already`, { warnings: saved.warnings, on: awayFrom(props.level, 'nothing was saved, as the query has that text already.') })
     else {
       const [said, hint] = saved.new
         ? [`Saved ${of.name} as rev ${saved.rev}`, `Rev ${before} is kept, and what used it still has it.`]
         : [`Rev ${saved.rev} of ${of.name} ${was ? 'has this text already, and is' : 'is'} the latest now`]
-      changed(said, takenBack(saved, () => { if (here) void now() }, async (undo) => {
+      changed(said, takenBack(level, saved, () => { if (here) void now() }, async (undo) => {
         await undo()
         if (!was || !its || await its.reopen(was)) return
         return `What was typed since is still the edit of ${of.name}. The text that was saved is its rev ${saved.rev}.`
@@ -245,7 +245,7 @@ async function renamed(name: string, answer: Told, isTypedOn: boolean): Promise<
   const follow = (old: string, next: string) => (router.currentRoute.value.path === at(old) ? router.replace(at(next)) : undefined)
   if (isTypedOn) goOnNaming(level, name)
   await follow(was, name) // first: the form that goes with this page has a word of its own to say
-  changed(`Renamed ${was} to ${name}`, takenBack(answer, undefined, async (undo) => {
+  changed(`Renamed ${was} to ${name}`, takenBack(props.level, answer, undefined, async (undo) => {
     await undo()
     await follow(name, was)
   }))
@@ -264,7 +264,7 @@ function toRows(): void {
  * saved one. */
 const { shown, live, next, end, whole, failed: runFailure, problems, asks, known, askSoon, ready: isSure, alone: atOnce, send } = useRun(() => props.level, () => {
   // what the notice before it says, and its Undo, is worth more
-  if (!notice.value?.undo && !notice.value?.failed) tell(`You left ${props.name}: its cursor was closed.`)
+  if (!notice.value?.undo && !notice.value?.failed) tell(`You left ${props.name}: its cursor was closed.`, { on: awayFrom(props.level, 'you left a query, so its cursor was closed.') })
 }, () => {
   const [sql, of] = [sqlNow(), query.value]
   return sql === undefined || !of ? null : { at: inLevel(props.level, 'queries', 'binds'), body: { sql, engine: of.engine }, none: of.binds ?? [] }
@@ -391,7 +391,7 @@ async function copyEdited(): Promise<void> {
         <div class="stack grow query-head">
           <div class="row">
             <LevelDot :personal="personal || level === 'personal'" said />
-            <h1 class="mono">{{ visible(query.name) }}</h1>
+            <PageTitle class="mono">{{ visible(query.name) }}</PageTitle>
             <span class="pill is-quiet">query</span>
             <span class="pill is-quiet">{{ query.engine }}</span>
             <span class="pill is-quiet">rev {{ query.latest }}</span>
@@ -407,7 +407,6 @@ async function copyEdited(): Promise<void> {
           <MadeFrom :id="query.id" :level="level" />
         </div>
         <KeyButton ref="renameButton" act="rename" :unavailable="fixed" @press="renaming = true">Rename…</KeyButton>
-        <PinButton :level="level" :of="query" />
         <MakeTask :level="level" :about="{ id: query.id, what: 'query', name: query.name }" />
       </div>
       <div ref="tabs" class="tabs">

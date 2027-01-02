@@ -187,7 +187,7 @@ describe('what is typed hidden in a real form', () => {
     await page.click(page.button('Change and run again'))
     await page.fill(name, SECRET)
     await page.press('Escape')
-    expect([notice(page), keptNow()]).toEqual([expect.stringMatching(/What you typed for .* is not kept: run history does not keep it\./), '[]'])
+    expect([notice(page), keptNow()]).toEqual([expect.stringMatching(/What you typed for .* is not kept, as run history does not keep it\./), '[]'])
   })
   it('is typed in no field but the one that says so to its form', () => {
     const all = import.meta.glob<string>('../src/**/*.vue', { query: '?raw', import: 'default', eager: true })
@@ -350,6 +350,17 @@ describe('a line of a page', () => {
     await goTo('/l/acme/tasks/W')
     expect(field().value).toBe('')
   })
+  it('says on pages of another level whose it is', async () => {
+    const page = await open('/l/acme/tasks/W', { ...SAMPLES['tasks/:id']?.answers })
+    const field = page.all<HTMLInputElement>('main input').find((one) => /subtask/i.test(one.getAttribute('aria-label') ?? '')) as HTMLInputElement
+    field.focus()
+    field.value = 'Call them'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await goTo('/global')
+    expect(notice(page)).toMatch(/^In acme: what you typed is kept, and not saved\.\s+It is in its field when you come back\./)
+    await page.click(page.the('.notice button', 'Discard'))
+    expect(asks()).toBe(false)
+  })
 })
 
 describe('what is typed for a capture in the Inbox', () => {
@@ -367,7 +378,8 @@ describe('what is typed for a capture in the Inbox', () => {
     expect(notice(page)).toContain('What you typed in the Inbox is kept, and not filed.')
     await goTo('/l/acme/inbox')
     expect(title().value).toBe('Another title')
-    await goTo('/l/acme/runs')
+    await goTo('/global')
+    expect(notice(page)).toMatch(/^In acme: what was typed in the Inbox is kept, and not filed\.\s+It is there when you come back\./)
     await page.click(page.the('.notice button', 'Discard'))
     expect(asks()).toBe(false)
     await goTo('/l/acme/inbox')

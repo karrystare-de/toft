@@ -11,6 +11,7 @@ import ChoiceRow from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
@@ -185,7 +186,7 @@ const line = computed(() => {
   <section class="page inbox">
     <div class="row">
       <div class="grow">
-        <h1>Inbox</h1>
+        <PageTitle>Inbox</PageTitle>
         <div class="muted" role="status">{{ found ? line : `Asking for the captures of ${name}…` }}</div>
       </div>
       <KeyButton v-if="all.length" act="sortAll" :unavailable="cannotAll" @press="file(guessed, FOR_MANY)">Sort all by their suggestions</KeyButton>

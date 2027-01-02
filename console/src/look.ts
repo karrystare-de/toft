@@ -56,7 +56,7 @@ let isAlone = false // its reader was told so: once is enough
 onKept(LOOK_AT[0], LOOK_AT[1], (names, failure) => {
   if (!names.includes(LOOK_AT[2])) return
   if (failure && !isAlone) {
-    tellNotDone(failure.code === NO_PERSONAL.code ? NO_PERSONAL : failure, 'The look', 'kept', 'This look is for this page alone, as it could not be kept')
+    tellNotDone(null, failure.code === NO_PERSONAL.code ? NO_PERSONAL : failure, 'The look', 'kept', { not: 'This look is for this page alone, as it could not be kept' })
   }
   isAlone = !!failure
 })

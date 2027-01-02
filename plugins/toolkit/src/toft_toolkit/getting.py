@@ -150,7 +150,8 @@ class Getting:
 
 
 def being_made(context: HandlerContext, cache: ScopedPath) -> dict[str, Any] | None:
-    """What the call that now makes a zip from the cache says of it; None when there is none."""
+    """What the call that now makes a zip from the cache says of it; None when there is none.
+    `run_id` is None of one that a toft of before makes, which did not say it."""
     if not locks(context).gate_held():  # a killed one may have left its word
         return None
     try:
@@ -159,4 +160,4 @@ def being_made(context: HandlerContext, cache: ScopedPath) -> dict[str, Any] | N
         return None
     if not isinstance(said, dict) or said.pop("schema_version", None) != MAKING_VERSION:
         return None
-    return said
+    return {"run_id": None, **said}

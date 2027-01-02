@@ -351,7 +351,7 @@ describe('archiving', () => {
     expect(focused()).toContain('Bring back')
     expect(page.text).toContain('Finished: everything in it can be read, nothing in it can be changed.')
     expect(page.text).toContain(SECRET) // still readable, and nothing to change it with
-    expect(page.all('main button').map((one) => one.textContent)).toEqual([expect.stringContaining('Bring back'), expect.stringContaining('Colour of')])
+    expect(page.all('main button').map((one) => one.textContent)).toEqual([expect.stringContaining('nothing in it can be changed'), expect.stringContaining('Bring back'), expect.stringContaining('Colour of')])
     await moment()
     await page.press('Alt+W')
     expect(page.text).toContain('Acme Retail is active again')
@@ -893,7 +893,7 @@ describe('the word list', () => {
   it('is not of personal, which can’t be archived either', async () => {
     const page = await open('/l/personal/tenants/personal', server().answers)
     expect(page.text).toContain('It has no word list: nothing is promoted out of it.')
-    expect(page.all('main button')).toEqual([])
+    expect(page.all('main button:not(.pin-it)')).toEqual([])
     expect(page.of('/settings')).toEqual([])
   })
 })

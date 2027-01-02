@@ -236,5 +236,6 @@ def test_the_session_s_own_operations_are_hidden(create):
         "sessions.running_job": True,
         "sessions.cancel_job": True,
         "sessions.held_jobs": True,  # what `toft.current()` reads, recording no run
+        "sessions.notebooks": True,  # where the notebook is that run history has by its name alone
     }
     assert {h.name: h.safety_tier for h in MODULE.handlers} == dict.fromkeys(hidden, "S0")

@@ -5,7 +5,7 @@ import { failureOf } from '../../api'
 import { besidesReport } from '../../brokenrows'
 import { copyText } from '../../copy'
 import { pageIn } from '../../levels'
-import { changed, tell, tellFailure } from '../../notices'
+import { awayFrom, changed, failedFrom, namesNothing, nextAct, tell, tellFailure } from '../../notices'
 import { takenBack, type Told } from '../../undos'
 import type { Started } from '../search/form'
 import { follow, failureIn } from '../search/started'
@@ -64,24 +64,26 @@ export async function sayRun(level: string, startedId: string, operation: string
     return tellFailure(failureOf(error))
   }
   const { run_id: run } = now
-  const act = run ? { label: 'Open', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
+  const act = run ? nextAct('Open', () => router.push(pageIn(level, 'runs', run))) : undefined
   const error = now.ended && failureIn(now)
-  if (error) return tellFailure({ code: error.code, hint: besidesReport(error).hint, message: `The re-run of ${operation} failed: ${error.message}` }, act)
+  if (error) return tellFailure({ code: error.code, hint: besidesReport(error).hint, message: `The re-run of ${operation} failed: ${error.message}` }, act, failedFrom(level, namesNothing(`the re-run of ${operation} failed.`)))
   const went = now.ended ? 'ended' : 'started' // the run of a restore is known only then
-  if (run) return tell(`Re-run of ${operation} ${went} as run ${shortId(run)} (runs.rerun).`, { act, hint: besides(now, dry) })
-  tell(`Re-run of ${operation} ended (runs.rerun).`, { hint: besides(now, dry) })
+  const on = awayFrom(level, namesNothing(`the re-run of ${operation} ${went}.`), dry ? DRY : null)
+  if (run) return tell(`Re-run of ${operation} ${went} as run ${shortId(run)} (runs.rerun).`, { act, hint: besides(now, dry), on })
+  tell(`Re-run of ${operation} ended (runs.rerun).`, { hint: besides(now, dry), on })
 }
+const DRY = 'It was a dry run, and so is this one: it only says what it would do.'
 const TOLD = ['PARAMS_ADDED', 'PARAM_AS_TEXT']
 /** What the reader could not know from "started": that it does nothing, or that the call is not
  * the first one to the letter (a param the operation gained, whose default was taken). */
 const besides = ({ warnings }: Started, dry: boolean): string | null => [
-  ...(dry ? ['It was a dry run, and so is this one: it only says what it would do.'] : []),
+  ...(dry ? [DRY] : []),
   ...warnings.filter(({ code }) => TOLD.includes(code)).map(({ message }) => message),
 ].join(' ') || null
 
 /** Say that a preset was saved. Its Undo archives it, or gives its name the call that it had. */
-export const saidSaved = (saved: Saved & Told): void =>
-  changed(`${saved.replaced ? 'Replaced' : 'Saved'} the preset ${saved.name} (runs.preset_save).`, takenBack(saved))
+export const saidSaved = (level: string, saved: Saved & Told): void =>
+  changed(`${saved.replaced ? 'Replaced' : 'Saved'} the preset ${saved.name} (runs.preset_save).`, takenBack(level, saved))
 
 /** What a preset of this call is called until its owner says otherwise: `storage_list_raw`. */
 export function nameFor(operation: string, about: string | null): string {
@@ -91,11 +93,11 @@ export function nameFor(operation: string, about: string | null): string {
 }
 
 const COMMAND_SHOWN = 300 // characters of a command in the notice
-/** Put a call's command on the clipboard, and say what is left to type in it. */
-export async function copyCommand({ command, lacks, folder }: Command): Promise<void> {
-  await copyText(command, 'the command', `Here it is, to select: ${command}`)
+/** Put a call's command on the clipboard, and say what is left to type in it. `level`: whose things it names. */
+export async function copyCommand(level: string, { command, lacks, folder }: Command): Promise<void> {
+  await copyText(command, 'the command', `Here it is, to select: ${command}`, level)
   const said = command.length > COMMAND_SHOWN ? `${command.slice(0, COMMAND_SHOWN)}…` : command
-  tell(`Copied: ${said}`, { hint: [
+  tell(`Copied: ${said}`, { on: awayFrom(level, 'a command was copied.', lacks.length ? 'Something is left to type in it.' : null), hint: [
     `Paste it in bash or PowerShell${folder ? ', in the folder you started the console in' : ''}.`,
     ...(lacks.length ? [`Type what run history never kept in the place of ${lacks.map((name) => `<${name.replace(/_/g, '-')}>`).join(', ')}.`] : []),
   ].join(' ') })

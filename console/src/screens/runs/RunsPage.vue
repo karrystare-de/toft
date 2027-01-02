@@ -10,6 +10,7 @@ import FiltersPlace from '../../components/FiltersPlace.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import PageFilters from '../../components/PageFilters.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -20,7 +21,7 @@ import { useFilters } from '../../filters'
 import { useFilterKey, useKey } from '../../keys'
 import { labelOf, pageIn } from '../../levels'
 import { useList } from '../../list'
-import { tell, tellFailure } from '../../notices'
+import { NAMES_NOTHING, tell, tellFailure } from '../../notices'
 import { usePageRoom } from '../../pageroom'
 import { usePoll } from '../../poll'
 import { number, visible } from '../../text'
@@ -66,7 +67,7 @@ async function rerunLastFailed(): Promise<void> {
   try {
     const { runs } = await get<RunPage>(inLevel(props.level, 'runs'), { status: 'failed' })
     if (runs[0]) start(runs[0].run_id)
-    else tell(`No failed run in ${labelOf(props.level)} to re-run.`)
+    else tell(`No failed run in ${labelOf(props.level)} to re-run.`, { on: NAMES_NOTHING })
   } catch (error) {
     tellFailure(failureOf(error))
   } finally {
@@ -91,7 +92,7 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
   <section class="page">
     <div class="row">
       <div class="grow">
-        <h1>Runs and jobs</h1>
+        <PageTitle>Runs and jobs</PageTitle>
         <div class="muted">Every run of {{ name }}, live and past.</div>
       </div>
       <KeyButton act="run" :unavailable="looking ? 'Looking for it' : busy" @press="rerunLastFailed">Re-run last failed</KeyButton>

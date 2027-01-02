@@ -4,23 +4,28 @@
 // pages wait: that is no error, and says how far it is.
 import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { failureOf, once } from '../api'
+import { failureOf, type Issue, once } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
 import KeyButton from '../components/KeyButton.vue'
 import { copyText } from '../copy'
 import { labelOf } from '../levels'
-import { attempt, changed, tell } from '../notices'
+import { attempt, awayFrom, changed, tell } from '../notices'
 import { broken } from '../opened'
-import { failing, failingHere, type Unkept } from '../poll'
+import { failing, type Failing, failingHere, type Unkept } from '../poll'
 import { goingOn, isRestoring, wrongIn } from '../screens/storage/backups'
 import { visible } from '../text'
-import { inPage } from '../undos'
+import { inPage, isAway } from '../undos'
 
 const route = useRoute()
 const level = computed(() => String(route.params.level ?? ''))
 const name = computed(() => visible(labelOf(level.value)))
 const restoring = computed(() => (isRestoring(level.value) ? goingOn(level.value, name.value) : null))
-const reasons = computed(() => once([...failing.values()].flatMap(({ failure }) => wrongIn(level.value, failure) ?? [])))
+/** What another level's things are called, and why one of them is not kept, is said in that level alone. */
+function saysHere({ failure, on }: Failing): Issue {
+  const there = on?.(level.value || null)
+  return there ? { code: failure.code, message: there.text, hint: there.hint } : failure
+}
+const reasons = computed(() => once([...failing.values()].filter(({ failure }) => wrongIn(level.value, failure)).map(saysHere)))
 /** Whether there is anything to ask again: also what a part of the page says itself it has no answer to. */
 const canAsk = computed(() => [...failing.values(), ...failingHere.values()].some(({ failure, now }) => now && wrongIn(level.value, failure)))
 /** What it kept from being answered is asked again as it ends, and is no error until then. */
@@ -36,11 +41,12 @@ watch(restoring, (now, was) => {
 })
 // what was typed for a thing that is gone, say: this page alone has it, and no page of the thing shows it
 const unkept = computed(() => [...failing.values()].flatMap(({ typed }) => typed ?? []))
-async function copy({ name: of, text }: Unkept): Promise<void> {
-  if (await attempt(() => copyText(text(), 'it'))) tell(`Copied what you typed for ${of}.`)
+const whatOf = ({ level: its, name: of }: Unkept) => (isAway({ level: its }, level.value || null) ? `What you typed in ${visible(labelOf(its))}` : `What you typed for ${of}`)
+async function copy({ level: its, name: of, text }: Unkept): Promise<void> {
+  if (await attempt(() => copyText(text(), 'it'))) tell(`Copied what you typed for ${of}.`, { on: awayFrom(its, 'what was typed was copied.') })
 }
 function letGo({ level: its, name: of, letGo: go }: Unkept): void {
-  changed(`Let go of what you typed for ${of}`, inPage(its, go()))
+  changed(`Let go of what you typed for ${of}`, inPage(its, 'what was typed was discarded', go()))
 }
 function again(): void {
   for (const { now } of [...failing.values(), ...failingHere.values()]) void now?.()
@@ -53,7 +59,7 @@ function again(): void {
     <ErrorBox v-if="broken" :issue="failureOf(broken)" />
     <ErrorBox v-for="reason in reasons" :key="reason.code + reason.message" :issue="reason" />
     <div v-for="one in unkept" :key="one.level + one.name" class="row">
-      <span>What you typed for {{ one.name }} is on this page only.</span>
+      <span>{{ whatOf(one) }} is on this page only.</span>
       <KeyButton alike small @press="copy(one)">Copy it</KeyButton>
       <KeyButton alike small @press="letGo(one)">Let it go</KeyButton>
     </div>

@@ -6,7 +6,7 @@ import { Failure, failureOf, get, inLevel, type Issue, post, warningsIn } from '
 import { useOneAtATime } from '../../changes'
 import { savedUndo, settle, type Texts, useDraft } from '../../drafts'
 import { labelOf, notActive } from '../../levels'
-import { changed, tell, tellNotDone } from '../../notices'
+import { awayFrom, changed, tell, tellNotDone } from '../../notices'
 import { usePoll } from '../../poll'
 import { isNotRun } from '../../sending'
 import { many, visible } from '../../text'
@@ -114,7 +114,7 @@ export function useWorking(level: string, name: string) {
       besides.value = { version: answer.version ?? 0, issues: warningsIn(answer) }
       changed(
         answer.changed ? `Saved ${called} (docs.template_save).${stay()}` : 'Nothing changed: the template says so already.',
-        answer.changed ? savedUndo(keeper, sent, answer, reload) : undefined, { warnings: left ? besides.value.issues : undefined },
+        answer.changed ? savedUndo(keeper, sent, answer, reload) : undefined, { warnings: left ? besides.value.issues : undefined, on: awayFrom(level, 'nothing changed, as the template says so already.') },
       )
       const { text: since } = keeper.state
       if (since) keeper.typed({ ...since, was: { after: String(answer.version), ...textsOf(all) } }) // typed while it was saved
@@ -123,10 +123,10 @@ export function useWorking(level: string, name: string) {
       void saves.over(isNotRun(why) ? null : false).then(async (isWell) => { // the answer alone was lost
         if (!isWell) return
         refused.value = null
-        tell(`${capital(called)} was saved after all.`)
+        tell(`${capital(called)} was saved after all.`, { on: awayFrom(level, 'a template was saved after all.') })
         await reload()
       })
-      if (left) tellNotDone(why, capital(called), 'saved')
+      if (left) tellNotDone(level, why, capital(called), 'saved')
       else refused.value = why
     } finally {
       saving.value = false
@@ -139,10 +139,10 @@ export function useWorking(level: string, name: string) {
     refused.value = null
     try {
       const answer = await post<Saved>(inLevel(level, 'templates', name, 'reset'), { after: version.value })
-      changed(`New ${documents()}s in ${here} start from the built-in template again (docs.template_reset).`, takenBack(answer, reload), { hint: 'What was there is kept among its earlier versions.' })
+      changed(`New ${documents()}s in ${here} start from the built-in template again (docs.template_reset).`, takenBack(level, answer, reload), { hint: 'What was there is kept among its earlier versions.' })
     } catch (error) {
       const why = failureOf(error)
-      if (left) tellNotDone(why, capital(called), 'dropped', `${capital(called)} is still used`)
+      if (left) tellNotDone(level, why, capital(called), 'dropped', { not: `${capital(called)} is still used` })
       else refused.value = why
     }
     await reload()
@@ -150,7 +150,7 @@ export function useWorking(level: string, name: string) {
 
   /** The way back of a change of what is typed: `back` puts in again what it took. It works in the draft, so also
    * once this page was left. */
-  const undoing = (back: () => string | undefined): Undo => inPage(level, async () => {
+  const undoing = (back: () => string | undefined): Undo => inPage(level, 'the text of a template was changed, but not saved yet', async () => {
     if (fixed.value) throw changedSince(fixed.value)
     return back()
   })
@@ -163,7 +163,7 @@ export function useWorking(level: string, name: string) {
       const isTouched = !isSame(since, there)
       if (isTouched && !isTold) {
         isTold = true
-        throw new Failure({ code: 'TYPED_SINCE', message: `something was typed in ${called} since`, hint: 'It would go out of the text.' })
+        throw new Failure({ code: 'TYPED_SINCE', message: `something was typed in ${called} since`, hint: 'It would go out of the text.', level })
       }
       if (isTouched) keep(`Took out what was typed since in ${called}.`, backTo(since, before))
       type(before)

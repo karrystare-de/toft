@@ -16,7 +16,7 @@
 // it once nothing was typed since.
 import { shallowReactive } from 'vue'
 import { Failure, failureOf, get, inLevel, type Issue, post } from '../../api'
-import { tellFailure } from '../../notices'
+import { awayFrom, failedFrom, tellFailure } from '../../notices'
 import type { Typed } from '../../editor/exact'
 import type { Spot } from '../../editor/starts'
 import { failing } from '../../poll'
@@ -222,7 +222,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
    * was typed since: what is typed there is still made from the edit before it. */
   function takes(said: { edit: number; latest: number; draft?: boolean; text?: string; renamed?: boolean } & Unplaced, its: string, no: number, base: number): string {
     const now = said.text ?? its
-    if (said.unplaced?.length) tellFailure(unplacedIs(said.unplaced))
+    if (said.unplaced?.length) tellFailure(unplacedIs(said.unplaced), undefined, failedFrom(level, 'a line that became a task has no link to it.'))
     if (said.text === undefined ? base === from : typedNo === no) from = said.edit
     knows(said, now)
     if (said.text !== undefined && typedNo === no) {
@@ -342,7 +342,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
           if (version === 'owed') { // each try would be a failed run
             owed = false
             state.failure = failure
-            if (left) tellFailure({ ...named(failure, 'has no version of what was typed last, only a draft'), code: failure.code })
+            if (left) tellFailure({ ...named(failure, 'has no version of what was typed last, only a draft'), code: failure.code }, undefined, failedFrom(level, 'what was typed last has no version, only a draft.'))
           }
         }
         throw failure
@@ -390,7 +390,10 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     }
     failing.delete(me)
     const isUnkept = state.apart ? isChanged() && text() !== aside : state.phase === 'failing'
-    if (left && isUnkept && state.failure) failing.set(me, { failure: new Failure(named(state.failure, 'does not have what was typed last')), now: me.again })
+    if (left && isUnkept && state.failure) {
+      const on = failedFrom(level, 'a document does not have what was typed last.')
+      failing.set(me, { failure: new Failure(named(state.failure, 'does not have what was typed last')), on, now: me.again })
+    }
     if (state.apart) {
       state.phase = 'apart'
       if (!isUnkept) {
@@ -414,7 +417,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       code: ELSEWHERE.code,
       message: `“${about.title}” was changed elsewhere meanwhile: your text is its version ${mine}, and it goes on with the other one, version ${theirs}`,
       hint: 'Open it to compare the two, or to bring yours back.',
-    })
+    }, undefined, awayFrom(level, 'a document was changed elsewhere meanwhile, and goes on with that text. Yours is kept as a version of it.'))
     me.drop()
   }
   /** The document has another text now, which the editor shows. */
@@ -431,7 +434,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     Object.assign(state, { phase: 'kept', failure: null, stuck: false, apart: null })
   }
   const named = (failure: Failure | null, what: string): Issue =>
-    ({ code: failure?.code ?? '', message: `“${about.title}” ${what}: ${failure?.message}`, hint: failure?.hint })
+    ({ code: failure?.code ?? '', message: `“${about.title}” ${what}: ${failure?.message}`, hint: failure?.hint, level })
 
   const me: Keeper = {
     writer, state, level, text,

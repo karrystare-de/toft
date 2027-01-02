@@ -436,6 +436,11 @@ def _long(plain: str) -> str:
     return "\\\\?\\UNC\\" + plain[2:] if plain.startswith("\\\\") else "\\\\?\\" + plain
 
 
+def last_name(path: str) -> str:
+    """The last name of a path, of whichever system it is: split at both separators."""
+    return re.split(r"[/\\]", path)[-1]
+
+
 def same_path(a: str | os.PathLike[str], b: str | os.PathLike[str]) -> bool:
     """Whether two real paths are one, in the volume's case, whichever form each is in."""
     return _compared(a) == _compared(b)
@@ -446,6 +451,20 @@ def is_within(path: str | os.PathLike[str], folder: str | os.PathLike[str]) -> b
     whichever form each is in."""
     p, f = _compared(path), _compared(folder)
     return p == f or p.startswith(f.rstrip(os.sep) + os.sep)
+
+
+def place_in(path: str, folder: str | os.PathLike[str]) -> str | None:
+    """Where `path` lies below `folder`, whose links are followed, as a POSIX path (`q3/a.ipynb`);
+    None when it is outside. Nothing looks `path` up: its disk may be a share that is gone, which
+    keeps whoever asks waiting."""
+    return _place_in(path, folder) or _place_in(path, resolved(folder))
+
+
+def _place_in(path: str, folder: str | os.PathLike[str]) -> str | None:
+    plain, root = (os.path.normpath(plain_spelling(str(p))) for p in (path, folder))
+    if not is_within(plain, root) or same_path(plain, root):
+        return None
+    return "/".join(Path(plain).parts[len(Path(root).parts) :])
 
 
 def really_within(path: str | os.PathLike[str], folder: str | os.PathLike[str]) -> bool:

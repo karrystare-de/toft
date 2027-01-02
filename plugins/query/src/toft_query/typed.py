@@ -4,15 +4,17 @@ kept as it is typed (`toft_query.drafts`), and read again after a reload, a cras
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Sequence
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PERSONAL, from_tenant, personal_part, refuse_change
-from toft.dispatch import Handler, Outcome, Request
+from toft.dispatch import Handler, Outcome, Request, refuse_unless_console
 from toft.dispatch.named import NamedArtifact
-from toft_query.catalog import DraftRow, Given, QueryCatalog, QueryRow, Typed
+from toft_query.catalog import BindRow, DraftRow, Given, QueryCatalog, QueryRow, Typed, typed_values
 from toft_query.configs import QueriesConfig
 from toft_query.drafts import NEW, OF_NO_QUERY, SAID_MAX, SCRATCH, keep, late
-from toft_query.handlers import QueryHandler, Report
+from toft_query.given import NotKept, sorted_out
+from toft_query.handlers import QueryHandler, Report, is_own_level
 from toft_query.params import DraftParams, DraftsParams, RememberParams, TypedParams
 from toft_query.saved import LIST, NOT_FOUND, as_bytes, too_large
 
@@ -32,6 +34,8 @@ WITH_A_QUERY, WITH_THE_NEW, WITH_SCRATCH = (
     ("name", "engine", "description"),
     ("engine",),
 )
+
+PAGE = "Open the query's page in the console: toft console start. Its values are typed there."
 
 
 class Change(QueryHandler):
@@ -117,8 +121,12 @@ class Draft(Change):
 class Remember(Change):
     """Keep what the runs of a query, or of Scratch, were given last, for its page to have again.
 
-    Each time it is given all of it: the profile, the rows at a time and how each value was typed.
-    They are the query's, and no revision of it. A value is in none of them."""
+    Each time it is given all of it: the profile, the rows at a time, how each value was typed and
+    what. They are the query's, and no revision of it. Only a page of the console may give a value
+    (CONSOLE_ONLY): what is not kept tells of it, and a module or a cell could ask of guess after
+    guess. It is kept in the query's own catalog alone, and not each one is (`toft_query.given`):
+    `not_kept` says of which binds none is, and why. Of a query that is not there yet, and of
+    Scratch, none is ever kept."""
 
     name = "query.remember"
     params_cls = RememberParams
@@ -126,13 +134,73 @@ class Remember(Change):
 
     def on_handle(self, request: Request[RememberParams]) -> Outcome:
         p = request.params
+        if p.values:
+            refuse_unless_console(request, self.name, PAGE)
         of = self.changed(p.of)
         given = Given(profile=p.profile, size=p.size, kinds=p.kinds)
+        kept: dict[str, str] = {}
+        why: dict[str, NotKept] = {}
+        binds: Sequence[BindRow] = ()
         with QueryCatalog.for_tenant(self.saved.tenant) as catalog:
-            if of_query(catalog, of) is None and of == NEW:
+            query = of_query(catalog, of)
+            if query is None and of == NEW:
                 raise not_found("a query that is not there yet has no run")
-            catalog.remember(of, given)
-        return Outcome(report={"of": of, "run": dataclasses.asdict(given)})
+            if query is not None and p.values:
+                binds = self.binds(catalog, query)
+                kept, why = sorted_out(p.values, binds, query.engine, self.in_vault)
+            with catalog.transaction():
+                catalog.remember(of, given)
+                if query is not None:  # a bind that became secret meanwhile takes none
+                    catalog.type_values(of, kept)
+            if catalog.a_value_went or catalog.log_is_due:
+                catalog.empty_log(waits=False)  # the next run's does, when someone reads now
+        names = [bind.name for bind in binds if bind.key in kept]
+        report = {"of": of, "run": dataclasses.asdict(given), "kept": names, "not_kept": why}
+        return Outcome(report=report)
+
+    def binds(self, catalog: QueryCatalog, query: QueryRow) -> Sequence[BindRow]:
+        """The binds of its latest revision, read from its file when the catalog has another's."""
+        if (held := catalog.binds(query)) is not None:
+            return held
+        row, files = catalog.revision(query.id, query.latest), self.saved.files(personal=False)
+        sql = files.read(row) if files is not None and row is not None else None
+        if sql is None:
+            return ()  # its page says what is wrong with the file
+        with catalog.transaction():
+            catalog.bind(query, sql)
+        return catalog.binds(query) or ()
+
+    def in_vault(self, texts: tuple[str, ...]) -> Sequence[bool] | None:
+        """Whether each has one of the level's secrets in it; None when the keyring won't tell."""
+        told = self.context.dispatch("vault.holds_secret", texts, check=False)
+        return list(told.report["holds"]) if told.ok else None
+
+
+class Values(QueryHandler):
+    """Give the page of a query what was typed for its binds last, by their names (console only).
+
+    Nobody else gets it (CONSOLE_ONLY), and it leaves no run: query show says of which binds a value
+    is kept, and query forget takes them away."""
+
+    name = "query.values"
+    params_cls = TypedParams
+    reads_only = True
+    hidden = True
+    recorded = False
+    history_keys = ()
+
+    def on_handle(self, request: Request[TypedParams]) -> Outcome:
+        refuse_unless_console(request, self.name, PAGE)
+        of, saved = request.params.of, self.saved
+        if personal_part(of) is not None or not is_own_level(saved.tenant):
+            raise not_found("what was typed is told at the query's own level alone")
+        catalog = saved.catalog(personal=False)
+        if catalog is None or of in OF_NO_QUERY:
+            raise not_found()
+        with catalog:
+            query = of_query(catalog, of)
+            kept = catalog.binds(query) if query is not None else None
+        return Outcome(report={"of": of, "values": typed_values(kept or ())})
 
 
 class Drafts(QueryHandler):
@@ -234,4 +302,4 @@ def invalid(message: str, hint: str) -> HandlerError:
     return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)
 
 
-HANDLERS: tuple[type[Handler], ...] = (Draft, Drafts, TypedText, Remember)
+HANDLERS: tuple[type[Handler], ...] = (Draft, Drafts, TypedText, Remember, Values)

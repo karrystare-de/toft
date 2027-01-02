@@ -5,12 +5,12 @@ import { computed, shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
+import PageTitle from '../../components/PageTitle.vue'
 import ValueTable from '../../components/ValueTable.vue'
 import { labelOf, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useTitle } from '../../title'
-import PinButton from '../artifacts/PinButton.vue'
 import type { Made } from '../search/form'
 import RunForm from '../search/RunForm.vue'
 import SafetyPill from '../search/SafetyPill.vue'
@@ -45,8 +45,7 @@ const { failure: cannotRun } = usePoll<Made | null>({
       <RouterLink :to="pageIn(level, 'presets')">Presets</RouterLink><span>›</span><span>Preset</span>
     </div>
     <div class="row">
-      <h1 class="mono grow">{{ visible(name) }}</h1>
-      <PinButton v-if="preset" :level="level" :of="preset" />
+      <div class="grow"><PageTitle class="mono">{{ visible(name) }}</PageTitle></div>
       <UseHere v-if="isPersonals && preset" :level="level" :of="{ ...preset, type: 'preset', kind: null, status: 'active' }" />
     </div>
     <ErrorBox v-if="failure" :issue="failure" />
