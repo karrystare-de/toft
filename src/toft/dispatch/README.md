@@ -14,8 +14,10 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `tally.py` | What a module tells the global view of a level: `Tallied`, `TallyHandler`, `Held`, `Daily`, `Span`, `Busy`. |
 | `dispatcher.py` | The `Dispatcher`. |
 | `_registry.py` | `Registry` (private: the Dispatcher's): the modules registered with one Dispatcher and their operations, every rule that `register` refuses a spec by (the table of codes before "The Dispatcher"), and what an unknown name is told. It is given the Dispatcher's configs, its rules and its one lock. |
-| `_history.py` | `History` (private: the Dispatcher's): how a run is written. `begin`, `end` and `cancel` tell the run store of it, and `take` of one that a runtime ran; the Dispatcher says when. It has what history keeps of a result, what a runtime's record may say, and what comes of a store that fails or is busy: a warning, once an end was tried twice ("Run history" below). It is given the store, `Registry.find`, and the tenant, the session's id and its opener. `RunStore`, `RunStart`, `NullRunStore`, `Opener` and `runs_told` stand in it, and come from `toft.dispatch`. |
-| `_frames.py` | `Frames` (private: the Dispatcher's): the calls in progress on every thread, and the one context that each module acts with. `running` runs a block as a call (a `Frame`: its runs, its log and secrets, what its plan allows), `now` is the one this thread is in, and `of` the one that a context acts in, on a thread that a handler started too ("Child dispatch" below). `refuse_forged` refuses a context that is not genuine, and `mark_secret` and its like put what a handler marks where it belongs. It is given the Dispatcher's one lock and its `interrupted`. |
+| `_history.py` | `History` (private: the Dispatcher's): how a run is written. `begin`, `end` and `cancel` tell the run store of it, and `take` of one that a runtime ran; the Dispatcher says when. It has what history keeps of a result (its operation's `history_keys` and `result_names`, which it looks up itself), what a runtime's record may say, and what comes of a store that fails or is busy: a warning, once an end was tried twice ("Run history" below). It is given the store, `Registry.find`, and the tenant, the session's id and its opener. `RunStore`, `RunStart`, `NullRunStore`, `Opener` and `runs_told` stand in it, and come from `toft.dispatch`. |
+| `_frames.py` | `Frames` (private: the Dispatcher's): the calls in progress on every thread, and the one context that each module acts with. `running` runs a block as a call (a `Frame`: its runs, its log and secrets, what its plan allows), `now` is the one this thread is in, and `of` the one that a context acts in, on a thread that a handler started too ("Child dispatch" below). `refuse_forged` refuses a context that is not genuine, and `mark_secret` and its like put what a handler marks where it belongs. It is given the Dispatcher's one lock and its `interrupted`. A `Frame` tells run history how its call's run ended (`write_end`, `write_cancelled`), with the call's log and its secrets taken out. |
+| `_cursors.py` | `Cursors` (private: the Dispatcher's): the cursors that calls left open ("Cursors" below). `next` and `close` are a step of one, `release` queues one to close and takes no lock, and `close_released` is a safe point; `hold` and `keep_if_open` keep one as its call ends. Who serves a cursor, main or the executor, only this file knows, and that its run ends once: whoever takes it out of the open ones ends its run. It is given the history, the calls in progress, a way to ask for the executor, `interrupted` and a lock of its own, so that no look at a cursor waits for a handler that starts. |
+| `_results.py` | What a call gives (private): `result_of`, a handler's outcome as an `ExecutionResult`, `failed_result`, and `unexpected_error`, what is said of a bug. |
 | `scrubbing.py` | What of a result goes through the scrubber of its call's secrets, and the names that never do. |
 | `runlog.py` | `RunLog` and how a call's log is caught: what it writes to `sys.stderr`, redacted, its end kept. |
 | `programs.py` | The programs that calls in this process wait for (a project's tests): `HandlerContext.waits_for(stop, keeps=None)` around the start and the wait says how to end one, and `runs.cancel` from another session of the process does. With `keeps`, the reason why it can't be ended, a cancel is refused and says that: give it where a forced end would leave something half changed that the handler can't make good. A cancel holds for the whole call, so that its next program does not start. `cancel_all` ends them as the process is about to end. |
@@ -82,6 +84,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `recorded` | `False`: run history does not keep it (the session's bookkeeping, reads of run history); a recorded child of it hangs under the nearest recorded run, but one that only reads (`reads_only`) records none of the reads it makes. Default `True`. |
 | `tables` | The report's lists of records, each with its columns' Python types (`str`, `int`, `float`, `bool`): `{"nodes": {"id": str, ...}}`. A facade gives each as `Rows` whose `to_arrow()` has those typed columns even with no row (see `toft.api`). Default: none. |
 | `none_found` | A sentence for a listing that came out empty: where else to look (`artifacts.search` names `docs search`). The command line says it as a hint under `(no artifacts)`, on stderr; `--json` and Python have the empty list alone. Default `""`. |
+| `shows_first` | For a listing with more columns than a terminal has room for: each list of the report with the columns a person needs, the most needed first (`{"queries": ("name", "last_status", ...)}`). In a terminal the list has those first, then its others, as far as there is room, and what a search found (`snippet`) is cut around its hit to the room that is left. A hint on stderr names the ones left out. A pipe, `--json` and Python have every column as the report has it, and so has a terminal when the operation has a param `wide` and it is given. Default: none, and a terminal has them all. |
 | `history_keys` | The report keys run history keeps, each when its value is a number, a yes/no or text of at most 200 characters (`HISTORY_TEXT_MAX`); `toft runs list --where KEY=VALUE` matches them. `KEY.*` names a mapping of names to such values, which is kept whole, however many they are, or not at all (`dataset.write_query`: `versions.*`, the version of each table it read). Default `()`: none (`vault.secret` names none, so its secret is never stored). |
 | `result_names` | The places in the result that hold a name, never a text of a source, a driver or a value the call was given: each the keys down to it, `*` for each item (`("report.steps.*.id", "report.writes.*.table", "metrics")`). What stands there is not redacted for a secret whose letters it holds, as toft reads it again; of a mapping there, that goes for its keys. Default `()`: none. |
 | `persons_words` | The report keys that hold what the person wrote (`dataset.show`: `("note",)`): the command line shows it as they wrote it. In every other `hint`, `fix`, `restore` and `note` it puts the level that was typed into each command of toft's. Default `()`: none. |
@@ -452,10 +455,16 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   result of a call refused before it ran, for a caller that refuses one itself (the session
   does), under a new run id or a stopped run's. A
   handler reads which session it runs in from `self.context.dispatcher.session_id`.
-  Two guards refuse the wrong caller: `refuse_unless_session(request, operation, hint)`
-  (`SESSION_ONLY`, for what a session runs for itself: its record, its temp sweep) and
-  `refuse_unless_sessions_module(request, operation)` (`SESSIONS_MODULE_ONLY`, for a step
+  Guards refuse the wrong caller: `refuse_unless_session(request, operation, hint)`
+  (`SESSION_ONLY`, for what a session runs for itself: its record, its temp sweep),
+  `refuse_unless_caller(request, operation, callers, hint)` (`NOT_FOR_CALLER`, for a step of the work of
+  the modules `callers`) and `refuse_unless_sessions_module(request, operation)`
+  (`SESSIONS_MODULE_ONLY`, for a step
   of finishing a gone session, which only the `sessions` module, `SESSIONS_MODULE`, runs).
+  `refuse_unless_console(request, operation, hint)` (`CONSOLE_ONLY`) is for what a page of the console
+  alone may ask, as `query.values`: the call is made in a session that the console opened, and by no
+  handler (`request.from_console`). It prevents mistakes, not hostile code: Python that runs as the
+  owner can open such a session too (`Session(opened_by="console")`).
 - **Closing.** `close()` closes the executor, then shuts every started handler down, and
   returns what failed (`SHUTDOWN_FAILED`). A closed Dispatcher refuses calls with
   `DISPATCHER_CLOSED`.
@@ -1175,7 +1184,8 @@ session ends or changes environment (`close()` closes every open cursor first). 
 finished run has `rows` and `batches` in its metrics. Next-batch requests are no runs. The
 cursor's effects (deferred writes) are applied when it closes, as children of its run. A
 source that fails in a later batch closes the cursor `FAILED`, its effects so far applied;
-Ctrl-C during a batch records the run `cancelled` and drops its effects. A session whose
+Ctrl-C during a batch, or while the cursor opens, records the run `cancelled`, drops its effects
+and closes the source. A session whose
 process died with a cursor open leaves the run `running`; finishing that session ends it
 `interrupted` (`runs.session_finished`).
 

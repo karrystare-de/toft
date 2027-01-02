@@ -677,17 +677,33 @@ def lake_tables(sql: str) -> LakeTables:
     tokens = _tokens(sql, LAKES)
     names = _names_in(sql, tokens)
     ones = {(lake, t.partition("@")[0]) for name in names for lake, t in pairwise(name.parts)}
-    return LakeTables(frozenset(ones), any(_given_a_value(tokens, i) for i in _in_a_from(tokens)))
+    called = (end for _, end in _in_a_from(tokens) if end < len(tokens) and _is(tokens[end], "("))
+    return LakeTables(frozenset(ones), any(_given_a_value(tokens, i) for i in called))
 
 
-def _in_a_from(tokens: list[SqlToken]) -> Iterator[int]:
-    """The `(` of each function that stands where a table may, but those of `MAKE_ROWS`."""
+def tables_in_a_from(sql: str) -> list[str]:
+    """The lake tables that stand in a FROM or a JOIN of `sql`, a query over the lakes, as it writes
+    them (`sales.orders`), each once. None of its columns is among them, as `lake_tables` may have
+    it; nor is a table that a function is given by its name."""
+    tokens = _tokens(sql, LAKES)
+    found: dict[str, str] = {}
+    for start, end in _in_a_from(tokens):
+        names = [sql_name(sql, part) for part in tokens[start:end:2]]
+        if len(names) == 2 and not (end < len(tokens) and _is(tokens[end], "(")):
+            name = ".".join(names)
+            found.setdefault(name.casefold(), name)
+    return list(found.values())
+
+
+def _in_a_from(tokens: list[SqlToken]) -> Iterator[tuple[int, int]]:
+    """Where each name begins and ends that stands where a table may: a table's, or a function's
+    (a `(` follows it), but for those of `MAKE_ROWS`."""
     follows = False  # a table may stand next
     lists = [False]  # of each bracket that is open: a comma in it stands between tables
     calls = [""]  # and what is called there
     before, i = "", 0  # the word before this one
     while i < len(tokens):
-        token, path = tokens[i], _path(tokens, i)
+        start, token, path = i, tokens[i], _path(tokens, i)
         i += max(len(path), 1)
         word = token.text if token.kind == "word" and len(path) == 1 else ""
         if path:
@@ -702,8 +718,8 @@ def _in_a_from(tokens: list[SqlToken]) -> Iterator[int]:
             elif follows and i < len(tokens) and _is(tokens[i], ":"):
                 i += 1  # its alias, written before it
             else:
-                if follows and is_called and path[-1].text.casefold() not in MAKE_ROWS:
-                    yield i
+                if follows and not (is_called and path[-1].text.casefold() in MAKE_ROWS):
+                    yield start, i
                 follows = False
         elif _is(token, "("):
             lists.append(False)

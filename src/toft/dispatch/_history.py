@@ -42,11 +42,18 @@ class Opener:
     """What opened the session a Dispatcher runs for, as its runs keep it: `notebook` is the
     notebook's file name (never the folders above it), for a notebook's. `typed`: a person asks for
     each call and reads its answer at once, in a terminal or on a page. A command that the
-    computer runs by itself at a time is none."""
+    computer runs by itself at a time is none. `through`: a call of the tenants module reaches the
+    level, so what is asked there, that module asks (`TenantGateway`)."""
 
     kind: OpenedBy
     notebook: str | None = None
     typed: bool = False
+    through: bool = False
+
+    @property
+    def is_console(self) -> bool:
+        """Whether a page of the console makes the session's own calls."""
+        return self.kind == "console" and not self.through
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -203,17 +210,15 @@ class History:
     def end(
         self,
         result: ExecutionResult,
-        keys: Sequence[str],
         *,
         scrub: Scrub,
-        names: Sequence[str] = (),
         log: RunLog | None = None,
         cancelled: bool = False,
     ) -> Issue | None:
-        """Record the end of the run of `result`: what history keeps of it (`_for_history`, which
-        says what `keys`, `scrub` and `names` are), with its `log`. `cancelled`: that of a job that
-        was, which whoever cancelled it may be gone too soon to tell."""
-        kept = _for_history(result, keys, scrub, names)
+        """Record the end of the run of `result`: what history keeps of it (`_kept`), the call's
+        secrets taken (`scrub`) out, with its `log`. `cancelled`: that of a job that was, which
+        whoever cancelled it may be gone too soon to tell."""
+        kept = self._kept(result, scrub)
 
         def write() -> None:
             if cancelled:
@@ -360,8 +365,14 @@ class History:
             raise _record_invalid("its result is not a result") from None
         if (result.run_id, result.operation) != (run_id, operation):
             raise _record_invalid("it holds the result of another run")
+        return _ImportedRun(start, self._kept(result, scrub), "", finished_at)
+
+    def _kept(self, result: ExecutionResult, scrub: Scrub) -> ExecutionResult:
+        """`result` as history keeps it (`_for_history`): its operation says which keys of the
+        report stay, and what in them is a name. Of one that is not registered none do."""
+        cls = self._find(result.operation)
         keys, names = (cls.history_keys, cls.result_names) if cls else ((), ())
-        return _ImportedRun(start, _for_history(result, keys, scrub, names), "", finished_at)
+        return _for_history(result, keys, scrub, names)
 
 
 def _for_history(

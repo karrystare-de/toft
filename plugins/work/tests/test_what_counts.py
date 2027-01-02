@@ -309,7 +309,7 @@ CALLED_FOR_A_CHANGE = {"dataset.register"}
 NAMES_NOTHING = (
     "dataset.download",
     "db.*", "docs.draft", "docs.place", "files.*", "httpapi.*", "lookups.*", "mail.*",
-    "pipeline.prepare", "query.draft", "query.remember",
+    "pipeline.prepare", "query.draft", "query.forget", "query.remember",
     "storage.add",
     "storage.approve_secrets", "storage.build", "storage.clear_begun", "storage.command",
     "storage.context", "storage.copy_in",

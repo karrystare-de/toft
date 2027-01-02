@@ -259,6 +259,7 @@ def _operation_info(handler: type[Handler]) -> OperationInfo:
         deletes_for_good=handler.deletes_for_good,
         persons_words=handler.persons_words,
         none_found=handler.none_found,
+        shows_first=handler.shows_first,
     )
 
 

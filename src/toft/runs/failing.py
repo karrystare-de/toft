@@ -449,27 +449,29 @@ def _ran_well(cat: RunCatalog, calls: Sequence[_Bad]) -> dict[str, Report]:
 
 
 GOOD = 500  # runs read at once, at the least
+# Whether a run may be what one of `{bad}` was to do.
+_SAME = """(rerun_of IN (SELECT id FROM {bad})
+        OR (asks, coalesce(environment, ''), {{given}})
+            IN (SELECT asks, environment, given FROM {bad})
+        OR (asks, {{its_id}}) IN (SELECT asks, its_id FROM {bad} WHERE its_id IS NOT NULL))"""
 # `{given}`: a run's params without those beside, an id, the day of its file, and whether it is a
-# dry run; `{its_id}`: that id (`_by_operation`). `dry`: of which runs one mends this bad one, 1 for
-# dry ones, 0 for real ones. What it finds is looked at once more (`_Bad.is_done_by`).
+# dry run; `{its_id}`: that id (`_by_operation`). What it finds is looked at once more
+# (`_Bad.is_done_by`). Whether one was a dry run is asked last, of those alone that would do: it
+# reads the params again, and there may be a hundred thousand runs that none of these was.
 _GOOD = f"""
     WITH asked AS ({_ASKED}), bad AS MATERIALIZED (
         SELECT id, operation, asks, coalesce(environment, '') AS environment,
             CASE WHEN is_whole THEN {{given}} END AS given,
-            CASE WHEN is_whole THEN {{its_id}} END AS its_id, dry
+            CASE WHEN is_whole THEN {{its_id}} END AS its_id, is_dry
         FROM (SELECT value ->> 0 AS id, value ->> 1 AS is_whole FROM json_each(?))
         JOIN asked USING (id)
-        JOIN (SELECT 0 AS dry UNION ALL SELECT 1) ON dry <= is_dry
+    ), bad_dry AS (SELECT * FROM bad WHERE is_dry), later AS ({_ASKED}
+        WHERE r.rowid > ? AND r.status = 'success' AND r.parent_run_id IS NULL
+            AND r.operation IN (SELECT operation FROM bad)
     )
-    SELECT asked.* FROM runs JOIN asked USING (id)
-    WHERE runs.rowid > ? AND runs.status = 'success' AND runs.parent_run_id IS NULL
-        AND runs.operation IN (SELECT operation FROM bad)
-        AND ((runs.rerun_of, is_dry) IN (SELECT id, dry FROM bad)
-            OR (asks, coalesce(asked.environment, ''), {{given}}, is_dry) IN
-                (SELECT asks, environment, given, dry FROM bad)
-            OR (asks, {{its_id}}, is_dry) IN
-                (SELECT asks, its_id, dry FROM bad WHERE its_id IS NOT NULL))
-    ORDER BY runs.rowid LIMIT ?"""
+    SELECT * FROM later
+    WHERE {_SAME.format(bad="bad")} AND (NOT is_dry OR {_SAME.format(bad="bad_dry")})
+    ORDER BY came LIMIT ?"""
 
 
 def _good(cat: RunCatalog, calls: Sequence[_Bad], after: int, most: int) -> list[_Asked]:
@@ -484,7 +486,8 @@ def _good(cat: RunCatalog, calls: Sequence[_Bad], after: int, most: int) -> list
     given, names = _by_operation("json_remove(params{})", apart, "params")
     its_id, id_names = _by_operation("json_extract(params{})", ids, "NULL")
     of = json.dumps([[call.run.id, call.is_whole] for call in calls])
-    params = (*names, *id_names, of, after, *names, *id_names, most)
+    named = (*names, *id_names)
+    params = (*named, of, after, *named, *named, most)
     return cat.query(_GOOD.format(given=given, its_id=its_id), params, row=_Asked)
 
 

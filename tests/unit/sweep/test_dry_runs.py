@@ -42,6 +42,7 @@ NO_DRY_RUN = {
     "lookups.set": ONE_ASKED,
     "notebook.stop": ONE_ASKED,
     "query.draft": "`discard` throws away the one draft that it names, and says so itself",
+    "query.forget": ONE_ASKED,
     "runs.cancel": ONE_ASKED,
     "runtimes.download": "it only fetches, for later: nothing that is there changes",
     "schedule.create": TAGS,

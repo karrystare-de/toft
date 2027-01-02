@@ -15,7 +15,7 @@ import pytest
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.dispatch import NullRunStore, Opener, RunStart, runs_told
+from toft.dispatch import Handler, NullRunStore, Opener, RunStart, runs_told
 from toft.dispatch._history import History
 from toft.dispatch.runlog import Capture, RunLog
 
@@ -51,8 +51,9 @@ def store() -> WholeStore:
     return WholeStore()
 
 
-def history(store: object, tenant: Acme | None = ACME) -> History:
-    return History(store, find={"a.say": SAY}.get, tenant=tenant, session_id="S", opener=OPENER)
+def history(store: object, tenant: Acme | None = ACME, *, says: type[Handler] = SAY) -> History:
+    """One where `says` is what is registered, as `a.say`."""
+    return History(store, find={"a.say": says}.get, tenant=tenant, session_id="S", opener=OPENER)
 
 
 def start(run_id: str = "R") -> RunStart:
@@ -139,9 +140,9 @@ ENDED = RECORD | {"result": result(run_id="C").to_dict()}
 # what History is asked for, the method of the store that it needs, and how often that is tried
 ASKED = {
     "begin": (lambda h: h.begin(start()), "started", 1),
-    "end": (lambda h: h.end(result(), (), scrub=unchanged), "finished", 2),
+    "end": (lambda h: h.end(result(), scrub=unchanged), "finished", 2),
     "end a cancelled job": (
-        lambda h: h.end(result(), (), scrub=unchanged, cancelled=True), "cancelled", 2,
+        lambda h: h.end(result(), scrub=unchanged, cancelled=True), "cancelled", 2,
     ),
     "cancel": (lambda h: h.cancel("R", "KeyboardInterrupt"), "cancelled", 1),
     "take, its start": (lambda h: h.take(ENDED, **TAKEN), "started", 1),
@@ -176,19 +177,27 @@ def test_ctrl_c_in_a_store_is_no_failure_of_it(store):
 # -- a run that ends -----------------------------------------------------------------------------
 
 
-def test_of_a_report_history_keeps_the_keys_it_was_told_of_when_they_are_short(store):
+def test_of_a_report_history_keeps_the_keys_that_its_operation_names_when_they_are_short(store):
     kept = {"none": None, "yes": True, "n": 3, "x": 0.5, "text": "t" * 200}
     given = {**kept, "long": "t" * 201, "rows": [1], "nested": {"a": 1}, "untold": "u"}
     keys = [*(k for k in given if k != "untold"), "not there"]
-    assert history(store).end(result(report=given), keys, scrub=unchanged) is None
+    says = op("a.say", history_keys=tuple(keys))
+    assert history(store, says=says).end(result(report=given), scrub=unchanged) is None
     ((told,), _) = last(store)
     assert dict(told.report) == kept
+
+
+def test_of_an_operation_that_is_not_registered_history_keeps_no_key(store):
+    told = result(operation="b.gone", report={"rows": 1})
+    assert history(store).end(told, scrub=unchanged) is None
+    ((kept,), _) = last(store)
+    assert dict(kept.report) == {}
 
 
 def test_where_an_executor_ran_it_is_kept_beside_the_keys_but_not_a_key_of_the_report_s_own(store):
     given = {"runtime": "py312", "installed": "x", "ticket_id": "T"}
     held = history(store)
-    held.end(result(report=given, executor_keys=("runtime", "ticket_id")), (), scrub=unchanged)
+    held.end(result(report=given, executor_keys=("runtime", "ticket_id")), scrub=unchanged)
     ((told,), _) = last(store)
     assert dict(told.report) == {"runtime": "py312", "ticket_id": "T"}
 
@@ -198,7 +207,7 @@ def test_a_result_reaches_history_without_its_value_and_with_all_else(store):
         status=Status.PARTIAL, value=object(), metrics={"rows": 2}, artifacts=("A",),
         classification="internal", warnings=(Issue("W", "w"),), errors=(Issue("E", "e", "h"),),
     )  # fmt: skip
-    history(store).end(given, (), scrub=unchanged, log=LOG)
+    history(store).end(given, scrub=unchanged, log=LOG)
     ((told,), kept) = last(store)
     assert told == given and told.value is None  # `==` asks for no value
     assert kept == {"log": LOG}
@@ -207,7 +216,7 @@ def test_a_result_reaches_history_without_its_value_and_with_all_else(store):
 def test_a_cancelled_job_s_run_ends_cancelled_with_what_it_left(store):
     given = result(report={"rows": 3, "untold": 1}, warnings=(Issue("LEFT", "in a.b"),))
     held = history(store)
-    held.end(given, ("rows",), scrub=unchanged, log=LOG, cancelled=True)
+    held.end(given, scrub=unchanged, log=LOG, cancelled=True)
     assert last(store) == (
         ("R", "cancelled with toft runs cancel"),
         {"log": LOG, "report": {"rows": 3}, "warnings": (Issue("LEFT", "in a.b"),)},
@@ -397,12 +406,11 @@ def test_a_secret_the_call_met_is_in_nothing_that_a_store_is_given(store, marker
         report={"said": f"it was {marker}", "table": "sales.orders"}, errors=(leaks,),
         warnings=(leaks,), value=marker,
     )  # fmt: skip
-    keys, names = SAY.history_keys, SAY.result_names
     child = dataclasses.replace(told, run_id="C", value=None).to_dict()
     ran = sent(params={"word": f"w {marker}", marker: 1}, result=child)
     held = history(store)
     for cancelled in (False, True):
-        held.end(told, keys, scrub=scrub, names=names, log=call.log(), cancelled=cancelled)
+        held.end(told, scrub=scrub, log=call.log(), cancelled=cancelled)
     held.cancel("R", "KeyboardInterrupt", log=call.log)
     held.take(ran, **TAKEN | {"scrub": scrub})
     assert store.methods() == ["finished", "cancelled", "cancelled", "started", "finished"]
@@ -416,9 +424,7 @@ def test_a_name_that_a_result_says_stays_though_a_secret_is_in_it(store):
     call.add_secrets(["sales"])
     report = {"said": "sales went up", "table": "sales.orders"}
     held = history(store)
-    held.end(
-        result(report=report), SAY.history_keys, scrub=call.scrubber.scrub, names=SAY.result_names
-    )
+    held.end(result(report=report), scrub=call.scrubber.scrub)
     child = result(run_id="C", report=report).to_dict()
     held.take(sent(result=child), **TAKEN | {"scrub": call.scrubber.scrub})
     for _, (told, *_), _ in (store.given[0], store.given[-1]):
@@ -443,8 +449,8 @@ def test_a_mapping_of_names_is_kept_whole_where_the_handler_says_so(store, read,
     call.add_secrets(["sales"])
     told = result(report={"read": read, "said": {"a": 1}})
     for names in (("report.read",), ()):  # its keys are names, or may hold a secret
-        how = {"scrub": call.scrubber.scrub, "names": names}
-        history(store).end(told, ("read.*", "said"), **how)
+        says = op("a.say", history_keys=("read.*", "said"), result_names=names)
+        history(store, says=says).end(told, scrub=call.scrubber.scrub)
         (held, *_) = store.given[-1][1]
         assert "said" not in held.report
         if names or kept is None or not read or "sales" not in str(read):

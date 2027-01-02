@@ -28,6 +28,7 @@ from toft.dispatch import (
     Opener,
     Outcome,
     Request,
+    Returns,
     cancelled_run,
 )
 from toft.dispatch import dispatcher as dispatcher_file
@@ -62,7 +63,7 @@ class Gateway:
             said = Issue("SAID", f"saw {MET}")
             return ExecutionResult(
                 run_id="THERE", operation=operation, status=Status.SUCCESS, warnings=(said,),
-                report={"said": MET, "untold": 1},
+                report={"said": MET, "table": f"of_{MET}", "untold": 1},
             )  # fmt: skip
 
         yield run
@@ -82,13 +83,20 @@ def sent_back(context: HandlerContext, run_id: str) -> Outcome:
 
 
 class Runtime:
-    """An executor whose runtime ran two calls for each of its own."""
+    """An executor whose runtime ran two calls for each of its own, or leaves its result open and
+    meets a secret as that is closed."""
 
     def __init__(self, context: HandlerContext) -> None:
         self.context = context
 
     def execute(self, call: RuntimeCall) -> Outcome:
+        if call.handler.returns is Returns.CURSOR:
+            return Outcome(cursor=call.request.run_id)
         return sent_back(self.context, call.request.run_id)
+
+    def close_cursor(self, cursor_id: str) -> Outcome:
+        self.context.mark_secret(MET)
+        return Outcome(report={"said": MET, "table": f"of_{MET}"})
 
     def drain(self) -> None: ...
 
@@ -150,6 +158,13 @@ def elsewhere(self: Handler, request: Request) -> Outcome:
     return Outcome(warnings=tuple(w for w in done.warnings if w.code != "SAID"))
 
 
+def names_elsewhere(self: Handler, request: Request) -> Outcome:
+    self.context.mark_secret(MET)
+    with self.context.at_level("beta") as there:
+        there.dispatch("a.names")
+    return Outcome()
+
+
 def finishes_a_job(self: Handler, request: Request) -> Outcome:
     """One whose main is gone, and that was called at the person's own level."""
     job = FinishedJob("JOB", "a.child", "personal", datetime.now(UTC), log=("it said\n",))
@@ -163,18 +178,15 @@ def drops_its_day(self: Handler, request: Request) -> Outcome:
     return Outcome(report={"was toft's": self.context.drop_day("on")})
 
 
+SAYS = {"history_keys": ("said", "table"), "result_names": ("report.table",)}
 A = ModuleSpec(
     "a",
     ModuleConfig,
     (
         op("a.child", on_handle=marks),
         op("a.parent", on_handle=parent, history_keys=("said",)),
-        op(
-            "a.names",
-            on_handle=names,
-            history_keys=("said", "table"),
-            result_names=("report.table",),
-        ),
+        op("a.names", on_handle=names, **SAYS),
+        op("a.open", runs_in="runtime", returns=Returns.CURSOR, **SAYS),
         op("a.fails", on_handle=fails),
         op("a.stopped", on_handle=stopped),
         op("a.far", runs_in="runtime"),
@@ -186,7 +198,14 @@ A = ModuleSpec(
     ),
     executor=Runtime,
 )
-TENANT = ModuleSpec("tenant", ModuleConfig, (op("tenant.elsewhere", on_handle=elsewhere),))
+TENANT = ModuleSpec(
+    "tenant",
+    ModuleConfig,
+    (
+        op("tenant.elsewhere", on_handle=elsewhere),
+        op("tenant.names_elsewhere", on_handle=names_elsewhere),
+    ),
+)
 
 
 @pytest.fixture
@@ -321,9 +340,12 @@ def test_a_secret_that_a_child_met_is_in_nothing_the_store_is_given(d, store, op
     assert MET not in repr(store.given)
 
 
-def test_a_name_that_a_result_says_is_kept_though_a_secret_is_in_it(d, store):
-    """As it says itself (`Handler.result_names`): toft looks the table up by it."""
-    kept = store.results[d.dispatch("a.names").run_id]
+@pytest.mark.parametrize("operation", ["a.names", "tenant.names_elsewhere", "a.open"])
+def test_a_name_that_a_result_says_is_kept_though_a_secret_is_in_it(d, store, operation):
+    """As it says itself (`Handler.result_names`): toft looks the table up by it. So also of a call
+    at another level, and of one whose result was left open."""
+    d.close_cursor(d.dispatch(operation).run_id)
+    (kept,) = [end for end in store.results.values() if end.report]
     assert dict(kept.report) == {"said": "<redacted>", "table": f"of_{MET}"}
 
 

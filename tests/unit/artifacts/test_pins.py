@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from .conftest import MARKER, err
+from toft.testing import inline_session
+
+from .conftest import MARKER, as_, err, ok
 from .lists import FAILED, both, brought_back, document, menu, pinned, put_away, views, visit
 
 
@@ -26,6 +28,29 @@ def test_pins_are_in_their_owner_s_order_and_a_new_one_is_last(s):
     err(s.dispatch("artifacts.views", action="move", page="runs"), "INVALID_PARAMS")
     err(s.dispatch("artifacts.views", action="move", page="runs", place=0), "INVALID_PARAMS")
     err(s.dispatch("artifacts.views", action="move", place=1), "INVALID_PARAMS")
+
+
+def test_those_that_are_pinned_can_be_found_of_both_levels(home):
+    with inline_session("personal") as personal:
+        theirs, other = document(personal, "Theirs"), document(personal, "Other")
+    with inline_session("acme") as s:
+        mine, _ = document(s, "Mine"), document(s, "Not this")
+        for id_ in (mine, f"personal:{theirs}"):
+            views(s, action="pin", id=id_)
+        views(s, action="pin", page="runs")
+
+        def found(**given) -> set[str]:
+            rows = ok(as_(s, "writer", "artifacts.find", pinned=True, level="all", **given))[
+                "artifacts"
+            ]
+            return {one["id"] for one in rows}
+
+        assert found() == {mine, f"personal:{theirs}"}
+        assert found(ids=[mine]) == {mine} and found(text="Theirs") == {f"personal:{theirs}"}
+        assert found(ids=[]) == set()
+    with inline_session("personal") as personal:  # which has its own pins
+        assert ok(as_(personal, "writer", "artifacts.find", pinned=True))["artifacts"] == []
+        assert ok(as_(personal, "writer", "artifacts.find", ids=[other]))["artifacts"]
 
 
 def test_a_thirteenth_is_refused_with_the_reason(s):

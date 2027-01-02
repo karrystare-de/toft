@@ -27,6 +27,7 @@ from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.core.tenant import toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, Shortcut
+from toft.dispatch._frames import Frame
 
 from .conftest import DEMO, keeper
 
@@ -579,16 +580,16 @@ def test_ctrl_c_with_json_prints_the_result_of_the_cancelled_run(acme, run, inte
 @pytest.fixture
 def pressed_as_it_ends():
     """Makes Ctrl-C come as a call's end is written: too late for that call."""
-    real = Dispatcher._finished
+    real = Frame.write_end
 
-    def pressed(self, result, *args, **kwargs):
+    def pressed(self, history, result):
         signal.raise_signal(signal.SIGINT)
-        return real(self, result, *args, **kwargs)
+        return real(self, history, result)
 
     @contextlib.contextmanager
     def pressing() -> Iterator[None]:
         with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(Dispatcher, "_finished", pressed)
+            patch.setattr(Frame, "write_end", pressed)
             yield
 
     return pressing

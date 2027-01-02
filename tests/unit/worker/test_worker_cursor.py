@@ -23,6 +23,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import ANY
 
 import pytest
 
@@ -131,7 +132,7 @@ def test_a_cursor_sends_its_batches_then_its_final_result(worker, make_ticket):
     result = final(worker)  # unasked, after the done batch
     assert result.ticket_id == ticket.ticket_id
     assert result.outcome.status is Status.SUCCESS, result.outcome.errors
-    assert dict(result.outcome.metrics) == {"rows": 5, "batches": 3}
+    assert dict(result.outcome.metrics) == {"rows": 5, "batches": 3, "seconds": ANY}
     assert result.outcome.report["closed"] == 1 and result.value_file is None
     assert worker.exit_code() == 0
 
@@ -163,7 +164,7 @@ def test_requests_are_read_through_the_stream_that_read_the_ticket(worker, drip)
     assert [ids_of(ticket, m) for m in messages] == [[0, 1], [2, 3, 4]]
     result = RuntimeResult.from_bytes(frames[2][1])
     assert result.outcome.status is Status.SUCCESS, result.outcome.errors
-    assert dict(result.outcome.metrics) == {"rows": 5, "batches": 2}
+    assert dict(result.outcome.metrics) == {"rows": 5, "batches": 2, "seconds": ANY}
 
 
 # -- every way a cursor ends ---------------------------------------------------------------------
@@ -190,7 +191,7 @@ def test_however_the_cursor_ends_the_source_is_closed_and_the_effects_come_back(
     assert [e.call for e in result.effects] == [keep]
     assert finished(result) == ["probe.say"]
     rows = 4 if ending == "runs out" else 2
-    assert dict(result.outcome.metrics) == {"rows": rows, "batches": rows // 2}
+    assert dict(result.outcome.metrics) == {"rows": rows, "batches": rows // 2, "seconds": ANY}
     assert worker.exit_code() == 0
     worker.close()
     assert worker.stderr().count(CLOSED) == 1
@@ -643,7 +644,7 @@ def test_an_interrupt_in_the_sources_cleanup_closes_the_cursor_once_with_its_row
     result = final(worker)
     error = failure(result)
     assert error.code == "UNEXPECTED_ERROR" and "KeyboardInterrupt" in error.message
-    assert dict(result.outcome.metrics) == {"rows": 4, "batches": 2}
+    assert dict(result.outcome.metrics) == {"rows": 4, "batches": 2, "seconds": ANY}
     assert [e.call for e in result.effects] == [keep]
     assert worker.exit_code() == 0
     worker.close()
@@ -680,7 +681,7 @@ def test_a_source_whose_cleanup_fails_warns_source_not_closed_and_its_rows_stand
     assert warning.code == "SOURCE_NOT_CLOSED"
     assert warning.message == "RuntimeError while closing the source"
     assert "on purpose" not in result.to_bytes().decode("utf-8")
-    assert dict(result.outcome.metrics) == {"rows": 2, "batches": 1}
+    assert dict(result.outcome.metrics) == {"rows": 2, "batches": 1, "seconds": ANY}
     assert worker.exit_code() == 0
 
 

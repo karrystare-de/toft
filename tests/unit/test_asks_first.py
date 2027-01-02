@@ -253,6 +253,7 @@ NO_QUESTION_IN_A_TERMINAL = {
     "lookups.set": EDIT,
     "notebook.stop": STOPS,
     "notebook.trash": KEPT,
+    "query.forget": "it is typed for just that, and the values are typed again in a moment",
     "runs.cancel": STOPS,
     "runtimes.reset": MADE_AGAIN,
     "storage.command": TOOLS,

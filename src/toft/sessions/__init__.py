@@ -11,11 +11,12 @@ from toft.dispatch import SESSIONS_MODULE, ModuleSpec, NameSource
 from toft.sessions.catalog import SessionsCatalog
 from toft.sessions.handlers import HANDLERS
 from toft.sessions.jobs import HANDLERS as JOB_HANDLERS
+from toft.sessions.notebooks import HANDLERS as NOTEBOOK_HANDLERS
 
 MODULE = ModuleSpec(
     SESSIONS_MODULE,
     ModuleConfig,
-    (*HANDLERS, *JOB_HANDLERS),
+    (*HANDLERS, *JOB_HANDLERS, *NOTEBOOK_HANDLERS),
     catalog=SessionsCatalog,
     names={"session": NameSource("sessions.list", key="sessions", field="token")},
 )

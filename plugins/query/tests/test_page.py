@@ -116,11 +116,11 @@ def test_a_damaged_revision_before_it_stops_no_save(s):
 def test_a_wide_list_and_search_say_the_last_change(s):
     save(s, sql=FIRST)
     save(s, sql=SECOND)
-    (plain,) = ok(s.dispatch("query.list"))["queries"]
+    (plain,) = ok(s.dispatch("query.list", brief=True))["queries"]
     assert "changed" not in plain
-    (listed,) = ok(s.dispatch("query.list", wide=True))["queries"]
+    (listed,) = ok(s.dispatch("query.list", wide=True, brief=True))["queries"]
     (hit,) = ok(s.dispatch("query.search", text="amount", wide=True))["queries"]
-    assert hit.pop("snippet")
+    assert hit.pop("snippet") and hit.pop("found_in") == ["sql"]
     assert (hit.pop("line"), hit.pop("in_line")) == (1, "SELECT id, **amount**")
     assert listed == hit == {**plain, "added": 2, "removed": 2, "changed": "SELECT id, amount"}
 
@@ -136,7 +136,7 @@ def test_a_catalog_from_before_has_its_queries_and_says_nothing_of_their_changes
             db.execute(f"ALTER TABLE revisions DROP COLUMN {column}")
         index_before(db)
         db.execute(f"PRAGMA user_version = {version}")
-    assert len(MIGRATIONS) == 4
+    assert len(MIGRATIONS) == 5
     assert ok(s.dispatch("query.search", text="orders"))["queries"][0]["snippet"]
     (line,) = ok(s.dispatch("query.list", wide=True))["queries"]
     assert ok(s.dispatch("query.typed", of=made["id"]))["sql"] is None

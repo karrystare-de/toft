@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
+from unittest.mock import ANY
 
 import pyarrow as pa
 import pytest
@@ -282,5 +283,5 @@ def test_a_cursor_whose_cleanup_escapes_is_closed_once_with_its_rows_then_raises
     final = run.close()
     (error,) = final.outcome.errors
     assert error.code == "UNEXPECTED_ERROR" and raised.__name__ in error.message
-    assert dict(final.outcome.metrics) == {"rows": 2, "batches": 2}
+    assert dict(final.outcome.metrics) == {"rows": 2, "batches": 2, "seconds": ANY}
     assert run.close() is final

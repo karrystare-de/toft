@@ -368,6 +368,36 @@ def test_a_query_is_copied_without_its_draft_and_what_its_runs_were_given(s, per
     assert (typed["sql"], typed["run"]) == (None, None)
 
 
+def test_a_copy_knows_which_binds_are_secret_and_nothing_of_what_was_typed(s, personal):
+    sql = "SELECT :region, :pin"
+    id_ = query(s, "orders", sql, secret=["pin"])
+    values = {"region": "kept-of-my-shop", "pin": "1234"}
+    with inline_session(TENANT, opened_by="console") as page:
+        ok(page.dispatch("query.remember", of=id_, profile="sales", values=values))
+    ok(promote(s, "query:orders", confirm=True))
+    shown = ok(personal.dispatch("query.show", name="orders")).report
+    assert (shown["secret_binds"], shown["kept_binds"]) == (["pin"], [])
+    assert ok(s.dispatch("query.show", name="orders")).report["kept_binds"] == ["region"]
+
+
+def test_a_secret_bind_that_the_copy_s_text_has_no_more_keeps_it_from_nothing(s, personal):
+    query(s, "orders", "SELECT :region, :pin, :code", secret=["pin", "code"])
+    copies = {"query:orders": {"parts": {"SQL": "SELECT :region, :code"}}}
+    ok(promote(s, "query:orders", copies=copies, confirm=True))
+    assert ok(personal.dispatch("query.show", name="orders")).report["secret_binds"] == ["code"]
+
+
+def test_a_query_over_the_lakes_says_which_tables_it_needs(s, personal):
+    query(s, "eu", "SELECT o.id FROM raw.orders o JOIN raw.regions r USING (id)", engine="lakes")
+    query(s, "db", "SELECT o.id FROM raw.orders o")
+    notes = one_copy(s, "query:eu")["notes"]
+    assert [n.partition(",")[0] for n in notes] == [
+        "It names the lake table raw.orders", "It names the lake table raw.regions",
+    ]  # fmt: skip
+    assert all("Personal has none of that name" in n for n in notes)
+    assert one_copy(s, "query:db")["notes"] == []  # a database's own
+
+
 def test_how_the_console_was_left_stays_in_its_level(s, personal):
     query(s, "orders", "SELECT 1")
     for session, tag in ((s, "halden"), (personal, "mine")):
