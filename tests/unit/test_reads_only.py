@@ -36,6 +36,7 @@ from .conftest import job_starter, watched
 # a task, {query} a query, {run} a run that ended, {job} one that runs
 CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.away": {"type": "task"},
+    "artifacts.carried": {"ids": ["{artifact}"]},
     "artifacts.copies": {},
     "artifacts.counts": {"level": "all", "tags": ["star"]},
     "artifacts.find": {"text": "raw", "status": "all", "level": "all", "wide": True},
@@ -110,6 +111,8 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.library_text": {"file": "{library_file}"},
     "docs.library_uses": {"files": ["{library_file}"], "sentences": True},
     "docs.list": {"status": "all", "tags": ["star"]},
+    "docs.needs": {"ids": ["{document}"]},
+    "docs.out": {"ids": ["{document}"], "for_someone": True},
     "docs.review": {},
     "docs.search": {"text": "two", "part": True},
     "docs.settings": {},

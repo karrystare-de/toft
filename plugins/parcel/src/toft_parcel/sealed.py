@@ -35,8 +35,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import IO, Any, Protocol
 
-import toft
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.packages import toft_version
 from toft.core.sizes import human_size
 from toft.dispatch import sealing
 
@@ -266,8 +266,8 @@ def too_new(made_by: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.UNSUPPORTED,
         "PARCEL_TOO_NEW",
-        f"the parcel was made by {by}, and this is toft {toft.__version__}, which can't read it. "
-        "Nothing was copied",
+        f"the parcel was made by {by}, and this is toft {toft_version() or '?'}, which can't read "
+        "it. Nothing was copied",
         "Update toft here, then try it again.",
     )
 
@@ -279,7 +279,7 @@ def _keys(password: str, salt: bytes, log2_n: int, r: int, p: int) -> tuple[byte
 
 
 def _made_by() -> bytes:
-    return toft.__version__.encode("ascii", "replace")[:32]
+    return (toft_version() or "").encode("ascii", "replace")[:32]
 
 
 def _version(field: bytes) -> str:

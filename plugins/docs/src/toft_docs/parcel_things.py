@@ -1,0 +1,154 @@
+"""How a thing of docs is carried in a parcel, whichever it is (`toft.dispatch.carried`): what a
+document (`parcel_documents`) and a library file (`parcel_library`) both have to say, and what
+becomes of one that comes. The operations are in `parcels`.
+
+What came is read as a stranger's word: every field by its rule, before anything is written."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, get_args
+
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.dispatch import HandlerContext
+from toft.dispatch.carried import (
+    Came,
+    Carry,
+    Comes,
+    Fields,
+    Need,
+    Thing,
+    not_as_it_should,
+    same_document,
+)
+from toft_docs import clock
+from toft_docs.documents import Documents, restore_by
+from toft_docs.kinds import StageName
+
+type About = Mapping[str, Any]  # what a parcel has of an artifact (`artifacts.carried`)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Coming:
+    """A thing that came, read and proved: what its artifact gets (`about`), and its files."""
+
+    type: str
+    id: str
+    title: str
+    document: Mapping[str, Any]
+    about: About
+    files: Mapping[str, Came]
+
+    @property
+    def archived(self) -> bool:
+        return bool(self.about["archived"])
+
+
+class Carrier[C: Coming](ABC):
+    """How the things of one type are carried. `ref` is an id, with `personal:` before one of
+    personal's; `about` is what artifacts has of it."""
+
+    def __init__(self, documents: Documents) -> None:
+        self.documents = documents
+
+    @property
+    def context(self) -> HandlerContext:
+        return self.documents.context
+
+    @abstractmethod
+    def need(self, ref: str, about: About) -> Need: ...
+
+    @abstractmethod
+    def out(self, ref: str, about: About, *, for_someone: bool) -> Thing[Carry]: ...
+
+    @abstractmethod
+    def read(self, came: Thing[Came], name: str | None) -> C:
+        """What came, under another `name` when one is given: PARCEL_THING_INVALID when a field of
+        it is not as it should be."""
+
+    @abstractmethod
+    def has_row(self, id_: str) -> bool:
+        """Whether the docs catalog keeps the level's own one."""
+
+    @abstractmethod
+    def trashed_at(self, id_: str) -> str | None:
+        """Since when it is in the trash; None: it is not."""
+
+    @abstractmethod
+    def taken(self, title: str, id_: str) -> bool:
+        """Whether another one has the title, so that this one can't get it."""
+
+    @abstractmethod
+    def take(self, coming: C) -> None: ...
+
+    @abstractmethod
+    def bring_back(self, id_: str) -> None:
+        """Take it out of the trash."""
+
+    @abstractmethod
+    def to_trash(self, id_: str) -> None: ...
+
+    @abstractmethod
+    def delete(self, id_: str) -> None:
+        """Delete what is there of one that was taken in, and that nobody had yet."""
+
+    def comes(self, coming: C, here: About | None, *, for_someone: bool) -> Comes:
+        """What becomes of it, where artifacts has `here` under its id."""
+        kept = self.has_row(coming.id)
+        if here is None and not kept:
+            taken = not coming.archived and self.taken(coming.title, coming.id)
+            return Comes.TAKEN if taken else Comes.NEW
+        if here is None or not kept or here["type"] != coming.type:
+            return Comes.OTHER  # half of one: its module's doctor says what it is
+        mine = self.out(coming.id, here, for_someone=for_someone).document
+        trashed = self.trashed_at(coming.id)
+        if not same_document(_kept(mine, trashed), _kept(coming.document, trashed)):
+            return Comes.OTHER
+        if trashed is None:
+            return Comes.HERE
+        if clock.now() > restore_by(trashed):
+            return Comes.OTHER
+        return Comes.TAKEN if self.taken(here["name"], coming.id) else Comes.BACK
+
+
+def _kept(document: Mapping[str, Any], trashed: str | None) -> dict[str, Any]:
+    """What makes it the same one: not what it is called here, nor when somebody touched it last.
+    One in the trash is archived for that alone."""
+    left = {"name", "updated_at"} | ({"archived", "stage", "prior_stage"} if trashed else set())
+    return {name: value for name, value in document.items() if name not in left}
+
+
+def about_of(about: About, *, for_someone: bool) -> dict[str, Any]:
+    """What a document says of its artifact: that it waits in the inbox is the owner's alone."""
+    said = {name: value for name, value in about.items() if name != "type"}
+    return said | {"unsorted": about["unsorted"] and not for_someone}
+
+
+def read_about(said: Fields, title: str, kind: str, *, staged: bool = False) -> dict[str, Any]:
+    """What its artifact is registered with (`artifacts.take_in`, which has the rules for its name,
+    its tags and its description); `staged`: one of its kind has a stage."""
+    stages = {name: said.maybe_text(name) for name in ("stage", "prior_stage")}
+    if any(stage not in (None, *get_args(StageName)) for stage in stages.values()):
+        raise not_as_it_should("`stage` is none that toft knows")
+    return {
+        "name": title,
+        "kind": kind,
+        "description": said.maybe_text("description"),
+        "tags": said.texts("tags") or None,
+        "archived": said.yes("archived"),
+        "unsorted": said.yes("unsorted"),
+        "created_at": said.moment("created_at"),
+        "updated_at": said.moment("updated_at"),
+        **(stages if staged else {}),
+    }
+
+
+def gone_meanwhile() -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "CHANGED_MEANWHILE",
+        "something that goes into the parcel was deleted as it was written",
+        "Make the parcel again: nothing of this one is left.",
+    )

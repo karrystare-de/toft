@@ -1,0 +1,137 @@
+"""The docs module's four operations for a parcel (`toft.dispatch.carried`): `docs.needs`,
+`docs.out`, `docs.take` and `docs.back`. Each takes documents and library files together; what each
+type says for itself is in `parcel_documents` and `parcel_library`."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import asdict
+from functools import cached_property
+from typing import Any
+
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.dispatch import Outcome, Request
+from toft.dispatch.carried import (
+    BackParams,
+    Carried,
+    Comes,
+    NeedsParams,
+    OutParams,
+    TakeParams,
+)
+from toft_docs.base import DocsChange, DocsHandler, DocsRead
+from toft_docs.library_params import LIBRARY_FILE
+from toft_docs.params import DOCUMENT
+from toft_docs.parcel_documents import DocumentCarrier
+from toft_docs.parcel_library import LibraryCarrier
+from toft_docs.parcel_things import About, Carrier
+
+
+class _Parcels(DocsHandler):
+    hidden = True
+    child_only = True
+
+    @cached_property
+    def carriers(self) -> Mapping[str, Carrier[Any]]:
+        return {
+            DOCUMENT: DocumentCarrier(self.documents, self.settings.max_text_bytes),
+            LIBRARY_FILE: LibraryCarrier(self.documents),
+        }
+
+    def abouts(self, ids: list[str]) -> dict[str, About]:
+        """What artifacts has of those that are there, and of docs."""
+        found = self.context.read("artifacts.carried", ids=ids).report["artifacts"]
+        return {ref: about for ref, about in found.items() if about["type"] in self.carriers}
+
+
+class Needs(_Parcels, DocsRead):
+    """Say what comes into a parcel with documents and library files, and how large each is."""
+
+    name = "docs.needs"
+    params_cls = NeedsParams
+
+    def on_handle(self, request: Request[NeedsParams]) -> Outcome:
+        found = self.abouts(request.params.ids).items()
+        things = [asdict(self.carriers[about["type"]].need(ref, about)) for ref, about in found]
+        return Outcome(report={"things": things})
+
+
+class Out(_Parcels, DocsRead):
+    """Give documents and library files as a parcel has them."""
+
+    name = "docs.out"
+    params_cls = OutParams
+
+    def on_handle(self, request: Request[OutParams]) -> Outcome:
+        p = request.params
+        things = [
+            self.carriers[about["type"]].out(ref, about, for_someone=p.for_someone)
+            for ref, about in self.abouts(p.ids).items()
+        ]
+        return Outcome(report={"things": len(things)}, value=things)
+
+
+class Take(_Parcels, DocsChange):
+    """Take in the documents and library files of a parcel, each under its own id."""
+
+    name = "docs.take"
+    params_cls = TakeParams
+    history_keys = ("taken", "dry_run")
+
+    def change(self, request: Request[TakeParams]) -> Outcome:
+        p, said = request.params, []
+        for came in request.value or ():
+            carrier = self.carriers[came.type]
+            coming = carrier.read(came, p.names.get(came.id))
+            here = self.context.read("artifacts.carried", ids=[came.id]).report["artifacts"]
+            comes = carrier.comes(coming, here.get(came.id), for_someone=p.for_someone)
+            if not p.dry_run:
+                self.take(carrier, coming, comes)
+            line = {"type": came.type, "id": came.id, "name": coming.title, "comes": comes.value}
+            said.append(line)
+        taken = sum(one["comes"] in (Comes.NEW, Comes.BACK) for one in said)
+        return Outcome(report={"things": said, "taken": taken, "dry_run": p.dry_run})
+
+    @staticmethod
+    def take(carrier: Carrier[Any], coming: Any, comes: Comes) -> None:
+        if comes is Comes.TAKEN:  # since the caller asked
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "NAME_TAKEN",
+                "another one got the name of something in the parcel meanwhile",
+                "Take it in again: it says which one, and takes another name for it.",
+            )
+        if comes is Comes.NEW:
+            carrier.take(coming)
+        elif comes is Comes.BACK:
+            carrier.bring_back(coming.id)
+
+
+class Back(_Parcels, DocsChange):
+    """Take back documents and library files that a parcel brought: into the trash, or for good
+    when it never came whole."""
+
+    name = "docs.back"
+    params_cls = BackParams
+    history_keys = ("gone",)
+
+    def change(self, request: Request[BackParams]) -> Outcome:
+        p = request.params
+        found = self.abouts(p.ids)
+        for id_ in p.ids:
+            about = found.get(id_)
+            of = list(self.carriers.values()) if about is None else [self.carriers[about["type"]]]
+            for carrier in of:  # one whose artifact is gone already may have left the rest
+                if p.for_good:
+                    carrier.delete(id_)
+                elif carrier.has_row(id_) and carrier.trashed_at(id_) is None:
+                    carrier.to_trash(id_)
+            if p.for_good and about is not None:
+                self.context.dispatch("artifacts.remove_all", ids=[id_])
+                self.documents.left.titles.add(about["name"])
+        return Outcome(report={"gone": len(p.ids)})
+
+
+HANDLERS = (Needs, Out, Take, Back)
+_HOW = Carried(1, needs=Needs.name, out=Out.name, take=Take.name, back=Back.name)
+CARRIED = {DOCUMENT: _HOW, LIBRARY_FILE: _HOW}
