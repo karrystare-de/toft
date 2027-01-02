@@ -29,18 +29,22 @@ function insideOf(text: string, start: string): string[] {
   return found
 }
 
+/** What says so in the source: null in the place of the words for elsewhere, or of the level. */
+const SAME = /\bon: null\b|\b(?:copyText|tellFailure)\(.*, null\)|\b(?:tellNotDone|awayFrom)\(null\b/g
 /** Each place that says the same in every level though something was put into it, and what that is. Before you add one: a
  * title, a name of a task, file, table, query, profile or tag, a path and a server's own words are a level's own. */
 const SAYS_THE_SAME: Record<string, string> = {
   'App.vue: 3': 'what the address asks of the page; which kind of draft is kept; that the level takes no changes',
-  'components/DataGrid.vue: 1': 'how many texts are asked for',
+  'components/DataGrid.vue: 2': 'how many texts are asked for; how many rows are too many to copy',
   'components/TextForm.vue: 3': 'which field of the form: “description”, say',
   'lazy.ts: 1': 'which part of the page was not loaded',
+  'look.ts: 1': 'the look, which is Personal’s in every level',
   'notices.ts: 1': 'the function itself, of a text that nothing was put into',
   'onelines.ts: 1': 'how many lines became one',
   'pinning.ts: 1': 'that the level takes no changes',
   'poll.ts: 1': 'of what the page that is open asks',
   'rows.ts: 1': 'how many rows are shown',
+  'screens/documents/bringing.ts: 1': 'why a text takes no file: it is read-only, and why that is',
   'screens/documents/printing.ts: 1': 'how many pictures are missing',
   'screens/notebooks/NotebooksPage.vue: 1': 'the level',
   'screens/promote/PromotePage.vue: 1': 'how many things, and the level',
@@ -49,11 +53,12 @@ const SAYS_THE_SAME: Record<string, string> = {
   'screens/runs/RunsPage.vue: 1': 'the level',
   'screens/schedule/WeekGrid.vue: 1': 'why an entry is fixed: its level, or that it is Personal’s',
   'screens/tasks/TaskBoard.vue: 1': 'why a task is fixed: its level, or that it is Personal’s or archived',
+  'screens/tenants/NewTenant.vue: 1': 'the command that makes a tenant',
   'screens/tenants/OwnWords.vue: 2': 'the tenant',
   'screens/tenants/tenants.ts: 2': 'the tenant',
   'screens/today/UpdateBox.vue: 1': 'how many lines were copied',
   'screens/tools/NoForm.vue: 1': 'the words that start a tool, which every level has',
-  'screens/tools/ToolsPage.vue: 2': 'a tool, and the words that start it',
+  'screens/tools/ToolsPage.vue: 3': 'a tool, and the words that start it',
   'screens/tools/zips.ts: 4': 'a kit, which is the same in every level, and its zip',
   'screens/vault/ProfileForm.vue: 1': 'which fields the command lacks',
   'shell/GoTo.vue: 1': 'how many pages are pinned',
@@ -72,7 +77,7 @@ const OF_NO_LEVEL: Record<string, string> = {
 
 describe('the sources', () => {
   it('say the same in every level only where nothing of one is named', () => {
-    expect(counted((text) => text.match(/\bon: null\b/g)?.length ?? 0)).toEqual(Object.keys(SAYS_THE_SAME).sort())
+    expect(counted((text) => text.match(SAME)?.length ?? 0)).toEqual(Object.keys(SAYS_THE_SAME).sort())
   })
   it('give a failure that the page composes the level of what it names', () => {
     const lacks = (one: string) => /\$\{|\bmessage\s*[,}]|\bmessage: [a-z]/.test(one) && !/^\s*\.\.\.|(?:^|,)\s*level(?:,|:|\s*$)/.test(one)
