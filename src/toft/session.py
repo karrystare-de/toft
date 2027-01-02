@@ -130,6 +130,7 @@ from toft.dispatch.tally import Told
 from toft.notebook import MODULE as NOTEBOOK
 
 log = logging.getLogger("toft.session")
+ANOTHER_LEVEL = "another level"  # as `tenant.elsewhere` calls one that it may not name
 SWEEP = "storage.temp_sweep"  # what a session runs when it opens and when it closes
 COLLECT = "runtimes.collect"  # what it runs as it opens and before each call: gone jobs
 HELD = "sessions.held_jobs"  # where `current()` reads its running jobs, recording no run
@@ -1289,7 +1290,8 @@ class _Gateway:
     def elsewhere(self, ids: Sequence[str]) -> Elsewhere:
         """Every other level is asked as it stands, an archived one too: nothing is made, brought
         up to date or kept there. One that can't be read is counted; one that is in use for a
-        moment (locked, being restored) raises, as it can be asked again.
+        moment (locked, being restored) raises, as it can be asked again. Neither says which: the
+        caller may not know what the owner's other tenants are called.
 
         `TOFT_TENANT` holds no one back from it, though it keeps a process out of every other
         tenant: nothing is opened there for the caller, and a notebook takes parcels in too."""
@@ -1300,7 +1302,7 @@ class _Gateway:
                 continue
             there = TenantContext.at(self._home, record.name, read_only=True)
             if is_restoring(there.root):
-                raise being_restored(record.name)
+                raise being_restored(ANOTHER_LEVEL)
             if there.missing:
                 unread += 1
                 continue
@@ -1308,8 +1310,10 @@ class _Gateway:
                 said = asked.dispatch(HAS, ids=list(ids))
             if said.ok:
                 found.update(said.report["ids"])
-            elif said.errors[0].code == "CATALOG_BUSY":
+            elif said.errors[0].code == "CATALOG_BUSY":  # its text names the file alone
                 said.raise_for_error()
+            elif said.errors[0].code == "LEVEL_BEING_RESTORED":  # since it was looked at
+                raise being_restored(ANOTHER_LEVEL)
             else:
                 unread += 1
         return Elsewhere(frozenset(found), unread)

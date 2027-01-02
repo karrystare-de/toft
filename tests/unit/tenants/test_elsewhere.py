@@ -5,15 +5,17 @@ from __future__ import annotations
 
 import sqlite3
 import threading
-from collections.abc import Callable
-from contextlib import closing
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, closing, contextmanager
 from pathlib import Path
 
 import pytest
 
+from toft.core import catalog
 from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
 from toft.core.ids import new_id
+from toft.core.level_swap import JOURNAL, RESTORE
 from toft.core.tenant import toft_home
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.session import Session
@@ -121,6 +123,38 @@ def test_a_level_that_can_t_be_read_is_counted_and_an_older_one_is_read(
     harm(toft_home() / "tenants" / "beta" / "catalogs" / "artifacts.sqlite")
 
     assert asked("acme", there) == {"ids": [] if unread else [there], "unread": unread}
+
+
+@contextmanager
+def restoring(root: Path) -> Iterator[None]:
+    journal = root / RESTORE / JOURNAL
+    journal.parent.mkdir()
+    journal.write_text("{}", encoding="utf-8")
+    yield
+
+
+@contextmanager
+def locked(root: Path) -> Iterator[None]:
+    with closing(sqlite3.connect(root / "catalogs" / "artifacts.sqlite")) as con:
+        con.execute("PRAGMA locking_mode = EXCLUSIVE")
+        con.execute("BEGIN EXCLUSIVE")
+        yield
+
+
+@pytest.mark.parametrize(
+    ("held", "code"), [(restoring, "LEVEL_BEING_RESTORED"), (locked, "CATALOG_BUSY")]
+)
+def test_one_that_can_be_asked_in_a_moment_is_no_answer_and_isn_t_named(
+    held: Callable[[Path], AbstractContextManager[None]], code: str, monkeypatch
+):
+    monkeypatch.setattr(catalog, "BUSY_TIMEOUT_MS", 50)
+    kept("acme")
+    there = kept("beta")
+    with held(toft_home() / "tenants" / "beta"), opened("acme") as s:
+        error = failed(s.dispatch("asker.asks", value=[there]), code)
+        runs = ok(s.dispatch("runs.list")).report
+
+    assert "beta" not in f"{error.message} {error.hint} {runs}"
 
 
 def test_a_process_that_is_held_to_its_tenant_learns_it_too(monkeypatch):
