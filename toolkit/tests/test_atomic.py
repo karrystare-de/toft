@@ -117,14 +117,14 @@ def _refused(monkeypatch, times: int) -> list[float]:
 def test_what_windows_refuses_for_a_moment_is_moved_then(tmp_path, monkeypatch):
     """A virus scanner holds each new file while it reads it: neither it nor its folder moves."""
     (tmp_path / "new").mkdir()
-    (tmp_path / "new/a.txt").write_text("a")
+    (tmp_path / "new/a.txt").write_text("a", encoding="utf-8")
     waited = _refused(monkeypatch, 3)
     atomic.move_into_place(tmp_path / "new", tmp_path / "there")
     assert len(waited) == 3 and _files(tmp_path) == {str(Path("there/a.txt")): b"a"}
 
 
 def test_what_is_held_for_good_is_refused_after_two_seconds(tmp_path, monkeypatch):
-    (tmp_path / "new").write_text("a")
+    (tmp_path / "new").write_text("a", encoding="utf-8")
     waited = _refused(monkeypatch, 10_000)
     with pytest.raises(PermissionError, match="Access is denied"):
         atomic.move_into_place(tmp_path / "new", tmp_path / "there")
@@ -132,7 +132,7 @@ def test_what_is_held_for_good_is_refused_after_two_seconds(tmp_path, monkeypatc
 
 
 def test_elsewhere_a_refusal_is_one_at_once(tmp_path, monkeypatch):
-    (tmp_path / "new").write_text("a")
+    (tmp_path / "new").write_text("a", encoding="utf-8")
     waited = _refused(monkeypatch, 1)
     monkeypatch.setattr(atomic, "WINDOWS", False)
     with pytest.raises(PermissionError):
@@ -145,8 +145,8 @@ def test_elsewhere_a_refusal_is_one_at_once(tmp_path, monkeypatch):
 )
 def test_a_folder_with_a_file_that_a_program_reads_is_moved_once_it_is_read(tmp_path):
     (tmp_path / "new").mkdir()
-    (tmp_path / "new/a.txt").write_text("a")
-    held = (tmp_path / "new/a.txt").open()
+    (tmp_path / "new/a.txt").write_text("a", encoding="utf-8")
+    held = (tmp_path / "new/a.txt").open(encoding="utf-8")
     with pytest.raises(PermissionError):
         REAL_REPLACE(tmp_path / "new", tmp_path / "there")
     reads = threading.Timer(0.2, held.close)
