@@ -98,8 +98,10 @@ Plugin `toft-parcel` (import `toft_parcel`), module `parcel`.
   | `personal` | Personal has it here, where a tenant sees it. |
   | `trash` | It is in the trash, here or in personal's, and stayed there: what is there isn't the same, is there for too long, or is personal's. The warning names the command that brings it back. |
 
-  A name that you give to something that stays as it is here changes nothing, and is said
-  (`PARCEL_NAME_NOT_USED`).
+  A name that you give to something that isn't taken in, as it is here, in the trash or in personal
+  already, changes nothing, and is said (`PARCEL_NAME_NOT_USED`). A text goes on saying the name
+  that a thing had where the parcel was made: when you gave it another, or when it stays in personal
+  and the text doesn't say `personal:` before it, the take tells you (`NAMES_IN_TEXTS`).
 
   A document comes with every version, its fields and its links, and for you with its draft; a design
   with its checklist and its baseline. A link comes when both its ends are in the parcel or here. A day's log comes as a

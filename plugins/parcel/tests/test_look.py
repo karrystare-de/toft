@@ -94,6 +94,8 @@ def test_one_of_another_tenant_is_warned_of_and_named_when_it_is_surely_mine(
         kept = ok(s.dispatch("runs.show", run_id=done.run_id)).report
     for said in (look, dry, done):
         assert warned(said) == (["PARCEL_FROM_ANOTHER_TENANT"] if warns else [])
+        surely = password is not None and for_whom == "me"
+        assert said.report["level"] == (made_in if surely else None)
     assert done.report["new"] == 1
     if not warns:
         return
@@ -120,6 +122,7 @@ def test_a_name_that_no_tenant_can_have_is_not_shown(s, out):
     done = s.dispatch("parcel.look", file=str(out / "b.toft"), password=PASSWORD)
     assert warned(done) == ["PARCEL_FROM_ANOTHER_TENANT"]
     assert "0900" not in f"{done.warnings[0].message} {done.warnings[0].hint}"
+    assert done.report["level"] is None and "0900" not in str(done.report)
 
 
 def test_before_the_password_is_known_only_its_size_and_its_toft_are_told(s, out):

@@ -246,17 +246,21 @@ class Take(ParcelHandler):
         self._progress.finish()
         return links
 
-    @staticmethod
-    def _coming(parcel: Parcel, said: Sequence[Said]) -> int:
+    def _coming(self, parcel: Parcel, said: Sequence[Said]) -> int:
         """How many links would come, as `artifacts.take_links` makes them: each that has an end
-        which is new here, as long as all of it can."""
+        which is new here, and whose other end this level finds, as long as all of it can."""
         if any(one["comes"] == Comes.TAKEN for one in said):
             return 0
-        came, count = {*new_ones(said)}, 0
-        for link in parcel.reader.links():
-            source, target = (own_part(str(link.get(end))) for end in ("source", "target"))
+        came, links, count = {*new_ones(said)}, parcel.reader.links(), 0
+        ends = {str(link.get(end)) for link in links for end in ("source", "target")}
+        ends |= {own_part(end) for end in ends}
+        found = self.context.read("artifacts.carried", ids=sorted(ends - came)).report["artifacts"]
+        here = came | found.keys()
+        for link in links:
+            source, target = own_part(str(link.get("source"))), str(link.get("target"))
             loses = link.get("type") == "supersedes"  # its target does, which no other one may
-            count += target in came or (source in came and not loses)
+            new = own_part(target) in came or (source in came and not loses)
+            count += new and source in here and (target in here or own_part(target) in here)
         return count
 
     def _linked(self, parcel: Parcel, came: list[str]) -> int:
@@ -335,7 +339,7 @@ class Take(ParcelHandler):
             if not p.dry_run:
                 return Outcome(Status.FAILED, report, errors=(error,), warnings=warnings)
             warnings += (error,)
-        if called_otherwise(parcel, said):
+        if called_otherwise(parcel, said, in_personal=self.context.tenant.name == PERSONAL):
             warnings += (NAMES_IN_TEXTS,)
         brought = tuple(one["id"] for one in said if one["comes"] in BRINGS and not p.dry_run)
         return Outcome(report=report, warnings=warnings, artifacts=brought)
@@ -434,18 +438,27 @@ def not_here(
 # -- names -------------------------------------------------------------------------------------
 
 
-def called_otherwise(parcel: Parcel, said: Sequence[Said]) -> bool:
-    """Whether something came under another name than the one that a text that came has for it: a
-    link of a module's own says that a text of its names it."""
+def called_otherwise(parcel: Parcel, said: Sequence[Said], *, in_personal: bool) -> bool:
+    """Whether a text that came names something otherwise than that is called here: a link of a
+    module's own says that a text of its source names its target. One that was renamed here is found
+    by its old name too. `in_personal`: the level is personal itself, where `personal:` names its
+    own."""
     were = {line.id: line for line in parcel.head.things}
+
+    def in_texts(line: Line) -> str:
+        return f"{PREFIX}{line.name}" if line.personal and not in_personal else line.name
+
+    came = {one["id"] for one in said if one["comes"] in BRINGS}
     others = {
         one["id"]
         for one in said
-        if one["comes"] in BRINGS
-        and (were[one["id"]].personal or one["name"] != were[one["id"]].name)
+        if one["comes"] in (*BRINGS, IN_PERSONAL)
+        and one["name"].casefold() != in_texts(were[one["id"]]).casefold()
     }
     return bool(others) and any(
-        own_part(str(link.get("target"))) in others and link.get("written_by") != OWNER
+        own_part(str(link.get("source"))) in came
+        and own_part(str(link.get("target"))) in others
+        and link.get("written_by") != OWNER
         for link in parcel.reader.links()
     )
 
@@ -465,17 +478,18 @@ def _not_used(one: Said, names: Mapping[str, str]) -> bool:
 
 NAME_NOT_USED = Issue(
     "PARCEL_NAME_NOT_USED",
-    "`names` gives another name to something that is here already, and a take renames nothing that "
-    "is here",
-    "Leave it out, or rename the one that is here. The report says what it is called.",
+    "`names` gives another name to something that is there already (here, in the trash or in "
+    "personal), and a take renames only what it brings",
+    "Leave it out. The report says where that thing is and what it is called there; to rename it, "
+    "do that there.",
 )
 
 NAMES_IN_TEXTS = Issue(
     "NAMES_IN_TEXTS",
-    "something came under another name than it had, and what names it in a text still says the old "
-    "one",
-    "Open what came in the console, where a link that leads nowhere is marked, and write the new "
-    "name into it.",
+    "a text that came names something as it was called where the parcel was made, and here that is "
+    "called otherwise",
+    "Open what came in the console, where a link that leads nowhere is marked, and write into it "
+    "what the report calls the thing. `personal:` is a part of that name, for one of personal's.",
 )
 
 

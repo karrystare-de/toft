@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from toft.contracts import ExecutionResult
 from toft.core.config import ConnectorConfig, ModuleConfig
 from toft.core.params import Params
+from toft.core.personal import PERSONAL
 from toft.dispatch.carried import Carried
 from toft.dispatch.handler import Handler, HandlerContext
 from toft.dispatch.tally import Tallied
@@ -123,6 +124,12 @@ class Whereabouts:
 
     def report(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def for_personal(command: str) -> str:
+    """`command`, which a module gives for its own level (`Whereabouts.restore`), as a tenant gives
+    it for one of personal's."""
+    return command.replace("toft ", f"toft --tenant {PERSONAL} ", 1)
 
 
 @dataclass(frozen=True, kw_only=True)

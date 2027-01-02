@@ -6,14 +6,16 @@ import hashlib
 import sqlite3
 import unicodedata
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from toft import modules
 from toft.core.locks import LockFolder, unlock
 from toft.session import Session
-from toft.testing import failed, ok
+from toft.testing import failed, inline_session, ok
 from toft_parcel import taking
 from toft_parcel.catalog import BEGUN, DONE, ParcelCatalog
 
@@ -211,6 +213,23 @@ def test_one_in_personals_trash_is_said_to_be_there_and_not_to_be_personals(work
         clock.move(days=31)
 
 
+def test_no_command_is_named_that_the_things_module_doesn_t_have(work, out, clock):
+    """`gc` is docs' own: another module may keep a trash and have none."""
+    without = [
+        replace(one, handlers=tuple(h for h in one.handlers if h.name != "docs.gc"))
+        for one in modules.MODULES
+    ]
+    with work.level() as s:
+        doc = note(s, "A")
+        path = export(s, out, doc)
+        ok(s.dispatch("docs.delete", doc=doc))
+    clock.move(days=31)
+    with inline_session("crm", specs=without) as s:
+        done = take(s, path)
+        assert warned(done) == ["PARCEL_THING_IN_TRASH"]
+        assert "for good" in done.warnings[0].hint and " gc" not in done.warnings[0].hint
+
+
 def test_when_personals_trash_can_t_be_read_the_take_says_so(work, home, out):
     with work.level() as s:
         path = export(s, out, note(s, "A"))
@@ -243,6 +262,101 @@ def test_a_name_that_is_taken_refuses_it_all_until_it_gets_another(work, home, o
         assert ok(s.dispatch("docs.show", doc=mine)).report["text"] == "mine"
 
 
+def broken(s: Session, doc: str) -> list[str]:
+    """What the text of a document names and doesn't find."""
+    return [one["link"] for one in ok(s.dispatch("docs.broken_links", doc=doc)).report["places"]]
+
+
+def test_a_text_whose_picture_personal_has_is_said_to_have_lost_it(work, home, out):
+    """`![[logo.png]]` means the tenant's own one, and the picture stays where it is."""
+    with work.level() as s:
+        logo = export(s, out, file(s, "logo.png"))
+        plan = note(s, "Plan", "![[logo.png]]")
+        path = export(s, out, plan)
+    with home.level("personal") as mine:
+        ok(take(mine, logo))
+    with home.level() as s:
+        for done in (take(s, path, dry_run=True), take(s, path)):
+            assert comes(done.report) == {"personal:logo.png": "personal", "Plan": "new"}
+            assert warned(done) == ["NAMES_IN_TEXTS"] and "`personal:`" in done.warnings[0].hint
+            assert done.report["links"] == 0
+        assert broken(s, plan) == ["![[logo.png]]"]
+        assert warned(take(s, path)) == []  # no text came
+
+
+def test_a_text_still_finds_one_that_was_renamed_here(work, home, out):
+    with work.level() as s:
+        logo = file(s, "logo.png")
+        first = export(s, out, logo)
+        plan = note(s, "Plan", "![[logo.png]]")
+        path = export(s, out, plan)
+    with home.level() as s:
+        ok(take(s, first))
+        ok(s.dispatch("docs.library_rename", file=logo, to="mine.png"))
+        for done in (take(s, path, dry_run=True), take(s, path)):
+            assert comes(done.report) == {"mine.png": "here", "Plan": "new"}
+            assert warned(done) == []
+        assert broken(s, plan) == []
+
+
+def test_a_text_that_did_not_come_is_not_said_to_miss_anything(work, home, out):
+    with work.level() as s:
+        a = note(s, "A", "[[B]]")
+        alone = export(s, out, a)
+        path = export(s, out, a, note(s, "B"))
+    with home.level() as s:
+        ok(take(s, alone))
+        ok(s.dispatch("docs.save", doc=a, text="[[B]], changed"))
+        ok(s.dispatch("docs.delete", doc=a))
+        note(s, "B", "mine")
+        done = take(s, path, names={"B": "B of work"})
+        assert comes(done.report) == {"A": "trash", "B of work": "new"}
+        assert warned(done) == ["PARCEL_THING_IN_TRASH"]
+
+
+def test_in_personal_a_text_finds_what_was_personals_there(work, home, out):
+    """`personal:` means personal's own there, in personal too."""
+    with work.level("personal") as mine:
+        file(mine, "logo.png")
+    with work.level() as s:
+        plan = note(s, "Plan", "![[personal:logo.png]]")
+        path = export(s, out, plan)
+    with home.level("personal") as mine:
+        done = take(mine, path)
+        assert comes(done.report) == {"logo.png": "new", "Plan": "new"}
+        assert broken(mine, plan) == []
+        assert warned(done) == ["PARCEL_FROM_ANOTHER_TENANT"]
+
+
+def test_a_dry_run_promises_the_links_that_the_take_makes(work, home, out):
+    with work.level("personal") as mine:
+        file(mine, "shared.png")
+        shared = export(mine, out, "shared.png")
+    with work.level() as s:
+        b = note(s, "B", "[[C]]")
+        c = note(s, "C", "[[B]]")
+        d = note(s, "D")
+        a = note(s, "A", "[[B]] [[C]] [[D]] ![[personal:shared.png]]")
+        ok(s.dispatch("artifacts.link", source=d, target=b, type="supports"))
+        in_personal = export(s, out, b, c)
+        in_trash = export(s, out, d)
+        path = export(s, out, a, b, c, d)
+    with home.level("personal") as mine:
+        ok(take(mine, shared))
+        ok(take(mine, in_personal))
+    with home.level() as s:
+        ok(take(s, in_trash))
+        ok(s.dispatch("docs.save", doc=d, text="changed"))
+        ok(s.dispatch("docs.delete", doc=d))
+        dry, done = take(s, path, dry_run=True), take(s, path)
+        assert comes(done.report) == {
+            "personal:B": "personal", "personal:C": "personal", "D": "trash",
+            "personal:shared.png": "personal", "A": "new",
+        }  # fmt: skip
+        # to D, which the level has in its trash, and to the one that its text names as personal's
+        assert dry.report["links"] == done.report["links"] == 2
+
+
 def test_two_of_one_name_in_the_parcel_are_told_before_anything_is_taken(work, home, out):
     """One of personal's and one of the tenant's may have the same name there, and not here."""
     with work.level("personal") as mine:
@@ -269,6 +383,20 @@ def test_a_name_for_something_that_is_not_in_it(s, out, names, said):
     assert said in failed(take(s, path, names=names), "INVALID_PARAMS").hint
 
 
+def test_a_name_that_holds_a_secret_is_refused_by_the_dry_run_too(work, home, out):
+    with work.level() as s:
+        doc, logo = note(s, "A"), file(s, "logo.png")
+        path = export(s, out, doc, logo)
+    with home.level() as s:
+        for one in (doc, logo):
+            for more in ({"dry_run": True}, {}):
+                done = take(s, path, names={one: "password=Xk3marker9QzT"}, **more)
+                error = failed(done, "SECRET_IN_TEXT")
+                assert error.message.startswith("`names` ") and "marker" not in str(error)
+                assert "marker" not in str(ok(s.dispatch("runs.show", run_id=done.run_id)).report)
+        assert documents(s) == []
+
+
 @pytest.mark.parametrize("name", ["", "  ", "n" * 300, "@last", "personal:X", "a\nb"], ids=repr)
 def test_a_name_that_nothing_can_have_is_refused_in_the_parcels_own_words(s, out, name):
     path = parcel_of(out, zipped(good()))
@@ -288,17 +416,37 @@ def test_a_name_for_something_that_is_here_already_is_not_ignored_in_silence(s, 
     assert warned(take(s, path, names={ID: "Kafka naming"})) == []  # it is called that
 
 
+def test_a_name_for_something_in_the_trash_or_in_personal_is_said_to_change_nothing(work, out):
+    """Neither is here, where somebody would look for it: the words are true of both."""
+    path = parcel_of(out, zipped(good()))
+    with work.level() as s:
+        ok(take(s, path))
+        ok(s.dispatch("docs.save", doc=ID, text="changed"))
+        ok(s.dispatch("docs.delete", doc=ID))
+        in_trash = take(s, path, names={ID: "Another"})
+        assert warned(in_trash) == ["PARCEL_THING_IN_TRASH", "PARCEL_NAME_NOT_USED"]
+    with work.level("personal") as mine:
+        ok(take(mine, path))
+    with work.level("acme") as s:
+        in_personal = take(s, path, names={ID: "Another"})
+        assert comes(in_personal.report) == {"personal:Kafka naming": "personal"}
+        told = next(one for one in in_personal.warnings if one.code == "PARCEL_NAME_NOT_USED")
+        assert told == in_trash.warnings[1]
+        assert "(here, in the trash or in personal)" in told.message
+
+
 @pytest.mark.parametrize(
     "changes",
     [
         {"name": "n" * 300},
         {"name": "two\nlines"},
+        {"name": "password=Xk3marker9QzT"},
         {"description": "d" * 2001},
         {"description": "password=Xk3marker9QzT"},
         {"tags": ["a//b"]},
         {"versions": [GOOD_DOCUMENT["versions"][0] | {"name": "v" * 300}]},
     ],
-    ids=["long name", "two lines", "long description", "secret", "tag", "version"],
+    ids=["long name", "two lines", "secret name", "long description", "secret", "tag", "version"],
 )
 def test_what_the_take_would_refuse_the_dry_run_refuses_in_the_same_words(s, out, changes):
     line = LINE | {"name": changes.get("name", LINE["name"])}

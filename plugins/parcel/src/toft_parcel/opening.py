@@ -49,6 +49,14 @@ class Parcel:
     def from_me(self) -> bool:
         return self.sealed and not self.head.for_someone
 
+    @property
+    def made_in(self) -> str | None:
+        """The level that it was made in, when that is to be shown: of one that is surely from me
+        (anyone can write a name into a file without a password), and when it is a level's name at
+        all, as a password proves who knew it and not that toft wrote what it opened."""
+        level = self.head.level
+        return level if self.from_me and level is not None and is_tenant_name(level) else None
+
     def said(self) -> dict[str, Any]:
         """What it is, without what is in it."""
         head = self.head
@@ -57,7 +65,7 @@ class Parcel:
             "sealed": self.sealed,
             "from": "me" if self.from_me else "someone",
             "for_whom": "someone" if head.for_someone else "me",
-            "level": head.level if self.from_me else None,
+            "level": self.made_in,
             "made_by": head.made_by,
             "made_at": head.made_at,
             "file_bytes": self.file_bytes,
@@ -127,15 +135,15 @@ def from_another_tenant(
     """PARCEL_FROM_ANOTHER_TENANT for one that the owner made in a tenant that isn't this level.
 
     Told by what the parcel says and by what this level is called, as no other level is looked into.
-    The name is shown of one that is surely from the owner (`from_me`): anyone can write one into a
-    file without a password. `undo`: the run that took it in, when it did."""
+    The name is shown where the report shows it (`Parcel.made_in`). `undo`: the run that took it in,
+    when it did."""
     made_in, here = parcel.head.level, context.tenant.name
     if parcel.head.for_someone or made_in is None:
         return ()
     if same_name_key(made_in) in (same_name_key(here), PERSONAL):
         return ()
     it = "the parcel says that it was made in another tenant"
-    if parcel.from_me and is_tenant_name(made_in):
+    if parcel.made_in is not None:
         context.mark_secret(made_in)  # no history has the name of another tenant
         it = f"the parcel was made in the tenant {made_in}"
     hints = [] if undo is None else [f"Take it back if that wasn't meant: toft parcel undo {undo}."]

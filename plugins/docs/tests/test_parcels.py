@@ -571,6 +571,17 @@ def test_a_file_s_type_is_told_by_its_bytes_and_never_by_what_came(here, there, 
     assert ok(there.dispatch("docs.library_show", file=id_))["kind"] == "text"
 
 
+@pytest.mark.parametrize("name", ["password=Xk3marker9QzT", "a\nb"], ids=repr)
+def test_a_file_with_a_title_that_no_artifact_may_have_is_refused_by_the_dry_run_too(
+    here, there, tmp_path, name
+):
+    (thing,) = out(here, picture(here, tmp_path))
+
+    for dry_run in (True, False):
+        done = ask(there, "docs.take", [changed(thing, name=name)], dry_run=dry_run)
+        assert refused(done) == "PARCEL_THING_INVALID" and "marker" not in str(done.errors)
+
+
 def test_a_file_s_name_from_elsewhere_leaves_the_library_s_folder_nowhere(here, there, tmp_path):
     (thing,) = out(here, picture(here, tmp_path))
 

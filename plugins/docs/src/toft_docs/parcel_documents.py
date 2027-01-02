@@ -102,20 +102,20 @@ class DocumentCarrier(Carrier[ComingDocument]):
 
     def need(self, ref: str, about: About, *, for_someone: bool) -> Need:
         row = self.documents.row(own_part(ref), personal=personal_part(ref) is not None)
-        whole = Need(type=DOCUMENT, id=ref, name=about["name"], kind=about["kind"])
+        named = Need(type=DOCUMENT, id=ref, name=about["name"], kind=about["kind"])
         if row is None:
-            return _not(whole, "has no text: making it stopped halfway")
+            return _not(named, "has no text: making it stopped halfway")
         if row.trashed_at is not None:
-            return _not(whole, "is in the trash")
+            return _not(named, "is in the trash")
         with self.catalog(ref) as cat:
             sizes = [version.bytes for version in cat.versions(row.id, _EVERY)]
             now, last = cat.current(row.id), cat.last_text(row.id)
         if len(sizes) > MOST_VERSIONS:
-            return _not(whole, f"has more than {MOST_VERSIONS:,} versions, which no parcel holds")
+            return _not(named, f"has more than {MOST_VERSIONS:,} versions, which no parcel holds")
         stays = for_someone and row.draft_at is not None
         texts = {last or "", now.text if now is not None and not stays else ""}
         return Need(
-            type=DOCUMENT, id=ref, name=whole.name, kind=whole.kind, bytes=sum(sizes),
+            type=DOCUMENT, id=ref, name=named.name, kind=named.kind, bytes=sum(sizes),
             needs=self._shown(ref, texts), without="its draft" if stays else None,
         )  # fmt: skip
 

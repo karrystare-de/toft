@@ -17,8 +17,7 @@ from toft.artifacts.reads import Read
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.core.personal import PERSONAL
-from toft.dispatch import HandlerContext, Request, Where, Whereabouts
+from toft.dispatch import HandlerContext, Request, Where, Whereabouts, for_personal
 
 
 class Asked:
@@ -60,7 +59,7 @@ class Asked:
         at = self._at(read, found.personal, "ids", found.row.id)
         if at.restore is None or not found.personal:
             return at
-        return replace(at, restore=at.restore.replace("toft ", f"toft --tenant {PERSONAL} ", 1))
+        return replace(at, restore=for_personal(at.restore))
 
     def told(self, found: Found) -> tuple[Whereabouts, HandlerError | None]:
         """Where its thing is, by its row when its module could not say; and then why not."""

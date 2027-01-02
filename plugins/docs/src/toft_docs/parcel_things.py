@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from typing import Any, get_args
 
-from toft.core.descriptions import checked_tags, description
+from toft.core.descriptions import checked_tags, description, refuse_secret
 from toft.core.errors import HandlerError
 from toft.core.titles import checked_title
 from toft.dispatch import HandlerContext
@@ -162,12 +162,17 @@ def about_of(about: About, *, for_someone: bool) -> dict[str, Any]:
 
 
 def title_of(said: Fields, name: str | None) -> str:
-    """What it is to be called: `name`, which the person gave, or as the parcel has it."""
+    """What it is to be called: `name`, which the person gave, or as the parcel has it. By the rules
+    that its artifact is registered by, so that a dry run hears of them too."""
     if name is not None:
-        return checked_title(name, "names", '--names ID="NEW NAME"')
+        title = checked_title(name, "names", '--names ID="NEW NAME"')
+        refuse_secret(title, "names")
+        return title
     its = said.text("name")
     with as_the_parcel_has_it("name"):
-        return checked_title(its, "name", "")
+        title = checked_title(its, "name", "")
+        refuse_secret(title, "name")
+    return title
 
 
 def read_about(said: Fields, title: str, kind: str, *, staged: bool = False) -> dict[str, Any]:

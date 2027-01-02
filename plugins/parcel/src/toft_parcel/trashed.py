@@ -10,8 +10,7 @@ from itertools import batched
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory
-from toft.core.personal import PERSONAL
-from toft.dispatch import HandlerContext, Where
+from toft.dispatch import HandlerContext, Where, for_personal
 from toft_parcel.gathering import AT_ONCE
 from toft_parcel.zipped import Line
 
@@ -19,11 +18,12 @@ from toft_parcel.zipped import Line
 @dataclass(frozen=True)
 class Trashed:
     """One that is in the trash, of personal or of the level. `restore`: the command that brings it
-    back; None: it is there for too long. `empty`: the one that deletes what is."""
+    back; None: it is there for too long. `empty`: the one that deletes what is; None: its module
+    has none."""
 
     personal: bool
     restore: str | None
-    empty: str
+    empty: str | None
 
 
 def trashed(
@@ -33,8 +33,13 @@ def trashed(
     so of its own, which then count as there."""
     found: dict[str, Trashed] = {}
     unread: tuple[Issue, ...] = ()
-    start = f"toft --tenant {PERSONAL} " if personal else "toft "
+
+    def given(command: str | None) -> str | None:
+        return for_personal(command) if command and personal else command
+
     for spec in context.dispatcher.modules():
+        has_gc = any(handler.name == f"{spec.name}.gc" for handler in spec.handlers)
+        empty = given(f"toft {spec.name} gc") if has_gc else None
         for read in sorted({*spec.whereabouts.values()}):
             ids = [line.id for line in lines if spec.whereabouts.get(line.type) == read]
             for some in batched(ids, AT_ONCE):
@@ -44,8 +49,7 @@ def trashed(
                     break
                 for id_, at in said.report["ids"].items():
                     if at["state"] == Where.TRASH:
-                        restore = at["restore"] and at["restore"].replace("toft ", start, 1)
-                        found[id_] = Trashed(personal, restore, f"{start}{spec.name} gc")
+                        found[id_] = Trashed(personal, given(at["restore"]), empty)
     return found, unread
 
 
@@ -63,8 +67,8 @@ def stays_in_trash(ones: Collection[Trashed]) -> Issue:
         hints.append(f"Bring one back as it was there: {restore}.")
     if late := next((one for one in ones if one.restore is None), None):
         hints.append(
-            "One that is there for too long doesn't come back: delete it for good, then take the "
-            f"parcel in again: {late.empty}"
+            "One that is there for too long doesn't come back: once it is deleted for good, take "
+            f"the parcel in again{'.' if late.empty is None else f': {late.empty}'}"
         )
     return Issue(
         "PARCEL_THING_IN_TRASH",
