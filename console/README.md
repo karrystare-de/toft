@@ -173,6 +173,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    import { get, inLevel } from '../../api'
    import { useChanges } from '../../changes'
    import KeyButton from '../../components/KeyButton.vue'
+   import PageTitle from '../../components/PageTitle.vue'
    import { usePoll } from '../../poll'
    import { visible } from '../../text'
    import { useKept } from '../../visits'
