@@ -9,16 +9,16 @@ links.json               how the things are linked with each other
 contents.json            last: every other file, with its size and its SHA-256
 ```
 
-So anyone who unpacks one finds JSON and the files themselves, and a toft reads the head alone to say
-what is in one of any size.
+So anyone who unpacks one finds JSON and the files themselves, and a toft reads the head alone to
+say what is in one of any size.
 
 **The reader** takes a zip by the rules of `files.unpack` (`toft.dispatch.archive_listing`): no path
 that leaves its folder, no name that Windows refuses or that is another one's there, no link, no
 member that unpacks to far more than it is, and no more than `MEMBERS`. Beside those it holds that
 all members together are no larger than the file (they overlap otherwise), that they are the ones
 of its list and of its head and no other, and that each JSON is as small as toft writes one. All of
-it is PARCEL_UNSAFE or PARCEL_DAMAGED before one byte of a thing is copied, and a file is hashed as it
-is copied.
+it is PARCEL_UNSAFE or PARCEL_DAMAGED before one byte of a thing is copied, and a file is hashed as
+it is copied.
 
 **The writer** keeps to the same rules. A text that packs down to nearly nothing would look like a
 bomb to them, so one that does is put in as it is (`_as_it_is`)."""

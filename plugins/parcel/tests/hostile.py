@@ -1,6 +1,6 @@
-"""Parcels that nobody should take in, each made by hand as somebody would who wants to do harm, or as
-a disk makes one that fails. `HOSTILE` has each with the code it is refused with; `test_zipped` opens
-them, and `test_hostile` asks `parcel.look` and `parcel.take` to."""
+"""Parcels that nobody should take in, each made by hand as somebody would who wants to do harm, or
+as a disk makes one that fails. `HOSTILE` has each with the code it is refused with; `test_zipped`
+opens them, and `test_hostile` asks `parcel.look` and `parcel.take` to."""
 
 from __future__ import annotations
 
