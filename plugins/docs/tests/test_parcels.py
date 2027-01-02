@@ -26,6 +26,7 @@ from toft.session import Session
 from toft.testing import inline_session
 from toft_docs import clock
 from toft_docs.catalog import DocsCatalog
+from toft_docs.library import Shelf
 
 from .conftest import ok
 
@@ -366,6 +367,36 @@ def test_what_a_take_brought_goes_back_into_the_trash_or_for_good(here, there, f
     assert ok(there.dispatch("docs.search", text="Three"))["documents"] == []
     assert ok(there.dispatch("docs.doctor"))["findings"] == []
     assert take(there, things) == {"logo.png": "new", "Kafka naming": "new"}
+
+
+def test_one_that_has_lost_its_file_here_is_another_and_can_be_taken_back(here, there, filled):
+    _, logo = filled
+    things = out(here, logo)
+    came = came_as(there, things)
+    take(there, things)
+    (path,) = there.context.root.rglob("logo.png")
+    path.unlink()
+
+    assert take(there, things) == {"logo.png": "other"}
+    ok(ask(there, "docs.back", ids=[logo], as_came=came))
+    assert ok(there.dispatch("docs.library_show", file=logo))["status"] == "trashed"
+
+
+def test_a_file_that_can_t_be_deleted_is_said_and_goes_the_next_time(
+    here, there, filled, monkeypatch
+):
+    _, logo = filled
+    things = out(here, logo)
+    came = came_as(there, things)
+    take(there, things)
+    with monkeypatch.context() as held:
+        held.setattr(Shelf, "remove", lambda *_: "it is in use")
+        kept = ask(there, "docs.back", ids=[logo], as_came=came)
+        assert refused(kept) == "LIBRARY_FILE_KEPT" and "logo" not in kept.errors[0].message
+
+    ok(ask(there, "docs.back", ids=[logo], as_came=came))
+    assert list(there.context.root.rglob("logo.png")) == []
+    assert take(there, things) == {"logo.png": "new"}
 
 
 def test_what_its_owner_changed_since_is_never_deleted_for_good(here, there, filled):

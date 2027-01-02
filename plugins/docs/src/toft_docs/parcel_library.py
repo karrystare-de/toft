@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import own_part, personal_part
 from toft.core.titles import checked_title
 from toft.dispatch.carried import Came, Carry, Fields, Need, Thing, not_as_it_should
@@ -170,9 +171,17 @@ class LibraryCarrier(Carrier[ComingFile]):
         self.context.dispatch("docs.library_delete", file=id_)
 
     def delete(self, id_: str) -> None:
-        shelf = Shelf(self.context)
-        for stored in [one for one in shelf.files() if one.partition("/")[0] == id_]:
-            shelf.remove(stored)
+        """Its row first: a process that dies then leaves a file that nothing names, which the next
+        call finds by its folder. The other way round it would be one that has lost its file."""
         cat: DocsCatalog
         with self.library.to_write() as cat:
             cat.forget_library_file(id_)
+        shelf = Shelf(self.context)
+        for stored in [one for one in shelf.files() if one.partition("/")[0] == id_]:
+            if (why := shelf.remove(stored)) is not None:
+                raise HandlerError(
+                    ErrorCategory.RESOURCE,
+                    "LIBRARY_FILE_KEPT",
+                    f"a file that the parcel brought can't be deleted: {why}",
+                    "Close the program that has it open, then: toft parcel doctor --repair",
+                )

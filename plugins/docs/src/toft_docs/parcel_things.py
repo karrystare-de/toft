@@ -129,9 +129,9 @@ class Carrier[C: Coming](ABC):
 
     def mine(self, id_: str, here: About, *, for_someone: bool = False) -> C | None:
         """The one that is here, read as one that comes is; None when toft would take none like it
-        in, as it is half of one."""
-        out = self.out(id_, here, for_someone=for_someone)
+        in, as it is half of one, or has lost its file."""
         try:
+            out = self.out(id_, here, for_someone=for_someone)
             return self.read(Thing(out.type, id_, out.name, out.document, {}), None)
         except HandlerError:
             return None

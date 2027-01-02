@@ -18,6 +18,7 @@ from toft.artifacts import owners
 from toft.testing import StillClock, clock_at, inline_session
 from toft_docs import library_trash, trash
 from toft_docs.catalog import DocsCatalog
+from toft_docs.library import Shelf
 from toft_docs.parcel_library import LibraryCarrier
 from toft_docs.parcels import Back, Take
 from toft_parcel import undoing, zipped
@@ -48,6 +49,7 @@ TAKES: dict[str, tuple[Any, str]] = {
 REPAIRS: dict[str, tuple[Any, str]] = {
     "half in the trash": (DocsCatalog, "set_trashed"),
     "into the trash": (trash.Delete, "change"),
+    "a file of the library": (Shelf, "remove"),
     "a library file": (LibraryCarrier, "delete"),
     "a document": (DocsCatalog, "untake"),
     "an artifact": (owners.RemoveAll, "run"),
