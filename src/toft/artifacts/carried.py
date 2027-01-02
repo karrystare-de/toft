@@ -1,6 +1,7 @@
 """What a parcel has of an artifact beside what its module keeps of it, and its way back in:
-`artifacts.carried` and `artifacts.take_in`. They are hidden: a module's own operations ask them, as
-it writes its things into a parcel and takes them in (`toft.dispatch.carried`).
+`artifacts.carried`, `artifacts.take_in` and `artifacts.take_links`. They are hidden: a module's own
+operations ask the first two, as it writes its things into a parcel and takes them in
+(`toft.dispatch.carried`), and the parcel plugin the third, once all things are there.
 
 An artifact that is taken in keeps its id and its times, so the two of one thing are known as one on
 every computer that has it. It is made as any other is, under the same rules for its name, its tags
@@ -11,14 +12,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from toft.artifacts.base import Report, settled
-from toft.artifacts.catalog import ArtifactRow, Stage
-from toft.artifacts.levels import Levels
+from toft.artifacts.base import ArtifactsHandler, Report, change, refuse_cycle, settled
+from toft.artifacts.catalog import LINK_TYPES, ArtifactCatalog, ArtifactRow, LinkRow, Stage
+from toft.artifacts.levels import Found, Levels
 from toft.artifacts.owners import IdsParams, Register, RegisterParams
 from toft.artifacts.reads import Read
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.ids import is_id
+from toft.core.ids import is_id, new_id
+from toft.core.params import Params
+from toft.core.personal import own_part
 from toft.dispatch import ModuleSpec, Request
+from toft.dispatch.carried import Fields, not_as_it_should
 
 # what a parcel has of it, beside its type. Where it was made is no part of it: that is an id of its
 # own computer's
@@ -84,7 +88,7 @@ class TakeIn(Register):
                 "`id` is no id that toft gives",
                 "Take in a thing under the id that it has; artifacts.register makes a new one.",
             )
-        made = super().row(p, module, spec)
+        made = super().row(replace(p, tags=p.tags or None), module, spec)
         put_away = p.archived or made.status == "archived"
         return replace(
             made,
@@ -104,4 +108,73 @@ class TakeIn(Register):
         )
 
 
-HANDLERS = (CarriedRead, TakeIn)
+@dataclass(frozen=True, kw_only=True)
+class TakeLinksParams(Params):
+    links: list[dict[str, Any]] = field(
+        metadata={
+            "help": "Each with what a link has: its source, type, target, revision, created_at "
+            "and written_by.",
+            "unrecorded": True,
+        }
+    )
+
+
+class TakeLinks(ArtifactsHandler):
+    """Link what came in a parcel as it was where it comes from (modules only).
+
+    A link that is there already stays as it is, and one is left out when an end of it is not here,
+    or when toft knows no such link. One thing that another took the place of is that here too."""
+
+    name = "artifacts.take_links"
+    params_cls = TakeLinksParams
+    hidden = True
+    child_only = True
+    touches = False
+    history_keys = ("made", "left_out")
+
+    def run(self, levels: Levels, p: TakeLinksParams, r: Request) -> Report:
+        cat, made, left_out = self.catalog(levels), 0, 0
+        with cat.transaction():
+            for given in p.links:
+                link = self.read(levels, given)
+                if link is None:
+                    left_out += 1
+                elif cat.link_between(link.source_id, link.type, link.target) is None:
+                    cat.add_link(link)
+                    made += 1
+                    if link.type == "supersedes":
+                        self.supersede(cat, link)
+        return {"made": made, "left_out": left_out}
+
+    def read(self, levels: Levels, given: dict[str, Any]) -> LinkRow | None:
+        said = Fields(given)
+        type_, revision = said.text("type", most=50), said.maybe_text("revision", most=100) or ""
+        at, by = said.moment("created_at"), said.text("written_by", most=50)
+        source = self.end(levels, said.text("source", most=100))
+        target = self.end(levels, said.text("target", most=100))
+        if source is None or target is None or source.ref == target.ref or source.personal:
+            return None  # a link of personal's is personal's to keep
+        if type_ not in LINK_TYPES or (type_ == "supersedes" and target.personal):
+            return None  # one that a newer toft knows
+        if not by.isidentifier():
+            raise not_as_it_should("`written_by` is no module")
+        return LinkRow(new_id(), source.ref, type_, target.ref, at, by, revision)
+
+    @staticmethod
+    def end(levels: Levels, ref: str) -> Found | None:
+        """What was personal's there, and came along with what names it, is the level's own here."""
+        return levels.find(own_part(ref)) or levels.find(ref)
+
+    @staticmethod
+    def supersede(cat: ArtifactCatalog, link: LinkRow) -> None:
+        """Its target came as one that was put away (`CarriedRead`): that is why."""
+        old = cat.artifact(link.target)
+        if old is None or old.status != "archived":
+            return
+        refuse_cycle(cat, old.id, link.source_id)
+        fields = settled(old, status="superseded")
+        change(cat, old, **fields, superseded_by=link.source_id, archived_because=None)
+        cat.set_mark(old.id, old.mark)  # it was so before it came: nothing changed it now
+
+
+HANDLERS = (CarriedRead, TakeIn, TakeLinks)

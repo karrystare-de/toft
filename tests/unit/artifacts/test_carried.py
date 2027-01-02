@@ -76,3 +76,60 @@ def test_a_module_takes_in_its_own_types_alone_and_no_person_does(s):
 def test_what_looks_like_a_secret_is_no_description_wherever_it_came_from(s):
     error = err(taken_in(s, description=f"password={MARKER}"), "SECRET_IN_TEXT")
     assert MARKER not in f"{error.message} {error.hint}"
+
+
+def links_of(s, *ids):
+    """What a parcel has of the links of `ids`, as the parcel plugin writes them."""
+    said = ok(s.read("artifacts.linked", ids=list(ids), direction="out"))["links"]
+    own = ("type", "revision", "written_by", "created_at")
+    return [{"source": one["of"], "target": one["id"]} | {k: one[k] for k in own} for one in said]
+
+
+def taken_links(s, *links):
+    done = ok(as_(s, "maker", "artifacts.take_links", links=list(links)))
+    return done["made"], done["left_out"]
+
+
+def test_links_come_back_as_they_were_once_both_ends_are_there(s):
+    a, b = reg(s, "q3"), reg(s, "q4")
+    ok(s.dispatch("artifacts.link", source=a, type="explains", target=b))
+    ok(s.dispatch("artifacts.set_status", id=a, status="superseded", superseded_by=b))
+    about, links = carried(s, a, b), links_of(s, a, b)
+    assert len(links) == 2 and about[a]["archived"]
+    ok(as_(s, "maker", "artifacts.remove_all", ids=[a, b]))
+    ok(taken_in(s, id=a, **about[a]))
+
+    assert taken_links(s, *links) == (0, 2)
+    ok(taken_in(s, id=b, **about[b]))
+    assert taken_links(s, *links) == (2, 0)
+    assert taken_links(s, *links) == (0, 0)  # they are there
+
+    assert links_of(s, a, b) == links
+    got = ok(s.dispatch("artifacts.get", id=a))
+    assert (got["status"], got["superseded_by"]) == ("superseded", b)
+    assert got["updated_at"] == about[a]["updated_at"]
+
+
+def test_a_link_that_toft_does_not_know_is_left_out_and_no_link_is_refused(s):
+    a, b = reg(s, "q3"), reg(s, "q4")
+    link = {"source": a, "target": b, "type": "explains", "revision": None,
+            "written_by": "owner", "created_at": WHEN["created_at"]}  # fmt: skip
+
+    assert taken_links(s, link | {"type": "sings_of"}, link | {"target": a}) == (0, 2)
+    for odd in ({"created_at": "now"}, {"written_by": "a b"}, {"target": 1}):
+        result = as_(s, "maker", "artifacts.take_links", links=[link, link | odd])
+        err(result, "PARCEL_THING_INVALID")
+    assert links_of(s, a) == []
+
+
+def test_two_that_took_each_other_s_place_are_refused(s):
+    a, b = reg(s, "q3"), reg(s, "q4")
+    for one in (a, b):
+        ok(s.dispatch("artifacts.set_status", id=one, status="archived"))
+    link = {"type": "supersedes", "written_by": "owner", "created_at": WHEN["created_at"]}
+
+    result = as_(s, "maker", "artifacts.take_links", links=[
+        link | {"source": a, "target": b}, link | {"source": b, "target": a}])  # fmt: skip
+
+    err(result, "SUPERSEDES_CYCLE")
+    assert ok(s.dispatch("artifacts.get", id=b))["status"] == "archived"

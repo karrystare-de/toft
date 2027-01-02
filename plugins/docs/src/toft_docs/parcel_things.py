@@ -136,7 +136,7 @@ def read_about(said: Fields, title: str, kind: str, *, staged: bool = False) -> 
         "name": title,
         "kind": kind,
         "description": said.maybe_text("description"),
-        "tags": said.texts("tags") or None,
+        "tags": said.texts("tags"),
         "archived": said.yes("archived"),
         "unsorted": said.yes("unsorted"),
         "created_at": said.moment("created_at"),
