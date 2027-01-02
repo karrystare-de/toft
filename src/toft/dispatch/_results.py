@@ -19,11 +19,7 @@ from toft.dispatch.handler import Outcome
 from toft.dispatch.loaded import updated
 
 
-def _failed(run_id: str, operation: str, exc: HandlerError) -> ExecutionResult:
-    return ExecutionResult.failed(run_id, operation, Issue.from_error(exc))
-
-
-def _result(run_id: str, operation: str, o: Outcome) -> ExecutionResult:
+def result_of(run_id: str, operation: str, o: Outcome) -> ExecutionResult:
     bad = _not_a_metric(o.metrics)
     if bad is not None:
         return ExecutionResult.failed(run_id, operation, _invalid_metric(run_id, operation, bad))
@@ -91,10 +87,10 @@ def failed_result(
 ) -> ExecutionResult:
     """The result of a call refused before it ran: failed with `error`, under a new run id
     (nothing was recorded under it), or the `run_id` of a run that was stopped."""
-    return _failed(run_id or new_id(), operation, error)
+    return ExecutionResult.failed(run_id or new_id(), operation, Issue.from_error(error))
 
 
-def _noted(result: ExecutionResult, *notes: Issue | None) -> ExecutionResult:
+def noted(result: ExecutionResult, *notes: Issue | None) -> ExecutionResult:
     """`result` with `notes` (each a problem recording its run) added to its warnings."""
     found = [note for note in notes if note is not None]
     return dataclasses.replace(result, warnings=(*result.warnings, *found)) if found else result

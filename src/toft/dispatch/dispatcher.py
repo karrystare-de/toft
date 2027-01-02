@@ -79,6 +79,7 @@ import functools
 import logging
 import sys
 import threading
+import weakref
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -107,7 +108,7 @@ from toft.core.redact import Scrubber
 from toft.core.scoped_paths import OutsidePlacement, ScopedPath
 from toft.core.tenant import tenant_required, toft_home
 from toft.dispatch import programs
-from toft.dispatch._cursors import Cursors, _cursor_outcome, _Cursors
+from toft.dispatch._cursors import Cursors, cursor_outcome
 from toft.dispatch._frames import Frame, Frames, caught
 from toft.dispatch._history import CANCELLED_JOB as CANCELLED_JOB  # taken from here by others
 from toft.dispatch._history import (
@@ -126,9 +127,7 @@ from toft.dispatch._registry import (
     _operation_info,
     internal_error,
 )
-from toft.dispatch._results import _failed, _noted, _result
-from toft.dispatch._results import failed_result as failed_result
-from toft.dispatch._results import unexpected_error as unexpected_error
+from toft.dispatch._results import failed_result, noted, result_of, unexpected_error
 from toft.dispatch.calls import own_temp
 from toft.dispatch.debug import print_where
 from toft.dispatch.executor import (
@@ -137,7 +136,7 @@ from toft.dispatch.executor import (
     RuntimeCall,
     no_executor,
 )
-from toft.dispatch.fetch import LAKE_WRITE, HeldCursor, SourceCursor
+from toft.dispatch.fetch import LAKE_WRITE, SourceCursor
 from toft.dispatch.gateway import (
     GATEWAY_MODULE,
     RunThere,
@@ -168,7 +167,6 @@ from toft.dispatch.scrubbing import scrubbed_result
 from toft.dispatch.tally import Told
 from toft.dispatch.values import answered_path
 from toft.dispatch.wire import to_json
-from toft.dispatch.writes import left_by
 
 logger = logging.getLogger("toft.dispatch")
 
@@ -200,7 +198,7 @@ def _with_history_open[**P, R](
     return held
 
 
-class Dispatcher(Cursors):
+class Dispatcher:
     def __init__(
         self,
         tenant: Tenant | None,
@@ -241,9 +239,16 @@ class Dispatcher(Cursors):
         # set once `interrupt` was called: the executor's waits look at it, and a query's in main
         self.interrupted = threading.Event()
         self._frames = Frames(lock=self._lock, interrupted=self.interrupted)
-        self._cursors = _Cursors(in_runtime=self._rules.in_runtime)  # fetch_many's, by id
-        # a cursor main holds, from its opening call until its run keeps it (`_keep_if_open`)
-        self._opening: dict[str, HeldCursor] = {}
+        # they ask for the executor through a weak way back: with another one, a closed Dispatcher
+        # would stay in memory until the garbage collector finds it
+        here = weakref.ref(self)
+        self._cursors = Cursors(
+            history=self._history,
+            frames=self._frames,
+            executor=lambda: getattr(here(), "_executor", None),
+            interrupted=self.interrupted,
+            in_runtime=self._rules.in_runtime,
+        )
         self._closed = False
         self._ticket_capture: Capture | None = None  # in a runtime: its secrets (see below)
         # by run, the temp scope a call in main made for itself, while it has it (`own_temp`):
@@ -493,12 +498,12 @@ class Dispatcher(Cursors):
             if bounds is not None and caller is not None:
                 answer, ids = _granted(bounds, caller, operation, params, value)
                 if answer is not None:
-                    return _result(run_id, operation, answer)
+                    return result_of(run_id, operation, answer)
                 if ids:  # a param the plan allocated is main's, whatever the handler gives
                     params = parse(cls.params_cls, {**raw, **ids}, caller=caller)
                     params, days = self._bound(params, rules.outside, at)
         except HandlerError as exc:
-            return _failed(run_id, operation, exc)
+            return failed_result(operation, exc, run_id=run_id)
         except Exception as exc:  # a params class's own bug: its message may hold a value
             return ExecutionResult.failed(
                 run_id, operation, unexpected_error(run_id, operation, exc)
@@ -533,8 +538,8 @@ class Dispatcher(Cursors):
                     ended.extend(frame.made)
                 left = self._after_end(frame)
             result, given = self._open_handed(result, HandedBy(None, capture))
-            self._keep_if_open(cls, result, frame, recorded=False)
-            return _noted(given, *left)
+            self._cursors.keep_if_open(cls, result, frame, recorded=False)
+            return noted(given, *left)
         # the outermost recorded run keeps the call's log; each run adds its secrets to it
         call = Capture(self._history.max_log_bytes) if capture is None else capture
         call.add_params(secret_values(params))
@@ -571,15 +576,15 @@ class Dispatcher(Cursors):
                 if handed_by is not None and handed_by.capture is not None:
                     handed_by.capture.add_secrets(call.secrets)
                 result, given = self._open_handed(result, HandedBy(run_id, call))
-                if not self._keep_if_open(cls, result, frame, recorded=True):
-                    note = self._finished(result, frame) or note
+                if not self._cursors.keep_if_open(cls, result, frame, recorded=True):
+                    note = frame.write_end(self._history, result) or note
                 left = self._after_end(frame)
             except BaseException as exc:  # Ctrl-C, SIGTERM: the run did not finish
                 self._began_there(note, cls, start)
-                self._cancelled(run_id, frame, exc)
+                frame.write_cancelled(self._history, run_id, exc)
                 self._after_end(frame)
                 raise
-        done = _noted(given, note, *left)
+        done = noted(given, note, *left)
         if ended is not None:
             ended.append(done)
         return done
@@ -614,16 +619,6 @@ class Dispatcher(Cursors):
         cls = self._registry.find(own.operation)
         return cls is not None and cls.returns is Returns.CURSOR
 
-    def _finished(self, result: ExecutionResult, frame: Frame) -> Issue | None:
-        """Finish the run of `result` in history (`History.end`), with the log and the secrets of
-        `frame`, its call. A problem recording it, as a warning to add; the call then knows that
-        its end was not kept (`telling.whole`)."""
-        failed = self._history.end(
-            result, scrub=frame.scrub, log=frame.log(), cancelled=frame.telling.cancelled
-        )
-        frame.telling.whole &= failed is None
-        return failed
-
     def _after_end(self, frame: Frame) -> list[Issue]:
         """Do what the executor left for when the end of `frame`'s call is told, each once: a job's
         answer stays on disk until then. Ctrl-C waits for it."""
@@ -635,20 +630,6 @@ class Dispatcher(Cursors):
             return [issue for issue in left if issue is not None]
 
         return unbroken(each)() if frame.telling.after else []
-
-    def _cancelled(
-        self, run_id: str, frame: Frame, exc: BaseException, *, recorded: bool = True
-    ) -> None:
-        """Ctrl-C or SIGTERM stopped run `run_id`: record it cancelled, with its log, and name
-        it on `exc`. Each level names its run on the way out, so the outermost's is left. When
-        that could not be recorded, the call knows that its end was not kept (`telling.whole`)."""
-        if recorded:
-            failed = self._history.cancel(
-                run_id, type(exc).__name__, log=frame.log, warnings=left_by(exc)
-            )
-            frame.telling.whole &= failed is None
-        with contextlib.suppress(AttributeError):
-            exc.toft_run_id = run_id  # type: ignore[attr-defined]
 
     def _level(self) -> Level:
         return run_level(self.tenant.name if self.tenant is not None else None)
@@ -784,13 +765,13 @@ class Dispatcher(Cursors):
         try:
             self._frames.refuse_forged(context)
         except HandlerError as exc:
-            return _failed(new_id(), operation, exc)
+            return failed_result(operation, exc)
         frame = self._frames.now()
         if context.module != RUNS_MODULE or frame is None or frame.module != RUNS_MODULE:
-            return _failed(new_id(), operation, _not_the_runs_module(context.module))
+            return failed_result(operation, _not_the_runs_module(context.module))
         cls = self._registry.find(operation)
         if cls is not None and cls.returns is Returns.CURSOR:
-            return _failed(new_id(), operation, _cursor_in_child(cls))
+            return failed_result(operation, _cursor_in_child(cls))
         return self._child(
             context, frame.caller, operation, None, params, kept_days=kept_days, ended=frame.made
         )
@@ -810,7 +791,7 @@ class Dispatcher(Cursors):
         may; any other is NOT_EXECUTOR. Raises as `dispatch_child` does."""
         holder = self.executor_module()
         if context.module != holder:
-            return _failed(new_id(), operation, _not_executor(context.module, module, holder))
+            return failed_result(operation, _not_executor(context.module, module, holder))
         return self._child(context, module, operation, value, params)
 
     @contextlib.contextmanager
@@ -833,14 +814,14 @@ class Dispatcher(Cursors):
             def run(operation: str, value: Any, params: Mapping[str, Any]) -> ExecutionResult:
                 frame = self._reaching()
                 if frame is None:  # a thread the handler started
-                    return _failed(new_id(), operation, gateway_owned(context.module))
+                    return failed_result(operation, gateway_owned(context.module))
                 self._refuse_in_transaction(context, frame, operation)
                 given = {**params, "dry_run": True} if dry_run else dict(params)
                 try:
                     cls = self._preflight_there(operation, dry_run=dry_run)
                     asked = parse(cls.params_cls, given)
                 except HandlerError as exc:
-                    return _failed(new_id(), operation, exc)
+                    return failed_result(operation, exc)
                 if dry_run:
                     return there(operation, value, given)
                 return self._recorded_here(
@@ -934,7 +915,7 @@ class Dispatcher(Cursors):
             self._history.cancel(run_id, type(exc).__name__)
             raise
         failed = self._history.end(result, scrub=capture.scrubber.scrub)
-        return _noted(result, failed or note)
+        return noted(result, failed or note)
 
     @finishes  # Ctrl-C waits for what joins and leaves the call; what the child runs it stops
     def _child(
@@ -955,13 +936,13 @@ class Dispatcher(Cursors):
         try:
             self._frames.refuse_forged(context)
         except HandlerError as exc:
-            return _failed(new_id(), operation, exc)
+            return failed_result(operation, exc)
         own = self._frames.now()
         self._refuse_in_transaction(context, own, operation)
         try:  # a thread the handler started has no call of its own: it acts in its module's
             frame = self._frames.of(context)
         except HandlerError as exc:
-            return _failed(new_id(), operation, exc)
+            return failed_result(operation, exc)
         leave = self._frames.join(frame)
         try:
             with contextlib.nullcontext() if own is not None else caught(frame, joined=True):
@@ -1020,9 +1001,9 @@ class Dispatcher(Cursors):
             if isinstance(outcome.value, HandOff):  # before its run ends: its bug, its failure
                 refuse_hand_off(cls, handed_by)
                 refuse_target(cls, self.handler_for(outcome.value.operation))
-            result = _result(run_id, operation, outcome)  # refuses a status it does not know
+            result = result_of(run_id, operation, outcome)  # refuses a status it does not know
         except HandlerError as exc:
-            result = _failed(run_id, operation, exc)
+            result = failed_result(operation, exc, run_id=run_id)
         except Exception as exc:  # a bug in a handler: report the type only
             result = ExecutionResult.failed(
                 run_id, operation, unexpected_error(run_id, operation, exc)
@@ -1034,7 +1015,7 @@ class Dispatcher(Cursors):
             result = dataclasses.replace(result, warnings=(*result.warnings, *notes))
         result = _of_the_call(result, cls)
         frame.telling.cancelled = ending.cancelled
-        return _noted(result, *self._end(cls, request, ending, result))
+        return noted(result, *self._end(cls, request, ending, result))
 
     def _begin(
         self, cls: type[Handler], request: Request, ending: Ending, notes: list[Issue]
@@ -1169,7 +1150,7 @@ class Dispatcher(Cursors):
             call = RuntimeCall(request, cls, configs, ending=ending, after_end=after)
             outcome = self._executor_for_call(cls).execute(call)
             opened = cls.returns is Returns.CURSOR
-            return _cursor_outcome(outcome, request.run_id) if opened else outcome
+            return cursor_outcome(outcome, request.run_id) if opened else outcome
         if cls.returns is Returns.CURSOR and not self._rules.in_runtime:
             return self._open_held(cls, request, notes)
         return self._acquire(cls, notes).handle(request)
@@ -1182,7 +1163,7 @@ class Dispatcher(Cursors):
 
     def _open_held(self, cls: type[Handler], request: Request, notes: list[Issue]) -> Outcome:
         """fetch_many of a source that runs in main, called here: main holds the cursor
-        (`HeldCursor`) and serves its steps from memory; its run keeps it once the call is
+        (`Cursors.hold`) and serves its steps from memory; its run keeps it once the call is
         done. The cursor gets a handler of its own, as a ticket gets a runtime of its own, so
         cursors open at once each keep their source's state; it is shut down with the
         cursor."""
@@ -1197,17 +1178,9 @@ class Dispatcher(Cursors):
             notes.extend(_shut_down(handler))
             if isinstance(outcome.value, HandOff):  # the call it hands off to has the cursor
                 return outcome
-            return _cursor_outcome(outcome, request.run_id)
-        held = HeldCursor(request.run_id, outcome, shut_down=lambda: _shut_down(handler))
-        try:
-            opened = held.opening()
-        except BaseException:  # a bug or Ctrl-C closing a cursor done at once
-            held.abandon()
-            raise
-        if opened.cursor is not None:
-            with self._lock:
-                self._opening[request.run_id] = held
-        return _cursor_outcome(opened, request.run_id)
+            return cursor_outcome(outcome, request.run_id)
+        shut_down = functools.partial(_shut_down, handler)
+        return self._cursors.hold(request.run_id, outcome, shut_down=shut_down)
 
     def _executor_for_call(self, cls: type[Handler]) -> Executor:
         """The executor for a call of `cls`, built on the first runtime call from its own module's
@@ -1375,16 +1348,16 @@ class Dispatcher(Cursors):
         except HandlerError as exc:
             outcome = Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
         placed = dataclasses.replace(outcome, placement=job.placement)
-        result = _result(job.run_id, job.operation, placed)
+        result = result_of(job.run_id, job.operation, placed)
         cls = self._registry.find(job.operation)
         if cls is not None and cls.ends_with is not None and job.at_end is not None:
             given = scrubbed_result(result.to_dict(), frame.scrub, cls.result_names)
             given = with_progress(given, job.progress)
             with self._frames.running(cls.module, frame):
                 told = self._tell_end(cls, job.run_id, job.at_end, result.status.value, given)
-            result = _noted(result, *told)
-        note = self._finished(result, frame)
-        return _noted(result, note), frame.telling.whole
+            result = noted(result, *told)
+        note = frame.write_end(self._history, result)
+        return noted(result, note), frame.telling.whole
 
     def ticket_secrets(self) -> frozenset[str]:
         """Inside a runtime, every secret the ticket's own call has met: its secret params and
@@ -1402,15 +1375,13 @@ class Dispatcher(Cursors):
         empties the cursor closes it and finishes its run. CURSOR_NOT_FOUND for an id with no
         open cursor; a size under 1 is INVALID_PARAMS, and the cursor stays open. Never
         raises a HandlerError."""
-        self.close_released()
-        return self._cursor_step(cursor_id, size, close=False)
+        return self._cursors.next(cursor_id, size)
 
     def close_cursor(self, cursor_id: str) -> ExecutionResult:
         """Close open cursor `cursor_id`: its source is cancelled, its effects applied and
         its run finished. CURSOR_NOT_FOUND for an id with no open cursor. Never raises a
         HandlerError."""
-        self.close_released()
-        return self._cursor_step(cursor_id, None, close=True)
+        return self._cursors.close(cursor_id)
 
     def release_cursor(self, cursor_id: str, reason: Issue | None = None) -> None:
         """A cursor's owner dropped it, or its executor ended it (`reason`, why: an idle
@@ -1437,7 +1408,26 @@ class Dispatcher(Cursors):
 
     def has_cursor(self, cursor_id: str) -> bool:
         """Whether cursor `cursor_id` is open here."""
-        return self._cursors.get(cursor_id) is not None
+        return self._cursors.has(cursor_id)
+
+    def close_released(self) -> None:
+        """A safe point: close the cursors released since the last one, and let the executor
+        give back what released values and batches held (their temp scopes, their files).
+        What their closes reported is logged (codes and safe messages): nobody waits for it."""
+        self._cursors.close_released()
+
+    def close_cursors(self) -> list[Issue]:
+        """Close every open cursor now, released ones first: their effects are applied and
+        their runs finished (a session closing, before its temp scopes go). What their
+        closes reported, errors and warnings. `close()` does this first."""
+        return self._cursors.close_all()
+
+    def serving_cursor(self, cursor_id: str) -> AbstractContextManager[None]:
+        """Run the block as a step of cursor `cursor_id`, which a ticket's call left open in
+        this runtime (`TicketRun`): inside that call, so what its source calls is that
+        call's child, under the ticket's grants, and what it marks secret is that call's.
+        CURSOR_NOT_FOUND when no call here left it open."""
+        return self._cursors.serving(cursor_id)
 
     # -- shutdown ---------------------------------------------------------------------
 
@@ -1458,10 +1448,7 @@ class Dispatcher(Cursors):
             self._ready.clear()
             self._failed_inits.clear()
             self._frames.forget_contexts()
-        # left by a close that Ctrl-C stopped: the executor drops its own, main its sources
-        for left in self._cursors.clear():
-            if left.held is not None:
-                left.held.abandon()
+        self._cursors.abandon_all()  # left by a close that Ctrl-C stopped
         if executor is not None:
             try:
                 executor.close()

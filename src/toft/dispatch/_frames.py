@@ -20,6 +20,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import stopped_by, surrounds
 from toft.core.params import Params, secret_values, texts_of
 from toft.core.redact import Scrubber
+from toft.dispatch._history import History
 from toft.dispatch._registry import internal_error
 from toft.dispatch.executor import AfterEnd
 from toft.dispatch.grants import Grants
@@ -27,6 +28,7 @@ from toft.dispatch.handler import HandlerContext
 from toft.dispatch.planner import local_now
 from toft.dispatch.runlog import Capture, RunLog, capturing
 from toft.dispatch.scrubbing import Scrub
+from toft.dispatch.writes import left_by
 
 
 @dataclass
@@ -84,6 +86,28 @@ class Frame:
     def scrub(self) -> Scrub:
         """What takes the call's secrets out of a text."""
         return (self.capture.scrubber if self.capture is not None else Scrubber()).scrub
+
+    def write_end(self, history: History, result: ExecutionResult) -> Issue | None:
+        """Finish the run of `result`, one of the call's, in `history`, with the call's log and its
+        secrets taken out. A problem recording it, as a warning to add; the call then knows that
+        its end was not kept (`telling.whole`)."""
+        failed = history.end(
+            result, scrub=self.scrub, log=self.log(), cancelled=self.telling.cancelled
+        )
+        self.telling.whole &= failed is None
+        return failed
+
+    def write_cancelled(
+        self, history: History, run_id: str, exc: BaseException, *, recorded: bool = True
+    ) -> None:
+        """Ctrl-C or SIGTERM stopped run `run_id`: record it cancelled, with its log, and name
+        it on `exc`. Each level names its run on the way out, so the outermost's is left. When
+        that could not be recorded, the call knows that its end was not kept (`telling.whole`)."""
+        if recorded:
+            failed = history.cancel(run_id, type(exc).__name__, log=self.log, warnings=left_by(exc))
+            self.telling.whole &= failed is None
+        with contextlib.suppress(AttributeError):
+            exc.toft_run_id = run_id  # type: ignore[attr-defined]
 
 
 class Frames:
