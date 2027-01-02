@@ -15,7 +15,7 @@ import ValueTable from '../../components/ValueTable.vue'
 import WarningList from '../../components/WarningList.vue'
 import { runKey, useClaims } from '../../following'
 import { notActive, pageIn } from '../../levels'
-import { tellFailure } from '../../notices'
+import { nextAct, tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { timed } from '../../time'
@@ -91,7 +91,7 @@ const cancelling = computed(() => (run.value?.job ? 'Cancel job' : 'Cancel run')
 async function cancel(): Promise<void> {
   asking.value = false
   const { level, runId } = props
-  await cancelRun(level, runId, { label: 'Re-run', run: () => (gone ? router.push(pageIn(level, 'runs', runId)) : rerun(runId)) })
+  await cancelRun(level, runId, nextAct('Re-run', () => (gone ? router.push(pageIn(level, 'runs', runId)) : rerun(runId))))
   await now()
 }
 
@@ -121,7 +121,7 @@ async function copy(): Promise<void> {
   if (copying.value) return
   copying.value = true
   try {
-    await copyCommand(await get<Command>(inLevel(props.level, 'runs', props.runId, 'command')))
+    await copyCommand(props.level, await get<Command>(inLevel(props.level, 'runs', props.runId, 'command')))
   } catch (error) {
     tellFailure(failureOf(error))
   } finally {
@@ -157,7 +157,7 @@ async function copy(): Promise<void> {
       <RerunRun v-if="of" :level="level" :run-id="of" :changed="changes" @done="rerunDone" />
       <SavePreset
         v-if="saving" :level="level" title="Save as preset" :called="nameFor(run.operation, run.about)" :operation="run.operation" :params="run.params ?? {}" :asks="run.asks_for" :from="{ run_id: run.run_id }"
-        :saved="saidSaved" @cancel="saving = false"
+        :saved="(preset) => saidSaved(level, preset)" @cancel="saving = false"
       />
       <CancelBox v-if="asking && running" :of="run.operation" :job="run.job" @keep="asking = false" @act="cancel" />
       <div class="cards">

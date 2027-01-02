@@ -6,7 +6,7 @@ import { failureOf } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import { copyText } from '../../copy'
 import { pageIn, start } from '../../levels'
-import { tell, tellFailure } from '../../notices'
+import { NAMES_NOTHING, tell, tellFailure } from '../../notices'
 import { visible } from '../../text'
 import { groupOf, screenFor } from './groups'
 import { callOf, isAlone, isKit, shortOf, type Tool } from './tools'
@@ -31,7 +31,7 @@ async function copy(): Promise<void> {
   if (!typed.value) return
   try {
     await copyText(typed.value, 'it')
-    tell(`Copied: ${typed.value}`)
+    tell(`Copied: ${typed.value}`, { on: NAMES_NOTHING })
   } catch (error) {
     tellFailure(failureOf(error))
   }

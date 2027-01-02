@@ -4,7 +4,7 @@
 // them is in its memory only, as what a change says names things.
 import { Failure, failureOf, get, inLevel, onAnswer } from './api'
 import { labelOf } from './levels'
-import { number } from './text'
+import { number, type Whole } from './text'
 import { timed } from './time'
 
 /** A run that changed something, as the answer it was made for tells of it (`runs_made`). */
@@ -19,6 +19,8 @@ export interface Undo {
   /** The runs it was made of, which go back together or not at all. A change that is in this page's
    * memory alone has none. */
   runs: readonly Run[]
+  /** What a change in this page's memory alone is called in other levels, as it has no operation. */
+  away?: string
   undoable: boolean
   /** Take it back: `undo` has the console do that. A text that it gives is said of it: what of the
    * change stays, and why. */
@@ -55,18 +57,20 @@ const has = (change: Undo, run: string) => change.runs.some(({ run_id }) => run_
 const unsaid = { text: null, about: null, own: true, over: false, told: false, waits: false, sure: false }
 const alone: Undo['back'] = (undo) => undo()
 
-/** What takes back what was made for `answer`, for `changed` to say: every change that a page makes
- * gives its answer here, also one that nothing takes back. `then` shows what there is after an undo,
- * done or not; `within` is around it, for what the page itself has to do. */
-export function takenBack({ runs_made }: Told, then: () => unknown = () => undefined, within: Undo['back'] = alone): Undo {
-  const runs = runs_made ?? []
+/** What takes back what was made in `level` (null: of no level, as a tenant itself) for `answer`, for `changed` to
+ * say: every change that a page makes gives its answer here, also one that nothing takes back. `then` shows what
+ * there is after an undo, done or not; `within` is around it, for what the page itself has to do. */
+export function takenBack(level: string | null, answer: Told, then: () => unknown = () => undefined, within: Undo['back'] = alone): Undo {
+  const runs = answer.runs_made ?? []
   return {
-    level: runs[0]?.level ?? null, runs, undoable: runs.length > 0 && runs.every(({ undoable }) => undoable),
+    level: runs[0] ? runs[0].level : level, runs, undoable: runs.length > 0 && runs.every(({ undoable }) => undoable),
     back: (undo) => within(undo).finally(then),
   }
 }
-/** A change of what is in this page alone, such as a text that was typed and is not saved. */
-export const inPage = (level: string, back: () => Promise<unknown>): Undo => ({ level, runs: [], undoable: true, back })
+/** A change of what is in this page alone, such as a text that was typed and is not saved. `away`: what it is
+ * called in other levels, which names nothing (`what was typed was discarded`). */
+export const inPage = <const Away extends string>(level: string, away: Away & Whole<Away>, back: () => Promise<unknown>): Undo => (
+  { level, runs: [], away, undoable: true, back })
 
 /** Keep what this page did, in its words. */
 export function keep(text: string, undo: Undo): Change {
@@ -192,7 +196,7 @@ export const isAway = ({ level }: Pick<Undo, 'level'>, here: string | null): boo
 export function sayOf(change: Change, here: string | null): string {
   const away = isAway(change, here)
   if (change.text && !away) return change.text
-  const what = [...new Set(change.runs.map(({ operation }) => operation))].join(', ') || 'What was typed and left out'
+  const what = [...new Set(change.runs.map(({ operation }) => operation))].join(', ') || (change.away ?? 'something was changed') // an answer need not tell of a run
   const of = change.about && !away ? ` of ${change.about}${change.others ? ` and ${number(change.others)} more` : ''}` : ''
   return `${what}${of}, ${timed(change.at)}.`
 }

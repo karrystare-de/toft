@@ -8,7 +8,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { useDrops } from '../../drops'
-import { tell } from '../../notices'
+import { awayFrom, tell } from '../../notices'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
 import { type Coming, queueOf } from './copying'
@@ -23,7 +23,7 @@ const queue = queueOf(props.level)
 const title = briefly(props.file.title)
 const given = shallowRef<Pick<Coming, 'name' | 'bytes' | 'from'> | null>(null)
 const [move, giving, several] = [ref(false), ref(false), ref(false)]
-const { refused, refuse } = useRefused()
+const { refused, refuse } = useRefused(() => props.level)
 const box = useTemplateRef('box')
 
 function take(files: readonly File[], folders: readonly string[] = []): void {
@@ -54,7 +54,8 @@ async function give(): Promise<void> {
   giving.value = false
   if (outcome?.failure) refuse(outcome.failure, title, 'given its file', `${title} did not get its file`)
   else if (outcome?.added) {
-    tell(`${title} has its file again (docs.library_put_back).`, { hint: outcome.added.moved ? 'What you gave is gone from where it was.' : null })
+    const hint = outcome.added.moved ? 'What you gave is gone from where it was.' : null
+    tell(`${title} has its file again (docs.library_put_back).`, { hint, on: awayFrom(props.level, 'a file that was missing is there again.', hint) })
     emit('done', true)
   }
 }

@@ -387,8 +387,12 @@ describe('what a press on it does', () => {
     expect(page.text).not.toContain('That was the last of the four') // it was not
     expect(document.activeElement).toBe(page.all('main')[0])
     expect(words(page.the('.notice', ''))).toContain('Start here is put away. The page of acme under Tenants shows it again.')
+    await page.press('Alt+0')
+    expect(words(page.the('.notice', ''))).toMatch(/^In acme: Start here was put away, today \d\d:\d\d\./)
     await page.press('Ctrl+Z')
+    expect(words(page.the('.notice', ''))).toMatch(/^Undone in acme: Start here was put away, today \d\d:\d\d\./)
     expect(away.is).toBe(false)
+    await page.press('Alt+2')
     expect(rows(page)).toHaveLength(4)
   })
   it('is asked for seldom while it is put away, as nothing of it shows, whatever can’t be told', async () => {
@@ -470,6 +474,9 @@ describe('the page of a tenant', () => {
       expect(location.pathname).toBe(TODAY)
       expect(rows(page)).toHaveLength(4)
       expect(words(page.the('.notice', ''))).toContain('Start here shows again.')
+      await page.press('Alt+0')
+      expect(words(page.the('.notice', ''))).toMatch(/^In acme: Start here was brought back, today \d\d:\d\d\./)
+      await page.press('Alt+2')
       await page.click(page.the('.notice button', 'Undo'))
       expect([away.is, cards(page)]).toEqual([true, []])
       close()

@@ -15,7 +15,7 @@ import { copyText } from '../../copy'
 import { type Draft, savedUndo } from '../../drafts'
 import { type Sent, useDrafted } from '../../forms'
 import { labelOf, pageIn } from '../../levels'
-import { changed, tell } from '../../notices'
+import { awayFrom, changed, nextAct, tell } from '../../notices'
 import { isNotRun } from '../../sending'
 import { humanSize } from '../../size'
 import { many, visible } from '../../text'
@@ -127,7 +127,7 @@ async function make(): Promise<void> {
     if (now instanceof Failure || !now) return now || new Failure({ code: 'NOT_SENT', message: 'it was not sent', hint: 'Make it again.' })
     if ('notebook' in now) made = now
     else if (one.isHere()) isWrong = true
-    else return new Failure({ ...now, hint: now.hint ?? '' })
+    else return new Failure({ ...now, hint: now.hint ?? '', level: props.level })
     return !isWrong
   }, { what: 'The notebook', done: 'made', not: 'No notebook was made' })
   if (isWrong) await toWrong()
@@ -162,12 +162,12 @@ async function makes(its: Given, one: Sent): Promise<Came> {
 async function makesLater(its: Given, one: Sent): Promise<Came> {
   try {
     const said = await makeIt(props.level, { ...its, once: crypto.randomUUID() }, () => undefined)
-    return failureIn(said) ?? shows(said, takenBack(said), one)
+    return failureIn(said) ?? shows(said, takenBack(props.level, said), one)
   } catch (error) {
     return failureOf(error)
   }
 }
-const wayTo = (level: string, one: Sent) => (one.goes() ? undefined : { label: 'Open it', run: () => router.push(pageIn(level, 'notebooks')) })
+const wayTo = (level: string, one: Sent) => (one.goes() ? undefined : nextAct('Open it', () => router.push(pageIn(level, 'notebooks'))))
 function shows(said: Started, undo: Undo, one: Sent): Made {
   const { level } = props
   const made = said.report as unknown as Made
@@ -190,7 +190,7 @@ async function notMade(why: Failure, saves: NonNullable<ReturnType<Draft['saves'
     const name = String(saves.draft.texts.name).trim()
     const notebook = `${name}.ipynb`
     show(props.level, notebook)
-    tell(saidOf(notebook), { act: wayTo(props.level, one) })
+    tell(saidOf(notebook), { act: wayTo(props.level, one), on: awayFrom(props.level, 'the notebook of a new pipeline was made.') })
     return { name, notebook, table: its.table ?? '' } as Made
   }
   const now = one.isHere() ? await look().catch(() => null) : null // what is wrong now is said at its field
@@ -202,7 +202,7 @@ async function discard(): Promise<void> {
 async function copy(): Promise<void> {
   try {
     const { command } = await look()
-    if (command) await copyText(command, 'the command', `Here it is, to select: ${command}`)
+    if (command) await copyText(command, 'the command', `Here it is, to select: ${command}`, props.level)
   } catch (error) {
     refused.value = failureOf(error)
   }

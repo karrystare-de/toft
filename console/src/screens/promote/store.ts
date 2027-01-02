@@ -4,7 +4,7 @@
 // changes, and those ask first.
 import { computed, type ComputedRef, effectScope, ref, type Ref, shallowRef, watch } from 'vue'
 import { Failure, failureOf, inLevel, type Issue, post, sayLast } from '../../api'
-import { changed, tell } from '../../notices'
+import { changed, NAMES_NOTHING, tell } from '../../notices'
 import { many as counted, visible } from '../../text'
 import { unsavedNow } from '../../unsaved'
 import { changedSince, inPage } from '../../undos'
@@ -66,7 +66,7 @@ function newPromote(level: string) {
     const before = mineOf(work.value, id)
     work.value = to
     const after = mineOf(to, id)
-    changed(text, inPage(level, async () => {
+    changed(text, inPage(level, 'a copy on the Promote page was changed', async () => {
       if (!sameMine(mineOf(work.value, id), after)) {
         throw changedSince('the copy was changed since')
       }
@@ -97,7 +97,7 @@ function newPromote(level: string) {
     draft.value = null
     if (lost) {
       const was = mineOf(work.value, typed.id)
-      changed('What you typed was left out', inPage(level, async () => {
+      changed('What you typed was left out', inPage(level, 'what was typed was discarded', async () => {
         if (!sameMine(mineOf(work.value, typed.id), was)) throw changedSince('the copy was changed since')
         if (draft.value) keepDraft()
         draft.value = typed
@@ -149,7 +149,7 @@ function newPromote(level: string) {
       }
       warnings.value = call.warnings
       work.value = scanned(work.value, asked, call)
-      if (again) tell(foundAgain(verdict.value))
+      if (again) tell(foundAgain(verdict.value), { on: NAMES_NOTHING })
       else selected.value = nextToDo(work.value) ?? null
     } catch (error) {
       failure.value = failureOf(error)
@@ -211,7 +211,7 @@ function newPromote(level: string) {
       failure.value = null
       const none = work.value = nothing()
       if (!lost) return
-      changed(`Picked none: ${counted(lost, 'changed copy', 'changed copies')} left out`, inPage(level, async () => {
+      changed(`Picked none: ${counted(lost, 'changed copy', 'changed copies')} left out`, inPage(level, 'the changed copies on the Promote page were discarded', async () => {
         if (work.value !== none) throw changedSince('others were picked')
         work.value = before
       }))

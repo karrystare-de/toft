@@ -118,7 +118,7 @@ it('a refusal that comes once another level is open says which it is of', async 
   await page.press('Alt+.')
   await page.press(BOREALIS)
   await pin.say()
-  expect(notice(page)).toContain('In acme: Twelve are pinned, and more is no shortcut. Take one off first.')
+  expect(notice(page)).toContain('In acme: twelve are pinned, and more is no shortcut. Take one off first.')
   await page.press(ACME)
   expect(notice(page)).toMatch(/^Twelve are pinned/)
 })
@@ -158,7 +158,7 @@ describe.each([['another level', BOREALIS], ['Global', 'Alt+0']])('with %s open,
     acme.pins = []
     await page.press(elsewhere)
     await unpin.say()
-    expect(notice(page)).toContain('In acme: Nothing changed: it was so already.')
+    expect(notice(page)).toContain('In acme: nothing changed, as it was so already.')
   })
   it('the pin of what is gone for good, in a level that is archived, and looks for it there', async () => {
     const acme = new Level({ pins: [kept('document:DOC1', NAME, { gone: true, status: 'missing' })] })
@@ -228,7 +228,7 @@ describe('what this page changes shows in the lists at once', () => {
     const acme = there()
     const page = await show([acme], rename(acme, level), { at: '/l/acme/queries' })
     await later(3000)
-    changed('Renamed it', takenBack(await post<Told>(`/api/levels/${level}/documents/DOC1/rename`))) // as every page does
+    changed('Renamed it', takenBack('acme', await post<Told>(`/api/levels/${level}/documents/DOC1/rename`))) // as every page does
     await settled()
     expect(pins(page)).toEqual(['Minutes'])
     const asked = page.of('/pages').length
@@ -245,7 +245,7 @@ describe('what this page changes shows in the lists at once', () => {
       '/api/levels/acme/started/U1': () => ({ operation: 'docs.undo', ended: isOver, run_id: 'U', progress: null, can_cancel: false, warnings: [], errors: [], report: {} }),
     }, { at: '/l/acme/queries' })
     await later(3000)
-    changed('Restored it', takenBack(await post<Told>('/api/levels/acme/documents/DOC1/restore')))
+    changed('Restored it', takenBack('acme', await post<Told>('/api/levels/acme/documents/DOC1/restore')))
     await page.press('Ctrl+Z')
     await later(1000) // what was asked as it began knows nothing of its end
     expect(pins(page)).toEqual(['Notes'])

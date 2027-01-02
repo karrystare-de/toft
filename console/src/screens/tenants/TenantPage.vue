@@ -113,7 +113,7 @@ followLost(tenants, () => archiveButton.value)
               <dt>Kept in</dt><dd><code>tenants/{{ shown }}</code></dd>
             </dl>
           </section>
-          <StartAgain v-if="active && !tenant.personal" :name="name" :fixed="!level" />
+          <StartAgain v-if="active && !tenant.personal" :name="name" :fixed="!level" :own="own" />
           <section class="card" aria-label="The global schedule">
             <h2>In the global schedule</h2>
             <p v-if="tenant.personal">Personal’s entries show there in full: it is your own level.</p>

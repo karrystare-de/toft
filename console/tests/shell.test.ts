@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { changed } from '../src/notices'
+import { changed, NAMES_NOTHING } from '../src/notices'
 import { inPage } from '../src/undos'
 import { GLOBAL, GROUPS } from '../src/screens'
 import { type Asked, close, counts, goTo, later, level, open, refused, row, settled, START } from './page'
@@ -128,7 +128,8 @@ describe('global', () => {
     expect(main.textContent).toContain('Pick a level')
     expect(page.the('main a', 'acme').textContent).toMatch(/9 runs today.*2 failed.*1 running/)
     expect(page.the('main a', 'Personal').textContent).toMatch(/0 runs today/)
-    expect(page.the('main a', 'borealis').textContent).toContain('broken')
+    expect(page.the('main a', 'borealis').textContent).toContain('can’t say now: its page says why') // the server's own words may name what it holds
+    expect(main.textContent).not.toContain('broken')
     expect(page.asked.every((a) => a.path === '/api/calls' || a.path.endsWith('/runs/counts'))).toBe(true)
     await page.click(page.the('main a', 'borealis'))
     expect(at()).toBe('/l/borealis/runs')
@@ -194,7 +195,7 @@ describe('a notice', () => {
   it('offers Undo for what can be undone, by its key too, then goes away', async () => {
     const page = await open('/l/acme/runs')
     const undo = vi.fn(async () => {})
-    changed('Moved to raw', inPage('acme', undo))
+    changed('Moved to raw', inPage('acme', 'something in the page was changed', undo))
     await settled()
     expect(page.the('.notice', '').textContent).toContain('Moved to raw')
     await page.press('Alt+Z')
@@ -205,7 +206,7 @@ describe('a notice', () => {
   })
   it('says so when a change can’t be undone', async () => {
     const page = await open('/l/acme/runs')
-    changed('Finished session T', undefined)
+    changed('Finished session T', undefined, { on: NAMES_NOTHING })
     await settled()
     expect(page.the('.notice', '').textContent).toContain('This can\'t be undone')
     expect(page.all('.notice button').length).toBe(1) // to close it

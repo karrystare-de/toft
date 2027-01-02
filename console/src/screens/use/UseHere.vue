@@ -6,7 +6,7 @@ import { useRouter } from 'vue-router'
 import { type Failure, failureOf, inLevel, post } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import { labelOf, notActive } from '../../levels'
-import { changed, tellNotDone } from '../../notices'
+import { changed, nextAct, tellNotDone } from '../../notices'
 import { askAgain } from '../../poll'
 import { visible } from '../../text'
 import { takenBack } from '../../undos'
@@ -46,13 +46,13 @@ async function take(to: string): Promise<Failure | null> {
   } catch (error) {
     const failure = failureOf(error)
     if (isHere()) return failure
-    tellNotDone(failure, of.name, 'copied')
+    tellNotDone(level, failure, of.name, 'copied')
     return null
   }
   const goes = isHere() && !many
   const address = openIn(level, { ...copy, kind: of.kind, status: 'active' })
   const isShown = () => router.currentRoute.value.path === router.resolve(address).path
-  const back = takenBack(copy, undefined, async (undo) => {
+  const back = takenBack(level, copy, undefined, async (undo) => {
     await undo() // it archives the copy
     emit('made')
     askAgain() // the page may have closed what heard that, and goes on telling of the copy
@@ -60,7 +60,7 @@ async function take(to: string): Promise<Failure | null> {
   })
   changed(
     `Copied ${visible(of.name)} into ${visible(labelOf(level))} as ${visible(copy.name)} (tenant.use_here).`, back,
-    { act: goes ? undefined : { label: 'Open', run: () => router.push(address) }, warnings: copy.warnings },
+    { act: goes ? undefined : nextAct('Open', () => router.push(address)), warnings: copy.warnings },
   )
   emit('made')
   if (isHere()) using.value = false

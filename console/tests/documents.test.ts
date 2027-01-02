@@ -677,6 +677,19 @@ it('keeps what is typed as its tenant is archived, says so wherever the reader g
   expect([page.all('.not-answered').length, keepers.size]).toEqual([0, 0])
 })
 
+it.each([['another level', 'Alt+3'], ['Global', 'Alt+0']])('is not named above the page of %s while what was typed is not kept', async (_, keys) => {
+  const page = await show({ [`POST ${AT}/${ID}/draft`]: refused(503, 'LEVEL_BUSY', 'something else writes “Orders”', 'Close “Orders” there.') })
+  await type(page, ' More.')
+  await later(2500)
+  await page.press(keys)
+  const above = () => page.the('.not-answered', '').textContent ?? ''
+  expect(above()).toContain('In acme: a document does not have what was typed last.')
+  expect(above()).toContain('A page of acme says why here.')
+  for (const name of [DOCS.document.title, 'Orders']) expect(above()).not.toContain(name)
+  await page.press('Alt+1') // Personal: another one again
+  expect(above()).toContain('In acme: a document')
+})
+
 it('can be written in no more once it can’t be changed, and again when it can', async () => {
   const page = await show()
   const { state: { readOnly } } = editor(page)

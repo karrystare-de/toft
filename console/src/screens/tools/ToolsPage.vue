@@ -17,7 +17,7 @@ import { followLost } from '../../focus'
 import { focusedNow, useFilterKey, useKey } from '../../keys'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { marked, wordsOf } from '../../marks'
-import { attempt, tell } from '../../notices'
+import { attempt, NAMES_NOTHING, tell } from '../../notices'
 import { inRow, rowOf } from '../../rows'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
@@ -102,10 +102,10 @@ const focusedTool = (): Tool | undefined => {
   return row && table.value?.contains(row) ? rows.value.find(({ name }) => name === row.dataset.row) : undefined
 }
 const open = (tool: Tool) => router.push(to(tool))
-const ONLY_KITS = { hint: 'Only a kit runs without toft.' }
+const ONLY_KITS = { hint: 'Only a kit runs without toft.' } as const
 function get(tool: Tool | undefined): void {
   if (!tool) return
-  if (!isKit(tool)) return tell(`${visible(tool.name)} is no kit.`, ONLY_KITS)
+  if (!isKit(tool)) return tell(`${visible(tool.name)} is no kit.`, { ...ONLY_KITS, on: NAMES_NOTHING })
   void getZip(props.level, asLast(shortOf(tool)), () => open(tool))
 }
 function pickSize(tool: Tool): void {
@@ -114,7 +114,7 @@ function pickSize(tool: Tool): void {
 }
 async function copyCall(tool: Tool | undefined): Promise<void> {
   const call = tool && callOf(props.level, tool)
-  if (call && await attempt(() => copyText(call, 'it', `Here it is, to select: ${call}`))) tell(`Copied: ${call}`, { hint: 'What it takes comes after it: --help says that.' })
+  if (call && await attempt(() => copyText(call, 'it', `Here it is, to select: ${call}`, null))) tell(`Copied: ${call}`, { hint: 'What it takes comes after it: --help says that.', on: NAMES_NOTHING })
 }
 useKey(() => (front.value ? undefined : 'getZip'), () => get(focusedTool()), {
   enabled: () => !!focusedTool(), refuse: () => { tell('Stand on a kit first.', ONLY_KITS); return true }, spare: true,

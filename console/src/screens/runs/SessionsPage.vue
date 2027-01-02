@@ -39,7 +39,7 @@ async function finish(): Promise<void> {
   if (!one) return
   let answer: Told = {}
   if (await attempt(async () => (answer = await post<Told>(inLevel(props.level, 'sessions', one.token, 'finish'))))) {
-    changed(`Finished the session of ${whose(one)}.`, takenBack(answer))
+    changed(`Finished the session of ${whose(one)}.`, takenBack(props.level, answer))
   }
   await now()
 }

@@ -19,6 +19,9 @@ export interface Issue {
   /** Where in the text it was given, such as SQL, the words are that it is about: both from 1, and
    * the column and how many they are in characters, line ends too. */
   at?: { line: number; column: number; length: number } | null
+  /** The level whose server said it, or whose things it names: no other level's page says those words
+   * (`notices.ts`). None: it names nothing. */
+  level?: string | null
 }
 export type Query = Record<string, string | number | boolean | null | undefined>
 
@@ -30,8 +33,11 @@ export class Failure extends Error implements Issue {
   readonly unsure: boolean
   readonly passing: boolean
   readonly at: Issue['at']
+  readonly level: string | null
+  /** A copy that other words were put into is none (`tellFailure`). */
+  declare private readonly asItCame: never
 
-  constructor({ code, message, hint, over, unsure, passing, at }: Issue) {
+  constructor({ code, message, hint, over, unsure, passing, at, level }: Issue) {
     super(message)
     this.code = code
     this.hint = hint ?? null
@@ -39,6 +45,7 @@ export class Failure extends Error implements Issue {
     this.unsure = unsure ?? false
     this.passing = passing ?? AWAY.has(code)
     this.at = at ?? null
+    this.level = level ?? null
   }
 }
 
@@ -91,6 +98,11 @@ export const failureOf = (error: unknown): Failure =>
 /** The address of something in a level: `inLevel('acme', 'runs', id)`. */
 export const inLevel = (level: string, ...path: string[]): string =>
   ['/api/levels', ...[level, ...path].map(encodeURIComponent)].join('/')
+
+/** The level that `path` is asked in; null for one of no level. */
+export function levelOf(path: string): string | null {
+  return /^\/api\/levels\/([^/?]+)/.exec(path)?.[1] ?? null // a level's name has only what an address takes as it is
+}
 
 /** What answers said besides, by the signal they were asked with: a level that can't be read
  * leaves its rows out, and only this says so. `usePoll` has the shell show it. */
@@ -302,10 +314,13 @@ export const onAnswer = (told: Hears): void => { hear.push(told) }
 export function heard<T>(path: string, ok: boolean, said: unknown, key?: string, passing = false): T {
   const error = ok ? undefined : (said as { error?: Issue } | null)?.error
   isThere.value = error?.code !== NOT_LET_IN.code
+  const level = levelOf(path)
   if (ok) {
+    // what went wrong is said in the level it went wrong in, wherever its reader is by then
+    for (const one of [...warningsIn(said), ...(said as { errors?: Issue[] | null } | null)?.errors ?? []]) one.level ??= level
     for (const told of hear) told(said, path)
     return said as T
   }
   if (error?.code === NOT_LET_IN.code) throw new Failure(key && isOfBefore(key) ? RESTARTED : NOT_LET_IN)
-  throw new Failure(error?.code ? { ...error, unsure: error.code === UNKNOWN, passing } : UNREADABLE)
+  throw new Failure(error?.code ? { ...error, unsure: error.code === UNKNOWN, passing, level } : UNREADABLE)
 }

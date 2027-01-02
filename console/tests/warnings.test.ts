@@ -73,7 +73,7 @@ it.each(['a page', 'Ctrl+K'])('are said with a level’s count in Global: 0 woul
   await later(500)
   const acme = page.the(where === 'a page' ? '.level' : '.palette-pick', 'acme').textContent
   expect(acme).toContain('0 matches')
-  expect(acme).toContain('personal’s artifacts are of an older toft')
+  expect(acme).toContain('maybe not all: its page says why') // and not what was left out: that may have a name
 })
 
 it('of a change are said with it', async () => {

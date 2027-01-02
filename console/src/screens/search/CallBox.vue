@@ -18,7 +18,7 @@ import { focusIfLost } from '../../focus'
 import { KEPT, type Sent } from '../../forms'
 import { useOpener } from '../../keys'
 import { pageIn } from '../../levels'
-import { changed, tell, tellFailure } from '../../notices'
+import { awayFrom, changed, failedFrom, namesNothing, nextAct, tell, tellFailure } from '../../notices'
 import { visible } from '../../text'
 import { takenBack, type Undo } from '../../undos'
 import { type Form, nothing, type Problem, type Started, type Values } from './form'
@@ -142,7 +142,7 @@ async function unsure(save: Saving): Promise<boolean> {
   const { operation, then } = props
   if (!await save.over(null)) return false
   if (!left) emit('done')
-  tell(`${operation} ended well after all.`)
+  tell(`${operation} ended well after all.`, { on: awayFrom(props.level, namesNothing(`${operation} ended well after all.`)) })
   await then?.()
   return true
 }
@@ -181,22 +181,22 @@ async function starts(id: string, save: Saving | null, one: Sent): Promise<Goes>
   }
   if (stays) return await goes()
   return { came: true, async after() {
-    tell(`Started ${operation}.`)
+    tell(`Started ${operation}.`, { on: awayFrom(props.level, namesNothing(`${operation} was started.`)) })
     const { after } = await goes()
     await after?.()
   } }
 }
-type Of = Pick<typeof props, 'level' | 'operation' | 'then' | 'said'> & { undo?: Undo; more?: string }
-function say(now: Started, { level, operation, then, said, more: again, undo = takenBack(now, () => { void then?.() }) }: Of): void {
+type Of = Pick<typeof props, 'level' | 'operation' | 'then' | 'said'> & { undo?: Undo; more?: typeof KEPT | '' }
+function say(now: Started, { level, operation, then, said, more: again, undo = takenBack(level, now, () => { void then?.() }) }: Of): void {
   const { run_id: run, report } = now
-  const act = run ? { label: 'Open its run', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
+  const act = run ? nextAct('Open its run', () => router.push(pageIn(level, 'runs', run))) : undefined
   const error = failureIn(now)
-  if (error) return tellFailure({ code: error.code, hint: [error.hint, again].filter(Boolean).join(' ') || null, message: error.code === 'CALL_STOPPED' ? error.message : `${operation} failed: ${error.message}` }, act)
+  if (error) return tellFailure({ code: error.code, hint: [error.hint, again].filter(Boolean).join(' ') || null, message: error.code === 'CALL_STOPPED' ? error.message : `${operation} failed: ${error.message}` }, act, failedFrom(level, namesNothing(`${operation} failed.`), again))
   const well = report && said ? said(report) : `${operation} ended well.`
   if (undo.undoable) return changed(operation === 'storage.trash' ? `Moved it to the trash (${operation}).` : well, undo, { act, warnings: now.warnings })
   const [warning, ...more] = now.warnings
-  if (warning) return tellFailure({ ...warning, message: `${operation} ended, and says: ${warning.message}${more.length ? ` (and ${more.length} more: its run has them all)` : ''}` }, act)
-  tell(well, { act })
+  if (warning) return tellFailure({ ...warning, message: `${operation} ended, and says: ${warning.message}${more.length ? ` (and ${more.length} more: its run has them all)` : ''}` }, act, awayFrom(level, namesNothing(`${operation} ended, and says something besides.`), 'Its run has that.'))
+  tell(well, { act, on: awayFrom(level, namesNothing(`${operation} ended well.`)) })
 }
 </script>
 

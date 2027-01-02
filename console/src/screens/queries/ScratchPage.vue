@@ -21,7 +21,7 @@ import { OVER_LAKES } from '../../editor/sqlwords'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
-import { attempt, changed, heard, hide, notice, show, tell } from '../../notices'
+import { attempt, awayFrom, changed, heard, hide, nextAct, type Notice, notice, show, tell, wordsBy } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { changedSince, inPage } from '../../undos'
@@ -77,7 +77,7 @@ const { failure: unread } = usePoll<{ typed: Typed }>({
     isRead.value = true
     if (!was) return
     const now = keeper.state.text
-    heard(now ? 'The Scratch page was typed on elsewhere, and that text shows now' : 'The Scratch page was emptied elsewhere', inPage(level, () => keeper.back(was, now)))
+    heard(now ? 'The Scratch page was typed on elsewhere, and that text shows now' : 'The Scratch page was emptied elsewhere', level, () => keeper.back(was, now))
   },
   every: () => 10_000,
   own: 'failure',
@@ -147,7 +147,7 @@ const { shown, live, next, end, whole, failed, problems, asks, starting, known, 
 })
 let closed: typeof notice.value = null // what said last that the next run asks
 function tellClosed(words: string): void {
-  tell(words)
+  tell(words, { on: awayFrom(level, 'before the next run on a production profile toft asks again.') })
   closed = notice.value
 }
 const yeses = useYeses(level, (name, itsTime) => tellClosed(
@@ -160,11 +160,11 @@ const yeses = useYeses(level, (name, itsTime) => tellClosed(
   const said = (at: string | null) => (at === level
     ? both('the Scratch page', `${open.map(visible).join(' and ')} ask${open.length > 1 ? '' : 's'} again`)
     : both(`the Scratch page of ${levelName}`, 'production asks again there'))
-  if (!was) return show({ text: said(level), on: (at) => ({ text: said(at) }) })
-  show({ ...was, on(at) { // with its Undo
-    const words = was.on?.(at) ?? was
-    return { ...words, hint: [words.hint, said(at)].filter(Boolean).join(' ') }
-  } })
+  if (!was) return show({ text: said(level), on: wordsBy(level, (at) => ({ text: said(at) })) })
+  show({ ...was, on: wordsBy(level, (at) => { // with its Undo
+    const { text, hint } = was.on(at) ?? was
+    return { text, hint: [hint, said(at)].filter(Boolean).join(' ') }
+  }) })
 })
 const openUntil = computed(() => yeses.until(on.value))
 async function askAgain(): Promise<void> {
@@ -289,17 +289,17 @@ function nameIt(): void {
 
 /** Put a statement into the box, and the cursor at it. `more` is what else the notice says of it, asked
  * once it is there. `back`: what else an Undo takes back. */
-async function putIn(its: string, more: () => { hint: string | null; act?: { label: string; run: () => void } }, back?: () => void): Promise<void> {
+async function putIn(its: string, more: () => { hint: string | null; act?: Notice['act'] }, back?: () => void): Promise<void> {
   const was = text.value
   const { sql, at, where } = put(was, its, engine.value)
   if (where !== 'there') write(sql)
   await nextTick()
   take() // what an earlier run says of its text later is of no word here
   if (sqlBox.value) place(sqlBox.value, sql, at)
-  if (where === 'there') tell('It is in the box already: the cursor is at it', more())
+  if (where === 'there') tell('It is in the box already: the cursor is at it', { ...more(), on: awayFrom(level, 'that statement was on the Scratch page already.') })
   else {
     const said = where === 'end' ? 'Put at the end of the box' : 'Put at the start of the box, as a quote or a comment there never ends'
-    changed(said, inPage(level, async () => {
+    changed(said, inPage(level, 'a statement was put in the Scratch page', async () => {
       if (text.value !== sql) throw changedSince('the Scratch page was typed on since')
       write(was)
       back?.()
@@ -311,7 +311,7 @@ function putBack(one: LastText): Promise<void> {
   const about = its === LAKES ? 'the lakes' : visible(its)
   const offered = its === LAKES || page.value?.profiles.some(({ name }) => name === its)
   const elsewhere = its === on.value ? null : `It ran on ${about}${offered ? `, and the box is on ${onLakes.value ? 'the lakes' : visible(on.value) || 'nothing yet'}` : ', which is not offered here any more'}.`
-  return putIn(one.sql, () => ({ hint: elsewhere, act: elsewhere && offered ? { label: `Pick ${about}`, run: () => pick(its) } : undefined }))
+  return putIn(one.sql, () => ({ hint: elsewhere, act: elsewhere && offered ? nextAct(`Pick ${about}`, () => pick(its), level, 'Pick where it ran') : undefined }))
 }
 
 // -- a statement that another page has for this one -------------------------------------------

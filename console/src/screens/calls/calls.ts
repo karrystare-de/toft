@@ -80,7 +80,7 @@ async function start(level: string, operation: string, params: Params, said: str
   const at = inLevel(level, 'commands', operation, 'start')
   const begun = await post<Begun>(at, { params, once: crypto.randomUUID(), confirmed: said.length ? said : undefined })
   const [problem] = begun.problems
-  if (problem) throw new Failure({ code: 'INVALID_PARAMS', message: `${problem.field}: ${problem.message}`, hint: problem.hint })
+  if (problem) throw new Failure({ code: 'INVALID_PARAMS', message: `${problem.field}: ${problem.message}`, hint: problem.hint, level })
   return begun
 }
 

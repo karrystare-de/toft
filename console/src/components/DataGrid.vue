@@ -15,7 +15,7 @@ import { useFind } from '../gridfinding'
 import { HEAD, usePick } from '../gridpick'
 import { wayOf } from '../gridsort'
 import { usePartKeys } from '../keys'
-import { attempt, tell, tellFailure } from '../notices'
+import { attempt, awayFrom, failedFrom, NAMES_NOTHING, tell, tellFailure } from '../notices'
 import { many, number, visible } from '../text'
 import FormBox from './FormBox.vue'
 import GridFind from './GridFind.vue'
@@ -28,6 +28,7 @@ interface Cut { cut: string; size: number | null }
 export type GridCell = string | null | Cut
 
 const props = defineProps<{
+  level: string
   label: string
   columns: readonly GridColumn[]
   rows: readonly (readonly GridCell[])[]
@@ -237,19 +238,19 @@ async function copy(named = false): Promise<void> {
   const letters = count > 1 && count <= CELLS_MAX ? cells.flat().reduce((sum: number, cell) => sum + (cell === null ? 0 : typeof cell === 'string' ? cell.length : (props.whole && cell.size) || cell.cut.length), 0) : 0
   if (count > CELLS_MAX || letters > LETTERS_MAX) {
     const [what, most] = count > CELLS_MAX ? [`${number(count)} cells`, CELLS_MAX] : [`${number(letters)} characters`, LETTERS_MAX]
-    return tellFailure({ code: 'TOO_MUCH_TO_COPY', message: `${what} are more than one copy takes: ${number(most)} at most`, hint: `Pick fewer${props.tools ? ', or save all rows to a file' : ''}.` })
+    return tellFailure({ code: 'TOO_MUCH_TO_COPY', message: `${what} are more than one copy takes: ${number(most)} at most`, hint: `Pick fewer${props.tools ? ', or save all rows to a file' : ''}.` }, undefined, NAMES_NOTHING)
   }
   if (count === 1 && cells[0]?.[0] === null && !named) return tell('A null has no text to copy.')
   const mine = ++turn
   const cut = cells.flatMap((row, place) => row.flatMap((cell, column) => (isCut(cell) ? [{ place, column, cell }] : [])))
   let texts = cut.map(({ cell }) => partOf(cell))
   if (cut.length && props.whole) {
-    if (cut.length > 1) tell(`Asking for the whole of ${many(cut.length, 'long text')}…`)
+    if (cut.length > 1) tell(`Asking for the whole of ${many(cut.length, 'long text')}…`, { on: NAMES_NOTHING })
     try {
       texts = await props.whole(cut.map(({ place, column }) => [rows[place] ?? 0, first + column]))
     } catch (error) {
       const failure = failureOf(error)
-      return mine === turn ? tellFailure({ ...failure, message: `nothing was copied: ${failure.message}` }) : undefined
+      return mine === turn ? tellFailure({ ...failure, message: `nothing was copied: ${failure.message}` }, undefined, failedFrom(props.level, 'nothing was copied.')) : undefined
     }
     if (mine !== turn) return
   }
@@ -263,7 +264,7 @@ async function copy(named = false): Promise<void> {
 }
 async function put(columns: readonly GridColumn[], cells: (string | null)[][], named: boolean, done: string, partly = ''): Promise<void> {
   const clip = clipOf(columns, cells, named)
-  if (await attempt(() => copyTable(clip.text, clip.html, 'the cells'))) tell(done, { hint: [partly, notedOf(clip)].filter(Boolean).join(' ') || null })
+  if (await attempt(() => copyTable(clip.text, clip.html, 'the cells'))) tell(done, { hint: [partly, notedOf(clip)].filter(Boolean).join(' ') || null, on: awayFrom(props.level, 'cells were copied.') })
 }
 /** `part`: what is said of a text that nobody has the rest of. */
 const shown = shallowRef<{ column: GridColumn; row: number; text: string; part?: string } | null>(null)

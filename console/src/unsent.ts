@@ -6,7 +6,8 @@
 // the field is free at once for the next line, while the one before is still being added.
 import { onBeforeUnmount, ref, type Ref, shallowReactive, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { notice, tell } from './notices'
+import { awayFrom, nextAct, notice, tell } from './notices'
+import { levelOf } from './tabs'
 import { askBeforeLosing } from './unsaved'
 
 export interface Unsent {
@@ -30,7 +31,8 @@ const inOne = (...lines: string[]) => lines.filter((line) => line.trim()).join('
 /** The field `name` of this page, with what was typed in it when the page was left. `came`: a line that
  * was refused was put into it. */
 export function useUnsent(name: string, came: () => void = () => undefined): Unsent {
-  const key = `${useRoute().path} ${name}`
+  const route = useRoute()
+  const [key, level] = [`${route.path} ${name}`, levelOf(route)]
   const text = ref(inOne(...kept.get(key) ?? []))
   kept.delete(key) // it is in one place at a time: here, until this one is left
   const mine: Field = { text, put: (line) => { text.value = line; came() } }
@@ -42,8 +44,9 @@ export function useUnsent(name: string, came: () => void = () => undefined): Uns
     const line = text.value
     if (!line.trim()) return
     keep(line)
-    const act = { label: 'Discard', run: () => { kept.set(key, (kept.get(key) ?? []).filter((one) => one !== line)) } }
-    if (!notice.value?.failed) tell('What you typed there is kept, and not saved. It is in its field when you come back.', { act })
+    const act = nextAct('Discard', () => { kept.set(key, (kept.get(key) ?? []).filter((one) => one !== line)) })
+    if (notice.value?.failed) return
+    tell('What you typed there is kept, and not saved. It is in its field when you come back.', { act, on: awayFrom(level, 'what you typed is kept, and not saved.', 'It is in its field when you come back.') })
   })
   const keep = (line: string) => kept.set(key, [...kept.get(key) ?? [], line])
   /** Where it was sent from, or else the one that was opened since. */

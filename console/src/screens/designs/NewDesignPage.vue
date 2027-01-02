@@ -13,7 +13,7 @@ import StagePill from '../../components/StagePill.vue'
 import { useKey } from '../../keys'
 import { toText } from '../../letters'
 import { labelOf, notActive, pageIn } from '../../levels'
-import { changed, tellNotDone } from '../../notices'
+import { changed, nextAct, tellNotDone } from '../../notices'
 import type { Told } from '../../undos'
 import { usePoll } from '../../poll'
 import { many, visible } from '../../text'
@@ -99,7 +99,7 @@ async function make(): Promise<void> {
     isMade(asked.title)
     const open = () => { madeNow(made.id); return router.push(pageIn(level, 'design', made.id)) }
     const undo = unmake(made, level, made.id)
-    const act = left ? { label: 'Open it', run: open } : undefined // nobody is taken away from where they went
+    const act = left ? nextAct('Open it', open) : undefined // nobody is taken away from where they went
     if (!act) await open()
     const where = into ? `, in “${into.name}”` : ''
     changed(`Made “${made.title}”, ${aOf(asked.template)} design${where} (docs.new).`, undo, { act, warnings: warningsIn(made) })
@@ -107,7 +107,7 @@ async function make(): Promise<void> {
     notMade()
     const failure = failureOf(error)
     if (left) {
-      tellNotDone(failure, `“${asked.title}”`, 'made')
+      tellNotDone(level, failure, `“${asked.title}”`, 'made')
       return
     }
     refused.value = failure

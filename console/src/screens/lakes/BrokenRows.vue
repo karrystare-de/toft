@@ -7,6 +7,7 @@ import { number, visible } from '../../text'
 import SampleRows from '../pipelines/SampleRows.vue'
 
 defineProps<{
+  level: string
   rules: readonly Broken[]
   columns?: { name: string; type: string }[]
   /** Each is a card of its own on the page, and no part of one. */
@@ -28,7 +29,7 @@ defineExpose({
 <template>
   <section v-for="one in rules" :key="`${one.step} ${one.place}`" :class="cards ? 'card' : 'stack'" :aria-label="called(one)">
     <component :is="cards ? 'h2' : 'h3'" ref="heading" class="broken-rule" tabindex="-1">{{ called(one) }} <span class="count">{{ counted(one) }}</span></component>
-    <SampleRows :label="called(one)" :rows="one.sample" :columns="columns" />
+    <SampleRows :level="level" :label="called(one)" :rows="one.sample" :columns="columns" />
     <slot />
   </section>
 </template>

@@ -11,7 +11,7 @@ import { type Failure, failureOf } from './api'
 import { useInTurn } from './changes'
 import { butFor, copy, fieldsOf, isSame, type Kept, type Lost, type OnItsWay, type Open, placeOf, typedNow, type Unkept } from './keptforms'
 import { useGoOn } from './keys'
-import { awayFrom, type Notice, notice, tell, tellNotDone, whyIn } from './notices'
+import { awayFrom, namesNothing, nextAct, type Notice, notice, tell, tellNotDone } from './notices'
 
 // -- sent, and the next one ------------------------------------------------------------------------------
 
@@ -154,9 +154,7 @@ export function useSending<Typed>({ level, typed, empty, since, back, stays, don
     } else if (came === true) saved?.(sent)
     else {
       const where = told.where = back(sent, why)
-      const withKept = (hint: string | null) => [hint, where === 'kept' ? KEPT : ''].filter(Boolean).join(' ')
-      const away = awayFrom(level, why?.unsure ? 'what you sent may be done or not.' : 'what you sent was not done.', withKept(whyIn(level)))
-      if (why && where !== 'here') tellNotDone({ ...why, message: why.message, hint: withKept(why.hint) }, what, did, not, undefined, away)
+      if (why && where !== 'here') tellNotDone(level, why, what, did, { not, rest: where === 'kept' ? KEPT : undefined })
     }
     return false
   }
@@ -315,7 +313,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, unkep
   }
   /** Say what comes of what is typed, by what it is for, which is said in no other level. */
   function sayOf(typed: 'you typed' | 'you typed hidden', end: string, act?: Notice['act']): void {
-    tell(`What ${typed} for ${name} ${end}`, { act, on: awayFrom(level, `what ${typed} ${end}`) })
+    tell(`What ${typed} for ${name} ${end}`, { act, on: awayFrom(level, namesNothing(`what ${typed} ${end}`)) })
   }
   /** What is typed, as it may be kept: nothing else makes what goes out of the form, so nothing that is typed
    * hidden does, on either side. Null: nothing else is typed. */
@@ -327,7 +325,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, unkep
   function leaves(): Kept<T> | null {
     if (!isTyped.value || isOver || isOnItsWay()) return null
     const one = bare()
-    if (!one && lost()?.what.includes('history')) sayOf('you typed', 'is not kept: run history does not keep it.')
+    if (!one && lost()?.what.includes('history')) sayOf('you typed', 'is not kept, as run history does not keep it.')
     else if (!one) sayOf('you typed hidden', 'is not kept.')
     return one
   }
@@ -447,7 +445,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, unkep
     sent = null
     if (!one || store?.isDraft) return
     if (!store) place.leave(one)
-    const act = { label: 'Discard', run: () => { if (store) store.drop(); else place.drop(one.id) } }
+    const act = nextAct('Discard', () => { if (store) store.drop(); else place.drop(one.id) })
     if (!notice.value?.failed) sayOf('you typed', `is kept${butFor(one.lost?.how === 'gone' ? one.lost.what : [])}, and not saved. Open it again to go on.`, act)
   })
   return proxyRefs({ now, was, turn, isTyped, isBack, lacks, newer, settle, forget, forgetHidden, cameWith, letGo, meetsFirst, startOver, ...besides(place, leaves, put, sending.toEnd), ...sending })

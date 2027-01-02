@@ -29,7 +29,7 @@ function save(): void {
       (writing) => post<{ id: string; warnings?: Issue[] } & Told>(inLevel(level, 'query', name, 'save'), { sql: its.sql, engine, after: 0, draft, ...writing }),
       () => null, // nothing is typed in it while this is open
     )
-    changed(`Saved ${name} as rev 1`, takenBack(saved, undefined, async (undo) => {
+    changed(`Saved ${name} as rev 1`, takenBack(level, saved, undefined, async (undo) => {
       refuseTyped(level, saved.id)
       await undo()
       const isBack = await keeper.reopen(its)

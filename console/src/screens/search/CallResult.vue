@@ -57,7 +57,7 @@ const said = <T extends Issue>(issues: readonly T[] = []): T[] => issues.map((is
         <span v-if="started?.cut?.[name]" class="muted small">The first {{ number(rows.length) }} of {{ number(started.cut[name] ?? 0) }}: the command line shows them all.</span>
       </div>
       <template v-if="broken.length">
-        <BrokenRows ref="brokenRows" :rules="broken" />
+        <BrokenRows ref="brokenRows" :level="level" :rules="broken" />
         <p class="muted small">These rows are in this page alone, until you reload or close it: run history keeps none.</p>
       </template>
       <template v-if="started?.ended">

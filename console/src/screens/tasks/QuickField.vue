@@ -9,7 +9,7 @@ import { visible } from '../../text'
 import { askBeforeLosing } from '../../unsaved'
 
 const props = defineProps<{
-  label: string; value: string; placeholder: string; fixed: string | null; short?: boolean; maxlength?: number
+  level: string; label: string; value: string; placeholder: string; fixed: string | null; short?: boolean; maxlength?: number
   /** Keep it: whether it was done. Why not goes to `refused`; `began` is what it showed as its reader began to type. */
   keep: (text: string, refused: (failure: Failure) => void, began: string) => Promise<boolean>
 }>()
@@ -36,7 +36,7 @@ async function send(): Promise<void> {
   if (text.trim() === props.value) return putBack()
   asked = text
   const done = await props.keep(text.trim(), (failure) => {
-    if (left) tellNotDone(failure, `“${visible(text)}”`, 'kept') // nobody sees the field any more
+    if (left) tellNotDone(props.level, failure, `“${visible(text)}”`, 'kept') // nobody sees the field any more
     else if (typed.value === text) why.value = failure
   }, began)
   if (done && typed.value === text) putBack()

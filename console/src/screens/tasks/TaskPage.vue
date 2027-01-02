@@ -78,7 +78,7 @@ const update = (asked: Record<string, string>, refused?: (failure: Failure) => v
     ['tasks', task.value?.id ?? props.id, 'update'], asked, (answer) => saidOfUpdate(asked, answer, today.value, began), refused,
   )
 const addSubtask = (typed: Typed) =>
-  inTurn<Added>(['tasks', 'add'], { ...typed, parent: task.value?.id }, (answer) => saidOfAdded(answer, today.value), notAdded(typed.line))
+  inTurn<Added>(['tasks', 'add'], { ...typed, parent: task.value?.id }, (answer) => saidOfAdded(answer, today.value), notAdded(props.level, typed.line))
 
 const renaming = ref(false)
 const writing = ref(false)
@@ -185,7 +185,7 @@ const facts = computed(() => {
           <TouchedBy :id="task.id" :level="level" :name="task.title" />
         </div>
         <div class="stack">
-          <TaskSide :task="task" :today="today" :fixed="fixed" :making="making" :set="set" :update="update">
+          <TaskSide :level="level" :task="task" :today="today" :fixed="fixed" :making="making" :set="set" :update="update">
             <InitiativeField :id="task.id" :level="level" :page="task" :fixed="fixed" :making="making" :changes="changes" />
           </TaskSide>
           <section class="card" aria-label="Details">

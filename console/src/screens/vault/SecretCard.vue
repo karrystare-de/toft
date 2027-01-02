@@ -34,7 +34,7 @@ const mine = computed(() => (held.value?.level === props.level && held.value.pro
         <progress :max="mine.of" :value="mine.left" aria-label="How long it stays on the clipboard" />
         <WarningList :warnings="mine.warnings ?? []" />
       </template>
-      <span v-else>{{ ENDED[mine.state](visible(one.name)) }}.</span>
+      <span v-else>{{ ENDED[mine.state].of(visible(one.name)) }}.</span>
     </div>
     <div v-if="!fixed && !one.archived_at && one.secret !== 'needs_none'" class="row">
       <KeyButton v-if="one.secret === 'set'" act="copySecret" :unavailable="making" @press="emit('copy')">Copy without showing</KeyButton>

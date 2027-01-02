@@ -12,7 +12,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import { copyText } from '../../copy'
 import { useForm } from '../../forms'
 import { labelOf } from '../../levels'
-import { tell } from '../../notices'
+import { awayFrom, NAMES_NOTHING, tell } from '../../notices'
 import { visible } from '../../text'
 import HiddenInput from '../search/HiddenInput.vue'
 import FieldBox from './FieldBox.vue'
@@ -116,7 +116,7 @@ async function press(): Promise<void> {
   const [one, what] = [was.value, given(typed, settings, was.value, form.value)]
   if (!one) return send(what)
   if (!Object.keys(what).length) {
-    tell(`Nothing was changed in ${called}`)
+    tell(`Nothing was changed in ${called}`, { on: awayFrom(props.level, 'nothing was changed in a profile.') })
     kept.forget()
     return emit('cancel')
   }
@@ -162,9 +162,9 @@ async function copy(): Promise<void> {
     const { command, lacks: left, folder } = await post<{ command: string; lacks: string[]; folder: boolean }>(
       inVault(props.level, 'command'), { ...open, ...(was.value ? { name: was.value.name, edits: true } : {}), has_secret: !!secret },
     )
-    await copyText(command, 'the command', `Here it is, to select: ${command}`)
+    await copyText(command, 'the command', `Here it is, to select: ${command}`, props.level)
     made.value = { of, command }
-    tell('Copied the command', { hint: [
+    tell('Copied the command', { on: NAMES_NOTHING, hint: [
       `Paste it in bash or PowerShell${folder ? ', in the folder you started the console in' : ''}.`,
       ...(left.length ? [`Type the ${left.join(' and the ')} where it says so.`] : []),
       ...(secret ? ['It asks for the secret, typed hidden.'] : []),

@@ -26,7 +26,7 @@ import { underHead, underHeads } from './heads'
 import { filterIn, focusedNow, matches, type PartKeys, usePartKeys } from './keys'
 import type { Place as Opens } from './looking'
 import { MOMENT } from './moment'
-import { tell } from './notices'
+import { awayFrom, NAMES_NOTHING, tell } from './notices'
 import { placeOn } from './sought'
 
 const ROW = '[data-row]'
@@ -222,7 +222,7 @@ function useKeptFocus(pane: () => HTMLElement | null | undefined, asked: Readonl
     if (!length || was.isFar || was.question !== question()) return false
     if (length < REACH) return [...asked].some((one) => one.further?.())
     was.isFar = true
-    tell(`The row you were at is not among the first ${length}. The filter finds it.`)
+    tell(`The row you were at is not among the first ${length}. The filter finds it.`, { on: NAMES_NOTHING })
     return false
   }
   const acted = () => { gone = null } // who types in the filter by then has found another place
@@ -284,7 +284,7 @@ export interface RowKeys {
   toLast: () => boolean
 }
 /** The rows of the page in `pane` have their keys, for as long as this component is there. */
-export function useRowKeys(pane: () => HTMLElement | null | undefined): RowKeys {
+export function useRowKeys(pane: () => HTMLElement | null | undefined, level: () => string | null): RowKeys {
   const open = inject(ELSEWHERE, null)
   /** Those that are walked from here. */
   const walked = (box: Element) => rowsOf(box).filter((row) => !row.closest('[data-walks]'))
@@ -423,7 +423,7 @@ export function useRowKeys(pane: () => HTMLElement | null | undefined): RowKeys 
     if (!box || at.matches('button, summary, input')) return // Space is its own there
     event.preventDefault()
     const why = whyNot(box)
-    if (why) tell(`${why}.`)
+    if (why) tell(`${why}.`, { on: awayFrom(level(), 'a line can’t be ticked.') })
     else if (box.matches('input[data-space]')) go(box)
     else box.click()
   }

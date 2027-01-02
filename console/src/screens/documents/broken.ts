@@ -66,7 +66,7 @@ export function useBroken({ level, id, keeper, document, box, isOpen, then }: Of
     }
     of = /[`<]/.test(link) ? null : (keeper.value?.text() ?? null) // which may be the start of code for the next one
     if (found.value) found.value = without(found.value, place, link.length)
-    changed(`Put ${visible(link)} in the place of ${visible(place.link)}.`, inPage(level, async () => {
+    changed(`Put ${visible(link)} in the place of ${visible(place.link)}.`, inPage(level, 'a broken link of a document was replaced', async () => {
       if (!put.out()) throw changedSince('that link was changed again, or its page was left')
     }))
   }

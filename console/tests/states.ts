@@ -4,7 +4,7 @@ import { EditorView } from '@codemirror/view'
 import { expect, vi } from 'vitest'
 import { focusedNow } from '../src/keys'
 import { pageIn } from '../src/levels'
-import { changed } from '../src/notices'
+import { changed, nextAct } from '../src/notices'
 import { keepers } from '../src/screens/documents/keeper'
 import { forgetGiven } from '../src/screens/queries/given'
 import { forgetKeepers } from '../src/screens/queries/keeper'
@@ -286,7 +286,7 @@ export const FURTHER: State[] = [
     await later(16_000)
   } },
   { name: 'a run of a revision that is another pipeline’s by now', address: '/l/acme/pipelines/nightly', answers: { ...SAMPLES['pipelines/:name']?.answers, [PIPE]: ({ query: { rev } }: Asked) => ({ ...NIGHTLY, latest: NIGHTLY.latest + 1, ...(rev ? { id: 'ANOTHER' } : {}) }) }, go: (page) => page.press('Alt+R') },
-  { name: 'nine levels, and what a notice offers', address: '/l/acme/runs', answers: { '/api/start': { ...START, levels: [...START.levels, ...[4, 5, 6, 7, 8, 9].map((at) => level(`t${at}`, at, 'teal'))] } }, go: async () => { changed('Moved it', inPage('acme', async () => undefined), { act: { label: 'Open it', run: () => undefined } }); await settled() } },
+  { name: 'nine levels, and what a notice offers', address: '/l/acme/runs', answers: { '/api/start': { ...START, levels: [...START.levels, ...[4, 5, 6, 7, 8, 9].map((at) => level(`t${at}`, at, 'teal'))] } }, go: async () => { changed('Moved it', inPage('acme', 'something in the page was changed', async () => undefined), { act: nextAct('Open it', () => undefined) }); await settled() } },
   { name: 'a dry run of promote', address: '/l/acme/promote', answers: promoted(PROMOTE.found), go: async (page) => { await scan(page); await page.press('Alt+E') } },
   { name: 'things picked to promote', address: '/l/acme/promote', answers: promoted(PROMOTE.found), go: (page) => page.click(page.all<HTMLInputElement>('.written input[type=checkbox]')[0] as HTMLElement) },
   { name: 'what was promoted, but for one', address: '/l/acme/promote', answers: { ...promoted(bothClean), [`${AT}/promote/calls/D`]: { ...PROMOTE.copied, errors: [{ code: 'LEVEL_BUSY', message: 'another process writes', hint: 'Try again.' }] } }, go: async (page) => { await scan(page, 'refunds'); await page.press('Ctrl+Enter'); await later(300) } },

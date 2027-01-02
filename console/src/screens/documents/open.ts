@@ -5,7 +5,7 @@ import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
 import { get, inLevel } from '../../api'
 import { isTextAwaited, meant, toText } from '../../letters'
 import { labelOf, notActive } from '../../levels'
-import { tell } from '../../notices'
+import { awayFrom, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useComing } from './fresh'
@@ -60,7 +60,7 @@ export function useDocument(opening: Opening) {
       // who only reads here just gets the text
       if (!text?.seen(answer) || isMine(answer.edit) || text.state.keptAt === null) return
       text.state.elsewhere = true
-      tell(`“${answer.title}” was changed elsewhere: this is its text now.`, { hint: 'Its versions show what changed.' })
+      tell(`“${answer.title}” was changed elsewhere: this is its text now.`, { hint: 'Its versions show what changed.', on: awayFrom(level, 'a document was changed elsewhere.') })
     },
     every: () => 5000,
     own: 'failure',

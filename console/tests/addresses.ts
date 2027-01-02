@@ -1,7 +1,7 @@
 // Every address of the console, each with what the server says there, so that every button it can have
 // is there. A new page gets its line in `SAMPLES`.
 import { vi } from 'vitest'
-import { changed } from '../src/notices'
+import { changed, nextAct } from '../src/notices'
 import { inPage } from '../src/undos'
 import { GLOBAL, GROUPS } from '../src/screens'
 import { artifactOf, DAYS, formOf, initiativeOf, LOOK, madeOf, REAL, taskOf, TASKS, WEEKS } from './answers'
@@ -285,7 +285,7 @@ export async function all(address: string, answers: Answers, typed?: Record<stri
   const page = await open(address, { [`${RUNS}/counts`]: refused(500, 'X', 'no counts', 'Look.'), ...answers }, typed)
   await vi.dynamicImportSettled() // some pages come in a file of their own
   await settled()
-  changed('Moved', inPage('acme', async () => {}), { act: { label: 'Open', run: () => undefined } })
+  changed('Moved', inPage('acme', 'something in the page was changed', async () => {}), { act: nextAct('Open', () => undefined) })
   await settled()
   return page
 }

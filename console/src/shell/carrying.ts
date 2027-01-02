@@ -4,7 +4,7 @@
 // The lists may become others meanwhile, by another tab or a script. It goes by what they are: a pin in the air is
 // always one of them at a place that there is, and it is set down there, or back where it stands by now.
 import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
-import { hide, notice, type Notice, tell } from '../notices'
+import { awayFrom, hide, notice, type Notice, tell } from '../notices'
 import type { Kept, Pin } from '../pages'
 import { calledIn, keyOf } from '../quicks'
 
@@ -17,6 +17,7 @@ interface Pins {
   all: () => readonly Pin[]
   /** The box that they stand in, one under the other, each as high as the next. */
   list: () => HTMLElement | null
+  level: () => string | null
   /** Whether nothing can be moved now: it is said then. */
   cannot: () => boolean
   /** Have the level keep `one` at `place`, from 1. Over once the lists are known that have it there. */
@@ -26,7 +27,7 @@ const STEPS: Record<string, number> = { ArrowUp: -1, ArrowDown: 1, Home: -Infini
 const FAR = 5 // px, before a press of the mouse is a move
 
 /** `pins`: in the order that shows, with the one that is carried where it is now. */
-export function useCarrying({ all, list, cannot, move }: Pins) {
+export function useCarrying({ all, list, level, cannot, move }: Pins) {
   const carried = shallowRef<Carried | null>(null)
   const pins = computed<readonly Pin[]>(() => {
     const one = all().find((other) => keyOf(other) === carried.value?.key)
@@ -48,7 +49,7 @@ export function useCarrying({ all, list, cannot, move }: Pins) {
     if (carried.value || cannot()) return
     carried.value = { key: keyOf(one), to: pins.value.indexOf(one), by }
     if (by === 'mouse') return
-    tell(`“${calledIn(one)}” is picked up.`, { hint: 'Up and Down move it, Space sets it down, Esc puts it back.' })
+    tell(`“${calledIn(one)}” is picked up.`, { hint: 'Up and Down move it, Space sets it down, Esc puts it back.', on: awayFrom(level(), 'a pin is picked up.') })
     told = notice.value
   }
   function untell(): void {

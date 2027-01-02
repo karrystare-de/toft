@@ -9,7 +9,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { useActOf } from '../../keys'
 import { notActive } from '../../levels'
-import { attempt, changed, tell } from '../../notices'
+import { attempt, awayFrom, changed, tell } from '../../notices'
 import { number, visible } from '../../text'
 import { takenBack, type Told } from '../../undos'
 import NameForm from './NameForm.vue'
@@ -43,7 +43,7 @@ const open = computed(() => views.value.find((view) => props.shows(view)))
 async function change(what: string, body: object, said: string, refused?: (why: Failure) => void): Promise<boolean> {
   let answer: Told = {}
   if (!await attempt(async () => (answer = await post<Told>(inLevel(props.level, 'views', what), body)), refused)) return false
-  changed(`${said} (artifacts.views).`, takenBack(answer, now))
+  changed(`${said} (artifacts.views).`, takenBack(props.level, answer, now))
   return true
 }
 
@@ -62,7 +62,7 @@ async function saveNow(name: string, _: string, refused: (why: Failure) => void)
   const before = (await ask().then(({ views: there }) => there).catch(() => all.value)).find((view) => view.name === its)
   // its reader can't see here what would be lost
   if (before && !takes(before)) {
-    tell(`Nothing was saved: Artifacts has a view ${its} already, of other things. Take another name.`)
+    tell(`Nothing was saved: Artifacts has a view ${its} already, of other things. Take another name.`, { on: awayFrom(props.level, 'no view was saved, as another one has its name.') })
     return false
   }
   if (!await change('save', { name, ...props.viewNow() }, `Saved the view ${name}${before ? ' again' : ''}`, refused)) return false

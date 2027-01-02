@@ -12,7 +12,7 @@ import PageTitle from '../../components/PageTitle.vue'
 import { copyText } from '../../copy'
 import { useFilters } from '../../filters'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
-import { attempt, tell } from '../../notices'
+import { attempt, awayFrom, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { humanSize } from '../../size'
 import { many, number, visible } from '../../text'
@@ -124,8 +124,8 @@ const tiles = computed((): [string, string, string, string?][] => {
   ]
 })
 async function copyName(): Promise<void> {
-  const [text, what] = theirs.value ? [readInTenant(bare(props.name)), 'the call'] : [props.name, 'the name']
-  if (await attempt(() => copyText(text, what))) tell(`Copied ${visible(text)}.`)
+  const [text, what] = theirs.value ? [readInTenant(bare(props.name)), 'the call'] as const : [props.name, 'the name'] as const
+  if (await attempt(() => copyText(text, what))) tell(`Copied ${visible(text)}.`, { on: awayFrom(props.level, 'the name of a table was copied.') })
 }
 const router = useRouter()
 const noSql = computed(() => (theirs.value ? `A statement here reads the lakes of ${levelName.value}, and none of Personal’s: open the table in Personal` : table.value && whyNoSql(table.value)))

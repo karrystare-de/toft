@@ -77,7 +77,7 @@ it('a level that Global got no count of is asked again, and no other', async () 
   const three = { open: 3, in_progress: 0, waiting: 0, late: 0, to_chase: 0 }
   const server = away({ [counts('acme')]: three })
   const page = await open('/global/tasks', { ...server.answers, [counts('personal')]: { ...three, open: 1 } })
-  expect(page.the('.level', 'acme').textContent).toContain(AWAY)
+  expect(page.the('.level', 'acme').textContent).toContain('can’t say now: its page says why') // the server's own words may name what it holds
   server.back()
   const asked = page.of('/personal/tasks/counts').length
   await page.press('Alt+T')
