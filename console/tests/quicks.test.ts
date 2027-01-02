@@ -542,12 +542,30 @@ describe('by mouse', () => {
     expect(page.all('.is-moving')).toEqual([])
     await point(link, 'pointermove', 100 + LINE * 2 + 5)
     expect([names(page, 'Pinned')[2], page.all('.is-moving').length, its.sent]).toEqual(['Queries', 1, []])
-    await point(link, 'pointerup', 100 + LINE * 2 + 5)
-    await page.click(link)
+    void point(link, 'pointerup', 100 + LINE * 2 + 5)
+    await page.click(link) // a browser sends it at once
     expect([its.sent, at(), page.all('.is-moving').length]).toEqual([[['move', { page: 'queries', place: 3 }]], '/l/acme/today', 0])
     await later(1000)
     await page.click(link) // and the next click is one
     expect(at()).toMatch(/^\/l\/acme\/queries/)
+  })
+  // the menu hears nothing of it: a browser takes back the capture of a pointer as what it pressed is moved
+  it.each([['over the page beside', 'pointerup', {}, ['move', { page: 'queries', place: 3 }]], ['over the page beside after Esc', 'pointerup', {}, null], ['outside of the window', 'pointermove', { buttons: 0 }, null]] as const)('a pin that is let go %s is carried no more, and the next click on a line opens it', async (where, kind, more, sent) => {
+    const its = some()
+    const page = await open('/l/acme/today', its.answers)
+    laidOut(page)
+    const [link, beside] = [line(page, 'Pinned', 'Queries'), page.the('main h1', '')]
+    await point(link, 'pointerdown', 110)
+    await point(link, 'pointermove', 100 + LINE + 5)
+    await point(beside, 'pointermove', 100 + LINE * 2 + 5, { clientX: 700 })
+    expect(names(page, 'Pinned')[2]).toBe('Queries') // it follows out there too
+    if (where.endsWith('Esc')) await page.press('Escape')
+    await point(beside, kind, 100 + LINE * 2 + 5, { clientX: 700, ...more })
+    await later(1000)
+    expect([its.sent, page.all('.is-moving').length, at()]).toEqual([sent ? [sent] : [], 0, '/l/acme/today'])
+    await point(beside, 'pointermove', 110, { clientX: 700, buttons: 0 })
+    await page.click(line(page, 'Recent', 'Vault')) // as Enter does: with no press of the mouse before it
+    expect([its.sent.length, at()]).toEqual([sent ? 1 : 0, '/l/acme/vault'])
   })
   it.each(['Escape', 'pointercancel'])('%s puts back what is dragged', async (by) => {
     const its = some()

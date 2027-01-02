@@ -1,6 +1,6 @@
 // A pin that is moved in the menu (`QuickLists.vue`), with the mouse, or with the keys: Space picks it up, the arrows
 // move it, Space sets it down and Esc puts it back. Nothing changes until it is set down.
-import { computed, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
 import { tell } from '../notices'
 import type { Kept, Pin } from '../pages'
 import { calledIn, keyOf } from '../quicks'
@@ -77,49 +77,53 @@ export function useCarrying({ all, list, cannot, move }: Pins) {
     return true
   }
 
-  // -- the mouse
+  // -- the mouse. The window hears of it from the press until the button is up: that goes up over the page beside the
+  // menu too, and a browser takes back the capture of a pointer as the line that it pressed is moved.
   const byMouse = computed(() => carried.value?.by === 'mouse')
-  let grabbed: { one: Pin; y: number; pointer: number } | null = null
-  let isDrop = false // the click that comes of the button going up is none, where the menu hears that
+  let pressed: { one: Pin; y: number; pointer: number; hears: AbortController } | null = null
+  let isMove = false // the press became one: the click that comes as the button goes up is none
   function grab(event: PointerEvent): void {
-    isDrop = false
+    over()
     const line = (event.target as Element).closest<HTMLElement>('.quick-line')
     const one = pins.value.find((other) => keyOf(other) === line?.dataset.quick)
     if (!one || event.button !== 0 || event.ctrlKey || event.shiftKey || event.metaKey || (event.target as Element).closest('button')) return
-    grabbed = { one, y: event.clientY, pointer: event.pointerId }
+    pressed = { one, y: event.clientY, pointer: event.pointerId, hears: new AbortController() }
+    const { signal } = pressed.hears
+    for (const [kind, hear] of [['pointermove', drag], ['pointerup', drop], ['pointercancel', lose]] as const) window.addEventListener(kind, hear, { signal })
   }
   function drag({ clientY, pointerId, buttons }: PointerEvent): void {
-    if (!grabbed || pointerId !== grabbed.pointer) return
-    if (!(buttons & 1)) return lose() // it went up outside of the menu, which hears of that only now
-    if (!byMouse.value) {
-      if (Math.abs(clientY - grabbed.y) < FAR) return
-      isDrop = true
-      if (!pickUp(grabbed.one, 'mouse')) return void (grabbed = null)
-      list()?.setPointerCapture?.(pointerId)
+    if (!pressed || pointerId !== pressed.pointer) return
+    if (!(buttons & 1)) return lose() // it went up where not even the window heard it
+    if (!isMove) {
+      if (Math.abs(clientY - pressed.y) < FAR) return
+      isMove = true
+      pickUp(pressed.one, 'mouse')
     }
+    if (!byMouse.value) return // it can't be moved, or Esc put it back
     const { top = 0, height = 0 } = list()?.getBoundingClientRect() ?? {}
     carryTo(Math.floor((clientY - top) / (height / pins.value.length)))
   }
-  function drop({ type }: PointerEvent): void {
-    if (!grabbed) return
-    if (type === 'pointercancel') return lose()
-    grabbed = null
+  function drop({ pointerId }: PointerEvent): void {
+    if (pointerId !== pressed?.pointer) return
+    pressed.hears.abort()
+    pressed = null
     if (byMouse.value) void setDown()
+    window.setTimeout(() => { if (!pressed) isMove = false }) // the click comes before that, or never
   }
   function clicked(event: MouseEvent): void {
-    if (!isDrop) return
-    isDrop = false
+    if (!isMove) return
     event.preventDefault()
     event.stopPropagation()
   }
-  function letGo(): void {
-    grabbed = null
-    putBack()
-  }
-  /** The same where no click comes any more. */
   function lose(): void {
-    isDrop = false
-    letGo()
+    if (byMouse.value) putBack()
+    over()
   }
-  return { pins, isCarried, said, pickUp, putBack, byKeys, steer, byMouse, grab, drag, drop, clicked, letGo }
+  function over(): void {
+    pressed?.hears.abort()
+    pressed = null
+    isMove = false
+  }
+  onBeforeUnmount(over)
+  return { pins, isCarried, said, pickUp, putBack, byKeys, steer, byMouse, grab, clicked }
 }

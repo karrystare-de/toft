@@ -59,7 +59,7 @@ watch([newest, () => props.held, pages], () => { recent.value = props.held && re
 const toAll = computed(() => screenIn(props.level, RECENT))
 
 const list = useTemplateRef('list')
-const { pins, isCarried, said, pickUp, putBack, byKeys, steer, byMouse, grab, drag, drop, clicked, letGo } = useCarrying({
+const { pins, isCarried, said, pickUp, putBack, byKeys, steer, byMouse, grab, clicked } = useCarrying({
   all: () => pages.value?.pins ?? NONE, list: () => list.value, cannot, move,
 })
 
@@ -135,10 +135,10 @@ defineExpose({ lines, marks })
 
 <template>
   <div ref="box" @keydown="pressed" @focusin="came" @focusout="left" @click.capture="clicked">
-    <CarriedPin v-if="byMouse" @back="letGo" />
+    <CarriedPin v-if="byMouse" @back="putBack" />
     <details class="quicks" :open="isOpen('Pinned')">
       <summary @click.prevent="turn('Pinned')">Pinned<span v-if="pages" class="count">{{ pins.length }}</span></summary>
-      <div ref="list" class="quick-pins" @pointerdown="grab" @pointermove="drag" @pointerup="drop" @pointercancel="drop">
+      <div ref="list" class="quick-pins" @pointerdown="grab">
         <QuickLine v-for="(one, place) in pins" :key="keyOf(one)" :level="level" :one="one" :place="place + 1" :here="isHere(one)" :moving="isCarried(one)" @turn="turnPin('Pinned', one)" />
       </div>
       <p v-if="!pages" class="muted nav-note"><template v-if="failure">It can’t be told now what is pinned here. <SaidWords :text="failure.message" /></template><template v-else>Looking…</template></p>
