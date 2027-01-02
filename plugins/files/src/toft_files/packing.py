@@ -34,6 +34,7 @@ from toft.core.paths import path_too_long, seen
 from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft.core.shell import word
 from toft.dispatch import Handler, Outcome, Request
+from toft.dispatch.archive_listing import RATIO
 from toft.dispatch.calls import own_temp
 from toft.dispatch.files import (
     NAMES_FOLD_CASE,
@@ -46,7 +47,6 @@ from toft.dispatch.files import (
 from toft.dispatch.row_files import some
 from toft_files import listing
 from toft_files.handlers import Locating
-from toft_files.listing import RATIO
 from toft_files.params import PackParams
 from toft_files.reading import unreadable
 from toft_files.sources import (

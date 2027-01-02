@@ -19,13 +19,12 @@ from toft.core.ages import stamp
 from toft.core.config import ModuleConfig
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
+from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request, sealing
 from toft.modules import MODULES
 from toft.session import Session, TenantCommands
 from toft.sessions.catalog import JobRecord
 from toft.storage import MODULE as STORAGE
 from toft.testing import add_profile
-from toft.vault import portable
 from toft_day import show as day
 from toft_db.catalog import Load, Named, NamesCatalog, Whose
 from toft_db.names import points_at
@@ -279,7 +278,7 @@ def filled_level(folder: Path) -> Iterator[dict[str, str]]:
     what each replaced is still there. All of it is in `folder`, TOFT_HOME too (`use_level_in`)."""
     with pytest.MonkeyPatch.context() as mp, watched() as watch:
         use_level_in(folder, mp)
-        mp.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick export
+        mp.setattr(sealing, "LOG2_N", min(sealing.LOG2_N_ACCEPTED))  # a quick export
         with filling(folder, job_starter(folder, watch)) as ids:
             yield ids
 

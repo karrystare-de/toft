@@ -6585,7 +6585,7 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
 Built in toft with ticket 36, on scoped paths; no scope holds another there, so what debox
 did about a scope or a lake inside a folder is gone.
 
-- **One ratio rule.** `toft_files/listing.py` (the plugin's light part) holds `RATIO = 100`,
+- **One ratio rule.** `toft.dispatch.archive_listing` (a parcel is held to it too) holds `RATIO = 100`,
   `SMALL = 2**20` and `expands_too_much(size, packed)`: more than `SMALL` and more than
   `RATIO` times `packed`. The workbook guard (`types/excel/package.py`) imports it; the codes
   stay each caller's (`WORKBOOK_UNSAFE`, `ARCHIVE_BOMB`).

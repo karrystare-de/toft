@@ -11,10 +11,10 @@ import sys
 from pathlib import Path
 
 from toft.core import level_backup, level_swap
+from toft.dispatch import sealing
 from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session
 from toft.testing import MemorySecrets
-from toft.vault import portable
 from toft.vault.configs import VaultConfig
 from toft_backup import restoring
 
@@ -75,7 +75,7 @@ def die_after(step: str) -> None:
 
 if __name__ == "__main__":
     step, backup, store = sys.argv[1:]
-    portable.LOG2_N = min(portable.LOG2_N_ACCEPTED)
+    sealing.LOG2_N = min(sealing.LOG2_N_ACCEPTED)
     with open_session(Path(store)) as session:
         die_after(step)
         given = os.environ.get("TEST_PASSPHRASE")

@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING
 from toft.core.config import Config
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sizes import human_size
+from toft.dispatch.archive_listing import RATIO, expands_too_much
 from toft_files.configs import FilesConfig
-from toft_files.listing import RATIO, expands_too_much
 from toft_files.reading import Tagged, Warn, opened, same_columns, same_type, unreadable
 from toft_files.sources import Input
 

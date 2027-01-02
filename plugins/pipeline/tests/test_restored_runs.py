@@ -15,7 +15,7 @@ import pytest
 from toft import modules
 from toft.contracts import Status
 from toft.core.tenant import toft_home
-from toft.vault import portable
+from toft.dispatch import sealing
 
 from .conftest import ok, real_session
 from .running import Look, run
@@ -26,7 +26,7 @@ PASSPHRASE = "a passphrase"
 
 @pytest.fixture(autouse=True)
 def _fast_exports(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))
+    monkeypatch.setattr(sealing, "LOG2_N", min(sealing.LOG2_N_ACCEPTED))
 
 
 @pytest.fixture

@@ -29,7 +29,7 @@ from toft.contracts import ExecutionResult
 from toft.core import ages, jupyter
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Dispatcher, NullRunStore, OperationInfo
+from toft.dispatch import Dispatcher, NullRunStore, OperationInfo, sealing
 from toft.session import Session, TenantCommands, operations, reset_process
 from toft.sessions import MODULE as SESSIONS
 from toft.storage import MODULE as STORAGE
@@ -42,7 +42,6 @@ from toft.testing import (
     inline_session,
     run_cli,
 )
-from toft.vault import portable
 from toft.vault.configs import VaultConfig
 
 from ..conftest import ProcessWatch, job_starter
@@ -217,7 +216,7 @@ def filled_level(folder: Path) -> Level:
     with pytest.MonkeyPatch.context() as patched:
         patched.setenv("TOFT_HOME", str(folder / "toft_home"))
         patched.setenv("TOFT_BACKUP_DIR", str(folder / "toft_backups"))
-        patched.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick export
+        patched.setattr(sealing, "LOG2_N", min(sealing.LOG2_N_ACCEPTED))  # a quick export
         with stand_ins(patched, folder, behind):
             with filling(folder, lambda s: SimpleNamespace(run_id="")) as ids:
                 pass

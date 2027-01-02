@@ -12,8 +12,8 @@ import pytest
 from toft.console.screens import graph
 from toft.contracts import Issue
 from toft.core.sizes import Progress
+from toft.dispatch import sealing
 from toft.session import Session, TenantCommands
-from toft.vault import portable
 
 from .conftest import START_S, result
 from .test_backups_screen import PASSPHRASE, agreed, back_up, call, ended
@@ -134,7 +134,7 @@ def test_a_filter_it_does_not_take_and_an_artifact_that_is_gone_say_so(real, mad
 
 @pytest.fixture
 def fast_exports(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))
+    monkeypatch.setattr(sealing, "LOG2_N", min(sealing.LOG2_N_ACCEPTED))
 
 
 def add_and_link(level: str, name: str, target: str) -> str:
