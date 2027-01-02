@@ -128,7 +128,8 @@ describe('global', () => {
     expect(main.textContent).toContain('Pick a level')
     expect(page.the('main a', 'acme').textContent).toMatch(/9 runs today.*2 failed.*1 running/)
     expect(page.the('main a', 'Personal').textContent).toMatch(/0 runs today/)
-    expect(page.the('main a', 'borealis').textContent).toContain('broken')
+    expect(page.the('main a', 'borealis').textContent).toContain('can’t say now: its page says why') // the server's own words may name what it holds
+    expect(main.textContent).not.toContain('broken')
     expect(page.asked.every((a) => a.path === '/api/calls' || a.path.endsWith('/runs/counts'))).toBe(true)
     await page.click(page.the('main a', 'borealis'))
     expect(at()).toBe('/l/borealis/runs')

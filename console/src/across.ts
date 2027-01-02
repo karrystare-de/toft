@@ -31,7 +31,7 @@ export function useAcross(ask: CountLevel, asked: () => string | null, pause = 0
     const say = (now: string) => { if (!one.signal.aborted) said.value[level] = now }
     try {
       text = await ask(level, one.signal, say)
-      if (warningsOf(one.signal).length) text += ' · its page says more'
+      if (warningsOf(one.signal).length) text += ' · maybe not all: its page says why'
     } catch (error) {
       const failure = failureOf(error)
       text = failure.level === null ? failure.message : 'can’t say now: its page says why'

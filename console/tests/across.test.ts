@@ -26,11 +26,11 @@ describe('a level in Global', () => {
     await page.click(page.button('Try again'))
     expect(line(page, 'acme')).toContain('1 lake')
   })
-  it('that says a part has what it knows, and that its page says more', async () => {
+  it('that knows a part says that, and that there may be more', async () => {
     const said = { artifacts: 3, more: false, warnings: [{ code: 'INDEX_STALE', message: 'this list is without the tasks: “Close of quiet-deal” is not in the index', hint: 'Repair it.' }] }
     const page = await open('/global/search', { '/api/levels/acme/search/matches': said, '/api/levels/borealis/search/matches': { artifacts: 1, more: false }, '/api/levels/personal/search/matches': { artifacts: 0, more: false } })
     await page.type('Search every level', 'close')
-    expect(line(page, 'acme')).toContain('3 matches · its page says more')
+    expect(line(page, 'acme')).toContain('3 matches · maybe not all: its page says why')
     expect(line(page, 'borealis')).toMatch(/1 match$/)
     expect(page.text).not.toContain('quiet-deal')
   })
