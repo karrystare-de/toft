@@ -39,7 +39,7 @@ export const stateOf = ({ status, gone }: { status: string; gone?: boolean }): s
 const MOST = 20 // of Recent, of which the lists show eight that are not open now
 const AGAIN = 30_000 // ms, as another tab and a terminal change them too
 const NEW = 2000 // ms: one that was told so lately is not asked for again
-const WAIT = 250 // ms that a page waits for them, once it is known how its menu was left
+const WAIT = 250 // ms that a page waits for them at most
 
 /** What the server said of a level last: `at` then, to this `question`. `failure`: why it did not say it since. */
 interface Heard { pages: Pages | null; at: number; question: number; failure: Failure | null }
@@ -97,15 +97,11 @@ onUnsure(lookSoon)
 export const forgetPages = (): void => { known.clear(); coming.clear() }
 
 /** Ask for the lists of a level as a page opens there, so what is drawn first has them and nothing in the menu moves
- * as they come. That waits for how the menu was left (`menu`), which was asked for before; for these it waits a
- * moment more and no longer, whatever the level has to do. */
-export async function awaitPages(level: string, menu: Promise<unknown>): Promise<void> {
-  const mine = sure(level, NEW).catch(() => undefined) // who shows them says what is wrong
-  await menu
-  await new Promise<unknown>((done) => {
-    const late = window.setTimeout(done, WAIT)
-    void mine.then(() => { clearTimeout(late); done(undefined) })
-  })
+ * as they come. The page waits a moment for that and no longer, whatever the level has to do: a level answers one
+ * question after the other, so they are asked for once it is known how the menu was left, and never before. */
+export async function awaitPages(level: string): Promise<void> {
+  const late = new Promise<void>((done) => { window.setTimeout(done, WAIT) })
+  await Promise.race([sure(level, NEW).catch(() => undefined), late]) // who shows them says what is wrong
 }
 
 /** The lists of `level` (none in Global), for as long as the caller shows something of them; null until they are

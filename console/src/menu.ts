@@ -48,7 +48,7 @@ export function followMenu(router: Router): () => void {
   router.beforeEach(({ path, params }, from) => {
     const level = path.startsWith('/global') ? null : params.level
     asked = typeof level === 'string' || level === null ? knowLeft(...of(level)) : undefined
-    if (asked && typeof level === 'string' && level !== from.params.level) asked = awaitPages(level, asked)
+    if (asked && typeof level === 'string' && level !== from.params.level) asked = asked.then(() => awaitPages(level))
   })
   return () => { router.beforeEach(() => asked) }
 }

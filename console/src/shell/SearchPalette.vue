@@ -95,6 +95,20 @@ const wanted = computed(() => (props.level === null || onlyOperations(typed.valu
 const saved = shallowRef<Saved>({ views: [] })
 const { pages, failure: notKnown, warnings: pageWarnings } = usePages(() => props.level)
 const quicks = useQuicks(() => props.level)
+/** Pinned and Recent as the menu has them, and once something is typed those of all that is known which are called so.
+ * They are known at once, so they stand first: nothing that comes later moves them. */
+const standsIn = computed(() => {
+  if (onlyOperations(typed.value) || !looked.value || !pages.value) return onlyOperations(typed.value) ? null : quicks.value
+  const { pins, recent } = pages.value
+  const isPinned = new Set(pins.map(keptBy))
+  return {
+    pins: pins.filter((one) => holds(`${calledIn(one)} ${one.title}`, inNames.value)),
+    recent: recent.filter((one) => !isPinned.has(keptBy(one)) && holds(calledIn(one), inNames.value)).slice(0, MOST), opened: 0,
+  }
+})
+const isStanding = computed(() => !!looked.value && !!(standsIn.value?.pins.length || standsIn.value?.recent.length))
+/** The artifacts that are among those: each is one line. */
+const stand = computed(() => new Set(isStanding.value ? [...standsIn.value?.pins ?? [], ...standsIn.value?.recent ?? []].flatMap(({ id }) => id ?? []) : []))
 const { openGone } = usePinning(() => props.level)
 const operations = shallowRef<Operation[]>([])
 const listed = ref(props.level === null) // in Global there is nothing to ask for
@@ -174,12 +188,13 @@ const artifactPick = (group: string, one: { id: string; name: string; type: stri
   hint: [sortOf(one), stateOf(one), opensInPersonal(props.level, one) ? 'opens in Personal' : ''].filter(Boolean).join(' · '),
   to: openIn(props.level, one),
 })
-/** One of the menu's two lists. `place`: of a pin, from 1. The pin of what is gone says so, and goes. */
-function keptPick(one: Kept, level: string, place?: number): Pick {
+/** One of the menu's two lists. The pin of what is gone says so, and goes; one with a name of its own says what it is. */
+function keptPick(one: Kept | Pin, level: string): Pick {
+  const { place = 0, own_name = null, title = '' } = 'place' in one ? one : {}
   const isGone = !!place && one.gone
   return {
-    key: `${place ? 'pin' : 'recent'} ${keptBy(one)}`, label: plain(calledIn(one)),
-    hint: [wordOf(one), isPersonals(one) ? 'Personal' : '', stateOf(one), one.id !== null && opensInPersonal(level, { ...one, id: one.id }) ? 'opens in Personal' : '', place && place <= BY_DIGIT ? `G ${place}` : ''].filter(Boolean).join(' · '),
+    key: `${place ? 'pin' : 'recent'} ${keptBy(one)}`, label: marked(calledIn(one), inNames.value),
+    hint: [own_name ? visible(title) : '', wordOf(one), isPersonals(one) ? 'Personal' : '', stateOf(one), one.id !== null && opensInPersonal(level, { ...one, id: one.id }) ? 'opens in Personal' : '', place && place <= BY_DIGIT ? `G ${place}` : ''].filter(Boolean).join(' · '),
     to: isGone ? undefined : wayTo(level, one), begin: isGone ? () => openGone(one as Pin, router) : undefined,
   }
 }
@@ -202,7 +217,7 @@ const stillIn = computed(() => (!seeking.value || waiting.value || (!isLate.valu
 const asOf = computed(() => (deeper.isWhole('columns') && !standing.value.some(({ from }) => from === 'columns') ? tablesAsOf(deeper.told.columns.value) : ''))
 /** What is said elsewhere, but for what was found by its name: that is one line. */
 function deepGroups(level: string): Group[] {
-  const named = new Set(found.value.hits.map(({ id }) => id))
+  const named = new Set([...found.value.hits.map(({ id }) => id), ...stand.value])
   return standing.value.map((one) => ({
     name: headOf(one), besides: besidesOf(one, deeper.told.columns.value),
     picks: one.hits.filter(({ id }) => id === null || !named.has(id)).slice(0, FEW).map((hit) => {
@@ -238,19 +253,21 @@ const there = computed<Group[]>(() => {
   // of them is: who types an operation's name gets that
   const doIt = { name: 'Do it', picks: begins.value, besides: begins.value.find(({ why }) => why)?.why ?? undefined } // one reason for all: the level's
   const isBefore = screens.value.first.length > 0 || begins.value.some(({ isNamed }) => isNamed) || begins.value.some(({ isCalled }) => isCalled) && !some.value.some(({ name }) => holds(name, [words.value.join(' ')]))
-  if (level !== null && !looked.value && !onlyOperations(typed.value)) {
-    const { pins = [], recent = [], opened = 0 } = quicks.value ?? {}
-    all.push({ name: 'Pinned', picks: pins.map((one, at) => keptPick(one, level, at + 1)) })
+  if (level !== null) {
+    const { pins = [], recent = [], opened = 0 } = standsIn.value ?? {}
+    all.push({ name: 'Pinned', picks: pins.map((one) => keptPick(one, level)) })
     all.push({ name: 'Recent', picks: [
       ...recent.map((one) => keptPick(one, level)),
       ...(opened ? [{ key: 'recent all', label: plain('All of them'), hint: `${number(opened)} opened lately`, to: screenIn(level, RECENT) }] : []),
     ] })
+  }
+  if (level !== null && !looked.value && !onlyOperations(typed.value)) {
     all.push({ name: 'Saved views', picks: saved.value.views.filter((view) => view.pinned).map((view) => ({ key: `view ${view.name}`, label: plain(view.name), hint: 'saved view', to: placeOf(view, level) })) })
   }
   if (wanted.value) {
     all.push({
       name: 'Artifacts', old: old.value,
-      picks: found.value.hits.map((hit) => {
+      picks: found.value.hits.filter(({ id }) => !stand.value.has(id)).map((hit) => {
         const pick = artifactPick('artifact', hit)
         const under = piecesOf(hit.snippet)
         if (!hit.in_text) return { ...pick, under: isOnlyName(hit.name, under) ? undefined : under }
@@ -296,9 +313,9 @@ const note = computed<Pick>(() => {
 const noteWhy = computed(() => (groups.value.some(({ besides }) => besides === note.value.why) ? null : note.value.why))
 const shown = computed(() => groups.value.flatMap((group) => (group.old ? [] : group.picks)))
 const picks = computed(() => [...shown.value, note.value].filter(({ why }) => !why))
-// nothing comes above a screen that starts with what is typed, so that one needs no waiting for
+// nothing comes above a screen that starts with what is typed, nor above a pin that is called so: they need no waiting for
 const { id, chosen, active, optionId, move } = usePicker(
-  () => picks.value, () => !waiting.value || !!screens.value.first.length, () => !waiting.value && !seeking.value && !isAsking.value,
+  () => picks.value, () => !waiting.value || !!screens.value.first.length || isStanding.value, () => !waiting.value && !seeking.value && !isAsking.value,
 )
 
 /** Enter was pressed before all was there: the first opens once it is. */

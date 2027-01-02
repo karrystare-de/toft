@@ -12,7 +12,7 @@ import { screenIn } from '../goto'
 import { followLost } from '../focus'
 import { usePartKeys } from '../keys'
 import { isLeftOpen, leave, narrow, turnMenu } from '../menu'
-import { GLOBAL, type Group, GROUPS, RUNS, screenAt, STORAGE } from '../screens'
+import { GLOBAL, type Group, GROUPS, RUNS, type Screen, screenAt, STORAGE } from '../screens'
 import { foundIn } from './findings'
 import GlobalMenu from './GlobalMenu.vue'
 import LookSwitch from './LookSwitch.vue'
@@ -46,7 +46,12 @@ function turn(group: Group, { currentTarget }: Event): void {
   stays.value = new Set([...stays.value].filter((name) => name !== group.name))
   box.open = opens
 }
-const found = computed(() => (props.level ? foundIn.get(props.level) : 0))
+/** What a screen has now, as a count and its word: beside the screen, and beside its group while that is closed. */
+const counts = computed(() => new Map<Screen, { count: number; word: string }>([
+  ...(running.value ? [[RUNS, { count: running.value, word: 'running' }] as const] : []),
+  ...(props.level && foundIn.get(props.level) ? [[STORAGE, { count: foundIn.get(props.level) ?? 0, word: 'found by Doctor' }] as const] : []),
+]))
+const countsIn = ({ screens }: Group) => screens.flatMap((screen) => counts.value.get(screen) ?? [])
 
 /** It scrolls by itself: the screen one is on is in sight in it. */
 const nav = useTemplateRef('nav')
@@ -103,15 +108,14 @@ usePartKeys({
     <GlobalMenu v-if="level === null" :open="open" />
     <QuickLists v-else :key="level" ref="quick" :level="level" :held="held" />
     <details v-for="group in level === null ? [] : GROUPS" :key="group.name" class="menu-group" :open="isOpen(group)">
-      <summary @click.prevent="turn(group, $event)">{{ group.name }}<span class="count">{{ group.screens.length }}</span></summary>
+      <summary @click.prevent="turn(group, $event)">{{ group.name }}<template v-if="!isOpen(group)"><span v-for="{ count, word } in countsIn(group)" :key="word" class="badge" :title="`${count} ${word}`">{{ count }}<span class="hidden">{{ ` ${word}` }}</span></span></template><span class="count">{{ group.screens.length }}</span></summary>
       <RouterLink
         v-for="screen in group.screens" :key="screen.path" class="nav" :class="{ later: !screen.pages }"
         :to="screenIn(level, screen)" :title="screen.go && saidOf(screen.go) + (screen.pages ? '' : '. Not built yet')" :aria-current="screen !== open ? undefined : quick?.marks ? 'true' : 'page'"
       >
         <span class="number">{{ screen.number }}</span><span class="nav-label">{{ screen.label }}</span>
         <span v-if="!screen.pages" class="hidden">(not built yet)</span>
-        <span v-else-if="screen === RUNS && running" class="badge">{{ running }}<span class="hidden"> running</span></span>
-        <span v-else-if="screen === STORAGE && found" class="badge">{{ found }}<span class="hidden"> found by Doctor</span></span>
+        <span v-else-if="counts.has(screen)" class="badge">{{ counts.get(screen)?.count }}<span class="hidden">{{ ` ${counts.get(screen)?.word}` }}</span></span>
         <span v-if="screen.go" class="go-key" aria-hidden="true">{{ screen.go }}</span>
       </RouterLink>
     </details>

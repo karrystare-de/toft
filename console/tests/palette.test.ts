@@ -82,6 +82,47 @@ describe('Ctrl+K', () => {
     await page.click(page.the('[role=option]', 'All of them'))
     expect(at()).toBe('/l/acme/recent')
   })
+  describe('once one types', () => {
+    const level = () => new Level({
+      pins: [kept('queries', 'Queries'), kept('runs?status=failed', 'Runs and jobs: Status failed', { own_name: 'Night' } as object), kept('document:DOC1', 'Kế hoạch quý')],
+      recent: [...Array.from({ length: 9 }, (_, n) => kept(`runs/R${n}`, `dataset.write ${n}`)), kept('document:DOC2', 'Night watch'), kept('document:DOC1', 'Kế hoạch quý')],
+    })
+    const show = async (found: readonly string[][] = [], more: Answers = {}) => {
+      const its = level()
+      const page = await open('/l/acme/runs', { ...ANSWERS, ...its.answers, [`${LEVEL}/search`]: { artifacts: found.map(([id, name]) => hit(name ?? '', { id })), more: false }, ...more })
+      await page.press('Ctrl+K')
+      return page
+    }
+    const groups = (page: Page) => page.all('.palette-list [role=group]').map((one) => [one.querySelector('.palette-group')?.textContent, [...one.querySelectorAll('.palette-label')].map((label) => label.textContent)])
+    it('finds a pin and what was opened lately by its name, before the artifacts, each once', async () => {
+      const page = await show([['DOC2', 'Night watch'], ['DOC3', 'The night before']])
+      await look(page, 'night')
+      expect(groups(page).slice(0, 3)).toEqual([['Pinned', ['Night']], ['Recent', ['Night watch']], ['Artifacts', ['The night before']]])
+      expect(picks(page)[0]).toBe('NightRuns and jobs: Status failed · filtered list · G 2')
+      expect(page.all('.palette mark').map((one) => one.textContent)).toEqual(['Night', 'Night', 'night'])
+      await page.press('Enter')
+      expect(at()).toBe('/l/acme/runs?status=failed')
+    })
+    it('finds a pin by what it is a name for, and any name without its marks', async () => {
+      const page = await show()
+      await look(page, 'status failed')
+      expect(groups(page)[0]).toEqual(['Pinned', ['Night']])
+      await look(page, 'ke hoach')
+      expect(groups(page)).toEqual([['Pinned', ['Kế hoạch quý']]])
+      await look(page, 'dataset.write 8') // the menu shows eight of those, and this is the ninth
+      expect(groups(page)[0]).toEqual(['Recent', ['dataset.write 8']])
+      await look(page, '> night')
+      expect(groups(page)).toEqual([])
+    })
+    it('opens a pin at once, whatever the level still looks for', async () => {
+      const page = await show([], { [`${LEVEL}/search`]: () => new Promise(() => undefined) })
+      await page.fill('Search and commands', 'night')
+      await settled()
+      expect(marked(page)).toContain('Night')
+      await page.press('Enter')
+      expect(at()).toBe('/l/acme/runs?status=failed')
+    })
+  })
   it.each([['Escape'], ['Ctrl+K']])('goes away with %s, and the focus is where it was', async (keys) => {
     const page = await open('/l/acme/runs', ANSWERS)
     const before = page.link('Open sessions')
@@ -101,7 +142,7 @@ describe('Ctrl+K', () => {
     expect(page.all('dialog.palette')).toHaveLength(1)
   })
   it('shows what matches as it is typed, with where, and marks it as text', async () => {
-    const page = await open('/l/acme/runs', ANSWERS)
+    const page = await open('/l/acme/runs', { ...ANSWERS, ...new Level().answers })
     await page.press('Ctrl+K')
     await look(page, 'sales')
     expect(page.of('/search').map((a) => a.query)).toEqual([{ text: 'sales', part: 'true', limit: '8' }])
@@ -235,7 +276,7 @@ describe('the marked row', () => {
   })
   it('is none while the operations are not there yet, and does not move when they come', async () => {
     const { answers, now } = held({ [`${LEVEL}/search`]: { artifacts: [], more: false } })
-    const page = await open('/l/acme/runs', answers)
+    const page = await open('/l/acme/runs', { ...answers, ...new Level().answers }) // a pin that is called so would stand first
     await page.press('Ctrl+K')
     await look(page, 'e')
     await now('search')
