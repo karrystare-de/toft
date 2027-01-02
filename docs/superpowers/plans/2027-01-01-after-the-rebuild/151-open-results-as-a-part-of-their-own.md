@@ -5,7 +5,7 @@ way to ask for the executor; the Dispatcher's seven public methods pass on to it
 
 **Blocked by:** 149 Calls in progress as a part of their own
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "The inside" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
@@ -20,17 +20,17 @@ edits, so a reviewer reads the first with `git show --color-moved=dimmed-zebra`.
 
 ## Acceptance criteria
 
-- [ ] No visible change: `tests/unit/dispatch`, `tests/unit/runtimes`, `tests/unit/console/test_cursors.py`, `tests/unit/api`, `tests/unit/cli/test_fetch.py` and the tests of query, db and dataset are green, with the label `macos`; the workflow `Databases` too.
-- [ ] A press of Ctrl-C at any step of `next_batch` and `close_cursor` leaves the result open or ended, never in between (`test_interrupted.py:199`); the count of steps is in the pull request, no fewer than before.
-- [ ] `release` takes no lock and does nothing but queue, so the garbage collector may call it at any moment: a test calls it while another thread holds the lock.
-- [ ] Two threads that close one result: its run ends once. A result whose close fails ends its run as failed, and is gone.
-- [ ] `_close_open`, `_cursor_step` and `_executor_step` keep their marks; each taken off on purpose, a test fails (say which).
-- [ ] `tests/unit/runtimes/test_cursors.py`, which reaches for `d._executor`, is not edited.
-- [ ] `History.end` looks up the operation's `history_keys` and `result_names` itself, as `take` does; nobody hands it either. A test: a name that a
+- [x] No visible change: `tests/unit/dispatch`, `tests/unit/runtimes`, `tests/unit/console/test_cursors.py`, `tests/unit/api`, `tests/unit/cli/test_fetch.py` and the tests of query, db and dataset are green, with the label `macos`; the workflow `Databases` too.
+- [x] A press of Ctrl-C at any step of `next_batch` and `close_cursor` leaves the result open or ended, never in between (`test_interrupted.py:199`); the count of steps is in the pull request, no fewer than before.
+- [x] `release` takes no lock and does nothing but queue, so the garbage collector may call it at any moment: a test calls it while another thread holds the lock.
+- [x] Two threads that close one result: its run ends once. A result whose close fails ends its run as failed, and is gone.
+- [x] `_close_open`, `_cursor_step` and `_executor_step` keep their marks; each taken off on purpose, a test fails (say which).
+- [x] `tests/unit/runtimes/test_cursors.py`, which reaches for `d._executor`, is not edited.
+- [x] `History.end` looks up the operation's `history_keys` and `result_names` itself, as `take` does; nobody hands it either. A test: a name that a
       result says, and that holds a secret's letters, is kept as it is for a call at another level and for a result that was open, as for any other.
-- [ ] The pull request has the label `macos` from its first commit.
-- [ ] No new module in `toft.core`, and no new operation, param, error code, message or config field.
-- [ ] The README of each package that is touched, and this ticket's status, are updated (`Status: done`, criteria ticked).
+- [x] The pull request has the label `macos` from its first commit.
+- [x] No new module in `toft.core`, and no new operation, param, error code, message or config field.
+- [x] The README of each package that is touched, and this ticket's status, are updated (`Status: done`, criteria ticked).
 
 ## Comments
 
@@ -39,3 +39,16 @@ edits, so a reviewer reads the first with `git show --color-moved=dimmed-zebra`.
   table name that holds a secret's letters stays in history for a call here, and is redacted for the same call at another level and for a result that was
   open. It was so before 147 too. Have `end` look both up by `result.operation`. What history keeps changes with it, so it is a commit of its own, with
   the test that the criterion names.
+- `Cursors` stands in `_cursors.py`; what a call gives as its result, which a step makes as a call does, stands in `_results.py`, as `_cursors.py` can't import
+  the Dispatcher. A `Frame` writes the end of its own run (`write_end`, `write_cancelled`), for a call and for a step alike. The Dispatcher is 1,750 lines now.
+- Who ends a run is who took the cursor out of the open ones, and nobody else. So a batch that `interrupt` stopped after another thread had closed its cursor
+  writes no second end, as it did before: `cancelled`, over the first one.
+- `Cursors` has the Dispatcher's lock, as the other parts do. It had one of its own, which its own thread could not take twice: a `__del__` that came in the
+  middle of a look and used the session hung for good. `release` takes none, as before.
+- `Session.close_released` and `Session._cursor_step` count who uses a Dispatcher. A press between the count and the `try` that ends it left one too many, and
+  an environment that the session left was never closed. They finish now what they count, and what they call a press stops at once as before.
+- Found on the way: a press just after a source in main had opened left it open with nobody to close it, until the session ended. The cursor is known from the
+  first step after that, and a call that Ctrl-C stops lets go of it (`Cursors.let_go`).
+- Seen and left: where a press stops the close of a dropped cursor as the Dispatcher closes, the others are let go of, but their runs have no end until
+  `runs.session_finished` makes them `interrupted`. It was so before.
+- For 174: `_release_idle` queues what was unused too long, and `_close_released` closes it, at a safe point only. `HeldCursor.idle_reason` says why.

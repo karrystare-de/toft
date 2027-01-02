@@ -26,6 +26,7 @@ from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.core.tenant import toft_home
 from toft.dispatch import (
+    Dispatcher,
     FetchConfig,
     FetchHandler,
     Handler,
@@ -343,6 +344,18 @@ def test_ctrl_c_stops_what_closes_an_environment_that_a_batch_was_the_last_to_us
         with pytest.raises(KeyboardInterrupt):
             cur.fetch_many()
     assert heard == ["begins"]
+
+
+def test_ctrl_c_stops_at_once_what_gives_back_all_that_was_dropped(s, monkeypatch):
+    def gives_back(dispatcher: Dispatcher) -> None:
+        signal.raise_signal(signal.SIGINT)
+        pytest.fail("it went on")
+
+    monkeypatch.setattr(Dispatcher, "close_released", gives_back)
+    with pytest.raises(KeyboardInterrupt):
+        s.close_released()
+    monkeypatch.undo()
+    s.close_released()  # the next one goes well
 
 
 def test_a_cursor_released_and_closed_meanwhile_finishes_its_run_once(s, stored_runs):
