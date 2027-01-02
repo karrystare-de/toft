@@ -8,8 +8,7 @@ import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { get, inLevel, type Issue, post, sayLast } from './api'
 import { endOf, type Ended, isZip, NAMED } from './ends'
 import { labelOf } from './levels'
-import { hide, notice, showEnds } from './notices'
-import { fromConsole } from './recognise'
+import { hide, type Notice, notice, showEnds } from './notices'
 import type { Made } from './screens/tools/zips'
 import { hearCalls, type Run } from './undos'
 
@@ -82,6 +81,9 @@ let due = Infinity
 let titled = -Infinity // when a call that just began here shows in the title, if it still runs
 let here: () => string | null = () => null
 let open: (level: string | null, ...path: string[]) => unknown = () => undefined
+/** What a notice says of a zip whose page is gone, and what it does: `zips.ts` has it, which asks here itself. */
+type OfZip = (level: string, zip: Made, open: () => unknown) => (here: string | null) => Notice
+let ofZip: OfZip | undefined
 
 /** When to ask again: null when nobody sees the page and nothing runs. A call that a page asks for
  * itself, as it does while it is seen, is not asked for here too. */
@@ -242,9 +244,7 @@ const zips = new Map<string, Ended['zip']>() // what calls made as a zip; null w
 /** Which zip a call made, as it answered: a page of any level may name a kit, which is the same in each. */
 async function askZip({ id, level }: Call): Promise<void> {
   const { report } = await get<{ report: Made | null }>(inLevel(level, 'started', id))
-  if (!report) return
-  const { notSaved } = await fromConsole(() => import('./screens/tools/zips'))
-  zips.set(id, { kit: report.kit, says: notSaved(level, report, () => open(level, 'commands', `toolkit.${report.kit}`)) })
+  if (report && ofZip) zips.set(id, { kit: report.kit, says: ofZip(level, report, () => open(level, 'commands', `toolkit.${report.kit}`)) })
 }
 const asked = new Set<string>() // calls that something is asked about just now
 /** Ask what the notice needs to know of these besides, once of each; true when that is to be waited for. */
@@ -291,10 +291,10 @@ watch(notice, (now, before) => {
 }, { flush: 'sync' })
 
 /** Follow them while the page is there: for the shell, once. `level`: the one its page is in; `to`
- * opens an address of a level. */
-export function useFollowing(level: () => string | null, to: typeof open): void {
+ * opens an address of a level; `zip`: what a notice says of one. */
+export function useFollowing(level: () => string | null, to: typeof open, zip: OfZip): void {
   onMounted(() => {
-    [on, here, open] = [true, level, to]
+    [on, here, open, ofZip] = [true, level, to, zip]
     document.addEventListener('visibilitychange', shown)
     plan(GAP) // what the page itself shows is asked first
   })

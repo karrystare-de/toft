@@ -362,6 +362,7 @@ export const FURTHER: State[] = [
   { name: 'a kit whose zip is being made', ...ofKit(async (page, zips) => { await page.press('Alt+B'); await zips.comes(5_242_880) }) },
   { name: 'a kit whose zip was saved', ...ofKit(async (page, zips) => { await page.press('Alt+B'); await zips.ends() }) },
   { name: 'a kit whose zip did not come', ...ofKit(async (page, zips) => { await page.press('Alt+B'); await zips.fails('DOWNLOAD_FAILED', 'uv did not come', 'Check the network.', { said: 'no route' }) }) },
+  { name: 'the notice of a zip whose tab is gone', ...ofKit(async (_, zips) => { zips.asked.push({ kit: 'csvdoctor', size: 'box', system: 'windows' }); zips.end(); await later(15_000) }), address: '/l/acme/runs' },
   { name: 'the menu of a kit in the list', ...ofKit(async (page) => { page.the('table.tools a', 'toolkit.csvdoctor').focus(); await page.press('Alt+U') }), address: '/l/acme/tools?of=kits' },
   { name: 'a kit in the list, with the focus', ...ofKit((page) => { page.the('table.tools a', 'toolkit.csvdoctor').focus() }), address: '/l/acme/tools?of=kits' },
   { name: 'a zip of another kit that is made, under the list', ...ofKit(async (page, zips) => { page.the('table.tools a', 'toolkit.csvdoctor').focus(); await page.press('Alt+B'); await zips.comes(5_242_880) }), address: '/l/acme/tools?of=kits' },

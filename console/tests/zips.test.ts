@@ -292,6 +292,7 @@ describe('what goes wrong', () => {
     await page.press('Alt+B')
     await zips.fails(...NO_NET)
     await page.press('Alt+T')
+    expect(page.all('.error')).toEqual([]) // that was the one before
     expect(zips.asked).toHaveLength(2)
     expect(zips.asked[1]).toEqual(zips.asked[0])
     await zips.ends()
@@ -545,6 +546,17 @@ describe('one that somebody else makes', () => {
     await zips.ends({}, {}, 2)
     expect(says(page)).toContain('Being made: with uv, for Windows')
     expect(notice(page)).toContain('csvdoctor-slim.zip is saved by the browser.')
+  })
+  it('that has not begun yet leaves the page to the tool alone of the same kit', async () => {
+    const zips = new Zips()
+    const page = await show(zips)
+    await page.press('Alt+B')
+    await pick(page, 'The tool alone')
+    await page.press('Alt+B')
+    await zips.ends({}, {}, 2)
+    expect(zips.asked.map(({ size }) => size)).toEqual(['box', 'slim'])
+    expect(says(page)).toContain('csvdoctor-slim.zip is saved by the browser')
+    expect(notice(page)).toBe('')
   })
   it('of this tab makes another with a download wait, and says what stops it', async () => {
     const zips = new Zips()
