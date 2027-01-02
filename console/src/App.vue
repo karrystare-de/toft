@@ -19,10 +19,11 @@ import { drawer, folded, narrow } from './menu'
 import { show, tell } from './notices'
 import { useOneLines } from './onelines'
 import { useOtherTabs } from './othertabs'
+import { useLists } from './pages'
+import { naming } from './pinning'
 import { usePoll } from './poll'
 import { ELSEWHERE } from './rows'
 import { FIRST } from './screens'
-import { naming } from './pinning'
 import { useRecent } from './recent'
 import CaptureBox from './screens/inbox/CaptureBox.vue'
 import { boxOf, capturing, type Capturing, goesOn, readTyped } from './screens/inbox/capturing'
@@ -90,7 +91,9 @@ const levels = usePoll({
   every: () => 30_000,
 })
 useOtherTabs(levels.now)
-useWorked(() => (start.value && known.value ? level.value : null), () => route.fullPath)
+const inIt = () => (start.value && known.value ? level.value : null)
+useWorked(inIt, () => route.fullPath)
+useLists(inIt)
 
 useFollowing(() => level.value, (of, ...path) => router.push(pageIn(of, ...path)))
 const shownName = () => title.value ?? (route.meta.title as string | undefined)

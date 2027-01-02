@@ -1,10 +1,10 @@
 // Pinned and Recent at the top of a level's menu (`src/shell/QuickLists.vue`): what stands in them, that they are
 // there with the menu and move nothing, and all that the mouse and the keyboard do with a line.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { type Answers, type Asked, close, goTo, later, level as aLevel, open as opened, refused, settled, type ShownPage, START } from './page'
+import { type Answers, type Asked, close, goTo, later, level as aLevel, open as opened, openLate, refused, settled, type ShownPage, START } from './page'
 import { keysNow } from '../src/keys'
 import { lookAgain } from '../src/pages'
-import { addresses } from './addresses'
+import { addresses, SAMPLES } from './addresses'
 import { kept, Level } from './pinned'
 
 afterEach(close)
@@ -42,17 +42,41 @@ describe('the two lists', () => {
     expect(line(page, 'Pinned', 'Queries').getAttribute('title')).toBe('page. G, then 1')
     expect(line(page, 'Pinned', 'sales').querySelector('.go-key')?.textContent).toBe('4')
   })
-  it('are there with the menu, which waits for no answer to a question of their own', async () => {
-    const its = some()
-    let asked = 0
-    const page = await open('/l/acme/today', { ...its.answers, [its.at]: ({ query }: Asked) => { asked += 1; return asked > 1 ? new Promise(() => undefined) : its.pages({ query }) } })
+  it('are there with the menu, and were asked for once', async () => {
+    const page = await open('/l/acme/today', some().answers)
     expect(names(page, 'Pinned')).toHaveLength(4)
-    expect(page.of('/pages')).toEqual([]) // they came with how the menu was left
+    expect(page.of('/pages').map(({ query }) => query)).toEqual([{ limit: '20' }])
+  })
+  it('keep another level’s menu waiting for a quarter of a second, and no longer', async () => {
+    const [its, other] = [some(), new Level({ name: 'borealis', pins: PINS() })]
+    let say: (() => void) | undefined
+    const page = await open('/l/acme/today', { ...its.answers, ...other.answers, [other.at]: () => new Promise((done) => { say = () => done(other.pages()) }) })
+    await page.press('Alt+3')
+    await later(240)
+    expect(at()).toBe('/l/acme/today')
+    await later(10)
+    expect([at(), box(page, 'Pinned').open]).toEqual(['/l/borealis/today', false])
+    say?.()
+    await settled()
+    expect([box(page, 'Pinned').open, plain(box(page, 'Pinned').querySelector('summary')), page.of('/borealis/pages').length]).toEqual([false, 'Pinned4', 1])
+  })
+  it('are as the level has them now when one comes back to it', async () => {
+    const [its, other] = [some(), new Level({ name: 'borealis' })]
+    const page = await open('/l/acme/today', { ...its.answers, ...other.answers })
+    await page.press('Alt+3')
+    await later(3000)
+    its.pins = its.pins.slice(1) // in another tab
+    const seen = new Set<string>()
+    const watcher = new MutationObserver(() => { if (at().startsWith('/l/acme')) seen.add(page.all('nav .quick-line[data-list=Pinned] .nav-label').map(plain).join()) })
+    watcher.observe(document.body, { subtree: true, childList: true })
+    await page.press('Alt+2')
+    watcher.disconnect()
+    expect([...seen].filter(Boolean)).toEqual([its.pins.map(({ name }) => name).join()])
   })
   it('that come after the menu was drawn open nothing under the mouse: they stay closed until another page opens', async () => {
     const its = some()
     let say: (() => void) | undefined
-    const page = await open('/l/acme/today', { ...its.answers, [its.at]: () => new Promise((done) => { say = () => done(its.pages()) }) })
+    const page = await openLate('/l/acme/today', { ...its.answers, [its.at]: () => new Promise((done) => { say = () => done(its.pages()) }) })
     expect([box(page, 'Pinned').open, box(page, 'Recent').open, plain(box(page, 'Pinned').querySelector('summary'))]).toEqual([false, false, 'Pinned'])
     say?.()
     await settled()
@@ -79,14 +103,42 @@ describe('the two lists', () => {
     } })
     isSlow = true
     await later(2100) // the page was open for two seconds: the lists are asked for again, and that takes long
-    await goTo('/l/acme/tools') // whose pin asks too, as it isn't known by then
-    expect(late).toHaveLength(2)
+    await goTo('/l/acme/tools') // whose pin waits for the same answer
+    expect(late).toHaveLength(1)
     isSlow = false
     await page.press('Alt+.')
     expect(names(page, 'Pinned')).toContain('tools')
     for (const say of late) say()
     await settled()
     expect(names(page, 'Pinned')).toContain('tools')
+  })
+  it('are asked for once in half a minute for all who show them, and no less where the menu is folded', async () => {
+    const its = some()
+    const page = await open('/l/acme/knowledge', { ...SAMPLES.knowledge?.answers, ...its.answers })
+    await later(3000) // what was open for two seconds is told of, and they are asked for after that
+    const asked = () => page.of('/acme/pages').length
+    const first = asked()
+    await later(30_000)
+    expect(asked()).toBe(first + 1)
+    await page.press('Ctrl+\\')
+    its.pins = [kept('library', 'Library'), ...its.pins] // in another tab
+    await later(30_000)
+    expect(asked()).toBe(first + 2)
+    for (const key of ['g', '1']) await page.press(key)
+    expect(at()).toBe('/l/acme/library')
+  })
+  it('are asked for at once as their reader comes back from another tab', async () => {
+    const its = some()
+    const page = await open('/l/acme/today', its.answers)
+    await later(5000)
+    const isHidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    its.pins = [kept('library', 'Library'), ...its.pins]
+    isHidden.mockRestore()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settled()
+    for (const key of ['g', '1']) await page.press(key)
+    expect(at()).toBe('/l/acme/library')
   })
   it('say on the first day what comes there, and how', async () => {
     const page = await open('/l/acme/today')
@@ -323,7 +375,7 @@ describe('by keyboard', () => {
     await page.press('ArrowDown')
     holds = true
     await page.press(' ')
-    void lookAgain('acme') // as what was open for two seconds does: it ends the question before
+    void lookAgain() // as what was open for two seconds does: it ends the question before
     await later(50)
     held[0]?.()
     await settled()
@@ -340,11 +392,11 @@ describe('by keyboard', () => {
     const page = await open('/l/acme/today', its.answers)
     line(page, 'Pinned', 'Kế hoạch').focus()
     its.pins = [...its.pins.slice(1), ...its.pins.slice(0, 1)] // elsewhere
-    await lookAgain('acme')
+    await lookAgain()
     await settled()
     expect([names(page, 'Pinned')[0], focus()]).toEqual(['Kế hoạch quý', 'Kế hoạch quý1'])
     its.pins = its.pins.slice(1)
-    await lookAgain('acme')
+    await lookAgain()
     await settled()
     expect(focus()).toBe('Runs and jobs: Status failed1')
   })

@@ -5,7 +5,7 @@ import { pageAt } from '../src/recent'
 import { newRouter } from '../src/router'
 import { addresses, SAMPLES } from './addresses'
 import { REAL } from './answers'
-import { type Answers, close, later, level as aLevel, open as opened, refused, settled, START } from './page'
+import { type Answers, close, later, level as aLevel, open as opened, openLate, refused, settled, START } from './page'
 import { kept, Level } from './pinned'
 
 afterEach(close)
@@ -81,7 +81,8 @@ describe('the pin beside a title', () => {
   it('does nothing until it is known whether the page is pinned', async () => {
     const its = new Level({ pins: [kept(`document:${DOCUMENT}`, 'Notes')] })
     let say: () => void = () => undefined
-    const page = await show('documents/:id', its, { [its.at]: () => new Promise((done) => { say = () => done(its.pages()) }) })
+    const page = await openLate(`/l/acme/${AT}`, { ...SAMPLES['documents/:id']?.answers, ...its.answers, [its.at]: () => new Promise((done) => { say = () => done(its.pages()) }) })
+    await later(5)
     expect(why(page)).toEqual(['true', 'It is not known yet whether this page is pinned Alt.'])
     await page.press('Alt+.')
     expect(its.sent).toEqual([])

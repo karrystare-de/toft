@@ -49,32 +49,6 @@ def test_the_menu_says_what_every_level_shares_too(start):
     assert (said["kept"], said["everywhere"]) == ({"Data": "open"}, {"folded": "yes"})
 
 
-LISTS = {"pins": [], "recent": [], "opened": 3}
-
-
-def test_a_level_s_menu_comes_with_what_is_pinned_and_recent_there(start):
-    """So the first thing that is drawn has them, and nothing moves when they would come."""
-    kept = {"artifacts.screen": {"screen": "menu", "kept": {}}}
-    up = start(
-        {**kept, "personal:artifacts.screen": kept["artifacts.screen"], "artifacts.pages": LISTS}
-    )
-    said = up.browser.get(f"{ACME}screens/menu").json()
-    assert said["pages"] == {"pins": [], "recent": [], "opened": 3}
-    assert ("read", "artifacts.pages", {"limit": 20}) in up.session("acme").calls
-    assert "pages" not in up.browser.get(f"{PERSONAL}screens/global-menu").json()
-    assert "pages" not in up.browser.get(f"{ACME}screens/runs").json()
-
-
-def test_a_menu_opens_without_its_lists_when_they_can_t_be_read(start):
-    broken = failed("artifacts.pages", "CATALOG_BUSY", ErrorCategory.CONFLICT, "busy")
-    up = start({"artifacts.screen": {"screen": "menu", "kept": {"Data": "open"}},
-                "personal:artifacts.screen": {"screen": "everywhere", "kept": {}},
-                "artifacts.pages": broken})  # fmt: skip
-    said = up.browser.get(f"{ACME}screens/menu")
-    assert (said.status, said.json()["kept"]) == (200, {"Data": "open"})
-    assert "pages" not in said.json()
-
-
 def went(name: str, value: str, why: str = "gone", called: str | None = "") -> dict[str, Any]:
     return {"filter": name, "value": value, "name": value if called == "" else called, "why": why}
 

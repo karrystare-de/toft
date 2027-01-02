@@ -1,9 +1,9 @@
 // What is pinned in a level and what was opened last there (`artifacts.pages`), things and pages alike: one
-// list of each, whoever shows some of it. What one of them is told, all show; and what one of them changes is
-// asked for again.
+// list of each, whoever shows some of it, and one question for them all.
 import { computed, onBeforeUnmount, shallowReactive } from 'vue'
-import { get, inLevel } from './api'
+import { alsoSaid, type Failure, failureOf, get, inLevel, onUnsure, warningsIn } from './api'
 import { usePoll } from './poll'
+import { onChanged } from './undos'
 
 /** A thing by the id of its artifact, or a page by its address after the level, with its filters. */
 export interface Kept {
@@ -37,56 +37,98 @@ export const sortOf = ({ kind, type }: { kind: string | null; type: string }): s
 export const stateOf = ({ status, gone }: { status: string; gone?: boolean }): string => (gone ? 'gone' : status === 'active' ? '' : status)
 
 const MOST = 20 // of Recent, of which the lists show eight that are not open now
-const known = shallowReactive(new Map<string, Pages>()) // by the level
-const heardAt = new Map<string, number>() // when that was the server's word
-let asked = 0
-const heard = new Map<string, number>() // which question that was the answer to, of all that were `asked`
-interface User { level: () => string | null; again: boolean; now: () => Promise<void> }
-const users = new Set<User>()
+const AGAIN = 30_000 // ms, as another tab and a terminal change them too
+const NEW = 2000 // ms: one that was told so lately is not asked for again
+const WAIT = 250 // ms that a page waits for them, once it is known how its menu was left
 
-/** The lists of a level, as they come with how its menu was left: the first page that is drawn has them. */
-export function knowPages(level: string, pages: Pages): void {
-  known.set(level, pages)
-  heardAt.set(level, performance.now())
-}
+/** What the server said of a level last: `at` then, to this `question`. `failure`: why it did not say it since. */
+interface Heard { pages: Pages | null; at: number; question: number; failure: Failure | null }
+const NOTHING: Heard = { pages: null, at: 0, question: 0, failure: null }
+const known = shallowReactive(new Map<string, Heard>()) // by the level
+/** What is asked now, by the level: there is one question for all who wait for it. */
+const coming = new Map<string, { question: number; over: Promise<void> }>()
+let asked = 0 // how many questions there were, of all levels
+let before = 0 // so many of them were asked before something changed: what is said to those is old
+const users = shallowReactive(new Set<() => string | null>()) // who shows some of them, by the level of each
+const shown = (): string[] => [...new Set([...users].flatMap((level) => level() ?? []))]
+const heardOf = (level: string | null): Heard => known.get(level ?? '') ?? NOTHING
+
 /** What is known of the lists of `level` now, without asking. */
-export const pagesOf = (level: string | null): Pages | null => (level === null ? null : known.get(level) ?? null)
-/** Have the lists of a level asked for again: something was pinned or opened. One of those who show them asks,
- * and all of them show what it is told. */
-export async function lookAgain(level: string): Promise<void> {
-  heardAt.delete(level)
-  const its = [...users].filter((one) => one.level() === level)
-  await (its.find(({ again }) => again) ?? its.at(-1))?.now()
+export const pagesOf = (level: string | null): Pages | null => heardOf(level).pages
+async function ask(level: string, question: number): Promise<void> {
+  try {
+    const pages = await get<Pages>(inLevel(level, 'pages'), { limit: MOST })
+    if (question > before || !pagesOf(level)) known.set(level, { pages, at: performance.now(), question, failure: null })
+  } catch (error) {
+    known.set(level, { ...heardOf(level), failure: failureOf(error) })
+    throw error
+  } finally {
+    if (coming.get(level)?.question === question) coming.delete(level)
+  }
 }
-/** For a test: a page that starts anew knows nothing. */
-export const forgetPages = (): void => { known.clear(); heardAt.clear(); heard.clear() }
+/** Over once the lists of `level` are known as they are now: nothing changed since they were asked for, that this
+ * page knows of, and that was no longer ago than `old` ms. It fails when they can't be told. */
+async function sure(level: string, old = Infinity): Promise<void> {
+  const isSure = ({ question, at }: Heard) => question > before && performance.now() - at < old
+  while (!isSure(heardOf(level))) {
+    const there = coming.get(level)
+    if (!there || there.question <= before) coming.set(level, { question: ++asked, over: ask(level, asked) })
+    await coming.get(level)?.over
+  }
+}
+/** The same of each level that shows, for who has nothing to say of what went wrong. */
+const allSure = () => Promise.all(shown().map((level) => sure(level).catch(() => undefined)))
 
-const NEW = 2000 // ms: one that was told so lately is not asked for
-/** The lists of `level` (none in Global), at once when another has asked for them; null until they are known.
- * `again`: whether they are asked for now and again too, as another tab and a terminal change them. `old`: how
- * many ms what is known may be old, for who is on every page and needs no more than what the menu shows. `own`: of
- * who shows itself what is wrong with them, and what the answer said besides. */
-export function usePages(level: () => string | null, { again = false, old = NEW, own = 'failure' }: { again?: boolean; old?: number; own?: 'failure' | 'all' } = {}) {
-  const { now, failure, warnings } = usePoll<Pages | null>({
+/** Something changed that the lists may show: each that shows is asked for again, and any other as it shows next. Of
+ * which level it was is asked of nobody, as a level shows things of Personal too. Over once they are known. */
+export function lookAgain(): Promise<unknown> {
+  before = asked
+  return allSure()
+}
+/** After each change of this page and each Undo, whichever page made it, and when nobody can say what came of one.
+ * Who waits for the lists has asked for them by then. */
+function lookSoon(): void {
+  before = asked
+  window.setTimeout(allSure)
+}
+onChanged(lookSoon)
+onUnsure(lookSoon)
+/** For a test: a page that starts anew knows nothing. */
+export const forgetPages = (): void => { known.clear(); coming.clear() }
+
+/** Ask for the lists of a level as a page opens there, so what is drawn first has them and nothing in the menu moves
+ * as they come. That waits for how the menu was left (`menu`), which was asked for before; for these it waits a
+ * moment more and no longer, whatever the level has to do. */
+export async function awaitPages(level: string, menu: Promise<unknown>): Promise<void> {
+  const mine = sure(level, NEW).catch(() => undefined) // who shows them says what is wrong
+  await menu
+  await new Promise<unknown>((done) => {
+    const late = window.setTimeout(done, WAIT)
+    void mine.then(() => { clearTimeout(late); done(undefined) })
+  })
+}
+
+/** The lists of `level` (none in Global), for as long as the caller shows something of them; null until they are
+ * known. `failure`: why they can't be told now. */
+export function usePages(level: () => string | null) {
+  users.add(level)
+  onBeforeUnmount(() => { users.delete(level) })
+  return {
+    pages: computed(() => pagesOf(level())), failure: computed(() => heardOf(level()).failure),
+    warnings: computed(() => warningsIn(pagesOf(level()))),
+  }
+}
+/** For the whole page, which is at `level`: ask for the lists of each level that shows, now and again and at once as
+ * its reader comes back from another tab. The menu may be folded: G and the number of a pin go by them too. */
+export function useLists(level: () => string | null): void {
+  usePages(level)
+  usePoll({
     ask: async (signal) => {
-      const of = level()
-      if (of === null) return null
-      const had = known.get(of)
-      if (had && performance.now() - (heardAt.get(of) ?? -Infinity) < old) return had
-      const mine = ++asked
-      const said = await get<Pages>(inLevel(of, 'pages'), { limit: MOST }, signal)
-      if (signal.aborted || (heard.get(of) ?? 0) > mine) return said // another asked later, and knows more
-      heard.set(of, mine)
-      knowPages(of, said)
-      return said
+      const levels = shown()
+      await Promise.all(levels.map((one) => sure(one, NEW)))
+      alsoSaid(signal, levels.flatMap((one) => warningsIn(pagesOf(one))))
     },
     got: () => undefined,
-    every: () => (again ? 30_000 : null),
-    key: () => level() ?? '',
-    own,
+    every: () => AGAIN, whenShown: true, key: () => shown().join(' '), own: 'failure',
   })
-  const me: User = { level, again, now }
-  users.add(me)
-  onBeforeUnmount(() => { users.delete(me) })
-  return { pages: computed(() => pagesOf(level())), failure, warnings, now }
 }

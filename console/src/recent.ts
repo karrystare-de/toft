@@ -90,7 +90,7 @@ export function useRecentWhile(page: () => Page | null): void {
     if (!here.value) return
     isTold = true
     const { level, page, title: called } = here.value
-    void post(inLevel(level, 'pages', 'visit'), { page, title: called }).then(() => lookAgain(level)).catch(() => undefined)
+    void post(inLevel(level, 'pages', 'visit'), { page, title: called }).then(lookAgain).catch(() => undefined)
   }
   function begin(): void {
     clearTimeout(timer)

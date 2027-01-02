@@ -14,7 +14,7 @@ import { RECENT } from '../../screens'
 import { number } from '../../text'
 
 const props = defineProps<{ level: string }>()
-usePages(() => props.level, { again: true })
+usePages(() => props.level)
 const quicks = useQuicks(() => props.level)
 const parts = computed(() => [
   { name: 'Pinned', all: quicks.value?.pins ?? [], isPinned: true }, { name: 'Recent', all: quicks.value?.recent ?? [], isPinned: false },

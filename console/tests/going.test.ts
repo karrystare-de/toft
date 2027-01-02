@@ -6,7 +6,7 @@ import { going } from '../src/shell/going'
 import { GLOBAL, SCREENS } from '../src/screens'
 import { addresses, SAMPLES } from './addresses'
 import { REAL } from './answers'
-import { later, open, refused, settled, type ShownPage, START } from './page'
+import { later, open, openLate, refused, settled, type ShownPage, START } from './page'
 import { kept, Level } from './pinned'
 import { FURTHER, leave, type State } from './states'
 
@@ -258,7 +258,7 @@ describe('G and a number', () => {
   })
   it('says that it is not known, while the level has not said', async () => {
     const its = level()
-    const page = await open(RUNS, { ...its.answers, [its.at]: () => new Promise(() => undefined) })
+    const page = await openLate(RUNS, { ...its.answers, [its.at]: () => new Promise(() => undefined) })
     await keys('g', '1')
     expect([at(), notice(page)]).toEqual([RUNS, expect.stringContaining('It is not known yet what is pinned here.')])
   })

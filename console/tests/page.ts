@@ -331,19 +331,11 @@ export class ShownPage {
     }, init.signal)
   }
 
-  /** Pinned and Recent, which come with how the menu was left: none when the level can't say them at once. */
-  #pagesOf(menu: string): unknown {
-    const path = menu.replace(/screens\/menu$/, 'pages')
-    const its = this.answers[path] ?? NOTHING['/pages']
-    const said = typeof its === 'function' ? (its as (asked: Asked) => unknown)({ method: 'GET', path, query: { limit: '100' }, body: undefined }) : its
-    return said instanceof Response || said instanceof Promise ? undefined : said
-  }
-
   /** How a screen was left, or that it is kept: `artifacts.screen` and `artifacts.keep_screen`. */
   #left({ method, path, body }: Asked): object | undefined {
     if (!/^\/api\/levels\/[^/]+\/screens\//.test(path)) return undefined
     const was = this.left.get(path) ?? {}
-    if (method === 'GET' && path.endsWith('menu')) return { kept: was, everywhere: this.left.get('/api/levels/personal/screens/everywhere') ?? {}, pages: path.endsWith('/menu') ? this.#pagesOf(path) : undefined }
+    if (method === 'GET' && path.endsWith('menu')) return { kept: was, everywhere: this.left.get('/api/levels/personal/screens/everywhere') ?? {} }
     if (method === 'GET') return { kept: was, names: {}, gone: [] }
     const kept = Object.fromEntries(Object.entries({ ...was, ...(body as { changed: Record<string, string> }).changed }).filter(([, value]) => value))
     this.left.set(path, kept)
@@ -536,6 +528,18 @@ export async function open(address: string, answers: Answers = {}, typed: Record
   await opened(app, router)
   await settled()
   return page
+}
+
+/** The same of a page that waits for an answer before it shows: time passes until it does. */
+export async function openLate(...how: Parameters<typeof open>): Promise<ShownPage> {
+  let page: ShownPage | undefined
+  let failure: unknown
+  open(...how).then((its) => { page = its }, (error: unknown) => { failure = error })
+  return vi.waitFor(() => {
+    if (failure) throw failure as Error
+    if (!page) throw new Error('It waits for an answer, and shows nothing yet')
+    return page
+  }, { timeout: 30_000, interval: 10 })
 }
 
 /** Go to another page of the console, as a link does. */

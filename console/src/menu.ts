@@ -8,6 +8,7 @@
 import { computed, shallowRef } from 'vue'
 import type { Router } from 'vue-router'
 import { keep, keptOf, knowLeft } from './asleft'
+import { awaitPages } from './pages'
 
 const PERSONAL = 'personal'
 /** What every level shares is Personal's to keep, and so is Global's menu: it is no level. */
@@ -40,13 +41,14 @@ export const isLeftOpen = (level: string | null, part: string, byDefault = false
 export const leave = (level: string | null, part: string, open: boolean, byDefault = false): void =>
   keep(...of(level), { [part]: open === byDefault ? '' : open ? 'open' : 'shut' })
 
-/** Have `router` wait with a page for the menu of its level. To be called before `followLeft`: it is
- * asked for together with how the screen was left. */
+/** Have `router` wait with a page for the menu of its level, and for a moment for what is pinned and recent there as
+ * the level opens. To be called before `followLeft`: it is asked for together with how the screen was left. */
 export function followMenu(router: Router): () => void {
   let asked: Promise<void> | undefined
-  router.beforeEach(({ path, params }) => {
+  router.beforeEach(({ path, params }, from) => {
     const level = path.startsWith('/global') ? null : params.level
     asked = typeof level === 'string' || level === null ? knowLeft(...of(level)) : undefined
+    if (asked && typeof level === 'string' && level !== from.params.level) asked = awaitPages(level, asked)
   })
   return () => { router.beforeEach(() => asked) }
 }

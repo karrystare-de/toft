@@ -590,7 +590,7 @@ describe('the menu', () => {
   })
   it('of a console that can’t say is as it is by default, and is not asked for with each page', async () => {
     const page = await open('/l/acme/runs', { ...ANSWERS, '/api/levels/acme/screens/menu': refused(500, 'INTERNAL', 'no', 'Look.') })
-    expect(isOpen(page, 'Home', 'Operations', 'Recent')).toEqual([false, true, false]) // what it holds came late
+    expect(isOpen(page, 'Home', 'Operations', 'Recent')).toEqual([false, true, true])
     await page.click(page.the('nav a', 'Vault'))
     await page.click(page.the('nav a', 'Runs and jobs'))
     expect(isOpen(page, 'Home', 'Operations', 'Recent')).toEqual([false, true, true])

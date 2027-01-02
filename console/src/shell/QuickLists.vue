@@ -17,7 +17,7 @@ import { screenIn } from '../goto'
 import { matches } from '../keys'
 import { isLeftOpen, leave } from '../menu'
 import { tell } from '../notices'
-import { type Kept, lookAgain, pagesOf, type Pin, type Recent, usePages } from '../pages'
+import { type Kept, pagesOf, type Pin, type Recent, usePages } from '../pages'
 import { naming, usePinning } from '../pinning'
 import { calledIn, isAt, keyOf, recentOf, wordOf } from '../quicks'
 import { pageAt } from '../recent'
@@ -30,7 +30,7 @@ const props = defineProps<{ level: string; held: boolean }>()
 type Name = 'Pinned' | 'Recent'
 const route = useRoute()
 const late = shallowReactive(new Set<Name>(pagesOf(props.level) ? [] : ['Pinned', 'Recent']))
-const { pages, failure } = usePages(() => props.level, { again: true })
+const { pages, failure } = usePages(() => props.level)
 const { pin, takeOff, move, cannot } = usePinning(() => props.level)
 
 // -- open or closed
@@ -94,8 +94,7 @@ async function setDown(): Promise<void> {
   if (!one?.by || !its) return
   if (one.to === one.from) return putBack()
   const mine = (carried.value = { ...one, by: null })
-  // the lists may be asked for once more meanwhile, as what was open for two seconds does: the answer to that is waited for
-  if (await move(its, one.to + 1) && carried.value === mine) await lookAgain(props.level)
+  await move(its, one.to + 1) // the lists are known by then
   if (carried.value === mine) carried.value = null
 }
 watch(pages, () => {

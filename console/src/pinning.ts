@@ -6,7 +6,7 @@ import type { Failure } from './api'
 import { useChanges } from './changes'
 import { labelOf, notActive, pageIn } from './levels'
 import { lookingFor } from './looking'
-import { tell, tellFailure } from './notices'
+import { type Notice, show, tell, type Words } from './notices'
 import { type Kept, lookAgain, type Pin, usePages } from './pages'
 import { bodyOf, BY_DIGIT, calledIn, keyOf, pinOf } from './quicks'
 import { type Page, pageAt } from './recent'
@@ -21,49 +21,66 @@ const isKept = (of: Of): of is Kept => 'type' in of
 
 /** The filtered list whose pin is being named (`shell/PinName.vue`). */
 export const naming = shallowRef<{ level: string; page: string } | null>(null)
+/** Say something of the pins of `level`: over another one it says which. */
+const say = (level: string, words: Words, more: Omit<Notice, 'text' | 'on'> = {}): void =>
+  show({ ...words, ...more, on: (here) => (here === level ? words : { ...words, text: `In ${visible(labelOf(level))}: ${words.text}` }) })
 /** A refusal that says what to do here, where the server's own says it for a terminal. */
-function refusedAs(failure: Failure): void {
-  if (failure.code === 'PINS_FULL') tellFailure({ ...failure, message: 'Twelve are pinned, and more is no shortcut.', hint: 'Take one off first.' })
+const refusedIn = (level: string) => (failure: Failure): void => {
+  if (failure.code === 'PINS_FULL') say(level, { text: 'Twelve are pinned, and more is no shortcut.', hint: 'Take one off first.' }, { failed: true })
   // it was taken off elsewhere meanwhile, as somebody wanted here too: that is no failure to them
-  else if (failure.code === 'VIEW_NOT_FOUND') tell('Nothing changed: it was so already.')
-  else tellFailure(failure)
+  else if (failure.code === 'VIEW_NOT_FOUND') say(level, { text: 'Nothing changed: it was so already.' })
+  else say(level, { text: failure.message, hint: failure.hint }, { failed: true })
 }
 
-/** What can be done with the pins of `level`. Each says whether it was done. */
+/** What can be done with the pins of `level`. Each takes the level as it is begun, and hands it on: to its question,
+ * its notice and what that offers, and to its Undo. Another may be open by then. Each says whether it was done. */
 export function usePinning(level: () => string | null) {
-  const of = () => level() ?? 'personal' // Global has no pin, and no button for one
-  const { changeOf, inTurn, makingOf } = useChanges(of, () => lookAgain(of()))
+  const begin = () => level() ?? 'personal' // Global has no pin, and no button for one
+  const { changeOf, inTurn, makingOf } = useChanges(begin, lookAgain)
   /** Why nothing can be pinned here: the level is archived. It is said. */
-  function cannot(): boolean {
-    const why = notActive(of())
+  function cannot(its = begin()): boolean {
+    const why = notActive(its)
     if (why) tell(`${why}.`)
     return !!why
   }
-  const pin = async (one: Of): Promise<boolean> => !cannot() && changeOf<Made>(isKept(one) ? keyOf(one) : one.page, ['pages', 'pin'], isKept(one) ? { ...bodyOf(one), ...(one.id === null ? { title: one.name } : {}) } : one, ({ name, place }) => {
-    const page = one.page ?? ''
-    const isList = page.includes('?')
-    const where = place && place <= BY_DIGIT ? `: G ${place} opens it` : ''
-    return { text: `Pinned as “${visible(name)}”${where}.`, act: isList ? { label: 'Give it a name', run: () => { naming.value = { level: of(), page } } } : undefined }
-  }, refusedAs)
+  async function pin(one: Of): Promise<boolean> {
+    const its = begin()
+    if (cannot(its)) return false
+    const body = !isKept(one) ? one : { ...bodyOf(one), ...(one.id === null ? { title: one.name } : {}) }
+    return changeOf<Made>(isKept(one) ? keyOf(one) : one.page, ['pages', 'pin'], body, ({ name, place }) => {
+      const page = one.page ?? ''
+      const where = place && place <= BY_DIGIT ? `: G ${place} opens it` : ''
+      return {
+        text: `Pinned as “${visible(name)}”${where}.`,
+        act: page.includes('?') ? { label: 'Give it a name', run: () => { naming.value = { level: its, page } } } : undefined,
+      }
+    }, refusedIn(its))
+  }
   /** `as`: what the button knows it by that is pressed, when that is no line of a list. */
-  const takeOff = async (one: Kept, as = keyOf(one)): Promise<boolean> =>
-    !cannot() && changeOf<Made>(as, ['pages', 'unpin'], bodyOf(one), `“${calledIn(one)}” is no longer pinned.`, refusedAs)
-  const move = async (one: Pin, place: number): Promise<boolean> =>
-    !cannot() && inTurn<Made>(['pages', 'move'], { ...bodyOf(one), place }, `“${calledIn(one)}” is number ${place} now.`, refusedAs)
+  async function takeOff(one: Kept, as = keyOf(one)): Promise<boolean> {
+    const its = begin()
+    return !cannot(its) && changeOf<Made>(as, ['pages', 'unpin'], bodyOf(one), `“${calledIn(one)}” is no longer pinned.`, refusedIn(its))
+  }
+  async function move(one: Pin, place: number): Promise<boolean> {
+    const its = begin()
+    return !cannot(its) && inTurn<Made>(['pages', 'move'], { ...bodyOf(one), place }, `“${calledIn(one)}” is number ${place} now.`, refusedIn(its))
+  }
   /** `name`: '' has it called by its page and its filter again. */
   const rename = (page: string, name: string, refused: (failure: Failure) => void): Promise<boolean> =>
     inTurn<Made>(['pages', 'rename'], { page, name }, (made) => `The pin is called “${visible(made.name)}” ${name ? 'now' : 'again'}.`, refused)
   /** Open the pin of what is gone for good: it says so, goes, and leads to the search. */
   function openGone(one: Pin, router: Router): void {
-    const [called, its] = [calledIn(one), of()]
+    const [called, its] = [calledIn(one), begin()]
     const text = `“${called}” is gone: it is in no list and not in the trash.`
     const act = { label: 'Look for it', run: () => router.push(lookingFor(pageIn(its, 'search'), one.name.replace(/^personal:/, ''))) }
     if (notActive(its)) tell(text, { act })
-    else void changeOf<Made>(keyOf(one), ['pages', 'unpin'], bodyOf(one), () => ({ text, hint: 'Its pin was taken off.', act }), refusedAs)
+    else void changeOf<Made>(keyOf(one), ['pages', 'unpin'], bodyOf(one), () => ({ text, hint: 'Its pin was taken off.', act }), refusedIn(its))
   }
   /** Forget all that was opened: what is pinned stays. It asks nothing, as its Undo has all of it again. */
-  const forget = async (): Promise<boolean> =>
-    !cannot() && changeOf<{ forgotten: number }>('recent', ['pages', 'forget'], {}, `Recent of ${visible(labelOf(of()))} is empty. What is pinned stays.`)
+  async function forget(): Promise<boolean> {
+    const its = begin()
+    return !cannot(its) && changeOf<{ forgotten: number }>('recent', ['pages', 'forget'], {}, `Recent of ${visible(labelOf(its))} is empty. What is pinned stays.`, refusedIn(its))
+  }
   return { pin, takeOff, move, rename, openGone, forget, makingOf, cannot }
 }
 
@@ -74,7 +91,7 @@ export function usePagePin({ of = () => undefined, fixed = () => null }: { of?: 
   const [route, called] = [useRoute(), inject(TITLE, title)]
   const page = computed(() => of() ?? pageAt(route, called.value))
   const level = () => page.value?.level ?? null
-  const { pages } = usePages(level, { old: Infinity }) // what the menu knows is enough
+  const { pages } = usePages(level)
   const { pin, takeOff, makingOf } = usePinning(level)
   const its = computed(() => (pages.value && page.value ? pinOf(pages.value, page.value.level, page.value.page) : undefined))
   /** Why it can't be turned now. */

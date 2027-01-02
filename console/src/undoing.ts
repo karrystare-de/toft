@@ -7,7 +7,7 @@ import { notice, show, tell, type Words } from './notices'
 import { closed, labs } from './screens/notebooks/frames'
 import { follow } from './screens/search/started'
 import { many } from './text'
-import { areBack, asOfNow, type Change, changesFrom, doubt, inItsLevel, isAway, nextAfter, nextOf, ofRun, type Run, sayOf } from './undos'
+import { areBack, asOfNow, type Change, changesFrom, doubt, inItsLevel, isAway, isChanged, nextAfter, nextOf, ofRun, type Run, sayOf } from './undos'
 
 const LONGEST = 20_000 // ms that a press waits for a change that is being sent
 const NAMED = 2 // of the changes that can't be taken back, when there are more
@@ -68,6 +68,7 @@ async function askFor({ level, runs, sure }: Change): Promise<Record<string, unk
   if (said.undone_before) throw new Failure(UNDONE)
   if (!said.started || level === null) return said
   const { errors, report } = await follow(level, said.started, ({ ended }) => ended) // it may take long
+  isChanged()
   if (errors?.[0]) throw new Failure(errors[0])
   return report ?? {}
 }

@@ -96,6 +96,8 @@ export const inLevel = (level: string, ...path: string[]): string =>
  * leaves its rows out, and only this says so. `usePoll` has the shell show it. */
 const besides = new WeakMap<AbortSignal, Issue[]>()
 export const warningsOf = (signal: AbortSignal): Issue[] => besides.get(signal) ?? []
+/** The same of what was asked without one, for several who show it. */
+export const alsoSaid = (signal: AbortSignal, said: Issue[]): void => void besides.set(signal, [...warningsOf(signal), ...said])
 export const warningsIn = (answer: unknown): Issue[] => (answer as { warnings?: Issue[] } | null | undefined)?.warnings ?? []
 /** Each of `issues` once: several questions of a page say the same. */
 export const once = <I extends Issue>(issues: readonly I[]): I[] =>
@@ -122,11 +124,11 @@ export function post<T>(path: string, body: object = {}, how: Pick<RequestInit, 
   return sending(answer)
 }
 /** Has the page look at what there is now: a change was sent, and nobody can say what came of it. */
-let lookAgain: () => void = () => undefined
-export const onUnsure = (look: typeof lookAgain): void => { lookAgain = look }
+const looks: (() => void)[] = []
+export const onUnsure = (look: () => void): void => { looks.push(look) }
 /** Have it do so when the answer to `change` is lost. */
 export function lookWhen(change: Promise<unknown>): void {
-  change.catch((error: unknown) => { if (error instanceof Failure && error.unsure) lookAgain() })
+  change.catch((error: unknown) => { if (error instanceof Failure && error.unsure) for (const look of looks) look() })
 }
 
 // -- what is on its way to change something ------------------------------------------------------
@@ -286,21 +288,22 @@ async function askOnce<T>(path: string, init: RequestInit): Promise<T> {
     init.signal?.throwIfAborted()
     throw new Failure(UNREADABLE)
   }
-  if (ok && init.signal) besides.set(init.signal, [...warningsOf(init.signal), ...warningsIn(said)])
-  return heard<T>(ok, said, key, status >= 500)
+  if (ok && init.signal) alsoSaid(init.signal, warningsIn(said))
+  return heard<T>(path, ok, said, key, status >= 500)
 }
 
 /** Told of each answer: what was changed for it is kept for Ctrl+Z (`undos.ts`). */
-const hear: ((said: unknown) => void)[] = []
-export const onAnswer = (told: (said: unknown) => void): void => { hear.push(told) }
+type Hears = (said: unknown, path: string) => void
+const hear: Hears[] = []
+export const onAnswer = (told: Hears): void => { hear.push(told) }
 
-/** What the server said, or why it did not do it. `key`: that of the change it was asked for. One
- * that lets nobody in and was started again since then may have done it before. `passing`: see `Issue`. */
-export function heard<T>(ok: boolean, said: unknown, key?: string, passing = false): T {
+/** What the server said to what `path` was asked, or why it did not do it. `key`: that of the change it was asked
+ * for. One that lets nobody in and was started again since then may have done it before. `passing`: see `Issue`. */
+export function heard<T>(path: string, ok: boolean, said: unknown, key?: string, passing = false): T {
   const error = ok ? undefined : (said as { error?: Issue } | null)?.error
   isThere.value = error?.code !== NOT_LET_IN.code
   if (ok) {
-    for (const told of hear) told(said)
+    for (const told of hear) told(said, path)
     return said as T
   }
   if (error?.code === NOT_LET_IN.code) throw new Failure(key && isOfBefore(key) ? RESTARTED : NOT_LET_IN)

@@ -93,7 +93,7 @@ onBeforeUnmount(() => clearInterval(looks))
 const wanted = computed(() => (props.level === null || onlyOperations(typed.value) ? '' : looked.value))
 
 const saved = shallowRef<Saved>({ views: [] })
-const { pages, failure: notKnown, warnings: pageWarnings } = usePages(() => props.level, { own: 'all' })
+const { pages, failure: notKnown, warnings: pageWarnings } = usePages(() => props.level)
 const quicks = useQuicks(() => props.level)
 const { openGone } = usePinning(() => props.level)
 const operations = shallowRef<Operation[]>([])
