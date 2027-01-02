@@ -54,6 +54,12 @@ whatever level is open when an answer comes; and what this page changes in any l
 `readme.test.ts` compiles the sample page of `console/README.md`. Driving the built page in Edge after that found one more: a pin let go over the page
 beside the menu stayed in the air, and the next click was swallowed, as Edge takes back a pointer's capture when the line that it pressed is moved.
 
+**What two more reviews added** (18 points). `pinlevels.test.ts`, "with … open, no notice says a name of": the notices of a pin and of a form that was
+left name nothing in another level or in Global. `quicks.test.ts`, "a pin that is in the air by … as the lists change elsewhere": shorter, longer, in another
+order, the pin itself gone, the level archived, by mouse and by keys. Older tests that this ticket had made
+weaker are as strict as they were, and the one it had deleted has a successor (`pin.test.ts`, "stands at once in the lists of the menu and…").
+Global's menu has no groups, so nothing keeps how it was left: the screen `global-menu` is no more.
+
 **What is left as it is:** a filter that names what is gone is pinned without it, and the page knows that only until it is loaded again: its button
 then says "Pin this page" until it is pressed.
 

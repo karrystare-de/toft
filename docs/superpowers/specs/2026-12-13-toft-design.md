@@ -11383,7 +11383,8 @@ text; the document opens at that very line, and never says it is there when it i
   seconds, and at once as one comes back to the tab, with the menu folded too: G and a number go by these lists. There is one question
   for all who show them.
 - **A pin belongs to the level in which it was begun.** Its answer, its name, its notice and its Undo go there, whatever level is open by then,
-  and over another level the notice says which it was.
+  and over another level the notice says which it was, and no name: what a level calls its things is said in no other, and not in Global.
+  So does the notice of any form that was left: what its reader typed is there said to be kept, or not done, and a page of its level says the rest.
 - **Nothing goes from under the mouse or the cursor.** What is open now is not in Recent, so a click would take the line that was clicked
   from the list, and the others would move up. So as long as the mouse or the focus is in the menu, Recent stays as it is but
   for what was pinned out of it.
@@ -11398,7 +11399,10 @@ text; the document opens at that very line, and never says it is there when it i
   group that the owner had opened before. A closed one has beside its name what its screens have beside theirs: how many runs there are
   now, and what Doctor found.
 - **While a pin is carried the whole window listens,** so one that is let go over the page beside the menu is set down where it shows. When nobody
-  heard the button go up, as outside of the window, it is back at the next move of the mouse. Only the click of that very moment is none.
+  heard the button go up, as outside of the window, it is back at the next move of the mouse. Only the click of that very moment is none, also
+  beside the drawer, which a click there closes.
+- **The lists may change while a pin is carried,** by another tab or a script. It is set down where it shows by then: last, where there are fewer now.
+  One that stands there already, one that is gone and one of a level that was archived meanwhile change nothing, and none stays in the air.
 - **A line of the list of tools** has "Pin it in the menu" in its own menu, which pins the page of that tool. While that menu is open Alt+. is
   its, and the pin beside the title of the list shows no key.
 - **"All of them"** is a page of the level, `recent`, in no menu of its own: what was opened lately by day, with a filter for a name, the
