@@ -43,11 +43,12 @@ class Notebooks(Handler):
             return Outcome(report={"notebooks": []})
         with catalog:
             opened = catalog.notebooks()
-        folder = next(m.scope for m in self.context.dispatcher.modules() if m.name == NOTEBOOK)
+        modules = {module.name: module for module in self.context.dispatcher.modules()}
+        folder = modules[NOTEBOOK].scope if NOTEBOOK in modules else None
         found: dict[tuple[str, str | None], list[str]] = {}
         for path, tokens in opened.items():
             if (name := last_name(path)) in names:
-                place = self.context.tenant.place_of(path, folder or NOTEBOOK)
+                place = self.context.tenant.place_of(path, folder) if folder else None
                 found.setdefault((name, place), []).extend(tokens)
         told = [{"name": n, "place": place, "sessions": t} for (n, place), t in found.items()]
         return Outcome(report={"notebooks": told})

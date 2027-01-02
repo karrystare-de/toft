@@ -56,3 +56,12 @@ def test_a_level_in_which_no_notebook_ran_has_none(home: Path, monkeypatch):
     with Session("acme") as s:
         told = ok(s.read("sessions.notebooks", names=["orders.ipynb"])).report["notebooks"]
     assert told == [{"name": "orders.ipynb", "place": None, "sessions": [token]}]
+
+
+def test_without_the_notebook_module_no_folder_is_known_and_none_is_told(home: Path, monkeypatch):
+    path = home / "tenants/acme/files/notebooks/q3/orders.ipynb"
+    token = ran_in(monkeypatch, str(path))
+    without = [module for module in MANAGING if module.name != "notebook"]
+    with Session("acme", specs=without) as s:
+        told = ok(s.read("sessions.notebooks", names=["orders.ipynb"])).report["notebooks"]
+    assert told == [{"name": "orders.ipynb", "place": None, "sessions": [token]}]
