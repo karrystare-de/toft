@@ -583,6 +583,20 @@ describe('what is typed hidden is in nothing that is kept', () => {
     await press('Escape')
     expect(notice.value?.text).toContain('is kept, but for what is typed hidden, and not saved.')
   })
+  it('and that it is not kept is said by name in its own level alone', async () => {
+    const elsewhere = () => ['borealis', null].map((here) => notice.value?.on?.(here)?.text)
+    await begin()
+    await type('secret', SECRET)
+    await press('Escape')
+    expect(notice.value?.text).toBe('What you typed hidden for a new thing is not kept.')
+    expect(elsewhere()).toEqual(Array(2).fill('In acme: what you typed hidden is not kept.'))
+    unkept.value = { about: 'history' }
+    await begin()
+    await type('about', 'a reason')
+    await press('Escape')
+    expect(notice.value?.text).toBe('What you typed for a new thing is not kept: run history does not keep it.')
+    expect(elsewhere()).toEqual(Array(2).fill('In acme: what you typed is not kept: run history does not keep it.'))
+  })
   it('and stays told as lost when something else is lost after it', async () => {
     unkept.value = { about: 'history' }
     await begin()
@@ -745,6 +759,16 @@ describe('a form whose draft the server keeps', () => {
     expect([title(), document.querySelector('.refused')?.textContent, text().includes('“Second”')]).toEqual(['First', 'it is taken', true])
     await letters('s!')
     expect(title()).toBe('Firsts!') // at its end, and not in its place
+  })
+  it('is called by its name in its own level alone, as it is refused after its form was left', async () => {
+    await make('Merger')
+    draft.value = null
+    isOpen.value = false
+    await later(0)
+    sent[0]?.said(failure('“Merger” is taken'))
+    await later(0)
+    expect(notice.value?.text).toContain('“Merger” is taken')
+    for (const here of ['borealis', null]) expect(notice.value?.on?.(here)?.text).toBe('In acme: what you sent was not done.')
   })
   it('is the draft again when it is refused after its form was left', async () => {
     await make('First')

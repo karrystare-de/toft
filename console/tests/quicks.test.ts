@@ -143,6 +143,22 @@ describe('the two lists', () => {
     await later(500)
     expect([page.text.includes('another process has it'), names(page, 'Pinned').length]).toEqual([false, 4])
   })
+  it('say why they are not known as they are now, though they were, and ask for that in their time', async () => {
+    const its = some()
+    let isBusy = false
+    let asks = 0
+    const page = await open('/l/acme/today', { ...its.answers, [its.at]: () => {
+      if (!isBusy) return its.pages()
+      asks += 1
+      return asks > 5 ? new Promise(() => undefined) : refused(503, 'CATALOG_BUSY', 'another process has it', 'Try again.') // who asks without end hears no more
+    } })
+    isBusy = true
+    await later(31_000)
+    expect(asks).toBe(2) // as the page was counted as opened, and half a minute after that
+    await page.press('Ctrl+K')
+    await later(500)
+    expect([page.text.includes('another process has it'), names(page, 'Pinned').length]).toEqual([true, 4])
+  })
   it('say why they are not known, where the level can’t say', async () => {
     const page = await open('/l/acme/today', { '/api/levels/acme/pages': refused(503, 'CATALOG_BUSY', 'another process has it', 'Try again.') })
     expect(page.all('nav .quick-line')).toEqual([])
@@ -644,6 +660,32 @@ it.each([' ', 'Enter', 'Escape', 'ArrowDown'])('of a pin that went while the key
   expect([at(), its.sent, page.all('.is-moving').length, focus()]).toEqual(['/l/acme/today', [], 0, key === 'ArrowDown' ? 'Runs and jobs: Status failed2' : 'Kế hoạch quý1'])
   await page.press(' ') // and the next one is for this line
   expect(page.all('.is-moving')).toHaveLength(1)
+})
+it('of a pin that the keys have, the number is the one it has by now, and a step goes from there', async () => {
+  const its = some()
+  const page = await open('/l/acme/today', its.answers)
+  await CARRIES.keys.carry(page, 'Queries', 4)
+  its.pins = without(its.pins, 'sales_by_day')
+  await lookAgain()
+  await settled()
+  const said = () => plain(nav(page).querySelector('[role=status]'))
+  expect(said()).toBe('“Queries” is number 3 of 3.')
+  await page.press('ArrowUp')
+  expect([said(), names(page, 'Pinned')[1]]).toEqual(['“Queries” is number 2 of 3.', 'Queries'])
+})
+it.each(['mouse', 'keys'] as const)('a pin that went while it was in the air by %s is not there again as it comes back', async (by) => {
+  const its = some()
+  const page = await open('/l/acme/today', its.answers)
+  await CARRIES[by].carry(page, 'Queries', 3)
+  const all = its.pins
+  for (const pins of [without(all, 'Queries'), all]) {
+    its.pins = pins
+    await lookAgain()
+    await settled()
+  }
+  expect([page.all('.is-moving').length, names(page, 'Pinned')[0], plain(nav(page).querySelector('[role=status]'))]).toEqual([0, 'Queries', ''])
+  await CARRIES[by].letGo(page)
+  expect([its.sent, page.all('.is-moving').length, names(page, 'Pinned')[0]]).toEqual([[], 0, 'Queries'])
 })
 it('the notice that a pin is picked up goes with the menu', async () => {
   const page = await open('/l/acme/today', some().answers)

@@ -9,8 +9,9 @@ import type { Kept, Pin } from '../pages'
 import { calledIn, keyOf } from '../quicks'
 
 /** `to`: the place that it is moved to, from 0, or the last one where there are fewer by now. `by`: what it is moved
- * with; null once it is set down, until the lists that are known have it there. */
-interface Carried { key: string; to: number; by: 'keys' | 'mouse' | null }
+ * with; null once it is set down, until the lists that are known have it there. `key`: null once it went, so it is not
+ * in the air again if it comes back; what it was moved with is still to be let go of. */
+interface Carried { key: string | null; to: number; by: 'keys' | 'mouse' | null }
 interface Pins {
   /** As the level has them. */
   all: () => readonly Pin[]
@@ -76,8 +77,10 @@ export function useCarrying({ all, list, cannot, move }: Pins) {
     const one = carried.value
     if (!one) return
     const at = now.findIndex((other) => keyOf(other) === one.key)
-    if (at === -1) untell() // it went: the key or the button that lets go of it is for no other one
-    else if (!one.by && at === one.to) land()
+    if (at === -1) { // it went: the key or the button that lets go of it is for no other one
+      if (one.by) carried.value = { ...one, key: null }
+      untell()
+    } else if (!one.by && at === one.to) land()
   }, { flush: 'sync' })
 
   // -- the keys, while one is in the air
