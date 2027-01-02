@@ -136,7 +136,7 @@ def envelope_of(raw: IO[bytes]) -> Envelope | None:
     if len(head) < len(MAGIC) + 2:
         raise damaged("it ends in its first bytes")
     known = int.from_bytes(head[len(MAGIC) : len(MAGIC) + 2], "big")
-    made_by = _version(head[-32:]) if len(head) == HEADER.size else ""
+    made_by = version_said(head[-32:]) if len(head) == HEADER.size else ""
     if known > FORMAT:
         raise too_new(made_by)
     if len(head) < HEADER.size:
@@ -282,7 +282,7 @@ def _made_by() -> bytes:
     return (toft_version() or "").encode("ascii", "replace")[:32]
 
 
-def _version(field: bytes) -> str:
+def version_said(field: bytes) -> str:
     """Which toft a head names. Nothing proved it yet, so it is shown as far as it is a version."""
     text = field.rstrip(b"\0").decode("ascii", "replace")
     return text if text and all(c.isalnum() or c in ".+-" for c in text) else ""

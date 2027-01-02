@@ -95,10 +95,11 @@ class Bounded:
 class ZipBytes(Bounded):
     """A zip's file. zipfile makes an object of every entry of the directory it reads,
     whatever number of them its end record says: they are counted in the directory's own
-    bytes first, and more than `members` is `TooMany`."""
+    bytes first, and more than `members` is `TooMany`. `listing`: bytes of its directory, at
+    most."""
 
-    def __init__(self, raw: IO[bytes], members: int) -> None:
-        super().__init__(raw, LISTING_BYTES)
+    def __init__(self, raw: IO[bytes], members: int, listing: int = LISTING_BYTES) -> None:
+        super().__init__(raw, listing)
         self.members: int | None = members  # None once zipfile has listed them
 
     def read(self, size: int = -1, /) -> bytes:
