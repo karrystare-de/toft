@@ -4,7 +4,7 @@
 
 **Blocked by:** 155 Pages seen and pinned
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The quick panel" (`docs/superpowers/specs/2027-01-01-after-the-rebuild-design.md`)
 
