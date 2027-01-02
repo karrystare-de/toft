@@ -15,11 +15,11 @@ say what is in one of any size.
 **The reader** takes a zip by the rules of `files.unpack` (`toft.dispatch.archive_listing`): no path
 that leaves its folder, no name that Windows refuses or that is another one's there, no link, no
 member that unpacks to far more than it is, and no more than `MEMBERS`. Beside those it holds that
-all members together are no larger than the file (they overlap otherwise), that they are the ones
-of its list and of its head and no other, and that each JSON is as small as toft writes one, by
-its bytes and by the values in it. All of
-it is PARCEL_UNSAFE or PARCEL_DAMAGED before one byte of a thing is copied, and a file is hashed as
-it is copied.
+all members together are no larger than the file (they overlap otherwise), that each is packed as
+toft packs one (another way may ask for gigabytes of memory to be unpacked with), that they are the
+ones of its list and of its head and no other, and that each JSON is as small as toft writes one,
+by its bytes and by the values in it. All of it is PARCEL_UNSAFE or PARCEL_DAMAGED before one byte
+of a thing is copied, and a file is hashed as it is copied.
 
 **The writer** keeps to the same rules. A text that packs down to nearly nothing would look like a
 bomb to them, so one that does is put in as it is (`_as_it_is`)."""
@@ -42,14 +42,16 @@ from typing import IO, Any, Self
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id
 from toft.core.personal import own_part, personal_part
+from toft.core.sizes import human_size
 from toft.dispatch.archive_listing import Listing
 from toft.dispatch.carried import Carry, Fields, Thing
 from toft.dispatch.zips import TooMany, TooMuch, ZipBytes, broken_errors, entries_of
+from toft_parcel.base import a_thing
 from toft_parcel.sealed import FORMAT, damaged, not_a_parcel, too_new, version_said
 
 HEAD, LINKS, CONTENTS, THINGS = "parcel.json", "links.json", "contents.json", "things"
 MEMBERS = 100_000  # files in one: a document has two
-JSON_MOST = 16 * 2**20  # bytes of a JSON in one: a document with 50,000 versions has as many
+JSON_MOST = 16 * 2**20  # bytes of a JSON in one: a document with 100,000 versions has as many
 LISTING_MOST = 32 * 2**20  # bytes of the zip's own list, and of `contents.json`
 PARTS_MOST = 2_000_000  # values in a JSON: Python takes 64 bytes or more for each
 CHUNK = 2**20
@@ -57,6 +59,7 @@ FEW = 4 * 2**10  # bytes: with what a zip adds to each, as many of them as there
 PACKS = 50  # a text that packs better than this is put in as it is: half of what the reader takes
 TRIED = 64 * 2**20  # bytes: a larger text is put in as it is, for it would be read twice
 _LEVEL = 6
+_WAYS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)  # how toft packs a file
 _TYPE = re.compile(r"[a-z][a-z0-9_]{0,49}")
 _ZIP = b"PK\x03\x04"  # how a zip begins that has a member
 
@@ -118,19 +121,20 @@ class ParcelWriter:
         self._head = head
 
     def thing(self, line: Line, thing: Thing[Carry]) -> None:
-        self._json(f"{line.path}.json", thing.document)
+        what = f"what {a_thing(line.type)} ({line.id}) says of itself"
+        self._json(f"{line.path}.json", thing.document, _too_much(what, WITHOUT_IT))
         for name, file in thing.files.items():
             self._put(f"{line.path}/{name}", file)
 
     def end(self, links: Sequence[Mapping[str, Any]]) -> None:
         """Write what links them, and the list of it all. Without it nothing opens the parcel."""
-        self._json(LINKS, links)
-        self._json(CONTENTS, self._contents, most=LISTING_MOST)
+        self._json(LINKS, links, _too_much("the list of the links between its things", TWO))
+        self._json(CONTENTS, self._contents, _too_many(), most=LISTING_MOST)
         self._zip.close()
 
     def __enter__(self) -> Self:
         try:
-            self._json(HEAD, self._head.said())
+            self._json(HEAD, self._head.said(), _too_much("the list of its things", TWO))
         except BaseException:
             self.__exit__()
             raise
@@ -141,16 +145,18 @@ class ParcelWriter:
         likes, and writes to a file that is gone."""
         self._zip.fp = None
 
-    def _json(self, path: str, value: Any, most: int = JSON_MOST) -> None:
+    def _json(
+        self, path: str, value: Any, too_large: HandlerError, most: int | None = None
+    ) -> None:
         text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=dict).encode()
-        if len(text) > most or _parts_in(text) > PARTS_MOST:
-            raise _too_large()
+        if len(text) > (most or JSON_MOST) or _parts_in(text) > PARTS_MOST:
+            raise too_large
         self._put(path, Carry(lambda: iter((text,)), len(text)))
 
     def _put(self, path: str, file: Carry) -> None:
         self._listing += len(path.encode()) + 100  # what the zip's own list has of it, at most
         if len(self._contents) >= MEMBERS or self._listing > LISTING_MOST:
-            raise _too_large()
+            raise _too_many()
         info = zipfile.ZipInfo(path, self._at)
         info.external_attr = 0o600 << 16
         info.compress_type = zipfile.ZIP_STORED if _as_it_is(file) else zipfile.ZIP_DEFLATED
@@ -179,12 +185,22 @@ def _as_it_is(file: Carry) -> bool:
     return size > PACKS * (packed + len(packer.flush()))
 
 
-def _too_large() -> HandlerError:
+TWO = "Make two parcels, each with a part of the things."
+WITHOUT_IT = "Make the parcel without it: one that holds it alone would be as full."
+
+
+def _too_many() -> HandlerError:
+    what = f"a parcel holds at most {MEMBERS:,} files, and these things have more"
+    return HandlerError(ErrorCategory.UNSUPPORTED, "PARCEL_TOO_LARGE", what, TWO)
+
+
+def _too_much(what: str, hint: str) -> HandlerError:
+    """`what`: a part of it that is one JSON. It names no title, which is the owner's."""
     return HandlerError(
         ErrorCategory.UNSUPPORTED,
         "PARCEL_TOO_LARGE",
-        f"a parcel holds at most {MEMBERS:,} files, and these things have more",
-        "Make two parcels, each with a part of them.",
+        f"{what} is larger than a parcel takes: {human_size(JSON_MOST)}, or {PARTS_MOST:,} values",
+        hint,
     )
 
 
@@ -220,6 +236,8 @@ class ParcelReader:
         except HandlerError as error:
             raise unsafe(_UNSAFE.get(error.code, _OTHER)) from None
         infos = [member.entry for member in listing.files]
+        if any(info.compress_type not in _WAYS for info in infos):
+            raise unsafe("a file in it is packed in a way that toft never packs one")
         if sum(info.compress_size for info in infos) > size:
             raise unsafe("files in it lie over each other")
         if any(member.name != member.path for member in listing.files):

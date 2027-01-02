@@ -204,6 +204,14 @@ def test_a_day_s_log_is_that_day_s_there_too_unless_it_has_one(here, there, on):
         }  # as a note, which it is for good here
 
 
+def test_one_with_more_versions_than_a_parcel_holds_is_said_before_it_is_made(
+    here, filled, monkeypatch
+):
+    monkeypatch.setattr("toft_docs.parcel_documents.MOST_VERSIONS", 2)
+    (said,) = ok(ask(here, "docs.needs", ids=[filled[0]]))["things"]
+    assert said["why_not"] == "has more than 2 versions, which no parcel holds"
+
+
 def test_for_someone_else_what_is_the_owner_s_alone_stays_out(here, filled):
     doc, logo = filled
     ok(here.dispatch("docs.still_right", thing=doc))

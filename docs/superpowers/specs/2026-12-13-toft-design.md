@@ -886,8 +886,10 @@ toft code a module or plugin may import.
     `vault.export` / `vault.import`, backup's `dir`, a file added to the knowledge base or
     captured (`docs`), `.ics` import (`schedule`) and an SQLite profile's database file
     (`db`) *(owner)*, the file a query's SQL is in (`query.save`'s `file`, from ticket
-    72's review), and a parcel: the folder it is written to and the file it is read from
-    (`parcel`, from ticket 161). The checker holds that list, `OUTSIDE_FIELDS`, keyed by module, then
+    72's review), and a parcel (`parcel`, from ticket 161): the folder it is written to, the
+    file it is read from, and the folder in which `parcel.doctor` looks for a half one that a
+    process left when it died, and deletes it (`parcel.half`, `parcel.clear`: it is the folder
+    that the export was given, kept in the level's catalog). The checker holds that list, `OUTSIDE_FIELDS`, keyed by module, then
     by params class (one module's other classes can't take one); the docs, schedule and db
     fields are added by the tickets that build them (51, 53, 59, 65, 70).
   - **An outside path reaches exactly what was given** *(settled in ticket 10's review)*.

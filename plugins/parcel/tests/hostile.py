@@ -96,6 +96,12 @@ def link() -> bytes:
     return zipped(good(), more)
 
 
+def packed_by(way: int) -> Callable[[], bytes]:
+    """Packed as toft never does. LZMA says itself how much memory it wants to be unpacked with: up
+    to 4 GiB, whatever the size."""
+    return lambda: zipped(good(), packs=way)
+
+
 def crowded() -> bytes:
     """A head of five million empty lists: 15 MB that take 300 in Python. They are not packed, so
     the file is no bomb by its size."""
@@ -203,6 +209,8 @@ HOSTILE: dict[str, tuple[Callable[[], bytes], str]] = {
     "a path with a dot": (lambda: beside(f"things/./document/{ID}/a"), UNSAFE),
     "150 folders deep": (lambda: beside(DEEP), UNSAFE),
     "a link": (link, UNSAFE),
+    "packed by LZMA": (packed_by(zipfile.ZIP_LZMA), UNSAFE),
+    "packed by bzip2": (packed_by(zipfile.ZIP_BZIP2), UNSAFE),
     "a file with a password": (with_password_inside, UNSAFE),
     "200 MiB in 200 KB": (bomb, UNSAFE),
     "more than it says": (lying_bomb, DAMAGED),

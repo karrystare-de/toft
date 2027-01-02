@@ -49,6 +49,7 @@ from toft_docs.writing import checked_name, checked_text
 TEXTS = "texts.jsonl"
 MOST_FIELDS, FIELD_MAX = 100, 200  # of a document's own: how many, and the characters of each
 _EVERY = 2**31  # versions
+MOST_VERSIONS = 50_000  # of one that is carried: a parcel takes 16 MiB of what one says of itself
 _ESCAPED = 6  # bytes of JSON for one of a text, at most: a control character is \u0001
 
 
@@ -97,12 +98,14 @@ class DocumentCarrier(Carrier[ComingDocument]):
         if row.trashed_at is not None:
             return _not(whole, "is in the trash")
         with self.catalog(ref) as cat:
-            bytes_ = sum(version.bytes for version in cat.versions(row.id, _EVERY))
+            sizes = [version.bytes for version in cat.versions(row.id, _EVERY)]
             now, last = cat.current(row.id), cat.last_text(row.id)
+        if len(sizes) > MOST_VERSIONS:
+            return _not(whole, f"has more than {MOST_VERSIONS:,} versions, which no parcel holds")
         stays = for_someone and row.draft_at is not None
         texts = {last or "", now.text if now is not None and not stays else ""}
         return Need(
-            type=DOCUMENT, id=ref, name=whole.name, kind=whole.kind, bytes=bytes_,
+            type=DOCUMENT, id=ref, name=whole.name, kind=whole.kind, bytes=sum(sizes),
             needs=self._shown(ref, texts), without="its draft" if stays else None,
         )  # fmt: skip
 

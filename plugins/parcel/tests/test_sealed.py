@@ -6,7 +6,6 @@ from __future__ import annotations
 import io
 import os
 import struct
-import time
 import tracemalloc
 import unicodedata
 
@@ -209,21 +208,26 @@ def test_a_password_is_the_same_however_its_letters_are_written():
     ("log2_n", "r", "p"),
     [(30, 8, 1), (255, 8, 1), (21, 8, 1), (13, 8, 1), (17, 255, 1), (17, 8, 2)],
 )
-def test_what_a_file_may_ask_of_scrypt_is_bounded(log2_n, r, p):
-    """A hostile file may ask for 64 GiB: it is refused before a key is derived."""
+def test_what_a_file_may_ask_of_scrypt_is_bounded(log2_n, r, p, monkeypatch):
+    """A hostile file may ask for 64 GiB: it is refused, and no key is derived at all."""
     data = bytearray(made(b"x"))
     data[10:13] = bytes((log2_n, r, p))
+    asked = list[tuple[object, ...]]()
+    monkeypatch.setattr(sealing, "derive", lambda *given: asked.append(given))
 
-    began = time.perf_counter()
-    tracemalloc.start()
     error = refused(bytes(data))
-    peak = tracemalloc.get_traced_memory()[1]
-    tracemalloc.stop()
 
-    assert error.code == "PARCEL_DAMAGED"
-    assert "password" in error.message
-    assert time.perf_counter() - began < 2
-    assert peak < 4 * 2**20
+    assert error.code == "PARCEL_DAMAGED" and "password" in error.message
+    assert asked == []
+
+
+def test_what_toft_asks_of_scrypt_is_asked_once_to_open_one(monkeypatch):
+    """So the stand-in above is where a key is made."""
+    data, asked, real = made(b"x"), list[tuple[object, ...]](), sealing.derive
+    monkeypatch.setattr(sealing, "derive", lambda *given: asked.append(given[2:5]) or real(*given))
+
+    assert read(data) == b"x"
+    assert asked == [(sealing.LOG2_N, sealing.R, sealing.P)]
 
 
 def test_a_newer_one_is_refused_before_its_password():

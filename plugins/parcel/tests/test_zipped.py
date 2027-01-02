@@ -6,7 +6,6 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import time
 import tracemalloc
 import zipfile
 from typing import Any
@@ -119,18 +118,24 @@ def test_what_packs_down_to_nothing_is_no_bomb_when_toft_wrote_it(size, count):
 
 
 @pytest.mark.parametrize("what", HOSTILE)
-def test_what_nobody_should_take_in_is_refused_in_little_time_and_memory(what):
+def test_what_nobody_should_take_in_is_refused_for_little_work_and_memory(what, monkeypatch):
     make, code = HOSTILE[what]
-    data = make()
+    data, unpacked, real = make(), list[int](), zipfile.ZipExtFile.read
+
+    def counted(member, n=-1):
+        part = real(member, n)
+        unpacked.append(len(part))
+        return part
+
+    monkeypatch.setattr(zipfile.ZipExtFile, "read", counted)
     tracemalloc.start()
-    began = time.monotonic()
     try:
         error = refused(data)
-        took, (_, most) = time.monotonic() - began, tracemalloc.get_traced_memory()
+        most = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
     assert error.code == code
-    assert took < 30 and most < 100 * 2**20, (took, most)
+    assert sum(unpacked) < 64 * 2**20 and most < 100 * 2**20, (sum(unpacked), most)
     assert "evil" not in f"{error.message} {error.hint}"  # its names are a stranger's words
 
 
@@ -167,4 +172,31 @@ def test_more_files_than_a_parcel_holds_are_refused_as_it_is_made(monkeypatch):
     monkeypatch.setattr("toft_parcel.zipped.MEMBERS", 5)
     with pytest.raises(HandlerError) as caught:
         made(thing(**{f"f{n}": carry(b"x") for n in range(6)}))
-    assert caught.value.code == "PARCEL_TOO_LARGE" and caught.value.hint
+    assert caught.value.code == "PARCEL_TOO_LARGE" and "5 files" in caught.value.message
+    assert "two parcels" in caught.value.hint
+
+
+@pytest.mark.parametrize(("limit", "most"), [("JSON_MOST", 2000), ("PARTS_MOST", 400)])
+def test_one_thing_that_no_parcel_holds_is_named_and_two_parcels_are_no_help(
+    monkeypatch, limit, most
+):
+    monkeypatch.setattr(f"toft_parcel.zipped.{limit}", most)
+    large = Thing("document", OTHER_ID, "My title", {"n": [1] * 1500}, {})
+
+    with pytest.raises(HandlerError) as caught:
+        made(thing(), large)
+
+    error = caught.value
+    assert error.code == "PARCEL_TOO_LARGE" and f"a document ({OTHER_ID})" in error.message
+    assert "files" not in error.message and "My title" not in f"{error.message} {error.hint}"
+    assert "without it" in error.hint and "two parcels" not in error.hint
+
+
+def test_more_links_than_a_parcel_holds_are_said_to_be_that(monkeypatch):
+    monkeypatch.setattr("toft_parcel.zipped.JSON_MOST", 2000)
+
+    with pytest.raises(HandlerError) as caught:
+        made(thing(), links=[{"source": ID, "target": OTHER_ID}] * 60)
+
+    assert caught.value.code == "PARCEL_TOO_LARGE" and "links" in caught.value.message
+    assert "two parcels" in caught.value.hint
