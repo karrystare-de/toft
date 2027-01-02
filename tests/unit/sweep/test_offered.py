@@ -25,6 +25,7 @@ from .test_names import CHANGES, MAKES, NAMES
 HAS_NOT = {
     **dict.fromkeys(("artifacts.tag.tags", "artifacts.tag_many.tags"), MAKES),
     **dict.fromkeys(("dataset.write.table", "pipeline.new.table"), MAKES),
+    "dataset.write_query.table": MAKES,
     **dict.fromkeys(("lookups.set.name", "query.save.name", "runs.preset_save.name"), MAKES),
     **dict.fromkeys(("storage.mkdir.path", "storage.write_file.path"), MAKES),
     "storage.move.under": "a folder of scopes, which is no scope",
@@ -49,6 +50,7 @@ REFUSED = {
     **dict.fromkeys(("INVALID_PARAMS", "MISSING_PARAMS", "SETTINGS_INVALID"), GOES_WITH),
     **dict.fromkeys(("PROFILE_WRONG_ENVIRONMENT", "EXPORT_NOT_DECRYPTED"), GOES_WITH),
     **dict.fromkeys(("RULES_REQUIRED", "NO_SUCH_TABLE", "SELF_LINK"), GOES_WITH),
+    "TABLE_EXISTS": GOES_WITH,
     **dict.fromkeys(("FILE_NOT_FOUND", "FILE_EXISTS", "PRESET_EXISTS"), GOES_WITH),
     **dict.fromkeys(("LINE_NOT_FOUND", "QUESTION_CHANGED"), GOES_WITH),
     **dict.fromkeys(("ENTRY_REPEATS", "DAY_NOT_CHANGED"), GOES_WITH),

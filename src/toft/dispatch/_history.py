@@ -19,7 +19,7 @@ from toft.core.personal import MISSING, PERSONAL
 from toft.dispatch.channel import doctor_hint
 from toft.dispatch.handler import Handler, Placement, Tenant
 from toft.dispatch.runlog import RunLog
-from toft.dispatch.scrubbing import Scrub, scrubbed_issue, scrubbed_json, scrubbed_params
+from toft.dispatch.scrubbing import Scrub, below, scrubbed_issue, scrubbed_json, scrubbed_params
 
 logger = logging.getLogger("toft.dispatch")
 
@@ -372,16 +372,18 @@ def _for_history(
 ) -> ExecutionResult:
     """The result as run history keeps it: of the report, only the handler's `history_keys`
     whose values are short text, numbers or yes/no (a report can quote rows, files and
-    secrets: `vault.secret` names none, so its secret is never stored), and those of
-    EXECUTOR_HISTORY_KEYS an executor added; the call's secrets taken (`scrub`) out of each
-    warning and error, and of each text of the report but its `names` (`Handler.result_names`);
-    never the value."""
+    secrets: `vault.secret` names none, so its secret is never stored), a mapping of such values
+    where the handler says so (`KEY.*`), and those of EXECUTOR_HISTORY_KEYS an executor added; the
+    call's secrets taken (`scrub`) out of each warning and error, and of each text of the report but
+    its `names` (`Handler.result_names`); never the value."""
     keys = (*keys, *(k for k in EXECUTOR_HISTORY_KEYS if k in result.executor_keys))
-    report = {
-        k: scrub(v) if isinstance(v, str) and f"report.{k}" not in names else v
-        for k in keys
-        if k in result.report and _short(v := result.report[k])
-    }
+    named = [tuple(name.split(".")) for name in names]
+    report = {}
+    for key in keys:
+        name, _, every = key.partition(".")
+        value = result.report.get(name)
+        if name in result.report and (_short(value) or (every and _all_short(value))):
+            report[name] = scrubbed_json(value, scrub, below(below(named, "report"), name))
     return dataclasses.replace(
         result,
         report=report,
@@ -436,6 +438,10 @@ def _short(value: Any) -> bool:
     if value is None or isinstance(value, bool | int | float):
         return True
     return isinstance(value, str) and len(value) <= HISTORY_TEXT_MAX
+
+
+def _all_short(value: Any) -> bool:
+    return isinstance(value, Mapping) and all(map(_short, (*value, *value.values())))
 
 
 def _record_invalid(why: str) -> HandlerError:
