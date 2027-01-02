@@ -1,12 +1,9 @@
 <script setup lang="ts">
-// Pinned and Recent, at the top of a level's menu. They come with how the menu was left (`menu.ts`), so they are
-// there as it is drawn; where they come later they stay closed until another page opens, and nothing moves.
+// Pinned and Recent, at the top of a level's menu. The page waits a moment for them as its level opens (`menu.ts`),
+// so they are there as it is drawn; where they come later they stay closed until another page opens, and nothing moves.
 //
 // While its reader is in the menu (`held`), what shows in Recent stays where it is: a line that is clicked would
-// else go from under the mouse, as what is open is not in it.
-//
-// A pin is moved with the mouse, or with the keys: Space picks it up, the arrows move it, Space sets it down and
-// Esc puts it back. Nothing changes until it is set down.
+// else go from under the mouse, as what is open is not in it. A pin is moved by `carrying.ts`.
 import { computed, nextTick, ref, shallowReactive, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { ACTS } from '../acts'
@@ -19,15 +16,17 @@ import { isLeftOpen, leave } from '../menu'
 import { tell } from '../notices'
 import { type Kept, pagesOf, type Pin, type Recent, usePages } from '../pages'
 import { naming, usePinning } from '../pinning'
-import { calledIn, isAt, keyOf, recentOf, wordOf } from '../quicks'
+import { isAt, keyOf, recentOf, wordOf } from '../quicks'
 import { pageAt } from '../recent'
 import { RECENT } from '../screens'
 import { number } from '../text'
 import CarriedPin from './CarriedPin.vue'
+import { useCarrying } from './carrying'
 import QuickLine from './QuickLine.vue'
 
 const props = defineProps<{ level: string; held: boolean }>()
 type Name = 'Pinned' | 'Recent'
+const NONE: readonly Pin[] = []
 const route = useRoute()
 const late = shallowReactive(new Set<Name>(pagesOf(props.level) ? [] : ['Pinned', 'Recent']))
 const { pages, failure } = usePages(() => props.level)
@@ -59,49 +58,10 @@ function still(): Recent[] {
 watch([newest, () => props.held, pages], () => { recent.value = props.held && recent.value.length ? still() : newest.value }, { flush: 'sync' })
 const toAll = computed(() => screenIn(props.level, RECENT))
 
-// -- a pin that is moved
-/** `from`, `to`: its place, from 0. `by`: what it is moved with; null once it is set down, until the lists that are
- * known have it there. */
-interface Carried { key: string; from: number; to: number; by: 'keys' | 'mouse' | null }
-const carried = shallowRef<Carried | null>(null)
-const pins = computed<Pin[]>(() => {
-  const all = pages.value?.pins ?? []
-  const one = all.find((other) => keyOf(other) === carried.value?.key)
-  if (!one || !carried.value) return all
-  const rest = all.filter((other) => other !== one)
-  rest.splice(carried.value.to, 0, one)
-  return rest
+const list = useTemplateRef('list')
+const { pins, isCarried, said, pickUp, putBack, byKeys, steer, byMouse, grab, drag, drop, clicked, letGo } = useCarrying({
+  all: () => pages.value?.pins ?? NONE, list: () => list.value, cannot, move,
 })
-const isCarried = (one: Kept) => carried.value?.by && carried.value.key === keyOf(one)
-const said = computed(() => {
-  const { key, to, by } = carried.value ?? {}
-  const one = by === 'keys' && pins.value.find((other) => keyOf(other) === key)
-  return one ? `“${calledIn(one)}” is number ${(to ?? 0) + 1} of ${pins.value.length}.` : ''
-})
-function pickUp(one: Pin, by: 'keys' | 'mouse'): boolean {
-  if (carried.value || cannot()) return false
-  const at = pins.value.indexOf(one)
-  carried.value = { key: keyOf(one), from: at, to: at, by }
-  if (by === 'keys') tell(`“${calledIn(one)}” is picked up.`, { hint: 'Up and Down move it, Space sets it down, Esc puts it back.' })
-  return true
-}
-const putBack = () => { if (carried.value?.by) carried.value = null }
-function carryTo(to: number): void {
-  if (carried.value) carried.value = { ...carried.value, to: Math.min(Math.max(to, 0), pins.value.length - 1) }
-}
-async function setDown(): Promise<void> {
-  const [one, its] = [carried.value, pins.value[carried.value?.to ?? -1]]
-  if (!one?.by || !its) return
-  if (one.to === one.from) return putBack()
-  const mine = (carried.value = { ...one, by: null })
-  await move(its, one.to + 1) // the lists are known by then
-  if (carried.value === mine) carried.value = null
-}
-watch(pages, () => {
-  const one = carried.value
-  const there = one && !one.by && pages.value?.pins[one.to]
-  if (there && keyOf(there) === one.key) carried.value = null
-}, { flush: 'sync' })
 
 // -- the focus
 const box = useTemplateRef('box')
@@ -128,7 +88,6 @@ function nameIt(one: Pin): void {
 
 // -- the keys of a line (`SideNav.vue` has those of the whole menu)
 const isPlain = ({ altKey, ctrlKey, metaKey, shiftKey }: KeyboardEvent) => !altKey && !ctrlKey && !metaKey && !shiftKey
-const STEPS: Record<string, number> = { ArrowUp: -1, ArrowDown: 1, Home: -Infinity, End: Infinity }
 const walked = ref<Name | null>(null) // the list whose line has the focus
 function came({ target }: FocusEvent): void {
   walked.value = ((target as Element).closest<HTMLElement>('.quick-line')?.dataset.list as Name | undefined) ?? null
@@ -138,7 +97,7 @@ function left(): void {
   setTimeout(() => {
     if (box.value?.contains(document.activeElement)) return
     walked.value = null
-    if (carried.value?.by === 'keys') putBack()
+    if (byKeys.value) putBack()
   })
 }
 function pressed(event: KeyboardEvent): void {
@@ -151,14 +110,9 @@ function pressed(event: KeyboardEvent): void {
     event.stopPropagation()
   }
   const { key } = event
-  const held = carried.value?.by === 'keys' ? carried.value : null
-  if (held) {
-    const step = STEPS[key]
+  if (byKeys.value) {
     if (/^(Shift|Control|Alt|AltGraph|Meta)$/.test(key)) return
-    if (!isPlain(event) || !(step || [' ', 'Enter', 'Escape'].includes(key))) return putBack() // Tab, say, which leaves none in the air
-    take()
-    if (step) carryTo(held.to + step)
-    else if (!event.repeat) void (key === 'Escape' ? putBack() : setDown())
+    if (steer(event, isPlain(event))) take()
   } else if (matches(event, ACTS.pin)) {
     take()
     if (!event.repeat) turnPin(name, one)
@@ -170,63 +124,22 @@ function pressed(event: KeyboardEvent): void {
   }
 }
 const lines = computed<[does: string, keys: string][]>(() => {
-  if (carried.value?.by === 'keys') return [['Move the pin', 'ArrowUp | ArrowDown'], ['Set it down', 'Space | Enter'], ['Put it back', 'Escape']]
+  if (byKeys.value) return [['Move the pin', 'ArrowUp | ArrowDown'], ['Set it down', 'Space | Enter'], ['Put it back', 'Escape']]
   if (walked.value === 'Recent') return [['Pin it', ACTS.pin]]
   return walked.value ? [['Take the pin off', ACTS.pin], ['Pick it up, to move it', 'Space'], ['Give it a name', ACTS.rename]] : []
 })
 /** Whether a line that shows is the page that is open: the entry of its screen further down is that no more. */
 const marks = computed(() => (isOpen('Pinned') && pins.value.some(isHere)) || (isOpen('Recent') && recent.value.some(isHere)))
 defineExpose({ lines, marks })
-
-// -- the mouse
-const FAR = 5 // px, before a press is a move
-const list = useTemplateRef('list')
-let grabbed: { one: Pin; y: number; pointer: number } | null = null
-let isDrop = false // the click that comes of the button going up is none
-function grab(event: PointerEvent): void {
-  isDrop = false
-  const line = (event.target as Element).closest<HTMLElement>('.quick-line')
-  const one = pins.value.find((other) => keyOf(other) === line?.dataset.quick)
-  if (!one || event.button !== 0 || event.ctrlKey || event.shiftKey || event.metaKey || (event.target as Element).closest('button')) return
-  grabbed = { one, y: event.clientY, pointer: event.pointerId }
-}
-function drag({ clientY, pointerId, buttons }: PointerEvent): void {
-  if (!grabbed || pointerId !== grabbed.pointer) return
-  if (!(buttons & 1)) return letGo() // it went up outside of the menu, which hears of that only now
-  if (carried.value?.by !== 'mouse') {
-    if (Math.abs(clientY - grabbed.y) < FAR) return
-    isDrop = true
-    if (!pickUp(grabbed.one, 'mouse')) return void (grabbed = null)
-    list.value?.setPointerCapture?.(pointerId)
-  }
-  const { top = 0, height = 0 } = list.value?.getBoundingClientRect() ?? {}
-  carryTo(Math.floor((clientY - top) / (height / pins.value.length)))
-}
-function drop({ type }: PointerEvent): void {
-  if (!grabbed) return
-  grabbed = null
-  if (type === 'pointercancel') putBack()
-  else if (carried.value?.by === 'mouse') void setDown()
-}
-function clicked(event: MouseEvent): void {
-  if (!isDrop) return
-  isDrop = false
-  event.preventDefault()
-  event.stopPropagation()
-}
-function letGo(): void {
-  grabbed = null
-  putBack()
-}
 </script>
 
 <template>
   <div ref="box" @keydown="pressed" @focusin="came" @focusout="left" @click.capture="clicked">
-    <CarriedPin v-if="carried?.by === 'mouse'" @back="letGo" />
+    <CarriedPin v-if="byMouse" @back="letGo" />
     <details class="quicks" :open="isOpen('Pinned')">
       <summary @click.prevent="turn('Pinned')">Pinned<span v-if="pages" class="count">{{ pins.length }}</span></summary>
       <div ref="list" class="quick-pins" @pointerdown="grab" @pointermove="drag" @pointerup="drop" @pointercancel="drop">
-        <QuickLine v-for="(one, place) in pins" :key="keyOf(one)" :level="level" :one="one" :place="place + 1" :here="isHere(one)" :moving="!!isCarried(one)" @turn="turnPin('Pinned', one)" />
+        <QuickLine v-for="(one, place) in pins" :key="keyOf(one)" :level="level" :one="one" :place="place + 1" :here="isHere(one)" :moving="isCarried(one)" @turn="turnPin('Pinned', one)" />
       </div>
       <p v-if="!pages" class="muted nav-note"><template v-if="failure">It can’t be told now what is pinned here. <SaidWords :text="failure.message" /></template><template v-else>Looking…</template></p>
       <p v-else-if="!pins.length" class="muted nav-note">Nothing pinned yet. <KeyHint act="pin" said /> on any page puts it here, and G with 1 to 9 opens it.</p>
