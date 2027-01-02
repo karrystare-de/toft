@@ -231,7 +231,7 @@ def test_a_take_looks_into_no_other_tenant(work, out, monkeypatch, level, lock):
             patched.setattr(sqlite3, "connect", connect)
             dry, done = take(s, path, dry_run=True), take(s, path)
 
-    assert warned(dry) == warned(done) == []
+    assert warned(dry) == warned(done) == ["PARCEL_FROM_ANOTHER_TENANT"]  # told by the head alone
     assert comes(dry.report) == comes(done.report) == {"logo.png": "new", "Plan": "new"}
     assert any(f"/tenants/{level}/" in one for one in opened)
     assert not [one for one in opened if "/tenants/crm/" in one]
