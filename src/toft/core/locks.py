@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING
 
 from toft.core.ids import new_id
+from toft.core.interrupts import finishes
 from toft.core.names import is_segment, validate_segment
 from toft.core.paths import PRIVATE, while_held
 
@@ -64,14 +65,17 @@ def lock_or_say(path: Path, *, denied_s: float | None = None) -> IO[bytes] | Non
             import fcntl
 
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)  # flock: also excludes this process
+            if not _still_there(fh, path):
+                fh.close()  # nobody else checks a lock on a file that is gone: the caller retries
+                return None
     except OSError as exc:
         fh.close()
         if exc.errno in _HELD:
             return None
         raise NoLocks(exc.errno, os.strerror(exc.errno or 0)) from None
-    if os.name != "nt" and not _still_there(fh, path):
-        fh.close()  # nobody else checks a lock on a file that is gone: let the caller retry
-        return None
+    except BaseException:  # Ctrl-C: whoever keeps what it raised keeps the open file with it
+        unlock(fh)
+        raise
     return fh
 
 
@@ -107,6 +111,7 @@ def _still_there(fh: IO[bytes], path: Path) -> bool:
         return False
 
 
+@finishes  # a press as it begins would leave the lock with whoever keeps what the press raised
 def unlock(fh: IO[bytes]) -> None:
     """Release a lock `try_lock` took, now, and close its handle. Windows frees a lock only
     some time after its handle closes, so the byte is unlocked first."""

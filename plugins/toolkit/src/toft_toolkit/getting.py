@@ -17,12 +17,11 @@ import re
 import threading
 from collections import deque
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from toft.core.errors import HandlerError
-from toft.core.interrupts import start_thread
+from toft.core.interrupts import start_thread, surrounds
 from toft.core.sizes import Progress, human_size
 from toft.dispatch import HandlerContext, outside_programs
 from toft_toolkit.cache import MAKING, PART, locks
@@ -110,7 +109,7 @@ class Getting:
             raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(self._part))
         return code, said
 
-    @contextmanager
+    @surrounds
     def _coming(self, name: str, system: str) -> Iterator[None]:
         """In the block this part is downloaded."""
         part = self._parts.setdefault((name, system), Coming(name, system, None))

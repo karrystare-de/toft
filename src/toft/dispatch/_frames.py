@@ -17,7 +17,7 @@ from typing import Any
 
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.interrupts import stopped_by
+from toft.core.interrupts import stopped_by, surrounds
 from toft.core.params import Params, secret_values, texts_of
 from toft.core.redact import Scrubber
 from toft.dispatch._registry import internal_error
@@ -96,10 +96,9 @@ class Frames:
     and `of` on a thread that has its call. `interrupted`: set from any thread, it ends what waits
     in a call (`Dispatcher.interrupt`).
 
-    A press of Ctrl-C between two steps of `running` itself can leave its call in the list, or its
-    thread in the call, after the call is over. So who runs one is inside what `finishes`, where a
-    press waits for these steps. Three are not: `Dispatcher.at_home` (a handler's block, which a
-    press stops), `Dispatcher.finish_job`, and `Dispatcher.serving_cursor`, in a runtime."""
+    A press of Ctrl-C waits for what `running` does as a call begins and as it ends (`surrounds`):
+    between two of these steps it would leave the call in the list, or its thread in the call, after
+    the call is over. So also where nothing around it `finishes`, as in the block of a handler."""
 
     def __init__(
         self, *, lock: AbstractContextManager[object], interrupted: threading.Event
@@ -115,7 +114,7 @@ class Frames:
         # frame of its own, and takes its module's latest
         self._calls: dict[str, list[Frame]] = {}
 
-    @contextlib.contextmanager
+    @surrounds
     def running(self, module: str, frame: Frame) -> Iterator[None]:
         """Run the block as `frame`, a call of `module`'s: on this thread, and as the call a
         thread one of `module`'s handlers starts belongs to."""

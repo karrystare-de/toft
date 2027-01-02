@@ -8,20 +8,21 @@ import time
 from datetime import UTC, datetime, timedelta
 
 _ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-_lock = threading.Lock()
+_lock = threading.RLock()  # one that a thread may take again: see `new_id`
 _last = 0  # last 128-bit value issued
 
 
 def new_id() -> str:
     """26-char Crockford ULID: 48-bit ms time + 80 random bits, monotonic within a ms."""
     global _last
+    ms = time.time_ns() // 1_000_000  # noqa: TID251  # the real time, whatever a test sets
+    fresh = (ms << 80) | int.from_bytes(os.urandom(10), "big")
+    # Nothing is called in here. As a call ends Python may run other code of its own accord, such as
+    # a clean-up that the garbage collector begins and that makes an id too: in here it would wait
+    # for a lock that its own thread has, or get an id above the one that this gives after it.
     with _lock:
-        ms = time.time_ns() // 1_000_000  # noqa: TID251  # the real time, whatever a test sets
-        if ms <= _last >> 80:  # same ms (or clock stepped back): stay monotonic
-            _last += 1
-        else:
-            _last = (ms << 80) | int.from_bytes(os.urandom(10), "big")
-        value = _last
+        # same ms (or clock stepped back): stay monotonic
+        _last = value = fresh if ms > _last >> 80 else _last + 1
     return "".join(_ALPHABET[(value >> s) & 31] for s in range(125, -1, -5))
 
 

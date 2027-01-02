@@ -35,6 +35,7 @@ from toft.core.interrupts import finishes, interruptible
 from toft.core.scoped_paths import ReadOnlyPath
 from toft.testing import ctrl_c_at, held_open, on_each_move
 
+from ..pressing import in_a_call, pressed_at_each_step
 from .conftest import (
     DELETE,
     READ,
@@ -1538,6 +1539,19 @@ def test_a_press_at_any_step_of_a_transaction_leaves_none_open(path):
             break
         assert got.stopped, got.pressed
     assert step > 10  # it has that many, so they were tried
+
+
+def test_a_press_at_any_step_of_a_brief_wait_leaves_this_thread_as_patient_as_ever(path):
+    """Left there, a catalog that is locked for a moment would be CATALOG_BUSY at once from then
+    on."""
+
+    def look() -> None:
+        with catalog_module.brief_waits(0):
+            pass
+
+    for got in pressed_at_each_step(in_a_call(look)):
+        with Probe(path) as cat:
+            assert cat.one("PRAGMA busy_timeout") == {"timeout": 5000}, got.pressed
 
 
 @dataclass(frozen=True)

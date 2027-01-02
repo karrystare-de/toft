@@ -42,6 +42,7 @@ from contextvars import ContextVar, copy_context
 from dataclasses import dataclass
 from typing import Any, TextIO
 
+from toft.core.interrupts import surrounds
 from toft.core.programs import Printed
 from toft.core.redact import Scrubber, StreamScrubber
 
@@ -336,7 +337,7 @@ class _Bytes(io.RawIOBase):
         return len(given)
 
 
-@contextmanager
+@surrounds
 def scrubbed(secrets: Callable[[], Iterable[str]] = tuple) -> Iterator[None]:
     """While the block runs code that is not toft's, what it writes to `sys.stdout` and
     `sys.stderr` goes to stderr, and to the call's log, scrubbed of `secrets()` (read again for
