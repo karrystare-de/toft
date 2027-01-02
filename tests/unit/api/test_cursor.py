@@ -346,16 +346,17 @@ def test_ctrl_c_stops_what_closes_an_environment_that_a_batch_was_the_last_to_us
     assert heard == ["begins"]
 
 
-def test_ctrl_c_stops_at_once_what_gives_back_all_that_was_dropped(s, monkeypatch):
-    def gives_back(dispatcher: Dispatcher) -> None:
+@pytest.mark.parametrize("step", ["close_released", "next_batch", "close_cursor"])
+def test_ctrl_c_stops_at_once_what_a_session_s_step_does(s, monkeypatch, step):
+    """Also outside the source: it may have much to give back of what was dropped."""
+
+    def takes_long(*_given: object) -> None:
         signal.raise_signal(signal.SIGINT)
         pytest.fail("it went on")
 
-    monkeypatch.setattr(Dispatcher, "close_released", gives_back)
+    monkeypatch.setattr(Dispatcher, step, takes_long)
     with pytest.raises(KeyboardInterrupt):
-        s.close_released()
-    monkeypatch.undo()
-    s.close_released()  # the next one goes well
+        getattr(s, step)(*(() if step == "close_released" else ("C",)))
 
 
 def test_a_cursor_released_and_closed_meanwhile_finishes_its_run_once(s, stored_runs):
