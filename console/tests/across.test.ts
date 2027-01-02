@@ -15,12 +15,12 @@ describe('a level in Global', () => {
     expect(line(page, 'borealis')).toContain('2 lakes')
     expect(page.text).not.toContain('quiet-deal')
   })
-  it('that is busy does so too, and is asked once more with Try again', async () => {
+  it('that is busy says that, and no name, and is asked once more with Try again', async () => {
     const page = await open('/global/lakes', {
       '/api/levels/acme/lakes/count': refused(503, 'LEVEL_BUSY', 'acme is busy with “Close of quiet-deal”', 'Wait for it.'),
       '/api/levels/borealis/lakes/count': { lakes: 2, tables: 30 }, '/api/levels/personal/lakes/count': { lakes: 0, tables: 0 },
     })
-    expect(line(page, 'acme')).toContain('can’t say now: its page says why')
+    expect(line(page, 'acme')).toContain('busy now')
     expect(page.text).not.toContain('quiet-deal')
     page.answers['/api/levels/acme/lakes/count'] = { lakes: 1, tables: 3 }
     await page.click(page.button('Try again'))

@@ -371,6 +371,7 @@ describe('its sections', () => {
     const page = await show()
     await click(page, 'Take out What then')
     expect([await heads(page), notice.value?.text]).toEqual([['Why', 'Later'], 'Took out “What then”. Save to keep it so.'])
+    expect(notice.value?.on(null)?.text).toMatch(/^In acme: the text of a template was changed, but not saved yet, /)
     await page.press('Alt+Z')
     expect(await textOf(page)).toBe(TEXT)
     await click(page, 'Take out What then')

@@ -150,7 +150,7 @@ export function useWorking(level: string, name: string) {
 
   /** The way back of a change of what is typed: `back` puts in again what it took. It works in the draft, so also
    * once this page was left. */
-  const undoing = (back: () => string | undefined): Undo => inPage(level, 'the text of a template was changed', async () => {
+  const undoing = (back: () => string | undefined): Undo => inPage(level, 'the text of a template was changed, but not saved yet', async () => {
     if (fixed.value) throw changedSince(fixed.value)
     return back()
   })

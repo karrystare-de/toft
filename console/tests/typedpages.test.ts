@@ -187,7 +187,7 @@ describe('what is typed hidden in a real form', () => {
     await page.click(page.button('Change and run again'))
     await page.fill(name, SECRET)
     await page.press('Escape')
-    expect([notice(page), keptNow()]).toEqual([expect.stringMatching(/What you typed for .* is not kept: run history does not keep it\./), '[]'])
+    expect([notice(page), keptNow()]).toEqual([expect.stringMatching(/What you typed for .* is not kept, as run history does not keep it\./), '[]'])
   })
   it('is typed in no field but the one that says so to its form', () => {
     const all = import.meta.glob<string>('../src/**/*.vue', { query: '?raw', import: 'default', eager: true })

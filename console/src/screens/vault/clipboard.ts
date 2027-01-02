@@ -58,11 +58,12 @@ function begin(now: Held): void {
   show(now)
 }
 
-/** A secret was copied just now: say so, and how it ends. */
+/** A secret was copied just now: say so, and how it ends. What the copy warned of is in the notice by itself, as `attempt`
+ * made it. */
 export function took(level: string, { profile, copy, clears_in_s: left, warnings }: Copied, act: Notice['act'], production: boolean): void {
   begin({ level, profile, copy, state: 'on', left, of: left, warnings })
   tell(`The ${production ? 'PRODUCTION ' : ''}secret of ${visible(profile)} is on the clipboard for ${left} s, and shown nowhere`, {
-    act, warnings, on: awayFrom(level, namesNothing(`a ${production ? 'PRODUCTION ' : ''}secret is on the clipboard for ${left} s, and shown nowhere.`)),
+    act, on: awayFrom(level, namesNothing(`a ${production ? 'PRODUCTION ' : ''}secret is on the clipboard for ${left} s, and shown nowhere.`)),
   })
   mine = notice.value
 }

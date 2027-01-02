@@ -325,7 +325,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, unkep
   function leaves(): Kept<T> | null {
     if (!isTyped.value || isOver || isOnItsWay()) return null
     const one = bare()
-    if (!one && lost()?.what.includes('history')) sayOf('you typed', 'is not kept: run history does not keep it.')
+    if (!one && lost()?.what.includes('history')) sayOf('you typed', 'is not kept, as run history does not keep it.')
     else if (!one) sayOf('you typed hidden', 'is not kept.')
     return one
   }

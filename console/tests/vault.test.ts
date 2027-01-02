@@ -334,7 +334,7 @@ describe('a copy', () => {
     const copied = answers[`POST ${LEVEL}/vault/profile/partner/copy`] as (asked?: Asked) => object
     const page = await show('vault/partner', { answers }, { [`POST ${LEVEL}/vault/profile/partner/copy`]: () => ({ ...copied(), warnings }) })
     await page.press('Alt+P')
-    expect(notice(page)).toContain('Keep that terminal open for the next 30 seconds.')
+    expect(notice(page).split('Keep that terminal open for the next 30 seconds.')).toHaveLength(2) // once
     await page.press('Alt+0') // there is something left to do, which that level's page says
     expect(notice(page)).toMatch(/^In acme: a (PRODUCTION )?secret is on the clipboard for 30 s, and shown nowhere\.\s+A page of acme says more here\./)
     expect(notice(page)).not.toContain('terminal')

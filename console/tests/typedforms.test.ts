@@ -594,8 +594,8 @@ describe('what is typed hidden is in nothing that is kept', () => {
     await begin()
     await type('about', 'a reason')
     await press('Escape')
-    expect(notice.value?.text).toBe('What you typed for a new thing is not kept: run history does not keep it.')
-    expect(elsewhere()).toEqual(Array(2).fill('In acme: what you typed is not kept: run history does not keep it.'))
+    expect(notice.value?.text).toBe('What you typed for a new thing is not kept, as run history does not keep it.')
+    expect(elsewhere()).toEqual(Array(2).fill('In acme: what you typed is not kept, as run history does not keep it.'))
   })
   it('and stays told as lost when something else is lost after it', async () => {
     unkept.value = { about: 'history' }

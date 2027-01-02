@@ -320,7 +320,7 @@ describe('a run again with a value changed', () => {
     const page = await changing({ [`${AT}/rerun`]: { ...asks, fields: [...asks.fields, { ...asks.fields.find(({ name }) => name === 'text'), name: 'note' }] } })
     await page.fill('text', 'Another reason.')
     await page.press('Escape')
-    expect(notice(page)).toContain('is not kept: run history does not keep it.')
+    expect(notice(page)).toContain('is not kept, as run history does not keep it.')
     await later(1000)
     await page.click(page.button(NAME))
     expect(page.the('dialog[open]', '').textContent).not.toContain('as you left it')

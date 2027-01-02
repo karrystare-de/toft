@@ -9,7 +9,8 @@ export type CountLevel = (level: string, signal: AbortSignal, say: (text: string
 
 /** What each level says to `ask`, asked anew when `asked` changes (null: not at all). All at once,
  * so a busy level holds up no other. Why a level can't say it, or not all of it, is in the server's words, which may
- * name what it holds (a lake, say): here it says that its page has them, and the shell's **Try again** asks it once more. */
+ * name what it holds (a lake, say): here it says that its page has them, or that it is busy, and the shell's **Try
+ * again** asks it once more. */
 export function useAcross(ask: CountLevel, asked: () => string | null, pause = 0) {
   const said = ref<Record<string, string>>({})
   let mine: AbortController[] = []
@@ -34,7 +35,8 @@ export function useAcross(ask: CountLevel, asked: () => string | null, pause = 0
       if (warningsOf(one.signal).length) text += ' · maybe not all: its page says why'
     } catch (error) {
       const failure = failureOf(error)
-      text = failure.level === null ? failure.message : 'can’t say now: its page says why'
+      // by the time its page is open it may not be busy any more
+      text = failure.code === 'LEVEL_BUSY' ? 'busy now' : failure.level === null ? failure.message : 'can’t say now: its page says why'
       if (failure.passing && !one.signal.aborted) {
         failed.push(one)
         failingHere.set(one, { failure, now: () => { failingHere.delete(one); say('…'); return askOne(level) } })
