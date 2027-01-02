@@ -610,8 +610,9 @@ describe('the menu', () => {
     await page.press('Alt+2')
     expect(isOpen(page, 'Home', 'Build')).toEqual([true, false])
   })
-  it('has the group of the screen one is on open, unless its reader closes it there', async () => {
-    const page = await open('/l/acme/vault', { '/api/levels/acme/screens/menu': { kept: {}, everywhere: {} } })
+  // an older toft kept what was closed, as its groups were open by default
+  it.each([{ 'Safety and admin': 'shut' }, {}])('has the group of the screen one is on open, unless its reader closes it there: left as %j', async (left) => {
+    const page = await open('/l/acme/vault', { '/api/levels/acme/screens/menu': { kept: left, everywhere: {} } })
     const [vaults, tools] = [page.the('nav a', 'Vault').closest('details') as HTMLDetailsElement, page.the('nav a', 'Tools').closest('details') as HTMLDetailsElement]
     expect(vaults.open).toBe(true)
     await page.click(vaults.querySelector('summary') as HTMLElement)
@@ -649,8 +650,9 @@ describe('the menu', () => {
     expect(page.of('/personal/screens/everywhere', 'POST').at(-1)?.body).toEqual({ changed: { folded: 'yes' } })
   })
   it('is folded from the first moment when it was left so', async () => {
-    for (const [address, menu] of [['/l/borealis/runs', 'borealis/screens/menu'], ['/global', 'personal/screens/global-menu']] as const) {
-      const page = await open(address, { [`/api/levels/${menu}`]: { kept: {}, everywhere: { folded: 'yes' } } })
+    for (const [address, menu] of [['/l/borealis/runs', 'borealis/screens/menu'], ['/global', 'personal/screens/everywhere']] as const) {
+      const folded = { folded: 'yes' }
+      const page = await open(address, { [`/api/levels/${menu}`]: address === '/global' ? { kept: folded, names: {}, gone: [] } : { kept: {}, everywhere: folded } })
       expect(page.all('nav')).toEqual([])
       close()
     }

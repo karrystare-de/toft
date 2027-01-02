@@ -10338,7 +10338,7 @@ criteria of the tickets that were still open.
     storage was refused, as it outlives the level and goes in no backup; so was a list in the tenants'
     settings, which each change there would write again.
   - What every level shares is Personal's: whether the menu is folded *(owner, ticket 112)*, and, as
-    Global is no level, the open groups of its menu and how its trends are looked at. The menu shows the group of the screen one is on, whatever was left.
+    Global is no level, how its trends are looked at. Its menu has no groups *(ticket 156)*. The menu shows the group of the screen one is on, whatever was left.
   - What a screen keeps stands in one table, `console/src/keeps.ts`, and beside it why each other screen
     keeps nothing. A test opens every screen, and fails for one that is in neither and for a filter that
     is not in the table.

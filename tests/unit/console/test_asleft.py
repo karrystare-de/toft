@@ -219,7 +219,7 @@ def test_over_toft_s_own_sessions_a_tag_of_personal_s_outlives_an_update(real):
     assert (said["kept"], said["gone"]) == (kept, [])
 
 
-@pytest.mark.parametrize("menu", ["acme/screens/menu", "personal/screens/global-menu"])
+@pytest.mark.parametrize("menu", ["acme/screens/menu", "personal/screens/menu"])
 def test_a_menu_opens_though_what_every_level_shares_can_t_be_read(start, menu):
     shared = "artifacts.screen" if menu.startswith("personal") else "personal:artifacts.screen"
     broken = failed("artifacts.screen", "CATALOG_OUTDATED", ErrorCategory.UNSUPPORTED, "older")
@@ -235,11 +235,17 @@ def test_a_menu_opens_though_what_every_level_shares_can_t_be_read(start, menu):
     assert (said.json()["kept"], said.json()["everywhere"]) == ({"Data": "open"}, {})
 
 
-def test_global_s_menu_says_what_every_level_shares_too(real):
+@pytest.mark.parametrize(
+    ("screen", "kept", "everywhere"),
+    [("menu", {"Build": "open"}, {"folded": "yes"}), ("everywhere", {"folded": "yes"}, None)],
+)
+def test_what_every_level_shares_comes_with_a_menu_and_global_asks_for_it_alone(
+    real, screen, kept, everywhere
+):
     real.post(f"{PERSONAL}screens/everywhere", {"changed": {"folded": "yes"}})
-    real.post(f"{PERSONAL}screens/global-menu", {"changed": {"Build": "shut"}})
-    said = real.get(f"{PERSONAL}screens/global-menu").json()
-    assert (said["kept"], said["everywhere"]) == ({"Build": "shut"}, {"folded": "yes"})
+    real.post(f"{PERSONAL}screens/menu", {"changed": {"Build": "open"}})
+    said = real.get(f"{PERSONAL}screens/{screen}").json()
+    assert (said["kept"], said.get("everywhere")) == (kept, everywhere)
 
 
 @pytest.mark.parametrize(
