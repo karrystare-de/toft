@@ -189,7 +189,11 @@ def last_pages_lost(file: Path) -> None:
         out.write(b"\0" * (size - 4096))
 
 
-DAMAGED = f"ipython-damaged-{date.today()}.sqlite"
+def aside(history: Path) -> Path:
+    """Where the damaged `history` is now. Its name has the day it was put there, which is not the
+    day that the tests began when midnight passed meanwhile."""
+    [found] = history.parent.glob("ipython-damaged-????-??-??.sqlite")
+    return found
 
 
 def config() -> tuple[SimpleNamespace, dict[str, object]]:
@@ -225,12 +229,12 @@ def test_a_damaged_history_is_put_aside_and_a_new_one_begun(
         assert kept(history) == ["x = 1", "print(x)"]
     else:  # the same, but for the kernel
         said = looked(history)[1]
-        assert "is damaged" in said and DAMAGED in said and not history.exists()
-    assert (history.parent / DAMAGED).read_bytes() == was
+        assert "is damaged" in said and aside(history).name in said and not history.exists()
+    assert aside(history).read_bytes() == was
     history.unlink(missing_ok=True)
     damage(with_cells(history, 2000))
     looked(history)
-    assert (history.parent / DAMAGED.replace(".sqlite", "-2.sqlite")).exists()
+    assert len([*history.parent.glob("ipython-damaged-*.sqlite")]) == 2 and not history.exists()
 
 
 def test_a_kernel_goes_on_without_a_history_that_another_program_holds(
@@ -277,10 +281,13 @@ def test_what_sqlite_keeps_beside_a_damaged_history_goes_with_it(home):
     names = [history.name + more for more in ("", "-journal", "-wal", "-shm")]
     for name in names:
         history.with_name(name).write_bytes(name.encode())
+    days = [date.today()]
     config()[1]["put_aside"](history)
+    days.append(date.today())
     left = {file.name: file.read_bytes() for file in history.parent.glob("ipython*")}
-    aside = DAMAGED.removesuffix(".sqlite")
-    assert left == {name.replace("ipython", aside, 1): name.encode() for name in names}
+    stem = aside(history).stem
+    assert stem in [f"ipython-damaged-{day}" for day in days]
+    assert left == {name.replace("ipython", stem, 1): name.encode() for name in names}
 
 
 def test_of_two_kernels_that_find_it_damaged_one_puts_it_aside(home, looked, monkeypatch):
@@ -316,7 +323,7 @@ def test_one_with_a_damaged_index_is_damaged_too(home, looked, monkeypatch):
     with monkeypatch.context() as patched:
         fails(patched, error)
         used, said = looked(history)
-    assert used == history and DAMAGED in said and not history.exists()
+    assert used == history and aside(history).name in said and not history.exists()
 
 
 def test_whatever_else_is_wrong_ends_no_kernel(home, looked, monkeypatch):
