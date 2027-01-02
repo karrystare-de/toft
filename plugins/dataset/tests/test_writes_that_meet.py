@@ -336,3 +336,20 @@ def test_a_first_append_never_replaces_the_columns_another_write_made(s, monkeyp
     as_it_first_writes(monkeypatch, lambda: ok(write(s, TABLE, other)))
     assert error(write(s, TABLE, with_ids(10))).code == "SCHEMA_MISMATCH"
     assert ok(read(s, TABLE)).value.to_pylist() == other.to_pylist()
+
+
+# -- a table read as another is written ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("version", ["", "@3"])
+def test_a_table_of_many_files_is_copied_to_another_one(t, monkeypatch, version):
+    """Its later files are opened while deltalake writes, on one of its threads: on Windows, where
+    it is deltalake that opens them, it can't do that there."""
+    for n in range(4):
+        ok(write(t, TABLE, with_ids(10 + n)))
+    monkeypatch.setattr(tables, "PART_BYTES", 1)  # a scan for each file
+    for to in ("sales.copy", TABLE):  # also over itself: how an older version is brought back
+        res = t.dispatch("dataset.fetch_all", table=f"{TABLE}{version}", to=to, mode="overwrite")
+        ok(res)
+        had = [0, 1, 10, 11, 12, 13] if version == "" else [0, 1, 10, 11, 12]
+        assert sorted(ok(read(t, to)).value["id"].to_pylist()) == had

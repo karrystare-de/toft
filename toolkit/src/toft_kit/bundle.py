@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal, get_args
 
 from toft_kit import __version__
-from toft_kit.atomic import write_text_atomic
+from toft_kit.atomic import move_into_place, write_text_atomic
 from toft_kit.catalog import Kit
 from toft_kit.downloads import LINK, PYTHON_PATCH, PYTHON_VERSION, UV_VERSION
 from toft_kit.envfile import decode_env, parse_env
@@ -544,7 +544,7 @@ def build(
                 f"kit:{kit.name} mode={mode} target={target or '-'} commit={commit or '-'} "
                 f"dirty={str(dirty).lower()} kit={__version__}"
             ).encode()
-        os.replace(tmp, path)
+        move_into_place(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
     digest = sha256_file(path)
