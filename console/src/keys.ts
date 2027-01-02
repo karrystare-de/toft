@@ -40,6 +40,8 @@ export interface PartKeys {
   later: string
   /** The page's keys that work in there, when every other one is its own. */
   leaves?: readonly Act[]
+  /** Those of the page that do the same in there, with what has the focus: no other may be for two things. */
+  takes?: readonly Act[]
 }
 interface View {
   /** Of two views with a key, the one further above has it. */
@@ -105,10 +107,9 @@ function refuseTwice(): void {
   const clash = (one: View, other: View) => one !== other && (!!one.anywhere || (!!one.page && other === SHELL))
   const twice = bound.find((one, at) => bound.some((other, place) => keysOf(other) === keysOf(one)
     && (viewOf(other) === viewOf(one) ? place < at : clash(viewOf(one), viewOf(other)))))
-  // Ctrl+Z takes back what is typed in a text, and the last change outside it: both are Undo. And a line of the
-  // menu is pinned and named by the keys that do so with the page
-  const taken = parts.flatMap(({ lines, view }) => lines().flatMap(([, keys]) => keys.split(' | ')).filter((keys) => HOT.test(keys))
-    .map((keys) => ({ keys, of: bound.find((one) => !['undo', 'pin', 'rename'].includes(one.act) && keysOf(one) === keys && (viewOf(one) === view || clash(view, viewOf(one)) || clash(viewOf(one), view))) })))
+  // Ctrl+Z takes back what is typed in a text, and the last change outside it: both are Undo
+  const taken = parts.flatMap(({ lines, view, takes = [] }) => lines().flatMap(([, keys]) => keys.split(' | ')).filter((keys) => HOT.test(keys))
+    .map((keys) => ({ keys, of: bound.find((one) => one.act !== 'undo' && !takes.includes(one.act) && keysOf(one) === keys && (viewOf(one) === view || clash(view, viewOf(one)) || clash(viewOf(one), view))) })))
     .find(({ of }) => of)
   const keys = twice ? keysOf(twice) : taken?.keys
   if (!keys) return

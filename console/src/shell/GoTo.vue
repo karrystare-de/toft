@@ -3,8 +3,9 @@
 // third of a second. The focus stays where it is until a page opens.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ACTS } from '../acts'
 import { screenIn } from '../goto'
-import { isBusy, useKey } from '../keys'
+import { isBusy, shownKeys, useKey } from '../keys'
 import type { Place } from '../looking'
 import { onTop } from '../modal'
 import { tell } from '../notices'
@@ -25,7 +26,7 @@ function toPin(place: number): void {
   const { pins } = quicks.value ?? {}
   const one = pins?.[place - 1]
   if (!pins) tell('It is not known yet what is pinned here.')
-  else if (!one) tell(!pins.length ? 'Nothing is pinned here yet. Alt+. pins this page.' : pins.length === 1 ? 'Only one is pinned here.' : `Only ${number(pins.length)} are pinned here.`)
+  else if (!one) tell(!pins.length ? `Nothing is pinned here yet. ${shownKeys(ACTS.pin).join('+')} pins this page.` : pins.length === 1 ? 'Only one is pinned here.' : `Only ${number(pins.length)} are pinned here.`)
   else if (one.gone) openGone(one, router)
   else emit('open', wayTo(props.level ?? '', one))
 }

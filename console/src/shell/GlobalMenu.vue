@@ -3,9 +3,10 @@
 // one. It has no groups, and no Pinned or Recent: all that it has is here already.
 import { computed } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { LEVELS } from '../acts'
+import { ACTS, LEVELS } from '../acts'
 import LevelSquare from '../components/LevelSquare.vue'
 import { openLevel, sameIn, screenIn } from '../goto'
+import { shownKeys } from '../keys'
 import { labelOf, type Level, start } from '../levels'
 import { byClick } from '../links'
 import { AT_GLOBAL, type Screen } from '../screens'
@@ -16,6 +17,8 @@ import { saidOf } from './going'
 /** `open`: the screen of the page that is open. */
 defineProps<{ open: Screen | undefined }>()
 const [route, router] = [useRoute(), useRouter()]
+/** The key that opens it, as the others stand in the menu: `Alt 2`. One past the ninth has none. */
+const keysOf = ({ number }: Level) => shownKeys(ACTS[LEVELS[number - 1] as keyof typeof ACTS] ?? '').join(' ')
 const isActive = ({ status }: Level) => status === 'active'
 /** Those that can't be changed are last. */
 const levels = computed(() => {
@@ -35,7 +38,7 @@ const levels = computed(() => {
     <a v-for="one in levels" :key="one.name" class="nav" :class="{ later: !isActive(one) }" :href="sameIn(one.name, route.path)" @click="byClick(() => openLevel(router, one.name, null))($event)">
       <LevelSquare :of="one" /><span class="nav-label" :class="isActive(one) ? ['level-name', toneOf(one)] : undefined">{{ visible(labelOf(one.name)) }}</span>
       <span v-if="!isActive(one)" class="muted">{{ ' ' }}{{ visible(one.status) }}</span>
-      <span v-if="LEVELS[one.number - 1]" class="go-key is-alt" aria-hidden="true">Alt {{ one.number }}</span>
+      <span v-if="keysOf(one)" class="go-key is-alt" aria-hidden="true">{{ keysOf(one) }}</span>
     </a>
   </div>
 </template>

@@ -8,6 +8,14 @@ import { type Act, ACTS, ALONE, HANDED, HARMS, LEVELS, MENU, SHARED, SHELL, TABL
 import { shownKeys } from '../src/keys'
 import { BROWSERS, hearing, KEY_OF_WORDS, listeners, literalsOf, registered, wordsKey, written } from './buttons'
 
+/** All that the page is made of, but for the table of its keys. */
+const SOURCES = Object.entries(import.meta.glob<string>(['../src/**/*.vue', '../src/**/*.ts', '!../src/acts.ts'], { query: '?raw', import: 'default', eager: true }))
+it('writes the keys of a pin, of Global and of a level out nowhere but in the table of the keys', () => {
+  const code = (text: string) => text.replace(/\/\*[^]*?\*\/|<!--[^]*?-->|\/\/.*$/gm, '')
+  const written = SOURCES.filter(([, text]) => /[^:]aria-keyshortcuts="|Alt\+[.0](?!\d)|Alt \{\{/.test(code(text))).map(([name]) => name)
+  expect(written).toEqual([])
+})
+
 // not `?raw`: once this file is in vitest's cache, a change of the design alone has Vite refuse it, outside console/
 const design = readFileSync(join(__dirname, '../../docs/superpowers/specs/2026-12-13-toft-design.md'), 'utf-8')
 

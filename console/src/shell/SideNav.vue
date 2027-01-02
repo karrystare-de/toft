@@ -89,7 +89,8 @@ function walk(event: KeyboardEvent): void {
   to?.scrollIntoView?.({ block: 'nearest' })
 }
 usePartKeys({
-  name: 'In the menu', at: () => nav.value, later: 'Tab leads to it, and the arrows walk it from there.',
+  name: 'In the menu', at: () => nav.value, takes: ['pin', 'rename'], // a line is pinned and named as the page is
+  later: 'Tab leads to it, and the arrows walk it from there.',
   lines: () => [['Walk the menu', 'ArrowUp | ArrowDown'], ['Open it', 'Enter'], ...quick.value?.lines ?? []],
 })
 </script>
