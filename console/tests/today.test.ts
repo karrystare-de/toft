@@ -1321,7 +1321,7 @@ describe('in Global', () => {
     await vi.dynamicImportSettled()
     await settled()
     expect(page.all('.levels a').map((one) => one.textContent)).toEqual([
-      'Personalits catalog can’t be read', 'acme4 tasks due · 1 late · 1 job running · 2 unsorted · not known: its failures', 'borealisnothing due, running, failed or unsorted',
+      'Personalcan’t say now: its page says why', 'acme4 tasks due · 1 late · 1 job running · 2 unsorted · not known: its failures', 'borealisnothing due, running, failed or unsorted',
     ])
   })
 })
