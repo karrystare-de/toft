@@ -58,7 +58,7 @@ const SAYS_THE_SAME: Record<string, string> = {
   'notices.ts: 11': 'the makers themselves, a text that nothing was put into, and what `undos.ts` says of a change',
   'onelines.ts: 1': 'how many lines became one',
   'pinning.ts: 1': 'that the level takes no changes',
-  'poll.ts: 2': 'of what the page that is open asks',
+  'poll.ts: 1': 'why a page got no answer that is of no level: the console does not answer, say',
   'rows.ts: 1': 'how many rows are shown',
   'screens/documents/bringing.ts: 1': 'why a text takes no file: it is read-only, and why that is',
   'screens/documents/printing.ts: 1': 'how many pictures are missing',

@@ -5,7 +5,7 @@ import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { forgetGiven } from '../src/screens/queries/given'
 import { forgetKeepers } from '../src/screens/queries/keeper'
-import { REAL, setOf, taskOf, VAULT } from './answers'
+import { DAYS, formOf, madeOf, REAL, setOf, taskOf, VAULT } from './answers'
 import { type Answers, type Asked, carrying, close, hand, later, open, refused, settled, type ShownPage, undoneBy } from './page'
 
 afterEach(() => {
@@ -73,6 +73,40 @@ const onQuery = (more: Answers = {}) => {
   return open('/l/acme/queries/orders', {
     [`${AT}/query/orders`]: () => ({ ...REAL.queries.query.orders, typed: now }), [`${AT}/queries/${typed.of}/typed`]: () => ({ typed: now }), [`POST ${AT}/queries/binds`]: { binds: [] }, ...more,
   })
+}
+
+/** Today, whose task has a preset to run; how its run ended comes when the test says so. */
+const onToday = (ended: object) => open('/l/acme/today', {
+  ...Object.fromEntries(Object.entries(DAYS.whole).map(([part, its]) => [`${AT}/today/${part}`, its])), [`POST ${AT}/today/visit`]: {},
+  [`${AT}/presets/scopes/run`]: madeOf('whole'), [`POST ${AT}/presets/scopes/run`]: { started: 'C1', asks: [], problems: [] },
+  [`${AT}/started/C1`]: later_({ operation: 'storage.list', run_id: 'RUN9', progress: null, can_cancel: false, warnings: [], ended: true, report: {}, errors: [], ...ended }),
+})
+async function runsIt(page: ShownPage): Promise<void> {
+  page.all('[data-rows=due] .day-row').find((one) => one.textContent?.includes('See the scopes'))?.querySelector('a')?.focus()
+  await page.press('Alt+R')
+  await later(500)
+  await page.click(page.the('.form-box button', 'Run'))
+  await later(1000)
+}
+/** The Scratch page with a yes to run on production, and a cursor. */
+async function onProduction(): Promise<ShownPage> {
+  const { page: its, begun, asks, open: opened } = REAL.scratch
+  const profile = its.profiles.find(({ production }) => production)
+  const yes = { id: 'Y1', holds_s: 1800 }
+  const page = await open('/l/acme/scratch', {
+    [`${AT}/queries`]: REAL.queries.library, [`${AT}/scratch`]: { profiles: its.profiles, left_s: null }, [`POST ${AT}/scratch`]: { profiles: its.profiles, left_s: 1800 },
+    [`${AT}/queries/scratch/typed`]: { typed: { ...REAL.queries.typed.none.typed, of: 'scratch', name: null, status: null, engine: null, sql: 'select 1', run: { profile: profile?.name, size: 50, kinds: {} }, edit: 1, typed_at: '2026-12-22T14:00:00Z' } },
+    [`${AT}/scratch/ran`]: { texts: [] }, [`${AT}/scratch/names`]: { left: 0, lost: 0, over: 0, mark: 'M', tables: [] }, [`POST ${AT}/scratch/binds`]: { binds: [] }, [`POST ${AT}/queries/scratch/remember`]: {},
+    [`POST ${AT}/scratch/rows`]: ({ body }: Asked) => ((body as { said: boolean }).said
+      ? { ...begun, ...opened, started: 'C', yes: { ...yes, left_s: 1800 }, profile } : { ...asks, asks: ['This reads production.'], yes: { ...yes, left_s: null }, profile }),
+    [`POST ${AT}/scratch/ask_again`]: {}, [`${AT}/cursors/C`]: REAL.queries.rows.opened, [`POST ${AT}/cursors/C/end`]: {},
+  })
+  await vi.waitFor(async () => { await settled(); if (!page.the('.sql', '').shadowRoot?.querySelector('.cm-content')) throw new Error('no editor') }, { timeout: 5000 })
+  await page.press('Ctrl+Enter')
+  await later(800)
+  await page.click(page.button('Run it on production'))
+  await later(200)
+  return page
 }
 
 interface Place {
@@ -171,6 +205,26 @@ const PLACES: Place[] = [
   {
     what: 'a test that went well', shows: () => onVault({ [TESTED]: later_(REAL.vault.tested.tills) }), does: test('tills'),
     own: ['tills is good: it opened and answered'], away: 'In acme: the test of a profile went well.', names: ['tills'],
+  },
+  // what stands in `namesNothing` or `wordsBy` is checked here alone: no type refuses a name there
+  {
+    what: 'what was started on Today and left something out', shows: () => onToday({ status: 'partial' }), does: runsIt,
+    own: ['The preset scopes ended: partial.'], away: 'In acme: a preset ended, but not all of it was done. Its run says what it left out.', names: ['scopes'],
+  },
+  {
+    what: 'a call from its form that ended well',
+    shows: () => open('/l/acme/storage/doctor', {
+      [`${AT}/storage/doctor`]: REAL.storage.doctor, [`POST ${AT}/storage/doctor`]: REAL.storage.doctor, [`${AT}/commands/storage.mark`]: { ...formOf('storage.create'), name: 'storage.mark' },
+      [`POST ${AT}/commands/storage.mark/start`]: { problems: [], asks: [], started: 'S' },
+      [`${AT}/started/S`]: later_({ operation: 'storage.mark', ended: true, run_id: 'R', status: 'success', report: {}, errors: [], warnings: [] }),
+    }),
+    async does(page) { await page.click([...page.the('.finding', 'LAKE_TOML_DRIFT').querySelectorAll('button')].find((one) => plain(one).startsWith('Run')) as HTMLElement); await later(500); await page.press('Ctrl+Enter'); await later(1000) },
+    own: ['storage.mark ended well.'], away: 'In acme: storage.mark ended well.', names: ['erp'],
+  },
+  {
+    what: 'the Scratch page that was left with a yes to production', shows: onProduction, does: async () => {}, isLate: true,
+    own: ['You left the Scratch page: its cursor was closed, and erp-prod asks again.'],
+    away: 'You left the Scratch page of acme: its cursor was closed, and production asks again there.', names: ['erp'],
   },
 ]
 let copied: string[] = []
@@ -274,5 +328,28 @@ describe('what was typed and is not kept, above the page of', () => {
     expect(above(page)).toContain('What you typed in acme is on this page only.')
     await page.press('Alt+2') // its own page, where it was left
     expect([above(page), (await sql(page)).state.doc.toString()]).toEqual(['', 'SELECT 1 FROM orders'])
+  })
+})
+
+// -- what a page asks of another level than its own ---------------------------------------------
+describe.each([
+  ['Personal’s queue, from a tenant’s', '/l/acme/review-queue', '/api/levels/personal/review-queue/counts', 'Personal', { waiting: 0 }],
+  ['the start of a tenant, from Global', '/global/tenants/acme', `${AT}/today/start/counts`, 'acme', REAL.start_here.counts],
+])('%s', (_, at, asked, whose, answer) => {
+  const answers = { '/api/tenants': REAL.tenants, [`${AT}/review-queue`]: { unsorted: [], questions: [], stale: [], counts: { unsorted: 0, questions: 0, stale: 0 }, days: 90, kinds: [] } }
+  it('says that it got no answer and where to read why, and no name', async () => {
+    const page = await open(at, { ...answers, [asked]: refused(503, 'CATALOG_BUSY', 'something else writes “orders”', 'Close “orders” there.') })
+    const above = page.all('.not-answered').map(plain).join()
+    expect(above).toContain(`In ${whose}: something that this page asks got no answer.`)
+    expect(above).toContain(`A page of ${whose} says why here.`)
+    expect(page.text).not.toContain('orders')
+    page.answers[asked] = answer
+    await page.click(buttonIn(page, '.not-answered', 'Try again'))
+    expect(page.all('.not-answered')).toEqual([])
+  })
+  it('says that there is more to know of an answer, and no name', async () => {
+    const page = await open(at, { ...answers, [asked]: { ...answer, warnings: [{ code: 'INDEX_STALE', message: '“orders” is not in the index', hint: 'Repair “orders”.' }] } })
+    expect(page.all('.not-answered').map(plain).join()).toContain(`A page of ${whose} says more here.`)
+    expect(page.text).not.toContain('orders')
   })
 })

@@ -1,6 +1,6 @@
 import { onBeforeUnmount, onMounted, shallowReactive, shallowRef, watch } from 'vue'
 import { type Failure, failureOf, type Issue, onUnsure, warningsOf } from './api'
-import { NAMES_NOTHING, type On } from './notices'
+import { failedFrom, NAMES_NOTHING, type On } from './notices'
 
 const AFTER_FAILURE = 5000 // ms, at least
 const REST = 10 // a question that takes a second is asked every ten: at most a tenth of the time
@@ -40,7 +40,7 @@ export const failing = shallowReactive(new Map<object, Failing>())
 export interface Failing {
   failure: Failure
   /** Its words on the pages of other levels, for what stays when its page is left and names a thing of its level
-   * (`awayFrom`, as a notice has them). `NAMES_NOTHING` too where it is of what the page that is open asks. */
+   * (`awayFrom`, as a notice has them), and for what a page asks of another level than its own. */
   on: On
   /** Ask it again; none for what the server refused, as it would refuse it again. */
   now?: () => Promise<void>
@@ -60,6 +60,9 @@ export const failingHere = shallowReactive(new Map<object, Omit<Failing, 'on' | 
 
 /** What the answers on the page said besides, by poll: shown the same way (`shell/LeftOut.vue`). */
 export const warned = shallowReactive(new Map<object, Issue[]>())
+
+/** A page may ask another level than its own, as Personal's queue from a tenant's: why is said in that one. */
+const onOf = ({ level }: Failure): On => (level ? failedFrom(level, 'something that this page asks got no answer.') : NAMES_NOTHING)
 
 const polls = new Map<object, () => Promise<void>>() // those that ask again by themselves
 /** Ask all that the page asks again by itself, now: something changed that the page did not do. */
@@ -107,7 +110,7 @@ export function usePoll<T>({ ask, got, every, whenShown, soon, turn, key, own }:
     going = false
     answered = error ? -Infinity : performance.now()
     failure.value = error
-    if (error && !own) failing.set(me, { failure: error, on: NAMES_NOTHING, now: error.passing ? now : undefined })
+    if (error && !own) failing.set(me, { failure: error, on: onOf(error), now: error.passing ? now : undefined })
     else failing.delete(me)
     if (error?.passing && own) failingHere.set(me, { failure: error, now })
     else failingHere.delete(me)

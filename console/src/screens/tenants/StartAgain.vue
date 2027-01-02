@@ -15,8 +15,8 @@ import { inPage } from '../../undos'
 import type { StartCounts } from '../today/shapes'
 import { putAway } from '../today/start'
 
-/** `fixed`: this page changes nothing, as in Global. */
-const props = defineProps<{ name: string; fixed?: boolean }>()
+/** `fixed`: this page changes nothing, as in Global. `own`: it is of the tenant itself, which alone says why it can't be told. */
+const props = defineProps<{ name: string; fixed?: boolean; own?: boolean }>()
 const { name } = props // the page is made anew for each
 const router = useRouter()
 const card = shallowRef<StartCounts | null>(null)
@@ -49,7 +49,8 @@ const showAgain = () => alone(async () => {
       <KeyButton v-if="isAway && !fixed" act="showAgain" look="main" :unavailable="making" @press="showAgain">Show it again</KeyButton>
       <RouterLink v-else-if="card?.shows && !isAway" class="button" :to="pageIn(name, 'today')">Open Today</RouterLink>
     </div>
-    <ErrorBox v-if="failure" :issue="failure" />
+    <ErrorBox v-if="failure && own" :issue="failure" />
+    <p v-else-if="failure && !card" class="muted">What {{ visible(name) }} has can’t be told now.</p>
     <p v-if="card">{{ said }}</p>
     <p v-else-if="!failure" class="muted">Asking what {{ visible(name) }} has…</p>
   </section>

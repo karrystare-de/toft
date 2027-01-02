@@ -528,7 +528,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
     small, are one whole sentence, and have no second colon.
   - `on: NAMES_NOTHING` says that the notice names nothing of a level: a number, a tenant, a tool. `namesNothing(text)` says so of words
     for elsewhere that something is put into, such as an operation. `wordsBy` is for a notice with words of its own in each level.
-    `tests/noticewords.test.ts` has a list of these with the reason of each, and fails until yours is in it.
+    `tests/noticewords.test.ts` has a list of these with the reason of each, and fails until yours is in it. Nothing checks the words that
+    `namesNothing` and `wordsBy` are given: read them twice, and give them a row in `tests/namesaway.test.ts`.
   - `changed` with the Undo of its answer (`takenBack`, `inPage`), `partly`, `heard`, `tellNotDone` and every form of `src/forms.ts` have
     the words by themselves. So has what the console refused or warned of: `src/api.ts` gives it the level it was asked in
     (`Failure.level`), and `attempt` and `tellFailure(failure)` say elsewhere only that a page of that level says why, or says more.
