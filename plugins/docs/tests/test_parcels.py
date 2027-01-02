@@ -197,6 +197,7 @@ def test_a_day_s_log_is_that_day_s_there_too_unless_it_has_one(here, there, on):
         assert take(third, things, names={log: f"{name} there"}) == {f"{name} there": "new"}
         assert ok(third.dispatch("docs.daily"))["id"] == mine
         assert ok(third.dispatch("docs.show", doc=log))["kind"] == "note"
+        assert take(third, things) == {name: "here"}  # as a note, which it is for good here
 
 
 def test_for_someone_else_what_is_the_owner_s_alone_stays_out(here, filled):
@@ -227,6 +228,30 @@ def _rows(s: Session) -> dict[str, list[tuple[Any, ...]]]:
         return {
             table: [tuple(row) for row in cat.query(f"SELECT * FROM {table}")] for table in tables
         }
+
+
+def test_what_a_newer_toft_says_more_of_one_is_left_and_makes_it_no_other_one(here, there, filled):
+    doc, logo = filled
+    design = str(ok(here.dispatch("docs.new", title="Load", kind="design"))["id"])
+    things = [_more(one) for one in out(here, logo, doc, design)]
+
+    assert set(take(there, things).values()) == {"new"}
+    assert set(take(there, things).values()) == {"here"}
+    assert out(there, logo, doc, design) == out(here, logo, doc, design)
+
+
+def _more(thing: Thing[bytes]) -> Thing[bytes]:
+    """It, as a toft writes it that knows more: a field beside those of each part of it."""
+    said = {name: value for name, value in thing.document.items()}
+    for name, value in said.items():
+        if name in ("versions", "draft"):
+            parts = value if isinstance(value, list) else [value]
+            more = [None if one is None else {**one, "mood": "good"} for one in parts]
+            said[name] = more if isinstance(value, list) else more[0]
+    if said.get("design"):
+        lines = [{**one, "mood": "good"} for one in said["design"]["lines"]]
+        said["design"] = {**said["design"], "lines": lines, "mood": "good"}
+    return replace(thing, document={**said, "mood": {"of": "good"}})
 
 
 def test_one_that_was_changed_here_stays_as_it_is(here, there, filled):
@@ -282,22 +307,62 @@ def test_an_archived_one_takes_no_title(here, there, filled):
     assert out(there, doc) == things
 
 
+def came_as(s: Session, things: list[Thing[bytes]]) -> dict[str, str]:
+    """What tells each as it came from a changed one, as a take is told before it begins."""
+    said = ok(ask(s, "docs.take", things, dry_run=True))["things"]
+    return {one["id"]: one["digest"] for one in said}
+
+
 def test_what_a_take_brought_goes_back_into_the_trash_or_for_good(here, there, filled):
     doc, logo = filled
     things = out(here, logo, doc)
+    came = came_as(there, things)
     take(there, things)
 
     ok(ask(there, "docs.back", ids=[doc, logo, new_id()]))
     assert refused(there.dispatch("docs.show", doc="Kafka naming")) == "DOCUMENT_TRASHED"
     assert ok(there.dispatch("docs.restore", doc=doc))["version"] == 3
+    ok(there.dispatch("docs.library_restore", file=logo))
 
-    ok(ask(there, "docs.back", ids=[doc, logo], for_good=True))
-    ok(ask(there, "docs.back", ids=[doc, logo], for_good=True))  # nothing is left to do
+    ok(ask(there, "docs.back", ids=[doc, logo], as_came=came))
+    ok(ask(there, "docs.back", ids=[doc, logo], as_came=came))  # nothing is left to do
     assert out(there, doc, logo) == []
     assert list(there.context.root.rglob("logo.png")) == []
     assert ok(there.dispatch("docs.search", text="Three"))["documents"] == []
     assert ok(there.dispatch("docs.doctor"))["findings"] == []
     assert take(there, things) == {"logo.png": "new", "Kafka naming": "new"}
+
+
+def test_what_its_owner_changed_since_is_never_deleted_for_good(here, there, filled):
+    """A take that ended half way is cleared later: what was worked on meanwhile is the owner's."""
+    doc, logo = filled
+    things = out(here, logo, doc)
+    came = came_as(there, things)
+    take(there, things)
+    ok(there.dispatch("docs.save", doc=doc, text="Mine.\n"))
+    ok(there.dispatch("docs.library_set_source", file=logo, source="Ana"))
+
+    ok(ask(there, "docs.back", ids=[doc, logo], as_came=came))
+
+    assert refused(there.dispatch("docs.show", doc="Kafka naming")) == "DOCUMENT_TRASHED"
+    ok(there.dispatch("docs.restore", doc=doc))
+    assert ok(there.dispatch("docs.show", doc=doc))["text"] == "Mine.\n"
+    ok(there.dispatch("docs.library_restore", file=logo))
+
+
+def test_a_name_that_it_came_under_is_no_change_and_one_that_its_owner_gave_is(here, there, filled):
+    doc, logo = filled
+    things = out(here, logo, doc)
+    names = {logo: "their logo"}
+    said = ok(ask(there, "docs.take", things, dry_run=True, names=names))["things"]
+    came = {one["id"]: one["digest"] for one in said}
+    take(there, things, names=names)
+    ok(there.dispatch("docs.rename", doc=doc, to="Kafka names"))
+
+    ok(ask(there, "docs.back", ids=[doc, logo], as_came=came))
+
+    assert [one.id for one in out(there, doc, logo)] == [doc]
+    ok(there.dispatch("docs.restore", doc=doc))
 
 
 VERSION = {"version": 1, "name": None, "saved_at": "2026-12-01T09:00:00.000+00:00",
@@ -336,7 +401,7 @@ def test_a_document_that_toft_never_wrote_so_is_refused_whole(here, there, field
     code = refused(ask(there, "docs.take", [changed(thing, **fields)]))
 
     assert code in ("PARCEL_THING_INVALID", "INVALID_PARAMS")
-    ok(ask(there, "docs.back", ids=[doc], for_good=True))  # as the parcel plugin does then
+    ok(ask(there, "docs.back", ids=[doc], as_came={doc: "as it came"}))  # as the parcel plugin does
     assert out(there, doc) == []
 
 
@@ -391,7 +456,7 @@ def test_many_versions_are_read_one_at_a_time(here):
 def test_one_that_is_deleted_as_it_is_written_ends_the_parcel(here, filled):
     doc, _ = filled
     (thing,) = ask(here, "docs.out", ids=[doc]).raise_for_error().value
-    ok(ask(here, "docs.back", ids=[doc], for_good=True))
+    ok(ask(here, "docs.back", ids=[doc], as_came=came_as(here, out(here, doc))))
 
     with pytest.raises(HandlerError) as caught:
         list(thing.files["texts.jsonl"].parts())

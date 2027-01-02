@@ -10,12 +10,14 @@ No module may import another, so each knows its own things and no one else does.
 - **`take`** takes things in, each under the id it has, and says what became of each (`Comes`);
   with `dry_run` what would. Then no file is there yet. It proves what it is given as it would a
   person's own words: a parcel comes from anywhere (`Fields`).
-- **`back`** is for a take that is taken back: into the trash, where the owner can still have it, or
-  for good, when the take stopped before its end and nobody ever had it.
+- **`back`** is for a take that is taken back: into the trash, where the owner can still have it. Of
+  a take that stopped before its end, what nobody ever had goes for good: what is there half, and
+  what is still as it came (`as_came`). What somebody changed since goes to the trash then too.
 
 **A document says all that tells its thing from a changed one**, and of a file that lies beside it
 what tells it from another: its hash, or the time it was written at. So whether a thing is here
-already is told by comparing two documents (`same_document`), however large the thing is.
+already is told by what a module reads of two documents, its own and the one that came, however
+large the thing is; and by a digest of that (`digest_of`), when only one of them is at hand.
 
 **A document has a version of its own** (`schema`). A reader takes one with fields it doesn't know,
 so one with more to say keeps the version; one that an older toft would read wrong gets a new one,
@@ -90,9 +92,12 @@ class BackParams(Params):
     """What `back` takes."""
 
     ids: list[str] = field(metadata={"help": "Things that a take brought, each by its id."})
-    for_good: bool = field(
-        default=False,
-        metadata={"help": "Delete what is there of each: the take that brought them never ended."},
+    as_came: dict[str, str] = field(
+        default_factory=dict,
+        metadata={
+            "help": "Of a take that never ended: the `digest` that `take` said of each, by id. One "
+            "that is there half, or is as it came, is deleted for good."
+        },
     )
 
 
@@ -163,15 +168,8 @@ class Comes(StrEnum):
 
 def digest_of(document: Mapping[str, Any]) -> str:
     """What tells a document from every other one, short enough to keep."""
-    return hashlib.sha256(_plain(document).encode()).hexdigest()
-
-
-def same_document(one: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
-    return _plain(one) == _plain(other)
-
-
-def _plain(document: Mapping[str, Any]) -> str:
-    return json.dumps(document, sort_keys=True, ensure_ascii=False)
+    plain = json.dumps(document, sort_keys=True, ensure_ascii=False, default=dict)
+    return hashlib.sha256(plain.encode()).hexdigest()
 
 
 # -- reading what came -------------------------------------------------------------------------

@@ -167,14 +167,14 @@ class DocumentCarrier(Carrier[ComingDocument]):
             raise not_as_it_should("`versions` are not in their order")
         draft, design = said.within("draft"), said.within("design")
         return ComingDocument(
-            type=came.type, id=came.id, title=title, document=came.document, files=came.files,
+            type=came.type, id=came.id, title=title, files=came.files,
             about=read_about(said, title, kind.name, staged=kind.field(STAGE) is not None),
             edit=said.number("edit", least=1),
             fields=_words(said, "fields"),
             own_fields=_words(said, "own_fields"),
             still_right=said.maybe_moment("still_right"),
             day=day,
-            answered=said.yes("answered"),
+            answered=said.yes("answered") and day is not None,
             versions=versions,
             draft_at=None if draft is None else draft.moment("saved_at"),
             design=None if design is None else _design_row(design, came.id, kind, numbers),

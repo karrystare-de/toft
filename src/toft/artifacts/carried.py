@@ -117,13 +117,22 @@ class TakeLinksParams(Params):
             "unrecorded": True,
         }
     )
+    came: list[str] | None = field(
+        default=None,
+        metadata={
+            "help": "The things that came and were not here before, by id: no link is made between "
+            "two others. Left out: all of them."
+        },
+    )
 
 
 class TakeLinks(ArtifactsHandler):
     """Link what came in a parcel as it was where it comes from (modules only).
 
-    A link that is there already stays as it is, and one is left out when an end of it is not here,
-    or when toft knows no such link. One thing that another took the place of is that here too."""
+    One that its module made already, as it took the thing in, gets the time it had; one that the
+    owner made here stays as it is. One is left out when neither end of it came (`came`), as the
+    owner may have taken it away here, when an end of it is not here, or when toft knows no such
+    link. One thing that another took the place of is that here too."""
 
     name = "artifacts.take_links"
     params_cls = TakeLinksParams
@@ -134,16 +143,23 @@ class TakeLinks(ArtifactsHandler):
 
     def run(self, levels: Levels, p: TakeLinksParams, r: Request) -> Report:
         cat, made, left_out = self.catalog(levels), 0, 0
+        came = None if p.came is None else {*p.came}
         with cat.transaction():
             for given in p.links:
                 link = self.read(levels, given)
-                if link is None:
+                if link is None or (came is not None and not came & {link.source_id, link.target}):
                     left_out += 1
-                elif cat.link_between(link.source_id, link.type, link.target) is None:
-                    cat.add_link(link)
-                    made += 1
-                    if link.type == "supersedes":
-                        self.supersede(cat, link)
+                    continue
+                same = cat.link_between(link.source_id, link.type, link.target)
+                if same is not None and same.written_by != link.written_by:
+                    continue
+                if same is not None:
+                    cat.drop_link(same.id)
+                    link = replace(link, id=same.id)
+                cat.add_link(link)
+                made += same is None
+                if same is None and link.type == "supersedes":
+                    self.supersede(cat, link)
         return {"made": made, "left_out": left_out}
 
     def read(self, levels: Levels, given: dict[str, Any]) -> LinkRow | None:

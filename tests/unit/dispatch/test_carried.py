@@ -18,7 +18,7 @@ from toft.dispatch.carried import (
     NeedsParams,
     OutParams,
     TakeParams,
-    same_document,
+    digest_of,
 )
 
 CARRIED = Carried(1, needs="notes.needs", out="notes.out", take="notes.take", back="notes.back")
@@ -135,7 +135,8 @@ def test_what_is_not_as_its_kind_is_refused_without_its_value(read):
     assert "Kafka" not in f"{refused.value.message} {refused.value.hint}"
 
 
-def test_two_documents_are_the_same_whatever_order_their_fields_came_in():
-    assert same_document({"a": 1, "b": [1, {"c": "ü"}]}, {"b": [1, {"c": "ü"}], "a": 1})
-    assert not same_document({"a": 1}, {"a": 1, "b": None})
-    assert not same_document({"a": 1}, {"a": "1"})
+def test_two_documents_have_one_digest_whatever_order_their_fields_came_in():
+    one, other = {"a": 1, "b": [1, {"c": "ü"}]}, {"b": [1, {"c": "ü"}], "a": 1}
+    assert digest_of(one) == digest_of(other) and len(digest_of(one)) == 64
+    others = ({"a": 1}, {"a": 1, "b": None}, {"a": "1"}, {"a": True}, {"b": 1})
+    assert len({digest_of(each) for each in others}) == len(others)

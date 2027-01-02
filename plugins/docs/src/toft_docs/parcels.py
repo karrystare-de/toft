@@ -87,8 +87,10 @@ class Take(_Parcels, DocsChange):
             comes = carrier.comes(coming, here.get(came.id), for_someone=p.for_someone)
             if not p.dry_run:
                 self.take(carrier, coming, comes)
-            line = {"type": came.type, "id": came.id, "name": coming.title, "comes": comes.value}
-            said.append(line)
+            said.append({
+                "type": came.type, "id": came.id, "name": coming.title, "comes": comes.value,
+                "digest": coming.digest,
+            })  # fmt: skip
         taken = sum(one["comes"] in (Comes.NEW, Comes.BACK) for one in said)
         return Outcome(report={"things": said, "taken": taken, "dry_run": p.dry_run})
 
@@ -109,7 +111,7 @@ class Take(_Parcels, DocsChange):
 
 class Back(_Parcels, DocsChange):
     """Take back documents and library files that a parcel brought: into the trash, or for good
-    when it never came whole."""
+    what is still as it came of one that never came whole."""
 
     name = "docs.back"
     child_only = True
@@ -120,17 +122,27 @@ class Back(_Parcels, DocsChange):
         p = request.params
         found = self.abouts(p.ids)
         for id_ in p.ids:
-            about = found.get(id_)
+            about, came = found.get(id_), p.as_came.get(id_)
             of = list(self.carriers.values()) if about is None else [self.carriers[about["type"]]]
-            for carrier in of:  # one whose artifact is gone already may have left the rest
-                if p.for_good:
+            if came is not None and all(self.never_had(one, id_, about, came) for one in of):
+                for carrier in of:  # one whose artifact is gone already may have left the rest
                     carrier.delete(id_)
-                elif carrier.has_row(id_) and carrier.trashed_at(id_) is None:
+                if about is not None:
+                    self.context.dispatch("artifacts.remove_all", ids=[id_])
+                    self.documents.left.titles.add(about["name"])
+                continue
+            for carrier in of:
+                if carrier.has_row(id_) and carrier.trashed_at(id_) is None:
                     carrier.to_trash(id_)
-            if p.for_good and about is not None:
-                self.context.dispatch("artifacts.remove_all", ids=[id_])
-                self.documents.left.titles.add(about["name"])
         return Outcome(report={"gone": len(p.ids)})
+
+    @staticmethod
+    def never_had(carrier: Carrier[Any], id_: str, about: About | None, came: str) -> bool:
+        """Whether nobody ever had it: it is there half, or as it came."""
+        if about is None or not carrier.has_row(id_):
+            return True
+        mine = carrier.mine(id_, about)
+        return mine is not None and mine.digest == came
 
 
 HANDLERS = (Needs, Out, Take, Back)

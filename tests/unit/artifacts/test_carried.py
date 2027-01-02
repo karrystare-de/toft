@@ -85,8 +85,8 @@ def links_of(s, *ids):
     return [{"source": one["of"], "target": one["id"]} | {k: one[k] for k in own} for one in said]
 
 
-def taken_links(s, *links):
-    done = ok(as_(s, "maker", "artifacts.take_links", links=list(links)))
+def taken_links(s, *links, **args):
+    done = ok(as_(s, "maker", "artifacts.take_links", links=list(links), **args))
     return done["made"], done["left_out"]
 
 
@@ -108,6 +108,30 @@ def test_links_come_back_as_they_were_once_both_ends_are_there(s):
     got = ok(s.dispatch("artifacts.get", id=a))
     assert (got["status"], got["superseded_by"]) == ("superseded", b)
     assert got["updated_at"] == about[a]["updated_at"]
+
+
+def test_a_link_that_its_module_made_meanwhile_gets_the_time_it_had(s):
+    a, b = reg(s, "q3"), reg(s, "q4")
+    ok(as_(s, "maker", "artifacts.link", source=a, type="mentions", target=b))
+    ok(s.dispatch("artifacts.link", source=b, type="explains", target=a))
+    now = links_of(s, a, b)
+    was = [link | {"created_at": WHEN["created_at"]} for link in now]
+    was[1]["written_by"] = "maker"
+
+    assert taken_links(s, *was) == (0, 0)
+
+    assert links_of(s, a, b) == [was[0], now[1]]  # the second is the owner's own here
+
+
+def test_no_link_is_made_again_between_two_that_were_here(s):
+    a, b, c = reg(s, "q3"), reg(s, "q4"), reg(s, "q5")
+    link = {"type": "explains", "written_by": "owner", "created_at": WHEN["created_at"]}
+    links = [link | {"source": x, "target": y} for x, y in ((a, b), (b, c), (c, a))]
+
+    assert taken_links(s, *links, came=[]) == (0, 3)
+    assert taken_links(s, *links, came=[c]) == (2, 1)
+
+    assert {(one["source"], one["target"]) for one in links_of(s, a, b, c)} == {(b, c), (c, a)}
 
 
 def test_a_link_that_toft_does_not_know_is_left_out_and_no_link_is_refused(s):

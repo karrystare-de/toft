@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import Any
 
 from toft.core.personal import own_part, personal_part
 from toft.core.titles import checked_title
@@ -36,8 +37,16 @@ NAME_MAX = 1000  # characters of the name a file had: more than any disk takes
 @dataclass(frozen=True, kw_only=True)
 class ComingFile(Coming):
     name: str
+    bytes: int
+    sha256: str
     added_at: str
     source: str | None
+
+    def says(self) -> dict[str, Any]:
+        """Not of what type it is: that is told by its bytes, and they by their hash."""
+        said = super().says()
+        del said["about"]["kind"]
+        return said
 
 
 class LibraryCarrier(Carrier[ComingFile]):
@@ -104,9 +113,11 @@ class LibraryCarrier(Carrier[ComingFile]):
         if not file.isprintable():
             raise not_as_it_should("`file` is no file's name")
         return ComingFile(
-            type=came.type, id=came.id, title=title, document=came.document, files=came.files,
+            type=came.type, id=came.id, title=title, files=came.files,
             about=read_about(said, title, said.text("kind", most=50)),
             name=file,
+            bytes=said.number("bytes"),
+            sha256=said.text("sha256", most=64),
             added_at=said.moment("added_at"),
             source=said.maybe_text("source", most=SOURCE_MAX),
         )  # fmt: skip
@@ -129,6 +140,8 @@ class LibraryCarrier(Carrier[ComingFile]):
         if len(coming.files) != 1:
             raise not_as_it_should("a library file has one file")
         (came,) = coming.files.values()
+        if (came.bytes, came.sha256) != (coming.bytes, coming.sha256):
+            raise not_as_it_should("its file is not the one that it says")
         with came.path.open("rb") as opened:
             its = type_of(opened.read(HEAD))
         give(self.documents, coming.title)

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any, get_args
 
 from toft.core.errors import ErrorCategory, HandlerError
@@ -20,8 +20,8 @@ from toft.dispatch.carried import (
     Fields,
     Need,
     Thing,
+    digest_of,
     not_as_it_should,
-    same_document,
 )
 from toft_docs import clock
 from toft_docs.documents import Documents, restore_by
@@ -37,13 +37,26 @@ class Coming:
     type: str
     id: str
     title: str
-    document: Mapping[str, Any]
     about: About
     files: Mapping[str, Came]
 
     @property
     def archived(self) -> bool:
         return bool(self.about["archived"])
+
+    def says(self) -> dict[str, Any]:
+        """All that makes it the one it is, as this toft reads it: not what a newer toft says
+        beside that, nor what it is called, nor when somebody touched it last."""
+        said = asdict(replace(self, files={}))  # of a file that came the document has the hash
+        for name in ("type", "id", "title", "files"):
+            del said[name]
+        about = {name: one for name, one in self.about.items() if name not in _CALLED}
+        return {**said, "about": about}
+
+    @property
+    def digest(self) -> str:
+        """What tells it, under the name that it gets, from one that somebody changed since."""
+        return digest_of(self.says() | {"title": self.title})
 
 
 class Carrier[C: Coming](ABC):
@@ -102,9 +115,9 @@ class Carrier[C: Coming](ABC):
             return Comes.TAKEN if taken else Comes.NEW
         if here is None or not kept or here["type"] != coming.type:
             return Comes.OTHER  # half of one: its module's doctor says what it is
-        mine = self.out(coming.id, here, for_someone=for_someone).document
         trashed = self.trashed_at(coming.id)
-        if not same_document(_kept(mine, trashed), _kept(coming.document, trashed)):
+        mine = self.mine(coming.id, here, for_someone=for_someone)
+        if mine is None or _compared(mine, trashed) != _compared(coming, trashed):
             return Comes.OTHER
         if trashed is None:
             return Comes.HERE
@@ -112,12 +125,26 @@ class Carrier[C: Coming](ABC):
             return Comes.OTHER
         return Comes.TAKEN if self.taken(here["name"], coming.id) else Comes.BACK
 
+    def mine(self, id_: str, here: About, *, for_someone: bool = False) -> C | None:
+        """The one that is here, read as one that comes is; None when toft would take none like it
+        in, as it is half of one."""
+        out = self.out(id_, here, for_someone=for_someone)
+        try:
+            return self.read(Thing(out.type, id_, out.name, out.document, {}), None)
+        except HandlerError:
+            return None
 
-def _kept(document: Mapping[str, Any], trashed: str | None) -> dict[str, Any]:
-    """What makes it the same one: not what it is called here, nor when somebody touched it last.
-    One in the trash is archived for that alone."""
-    left = {"name", "updated_at"} | ({"archived", "stage", "prior_stage"} if trashed else set())
-    return {name: value for name, value in document.items() if name not in left}
+
+_CALLED = ("name", "updated_at")
+_PUT_AWAY = ("archived", "stage", "prior_stage")
+
+
+def _compared(coming: Coming, trashed: str | None) -> dict[str, Any]:
+    """What makes it the same one; one in the trash here is archived for that alone."""
+    said = coming.says()
+    for name in _PUT_AWAY if trashed else ():
+        said["about"].pop(name, None)
+    return said
 
 
 def about_of(about: About, *, for_someone: bool) -> dict[str, Any]:
