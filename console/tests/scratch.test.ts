@@ -985,6 +985,14 @@ describe('the last texts that ran', () => {
     await page.click(page.button('Pick erp-prod'))
     expect(env(page)).toBe('prod')
   })
+  it.each([['another level', 'Alt+3'], ['Global', 'Alt+0']])('the notice of it names no profile while %s is open', async (_, keys) => {
+    const page = await show(server('select 9'))
+    await page.click(page.the('.ran-texts button', 'select count(*)'))
+    await page.press(keys)
+    const notice = page.the('.notice', 'In acme: ').textContent ?? ''
+    for (const name of ['erp', 'select']) expect(notice).not.toContain(name)
+    expect(notice).toContain('Pick where it ran')
+  })
   it('Undo takes it out again', async () => {
     const page = await show(server('select 9'))
     await page.click(page.the('.ran-texts button', 'select count(*)'))

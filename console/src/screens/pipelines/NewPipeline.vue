@@ -127,7 +127,7 @@ async function make(): Promise<void> {
     if (now instanceof Failure || !now) return now || new Failure({ code: 'NOT_SENT', message: 'it was not sent', hint: 'Make it again.' })
     if ('notebook' in now) made = now
     else if (one.isHere()) isWrong = true
-    else return new Failure({ ...now, hint: now.hint ?? '' })
+    else return new Failure({ ...now, hint: now.hint ?? '', level: props.level })
     return !isWrong
   }, { what: 'The notebook', done: 'made', not: 'No notebook was made' })
   if (isWrong) await toWrong()

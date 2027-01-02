@@ -163,7 +163,7 @@ export function useWorking(level: string, name: string) {
       const isTouched = !isSame(since, there)
       if (isTouched && !isTold) {
         isTold = true
-        throw new Failure({ code: 'TYPED_SINCE', message: `something was typed in ${called} since`, hint: 'It would go out of the text.' })
+        throw new Failure({ code: 'TYPED_SINCE', message: `something was typed in ${called} since`, hint: 'It would go out of the text.', level })
       }
       if (isTouched) keep(`Took out what was typed since in ${called}.`, backTo(since, before))
       type(before)
