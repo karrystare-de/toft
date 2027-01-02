@@ -5,12 +5,12 @@
 // it. Nobody else does: a zip that another tab or a terminal makes is seen here as it goes (`GET zips`), stands
 // in the lists once it is there, and is saved when somebody asks for it. So no zip is saved twice.
 import { computed, onBeforeUnmount, shallowReactive, watch } from 'vue'
-import { type Failure, failureOf, get, inLevel, type Issue, post } from '../../api'
+import { beSure, type Failure, failureOf, get, inLevel, type Issue, post } from '../../api'
 import { keep, keptOf } from '../../asleft'
 import { near } from '../../days'
 import { turn } from '../../following'
 import { notActive } from '../../levels'
-import { attempt, changed, tell, tellFailure } from '../../notices'
+import { attempt, changed, tell, tellNotDone } from '../../notices'
 import { usePoll } from '../../poll'
 import { midnight } from '../../time'
 import { takenBack, type Told } from '../../undos'
@@ -165,7 +165,8 @@ type Open = () => unknown // to the page of its kit
 
 /** Have the browser save it, through the console's own guard as a file of the library, and say so: on the
  * kit's page, or in a notice that leads there. */
-function save(level: string, zip: Zip, isAnew: boolean, open: Open, warnings: Issue[] = []): void {
+async function save(level: string, zip: Zip, isAnew: boolean, open: Open, warnings: Issue[] = []): Promise<void> {
+  if (!await attempt(beSure)) return
   const link = document.createElement('a')
   link.href = inLevel(level, 'zips', zip.id, 'file')
   link.download = zip.file
@@ -202,22 +203,23 @@ export async function getZip(level: string, which: Which, open: Open): Promise<v
   } catch (error) {
     failure = failureOf(error)
   }
+  const report = now?.report as (Zip & { already: boolean; said?: string }) | null | undefined
+  const isMade = !failure && now?.status !== 'cancelled' && !!report
+  if (isMade) await save(level, report, !report.already, open, now?.warnings) // it shows as being made until then
   const { making, mine, turns } = zipsOf(level)
   const its = making && mine && isOf(mine, making) ? making : null
   const coming = its && comesIn(its)
   set(level, { mine: null, making: its ? null : making, turns: turns + 1 })
-  const report = now?.report as (Zip & { already: boolean; said?: string }) | null | undefined
   if (failure) {
     set(level, { ended: { ...which, zip: null, isAnew: false, failure, part: coming ? partNamed(coming) : null, said: report?.said ?? null, warnings: now?.warnings ?? [] } })
-    if (!isShown(level, which.kit)) tellFailure({ ...failure, message: `No zip of ${which.kit} was made: ${failure.message}` }, { label: 'To its page', run: open })
-  } else if (now?.status === 'cancelled' || !report) sayStopped()
-  else save(level, report, !report.already, open, now?.warnings)
+    if (!isShown(level, which.kit)) tellNotDone(failure, `A zip of ${which.kit}`, 'made', `No zip of ${which.kit} was made`, { label: 'To its page', run: open })
+  } else if (!isMade) sayStopped()
   await lookAgain(level)
 }
 /** Have one again that toft has. */
 export async function saveAgain(level: string, zip: Zip, open: Open): Promise<void> {
   // one that is gone or damaged the browser would save as a page of words, or not at all
-  if (await attempt(() => get(inLevel(level, 'zips', zip.id)))) save(level, zip, false, open)
+  if (await attempt(() => get(inLevel(level, 'zips', zip.id)))) await save(level, zip, false, open)
   else await lookAgain(level)
 }
 /** Stop the one that is being made. Whoever asked for it says so; for another tab, this does. */

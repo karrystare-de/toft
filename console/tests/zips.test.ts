@@ -350,6 +350,13 @@ describe('while its page is left', () => {
     await page.click(page.the('.notice button', 'To its page'))
     expect(plain(page.the('.error', ''))).toContain('the disk is full')
   })
+  it('does not say that there is none where the answer was lost', async () => {
+    const page = await show(new Zips(), LIST)
+    page.answers[`POST ${LEVEL}/zips`] = () => { throw new TypeError('Failed to fetch') }
+    page.the('table.tools a', 'toolkit.csvdoctor').focus()
+    await page.press('Alt+B')
+    expect(notice(page)).toContain('A zip of csvdoctor may be made or not: ')
+  })
   it('shows it again to who comes back while it is made, and saves it once', async () => {
     const zips = new Zips()
     const page = await show(zips)

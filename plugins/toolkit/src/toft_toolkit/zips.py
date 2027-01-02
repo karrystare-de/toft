@@ -366,8 +366,9 @@ class ZipDelete(_ZipHandler):
 
 
 class ZipOpen(_ZipHandler):
-    """Give a zip that toft keeps, to read: for a download. One that is not what its hash says is
-    given to nobody."""
+    """Give a zip that toft keeps, to read: for a download.
+
+    One that is not what its hash says is given to nobody."""
 
     name = "toolkit.zip_open"
     params_cls = OneZipParams

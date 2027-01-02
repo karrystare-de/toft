@@ -7,7 +7,9 @@ import { get } from '../src/api'
 import ProvenFrame from '../src/components/ProvenFrame.vue'
 import { lazily } from '../src/lazy'
 import { loadStart } from '../src/levels'
+import { saveAgain } from '../src/screens/tools/zips'
 import { console_, here, met, nobody, stranger } from './consoles'
+import { aZip, saves } from './zipping'
 
 class FakeWorker {
   static all: FakeWorker[] = []
@@ -208,4 +210,17 @@ it.each(['is known to be away', 'was there a moment ago'])('takes the console’
   await back()
   expect(await theFrame()).not.toBe(was)
   shown.unmount()
+})
+
+// -- a download ----------------------------------------------------------------------------------
+
+it('sends the browser for a kit’s zip only once the console has proved itself, after it said that the zip is there', async () => {
+  const got = saves()
+  const real = here.at
+  here.at = (came) => (came.path.includes('/zips/') ? real(came) : stranger(came))
+  await saveAgain('acme', aZip(), () => undefined)
+  expect(got).toEqual([])
+  await back()
+  await saveAgain('acme', aZip(), () => undefined)
+  expect(got).toEqual([['/api/levels/acme/zips/Z-csvdoctor-box-windows/file', 'csvdoctor-box-windows.zip']])
 })

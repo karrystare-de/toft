@@ -44,6 +44,7 @@ const SOURCES: [file: string, way: Way, times: number, why: string][] = [
   ['screens/library/PreviewCard.vue', '_blank', 1, 'a PDF in a tab of its own: the reader opens it, as a bookmark (the design says what that means)'],
   ['screens/library/DetailsCard.vue', '_blank', 1, 'where a file came from: another site, which gets nothing of the console’s'],
   ['screens/library/FilePage.vue', 'createElement', 1, 'a download: `beSure` before it is pressed'],
+  ['screens/tools/zips.ts', 'createElement', 1, 'a download: `beSure` before it is pressed'],
   ['screens/schedule/changes.ts', 'a page that opens', 1, 'the web address of a meeting, for who presses Join: another site, which gets nothing of the console’s'],
   ['screens/schedule/changes.ts', '_blank', 1, 'that tab'],
   ['tones.ts', 'createElement', 1, 'the tab’s icon: a `data:` address, so nobody is asked'],
@@ -60,6 +61,7 @@ const PROOFS: Record<string, RegExp> = {
   'components/ProvenFrame.vue': /useProven\([^]*v-if="at"[^>]*:src="at"/,
   'screens/library/PreviewCard.vue': /at: picture, came \} = useProven\([^]*<img v-if="picture" :src="picture"/,
   'screens/library/FilePage.vue': /await beSure\(\)\s+const link = document\.createElement\('a'\)/,
+  'screens/tools/zips.ts': /if \(!await attempt\(beSure\)\) return\s+const link = document\.createElement\('a'\)/,
   'screens/documents/embedded.ts': /onceSure\(\)\.then\(\(\) => \{ picture\.src = /,
   'screens/documents/printing.ts': /await Promise\.race\(\[onceSure\(\), ended\(signal\)\]\)\s+if \(signal\.aborted\) return\s+await pictureIn\(place, \{ alt: name, src: /,
 }
