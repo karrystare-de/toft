@@ -87,6 +87,32 @@ describe('the two lists', () => {
     await goTo('/l/acme/runs')
     expect([box(page, 'Pinned').open, names(page, 'Pinned').length]).toEqual([true, 4])
   })
+  it('that come late open not while the mouse is in the menu, whatever page opens, but once it has left', async () => {
+    const its = some()
+    let say: (() => void) | undefined
+    const page = await openLate('/l/acme/today', { ...its.answers, [its.at]: () => new Promise((done) => { say = () => done(its.pages()) }) })
+    await over(page)
+    say?.()
+    await settled()
+    await goTo('/l/acme/runs')
+    expect([box(page, 'Pinned').open, box(page, 'Recent').open]).toEqual([false, false])
+    await off(page)
+    expect([box(page, 'Pinned').open, box(page, 'Recent').open]).toEqual([true, true])
+  })
+  it('are never those of a question from before a change, however late its answer comes', async () => {
+    const its = some()
+    const held: (() => void)[] = []
+    const page = await openLate('/l/acme/today', { ...its.answers, [its.at]: () => { const said = its.pages(); return new Promise((done) => { held.push(() => done(said)) }) } })
+    its.pins = its.pins.slice(1)
+    void lookAgain() // this page changed something
+    await settled()
+    expect(held).toHaveLength(2)
+    held[1]?.()
+    await settled()
+    held[0]?.()
+    await settled()
+    expect(names(page, 'Pinned')).toEqual(its.pins.map(({ name }) => name))
+  })
   it('say why they are not known, where the level can’t say', async () => {
     const page = await open('/l/acme/today', { '/api/levels/acme/pages': refused(503, 'CATALOG_BUSY', 'another process has it', 'Try again.') })
     expect(page.all('nav .quick-line')).toEqual([])
@@ -362,6 +388,32 @@ describe('by keyboard', () => {
     await page.press(key)
     expect([names(page, 'Pinned')[0], its.sent, page.all('.is-moving').length]).toEqual(['Queries', [], 0])
   })
+  it('a pin in the air goes back as the focus leaves the menu, by whatever way', async () => {
+    const its = some()
+    const page = await open('/l/acme/today', its.answers)
+    line(page, 'Pinned', 'Queries').focus()
+    await page.press(' ')
+    await page.press('ArrowDown')
+    page.all('main').at(0)?.focus()
+    await settled()
+    expect([names(page, 'Pinned')[0], page.all('.is-moving').length, its.sent]).toEqual(['Queries', 0, []])
+  })
+  it('a key that is held does it once', async () => {
+    const its = some()
+    const page = await open('/l/acme/today', its.answers)
+    line(page, 'Pinned', 'Queries').focus()
+    const hold = async (key: string) => { for (const repeat of [false, true, true]) await page.press(key, undefined, repeat) }
+    await hold(' ') // picks it up, and does not set it down
+    expect([page.all('.is-moving').length, its.sent]).toEqual([1, []])
+    await page.press('ArrowDown')
+    await hold(' ')
+    expect([page.all('.is-moving').length, its.sent]).toEqual([0, [['move', { page: 'queries', place: 2 }]]])
+    await later(1000)
+    await hold('Alt+.') // takes this one off, and not the next, which has the focus by then
+    await later(1000)
+    await page.press('Alt+.', undefined, true)
+    expect(its.sent.slice(1)).toEqual([['unpin', { page: 'queries' }]])
+  })
   it('a pin that was set down never goes back in between, though the lists are asked for once more', async () => {
     const its = some()
     const held: (() => void)[] = []
@@ -433,6 +485,13 @@ describe('by keyboard', () => {
     await page.press('Ctrl+Z')
     expect(names(page, 'Pinned')[2]).toBe('Runs and jobs: Status failed')
   })
+  it('F2 shows what the pin is, with nothing hidden in it that acts', async () => {
+    const page = await open('/l/acme/today', new Level({ pins: [kept('artifacts?tags=a%E2%80%AEb', 'Artifacts: Tag a\u202eb')] }).answers)
+    line(page, 'Pinned', 'Artifacts').focus()
+    await page.press('F2')
+    const field = page.the('dialog input', 'Name of this pin') as HTMLInputElement
+    expect([field.placeholder, plain(page.all('dialog .muted')[0])]).toEqual(['Artifacts: Tag a⟨202E⟩b', 'Artifacts: Tag a⟨202E⟩b'])
+  })
   it('F2 on any other pin says where its name comes from', async () => {
     const its = some()
     const page = await open('/l/acme/today', its.answers)
@@ -503,6 +562,38 @@ describe('by mouse', () => {
     await point(link, 'pointerup', 400)
     expect([names(page, 'Pinned')[0], its.sent]).toEqual(['Queries', []])
   })
+  it('a pin that was let go outside of the menu stays where it was, and the next click opens it', async () => {
+    const its = some()
+    const page = await open('/l/acme/today', its.answers)
+    laidOut(page)
+    const link = line(page, 'Pinned', 'Queries')
+    await point(link, 'pointerdown', 110)
+    await point(link, 'pointermove', 112, { clientX: 400 }) // and the button goes up out there, which the menu never hears
+    await point(link, 'pointermove', 190, { buttons: 0 })
+    expect([names(page, 'Pinned')[0], page.all('.is-moving').length]).toEqual(['Queries', 0])
+    await point(link, 'pointermove', 110, { buttons: 0 })
+    await page.click(link)
+    expect([its.sent, at()]).toEqual([[], '/l/acme/queries'])
+  })
+  it('a pin in the air goes back when the button is up by the time the mouse moves again', async () => {
+    const its = some()
+    const page = await open('/l/acme/today', its.answers)
+    laidOut(page)
+    const link = line(page, 'Pinned', 'Queries')
+    await point(link, 'pointerdown', 110)
+    await point(link, 'pointermove', 190)
+    expect(page.all('.is-moving')).toHaveLength(1)
+    await point(link, 'pointermove', 195, { buttons: 0 })
+    await point(link, 'pointerup', 195)
+    expect([names(page, 'Pinned')[0], page.all('.is-moving').length, its.sent]).toEqual(['Queries', 0, []])
+  })
+  it('a press on the button of a line grabs no pin', async () => {
+    const page = await open('/l/acme/today', some().answers)
+    laidOut(page)
+    await point(button(page, 'Pinned', 'Queries'), 'pointerdown', 110)
+    await point(button(page, 'Pinned', 'Queries'), 'pointermove', 190)
+    expect(page.all('.is-moving')).toEqual([])
+  })
   it('the other buttons of the mouse, and a press on a line of Recent, drag nothing', async () => {
     const page = await open('/l/acme/today', some().answers)
     laidOut(page)
@@ -543,10 +634,15 @@ describe('what can’t be', () => {
     const page = await open('/l/acme/today', { ...its.answers, '/api/start': { ...START, levels } } as Answers)
     expect(names(page, 'Pinned')).toHaveLength(4)
     line(page, 'Pinned', 'Queries').focus()
-    await page.press('Alt+.')
-    await page.press(' ')
-    expect([its.sent, page.all('.is-moving').length]).toEqual([[], 0])
-    expect(notice(page)).toContain('archived')
+    for (const key of ['Alt+.', ' ']) {
+      await page.press('Alt+H')
+      await page.press(key)
+      expect([its.sent, page.all('.is-moving').length, notice(page)]).toEqual([[], 0, expect.stringContaining('archived')])
+    }
+    await page.press('Alt+H')
+    line(page, 'Pinned', 'Status failed').focus()
+    await page.press('F2')
+    expect([page.all('dialog').length, notice(page)]).toEqual([0, expect.stringContaining('archived')])
   })
 })
 
@@ -557,7 +653,7 @@ describe('on every page of a level', () => {
     const page = await open(address, { ...answers, ...some().answers })
     const first = () => names(page, 'Pinned')[0]
     const link = line(page, 'Pinned', 'Kế hoạch')
-    const point = (kind: string, clientY: number) => { link.dispatchEvent(new PointerEvent(kind, { bubbles: true, pointerId: 1, button: 0, clientY })); return settled() }
+    const point = (kind: string, clientY: number) => { link.dispatchEvent(new PointerEvent(kind, { bubbles: true, pointerId: 1, button: 0, buttons: 1, clientY })); return settled() }
     const was = location.href
     await point('pointerdown', 10)
     await point('pointermove', -40)

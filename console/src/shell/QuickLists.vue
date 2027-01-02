@@ -190,8 +190,9 @@ function grab(event: PointerEvent): void {
   if (!one || event.button !== 0 || event.ctrlKey || event.shiftKey || event.metaKey || (event.target as Element).closest('button')) return
   grabbed = { one, y: event.clientY, pointer: event.pointerId }
 }
-function drag({ clientY, pointerId }: PointerEvent): void {
+function drag({ clientY, pointerId, buttons }: PointerEvent): void {
   if (!grabbed || pointerId !== grabbed.pointer) return
+  if (!(buttons & 1)) return letGo() // it went up outside of the menu, which hears of that only now
   if (carried.value?.by !== 'mouse') {
     if (Math.abs(clientY - grabbed.y) < FAR) return
     isDrop = true
