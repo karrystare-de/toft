@@ -6,7 +6,7 @@ from __future__ import annotations
 from toft.contracts import Issue
 from toft.dispatch import Outcome, Request
 from toft_parcel.base import ParcelHandler, sized
-from toft_parcel.opening import newer_parts, opened, shown, unreadable
+from toft_parcel.opening import from_another_tenant, newer_parts, opened, shown, unreadable
 from toft_parcel.params import FileParams
 from toft_parcel.zipped import size_of
 
@@ -45,7 +45,7 @@ class Look(ParcelHandler):
                 "count": len(head.things),
                 **sized(size_of(head.things)),
             }
-            warnings = parcel.warnings
+            warnings = (*parcel.warnings, *from_another_tenant(self.context, parcel))
         if newer is not None:
             warnings += (Issue.from_error(newer),)
         return Outcome(report=report, warnings=warnings)

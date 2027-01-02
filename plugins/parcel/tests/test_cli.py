@@ -132,3 +132,16 @@ def test_each_command_has_its_help_and_a_close_word_is_named(cli, capsys):
     assert "toft keeps it nowhere" in help_of("export")
     code, _, err = cli("parcel", "exprot")
     assert code == 2 and "Did you mean `export`?" in err, err
+
+
+def test_one_of_another_tenant_is_warned_of_in_the_terminal_and_in_json(cli, doc, out):
+    """`PARCEL_FROM_ANOTHER_TENANT` goes to the person and to a script, and the take goes on."""
+    path = sent(cli, out, "--password", PASSWORD)
+    words = ("--tenant", "personal", "parcel", "take", path, "--password", PASSWORD)
+    code, said, err = cli(*words, "--dry-run")
+    assert code == 0 and "the parcel was made in the tenant acme" in err, said + err
+    code, said, err = cli(*words, "--json")
+    answer = json.loads(said)
+    (told,) = answer["warnings"]
+    assert code == 0 and told["code"] == "PARCEL_FROM_ANOTHER_TENANT", said + err
+    assert f"toft --tenant personal parcel undo {answer['report']['undo']}." in told["hint"]

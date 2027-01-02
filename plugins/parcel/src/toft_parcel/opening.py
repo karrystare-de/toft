@@ -13,8 +13,11 @@ from typing import IO, Any
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.names import is_tenant_name, same_name_key
+from toft.core.personal import PERSONAL
 from toft.core.scoped_paths import OutsidePath
 from toft.core.sizes import human_size
+from toft.dispatch import HandlerContext
 from toft.dispatch.carried import Carried
 from toft_parcel.base import a_thing, sized
 from toft_parcel.sealed import envelope_of, open_sealed, too_new
@@ -113,6 +116,40 @@ def _password_needed(made_by: str, bytes_: int) -> HandlerError:
         "Give it: --password - (typed hidden; in Python, the parameter `password`). Whoever made "
         "the parcel has it, toft keeps none.",
     )
+
+
+# -- where it was made -------------------------------------------------------------------------
+
+
+def from_another_tenant(
+    context: HandlerContext, parcel: Parcel, *, undo: str | None = None
+) -> tuple[Issue, ...]:
+    """PARCEL_FROM_ANOTHER_TENANT for one that the owner made in a tenant that isn't this level.
+
+    Told by what the parcel says and by what this level is called, as no other level is looked into.
+    The name is shown of one that is surely from the owner (`from_me`): anyone can write one into a
+    file without a password. `undo`: the run that took it in, when it did."""
+    made_in, here = parcel.head.level, context.tenant.name
+    if parcel.head.for_someone or made_in is None:
+        return ()
+    if same_name_key(made_in) in (same_name_key(here), PERSONAL):
+        return ()
+    it = "the parcel says that it was made in another tenant"
+    if parcel.from_me and is_tenant_name(made_in):
+        context.mark_secret(made_in)  # no history has the name of another tenant
+        it = f"the parcel was made in the tenant {made_in}"
+    hints = [] if undo is None else [f"Take it back if that wasn't meant: toft parcel undo {undo}."]
+    if here == PERSONAL:
+        it += f", and this is {PERSONAL}, which every tenant reads"
+        hints.append(  # no command: the terminal would name this level in it
+            "To have a thing of a tenant in personal, promote it there: that looks for the "
+            "tenant's own words first."
+        )
+    else:
+        it += f", and this is {here}"
+        if undo is None:
+            hints.append("If that isn't meant, take it in where it was made.")
+    return (Issue("PARCEL_FROM_ANOTHER_TENANT", it, " ".join(hints)),)
 
 
 # -- what this toft can't read -----------------------------------------------------------------

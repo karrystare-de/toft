@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +12,7 @@ from toft.testing import failed, ok
 from toft_parcel.sealed import sealing_into
 from toft_parcel.zipped import ParcelReader, ParcelWriter
 
-from .conftest import PASSWORD, export, file, note, parcel_of, warned
+from .conftest import PASSWORD, export, file, note, parcel_of, take, warned
 from .hostile import GOOD_HEAD, LINE, but
 
 
@@ -64,6 +65,61 @@ def ok_but_warned(s, out, **more: Any) -> str:
 def test_a_level_that_a_file_without_a_password_names_is_not_shown(s, out):
     path = parcel_of(out, but(level="other-customer"))
     assert "other-customer" not in str(look(s, path))
+
+
+IN_ACME, IN_PERSONAL = "acme", "personal"
+
+
+@pytest.mark.parametrize("password", [PASSWORD, None], ids=["a password", "none"])
+@pytest.mark.parametrize(
+    ("made_in", "for_whom", "here", "warns"),
+    [
+        ("crm", "me", "crm", False),
+        ("crm", "me", IN_ACME, True),
+        ("crm", "me", IN_PERSONAL, True),  # every tenant reads what is there
+        (IN_PERSONAL, "me", IN_ACME, False),
+        (IN_PERSONAL, "me", IN_PERSONAL, False),
+        ("crm", "someone", IN_ACME, False),  # it names no tenant
+    ],
+)
+def test_one_of_another_tenant_is_warned_of_and_named_when_it_is_surely_mine(
+    work, home, out, made_in, for_whom, here, warns, password
+):
+    with work.level(made_in) as s:
+        note(s, "A")
+        path = Path(ok_but_warned(s, out, for_whom=for_whom, password=password))
+    with home.level(here) as s:
+        look = s.dispatch("parcel.look", file=str(path), password=password)
+        dry, done = take(s, path, dry_run=True), take(s, path)
+        kept = ok(s.dispatch("runs.show", run_id=done.run_id)).report
+    for said in (look, dry, done):
+        assert warned(said) == (["PARCEL_FROM_ANOTHER_TENANT"] if warns else [])
+    assert done.report["new"] == 1
+    if not warns:
+        return
+    for said, after in ((look, False), (dry, False), (done, True)):
+        (told,) = said.warnings
+        assert ("crm" in told.message) is (password is not None) and here in told.message
+        assert (f"toft parcel undo {done.run_id}" in told.hint) is after
+        assert ("promote it there" in told.hint) is (here == IN_PERSONAL)
+        assert "crm" not in told.hint
+    assert "crm" not in str(kept)  # no history has the name of another tenant
+
+
+def test_a_name_that_no_tenant_can_have_is_not_shown(s, out):
+    """A password proves who knew it, and not that toft wrote what it opens."""
+    path = export(s, out, note(s, "A"), password=None)
+    with (
+        path.open("rb") as raw,
+        ParcelReader(raw) as reader,
+        (out / "b.toft").open("wb") as to,
+        sealing_into(to, PASSWORD) as sealed,
+        ParcelWriter(sealed, replace(reader.head, level="Call 0900 now"), lambda _: None) as writer,
+    ):
+        writer.end([])
+    done = s.dispatch("parcel.look", file=str(out / "b.toft"), password=PASSWORD)
+    assert warned(done) == ["PARCEL_FROM_ANOTHER_TENANT"]
+    assert "0900" not in f"{done.warnings[0].message} {done.warnings[0].hint}"
 
 
 def test_before_the_password_is_known_only_its_size_and_its_toft_are_told(s, out):

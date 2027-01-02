@@ -109,6 +109,12 @@ Plugin `toft-parcel` (import `toft_parcel`), module `parcel`.
   another tenant of this toft has one of the things nobody can tell you: no tenant sees another. Taken
   into a second one, a thing is in both, and each changes on its own.
 
+  One that you made in a tenant warns when you look at it or take it in anywhere but there
+  (`PARCEL_FROM_ANOTHER_TENANT`), in personal too, which every tenant reads. The take goes on, and the
+  warning says how to take it back. It goes by the name in the parcel, so a tenant that you renamed
+  since warns for nothing. It says the name only when the parcel has a password: without one, anybody
+  can have written it. A parcel for someone else names no tenant.
+
 - **A parcel from a newer toft** is refused before anything is copied (`PARCEL_TOO_NEW`): update toft
   here. One that could do harm is refused as well (`PARCEL_UNSAFE`): a path that leaves its folder,
   a name that Windows reserves, a small file that unpacks to a large one. One that is not as it was

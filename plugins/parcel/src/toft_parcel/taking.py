@@ -37,7 +37,7 @@ from toft.dispatch.carried import Came, Carried, Comes, Thing
 from toft_parcel.base import ParcelHandler, carried, invalid
 from toft_parcel.catalog import BEGUN, ParcelCatalog, TakenRow
 from toft_parcel.exporting import SPARE, free_at
-from toft_parcel.opening import Parcel, newer_parts, opened, shown
+from toft_parcel.opening import Parcel, from_another_tenant, newer_parts, opened, shown
 from toft_parcel.params import TakeParams
 from toft_parcel.zipped import Line
 
@@ -298,7 +298,8 @@ class Take(ParcelHandler):
             "dry_run": p.dry_run,
             "undo": undo,
         }
-        warnings = (*parcel.warnings, *warnings)
+        made_in = from_another_tenant(self.context, parcel, undo=undo)
+        warnings = (*parcel.warnings, *made_in, *warnings)
         if many[Comes.OTHER]:
             warnings += (differs(many[Comes.OTHER]),)
         taken = next((one for one in said if one["comes"] == Comes.TAKEN), None)

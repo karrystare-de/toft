@@ -25,8 +25,8 @@ NOT_LOOKED_THROUGH = Issue(
     "NOT_LOOKED_THROUGH",
     "nobody looked through the texts in this parcel for passwords and for names that are yours "
     "alone, and a document goes with every version that it ever had",
-    "Read them before you send it, the earlier ones too: toft docs versions DOC lists them, and "
-    "toft docs show DOC --version N shows one.",
+    "Read them before you send it, the earlier ones too. All of a document are listed by toft docs "
+    "versions DOC, and one is shown by toft docs show DOC --from-version N.",
 )
 
 

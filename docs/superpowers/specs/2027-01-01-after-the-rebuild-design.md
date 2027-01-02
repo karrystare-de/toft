@@ -561,6 +561,11 @@ have to.
   personal session reads none. So toft can't tell that a thing of the parcel is in another of the owner's tenants, and takes it in as
   new: where a parcel goes is the owner's to choose. What personal has a tenant sees, as it always does: that stays personal's
   (`personal`), and is not taken in a second time. A whole tenant is attached as a tenant.
+- **A parcel that the owner made in one tenant warns in another** *(owner, 2 January 2027)*, when it is looked at, in a dry run and when it
+  is taken in: `PARCEL_FROM_ANOTHER_TENANT`. It is no refusal. It is made of the tenant that the parcel names and of the name of the level one is in, and
+  nothing else is read. Personal is another level too, as every tenant reads what is there; what was made in personal warns nowhere, and a
+  parcel for someone else names no tenant. The warning says the tenant's name only when the file opened with its password, as
+  anybody can write one into a file without.
 
 ### Export, detach, attach
 

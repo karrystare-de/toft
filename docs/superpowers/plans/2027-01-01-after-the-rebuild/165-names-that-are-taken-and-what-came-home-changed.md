@@ -26,3 +26,5 @@
 
 - The criterion that refused a thing whose id is in another tenant of this toft (`PARCEL_OF_ANOTHER_TENANT`) is dropped: no take
   looks into another tenant *(owner, 2 January 2027)*, so toft can't tell.
+- A parcel of mine that was made in one tenant and is taken into another warns, and goes on (`PARCEL_FROM_ANOTHER_TENANT`, *(owner,
+  2 January 2027)*, built in 161). The one list that this ticket makes keeps that warning above it.

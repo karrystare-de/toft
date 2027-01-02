@@ -32,7 +32,7 @@ What the tickets after this one find, and what was left to them:
 - 165: a thing that is here and is not the same stays as it is (`other`), from whomever it comes, and a taken name refuses the
   whole take until `names` gives another.
 - No take looks into another tenant *(owner, 2 January 2027)*. So the same id can be in two levels of one toft, each with a thing of
-  its own.
+  its own. One that was made in another tenant warns (`PARCEL_FROM_ANOTHER_TENANT`, *(owner, 2 January 2027)*).
 - 166: an archived tenant is read-only, and an export writes into its catalog which half file is its own, so it can't be
   exported yet.
 - 168: for someone else nobody looks through the texts yet. The plan and the export warn of it (`NOT_LOOKED_THROUGH`).
