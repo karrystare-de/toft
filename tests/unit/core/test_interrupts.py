@@ -42,10 +42,13 @@ from toft.core.interrupts import (
     start_thread,
     stop_if_told,
     stopped_by,
+    surrounds,
     too_late,
     unbroken,
 )
 from toft.testing import ctrl_c, ctrl_c_at
+
+from ..pressing import in_a_call, pressed_at_each_step
 
 
 def press(times: int = 1, signum: int = signal.SIGINT) -> None:
@@ -554,6 +557,91 @@ def test_a_press_waits_for_what_finishes_from_the_moment_it_is_called(mark):
             break
         assert got.stopped, got.pressed
     assert step > 5  # it has that many, so they were tried
+
+
+# -- a block ---------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("again", [False, True])
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_press_at_any_step_of_a_block_leaves_nothing_of_it(fails, again):
+    """One, then one at each step from there on: what it puts on is off by then, once, and nothing
+    of it is left for Python to end at some time of its own."""
+    done: list[str] = []
+    there: list[int] = []
+
+    @surrounds
+    def put_on() -> Iterator[str]:
+        there.append(1)
+        done.append("on")
+        try:
+            yield "it"
+        finally:
+            there.remove(1)
+            done.append("off")
+
+    def work() -> None:
+        with contextlib.suppress(ValueError), put_on() as given:
+            assert given == "it"
+            if fails:
+                raise ValueError
+
+    for got in pressed_at_each_step(in_a_call(work), again=again):
+        assert (done, there) in (([], []), (["on", "off"], [])), got.pressed
+        done.clear()
+
+
+def test_a_press_stops_what_runs_in_a_block_at_once():
+    done: list[str] = []
+
+    @surrounds
+    def put_on() -> Iterator[None]:
+        try:
+            yield
+        finally:
+            done.append("off")
+
+    @finishes
+    @interruptible
+    def work() -> None:
+        with put_on():
+            press()
+            done.append("went on")
+
+    with pytest.raises(KeyboardInterrupt):
+        work()
+    assert done == ["off"]
+
+
+def test_a_block_is_what_contextlib_makes_of_it_in_all_else():
+    """What it gives, an error that it takes, one that it raises in its place, and its name."""
+
+    @surrounds
+    def takes(error: type[Exception], *, gives: str) -> Iterator[str]:
+        """Takes one kind of error."""
+        try:
+            yield gives
+        except error:
+            return
+        except KeyError as exc:
+            raise LookupError("another") from exc
+
+    with takes(ValueError, gives="this") as given:
+        assert given == "this"
+        raise ValueError
+    with pytest.raises(LookupError, match="another"), takes(ValueError, gives=""):
+        raise KeyError
+    with pytest.raises(TypeError), takes(ValueError, gives=""):
+        raise TypeError
+    assert (takes.__name__, takes.__doc__) == ("takes", "Takes one kind of error.")
+
+    @surrounds
+    def begins_with_an_error() -> Iterator[None]:
+        raise ValueError("as it began")
+        yield
+
+    with pytest.raises(ValueError, match="as it began"), begins_with_an_error():
+        pytest.fail("the block ran")
 
 
 def in_a_thread(work: Callable[[], object]) -> bool:

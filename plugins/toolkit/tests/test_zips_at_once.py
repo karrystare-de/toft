@@ -3,25 +3,34 @@ process that is killed, and somebody who looks how far it is."""
 
 from __future__ import annotations
 
+import contextlib
+import functools
+import gc
+import itertools
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
 import zipfile
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
 from toft.contracts import ExecutionResult, Status
+from toft.core import interrupts
+from toft.core import locks as core_locks
 from toft.core.locks import LockFolder, unlock, wait_for
 from toft.core.tenant import toft_home
-from toft.dispatch import programs
+from toft.dispatch import Outcome, Request, programs
 from toft.session import Session
-from toft.testing import FakeRun, clock_at, inline_session
-from toft_toolkit import cache, kept_zips
+from toft.testing import FakeRun, clock_at, ctrl_c_at, inline_session
+from toft_toolkit import cache, getting, kept_zips
+from toft_toolkit.zips import Zip, ZipParams
 
 from .toolkit_helpers import error, folder, make_kit, ok, temp_scopes, with_kits
 from .zip_helpers import LAST_S, MONDAY, kept, on_its_way, uv_makes
@@ -219,6 +228,127 @@ def test_ctrl_c_ends_it_and_leaves_nothing_half(s, uv):
     with pytest.raises(KeyboardInterrupt):
         s.dispatch("toolkit.zip", name="demo", system="windows")
     assert kept(s) == [] and temp_scopes(s) == [] and making(s) is None
+
+
+class Enters(Zip):
+    """Does `work` in a call, with the handler at hand."""
+
+    name = "toolkit.enters"
+    work: Callable[[Zip], None]
+
+    def on_handle(self, request: Request[ZipParams]) -> Outcome:
+        type(self).work(self)
+        return Outcome()
+
+
+@pytest.fixture
+def enter(kits, demo, uv) -> Iterator[Callable[[Callable[[Zip], None]], None]]:
+    """Run what it is given as `Enters.work`."""
+    *others, toolkit = with_kits(kits)
+    toolkit = replace(toolkit, handlers=(*toolkit.handlers, Enters))
+    with inline_session(specs=(*others, toolkit)) as session:
+
+        def run(work: Callable[[Zip], None]) -> None:
+            Enters.work = work
+            ok(session.dispatch("toolkit.enters", name="demo"))
+
+        yield run
+
+
+def holds_the_cache(zip_: Zip) -> Callable[[], None]:
+    own = zip_._own_folder(cache.CACHE)
+
+    def work() -> None:
+        with cache.cache_held(zip_.context, own):
+            pass
+
+    return work
+
+
+def gets_a_part(zip_: Zip) -> Callable[[], None]:
+    own = zip_._own_folder(cache.CACHE)
+    about = {"kit": "demo", "size": "box", "system": "windows"}
+
+    def work() -> None:
+        shutil.rmtree((own / "python").os_path_to_write(), ignore_errors=True)
+        getting.Getting(zip_.context, own, about, []).downloads.python_dir("windows")
+
+    return work
+
+
+def changes_a_zip(zip_: Zip) -> Callable[[], None]:
+    zips, gone = zip_.to_change(), dict.fromkeys(("file", "sha256", "run", "made_at", "key"), "")
+    zip_of_old = kept_zips.KeptZip(
+        id="gone", kit="demo", size="slim", system=None, bytes=0, dirty=False, **gone
+    )
+    return lambda: zips.spoil(zip_of_old)
+
+
+@pytest.mark.parametrize("block", [holds_the_cache, gets_a_part, changes_a_zip])
+def test_ctrl_c_at_any_step_gives_the_locks_back_and_ends_the_thread(enter, block):
+    """The next zip would wait an hour for a lock of this very process. At `contextlib`'s steps too:
+    a press there left the block half entered, until Python dropped it at some later time."""
+    left: dict[str, list[str]] = {}
+    tried: list[str] = []
+    at_work: list[bool] = []
+
+    def press(zip_: Zip) -> None:
+        work, locks = block(zip_), cache.locks(zip_.context)
+        near = {m.__file__ for m in (contextlib, interrupts, core_locks, cache, getting, kept_zips)}
+        for step in itertools.count():
+            steps = itertools.count()
+
+            def at(steps=steps, step=step) -> bool:
+                code = sys._getframe(1).f_locals["code"]
+                return bool(at_work) and code.co_filename in near and next(steps) == step
+
+            with ctrl_c_at(at, contextlib, cache, getting, kept_zips) as got:
+                at_work.append(True)
+                try:
+                    work()
+                finally:
+                    at_work.clear()  # `ctrl_c_at` is `contextlib`'s too
+            if not got.pressed:
+                break
+            tried.extend(got.pressed)
+            stays = [t.name for t in threading.enumerate() if t.name == "toft-kit-progress"]
+            for name in ("change", "kept"):
+                lock = wait_for(functools.partial(locks.take, name), wait_s=1)
+                stays += [name] if lock is None else []
+                if lock is not None:
+                    unlock(lock)
+            if stays or not got.stopped:
+                left[got.pressed[0]] = stays
+                break  # the next one would wait for that lock
+
+    gc.disable()
+    try:
+        enter(press)
+    finally:
+        gc.enable()
+    assert left == {} and len(tried) > 20
+
+
+@pytest.mark.parametrize("name", ["change", "kept"])
+def test_ctrl_c_stops_a_call_that_waits_for_another_at_once(enter, monkeypatch, name):
+    monkeypatch.setattr(cache, "WAIT_S", 0.5)  # of an hour: it would wait that long first
+    monkeypatch.setattr(kept_zips, "WAIT_S", 0.5)
+    waits = itertools.count()
+
+    def at() -> bool:
+        return sys._getframe(1).f_locals["code"].co_name == "wait_for" and next(waits) == 3
+
+    def press(zip_: Zip) -> None:
+        work = {"change": holds_the_cache, "kept": changes_a_zip}[name](zip_)
+        held = cache.locks(zip_.context).take(name)
+        assert held is not None
+        with ctrl_c_at(at) as got:
+            work()
+        unlock(held)
+        assert got.pressed and got.stopped
+        assert next(waits) == 4  # it took no other step there
+
+    enter(press)
 
 
 def test_a_call_that_waits_for_another_can_be_cancelled(s, another, releases, capsys):

@@ -41,11 +41,8 @@ edits, so a reviewer reads the first with `git show --color-moved=dimmed-zebra`.
 - `Dispatcher._context` stays too, as one line: `toft.testing` and three test files call it.
 - One thing is better than before. A press of Ctrl-C right after a child's call had joined another thread's call left main in that one. `join` takes it back.
 - `test_rerun.py` names its files as well, so `_frames` is among them: five of its 57 steps are in `running`.
-- Seen and left as it was, as main does the same; one mend for both comes right after this ticket. Two in main run a call outside what `finishes`:
-  - `Dispatcher.at_home` runs in a handler's block, which a press stops. A Ctrl-C at some steps of `running` there leaves main inside the dead call: what main calls
-    next is a child of that run, at that call's time, and keeps no log of its own.
-  - `Dispatcher.finish_job`: a Ctrl-C at some steps of either of its two `running` leaves that job's call in the list for as long as the Dispatcher lives. Until then a
-    thread in no call may be taken for the job's. And where it is the second, in the module of the job's operation, a planned call of that module whose
-    handler calls toft from a plain thread is refused with `THREAD_HAS_NO_CALL`. No handler of toft's own that is planned in main (`pipeline.run`, `echo.trip`) starts a thread.
+- Seen here, and mended right after this ticket (2027-01-02). A Ctrl-C at some steps of `running` left a call that was over in the list, or main in it, where nothing
+  around it `finishes`: in `Dispatcher.at_home` (a handler's block) and `Dispatcher.finish_job`, and in `Dispatcher.serving_cursor` where a runtime is main's own
+  process, as in tests. `running` and the blocks of `toft.dispatch` that a handler enters are made with `surrounds` now (`toft.core.interrupts`): a press waits for both ends.
 - For 151: `_CursorRun.frame` is a `Frame`. A step runs in `Frames.running(module, frame)` and `caught(frame)`, both from `_frames.py`, and its end is told with
   `frame.scrub`, `frame.log()` and `frame.telling`. It needs no `now` and no `of`.

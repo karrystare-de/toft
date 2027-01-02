@@ -22,6 +22,8 @@ from toft.core import locks, paths
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.locks import LockFolder
 
+from ..pressing import in_a_call, pressed_at_each_step
+
 
 def test_a_second_handle_in_this_process_is_refused(tmp_path):
     """Two handles conflict even in one process, on one thread or two: Windows locks per
@@ -56,6 +58,27 @@ def test_a_lock_someone_holds_is_told_from_a_folder_that_locks_no_file(tmp_path,
         locks.lock_or_say(path)
     assert said.value.errno == errno.ENOLCK
     assert locks.try_lock(path) is None
+
+
+def test_a_press_as_a_lock_is_taken_gives_it_back(tmp_path):
+    """Whoever shows what the press raised keeps it, as IPython does, and with it the open file."""
+    folder, shown = LockFolder(tmp_path, "runtimes", "etl"), []
+
+    def takes() -> None:
+        gate = folder.take_gate()
+        assert gate is not None
+        locks.unlock(gate)
+
+    def shows() -> None:
+        try:
+            in_a_call(takes)()
+        except KeyboardInterrupt as stop:
+            shown.append(stop)
+            raise
+
+    for got in pressed_at_each_step(shows):  # Windows frees it a moment after its handle closed
+        free = locks.wait_for(lambda: not folder.gate_held() or None, wait_s=5)
+        assert free, got.pressed
 
 
 def test_drop_releases_the_lock_and_removes_its_file(tmp_path):

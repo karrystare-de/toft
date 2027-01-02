@@ -14,7 +14,7 @@ import hashlib
 import json
 import re
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -23,6 +23,7 @@ from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id
+from toft.core.interrupts import interruptible, surrounds
 from toft.core.locks import LockFolder, unlock, wait_for
 from toft.core.sizes import human_size
 from toft_toolkit.kits import MODULE
@@ -252,10 +253,11 @@ class KeptZips:
                 if folder.note is None and (found := _look(folder)) is not None:
                     yield found
 
-    @contextmanager
+    @surrounds
     def _alone(self) -> Iterator[None]:
         """No other call moves a zip in or out in the block."""
-        lock = wait_for(lambda: self._locks.take("kept"), wait_s=WAIT_S)
+        wait = interruptible(wait_for)  # Ctrl-C stops the wait
+        lock = wait(lambda: self._locks.take("kept"), wait_s=WAIT_S)
         if lock is None:
             raise in_use("the folder of the zips")
         try:

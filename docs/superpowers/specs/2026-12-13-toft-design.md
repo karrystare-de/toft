@@ -2428,6 +2428,18 @@ after it.
   short steps, and starts a thread with `start_thread`. The other is what SQLite calls back (the
   artifacts catalog's functions, db's authorizer): SQLite drops what is raised there and says
   only that the statement failed, so Ctrl-C is answered once SQLite is done.
+- A block that puts something on and takes it off again is made with `surrounds`: Ctrl-C waits for
+  both, and stops what runs between them as ever *(2027-01-02, after ticket 149)*. What
+  `contextlib.contextmanager` makes has steps of its own in Python, and a press between two of them
+  left the block half entered: what it had put on stayed until Python dropped it, at some later
+  moment. A read of personal's that was stopped so left main in a call that was over, and the calls
+  after it kept no log. So it is with each block of `toft.dispatch` that a handler enters (a call on
+  its thread, a call's temp scope, a file that is written), and with what bounds a wait for a file
+  or a lock. Accepted gaps: outside any call of toft's, a press can still come at the first step of
+  a block's end; and the blocks of storage and of the plugins are `contextlib`'s as before, but for
+  the three that a zip of the toolkit's is made in. One of those left the lock of its cache taken by
+  toft itself, and the next zip would have waited an hour for it. A lock that is being taken or
+  given back as a press comes is free after it (`toft.core.locks`).
 - Python drops a Ctrl-C itself, with an `Exception ignored in` on the screen, when it comes in
   code that Python runs of its own accord: a `__del__`, a weakref's callback, one of the garbage
   collector's *(found after ticket 53: a source of a billion rows was read on, and a CI job
