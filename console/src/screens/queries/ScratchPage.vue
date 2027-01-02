@@ -21,7 +21,7 @@ import { OVER_LAKES } from '../../editor/sqlwords'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
-import { attempt, changed, heard, hide, notice, show, tell } from '../../notices'
+import { attempt, awayFrom, changed, heard, hide, notice, type Notice, show, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { changedSince, inPage } from '../../undos'
@@ -147,7 +147,7 @@ const { shown, live, next, end, whole, failed, problems, asks, starting, known, 
 })
 let closed: typeof notice.value = null // what said last that the next run asks
 function tellClosed(words: string): void {
-  tell(words)
+  tell(words, { on: awayFrom(level, 'the next run on a profile asks again.') })
   closed = notice.value
 }
 const yeses = useYeses(level, (name, itsTime) => tellClosed(
@@ -289,14 +289,14 @@ function nameIt(): void {
 
 /** Put a statement into the box, and the cursor at it. `more` is what else the notice says of it, asked
  * once it is there. `back`: what else an Undo takes back. */
-async function putIn(its: string, more: () => { hint: string | null; act?: { label: string; run: () => void } }, back?: () => void): Promise<void> {
+async function putIn(its: string, more: () => { hint: string | null; act?: Notice['act'] }, back?: () => void): Promise<void> {
   const was = text.value
   const { sql, at, where } = put(was, its, engine.value)
   if (where !== 'there') write(sql)
   await nextTick()
   take() // what an earlier run says of its text later is of no word here
   if (sqlBox.value) place(sqlBox.value, sql, at)
-  if (where === 'there') tell('It is in the box already: the cursor is at it', more())
+  if (where === 'there') tell('It is in the box already: the cursor is at it', { ...more(), on: awayFrom(level, 'that statement was in the box already.') })
   else {
     const said = where === 'end' ? 'Put at the end of the box' : 'Put at the start of the box, as a quote or a comment there never ends'
     changed(said, inPage(level, async () => {
@@ -311,7 +311,7 @@ function putBack(one: LastText): Promise<void> {
   const about = its === LAKES ? 'the lakes' : visible(its)
   const offered = its === LAKES || page.value?.profiles.some(({ name }) => name === its)
   const elsewhere = its === on.value ? null : `It ran on ${about}${offered ? `, and the box is on ${onLakes.value ? 'the lakes' : visible(on.value) || 'nothing yet'}` : ', which is not offered here any more'}.`
-  return putIn(one.sql, () => ({ hint: elsewhere, act: elsewhere && offered ? { label: `Pick ${about}`, run: () => pick(its) } : undefined }))
+  return putIn(one.sql, () => ({ hint: elsewhere, act: elsewhere && offered ? { label: `Pick ${about}`, elsewhere: { level, label: 'Pick where it ran' }, run: () => pick(its) } : undefined }))
 }
 
 // -- a statement that another page has for this one -------------------------------------------

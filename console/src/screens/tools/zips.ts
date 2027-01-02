@@ -9,9 +9,10 @@ import { computed, onBeforeUnmount, shallowReactive, watch } from 'vue'
 import { beSure, type Failure, failureOf, get, inLevel, type Issue, post } from '../../api'
 import { keep, keptOf } from '../../asleft'
 import { near } from '../../days'
+import type { End } from '../../ends'
 import { turn, useClaim, zipKey } from '../../following'
 import { labelOf, notActive } from '../../levels'
-import { attempt, changed, type Notice, tell, tellFailure, tellNotDone } from '../../notices'
+import { attempt, changed, tell, tellFailure, tellNotDone } from '../../notices'
 import { usePoll } from '../../poll'
 import { midnight } from '../../time'
 import { takenBack, type Told } from '../../undos'
@@ -113,6 +114,7 @@ function sayItWaits(going: Going): void {
   const isElsewhere = !isStoppable(going) && !going.isMine
   tell(`The zip of ${going.kit} is being made${isElsewhere ? ' in a terminal or a notebook' : ''}.`, {
     hint: `One at a time. ${isStoppable(going) ? 'Alt+C stops it.' : isElsewhere ? 'Wait until it is there, or stop it where it was started. The tool alone needs no wait.' : 'It has not begun yet.'}`,
+    on: null,
   })
 }
 /** What of it comes just now, and how far that is. */
@@ -196,14 +198,14 @@ async function save(level: string, zip: Zip, isAnew: boolean, open: Open, warnin
   end(level, kit, { kit, size, system, zip, isAnew, failure: null, part: null, said: null, warnings })
   if (isSaid(level, zip)) return
   tell(`${zip.file} is saved by the browser.`, {
-    hint: `toft ${isAnew ? 'keeps' : 'still had'} it, ${untilDay(zip.last_day)}.`, act: { label: 'How it starts there', run: open }, warnings,
+    hint: `toft ${isAnew ? 'keeps' : 'still had'} it, ${untilDay(zip.last_day)}.`, act: { label: 'How it starts there', run: open }, warnings, on: null,
   })
 }
 const sayStopped = () => tell('Stopped. No zip was made.', { hint: 'What was downloaded whole stays for the next one.' })
 
 /** One is made whose page is gone, so nobody saved it: what shows the zips here looks again. This gives what a
  * notice says of it, in the level `here`. */
-export function notSaved(level: string, zip: Made, open: Open): (here: string | null) => Notice {
+export function notSaved(level: string, zip: Made, open: Open): (here: string | null) => End {
   set(level, { turns: zipsOf(level).turns + 1 })
   void lookAgain(level)
   return (here) => ({
@@ -217,11 +219,11 @@ export function notSaved(level: string, zip: Made, open: Open): (here: string | 
  * on when its reader leaves the page. */
 export async function getZip(level: string, which: Which, open: Open): Promise<void> {
   const why = notActive(level)
-  if (why) return tell(why)
+  if (why) return tell(why, { on: null })
   const { kit } = which
   const isAlone = which.size === 'slim'
   const [{ alone: before }, going] = [zipsOf(level), goingIn(level)]
-  if (isAlone && before.includes(kit)) return tell(`The zip of ${kit} is being made.`, { hint: 'It is there in a moment.' })
+  if (isAlone && before.includes(kit)) return tell(`The zip of ${kit} is being made.`, { hint: 'It is there in a moment.', on: null })
   if (!isAlone && going) return sayItWaits(going)
   set(level, { ...(isAlone ? { alone: [...before, kit] } : { mine: { ...which, run_id: null, can_cancel: false } }) })
   forgetEnded(level, kit)
@@ -248,7 +250,7 @@ export async function getZip(level: string, which: Which, open: Open): Promise<v
   set(level, { ...(isAlone ? { alone: alone.filter((one) => one !== kit) } : { mine: null, making: its ? null : making }), turns: turns + 1 })
   if (failure) {
     end(level, kit, { ...which, zip: null, isAnew: false, failure, part: coming ? partNamed(coming) : null, said: report?.said ?? null, warnings: now?.warnings ?? [] })
-    if (!isSaid(level, which)) tellNotDone(failure, `A zip of ${kit}`, 'made', `No zip of ${kit} was made`, { label: 'To its page', run: open })
+    if (!isSaid(level, which)) tellNotDone(level, failure, `A zip of ${kit}`, 'made', { not: `No zip of ${kit} was made`, act: { label: 'To its page', run: open } })
   } else if (!isMade) sayStopped()
   await lookAgain(level)
 }

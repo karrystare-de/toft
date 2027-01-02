@@ -149,7 +149,7 @@ function newPromote(level: string) {
       }
       warnings.value = call.warnings
       work.value = scanned(work.value, asked, call)
-      if (again) tell(foundAgain(verdict.value))
+      if (again) tell(foundAgain(verdict.value), { on: null })
       else selected.value = nextToDo(work.value) ?? null
     } catch (error) {
       failure.value = failureOf(error)

@@ -3,7 +3,7 @@
 // after that goes past it. One press is done after the other, and after what is being sent.
 import { allSent, Failure, failureOf, inLevel, isSending, type Issue, post, warningsIn } from './api'
 import { labelOf } from './levels'
-import { notice, show, tell, type Words } from './notices'
+import { awayFrom, notice, type On, show, tell, whyIn, type Words } from './notices'
 import { closed, labs } from './screens/notebooks/frames'
 import { follow } from './screens/search/started'
 import { many } from './text'
@@ -15,8 +15,10 @@ const NAMED = 2 // of the changes that can't be taken back, when there are more
 const ended = (text: string) => `${text}${/[.!?…]$/.test(text) ? '' : '.'}`
 const why = ({ message, hint }: Issue, ...more: string[]) =>
   [ended(`${message.charAt(0).toUpperCase()}${message.slice(1)}`), hint, ...more].filter(Boolean).join(' ')
+/** The same for a failure of a level, which may name what that holds. */
+const notIn = ({ level }: Issue): On | null => (level ? awayFrom(level, 'nothing was undone.', whyIn(level)) : null)
 /** Say why nothing was undone. It stays until it is read. */
-const refuse = (words: Words, on?: (here: string | null) => Words): void => {
+const refuse = (words: Words, on: On | null = null): void => {
   toRead += 1
   show({ ...words, on, failed: true })
 }
@@ -36,14 +38,15 @@ function inTurn(work: () => Promise<void>): Promise<void> {
     try {
       if (toRead === before) await work()
     } catch (error) {
-      refuse({ text: 'Nothing was undone', hint: why(failureOf(error)) })
+      const failure = failureOf(error)
+      refuse({ text: 'Nothing was undone', hint: why(failure) }, notIn(failure))
     }
     presses -= 1
     if (presses && toRead === before) sayUndoing()
   }))
 }
 const sayUndoing = (): void => show({
-  text: 'Undoing…', stays: true, quiet: presses < 2,
+  text: 'Undoing…', stays: true, on: null, quiet: presses < 2,
   hint: presses < 2 ? null : `Ctrl+Z was pressed again: ${presses === 2 ? 'the change before it is next' : `${presses - 1} changes before it are next`}.`,
 })
 
@@ -165,7 +168,8 @@ export function undoLast(here: string | null, then: () => void): Promise<void> {
     try {
       changes = await changesFrom(here)
     } catch (error) {
-      return refuse({ text: "Nothing was undone: toft can't tell now what was changed last.", hint: why(failureOf(error)) })
+      const failure = failureOf(error)
+      return refuse({ text: "Nothing was undone: toft can't tell now what was changed last.", hint: why(failure) }, notIn(failure))
     }
     const { next, newer } = nextOf(changes)
     const other = told !== undefined && next && !next.own && next.at > told
@@ -178,7 +182,7 @@ export function undoLast(here: string | null, then: () => void): Promise<void> {
     }
     if (next) return await takeBack(next).finally(next.text ? undefined : then)
     tell(here === null ? 'Nothing to undo' : `Nothing to undo in ${labelOf(here)}`, {
-      hint: 'Ctrl+Z takes back the last ten changes of an hour. A run that can still be undone has Undo on its page.',
+      on: null, hint: 'Ctrl+Z takes back the last ten changes of an hour. A run that can still be undone has Undo on its page.',
     })
   })
 }

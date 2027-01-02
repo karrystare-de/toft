@@ -11,7 +11,7 @@ import { type Failure, failureOf } from './api'
 import { useInTurn } from './changes'
 import { butFor, copy, fieldsOf, isSame, type Kept, type Lost, type OnItsWay, type Open, placeOf, typedNow, type Unkept } from './keptforms'
 import { useGoOn } from './keys'
-import { awayFrom, type Notice, notice, tell, tellNotDone, whyIn } from './notices'
+import { awayFrom, type Notice, notice, tell, tellNotDone } from './notices'
 
 // -- sent, and the next one ------------------------------------------------------------------------------
 
@@ -154,9 +154,7 @@ export function useSending<Typed>({ level, typed, empty, since, back, stays, don
     } else if (came === true) saved?.(sent)
     else {
       const where = told.where = back(sent, why)
-      const withKept = (hint: string | null) => [hint, where === 'kept' ? KEPT : ''].filter(Boolean).join(' ')
-      const away = awayFrom(level, why?.unsure ? 'what you sent may be done or not.' : 'what you sent was not done.', withKept(whyIn(level)))
-      if (why && where !== 'here') tellNotDone({ ...why, message: why.message, hint: withKept(why.hint) }, what, did, not, undefined, away)
+      if (why && where !== 'here') tellNotDone(level, why, what, did, { not, rest: where === 'kept' ? KEPT : undefined })
     }
     return false
   }

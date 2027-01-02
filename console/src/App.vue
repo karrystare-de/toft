@@ -86,7 +86,7 @@ const none = computed(() => !!start.value && (making.value || !start.value.level
 const levels = usePoll({
   ask: withLook(loadStart),
   got: (answer) => {
-    if (!start.value && answer.address?.said) show({ text: answer.address.said, stays: true })
+    if (!start.value && answer.address?.said) show({ text: answer.address.said, stays: true, on: null })
     start.value = answer
   },
   every: () => 30_000,
@@ -191,7 +191,7 @@ async function openPicked(place: Place, where: 'here' | 'tab' | 'beside', press?
   const { params, meta } = router.resolve(place)
   const isThere = press && pressSoon(press, (isLast) => onceLeft(isLast, () => {
     const kept = back() && keptIn(press, String(params.level), String(meta.title))
-    if (kept) tell(kept.text, { hint: kept.hint })
+    if (kept) tell(kept.text, { hint: kept.hint, on: null })
   }))
   try {
     if ((where === 'beside' && !narrow.value) || (where === 'here' && fromSide)) return await openBeside(place)
@@ -218,7 +218,7 @@ function capture(): void {
   const of = inSide() ? beside.value?.level ?? null : level.value
   const to = of ?? 'personal'
   const why = notActive(to)
-  if (why) return tell(`${why}.`, { hint: 'Open another level, and capture it there.' })
+  if (why) return tell(`${why}.`, { hint: 'Open another level, and capture it there.', on: null })
   const next: Capturing = { level: to, fromGlobal: of === null, about: aboutIn(inSide() ? side.value?.pane() : main.value) }
   if (capturing.value && boxOf(capturing.value) === boxOf(next)) goesOn.value?.() // while the last one is being kept there
   else capturing.value = next
@@ -245,7 +245,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
       <NotAnswered />
       <LeftOut />
       <template v-if="start">
-        <PageKeys v-if="none || known" ref="mainRows" :here="() => !inSide() && !drawer" :pane="() => main">
+        <PageKeys v-if="none || known" ref="mainRows" :level="level" :here="() => !inSide() && !drawer" :pane="() => main">
           <AsLeft />
           <NoLevel v-if="none" v-model:open="making" />
           <!-- made anew for each tab, level and page, so nothing of one stays for another -->

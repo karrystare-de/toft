@@ -2,7 +2,7 @@
 // level it shows those of another tab too, or of this one before it was loaded again. The console
 // knows them by their runs (`GET changes`), and takes one back by them alone; what the page keeps of
 // them is in its memory only, as what a change says names things.
-import { Failure, failureOf, get, inLevel, onAnswer } from './api'
+import { Failure, failureOf, get, inLevel, levelOf, onAnswer } from './api'
 import { labelOf } from './levels'
 import { number } from './text'
 import { timed } from './time'
@@ -55,13 +55,15 @@ const has = (change: Undo, run: string) => change.runs.some(({ run_id }) => run_
 const unsaid = { text: null, about: null, own: true, over: false, told: false, waits: false, sure: false }
 const alone: Undo['back'] = (undo) => undo()
 
+/** The level that an answer came from, which one that made no run does not say. */
+const askedIn = new WeakMap<object, string | null>()
 /** What takes back what was made for `answer`, for `changed` to say: every change that a page makes
  * gives its answer here, also one that nothing takes back. `then` shows what there is after an undo,
  * done or not; `within` is around it, for what the page itself has to do. */
-export function takenBack({ runs_made }: Told, then: () => unknown = () => undefined, within: Undo['back'] = alone): Undo {
-  const runs = runs_made ?? []
+export function takenBack(answer: Told, then: () => unknown = () => undefined, within: Undo['back'] = alone): Undo {
+  const runs = answer.runs_made ?? []
   return {
-    level: runs[0]?.level ?? null, runs, undoable: runs.length > 0 && runs.every(({ undoable }) => undoable),
+    level: runs[0] ? runs[0].level : askedIn.get(answer) ?? null, runs, undoable: runs.length > 0 && runs.every(({ undoable }) => undoable),
     back: (undo) => within(undo).finally(then),
   }
 }
@@ -93,6 +95,7 @@ const begun = new Set<string>() // the calls that this page started
 function hear(said: unknown, path = ''): void {
   const { runs_made: runs, started } = (said ?? {}) as Told & { started?: unknown }
   if (typeof started === 'string') begun.add(started)
+  if (typeof said === 'object' && said) askedIn.set(said, levelOf(path))
   let isNew = path.endsWith('/undo') // one that was only started is told of once it ended (`undoing.ts`)
   for (const run of runs ?? []) {
     const there = known.find((one) => has(one, run.run_id))

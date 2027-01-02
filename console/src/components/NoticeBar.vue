@@ -8,7 +8,7 @@ import { focusIfLost } from '../focus'
 import { footMoved } from '../foot'
 import { isTyping, useKey, useKeysAnywhere } from '../keys'
 import { onTop } from '../modal'
-import { actNow, hide, hold, notice } from '../notices'
+import { actNow, hide, hold, labelOn, notice, wordsOn } from '../notices'
 import { askAgain } from '../poll'
 import { visible } from '../text'
 import { plainly } from '../time'
@@ -21,7 +21,7 @@ import WarningList from './WarningList.vue'
 const props = defineProps<{ level: string | null }>()
 const undo = () => void undoNow(props.level, askAgain)
 /** What it says on this page: a level's own names are said in that level alone. */
-const words = computed(() => notice.value?.on?.(props.level) ?? notice.value)
+const words = computed(() => notice.value && wordsOn(notice.value, props.level))
 useKeysAnywhere()
 // the notice's own button has Ctrl+Z while it shows it. Alt+Z switches a Vietnamese keyboard, also in
 // the middle of a word: in a field it takes back no more than what the reader sees. Nor does either in
@@ -59,7 +59,7 @@ const said = computed(() => {
   if (!notice.value || notice.value.quiet) return null
   const { act, undo: change, failed } = notice.value
   const { text = '', hint, warnings } = words.value ?? {}
-  const parts = [text, hint, ...(warnings ?? []).map(({ message }) => message), act && `Alt+D: ${act.label}.`, change && (isTyping() ? 'It can be undone.' : 'Ctrl+Z takes it back.')]
+  const parts = [text, hint, ...(warnings ?? []).map(({ message }) => message), act && `Alt+D: ${labelOn(act, props.level)}.`, change && (isTyping() ? 'It can be undone.' : 'Ctrl+Z takes it back.')]
   return { text: visible(plainly(parts.filter(Boolean).join(' '))), failed }
 })
 let times = 0
@@ -118,7 +118,7 @@ onBeforeUnmount(() => { for (const what of WHEN) document.removeEventListener(wh
           <span v-if="words?.hint" class="notice-hint"><SaidWords :text="words.hint" /></span>
           <WarningList :warnings="words?.warnings ?? []" />
         </span>
-        <KeyButton v-if="notice.act" act="noticeAct" look="link" @press="actNow">{{ notice.act.label }}</KeyButton>
+        <KeyButton v-if="notice.act" act="noticeAct" look="link" @press="actNow">{{ labelOn(notice.act, level) }}</KeyButton>
         <KeyButton v-if="notice.undo" v-bind="hasKey ? { act: 'undo' } : { alike: true }" look="link" :key-when="() => !isTyping()" @press="undo">Undo</KeyButton>
         <KeyButton act="hideNotice" look="link" @press="hide">Hide</KeyButton>
       </div>

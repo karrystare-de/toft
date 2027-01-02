@@ -16,7 +16,7 @@ import TypedCommand from '../../components/TypedCommand.vue'
 import { followLost } from '../../focus'
 import { usePartKeys } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
-import { tell } from '../../notices'
+import { awayFrom, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { wholeMoment } from '../../time'
@@ -97,7 +97,7 @@ async function stop(): Promise<void> {
     labs.delete(props.level)
     server.value = null
     const note = report?.note
-    tell(`Stopped JupyterLab for ${name.value}.`, { hint: typeof note === 'string' ? visible(note) : null })
+    tell(`Stopped JupyterLab for ${name.value}.`, { hint: typeof note === 'string' ? visible(note) : null, on: awayFrom(props.level, 'JupyterLab was stopped.') })
   } catch (error) {
     refused.value = failureOf(error)
   } finally {
@@ -114,7 +114,7 @@ async function openInCode(): Promise<void> {
   inCode.value = true
   try {
     const { warnings } = await make(props.level, 'notebook.open', { vscode: true })
-    tell(`${name.value}’s notebooks scope opens in VS Code.`, { hint: 'Its kernel is main’s Python.', warnings })
+    tell(`${name.value}’s notebooks scope opens in VS Code.`, { hint: 'Its kernel is main’s Python.', warnings, on: null })
   } catch (error) {
     refused.value = failureOf(error)
   } finally {

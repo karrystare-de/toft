@@ -11,14 +11,14 @@ import { useRoom } from '../pageroom'
 import { usePagePin } from '../pinning'
 import { type RowKeys, useRowKeys } from '../rows'
 
-const props = defineProps<{ here: () => boolean; bar?: boolean; pane?: () => HTMLElement | null }>()
+const props = defineProps<{ here: () => boolean; level: string | null; bar?: boolean; pane?: () => HTMLElement | null }>()
 usePageKeys(() => props.here(), !props.bar)
-const { toFirst, isWayIn, toLast }: Partial<RowKeys> = props.pane ? useRowKeys(props.pane) : {}
+const { toFirst, isWayIn, toLast }: Partial<RowKeys> = props.pane ? useRowKeys(props.pane, () => props.level) : {}
 if (props.pane) {
   useHeads(props.pane)
   useRoom(props.pane)
   const { cannot, turn } = usePagePin()
-  useKey(() => 'pin', () => (cannot.value ? tell(`${cannot.value}.`) : turn()), { does: () => '', spare: true, enabled: () => !hasButton('pin') })
+  useKey(() => 'pin', () => (cannot.value ? tell(`${cannot.value}.`, { on: null }) : turn()), { does: () => '', spare: true, enabled: () => !hasButton('pin') })
 }
 useKey(() => (toFirst ? 'filter' : undefined), () => toFirst?.(), { does: () => 'To the first row', enabled: isWayIn, spare: true })
 defineExpose({ toLast: () => !!toLast?.() })

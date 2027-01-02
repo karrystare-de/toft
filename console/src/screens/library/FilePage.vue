@@ -17,7 +17,7 @@ import { copyText } from '../../copy'
 import { followLost } from '../../focus'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { asItIs } from '../../looking'
-import { attempt, tell } from '../../notices'
+import { attempt, awayFrom, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { many as counted, visible } from '../../text'
 import { useTitle } from '../../title'
@@ -102,7 +102,7 @@ async function keepAway(): Promise<void> {
   restoreButton.value?.focus()
 }
 
-const said = (what: string, text: string) => async () => { if (await attempt(() => copyText(text, what))) tell(`Copied ${visible(text)}`) }
+const said = (what: 'it', text: string) => async () => { if (await attempt(() => copyText(text, what))) tell(`Copied ${visible(text)}`, { on: awayFrom(props.level, 'what shows a file was copied.') }) }
 const copyEmbed = () => said('it', file.value?.embed ?? '')()
 const copyLink = async () => {
   if (await attempt(() => copyText(window.location.origin + pageIn(props.level, 'library', props.id), 'the link'))) tell('Copied the link to it.')

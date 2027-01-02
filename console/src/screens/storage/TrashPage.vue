@@ -143,7 +143,7 @@ function open({ scope, path, table }: Back): unknown {
   return router.push({ path: pageIn(level, 'storage', 'scopes', scope), query: folder ? { dir: folder.slice(0, -1) } : {} })
 }
 async function refuse(entry: TrashEntry, why: Failure, was: typeof asked.value): Promise<void> {
-  if (asked.value !== was) return tellNotDone(why, visible(entry.name), 'restored') // the other row asks already
+  if (asked.value !== was) return tellNotDone(level, why, visible(entry.name), 'restored') // the other row asks already
   let help = NO_HELP
   try {
     help = await get<Help>(inLevel(level, 'storage', 'trash', entry.trash_id, 'place'))
@@ -169,7 +169,7 @@ async function ask(): Promise<void> {
 function say(gone: Gone): void {
   const { entries, bytes, stopped } = gone
   const what = `Emptied the trash of ${counted(entries)}, ${humanSize(bytes)}`
-  if (stopped) partly(`${what}, and stopped there (storage.gc).`, [stopped], takenBack(gone))
+  if (stopped) partly(level, `${what}, and stopped there (storage.gc).`, [stopped], takenBack(gone))
   else changed(entries ? `${what} (storage.gc).` : 'Nothing was deleted: what was to go is not in the trash any more (storage.gc).', takenBack(gone))
 }
 async function emptyIt(much: 'past' | 'all'): Promise<void> {

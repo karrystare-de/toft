@@ -43,7 +43,7 @@ async function close(): Promise<void> {
   editButton.value?.focus()
 }
 async function same(): Promise<void> {
-  tell(`Nothing was changed in ${name}'s word list`)
+  tell(`Nothing was changed in ${name}'s word list`, { on: null })
   await close()
 }
 /** Save the list and say so, wherever the reader is by then: the editor, or this page, may have
@@ -64,7 +64,7 @@ async function save(words: string[], base: number): Promise<Failure | null> {
     // the page said which words are short before they were saved
     const warnings = warningsIn(answer).filter(({ code }) => code !== 'WORD_SHORT')
     changed(`Saved ${name}'s word list: ${counted(answer.word_count, 'word')}`, takenBack(answer, again), { act: run ? openRun(router, name, run) : undefined, warnings })
-  } else tell(`Nothing was changed in ${name}'s word list`)
+  } else tell(`Nothing was changed in ${name}'s word list`, { on: null })
   void again()
   return null
 }

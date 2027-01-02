@@ -107,7 +107,7 @@ async function make(): Promise<void> {
     notMade()
     const failure = failureOf(error)
     if (left) {
-      tellNotDone(failure, `“${asked.title}”`, 'made')
+      tellNotDone(level, failure, `“${asked.title}”`, 'made')
       return
     }
     refused.value = failure

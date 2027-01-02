@@ -76,7 +76,7 @@ function set(): void {
 }
 const saysCleared = (table: string) => `Cleared the contract of ${visible(table)} (dataset.contract).`
 const { alone, making } = useOneAtATime()
-const { refused, refuse } = useRefused()
+const { refused, refuse } = useRefused(() => props.level)
 const clear = () => alone(async () => {
   const [level, table, was] = [props.level, props.table.table, seen()]
   refused.value = null
@@ -218,7 +218,7 @@ const said = computed(() => {
         </table>
       </div>
       <p v-if="where" class="muted small">{{ where }}</p>
-      <BrokenRows ref="brokenRows" :rules="samples" cards>
+      <BrokenRows ref="brokenRows" :level="level" :rules="samples" cards>
         <p class="muted small">Shown here only: run history keeps the counts, never the rows.</p>
       </BrokenRows>
       <p class="muted small">An <b>error</b> rule refuses the whole write; a <b>warn</b> rule lets it through with a warning.</p>

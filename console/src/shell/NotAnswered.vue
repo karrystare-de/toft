@@ -9,7 +9,7 @@ import ErrorBox from '../components/ErrorBox.vue'
 import KeyButton from '../components/KeyButton.vue'
 import { copyText } from '../copy'
 import { labelOf } from '../levels'
-import { attempt, changed, tell } from '../notices'
+import { attempt, awayFrom, changed, tell } from '../notices'
 import { broken } from '../opened'
 import { failing, failingHere, type Unkept } from '../poll'
 import { goingOn, isRestoring, wrongIn } from '../screens/storage/backups'
@@ -36,8 +36,8 @@ watch(restoring, (now, was) => {
 })
 // what was typed for a thing that is gone, say: this page alone has it, and no page of the thing shows it
 const unkept = computed(() => [...failing.values()].flatMap(({ typed }) => typed ?? []))
-async function copy({ name: of, text }: Unkept): Promise<void> {
-  if (await attempt(() => copyText(text(), 'it'))) tell(`Copied what you typed for ${of}.`)
+async function copy({ level: its, name: of, text }: Unkept): Promise<void> {
+  if (await attempt(() => copyText(text(), 'it'))) tell(`Copied what you typed for ${of}.`, { on: awayFrom(its, 'what was typed was copied.') })
 }
 function letGo({ level: its, name: of, letGo: go }: Unkept): void {
   changed(`Let go of what you typed for ${of}`, inPage(its, go()))

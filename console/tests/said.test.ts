@@ -2,6 +2,7 @@
 import { NodeTypes, parse, type TemplateChildNode } from '@vue/compiler-dom'
 import { createApp } from 'vue'
 import { afterEach, expect, it } from 'vitest'
+import { Failure } from '../src/api'
 import ErrorBox from '../src/components/ErrorBox.vue'
 import SaidWords from '../src/components/SaidWords.vue'
 import { tell, tellFailure } from '../src/notices'
@@ -37,7 +38,7 @@ it('does so in an error, its hint, a warning and a notice', async () => {
   const box = drawn(ErrorBox, { issue: { code: 'X', message: 'no `a`', hint: 'pass `b`' } })
   expect(codes(box)).toEqual(['`a`', '`b`'])
   const page = await open('/l/acme/runs')
-  tellFailure({ code: 'X', message: 'no `a`', hint: 'pass `b`' })
+  tellFailure(new Failure({ code: 'X', message: 'no `a`', hint: 'pass `b`' }))
   await settled()
   expect(codes(page.the('.notice', ''))).toEqual(['`a`', '`b`'])
   tell('Done', { warnings: [{ code: 'W', message: 'but `c`', hint: 'try `d`' }] })

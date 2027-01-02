@@ -4,7 +4,7 @@
 // the reader opens another page, until the copy has ended.
 import { shallowRef } from 'vue'
 import { get, inLevel, type Issue } from '../../api'
-import { type Notice, notice, tell } from '../../notices'
+import { awayFrom, notice, type Notice, tell } from '../../notices'
 import { visible } from '../../text'
 import type { ClipState, Copied, OnClipboard } from './shapes'
 
@@ -52,7 +52,9 @@ function begin(now: Held): void {
 /** A secret was copied just now: say so, and how it ends. */
 export function took(level: string, { profile, copy, clears_in_s: left, warnings }: Copied, act: Notice['act'], production: boolean): void {
   begin({ level, profile, copy, state: 'on', left, of: left, warnings })
-  tell(`The ${production ? 'PRODUCTION ' : ''}secret of ${visible(profile)} is on the clipboard for ${left} s, and shown nowhere`, { act, warnings })
+  tell(`The ${production ? 'PRODUCTION ' : ''}secret of ${visible(profile)} is on the clipboard for ${left} s, and shown nowhere`, {
+    act, warnings, on: awayFrom(level, `a ${production ? 'PRODUCTION ' : ''}secret is on the clipboard for ${left} s, and shown nowhere.`),
+  })
   mine = notice.value
 }
 /** Nobody can tell whether a secret is there that was to be copied: its profile's page says so. */
@@ -90,7 +92,7 @@ function end(state: Exclude<ClipState, 'on'>): void {
   if (!now) return
   show({ ...now, state, left: 0 })
   if (notice.value && notice.value !== mine) return // another change's, with its Undo
-  tell(ENDED[state](visible(now.profile)))
+  tell(ENDED[state](visible(now.profile)), { on: awayFrom(now.level, `${ENDED[state]('a profile').replace(/^The|^You/, (first) => first.toLowerCase())}.`) })
 }
 /** Start anew, as a page that was just loaded. */
 export function forgetHeld(): void {

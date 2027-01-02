@@ -58,7 +58,7 @@ async function copy(): Promise<void> {
   copied.value = notCopied.value = null
   try {
     const { command } = await get<{ command: string }>(ofTenants('command'), given())
-    await copyText(command, 'the command', `Here it is, to select: ${command}`)
+    await copyText(command, 'the command', `Here it is, to select: ${command}`, null)
     copied.value = command
   } catch (error) {
     notCopied.value = failureOf(error)

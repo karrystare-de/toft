@@ -63,7 +63,7 @@ const shown = computed(() => props.entries.map((one) => {
 
 function pickUp(one: Entry, drag: boolean, grab = 0): void {
   const why = props.fixed(one)
-  if (why) tell(`${why}.`)
+  if (why) tell(`${why}.`, { on: null })
   else held.value = { key: keyOf(one), ...placeOf(byShown(one) ?? one), drag, grab }
 }
 const byShown = (one: Entry) => shown.value.find((other) => keyOf(other) === keyOf(one))

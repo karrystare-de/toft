@@ -4,7 +4,7 @@
 import { computed, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { pageIn } from '../../levels'
-import { tell, tellFailure } from '../../notices'
+import { awayFrom, tell, tellFailure, whyIn } from '../../notices'
 import { many as counted, visible } from '../../text'
 import DryRun from './DryRun.vue'
 import PromoteAcross from './PromoteAcross.vue'
@@ -51,8 +51,8 @@ async function confirm(): Promise<void> {
   const runId = made?.runId
   const act = runId ? { label: 'Open the run', run: () => router.push(pageIn(props.level, 'runs', runId)) } : undefined
   const failed = made?.failure ?? failure.value
-  if (failed) tellFailure(failed, act)
-  else if (made) tell(`Promoted ${counted(made.rows.length, 'thing')} from ${visible(props.level)} to Personal`, { act })
+  if (failed) tellFailure(failed, act, awayFrom(props.level, 'not all was promoted.', whyIn(props.level)))
+  else if (made) tell(`Promoted ${counted(made.rows.length, 'thing')} from ${visible(props.level)} to Personal`, { act, on: null })
 }
 </script>
 

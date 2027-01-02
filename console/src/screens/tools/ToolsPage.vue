@@ -105,7 +105,7 @@ const open = (tool: Tool) => router.push(to(tool))
 const ONLY_KITS = { hint: 'Only a kit runs without toft.' }
 function get(tool: Tool | undefined): void {
   if (!tool) return
-  if (!isKit(tool)) return tell(`${visible(tool.name)} is no kit.`, ONLY_KITS)
+  if (!isKit(tool)) return tell(`${visible(tool.name)} is no kit.`, { ...ONLY_KITS, on: null })
   void getZip(props.level, asLast(shortOf(tool)), () => open(tool))
 }
 function pickSize(tool: Tool): void {
@@ -114,10 +114,10 @@ function pickSize(tool: Tool): void {
 }
 async function copyCall(tool: Tool | undefined): Promise<void> {
   const call = tool && callOf(props.level, tool)
-  if (call && await attempt(() => copyText(call, 'it', `Here it is, to select: ${call}`))) tell(`Copied: ${call}`, { hint: 'What it takes comes after it: --help says that.' })
+  if (call && await attempt(() => copyText(call, 'it', `Here it is, to select: ${call}`, null))) tell(`Copied: ${call}`, { hint: 'What it takes comes after it: --help says that.', on: null })
 }
 useKey(() => (front.value ? undefined : 'getZip'), () => get(focusedTool()), {
-  enabled: () => !!focusedTool(), refuse: () => { tell('Stand on a kit first.', ONLY_KITS); return true }, spare: true,
+  enabled: () => !!focusedTool(), refuse: () => { tell('Stand on a kit first.', { hint: 'Only a kit runs without toft.' }); return true }, spare: true,
   does: () => 'Get the kit of a line as a zip, as the last one',
 })
 useKey(() => (front.value ? undefined : 'copyCall'), () => void copyCall(focusedTool()), { enabled: () => !!focusedTool(), does: () => 'Copy how the tool of a line is called' })

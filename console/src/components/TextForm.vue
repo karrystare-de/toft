@@ -88,7 +88,7 @@ const save = (over: string) => alone(async () => {
   if (!sent || !saves) {
     if (sent) settle(keeper)
     open.value = false
-    return tell(`Nothing changed: the ${its.value} says so already.`)
+    return tell(`Nothing changed: the ${its.value} says so already.`, { on: null })
   }
   saving.value = true
   try {
@@ -108,10 +108,10 @@ const save = (over: string) => alone(async () => {
       if (!isWell) return
       refused.value = null
       open.value = false
-      tell(`The ${its.value} was saved after all.`)
+      tell(`The ${its.value} was saved after all.`, { on: null })
       await then()
     })
-    if (left) tellNotDone(why, visible(place.name).replace(/^./, (first) => first.toUpperCase()), 'saved')
+    if (left) tellNotDone(place.level, why, visible(place.name).replace(/^./, (first) => first.toUpperCase()), 'saved')
     else refused.value = why
     await then()
   } finally {
@@ -119,7 +119,7 @@ const save = (over: string) => alone(async () => {
   }
 })
 function press(): void {
-  if (meanwhile.value) tell(`The ${its.value} was changed since you began`, { hint: 'Read it first, or save yours over it.' })
+  if (meanwhile.value) tell(`The ${its.value} was changed since you began`, { hint: 'Read it first, or save yours over it.', on: null })
   else void save(typed.value === undefined ? props.now : was.value)
 }
 </script>

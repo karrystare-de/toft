@@ -18,7 +18,7 @@ function pasted(event: ClipboardEvent): void {
   const { between = ' ' } = field.dataset
   // as if it was typed: the field takes no more than it may, and its own Ctrl+Z takes it back
   document.execCommand('insertText', false, lines.map((line, at) => (at < lines.length - 1 && line.endsWith(between.trim()) ? line.slice(0, line.length - between.trim().length) : line)).join(between))
-  tell(`${lines.length} lines were pasted as one${between === ' ' ? ': this field takes one line.' : ', with commas between them.'}`)
+  tell(`${lines.length} lines were pasted as one${between === ' ' ? ': this field takes one line.' : ', with commas between them.'}`, { on: null })
 }
 
 /** Keep to that rule in every field of the page, for as long as it is open. */

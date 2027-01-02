@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import DataGrid from '../../components/DataGrid.vue'
 import type { Rows, Went } from './shapes'
 
-const props = defineProps<{ label: string; rows: Rows; columns?: Went['columns'] }>()
+const props = defineProps<{ level: string; label: string; rows: Rows; columns?: Went['columns'] }>()
 const NUMBER = /^(U?(TINY|SMALL|BIG|HUGE)INT|U?INTEGER|BIGNUM|FLOAT|DOUBLE|DECIMAL\(\d+,\d+\))$/ // DuckDB's own names, whole
 const columns = computed(() => props.rows.columns.map((name) => {
   const type = props.columns?.find((one) => one.name === name)?.type ?? ''
@@ -13,5 +13,5 @@ const columns = computed(() => props.rows.columns.map((name) => {
 </script>
 
 <template>
-  <DataGrid :label="label" :columns="columns" :rows="rows.rows" />
+  <DataGrid :level="level" :label="label" :columns="columns" :rows="rows.rows" />
 </template>

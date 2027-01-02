@@ -67,7 +67,7 @@ async function rerunLastFailed(): Promise<void> {
   try {
     const { runs } = await get<RunPage>(inLevel(props.level, 'runs'), { status: 'failed' })
     if (runs[0]) start(runs[0].run_id)
-    else tell(`No failed run in ${labelOf(props.level)} to re-run.`)
+    else tell(`No failed run in ${labelOf(props.level)} to re-run.`, { on: null })
   } catch (error) {
     tellFailure(failureOf(error))
   } finally {

@@ -48,7 +48,7 @@ export function usePinning(level: () => string | null) {
   /** Why nothing can be pinned here: the level is archived. It is said. */
   function cannot(its = begin()): boolean {
     const why = notActive(its)
-    if (why) tell(`${why}.`)
+    if (why) tell(`${why}.`, { on: null })
     return !!why
   }
   async function pin(one: Of): Promise<boolean> {

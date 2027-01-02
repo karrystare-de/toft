@@ -72,7 +72,7 @@ const byId = (id: string | undefined) => props.tasks.find((task) => task.id === 
 
 function pickUp(task: Task, drag: boolean): void {
   const why = props.fixed(task)
-  if (why) tell(`${why}.`)
+  if (why) tell(`${why}.`, { on: null })
   else held.value = { id: task.id, to: where(task), drag }
 }
 function putBack(): void {

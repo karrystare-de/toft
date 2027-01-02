@@ -121,7 +121,7 @@ async function copy(): Promise<void> {
   if (copying.value) return
   copying.value = true
   try {
-    await copyCommand(await get<Command>(inLevel(props.level, 'runs', props.runId, 'command')))
+    await copyCommand(props.level, await get<Command>(inLevel(props.level, 'runs', props.runId, 'command')))
   } catch (error) {
     tellFailure(failureOf(error))
   } finally {

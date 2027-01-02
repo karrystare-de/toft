@@ -14,7 +14,7 @@ import { focusIfLost, followLost } from '../../focus'
 import { focusing } from '../../focusmode'
 import { useKey } from '../../keys'
 import { labelOf } from '../../levels'
-import { attempt, changed, tell } from '../../notices'
+import { attempt, awayFrom, changed, tell } from '../../notices'
 import { many, visible } from '../../text'
 import { takenBack, type Told } from '../../undos'
 import { openIn } from '../artifacts/address'
@@ -94,7 +94,7 @@ const carry = (lines: number[]) => alone(async () => {
       const { carried, edit, note } = said
       own = edit
       again.value = false
-      if (!carried) tell('Nothing was carried over.', { hint: note })
+      if (!carried) tell('Nothing was carried over.', { hint: note, on: awayFrom(level, 'nothing was carried over.') })
       else changed(
         `Carried ${many(carried, 'line')} over into today’s log. The log of ${day} stays as it is (docs.daily_carry).`,
         takenBack(said, undefined, (undo) => rewriting(async () => {
@@ -114,9 +114,9 @@ async function leave(): Promise<void> {
     return await goOn()
   }
   await alone(async () => {
-    const [day, to] = [from.value, offer.value]
+    const [day, to, { level }] = [from.value, offer.value, props]
     if (!to) return
-    if (await attempt(() => post(inLevel(props.level, 'daily', 'carry'), { leave: true, of: to.of }))) tell(`Left on the log of ${day}: nothing was carried over.`)
+    if (await attempt(() => post(inLevel(level, 'daily', 'carry'), { leave: true, of: to.of }))) tell(`Left on the log of ${day}: nothing was carried over.`, { on: awayFrom(level, 'nothing was carried over.') })
     await props.look()
     await goOn()
   })

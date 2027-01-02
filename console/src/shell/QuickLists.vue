@@ -60,7 +60,7 @@ const toAll = computed(() => screenIn(props.level, RECENT))
 
 const list = useTemplateRef('list')
 const { pins, isCarried, said, pickUp, putBack, byKeys, steer, byMouse, grab } = useCarrying({
-  all: () => pages.value?.pins ?? NONE, list: () => list.value, cannot, move,
+  all: () => pages.value?.pins ?? NONE, list: () => list.value, level: () => props.level, cannot, move,
 })
 
 // -- the focus
@@ -83,7 +83,7 @@ function nameIt(one: Pin): void {
   if (one.type === 'list' && one.page !== null) {
     if (!cannot()) naming.value = { level: props.level, page: one.page }
   } else if (one.id === null) tell('This pin has the name of its page. Only that of a filtered list takes one of its own.')
-  else tell(`This pin has the name of its ${wordOf(one)}.`, { hint: 'Rename it on its own page, and the pin follows.' })
+  else tell(`This pin has the name of its ${wordOf(one)}.`, { hint: 'Rename it on its own page, and the pin follows.', on: null })
 }
 
 // -- the keys of a line (`SideNav.vue` has those of the whole menu)

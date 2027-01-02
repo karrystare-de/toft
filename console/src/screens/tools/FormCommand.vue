@@ -28,7 +28,7 @@ async function copy(): Promise<void> {
     const said = await postForm<Command | { problems: Problem[] }>(props.operation, inLevel(props.level, 'commands', props.operation, 'command'), { params: JSON.parse(of) })
     if ('problems' in said) return await props.show(said.problems)
     made.value = { of, command: said.command }
-    await copyCommand(said)
+    await copyCommand(props.level, said)
   } catch (error) {
     tellFailure(failureOf(error))
   } finally {

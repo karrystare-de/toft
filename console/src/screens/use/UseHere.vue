@@ -46,7 +46,7 @@ async function take(to: string): Promise<Failure | null> {
   } catch (error) {
     const failure = failureOf(error)
     if (isHere()) return failure
-    tellNotDone(failure, of.name, 'copied')
+    tellNotDone(level, failure, of.name, 'copied')
     return null
   }
   const goes = isHere() && !many

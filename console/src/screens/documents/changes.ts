@@ -2,7 +2,7 @@
 // with a notice and its Undo.
 import { type Failure, inLevel, post } from '../../api'
 import { butFor, useOneAtATime } from '../../changes'
-import { attempt, changed, tell } from '../../notices'
+import { attempt, awayFrom, changed, tell } from '../../notices'
 import { takenBack, type Told, type Undo } from '../../undos'
 import { flushed } from './keeper'
 
@@ -51,7 +51,7 @@ export function useDocumentChanges(level: () => string, then: () => Promise<unkn
       }, refused)
       if (done && answer) {
         const { text, same } = said(answer)
-        if (same) tell(text)
+        if (same) tell(text, { on: awayFrom(there, 'nothing changed: it was so already.') })
         else {
           changed(text, takenBack(answer, undefined, async (undo) => {
             undoing?.()

@@ -91,7 +91,7 @@ const openRun = () => router.push(pageIn(props.level, 'runs', props.now.runId ??
     <p v-if="!now.at && now.state === 'ended' && !now.error" class="muted">It read nothing. {{ redo }} to start over.</p>
     <template v-if="now.at">
       <p v-if="!now.rows.length && now.how === 'done'" class="muted">{{ isTable ? 'The table holds no rows.' : 'The query ran, and no row fits it.' }} Its columns:</p>
-      <DataGrid :label="`Rows of ${visible(name)}`" :columns="now.columns" :rows="now.rows" :before="now.before" :whole="whole" :more="now.state !== 'ended'" tools>
+      <DataGrid :level="level" :label="`Rows of ${visible(name)}`" :columns="now.columns" :rows="now.rows" :before="now.before" :whole="whole" :more="now.state !== 'ended'" tools>
         <SaveRows :level="level" :name="name" :now="now" />
       </DataGrid>
       <p v-if="now.before" class="small"><b>The page keeps the last {{ number(KEPT) }} rows:</b> the first {{ number(now.before) }} are gone from it. {{ redo }} to see them.</p>

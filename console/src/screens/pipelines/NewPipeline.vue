@@ -15,7 +15,7 @@ import { copyText } from '../../copy'
 import { type Draft, savedUndo } from '../../drafts'
 import { type Sent, useDrafted } from '../../forms'
 import { labelOf, pageIn } from '../../levels'
-import { changed, tell } from '../../notices'
+import { awayFrom, changed, tell } from '../../notices'
 import { isNotRun } from '../../sending'
 import { humanSize } from '../../size'
 import { many, visible } from '../../text'
@@ -190,7 +190,7 @@ async function notMade(why: Failure, saves: NonNullable<ReturnType<Draft['saves'
     const name = String(saves.draft.texts.name).trim()
     const notebook = `${name}.ipynb`
     show(props.level, notebook)
-    tell(saidOf(notebook), { act: wayTo(props.level, one) })
+    tell(saidOf(notebook), { act: wayTo(props.level, one), on: awayFrom(props.level, 'the notebook of a new pipeline was made.') })
     return { name, notebook, table: its.table ?? '' } as Made
   }
   const now = one.isHere() ? await look().catch(() => null) : null // what is wrong now is said at its field
@@ -202,7 +202,7 @@ async function discard(): Promise<void> {
 async function copy(): Promise<void> {
   try {
     const { command } = await look()
-    if (command) await copyText(command, 'the command', `Here it is, to select: ${command}`)
+    if (command) await copyText(command, 'the command', `Here it is, to select: ${command}`, props.level)
   } catch (error) {
     refused.value = failureOf(error)
   }

@@ -31,7 +31,7 @@ async function copy(): Promise<void> {
   if (!typed.value) return
   try {
     await copyText(typed.value, 'it')
-    tell(`Copied: ${typed.value}`)
+    tell(`Copied: ${typed.value}`, { on: null })
   } catch (error) {
     tellFailure(failureOf(error))
   }

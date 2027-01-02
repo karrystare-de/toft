@@ -41,7 +41,7 @@ const unavailable = computed(() => (!told.value ? 'There is nothing to copy yet'
 async function copy(): Promise<void> {
   const { value: is } = told
   if (is && await attempt(() => copyText(updateOf(is.update, has), 'the update', 'Allow the clipboard for this address in the browser, and copy it again.'))) {
-    tell(`Copied ${many(count.value, 'line')} as an update.`)
+    tell(`Copied ${many(count.value, 'line')} as an update.`, { on: null })
     emit('close')
   }
 }

@@ -12,7 +12,7 @@ import { useInTurn } from '../../changes'
 import { draftOf, forgetDraft, type Keeper, type NowTyped, savedUndo, savesOf, settle, type Typing } from '../../drafts'
 import { pageIn } from '../../levels'
 import { asItIs, type Place } from '../../looking'
-import { attempt, changed, tell, tellFailure } from '../../notices'
+import { attempt, awayFrom, changed, tell, tellFailure, whyIn } from '../../notices'
 import { inTime, isNotRun, pauseAfter } from '../../sending'
 import { visible } from '../../text'
 import { inPage, takenBack, type Told } from '../../undos'
@@ -139,10 +139,12 @@ function ask(one: Sent, draft: object | undefined, confirm: boolean): Promise<An
 
 const isShown = (one: Sent) => capturing.value?.level === one.level
 const begins = ({ body, file }: Sent) => `“${visible(file?.name ?? body.text.split('\n')[0] ?? '')}”`
+const AGAIN = 'It is sent again until it is there.'
 function waitsLonger(one: Sent, why: Failure, isFirst: boolean): void {
   Object.assign(one, { state: 'again', why })
   if (!isFirst || isShown(one)) return
-  tellFailure({ code: why.code, message: `${why.unsure ? 'Maybe not' : 'Not'} captured to ${inboxOf(one.level)} yet: ${begins(one)}. ${why.message}`, hint: 'It is sent again until it is there.' })
+  tellFailure({ code: why.code, message: `${why.unsure ? 'Maybe not' : 'Not'} captured to ${inboxOf(one.level)} yet: ${begins(one)}. ${why.message}`, hint: AGAIN }, undefined,
+    awayFrom(one.level, why.unsure ? 'a capture may not be there yet.' : 'a capture is not there yet.', AGAIN))
 }
 /** It goes back into its box when nothing is typed there; else it waits beside it. */
 function refused(one: Sent, why: Failure): void {
@@ -151,7 +153,8 @@ function refused(one: Sent, why: Failure): void {
   if (isBack) refusals.set(box, why)
   else Object.assign(one, { state: 'refused', why })
   if (isBack ? capturing.value && boxOf(capturing.value) === box : isShown(one)) return
-  tellFailure({ ...why, message: `${why.unsure ? 'Maybe not' : 'Not'} captured to ${inboxOf(one.level)}: ${why.message}` }, { label: 'Open it again', run: () => { capturing.value = one.from } })
+  tellFailure({ ...why, message: `${why.unsure ? 'Maybe not' : 'Not'} captured to ${inboxOf(one.level)}: ${why.message}` }, { label: 'Open it again', run: () => { capturing.value = one.from } },
+    awayFrom(one.level, why.unsure ? 'a capture may not be there.' : 'a capture was not kept.', whyIn(one.level)))
 }
 /** Whether something is typed or put in the box that it came from. */
 export const isTaken = (from: Capturing): boolean => !!draftOf(placeOf(from)).state.text || taken.has(boxOf(from))
@@ -181,8 +184,9 @@ function inLibrary(one: Sent, { id, name, warnings = [] }: Answer): void {
   const isBack = !text || putBack(one)
   if (!text) end(one)
   else if (!isBack) Object.assign(one, { state: 'refused', why: { code: 'LIBRARY_FILE_THERE', message: `${visible(name)} is in the Library already, so nothing took this text`, hint: 'Capture it as a note, or discard it.' } })
-  tell(`Nothing was captured: ${visible(name)} is in the Library already.${text ? ` What you typed is still ${isBack ? 'in the box' : 'there'}.` : ''}`, {
-    warnings, act: { label: 'Open it', run: () => { capturing.value = null; void open(openIn(level, { id, type: 'library_file' })) } },
+  const still = text ? `What you typed is still ${isBack ? 'in the box' : 'there'}.` : null
+  tell(`Nothing was captured: ${visible(name)} is in the Library already.${still ? ` ${still}` : ''}`, {
+    on: awayFrom(level, 'nothing was captured: that file is in the Library already.', still), warnings, act: { label: 'Open it', run: () => { capturing.value = null; void open(openIn(level, { id, type: 'library_file' })) } },
   })
 }
 

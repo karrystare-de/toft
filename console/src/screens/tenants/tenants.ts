@@ -95,7 +95,7 @@ export function useTenantChanges(then: () => Promise<unknown>) {
     const [name, called] = [tenant.name, calledOf(tenant)]
     let answer: (Changed & Told) | undefined
     const done = await attempt(async () => (answer = await ask(name, act)))
-    if (done && answer?.already) tell(act === 'archive' ? `${called} was archived already` : `${called} was active already`)
+    if (done && answer?.already) tell(act === 'archive' ? `${called} was archived already` : `${called} was active already`, { on: null })
     else if (done && answer) {
       changed(act === 'archive' ? `Archived ${called}` : `${called} is active again`, takenBack(answer, then), { act: openRun(router, name, answer.run_id) })
     }
@@ -104,7 +104,7 @@ export function useTenantChanges(then: () => Promise<unknown>) {
   const paint = async (tenant: Tenant, colour: string): Promise<void> => {
     let answer: (Coloured & Told) | undefined
     const done = await attempt(async () => (answer = await post<Coloured & Told>(ofTenants(tenant.name, 'colour'), { colour })))
-    if (done && answer && !answer.changed) tell(`${calledOf(tenant)} is ${colour} already`)
+    if (done && answer && !answer.changed) tell(`${calledOf(tenant)} is ${colour} already`, { on: null })
     else if (done && answer) {
       const other = answer.swapped_with
       changed(`Coloured ${calledOf(tenant)} ${colour}${other ? `, and ${other} ${answer.was}` : ''}`, takenBack(answer, then), { hint: 'Open tabs change at once.' })

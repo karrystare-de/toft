@@ -12,7 +12,7 @@ import PageTitle from '../../components/PageTitle.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import { useFilters } from '../../filters'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
-import { tell } from '../../notices'
+import { awayFrom, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { number, visible } from '../../text'
 import { useTitle } from '../../title'
@@ -193,7 +193,7 @@ const rowsRead = computed(() => {
 function started(id: string, rev: number): void {
   const dry = form.value === 'dry'
   begin(id, dry, rev)
-  tell(`Started ${dry ? 'a dry run' : 'a run'} of ${props.name}.`)
+  tell(`Started ${dry ? 'a dry run' : 'a run'} of ${props.name}.`, { on: awayFrom(props.level, `${dry ? 'a dry run' : 'a run'} of a pipeline was started.`) })
   void pick({ tab: '', run: '', rev: '', step: '' })
 }
 // its address is of that run, once it is known which it is

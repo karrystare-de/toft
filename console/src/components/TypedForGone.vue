@@ -3,14 +3,14 @@
 // any more, so its writer copies it.
 import { copyText } from '../copy'
 import { type Place, plain, useDraft } from '../drafts'
-import { attempt, tell } from '../notices'
+import { attempt, awayFrom, tell } from '../notices'
 import KeyButton from './KeyButton.vue'
 
 const props = defineProps<{ place: Place | null }>()
 const draft = useDraft(() => props.place)
 async function copy(): Promise<void> {
   const { text } = draft
-  if (text && await attempt(() => copyText(plain(text), 'it'))) tell(`Copied what you typed for ${draft.called()}.`)
+  if (text && await attempt(() => copyText(plain(text), 'it'))) tell(`Copied what you typed for ${draft.called()}.`, { on: awayFrom(props.place?.level ?? null, 'what was typed was copied.') })
 }
 </script>
 

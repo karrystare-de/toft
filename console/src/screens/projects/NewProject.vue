@@ -108,7 +108,7 @@ async function starts(id: string, _: unknown, one: Sent): Promise<Goes> {
 function refuse({ where }: Sent, all: Issue[], why: Issue, not?: string): void {
   going.value = false
   if (where === 'here') errors.value = all
-  else tellNotDone({ ...why, message: why.message, hint: [why.hint, where === 'kept' ? KEPT : ''].filter(Boolean).join(' ') }, 'The project', 'made', not)
+  else tellNotDone(props.level, why, 'The project', 'made', { not, rest: where === 'kept' ? KEPT : undefined })
 }
 </script>
 

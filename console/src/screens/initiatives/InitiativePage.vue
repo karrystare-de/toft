@@ -69,7 +69,7 @@ const toggle = (task: TaskLine) =>
 /** One that is refused is named: its reader may have left the field it would come back to. */
 const add = (typed: Typed) => inTurn<Added>(
   ['tasks', 'add'], { ...typed, initiative: one.value?.id }, (answer) => saidOfAdded(answer, today.value),
-  notAdded(typed.line),
+  notAdded(props.level, typed.line),
 )
 const link = (thing: { id: string }) => change<Linked>(at('link'), { things: [thing.id] }, saidOfLink)
 const unlink = (thing: { id: string }) => changeOf<Linked>(thing.id, at('unlink'), { things: [thing.id] }, saidOfUnlink)

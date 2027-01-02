@@ -6,9 +6,9 @@
 // else a notice does (`tellEnds`), until one of them was seen.
 import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { get, inLevel, type Issue, post, sayLast } from './api'
-import { endOf, type Ended, isZip, NAMED } from './ends'
+import { type End, endOf, type Ended, isZip, NAMED } from './ends'
 import { labelOf } from './levels'
-import { hide, type Notice, notice, showEnds } from './notices'
+import { hide, notice, showEnds } from './notices'
 import { staySure } from './recognise'
 import type { Made } from './screens/tools/zips'
 import { hearCalls, type Run } from './undos'
@@ -83,7 +83,7 @@ let titled = -Infinity // when a call that just began here shows in the title, i
 let here: () => string | null = () => null
 let open: (level: string | null, ...path: string[]) => unknown = () => undefined
 /** What a notice says of a zip whose page is gone, and what it does: `zips.ts` has it, which asks here itself. */
-type OfZip = (level: string, zip: Made, open: () => unknown) => (here: string | null) => Notice
+type OfZip = (level: string, zip: Made, open: () => unknown) => (here: string | null) => End
 let ofZip: OfZip | undefined
 
 /** When to ask again: null when nobody sees the page and nothing runs. A call that a page asks for

@@ -22,7 +22,7 @@ import { near, shortDay } from '../../days'
 import { savedUndo, type Texts, type Typing, useDraft } from '../../drafts'
 import { useDrafted } from '../../forms'
 import { labelOf, pageIn, start } from '../../levels'
-import { attempt, changed, tell } from '../../notices'
+import { attempt, awayFrom, changed, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { useRecentWhile } from '../../recent'
 import { isNotRun } from '../../sending'
@@ -256,7 +256,7 @@ function save(): void {
     try {
       const saved = await post<Changed & Told>(inLevel(level, 'schedule', ...(of ? [of.id, 'update'] : ['create'])), { ...body, ...(saves ? { draft: saves.draft } : {}) })
       void saves?.over(true)
-      changed(of ? saidOfChange(saved) : saidOfNew(saved), keeper && sent ? savedUndo(keeper, sent, saved, then) : undefined)
+      changed(of ? saidOfChange(saved) : saidOfNew(saved), keeper && sent ? savedUndo(keeper, sent, saved, then) : undefined, { on: awayFrom(level, of ? 'an entry was changed.' : 'an entry was added.') })
       await then()
       if (of && draft.text && one.isHere()) await look() // it was typed on: the next save is of what the entry is now
       return true
@@ -281,7 +281,7 @@ async function discard(): Promise<void> {
 }
 /** Esc keeps what is typed. The page has a line for that of a new one, and none for this one's. */
 function leave(): void {
-  if (!isNew && draft.text) tell(`What you typed for ${draft.called()} is kept, and not saved. Open it again to go on.`)
+  if (!isNew && draft.text) tell(`What you typed for ${draft.called()} is kept, and not saved. Open it again to go on.`, { on: awayFrom(props.level, 'what was typed for an entry is kept, and not saved.') })
   emit('done')
 }
 const removing = ref(false)
@@ -369,7 +369,7 @@ const own = computed(() => found.value?.days ?? [])
         </template>
       </div>
       <ErrorBox v-if="readFailed" :issue="readFailed" />
-      <RepeatField :rule="form.repeat || null" :coming="reads?.coming ?? []" :due="reads?.day ?? found?.day ?? null" :today="today" :fixed="null" :making="null" :keep="repeats" note="" />
+      <RepeatField :level="level" :rule="form.repeat || null" :coming="reads?.coming ?? []" :due="reads?.day ?? found?.day ?? null" :today="today" :fixed="null" :making="null" :keep="repeats" note="" />
       <div v-if="own.length" class="stack entry-own">
         <span class="choices-name bare">Days of their own</span>
         <div v-for="one in own" :key="one.on" class="row">

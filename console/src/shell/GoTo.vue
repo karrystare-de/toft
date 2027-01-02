@@ -26,7 +26,7 @@ function toPin(place: number): void {
   const { pins } = quicks.value ?? {}
   const one = pins?.[place - 1]
   if (!pins) tell('It is not known yet what is pinned here.')
-  else if (!one) tell(!pins.length ? `Nothing is pinned here yet. ${shownKeys(ACTS.pin).join('+')} pins this page.` : pins.length === 1 ? 'Only one is pinned here.' : `Only ${number(pins.length)} are pinned here.`)
+  else if (!one) tell(!pins.length ? `Nothing is pinned here yet. ${shownKeys(ACTS.pin).join('+')} pins this page.` : pins.length === 1 ? 'Only one is pinned here.' : `Only ${number(pins.length)} are pinned here.`, { on: null })
   else if (one.gone) openGone(one, router)
   else emit('open', wayTo(props.level ?? '', one))
 }

@@ -5,7 +5,7 @@ import { nextTick, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vu
 import { type Failure, inLevel, post } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import { focusedNow, useKey } from '../../keys'
-import { attempt, type Notice, tell, withdraw } from '../../notices'
+import { attempt, awayFrom, type Notice, tell, withdraw } from '../../notices'
 import NameForm from '../artifacts/NameForm.vue'
 import type { Keeper } from './keeper'
 import type { Saved } from './shapes'
@@ -46,6 +46,9 @@ function over(): void {
   if (isNew) void nextTick(keepNow) // after what is said of the one before
 }
 const nothingNew = (version: number) => `Nothing changed since version ${version}.`
+/** Say what came of it, which may have the name of a version. */
+const say = (keeper: Keeper | null, isNew: boolean, text: string, more: { hint?: string; act?: Notice['act'] } = {}): void =>
+  tell(text, { ...more, on: awayFrom(keeper?.level ?? null, isNew ? 'a version of a document was kept.' : 'a version of a document has this text already.') })
 
 /** What the notice offers of the version that the key kept. */
 let offer: Notice['act']
@@ -56,13 +59,14 @@ async function keepNow(): Promise<void> {
     return
   }
   const at = focusedNow()
-  const [from, id] = [at instanceof HTMLElement && at !== document.body ? at : null, props.keeper?.id]
+  const { keeper } = props
+  const [from, id] = [at instanceof HTMLElement && at !== document.body ? at : null, keeper?.id]
   const saved = await cut()
   if (!saved) return
   const { version, name } = saved
   const isHere = !!button.value && props.keeper?.id === id // a name is not typed yet, nor the page left
   offer = isHere && !name ? { label: 'Name it', run: () => ask({ version, from }) } : undefined
-  tell(saved.new ? `Kept version ${version} (docs.save).` : nothingNew(version), { act: offer })
+  say(keeper, saved.new, saved.new ? `Kept version ${version} (docs.save).` : nothingNew(version), { act: offer })
   emit('saved')
 }
 watch(() => props.keeper?.id, () => { letGo(); naming.value = null })
@@ -72,10 +76,11 @@ useKey(() => (naming.value ? 'keepVersion' : undefined), keepNow, { does: () => 
 async function save(called: string, _: string, refused: (why: Failure) => void): Promise<boolean> {
   const version = naming.value?.version
   if (version !== undefined) return name(version, called, refused)
+  const { keeper } = props
   const saved = await cut(called || undefined, refused)
   if (!saved) return false
-  if (saved.new) tell(`Kept version ${saved.version}${saved.name ? ` “${saved.name}”` : ''} (docs.save).`, { hint: 'Every version stays: Versions compares them, and brings one back.' })
-  else tell(called ? `Version ${saved.version} is called “${called}” now (docs.save).` : nothingNew(saved.version))
+  if (saved.new) say(keeper, true, `Kept version ${saved.version}${saved.name ? ` “${saved.name}”` : ''} (docs.save).`, { hint: 'Every version stays: Versions compares them, and brings one back.' })
+  else say(keeper, false, called ? `Version ${saved.version} is called “${called}” now (docs.save).` : nothingNew(saved.version))
   emit('saved')
   return true
 }
@@ -87,7 +92,7 @@ async function name(version: number, called: string, refused: (why: Failure) => 
   const isDone = await attempt(() => post(inLevel(keeper.level, 'documents', keeper.id, 'name_version'), { of_version: version, name: called }), refused)
   over()
   if (!isDone) return false // the form has it still
-  tell(`Version ${version} is called “${called}” now (docs.name_version).`)
+  tell(`Version ${version} is called “${called}” now (docs.name_version).`, { on: awayFrom(keeper.level, 'a version of a document has a name now.') })
   emit('saved')
   return true
 }
