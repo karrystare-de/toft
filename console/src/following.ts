@@ -8,7 +8,7 @@ import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { get, inLevel, type Issue, post, sayLast } from './api'
 import { type End, endOf, type Ended, isZip, NAMED } from './ends'
 import { labelOf } from './levels'
-import { hide, notice, showEnds } from './notices'
+import { hide, notice, showEnds, wordsBy } from './notices'
 import { staySure } from './recognise'
 import type { Made } from './screens/tools/zips'
 import { hearCalls, type Run } from './undos'
@@ -281,7 +281,7 @@ function tellEnds(): void {
   if (!all.length) return hide()
   if (askMore(all)) return
   const said = (level: string | null) => endOf(all.map((call) => ({ ...call, error: whys.get(call.id) ?? call.error, zip: zips.get(call.id) })), level, (to, ...path) => open(to, ...path))
-  showEnds(all, { ...said(here()), on: said }, all.every(({ id }) => readOut.has(id)))
+  showEnds(all, { ...said(here()), on: wordsBy(null, said) }, all.every(({ id }) => readOut.has(id)))
   for (const { id } of all) readOut.add(id)
   saw(...more.filter((call) => !stays(call)).map(({ id }) => id))
 }

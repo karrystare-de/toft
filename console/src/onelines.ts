@@ -5,7 +5,7 @@
 // A field whose text may have lines takes the paste itself, and keeps them: a param of a call
 // (`FormField`), a secret (`HiddenInput`). A text of several lines, as quick capture's, is no such field.
 import { onBeforeUnmount, onMounted } from 'vue'
-import { tell } from './notices'
+import { NAMES_NOTHING, tell } from './notices'
 
 const ONE_LINE = 'input:not([type]), input[type=text], input[type=search]'
 
@@ -18,7 +18,7 @@ function pasted(event: ClipboardEvent): void {
   const { between = ' ' } = field.dataset
   // as if it was typed: the field takes no more than it may, and its own Ctrl+Z takes it back
   document.execCommand('insertText', false, lines.map((line, at) => (at < lines.length - 1 && line.endsWith(between.trim()) ? line.slice(0, line.length - between.trim().length) : line)).join(between))
-  tell(`${lines.length} lines were pasted as one${between === ' ' ? ': this field takes one line.' : ', with commas between them.'}`, { on: null })
+  tell(`${lines.length} lines were pasted as one${between === ' ' ? ': this field takes one line.' : ', with commas between them.'}`, { on: NAMES_NOTHING })
 }
 
 /** Keep to that rule in every field of the page, for as long as it is open. */

@@ -6,7 +6,7 @@ import { createApp, nextTick } from 'vue'
 import { goAnd, stayPut } from '../src/editor/sight'
 import { focusing, useFocusMode } from '../src/focusmode'
 import { fold, folded } from '../src/menu'
-import { show } from '../src/notices'
+import { NAMES_NOTHING, nextAct, show } from '../src/notices'
 import { keepers } from '../src/screens/documents/keeper'
 import { beside } from '../src/tabs'
 import { REAL } from './answers'
@@ -107,7 +107,7 @@ describe('focus mode', () => {
   it('a notice with its Undo shows in it', async () => {
     const page = await shown()
     await page.press('F8')
-    show({ text: 'Changed.', act: { label: 'Undo', run: () => undefined } } as Parameters<typeof show>[0])
+    show({ text: 'Changed.', act: nextAct('Undo', () => undefined), on: NAMES_NOTHING })
     await settled()
     expect(page.the('.notice', '').textContent).toContain('Changed.')
   })

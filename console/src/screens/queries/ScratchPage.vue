@@ -21,7 +21,7 @@ import { OVER_LAKES } from '../../editor/sqlwords'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
-import { attempt, awayFrom, changed, heard, hide, notice, type Notice, show, tell } from '../../notices'
+import { attempt, awayFrom, changed, heard, hide, nextAct, type Notice, notice, show, tell, wordsBy } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { changedSince, inPage } from '../../undos'
@@ -160,11 +160,11 @@ const yeses = useYeses(level, (name, itsTime) => tellClosed(
   const said = (at: string | null) => (at === level
     ? both('the Scratch page', `${open.map(visible).join(' and ')} ask${open.length > 1 ? '' : 's'} again`)
     : both(`the Scratch page of ${levelName}`, 'production asks again there'))
-  if (!was) return show({ text: said(level), on: (at) => ({ text: said(at) }) })
-  show({ ...was, on(at) { // with its Undo
-    const words = was.on?.(at) ?? was
-    return { ...words, hint: [words.hint, said(at)].filter(Boolean).join(' ') }
-  } })
+  if (!was) return show({ text: said(level), on: wordsBy(level, (at) => ({ text: said(at) })) })
+  show({ ...was, on: wordsBy(level, (at) => { // with its Undo
+    const { text, hint } = was.on(at) ?? was
+    return { text, hint: [hint, said(at)].filter(Boolean).join(' ') }
+  }) })
 })
 const openUntil = computed(() => yeses.until(on.value))
 async function askAgain(): Promise<void> {
@@ -311,7 +311,7 @@ function putBack(one: LastText): Promise<void> {
   const about = its === LAKES ? 'the lakes' : visible(its)
   const offered = its === LAKES || page.value?.profiles.some(({ name }) => name === its)
   const elsewhere = its === on.value ? null : `It ran on ${about}${offered ? `, and the box is on ${onLakes.value ? 'the lakes' : visible(on.value) || 'nothing yet'}` : ', which is not offered here any more'}.`
-  return putIn(one.sql, () => ({ hint: elsewhere, act: elsewhere && offered ? { label: `Pick ${about}`, elsewhere: { level, label: 'Pick where it ran' }, run: () => pick(its) } : undefined }))
+  return putIn(one.sql, () => ({ hint: elsewhere, act: elsewhere && offered ? nextAct(`Pick ${about}`, () => pick(its), level, 'Pick where it ran') : undefined }))
 }
 
 // -- a statement that another page has for this one -------------------------------------------

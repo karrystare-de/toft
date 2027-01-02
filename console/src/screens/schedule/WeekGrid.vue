@@ -7,7 +7,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId,
 import KeyButton from '../../components/KeyButton.vue'
 import { daysTo, plus, shortDay, weekday, WEEKDAYS } from '../../days'
 import { useKey, usePartKeys } from '../../keys'
-import { tell } from '../../notices'
+import { NAMES_NOTHING, tell } from '../../notices'
 import { goOn, inRow, toRow } from '../../rows'
 import { visible } from '../../text'
 import { isPersonals, type Task, titleOf } from '../tasks/tasks'
@@ -63,7 +63,7 @@ const shown = computed(() => props.entries.map((one) => {
 
 function pickUp(one: Entry, drag: boolean, grab = 0): void {
   const why = props.fixed(one)
-  if (why) tell(`${why}.`, { on: null })
+  if (why) tell(`${why}.`, { on: NAMES_NOTHING })
   else held.value = { key: keyOf(one), ...placeOf(byShown(one) ?? one), drag, grab }
 }
 const byShown = (one: Entry) => shown.value.find((other) => keyOf(other) === keyOf(one))

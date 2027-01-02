@@ -5,7 +5,7 @@ import { failureOf } from '../../api'
 import { besidesReport } from '../../brokenrows'
 import { copyText } from '../../copy'
 import { pageIn } from '../../levels'
-import { awayFrom, changed, tell, tellFailure, whyIn } from '../../notices'
+import { awayFrom, changed, failedFrom, namesNothing, nextAct, tell, tellFailure } from '../../notices'
 import { takenBack, type Told } from '../../undos'
 import type { Started } from '../search/form'
 import { follow, failureIn } from '../search/started'
@@ -64,11 +64,11 @@ export async function sayRun(level: string, startedId: string, operation: string
     return tellFailure(failureOf(error))
   }
   const { run_id: run } = now
-  const act = run ? { label: 'Open', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
+  const act = run ? nextAct('Open', () => router.push(pageIn(level, 'runs', run))) : undefined
   const error = now.ended && failureIn(now)
-  if (error) return tellFailure({ code: error.code, hint: besidesReport(error).hint, message: `The re-run of ${operation} failed: ${error.message}` }, act, awayFrom(level, `the re-run of ${operation} failed.`, whyIn(level)))
+  if (error) return tellFailure({ code: error.code, hint: besidesReport(error).hint, message: `The re-run of ${operation} failed: ${error.message}` }, act, failedFrom(level, namesNothing(`the re-run of ${operation} failed.`)))
   const went = now.ended ? 'ended' : 'started' // the run of a restore is known only then
-  const on = awayFrom(level, `the re-run of ${operation} ${went}.`, dry ? DRY : null)
+  const on = awayFrom(level, namesNothing(`the re-run of ${operation} ${went}.`), dry ? DRY : null)
   if (run) return tell(`Re-run of ${operation} ${went} as run ${shortId(run)} (runs.rerun).`, { act, hint: besides(now, dry), on })
   tell(`Re-run of ${operation} ended (runs.rerun).`, { hint: besides(now, dry), on })
 }

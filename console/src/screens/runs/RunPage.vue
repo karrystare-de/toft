@@ -15,7 +15,7 @@ import ValueTable from '../../components/ValueTable.vue'
 import WarningList from '../../components/WarningList.vue'
 import { runKey, useClaims } from '../../following'
 import { notActive, pageIn } from '../../levels'
-import { tellFailure } from '../../notices'
+import { nextAct, tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { timed } from '../../time'
@@ -91,7 +91,7 @@ const cancelling = computed(() => (run.value?.job ? 'Cancel job' : 'Cancel run')
 async function cancel(): Promise<void> {
   asking.value = false
   const { level, runId } = props
-  await cancelRun(level, runId, { label: 'Re-run', run: () => (gone ? router.push(pageIn(level, 'runs', runId)) : rerun(runId)) })
+  await cancelRun(level, runId, nextAct('Re-run', () => (gone ? router.push(pageIn(level, 'runs', runId)) : rerun(runId))))
   await now()
 }
 

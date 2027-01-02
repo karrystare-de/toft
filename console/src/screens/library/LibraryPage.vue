@@ -20,7 +20,7 @@ import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { asItIs } from '../../looking'
-import { tellFailure } from '../../notices'
+import { nextAct, tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { humanSize } from '../../size'
 import { many as counted, number, visible } from '../../text'
@@ -100,7 +100,7 @@ const open = (id: string) => router.push(pageIn(props.level, 'library', id))
 async function restore(line: Line): Promise<void> {
   await changeOf(line.id, ['restore'], () => ({ text: `${briefly(line.title)} is back (docs.library_restore).`, back: ['delete'], left: { status: 'active' } }), {
     // another has its title by now, say: its page brings it back under another
-    refused: (failure) => tellFailure(failure, { label: 'Open it', run: () => open(line.id) }),
+    refused: (failure) => tellFailure(failure, nextAct('Open it', () => open(line.id))),
   })
   await nextTick()
   if (document.activeElement === document.body) heading.value?.focus()

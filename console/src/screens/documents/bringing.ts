@@ -5,7 +5,7 @@ import { computed, onBeforeUnmount, shallowRef } from 'vue'
 import { Failure, failureOf, inLevel, type Issue, post } from '../../api'
 import type { Brought, Spot } from '../../editor/files'
 import { labelOf } from '../../levels'
-import { awayFrom, changed, partly, tell, tellFailure } from '../../notices'
+import { awayFrom, changed, NAMES_NOTHING, partly, tell, tellFailure } from '../../notices'
 import { humanSize } from '../../size'
 import { many as counted, visible } from '../../text'
 import { wholeMoment } from '../../time'
@@ -51,7 +51,7 @@ export function useBringing(level: string, id: string, fixed: () => string | nul
 
   async function bring({ files, folders, spot, how }: Bringing): Promise<void> {
     const why = fixed()
-    if (why) return tellFailure({ code: 'TEXT_READ_ONLY', message: 'This text takes no file.', hint: why }, undefined, null)
+    if (why) return tellFailure({ code: 'TEXT_READ_ONLY', message: 'This text takes no file.', hint: why }, undefined, NAMES_NOTHING)
     const issues: Issue[] = folders.map((name) => ({
       code: 'FOLDER_GIVEN', message: `${briefly(visible(name))} is a folder, which a page can’t read`, hint: 'Give the files in it.',
     }))

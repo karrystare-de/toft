@@ -16,7 +16,7 @@ import TypedCommand from '../../components/TypedCommand.vue'
 import { followLost } from '../../focus'
 import { usePartKeys } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
-import { awayFrom, tell } from '../../notices'
+import { awayFrom, NAMES_NOTHING, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { wholeMoment } from '../../time'
@@ -114,7 +114,7 @@ async function openInCode(): Promise<void> {
   inCode.value = true
   try {
     const { warnings } = await make(props.level, 'notebook.open', { vscode: true })
-    tell(`${name.value}’s notebooks scope opens in VS Code.`, { hint: 'Its kernel is main’s Python.', warnings, on: null })
+    tell(`${name.value}’s notebooks scope opens in VS Code.`, { hint: 'Its kernel is main’s Python.', warnings, on: NAMES_NOTHING })
   } catch (error) {
     refused.value = failureOf(error)
   } finally {

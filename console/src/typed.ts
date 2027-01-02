@@ -14,7 +14,7 @@
 // No storage of the browser, no address and no tab's name holds a word of it.
 import { shallowReactive } from 'vue'
 import { Failure, failureOf, get, inLevel, type Issue, post, warningsIn } from './api'
-import { awayFrom, whyIn } from './notices'
+import { failedFrom } from './notices'
 import { failing } from './poll'
 import { atClose, bytesOf, type Closing, inTime, isNotRun, pauseAfter } from './sending'
 
@@ -320,7 +320,7 @@ export function keepTyped<T extends object, Its extends Now, Out>({ level, path,
     if (pages || !why) return
     const { text } = state
     const failure = new Failure({ code: why.code, message: `${what}: ${why.message}`, hint: why.hint, level })
-    const on = awayFrom(level, state.isPartly && !state.other ? 'not all that was typed is kept.' : 'what was typed is not kept.', whyIn(level))
+    const on = failedFrom(level, state.isPartly && !state.other ? 'not all that was typed is kept.' : 'what was typed is not kept.')
     failing.set(me, { failure, on, now: me.again, typed: text ? { level, name, text: () => plain(text), letGo } : undefined })
   }
 

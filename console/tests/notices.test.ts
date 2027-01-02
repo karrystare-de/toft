@@ -5,7 +5,7 @@ import { createApp, h, ref } from 'vue'
 import { Failure } from '../src/api'
 import ConfirmBox from '../src/components/ConfirmBox.vue'
 import FormBox from '../src/components/FormBox.vue'
-import { changed, tell, tellFailure } from '../src/notices'
+import { changed, nextAct, tell, tellFailure } from '../src/notices'
 import { inPage } from '../src/undos'
 import { close, open, settled } from './page'
 
@@ -68,7 +68,7 @@ it.each([[[]], [['form']], [['confirm']], [['form', 'confirm']]])('its keys and 
     await settled()
     await does('Alt+Z', 'Undo')
     expect(page.text).toContain('Undone: Renamed a to b')
-    tellFailure(new Failure({ code: 'X', message: 'It failed.' }), { label: 'Open it', run: () => { done.push(`opened by ${how}`) } })
+    tellFailure(new Failure({ code: 'X', message: 'It failed.' }), nextAct('Open it', () => { done.push(`opened by ${how}`) }))
     await settled()
     await does('Alt+D', 'Open it')
     tell('Copied')

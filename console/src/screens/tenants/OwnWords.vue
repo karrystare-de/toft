@@ -8,7 +8,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { followLost } from '../../focus'
-import { changed, tell } from '../../notices'
+import { changed, NAMES_NOTHING, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { wholeMoment } from '../../time'
@@ -43,7 +43,7 @@ async function close(): Promise<void> {
   editButton.value?.focus()
 }
 async function same(): Promise<void> {
-  tell(`Nothing was changed in ${name}'s word list`, { on: null })
+  tell(`Nothing was changed in ${name}'s word list`, { on: NAMES_NOTHING })
   await close()
 }
 /** Save the list and say so, wherever the reader is by then: the editor, or this page, may have
@@ -64,7 +64,7 @@ async function save(words: string[], base: number): Promise<Failure | null> {
     // the page said which words are short before they were saved
     const warnings = warningsIn(answer).filter(({ code }) => code !== 'WORD_SHORT')
     changed(`Saved ${name}'s word list: ${counted(answer.word_count, 'word')}`, takenBack(name, answer, again), { act: run ? openRun(router, name, run) : undefined, warnings })
-  } else tell(`Nothing was changed in ${name}'s word list`, { on: null })
+  } else tell(`Nothing was changed in ${name}'s word list`, { on: NAMES_NOTHING })
   void again()
   return null
 }

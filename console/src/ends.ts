@@ -3,7 +3,7 @@
 // level's page, and Global, have the way to the run in place of them.
 import type { Call } from './following'
 import { labelOf } from './levels'
-import type { Notice } from './notices'
+import { nextAct, type Notice } from './notices'
 import { number } from './text'
 
 export const NAMED = 3 // of those that failed
@@ -44,8 +44,8 @@ export function endOf(calls: readonly Ended[], here: string | null, open: (level
   if (calls.length === 1) {
     const { level, run_id: run, zip } = first
     if (zip) return zip.says(here)
-    if (isZip(first)) return { ...one(first, here), act: { label: 'To the zips', run: () => open(level, 'tools') } }
-    return { ...one(first, here), act: run ? { label: 'Open its run', run: () => open(level, 'runs', run) } : undefined }
+    if (isZip(first)) return { ...one(first, here), act: nextAct('To the zips', () => open(level, 'tools')) }
+    return { ...one(first, here), act: run ? nextAct('Open its run', () => open(level, 'runs', run)) : undefined }
   }
   const counted = HOW.flatMap(([status, how]) => {
     const n = calls.filter((call) => call.status === status).length
@@ -61,7 +61,7 @@ export function endOf(calls: readonly Ended[], here: string | null, open: (level
     hint: [...named, bad.length > NAMED ? `And ${bad.length - NAMED} more.` : '', ...kits].filter(Boolean).join(' ') || null,
     failed: bad.length > 0,
     // of several levels there is no one list
-    act: alone !== null ? { label: 'See them', run: () => open(alone, 'runs') }
-      : next ? { label: 'Open the run that failed', run: () => open(next.level, 'runs', next.run_id ?? '') } : undefined,
+    act: alone !== null ? nextAct('See them', () => open(alone, 'runs'))
+      : next ? nextAct('Open the run that failed', () => open(next.level, 'runs', next.run_id ?? '')) : undefined,
   }
 }

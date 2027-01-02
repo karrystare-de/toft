@@ -10,7 +10,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import { KEPT, type Sent } from '../../forms'
 import { useOpener } from '../../keys'
 import { labelOf, pageIn } from '../../levels'
-import { changed, tellNotDone } from '../../notices'
+import { changed, nextAct, tellNotDone } from '../../notices'
 import { visible } from '../../text'
 import { takenBack } from '../../undos'
 import type { Form, Problem, Started, Values } from '../search/form'
@@ -100,7 +100,7 @@ async function starts(id: string, _: unknown, one: Sent): Promise<Goes> {
     if (isHere) going.value = false
     emit('made')
     const open = () => router.push(pageIn(level, 'projects', name))
-    changed(`Made the project ${name} (storage.create).`, takenBack(level, now), { act: goes ? undefined : { label: 'Open it', run: open }, warnings: now.warnings })
+    changed(`Made the project ${name} (storage.create).`, takenBack(level, now), { act: goes ? undefined : nextAct('Open it', open), warnings: now.warnings })
     if (goes) await open()
   } }
 }

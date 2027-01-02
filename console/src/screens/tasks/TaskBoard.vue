@@ -9,7 +9,7 @@ import LevelDot from '../../components/LevelDot.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { useKey, usePartKeys } from '../../keys'
 import { pageIn } from '../../levels'
-import { tell } from '../../notices'
+import { NAMES_NOTHING, tell } from '../../notices'
 import { toRow } from '../../rows'
 import { number, visible } from '../../text'
 import DuePill from './DuePill.vue'
@@ -72,7 +72,7 @@ const byId = (id: string | undefined) => props.tasks.find((task) => task.id === 
 
 function pickUp(task: Task, drag: boolean): void {
   const why = props.fixed(task)
-  if (why) tell(`${why}.`, { on: null })
+  if (why) tell(`${why}.`, { on: NAMES_NOTHING })
   else held.value = { id: task.id, to: where(task), drag }
 }
 function putBack(): void {

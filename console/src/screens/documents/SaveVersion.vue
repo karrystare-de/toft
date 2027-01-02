@@ -5,7 +5,7 @@ import { nextTick, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vu
 import { type Failure, inLevel, post } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import { focusedNow, useKey } from '../../keys'
-import { attempt, awayFrom, type Notice, tell, withdraw } from '../../notices'
+import { attempt, awayFrom, nextAct, type Notice, tell, withdraw } from '../../notices'
 import NameForm from '../artifacts/NameForm.vue'
 import type { Keeper } from './keeper'
 import type { Saved } from './shapes'
@@ -65,7 +65,7 @@ async function keepNow(): Promise<void> {
   if (!saved) return
   const { version, name } = saved
   const isHere = !!button.value && props.keeper?.id === id // a name is not typed yet, nor the page left
-  offer = isHere && !name ? { label: 'Name it', run: () => ask({ version, from }) } : undefined
+  offer = isHere && !name ? nextAct('Name it', () => ask({ version, from })) : undefined
   say(keeper, saved.new, saved.new ? `Kept version ${version} (docs.save).` : nothingNew(version), { act: offer })
   emit('saved')
 }

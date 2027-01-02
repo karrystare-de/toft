@@ -9,7 +9,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import WarningList from '../../components/WarningList.vue'
 import { copyText } from '../../copy'
 import { shortDay } from '../../days'
-import { attempt, tell } from '../../notices'
+import { attempt, NAMES_NOTHING, tell } from '../../notices'
 import { many, visible } from '../../text'
 import type { Update } from './shapes'
 import { HEADS, updateOf } from './update'
@@ -41,7 +41,7 @@ const unavailable = computed(() => (!told.value ? 'There is nothing to copy yet'
 async function copy(): Promise<void> {
   const { value: is } = told
   if (is && await attempt(() => copyText(updateOf(is.update, has), 'the update', 'Allow the clipboard for this address in the browser, and copy it again.'))) {
-    tell(`Copied ${many(count.value, 'line')} as an update.`, { on: null })
+    tell(`Copied ${many(count.value, 'line')} as an update.`, { on: NAMES_NOTHING })
     emit('close')
   }
 }

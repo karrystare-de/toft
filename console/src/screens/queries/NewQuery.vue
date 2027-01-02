@@ -15,7 +15,7 @@ import SqlEditor from '../../components/SqlEditor.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useDrafted } from '../../forms'
 import { pageIn } from '../../levels'
-import { changed } from '../../notices'
+import { changed, nextAct } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { inPage, takenBack, type Told } from '../../undos'
@@ -73,7 +73,7 @@ async function save(): Promise<void> {
       const isBack = await keeper.reopen(its)
       if (router.currentRoute.value.path === pageIn(level, 'queries', name)) await router.replace(pageIn(level, 'queries'))
       return `${name} is archived. New query has what you typed${isBack ? '' : ' since'}.`
-    }), { warnings: saved.warnings, act: one.goes() ? undefined : { label: 'Open it', run: () => router.push(pageIn(level, 'queries', name)) } })
+    }), { warnings: saved.warnings, act: one.goes() ? undefined : nextAct('Open it', () => router.push(pageIn(level, 'queries', name))) })
     return true
   }, { what: visible(name), done: 'saved' })
   if (isWaited) emit('done', name)

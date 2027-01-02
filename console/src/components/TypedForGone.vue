@@ -9,8 +9,8 @@ import KeyButton from './KeyButton.vue'
 const props = defineProps<{ place: Place | null }>()
 const draft = useDraft(() => props.place)
 async function copy(): Promise<void> {
-  const { text } = draft
-  if (text && await attempt(() => copyText(plain(text), 'it'))) tell(`Copied what you typed for ${draft.called()}.`, { on: awayFrom(props.place?.level ?? null, 'what was typed was copied.') })
+  const [{ place }, { text }, name] = [props, draft, draft.called()]
+  if (place && text && await attempt(() => copyText(plain(text), 'it'))) tell(`Copied what you typed for ${name}.`, { on: awayFrom(place.level, 'what was typed was copied.') })
 }
 </script>
 

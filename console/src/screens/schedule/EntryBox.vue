@@ -5,7 +5,7 @@
 // is of: the day it was opened on, or every one.
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { type Failure, failureOf, get, inLevel, post } from '../../api'
+import { Failure, failureOf, get, inLevel, post } from '../../api'
 import type { Change } from '../../changes'
 import DraftLine from '../../components/DraftLine.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -179,7 +179,7 @@ async function repeats(rule: string, refused?: (failure: Failure) => void): Prom
     if (left) return true
     if (said.wrong?.param === 'repeat') {
       const { message, hint } = said.wrong
-      refused?.({ code: 'INVALID_PARAMS', message, hint: hint ?? '' } as Failure)
+      refused?.(new Failure({ code: 'INVALID_PARAMS', message, hint, level: props.level }))
       return false
     }
     form.repeat = said.wrong ? rule : said.repeat ?? ''

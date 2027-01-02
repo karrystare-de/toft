@@ -15,7 +15,7 @@ import { copyText } from '../../copy'
 import { type Draft, savedUndo } from '../../drafts'
 import { type Sent, useDrafted } from '../../forms'
 import { labelOf, pageIn } from '../../levels'
-import { awayFrom, changed, tell } from '../../notices'
+import { awayFrom, changed, nextAct, tell } from '../../notices'
 import { isNotRun } from '../../sending'
 import { humanSize } from '../../size'
 import { many, visible } from '../../text'
@@ -167,7 +167,7 @@ async function makesLater(its: Given, one: Sent): Promise<Came> {
     return failureOf(error)
   }
 }
-const wayTo = (level: string, one: Sent) => (one.goes() ? undefined : { label: 'Open it', run: () => router.push(pageIn(level, 'notebooks')) })
+const wayTo = (level: string, one: Sent) => (one.goes() ? undefined : nextAct('Open it', () => router.push(pageIn(level, 'notebooks'))))
 function shows(said: Started, undo: Undo, one: Sent): Made {
   const { level } = props
   const made = said.report as unknown as Made

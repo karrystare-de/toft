@@ -4,7 +4,7 @@
 import type { Router } from 'vue-router'
 import { type Failure, failureOf, get, inLevel } from '../../api'
 import { pageIn } from '../../levels'
-import { awayFrom, show, tell, tellFailure, tellNotDone, whyIn } from '../../notices'
+import { awayFrom, failedFrom, namesNothing, nextAct, show, tell, tellFailure, tellNotDone } from '../../notices'
 import { statusLabel } from '../../status'
 import { visible } from '../../text'
 import { shortId } from '../runs/again'
@@ -30,7 +30,8 @@ async function isToDo(level: string, { id }: Task): Promise<boolean> {
 }
 export async function sayEnd(level: string, startedId: string, { type, name, task }: Of, { router, went, finish }: Then): Promise<void> {
   const called = `The ${type} ${visible(name)}`
-  tell(`${called} is started.`, { on: awayFrom(level, `a ${type} is started.`) })
+  const its = (end: string) => namesNothing(`a ${type} ${end}`)
+  tell(`${called} is started.`, { on: awayFrom(level, its('is started.')) })
   let known = false
   let now: Started
   try {
@@ -44,15 +45,12 @@ export async function sayEnd(level: string, startedId: string, { type, name, tas
     went()
   }
   const { run_id: run, status = 'success', warnings } = now
-  const open = run ? { label: 'Open its run', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
+  const open = run ? nextAct('Open its run', () => router.push(pageIn(level, 'runs', run))) : undefined
   const failure = failureIn(now)
-  if (failure) return tellFailure({ code: failure.code, message: `${called} failed: ${failure.message}`, hint: failure.hint }, open, awayFrom(level, `a ${type} failed.`, whyIn(level)))
-  if (status !== 'success') return show({ text: `${called} ended: ${statusLabel(status)}.`, hint: run ? `Run ${shortId(run)} says what it left out.` : null, act: open, warnings, stays: true, on: awayFrom(level, `a ${type} ended: ${statusLabel(status)}.`) })
-  if (!task || !await isToDo(level, task)) return tell(`${called} ran well.`, { act: open, warnings, on: awayFrom(level, `a ${type} ran well.`) })
+  if (failure) return tellFailure({ code: failure.code, message: `${called} failed: ${failure.message}`, hint: failure.hint }, open, failedFrom(level, its('failed.')))
+  if (status !== 'success') return show({ text: `${called} ended: ${statusLabel(status)}.`, hint: run ? `Run ${shortId(run)} says what it left out.` : null, act: open, warnings, stays: true, on: awayFrom(level, its(`ended ${statusLabel(status)}.`)) })
+  if (!task || !await isToDo(level, task)) return tell(`${called} ran well.`, { act: open, warnings, on: awayFrom(level, its('ran well.')) })
   const title = titleOf(task)
-  const offer = {
-    label: 'Mark it done',
-    run: () => finish(task, (failure) => tellNotDone(level, failure, `“${title}”`, 'marked done', { not: `“${title}” is not marked done`, act: offer })),
-  }
-  show({ text: `${called} ran well. Is “${title}” done?`, hint: 'Its task stays open until you say so.', act: offer, warnings, stays: true, on: awayFrom(level, `a ${type} ran well. Is its task done?`) })
+  const offer = nextAct('Mark it done', () => finish(task, (failure) => tellNotDone(level, failure, `“${title}”`, 'marked done', { not: `“${title}” is not marked done`, act: offer })))
+  show({ text: `${called} ran well. Is “${title}” done?`, hint: 'Its task stays open until you say so.', act: offer, warnings, stays: true, on: awayFrom(level, its('ran well. Is its task done?')) })
 }

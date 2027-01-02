@@ -5,7 +5,7 @@ import { afterEach, expect, it } from 'vitest'
 import { Failure } from '../src/api'
 import ErrorBox from '../src/components/ErrorBox.vue'
 import SaidWords from '../src/components/SaidWords.vue'
-import { tell, tellFailure } from '../src/notices'
+import { NAMES_NOTHING, tell, tellFailure } from '../src/notices'
 import { close, open, settled } from './page'
 
 afterEach(close)
@@ -41,7 +41,7 @@ it('does so in an error, its hint, a warning and a notice', async () => {
   tellFailure(new Failure({ code: 'X', message: 'no `a`', hint: 'pass `b`' }))
   await settled()
   expect(codes(page.the('.notice', ''))).toEqual(['`a`', '`b`'])
-  tell('Done', { warnings: [{ code: 'W', message: 'but `c`', hint: 'try `d`' }] })
+  tell('Done', { on: NAMES_NOTHING, warnings: [{ code: 'W', message: 'but `c`', hint: 'try `d`' }] })
   await settled()
   expect(codes(page.the('.notice', ''))).toEqual(['`c`', '`d`'])
 })

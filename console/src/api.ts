@@ -101,8 +101,7 @@ export const inLevel = (level: string, ...path: string[]): string =>
 
 /** The level that `path` is asked in; null for one of no level. */
 export function levelOf(path: string): string | null {
-  const [, level] = /^\/api\/levels\/([^/?]+)/.exec(path) ?? []
-  return level === undefined ? null : decodeURIComponent(level)
+  return /^\/api\/levels\/([^/?]+)/.exec(path)?.[1] ?? null // a level's name has only what an address takes as it is
 }
 
 /** What answers said besides, by the signal they were asked with: a level that can't be read

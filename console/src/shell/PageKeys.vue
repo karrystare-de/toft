@@ -6,7 +6,7 @@
 // stands with a pin beside it, or says why it can't.
 import { useHeads } from '../heads'
 import { hasButton, useKey, usePageKeys } from '../keys'
-import { tell } from '../notices'
+import { NAMES_NOTHING, tell } from '../notices'
 import { useRoom } from '../pageroom'
 import { usePagePin } from '../pinning'
 import { type RowKeys, useRowKeys } from '../rows'
@@ -18,7 +18,7 @@ if (props.pane) {
   useHeads(props.pane)
   useRoom(props.pane)
   const { cannot, turn } = usePagePin()
-  useKey(() => 'pin', () => (cannot.value ? tell(`${cannot.value}.`, { on: null }) : turn()), { does: () => '', spare: true, enabled: () => !hasButton('pin') })
+  useKey(() => 'pin', () => (cannot.value ? tell(`${cannot.value}.`, { on: NAMES_NOTHING }) : turn()), { does: () => '', spare: true, enabled: () => !hasButton('pin') })
 }
 useKey(() => (toFirst ? 'filter' : undefined), () => toFirst?.(), { does: () => 'To the first row', enabled: isWayIn, spare: true })
 defineExpose({ toLast: () => !!toLast?.() })

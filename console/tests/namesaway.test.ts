@@ -152,6 +152,18 @@ const PLACES: Place[] = [
     own: ['Copied sales.orders.'], away: 'In acme: the name of a table was copied.', names: ['orders'],
   },
   {
+    what: 'what was typed for a task that is gone, and was copied',
+    async shows() {
+      copies()
+      const page = await onTask({ [`${TASKS}/${TASK.id}`]: refused(404, 'TASK_NOT_FOUND', 'there is no such task', 'Look at the tasks.') })
+      page.drafts.other({ description: 'Ask Ana twice' }, `work.update:${TASK.id}`)
+      await later(11_000) // it is asked for now and then
+      return page
+    },
+    does: async (page) => { await page.click(page.button('Copy what you typed')); await comes() },
+    own: ['Copied what you typed for the description of this task.'], away: 'In acme: what was typed was copied.', names: ['this task'],
+  },
+  {
     what: 'a test that failed', shows: () => onVault({ [TESTED]: later_(REAL.vault.tested['lost-file']) }), does: test('lost-file'),
     own: ['lost-file failed its test (FILE_NOT_FOUND): the database file of profile', 'toft vault edit lost-file'],
     away: 'In acme: the test of a profile failed. A page of acme says why here.', names: ['lost-file', 'database file'],

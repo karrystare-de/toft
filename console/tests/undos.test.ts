@@ -4,7 +4,7 @@ import { effectScope, shallowRef } from 'vue'
 import { Failure, post } from '../src/api'
 import { openEditor } from '../src/editor/editor'
 import { useFoot } from '../src/foot'
-import { attempt, changed, hide, tell, tellNotDone } from '../src/notices'
+import { attempt, awayFrom, changed, hide, nextAct, tell, tellNotDone } from '../src/notices'
 import { undoRun } from '../src/undoing'
 import { changedSince, inPage, type Listed, takenBack } from '../src/undos'
 import { type Answers, type Asked, callOf, callsTold, close, later, open, refused, settled, type ShownPage } from './page'
@@ -870,7 +870,7 @@ describe('a notice', () => {
     const page = await shown()
     const read = (how = 'polite') => page.all(`[aria-live=${how}].hidden`)[0]?.firstElementChild
     const show = async (say: () => void) => { say(); await settled() }
-    const act = { label: 'Open the run', run: () => undefined }
+    const act = nextAct('Open the run', () => undefined)
     await show(() => tell('Copied the command.', { act }))
     const once = read()
     expect(once?.textContent).toBe('Copied the command. Alt+D: Open the run.')
@@ -889,6 +889,28 @@ describe('a notice', () => {
     expect(read('assertive')).toBe(away)
     await page.press('Alt+2')
     expect(read('assertive')?.textContent).toContain('The run was not stopped')
+  })
+  it('is read out in another level with the button as that is called there', async () => {
+    const page = await shown()
+    tell('It ran on sales.', { act: nextAct('Pick sales', () => undefined, 'acme', 'Pick where it ran'), on: awayFrom('acme', 'it ran elsewhere.') })
+    await settled()
+    const read = () => page.all('[aria-live=polite].hidden')[0]?.textContent
+    expect(read()).toBe('It ran on sales. Alt+D: Pick sales.')
+    await page.press('Alt+3')
+    expect(read()).toBe('In acme: it ran elsewhere. Alt+D: Pick where it ran.')
+  })
+  it('says elsewhere no failure of what a page does after an Undo, which a level has its words of', async () => {
+    const page = await shown()
+    make('One.')
+    const run = { run_id: 'R1', level: 'acme', operation: 'docs.save', at: new Date().toISOString(), undoable: true }
+    await undoRun(run, 'Beta', () => Promise.reject(new Failure({ code: 'X', message: 'Beta is gone', hint: 'Look for Beta.', level: 'acme' })))
+    await settled()
+    expect(text(page)).toContain('Nothing was undone Beta is gone. Look for Beta.')
+    for (const keys of ['Alt+3', 'Alt+0']) {
+      await page.press(keys)
+      expect(text(page)).toContain('In acme: nothing was undone. A page of acme says why here.')
+      expect(text(page)).not.toContain('Beta')
+    }
   })
   it('gives way to the field that is typed in', async () => {
     const page = await shown({}, '/l/acme/artifacts')

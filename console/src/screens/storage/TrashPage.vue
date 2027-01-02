@@ -16,7 +16,7 @@ import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { useSortedList } from '../../list'
-import { attempt, awayFrom, changed, partly, tellFailure, tellNotDone } from '../../notices'
+import { attempt, awayFrom, changed, nextAct, partly, tellFailure, tellNotDone } from '../../notices'
 import { goOn } from '../../rows'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
@@ -131,7 +131,7 @@ async function returned(operation: string, trash_id: string, as?: string): Promi
     const { back, note } = answer
     const what = `${back.path || back.table ? '' : 'The scope '}${visible(nameOf(back))}`
     changed(`${what} is back ${as === undefined ? 'where it was' : 'under its new name'} (${operation}).`, takenBack(level, answer, again), {
-      hint: note && `${note.charAt(0).toUpperCase()}${visible(note.slice(1))}.`, act: { label: 'Open it', run: () => open(back) },
+      hint: note && `${note.charAt(0).toUpperCase()}${visible(note.slice(1))}.`, act: nextAct('Open it', () => open(back)),
     })
   }
   return why

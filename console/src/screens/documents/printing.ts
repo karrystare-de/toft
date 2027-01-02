@@ -8,7 +8,7 @@ import { inLevel, post } from '../../api'
 import { draw, type Drawn, drawnBefore } from '../../diagrams/draw'
 import type { Pictures, Read } from '../../editor/reading'
 import { labelOf } from '../../levels'
-import { awayFrom, tell } from '../../notices'
+import { awayFrom, NAMES_NOTHING, nextAct, tell } from '../../notices'
 import { onceSure } from '../../recognise'
 import { visible } from '../../text'
 import { midnight, momentsIn } from '../../time'
@@ -131,7 +131,7 @@ export function usePrinting({ keeper, title, document: of, read, seen, isMeant }
     const missing = paper.without.size
     done()
     const [are, their, they] = missing === 1 ? ['1 picture is', 'its name', 'it was'] : [`${missing} pictures are`, 'their names', 'they were']
-    if (missing) tell(`On the paper ${are} there by ${their} only: ${they} not loaded.`, { act: { label: 'Print it again', run: print }, on: null })
+    if (missing) tell(`On the paper ${are} there by ${their} only: ${they} not loaded.`, { act: nextAct('Print it again', print), on: NAMES_NOTHING })
   }
   onMounted(() => {
     window.addEventListener('beforeprint', before)

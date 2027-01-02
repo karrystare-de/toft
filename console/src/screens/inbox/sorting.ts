@@ -1,7 +1,7 @@
 // What the Inbox (screen 2) files a capture as: what the server suggests for it, until its reader
 // picks something else; and what is said of it.
 import { computed, onBeforeUnmount, shallowReactive } from 'vue'
-import { awayFrom, notice, tell } from '../../notices'
+import { awayFrom, nextAct, notice, tell } from '../../notices'
 import { many, visible } from '../../text'
 import { askBeforeLosing } from '../../unsaved'
 import type { Capture, Sorted } from './shapes'
@@ -40,7 +40,7 @@ export function usePicks(level: string) {
   onBeforeUnmount(() => {
     if (notice.value?.failed || ![...its().values()].some(hasWords)) return
     tell('What you typed in the Inbox is kept, and not filed. It is there when you come back.', {
-      act: { label: 'Discard', run: () => { picked.delete(level) } }, on: awayFrom(level, 'what was typed in the Inbox is kept, and not filed.', 'It is there when you come back.'),
+      act: nextAct('Discard', () => { picked.delete(level) }), on: awayFrom(level, 'what was typed in the Inbox is kept, and not filed.', 'It is there when you come back.'),
     })
   })
   return computed({ get: its, set: (all) => { picked.set(level, all) } })

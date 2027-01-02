@@ -118,7 +118,7 @@ it('a refusal that comes once another level is open says which it is of', async 
   await page.press('Alt+.')
   await page.press(BOREALIS)
   await pin.say()
-  expect(notice(page)).toContain('In acme: Twelve are pinned, and more is no shortcut. Take one off first.')
+  expect(notice(page)).toContain('In acme: twelve are pinned, and more is no shortcut. Take one off first.')
   await page.press(ACME)
   expect(notice(page)).toMatch(/^Twelve are pinned/)
 })
@@ -158,7 +158,7 @@ describe.each([['another level', BOREALIS], ['Global', 'Alt+0']])('with %s open,
     acme.pins = []
     await page.press(elsewhere)
     await unpin.say()
-    expect(notice(page)).toContain('In acme: Nothing changed: it was so already.')
+    expect(notice(page)).toContain('In acme: nothing changed, as it was so already.')
   })
   it('the pin of what is gone for good, in a level that is archived, and looks for it there', async () => {
     const acme = new Level({ pins: [kept('document:DOC1', NAME, { gone: true, status: 'missing' })] })

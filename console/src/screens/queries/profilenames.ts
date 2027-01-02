@@ -12,7 +12,7 @@ import type { ProfileTable } from '../../editor/names'
 import { atOnce, saw, turn, useClaim } from '../../following'
 import { shownKeys } from '../../keys'
 import { notActive } from '../../levels'
-import { attempt, awayFrom, tell, tellFailure, whyIn } from '../../notices'
+import { attempt, awayFrom, failedFrom, tell, tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { number, visible } from '../../text'
 import type { Started } from '../search/form'
@@ -113,7 +113,7 @@ export function useProfileNames(level: string, of: () => Of | undefined, yeses: 
     const late = now.warnings.find(({ code }) => code === 'NAMES_NOT_KEPT')
     if (why?.code === 'JOB_CANCELLED') tell(state === 'kept' ? `Cancelled: the names of ${visible(name)} from before are still offered` : `Cancelled: no name of ${visible(name)} is kept`, { on: awayFrom(level, 'the names of a profile were not loaded: that was cancelled.') })
     else if (why) failed.set(name, why)
-    else if (late) tell(`${late.message.charAt(0).toUpperCase()}${late.message.slice(1)}`, { hint: late.hint, on: awayFrom(level, 'the names of a profile were not kept.', whyIn(level)) })
+    else if (late) tell(`${late.message.charAt(0).toUpperCase()}${late.message.slice(1)}`, { hint: late.hint, on: failedFrom(level, 'the names of a profile were not kept.') })
     else if (of()?.name === name) read.value = `Read the names of ${tablesOf(count)} of ${visible(name)}`
   }
   usePoll<{ id: string; name: string; now: Started | null } | null>({

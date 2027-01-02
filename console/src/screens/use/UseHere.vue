@@ -6,7 +6,7 @@ import { useRouter } from 'vue-router'
 import { type Failure, failureOf, inLevel, post } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import { labelOf, notActive } from '../../levels'
-import { changed, tellNotDone } from '../../notices'
+import { changed, nextAct, tellNotDone } from '../../notices'
 import { askAgain } from '../../poll'
 import { visible } from '../../text'
 import { takenBack } from '../../undos'
@@ -60,7 +60,7 @@ async function take(to: string): Promise<Failure | null> {
   })
   changed(
     `Copied ${visible(of.name)} into ${visible(labelOf(level))} as ${visible(copy.name)} (tenant.use_here).`, back,
-    { act: goes ? undefined : { label: 'Open', run: () => router.push(address) }, warnings: copy.warnings },
+    { act: goes ? undefined : nextAct('Open', () => router.push(address)), warnings: copy.warnings },
   )
   emit('made')
   if (isHere()) using.value = false

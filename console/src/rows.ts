@@ -26,7 +26,7 @@ import { underHead, underHeads } from './heads'
 import { filterIn, focusedNow, matches, type PartKeys, usePartKeys } from './keys'
 import type { Place as Opens } from './looking'
 import { MOMENT } from './moment'
-import { awayFrom, tell } from './notices'
+import { awayFrom, NAMES_NOTHING, tell } from './notices'
 import { placeOn } from './sought'
 
 const ROW = '[data-row]'
@@ -222,7 +222,7 @@ function useKeptFocus(pane: () => HTMLElement | null | undefined, asked: Readonl
     if (!length || was.isFar || was.question !== question()) return false
     if (length < REACH) return [...asked].some((one) => one.further?.())
     was.isFar = true
-    tell(`The row you were at is not among the first ${length}. The filter finds it.`, { on: null })
+    tell(`The row you were at is not among the first ${length}. The filter finds it.`, { on: NAMES_NOTHING })
     return false
   }
   const acted = () => { gone = null } // who types in the filter by then has found another place

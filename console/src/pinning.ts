@@ -6,7 +6,7 @@ import { Failure } from './api'
 import { useChanges } from './changes'
 import { labelOf, notActive, pageIn } from './levels'
 import { lookingFor } from './looking'
-import { awayFrom, show, tell, tellFailure, whyIn } from './notices'
+import { awayFrom, failedFrom, NAMES_NOTHING, nextAct, show, tell, tellFailure } from './notices'
 import { type Kept, lookAgain, type Pin, usePages } from './pages'
 import { bodyOf, BY_DIGIT, calledIn, keyOf, pinOf } from './quicks'
 import { type Page, pageAt } from './recent'
@@ -33,11 +33,13 @@ function hearAs(level: string, page: string, as: string): void {
 /** A refusal that says what to do here, where the server's own says it for a terminal. Over another level it says
  * of which one it is. */
 const refusedIn = (level: string) => (failure: Failure): void => {
-  const say = (text: string, hint?: string) => ({ text, hint, on: awayFrom(level, text, hint) })
-  if (failure.code === 'PINS_FULL') show({ ...say('Twelve are pinned, and more is no shortcut.', 'Take one off first.'), failed: true })
+  if (failure.code === 'PINS_FULL') {
+    const hint = 'Take one off first.'
+    show({ text: 'Twelve are pinned, and more is no shortcut.', hint, on: awayFrom(level, 'twelve are pinned, and more is no shortcut.', hint), failed: true })
+  }
   // it was taken off elsewhere meanwhile, as somebody wanted here too: that is no failure to them
-  else if (failure.code === 'VIEW_NOT_FOUND') show(say('Nothing changed: it was so already.'))
-  else tellFailure(failure, undefined, awayFrom(level, 'a pin was not changed.', whyIn(level))) // it may say a name
+  else if (failure.code === 'VIEW_NOT_FOUND') tell('Nothing changed: it was so already.', { on: awayFrom(level, 'nothing changed, as it was so already.') })
+  else tellFailure(failure, undefined, failedFrom(level, 'a pin was not changed.')) // it may say a name
 }
 
 /** What can be done with the pins of `level`. Each takes the level as it is begun, and hands it on: to its question,
@@ -48,7 +50,7 @@ export function usePinning(level: () => string | null) {
   /** Why nothing can be pinned here: the level is archived. It is said. */
   function cannot(its = begin()): boolean {
     const why = notActive(its)
-    if (why) tell(`${why}.`, { on: null })
+    if (why) tell(`${why}.`, { on: NAMES_NOTHING })
     return !!why
   }
   async function pin(one: Of): Promise<boolean> {
@@ -60,7 +62,7 @@ export function usePinning(level: () => string | null) {
       const where = place && place <= BY_DIGIT ? `: G ${place} opens it` : ''
       return {
         text: `Pinned as “${visible(name)}”${where}.`,
-        act: page.includes('?') ? { label: 'Give it a name', run: () => { naming.value = { level: its, page } } } : undefined,
+        act: page.includes('?') ? nextAct('Give it a name', () => { naming.value = { level: its, page } }) : undefined,
       }
     }, refusedIn(its))
   }
@@ -81,7 +83,7 @@ export function usePinning(level: () => string | null) {
   function openGone(one: Pin, router: Router): void {
     const [called, its] = [calledIn(one), begin()]
     const text = `“${called}” is gone: it is in no list and not in the trash.`
-    const act = { label: 'Look for it', run: () => router.push(lookingFor(pageIn(its, 'search'), one.name.replace(/^personal:/, ''))) }
+    const act = nextAct('Look for it', () => router.push(lookingFor(pageIn(its, 'search'), one.name.replace(/^personal:/, ''))))
     if (notActive(its)) tell(text, { act, on: awayFrom(its, 'a pin led to what is gone for good.') })
     else void changeOf<Made>(keyOf(one), ['pages', 'unpin'], bodyOf(one), () => ({ text, hint: 'Its pin was taken off.', act }), refusedIn(its))
   }

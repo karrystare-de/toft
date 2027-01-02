@@ -12,7 +12,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import { copyText } from '../../copy'
 import { useForm } from '../../forms'
 import { labelOf } from '../../levels'
-import { awayFrom, tell } from '../../notices'
+import { awayFrom, NAMES_NOTHING, tell } from '../../notices'
 import { visible } from '../../text'
 import HiddenInput from '../search/HiddenInput.vue'
 import FieldBox from './FieldBox.vue'
@@ -164,7 +164,7 @@ async function copy(): Promise<void> {
     )
     await copyText(command, 'the command', `Here it is, to select: ${command}`, props.level)
     made.value = { of, command }
-    tell('Copied the command', { on: null, hint: [
+    tell('Copied the command', { on: NAMES_NOTHING, hint: [
       `Paste it in bash or PowerShell${folder ? ', in the folder you started the console in' : ''}.`,
       ...(left.length ? [`Type the ${left.join(' and the ')} where it says so.`] : []),
       ...(secret ? ['It asks for the secret, typed hidden.'] : []),

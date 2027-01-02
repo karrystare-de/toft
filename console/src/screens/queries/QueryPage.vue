@@ -23,7 +23,7 @@ import { bindIn, OVER_LAKES } from '../../editor/sqlwords'
 import { useFilters } from '../../filters'
 import { followLost } from '../../focus'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
-import { attempt, awayFrom, changed, heard, notice, tell } from '../../notices'
+import { attempt, awayFrom, changed, heard, NAMES_NOTHING, notice, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { number, visible } from '../../text'
 import { useTitle } from '../../title'
@@ -190,7 +190,7 @@ const saveFailure = shallowRef<Issue | null>(null)
 watch(text, () => { saveFailure.value = null })
 /** Keep the text that shows as the latest revision. */
 function save(): void {
-  if (editing.value && meanwhile.value) tell(`Rev ${meanwhile.value} is the latest now`, { hint: 'See what it changed first, or save over it.', on: null })
+  if (editing.value && meanwhile.value) tell(`Rev ${meanwhile.value} is the latest now`, { hint: 'See what it changed first, or save over it.', on: NAMES_NOTHING })
   else void saveOver()
 }
 interface Saved extends Told { rev: number; latest: number; new: boolean; saved_at: string; binds: string[]; warnings?: Issue[] }

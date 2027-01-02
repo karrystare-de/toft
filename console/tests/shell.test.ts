@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { changed } from '../src/notices'
+import { changed, NAMES_NOTHING } from '../src/notices'
 import { inPage } from '../src/undos'
 import { GLOBAL, GROUPS } from '../src/screens'
 import { type Asked, close, counts, goTo, later, level, open, refused, row, settled, START } from './page'
@@ -205,7 +205,7 @@ describe('a notice', () => {
   })
   it('says so when a change can’t be undone', async () => {
     const page = await open('/l/acme/runs')
-    changed('Finished session T', undefined, { on: null })
+    changed('Finished session T', undefined, { on: NAMES_NOTHING })
     await settled()
     expect(page.the('.notice', '').textContent).toContain('This can\'t be undone')
     expect(page.all('.notice button').length).toBe(1) // to close it
