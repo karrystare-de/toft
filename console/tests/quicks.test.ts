@@ -2,6 +2,8 @@
 // there with the menu and move nothing, and all that the mouse and the keyboard do with a line.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type Answers, type Asked, close, goTo, later, level as aLevel, open as opened, refused, settled, type ShownPage, START } from './page'
+import { keysNow } from '../src/keys'
+import { lookAgain } from '../src/pages'
 import { kept, Level } from './pinned'
 
 afterEach(close)
@@ -255,6 +257,14 @@ describe('by keyboard', () => {
     await page.press('Ctrl+Z')
     expect(names(page, 'Pinned')).toHaveLength(3)
   })
+  it('F1 says what Alt+. does with the line, and that it pins the page once one is out of the menu', async () => {
+    const page = await open('/l/acme/today', some().answers)
+    line(page, 'Pinned', 'Kế hoạch').focus()
+    const said = () => keysNow().flatMap(({ lines, later: how }) => [...lines.filter(({ keys }) => keys === 'Alt+.').map(({ does }) => does), ...how?.startsWith('Once') ? [how] : []])
+    expect(said()).toEqual(['Once you are out of here: Alt+., Pin this page.', 'Take the pin off'])
+    page.the('main', '').focus()
+    expect(said()).toEqual(['Pin this page'])
+  })
   it('the last pin that goes leaves the focus on the name of the list', async () => {
     const page = await open('/l/acme/today', new Level({ pins: [kept('tools', 'Tools')] }).answers)
     line(page, 'Pinned', 'Tools').focus()
@@ -298,6 +308,44 @@ describe('by keyboard', () => {
     await page.press('ArrowDown')
     await page.press(key)
     expect([names(page, 'Pinned')[0], its.sent, page.all('.is-moving').length]).toEqual(['Queries', [], 0])
+  })
+  it('a pin that was set down never goes back in between, though the lists are asked for once more', async () => {
+    const its = some()
+    const held: (() => void)[] = []
+    let holds = false
+    const page = await open('/l/acme/today', { ...its.answers, [its.at]: (asked: Asked) => {
+      const said = its.pages(asked)
+      return holds ? new Promise((done) => { held.push(() => done(said)) }) : said
+    } })
+    line(page, 'Pinned', 'Queries').focus()
+    await page.press(' ')
+    await page.press('ArrowDown')
+    holds = true
+    await page.press(' ')
+    void lookAgain('acme') // as what was open for two seconds does: it ends the question before
+    await later(50)
+    held[0]?.()
+    await settled()
+    expect([names(page, 'Pinned')[1], focus()]).toEqual(['Queries', 'Queries2'])
+    held.at(-1)?.()
+    await settled()
+    expect([names(page, 'Pinned')[1], focus()]).toEqual(['Queries', 'Queries2'])
+    holds = false
+    await page.press('Ctrl+Z') // and nothing holds it there once that is known
+    expect(names(page, 'Pinned')[0]).toBe('Queries')
+  })
+  it('a line that has the focus keeps it as the list changes under it, or gives it to the next', async () => {
+    const its = some()
+    const page = await open('/l/acme/today', its.answers)
+    line(page, 'Pinned', 'Kế hoạch').focus()
+    its.pins = [...its.pins.slice(1), ...its.pins.slice(0, 1)] // elsewhere
+    await lookAgain('acme')
+    await settled()
+    expect([names(page, 'Pinned')[0], focus()]).toEqual(['Kế hoạch quý', 'Kế hoạch quý1'])
+    its.pins = its.pins.slice(1)
+    await lookAgain('acme')
+    await settled()
+    expect(focus()).toBe('Runs and jobs: Status failed1')
   })
   it('set down where it was, it changes nothing', async () => {
     const its = some()

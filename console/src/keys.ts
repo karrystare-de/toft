@@ -266,10 +266,11 @@ export function keysNow(named?: string): KeyGroup[] {
   const inside = shown.find(isIn)
   const taken = new Set(inside?.lines().flatMap(([, keys]) => keys.split(' | ')))
   const able = bound.filter((one) => isHere(viewOf(one)) && (one.enabled?.() ?? true) && words(one)
-    && !taken.has(keysOf(one)) && (inside?.leaves?.includes(one.act) ?? true))
+    && (inside?.leaves?.includes(one.act) ?? true))
   const first = onTopOf(able)
-  const waits = first.filter((one) => isKept(one, at) && !['Enter', 'Escape', '?'].includes(keysOf(one)))
-  const works = first.filter((one) => !isKept(one, at))
+  const isElse = (one: Bound) => taken.has(keysOf(one)) || isKept(one, at) // here the key is the part's, or the text's
+  const waits = first.filter((one) => isElse(one) && !['Enter', 'Escape', '?'].includes(keysOf(one)))
+  const works = first.filter((one) => !isElse(one))
   const isOpen = (one: Bound) => !everywhere(one) && viewOf(one).above > 1
   const groups: KeyGroup[] = [
     { name: named ?? 'What is open here', lines: linesOf(works.filter(isOpen)) },

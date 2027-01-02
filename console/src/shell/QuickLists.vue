@@ -12,11 +12,12 @@ import { RouterLink, useRoute } from 'vue-router'
 import { ACTS } from '../acts'
 import KeyHint from '../components/KeyHint.vue'
 import SaidWords from '../components/SaidWords.vue'
+import { focusIfLost } from '../focus'
 import { screenIn } from '../goto'
 import { matches, useKey } from '../keys'
 import { isLeftOpen, leave } from '../menu'
 import { tell } from '../notices'
-import { type Kept, pagesOf, type Pin, type Recent, usePages } from '../pages'
+import { type Kept, lookAgain, pagesOf, type Pin, type Recent, usePages } from '../pages'
 import { naming, usePinning } from '../pinning'
 import { calledIn, isAt, keyOf, recentOf, wordOf } from '../quicks'
 import { pageAt } from '../recent'
@@ -58,7 +59,8 @@ watch([newest, () => props.held, pages], () => { recent.value = props.held && re
 const toAll = computed(() => screenIn(props.level, RECENT))
 
 // -- a pin that is moved
-/** `from`, `to`: its place, from 0. `by`: what it is moved with; null once it is set down, and that is being kept. */
+/** `from`, `to`: its place, from 0. `by`: what it is moved with; null once it is set down, until the lists that are
+ * known have it there. */
 interface Carried { key: string; from: number; to: number; by: 'keys' | 'mouse' | null }
 const carried = shallowRef<Carried | null>(null)
 const pins = computed<Pin[]>(() => {
@@ -83,44 +85,40 @@ function pickUp(one: Pin, by: 'keys' | 'mouse'): boolean {
   return true
 }
 const putBack = () => { if (carried.value?.by) carried.value = null }
-async function carryTo(to: number): Promise<void> {
-  const one = carried.value
-  if (!one) return
-  carried.value = { ...one, to: Math.min(Math.max(to, 0), pins.value.length - 1) }
-  if (one.by !== 'keys') return
-  await nextTick() // a browser takes the focus from what is moved
-  toLine(one.key)
+function carryTo(to: number): void {
+  if (carried.value) carried.value = { ...carried.value, to: Math.min(Math.max(to, 0), pins.value.length - 1) }
 }
 async function setDown(): Promise<void> {
   const [one, its] = [carried.value, pins.value[carried.value?.to ?? -1]]
   if (!one?.by || !its) return
   if (one.to === one.from) return putBack()
   const mine = (carried.value = { ...one, by: null })
-  await move(its, one.to + 1)
+  // the lists may be asked for once more meanwhile, as what was open for two seconds does: the answer to that is waited for
+  if (await move(its, one.to + 1) && carried.value === mine) await lookAgain(props.level)
   if (carried.value === mine) carried.value = null
-  await nextTick()
-  if (one.by === 'keys' && document.activeElement === document.body) toLine(one.key)
 }
+watch(pages, () => {
+  const one = carried.value
+  const there = one && !one.by && pages.value?.pins[one.to]
+  if (there && keyOf(there) === one.key) carried.value = null
+}, { flush: 'sync' })
 
 // -- the focus
 const box = useTemplateRef('box')
 const LINES = '.quick-line a.nav, .quick-all'
-const lineOf = (key: string) => [...box.value?.querySelectorAll<HTMLElement>('.quick-line') ?? []].find((line) => line.dataset.quick === key)
-const toLine = (key: string) => lineOf(key)?.querySelector<HTMLElement>('a')?.focus({ preventScroll: true })
-/** Pin a line, or take its pin off: it goes from where it is, and the focus to the next one, else to the one before
- * or to the name of the list. */
-async function turnPin(name: Name, one: Kept): Promise<void> {
-  const list = lineOf(keyOf(one))?.closest('details')
-  const all = [...list?.querySelectorAll<HTMLElement>(LINES) ?? []]
-  const at = all.findIndex((line) => line.parentElement === lineOf(keyOf(one)))
-  const had = document.activeElement
-  const isIn = () => [had, document.body].includes(document.activeElement as HTMLElement)
-  if (!await (name === 'Pinned' ? takeOff(one) : pin(one))) return
+const turnPin = (name: Name, one: Kept) => void (name === 'Pinned' ? takeOff(one) : pin(one))
+/** A line that has the focus may be moved, by whomever, and a browser takes the focus from what is moved: it has it
+ * again. When it goes, the next one has it, else the one before or the name of the list. */
+watch([pins, recent], async () => {
+  const line = document.activeElement?.closest<HTMLElement>('.quick-line')
+  const list = box.value?.contains(line ?? null) && line?.closest('details')
+  if (!line || !list) return
+  const all = [...list.querySelectorAll<HTMLElement>(LINES)]
+  const at = all.findIndex((one) => line.contains(one))
   await nextTick()
-  if (!isIn() || lineOf(keyOf(one))?.closest('details') === list) return
-  const to = [...all.slice(at + 1), ...all.slice(0, at).reverse()].find((line) => line.isConnected && !line.matches('.quick-all'))
-  ;(to ?? list?.querySelector('summary'))?.focus({ preventScroll: true })
-}
+  const to = [all[at], ...all.slice(at + 1), ...all.slice(0, at).reverse()].find((one) => one?.isConnected && !one.matches('.quick-all'))
+  focusIfLost(to ?? list.querySelector('summary'))
+})
 function nameIt(one: Pin): void {
   if (one.type === 'list' && one.page !== null) {
     if (!cannot()) naming.value = { level: props.level, page: one.page }
@@ -159,11 +157,11 @@ function pressed(event: KeyboardEvent): void {
     if (/^(Shift|Control|Alt|AltGraph|Meta)$/.test(key)) return
     if (!isPlain(event) || !(step || [' ', 'Enter', 'Escape'].includes(key))) return putBack() // Tab, say, which leaves none in the air
     take()
-    if (step) void carryTo(held.to + step)
+    if (step) carryTo(held.to + step)
     else if (!event.repeat) void (key === 'Escape' ? putBack() : setDown())
   } else if (matches(event, ACTS.pin)) {
     take()
-    if (!event.repeat) void turnPin(name, one)
+    if (!event.repeat) turnPin(name, one)
   } else if (name === 'Pinned' && (matches(event, ACTS.rename) || (key === ' ' && isPlain(event)))) {
     take()
     if (event.repeat) return
@@ -201,7 +199,7 @@ function drag({ clientY, pointerId }: PointerEvent): void {
     list.value?.setPointerCapture?.(pointerId)
   }
   const { top = 0, height = 0 } = list.value?.getBoundingClientRect() ?? {}
-  void carryTo(Math.floor((clientY - top) / (height / pins.value.length)))
+  carryTo(Math.floor((clientY - top) / (height / pins.value.length)))
 }
 function drop({ type }: PointerEvent): void {
   if (!grabbed) return

@@ -11236,7 +11236,7 @@ text; the document opens at that very line, and never says it is there when it i
   gone for good is struck through. Opening it says so, takes it off and offers the search.
 - **The lists come with how the menu was left,** in one answer, so the menu is drawn with them and waits for nothing. *(Options. A: the
   menu asks for them by itself, and a place of a fixed height waits for them: it is wrong for who has two pins. B: what the browser kept
-  of them: another browser has none, and it is a second copy that is wrong. C, taken: it costs the first answer about 15 ms, and nothing
+  of them: another browser has none, and it is a second copy that is wrong. C, taken: it costs the first answer about 30 ms with both lists full, and nothing
   moves.)* Where they come later all the same, as when the catalog was locked, both stay closed until another page opens. None
   of it waits and nothing jumps.
 - **Nothing goes from under the mouse or the cursor.** What is open now is not in Recent, so a click would take the line that was clicked
