@@ -21,11 +21,11 @@ from typing import Any, cast
 import pytest
 
 from toft.artifacts.catalog import ArtifactCatalog
-from toft.console.screens.queries import FETCHES
 from toft.console.screens.scratch import ON_A_PROFILE, ON_THE_LAKES, ran
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
+from toft.dispatch.fetch import fetches_of
 from toft.dispatch.needed_runs import NEEDS_RUNS, TEXTS, NeedsRuns
 from toft.modules import MODULES
 from toft.runs import latest
@@ -35,6 +35,7 @@ from toft.session import Session
 from toft.storage.catalog import OutdatedThen, StorageCatalog, TaskResult
 from toft.testing import make_tenants
 from toft_pipeline.catalog import PipelineCatalog
+from toft_query import MODULE as QUERIES
 from toft_query.runs_needed import FETCHES as OF_QUERIES
 from toft_query.usage import LAST_RUNS as LAST_RUNS_OF_A_QUERY
 from toft_schedule import clock
@@ -324,7 +325,7 @@ def reports(ids: dict[str, str]) -> dict[str, Any]:
 
 # what the console's pages ask `runs.latest` for: when each thing ran last, and how that went
 LAST_RUNS = (
-    (list(FETCHES), "id"), (["dataset.write"], "table_id"), (["dataset.check"], "checked_as"),
+    (list(OF_QUERIES), "id"), (["dataset.write"], "table_id"), (["dataset.check"], "checked_as"),
 )  # fmt: skip
 
 
@@ -351,8 +352,10 @@ def test_the_pages_show_after_it_what_they_showed_before(tmp_path, monkeypatch):
     assert whys >= {f"needed by {module}" for module in asked}
 
 
-def test_a_page_and_the_module_mean_the_same_fetches():
-    assert sorted(FETCHES) == sorted(OF_QUERIES)
+def test_a_page_and_the_module_mean_the_fetches_that_there_are():
+    """Both take them of `fetches_of`."""
+    there = {handler.name for handler in QUERIES.handlers if ".fetch_" in handler.name}
+    assert set(OF_QUERIES) == set(fetches_of("query")) == there
 
 
 # -- what moved last ------------------------------------------------------------------------------
