@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from toft.contracts import Issue
+from toft.core import ages
 from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.core.sql_text import bind_names
@@ -22,7 +23,7 @@ from toft.dispatch import Outcome, Request
 from toft_query.catalog import Given, may_be_the_index
 from toft_query.handlers import QueryHandler, is_own_level, kept_binds
 from toft_query.listing import Level, Listed, levels
-from toft_query.usage import DAYS, LAST_RUNS, Usage, Used
+from toft_query.usage import LAST_RUNS, Usage, Used
 
 EACH_MAX = 500  # queries, of each of which the last runs are told and not the newest alone
 SQL_MAX = 20_000  # characters of a text that is told; of a longer one `query.show` has it
@@ -65,10 +66,10 @@ class Overview(QueryHandler):
             its = [q for q in level.queries if names is None or q.artifact.name.name in names]
             if not level.personal:
                 last = LAST_RUNS if len(its) <= EACH_MAX else 1
-            used = usage.of(level.catalog, its, last=last, users=True, alone=names is not None)
+            used = usage.whole(level.catalog, its, last=last, alone=names is not None)
             own = not level.personal and is_own_level(saved.tenant)
             queries += self.told(level, its, used, own, warnings)
-        report = {"queries": queries, "last": last, "days": DAYS}
+        report = {"queries": queries, "last": last, "days": ages.LATELY}
         return Outcome(report=report, warnings=tuple(warnings))
 
     def told(

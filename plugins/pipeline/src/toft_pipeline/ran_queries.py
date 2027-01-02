@@ -21,7 +21,6 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import timedelta
 from typing import Any
 
 from toft.core import ages
@@ -34,8 +33,6 @@ from toft_pipeline.saved import SavedPipelines
 from toft_pipeline.touches import can_be_read, touched
 
 SAVED_QUERY = "saved_query"  # the argument of a source that names one
-DAYS = 30
-DAYS_MAX = 36_500
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -52,7 +49,8 @@ class RanQueriesParams(Params):
     )
     last: int = field(default=1, metadata={"help": "Tell this many runs of each, the newest."})
     days: int = field(
-        default=DAYS, metadata={"help": f"Count the runs of so many days (default {DAYS})."}
+        default=ages.LATELY,
+        metadata={"help": f"Count the runs of so many days (default {ages.LATELY})."},
     )
 
 
@@ -101,14 +99,20 @@ class RanQueries(Handler):
 
     def on_handle(self, request: Request[RanQueriesParams]) -> Outcome:
         p = request.params
-        _check(p)
+        if p.last < 1:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "`last` is below 1",
+                "Give how many runs to tell of each, e.g. 5.",
+            )
+        since = ages.stamp(ages.days_back(p.days))
         saved = SavedPipelines(self.context)
         catalog = PipelineCatalog.existing(saved.tenant)
         if catalog is None:
             return Outcome(report={"queries": [], "run_by": [], "may_run": []})
         pipelines = saved.named.every(personal=False, status="all")[0]
         names = {one.id: one.name.name for one in pipelines}
-        since = ages.stamp(ages.now() - timedelta(days=p.days))
         times: dict[tuple[str, str | None], int] = {}
         runs: dict[tuple[str, str | None], list[tuple[int, QueryRun]]] = {}
         with catalog:
@@ -131,17 +135,6 @@ class RanQueries(Handler):
         found.sort(key=lambda pair: pair[0], reverse=True)
         queries = [line for _, line in found]
         return Outcome(report={"queries": queries, "run_by": run_by, "may_run": may_run})
-
-
-def _check(p: RanQueriesParams) -> None:
-    if p.last < 1:
-        raise _invalid("`last` is below 1", "Give how many runs to tell of each, e.g. 5.")
-    if not 0 < p.days <= DAYS_MAX:
-        raise _invalid(f"`days` is not 1 to {DAYS_MAX:,}", "Give how many days to count, e.g. 30.")
-
-
-def _invalid(message: str, hint: str) -> HandlerError:
-    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)
 
 
 def _run_by(

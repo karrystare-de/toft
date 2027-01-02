@@ -1094,11 +1094,18 @@ def _not_planned(
     )
 
 
+VERBS: tuple[type[_Verb], ...] = (FetchOne, FetchMany, FetchAll)
+
+
+def fetches_of(module: str) -> tuple[str, ...]:
+    """The operations that fetch from a module's source: `query.fetch_one` and the other two."""
+    return tuple(f"{module}.{verb.op}" for verb in VERBS)
+
+
 def _verb_params() -> list[str]:
     """What the verbs add to a source's params, each once: a source param named like one
     clashes."""
-    verbs = (FetchOne, FetchMany, FetchAll)
-    return list(dict.fromkeys(name for verb in verbs for name, _, _ in verb.own_fields()))
+    return list(dict.fromkeys(name for verb in VERBS for name, _, _ in verb.own_fields()))
 
 
 def _verb(source: type[FetchHandler], verb: type[_Verb]) -> type[Handler]:

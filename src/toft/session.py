@@ -91,7 +91,7 @@ from toft.core.interrupts import finishes, interruptible
 from toft.core.level_swap import being_restored, is_restoring
 from toft.core.names import is_tenant_name, validate_tenant_name
 from toft.core.params import describe
-from toft.core.paths import FILES, locate, one_wait
+from toft.core.paths import FILES, last_name, locate, one_wait
 from toft.core.personal import PERSONAL
 from toft.core.tenant import (
     TENANT_VARIABLE,
@@ -216,8 +216,8 @@ def _opener(opened_by: OpenedBy | None, notebook: str | None, *, record: bool) -
     record itself, is the CLI's, also from a terminal in a notebook."""
     if opened_by is None:
         opened_by = "cli" if not record else "notebook" if notebook else "script"
-    # split at both separators: VS Code may name a notebook on a remote of another system
-    name = re.split(r"[/\\]", notebook)[-1] if notebook and opened_by == "notebook" else None
+    # VS Code may name a notebook on a remote of another system
+    name = last_name(notebook) if notebook and opened_by == "notebook" else None
     return _opened(opened_by, name)
 
 

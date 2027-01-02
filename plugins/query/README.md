@@ -187,8 +187,11 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   - **The profile** is the one that its page was given last, else that of its last run, one in a
     pipeline too.
   - **What nobody can tell is said:** a pipeline that can't be read may run any query, so that is a
-    warning (`USES_UNSURE`). Of one of personal's a tenant knows only whether it is pinned there: it runs
-    in personal alone.
+    warning (`USES_UNSURE`).
+  - **A notebook** is told by its place in the tenant's notebooks folder (`q3/orders.ipynb`), with its id. Of
+    one that is anywhere else you get the file's name, without its folder.
+  - **One of personal's** runs in personal alone. So a tenant that reads it has nothing of its runs, only
+    whether it is pinned there and what links to it.
   - **`toft runs gc` leaves the last five fetches of each query,** and the last run of each pipeline. It
     takes runs of the last 30 days only when you tell it a shorter time; `runs_30d` counts what is there.
 - **Where a search found it.** `found_in` says for each hit which of `name`, `tags`, `description` and

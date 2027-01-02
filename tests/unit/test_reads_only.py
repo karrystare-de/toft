@@ -198,6 +198,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "runtimes.whereabouts": {"names": ["default"]},
     "sessions.jobs": {"token": "{session}"},
     "sessions.list": {},
+    "sessions.notebooks": {"names": ["orders.ipynb"]},
     "sessions.waiting_jobs": {},
     "sessions.running_job": "a child of runs.show, runs.log and runs.log_find",
     "storage.browse": {"scope": "raw"},

@@ -61,7 +61,7 @@ from toft_query.params import (
 )
 from toft_query.saved import NOT_LISTED, QueryAt, SavedQueries, sql_in
 from toft_query.saving import Saved, TypedAs
-from toft_query.usage import COLUMNS, LAST_RUNS, NEEDED, Usage
+from toft_query.usage import COLUMNS, NEEDED, Usage
 
 type Report = dict[str, Any]
 
@@ -219,9 +219,7 @@ class Show(QueryHandler):
         assert catalog is not None  # `at` was read from it
         one = Listed(at.artifact, at.query, None)
         with catalog:
-            used = Usage(self.context, warnings).of(
-                catalog, [one], last=LAST_RUNS, users=True, alone=True
-            )
+            used = Usage(self.context, warnings).whole(catalog, [one], alone=True)
         return used[one.artifact.id].told()
 
 
@@ -284,7 +282,7 @@ class List(QueryHandler):
         for level in levels(self.saved, warnings):
             told = [one.told(p.wide) for one in level.queries]
             if not p.brief:
-                used = usage.of(level.catalog, level.queries)
+                used = usage.lines(level.catalog, level.queries)
                 told = [
                     row | used[one.artifact.id].line()
                     for row, one in zip(told, level.queries, strict=True)

@@ -20,13 +20,13 @@ from toft.console.screens.fields import invalid
 from toft.console.screens.production import PRODUCTION, unchanged, weighed
 from toft.core.personal import PREFIX
 from toft.core.sql_text import LAKES
+from toft.dispatch.fetch import fetches_of
 
 REVISIONS = 200  # revisions a query's page lists
 SQL_MAX = 1_000_000  # bytes of UTF-8 a query holds (`QueriesConfig`)
 # JSON writes a control character, one byte of the text, in six; and there is more than the text
 BODY = 6 * SQL_MAX + 256 * 1024
 SIZES = (50, 200, 500)  # rows at a time
-FETCHES = ("query.fetch_many", "query.fetch_one", "query.fetch_all")
 ON_A_PROFILE, ON_THE_LAKES = "db.fetch_many", "dataset.fetch_many"  # what runs a text of no name
 
 
@@ -65,7 +65,7 @@ def last_runs(asked: Asked) -> Report:
     cancelled as it opened, it failed, an older toft made it) is found by the query's name, unless
     the query was made after it: another one had the name then. One of personal's runs in no tenant,
     so it has none in a tenant's history."""
-    ran = asked.read("runs.latest", operations=list(FETCHES), key="id", param="name")
+    ran = asked.read("runs.latest", operations=list(fetches_of("query")), key="id", param="name")
     by_id, by_name = ({run["value"]: run for run in ran[of]} for of in ("latest", "by_param"))
     last = {}
     for query in asked.read("query.list", brief=True)["queries"]:

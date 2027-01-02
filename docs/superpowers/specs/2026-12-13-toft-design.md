@@ -7068,11 +7068,19 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   `show` and `overview` say it alike. It asks by child reads, which leave no run: `runs.ran`,
   `pipeline.ran_queries` (when that plugin is there), `artifacts.find`, `artifacts.linked`, `vault.list` and
     `work.list`.
-  - **One question for the whole list, never one for each query.** An index of history has what each run was
+  - **One question for the whole list, never one for each query,** neither to another module nor to a
+    database. An index of history has what each run was
     of: the id that its report kept, else the name it was asked for, the notebook's file name and the
     second it began. No value of a bind is in it. 2,000 queries with 50,000 runs take about 200 ms.
   - **A run counts by its query's id.** One that kept no id counts by the name, if it came after the query was
-    made: the name may have been another's before. A pipeline's step counts for the query whose text it ran.
+    made: the name may have been another's before. A pipeline's step counts for the query whose text it ran,
+    whatever the query was called then, and its profile is what the query ran on as any run's is: nobody is
+    to take a query for one of the test database when it last ran in production.
+  - **A notebook is told by its place** in the tenant's folder, as its artifact is named, and with its id. A run
+    keeps the name of its file alone, which several can have: its session has the path (`sessions.notebooks`).
+    Of one that is anywhere else the file's name is told, and no folder.
+  - **One of personal's, seen from a tenant,** runs in personal alone, so nothing of its runs is told there. What
+    links to it is: the tenant's own documents and tasks can be about it.
   - **The page asks once** (`query.overview`), so a walk through the list asks for nothing. It has the last
     five runs of each query where there are up to 500, and the newest one where there are more (`last` says
     which). To read five of each of 2,000 takes longer than all the rest, so the page then asks

@@ -85,7 +85,7 @@ def test_personal_s_come_with_their_text_and_nothing_of_what_was_typed_or_ran(s,
     assert told(personal)["orders"]["kept_binds"] == ["region"]
     one = told(s)["personal:orders"]
     assert (one["sql"], one["binds"], one["kept_binds"]) == (ORDERS, ["region"], [])
-    assert (one["runs"], one["used_by"], one["runs_30d"], one["kinds"]) == (None, None, None, {})
+    assert (one["runs"], one["used_by"], one["runs_30d"], one["kinds"]) == (None, [], None, {})
     assert VALUE not in str(ok(s.read("query.overview")))
 
 

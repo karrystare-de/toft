@@ -6,6 +6,7 @@ pipeline plugin's tests."""
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
@@ -14,6 +15,9 @@ import pytest
 import toft_docs
 import toft_work
 from toft.core import ages
+from toft.core.config import ModuleConfig
+from toft.core.params import Params
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.session import JUPYTERLAB_NOTEBOOK, Session
 from toft.testing import add_profile, clock_at, inline_session
 
@@ -27,6 +31,11 @@ USED = ("profile", "environment", "pinned", "runs_30d", "runs", "used_by")
 def s() -> Iterator[Session]:
     with inline_session(modules=ALL) as session:
         yield session
+
+
+@dataclass(frozen=True, kw_only=True)
+class WriteParams(Params):
+    path: str
 
 
 def fetch(s: Session, name: str = "orders", **params: Any) -> Any:
@@ -225,6 +234,58 @@ def test_a_notebook_whose_run_was_refused_is_told_beside_the_one_that_got_rows(
     ]
 
 
+class Write(Handler):
+    """Write a notebook into the tenant's folder, as another module does."""
+
+    name = "maker.write"
+    module = "maker"
+    safety_tier = "S1"
+    params_cls = WriteParams
+
+    def on_handle(self, request: Request[WriteParams]) -> Outcome:
+        made = self.context.dispatch("notebook.write", path=request.params.path, cells=[])
+        return Outcome(report=dict(made.report))
+
+
+def test_a_notebook_is_told_by_where_it_is_and_not_by_its_file_s_name_alone(s, local, monkeypatch):
+    save(s)
+    maker = ModuleSpec("maker", ModuleConfig, (Write,))
+    with inline_session(modules=(*ALL, maker)) as made:
+        paths = {
+            name: made.dispatch("maker.write", path=name).raise_for_error().report["path"]
+            for name in ("q3/orders.ipynb", "q4/orders.ipynb", "late.ipynb")
+        }
+    ids = {
+        one["name"]: one["id"] for one in ok(s.read("artifacts.find", type="notebook"))["artifacts"]
+    }
+    for path in (paths["q3/orders.ipynb"], paths["q4/orders.ipynb"], "D:/elsewhere/p/late.ipynb",
+                 paths["q3/orders.ipynb"]):  # fmt: skip
+        with monkeypatch.context() as patch:
+            patch.setenv(JUPYTERLAB_NOTEBOOK, path)
+            with inline_session(modules=ALL) as notebook:
+                fetch(notebook)
+    told = [(one["name"], one["id"], one["times"]) for one in shown(s)["used_by"]]
+    assert sorted(told, key=str) == [
+        ("late.ipynb", None, 1),  # not toft's own of that name
+        ("q3/orders.ipynb", ids["q3/orders.ipynb"], 2),
+        ("q4/orders.ipynb", ids["q4/orders.ipynb"], 1),
+    ]
+    assert "elsewhere" not in str(shown(s))
+
+
+def test_what_links_to_it_is_told_once_and_neither_what_was_archived_nor_another_query(s, local):
+    made, other = save(s), save(s, "other")
+    kept, gone = (ok(s.dispatch("docs.new", title=title))["id"] for title in ("Kept", "Gone"))
+    preset = ok(s.dispatch("runs.preset_save", name="each", operation="query.fetch_all",
+                           params={"name": "orders", "profile": "local"}))  # fmt: skip
+    for source in (kept, gone, other["id"], preset["id"]):
+        for type_ in ("related_to", "mentions"):
+            ok(s.dispatch("artifacts.link", source=source, type=type_, target=made["id"]))
+    ok(s.dispatch("docs.archive", doc=gone))
+    told = [(one["kind"], one["name"]) for one in shown(s)["used_by"]]
+    assert sorted(told) == [("document", "Kept"), ("preset", "each")]
+
+
 # -- the levels, and what is asked for less --------------------------------------------------------
 
 
@@ -237,7 +298,30 @@ def test_a_tenant_can_tell_nothing_of_one_of_personal_s(s, local):
     save(s, "own")
     told = {**listed(s, "personal:orders")}
     assert {told[key] for key in ("runs_30d", "last_status", "profile")} == {None}
-    assert {shown(s, "personal:orders")[key] for key in USED if key != "pinned"} == {None}
+    its = {key: shown(s, "personal:orders")[key] for key in USED}
+    assert its == dict.fromkeys(USED) | {"pinned": False, "used_by": []}
+
+
+def test_who_links_to_one_of_personal_s_in_the_tenant_uses_it(s):
+    """It runs in personal alone; what the tenant wrote of it is there all the same."""
+    with inline_session("personal", modules=ALL) as personal:
+        made = save(personal)
+        theirs = ok(personal.dispatch("docs.new", title="Theirs", text="[[query:orders]]"))["id"]
+        ask = ok(personal.dispatch("work.create", title="Ask them"))["id"]
+        ok(personal.dispatch("artifacts.link", source=ask, type="related_to", target=made["id"]))
+        assert len(shown(personal)["used_by"]) == 2
+    id_ = f"personal:{made['id']}"
+    doc = ok(s.dispatch("docs.new", title="Ours"))["id"]
+    task = ok(s.dispatch("work.create", title="Ask us", due="2027-03-01"))["id"]
+    for source in (doc, task):
+        ok(s.dispatch("artifacts.link", source=source, type="related_to", target=id_))
+    used = {one["id"]: one for one in shown(s, "personal:orders")["used_by"]}
+    related = ok(s.read("artifacts.related", id=id_))["links"]
+    assert used.keys() == {link["id"] for link in related if link["direction"] == "<-"}
+    assert {doc, task} <= used.keys() <= {doc, task, f"personal:{theirs}", f"personal:{ask}"}
+    assert (used[task]["status"], used[task]["due"]) == ("open", "2027-03-01")
+    every = {one["name"]: one for one in ok(s.read("query.overview"))["queries"]}
+    assert every["personal:orders"]["used_by"] == shown(s, "personal:orders")["used_by"]
 
 
 def test_a_brief_answer_asks_no_other_module(s, local, monkeypatch):

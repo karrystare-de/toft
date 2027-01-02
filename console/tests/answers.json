@@ -5291,7 +5291,7 @@
             "region"
           ],
           "secret_binds": [],
-          "values": {},
+          "kept_binds": [],
           "sql": "SELECT id, region, note, amount\nFROM orders\nWHERE region = :region\nORDER BY id\n",
           "revisions": [
             {
@@ -5362,7 +5362,7 @@
           "saved_at": "2026-12-22T14:00:00.000+00:00",
           "binds": [],
           "secret_binds": [],
-          "values": {},
+          "kept_binds": [],
           "sql": "SELECT 1 AS one",
           "revisions": [
             {
@@ -5409,7 +5409,7 @@
           "saved_at": "2026-12-22T14:00:00.000+00:00",
           "binds": [],
           "secret_binds": [],
-          "values": {},
+          "kept_binds": [],
           "sql": "SELECT 1 AS day",
           "revisions": [
             {
@@ -5449,7 +5449,7 @@
           "region"
         ],
         "secret_binds": [],
-        "values": {},
+        "kept_binds": [],
         "sql": "SELECT id, region, note\nFROM orders\nWHERE region = :region\nORDER BY id\n",
         "revisions": [
           {
@@ -5871,7 +5871,7 @@
             "region"
           ],
           "secret_binds": [],
-          "values": {},
+          "kept_binds": [],
           "sql": "SELECT id, region, note, amount\nFROM orders\nWHERE region = :region\nORDER BY id\n",
           "revisions": [
             {
@@ -6390,7 +6390,7 @@
             "region"
           ],
           "secret_binds": [],
-          "values": {},
+          "kept_binds": [],
           "sql": "SELECT id FROM sales.orders WHERE region = $region\n",
           "revisions": [
             {
