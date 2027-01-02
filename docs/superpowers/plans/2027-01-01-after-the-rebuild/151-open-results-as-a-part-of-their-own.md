@@ -49,6 +49,6 @@ edits, so a reviewer reads the first with `git show --color-moved=dimmed-zebra`.
   an environment that the session left was never closed. They finish now what they count, and what they call a press stops at once as before.
 - Found on the way: a press just after a source in main had opened left it open with nobody to close it, until the session ended. The cursor is known from the
   first step after that, and a call that Ctrl-C stops lets go of it (`Cursors.let_go`).
-- Seen and left: where a press stops the close of a dropped cursor as the Dispatcher closes, the others are let go of, but their runs have no end until
-  `runs.session_finished` makes them `interrupted`. It was so before.
+- Seen and left, as it was before: where a press stops the close of a dropped cursor as a Dispatcher closes, the others are let go of, and their runs have no
+  end. A session is not touched by it: it closes its cursors first, in a call of its own, and the Dispatcher then those that a press left.
 - For 174: `_release_idle` queues what was unused too long, and `_close_released` closes it, at a safe point only. `HeldCursor.idle_reason` says why.

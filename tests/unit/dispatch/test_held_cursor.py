@@ -20,7 +20,7 @@ from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.tenant import RuntimeTenantContext
-from toft.dispatch import FetchConfig, FetchHandler, HandlerContext, ModuleSpec
+from toft.dispatch import Dispatcher, FetchConfig, FetchHandler, HandlerContext, ModuleSpec
 from toft.testing import inline_session
 
 EVENTS: list[str] = []  # what the source and its handlers did, in order
@@ -218,7 +218,9 @@ def test_what_takes_long_as_one_opens_is_stopped_by_ctrl_c_at_once(events, at):
         ]
 
 
-def test_ctrl_c_as_a_dropped_one_closes_leaves_no_other_open_when_the_session_ends(events):
+def test_ctrl_c_as_a_dropped_one_closes_leaves_no_other_open_once_its_dispatcher_closes(
+    events, tenant, store
+):
     class Stopped(Lines):
         def source_report(self) -> dict[str, int]:
             if self._n == 5:
@@ -226,9 +228,12 @@ def test_ctrl_c_as_a_dropped_one_closes_leaves_no_other_open_when_the_session_en
             return super().source_report()
 
     stopped = ModuleSpec("lines", FetchConfig, Stopped.verbs())
-    with pytest.raises(KeyboardInterrupt), inline_session(modules=(stopped,)) as s:
-        dropped, _ = (ok(s.dispatch("lines.fetch_many", n=n, size=1)) for n in (5, 6))
-        s.release_cursor(dropped.run_id)
+    d = Dispatcher(tenant, {}, store)
+    d.register(stopped)
+    dropped, _ = (ok(d.dispatch("lines.fetch_many", n=n, size=1)) for n in (5, 6))
+    d.release_cursor(dropped.run_id)
+    with pytest.raises(KeyboardInterrupt):
+        d.close()
     assert events[-4:] == ["close 5", "shutdown", "close 6", "shutdown"]
 
 
