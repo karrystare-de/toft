@@ -105,9 +105,9 @@ Plugin `toft-parcel` (import `toft_parcel`), module `parcel`.
   toft was ended in the middle, the next take does that, and so does `toft parcel doctor --repair`. It
   deletes a half file too, whose name begins with a dot and ends in `.toft-part`.
 
-- **No thing goes from one tenant into another.** When another tenant of this toft has one of the things,
-  nothing is taken in (`PARCEL_OF_ANOTHER_TENANT`). toft says neither which tenant nor which thing. Into
-  personal it goes with `toft tenant promote`.
+- **Where it goes is yours to choose.** A take looks at its own level, and a tenant at personal too. Whether
+  another tenant of this toft has one of the things nobody can tell you: no tenant sees another. Taken
+  into a second one, a thing is in both, and each changes on its own.
 
 - **A parcel from a newer toft** is refused before anything is copied (`PARCEL_TOO_NEW`): update toft
   here. One that could do harm is refused as well (`PARCEL_UNSAFE`): a path that leaves its folder,

@@ -2,8 +2,9 @@
 
 In this order, and until the last of it nobody finds a thing that is half here:
 
-1. What can be told without changing anything: the parcel can be read, all of it is there, nothing
-   of it is another tenant's here, and what would become of each thing (each module's `take`, dry).
+1. What can be told without changing anything: the parcel can be read, all of it is there, and what
+   would become of each thing (each module's `take`, dry). No other tenant is asked whether it has
+   one: the owner says where a parcel goes. A tenant sees what personal has, and that stays there.
 2. What it brings is written down (`ParcelCatalog.begin_take`), with a digest of each as it comes.
 3. Each module takes its own in, in the parcel's order; then they are linked as they were.
 4. The take is done: `parcel.undo` takes it back from here on.
@@ -97,7 +98,7 @@ class Take(ParcelHandler):
     ) -> tuple[list[Said], dict[str, str], tuple[Issue, ...]]:
         """What would become of each thing, in the parcel's order, and each one's digest."""
         lines = parcel.head.things
-        in_personal, warnings = self._refuse_others(lines)
+        in_personal, warnings = self._in_personal(lines)
         coming = [line for line in lines if line.id not in in_personal]
         comes: dict[str, Said] = {}
         for operation, some in calls(self.carried, coming):
@@ -118,20 +119,14 @@ class Take(ParcelHandler):
             said.append(one)
         return said, {id_: one["digest"] for id_, one in comes.items()}, warnings
 
-    def _refuse_others(self, lines: Sequence[Line]) -> tuple[set[str], tuple[Issue, ...]]:
-        """The ids of what personal has here, for a tenant. PARCEL_OF_ANOTHER_TENANT for what
-        another level has: no thing goes from one tenant into another."""
-        ids = [line.id for line in lines]
-        said = self.context.read("tenant.elsewhere", ids=ids).report
-        elsewhere, mine = set(said["ids"]), set[str]()
-        from_tenant = self.context.tenant.name != PERSONAL
-        if elsewhere and from_tenant:
-            refs = [f"{PREFIX}{id_}" for id_ in sorted(elsewhere)]
-            found = self.context.read("artifacts.carried", ids=refs).report["artifacts"]
-            mine = {ref.removeprefix(PREFIX) for ref in found}
-        if others := elsewhere - mine:
-            raise another_tenants(len(others), len(lines), from_tenant=from_tenant)
-        return mine, (not_asked(said["unread"]),) if said["unread"] else ()
+    def _in_personal(self, lines: Sequence[Line]) -> tuple[set[str], tuple[Issue, ...]]:
+        """The ids of what personal has here, for a tenant, which reads it; and a warning when it
+        can't be read."""
+        if self.context.tenant.name == PERSONAL:
+            return set(), ()
+        refs = [f"{PREFIX}{line.id}" for line in lines]
+        done = self.context.read("artifacts.carried", ids=refs)
+        return {own_part(ref) for ref in done.report["artifacts"]}, done.warnings
 
     def _ask(
         self,
@@ -429,34 +424,6 @@ def _no_such_thing(*, several: bool, near: str) -> HandlerError:
         f"`names` gives another name to something, and {what} the name that it gives first",
         f"{'' if several else near} Each is ID=NEW NAME, or the name it has in the parcel and the "
         "new one; toft parcel look FILE shows both.".lstrip(),
-    )
-
-
-def another_tenants(many: int, of: int, *, from_tenant: bool) -> HandlerError:
-    """PARCEL_OF_ANOTHER_TENANT: it says neither which tenant, nor what the thing is there."""
-    what = "what the parcel holds is" if many == of else f"{many} of its {of} things are"
-    into = (
-        "Take it in where it is from: what is there already stays as it is, and the rest comes. Or "
-        "on another computer."
-        if from_tenant
-        else "Into personal it goes by promote, from the tenant that has it: toft tenant promote"
-    )
-    return HandlerError(
-        ErrorCategory.CONFLICT,
-        "PARCEL_OF_ANOTHER_TENANT",
-        f"{what} another tenant's in this toft, and no thing goes from one tenant into another. "
-        "Nothing was taken in",
-        into,
-    )
-
-
-def not_asked(many: int) -> Issue:
-    what = "one other level" if many == 1 else f"{many} other levels"
-    return Issue(
-        "LEVELS_NOT_ASKED",
-        f"{what} of this toft can't be read, so nobody knows whether something of the parcel is "
-        "there too",
-        "See what is wrong with them: toft doctor",
     )
 
 

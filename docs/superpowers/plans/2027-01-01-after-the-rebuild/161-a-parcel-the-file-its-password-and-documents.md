@@ -30,7 +30,9 @@ What the tickets after this one find, and what was left to them:
 - A module has its things carried by four hidden operations, not three: `back` takes back what a take brought. docs'
   `parcels.py` is the example, and `toft.dispatch.carried` says what each gives.
 - 165: a thing that is here and is not the same stays as it is (`other`), from whomever it comes, and a taken name refuses the
-  whole take until `names` gives another. The refusal of another tenant's thing (`PARCEL_OF_ANOTHER_TENANT`) is here already.
+  whole take until `names` gives another.
+- No take looks into another tenant *(owner, 2 January 2027)*. So the same id can be in two levels of one toft, each with a thing of
+  its own.
 - 166: an archived tenant is read-only, and an export writes into its catalog which half file is its own, so it can't be
   exported yet.
 - 168: for someone else nobody looks through the texts yet. The plan and the export warn of it (`NOT_LOOKED_THROUGH`).

@@ -18,9 +18,11 @@
 - [ ] Another name goes through presets, pipelines, rules, links and documents that came along. In a notebook or a project's code it can't, and says where the old name stands.
 - [ ] A query, preset or pipeline from someone else names no profile of mine until I pick one, with its host and environment shown.
 - [ ] One run does all or nothing, and its Undo also puts the old version back on top of what was changed.
-- [ ] A thing whose id is in another tenant of this toft is refused (`PARCEL_OF_ANOTHER_TENANT`), without the name of the thing there.
 - [ ] What came from someone else keeps "from NAME, DATE, not run here yet", and its first run asks once with what it reaches: profile, host, tables it writes.
 - [ ] The README, the help text and the design where this makes it false are updated, and this ticket's status (`Status: done`,
       criteria ticked).
 
 ## Comments
+
+- The criterion that refused a thing whose id is in another tenant of this toft (`PARCEL_OF_ANOTHER_TENANT`) is dropped: no take
+  looks into another tenant *(owner, 2 January 2027)*, so toft can't tell.

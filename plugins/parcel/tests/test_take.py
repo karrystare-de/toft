@@ -13,7 +13,7 @@ import pytest
 
 from toft.core.locks import LockFolder, unlock
 from toft.session import Session
-from toft.testing import failed, ok, tenant_command
+from toft.testing import failed, ok
 from toft_parcel import taking
 from toft_parcel.catalog import BEGUN, DONE, ParcelCatalog
 
@@ -208,36 +208,36 @@ def test_a_name_for_something_that_is_not_in_it(s, out, names, said):
 # -- whose it is ---------------------------------------------------------------------------------
 
 
-def test_nothing_goes_from_one_tenant_into_another(work, out):
+@pytest.mark.parametrize(
+    ("level", "lock"), [("acme", None), ("acme", "acme"), ("personal", None)],
+    ids=["a tenant", "TOFT_TENANT", "personal"],
+)  # fmt: skip
+def test_a_take_looks_into_no_other_tenant(work, out, monkeypatch, level, lock):
+    """So what one has comes as new: the owner said where the parcel goes."""
     with work.level() as s:
-        kept, new = note(s, "Secret plan"), note(s, "Other")
-        path = export(s, out, kept, new)
-    with work.level("acme") as s:
-        refused = take(s, path)
-        error = failed(refused, "PARCEL_OF_ANOTHER_TENANT")
-        assert "crm" not in str(error) and rows(s, "artifacts", "SELECT * FROM artifacts") == []
-        failed(take(s, path, dry_run=True), "PARCEL_OF_ANOTHER_TENANT")
-    with work.level("personal") as s:
-        assert "promote" in failed(take(s, path), "PARCEL_OF_ANOTHER_TENANT").hint
+        path = export(s, out, note(s, "Plan", "![[logo.png]]"), file(s, "logo.png"))
+        before = everything(s)
+    opened, real = list[str](), sqlite3.connect
 
+    def connect(database: Any, *args: Any, **kwargs: Any) -> sqlite3.Connection:
+        opened.append(str(database).replace("\\", "/"))
+        return real(database, *args, **kwargs)
 
-def test_an_archived_tenant_has_its_things_all_the_same(work, out):
+    if lock is not None:
+        monkeypatch.setenv("TOFT_TENANT", lock)
+    with work.level(level) as s:
+        note(s, "Of its own")
+        with monkeypatch.context() as patched:
+            patched.setattr(sqlite3, "connect", connect)
+            dry, done = take(s, path, dry_run=True), take(s, path)
+
+    assert warned(dry) == warned(done) == []
+    assert comes(dry.report) == comes(done.report) == {"logo.png": "new", "Plan": "new"}
+    assert any(f"/tenants/{level}/" in one for one in opened)
+    assert not [one for one in opened if "/tenants/crm/" in one]
+    monkeypatch.delenv("TOFT_TENANT", raising=False)
     with work.level() as s:
-        path = export(s, out, note(s, "Plan"))
-    tenant_command("tenant.create", name="acme")
-    tenant_command("tenant.archive", name="crm")
-    with work.level("acme") as s:
-        failed(take(s, path), "PARCEL_OF_ANOTHER_TENANT")
-
-
-def test_a_level_that_can_t_be_asked_is_said(work, home, out):
-    with work.level() as s:
-        path = export(s, out, note(s, "Plan"))
-    with home.level("acme") as s:
-        note(s, "Mine")
-        s.context.catalog_path("artifacts").write_bytes(b"no catalog at all")
-    with home.level() as s:
-        assert warned(take(s, path)) == ["LEVELS_NOT_ASKED"]
+        assert everything(s) == before
 
 
 def test_what_personal_has_here_is_personals_and_is_not_taken_twice(work, home, out):
@@ -253,6 +253,19 @@ def test_what_personal_has_here_is_personals_and_is_not_taken_twice(work, home, 
         assert comes(done.report) == {"personal:logo.png": "personal", "Plan": "new"}
         shown = ok(s.dispatch("artifacts.related", id="Plan", direction="out")).report["links"]
         assert [one["name"] for one in shown if one["end_type"] != "run"] == ["personal:logo.png"]
+
+
+def test_when_personal_can_t_be_read_the_take_says_so(work, home, out):
+    with work.level() as s:
+        path = export(s, out, note(s, "Plan"))
+    with home.level("personal") as mine:
+        note(mine, "Of personal")
+    with closing(sqlite3.connect(mine.context.catalog_path("artifacts"))) as db:
+        db.execute("PRAGMA user_version = 1")
+    with home.level() as s:
+        done = take(s, path)
+        assert warned(done) == ["CATALOG_OUTDATED"] and done.report["new"] == 1
+        assert "personal" in done.warnings[0].message
 
 
 def test_what_was_personals_there_and_is_not_here_becomes_the_levels_own(work, home, out):
@@ -348,10 +361,7 @@ def test_one_at_a_time(s, out):
 def test_a_cancel_between_two_things_takes_back_what_came(s, out, work, monkeypatch):
     with work.level("acme") as other:
         path = export(other, out, *(note(other, f"Note {n}") for n in range(3)))
-        for doc in ok(other.dispatch("docs.list")).report["documents"]:
-            ok(other.dispatch("docs.delete", doc=doc["id"]))
     with work.level("other") as s:
-        monkeypatch.setattr(taking.Take, "_refuse_others", lambda *_: (set(), ()))
         given, count = taking.Take._given, 0
 
         def stopped(self, *args):

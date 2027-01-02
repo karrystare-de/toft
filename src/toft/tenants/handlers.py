@@ -20,7 +20,6 @@ from toft.dispatch import Handler, HandlerContext, Outcome, Request, refuse_unle
 from toft.tenants import marks, service, settings
 from toft.tenants.base import TenantCommand
 from toft.tenants.configs import TenantConfig
-from toft.tenants.elsewhere import Elsewhere
 from toft.tenants.overview import Overview
 from toft.tenants.picked import WHAT_QUALIFIES
 from toft.tenants.promote import Promote
@@ -539,7 +538,6 @@ HANDLERS = (
     UseHere,
     PersonalThings,
     MadeFrom,
-    Elsewhere,
     CopySettings,
     RestoreSettings,
 )

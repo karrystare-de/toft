@@ -557,11 +557,10 @@ have to.
   that is taken refuses the whole take until `names` gives another one. What is in the trash here comes back out of it.
 - **Nothing that came runs** *(owner)*: no environment is made, no VS Code opened, and no secret of a project is approved. What came
   from someone else asks once before its first run here ("What can run is marked", in the sharing design).
-- **Never from one of the owner's tenants into another** *(owner)*: a thing whose id is in another tenant of this toft is refused
-  (`PARCEL_OF_ANOTHER_TENANT`, without the name of the thing there). A tenant's session sees no other tenant, so it asks
-  `tenant.elsewhere`, which says which of the parcel's ids another level has, and nothing else ("Promote" in the first design). A level
-  that can't be read is a warning (`LEVELS_NOT_ASKED`). A whole tenant is attached as
-  a tenant, and a single thing goes back into the one it is from, into personal by Promote, or to another computer.
+- **A take never looks into another tenant** *(owner, 2 January 2027)*, whatever session it runs in: a tenant sees no other one, and a
+  personal session reads none. So toft can't tell that a thing of the parcel is in another of the owner's tenants, and takes it in as
+  new: where a parcel goes is the owner's to choose. What personal has a tenant sees, as it always does: that stays personal's
+  (`personal`), and is not taken in a second time. A whole tenant is attached as a tenant.
 
 ### Export, detach, attach
 

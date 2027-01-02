@@ -11,17 +11,12 @@ opens no catalog, and knows no operation by name.
 
 Asking how much a level holds (`tally`) is a way of its own, and narrower: only from no level, the
 tenant commands' own; it names no operation, as every module's tally is asked and nothing else; and
-nothing there is written, its history included.
-
-And so is asking whether another level has a thing (`elsewhere`), which a parcel that is taken in
-needs, as no thing goes from one tenant into another (the design, "Parcels"). Whoever asks gives the
-ids, and learns which of them are in some other level: never in which, nor what they are."""
+nothing there is written, its history included."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from toft.contracts import ExecutionResult
@@ -38,14 +33,6 @@ GATEWAY_MODULE = "tenant"  # the tenants module: the one that works across level
 type RunThere = Callable[[str, Any, Mapping[str, Any]], ExecutionResult]
 
 
-@dataclass(frozen=True)
-class Elsewhere:
-    """Which of the ids asked for some other level has, and how many levels could not say."""
-
-    ids: frozenset[str]
-    unread: int
-
-
 class TenantGateway(Protocol):
     """What runs operations at another level."""
 
@@ -57,10 +44,6 @@ class TenantGateway(Protocol):
     def tally(self, level: str, params: Mapping[str, Any]) -> list[Told]:
         """What each module tells of `level` (`ModuleSpec.tally`), with `TallyParams` of these. A
         level that can't be read at all raises, one module's failure is in its result."""
-        ...
-
-    def elsewhere(self, ids: Sequence[str]) -> Elsewhere:
-        """Which of these ids a level has that is not the one this gateway was given at."""
         ...
 
 

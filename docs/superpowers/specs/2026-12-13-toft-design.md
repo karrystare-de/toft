@@ -1248,11 +1248,7 @@ Promote copies something the owner wrote from a tenant to personal.
   another tenant's, recorded in both, or only to ask them (`dry_run`), recorded in neither. Only `tenants` may use it (`GATEWAY_OWNED` for any
   other module). It reads no catalog directly. From a tenant it reaches personal alone
   (`LEVEL_OUT_OF_REACH`), and nothing while `TOFT_TENANT` holds the process to its tenant
-  (`TENANT_LOCKED`). One question goes further, as no thing may go from one tenant into another
-  *(ticket 161)*: which of these ids does some other level have? The answer is those ids, of the ones
-  that were asked for, and how many levels could not say. It names no level and nothing that one
-  holds, writes nothing, and is asked while `TOFT_TENANT` is set too. Only the hidden
-  `tenant.elsewhere` asks it, which a person can't call. While it is open, for a dry run too, the other level counts as in use, so it
+  (`TENANT_LOCKED`). While it is open, for a dry run too, the other level counts as in use, so it
   is not restored meanwhile, and it does not open while that level is being restored *(call, ticket
   95)*.
 
