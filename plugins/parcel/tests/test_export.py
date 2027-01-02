@@ -183,6 +183,24 @@ def test_one_that_got_the_name_while_it_was_written_stays(s, out, monkeypatch):
     assert (out / "A-2026-12-21.toft.zip").read_bytes() == b"mine"
 
 
+def test_of_two_with_one_id_the_second_is_said_to_stay_out(work, out):
+    """One of the tenant and the one of personal that was taken in from it: a parcel holds one."""
+    with work.level() as s:
+        logo = file(s, "logo.png")
+        both = note(s, "Both", "![[logo.png]] ![[personal:logo.png]]")
+        path = export(s, out, logo)
+    with work.level("personal") as mine:
+        ok(mine.dispatch("parcel.take", file=str(path), password=PASSWORD))
+    with work.level() as s:
+        said = s.dispatch("parcel.plan", things=[both], for_whom="me")
+        assert warned(said) == ["LEFT_OUT"]
+        assert names(said.report["things"]) == ["logo.png", "Both"]
+        (left,) = said.report["left_out"]
+        assert left["name"] == "personal:logo.png" and "this tenant's" in left["why"]
+        given = {"things": [logo, f"personal:{logo}"], "for_whom": "me", "to": str(out)}
+        failed(s.dispatch("parcel.export", **given), "PARCEL_CANT_HOLD")
+
+
 def test_a_draft_goes_to_me_and_not_to_someone_else_which_is_said_before_it_goes(s, out):
     file(s, "typed.png")
     doc = note(s, "Plan", "Saved.")

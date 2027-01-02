@@ -255,6 +255,29 @@ def test_what_personal_has_here_is_personals_and_is_not_taken_twice(work, home, 
         assert [one["name"] for one in shown if one["end_type"] != "run"] == ["personal:logo.png"]
 
 
+def test_of_one_id_in_personal_and_here_the_levels_own_one_is_meant(work, out):
+    """A thing of the tenant that was taken into personal too is two things from then on."""
+    with work.level() as s:
+        plan = note(s, "Plan", "of the tenant")
+        path = export(s, out, plan)
+    with work.level("personal") as mine:
+        assert comes(ok(take(mine, path)).report) == {"Plan": "new"}
+        ok(mine.dispatch("docs.save", doc=plan, text="of personal"))
+        before = everything(mine)
+    with work.level() as s:
+        assert comes(ok(take(s, path)).report) == {"Plan": "here"}
+        ok(s.dispatch("docs.delete", doc=plan))
+        done = ok(take(s, path)).report
+        assert comes(done) == {"Plan": "back"}
+        ok(s.dispatch("parcel.undo", run_id=done["undo"]))
+        shown = {ref: ok(s.dispatch("docs.show", doc=ref)).report for ref in
+                 (plan, f"personal:{plan}")}  # fmt: skip
+        assert [one["text"] for one in shown.values()] == ["of the tenant", "of personal"]
+        assert [one["status"] for one in shown.values()] == ["trashed", "active"]
+    with work.level("personal") as mine:
+        assert everything(mine) == before
+
+
 def test_when_personal_can_t_be_read_the_take_says_so(work, home, out):
     with work.level() as s:
         path = export(s, out, note(s, "Plan"))

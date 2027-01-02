@@ -120,13 +120,15 @@ class Take(ParcelHandler):
         return said, {id_: one["digest"] for id_, one in comes.items()}, warnings
 
     def _in_personal(self, lines: Sequence[Line]) -> tuple[set[str], tuple[Issue, ...]]:
-        """The ids of what personal has here, for a tenant, which reads it; and a warning when it
-        can't be read."""
+        """The ids of what personal has here and this level has not, for a tenant, which reads it;
+        and a warning when it can't be read."""
         if self.context.tenant.name == PERSONAL:
             return set(), ()
         refs = [f"{PREFIX}{line.id}" for line in lines]
         done = self.context.read("artifacts.carried", ids=refs)
-        return {own_part(ref) for ref in done.report["artifacts"]}, done.warnings
+        found = {own_part(ref) for ref in done.report["artifacts"]}
+        own = self.context.read("artifacts.carried", ids=sorted(found)).report["artifacts"]
+        return found - own.keys(), done.warnings
 
     def _ask(
         self,

@@ -142,14 +142,18 @@ class Gathering:
     def gather(self, given: Sequence[str]) -> Gathered:
         asked = self._asked(given)
         self._ask_for([Ref(one["type"], one["id"], one["name"]) for one in asked], asked=True)
-        found, placed = Gathered(self.for_someone), set[str]()
-        names = {one["id"] for one in asked}
+        found, placed = Gathered(self.for_someone), dict[str, str]()
+        names, met = {one["id"] for one in asked}, set[str]()
         for one in asked:
             for ref, needed_by in self._in_order(one["id"]):
-                if own_part(ref) in placed:
+                if ref in met:
                     continue
-                placed.add(own_part(ref))
+                met.add(ref)
                 need = self._needs[ref]
+                if isinstance(need, Need):
+                    first = placed.setdefault(own_part(ref), ref)
+                    if first != ref:
+                        need = second(need, asked=ref in names)
                 if isinstance(need, LeftOut):
                     self.context.mark_secret(need.name)  # a title is the owner's, and not kept
                     found.left_out.append(need)
@@ -222,7 +226,7 @@ class Gathering:
                     ).report["things"]
                     came += [need_of(one) for one in said]
             for need in came:
-                left = LeftOut(need.type, need.id, need.name, need.why_not or "", asked)
+                left = left_out(need, need.why_not or "", asked=asked)
                 self._needs[need.id] = need if need.why_not is None else left
             for ref in new.values():  # its module doesn't know it
                 gone = LeftOut(ref.type, ref.id, ref.name, "is not there any more", asked)
@@ -247,6 +251,20 @@ class Gathering:
     def _needed(self, ref: str) -> Iterator[Ref]:
         need = self._needs[ref]
         return iter(() if isinstance(need, LeftOut) else need.needs)
+
+
+def left_out(need: Need, why: str, *, asked: bool) -> LeftOut:
+    personal = personal_part(need.id) is not None
+    name = f"{PREFIX}{need.name}" if personal else need.name
+    return LeftOut(need.type, need.id, name, why, asked)
+
+
+def second(need: Need, *, asked: bool) -> LeftOut:
+    """One of personal's with the id of one of the tenant's, which was taken into both; or the other
+    way round."""
+    other = "personal's" if personal_part(need.id) is None else "this tenant's"
+    why = f"has the id of {other}, which goes along, and a parcel holds one of an id"
+    return left_out(need, why, asked=asked)
 
 
 def need_of(said: Mapping[str, Any]) -> Need:
