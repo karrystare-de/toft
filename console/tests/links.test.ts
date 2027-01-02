@@ -162,7 +162,7 @@ describe('a panel beside the text', () => {
     expect(page.button('Let it go')).toBeTruthy()
     for (const keys of ['Alt+S', 'Alt+L', 'Alt+B']) {
       await page.press(keys) // a key for two things is an error, which `close` finds
-      const shown = page.all('.keys:not(.focused)').filter((hint) => !hint.closest('p')).map((hint) => [...hint.querySelectorAll('kbd')].map((k) => k.textContent).join('+'))
+      const shown = page.all('.keys:not(.focused)').filter((hint) => !hint.closest('nav p')).map((hint) => [...hint.querySelectorAll('kbd')].map((k) => k.textContent).join('+'))
       expect(shown.filter((key, place) => shown.indexOf(key) < place)).toEqual([])
     }
   })
