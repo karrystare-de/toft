@@ -84,7 +84,7 @@ def test_all_comes_out_as_it_went_in_byte_for_byte(work, home, out, clock):
         for what, was in before.items():
             assert everything(s)[what] == was, what
         assert done.report["new"] == 3 and len(before["versions"]) == 5
-        assert len(before["links"]) >= 3 and before["bytes"]
+        assert done.report["links"] == len(before["links"]) >= 3 and before["bytes"]
 
 
 def test_the_same_parcel_twice_does_nothing_the_second_time(work, home, out):
@@ -98,6 +98,7 @@ def test_the_same_parcel_twice_does_nothing_the_second_time(work, home, out):
         assert warned(second) == [] and everything(s) == before
         assert comes(second.report) == {"logo.png": "here", "Kafka naming": "here"}
         assert first["undo"] and second.report["undo"] is None
+        assert (first["links"], second.report["links"]) == (1, 0)
         with ParcelCatalog.for_tenant(s.context) as catalog:
             assert [one.run_id for one in catalog.takes(DONE)] == [first["undo"]]
 

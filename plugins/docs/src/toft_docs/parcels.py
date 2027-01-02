@@ -115,8 +115,9 @@ class Take(_Parcels, DocsChange):
 
 
 class Back(_Parcels, DocsChange):
-    """Take back documents and library files that a parcel brought: into the trash, or for good
-    what is still as it came of one that never came whole."""
+    """Take back documents and library files that a parcel brought, into the trash.
+
+    Of a parcel that never came whole, what is still as it came goes for good."""
 
     name = "docs.back"
     child_only = True

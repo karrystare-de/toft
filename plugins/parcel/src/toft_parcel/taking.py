@@ -190,7 +190,7 @@ class Take(ParcelHandler):
         said: Sequence[Said],
         digests: Mapping[str, str],
     ) -> int:
-        """Take in what is new, and bring back what is in the trash; how many links were made."""
+        """Take in what is new, and bring back what is in the trash; how many links came."""
         comes = {one["id"]: one["comes"] for one in said if one["comes"] in BRINGS}
         lines = [line for line in parcel.head.things if line.id in comes]
         if not lines:
@@ -222,9 +222,11 @@ class Take(ParcelHandler):
         return links
 
     def _linked(self, parcel: Parcel, came: list[str]) -> int:
+        """Link what came as it was; how many of the parcel's links came with it. Those of a text
+        are there already, made by its module as it took the thing in."""
         links = parcel.reader.links()
         done = self.context.dispatch("artifacts.take_links", links=links, came=came)
-        return int(done.report["made"])
+        return len(links) - int(done.report["left_out"])
 
     def _undone(self, run_id: str, why: BaseException) -> None:
         """Take back what came, as the take failed (`why`) or was stopped."""

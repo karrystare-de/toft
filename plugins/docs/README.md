@@ -17,7 +17,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.add` | main | S1 | Make a document of a text file from outside toft: a copy of it, or the file moved in. |
 | `docs.add_sections` | main | S1 | Add the sections that the template of a document's kind has and the document has not. |
 | `docs.archive` | main | S1 | Hide a document from lists, without deleting it; docs unarchive shows it again. |
-| `docs.back` | main | S1 | Take back documents and library files that a parcel brought: into the trash, or for good |
+| `docs.back` | main | S1 | Take back documents and library files that a parcel brought, into the trash. |
 | `docs.backlinks` | main | S0 | Say where the texts of these documents link to one, with the sentence around each link. |
 | `docs.broken_links` | main | S0 | Say which links of a document lead nowhere, and what each may have been meant to be. |
 | `docs.daily` | main | S1 | Open today's daily log, made from its template the first time you ask for it. |
