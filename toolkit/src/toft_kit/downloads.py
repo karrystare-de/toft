@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from toft_kit.atomic import move_into_place
 from toft_kit.errors import ExecutionFailed
 from toft_kit.programs import find_program
 
@@ -388,7 +389,7 @@ class CachedDownloads:
         folder.parent.mkdir(parents=True, exist_ok=True)
         _record(folder).unlink(missing_ok=True)
         shutil.rmtree(folder, ignore_errors=True)
-        os.replace(staging, folder)
+        move_into_place(staging, folder)
         _record(folder).write_bytes(_tree_sha256(held).encode("ascii"))
         self._compared[folder] = held
 
@@ -415,7 +416,7 @@ class CachedDownloads:
                     f"checksum mismatch for {url}",
                     hint="Try again; if it fails again, a proxy or mirror changed the download.",
                 )
-            os.replace(tmp, dest)
+            move_into_place(tmp, dest)
         finally:
             tmp.unlink(missing_ok=True)
         return dest
@@ -509,7 +510,7 @@ class CachedDownloads:
         try:
             tmp.write_bytes(data)
             tmp.chmod(0o755)
-            os.replace(tmp, exe)
+            move_into_place(tmp, exe)
         finally:
             tmp.unlink(missing_ok=True)
         digest = hashlib.sha256(data).hexdigest()
