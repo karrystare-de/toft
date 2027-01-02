@@ -16,6 +16,7 @@ members = [
     "toft-inbox",
     "toft-lookups",
     "toft-mail",
+    "toft-parcel",
     "toft-pipeline",
     "toft-query",
     "toft-schedule",
@@ -3237,6 +3238,7 @@ all = [
     { name = "toft-kit" },
     { name = "toft-lookups" },
     { name = "toft-mail", extra = ["ews", "run"] },
+    { name = "toft-parcel" },
     { name = "toft-pipeline", extra = ["run"] },
     { name = "toft-query" },
     { name = "toft-schedule" },
@@ -3264,6 +3266,7 @@ main = [
     { name = "toft-kit" },
     { name = "toft-lookups" },
     { name = "toft-mail" },
+    { name = "toft-parcel" },
     { name = "toft-pipeline" },
     { name = "toft-query" },
     { name = "toft-schedule" },
@@ -3323,6 +3326,8 @@ requires-dist = [
     { name = "toft-lookups", extras = ["run"], marker = "extra == 'all'", editable = "plugins/lookups" },
     { name = "toft-mail", marker = "extra == 'main'", editable = "plugins/mail" },
     { name = "toft-mail", extras = ["ews", "owa", "run"], marker = "extra == 'all'", editable = "plugins/mail" },
+    { name = "toft-parcel", marker = "extra == 'main'", editable = "plugins/parcel" },
+    { name = "toft-parcel", extras = ["run"], marker = "extra == 'all'", editable = "plugins/parcel" },
     { name = "toft-pipeline", marker = "extra == 'main'", editable = "plugins/pipeline" },
     { name = "toft-pipeline", extras = ["run"], marker = "extra == 'all'", editable = "plugins/pipeline" },
     { name = "toft-query", marker = "extra == 'main'", editable = "plugins/query" },
@@ -3599,6 +3604,18 @@ requires-dist = [
     { name = "urllib3", marker = "extra == 'ews'", specifier = ">=2.2,<3" },
 ]
 provides-extras = ["run", "owa", "ews"]
+
+[[package]]
+name = "toft-parcel"
+version = "0.1.0"
+source = { editable = "plugins/parcel" }
+dependencies = [
+    { name = "toft" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "toft", editable = "." }]
+provides-extras = ["run"]
 
 [[package]]
 name = "toft-pipeline"
