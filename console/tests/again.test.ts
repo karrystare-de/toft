@@ -444,6 +444,17 @@ describe('a preset of a run', () => {
     await page.press('Alt+Z')
     expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
   })
+  it.each([['another level', 'Alt+3'], ['Global', 'Alt+0']])('is not named while %s is open, also when its answer tells of no run', async (_, keys) => {
+    const page = await show({ [`POST ${LEVEL}/presets`]: () => ({ ...SAVED, runs_made: undefined }) })
+    await page.press('Alt+P')
+    await page.fill('Name', 'daily')
+    await page.press('Ctrl+Enter')
+    await page.press(keys)
+    expect(notice(page)).toContain('In acme: ')
+    expect(notice(page)).not.toContain('daily')
+    await page.press('Alt+2')
+    expect(notice(page)).toContain('Saved the preset daily')
+  })
   it('says what it asks for each time, and that a name is taken', async () => {
     const taken = refused(409, 'PRESET_EXISTS', 'there is a preset `daily` here already', 'Pick another name.')
     const page = await show({ [`POST ${LEVEL}/presets`]: taken }, { ...RUN, asks_for: [toGive('settings')], params: { scope: 'raw', settings: ['a'], dry_run: true } })

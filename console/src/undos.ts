@@ -59,7 +59,8 @@ const alone: Undo['back'] = (undo) => undo()
 const askedIn = new WeakMap<object, string | null>()
 /** What takes back what was made for `answer`, for `changed` to say: every change that a page makes
  * gives its answer here, also one that nothing takes back. `then` shows what there is after an undo,
- * done or not; `within` is around it, for what the page itself has to do. */
+ * done or not; `within` is around it, for what the page itself has to do. Give it the answer itself: when no run
+ * was made, nobody knows the level of a copy of it, and its notice would say a name in every level. */
 export function takenBack(answer: Told, then: () => unknown = () => undefined, within: Undo['back'] = alone): Undo {
   const runs = answer.runs_made ?? []
   return {

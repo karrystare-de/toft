@@ -125,7 +125,7 @@ export class Queue {
   /** What takes back that files were added: they go to the trash, which `gone` says. */
   unadd(added: readonly Told[], gone: string): Undo {
     const runs_made = added.flatMap((one) => one.runs_made ?? [])
-    return takenBack({ runs_made }, () => { this.last.value = [] }, async (undo) => { await undo(); return gone })
+    return { ...takenBack({ runs_made }, () => { this.last.value = [] }, async (undo) => { await undo(); return gone }), level: this.level }
   }
 }
 

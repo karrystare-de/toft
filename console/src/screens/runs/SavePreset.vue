@@ -44,11 +44,11 @@ function save(replace = false): void {
     try {
       const said = await postForm<Saved | { problems: Problem[] }>(operation, inLevel(level, 'presets'), { name: called, ...from, description, replace: replace || undefined })
       if (!('problems' in said)) {
-        saved({ ...said, replaced: replace })
+        saved(Object.assign(said, { replaced: replace })) // the answer itself: a copy has lost its level (`takenBack`)
         return true
       }
       const [first] = said.problems
-      return new Failure({ code: 'INVALID_PARAMS', message: `${first?.field}: ${first?.message}`, hint: 'Close this, and put it right in the form.' })
+      return new Failure({ code: 'INVALID_PARAMS', message: `${first?.field}: ${first?.message}`, hint: 'Close this, and put it right in the form.', level })
     } catch (error) {
       taken.value = failureOf(error).code === 'PRESET_EXISTS' ? called : null
       return failureOf(error)
