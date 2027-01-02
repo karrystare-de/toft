@@ -25,6 +25,7 @@ from toft_docs.params import DOCUMENT
 from toft_docs.parcel_documents import DocumentCarrier
 from toft_docs.parcel_library import LibraryCarrier
 from toft_docs.parcel_things import About, Carrier
+from toft_docs.titles import put_away
 
 
 class _Parcels(DocsHandler):
@@ -138,8 +139,12 @@ class Back(_Parcels, DocsChange):
                     self.documents.left.titles.add(about["name"])
                 continue
             for carrier in of:
-                if carrier.has_row(id_) and carrier.trashed_at(id_) is None:
+                if not carrier.has_row(id_):
+                    continue
+                if carrier.trashed_at(id_) is None:
                     carrier.to_trash(id_)
+                elif about is not None and not about["archived"]:  # a process died half way
+                    put_away(self.documents, id_, about["name"], trashed=True)
         return Outcome(report={"gone": len(p.ids)})
 
     @staticmethod

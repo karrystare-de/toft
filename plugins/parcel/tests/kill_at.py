@@ -39,12 +39,14 @@ TAKES: dict[str, tuple[Any, str]] = {
     "an artifact": (artifacts.TakeIn, "run"),
     "a document": (DocsCatalog, "take_in"),
     "a library file": (DocsCatalog, "add_library_file"),
+    "half out of the trash": (trash.Restore, "bring_back"),
     "out of the trash": (trash.Restore, "change"),
     "all things": (Take, "change"),
     "its links": (artifacts.TakeLinks, "run"),
     "done": (ParcelCatalog, "end_take"),
 }
 REPAIRS: dict[str, tuple[Any, str]] = {
+    "half in the trash": (DocsCatalog, "set_trashed"),
     "into the trash": (trash.Delete, "change"),
     "a library file": (LibraryCarrier, "delete"),
     "a document": (DocsCatalog, "untake"),
@@ -53,6 +55,8 @@ REPAIRS: dict[str, tuple[Any, str]] = {
     "done": (ParcelCatalog, "forget_take"),
 }
 UNDOES: dict[str, tuple[Any, str]] = {
+    "half a library file": (DocsCatalog, "set_library_trashed"),
+    "half a document": (DocsCatalog, "set_trashed"),
     "a library file": (library_trash.LibraryDelete, "change"),
     "a document": (trash.Delete, "change"),
     "all things": (undoing, "back"),

@@ -174,5 +174,6 @@ def test_a_killed_undo_can_be_given_again_until_all_is_in_the_trash(home, parcel
                                    status="trashed")).report  # fmt: skip
             rows = listed["documents" if kind == "docs" else "files"]
             assert one in [row["id"] for row in rows]
+            assert ok(s.dispatch("artifacts.get", id=one)).report["status"] == "archived"
         assert ok(s.dispatch("docs.show", doc="Mine")).report["text"] == "of home"
         assert warned(s.dispatch("parcel.doctor")) == []
