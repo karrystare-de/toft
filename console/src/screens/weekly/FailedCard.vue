@@ -30,8 +30,9 @@ defineExpose({ box: () => card.value?.box })
           <div class="grow">
             <RouterLink class="plain strong" :to="pageIn(level, 'runs', run.run_id)">{{ visible(run.about ? `${run.operation} ${run.about}` : run.operation) }}</RouterLink>
             <div v-if="run.error" class="week-why small"><SaidWords :text="run.error" /></div>
-            <div v-if="run.ran_well" class="small">Ran well since, <RouterLink :to="pageIn(level, 'runs', run.ran_well.run_id)"><TimeOf :at="run.ran_well.at" /></RouterLink>.</div>
+            <div v-if="run.ran_well_run" class="small">Ran well since, <RouterLink :to="pageIn(level, 'runs', run.ran_well_run)"><TimeOf :at="run.ran_well_at" /></RouterLink>.</div>
           </div>
+          <span v-if="run.dry_run" class="pill is-dry_run">dry run</span>
           <TimeOf class="muted small" :at="run.ended_at ?? run.started_at" />
         </div>
       </template>

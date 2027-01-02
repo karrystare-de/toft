@@ -185,6 +185,13 @@ def ran(s: Session, clock: Clock, status: str = "failed", **ago: float) -> str:
     return run_id
 
 
+def mend(s: Session, clock: Clock, run_id: str, **ago: float) -> str:
+    """The same call made again, which ended well that long ago."""
+    again = ran(s, clock, "success", **ago)
+    rows("runs", "UPDATE runs SET rerun_of = ? WHERE id = ?", run_id, again)
+    return again
+
+
 def clean_up(s: Session, older_than: str) -> int:
     """How many runs of tenant t went: `runs.gc`, by the test's clock."""
     # what `ran` made has its children now

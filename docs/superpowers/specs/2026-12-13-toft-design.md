@@ -2401,7 +2401,9 @@ after it.
   has some words) *(ticket 127)*. A job that goes on though the call which started it is over (the
   `db.fetch_all` of a `query.fetch_all`, whose main was killed) is listed and counted by itself
   until it ends. That call is no failure meanwhile, and then one whose error says how the job ended
-  *(2026-12-30, ticket 99)*. A failure ran well since when a later run of the same call did.
+  *(2026-12-30, ticket 99)*. A failure ran well since when a later run of the same call did. A dry
+  run does it for a dry run alone, as it did nothing of it, and a real one for both *(decision, 2027-01-02)*. Who asks for what is to be looked at (`mended=False`) has those left out and told apart
+  *(2027-01-02, ticket 160)*.
   What the callers saw is no part of it (`as_seen`), so a pipeline or a query that was mended and run from its page
   counts. Two calls with the same id are of the same thing, and with two ids of two; where one has none, as in a
   terminal, the name decides (`is_id`). In another environment it is another call; a relative path may be another file's; a file that is
@@ -12425,9 +12427,12 @@ starts that time again *(owner, ticket 56)*.
     and what a tick closes are always the same task.
   - **A task that repeats** goes to its next day, as anywhere, and its line in the plan stays ticked and
     shows as done. The line of the next day is about the next one.
-  - **Failures** are those of the last three days: also one that was run again well since, which
-    says so. After a longer time away they go back to the visit before it, and the card says of which day that
-    was. Each goes from the list and from every count once it was "Seen", however new it is
+  - **Failures** are those of the last three days, without those after which the same call went well
+    *(2027-01-02, ticket 160; until then each of those stayed, and said so)*: the line under the title says how many
+    those are ("2 failed and ran well since"), and shows them in the card. After a longer time away they go back to the visit before it, and the card says of which day that
+    was. That look ends the time away when none is left of it but such as ran well since; the page shows them as long as
+    it is open, so no row goes from under the hand, and the next one has the three days again. A dry run that failed says
+    that it was one. Each goes from the list and from every count once it was "Seen", however new it is
     *(2026-12-29, ticket 99; until then only one from before the three days did)*; that means the ones
     that stood there as it was pressed. Older ones stay until then. When
     there are none, the next visit ends the time away. A visit is the
@@ -12437,7 +12442,7 @@ starts that time again *(owner, ticket 56)*.
     however many are newer: nobody could say "Seen" to them else. What Today itself refused, such as a tick of
     a line that changed, was told as it was pressed, so it is none. `toft day seen` asks with the failures
     that show, of which several are picked by their numbers (`1 3`), as at each question for a list, or
-    typed with a comma between. When none shows it asks nothing and says since when nothing failed. It names each id that is none of them, or no run
+    typed with a comma between. When none shows it asks nothing and says since when nothing is left to look at. It names each id that is none of them, or no run
     of this level *(2026-12-29, ticket 99)*.
   - **What a person typed and toft refused before anything ran is no failure** *(2026-12-29, ticket 99)*:
     a wrong name, one that is taken, a value that won't do. They read why at once, in a terminal or on the
@@ -13046,7 +13051,7 @@ today and what each would cost):
 - a plugin that does not load stops its own commands alone (1 day);
 - `toft doctor` is faster on a large home (1 day);
 - a pipeline's page opens the notebook it was made in (half a day);
-- Today leaves out a failure that a later run mended (half a day);
+- Today leaves out a failure that a later run mended (half a day) *(built: ticket 160)*;
 - Tab offers the tags of lookups and of kits (2 hours).
 
 **Wished for in the last reviews,** also for the owner to say yes or no:

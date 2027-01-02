@@ -366,6 +366,11 @@ _Avoid_: follow-up, reminder, nudge
 What the owner says of a failure, so that Today stops showing and counting it. Run history keeps it.
 _Avoid_: acknowledged, dismissed, resolved (the failure may still be there)
 
+**Mended** (of a failure):
+The same call went well after it. Today leaves it out and says how many such there are ("2 failed and
+ran well since"); a week's review lists it and says so.
+_Avoid_: resolved, healed
+
 **Draft**:
 What was typed and not saved yet, kept by toft so that no crash loses it: of a document, a query, a
 description, a note, or the form of a task or an initiative. It is no version, and it goes when it is

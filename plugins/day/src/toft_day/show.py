@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from toft.contracts import Issue, Status
-from toft.core.ages import stamp
+from toft.core.ages import parse_moment, stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Handler, Outcome, Request
@@ -66,6 +66,13 @@ class ShowParams(Params):
     own: bool = field(
         default=False,
         metadata={"help": "This level's own tasks and entries alone, without Personal's."},
+    )
+    back_to: str | None = field(
+        default=None,
+        metadata={
+            "help": "Failures also from this moment on, a UTC timestamp: `back_to` of an earlier "
+            "answer. A page that stays open keeps so what it showed after a time away."
+        },
     )
     standup: bool = field(
         default=False,
@@ -128,8 +135,9 @@ class Show(Handler):
     """Show the day: the schedule, tasks that are due, today's log, what runs and what failed.
 
     And what waits in the Inbox, the pipelines whose inputs are newer than what they last read, and
-    how old the last backup is. A part that can't be read is named under `not_known`, and one of
-    which something is missing under `not_whole`, with why."""
+    how old the last backup is. Of what failed and ran well since there is only the number, under
+    `mended`, and with `wide` each run too. A part that can't be read is named under `not_known`,
+    and one of which something is missing under `not_whole`, with why."""
 
     name = "day.show"
     module = "day"
@@ -143,7 +151,11 @@ class Show(Handler):
         if p.standup:
             return self._standup(p)
         wanted = parts_wanted(p.parts, PARTS, NAMED, "day")
-        asked = Asked(context=self.context, at=clock.now(), wide=p.wide, own=p.own)
+        if p.back_to is not None:
+            parse_moment(p.back_to, "back_to")  # refused here, and not as a part that can't be read
+        asked = Asked(
+            context=self.context, at=clock.now(), wide=p.wide, own=p.own, back_to=p.back_to
+        )
         report: Report = {"day": str(asked.day), "week": asked.day.isocalendar().week}
         if p.wide:
             report["at"] = stamp(asked.at)
@@ -151,11 +163,11 @@ class Show(Handler):
 
     def _standup(self, p: ShowParams) -> Outcome:
         """The update as a text alone, to be pasted or piped as it is printed."""
-        if p.parts or p.wide:
+        if p.parts or p.wide or p.back_to is not None:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
                 "INVALID_PARAMS",
-                "`standup` is all that it gives, so it goes without `parts` and `wide`",
+                "`standup` is all that it gives, so it goes without `parts`, `wide` and `back_to`",
                 "Leave them out: toft today --standup. Its lines by head: toft today update",
             )
         said = gathered(
