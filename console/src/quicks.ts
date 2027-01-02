@@ -49,8 +49,8 @@ export const useQuicks = (level: () => string | null) => computed(() => {
 })
 
 const WORDS: Record<string, string> = { screen: 'page', list: 'filtered list', lake_table: 'table', library_file: 'file', schedule_entry: 'entry', tenant: 'page' }
-/** What one is, in a word or two: `document`, `filtered list`. */
-export const wordOf = (one: Kept): string => WORDS[one.type] ?? inWords(one.type === 'document' ? one.type : sortOf({ ...one, kind: null }))
+/** What one is, in a word or two: `note`, `filtered list`. A document says its kind, where it has one. */
+export const wordOf = (one: Kept): string => WORDS[one.type] ?? inWords(sortOf(one.type === 'document' ? one : { ...one, kind: null }))
 
 /** The same of one that has a name of its own: what that is a name for. */
 export const whatIs = (one: Kept | Pin): string => ('own_name' in one && one.own_name ? visible(one.title) : wordOf(one))

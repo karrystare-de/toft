@@ -3,9 +3,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type Answers, type Asked, close, goTo, later, level as aLevel, open as opened, openLate, refused, settled, type ShownPage, START } from './page'
 import { keysNow } from '../src/keys'
+import { start } from '../src/levels'
 import { lookAgain } from '../src/pages'
 import { addresses, SAMPLES } from './addresses'
 import { kept, Level } from './pinned'
+import { widen } from './width'
 
 afterEach(close)
 /** Vue takes no event of the very moment in which a page opened. */
@@ -112,6 +114,34 @@ describe('the two lists', () => {
     held[0]?.()
     await settled()
     expect(names(page, 'Pinned')).toEqual(its.pins.map(({ name }) => name))
+  })
+  it('say nothing of a question from before a change that failed once they were known', async () => {
+    const its = some()
+    const held: ((said: unknown) => void)[] = []
+    const page = await openLate('/l/acme/today', { ...its.answers, [its.at]: () => new Promise((done) => { held.push(done) }) })
+    void lookAgain() // this page changed something
+    await settled()
+    held[1]?.(its.pages())
+    await settled()
+    held[0]?.(refused(503, 'CATALOG_BUSY', 'another process has it', 'Try again.'))
+    await settled()
+    await page.press('Ctrl+K')
+    await later(500)
+    expect([page.text.includes('another process has it'), page.all('.palette [role=option]').slice(0, 1).map(plain)]).toEqual([false, [expect.stringContaining('Queries')]])
+  })
+  it('say no more why they were not known once they are', async () => {
+    const its = some()
+    let isBusy = true
+    const page = await open('/l/acme/today', { ...its.answers, [its.at]: () => (isBusy ? refused(503, 'CATALOG_BUSY', 'another process has it', 'Try again.') : its.pages()) })
+    await page.press('Ctrl+K')
+    await later(500)
+    expect(page.text).toContain('another process has it')
+    await page.press('Escape')
+    isBusy = false
+    await later(31_000)
+    await page.press('Ctrl+K')
+    await later(500)
+    expect([page.text.includes('another process has it'), names(page, 'Pinned').length]).toEqual([false, 4])
   })
   it('say why they are not known, where the level can’t say', async () => {
     const page = await open('/l/acme/today', { '/api/levels/acme/pages': refused(503, 'CATALOG_BUSY', 'another process has it', 'Try again.') })
@@ -251,6 +281,15 @@ describe('nothing moves under the mouse', () => {
     expect(names(page, 'Recent')).toEqual(before)
     await off(page)
     expect(names(page, 'Recent')).toEqual(before.filter((one) => one !== 'Notes').concat('tools'))
+  })
+  it('a line that stays in Recent has the name that it has by now', async () => {
+    const its = some()
+    const page = await open('/l/acme/today', its.answers)
+    await over(page)
+    its.recent = its.recent.map((one) => (one.id === 'DOC2' ? { ...one, name: 'Minutes' } : one))
+    await lookAgain()
+    await settled()
+    expect(names(page, 'Recent').slice(0, 3)).toEqual(['Vault', 'Tasks', 'Minutes'])
   })
   it('nor does a group close over what is clicked', async () => {
     const page = await open('/l/acme/today', some().answers)
@@ -485,6 +524,21 @@ describe('by keyboard', () => {
     await page.press('Ctrl+Z')
     expect(names(page, 'Pinned')[2]).toBe('Runs and jobs: Status failed')
   })
+  it('a name for a pin that was taken off meanwhile is refused in words for who types it, who still sees what it was for', async () => {
+    const its = some()
+    const page = await open('/l/acme/today', its.answers)
+    line(page, 'Pinned', 'Status failed').focus()
+    await page.press('F2')
+    its.pins = without(its.pins, 'Runs and jobs: Status failed') // in a terminal
+    await page.fill('Name of this pin', 'Failed')
+    await page.press('Enter')
+    await lookAgain()
+    await settled()
+    const box = page.all('dialog')[0]
+    expect(plain(box)).toContain('this list is pinned no more')
+    expect(plain(box)).toContain('Close this and pin the list again to give it a name.')
+    expect([plain(box).includes('toft artifacts'), plain(box?.querySelector('.muted')), (page.the('dialog input', 'Name of this pin') as HTMLInputElement).value]).toEqual([false, 'Runs and jobs: Status failed', 'Failed'])
+  })
   it('F2 shows what the pin is, with nothing hidden in it that acts', async () => {
     const page = await open('/l/acme/today', new Level({ pins: [kept('artifacts?tags=a%E2%80%AEb', 'Artifacts: Tag a\u202eb')] }).answers)
     line(page, 'Pinned', 'Artifacts').focus()
@@ -498,7 +552,7 @@ describe('by keyboard', () => {
     line(page, 'Pinned', 'Kế hoạch').focus()
     await page.press('F2')
     expect([page.all('dialog').length, its.sent]).toEqual([0, []])
-    expect(notice(page)).toContain('This pin has the name of its document. Rename it on its own page, and the pin follows.')
+    expect(notice(page)).toContain('This pin has the name of its note. Rename it on its own page, and the pin follows.')
   })
   it('F1 says the keys of the line that has the focus', async () => {
     const page = await open('/l/acme/today', some().answers)
@@ -509,18 +563,100 @@ describe('by keyboard', () => {
   })
 })
 
+const LINE = 27
+/** Lines of a height, as a browser lays them out. */
+function laidOut(page: ShownPage): void {
+  const pins = box(page, 'Pinned').querySelector('.quick-pins') as HTMLElement
+  pins.getBoundingClientRect = () => ({ top: 100, height: LINE * pins.children.length }) as DOMRect
+}
+function point(one: Element, kind: string, y: number, more: PointerEventInit = {}): Promise<void> {
+  one.dispatchEvent(new PointerEvent(kind, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, clientX: 40, clientY: y, ...more }))
+  return settled()
+}
+
+/** Pick up the pin that is `called` so and have it at `place`, from 1; and let go of it there. */
+const CARRIES = {
+  mouse: {
+    async carry(page: ShownPage, called: string, place: number) {
+      laidOut(page)
+      const link = line(page, 'Pinned', called)
+      await point(link, 'pointerdown', 110)
+      await point(link, 'pointermove', 100 + LINE * (place - 1) + 5)
+    },
+    letGo: (page: ShownPage) => point(page.the('main h1', ''), 'pointerup', 110),
+  },
+  keys: {
+    async carry(page: ShownPage, called: string, place: number) {
+      line(page, 'Pinned', called).focus()
+      for (const key of [' ', 'Home', ...Array<string>(place - 1).fill('ArrowDown')]) await page.press(key)
+    },
+    letGo: (page: ShownPage) => page.press(' '),
+  },
+}
+type Pins = Level['pins']
+const without = (pins: Pins, name: string) => pins.filter((one) => one.name !== name)
+describe.each(['mouse', 'keys'] as const)('a pin that is in the air by %s as the lists change elsewhere', (by) => {
+  const { carry, letGo } = CARRIES[by]
+  /** What becomes of the pins once “Queries” is at the last of their four places, or at another. */
+  const CHANGES: [what: string, place: number, to: (pins: Pins) => Pins, sent: unknown[]][] = [
+    ['one that stands after it goes', 4, (pins) => without(pins, 'sales_by_day'), [['move', { page: 'queries', place: 3 }]]],
+    ['all others go', 4, (pins) => pins.slice(0, 1), []],
+    ['one more is there', 4, (pins) => [...pins, kept('tools', 'Tools')], [['move', { page: 'queries', place: 4 }]]],
+    ['they are in another order', 2, (pins) => [...pins].reverse(), [['move', { page: 'queries', place: 2 }]]],
+    ['it stands there already', 2, (pins) => [...pins.slice(1, 2), ...pins.slice(0, 1), ...pins.slice(2)], []],
+    ['it goes itself', 4, (pins) => without(pins, 'Queries'), []],
+  ]
+  it.each(CHANGES)('is set down in a place that there is, or is back: %s', async (_, place, to, sent) => {
+    const its = some()
+    const page = await open('/l/acme/today', its.answers)
+    await carry(page, 'Queries', place)
+    expect([names(page, 'Pinned')[place - 1], page.all('.is-moving').length]).toEqual(['Queries', 1])
+    its.pins = to(its.pins)
+    await lookAgain()
+    await settled()
+    await letGo(page)
+    expect([its.sent, page.all('.is-moving').length, names(page, 'Pinned')]).toEqual([sent, 0, its.pins.map(({ name }) => name)])
+    if (!names(page, 'Pinned').includes('Kế hoạch quý')) return
+    await later(1000)
+    await carry(page, 'Kế hoạch', names(page, 'Pinned')[0] === 'Kế hoạch quý' ? 2 : 1) // and the next one that is carried is the one that moves
+    await letGo(page)
+    expect(its.sent.at(-1)).toEqual(['move', { id: 'DOC1', place: expect.any(Number) }])
+  })
+  it('is back, with the reason, where the level was archived meanwhile', async () => {
+    const its = some()
+    const page = await open('/l/acme/today', its.answers)
+    await carry(page, 'Queries', 3)
+    start.value = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? aLevel('acme', one.number ?? 1, null, { status: 'archived' }) : one)) } as typeof start.value
+    await settled()
+    await letGo(page)
+    expect([its.sent, page.all('.is-moving').length, names(page, 'Pinned')[0], notice(page)]).toEqual([[], 0, 'Queries', expect.stringContaining('acme is archived')])
+  })
+})
+it.each([' ', 'Enter', 'Escape', 'ArrowDown'])('of a pin that went while the keys had it, %s is about that one still, but for a step, which walks on', async (key) => {
+  const its = some()
+  const page = await open('/l/acme/today', its.answers)
+  await CARRIES.keys.carry(page, 'Queries', 1)
+  its.pins = without(its.pins, 'Queries')
+  await lookAgain()
+  await settled()
+  expect([focus(), notice(page), page.all('.is-moving').length]).toEqual(['Kế hoạch quý1', '', 0])
+  await page.press(key)
+  expect([at(), its.sent, page.all('.is-moving').length, focus()]).toEqual(['/l/acme/today', [], 0, key === 'ArrowDown' ? 'Runs and jobs: Status failed2' : 'Kế hoạch quý1'])
+  await page.press(' ') // and the next one is for this line
+  expect(page.all('.is-moving')).toHaveLength(1)
+})
+it.each([['Escape', 'ArrowDown'], [' ', 'ArrowUp'], [' ', 'ArrowDown']])('the notice that a pin is picked up goes with %s after %s', async (key, before) => {
+  const page = await open('/l/acme/today', some().answers)
+  line(page, 'Pinned', 'Queries').focus()
+  await page.press(' ')
+  await page.press(before)
+  expect(notice(page)).toContain('is picked up')
+  await page.press(key)
+  expect(notice(page)).not.toContain('is picked up')
+})
+
 describe('by mouse', () => {
   const button = (page: ShownPage, list: 'Pinned' | 'Recent', called: string) => line(page, list, called).parentElement?.querySelector('button') as HTMLButtonElement
-  const LINE = 27
-  /** Lines of a height, as a browser lays them out. */
-  const laidOut = (page: ShownPage) => {
-    const pins = box(page, 'Pinned').querySelector('.quick-pins') as HTMLElement
-    pins.getBoundingClientRect = () => ({ top: 100, height: LINE * pins.children.length }) as DOMRect
-  }
-  const point = (one: Element, kind: string, y: number, more: PointerEventInit = {}) => {
-    one.dispatchEvent(new PointerEvent(kind, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, clientX: 40, clientY: y, ...more }))
-    return settled()
-  }
   it('a button beside each line takes the pin off, or pins it, and is no stop of Tab', async () => {
     const its = some()
     const page = await open('/l/acme/today', its.answers)
@@ -613,6 +749,52 @@ describe('by mouse', () => {
     await point(line(page, 'Pinned', 'Queries'), kind, 190, more)
     await page.click(line(page, 'Recent', 'Vault'))
     expect(at()).toBe('/l/acme/vault')
+  })
+  it('a pin whose button went up where nobody heard it is back as the next one is pressed', async () => {
+    const its = some()
+    const page = await open('/l/acme/today', its.answers)
+    await CARRIES.mouse.carry(page, 'Queries', 3)
+    await CARRIES.mouse.carry(page, 'sales_by_day', 1)
+    expect(names(page, 'Pinned').slice(0, 2)).toEqual(['sales_by_day', 'Queries'])
+    await CARRIES.mouse.letGo(page)
+    expect(its.sent).toEqual([['move', { id: 'Q1', place: 1 }]])
+  })
+  it('another pointer neither moves a pin that is in the air nor lets go of it', async () => {
+    const its = some()
+    const page = await open('/l/acme/today', its.answers)
+    await CARRIES.mouse.carry(page, 'Queries', 2)
+    const link = line(page, 'Pinned', 'Queries')
+    await point(link, 'pointermove', 100 + LINE * 3 + 5, { pointerId: 2 })
+    expect(names(page, 'Pinned')[1]).toBe('Queries')
+    for (const kind of ['pointerup', 'pointercancel']) await point(link, kind, 100 + LINE * 3 + 5, { pointerId: 2 })
+    expect([page.all('.is-moving').length, its.sent]).toEqual([1, []])
+    await CARRIES.mouse.letGo(page)
+    expect(its.sent).toEqual([['move', { page: 'queries', place: 2 }]])
+  })
+  it('a pin that is in the air as the menu goes is back, and nothing that the mouse does then moves it', async () => {
+    const its = some()
+    const page = await open('/l/acme/today', its.answers)
+    await CARRIES.mouse.carry(page, 'Queries', 3)
+    widen(700)
+    await settled()
+    expect(page.all('nav')).toEqual([])
+    await point(page.the('main h1', ''), 'pointermove', 300)
+    await CARRIES.mouse.letGo(page)
+    expect(its.sent).toEqual([])
+  })
+  it('a pin that is let go beside the drawer is set down, and the drawer stays: that click is none', async () => {
+    widen(900)
+    const its = some()
+    const page = await open('/l/acme/today', its.answers)
+    await page.click(page.button('Menu'))
+    const veil = page.the('[role=dialog]', 'Menu')
+    await CARRIES.mouse.carry(page, 'Queries', 3)
+    void point(veil, 'pointerup', 300)
+    await page.click(veil) // a browser sends it at once, to what the press and its end are both in
+    expect([its.sent, page.all('nav').length]).toEqual([[['move', { page: 'queries', place: 3 }]], 1])
+    await later(1000)
+    await page.click(veil)
+    expect(page.all('nav')).toEqual([])
   })
   it('a press on the button of a line grabs no pin', async () => {
     const page = await open('/l/acme/today', some().answers)

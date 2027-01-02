@@ -56,10 +56,12 @@ const heardOf = (level: string | null): Heard => known.get(level ?? '') ?? NOTHI
 /** What is known of the lists of `level` now, without asking. */
 export const pagesOf = (level: string | null): Pages | null => heardOf(level).pages
 async function ask(level: string, question: number): Promise<void> {
+  const isOld = () => question <= before && !!pagesOf(level) // something changed since, and what is known stays
   try {
     const pages = await get<Pages>(inLevel(level, 'pages'), { limit: MOST })
-    if (question > before || !pagesOf(level)) known.set(level, { pages, at: performance.now(), question, failure: null })
+    if (!isOld()) known.set(level, { pages, at: performance.now(), question, failure: null })
   } catch (error) {
+    if (isOld()) return
     known.set(level, { ...heardOf(level), failure: failureOf(error) })
     throw error
   } finally {

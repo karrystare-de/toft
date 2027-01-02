@@ -213,6 +213,7 @@ describe('the menu that is folded or closed', () => {
     const heading = (name: string) => page.the('nav summary', name)
     const says = (name: string) => [...heading(name).querySelectorAll('.badge')].map((one) => [one.textContent?.trim(), one.getAttribute('title')])
     expect([says('Safety and admin'), says('Operations'), says('Data')]).toEqual([[['2 found by Doctor', '2 found by Doctor']], [['3 running', '3 running']], []])
+    expect(heading('Safety and admin').textContent).toContain('Safety and admin 2 found by Doctor') // as a screen reader says it
     await page.click(heading('Safety and admin'))
     expect([says('Safety and admin'), page.link('Storage').querySelector('.badge')?.textContent]).toEqual([[], '2 found by Doctor'])
   })

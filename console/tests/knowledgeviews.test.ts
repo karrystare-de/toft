@@ -157,10 +157,10 @@ describe('beside the list', () => {
     const isRow = { status: 'missing', kind: null, gone: true } // its artifact went with it
     const page = await home(kept([thing('D', { status: 'archived', gone: true }), thing('E', isRow), thing('F', { ...isRow, type: '-', name: '(gone)' })]))
     const said = page.all('aside.activity li').map((one) => [...one.children].map((part) => part.textContent?.replace(/\s+/g, ' ').trim()))
-    expect(said).toEqual([['Thing D', 'document gone'], ['Thing E', 'document gone'], ['(gone)', 'gone']])
+    expect(said).toEqual([['Thing D', 'note gone'], ['Thing E', 'document gone'], ['(gone)', 'gone']])
     await page.press('Ctrl+K')
     await settled()
-    expect(['Thing D', 'Thing E', '(gone)'].map((name) => page.the('[role=option]', name).textContent?.replace(name, '').trim())).toEqual(['document · gone · G 1', 'document · gone · G 2', 'gone · G 3'])
+    expect(['Thing D', 'Thing E', '(gone)'].map((name) => page.the('[role=option]', name).textContent?.replace(name, '').trim())).toEqual(['note · gone · G 1', 'document · gone · G 2', 'gone · G 3'])
   })
   it('stands how to pin one while nothing is', async () => {
     const page = await home(kept([], [thing('A')]))

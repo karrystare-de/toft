@@ -59,7 +59,7 @@ watch([newest, () => props.held, pages], () => { recent.value = props.held && re
 const toAll = computed(() => screenIn(props.level, RECENT))
 
 const list = useTemplateRef('list')
-const { pins, isCarried, said, pickUp, putBack, byKeys, steer, byMouse, grab, clicked } = useCarrying({
+const { pins, isCarried, said, pickUp, putBack, byKeys, steer, byMouse, grab } = useCarrying({
   all: () => pages.value?.pins ?? NONE, list: () => list.value, cannot, move,
 })
 
@@ -134,7 +134,7 @@ defineExpose({ lines, marks })
 </script>
 
 <template>
-  <div ref="box" @keydown="pressed" @focusin="came" @focusout="left" @click.capture="clicked">
+  <div ref="box" @keydown="pressed" @focusin="came" @focusout="left">
     <CarriedPin v-if="byMouse" @back="putBack" />
     <details class="quicks" :open="isOpen('Pinned')">
       <summary @click.prevent="turn('Pinned')">Pinned<span v-if="pages" class="count">{{ pins.length }}</span></summary>

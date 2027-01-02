@@ -42,7 +42,7 @@ function turn(group: Group, { currentTarget }: Event): void {
   const box = (currentTarget as HTMLElement).parentElement as HTMLDetailsElement
   const opens = !box.open
   if (isHere(group)) closedHere.value = !opens
-  leave(props.level, group.name, opens)
+  if (props.level !== null) leave(props.level, group.name, opens)
   stays.value = new Set([...stays.value].filter((name) => name !== group.name))
   box.open = opens
 }
@@ -109,7 +109,7 @@ usePartKeys({
     <GlobalMenu v-if="level === null" :open="open" />
     <QuickLists v-else :key="level" ref="quick" :level="level" :held="held" />
     <details v-for="group in level === null ? [] : GROUPS" :key="group.name" class="menu-group" :open="isOpen(group)">
-      <summary @click.prevent="turn(group, $event)">{{ group.name }}<template v-if="!isOpen(group)"><span v-for="{ count, word } in countsIn(group)" :key="word" class="badge" :title="`${count} ${word}`">{{ count }}<span class="hidden">{{ ` ${word}` }}</span></span></template><span class="count">{{ group.screens.length }}</span></summary>
+      <summary @click.prevent="turn(group, $event)">{{ group.name }}<template v-for="{ count, word } in isOpen(group) ? [] : countsIn(group)" :key="word">{{ ' ' }}<span class="badge" :title="`${count} ${word}`">{{ count }}<span class="hidden">{{ ` ${word}` }}</span></span></template><span class="count">{{ group.screens.length }}</span></summary>
       <RouterLink
         v-for="screen in group.screens" :key="screen.path" class="nav" :class="{ later: !screen.pages }"
         :to="screenIn(level, screen)" :title="screen.go && saidOf(screen.go) + (screen.pages ? '' : '. Not built yet')" :aria-current="screen !== open ? undefined : quick?.marks ? 'true' : 'page'"
