@@ -274,7 +274,7 @@ export async function stopZip(level: string): Promise<void> {
 export async function deleteZip(level: string, zip: Zip): Promise<void> {
   let answer: Told = {}
   const isDone = await attempt(async () => (answer = await post<Told>(inLevel(level, 'zips', zip.id, 'delete'))))
-  if (isDone) changed(`${zip.file} is deleted.`, takenBack(answer), { hint: 'toft can make it again.' })
+  if (isDone) changed(`${zip.file} is deleted.`, takenBack(level, answer), { hint: 'toft can make it again.' })
   set(level, { turns: zipsOf(level).turns + 1 })
   await lookAgain(level)
 }

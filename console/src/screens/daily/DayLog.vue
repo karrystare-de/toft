@@ -97,7 +97,7 @@ const carry = (lines: number[]) => alone(async () => {
       if (!carried) tell('Nothing was carried over.', { hint: note, on: awayFrom(level, 'nothing was carried over.') })
       else changed(
         `Carried ${many(carried, 'line')} over into today’s log. The log of ${day} stays as it is (docs.daily_carry).`,
-        takenBack(said, undefined, (undo) => rewriting(async () => {
+        takenBack(level, said, undefined, (undo) => rewriting(async () => {
           const { edit, note } = await undo().finally(see) as unknown as TakenBack
           own = edit
           return note

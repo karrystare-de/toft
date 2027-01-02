@@ -67,7 +67,7 @@ async function save(): Promise<void> {
       ),
       (_, since) => since, // what was typed while the save was under way is another text: it stays
     )
-    changed(`Saved ${name} as rev ${saved.rev}`, takenBack(saved, undefined, async (undo) => {
+    changed(`Saved ${name} as rev ${saved.rev}`, takenBack(level, saved, undefined, async (undo) => {
       refuseTyped(level, saved.id)
       await undo()
       const isBack = await keeper.reopen(its)
@@ -83,7 +83,7 @@ const discard = () => alone(async () => {
   try {
     const was = await keeper.discard()
     if (!was || keeper.state.text) return // another one, that was typed elsewhere, shows now
-    changed('Discarded what was typed for a new query', inPage(keeper.level, () => keeper.back(was, null)))
+    changed('Discarded what was typed for a new query', inPage(keeper.level, 'what was typed was discarded', () => keeper.back(was, null)))
     emit('cancel')
   } catch (error) {
     failure.value = failureOf(error)

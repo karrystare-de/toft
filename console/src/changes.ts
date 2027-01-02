@@ -142,7 +142,7 @@ export function useChanges(level: () => string, then: () => Promise<unknown>) {
     }, refused)
     if (done) {
       // what there is now shows also when it was not undone: something else changed it since
-      const undo = told.runs_made?.length ? takenBack(told, then) : undefined
+      const undo = told.runs_made?.length ? takenBack(there, told, then) : undefined
       if (told.left) partly(there, said, [], undo)
       else if (undo) changed(said, undo, more)
       else if (told.undone) tell(said, { on: awayFrom(there, 'a change was taken back.') })

@@ -162,7 +162,7 @@ async function makes(its: Given, one: Sent): Promise<Came> {
 async function makesLater(its: Given, one: Sent): Promise<Came> {
   try {
     const said = await makeIt(props.level, { ...its, once: crypto.randomUUID() }, () => undefined)
-    return failureIn(said) ?? shows(said, takenBack(said), one)
+    return failureIn(said) ?? shows(said, takenBack(props.level, said), one)
   } catch (error) {
     return failureOf(error)
   }

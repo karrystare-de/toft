@@ -20,7 +20,7 @@ const choose = (which: 'mine' | 'theirs') => alone(async () => {
   if (!await attempt(async () => { behind = await (which === 'mine' ? keeper.takeMine() : keeper.takeTheirs()) })) return
   changed(which === 'mine'
     ? `The document goes on with your text (docs.save). The other one stays its version ${behind}.`
-    : `The document goes on with the other text. Yours stays its version ${behind}.`, inPage(keeper.level, () => keeper.takeVersion(behind)))
+    : `The document goes on with the other text. Yours stays its version ${behind}.`, inPage(keeper.level, 'one of two texts of a document was chosen', () => keeper.takeVersion(behind)))
   await nextTick()
   if (document.activeElement === document.body) toText() // the button that had the focus is gone
 })

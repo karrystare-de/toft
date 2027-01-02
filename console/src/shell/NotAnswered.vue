@@ -46,7 +46,7 @@ async function copy({ level: its, name: of, text }: Unkept): Promise<void> {
   if (await attempt(() => copyText(text(), 'it'))) tell(`Copied what you typed for ${of}.`, { on: awayFrom(its, 'what was typed was copied.') })
 }
 function letGo({ level: its, name: of, letGo: go }: Unkept): void {
-  changed(`Let go of what you typed for ${of}`, inPage(its, go()))
+  changed(`Let go of what you typed for ${of}`, inPage(its, 'what was typed was discarded', go()))
 }
 function again(): void {
   for (const { now } of [...failing.values(), ...failingHere.values()]) void now?.()

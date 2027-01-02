@@ -35,7 +35,7 @@ function save(): void {
   void form.send(async () => {
     const saved = await post<{ id: string; rev: number; warnings?: Issue[] } & Told>(
       inLevel(level, 'query', its, 'save'), { sql, engine, after: 0, ...(description ? { description } : {}) })
-    changed(`Saved ${its} as rev ${saved.rev}`, takenBack(saved, undefined, async (undo) => {
+    changed(`Saved ${its} as rev ${saved.rev}`, takenBack(level, saved, undefined, async (undo) => {
       refuseTyped(level, saved.id)
       await undo()
       if (router.currentRoute.value.path === pageIn(level, 'queries', its)) await router.replace(pageIn(level, 'scratch'))

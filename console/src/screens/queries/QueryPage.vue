@@ -107,7 +107,7 @@ function knows(answer: QueryAnswer): void {
   if (!now && rev === latest && sql === was.sql) return tell(`${name} was saved elsewhere: this text is its rev ${rev}`, { on: awayFrom(props.level, 'a query was saved elsewhere.') })
   heard(
     now ? `${name} was typed on elsewhere, and that text shows now` : `The edit of ${name} was saved or thrown away elsewhere`,
-    inPage(props.level, () => its.back(was, now)),
+    props.level, () => its.back(was, now),
   )
 }
 /** Another query has the name now. What was typed for the one of before shows beside it: it is no
@@ -184,7 +184,7 @@ const discard = () => alone(async () => {
   let was: Edit | null = null
   if (!of || !its?.state.text || !await attempt(async () => { was = await its.discard() })) return
   const [back, now] = [was as Edit | null, its.state.text]
-  changed(`Discarded the edit of ${of.name}${now ? ': the one that was typed elsewhere shows now' : ''}`, back ? inPage(its.level, () => its.back(back, now)) : undefined, { on: awayFrom(its.level, 'what was typed was discarded.') })
+  changed(`Discarded the edit of ${of.name}${now ? ': the one that was typed elsewhere shows now' : ''}`, back ? inPage(its.level, 'what was typed was discarded', () => its.back(back, now)) : undefined, { on: awayFrom(its.level, 'what was typed was discarded.') })
 })
 const saveFailure = shallowRef<Issue | null>(null)
 watch(text, () => { saveFailure.value = null })
@@ -218,7 +218,7 @@ const saveOver = (over?: number) => alone(async () => {
       const [said, hint] = saved.new
         ? [`Saved ${of.name} as rev ${saved.rev}`, `Rev ${before} is kept, and what used it still has it.`]
         : [`Rev ${saved.rev} of ${of.name} ${was ? 'has this text already, and is' : 'is'} the latest now`]
-      changed(said, takenBack(saved, () => { if (here) void now() }, async (undo) => {
+      changed(said, takenBack(level, saved, () => { if (here) void now() }, async (undo) => {
         await undo()
         if (!was || !its || await its.reopen(was)) return
         return `What was typed since is still the edit of ${of.name}. The text that was saved is its rev ${saved.rev}.`
@@ -245,7 +245,7 @@ async function renamed(name: string, answer: Told, isTypedOn: boolean): Promise<
   const follow = (old: string, next: string) => (router.currentRoute.value.path === at(old) ? router.replace(at(next)) : undefined)
   if (isTypedOn) goOnNaming(level, name)
   await follow(was, name) // first: the form that goes with this page has a word of its own to say
-  changed(`Renamed ${was} to ${name}`, takenBack(answer, undefined, async (undo) => {
+  changed(`Renamed ${was} to ${name}`, takenBack(props.level, answer, undefined, async (undo) => {
     await undo()
     await follow(name, was)
   }))

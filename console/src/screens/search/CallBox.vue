@@ -187,7 +187,7 @@ async function starts(id: string, save: Saving | null, one: Sent): Promise<Goes>
   } }
 }
 type Of = Pick<typeof props, 'level' | 'operation' | 'then' | 'said'> & { undo?: Undo; more?: string }
-function say(now: Started, { level, operation, then, said, more: again, undo = takenBack(now, () => { void then?.() }) }: Of): void {
+function say(now: Started, { level, operation, then, said, more: again, undo = takenBack(level, now, () => { void then?.() }) }: Of): void {
   const { run_id: run, report } = now
   const act = run ? { label: 'Open its run', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
   const error = failureIn(now)

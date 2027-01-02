@@ -37,7 +37,7 @@ const said = computed(() => {
 const { alone, making } = useOneAtATime()
 const showAgain = () => alone(async () => {
   if (!await attempt(() => putAway(name, false))) return
-  changed('Start here shows again.', inPage(name, () => putAway(name, true).finally(askAgain)))
+  changed('Start here shows again.', inPage(name, 'Start here was brought back', () => putAway(name, true).finally(askAgain)))
   await router.push(pageIn(name, 'today'))
 })
 </script>

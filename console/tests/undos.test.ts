@@ -40,7 +40,7 @@ function change({ level = 'acme', operation = 'artifacts.tag', about = 'sales', 
 /** This page changes something, and says it as `what`. */
 function make(what: string, more: More = {}, then?: () => void): Listed {
   const one = change(more)
-  changed(what, takenBack({ runs_made: [{ ...one, level: more.level ?? 'acme' }] }, then))
+  changed(what, takenBack('acme', { runs_made: [{ ...one, level: more.level ?? 'acme' }] }, then))
   return one
 }
 const refuse = (one: Listed, code: string, message: string, over = false) => {
@@ -91,7 +91,7 @@ describe('Ctrl+Z and Alt+Z', () => {
   it('forget a change of the page after an hour', async () => {
     await shown()
     const back = vi.fn(async () => undefined)
-    changed('Left it out.', inPage('acme', back))
+    changed('Left it out.', inPage('acme', 'something in the page was changed', back))
     await gone()
     vi.setSystemTime(Date.now() + 3_600_000)
     await page.press('Ctrl+Z')
@@ -101,7 +101,7 @@ describe('Ctrl+Z and Alt+Z', () => {
   it('take back the runs of one act together, the last one first', async () => {
     await shown()
     const runs = [change(), change()].map((one) => ({ ...one, level: 'acme' }))
-    changed('Made a design, and linked it.', takenBack({ runs_made: runs }))
+    changed('Made a design, and linked it.', takenBack('acme', { runs_made: runs }))
     await page.press('Ctrl+Z')
     expect(world.back).toEqual(['R2 R1'])
   })
@@ -126,7 +126,7 @@ describe('Ctrl+Z and Alt+Z', () => {
   })
   it('take back what is about a tenant itself, in no level', async () => {
     await shown({ 'POST /api/tenants/changes/T1/undo': () => { world.back.push('T1'); return {} } }, '/global')
-    changed('Archived borealis.', takenBack({ runs_made: [{ run_id: 'T1', level: null, operation: 'tenant.archive', at: new Date().toISOString(), undoable: true }] }))
+    changed('Archived borealis.', takenBack('acme', { runs_made: [{ run_id: 'T1', level: null, operation: 'tenant.archive', at: new Date().toISOString(), undoable: true }] }))
     await gone()
     await page.press('Ctrl+Z')
     expect(world.back).toEqual(['T1'])
@@ -222,7 +222,7 @@ describe('a press that is refused', () => {
   it('does so of a change in the page alone', async () => {
     await shown()
     make('One.')
-    changed('Left it out.', inPage('acme', () => Promise.reject(changedSince('it is typed in again'))))
+    changed('Left it out.', inPage('acme', 'something in the page was changed', () => Promise.reject(changedSince('it is typed in again'))))
     await page.press('Ctrl+Z')
     expect(text(page)).toContain("Not undone: Left it out. It can't be undone any more: it is typed in again")
     await page.press('Ctrl+Z')
@@ -233,7 +233,7 @@ describe('a press that is refused', () => {
     make('One.')
     await later(10)
     let isTyped = true
-    changed('Discarded the edit.', inPage('acme', async () => {
+    changed('Discarded the edit.', inPage('acme', 'something in the page was changed', async () => {
       if (isTyped) throw new Failure({ code: 'EDITED_SINCE', message: 'an edit of it that began since is not saved', hint: 'Discard that edit first, or go on with it.' })
       world.back.push('the edit')
     }))
@@ -318,7 +318,7 @@ describe('an undo whose answer was lost', () => {
     await shown()
     make('One.')
     const [two, isBack] = [change(), vi.fn()]
-    changed('Two.', takenBack({ runs_made: [{ ...two, level: 'acme' }] }, undefined, async (undo) => { await undo(); isBack() }))
+    changed('Two.', takenBack('acme', { runs_made: [{ ...two, level: 'acme' }] }, undefined, async (undo) => { await undo(); isBack() }))
     await settled()
     const found = lose(undoOf(two))
     page.button('Undo').click()
@@ -367,7 +367,7 @@ describe('an undo whose answer was lost', () => {
   it('is so of what is about a tenant itself', async () => {
     const its = 'POST /api/tenants/changes/T1/undo'
     await shown({ [its]: () => { world.back.push('T1'); return {} } }, '/global')
-    changed('Archived borealis.', takenBack({ runs_made: [{ run_id: 'T1', level: null, operation: 'tenant.archive', at: new Date().toISOString(), undoable: true }] }))
+    changed('Archived borealis.', takenBack('acme', { runs_made: [{ run_id: 'T1', level: null, operation: 'tenant.archive', at: new Date().toISOString(), undoable: true }] }))
     lose(its)
     await page.press('Ctrl+Z')
     expect(text(page)).toContain('Maybe undone: Archived borealis.')
@@ -550,7 +550,7 @@ describe('what was changed by another tab, or before the page was loaded again',
   it('that another tab undid has nothing of this page’s own after it: that tab did it', async () => {
     await shown()
     const [one, isBack] = [change(), vi.fn()]
-    changed('One.', takenBack({ runs_made: [{ ...one, level: 'acme' }] }, undefined, async (undo) => { await undo(); isBack() }))
+    changed('One.', takenBack('acme', { runs_made: [{ ...one, level: 'acme' }] }, undefined, async (undo) => { await undo(); isBack() }))
     page.answers[`POST /api/levels/acme/changes/${one.run_id}/undo`] = UNDONE()
     await undoRun({ ...one, level: 'acme' }, 'sales', () => undefined)
     expect(text(page)).toContain('Undone already: One.')
@@ -596,7 +596,7 @@ describe('what was changed by another tab, or before the page was loaded again',
   it('goes back without those of its runs that were taken back on their own pages', async () => {
     await shown()
     const [one, two] = [change(), change()]
-    changed('Added two.', takenBack({ runs_made: [one, two].map((run) => ({ ...run, level: 'acme' })) }))
+    changed('Added two.', takenBack('acme', { runs_made: [one, two].map((run) => ({ ...run, level: 'acme' })) }))
     await undoRun({ ...one, level: 'acme' }, 'sales', () => undefined)
     await goTo('/global/runs') // where no level says what there is
     await page.press('Ctrl+Z')
@@ -610,7 +610,7 @@ describe('what was changed by another tab, or before the page was loaded again',
     await page.press('Ctrl+Z')
     const one = change()
     world.of.acme = world.of.acme?.filter((other) => other !== one) ?? [] // the answer was on its way
-    changed('Two.', takenBack({ runs_made: [{ ...one, level: 'acme' }] }))
+    changed('Two.', takenBack('acme', { runs_made: [{ ...one, level: 'acme' }] }))
     await answered()
     expect(world.back).toEqual(['R2'])
   })
@@ -687,7 +687,7 @@ describe('a press while something is on its way', () => {
     page.answers['POST /api/levels/acme/tag'] = () => ({ runs_made: [{ ...change(), level: 'acme' }] })
     const answered = slowly('POST /api/levels/acme/tag')
     let said: object = {}
-    void attempt(async () => (said = await post('/api/levels/acme/tag'))).then(() => changed('Two.', takenBack(said)))
+    void attempt(async () => (said = await post('/api/levels/acme/tag'))).then(() => changed('Two.', takenBack('acme', said)))
     await settled()
     await page.press('Ctrl+Z')
     await later(3000)
@@ -706,7 +706,7 @@ describe('a press while something is on its way', () => {
     void attempt(async () => {
       await new Promise<void>((done) => { ready = done }) // what was typed is kept first, say
       said = await post('/api/levels/acme/tag')
-    }).then(() => changed('Two.', takenBack(said)))
+    }).then(() => changed('Two.', takenBack('acme', said)))
     await settled()
     await page.press('Ctrl+Z')
     expect(world.back).toEqual([])
@@ -794,9 +794,9 @@ describe('on a page of another level, and in Global', () => {
   })
   it('says of what was only in the page no more than that', async () => {
     await shown()
-    changed('Left out the note of Zebra.', inPage('acme', async () => undefined))
+    changed('Left out the note of Zebra.', inPage('acme', 'a note was left out', async () => undefined))
     await goTo('/l/borealis/runs')
-    expect(text(page)).toMatch(/In acme: What was typed and left out, today \d\d:\d\d\./)
+    expect(text(page)).toMatch(/In acme: a note was left out, today \d\d:\d\d\./)
     expect(page.shown).not.toContain('Zebra')
   })
 })

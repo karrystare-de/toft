@@ -15,7 +15,7 @@ interface Said {
 }
 /** What takes back that a document was made (`id`), once what was typed in it is kept: it goes to the
  * trash, unless somebody wrote in it. */
-export const unmake = (made: Told, level: string, id: string, then?: () => unknown): Undo => takenBack(made, then, async (undo) => {
+export const unmake = (made: Told, level: string, id: string, then?: () => unknown): Undo => takenBack(level, made, then, async (undo) => {
   await flushed(level, id)
   return await undo()
 })
@@ -53,7 +53,7 @@ export function useDocumentChanges(level: () => string, then: () => Promise<unkn
         const { text, same } = said(answer)
         if (same) tell(text, { on: awayFrom(there, 'nothing changed: it was so already.') })
         else {
-          changed(text, takenBack(answer, undefined, async (undo) => {
+          changed(text, takenBack(there, answer, undefined, async (undo) => {
             undoing?.()
             return await within(async () => {
               const back = await undo().finally(then) as { edit?: number; note?: string }

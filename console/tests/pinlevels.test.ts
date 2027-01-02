@@ -228,7 +228,7 @@ describe('what this page changes shows in the lists at once', () => {
     const acme = there()
     const page = await show([acme], rename(acme, level), { at: '/l/acme/queries' })
     await later(3000)
-    changed('Renamed it', takenBack(await post<Told>(`/api/levels/${level}/documents/DOC1/rename`))) // as every page does
+    changed('Renamed it', takenBack('acme', await post<Told>(`/api/levels/${level}/documents/DOC1/rename`))) // as every page does
     await settled()
     expect(pins(page)).toEqual(['Minutes'])
     const asked = page.of('/pages').length
@@ -245,7 +245,7 @@ describe('what this page changes shows in the lists at once', () => {
       '/api/levels/acme/started/U1': () => ({ operation: 'docs.undo', ended: isOver, run_id: 'U', progress: null, can_cancel: false, warnings: [], errors: [], report: {} }),
     }, { at: '/l/acme/queries' })
     await later(3000)
-    changed('Restored it', takenBack(await post<Told>('/api/levels/acme/documents/DOC1/restore')))
+    changed('Restored it', takenBack('acme', await post<Told>('/api/levels/acme/documents/DOC1/restore')))
     await page.press('Ctrl+Z')
     await later(1000) // what was asked as it began knows nothing of its end
     expect(pins(page)).toEqual(['Notes'])

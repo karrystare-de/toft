@@ -529,7 +529,6 @@ Its server part comes first: "Add a screen" in the server's README. Then:
     the words by themselves. So has what the console refused or warned of: `src/api.ts` gives it the level it was asked in
     (`Failure.level`), and `attempt` and `tellFailure(failure)` say elsewhere only that a page of that level says why. So give a failure that the page
     composes itself the `level` of what it names.
-    `takenBack` wants the answer itself: when no run was made, a copy of it (`{ ...answer }`) has lost its level.
   - A button whose label has a name takes `elsewhere: { level, label }` besides.
   - What the shell says above every page of a text that is not kept (`failing` in `src/poll.ts`) has `on` in the same way.
 - **One rule for every form** *(2026-12-29, ticket 99)*, held by `src/forms.ts` and by no form itself:
@@ -620,7 +619,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 
   ```ts
   if (await attempt(async () => (answer = await post(inLevel(level, 'notebooks', id, 'close'), {})))) {
-    changed(`Closed ${name}.`, takenBack(answer, now))
+    changed(`Closed ${name}.`, takenBack(level, answer, now))
   }
   ```
 
@@ -631,7 +630,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   - *`then`*, the second argument, shows what there is once a change was taken back, or was not.
   - *`within`*, the third, is for what the page itself has to do around it:
     `(undo) => { …; await undo(); return 'what stays, and why' }`. When it throws, nothing was undone.
-  - *A change that is no call*, such as a text that was thrown away, is `inPage(level, back)`; `back` throws
+  - *A change that is no call*, such as a text that was thrown away, is `inPage(level, 'what was typed was discarded', back)`: the words are what it is called in other levels. `back` throws
     `changedSince('the text was typed in since')` when it is no longer as the change left it.
   - *One call that ended* on the page that follows it (`usePoll`, `follow`) has `runs_made` too, and goes to
     `takenBack` as an answer does.

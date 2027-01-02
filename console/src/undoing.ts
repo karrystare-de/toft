@@ -12,9 +12,10 @@ import { areBack, asOfNow, type Change, changesFrom, doubt, inItsLevel, isAway, 
 const LONGEST = 20_000 // ms that a press waits for a change that is being sent
 const NAMED = 2 // of the changes that can't be taken back, when there are more
 
+const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 const ended = (text: string) => `${text}${/[.!?…]$/.test(text) ? '' : '.'}`
 const why = ({ message, hint }: Issue, ...more: string[]) =>
-  [ended(`${message.charAt(0).toUpperCase()}${message.slice(1)}`), hint, ...more].filter(Boolean).join(' ')
+  [ended(capital(message)), hint, ...more].filter(Boolean).join(' ')
 /** The same for a failure of a level, which may name what that holds. */
 const notIn = ({ level }: Issue): On | null => (level ? awayFrom(level, 'nothing was undone.', whyIn(level)) : null)
 /** Say why nothing was undone. It stays until it is read. */
@@ -188,7 +189,8 @@ export function undoLast(here: string | null, then: () => void): Promise<void> {
 }
 /** That nothing was undone yet, as something newer is there, and what the next press is for. */
 const saysNewer = (newer: readonly Change[], next?: Change) => (here: string | null): Words => {
-  const said = (one: Change) => ended(sayOf(one, here)) + (isAway(one, here) ? ` It was${inItsLevel(one, here)}.` : '')
+  const begins = (one: Change) => (one.runs.length ? sayOf(one, here) : capital(sayOf(one, here))) // an operation is as it is written
+  const said = (one: Change) => ended(begins(one)) + (isAway(one, here) ? ` It was${inItsLevel(one, here)}.` : '')
   const more = newer.length - NAMED
   const named = [...newer.slice(0, NAMED).map(said), more > 0 ? `And ${more} more.` : ''].filter(Boolean).join(' ')
   const what = newer.length === 1 ? 'the last change' : `the last ${newer.length} changes`

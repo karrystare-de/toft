@@ -66,7 +66,7 @@ function newPromote(level: string) {
     const before = mineOf(work.value, id)
     work.value = to
     const after = mineOf(to, id)
-    changed(text, inPage(level, async () => {
+    changed(text, inPage(level, 'a copy on the Promote page was changed', async () => {
       if (!sameMine(mineOf(work.value, id), after)) {
         throw changedSince('the copy was changed since')
       }
@@ -97,7 +97,7 @@ function newPromote(level: string) {
     draft.value = null
     if (lost) {
       const was = mineOf(work.value, typed.id)
-      changed('What you typed was left out', inPage(level, async () => {
+      changed('What you typed was left out', inPage(level, 'what was typed was discarded', async () => {
         if (!sameMine(mineOf(work.value, typed.id), was)) throw changedSince('the copy was changed since')
         if (draft.value) keepDraft()
         draft.value = typed
@@ -211,7 +211,7 @@ function newPromote(level: string) {
       failure.value = null
       const none = work.value = nothing()
       if (!lost) return
-      changed(`Picked none: ${counted(lost, 'changed copy', 'changed copies')} left out`, inPage(level, async () => {
+      changed(`Picked none: ${counted(lost, 'changed copy', 'changed copies')} left out`, inPage(level, 'the changed copies on the Promote page were discarded', async () => {
         if (work.value !== none) throw changedSince('others were picked')
         work.value = before
       }))

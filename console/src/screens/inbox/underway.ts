@@ -172,7 +172,7 @@ function done(one: Sent, answer: Answer): void {
   const isLog = answer.kind === 'log'
   const to = isLog ? pageIn(level, 'daily', answer.day ?? '') : asItIs(pageIn(level, 'inbox')) // where it shows, whatever was filtered there
   end(one)
-  changed(captured(answer, level, body.text), typing.texts.text ? savedUndo(draftOf(placeOf(from)), typing, answer, () => undefined) : takenBack(answer), {
+  changed(captured(answer, level, body.text), typing.texts.text ? savedUndo(draftOf(placeOf(from)), typing, answer, () => undefined) : takenBack(level, answer), {
     act: { label: isLog ? 'Open the log' : 'Open the Inbox', run: () => { capturing.value = null; void open(to) } },
     warnings: warningsIn(answer),
   })
@@ -196,7 +196,7 @@ export async function discard(one: Sent): Promise<void> {
   const { text } = keeper.state
   if (!await attempt(() => keeper.discard())) return
   all.delete(one.id)
-  changed(`Discarded what was not captured: ${begins(one)}`, inPage(one.level, async () => {
+  changed(`Discarded what was not captured: ${begins(one)}`, inPage(one.level, 'what was not captured was discarded', async () => {
     all.set(one.id, one)
     if (text) await keeper.back(text, null)
   }))

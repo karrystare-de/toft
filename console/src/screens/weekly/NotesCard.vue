@@ -60,7 +60,7 @@ const finish = () => alone(async () => {
     void saves?.over(true) // before the page shows the finished week, where a draft is one that is left
     return done
   }, (failure) => { why = failure })
-  if (done) changed(`Finished week ${numberOf(week)}: its review is “${visible(done.title)}” (day.week_finish).`, takenBack(done, look))
+  if (done) changed(`Finished week ${numberOf(week)}: its review is “${visible(done.title)}” (day.week_finish).`, takenBack(level, done, look))
   const failure = why as Failure | null
   refused.value = failure
   // a browser sends a request again whose answer was lost, and the second one finds the week finished: the

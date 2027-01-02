@@ -808,6 +808,20 @@ describe('a save that takes long', () => {
     await later(1500)
     expect([words(page).length, new Set(onces(page)).size, notice.value?.text]).toEqual([2, 1, 'Captured to acme’s Inbox, as a note: One'])
   })
+  it.each([['another level', 'Alt+3'], ['Global', 'Alt+0']])('is called a change while %s is open, when its second answer tells of no run', async (_, keys) => {
+    let times = 0
+    const page = await begin({ [`POST ${at('capture')}`]: () => { if ((times += 1) === 1) throw new TypeError('no connection'); return { ...REAL.inbox.made.note, name: 'One', already: true, runs_made: undefined } } })
+    await type(page, 'One')
+    const sent = page.press('Ctrl+Enter')
+    await page.press('Escape')
+    await sent
+    await page.press(keys)
+    await later(1500)
+    const said = () => page.the('.notice-said', '').textContent
+    expect(said()).toMatch(/^In acme: something was changed, today \d\d:\d\d\./)
+    await page.press('Alt+2')
+    expect(said()).toContain('Captured to acme’s Inbox, as a note: One')
+  })
 })
 
 describe('opened with a text that a page has already', () => {

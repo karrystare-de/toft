@@ -44,7 +44,7 @@ function save(replace = false): void {
     try {
       const said = await postForm<Saved | { problems: Problem[] }>(operation, inLevel(level, 'presets'), { name: called, ...from, description, replace: replace || undefined })
       if (!('problems' in said)) {
-        saved(Object.assign(said, { replaced: replace })) // the answer itself: a copy has lost its level (`takenBack`)
+        saved({ ...said, replaced: replace })
         return true
       }
       const [first] = said.problems

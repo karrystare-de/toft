@@ -100,7 +100,7 @@ async function starts(id: string, _: unknown, one: Sent): Promise<Goes> {
     if (isHere) going.value = false
     emit('made')
     const open = () => router.push(pageIn(level, 'projects', name))
-    changed(`Made the project ${name} (storage.create).`, takenBack(now), { act: goes ? undefined : { label: 'Open it', run: open }, warnings: now.warnings })
+    changed(`Made the project ${name} (storage.create).`, takenBack(level, now), { act: goes ? undefined : { label: 'Open it', run: open }, warnings: now.warnings })
     if (goes) await open()
   } }
 }

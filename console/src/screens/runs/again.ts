@@ -82,8 +82,8 @@ const besides = ({ warnings }: Started, dry: boolean): string | null => [
 ].join(' ') || null
 
 /** Say that a preset was saved. Its Undo archives it, or gives its name the call that it had. */
-export const saidSaved = (saved: Saved & Told): void =>
-  changed(`${saved.replaced ? 'Replaced' : 'Saved'} the preset ${saved.name} (runs.preset_save).`, takenBack(saved))
+export const saidSaved = (level: string, saved: Saved & Told): void =>
+  changed(`${saved.replaced ? 'Replaced' : 'Saved'} the preset ${saved.name} (runs.preset_save).`, takenBack(level, saved))
 
 /** What a preset of this call is called until its owner says otherwise: `storage_list_raw`. */
 export function nameFor(operation: string, about: string | null): string {

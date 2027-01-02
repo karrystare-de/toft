@@ -4,7 +4,7 @@ import { type Failure, failureOf, type Issue, sending, warningsIn } from './api'
 import type { Call } from './following'
 import { labelOf } from './levels'
 import type { Whole } from './text'
-import { type Change, isAway, keep, once, sayOf, type Undo } from './undos'
+import { type Change, inPage, isAway, keep, once, sayOf, type Undo } from './undos'
 
 export interface Words {
   text: string
@@ -147,10 +147,12 @@ export function changed(text: string, undo: Undo | undefined, { hint, act, warni
 }
 
 const HAS_BACK = 'Undo has back what was here, for as long as this shows.'
-/** Say what another page changed in what shows here, with an `undo` for as long as the notice is there:
- * no later press comes to it, so the notice waits for its reader. */
-export const heard = (text: string, undo: Undo): void =>
-  show({ text, hint: HAS_BACK, on: awayFrom(undo.level, 'what was open there was changed elsewhere.', HAS_BACK), undo: once(text, undo), stays: true })
+/** Say what another page changed in what shows here, in `level`. An Undo has `back` what was here for as long as the
+ * notice is there: no later press comes to it, so the notice waits for its reader. */
+export function heard(text: string, level: string, back: () => Promise<unknown>): void {
+  const undo = once(text, inPage(level, 'what was open there was changed elsewhere', back))
+  show({ text, hint: HAS_BACK, on: awayFrom(level, 'what was open there was changed elsewhere.', HAS_BACK), undo, stays: true })
+}
 
 /** What came of several changes in `level` when some were not made (`warnings` say why): it stays until it is
  * read. Its Undo takes back those that were. */

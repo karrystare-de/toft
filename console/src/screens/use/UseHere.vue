@@ -52,7 +52,7 @@ async function take(to: string): Promise<Failure | null> {
   const goes = isHere() && !many
   const address = openIn(level, { ...copy, kind: of.kind, status: 'active' })
   const isShown = () => router.currentRoute.value.path === router.resolve(address).path
-  const back = takenBack(copy, undefined, async (undo) => {
+  const back = takenBack(level, copy, undefined, async (undo) => {
     await undo() // it archives the copy
     emit('made')
     askAgain() // the page may have closed what heard that, and goes on telling of the copy

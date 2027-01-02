@@ -32,7 +32,7 @@ const place = () => document.querySelector('.notice')?.closest('dialog')?.getAtt
 
 it('the notice is in what is open over the page, and in the page again after it', async () => {
   await open('/l/acme/runs', {})
-  changed('Renamed a to b', inPage('acme', async () => {}))
+  changed('Renamed a to b', inPage('acme', 'something in the page was changed', async () => {}))
   await settled()
   expect(place()).toBe('the page')
   for (const names of [['form'], ['form', 'confirm'], ['form'], ['other form'], []]) {
@@ -64,7 +64,7 @@ it.each([[[]], [['form']], [['confirm']], [['form', 'confirm']]])('its keys and 
   await shows(...names)
   for (const how of ['key', 'press']) {
     const does = async (keys: string, label: string) => (how === 'key' ? page.press(keys) : page.click(page.button(label)))
-    changed('Renamed a to b', inPage('acme', async () => { done.push(`undone by ${how}`) }))
+    changed('Renamed a to b', inPage('acme', 'something in the page was changed', async () => { done.push(`undone by ${how}`) }))
     await settled()
     await does('Alt+Z', 'Undo')
     expect(page.text).toContain('Undone: Renamed a to b')

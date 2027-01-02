@@ -737,7 +737,7 @@ describe('production', () => {
     const page = await show(onProd())
     await run(page)
     await yes(page)
-    changed('Saved x as rev 1', inPage('acme', async () => undefined))
+    changed('Saved x as rev 1', inPage('acme', 'something in the page was changed', async () => undefined))
     await page.click(page.the('.tabs a', 'Saved queries'))
     expect(page.the('.notice', 'Saved x as rev 1').textContent).toContain('You left the Scratch page: its cursor was closed, and erp-prod asks again.')
     expect(page.the('.notice button', 'Undo')).toBeTruthy()

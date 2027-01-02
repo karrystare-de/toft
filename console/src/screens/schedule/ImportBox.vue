@@ -105,7 +105,7 @@ const add = () => alone(async () => {
   refused.value = null
   try {
     const done = await ask(level, what, { seen, ...since(), ...(out.value.size ? { leave_out: [...out.value] } : {}) })
-    changed(`Added ${many(done.new, 'entry', 'entries')} from ${visible(nameOf(what))} (schedule.import).`, done.runs_made?.length ? takenBack(done, then) : undefined, { on: awayFrom(level, 'nothing was added to the schedule.') })
+    changed(`Added ${many(done.new, 'entry', 'entries')} from ${visible(nameOf(what))} (schedule.import).`, done.runs_made?.length ? takenBack(level, done, then) : undefined, { on: awayFrom(level, 'nothing was added to the schedule.') })
     await then()
     emit('done')
   } catch (error) {

@@ -113,7 +113,7 @@ export function useBringing(level: string, id: string, fixed: () => string | nul
       }
     }
     const back = queue.unadd(fresh, `${fresh.length === 1 ? 'The file is' : 'The files are'} in the library’s trash for 30 days.`)
-    const undo: Undo = !back.runs.length ? inPage(level, async () => unlink()) : { ...back, async back(trash) {
+    const undo: Undo = !back.runs.length ? inPage(level, 'links to files were put in a document', async () => unlink()) : { ...back, async back(trash) {
       unlink()
       try {
         await flushed(level, id) // the console asks whether a text shows them still

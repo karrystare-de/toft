@@ -77,7 +77,7 @@ const { failure: unread } = usePoll<{ typed: Typed }>({
     isRead.value = true
     if (!was) return
     const now = keeper.state.text
-    heard(now ? 'The Scratch page was typed on elsewhere, and that text shows now' : 'The Scratch page was emptied elsewhere', inPage(level, () => keeper.back(was, now)))
+    heard(now ? 'The Scratch page was typed on elsewhere, and that text shows now' : 'The Scratch page was emptied elsewhere', level, () => keeper.back(was, now))
   },
   every: () => 10_000,
   own: 'failure',
@@ -299,7 +299,7 @@ async function putIn(its: string, more: () => { hint: string | null; act?: Notic
   if (where === 'there') tell('It is in the box already: the cursor is at it', { ...more(), on: awayFrom(level, 'that statement was in the box already.') })
   else {
     const said = where === 'end' ? 'Put at the end of the box' : 'Put at the start of the box, as a quote or a comment there never ends'
-    changed(said, inPage(level, async () => {
+    changed(said, inPage(level, 'a statement was put in the Scratch page', async () => {
       if (text.value !== sql) throw changedSince('the Scratch page was typed on since')
       write(was)
       back?.()

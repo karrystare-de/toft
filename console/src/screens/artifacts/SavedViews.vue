@@ -43,7 +43,7 @@ const open = computed(() => views.value.find((view) => props.shows(view)))
 async function change(what: string, body: object, said: string, refused?: (why: Failure) => void): Promise<boolean> {
   let answer: Told = {}
   if (!await attempt(async () => (answer = await post<Told>(inLevel(props.level, 'views', what), body)), refused)) return false
-  changed(`${said} (artifacts.views).`, takenBack(answer, now))
+  changed(`${said} (artifacts.views).`, takenBack(props.level, answer, now))
   return true
 }
 

@@ -194,7 +194,7 @@ describe('a notice', () => {
   it('offers Undo for what can be undone, by its key too, then goes away', async () => {
     const page = await open('/l/acme/runs')
     const undo = vi.fn(async () => {})
-    changed('Moved to raw', inPage('acme', undo))
+    changed('Moved to raw', inPage('acme', 'something in the page was changed', undo))
     await settled()
     expect(page.the('.notice', '').textContent).toContain('Moved to raw')
     await page.press('Alt+Z')

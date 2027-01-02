@@ -37,7 +37,7 @@ const discard = () => alone(async () => {
   let was: Awaited<ReturnType<typeof keeper.discard>> = null
   if (!await attempt(async () => { was = await keeper.discard() })) return
   const [back, since] = [was as typeof state.value.text, keeper.state.text]
-  changed(`Discarded what you typed for the ${name} of before`, back ? inPage(props.level, () => keeper.back(back, since)) : undefined, { on: awayFrom(props.level, 'what was typed was discarded.') })
+  changed(`Discarded what you typed for the ${name} of before`, back ? inPage(props.level, 'what was typed was discarded', () => keeper.back(back, since)) : undefined, { on: awayFrom(props.level, 'what was typed was discarded.') })
 })
 </script>
 

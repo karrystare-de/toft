@@ -291,7 +291,7 @@ describe('a copy', () => {
     const { world, answers } = server()
     const page = await show('vault', { answers })
     await page.click(inRow(page, 'partner', 'Copy secret'))
-    changed('Moved a task', inPage('acme', async () => undefined))
+    changed('Moved a task', inPage('acme', 'something in the page was changed', async () => undefined))
     world.clip = { ...world.clip, state: 'cleared' }
     await later(2500)
     expect(notice(page)).toContain('Moved a task')

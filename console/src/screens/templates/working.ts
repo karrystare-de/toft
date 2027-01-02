@@ -139,7 +139,7 @@ export function useWorking(level: string, name: string) {
     refused.value = null
     try {
       const answer = await post<Saved>(inLevel(level, 'templates', name, 'reset'), { after: version.value })
-      changed(`New ${documents()}s in ${here} start from the built-in template again (docs.template_reset).`, takenBack(answer, reload), { hint: 'What was there is kept among its earlier versions.' })
+      changed(`New ${documents()}s in ${here} start from the built-in template again (docs.template_reset).`, takenBack(level, answer, reload), { hint: 'What was there is kept among its earlier versions.' })
     } catch (error) {
       const why = failureOf(error)
       if (left) tellNotDone(level, why, capital(called), 'dropped', { not: `${capital(called)} is still used` })
@@ -150,7 +150,7 @@ export function useWorking(level: string, name: string) {
 
   /** The way back of a change of what is typed: `back` puts in again what it took. It works in the draft, so also
    * once this page was left. */
-  const undoing = (back: () => string | undefined): Undo => inPage(level, async () => {
+  const undoing = (back: () => string | undefined): Undo => inPage(level, 'the text of a template was changed', async () => {
     if (fixed.value) throw changedSince(fixed.value)
     return back()
   })

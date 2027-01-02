@@ -82,7 +82,7 @@ const clear = () => alone(async () => {
   refused.value = null
   try {
     const cleared = await clearContract(level, table, was.id)
-    changed(saysCleared(table), takenBack(cleared, () => emit('changed')), { warnings: cleared.warnings })
+    changed(saysCleared(table), takenBack(props.level, cleared, () => emit('changed')), { warnings: cleared.warnings })
   } catch (error) {
     refuse(failureOf(error), `The contract of ${visible(table)}`, 'cleared')
   }

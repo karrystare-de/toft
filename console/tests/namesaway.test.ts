@@ -9,6 +9,7 @@ import { REAL, setOf, taskOf, VAULT } from './answers'
 import { type Answers, type Asked, carrying, close, hand, later, open, refused, settled, type ShownPage, undoneBy } from './page'
 
 afterEach(() => {
+  held.come = [] // an answer that one test held is none of the next one's
   forgetKeepers()
   forgetGiven()
   close()

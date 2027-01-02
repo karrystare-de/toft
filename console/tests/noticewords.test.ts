@@ -5,11 +5,11 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { Failure, post } from '../src/api'
+import { Failure } from '../src/api'
 import { copyText } from '../src/copy'
 import { actNow, awayFrom, changed, heard, hide, labelOn, notice, partly, show, tell, tellFailure, tellNotDone, wordsOn } from '../src/notices'
 import { queueOf } from '../src/screens/library/copying'
-import { inPage, takenBack, type Told } from '../src/undos'
+import { inPage, takenBack } from '../src/undos'
 import { close, open } from './page'
 
 const SRC = join(__dirname, '../src')
@@ -97,7 +97,7 @@ describe('the words of a notice', () => {
   afterEach(() => { hide(); close() })
 
   it('can’t be left out by who puts something into a text: this is what the types refuse', () => {
-    const undo = inPage('acme', async () => {})
+    const undo = inPage('acme', 'something in the page was changed', async () => {})
     const failure = new Failure({ code: 'X', message: hers })
     tell('Copied.') // a text as it stands needs none
     // @ts-expect-error a text with something in it, and no word of the other levels
@@ -107,6 +107,11 @@ describe('the words of a notice', () => {
     // @ts-expect-error the same of a change whose Undo is not known
     changed(`Renamed ${hers}`, undefined)
     changed(`Renamed ${hers}`, undo) // the Undo has its level
+    // @ts-expect-error what a change in the page alone is called in the other levels, with a name in it
+    inPage('acme', `${hers} was discarded`, async () => {})
+    // @ts-expect-error the answer alone, which does not say its level when no run was made
+    const unsaid = () => takenBack({})
+    expect(unsaid).toThrow()
     // @ts-expect-error a notice of its own
     show({ text: hers })
     // @ts-expect-error a failure that other words were put into has lost its level
@@ -120,13 +125,13 @@ describe('the words of a notice', () => {
     for (const here of ['acme', 'borealis', null]) expect(at(here)).toMatchObject({ text: 'the console does not answer', hint: 'Start it again.' })
   })
   it('say whether something is left to do, in every level', () => {
-    const undo = inPage('acme', async () => {})
+    const undo = inPage('acme', 'something in the page was changed', async () => {})
     const issue = { code: 'X', message: `${hers} is busy`, hint: `Close ${hers}.`, level: 'acme' }
     const says: [() => void, string, string | null][] = [
       [() => changed(`Renamed ${hers}`, undefined, { on: awayFrom('acme', 'a document was renamed.', 'Reload its page.') }), 'In acme: a document was renamed.', 'Reload its page.'],
       [() => partly('acme', `Not all of ${hers}`, [issue], undo), '', 'Not all of it was done. A page of acme says why here.'],
       [() => partly('acme', `Not all of ${hers}`, [issue]), 'In acme: not all of it was done.', 'A page of acme says why here.'],
-      [() => heard(`${hers} was typed on elsewhere`, undo), 'In acme: what was open there was changed elsewhere.', 'Undo has back what was here, for as long as this shows.'],
+      [() => heard(`${hers} was typed on elsewhere`, 'acme', async () => {}), 'In acme: what was open there was changed elsewhere.', 'Undo has back what was here, for as long as this shows.'],
       [() => tellNotDone('acme', issue, hers, 'saved', { rest: 'It is on this page only.' }), 'In acme: what you sent was not done.', 'A page of acme says why here. It is on this page only.'],
       [() => tellNotDone('acme', { ...issue, unsure: true }, hers, 'saved'), 'In acme: what you sent may be done or not.', 'A page of acme says why here.'],
     ]
@@ -141,14 +146,13 @@ describe('the words of a notice', () => {
       hide()
     }
   })
-  it('of a change that made no run have its level too: of what was answered, and of files that all were there', async () => {
+  it('of a change that made no run are of its level too: of what was answered, and of files that all were there', async () => {
     close()
-    await open('/l/acme/runs', { 'POST /api/levels/acme/presets': {} })
-    const answer = await post<Told>('/api/levels/acme/presets', {})
-    for (const undo of [takenBack(answer), queueOf('acme').unadd([], 'gone')]) {
+    await open('/l/acme/runs', {})
+    for (const undo of [takenBack('acme', {}), queueOf('acme').unadd([], 'gone')]) {
       changed(`Saved ${hers}`, undo)
       expect(at('acme')?.text).toBe(`Saved ${hers}`)
-      for (const here of ['borealis', null]) expect(JSON.stringify(at(here))).not.toContain(hers)
+      for (const here of ['borealis', null]) expect(at(here)).toMatchObject({ text: expect.stringMatching(/^In acme: something was changed, /) as string, hint: "This can't be undone." })
     }
   })
   it('on its button are others too, where that has a name', () => {

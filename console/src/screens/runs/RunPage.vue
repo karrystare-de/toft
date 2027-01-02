@@ -157,7 +157,7 @@ async function copy(): Promise<void> {
       <RerunRun v-if="of" :level="level" :run-id="of" :changed="changes" @done="rerunDone" />
       <SavePreset
         v-if="saving" :level="level" title="Save as preset" :called="nameFor(run.operation, run.about)" :operation="run.operation" :params="run.params ?? {}" :asks="run.asks_for" :from="{ run_id: run.run_id }"
-        :saved="saidSaved" @cancel="saving = false"
+        :saved="(preset) => saidSaved(level, preset)" @cancel="saving = false"
       />
       <CancelBox v-if="asking && running" :of="run.operation" :job="run.job" @keep="asking = false" @act="cancel" />
       <div class="cards">

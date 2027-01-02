@@ -72,7 +72,7 @@ export function useNewTenant(now: () => Promise<unknown>) {
     } catch (error) {
       return failureOf(error)
     }
-    changed(`Made ${made.name}: ${made.colour}, number ${made.number}`, takenBack(made), { hint: opensIt(made.number), act: openRun(router, made.name, made.run_id) })
+    changed(`Made ${made.name}: ${made.colour}, number ${made.number}`, takenBack(null, made), { hint: opensIt(made.number), act: openRun(router, made.name, made.run_id) })
     looked = now()
     return true
   }
@@ -97,7 +97,7 @@ export function useTenantChanges(then: () => Promise<unknown>) {
     const done = await attempt(async () => (answer = await ask(name, act)))
     if (done && answer?.already) tell(act === 'archive' ? `${called} was archived already` : `${called} was active already`, { on: null })
     else if (done && answer) {
-      changed(act === 'archive' ? `Archived ${called}` : `${called} is active again`, takenBack(answer, then), { act: openRun(router, name, answer.run_id) })
+      changed(act === 'archive' ? `Archived ${called}` : `${called} is active again`, takenBack(null, answer, then), { act: openRun(router, name, answer.run_id) })
     }
     await then()
   }
@@ -107,7 +107,7 @@ export function useTenantChanges(then: () => Promise<unknown>) {
     if (done && answer && !answer.changed) tell(`${calledOf(tenant)} is ${colour} already`, { on: null })
     else if (done && answer) {
       const other = answer.swapped_with
-      changed(`Coloured ${calledOf(tenant)} ${colour}${other ? `, and ${other} ${answer.was}` : ''}`, takenBack(answer, then), { hint: 'Open tabs change at once.' })
+      changed(`Coloured ${calledOf(tenant)} ${colour}${other ? `, and ${other} ${answer.was}` : ''}`, takenBack(null, answer, then), { hint: 'Open tabs change at once.' })
     }
     await then()
   }
