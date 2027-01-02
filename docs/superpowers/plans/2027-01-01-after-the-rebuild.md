@@ -13,6 +13,7 @@ this order, on 1 January 2027.
   their pages.
 - **194 to 197 came on 2 January 2027**, when the owner asked for many notes in the Notepad, unsaved and saved, and approved its new mockup. 177 and 178 keep
   their numbers and say what changed.
+- **198 came on 2 January 2027** too: the owner asked for the main README to be brought up to date.
 - **Each part is whole without the next one.** Within a part, what can run at once runs at once, two builders at a time.
 
 ## Part 1: the inside, the menus, pinned and recent, three small things
@@ -38,6 +39,7 @@ this order, on 1 January 2027.
 | 190 | [Spell help in documents alone](2027-01-01-after-the-rebuild/190-spell-help-in-documents-alone.md) | none | The browser's spell help is off in every field but where a document is written. |
 | 191 | [An undo sees a change of the same moment](2027-01-01-after-the-rebuild/191-an-undo-sees-a-change-of-the-same-moment.md) | 144 | Two changes within one step of the clock are told apart. |
 | 160 | [Today leaves out a mended failure](2027-01-01-after-the-rebuild/160-today-leaves-out-a-mended-failure.md) | none | A run that failed and ran well since is no longer among Today's failures. |
+| 198 | [The README says what toft is now](2027-01-01-after-the-rebuild/198-the-readme-says-what-toft-is-now.md) | none | The main README names what January brought, and links where toft is going. |
 
 The structure work (144 to 151) has two lanes: 145, 147, 149 and 151 are all in `dispatcher.py` and go one after the other; 144, 146, 148 and
 150 go beside them. Left out on purpose: `_dispatch` itself in three steps.
