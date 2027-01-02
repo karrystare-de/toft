@@ -11,16 +11,16 @@ import toft_httpapi.engines
 import toft_mail.engines
 import toft_transfer.engines
 from toft.core import ages, jupyter
+from toft.dispatch import sealing
 from toft.storage import projects
 from toft.testing import clock_at
-from toft.vault import portable
 
 from .level import empty_level, stand_ins
 
 REPLACED = [
     (jupyter, ("find_code", "launch")),
     (projects, ("find_uv", "spawn")),
-    (portable, ("LOG2_N",)),
+    (sealing, ("LOG2_N",)),
     (toft_docs.editing, ("find_editor", "run_editor")),
     (toft_httpapi.engines, ("open_transport",)),
     (toft_mail.engines, ("open_transport",)),
