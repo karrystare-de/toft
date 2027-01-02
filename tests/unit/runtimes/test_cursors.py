@@ -16,6 +16,7 @@ import itertools
 import os
 import sys
 import threading
+from unittest.mock import ANY
 
 import pytest
 
@@ -135,7 +136,7 @@ def test_a_cursor_holds_its_worker_runtime_and_scope_until_it_closes(make_d, spa
     assert found(d) == ["early"]  # the final result, applied once, in main
     run = shown(d, cursor)
     assert run["status"] == "success" and run["result"]["report"]["runtime"] == "default"
-    assert run["result"]["metrics"] == {"rows": 7, "batches": 4}
+    assert run["result"]["metrics"] == {"rows": 7, "batches": 4, "seconds": ANY}
     assert spawns.started == [proc] and proc.gone  # one worker served the whole cursor
     assert d.close_cursor(cursor).errors[0].code == "CURSOR_NOT_FOUND"  # closing twice
     assert found(d) == ["early"]  # ...applies nothing twice
@@ -752,7 +753,7 @@ def test_an_idle_cursor_frees_its_runtime_and_closes_at_the_next_safe_point(
     assert found(d) == ["early"]  # the next safe point applies its effects
     run = shown(d, cursor)
     assert run["status"] == "success"
-    assert run["result"]["metrics"] == {"rows": 2, "batches": 1}
+    assert run["result"]["metrics"] == {"rows": 2, "batches": 1, "seconds": ANY}
     assert warned(d, cursor) == ["CURSOR_IDLE_CLOSED"]
     with pytest.raises(OperationError) as e:
         cur.fetch_many()  # the user's next fetch says what happened
@@ -969,7 +970,7 @@ def test_a_real_worker_serves_a_cursor(d, spawns):
     assert ids(cur.fetch_many(3)) == [4, 5, 6]
     cur.close()
     assert proc.poll() == 0 and found(d) == ["real"]
-    assert shown(d, cur.run_id)["result"]["metrics"] == {"rows": 7, "batches": 3}
+    assert shown(d, cur.run_id)["result"]["metrics"] == {"rows": 7, "batches": 3, "seconds": ANY}
     del cur
     after()
 

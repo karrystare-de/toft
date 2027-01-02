@@ -11,6 +11,8 @@ this order, on 1 January 2027.
   (https://claude.ai/artifact/QqP13S1zJPrGwi8TG26Ush), so all can start as their other blockers allow.
 - **190 to 193 came with the mockups' approval**: one wish of the owner's, one fault, and two pieces without a screen that can be built before
   their pages.
+- **194 to 197 came on 2 January 2027**, when the owner asked for many notes in the Notepad, unsaved and saved, and approved its new mockup. 177 and 178 keep
+  their numbers and say what changed.
 - **Each part is whole without the next one.** Within a part, what can run at once runs at once, two builders at a time.
 
 ## Part 1: the inside, the menus, pinned and recent, three small things
@@ -67,8 +69,12 @@ The structure work (144 to 151) has two lanes: 145, 147, 149 and 151 are all in 
 | 174 | [Open results close by a clock](2027-01-01-after-the-rebuild/174-open-results-close-by-a-clock.md) | 151 | A result unused for 10 minutes closes by itself, in main as in a worker; a session that was dropped is closed. |
 | 175 | [Who is running, and Stop](2027-01-01-after-the-rebuild/175-who-is-running-and-stop.md) | 174 | `sessions.running`: all that toft has going on, in every process, and a way to end each. |
 | 176 | [The Running page](2027-01-01-after-the-rebuild/176-the-running-page.md) | 152, 175 | One page that shows it all, in a level and at Global. |
-| 177 | [The Notepad: its document](2027-01-01-after-the-rebuild/177-the-notepad-its-document.md) | none | One notepad in each level, made at the first letter, and out of it a document, task, query, capture or a line of the log. |
-| 178 | [The Notepad page](2027-01-01-after-the-rebuild/178-the-notepad-page.md) | 152, 177 | After G: Z. A page to write on before things have a place. |
+| 177 | [The Notepad: its notes](2027-01-01-after-the-rebuild/177-the-notepad-its-notes.md) | none | Many notes in each level, kept as they are typed, without a name and out of Knowledge. |
+| 194 | [A note is saved](2027-01-01-after-the-rebuild/194-a-note-is-saved.md) | 177 | A name, a kind and tags: the note is a document, and stays in the Notepad. |
+| 195 | [A part of a note gets its place](2027-01-01-after-the-rebuild/195-a-part-of-a-note-gets-its-place.md) | 177, 194 | Out of a note a document, task, query, capture or a line of the log. |
+| 178 | [The Notepad page](2027-01-01-after-the-rebuild/178-the-notepad-page.md) | 177, 194 | After G: Z. The list on the left, the note on the right: write at once, save when one wants to. |
+| 196 | [A part gets its place, on the page](2027-01-01-after-the-rebuild/196-a-part-gets-its-place-on-the-page.md) | 178, 195 | Alt+K and a letter, with the form filled in. |
+| 197 | [Cards, and several notes at once](2027-01-01-after-the-rebuild/197-cards-and-several-notes-at-once.md) | 178 | The notes as cards, as on a phone; several put together, saved, tagged or deleted at once. |
 | 179 | [draw.io on this computer, in a frame of its own](2027-01-01-after-the-rebuild/179-draw-io-on-this-computer-in-a-frame-of-its-own.md) | none | draw.io is fetched once, checked file by file, and served apart from toft's page. |
 | 180 | [A diagram: kept, versioned, shown in documents](2027-01-01-after-the-rebuild/180-a-diagram-kept-versioned-shown-in-documents.md) | none | The artifact type `diagram`, with versions, search, pictures and `![[title]]`. |
 | 181 | [The diagram's page](2027-01-01-after-the-rebuild/181-the-diagrams-page.md) | 152, 179, 180 | Draw in toft, save in Knowledge or a design, give the picture away. |

@@ -33,6 +33,7 @@ from toft.dispatch.dispatcher import (
     failed_result,
     refuse_changes,
     refuse_unless_caller,
+    refuse_unless_console,
     refuse_unless_session,
     refuse_unless_sessions_module,
 )
@@ -194,6 +195,7 @@ __all__ = [
     "platform_owner",
     "refuse_changes",
     "refuse_unless_caller",
+    "refuse_unless_console",
     "refuse_unless_session",
     "refuse_unless_sessions_module",
     "runs_told",

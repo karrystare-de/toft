@@ -118,7 +118,8 @@ class Planned:
 class Request:
     """One call as a handler gets it: its run, its operation, its parsed params, the value
     it was given, who called it (None at the top level), and how main planned the call
-    (`planned`), when it did: inside a runtime, and for a `planned_in_main` operation."""
+    (`planned`), when it did: inside a runtime, and for a `planned_in_main` operation.
+    `from_console`: a page of the console makes the call itself (`refuse_unless_console`)."""
 
     run_id: str
     operation: str
@@ -128,6 +129,7 @@ class Request:
     caller: str | None = None  # the module of the handler that dispatched this child call
     parent_run_id: str | None = None
     planned: Planned | None = None  # from the ticket, or main's plan of its own call
+    from_console: bool = False
 
 
 def _empty() -> Mapping[str, Any]:
@@ -496,6 +498,9 @@ class Handler(ABC):
     tables: ClassVar[Mapping[str, Mapping[str, type]]] = MappingProxyType({})
     # what the command line says under a listing that came out empty: where else to look
     none_found: ClassVar[str] = ""
+    # by list of the report: its columns that a person at a terminal needs, those first that a
+    # narrow one is to have
+    shows_first: ClassVar[Mapping[str, tuple[str, ...]]] = MappingProxyType({})
     returns: ClassVar[Returns] = Returns.REPORT  # a fetch's VALUE; fetch_many's CURSOR
     # set (to a hint: how to give the value) for an operation that needs its value
     # (dataset.write's rows): main refuses a top-level call with none, VALUE_REQUIRED, right
@@ -613,6 +618,8 @@ class OperationInfo:
     needs_level_alone: bool = False  # `Handler.needs_level_alone`: the console steps aside
     more_help: str = ""  # what `--help` says after `help` (`Handler.full_help`)
     none_found: str = ""  # `Handler.none_found`: said under an empty listing
+    # `Handler.shows_first`: what a narrow terminal has of each listing
+    shows_first: Mapping[str, tuple[str, ...]] = field(default_factory=dict, hash=False)
 
     @property
     def late(self) -> bool:

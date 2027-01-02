@@ -19,7 +19,15 @@ from toft.core.ages import stamp
 from toft.core.config import ModuleConfig
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
+from toft.dispatch import (
+    Dispatcher,
+    Handler,
+    ModuleSpec,
+    NullRunStore,
+    Opener,
+    Outcome,
+    Request,
+)
 from toft.modules import MODULES
 from toft.session import Session, TenantCommands
 from toft.sessions.catalog import JobRecord
@@ -145,6 +153,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "pipeline.needs_runs": {},
     "pipeline.new_look": {"name": "daily_2", "table": "raw.b"},
     "pipeline.overview": {},
+    "pipeline.ran_queries": {"last": 5},
     "pipeline.runs": {"name": "daily"},
     "pipeline.show": {"name": "daily"},
     "pipeline.uses": {"table": "raw.b"},
@@ -155,13 +164,16 @@ CASES: dict[str, dict[str, Any] | str] = {
     "query.drafts": {},
     "query.list": {"wide": True},
     "query.needs_runs": {},
+    "query.overview": {},
     "query.search": {"text": "raw", "part": True, "wide": True},
     "query.show": {"name": "orders"},
     "query.typed": {"of": "{query}"},
+    "query.values": {"of": "{query}"},
     "runs.cancellable": {},
     "runs.counts": {"all": True},
     "runs.kept": {"run_id": "{run}"},
     "runs.latest": {"operations": ["query.save"], "key": "id"},
+    "runs.ran": {"operations": ["query.fetch_many"], "last": 5, "of": ["orders"]},
     "runs.list": {"all": True, "wide": True},
     "runs.ended": {"since": "1h"},
     "runs.failures": {"since": "3d"},
@@ -186,6 +198,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "runtimes.whereabouts": {"names": ["default"]},
     "sessions.jobs": {"token": "{session}"},
     "sessions.list": {},
+    "sessions.notebooks": {"names": ["orders.ipynb"]},
     "sessions.waiting_jobs": {},
     "sessions.running_job": "a child of runs.show, runs.log and runs.log_find",
     "storage.browse": {"scope": "raw"},
@@ -232,6 +245,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "vault.platforms": {},
     "vault.whereabouts": {"ids": ["{artifact}"]},
     "vault.resolve": "a child of runtimes.explain",
+    "vault.holds_secret": "a child of query.remember, whose own tests ask it",
     "vault.show": {"name": "app"},
     "vault.secrets_here": "a child of backup.restore, whose dry run its own tests run",
     "work.counts": {},
@@ -439,9 +453,10 @@ def test_each_operation_that_says_it_only_reads_has_a_case_here():
 
 @pytest.mark.parametrize("operation", [n for n, given in CASES.items() if isinstance(given, dict)])
 def test_it_changes_nothing(level, operation):
-    # the tenant commands run without a tenant, as the console calls them
+    # as a page of the console asks, which alone may ask some; the tenant commands without a tenant
     acme = TenantContext.at(toft_home(), "acme") if MARKED[operation].needs_tenant else None
-    with Dispatcher(acme, {}, NullRunStore(), session_id=new_id()) as d:
+    page = Opener(kind="console", typed=True)
+    with Dispatcher(acme, {}, NullRunStore(), session_id=new_id(), opener=page) as d:
         for spec in MODULES:
             d.register(spec)
         before = contents()

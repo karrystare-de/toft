@@ -3,7 +3,7 @@
 // empty one, and what it said before is shown with the moment it was so. The weekly review has its parts
 // from here too (`usePart`, `PartCard.vue`).
 import { computed, type InjectionKey, onBeforeUnmount, provide, reactive, ref, type Ref, shallowRef, watch } from 'vue'
-import { type Failure, get, inLevel, type Issue } from '../../api'
+import { type Failure, get, inLevel, type Issue, type Query } from '../../api'
 import { LONGEST_REST, usePoll } from '../../poll'
 import { useKept } from '../../visits'
 import type { Answer, Name, Parts } from './shapes'
@@ -44,10 +44,11 @@ export interface PartOf<N extends string, Is, A extends Told = Told> {
 export type Part<N extends Name> = PartOf<N, Parts[N], Answer<N>>
 
 /** The part `name` of what `path` answers for, kept as `kept` for who comes back to the page. `soon`: when it
- * is asked again at the latest while it failed or lacks something. */
+ * is asked again at the latest while it failed or lacks something. `having`: what it is asked with, by what it
+ * said last. */
 export function usePart<N extends string, Is, A extends Told & { [name in N]?: Is }>(
   name: N, path: string, kept: string, usual: (part: { is: Is | null }) => number, got: (answer: A) => void = () => undefined,
-  soon: (part: { is: Is | null }) => number = () => NOT_KNOWN,
+  soon: (part: { is: Is | null }) => number = () => NOT_KNOWN, having: (is: Is | null) => Query = () => ({}),
 ): PartOf<N, Is, A> {
   const isWhole = () => !said.value?.not_whole?.includes(name)
   const is = (): Is | null => said.value?.[name] ?? null
@@ -73,7 +74,7 @@ export function usePart<N extends string, Is, A extends Told & { [name in N]?: I
   const { failure, warnings, now } = usePoll<A>({
     ask: (signal) => {
       asks()
-      return get(path, {}, signal)
+      return get(path, having(is()), signal)
     },
     got: (answer) => {
       said.value = answer
@@ -122,8 +123,8 @@ export function useCards(parts: Record<string, PartOf<string, unknown>>, words: 
  * answers with the next one, the others are asked again. */
 export function useDay(level: string) {
   const running = shallowRef<string[]>([])
-  const of = <N extends Name>(name: N, got?: (answer: Answer<N>) => void, every = () => EVERY[name]): Part<N> =>
-    usePart<N, Parts[N], Answer<N>>(name, inLevel(level, 'today', name), `the day: ${name}`, every, got)
+  const of = <N extends Name>(name: N, got?: (answer: Answer<N>) => void, every = () => EVERY[name], having?: (is: Parts[N] | null) => Query): Part<N> =>
+    usePart<N, Parts[N], Answer<N>>(name, inLevel(level, 'today', name), `the day: ${name}`, every, got, undefined, having)
   const parts = {
     schedule: of('schedule'),
     tasks: of('tasks'),
@@ -134,7 +135,8 @@ export function useDay(level: string) {
       running.value = ids
       if (ended) ask('failures', 'tasks', 'pipelines') // what came of it
     }, () => (running.value.length ? WHILE_RUNNING : EVERY.running)),
-    failures: of('failures'),
+    // the look at them ends a time away: what it began with stays as long as the page does
+    failures: of('failures', undefined, undefined, (is) => ({ back_to: is?.back_to })),
     inbox: of('inbox'),
     review: of('review'),
     pipelines: of('pipelines'),

@@ -1770,6 +1770,7 @@ aside.sort-card { position: sticky; top: calc(var(--over) + var(--filters, 0px) 
 .day-card { gap: 6px; }
 .day-card p { margin: 0; overflow-wrap: anywhere; }
 .day-old { color: var(--warn-ink); }
+.day-line .button.link { display: inline; white-space: normal; text-align: left; }
 .day-row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 7px 0; border-top: 1px solid var(--line-soft); overflow-wrap: anywhere; }
 .day-row > input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--accent); }
 .day-row > .grow { flex-basis: 150px; }

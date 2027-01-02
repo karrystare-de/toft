@@ -88,9 +88,14 @@ of it can be saved as a query.
 _Avoid_: scratchpad, console (the console is the web app), worksheet, unsaved query
 
 **Notepad**:
-The one formatted page of a level for what has no place yet. A part of it becomes a document, a
-task, a query or a capture when the owner says so.
-_Avoid_: scratch (that is SQL), inbox, note
+The notes of a level, for what has no place yet or needs none: unsaved ones, and those that were saved
+from it. A part of one becomes a document, a task, a query or a capture when the owner says so.
+_Avoid_: scratch (that is SQL), inbox
+
+**Unsaved note**:
+Words in the Notepad that were given no name: toft keeps them until the owner deletes them, calls them by
+their first line, and shows them nowhere in Knowledge. Saved, it is a document and stays in the Notepad.
+_Avoid_: draft (what is typed and not saved of a thing that has a place), temporary note
 
 **Quick panel**:
 The narrow panel over any page that finds a saved query, a login, a table, a preset or a tool, and lets one copy or
@@ -365,6 +370,11 @@ _Avoid_: follow-up, reminder, nudge
 **Seen**:
 What the owner says of a failure, so that Today stops showing and counting it. Run history keeps it.
 _Avoid_: acknowledged, dismissed, resolved (the failure may still be there)
+
+**Mended** (of a failure):
+The same call went well after it. Today leaves it out and says how many such there are ("2 failed and
+ran well since"); a week's review lists it and says so.
+_Avoid_: resolved, healed
 
 **Draft**:
 What was typed and not saved yet, kept by toft so that no crash loses it: of a document, a query, a

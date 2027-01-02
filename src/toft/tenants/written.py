@@ -36,8 +36,10 @@ from toft.core.kept import GIVE_EACH_TIME, marks
 from toft.core.names import name_problem, same_name_key
 from toft.core.params import Params, describe
 from toft.core.personal import own_part, personal_part
+from toft.core.sql_text import LAKES, bind_key, bind_names, tables_in_a_from
 from toft.dispatch import HandlerContext
 from toft.dispatch.asking import operation_named
+from toft.dispatch.fetch import LAKE_TABLE
 from toft.dispatch.given_names import GivenName, kept_to, named_by, own_names
 from toft.tenants.links import linked_back, links_of, unlinked
 from toft.tenants.notebooks import without_outputs
@@ -265,12 +267,14 @@ class Query(Kind):
     type, many, makes = "query", "queries", "query.save"
 
     def newest(self, context: HandlerContext, line: Mapping[str, Any]) -> str:
-        return str(context.read("query.show", name=line["name"], limit=1).report["latest"])
+        return str(
+            context.read("query.show", name=line["name"], limit=1, brief=True).report["latest"]
+        )
 
     def read(
         self, context: HandlerContext, line: Mapping[str, Any], *, down: bool = False
     ) -> Thing:
-        shown = context.dispatch("query.show", name=line["name"], limit=1)
+        shown = context.dispatch("query.show", name=line["name"], limit=1, brief=True)
         report = shown.report
         if report["sql"] is None:  # its file was changed by hand: the warning says so
             raise NotACopy(shown.warnings[0].message)
@@ -281,15 +285,25 @@ class Query(Kind):
             name=own_part(line["name"]),
             revision=str(report["rev"]),
             parts={"SQL": Part(report["sql"], code=True), **_about_part(line)},
-            held={"engine": report["engine"]},
+            # of what its runs were given in the console nothing but which binds are secret
+            held={"engine": report["engine"], "secret": report["secret_binds"]},
         )
+
+    def names(self, context: HandlerContext, thing: Thing, texts: Texts) -> Iterable[GivenName]:
+        if thing.held["engine"] != LAKES:
+            return []  # it names a database's own tables
+        tables = (table.partition("@") for table in tables_in_a_from(texts["SQL"]))
+        return [GivenName(LAKE_TABLE, name, version or None) for name, _, version in tables]
 
     def calls(self, thing: Thing, name: str, texts: Texts) -> list[Call]:
         tags, said = _about(texts.get(ABOUT, ""))
+        engine = thing.held["engine"]
+        left = {bind_key(one, engine) for one in bind_names(texts["SQL"], engine)}  # in this text
         new = {
             "name": name,
             "sql": texts["SQL"],
-            "engine": thing.held["engine"],
+            "engine": engine,
+            "secret": [one for one in thing.held["secret"] if bind_key(one, engine) in left],
             "description": said,
             "after": 0,  # only as a new one
         }

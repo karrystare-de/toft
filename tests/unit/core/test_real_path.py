@@ -17,7 +17,15 @@ import pytest
 
 from toft.core import paths
 from toft.core.errors import HandlerError
-from toft.core.paths import is_within, long_form, real_path, resolved, same_path
+from toft.core.paths import (
+    is_within,
+    last_name,
+    long_form,
+    place_in,
+    real_path,
+    resolved,
+    same_path,
+)
 from toft.core.scoped_paths import ScopedPath
 from toft.testing import act_as_looked_up
 
@@ -239,6 +247,29 @@ def test_a_path_given_too_long_is_not_made_usable(folder, monkeypatch, setting):
     assert real_path(deep / "a.txt") == str(deep / "a.txt")
     long_form(deep).mkdir(parents=True)
     assert real_path(deep / "a.txt") == str(deep / "a.txt")
+
+
+def test_a_place_is_told_below_a_folder_however_the_path_is_written(folder, link):
+    inside = folder / "books"
+    (inside / "q3").mkdir(parents=True)
+    link(folder / "short", inside)
+    for path in (inside / "q3/a.ipynb", inside / "gone/../q3/a.ipynb"):
+        assert place_in(str(path), inside) == place_in(str(path), folder / "short") == "q3/a.ipynb"
+    assert place_in(str(inside / "gone/b.ipynb"), inside) == "gone/b.ipynb"
+    for path in (inside, inside / "../a.ipynb", folder / "books2/a.ipynb", "a.ipynb", "",
+                 "D:/elsewhere/a.ipynb", r"\\gone\share\a.ipynb"):  # fmt: skip
+        assert place_in(str(path), inside) is None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows alone takes a name in any case")
+def test_a_place_keeps_the_case_it_was_written_in(folder):
+    path = "\\\\?\\" + str(folder).upper() + r"\Q3\a.ipynb"
+    assert place_in(path, folder) == "Q3/a.ipynb"
+
+
+@pytest.mark.parametrize("path", ["D:/work/late.ipynb", r"D:\work\late.ipynb", "late.ipynb"])
+def test_the_last_name_of_a_path_of_any_system(path):
+    assert last_name(path) == "late.ipynb"
 
 
 def test_within_is_told_by_names_not_by_letters(folder):

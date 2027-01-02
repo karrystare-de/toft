@@ -5233,6 +5233,9 @@
           "added": 1,
           "removed": 1,
           "changed": "SELECT id, region, note, amount",
+          "found_in": [
+            "sql"
+          ],
           "line": 1,
           "snippet": "SELECT id, region, note, **amount** FROM orders WHERE region = :region ORDER BY id ",
           "in_line": "SELECT id, region, note, **amount**"
@@ -5287,6 +5290,8 @@
           "binds": [
             "region"
           ],
+          "secret_binds": [],
+          "kept_binds": [],
           "sql": "SELECT id, region, note, amount\nFROM orders\nWHERE region = :region\nORDER BY id\n",
           "revisions": [
             {
@@ -5356,6 +5361,8 @@
           "bytes": 15,
           "saved_at": "2026-12-22T14:00:00.000+00:00",
           "binds": [],
+          "secret_binds": [],
+          "kept_binds": [],
           "sql": "SELECT 1 AS one",
           "revisions": [
             {
@@ -5401,6 +5408,8 @@
           "bytes": 15,
           "saved_at": "2026-12-22T14:00:00.000+00:00",
           "binds": [],
+          "secret_binds": [],
+          "kept_binds": [],
           "sql": "SELECT 1 AS day",
           "revisions": [
             {
@@ -5439,6 +5448,8 @@
         "binds": [
           "region"
         ],
+        "secret_binds": [],
+        "kept_binds": [],
         "sql": "SELECT id, region, note\nFROM orders\nWHERE region = :region\nORDER BY id\n",
         "revisions": [
           {
@@ -5531,6 +5542,7 @@
       "binds": [
         "region"
       ],
+      "secret_binds": [],
       "saved_at": "2026-12-22T14:00:00.000+00:00",
       "runs_made": [
         {
@@ -5786,6 +5798,8 @@
             "day": "date"
           }
         },
+        "kept": [],
+        "not_kept": {},
         "warnings": []
       },
       "some": {
@@ -5856,6 +5870,8 @@
           "binds": [
             "region"
           ],
+          "secret_binds": [],
+          "kept_binds": [],
           "sql": "SELECT id, region, note, amount\nFROM orders\nWHERE region = :region\nORDER BY id\n",
           "revisions": [
             {
@@ -6373,6 +6389,8 @@
           "binds": [
             "region"
           ],
+          "secret_binds": [],
+          "kept_binds": [],
           "sql": "SELECT id FROM sales.orders WHERE region = $region\n",
           "revisions": [
             {
@@ -27167,7 +27185,6 @@
         "failures": {
           "runs": [],
           "total": 0,
-          "to_look_at": 0,
           "since": "2026-12-22T14:00:00.000+00:00",
           "back_to": null,
           "older": 0,
@@ -27870,30 +27887,8 @@
               "error_code": "SCOPE_NOT_FOUND",
               "error": "no scope 'nowhere'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
+              "dry_run": false,
               "ran_well": null,
-              "older": false
-            },
-            {
-              "run_id": "01K00000000000000000000404",
-              "operation": "storage.show",
-              "level": "tenant",
-              "status": "failed",
-              "started": "2026-12-22 14:00:00",
-              "duration": "12ms",
-              "about": "raw",
-              "module": "storage",
-              "runs_in": "main",
-              "environment": "prod",
-              "opened_by": "script",
-              "notebook": null,
-              "started_at": "2026-12-22T14:00:00.000+00:00",
-              "error_code": "SCOPE_NOT_FOUND",
-              "error": "no scope 'raw'",
-              "ended_at": "2026-12-22T14:00:07.000+00:00",
-              "ran_well": {
-                "run_id": "01K00000000000000000000406",
-                "at": "2026-12-22T14:00:00.000+00:00"
-              },
               "older": false
             },
             {
@@ -27913,15 +27908,41 @@
               "error_code": "SCOPE_NOT_FOUND",
               "error": "no scope 'old'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
+              "dry_run": false,
               "ran_well": null,
               "older": true
             }
           ],
-          "total": 3,
-          "to_look_at": 2,
+          "total": 2,
           "since": "2026-12-22T14:00:00.000+00:00",
           "back_to": "2026-12-22T14:00:00.000+00:00",
           "older": 1,
+          "mended": 1,
+          "mended_runs": [
+            {
+              "run_id": "01K00000000000000000000404",
+              "operation": "storage.show",
+              "level": "tenant",
+              "status": "failed",
+              "started": "2026-12-22 14:00:00",
+              "duration": "12ms",
+              "about": "raw",
+              "module": "storage",
+              "runs_in": "main",
+              "environment": "prod",
+              "opened_by": "script",
+              "notebook": null,
+              "started_at": "2026-12-22T14:00:00.000+00:00",
+              "error_code": "SCOPE_NOT_FOUND",
+              "error": "no scope 'raw'",
+              "ended_at": "2026-12-22T14:00:07.000+00:00",
+              "dry_run": false,
+              "ran_well": "2026-12-22 12:00:00",
+              "ran_well_at": "2026-12-22T14:00:00.000+00:00",
+              "ran_well_run": "01K00000000000000000000406",
+              "older": false
+            }
+          ],
           "hint": "1 ended more than three days ago, while you were away. Once you have seen one: toft day seen RUN_ID"
         },
         "warnings": []
@@ -28102,7 +28123,7 @@
     },
     "seen": {
       "seen": 1,
-      "left": 2,
+      "left": 1,
       "since": "2026-12-22T14:00:00.000+00:00",
       "undo": "01K00000000000000000000412",
       "runs_made": [
@@ -28139,9 +28160,17 @@
             "error_code": "SCOPE_NOT_FOUND",
             "error": "no scope 'nowhere'",
             "ended_at": "2026-12-22T14:00:07.000+00:00",
+            "dry_run": false,
             "ran_well": null,
             "older": false
-          },
+          }
+        ],
+        "total": 1,
+        "since": "2026-12-22T14:00:00.000+00:00",
+        "back_to": null,
+        "older": 0,
+        "mended": 1,
+        "mended_runs": [
           {
             "run_id": "01K00000000000000000000404",
             "operation": "storage.show",
@@ -28159,18 +28188,13 @@
             "error_code": "SCOPE_NOT_FOUND",
             "error": "no scope 'raw'",
             "ended_at": "2026-12-22T14:00:07.000+00:00",
-            "ran_well": {
-              "run_id": "01K00000000000000000000406",
-              "at": "2026-12-22T14:00:00.000+00:00"
-            },
+            "dry_run": false,
+            "ran_well": "2026-12-22 12:00:00",
+            "ran_well_at": "2026-12-22T14:00:00.000+00:00",
+            "ran_well_run": "01K00000000000000000000406",
             "older": false
           }
         ],
-        "total": 2,
-        "to_look_at": 1,
-        "since": "2026-12-22T14:00:00.000+00:00",
-        "back_to": null,
-        "older": 0,
         "hint": "What happened: toft runs show RUN_ID, and toft runs log RUN_ID. Once you have seen one: toft day seen RUN_ID"
       },
       "warnings": []
@@ -28885,6 +28909,7 @@
               "error_code": "SCOPE_NOT_FOUND",
               "error": "no scope 'old'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
+              "dry_run": false,
               "ran_well": null
             },
             {
@@ -28904,10 +28929,10 @@
               "error_code": "SCOPE_NOT_FOUND",
               "error": "no scope 'raw'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
-              "ran_well": {
-                "run_id": "01K00000000000000000000430",
-                "at": "2026-12-22T14:00:00.000+00:00"
-              }
+              "dry_run": false,
+              "ran_well": "2026-12-22 12:00:00",
+              "ran_well_at": "2026-12-22T14:00:00.000+00:00",
+              "ran_well_run": "01K00000000000000000000430"
             }
           ],
           "total": 2,
@@ -29735,6 +29760,7 @@
               "error_code": "SCOPE_NOT_FOUND",
               "error": "no scope 'old'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
+              "dry_run": false,
               "ran_well": null
             },
             {
@@ -29754,10 +29780,10 @@
               "error_code": "SCOPE_NOT_FOUND",
               "error": "no scope 'raw'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
-              "ran_well": {
-                "run_id": "01K00000000000000000000430",
-                "at": "2026-12-22T14:00:00.000+00:00"
-              }
+              "dry_run": false,
+              "ran_well": "2026-12-22 12:00:00",
+              "ran_well_at": "2026-12-22T14:00:00.000+00:00",
+              "ran_well_run": "01K00000000000000000000430"
             }
           ],
           "total": 2,

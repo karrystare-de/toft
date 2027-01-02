@@ -36,6 +36,7 @@ from toft.core.sql_text import (
     psycopg_at,
     refused_sql,
     sql_tokens,
+    tables_in_a_from,
     without_end,
 )
 
@@ -498,6 +499,27 @@ def test_a_statement_without_what_ends_it(platform, sql, statement):
 )
 def test_the_lake_tables_that_a_query_names(sql, ones, others):
     assert lake_tables(sql) == (ones, others)
+
+
+@pytest.mark.parametrize(
+    ("sql", "tables"),
+    [
+        ('SELECT o.id FROM Sales."Orders@3" o JOIN raw.regions r ON r.id = o.id',
+         ["Sales.Orders@3", "raw.regions"]),
+        ("FROM sales.orders, sales.items i WHERE i.n > (SELECT max(n) FROM sales.ORDERS)",
+         ["sales.orders", "sales.items"]),
+        ("WITH a AS (FROM sales.orders) FROM a", ["sales.orders"]),
+        ("FROM o: sales.orders SELECT o.id", ["sales.orders"]),
+        ("SELECT extract(year FROM o.day) FROM orders o", []),
+        ("SELECT a IS DISTINCT FROM sales.orders", []),
+        ("FROM memory.sales.orders", []),  # no lake's: DuckDB's own
+        ("FROM sales.told_of(1)", []),
+        ("SELECT 'FROM sales.orders' -- FROM sales.orders", []),
+    ],
+)  # fmt: skip
+def test_the_lake_tables_that_stand_in_a_from(sql, tables):
+    """No column among them, as a copy's note says of each that it is needed."""
+    assert tables_in_a_from(sql) == tables
 
 
 ANY = "told_of('sales.orders')"  # a function that nobody has heard of

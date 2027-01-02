@@ -283,7 +283,7 @@ class _Look:
         asked: Mapping[str, Any] | None = None
         if query is not None:
             with self._at("query"):
-                asked = self.context.read("query.show", name=query, limit=1).report
+                asked = self.context.read("query.show", name=query, limit=1, brief=True).report
                 self.known.about = asked["description"]
             if asked is not None and (asked["engine"] == LAKES or (self.whole and not profile)):
                 with self._at("profile"):

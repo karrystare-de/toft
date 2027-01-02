@@ -14,6 +14,7 @@ import time
 import weakref
 from collections.abc import Iterator
 from typing import Any
+from unittest.mock import ANY
 
 import pyarrow as pa
 import pytest
@@ -130,7 +131,7 @@ def test_a_cursor_is_one_run_running_while_open_and_finished_when_it_closes(s, s
     run = stored_runs.of(cur.run_id)
     assert run["status"] == "success" and run["finished_at"] is not None
     result = stored_runs.result(cur.run_id)
-    assert result["metrics"] == {"rows": 21, "batches": 3}
+    assert result["metrics"] == {"rows": 21, "batches": 3, "seconds": ANY}
     assert result["report"] == {"opened": 1, "closed": 1, "yielded": 8}  # one looked ahead
 
 
@@ -138,7 +139,7 @@ def test_running_out_finishes_the_run_with_every_row_and_batch(s, stored_runs):
     cur = s.echo.fetch_many(n=25, size=10)
     cur.fetch_all()
     assert stored_runs.of(cur.run_id)["status"] == "success"
-    assert stored_runs.result(cur.run_id)["metrics"] == {"rows": 25, "batches": 3}
+    assert stored_runs.result(cur.run_id)["metrics"] == {"rows": 25, "batches": 3, "seconds": ANY}
     cur.close()  # nothing left to close
 
 
@@ -376,7 +377,7 @@ def test_closing_the_session_while_another_thread_reads_a_batch_waits_for_it(
     assert id_values(got[0]) == [1]
     result = stored_runs.result(cur.run_id)
     assert stored_runs.of(cur.run_id)["status"] == "success" and result["warnings"] == []
-    assert result["metrics"] == {"rows": 2, "batches": 2}
+    assert result["metrics"] == {"rows": 2, "batches": 2, "seconds": ANY}
 
 
 def test_a_bug_in_a_later_batch_names_its_type_only_in_the_result_and_history(s, stored_runs):
@@ -547,7 +548,7 @@ def test_the_batch_in_which_the_source_runs_out_says_done(s, stored_runs, id_val
     cur = s.echo.fetch_many(n=8, size=4, batch=4)
     assert id_values(cur.fetch_many()) == [4, 5, 6, 7]
     assert cur.done and stored_runs.of(cur.run_id)["status"] == "success"
-    assert stored_runs.result(cur.run_id)["metrics"] == {"rows": 8, "batches": 2}
+    assert stored_runs.result(cur.run_id)["metrics"] == {"rows": 8, "batches": 2, "seconds": ANY}
 
 
 def test_to_pandas_without_pandas_is_not_installed(s, monkeypatch):
