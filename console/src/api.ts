@@ -124,8 +124,8 @@ export function post<T>(path: string, body: object = {}, how: Pick<RequestInit, 
   return sending(answer)
 }
 /** Has the page look at what there is now: a change was sent, and nobody can say what came of it. */
-const looks: (() => void)[] = []
-export const onUnsure = (look: () => void): void => { looks.push(look) }
+const looks = new Set<() => void>()
+export const onUnsure = (look: () => void): void => { looks.add(look) }
 /** Have it do so when the answer to `change` is lost. */
 export function lookWhen(change: Promise<unknown>): void {
   change.catch((error: unknown) => { if (error instanceof Failure && error.unsure) for (const look of looks) look() })

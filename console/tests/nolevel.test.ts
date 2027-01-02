@@ -48,7 +48,7 @@ describe('a console without a level', () => {
     for (const at of ['/', '/l/acme/runs', '/l/personal/tenants', '/global', '/global/tenants', '/nonsense']) {
       const page = await open(at, server().answers)
       expect(page.all('main h1').map(words), at).toEqual(['Welcome to toft'])
-      expect(page.asked.filter(({ path }) => path.startsWith('/api/levels/') && !path.includes('/screens/')), at).toEqual([]) // how a screen was left is asked before anything is known
+      expect(page.asked.filter(({ path }) => path.startsWith('/api/levels/') && !/\/(screens\/.*|pages)$/.test(path)), at).toEqual([]) // how a level was left, and what is pinned there, is asked before anything is known
       close()
     }
   })

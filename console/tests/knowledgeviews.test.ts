@@ -136,7 +136,7 @@ describe('beside the list', () => {
   const thing = (id: string, more = {}) => ({ id, type: 'document', page: null, name: `Thing ${id}`, status: 'active', kind: 'note', gone: false, at: '2026-12-22T09:00:00+00:00', ...more })
   const card = (page: ShownPage) => page.the('aside.activity', '')
   const lines = (page: ShownPage) => page.all('aside.activity h2').map((head) => [head.textContent, ...[...head.nextElementSibling?.querySelectorAll('a') ?? []].map((one) => one.textContent)])
-  const kept = (pins: object[], recent: object[] = []): Answers => ({ [`${AT}/pages`]: { pins, recent, opened: recent.length } })
+  const kept = (pins: object[], recent: object[] = []): Answers => ({ [`${AT}/pages`]: { pins: pins.map((one, at) => ({ ...one, place: at + 1 })), recent, opened: recent.length } })
 
   it('stand what is pinned and what was opened last, of any type, each once', async () => {
     const [a, b, c] = [thing('A'), thing('B', { type: 'query', name: 'orders', kind: null }), thing('C', { kind: 'design' })]
