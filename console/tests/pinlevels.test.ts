@@ -145,6 +145,24 @@ describe('what this page changes shows in the lists at once', () => {
     expect(pins(page)).toEqual(['Notes'])
     expect(page.of('/pages').length).toBe(asked + 1)
   })
+  it('by an Undo that takes long, as it is over', async () => {
+    const acme = there()
+    let isOver = false
+    const back = () => ({ started: 'U1' })
+    const page = await show([acme], {
+      'POST /api/levels/acme/documents/DOC1/restore': () => undoneBy(back, { level: 'acme' }),
+      '/api/levels/acme/started/U1': () => ({ operation: 'docs.undo', ended: isOver, run_id: 'U', progress: null, can_cancel: false, warnings: [], errors: [], report: {} }),
+    }, { at: '/l/acme/queries' })
+    await later(3000)
+    changed('Restored it', takenBack(await post<Told>('/api/levels/acme/documents/DOC1/restore')))
+    await page.press('Ctrl+Z')
+    await later(1000) // what was asked as it began knows nothing of its end
+    expect(pins(page)).toEqual(['Notes'])
+    acme.pins = []
+    isOver = true
+    await later(3000)
+    expect(pins(page)).toEqual([])
+  })
   it('of a level that is not open, once it is', async () => {
     const [acme, borealis] = [there(), new Level({ name: 'borealis' })]
     const page = await show([acme, borealis], rename(acme), { at: '/l/acme/queries' })
