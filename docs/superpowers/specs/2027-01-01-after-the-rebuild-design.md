@@ -251,7 +251,8 @@ On a kit's page and in its row's menu on Tools: **Get as zip**.
 - The sizes and what has to be downloaded stand there before one asks. The first time *with uv* for Windows is picked. *The tool alone* is the same
   file for both systems.
 - The browser saves the zip. Until it is made the page shows what is being downloaded, and Stop, which leaves the parts that are whole for the next
-  time. It goes on when one leaves the page. Then the page says what to type on the other computer.
+  time. It goes on when one leaves the page. Then the page says what to type on the other computer. Only the tab that asked saves it by
+  itself; after a reload, and in another tab, a notice says that it is there, and one click saves it *(ticket 154)*.
 - **Keys:** Alt+B *Get as zip*, Alt+Y copies what to type there.
 - **The zip stays in toft for 7 days** and can be had again from the kit's page, or deleted earlier under the list of tools; then it is deleted, with its
   `.sha256`: by the cleaning up that runs are cleaned up by (`runs gc`), and, as that runs only when somebody types it, by the next zip and by the

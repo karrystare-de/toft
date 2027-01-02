@@ -142,8 +142,9 @@ def test_a_zip_goes_to_the_page_of_this_console_alone(real):
     at = f"{ACME}zips/{make(real)['id']}"
     refused = real.get(at + "/file", cookie=None)
     assert (refused.status, refused.error["code"]) == (403, "NO_TOKEN")
-    for path, said in ((ACME + "zips", {"kit": "csvdoctor", "once": "z"}), (at + "/delete", {})):
-        refused = real.post(path, said, origin="http://evil.example")
+    for path in (ACME + "zips", at + "/delete"):
+        # no body: it is refused before one is read, and Windows resets a connection with bytes left
+        refused = real.ask("POST", path, origin="http://evil.example")
         assert (refused.status, refused.error["code"]) == (403, "ANOTHER_SITE")
     assert len(real.get(ACME + "zips").json()["zips"]) == 1
 
