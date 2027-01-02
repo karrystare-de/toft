@@ -1,6 +1,6 @@
 """A Dispatcher and its registry (`_registry.py`; `test_registry.py` has that one by itself): the
-one lock they share, as its calls in progress (`_frames.py`) and its open cursors (`_cursors.py`) do
-too, and what the Dispatcher says before it asks."""
+one lock they share, as its calls in progress do too (`_frames.py`), and what the Dispatcher says
+before it asks. Its open cursors (`_cursors.py`) have a lock of their own."""
 
 from __future__ import annotations
 
@@ -30,7 +30,6 @@ ASKS: dict[str, Callable[[Dispatcher, HandlerContext], object]] = {
     "executor_module": lambda d, c: d.executor_module(),
     "handler_for": lambda d, c: d.handler_for("a.start"),
     "mark_secret": lambda d, c: d.mark_secret(c, "met"),
-    "has_cursor": lambda d, c: d.has_cursor("C"),
 }
 
 
@@ -64,6 +63,44 @@ def test_another_thread_waits_while_a_handler_starts(asked):
         d.dispatch("a.start").raise_for_error()
         asking[0].join(60)
         assert not asking[0].is_alive()  # it has it once the handler has started
+
+
+OF_A_CURSOR: dict[str, Callable[[Dispatcher], object]] = {
+    "has_cursor": lambda d: d.has_cursor("C"),
+    "next_batch": lambda d: d.next_batch("C"),
+    "close_cursor": lambda d: d.close_cursor("C"),
+    "release_cursor": lambda d: d.release_cursor("C"),
+    "close_released": lambda d: d.close_released(),
+}
+
+
+@pytest.mark.parametrize("asked", OF_A_CURSOR)
+def test_no_question_of_a_cursor_waits_while_a_handler_starts(asked):
+    """A session asks each of its Dispatchers, so the other level would wait too."""
+    answered: list[bool] = []
+
+    class Start(Handler):
+        """Starts while another thread asks."""
+
+        name = "a.start"
+        module = "a"
+        safety_tier = "S0"
+        needs_tenant = False
+
+        def on_init(self, context) -> None:
+            asks = (context.dispatcher,)
+            thread = threading.Thread(target=OF_A_CURSOR[asked], args=asks, daemon=True)
+            thread.start()
+            thread.join(20)
+            answered.append(not thread.is_alive())
+
+        def on_handle(self, request: Request) -> Outcome:
+            return Outcome()
+
+    with Dispatcher(None, {}, NullRunStore()) as d:
+        d.register(ModuleSpec("a", ModuleConfig, (Start,)))
+        d.dispatch("a.start").raise_for_error()
+    assert answered == [True]
 
 
 class Parent(Handler):
