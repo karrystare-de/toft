@@ -167,10 +167,10 @@ def _but_the_users_own(writes: Callable[..., Any]) -> Callable[..., Any]:
     return write
 
 
-# Asked as a backup is written, in each process that imports this module, not when a session opens:
-# a test that makes no backup needs no TOFT_BACKUP_DIR, and any may list them
-Level.make = _but_the_users_own(Level.make)  # type: ignore[method-assign]
-Level.using = _but_the_users_own(Level.using)  # type: ignore[method-assign]  # also to delete it
+# Each operation that changes that folder begins with one of these two. They ask in each process
+# that imports this module, and not when a session opens: a test that makes no backup needs no
+# TOFT_BACKUP_DIR, and any may list them
+Level.using = _but_the_users_own(Level.using)  # type: ignore[method-assign]
 Level.clear_leftovers = _but_the_users_own(Level.clear_leftovers)  # type: ignore[method-assign]
 
 

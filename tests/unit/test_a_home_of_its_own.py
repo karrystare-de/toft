@@ -80,7 +80,6 @@ MAKERS: dict[str, Callable[[Any, Any, Path], Any]] = {
     "killed_in_a_move": lambda capsys, patch, tmp: a_move(patch),
     "Made.copy": lambda capsys, patch, tmp: Made(tmp).copy("acme", lambda: make_tenants("acme")),
     "start_kernel": lambda capsys, patch, tmp: start_kernel(cwd=str(tmp)),
-    "start_kernel with an env": lambda capsys, patch, tmp: start_kernel(env={"PATH": ""}),
 }
 
 
@@ -98,6 +97,12 @@ def test_without_a_toft_home_it_makes_nothing(helper, user, capsys, monkeypatch,
     made.mkdir()
     refused(lambda: MAKERS[helper](capsys, monkeypatch, made))
     assert list(user.iterdir()) == [] == list(made.iterdir())
+
+
+def test_nor_does_it_start_a_kernel_that_would_take_it(user, monkeypatch, tmp_path):
+    """The kernel has the variables it is given, whatever this process has."""
+    monkeypatch.setenv("TOFT_HOME", str(tmp_path / "own"))
+    refused(lambda: start_kernel(env={"PATH": ""}))
 
 
 @pytest.fixture
@@ -134,6 +139,13 @@ def test_nor_does_it_change_what_a_session_there_has(helper, now_set, s, monkeyp
     before = read_all(there)
     refused(lambda: CHANGERS[helper](s))
     assert read_all(there) == before
+
+
+def test_nor_does_it_open_a_tenant_that_is_there(s):
+    """No tenant is to be made first, and a session keeps itself in the tenant's catalogs."""
+    before = read_all(toft_home())
+    refused(lambda: inline_session(s.context.name, specs=MANAGING).close())
+    assert read_all(toft_home()) == before
 
 
 def linked(at: Path, target: Path) -> Path:
