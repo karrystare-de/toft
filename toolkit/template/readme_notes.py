@@ -853,7 +853,7 @@ UTIL_NOTES: dict[str, list[str]] = {
         "**The token stays private.** It is never printed, and neither is the secret. The claims "
         "are, so mind what you paste them into: they can hold names and emails.",
         "**Keep it out of shell history:** `pbpaste | ./run.sh -` (macOS), `Get-Clipboard | "
-        "run.cmd -` (Windows) or `xclip -o | ./run.sh -`. A leading `Bearer ` is ignored.",
+        ".\\run.cmd -` (Windows) or `xclip -o | ./run.sh -`. A leading `Bearer ` is ignored.",
         "**Azure AD / Entra, Keycloak, Okta:** use the issuer's JWKS URL, e.g. "
         "`https://login.microsoftonline.com/<tenant>/discovery/v2.0/keys` or "
         "`https://<keycloak>/realms/<realm>/protocol/openid-connect/certs`.",

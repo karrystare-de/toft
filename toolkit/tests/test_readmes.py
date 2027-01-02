@@ -3,6 +3,7 @@ hand-written notes; --check catches a README that no longer matches."""
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -63,6 +64,22 @@ def test_a_utility_readme_comes_from_its_files(tmp_path):
     assert "uv run gizmo.py hello" in text  # EXAMPLES
     assert "| `NO_WORDS` | 2 | No word was given. | Give at least one word. |" in text  # ERRORS
     assert "| `GIZMO_TIMES` | How many times to repeat each word, default 1. |" in text
+
+
+def test_a_readme_says_what_starts_it_as_it_is_typed_there(tmp_path):
+    """PowerShell runs no `run.cmd` of its folder by that name alone."""
+    toolkit = _generated(tmp_path)
+    tool = (toolkit / TOOL).read_text(encoding="utf-8")
+    utility = (toolkit / UTILITY).read_text(encoding="utf-8")
+    assert "| box, package | `./run.sh` | `.\\run.cmd` |" in tool
+    assert "`./run.sh` (Linux) or `.\\run.cmd` (Windows)" in utility
+
+
+def test_no_readme_has_a_line_to_type_that_powershell_does_not_find():
+    written = [*TOOLKIT_DIR.glob("tools/*/README.md"), *TOOLKIT_DIR.glob("utils/*/README.md")]
+    lost = re.compile(r"`run\.cmd` (?:\|$|\(Windows\))|\|\s*run\.cmd -", re.MULTILINE)
+    found = [path.parent.name for path in written if lost.search(path.read_text(encoding="utf-8"))]
+    assert written and found == []
 
 
 def test_a_kit_readme_lists_its_interface(tmp_path):

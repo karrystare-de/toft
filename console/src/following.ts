@@ -6,9 +6,11 @@
 // else a notice does (`tellEnds`), until one of them was seen.
 import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { get, inLevel, type Issue, post, sayLast } from './api'
-import { endOf, NAMED } from './ends'
+import { endOf, type Ended, isZip, NAMED } from './ends'
 import { labelOf } from './levels'
-import { hide, notice, showEnds } from './notices'
+import { hide, type Notice, notice, showEnds } from './notices'
+import { staySure } from './recognise'
+import type { Made } from './screens/tools/zips'
 import { hearCalls, type Run } from './undos'
 
 export interface Call {
@@ -80,6 +82,9 @@ let due = Infinity
 let titled = -Infinity // when a call that just began here shows in the title, if it still runs
 let here: () => string | null = () => null
 let open: (level: string | null, ...path: string[]) => unknown = () => undefined
+/** What a notice says of a zip whose page is gone, and what it does: `zips.ts` has it, which asks here itself. */
+type OfZip = (level: string, zip: Made, open: () => unknown) => (here: string | null) => Notice
+let ofZip: OfZip | undefined
 
 /** When to ask again: null when nobody sees the page and nothing runs. A call that a page asks for
  * itself, as it does while it is seen, is not asked for here too. */
@@ -126,7 +131,7 @@ function heard(now: Call[]): void {
     const call = now.find(({ id }) => id === one.id)
     if (!call || call.status !== RUNNING || JSON.stringify(call) !== before.get(call.id)) one.hear(call ?? null)
   }
-  saw(...calls.value.filter((call) => call.status !== RUNNING && call.run_id && claimed.has(runKey(call.run_id))).map(({ id }) => id))
+  sawOnPage()
   count()
   tellEnds()
 }
@@ -147,6 +152,14 @@ export function news(id: string): Promise<Call | null> {
 const claimed = new Map<string, number>()
 /** What a call is claimed by, by its run: a page of a run does not know the call. */
 export const runKey = (run: string) => `run ${run}`
+/** The same by the kit that it made a zip of: the kit's page has it. */
+export const zipKey = (level: string, kit: string) => `zip ${level} ${kit}`
+/** The page itself shows what came of it, though it does not know the call. */
+function isOnPage({ id, level, run_id: run }: Call): boolean {
+  const kit = zips.get(id)?.kit
+  return (!!run && claimed.has(runKey(run))) || (!!kit && claimed.has(zipKey(level, kit)))
+}
+const sawOnPage = () => saw(...calls.value.filter((call) => call.status !== RUNNING && isOnPage(call)).map(({ id }) => id))
 /** Something on this page shows how the call goes and how it ends, so no notice does: until this
  * gives it up. */
 export function claim(id: string): () => void {
@@ -223,18 +236,34 @@ export function goingOn(level: string | null): string | null {
 
 const readOut = new Set<string>()
 const whys = new Map<string, Issue | null>() // of those that failed; null when their run does not say
-/** Ask the runs of the page's own level why these failed; true when that is to be waited for. */
-function askWhy(ended: readonly Call[]): boolean {
-  const asked = ended.slice(0, NAMED).filter(({ id, level, error, run_id: run }) => error && run && level === here() && !whys.has(id))
+/** Why a call failed, as the run says in the page's own level. */
+async function askWhy({ id, level, run_id: run }: Call): Promise<void> {
+  const { result } = await get<{ result: { errors?: Issue[] } | null }>(inLevel(level, 'runs', run ?? ''))
+  whys.set(id, result?.errors?.[0] ?? null)
+}
+const zips = new Map<string, Ended['zip']>() // what calls made as a zip; null when nobody can tell which
+/** Which zip a call made, as it answered: a page of any level may name a kit, which is the same in each. */
+async function askZip({ id, level }: Call): Promise<void> {
+  const { report } = await get<{ report: Made | null }>(inLevel(level, 'started', id))
+  if (report && ofZip) zips.set(id, { kit: report.kit, says: ofZip(level, report, () => open(level, 'commands', `toolkit.${report.kit}`)) })
+}
+const asked = new Set<string>() // calls that something is asked about just now
+/** Ask what the notice needs to know of these besides, once of each; true when that is to be waited for. */
+function askMore(ended: readonly Call[]): boolean {
   const mine = asking
-  void Promise.all(asked.map(async ({ id, level, run_id: run }) => {
-    whys.set(id, null)
-    try {
-      const { result } = await get<{ result: { errors?: Issue[] } | null }>(inLevel(level, 'runs', run ?? ''))
-      whys.set(id, result?.errors?.[0] ?? null)
-    } catch { /* the notice leads to the run */ }
-  })).then(() => { if (asked.length && mine === asking) tellEnds() })
-  return asked.length > 0
+  const failed = ended.filter(stays).slice(0, NAMED).filter(({ id, level, error, run_id: run }) => error && run && level === here() && !whys.has(id))
+  const made = ended.filter((call) => isZip(call) && !zips.has(call.id))
+  for (const { id } of failed) whys.set(id, null)
+  for (const { id } of made) zips.set(id, null)
+  const now = [...failed, ...made]
+  for (const { id } of now) asked.add(id)
+  void Promise.allSettled([...failed.map(askWhy), ...made.map(askZip)]).then(() => {
+    if (!now.length || mine !== asking) return
+    for (const { id } of now) asked.delete(id) // of one that said nothing the notice leads to its run, or to the list
+    sawOnPage()
+    tellEnds()
+  })
+  return ended.some(({ id }) => asked.has(id))
 }
 const stays = ({ status }: Call) => status === 'failed' || status === 'partial'
 /** Say how those ended that no page waits for: in one notice, once nothing else is said. One that
@@ -243,15 +272,15 @@ function tellEnds(): void {
   const mine = notice.value?.ends
   if (notice.value && !mine) return
   const unseen = new Set(calls.value.map(({ id }) => id))
-  const still = (mine ?? []).filter(({ id, run_id: run }) => (seen.has(id) || unseen.has(id)) && !(run && claimed.has(runKey(run))))
+  const still = (mine ?? []).filter((call) => (seen.has(call.id) || unseen.has(call.id)) && !isOnPage(call))
   const there = new Set(still.map(({ id }) => id))
   const more = calls.value.filter(({ id, status }) =>
     status !== RUNNING && !claimed.has(id) && !toSee.has(id) && !there.has(id) && performance.now() - (endedAt.get(id) ?? 0) >= OTHERS)
   if (!more.length && still.length === (mine?.length ?? 0)) return
   const all = [...still, ...more]
   if (!all.length) return hide()
-  if (askWhy(all.filter(stays))) return
-  const said = (level: string | null) => endOf(all.map((call) => ({ ...call, error: whys.get(call.id) ?? call.error })), level, (to, ...path) => open(to, ...path))
+  if (askMore(all)) return
+  const said = (level: string | null) => endOf(all.map((call) => ({ ...call, error: whys.get(call.id) ?? call.error, zip: zips.get(call.id) })), level, (to, ...path) => open(to, ...path))
   showEnds(all, { ...said(here()), on: said }, all.every(({ id }) => readOut.has(id)))
   for (const { id } of all) readOut.add(id)
   saw(...more.filter((call) => !stays(call)).map(({ id }) => id))
@@ -263,14 +292,17 @@ watch(notice, (now, before) => {
 }, { flush: 'sync' })
 
 /** Follow them while the page is there: for the shell, once. `level`: the one its page is in; `to`
- * opens an address of a level. */
-export function useFollowing(level: () => string | null, to: typeof open): void {
+ * opens an address of a level; `zip`: what a notice says of one. */
+export function useFollowing(level: () => string | null, to: typeof open, zip: OfZip): void {
+  let rest: (() => void) | undefined
   onMounted(() => {
-    [on, here, open] = [true, level, to]
+    rest = staySure(() => toSee.size > 0) // what was seen is told too by a page that goes before its turn
+    ;[on, here, open, ofZip] = [true, level, to, zip]
     document.addEventListener('visibilitychange', shown)
     plan(GAP) // what the page itself shows is asked first
   })
   onBeforeUnmount(() => {
+    rest?.()
     on = false
     due = Infinity
     clearTimeout(timer)
@@ -287,6 +319,6 @@ export function forgetCalls(): void {
   titled = -Infinity
   calls.value = []
   toSee = new Set()
-  for (const each of [endedAt, seen, waiting, claimed, readOut, whys]) each.clear()
+  for (const each of [endedAt, seen, waiting, claimed, readOut, whys, zips, asked]) each.clear()
   count()
 }

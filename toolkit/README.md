@@ -92,8 +92,8 @@ toft-kit version), which `<kit>.py --version` prints.
 | Mode | `kit bundle <kit> ...` | The machine needs | Run with |
 |---|---|---|---|
 | slim (default) | | Python 3.12+, uv, internet | `uv run <kit>.py` |
-| box | `--mode box --target linux\|windows` | internet | `./run.sh` or `run.cmd` |
-| package | `--mode package --target linux\|windows` | nothing (offline) | `./run.sh` or `run.cmd` |
+| box | `--mode box --target linux\|windows` | internet | `./run.sh` or `.\run.cmd` |
+| package | `--mode package --target linux\|windows` | nothing (offline) | `./run.sh` or `.\run.cmd` |
 
 - **box** carries the uv binary. On the first run uv downloads its own Python 3.12 and the
   packages into the folder (`.python/`, `.uv-cache/`, `.venv/`) and never uses a Python

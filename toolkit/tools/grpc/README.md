@@ -30,7 +30,7 @@ It is one of toft's instant toolkit's tools: a folder with this README, `.env`, 
    | Mode | Linux | Windows |
    |---|---|---|
    | slim | `uv run grpc.py` | `uv run grpc.py` |
-   | box, package | `./run.sh` | `run.cmd` |
+   | box, package | `./run.sh` | `.\run.cmd` |
 
    Add flags after the command, for example `./run.sh --all` or `uv run grpc.py --json`.
 

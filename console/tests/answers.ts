@@ -36,6 +36,7 @@ import type { Changed as TenantChanged, Coloured, Coming, Settings, Tenant, Word
 import type { Answer as WeekAnswer, Counts as WeekCounts, FinishDone, Finished, Name as WeekPart, Parts as WeekParts } from '../src/screens/weekly/shapes'
 import type { Answer as DayAnswer, Counts as DayCounts, Name as DayPart, Parts as DayParts, StartAnswer, StartCounts, Ticked, Update } from '../src/screens/today/shapes'
 import type { Tool } from '../src/screens/tools/tools'
+import type { Listed as Zips, OneSize } from '../src/screens/tools/zips'
 import type { Copied as UsedHere, FromPersonal, Look as UseLook, Original } from '../src/screens/use/shapes'
 import type { Changed as ProfileChanged, Copied, Forms, OnClipboard, OneProfile, Profile } from '../src/screens/vault/shapes'
 import type { Issue } from '../src/api'
@@ -208,6 +209,15 @@ interface Real {
     presets: { presets: PresetLine[] } & Warned
     command: Command & Warned
     wrong: { problems: Problem[] } & Warned
+  }
+  zips: {
+    made: Started
+    again: Started
+    list: Told<Zips> & Warned
+    sizes: { kit: string; sizes: Told<OneSize>[] } & Warned
+    one: { id: string; name: string; media: string; bytes: number } & Warned
+    deleted: { id: string; kit: string; file: string; bytes: number } & Warned
+    gone: { error: Issue }
   }
   storage: {
     scopes: Scopes & Warned

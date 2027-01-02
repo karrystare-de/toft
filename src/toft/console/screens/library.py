@@ -67,10 +67,7 @@ def framed(asked: Asked) -> Report:
 
 
 def _going(asked: Asked, **how: bool) -> Going:
-    report, path = asked.opened("docs.library_open", file=asked.path["id"])
-    return Going(
-        path.open("rb", shared=True), report["bytes"], report["media"], report["name"], **how
-    )
+    return asked.going("docs.library_open", file=asked.path["id"], **how)
 
 
 def _no_preview(going: Going) -> HandlerError:

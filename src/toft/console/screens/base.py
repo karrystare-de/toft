@@ -9,7 +9,7 @@ request does not wait for."""
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, suppress
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -22,10 +22,10 @@ from toft.console.leaving import Leaving
 from toft.console.levels import LevelSession, OpenReader, Worker
 from toft.console.sizes import Sizes
 from toft.console.starts import Saves, Started, Starts
-from toft.console.transfers import Coming
+from toft.console.transfers import Coming, Going
 from toft.console.yeses import Yeses
 from toft.contracts import ExecutionResult, Issue
-from toft.core.errors import HandlerError
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import FieldInfo
 from toft.core.personal import PERSONAL, PREFIX
 from toft.dispatch import ModuleSpec, OperationInfo
@@ -93,10 +93,24 @@ class Asked:
         finally:
             session.close()
 
-    def opened(self, operation: str, /, **params: Any) -> tuple[Report, Any]:
-        """The report of a read, and its value: a file to read. It is recorded as no run either."""
-        result = self._session.read(operation, **params)
-        return self._report(result), result.value
+    def going(
+        self, operation: str, /, *, saved: bool = False, framed: bool = False, **params: Any
+    ) -> Going:
+        """The file that a read finds, open for the browser. One that is deleted before it is
+        open is looked for again, which says that it is not there. No run either."""
+        for _ in range(2):
+            result = self._session.read(operation, **params)
+            report, path = self._report(result), result.value
+            with suppress(FileNotFoundError):
+                opened = path.open("rb", shared=True)
+                size, media, name = report["bytes"], report["media"], report["name"]
+                return Going(opened, size, media, name, saved=saved, framed=framed)
+        raise HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "FILE_GONE",
+            "the file was deleted just as it was to be given",
+            "Load the page again: it shows what is there now.",
+        )
 
     def meant(self, info: OperationInfo, params: Mapping[str, Any]) -> dict[str, Any]:
         """The params of a call of `info`, each shortcut word (`@last`) as the name it stands for

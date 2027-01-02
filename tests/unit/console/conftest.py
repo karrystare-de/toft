@@ -454,6 +454,25 @@ def real(acme_and_beta: None) -> Iterator[Browser]:
 
 
 @pytest.fixture
+def deleted_once_found(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
+    """`deleted_once_found(operation)`: from now on somebody else deletes the file that the read
+    `operation` has just found."""
+
+    def begin(operation: str) -> None:
+        own_read = Session.read
+
+        def read(self: Session, name: str, /, **params: Any) -> ExecutionResult:
+            found = own_read(self, name, **params)
+            if name == operation and found.value is not None:
+                Path(found.value.os_path_to_read()).unlink()
+            return found
+
+        monkeypatch.setattr(Session, "read", read)
+
+    return begin
+
+
+@pytest.fixture
 def gone_session() -> Callable[..., str]:
     """`gone_session(tenant)`: a session whose process went without closing it: its record
     stays open, and its lock is free. Its token."""

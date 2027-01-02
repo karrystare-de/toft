@@ -30,6 +30,7 @@ import { boxOf, capturing, type Capturing, goesOn, readTyped } from './screens/i
 import { labs } from './screens/notebooks/frames'
 import { LabFrames } from './screens/notebooks/load'
 import { keepsLeft, LEFT } from './screens/search/left'
+import { notSaved } from './screens/tools/zips'
 import AsLeft from './shell/AsLeft.vue'
 import GoTo from './shell/GoTo.vue'
 import KeysHelp from './shell/KeysHelp.vue'
@@ -95,7 +96,7 @@ const inIt = () => (start.value && known.value ? level.value : null)
 useWorked(inIt, () => route.fullPath)
 useLists(inIt)
 
-useFollowing(() => level.value, (of, ...path) => router.push(pageIn(of, ...path)))
+useFollowing(() => level.value, (of, ...path) => router.push(pageIn(of, ...path)), notSaved)
 const shownName = () => title.value ?? (route.meta.title as string | undefined)
 watchEffect(() => {
   const of = shownName()

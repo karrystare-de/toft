@@ -5,6 +5,7 @@ import { shownTabs } from '../src/tabs'
 import { addresses, SAMPLES, SCREENS } from './addresses'
 import { REAL, taskOf, TASKS } from './answers'
 import { type Answers, type Asked, close, counts, later, open, row, settled, type ShownPage } from './page'
+import { aZip, Zips } from './zipping'
 
 afterEach(close)
 
@@ -61,6 +62,7 @@ const LISTS: Record<string, List> = {
   'Presets to run': { at: 'tools', answers: of('tools'), rows: '.preset-cards article', filter: 'Find an operation', named: 'presets' },
   'Used lately': { at: 'tools', answers: { ...of('tools'), [`${AT}/tools`]: REAL.tools.list, [`${AT}/runs`]: { runs: REAL.tools.list.operations.slice(0, 3).map(({ name }, at) => row(`U${at}`, { operation: name })), more: false } }, rows: '.lately a', named: 'lately', under: true },
   'Tools of a module': { at: 'tools?of=alone', answers: of('tools'), rows: 'table.tools tbody tr', filter: 'Find an operation', rest: '60 of 70 shown' },
+  'Zips that toft has': { at: 'tools', answers: { [`${AT}/tools`]: REAL.tools.list, ...new Zips(aZip(), aZip({ kit: 'kafka' })).answers }, rows: '.zip-kept', named: 'zips', under: true },
   'Tasks, as a list': { at: 'tasks?show=list', answers: { [`${AT}/tasks`]: tasks }, rows: 'table.tasks tbody tr', filter: 'Find a task', named: 'tasks', rest: '5 tasks shown.' },
   Next: { at: 'tasks?show=list', answers: { [`${AT}/tasks`]: tasks }, rows: 'section[aria-label=Next] .next', named: 'next' },
   'What waits on others': { at: 'tasks?show=list', answers: { [`${AT}/tasks`]: tasks }, rows: 'section[aria-label="Waiting on others"] .next', named: 'waiting', under: true },

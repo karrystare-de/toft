@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // An operation or a kit: what it does, its run form (`RunForm`) with the result under it, its
-// presets and its last runs. One that no page can run says how it starts instead.
+// presets and its last runs; a kit is got as a zip there. One that no page can run says how it starts
+// instead.
 import { computed, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
@@ -20,6 +21,7 @@ import NoForm from './NoForm.vue'
 import PresetsOf from './PresetsOf.vue'
 import SaveForm from './SaveForm.vue'
 import { isAlone, isKit, shortOf, useTools } from './tools'
+import ZipCard from './ZipCard.vue'
 
 const props = defineProps<{ level: string; operation: string }>()
 const form = shallowRef<Form | null>(null)
@@ -32,6 +34,8 @@ const { failure } = usePoll<Form>({
 const { tools, failure: noList } = useTools(() => props.level)
 const tool = computed(() => tools.value?.find(({ name }) => name === props.operation) ?? null)
 const group = computed(() => (tool.value ? groupOf(tool.value) : props.operation.split('.')[0] ?? ''))
+/** The name of the kit that it is. */
+const kit = computed(() => (tool.value && isKit(tool.value) ? shortOf(tool.value) : null))
 const noForm = computed(() => tool.value?.no_form ?? null)
 /** Why there is no form, when the list does not say it better. */
 const refused = computed(() => (failure.value && !noForm.value && (tools.value || noList.value) ? failure.value : null))
@@ -58,21 +62,25 @@ useTitle(() => about.value && props.operation)
     </div>
     <ErrorBox v-if="refused" :issue="refused" />
     <p v-if="about">{{ visible(about.help) }}</p>
-    <NoForm v-if="tool && noForm" :level="level" :tool="tool" :tools="tools ?? []" />
+    <template v-if="tool && noForm"><NoForm v-if="!kit" :level="level" :tool="tool" :tools="tools ?? []" /></template>
     <template v-else-if="form">
       <p v-if="form.does === 'loses' && form.tier !== 'S2'" class="small">It may lose something: it asks first.</p>
       <details v-if="form.about" class="about"><summary>More about it</summary><p class="described">{{ visible(form.about) }}</p></details>
     </template>
     <p v-else-if="!failure" class="muted">Asking for its params…</p>
     <RouterLink v-else-if="refused" :to="pageIn(level, 'tools')">Find another operation</RouterLink>
-    <div v-if="form" class="with-aside operation">
-      <RunForm class="grow" :level="level" :form="form" :at="['commands', operation, 'start']" @went="last?.now()">
+    <div v-if="form || (kit && noForm)" class="with-aside operation">
+      <NoForm v-if="tool && noForm" class="grow" :level="level" :tool="tool" :tools="tools ?? []" />
+      <RunForm v-else-if="form" class="grow" :level="level" :form="form" :at="['commands', operation, 'start']" @went="last?.now()">
         <template #command="{ typed, show }"><FormCommand :level="level" :operation="operation" :usage="form.usage" :typed="typed" :show="show" /></template>
         <template #acts="{ typed, show }"><SaveForm :level="level" :operation="operation" :fields="form.fields" :typed="typed" :show="show" @saved="presets?.now()" /></template>
       </RunForm>
       <aside class="of-operation" :aria-label="`Of ${visible(operation)} in ${visible(labelOf(level))}`">
-        <PresetsOf ref="presets" :level="level" :operation="operation" />
-        <LastRuns ref="last" :level="level" :operation="operation" />
+        <ZipCard v-if="kit" :level="level" :kit="kit" />
+        <template v-if="form && !noForm">
+          <PresetsOf ref="presets" :level="level" :operation="operation" />
+          <LastRuns ref="last" :level="level" :operation="operation" />
+        </template>
       </aside>
     </div>
   </section>
