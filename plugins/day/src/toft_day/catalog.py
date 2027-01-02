@@ -13,11 +13,11 @@ afterwards."""
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Self
 
-from toft.core.ages import stamp
+from toft.core.ages import parse_moment, stamp
 from toft.core.catalog import Catalog
 from toft_day import clock
 
@@ -120,7 +120,8 @@ class WeekRow:
 @dataclass(frozen=True, kw_only=True)
 class Window:
     """Which failures show at a moment: those that ended after `since`, which is `back_to` when
-    that is longer ago than `SPAN`; but for `but`, which were seen. `early`: where `SPAN` begins."""
+    that is longer ago than `SPAN`; but for `but`, which were seen, and for those that ran well
+    since. `early`: where `SPAN` begins."""
 
     since: str
     early: str
@@ -129,7 +130,17 @@ class Window:
 
     def asks(self) -> dict[str, Any]:
         """What `runs.failures` is asked with for them."""
-        return {"since": self.since, "but": list(self.but), **NO_FAILURE}
+        return {"since": self.since, "but": list(self.but), "mended": False, **NO_FAILURE}
+
+    def reaching(self, back_to: str | None) -> Window:
+        """This one as a page has it whose look began with `back_to`, as its `back_to` said: that
+        look ended the time away, and what it showed stays while the page does."""
+        if back_to is None:
+            return self
+        back = stamp(parse_moment(back_to, "back_to"))
+        if back >= (self.back_to or self.early):
+            return self
+        return replace(self, back_to=back, since=_before(back))
 
 
 def window(looked: Looked | None, seen: tuple[str, ...], now: datetime) -> Window:
@@ -138,8 +149,12 @@ def window(looked: Looked | None, seen: tuple[str, ...], now: datetime) -> Windo
     back = looked and (looked.back_to or looked.at)
     if not back or back >= early:
         back = None
-    since = early if back is None else stamp(datetime.fromisoformat(back) - MARGIN)
+    since = early if back is None else _before(back)
     return Window(since=since, early=early, back_to=back, but=seen)
+
+
+def _before(look: str) -> str:
+    return stamp(datetime.fromisoformat(look) - MARGIN)
 
 
 class DayCatalog(Catalog):

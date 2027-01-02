@@ -19,12 +19,14 @@ type Report = dict[str, Any]
 class Asked:
     """`at`: when the call began, so a day that ends meanwhile is one day in every part. `wide`:
     all that a page needs of each line, and not only what a person reads in a terminal. `own`: of a
-    tenant's tasks and entries its own alone."""
+    tenant's tasks and entries its own alone. `back_to`: how far back the failures went when the
+    page that asks was opened (`Window.reaching`)."""
 
     context: HandlerContext
     at: datetime
     wide: bool
     own: bool = False
+    back_to: str | None = None
     warnings: list[Issue] = field(default_factory=list)
     left_out: list[Issue] = field(default_factory=list)  # those that say so: the part is not whole
 
