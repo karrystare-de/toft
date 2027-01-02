@@ -31,10 +31,11 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import cache, cached_property
+from itertools import takewhile
 from typing import Any
 
 from toft.core.ages import parse_moment, stamp
@@ -66,6 +67,7 @@ from toft.runs.reading import (
 # seconds: who waits longer for a call may have turned away from it, and what it did until then was
 # work (a query of the lake runs in main, and may fail at its last row)
 AT_ONCE_S = 3
+DRY = "dry_run"  # the param of a call that only tells what it would do
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -95,18 +97,11 @@ class FailuresParams(Params):
     ids: list[str] | None = field(
         default=None, metadata={"help": "Only those of these runs, each by its whole id."}
     )
-    well: bool = field(
-        default=True,
-        metadata={
-            "help": "Look for a later run of each that went well (`ran_well`), which reads through "
-            "the later runs of its operation. Not for who only counts them."
-        },
-    )
     mended: bool = field(
         default=True,
         metadata={
-            "help": "Tell also of those whose same call ended well since. False leaves them out "
-            "of the others and tells them apart (`mended_runs`), whatever `well` says."
+            "help": "Tell also of those after which the same call ended well. False leaves them "
+            "out of the others and tells them apart (`mended_runs`)."
         },
     )
     limit: int = limit_field(50)
@@ -153,19 +148,23 @@ class Failures(Read):
         but = refused.union(p.but)
         left = [run_id for run_id in found if run_id not in but]
         # whether one was mended decides where it stands: then it is asked of each, shown or not
-        asked = left if not p.mended else left[: p.limit] if p.well else []
+        asked = left[: p.limit] if p.mended else left
         well = _ran_well(cat, _calls(cat, self.context.dispatcher, asked)) if asked else {}
         mended = [] if p.mended else [run_id for run_id in left if run_id in well]
         to_look_at = [run_id for run_id in left if run_id not in well] if mended else left
         in_runtime = runtime_operations(self.context.dispatcher)
 
+        def asked_for(row: ListedRow) -> str:
+            return row.handing_params_json or row.params_json
+
         def lines(ids: list[str]) -> list[Report]:
             return [
                 {
                     **line(row, found[row.id].status),
-                    **wide(row, in_runtime, row.handing_params_json),
+                    **wide(row, in_runtime, asked_for(row)),
                     **({"error": jobs[row.id].said()} if row.id in jobs else {}),
                     "ended_at": row.finished_at,
+                    "dry_run": json.loads(asked_for(row)).get(DRY) is True,
                     "ran_well": well.get(row.id),
                 }
                 for row in _rows(cat, ids[: p.limit])
@@ -257,10 +256,12 @@ def _rows(cat: RunCatalog, ids: list[str]) -> list[ListedRow]:
 
 # A run, and what it was asked for: one that another run handed its work to, as `query.fetch_many`
 # does to the database's own, was asked for what that one was.
-_ASKED = """
+_ASKED = f"""
     SELECT r.rowid AS came, r.id, r.operation, r.environment, r.rerun_of,
         r.started_at, r.finished_at,
-        coalesce(h.operation, r.operation) AS asks, coalesce(h.params_json, r.params_json) AS params
+        coalesce(h.operation, r.operation) AS asks,
+        coalesce(h.params_json, r.params_json) AS params,
+        coalesce(h.params_json, r.params_json) -> '$.{DRY}' IS 'true' AS is_dry
     FROM runs r LEFT JOIN runs h ON h.id = r.handed_by"""
 
 
@@ -277,6 +278,7 @@ class _Asked:
     finished_at: str | None
     asks: str
     params: str
+    is_dry: int
 
     @cached_property
     def given(self) -> Mapping[str, Any]:
@@ -290,74 +292,72 @@ class _Asked:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _Params:
-    """What of an operation's params tells one call of it from another. `beside`: those that are no
-    part of what a call asked for (`no_part`). `id_of`: the one that says by its id which thing the
-    call names, and the one with that name. `days`: those that hold the call's day, which is no part
-    of it by itself where it names the call's file (`_Asked.day`)."""
+class _Mark:
+    """What a call is told by. A good run is of the same call as a failed one when one of the keys
+    that it looks for (`looks`) is one that the failed one stands under (`stands`): by the id of the
+    thing that both name, or, where one of them gave none, as a terminal does, by its name. So two
+    with two ids have none in common. `day`: the one that its file is named by, if it is."""
+
+    stands: tuple[tuple[object, ...], ...]
+    looks: tuple[tuple[object, ...], ...]
+    day: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Telling:
+    """How one call of an operation is told from another. `beside`: the params that are no part of
+    what a call asked for (`no_part`). `id_of`: the one that says by its id which thing the call
+    names, and the one with that name. `days`: those that hold the call's day, which is no part of
+    it by itself where it names the call's file (`_Asked.day`)."""
 
     cls: type[Params]
     beside: tuple[str, ...]
     id_of: tuple[str, str] | None
     days: tuple[str, ...]
 
-    def marks(self, run: _Asked) -> Iterator[tuple[str, ...]]:
-        """What two runs of the same call have in common, by the name of its thing or by its id:
-        runs with none of them in common are two calls."""
-        given = {name: run.given[name] for name in run.given if name not in self.beside}
-        for day in self.days:
-            given.pop(day, None)
+    def mark(self, run: _Asked) -> _Mark:
+        """That of `run`. Whether it was a dry run is no part of it: a real one did all that a dry
+        one was to do (`_Bad.is_done_by`)."""
+        day = run.day(self.days) if named_by_day(run.given) else None
+        apart = {*self.beside, DRY, *(self.days if day is not None else ())}
+        given = {name: run.given[name] for name in run.given if name not in apart}
+        what = (run.operation, run.asks, run.environment or "", day or "")
         id_, name = self.id_of or ("", "")
         its_id = given.pop(id_, None)
-        yield run.asks, json.dumps(given, sort_keys=True)
-        if its_id is not None:
-            given.pop(name, None)
-            yield run.asks, json.dumps(given, sort_keys=True), str(its_id)
+        by_name = (*what, json.dumps(given, sort_keys=True))
+        with_id, without = (*by_name, True), (*by_name, False)
+        if its_id is None:
+            return _Mark(stands=(without,), looks=(without, with_id), day=day)
+        given.pop(name, None)
+        by_id = (*what, json.dumps(given, sort_keys=True), str(its_id))
+        return _Mark(stands=(with_id, by_id), looks=(without, by_id), day=day)
 
 
 @dataclass(frozen=True, kw_only=True)
 class _Bad:
-    """A run that failed, as far as another one may be the same call. `of`: what tells one from
-    another. `is_whole`: history has all that it was asked for; another call may have the same
-    params otherwise. `by_day`: its file is named by its day."""
+    """A run that failed, as far as another one may be the same call. `is_whole`: history has all
+    that it was asked for; another call may have the same params otherwise."""
 
     run: _Asked
-    of: _Params
+    told: _Telling
     is_whole: bool
-    by_day: bool
 
-    @property
-    def days(self) -> tuple[str, ...]:
-        """The params that hold its day, when that is compared by itself."""
-        return self.of.days if self.by_day else ()
+    @cached_property
+    def mark(self) -> _Mark:
+        return self.told.mark(self.run)
 
-    def is_done_by(self, good: _Asked) -> bool:
-        """Whether `good` did what this one was to do: a re-run of it, or the same call, in the
-        same environment; and either of the same day, where that names its file."""
+    def is_done_by(self, good: _Asked, mark: _Mark) -> bool:
+        """Whether `good`, whose mark that is, did what this one was to do: a re-run of it, or the
+        same call, in the same environment; and either of the same day, where that names its file.
+        A dry run does it for a dry run alone: it told what would be done, and did nothing."""
         bad = self.run
         if good.operation != bad.operation or good.came <= bad.came:
             return False
-        if self.by_day and good.day(self.days) != bad.day(self.days):
+        if (good.is_dry and not bad.is_dry) or self.mark.day not in (None, mark.day):
             return False
         if good.rerun_of == bad.id:
             return True
-        return (
-            self.is_whole
-            and (good.asks, good.environment) == (bad.asks, bad.environment)
-            and self._is_given_as(good)
-        )
-
-    def _is_given_as(self, good: _Asked) -> bool:
-        """Whether both have the same params, but for those beside, and a day that was compared by
-        itself. With an id in both, that says whether they are of the same thing; else
-        its name does, as a terminal gives."""
-        both = (self.run.given, good.given)
-        apart = {*self.of.beside, *self.days}
-        if self.of.id_of is not None:
-            id_, name = self.of.id_of
-            apart.add(name if None not in [given.get(id_) for given in both] else id_)
-        mine, its = ({n: given[n] for n in given if n not in apart} for given in both)
-        return mine == its
+        return self.is_whole and not set(mark.looks).isdisjoint(self.mark.stands)
 
 
 def _calls(cat: RunCatalog, dispatcher: Dispatcher, ids: Sequence[str]) -> list[_Bad]:
@@ -373,53 +373,54 @@ def _calls(cat: RunCatalog, dispatcher: Dispatcher, ids: Sequence[str]) -> list[
     }
 
     @cache
-    def params_of(asks: str) -> _Params:
+    def telling(asks: str) -> _Telling:
         # of an operation that is no longer there, and of a kit, whose script is not to be loaded
         # for this, the marks in the record say it alone
         cls = classes.get(asks, Params)
         days = tuple(dict.fromkeys(day_fields(cls).values()))
-        return _Params(cls=cls, beside=no_part(cls), id_of=id_of(cls), days=days)
+        return _Telling(cls=cls, beside=no_part(cls), id_of=id_of(cls), days=days)
 
     @cache  # one call may have failed all night
-    def told(asks: str, params: str) -> tuple[bool, bool]:
-        given = json.loads(params)
-        return not holds_back(params_of(asks).cls, given), bool(named_by_day(given))
+    def is_whole(asks: str, params: str) -> bool:
+        return not holds_back(telling(asks).cls, json.loads(params))
 
-    def call(run: _Asked) -> _Bad:
-        is_whole, by_day = told(run.asks, run.params)
-        return _Bad(run=run, of=params_of(run.asks), is_whole=is_whole, by_day=by_day)
-
-    return [call(run) for run in runs]
+    return [
+        _Bad(run=run, told=telling(run.asks), is_whole=is_whole(run.asks, run.params))
+        for run in runs
+    ]
 
 
 class _Left:
     """The failed calls for which no good run was found yet. A good run is compared with those alone
-    that have a mark in common with it (`_Params.marks`): else a thousand calls that failed while a
-    server was down, and that a thousand runs did well later, would be a million comparisons."""
+    that came before it and stand under a key that it looks for (`_Mark`), dry runs apart: else a
+    thousand calls that failed while a server was down, and a thousand good runs later, would be a
+    million comparisons."""
 
     def __init__(self, calls: Sequence[_Bad]) -> None:
-        self.calls = {call.run.id: call for call in calls}
-        self._params = {call.run.asks: call.of for call in calls}
-        self._marks = {
-            call.run.id: tuple(call.of.marks(call.run)) for call in calls if call.is_whole
-        }
-        self._alike: dict[tuple[str, ...], dict[str, _Bad]] = defaultdict(dict)
-        for id_, marks in self._marks.items():
-            for mark in marks:
-                self._alike[mark][id_] = self.calls[id_]
+        self.calls = {call.run.id: call for call in sorted(calls, key=lambda one: one.run.came)}
+        self._told = {call.run.asks: call.told for call in calls}
+        self._alike: dict[tuple[bool, tuple[object, ...]], dict[str, _Bad]] = defaultdict(dict)
+        for id_, call in self.calls.items():
+            for key in call.mark.stands if call.is_whole else ():
+                self._alike[call.run.is_dry, key][id_] = call
 
     def done_by(self, good: _Asked) -> list[str]:
         """Those that `good` did, by the ids of their runs: they are left no more."""
-        of = self._params.get(good.asks)
-        alike = [self._alike.get(mark, {}) for mark in of.marks(good)] if of else []
         again = self.calls.get(good.rerun_of or "")
-        calls = {id_: call for some in alike for id_, call in some.items()}
-        calls |= {again.run.id: again} if again else {}
-        done = [id_ for id_, call in calls.items() if call.is_done_by(good)]
+        told = self._told.get(good.asks) or (again and again.told)
+        if not told:
+            return []
+        mark = told.mark(good)
+        calls = {again.run.id: again} if again else {}
+        for is_dry in (True,) if good.is_dry else (True, False):
+            for key in mark.looks:
+                alike = self._alike.get((is_dry, key), {})
+                calls |= takewhile(lambda one: one[1].run.came < good.came, alike.items())
+        done = [id_ for id_, call in calls.items() if call.is_done_by(good, mark)]
         for id_ in done:
-            del self.calls[id_]
-            for mark in self._marks.get(id_, ()):
-                del self._alike[mark][id_]
+            call = self.calls.pop(id_)
+            for key in call.mark.stands:
+                self._alike.get((call.run.is_dry, key), {}).pop(id_, None)
         return done
 
 
@@ -434,7 +435,9 @@ def _ran_well(cat: RunCatalog, calls: Sequence[_Bad]) -> dict[str, Report]:
     found: dict[str, Report] = {}
     after = min((call.run.came for call in calls), default=0)
     while left.calls:
-        most = max(GOOD, len(left.calls))  # as many as they may need: each look reads them all
+        # as many as they may need, as each look reads all of `left` again: 10,000 calls that failed
+        # and were each made again take 1.3 s so, and 2.0 s with `GOOD` alone
+        most = max(GOOD, len(left.calls))
         good = _good(cat, list(left.calls.values()), after, most)
         for one in good:
             well = {"run_id": one.id, "at": one.finished_at}
@@ -446,34 +449,37 @@ def _ran_well(cat: RunCatalog, calls: Sequence[_Bad]) -> dict[str, Report]:
 
 
 GOOD = 500  # runs read at once, at the least
-# `{given}`: a run's params without those beside, an id, and the day of its file; `{its_id}`:
-# that id (`_by_operation`). What it finds is looked at once more (`_Bad.is_done_by`).
+# `{given}`: a run's params without those beside, an id, the day of its file, and whether it is a
+# dry run; `{its_id}`: that id (`_by_operation`). `dry`: of which runs one mends this bad one, 1 for
+# dry ones, 0 for real ones. What it finds is looked at once more (`_Bad.is_done_by`).
 _GOOD = f"""
     WITH asked AS ({_ASKED}), bad AS MATERIALIZED (
         SELECT id, operation, asks, coalesce(environment, '') AS environment,
             CASE WHEN is_whole THEN {{given}} END AS given,
-            CASE WHEN is_whole THEN {{its_id}} END AS its_id
+            CASE WHEN is_whole THEN {{its_id}} END AS its_id, dry
         FROM (SELECT value ->> 0 AS id, value ->> 1 AS is_whole FROM json_each(?))
         JOIN asked USING (id)
+        JOIN (SELECT 0 AS dry UNION ALL SELECT 1) ON dry <= is_dry
     )
     SELECT asked.* FROM runs JOIN asked USING (id)
     WHERE runs.rowid > ? AND runs.status = 'success' AND runs.parent_run_id IS NULL
-        AND json_extract(params, '$.dry_run') IS NOT 1  -- that did nothing of it
         AND runs.operation IN (SELECT operation FROM bad)
-        AND (runs.rerun_of IN (SELECT id FROM bad)
-            OR (asks, coalesce(asked.environment, ''), {{given}})
-                IN (SELECT asks, environment, given FROM bad)
-            OR (asks, {{its_id}}) IN (SELECT asks, its_id FROM bad WHERE its_id IS NOT NULL))
+        AND ((runs.rerun_of, is_dry) IN (SELECT id, dry FROM bad)
+            OR (asks, coalesce(asked.environment, ''), {{given}}, is_dry) IN
+                (SELECT asks, environment, given, dry FROM bad)
+            OR (asks, {{its_id}}, is_dry) IN
+                (SELECT asks, its_id, dry FROM bad WHERE its_id IS NOT NULL))
     ORDER BY runs.rowid LIMIT ?"""
 
 
 def _good(cat: RunCatalog, calls: Sequence[_Bad], after: int, most: int) -> list[_Asked]:
     """The next good runs, `most` of them, that may be what one of `calls` was to do."""
-    ids = {call.run.asks: (call.of.id_of[0],) for call in calls if call.of.id_of is not None}
-    days = {call.run.asks: call.days for call in calls if call.days}
+    told = {call.run.asks: call.told for call in calls}
+    ids = {asks: (how.id_of[0],) for asks, how in told.items() if how.id_of is not None}
+    days = {call.run.asks: call.told.days for call in calls if call.mark.day is not None}
     apart = {
-        call.run.asks: (*call.of.beside, *ids.get(call.run.asks, ()), *days.get(call.run.asks, ()))
-        for call in calls
+        asks: (*how.beside, DRY, *ids.get(asks, ()), *days.get(asks, ()))
+        for asks, how in told.items()
     }
     given, names = _by_operation("json_remove(params{})", apart, "params")
     its_id, id_names = _by_operation("json_extract(params{})", ids, "NULL")
