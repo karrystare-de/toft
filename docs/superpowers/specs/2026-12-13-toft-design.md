@@ -561,6 +561,9 @@ and triggers.
 - **Credentials, connection strings or bound values in results, messages, run history, logs,
   saved pipelines, presets, run reports or the console.** This is a standing rule. The console
   never shows a secret, and a secret copied from the vault never lands in clipboard history.
+  It has one exception *(owner, 2027-01-01)*: a query's page in the console has again what was typed
+  there last for its parameters, unless one is marked secret or may be one. It is kept with the query
+  alone. Only that page gets it (`query.values`), and no cell, command, `--json`, run or module does.
 - **Documents kept as the source of truth in project folders** (ADR 0003).
 - **A saved pipeline that silently depends on the notebook that made it:** its variables,
   imports or working directory.
@@ -7081,12 +7084,18 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
 - **What a query was run with last** *(tickets 120 and 192)*: `query.remember` keeps the profile's name, the
   rows at a time, the kind of each value and the value itself with the query, for its page. No revision and
   no run.
-  - **The values are in one table, `binds`,** of the level they were typed in, and in nothing else: no run, log,
-    message or report but that of `query.show` and of the page's own read, each of them asked for directly and
-    at the query's own level. Each call gives all the values there are; one that isn't given goes.
-  - **Never kept:** a bind marked secret (`query.save(secret=[...])`, or a name that says so), a credential
-    known by its shape, a text that holds a secret of the vault (`vault.holds_secret`, which query alone may
-    ask, answers yes or no and never which), and one over 4,000 bytes. When the vault can't tell, none is kept.
+  - **The values are in one table, `binds`,** of the level they were typed in, and in nothing else: no run, no
+    log, no message and no other report. This is the one exception to the standing rule ("Anti-goals"). `show`
+    and `overview` say of which binds one is kept (`kept_binds`), by name. Each call gives all the values there
+    are; one that isn't given goes.
+  - **A page of the console alone gives a value and gets one** (`query.values`, which leaves no run):
+    `refuse_unless_console` refuses a notebook, a script, a terminal, a runtime and every module, also in the
+    console's own session (`CONSOLE_ONLY`). Whether a value was kept says something of it, so nobody else may
+    ask either. It prevents mistakes, not hostile code: Python that runs as the owner can open a session as the
+    console does, and can read the catalog and the keyring without one.
+  - **Never kept:** a bind marked secret (`query.save(secret=[...])`, or a name that says so), a text that looks
+    like a credential or holds a secret of the vault (`vault.holds_secret`), and one over 4,000 bytes. When the
+    vault can't tell, none is kept. These three are one answer (`may_be_secret`), so that it confirms no guess.
   - **What goes is gone from the file:** the catalog writes over what it deletes (`secure_delete`), and its log
     is emptied after it. A backup of before has it still.
 - **`@last`** is the query saved or renamed last: a read and a fetch name no artifact, as

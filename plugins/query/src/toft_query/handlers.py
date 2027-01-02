@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from typing import Any, ClassVar
 
 from toft.contracts import Issue
@@ -40,7 +40,7 @@ from toft.dispatch import Handler, HandOff, Outcome, Planner, Request, Returns
 from toft.dispatch.fetch import FetchAll, FetchMany, FetchOne
 from toft.dispatch.handler import raised_or_errors
 from toft.dispatch.named import ranges, to_run
-from toft_query.catalog import INDEX, QueryCatalog, RevisionRow, typed_values
+from toft_query.catalog import INDEX, BindRow, QueryCatalog, RevisionRow
 from toft_query.configs import QueriesConfig
 from toft_query.listing import LINE, Hit, Listed, found, levels
 from toft_query.params import (
@@ -151,8 +151,9 @@ def marked(secret: Sequence[str] | None, binds: Sequence[str], engine: str) -> l
 class Show(QueryHandler):
     """Show a query: its SQL, its binds, its engine, and its revisions, the newest first.
 
-    `values` is what was typed for its binds in the console last, for you alone: toft query forget
-    takes it away. `secret_binds` are those whose value is never kept. `runs` are its last five,
+    `kept_binds` are those of which the console's page of the query keeps what was typed last. The
+    values are told there alone, and toft query forget takes them away. `secret_binds` are those
+    whose value is never kept. `runs` are its last five,
     those that a pipeline made of it too, `runs_30d` is how often it ran in the last 30 days, and
     `used_by` who uses it: pipelines, presets, notebooks, and the documents and tasks that link to
     it."""
@@ -190,7 +191,7 @@ class Show(QueryHandler):
         binds = None if sql is None else bind_names(sql, at.query.engine)
         keys = {bind_key(one, at.query.engine) for one in binds or ()}
         kept = [bind for bind in kept if bind.key in keys]  # an earlier revision has others
-        owner_s = not p.brief and not name.personal and is_owner_s(saved.tenant, request)
+        own = not name.personal and is_own_level(saved.tenant)
         report = {
             "name": name.shown,
             "id": at.artifact.shown_id,
@@ -204,7 +205,7 @@ class Show(QueryHandler):
             "saved_at": at.revision.saved_at,
             "binds": None if binds is None else list(binds),
             "secret_binds": [bind.name for bind in kept if bind.secret],
-            "values": typed_values(kept) if owner_s else {},
+            "kept_binds": kept_binds(kept) if own else [],
             "sql": sql,
             **({} if p.brief else self.used(at, warnings)),
             "revisions": [revision_line(row) for row in revisions],
@@ -224,11 +225,15 @@ class Show(QueryHandler):
         return used[one.artifact.id].told()
 
 
-def is_owner_s(tenant: TenantContext, request: Request) -> bool:
-    """Whether what was typed for the level's own queries is told: to a person who asks at that
-    level, and to no other module, which may put it where a value may not be."""
-    theirs = not from_tenant(tenant) and tenant.read_only  # personal, read from a tenant
-    return request.caller is None and not theirs
+def is_own_level(tenant: TenantContext) -> bool:
+    """Whether the level's own session asks, so that what was typed for its queries may be told of:
+    not so of personal as a tenant reads it (`s.personal`)."""
+    return from_tenant(tenant) or not tenant.read_only
+
+
+def kept_binds(binds: Iterable[BindRow]) -> list[str]:
+    """Of which of them a value is kept, by their names: who may have it asks `query.values`."""
+    return [bind.name for bind in binds if bind.value is not None]
 
 
 class Text(QueryHandler):

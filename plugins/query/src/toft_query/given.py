@@ -1,12 +1,14 @@
 """What was typed for a query's binds last, so that its page has it again: kept in the query's
-catalog, for the binds of its latest revision, and nowhere else. Only the console gives it
-(`query.remember`), and only the query's own reads tell it, to its owner.
+catalog, for the binds of its latest revision, and nowhere else. A page of the console alone gives
+it (`query.remember`) and gets it (`query.values`): no cell, command, run or module does, and
+anyone else is told of which binds one is kept, by their names.
 
 **Not every value is kept.** None of a bind that is secret: one that is named like a secret, and one
 that the owner marked (`query.save --secret`), which stays marked whatever becomes of the SQL. None
 that looks like a secret, or has one of the level's vault in it: who types a password for a bind
-called `name` did not mean to leave it here. And none that is too long, which is no value that
-anyone types again. What is not kept is said by the bind's name, and never cut: half a value is
+called `name` did not mean to leave it here. Which of these it was is not said, or whoever asks
+would learn what the vault has in it (`MAY_BE_SECRET`). And none that is too long, which is no value
+that anyone types again. What is not kept is said by the bind's name, and never cut: half a value is
 another value. The one of before goes too, or the page would offer an older one as the last.
 
 **It goes as it came.** A bind that the SQL lost, or that became secret, loses its value with that
@@ -34,9 +36,9 @@ class NotKept(StrEnum):
 
     SECRET = "secret"
     TOO_LONG = "too_long"
-    LOOKS_SECRET = "looks_secret"
-    IN_VAULT = "in_vault"  # one of the level's secrets is in it
-    VAULT_UNTOLD = "vault_untold"  # the keyring would not tell whether one is
+    # it looks like one, or has one of the level's in it, or the keyring would not tell whether it
+    # has: one word for the three, as a yes to a guess is what nobody is to get
+    MAY_BE_SECRET = "may_be_secret"
 
 
 def sorted_out(
@@ -63,7 +65,7 @@ def sorted_out(
         elif len(str(value).encode("utf-8", "surrogatepass")) > VALUE_MAX:
             why[name] = NotKept.TOO_LONG
         elif isinstance(value, str) and _looks_secret(value):
-            why[name] = NotKept.LOOKS_SECRET
+            why[name] = NotKept.MAY_BE_SECRET
         else:
             kept[key] = json.dumps(value)
             if value is not None and not isinstance(value, bool):
@@ -72,7 +74,7 @@ def sorted_out(
         told = in_vault(tuple(text for _, text in texts.values()))
         for place, (key, (name, _)) in enumerate(texts.items()):
             if told is None or told[place]:
-                why[name] = NotKept.VAULT_UNTOLD if told is None else NotKept.IN_VAULT
+                why[name] = NotKept.MAY_BE_SECRET
                 del kept[key]
     return kept, why
 

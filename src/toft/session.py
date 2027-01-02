@@ -1256,7 +1256,7 @@ class _Gateway:
         self._home = home
         self._specs = specs
         self._configs = configs
-        self._opener = _opened(opened_by)
+        self._opener = dataclasses.replace(_opened(opened_by), through=True)
 
     @contextlib.contextmanager
     def open(self, level: str, *, dry_run: bool = False) -> Iterator[RunThere]:

@@ -36,6 +36,7 @@ Plugin `toft-query` (import `toft_query`), module `query`.
 | `query.tally` | main | S0 | Count the level's saved queries (modules only). |
 | `query.text` | main | S0 | The SQL of a query's revision, for an operation or a job's plan that asks for it. |
 | `query.typed` | main | S0 | Show the draft of a query, of new or of scratch: its text, and the revision it is from. |
+| `query.values` | main | S0 | Give the page of a query what was typed for its binds last, by their names (console only). |
 
 ## Features
 
@@ -196,19 +197,21 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   page in `toft console` gives no value yet; the one that lists the queries as a catalog will.
 
   ```sh
-  toft query show orders                       # `values`: what was typed for each bind last
+  toft query show orders                       # `kept_binds`: of which binds a value is kept
   toft query forget orders                     # forget what was typed
   toft query save orders --file orders.sql --engine postgres --secret region   # never keep this one
   ```
 
   - **The values are kept with this query alone,** in the catalog of the level they were typed in, in
-    the clear. Run history never has one, nor has a log or a message. Only `toft query show` and the
-    query's page say them, and a tenant that reads a query of personal never sees any. A copy
-    made by promote or *Use here* starts with none.
+    the clear. Run history never has one, nor has a log or a message. Only the query's page in the
+    console gives them and gets them: a notebook, a script, a command (`--json` too) and another module
+    are refused (`CONSOLE_ONLY`), and `toft query show` says for which binds there is one. A tenant that
+    reads a query of personal is told nothing of this. A copy made by promote or *Use here* starts with
+    none. This prevents mistakes, not hostile code: a program that runs as you can read your files.
   - **Some are never kept:** that of a bind marked secret (`--secret NAME`, one or more; `--secret ""`
     takes every mark away), that of a bind whose name says it (`password`, `token`), one that looks like a
     credential, one that holds a secret of the vault, and one longer than 4,000 bytes. The page is told
-    which, and why.
+    of which bind none is kept, and no more of a value than that it may be a secret.
   - **They go** when you say `forget`, and with the bind: when a later revision marks it secret, or has no
     bind of that name (one that is renamed starts empty). What goes is written over in the catalog's file.
   - **They share the query's trash.** An archived query keeps them and has them again when it comes back;

@@ -246,7 +246,7 @@ def test_a_brief_answer_asks_no_other_module(s, local, monkeypatch):
     brief = listed(s, brief=True)
     assert list(brief) == ["name", "engine", "rev", "description", "tags", "updated", "id"]
     one = ok(s.read("query.show", name="orders", brief=True))
-    assert one["values"] == {} and not {*USED} & set(one)
+    assert "values" not in one and not {*USED} & set(one)
 
 
 def test_what_another_module_can_t_tell_is_a_warning_and_never_none(s, local, monkeypatch):

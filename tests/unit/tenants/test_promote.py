@@ -372,13 +372,12 @@ def test_a_copy_knows_which_binds_are_secret_and_nothing_of_what_was_typed(s, pe
     sql = "SELECT :region, :pin"
     id_ = query(s, "orders", sql, secret=["pin"])
     values = {"region": "kept-of-my-shop", "pin": "1234"}
-    ok(s.dispatch("query.remember", of=id_, profile="sales", values=values))
+    with inline_session(TENANT, opened_by="console") as page:
+        ok(page.dispatch("query.remember", of=id_, profile="sales", values=values))
     ok(promote(s, "query:orders", confirm=True))
     shown = ok(personal.dispatch("query.show", name="orders")).report
-    assert (shown["secret_binds"], shown["values"]) == (["pin"], {})
-    assert ok(s.dispatch("query.show", name="orders")).report["values"] == {
-        "region": "kept-of-my-shop"
-    }
+    assert (shown["secret_binds"], shown["kept_binds"]) == (["pin"], [])
+    assert ok(s.dispatch("query.show", name="orders")).report["kept_binds"] == ["region"]
 
 
 def test_a_secret_bind_that_the_copy_s_text_has_no_more_keeps_it_from_nothing(s, personal):

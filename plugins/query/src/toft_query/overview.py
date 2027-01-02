@@ -1,13 +1,13 @@
 """`query.overview`: all that the page Queries shows of each query, in one answer, so that a walk
-through the list asks for nothing: what list says of it, its SQL, its binds with what was typed for
-each last, its last runs and who uses it.
+through the list asks for nothing but the values that were typed last (`query.values`): what list
+says of it, its SQL, its binds, its last runs and who uses it.
 
 It has the last five runs of each query where the level has up to `EACH_MAX`, and the newest one
 where it has more: to read five of each takes longer than all the rest then. `last` says which, and
 the page asks for the query that it shows alone (`names`).
 
-What was typed is told as `query.show` tells it: to who asks for it directly, at the query's own
-level."""
+Of which binds a value is kept is told as `query.show` tells it, by their names and at the query's
+own level."""
 
 from __future__ import annotations
 
@@ -19,8 +19,8 @@ from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.core.sql_text import bind_names
 from toft.dispatch import Outcome, Request
-from toft_query.catalog import Given, may_be_the_index, typed_values
-from toft_query.handlers import QueryHandler, is_owner_s
+from toft_query.catalog import Given, may_be_the_index
+from toft_query.handlers import QueryHandler, is_own_level, kept_binds
 from toft_query.listing import Level, Listed, levels
 from toft_query.usage import DAYS, LAST_RUNS, Usage, Used
 
@@ -66,8 +66,8 @@ class Overview(QueryHandler):
             if not level.personal:
                 last = LAST_RUNS if len(its) <= EACH_MAX else 1
             used = usage.of(level.catalog, its, last=last, users=True, alone=names is not None)
-            owner_s = not level.personal and is_owner_s(saved.tenant, request)
-            queries += self.told(level, its, used, owner_s, warnings)
+            own = not level.personal and is_own_level(saved.tenant)
+            queries += self.told(level, its, used, own, warnings)
         report = {"queries": queries, "last": last, "days": DAYS}
         return Outcome(report=report, warnings=tuple(warnings))
 
@@ -76,10 +76,10 @@ class Overview(QueryHandler):
         level: Level,
         queries: list[Listed],
         used: dict[str, Used],
-        owner_s: bool,
+        own: bool,
         warnings: list[Issue],
     ) -> list[Report]:
-        """The `queries` of a level, by name; `owner_s`: with what was typed for them last."""
+        """The `queries` of a level, by name; `own`: with the binds of which a value is kept."""
         catalog = level.catalog
         if catalog is None:
             return []
@@ -110,7 +110,7 @@ class Overview(QueryHandler):
                     "sql": sql,
                     "binds": names,
                     "secret_binds": [b.name for b in its if b.secret and b.place is not None],
-                    "values": typed_values(its) if owner_s else {},
+                    "kept_binds": kept_binds(its) if own else [],
                     "kinds": dict(run.kinds),
                     "size": run.size,
                     **used[id_].told(),

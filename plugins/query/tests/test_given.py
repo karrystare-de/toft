@@ -1,13 +1,17 @@
 """What was typed for a query's binds last: the console keeps it for the query alone, so its page
-has it again. Never for a bind that is secret, never where anything else of toft keeps or shows
-what happened, and gone from the file itself once it is forgotten."""
+has it again, and nobody but a page is told it. Never for a bind that is secret, never where
+anything else of toft keeps or shows what happened, and gone from the file itself once it is
+forgotten."""
 
 from __future__ import annotations
 
 import json
 import logging
 import sqlite3
+from collections.abc import Iterator
 from contextlib import closing
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +33,20 @@ SQL = "SELECT id FROM orders WHERE region = :region AND day >= :day"
 
 
 @pytest.fixture
+def s() -> Iterator[Session]:
+    """A session of the console's, as its pages ask in one."""
+    with inline_session(modules=MODULES, opened_by="console") as session:
+        yield session
+
+
+@pytest.fixture
+def personal(s) -> Iterator[Session]:
+    """One at personal, of the console's too."""
+    with inline_session("personal", modules=MODULES, opened_by="console") as session:
+        yield session
+
+
+@pytest.fixture
 def orders(s) -> str:
     return str(save(s, sql=SQL)["id"])
 
@@ -38,7 +56,11 @@ def remember(s: Session, of: str, **values: Any) -> dict[str, Any]:
 
 
 def given(s: Session, name: str = "orders") -> dict[str, Any]:
-    return dict(ok(s.dispatch("query.show", name=name))["values"])
+    """The values that its page gets, whose binds are those that show names."""
+    shown = ok(s.read("query.show", name=name))
+    told = ok(s.read("query.values", of=shown["id"]))
+    assert list(told["values"]) == shown["kept_binds"] and told["of"] == shown["id"]
+    return dict(told["values"])
 
 
 def catalog(level: str = "t") -> Path:
@@ -119,7 +141,7 @@ def test_a_bind_that_is_named_like_a_secret_is_one(s):
     told = remember(s, of, region=VALUE, api_key=SECRET, password=SECRET)
     assert told["not_kept"] == {"api_key": "secret", "password": "secret"}
     shown = ok(s.dispatch("query.show", name="orders"))
-    assert (shown["secret_binds"], shown["values"]) == (["api_key", "password"], {"region": VALUE})
+    assert (shown["secret_binds"], shown["kept_binds"]) == (["api_key", "password"], ["region"])
     assert holding(SECRET) == []
 
 
@@ -169,21 +191,21 @@ def test_a_secret_bind_that_is_none_of_the_sql_s_is_refused_by_its_place(s):
 
 def test_a_value_that_looks_like_a_secret_is_not_kept(s, orders):
     told = remember(s, orders, region=f"postgres://bob:{SECRET}@db/app", day=f"password={SECRET}")
-    assert told["not_kept"] == {"region": "looks_secret", "day": "looks_secret"}
+    assert told["not_kept"] == {"region": "may_be_secret", "day": "may_be_secret"}
     assert holding(SECRET) == []
 
 
 def test_a_value_that_holds_a_secret_of_the_vault_is_not_kept():
-    with inline_session(modules=MODULES) as s:
+    with inline_session(modules=MODULES, opened_by="console") as s:
         add_profile(s, "erp", "oracle", secret=SECRET)
         of = save(s, sql=SQL)["id"]
         told = remember(s, of, region=f"x{SECRET}x", day=VALUE)
-        assert told["not_kept"] == {"region": "in_vault"} and given(s) == {"day": VALUE}
+        assert told["not_kept"] == {"region": "may_be_secret"} and given(s) == {"day": VALUE}
     assert holding(SECRET) == []
 
 
 def test_no_text_is_kept_when_the_vault_can_t_be_asked(monkeypatch):
-    with inline_session(modules=MODULES) as s:
+    with inline_session(modules=MODULES, opened_by="console") as s:
         add_profile(s, "erp", "oracle", secret=SECRET)
         of = save(s, sql=SQL)["id"]
 
@@ -192,7 +214,7 @@ def test_no_text_is_kept_when_the_vault_can_t_be_asked(monkeypatch):
 
         monkeypatch.setattr(MemorySecrets, "get", locked)
         told = remember(s, of, region=SECRET, day=None)
-        assert told["not_kept"] == {"region": "vault_untold"} and given(s) == {"day": None}
+        assert told["not_kept"] == {"region": "may_be_secret"} and given(s) == {"day": None}
     assert holding(SECRET) == []
 
 
@@ -206,6 +228,7 @@ def test_what_was_typed_is_in_no_run_no_log_no_message_and_no_other_result(
     told = [s.dispatch("query.remember", of=orders, values={"region": VALUE, "day": OTHER})]
     told += [s.dispatch("query.remember", of=orders, values={"region": [VALUE], VALUE: 1})]
     for name, params in (
+        ("query.show", {"name": "orders"}), ("query.overview", {}),
         ("query.list", {"wide": True}), ("query.search", {"text": "orders"}),
         ("query.search", {"text": VALUE}), ("query.typed", {"of": orders}), ("query.drafts", {}),
         ("query.text", {"name": "orders"}), ("query.diff", {"name": "orders", "a": 1, "b": 1}),
@@ -225,18 +248,65 @@ def test_what_was_typed_is_in_no_run_no_log_no_message_and_no_other_result(
     assert holding(VALUE) == holding(OTHER) == []
 
 
-def test_the_query_s_own_catalog_alone_has_it(s, orders):
+def test_the_query_s_own_catalog_alone_has_it_and_its_page_s_call_is_no_run(s, orders):
     remember(s, orders, region=VALUE)
-    ok(s.dispatch("query.show", name="orders"))  # its run is in history, without what it told
+    assert ok(s.dispatch("query.values", of=orders))["values"] == {"region": VALUE}
+    with RunCatalog.for_tenant(s.context) as runs:
+        ran = {row["operation"] for row in runs.query("SELECT operation FROM runs")}
+    assert "query.save" in ran and not ran & {"query.values", "query.remember"}
     assert holding(VALUE) == ["query.sqlite"]
 
 
+def test_show_and_the_overview_say_of_which_binds_one_is_kept_and_never_which(s, orders):
+    save(s, "pins", "SELECT :pin, :day", secret=["pin"])
+    remember(s, orders, day=VALUE, region=None)
+    (pins, one) = sorted(
+        ok(s.read("query.overview"))["queries"], key=lambda line: str(line["name"]), reverse=True
+    )
+    shown = ok(s.read("query.show", name="orders"))
+    assert one["kept_binds"] == shown["kept_binds"] == ["region", "day"]  # as the SQL names them
+    assert (pins["kept_binds"], pins["secret_binds"]) == ([], ["pin"])
+    assert VALUE not in json.dumps([one, shown]) and not {"values"} & (set(one) | set(shown))
+
+
 def test_a_tenant_sees_nothing_of_what_was_typed_in_personal(s, personal):
-    remember(personal, save(personal, sql=SQL)["id"], region=VALUE)
+    of = save(personal, sql=SQL)["id"]
+    remember(personal, of, region=VALUE)
     shown = ok(s.dispatch("query.show", name="personal:orders"))
-    assert shown["values"] == {} and VALUE not in json.dumps(shown)
-    assert VALUE not in json.dumps(ok(s.personal.dispatch("query.show", name="orders")))
+    assert shown["kept_binds"] == [] and VALUE not in json.dumps(shown)
+    through = ok(s.personal.dispatch("query.show", name="orders"))
+    assert through["kept_binds"] == [] and VALUE not in json.dumps(through)
+    for asked in (s.read("query.values", of=f"personal:{of}"), s.read("query.values", of=of),
+                  s.personal.read("query.values", of=of)):  # fmt: skip
+        assert VALUE not in f"{refused(asked, 'QUERY_NOT_FOUND')}"
     assert given(personal) == {"region": VALUE}
+
+
+# -- by the console alone ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("opened_by", [None, "script", "cli", "notebook"])
+def test_no_session_but_the_console_s_gives_a_value_or_gets_one(s, orders, opened_by):
+    add_profile(s, "erp", "oracle", secret=SECRET)
+    remember(s, orders, region=VALUE)
+    with inline_session(modules=MODULES, opened_by=opened_by) as other:
+        other.dispatch("vault.list")
+        told = [
+            refused(other.dispatch("query.remember", of=orders, values=values), "CONSOLE_ONLY")
+            for values in ({"region": OTHER}, {"region": SECRET}, {"nobody": SECRET, "day": 1})
+        ]
+        assert told[0] == told[1] == told[2] and SECRET not in str(told)  # of no guess a word
+        told.append(refused(other.read("query.values", of=orders), "CONSOLE_ONLY"))
+        assert VALUE not in str(told) and "toft console start" in str(told[0].hint)
+        assert ok(other.dispatch("query.remember", of="scratch", size=50))["run"]["size"] == 50
+    assert given(s) == {"region": VALUE} and holding(OTHER) == []
+
+
+@dataclass(frozen=True, kw_only=True)
+class GuessParams(Params):
+    of: str
+    text: str
+    straight: bool = False
 
 
 class Ask(Handler):
@@ -253,16 +323,46 @@ class Ask(Handler):
         return Outcome(report={"show": dict(shown), "overview": every})
 
 
-def test_another_module_that_reads_a_query_gets_no_value():
+class Guess(Handler):
+    """Another module that would like to know whether a text is in the vault, or what was typed."""
+
+    name = "asker.guess"
+    module = "asker"
+    safety_tier = "S1"
+    params_cls = GuessParams
+
+    def on_handle(self, request: Request[GuessParams]) -> Outcome:
+        p, context = request.params, self.context
+        ask = context.dispatcher.dispatch if p.straight else partial(context.dispatch, check=False)
+        told = [ask("query.remember", of=p.of, values={"region": p.text})]
+        told.append(ask("query.values", of=p.of))
+        return Outcome(report={"codes": [[e.code for e in one.errors] for one in told]})
+
+
+@pytest.fixture
+def asked() -> Iterator[Session]:
+    """A session of the console's with a module that another one wrote."""
+    asker = ModuleSpec("asker", ModuleConfig, (Ask, Guess))
+    with inline_session(modules=(*MODULES, asker), opened_by="console") as session:
+        yield session
+
+
+def test_another_module_that_reads_a_query_gets_no_value(asked):
     """It may put what it got where a value may not be."""
-    asker = ModuleSpec("asker", ModuleConfig, (Ask,))
-    with inline_session(modules=(*MODULES, asker)) as s:
-        remember(s, save(s, sql=SQL)["id"], region=VALUE)
-        told = ok(s.dispatch("asker.ask"))
-        assert told["show"]["values"] == told["overview"][0]["values"] == {}
-        assert VALUE not in json.dumps(told)
-        brief = ok(s.dispatch("query.show", name="orders", brief=True))
-        assert VALUE not in json.dumps(brief)
+    remember(asked, save(asked, sql=SQL)["id"], region=VALUE)
+    told = ok(asked.dispatch("asker.ask"))
+    assert told["show"]["kept_binds"] == told["overview"][0]["kept_binds"] == ["region"]
+    assert VALUE not in json.dumps(told)
+
+
+@pytest.mark.parametrize("straight", [False, True])
+def test_another_module_neither_guesses_nor_asks_in_the_console_s_session(asked, straight):
+    add_profile(asked, "erp", "oracle", secret=SECRET)
+    of = save(asked, sql=SQL)["id"]
+    remember(asked, of, region=VALUE)
+    told = ok(asked.dispatch("asker.guess", of=of, text=SECRET, straight=straight))
+    assert told == {"codes": [["CONSOLE_ONLY"], ["CONSOLE_ONLY"]]}
+    assert given(asked) == {"region": VALUE}
 
 
 # -- with the query ------------------------------------------------------------------------------

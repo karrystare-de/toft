@@ -31,4 +31,5 @@
   them the other level has none of.
 - 2027-01-02, for ticket 171: the page asks `query.overview` once, and `query.show` of the query under the cursor when the level has
   more than 500 (`last` is 1 then). It gives what was typed to `query.remember` (`values`), whose answer says what was not kept and
-  why (`not_kept`), and `query.forget` takes it away. The page's own join of `runs.latest` in `screens/queries.py` can go then.
+  why (`not_kept`), and gets it from `query.values` for the query that it shows, which no run keeps. Both refuse who is not a page
+  of the console (`CONSOLE_ONLY`); `kept_binds` says for which binds there is one. `query.forget` takes them away. The page's own join of `runs.latest` in `screens/queries.py` can go then.

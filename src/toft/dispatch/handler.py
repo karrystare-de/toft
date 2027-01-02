@@ -118,7 +118,8 @@ class Planned:
 class Request:
     """One call as a handler gets it: its run, its operation, its parsed params, the value
     it was given, who called it (None at the top level), and how main planned the call
-    (`planned`), when it did: inside a runtime, and for a `planned_in_main` operation."""
+    (`planned`), when it did: inside a runtime, and for a `planned_in_main` operation.
+    `from_console`: a page of the console makes the call itself (`refuse_unless_console`)."""
 
     run_id: str
     operation: str
@@ -128,6 +129,7 @@ class Request:
     caller: str | None = None  # the module of the handler that dispatched this child call
     parent_run_id: str | None = None
     planned: Planned | None = None  # from the ticket, or main's plan of its own call
+    from_console: bool = False
 
 
 def _empty() -> Mapping[str, Any]:

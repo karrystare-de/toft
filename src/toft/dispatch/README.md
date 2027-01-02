@@ -453,10 +453,16 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   result of a call refused before it ran, for a caller that refuses one itself (the session
   does), under a new run id or a stopped run's. A
   handler reads which session it runs in from `self.context.dispatcher.session_id`.
-  Two guards refuse the wrong caller: `refuse_unless_session(request, operation, hint)`
-  (`SESSION_ONLY`, for what a session runs for itself: its record, its temp sweep) and
-  `refuse_unless_sessions_module(request, operation)` (`SESSIONS_MODULE_ONLY`, for a step
+  Guards refuse the wrong caller: `refuse_unless_session(request, operation, hint)`
+  (`SESSION_ONLY`, for what a session runs for itself: its record, its temp sweep),
+  `refuse_unless_caller(request, operation, callers, hint)` (`NOT_FOR_CALLER`, for a step of the work of
+  the modules `callers`) and `refuse_unless_sessions_module(request, operation)`
+  (`SESSIONS_MODULE_ONLY`, for a step
   of finishing a gone session, which only the `sessions` module, `SESSIONS_MODULE`, runs).
+  `refuse_unless_console(request, operation, hint)` (`CONSOLE_ONLY`) is for what a page of the console
+  alone may ask, as `query.values`: the call is made in a session that the console opened, and by no
+  handler (`request.from_console`). It prevents mistakes, not hostile code: Python that runs as the
+  owner can open such a session too (`Session(opened_by="console")`).
 - **Closing.** `close()` closes the executor, then shuts every started handler down, and
   returns what failed (`SHUTDOWN_FAILED`). A closed Dispatcher refuses calls with
   `DISPATCHER_CLOSED`.

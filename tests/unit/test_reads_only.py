@@ -19,7 +19,15 @@ from toft.core.ages import stamp
 from toft.core.config import ModuleConfig
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
+from toft.dispatch import (
+    Dispatcher,
+    Handler,
+    ModuleSpec,
+    NullRunStore,
+    Opener,
+    Outcome,
+    Request,
+)
 from toft.modules import MODULES
 from toft.session import Session, TenantCommands
 from toft.sessions.catalog import JobRecord
@@ -160,6 +168,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "query.search": {"text": "raw", "part": True, "wide": True},
     "query.show": {"name": "orders"},
     "query.typed": {"of": "{query}"},
+    "query.values": {"of": "{query}"},
     "runs.cancellable": {},
     "runs.counts": {"all": True},
     "runs.kept": {"run_id": "{run}"},
@@ -443,9 +452,10 @@ def test_each_operation_that_says_it_only_reads_has_a_case_here():
 
 @pytest.mark.parametrize("operation", [n for n, given in CASES.items() if isinstance(given, dict)])
 def test_it_changes_nothing(level, operation):
-    # the tenant commands run without a tenant, as the console calls them
+    # as a page of the console asks, which alone may ask some; the tenant commands without a tenant
     acme = TenantContext.at(toft_home(), "acme") if MARKED[operation].needs_tenant else None
-    with Dispatcher(acme, {}, NullRunStore(), session_id=new_id()) as d:
+    page = Opener(kind="console", typed=True)
+    with Dispatcher(acme, {}, NullRunStore(), session_id=new_id(), opener=page) as d:
         for spec in MODULES:
             d.register(spec)
         before = contents()

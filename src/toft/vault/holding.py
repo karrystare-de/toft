@@ -3,8 +3,11 @@ it before it keeps what was typed for a saved query's binds: a password that was
 no more to be kept than one that is named so.
 
 It says yes or no of each text and nothing else, neither which profile's it is nor where it
-stands. The texts are the call's value, so no run has them. Nobody but the query module may ask: a
-caller that could ask of any text would find a secret by asking often enough.
+stands. The texts are the call's value, so no run has them. A caller that could ask of any text
+would find a secret by asking often enough. So the query module alone is answered, and it asks only
+of what a page of the console gave it (`query.remember`) and passes no answer on but that a value
+may be secret. That prevents mistakes, not hostile code: whatever runs as the owner can read the
+keyring itself.
 
 A keyring that would not tell fails the call, and who asked keeps nothing then."""
 

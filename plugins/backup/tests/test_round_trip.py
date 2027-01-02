@@ -296,15 +296,18 @@ def test_what_was_typed_for_a_query_comes_back_and_no_page_of_today_goes_over_it
     failed(filled.dispatch("query.draft", of=made, **late), "DRAFT_STALE")
 
 
-def test_a_value_that_was_forgotten_is_still_in_the_backup_of_before(filled):
+def test_a_value_that_was_forgotten_is_still_in_the_backup_of_before(filled, secrets):
     sql = "SELECT * FROM orders WHERE region = :region"
     made = ok(filled.dispatch("query.save", name="orders", sql=sql, engine="sqlite"))["id"]
-    ok(filled.dispatch("query.remember", of=made, values={"region": "EU-north"}))
+    with session(secrets=secrets, opened_by="console") as page:
+        ok(page.dispatch("query.remember", of=made, values={"region": "EU-north"}))
     name = back_up(filled)
     ok(filled.dispatch("query.forget", name="orders"))
-    assert ok(filled.dispatch("query.show", name="orders"))["values"] == {}
+    assert ok(filled.dispatch("query.show", name="orders"))["kept_binds"] == []
     ok(restore(filled, name))
-    assert ok(filled.dispatch("query.show", name="orders"))["values"] == {"region": "EU-north"}
+    assert ok(filled.dispatch("query.show", name="orders"))["kept_binds"] == ["region"]
+    with session(secrets=secrets, opened_by="console") as page:
+        assert ok(page.read("query.values", of=made))["values"] == {"region": "EU-north"}
 
 
 def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
