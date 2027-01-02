@@ -27,6 +27,7 @@ from toft.core.sql_text import bind_key
 from toft_query.catalog import BindRow
 
 VALUE_MAX = 4000  # bytes: as much as a VARCHAR2 takes
+DIGIT = 3.5  # bits: a little more than one takes, so that what is under so many still has a text
 
 type Value = str | int | float | bool | None  # what a run's `binds` takes
 
@@ -62,7 +63,7 @@ def sorted_out(
         name = bind.name
         if bind.secret:
             why[name] = NotKept.SECRET
-        elif len(str(value).encode("utf-8", "surrogatepass")) > VALUE_MAX:
+        elif _too_long(value):
             why[name] = NotKept.TOO_LONG
         elif isinstance(value, str) and _looks_secret(value):
             why[name] = NotKept.MAY_BE_SECRET
@@ -77,6 +78,12 @@ def sorted_out(
                 why[name] = NotKept.MAY_BE_SECRET
                 del kept[key]
     return kept, why
+
+
+def _too_long(value: Value) -> bool:
+    if isinstance(value, int) and value.bit_length() > DIGIT * VALUE_MAX:
+        return True  # Python writes no number of more than 4,300 digits
+    return len(str(value).encode("utf-8", "surrogatepass")) > VALUE_MAX
 
 
 def _looks_secret(text: str) -> bool:

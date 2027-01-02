@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -252,6 +253,11 @@ class RememberParams(Params):
                 raise _invalid(
                     f"value {place} of `values` is none that a bind takes",
                     "Pass a text, a number, true/false or null.",
+                )
+            if isinstance(value, float) and not math.isfinite(value):
+                raise _invalid(
+                    f"value {place} of `values` is no finite number, and JSON has none such",
+                    "Leave it out, or pass null.",
                 )
         names = [*self.kinds, *self.values]
         if max(len(self.kinds), len(self.values)) > KINDS_MAX or any(

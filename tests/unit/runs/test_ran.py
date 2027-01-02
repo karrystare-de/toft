@@ -19,7 +19,7 @@ from toft.core import ages
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext
 from toft.dispatch import ModuleSpec, Opener, RunStart
-from toft.runs.catalog import BEGAN, MIGRATIONS, OF, RunCatalog, RunHistory, RunsConfig
+from toft.runs.catalog import BEGAN, MIGRATIONS, OF, RunCatalog, RunHistory, RunsConfig, end_session
 from toft.sessions.catalog import Opening, SessionsCatalog
 from toft.testing import clock_at
 
@@ -198,6 +198,17 @@ def test_a_cursor_that_kept_no_seconds_has_none_and_a_run_that_did_it_all_has_it
     record(home, LATE, metrics={"rows": 9}, took=2.5)
     (run,) = ran(s)[LATE]["runs"]
     assert (run["rows"], run["seconds"]) == (9, 2.5)
+
+
+def test_a_run_that_was_cut_short_has_no_seconds_though_it_was_ended_later(s, home, clock):
+    """When it stopped nobody knows: its end is when someone found it."""
+    session = new_id()
+    cut = record(home, status=None, params={"name": ORDERS}, session_id=session)
+    clock.move(hours=3)
+    with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat:
+        assert [run.id for run in end_session(cat, session, ages.now())] == [cut]
+    (run,) = ran(s)[ORDERS]["runs"]
+    assert (run["run_id"], run["status"], run["seconds"]) == (cut, "interrupted", None)
 
 
 def test_one_that_runs_now_says_so_and_one_whose_process_is_gone_was_interrupted(s, home):

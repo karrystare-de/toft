@@ -24,6 +24,7 @@ from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.runs.catalog import RunCatalog
 from toft.session import Session
 from toft.testing import MemorySecrets, add_profile, inline_session, read_all
+from toft_query.typed import Remember
 
 from .conftest import MODULES, binds_before, ok, refused, save
 
@@ -99,6 +100,16 @@ def test_a_value_that_no_bind_takes_is_refused_without_a_word_of_it(s, orders):
     assert given(s) == {}
 
 
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_a_number_that_json_has_not_is_refused_and_what_was_typed_before_stays(s, orders, value):
+    remember(s, orders, region=VALUE)
+    told = s.dispatch("query.remember", of=orders, values={"region": value, "day": OTHER})
+    e = refused(told, "INVALID_PARAMS")
+    assert "value 1 of `values`" in e.message and "finite" in e.message
+    assert str(value) not in f"{e.message} {e.hint}".split()
+    assert given(s) == {"region": VALUE}
+
+
 def test_a_bind_s_name_is_read_as_its_engine_reads_it(s):
     of = save(s, "ora", "SELECT :Region FROM dual", engine="oracle")["id"]
     assert remember(s, of, REGION=VALUE)["kept"] == ["Region"]
@@ -124,6 +135,15 @@ def test_a_long_value_is_not_kept_rather_than_cut(s, orders):
     told = remember(s, orders, region="é" * 2000, day="x" * 4001)
     assert (told["kept"], told["not_kept"]) == (["region"], {"day": "too_long"})
     assert given(s) == {"region": "é" * 2000}
+
+
+@pytest.mark.parametrize("digits", [4001, 4301, 4500, 5000, 100_000])
+@pytest.mark.parametrize("sign", [1, -1])
+def test_a_number_of_too_many_digits_is_as_long_as_its_text(s, orders, digits, sign):
+    """Python writes no number of more than 4,300 digits."""
+    told = remember(s, orders, region=sign * 10 ** (digits - 1), day=10**3999)
+    assert (told["kept"], told["not_kept"]) == (["day"], {"region": "too_long"})
+    assert given(s) == {"day": 10**3999}
 
 
 def test_a_value_that_is_not_kept_takes_the_one_of_before_with_it(s, orders):
@@ -161,6 +181,29 @@ def test_the_value_of_a_bind_that_becomes_secret_is_gone_from_the_file(s, orders
     assert given(s) == {"day": VALUE} and holding(SECRET) == []
     save(s, sql=SQL, secret=[])
     assert given(s) == {"day": VALUE}  # it does not come back
+
+
+def test_a_bind_is_marked_by_an_earlier_revision_s_save_that_mends_its_file(s, orders):
+    """What a fetch runs stays the latest, whose bind it is that the owner called secret."""
+    save(s, sql=f"{SQL} -- again")
+    remember(s, orders, region=SECRET, day=VALUE)
+    next(path for path in (toft_home() / "tenants/t").rglob("1.sql")).unlink()
+    mended = s.dispatch("query.save", name="orders", sql=SQL, engine="sqlite", secret=["region"])
+    assert mended.ok and [issue.code for issue in mended.warnings] == ["LATEST_KEPT"]
+    assert ok(s.dispatch("query.show", name="orders"))["secret_binds"] == ["region"]
+    assert given(s) == {"day": VALUE} and holding(SECRET) == []
+
+
+def test_a_bind_that_is_marked_while_its_value_is_looked_at_takes_none(s, orders, monkeypatch):
+    asked = Remember.in_vault
+
+    def marked_meanwhile(self: Remember, texts: tuple[str, ...]) -> Any:
+        save(s, sql=SQL, secret=["region"])
+        return asked(self, texts)
+
+    monkeypatch.setattr(Remember, "in_vault", marked_meanwhile)
+    assert s.dispatch("query.remember", of=orders, values={"region": SECRET, "day": VALUE}).ok
+    assert given(s) == {"day": VALUE} and holding(SECRET) == []
 
 
 def test_a_mark_stays_with_its_name_through_each_later_save(s, orders):
@@ -202,6 +245,15 @@ def test_a_value_that_holds_a_secret_of_the_vault_is_not_kept():
         told = remember(s, of, region=f"x{SECRET}x", day=VALUE)
         assert told["not_kept"] == {"region": "may_be_secret"} and given(s) == {"day": VALUE}
     assert holding(SECRET) == []
+
+
+@pytest.mark.parametrize("value", [90817263, 190817263, 90817263.5])
+def test_a_number_that_holds_a_secret_of_the_vault_is_not_kept(value):
+    with inline_session(modules=MODULES, opened_by="console") as s:
+        add_profile(s, "erp", "oracle", secret="90817263")
+        of = save(s, sql=SQL)["id"]
+        assert remember(s, of, region=value)["not_kept"] == {"region": "may_be_secret"}
+        assert given(s) == {} and "90817263" not in catalog().read_bytes().decode("latin-1")
 
 
 def test_no_text_is_kept_when_the_vault_can_t_be_asked(monkeypatch):
@@ -403,6 +455,19 @@ def test_it_is_gone_from_the_file_s_log_too_while_another_program_has_it_open(s,
         assert holding(VALUE) == []
 
 
+def test_a_log_that_someone_read_is_emptied_with_what_is_kept_next(s, orders):
+    """Nobody waits for the one who reads: what was overwritten goes with the next call."""
+    remember(s, orders, region=VALUE)
+    with closing(sqlite3.connect(catalog(), isolation_level=None)) as con:
+        con.execute("BEGIN")
+        con.execute("SELECT count(*) FROM binds").fetchall()
+        remember(s, orders, region=OTHER)
+        assert holding(VALUE)
+        con.execute("COMMIT")
+        ok(s.dispatch("query.remember", of="scratch", size=50))  # of which no value went
+        assert holding(VALUE) == [] and holding(OTHER)
+
+
 def test_forget_reaches_what_was_called_so_in_the_trash_too(s, orders):
     remember(s, orders, region=VALUE)
     ok(s.dispatch("artifacts.set_status", id=orders, status="archived"))
@@ -414,6 +479,16 @@ def test_forget_reaches_what_was_called_so_in_the_trash_too(s, orders):
     ok(s.dispatch("artifacts.set_status", id=last, status="archived"))  # and no active one
     assert ok(s.dispatch("query.forget", name="last")) == {"name": "last", "forgotten": 1}
     assert holding(OTHER) == []
+
+
+def test_a_repair_empties_the_log_of_what_it_took_away(s, orders):
+    remember(s, orders, region=VALUE)
+    with closing(sqlite3.connect(catalog().with_name("artifacts.sqlite"))) as con, con:
+        con.execute("DELETE FROM artifacts WHERE id = ?", (orders,))
+    with closing(sqlite3.connect(catalog())) as con:  # so SQLite keeps its log beside the file
+        con.execute("SELECT count(*) FROM binds").fetchall()
+        assert s.dispatch("query.doctor", repair=True).ok
+        assert holding(VALUE) == []
 
 
 def test_what_was_typed_for_a_query_that_is_gone_for_good_goes_with_a_repair(s, orders):
@@ -464,6 +539,15 @@ def test_a_catalog_of_before_has_the_binds_of_each_query(s, orders):
     with closing(sqlite3.connect(catalog())) as con:
         rows = con.execute("SELECT name, never_kept, value FROM binds ORDER BY name").fetchall()
     assert [row[:2] for row in rows] == [("api_key", 1), ("day", 0), ("day", 0), ("region", 0)]
+
+
+def test_a_text_that_the_search_index_has_otherwise_gives_no_bind(s, orders):
+    """The binds are those of the text that was saved: the query's file has it."""
+    with closing(sqlite3.connect(catalog())) as con, con:
+        con.execute("UPDATE query_words SET text = 'SELECT :of_another'")
+    as_it_was(catalog())
+    assert remember(s, orders, region=VALUE, of_another=OTHER)["kept"] == ["region"]
+    assert given(s) == {"region": VALUE} and holding(OTHER) == []
 
 
 def test_a_catalog_whose_search_index_was_broken_keeps_what_is_typed_all_the_same(s, orders):
