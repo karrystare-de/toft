@@ -42,6 +42,9 @@ class OverviewParams(Params):
     )
 
 
+LINE = ("name", "id", "engine", "rev", "description", "tags")  # of a query's own, as list has it
+
+
 class Overview(QueryHandler):
     """Tell all that a page shows of each query, and of a walk through them (console only).
 
@@ -103,11 +106,10 @@ class Overview(QueryHandler):
                 names, its = list(bind_names(sql, engine)) if sql else [], []
             else:
                 names = [bind.name for bind in its if bind.place is not None]
-            run = given.get(id_) or Given(kinds={})
+            run, line = given.get(id_) or Given(kinds={}), one.line
             lines.append(
                 {
-                    **{key: one.line[key] for key in ("name", "id", "engine", "rev")},
-                    **{key: one.line[key] for key in ("description", "tags")},
+                    **{key: line[key] for key in LINE},
                     "sql": sql,
                     "binds": names,
                     "secret_binds": [b.name for b in its if b.secret and b.place is not None],

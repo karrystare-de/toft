@@ -7124,11 +7124,14 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   whether it is pinned, and who uses it. `toft_query.usage` is the one place that joins this, and `list`,
   `show` and `overview` say it alike. It asks by child reads, which leave no run: `runs.ran`,
   `pipeline.ran_queries` (when that plugin is there), `artifacts.find`, `artifacts.linked`, `vault.list` and
-    `work.list`.
+  `work.list`.
   - **One question for the whole list, never one for each query,** neither to another module nor to a
-    database. An index of history has what each run was
-    of: the id that its report kept, else the name it was asked for, the notebook's file name and the
-    second it began. No value of a bind is in it. 2,000 queries with 50,000 runs take about 200 ms.
+    database. An index of history has what each run was of: the id that its report kept, else the name it was
+    asked for, the notebook's file name and the second it began. No value of a bind is in it.
+  - **200 ms for 2,000 queries with 50,000 runs** hold for `list` (120 ms in the middle, 95 at best) and for
+    `show` (32). `overview` of all 2,000, with each text, is at that limit: 200 in the middle, 147 at best, and
+    over it on a busier computer. The page asks it once, and `overview` of one takes 57. This was measured on
+    a Ryzen 7 6800H that was 40 to 50 % busy.
   - **A run counts by its query's id.** One that kept no id counts by the name, if it came after the query was
     made: the name may have been another's before. A pipeline's step counts for the query whose text it ran,
     whatever the query was called then, and its profile is what the query ran on as any run's is: nobody is
@@ -7145,7 +7148,8 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   - Rejected: a count kept beside each query, written at each run. It would have to follow every clean-up,
     undo and restore of the history, and would be wrong after one that it missed.
   - **A terminal that is too narrow** has the columns that matter most, and a hint names the others
-    (`Handler.shows_first`, for any listing) *(call)*.
+    (`Handler.shows_first`, for any listing) *(call)*. What a search found is one of them: it is cut around its
+    hit rather than left out.
 - **What a query was run with last** *(tickets 120 and 192)*: `query.remember` keeps the profile's name, the
   rows at a time, the kind of each value and the value itself with the query, for its page. No revision and
   no run.
